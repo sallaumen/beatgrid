@@ -68,12 +68,42 @@ defmodule BeatgridWeb.ImportsLiveTest do
     t = insert(:track, status: :present, source_playlist: "youtube", tag_title: "Marcar")
 
     {:ok, view, _} = live(conn, ~p"/importados")
-    view |> element("button[phx-click=toggle_gold][phx-value-id='#{t.id}']") |> render_click()
+    button = "button[phx-click=toggle_gold][phx-value-id='#{t.id}']"
+    assert has_element?(view, button <> "[aria-pressed=false]")
+    view |> element(button) |> render_click()
 
     assert Tracks.get(t.id).gold_manual == true
+    assert has_element?(view, button <> "[aria-pressed=true]")
 
-    view |> element("button[phx-click=toggle_gold][phx-value-id='#{t.id}']") |> render_click()
+    view |> element(button) |> render_click()
     assert is_nil(Tracks.get(t.id).gold_manual)
+    assert has_element?(view, button <> "[aria-pressed=false]")
+  end
+
+  test "toggle Ouro mantém o estado automático e informa faixa ausente", %{conn: conn} do
+    track =
+      insert(:track,
+        status: :present,
+        source_playlist: "youtube",
+        tag_title: "Rara",
+        gold_status: :candidate
+      )
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    button = "button[phx-click=toggle_gold][phx-value-id='#{track.id}']"
+    assert has_element?(view, button <> "[aria-pressed=true]", "Ouro?")
+
+    view |> element(button) |> render_click()
+    assert Tracks.get(track.id).gold_manual == false
+    assert has_element?(view, button <> "[aria-pressed=false]")
+
+    view |> element(button) |> render_click()
+    assert is_nil(Tracks.get(track.id).gold_manual)
+    assert has_element?(view, button <> "[aria-pressed=true]", "Ouro?")
+
+    render_click(view, "toggle_gold", %{"id" => Ecto.UUID.generate()})
+    assert has_element?(view, "#flash-error", "Faixa não encontrada")
+    assert has_element?(view, button <> "[aria-pressed=true]", "Ouro?")
   end
 
   @tag :tmp_dir

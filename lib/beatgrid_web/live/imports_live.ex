@@ -337,10 +337,14 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   def handle_event("toggle_gold", %{"id" => id}, socket) do
-    case Tracks.get(id) do
-      nil -> :ok
-      track -> Library.toggle_gold(track)
-    end
+    socket =
+      with %{} = track <- Tracks.get(id),
+           {:ok, _updated} <- Library.toggle_gold(track) do
+        socket
+      else
+        nil -> put_flash(socket, :error, "Faixa não encontrada.")
+        {:error, _reason} -> put_flash(socket, :error, "Não foi possível alterar o Selo Ouro.")
+      end
 
     {:noreply, load(socket)}
   end
@@ -994,6 +998,9 @@ defmodule BeatgridWeb.ImportsLive do
   attr :track, :map, required: true
 
   defp track_row(assigns) do
+    {gold?, reason} = Library.gold(assigns.track)
+    assigns = assign(assigns, gold?: gold?, gold_reason: reason)
+
     ~H"""
     <li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 hover:bg-surface-2">
       <.cover_play
@@ -1012,7 +1019,24 @@ defmodule BeatgridWeb.ImportsLive do
           >
             {track_title(@track)}
           </.link>
-          <.ouro_badge track={@track} />
+          <button
+            type="button"
+            phx-click="toggle_gold"
+            phx-value-id={@track.id}
+            phx-disable-with="Ouro…"
+            aria-label={"Selo Ouro em #{track_title(@track)}"}
+            aria-pressed={to_string(@gold?)}
+            title={gold_toggle_title(@track, @gold_reason)}
+            class={[
+              "inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold phx-click-loading:opacity-50 sm:min-h-7 disabled:opacity-50",
+              @gold_reason == :raro_candidato && "border-amber/30 bg-amber/10 text-amber",
+              @gold? && @gold_reason != :raro_candidato && "border-gold/30 bg-gold/10 text-gold",
+              not @gold? && "border-white/8 bg-input text-ink-muted hover:text-gold"
+            ]}
+          >
+            <.icon name={if @gold?, do: "hero-star-solid", else: "hero-star"} class="size-3.5" />
+            {if @gold_reason == :raro_candidato, do: "Ouro?", else: "Ouro"}
+          </button>
         </div>
         <p class="truncate text-caption text-ink-muted">
           {@track.tag_artist || "—"} · {(@track.raw_tags || %{})["youtube_title"]}
@@ -1036,15 +1060,6 @@ defmodule BeatgridWeb.ImportsLive do
       </div>
       <div class="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row">
         <button
-          phx-click="toggle_gold"
-          phx-value-id={@track.id}
-          class="rounded-md px-2 py-1 text-[12px] text-ink-muted hover:text-gold"
-          aria-label={"Marcar/desmarcar Ouro em #{track_title(@track)}"}
-          title="Marcar/desmarcar Ouro"
-        >
-          ★
-        </button>
-        <button
           phx-click="delete"
           phx-value-id={@track.id}
           data-confirm="Apagar este arquivo de vez? Isso não tem volta."
@@ -1060,6 +1075,26 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   defp track_title(track), do: track.tag_title || track.filename
+
+  defp gold_toggle_title(track, reason) do
+    state =
+      case reason do
+        :manual -> "Marcado por você"
+        :popular -> "Clássico (#{format_views(track.youtube_views)} views)"
+        :raro_confirmado -> "Não está no Soundcharts"
+        :raro_candidato -> "Candidato a Ouro"
+        nil -> "Sem Selo Ouro"
+      end
+
+    action =
+      cond do
+        not is_nil(track.gold_manual) -> "Voltar ao selo automático"
+        reason != nil -> "Remover Selo Ouro"
+        true -> "Marcar como Ouro"
+      end
+
+    "#{state} · #{action}"
+  end
 
   defp playlist_set_label(playlist, title_counts) do
     label = "Criar set com #{playlist.title}"
