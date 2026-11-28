@@ -475,10 +475,10 @@ defmodule BeatgridWeb.MixLive do
         <p :if={@mix.status == :analyzing} class="mt-4 text-body-sm text-ink-muted">
           Analisando o set… as faixas aparecem quando terminar.
         </p>
-        <p :if={@progress} class="mt-1 text-body-sm text-ink-muted font-mono">
+        <p :if={@progress} role="status" class="mt-1 text-body-sm text-ink-muted font-mono">
           {@progress}
         </p>
-        <p :if={@mix.status == :failed} class="mt-4 text-body-sm text-coral">
+        <p :if={@mix.status == :failed} role="alert" class="mt-4 text-body-sm text-coral">
           {if playable?(@mix),
             do: "A análise falhou. Tente analisar as faixas novamente.",
             else: "Não foi possível baixar o áudio da gravação."}

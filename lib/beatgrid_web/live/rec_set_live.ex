@@ -2336,26 +2336,45 @@ defmodule BeatgridWeb.RecSetLive do
               </div>
             </div>
             <span class="text-right font-mono text-caption tabular-nums text-ink-muted">
-              {round(s.target_intensity * 100)}
+              {round(s.target_intensity * 100)}%
             </span>
             <span class="hidden text-caption text-ink-faint sm:inline">{s.hint}</span>
           </div>
         </div>
 
-        <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+        <h3
+          id="set-affinity-heading"
+          class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint"
+        >
           Afinidade de estilos
-        </p>
-        <div class="overflow-x-auto">
+        </h3>
+        <div
+          id="set-affinity-scroll"
+          role="region"
+          aria-labelledby="set-affinity-heading"
+          tabindex="0"
+          class="overflow-x-auto rounded-sm"
+        >
           <table class="min-w-full border-collapse text-[11px]">
             <thead>
               <tr>
-                <th class="p-1"></th>
-                <th :for={c <- @folders} class="p-1 text-ink-faint">{short(c.display_name)}</th>
+                <th scope="col" class="p-1"><span class="sr-only">Estilo de origem</span></th>
+                <th
+                  :for={c <- @folders}
+                  scope="col"
+                  aria-label={c.display_name}
+                  title={c.display_name}
+                  class="p-1 text-ink-faint"
+                >
+                  {short(c.display_name)}
+                </th>
               </tr>
             </thead>
             <tbody>
               <tr :for={r <- @folders}>
-                <td class="whitespace-nowrap p-1 text-right text-ink-muted">{r.display_name}</td>
+                <th scope="row" class="whitespace-nowrap p-1 text-right font-normal text-ink-muted">
+                  {r.display_name}
+                </th>
                 <td
                   :for={c <- @folders}
                   class="p-1 text-center"
@@ -2394,12 +2413,23 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp toast(assigns) do
     ~H"""
-    <div class="mt-4 flex items-center justify-between gap-4 rounded-lg border border-green/30 bg-green/10 px-4 py-2.5">
-      <p class="text-body-sm text-ink">{toast_message(@toast)}</p>
+    <div class={[
+      "mt-4 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5",
+      if(match?({:ok, _}, @toast),
+        do: "border-green/30 bg-green/10",
+        else: "border-coral/35 bg-coral/10"
+      )
+    ]}>
+      <p
+        role={if(match?({:ok, _}, @toast), do: "status", else: "alert")}
+        class="min-w-0 text-body-sm text-ink [overflow-wrap:anywhere]"
+      >
+        {toast_message(@toast)}
+      </p>
       <button
         phx-click="dismiss_toast"
         aria-label="Fechar aviso"
-        class="text-ink-muted hover:text-ink text-body-sm"
+        class="grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:text-ink"
       ><span class="hero-x-mark size-4" aria-hidden="true" /></button>
     </div>
     """

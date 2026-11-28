@@ -747,6 +747,14 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert html =~ "Abertura"
     assert html =~ "Forró Roots"
     assert html =~ "Afinidade de estilos"
+
+    assert has_element?(
+             view,
+             "#set-affinity-scroll[tabindex='0'][role=region][aria-labelledby=set-affinity-heading]"
+           )
+
+    assert has_element?(view, "#set-affinity-scroll th[scope=row]", "Forró Roots")
+    assert has_element?(view, ~s(#set-affinity-scroll th[scope=col][aria-label="Forró Roots"]))
   end
 
   # --- mixing console (Task 4: state + events) ---
