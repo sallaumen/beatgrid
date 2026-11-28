@@ -293,6 +293,7 @@ defmodule BeatgridWeb.MaintenanceLive do
     <section
       id={@id}
       aria-labelledby={"#{@id}-title"}
+      tabindex="-1"
       class="scroll-mt-20 rounded-xl border border-white/8 bg-surface px-3 pt-3 sm:px-4"
     >
       <h2 id={"#{@id}-title"} class="text-heading font-semibold">{@title}</h2>
@@ -310,6 +311,7 @@ defmodule BeatgridWeb.MaintenanceLive do
     ~H"""
     <div
       id={@id}
+      tabindex="-1"
       class="grid grid-cols-1 gap-3 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start lg:gap-4"
     >
       <div class="min-w-0 space-y-1">

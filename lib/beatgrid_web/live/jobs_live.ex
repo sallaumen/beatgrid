@@ -317,7 +317,7 @@ defmodule BeatgridWeb.JobsLive do
           role="list"
           class="mt-2 divide-y divide-white/8 border-y border-white/8"
         >
-          <li :for={j <- @jobs} id={"job-#{j.id}"} class="space-y-2 py-2.5">
+          <li :for={j <- @jobs} id={"job-#{j.id}"} class="py-2.5">
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)] lg:grid-cols-[minmax(0,1fr)_14rem_12rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_14rem_17rem]">
               <div class="min-w-0">
                 <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -347,7 +347,7 @@ defmodule BeatgridWeb.JobsLive do
                 ]}>
                   {state_label(j.state)}
                 </span>
-                <span class="text-body-sm text-ink-secondary">{ago(job_time(j))}</span>
+                <span class="font-mono text-body-sm text-ink-secondary tabular-nums">{ago(job_time(j))}</span>
                 <span class="text-body-sm text-ink-muted">
                   Tentativa <span class="font-mono tabular-nums">{j.attempt}/{j.max_attempts}</span>
                 </span>
@@ -363,6 +363,12 @@ defmodule BeatgridWeb.JobsLive do
                   phx-click="toggle_details"
                   phx-value-id={j.id}
                   aria-expanded={to_string(MapSet.member?(@expanded, j.id))}
+                  aria-controls={"job-details-#{j.id}"}
+                  aria-label={
+                    if MapSet.member?(@expanded, j.id),
+                      do: "Ocultar detalhes da tarefa #{j.id}",
+                      else: "Detalhes da tarefa #{j.id}"
+                  }
                   class="rounded-md border border-white/10 px-2.5 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
                 >
                   {if MapSet.member?(@expanded, j.id), do: "Ocultar", else: "Detalhes"}
@@ -390,16 +396,26 @@ defmodule BeatgridWeb.JobsLive do
             </div>
 
             <div
-              :if={MapSet.member?(@expanded, j.id)}
+              :if={j.errors != []}
               id={"job-details-#{j.id}"}
-              class="booth-disclosure space-y-1 rounded-md bg-surface px-3 py-2"
+              hidden={!MapSet.member?(@expanded, j.id)}
             >
-              <p class="break-all font-mono text-body-sm text-ink-muted">{full_url(j)}</p>
-              <p
-                :for={line <- all_errors(j)}
-                phx-no-format
-                class="break-words whitespace-pre-wrap font-mono text-body-sm text-coral"
-              >{line}</p>
+              <div
+                :if={MapSet.member?(@expanded, j.id)}
+                class="booth-disclosure mt-2 space-y-1 rounded-md bg-surface px-3 py-2"
+              >
+                <p
+                  :if={full_url(j) != ""}
+                  class="break-all font-mono text-body-sm text-ink-muted"
+                >
+                  {full_url(j)}
+                </p>
+                <p
+                  :for={line <- all_errors(j)}
+                  phx-no-format
+                  class="break-words whitespace-pre-wrap font-mono text-body-sm text-coral"
+                >{line}</p>
+              </div>
             </div>
           </li>
         </ul>
@@ -605,8 +621,12 @@ defmodule BeatgridWeb.JobsLive do
 
   defp last_error(%Oban.Job{errors: errors}) do
     case List.last(errors) do
-      %{"error" => e} -> e |> to_string() |> String.slice(0, 160)
-      _ -> nil
+      %{"error" => e} ->
+        message = to_string(e)
+        if String.length(message) > 160, do: String.slice(message, 0, 160) <> "…", else: message
+
+      _ ->
+        nil
     end
   end
 

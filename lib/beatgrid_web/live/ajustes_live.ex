@@ -98,6 +98,14 @@ defmodule BeatgridWeb.AjustesLive do
   def handle_event("dismiss_toast", _params, socket),
     do: {:noreply, assign(socket, toast: nil)}
 
+  defp setting_error?({:error, key, _}, setting), do: key == to_string(setting)
+  defp setting_error?(_, _), do: false
+
+  defp description_ids(key, toast) do
+    ids = "ajuste-range-#{key} ajuste-description-#{key}"
+    if setting_error?(toast, key), do: ids <> " ajuste-feedback-#{key}", else: ids
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -157,11 +165,9 @@ defmodule BeatgridWeb.AjustesLive do
                           type="number"
                           name="value"
                           value={e.current}
-                          aria-describedby={"ajuste-range-#{e.key} ajuste-description-#{e.key}"}
-                          aria-invalid={
-                            if @toast && elem(@toast, 0) == :error &&
-                                 elem(@toast, 1) == to_string(e.key), do: "true", else: "false"
-                          }
+                          aria-describedby={description_ids(e.key, @toast)}
+                          aria-invalid={to_string(setting_error?(@toast, e.key))}
+                          phx-mounted={if @return_to && @return_to.key == e.key, do: JS.focus()}
                           required
                           step={if e.type == :integer, do: "1", else: "any"}
                           min={e.min}
@@ -207,6 +213,7 @@ defmodule BeatgridWeb.AjustesLive do
                     class="flex items-center gap-2"
                   >
                     <p
+                      id={"ajuste-feedback-#{e.key}"}
                       role={if elem(@toast, 0) == :error, do: "alert", else: "status"}
                       class={[
                         "min-w-0 break-words text-body-sm",
