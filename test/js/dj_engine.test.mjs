@@ -1521,6 +1521,29 @@ for (const [side, type] of [["b", "spinback"], ["a", "scribble"], ["b", "scratch
   })
 }
 
+test("manual scratches keep their lift on quiet records and respect the peaks of a new load", async t => {
+  const {engine, scratchLevels} = await scratchBooth(t, "quiet-platter")
+  const level = scratchLevels[1]
+  const load = id => engine.loadDeck("b", {id, src: id})
+  assert.ok(load("quiet-platter"))
+  engine.jogTouch("b", true)
+  assert.equal(level.value, 1.5)
+  engine.jogTouch("b", false)
+
+  const hot = new Float32Array(8000)
+  hot[7998] = -1.1
+  await loadPeaks("loud-platter", "loud-platter", {decodeAudioData: async () => ({
+    length: hot.length, sampleRate: 8000, duration: 1, numberOfChannels: 1, getChannelData: () => hot
+  })})
+  assert.ok(load("loud-platter"))
+  engine.jogTouch("b", true)
+  assert.ok(Math.abs(level.value * Math.abs(hot[7998]) - Math.SQRT1_2) < 1e-6)
+  engine.jogTouch("b", false)
+  assert.ok(engine.startAutoScratch("b", "transform").ok)
+  assert.ok(level.value < 1)
+  engine.stopAutoScratch("b")
+})
+
 test("a chirp reserves room for the feedback already on the outgoing deck", async t => {
   const {engine, gate, scratchLevels} = await preparedDrop(t, "chirp")
   const deck = engine.decks.a
