@@ -207,7 +207,7 @@ defmodule BeatgridWeb.JobsLive do
                     ]
                 }
                 patch={jobs_path(state, @worker)}
-                aria-current={@filter == state && "true"}
+                aria-current={@group == state && "true"}
                 class={["rounded-md border px-2.5 py-1.5 text-body", chip_class(@group == state)]}
               >
                 {label}
@@ -280,6 +280,7 @@ defmodule BeatgridWeb.JobsLive do
           <div class="flex flex-wrap gap-2">
             <button
               phx-click="retry_all_failed"
+              phx-disable-with="Recolocando…"
               data-confirm="Recolocar na fila todas as tarefas descartadas e canceladas deste filtro?"
               class="rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
             >
@@ -287,6 +288,7 @@ defmodule BeatgridWeb.JobsLive do
             </button>
             <button
               phx-click="clear_all_failed"
+              phx-disable-with="Limpando…"
               data-confirm="Limpar do histórico todas as falhas deste filtro, inclusive as que estão fora desta página?"
               class="rounded-md border border-coral/25 bg-coral/10 px-3 py-1.5 text-body-sm font-medium text-coral hover:bg-coral/15"
             >
@@ -362,6 +364,7 @@ defmodule BeatgridWeb.JobsLive do
                 <button
                   :if={retryable_state?(j.state)}
                   phx-click="retry"
+                  phx-disable-with="Solicitando…"
                   phx-value-id={j.id}
                   class="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
                 >
@@ -370,6 +373,7 @@ defmodule BeatgridWeb.JobsLive do
                 <button
                   :if={active_state?(j.state)}
                   phx-click="cancel"
+                  phx-disable-with="Cancelando…"
                   phx-value-id={j.id}
                   data-confirm="Cancelar esta tarefa? Se já estiver executando, pode haver alterações parciais. Cancelar não desfaz o que já foi realizado."
                   class="rounded-md border border-coral/25 bg-coral/10 px-2.5 py-1.5 text-body-sm text-coral hover:bg-coral/15"
@@ -411,6 +415,13 @@ defmodule BeatgridWeb.JobsLive do
   defp results_heading("active"), do: "Tarefas em andamento"
   defp results_heading("failed"), do: "Falhas e cancelamentos"
   defp results_heading("completed"), do: "Tarefas concluídas"
+  defp results_heading("available"), do: "Tarefas na fila"
+  defp results_heading("scheduled"), do: "Tarefas agendadas"
+  defp results_heading("executing"), do: "Tarefas em execução"
+  defp results_heading("retryable"), do: "Tarefas aguardando nova tentativa"
+  defp results_heading("suspended"), do: "Tarefas pausadas"
+  defp results_heading("discarded"), do: "Tarefas descartadas"
+  defp results_heading("cancelled"), do: "Tarefas canceladas"
   defp results_heading(_), do: "Atividade recente"
 
   defp empty_message("active"), do: "Nenhuma tarefa em andamento neste filtro."

@@ -111,6 +111,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     {:ok, view, html} = live(conn, ~p"/manutencao")
     assert html =~ "Aplicar ganho (1)"
     assert has_element?(view, "button[phx-click=apply_gain][data-confirm*='1']")
+    assert has_element?(view, "button[phx-click=apply_gain][phx-disable-with='Enfileirando…']")
 
     html = view |> element("button[phx-click=apply_gain]") |> render_click()
 

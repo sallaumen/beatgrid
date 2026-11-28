@@ -80,6 +80,8 @@ defmodule BeatgridWeb.JobsLiveTest do
     assert has_element?(view, "#job-#{executing.id}")
     refute has_element?(view, "#job-#{queued.id}")
     assert has_element?(view, "#job-state-phases a[aria-current='true']", "Executando")
+    assert has_element?(view, "#job-state-groups a[aria-current='true']", "Em andamento")
+    assert has_element?(view, "h2", "Tarefas em execução")
 
     view |> element("#job-state-groups a", "Em andamento") |> render_click()
     assert_patch(view, ~p"/jobs?state=active&worker=DownloadWorker")
@@ -114,6 +116,8 @@ defmodule BeatgridWeb.JobsLiveTest do
 
     view |> element("#job-state-phases a", "Descartada") |> render_click()
     assert_patch(view, ~p"/jobs?state=discarded&worker=DownloadWorker")
+    assert has_element?(view, "#job-state-groups a[aria-current='true']", "Falhas")
+    assert has_element?(view, "h2", "Tarefas descartadas")
     assert has_element?(view, "#job-#{discarded.id}")
     refute has_element?(view, "#job-#{cancelled.id}")
     refute has_element?(view, "button[phx-click=retry_all_failed]")

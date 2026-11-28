@@ -179,6 +179,7 @@ defmodule BeatgridWeb.MaintenanceLive do
               <.action
                 :if={@gain_undo_batch}
                 event="restore_gain_backup"
+                pending_label="Restaurando…"
                 data-confirm="Desfazer o último lote de ganho em toda a biblioteca usando os backups dos arquivos originais?"
               >
                 Desfazer último ajuste de ganho
@@ -323,6 +324,7 @@ defmodule BeatgridWeb.MaintenanceLive do
   end
 
   attr :event, :string, required: true
+  attr :pending_label, :string, default: "Enfileirando…"
   attr :disabled, :boolean, default: false
   attr :tone, :atom, default: :normal
   attr :rest, :global
@@ -333,6 +335,7 @@ defmodule BeatgridWeb.MaintenanceLive do
     <button
       type="button"
       phx-click={@event}
+      phx-disable-with={@pending_label}
       disabled={@disabled}
       class={[
         "rounded-md border px-3 py-2 text-body-sm font-semibold disabled:opacity-40",
