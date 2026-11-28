@@ -338,7 +338,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       phx-disable-with={@pending_label}
       disabled={@disabled}
       class={[
-        "rounded-md border px-3 py-2 text-body-sm font-semibold disabled:opacity-40",
+        "booth-feedback rounded-md border px-3 py-2 text-body-sm font-semibold disabled:opacity-40",
         if(@tone == :caution,
           do: "border-amber/30 bg-amber/10 text-amber hover:bg-amber/15",
           else: "border-white/10 bg-input text-ink-secondary hover:text-ink"
@@ -387,7 +387,7 @@ defmodule BeatgridWeb.MaintenanceLive do
     >
       <div
         class={[
-          "h-full rounded-full motion-safe:transition-[width]",
+          "h-full rounded-full",
           if(@value == @total, do: "bg-green/15", else: "bg-primary")
         ]}
         style={"width:#{round(@value / @total * 100)}%"}
@@ -405,7 +405,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       <p>{enrich_label(@progress)}</p>
       <div aria-hidden="true" class="h-1.5 rounded-full bg-white/5">
         <div
-          class="h-full rounded-full bg-primary motion-safe:transition-[width]"
+          class="h-full rounded-full bg-primary"
           style={"width:#{enrich_pct(@progress)}%"}
         />
       </div>
