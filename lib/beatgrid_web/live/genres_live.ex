@@ -273,6 +273,7 @@ defmodule BeatgridWeb.GenresLive do
                 phx-mounted={JS.focus()}
                 aria-label="Nome do novo gênero"
                 aria-describedby={if @creating.error, do: "new-genre-error"}
+                aria-invalid={to_string(not is_nil(@creating.error))}
                 placeholder="Ex.: Forró Pé de Serra"
                 class="w-full rounded-md border border-white/10 bg-input px-3 py-2.5 text-body sm:py-2"
               />
@@ -360,10 +361,16 @@ defmodule BeatgridWeb.GenresLive do
                       rows="8"
                       phx-mounted={JS.focus()}
                       aria-label={"Descrição de #{f.display_name}"}
+                      aria-describedby={if editor.error, do: "description-error-#{f.key}"}
                       class="block w-full resize-y rounded-md border border-white/10 bg-input px-3 py-2 text-body leading-relaxed"
                       placeholder="Descreva o que define esta pasta (estilo, época, instrumentação)…"
                     >{editor.description}</textarea>
-                    <p :if={editor.error} role="alert" class="text-body-sm text-coral">
+                    <p
+                      :if={editor.error}
+                      id={"description-error-#{f.key}"}
+                      role="alert"
+                      class="text-body-sm text-coral"
+                    >
                       {editor.error}
                     </p>
                   </div>
