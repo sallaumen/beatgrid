@@ -280,7 +280,7 @@ defmodule BeatgridWeb.PlayerLive do
           id="player-marker-region"
           class="relative col-start-3 shrink-0"
           phx-click-away={@show_markers && JS.push("close_markers")}
-          phx-keydown={
+          phx-window-keydown={
             @show_markers && JS.push("close_markers") |> JS.focus(to: "#player-marker-toggle")
           }
           phx-key="Escape"
