@@ -78,6 +78,9 @@ defmodule BeatgridWeb.PlayerLive do
   def handle_event("toggle_markers", _params, socket),
     do: {:noreply, assign(socket, show_markers: !socket.assigns.show_markers)}
 
+  def handle_event("close_markers", _params, socket),
+    do: {:noreply, assign(socket, show_markers: false)}
+
   def handle_event(
         "add_marker",
         %{"track_id" => target},
@@ -272,8 +275,18 @@ defmodule BeatgridWeb.PlayerLive do
           <span class="max-w-16 truncate sm:max-w-40">{@playing_set.name}</span>
         </.link>
 
-        <div :if={@now_playing} class="relative col-start-3 shrink-0">
+        <div
+          :if={@now_playing}
+          id="player-marker-region"
+          class="relative col-start-3 shrink-0"
+          phx-click-away={@show_markers && JS.push("close_markers")}
+          phx-window-keydown={
+            @show_markers && JS.push("close_markers") |> JS.focus(to: "#player-marker-toggle")
+          }
+          phx-key="Escape"
+        >
           <button
+            id="player-marker-toggle"
             type="button"
             phx-click="toggle_markers"
             class={[
