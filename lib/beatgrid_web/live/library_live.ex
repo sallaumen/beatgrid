@@ -813,7 +813,7 @@ defmodule BeatgridWeb.LibraryLive do
         phx-click="toggle_unclassified"
         aria-pressed={to_string(@filters[:unclassified] == true)}
         class={[
-          "rounded-sm border px-[7px] py-[3px] text-[10px] font-semibold transition-colors",
+          "rounded-sm border px-[7px] py-[3px] text-[10px] font-semibold booth-feedback",
           @filters[:unclassified] && "border-primary/60 bg-primary/20 text-ink",
           !@filters[:unclassified] && "border-white/8 bg-input text-ink-faint hover:text-ink-muted"
         ]}
@@ -1047,7 +1047,7 @@ defmodule BeatgridWeb.LibraryLive do
           title="Selecionar"
         >
           <span class={[
-            "flex size-[18px] items-center justify-center rounded-[5px] border text-[11px] leading-none transition-colors",
+            "flex size-[18px] items-center justify-center rounded-[5px] border text-[11px] leading-none booth-feedback",
             row_selected?(@selected, track.id) && "border-primary bg-primary-deep text-white",
             !row_selected?(@selected, track.id) && "border-white/20 hover:border-white/40"
           ]}>
@@ -1156,7 +1156,7 @@ defmodule BeatgridWeb.LibraryLive do
           sem pasta
         </span>
         <span
-          class="text-[9px] text-ink-faint opacity-0 transition-opacity group-hover/fld:opacity-100"
+          class="text-[9px] text-ink-faint opacity-0 group-hover/fld:opacity-100"
           aria-hidden="true"
         >
           ▾
@@ -1177,7 +1177,7 @@ defmodule BeatgridWeb.LibraryLive do
           aria-label="Mover para outra pasta"
           phx-mounted={JS.focus_first()}
           phx-remove={JS.focus(to: "#library-folder-trigger-#{@track.id}")}
-          class="absolute left-0 top-7 z-40 max-h-64 w-48 overflow-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
+          class="booth-disclosure absolute left-0 top-7 z-40 max-h-64 w-48 overflow-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
         >
           <p class="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
             Mover para
@@ -1224,7 +1224,7 @@ defmodule BeatgridWeb.LibraryLive do
         aria-expanded={to_string(@open?)}
         aria-controls={@open? && "library-row-actions-#{@track.id}"}
         class={[
-          "flex size-7 items-center justify-center rounded-md text-[15px] leading-none transition-colors",
+          "flex size-7 items-center justify-center rounded-md text-[15px] leading-none booth-feedback",
           @open? && "bg-white/10 text-ink",
           !@open? && "text-ink-muted hover:bg-white/8 hover:text-ink"
         ]}
@@ -1248,7 +1248,7 @@ defmodule BeatgridWeb.LibraryLive do
           aria-label={"Ações de #{@track.tag_title || @track.filename}"}
           phx-mounted={JS.focus_first()}
           phx-remove={JS.focus(to: "#library-row-trigger-#{@track.id}")}
-          class="absolute right-0 top-8 z-40 max-h-64 w-52 overflow-y-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
+          class="booth-disclosure absolute right-0 top-8 z-40 max-h-64 w-52 overflow-y-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
         >
           <div class="lg:hidden">
             <p class="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
@@ -1314,7 +1314,7 @@ defmodule BeatgridWeb.LibraryLive do
       phx-click="sort"
       phx-value-by={@field}
       class={[
-        "group flex items-center gap-1 uppercase tracking-wider transition-colors",
+        "group flex items-center gap-1 uppercase tracking-wider booth-feedback",
         @align == "right" && "justify-end",
         @active? && "text-ink",
         !@active? && "text-ink-faint hover:text-ink-muted"
@@ -1322,7 +1322,7 @@ defmodule BeatgridWeb.LibraryLive do
     >
       <span>{@label}</span>
       <span class={[
-        "text-[8px] leading-none transition-opacity",
+        "text-[8px] leading-none",
         @active? && "text-primary opacity-100",
         !@active? && "opacity-0 group-hover:opacity-60"
       ]}>
@@ -1440,7 +1440,7 @@ defmodule BeatgridWeb.LibraryLive do
               :for={n <- 0..10}
               phx-click="rate_selected"
               phx-value-rating={n}
-              class="flex size-6 items-center justify-center rounded font-mono text-[11px] text-ink-muted transition-colors hover:bg-white/10 hover:text-ink"
+              class="flex size-6 items-center justify-center rounded font-mono text-[11px] text-ink-muted booth-feedback hover:bg-white/10 hover:text-ink"
             >
               {n}
             </button>
@@ -1468,7 +1468,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp chip_class(active?) do
     [
-      "max-w-full break-words rounded-sm border px-2 py-1.5 text-left text-[11px] font-semibold [overflow-wrap:anywhere] transition-colors",
+      "max-w-full break-words rounded-sm border px-2 py-1.5 text-left text-[11px] font-semibold [overflow-wrap:anywhere] booth-feedback",
       active? && "border-primary/60 bg-primary/20 text-ink",
       !active? && "border-white/8 bg-input text-ink-muted hover:border-white/20"
     ]

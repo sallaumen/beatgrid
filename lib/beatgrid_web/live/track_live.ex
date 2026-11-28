@@ -1214,7 +1214,7 @@ defmodule BeatgridWeb.TrackLive do
                   type="button"
                   phx-click="fetch_matches"
                   disabled={@recommending?}
-                  class="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-1.5 text-[12px] font-semibold text-white transition-opacity disabled:opacity-50"
+                  class="booth-feedback inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
                 >
                   <span
                     :if={@recommending?}
@@ -1247,12 +1247,9 @@ defmodule BeatgridWeb.TrackLive do
 
               <div
                 :if={@recs == [] and @recommending?}
-                class="mt-3 flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/8 px-3 py-3 text-body-sm text-ink-secondary"
+                role="status"
+                class="mt-3 text-body-sm text-ink-secondary"
               >
-                <span
-                  class="size-2.5 motion-safe:animate-pulse rounded-full bg-primary"
-                  aria-hidden="true"
-                ></span>
                 Gerando sugestões com a IA… isso pode levar alguns segundos.
               </div>
 
