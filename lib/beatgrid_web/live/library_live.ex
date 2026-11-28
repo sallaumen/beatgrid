@@ -1139,10 +1139,12 @@ defmodule BeatgridWeb.LibraryLive do
     <div class="relative hidden min-w-0 lg:block">
       <button
         type="button"
+        id={"library-folder-trigger-#{@track.id}"}
         phx-click="folder_menu_toggle"
         phx-value-id={@track.id}
-        aria-haspopup="true"
         aria-expanded={to_string(@open?)}
+        aria-controls={@open? && "library-folder-actions-#{@track.id}"}
+        aria-label={"Mudar pasta de #{@track.tag_title || @track.filename} (#{folder_label(@track.genre_folder)})"}
         class="group/fld inline-flex max-w-full items-center gap-1 rounded-sm text-left"
         title="Mudar a pasta"
       >
@@ -1169,7 +1171,14 @@ defmodule BeatgridWeb.LibraryLive do
           aria-hidden="true"
         >
         </div>
-        <div class="absolute left-0 top-7 z-40 max-h-64 w-48 overflow-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40">
+        <div
+          id={"library-folder-actions-#{@track.id}"}
+          role="group"
+          aria-label="Mover para outra pasta"
+          phx-mounted={JS.focus_first()}
+          phx-remove={JS.focus(to: "#library-folder-trigger-#{@track.id}")}
+          class="absolute left-0 top-7 z-40 max-h-64 w-48 overflow-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
+        >
           <p class="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
             Mover para
           </p>
@@ -1209,10 +1218,11 @@ defmodule BeatgridWeb.LibraryLive do
     <div class="relative flex justify-end">
       <button
         type="button"
+        id={"library-row-trigger-#{@track.id}"}
         phx-click="row_menu_toggle"
         phx-value-id={@track.id}
-        aria-haspopup="true"
         aria-expanded={to_string(@open?)}
+        aria-controls={@open? && "library-row-actions-#{@track.id}"}
         class={[
           "flex size-7 items-center justify-center rounded-md text-[15px] leading-none transition-colors",
           @open? && "bg-white/10 text-ink",
@@ -1232,7 +1242,14 @@ defmodule BeatgridWeb.LibraryLive do
           aria-hidden="true"
         >
         </div>
-        <div class="absolute right-0 top-8 z-40 max-h-64 w-52 overflow-y-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40">
+        <div
+          id={"library-row-actions-#{@track.id}"}
+          role="group"
+          aria-label={"Ações de #{@track.tag_title || @track.filename}"}
+          phx-mounted={JS.focus_first()}
+          phx-remove={JS.focus(to: "#library-row-trigger-#{@track.id}")}
+          class="absolute right-0 top-8 z-40 max-h-64 w-52 overflow-y-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
+        >
           <div class="lg:hidden">
             <p class="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
               Mover para
