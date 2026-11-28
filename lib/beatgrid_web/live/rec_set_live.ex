@@ -1163,7 +1163,7 @@ defmodule BeatgridWeb.RecSetLive do
                       phx-click="toggle_breather"
                       phx-value-track={e.track.id}
                       class={[
-                        "grid size-6 shrink-0 place-items-center rounded-sm",
+                        "booth-feedback grid size-6 shrink-0 place-items-center rounded-sm",
                         (Sets.breather?(e) && "bg-green/15 text-green") ||
                           "text-ink-faint hover:text-ink",
                         is_boolean(breather_override(e)) && "ring-1 ring-green/50"
@@ -1219,7 +1219,7 @@ defmodule BeatgridWeb.RecSetLive do
                       phx-value-type={t}
                       aria-pressed={to_string(e.transition["type"] == t)}
                       class={[
-                        "min-h-6 px-1.5 py-0.5 text-[9px] font-semibold uppercase",
+                        "booth-feedback min-h-6 px-1.5 py-0.5 text-[9px] font-semibold uppercase",
                         (e.transition["type"] == t && "bg-primary/30 text-primary") ||
                           "text-ink-faint hover:text-ink"
                       ]}
@@ -1511,10 +1511,10 @@ defmodule BeatgridWeb.RecSetLive do
           phx-value-panel={@id}
           aria-expanded={to_string(@open)}
           aria-controls={"set-panel-#{@id}"}
-          class="flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left hover:bg-white/5"
+          class="booth-feedback flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left hover:bg-white/5"
         >
           <span class={[
-            "hero-chevron-down size-4 shrink-0 text-ink-muted transition-transform",
+            "hero-chevron-down size-4 shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out",
             !@open && "-rotate-90"
           ]} />
           <span class="min-w-0">
@@ -2023,7 +2023,7 @@ defmodule BeatgridWeb.RecSetLive do
           phx-click="toggle_harmonic"
           aria-pressed={to_string(@filters.harmonic_only)}
           class={[
-            "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
+            "booth-feedback inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-semibold",
             @filters.harmonic_only && "bg-info/15 text-info border border-info/40",
             !@filters.harmonic_only &&
               "border border-white/8 text-ink-muted hover:text-ink"
@@ -2090,7 +2090,7 @@ defmodule BeatgridWeb.RecSetLive do
             phx-value-key={f.key}
             aria-pressed={to_string(f.key in @filters.exclude_styles)}
             class={[
-              "rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors",
+              "booth-feedback rounded-full px-2 py-0.5 text-[11px] font-semibold",
               f.key in @filters.exclude_styles && "bg-coral/15 text-coral border border-coral/40",
               f.key not in @filters.exclude_styles &&
                 "border border-white/8 text-ink-muted hover:text-ink"
@@ -2308,7 +2308,7 @@ defmodule BeatgridWeb.RecSetLive do
         aria-modal="true"
         aria-labelledby="set-criteria-title"
         phx-mounted={JS.focus(to: "#close-set-criteria")}
-        class="relative max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-white/10 bg-surface p-5"
+        class="booth-disclosure relative max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-white/10 bg-surface p-5"
       >
         <div class="mb-4 flex items-center justify-between">
           <h2 id="set-criteria-title" class="text-heading font-semibold">Critérios de montagem</h2>

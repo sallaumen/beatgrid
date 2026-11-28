@@ -623,7 +623,7 @@ defmodule BeatgridWeb.MixLive do
               disabled={not is_nil(@recorte)}
               aria-controls="recorte-editor"
               aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
-              class="inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+              class="booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
             >
               <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
             </button>
@@ -788,7 +788,7 @@ defmodule BeatgridWeb.MixLive do
                       phx-value-mode={mode}
                       aria-pressed={to_string(@recorte.mode == mode)}
                       class={[
-                        "px-2.5 py-1 text-caption",
+                        "booth-feedback px-2.5 py-1 text-caption",
                         (@recorte.mode == mode && "bg-primary/20 text-primary") ||
                           "text-ink-muted hover:text-ink"
                       ]}
