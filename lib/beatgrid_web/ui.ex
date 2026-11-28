@@ -730,6 +730,7 @@ defmodule BeatgridWeb.UI do
         <form
           :if={@editing}
           id={"edit-#{@id}"}
+          phx-mounted={JS.focus(to: "#value-#{@id}")}
           phx-submit="edit_save"
           class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
         >

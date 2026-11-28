@@ -59,6 +59,12 @@ defmodule BeatgridWeb.PlayerLiveTest do
     view |> element("button[aria-controls='player-markers']") |> render_click()
     assert has_element?(view, "#player-markers")
     assert has_element?(view, "button[aria-controls='player-markers'][aria-expanded=true]")
+    assert has_element?(view, "#player-marker-region[phx-click-away][phx-key=Escape]")
+    render_keydown(view, "close_markers", %{"key" => "Escape"})
+    refute has_element?(view, "#player-markers")
+    assert has_element?(view, "#player-marker-toggle[aria-expanded=false]")
+    render_click(view, "close_markers")
+    refute has_element?(view, "#player-markers")
   end
 
   test "renders the audio element and starts hidden", %{conn: conn} do
