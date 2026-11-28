@@ -749,6 +749,8 @@ defmodule BeatgridWeb.TrackLiveTest do
 
     assert_enqueued(worker: RecommendWorker, args: %{scope: "track", track_id: track.id})
     assert html =~ "Gerando…"
+    assert has_element?(view, "#track-matches button[phx-click=fetch_matches][disabled]")
+    assert has_element?(view, "#track-matches [role=status]", "Gerando sugestões com a IA")
   end
 
   test "a recommend-progress :done event for this track renders persisted matches", %{conn: conn} do
