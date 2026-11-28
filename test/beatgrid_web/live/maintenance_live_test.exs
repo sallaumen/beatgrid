@@ -166,7 +166,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     job |> Ecto.Changeset.change(state: "discarded") |> Beatgrid.Repo.update!()
 
     {:ok, view, _html} = live(conn, ~p"/manutencao")
-    assert has_element?(view, "#maintenance-enrichment a[href='/importados']", "Conferir links")
+    assert has_element?(view, "#maintenance-youtube a[href='/importados']", "Conferir links")
     refute has_element?(view, "#maintenance-enrichment a[href^='/jobs']")
     refute Map.has_key?(Beatgrid.Dashboard.maintenance_snapshot(), :youtube_failed)
     assert {:ok, %{youtube_pending: _} = assigns} = Beatgrid.Dashboard.refresh(:youtube_tick)

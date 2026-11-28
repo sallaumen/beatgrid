@@ -15,6 +15,17 @@ defmodule BeatgridWeb.JobsLiveTest do
     |> Beatgrid.Repo.update!()
   end
 
+  test "a backup without a separate subject shows its operation instead of a placeholder", %{
+    conn: conn
+  } do
+    job = %{} |> Beatgrid.Workers.DbBackupWorker.new() |> Oban.insert!()
+    {:ok, view, _html} = live(conn, ~p"/jobs")
+
+    assert has_element?(view, "#job-#{job.id}", "Salvar backup da biblioteca")
+    assert has_element?(view, "#job-#{job.id}", "DbBackupWorker")
+    refute has_element?(view, "#job-#{job.id}", "—")
+  end
+
   test "local imports and recordings lead back to their own workspace", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/jobs?worker=ImportWorker")
 

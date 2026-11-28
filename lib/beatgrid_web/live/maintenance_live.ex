@@ -197,6 +197,12 @@ defmodule BeatgridWeb.MaintenanceLive do
             </p>
             <.integration_gate key={:soundcharts} />
             <.enrich_progress :if={enrich_running?(@enrich)} progress={@enrich} />
+            <.link
+              navigate={~p"/importados"}
+              class="text-body-sm text-primary underline-offset-2 hover:underline"
+            >
+              Conferir links e importações
+            </.link>
             <:actions>
               <.action
                 event="enrich_youtube"
@@ -233,19 +239,9 @@ defmodule BeatgridWeb.MaintenanceLive do
             </:actions>
           </.operation>
 
-          <div class="space-y-2 py-3">
-            <p :if={@youtube_note} role="status" class="text-body-sm text-ink-muted">
-              {@youtube_note}
-            </p>
-            <div class="flex flex-wrap gap-x-4 gap-y-2 text-body-sm">
-              <.link
-                navigate={~p"/importados"}
-                class="text-primary underline-offset-2 hover:underline"
-              >
-                Conferir links e importações
-              </.link>
-            </div>
-          </div>
+          <p :if={@youtube_note} role="status" class="py-3 text-body-sm text-ink-muted">
+            {@youtube_note}
+          </p>
         </.group>
 
         <.group id="maintenance-backup" title="Backup da curadoria">
