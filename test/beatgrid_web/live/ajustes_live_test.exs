@@ -54,6 +54,20 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(view, "h2", "Curadoria")
   end
 
+  test "audio controls are adjacent and precede backup retention", %{conn: conn} do
+    {:ok, _view, html} = live(conn, ~p"/ajustes")
+
+    expected = ~w(ajuste-card-target_lufs ajuste-card-gain_tolerance_db ajuste-card-backup_keep)
+
+    cards =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^='ajuste-card-']")
+      |> LazyHTML.attribute("id")
+
+    assert Enum.filter(cards, &(&1 in expected)) == expected
+  end
+
   test "links preferences back to library maintenance", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 

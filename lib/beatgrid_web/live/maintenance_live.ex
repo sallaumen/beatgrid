@@ -152,9 +152,10 @@ defmodule BeatgridWeb.MaintenanceLive do
           </.operation>
 
           <.operation title="Ajuste de ganho" id="maintenance-gain">
-            <p class="text-body-sm text-ink-muted">
-              <span class="font-mono tabular-nums text-ink-secondary">{@gain_pending}</span>
-              faixa(s) elegível(is).
+            <p class="text-body text-ink-secondary">
+              Faixas elegíveis: <.pending_count value={@gain_pending} />
+            </p>
+            <p class="max-w-prose text-body-sm text-ink-muted">
               O ganho altera os arquivos de áudio; uma cópia dos originais é guardada antes da alteração.
             </p>
             <.link
@@ -188,9 +189,8 @@ defmodule BeatgridWeb.MaintenanceLive do
 
         <.group id="maintenance-enrichment" title="Enriquecimento de metadados">
           <.operation title="Importações do YouTube" id="maintenance-youtube">
-            <p class="text-body-sm text-ink-muted">
-              Pendentes de enriquecimento:
-              <span class="font-mono tabular-nums">{@youtube_pending}</span>
+            <p class="text-body text-ink-secondary">
+              Pendentes de enriquecimento: <.pending_count value={@youtube_pending} />
             </p>
             <p class="text-body-sm text-ink-muted">
               O enriquecimento usa a cota do Soundcharts e envia sugestões para a Revisão.
@@ -214,9 +214,10 @@ defmodule BeatgridWeb.MaintenanceLive do
           </.operation>
 
           <.operation title="Faixas raras" id="maintenance-rare">
+            <p class="text-body text-ink-secondary">
+              Soundcharts não achou <.pending_count value={@rare_pending} /> faixa(s).
+            </p>
             <p class="text-body-sm text-ink-muted">
-              Soundcharts não achou <span class="font-mono tabular-nums">{@rare_pending}</span>
-              faixa(s).
               A análise local e a IA ajudam a classificá-las.
             </p>
             <.enrich_progress :if={enrich_running?(@enrich_rare)} progress={@enrich_rare} />
@@ -352,6 +353,19 @@ defmodule BeatgridWeb.MaintenanceLive do
   end
 
   attr :value, :integer, required: true
+
+  defp pending_count(assigns) do
+    ~H"""
+    <span class={[
+      "font-mono font-semibold tabular-nums",
+      if(@value > 0, do: "text-amber", else: "text-ink-secondary")
+    ]}>
+      {@value}
+    </span>
+    """
+  end
+
+  attr :value, :integer, required: true
   attr :total, :integer, required: true
   attr :label, :string, required: true
 
@@ -375,7 +389,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       <div
         class={[
           "h-full rounded-full motion-safe:transition-[width]",
-          if(@value == @total, do: "bg-green", else: "bg-primary")
+          if(@value == @total, do: "bg-green/15", else: "bg-primary")
         ]}
         style={"width:#{round(@value / @total * 100)}%"}
       >
