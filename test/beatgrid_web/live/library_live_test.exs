@@ -16,6 +16,27 @@ defmodule BeatgridWeb.LibraryLiveTest do
     :ok
   end
 
+  test "row action disclosures expose their controls only while open", %{conn: conn} do
+    track = insert(:track, status: :present, tag_title: "Sina", genre_folder: "mpb")
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    for kind <- ["row", "folder"] do
+      trigger = "#library-#{kind}-trigger-#{track.id}"
+      popover = "library-#{kind}-actions-#{track.id}"
+
+      assert has_element?(view, trigger <> "[aria-expanded=false]")
+      refute has_element?(view, "#" <> popover)
+
+      view |> element(trigger) |> render_click()
+      assert has_element?(view, trigger <> "[aria-expanded=true][aria-controls=#{popover}]")
+      assert has_element?(view, "#" <> popover <> "[role=group][phx-mounted][phx-remove]")
+
+      render_click(view, "close_#{kind}_menu")
+      assert has_element?(view, trigger <> "[aria-expanded=false]")
+      refute has_element?(view, "#" <> popover)
+    end
+  end
+
   test "native library selectors reserve the same control height on all browsers", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
