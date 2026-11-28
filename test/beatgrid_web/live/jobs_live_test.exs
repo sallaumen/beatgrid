@@ -4,7 +4,14 @@ defmodule BeatgridWeb.JobsLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
-  alias Beatgrid.Workers.{AnalyzeWorker, DedupWorker, DownloadWorker, EnrichWorker}
+  alias Beatgrid.Workers.{
+    AnalyzeWorker,
+    DbBackupWorker,
+    DedupWorker,
+    DownloadWorker,
+    EnrichWorker
+  }
+
   alias Beatgrid.Workers.RecommendWorker
 
   defp insert_job(args, state) do
@@ -13,6 +20,17 @@ defmodule BeatgridWeb.JobsLiveTest do
     |> Oban.insert!()
     |> Ecto.Changeset.change(state: state)
     |> Beatgrid.Repo.update!()
+  end
+
+  test "a backup without a separate subject shows its operation instead of a placeholder", %{
+    conn: conn
+  } do
+    job = %{} |> DbBackupWorker.new() |> Oban.insert!()
+    {:ok, view, _html} = live(conn, ~p"/jobs")
+
+    assert has_element?(view, "#job-#{job.id}", "Salvar backup da biblioteca")
+    assert has_element?(view, "#job-#{job.id}", "DbBackupWorker")
+    refute has_element?(view, "#job-#{job.id}", "—")
   end
 
   test "local imports and recordings lead back to their own workspace", %{conn: conn} do

@@ -181,7 +181,7 @@ defmodule BeatgridWeb.JobsLive do
         <div class="mx-auto max-w-[1600px] px-3 py-3 sm:px-6">
           <h1 class="text-title font-semibold">Fila de tarefas</h1>
           <p class="text-body-sm text-ink-muted">
-            Acompanhe tarefas em segundo plano e tente novamente as que falharam.
+            Histórico local de até 100 tarefas por filtro.
           </p>
         </div>
       </header>
@@ -316,7 +316,10 @@ defmodule BeatgridWeb.JobsLive do
                   <p class="min-w-0 break-words text-body-lg font-semibold text-ink">
                     {worker_label(j.worker)}
                   </p>
-                  <p class="min-w-0 break-words text-body text-ink-secondary">
+                  <p
+                    :if={job_summary(j, @titles)}
+                    class="min-w-0 break-words text-body text-ink-secondary"
+                  >
                     {job_summary(j, @titles)}
                   </p>
                 </div>
@@ -536,7 +539,7 @@ defmodule BeatgridWeb.JobsLive do
 
   defp generic_summary(args) do
     case args |> Map.drop(["batch_id"]) |> Map.values() |> Enum.filter(&is_binary/1) do
-      [] -> "—"
+      [] -> nil
       vals -> Enum.join(vals, " · ")
     end
   end
