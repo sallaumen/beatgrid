@@ -291,7 +291,7 @@ defmodule BeatgridWeb.DedupLive do
             >
               <span
                 :if={@scanning?}
-                class="size-2 motion-safe:animate-pulse rounded-full bg-white"
+                class="size-2 rounded-full bg-white"
                 aria-hidden="true"
               />
               <span class={[!@scanning? && "hero-magnifying-glass size-4"]} aria-hidden="true" />
@@ -501,7 +501,7 @@ defmodule BeatgridWeb.DedupLive do
 
       <div class="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 xl:col-span-1 xl:block">
         <label class={[
-          "flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-body font-medium",
+          "booth-feedback flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-body font-medium",
           @chosen && "border-green/40 bg-green/10 text-green",
           !@chosen && "border-white/10 bg-input text-ink-secondary hover:text-ink",
           @member.track.status != :present && "cursor-not-allowed opacity-60"

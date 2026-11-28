@@ -1028,7 +1028,7 @@ defmodule BeatgridWeb.ImportsLive do
             aria-pressed={to_string(@gold?)}
             title={gold_toggle_title(@track, @gold_reason)}
             class={[
-              "inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold phx-click-loading:opacity-50 sm:min-h-7 disabled:opacity-50",
+              "booth-feedback inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold phx-click-loading:opacity-50 sm:min-h-7 disabled:opacity-50",
               @gold_reason == :raro_candidato && "border-amber/30 bg-amber/10 text-amber",
               @gold? && @gold_reason != :raro_candidato && "border-gold/30 bg-gold/10 text-gold",
               not @gold? && "border-white/8 bg-input text-ink-muted hover:text-gold"
@@ -1106,7 +1106,7 @@ defmodule BeatgridWeb.ImportsLive do
 
   defp chip_class(active?) do
     [
-      "rounded-sm border px-2.5 py-1.5 text-body-sm font-semibold transition-colors",
+      "booth-feedback rounded-sm border px-2.5 py-1.5 text-body-sm font-semibold",
       active? && "border-primary/60 bg-primary/20 text-ink",
       !active? && "border-white/8 bg-input text-ink-muted hover:border-white/20"
     ]
