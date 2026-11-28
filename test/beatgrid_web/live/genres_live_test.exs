@@ -159,6 +159,12 @@ defmodule BeatgridWeb.GenresLiveTest do
     view |> form("#new-genre", %{display_name: "MPB", color: "#abcdef"}) |> render_submit()
 
     assert has_element?(view, "#new-genre [role=alert]", "Já existe um gênero com esse nome.")
+
+    assert has_element?(
+             view,
+             "#new-genre-name[aria-invalid=true][aria-describedby=new-genre-error]"
+           )
+
     assert has_element?(view, "#new-genre-name[value='MPB']")
     assert has_element?(view, "#new-genre input[name=color][value='#abcdef']")
 
@@ -192,6 +198,8 @@ defmodule BeatgridWeb.GenresLiveTest do
     assert {:ok, _} = GenreFolders.delete(folder)
     view |> form("#folder-mpb", %{description: "Meu critério não salvo"}) |> render_submit()
     assert has_element?(view, "#folder-mpb [role=alert]", "Falha ao salvar")
+    assert has_element?(view, "#description-mpb[aria-describedby=description-error-mpb]")
+    assert has_element?(view, "#description-error-mpb[role=alert]")
     assert has_element?(view, "#folder-mpb textarea", "Meu critério não salvo")
   end
 

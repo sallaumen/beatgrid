@@ -907,29 +907,37 @@ defmodule BeatgridWeb.ImportsLive do
         class="divide-y divide-white/6 overflow-hidden rounded-xl border border-white/8 bg-surface"
       >
         <li :for={pl <- @playlists}>
+          <% expanded? = MapSet.member?(@expanded, pl.key) %>
+          <% playlist_id = "imported-playlist-" <> Base.url_encode64(pl.key, padding: false) %>
           <div class="flex items-center gap-3 px-3 py-2.5">
             <button
               type="button"
               phx-click="toggle_playlist"
               phx-value-key={pl.key}
-              aria-expanded={to_string(MapSet.member?(@expanded, pl.key))}
+              aria-expanded={to_string(expanded?)}
+              aria-controls={playlist_id}
               class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left"
             >
               <.icon
                 name={
-                  if MapSet.member?(@expanded, pl.key),
+                  if expanded?,
                     do: "hero-chevron-down",
                     else: "hero-chevron-right"
                 }
                 class="size-4 shrink-0 text-ink-muted"
               />
               <div class="min-w-0">
-                <div class="break-words text-body font-semibold text-ink">{pl.title}</div>
+                <div class="break-words text-body font-semibold text-ink [overflow-wrap:anywhere]">
+                  {pl.title}
+                </div>
                 <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
                   <span class="font-mono tabular-nums">{pl.count} {if pl.count == 1,
                     do: "faixa",
                     else: "faixas"}</span>
-                  <span :if={@playlist_title_counts[pl.title] > 1} class="min-w-0 break-words">
+                  <span
+                    :if={@playlist_title_counts[pl.title] > 1}
+                    class="min-w-0 break-words [overflow-wrap:anywhere]"
+                  >
                     Começa com {track_title(hd(pl.tracks))}
                   </span>
                 </div>
@@ -946,10 +954,11 @@ defmodule BeatgridWeb.ImportsLive do
             </button>
           </div>
           <ul
-            :if={MapSet.member?(@expanded, pl.key)}
+            id={playlist_id}
+            hidden={!expanded?}
             class="divide-y divide-white/6 border-t border-white/6"
           >
-            <.track_row :for={track <- pl.tracks} track={track} />
+            <.track_row :for={track <- if(expanded?, do: pl.tracks, else: [])} track={track} />
           </ul>
         </li>
       </ul>
@@ -1012,10 +1021,10 @@ defmodule BeatgridWeb.ImportsLive do
         preview={true}
       />
       <div class="min-w-0">
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <.link
             navigate={~p"/track/#{@track.id}"}
-            class="truncate text-body font-medium text-ink hover:text-primary hover:underline"
+            class="min-w-0 break-words text-body font-medium text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
           >
             {track_title(@track)}
           </.link>
@@ -1038,8 +1047,10 @@ defmodule BeatgridWeb.ImportsLive do
             {if @gold_reason == :raro_candidato, do: "Ouro?", else: "Ouro"}
           </button>
         </div>
-        <p class="truncate text-caption text-ink-muted">
-          {@track.tag_artist || "—"} · {(@track.raw_tags || %{})["youtube_title"]}
+        <p class="break-words text-caption text-ink-muted [overflow-wrap:anywhere]">
+          {@track.tag_artist || "—"}<span :if={
+            (@track.raw_tags || %{})["youtube_title"] not in [nil, ""]
+          }> · {(@track.raw_tags || %{})["youtube_title"]}</span>
         </p>
         <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-muted">
           <span>{format_views(@track.youtube_views)} views</span>

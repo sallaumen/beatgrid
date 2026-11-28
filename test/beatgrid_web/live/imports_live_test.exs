@@ -135,15 +135,18 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert html =~ "Meu Rolê"
     assert html =~ "2 faixas"
     refute html =~ "Faixa Um"
+    list_id = "imported-playlist-" <> Base.url_encode64(p, padding: false)
+    assert has_element?(view, "##{list_id}[hidden]")
 
     assert has_element?(
              view,
-             "button[phx-click=toggle_playlist][aria-expanded=false]",
+             "button[phx-click=toggle_playlist][aria-expanded=false][aria-controls='#{list_id}']",
              "Meu Rolê"
            )
 
     html = view |> element("button[phx-click=toggle_playlist]", "Meu Rolê") |> render_click()
     assert has_element?(view, "button[phx-click=toggle_playlist][aria-expanded=true]", "Meu Rolê")
+    refute has_element?(view, "##{list_id}[hidden]")
     assert html =~ "Faixa Um"
     assert html =~ "Faixa Dois"
   end
