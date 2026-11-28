@@ -893,7 +893,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         type="button"
         aria-haspopup="dialog"
         aria-controls="dj-rehearse-dialog"
-        class="min-h-9 rounded-md border border-white/10 px-3 text-body font-semibold text-ink-secondary hover:border-primary/50 hover:text-ink"
+        class="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-white/10 px-3 text-body font-semibold text-ink-secondary hover:border-primary/50 hover:text-ink @min-[44rem]:w-auto @min-[60rem]:w-full"
       >
         <.icon name="hero-musical-note" class="size-4" /> Ensaiar a próxima
       </button>
@@ -956,8 +956,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
           O trecho é curto para a troca de graves.
         </p>
         <div class="relative overflow-hidden rounded-md border border-white/10 bg-base">
-          <div class="px-2 pt-1 text-body text-amber">
-            Sai <span data-out class="text-ink"></span>
+          <div class="flex flex-wrap items-baseline gap-x-2 px-2 pt-1">
+            <span class="text-caption font-semibold uppercase tracking-wider text-amber">Sai</span>
+            <span data-out class="min-w-0 text-body font-medium text-ink [overflow-wrap:anywhere]"></span>
           </div>
           <canvas
             data-wave="out"
@@ -965,8 +966,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             role="img"
             class="block h-14 w-full"
           ></canvas>
-          <div class="border-t border-white/8 px-2 pt-1 text-body text-green">
-            Entra <span data-in class="text-ink"></span>
+          <div class="flex flex-wrap items-baseline gap-x-2 border-t border-white/8 px-2 pt-1">
+            <span class="text-caption font-semibold uppercase tracking-wider text-green">Entra</span>
+            <span data-in class="min-w-0 text-body font-medium text-ink [overflow-wrap:anywhere]"></span>
           </div>
           <canvas
             data-wave="in"
@@ -1230,7 +1232,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     <dialog
       id="dj-rehearse-dialog"
       aria-labelledby="dj-rehearse-title"
-      class="fixed inset-0 m-auto hidden max-h-[90dvh] w-[min(94vw,40rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-surface text-ink shadow-2xl open:flex backdrop:bg-black/70"
+      class="fixed inset-0 m-auto hidden max-h-[90dvh] w-[min(94vw,40rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-surface text-ink shadow-[var(--shadow-elevated)] open:flex backdrop:bg-black/70"
     >
       <header class="flex shrink-0 items-center justify-between gap-3 border-b border-white/8 px-4 py-1 sm:px-5">
         <div class="min-w-0 py-2">
@@ -3997,7 +3999,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <.version_path track={@track} class="mt-0.5" />
         </div>
         <p :if={!@track} class="text-[11px] text-ink-faint">
-          Deck vazio — carregue pela fila do set ou pela Biblioteca.
+          Vazio · carregue uma faixa da fila ou biblioteca.
         </p>
         <button
           :if={@track}
@@ -4419,7 +4421,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       <div
         :if={!@hint}
         id="dj-next-empty"
-        class="mt-2 rounded-lg border border-white/6 p-2 text-center text-body-sm text-ink-muted"
+        class="mt-2 border-t border-white/8 pt-2 text-center text-body-sm text-ink-muted"
       >
         {@empty_hint_label}
       </div>
@@ -4498,7 +4500,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       </div>
 
       <p :if={!@set} class="mt-3 text-[12px] text-ink-faint">
-        Escolha um set acima para montar a fila — os botões A/B carregam a faixa no deck.
+        Escolha um set para abrir a fila. Use A/B para carregar faixas.
       </p>
 
       <p :if={@set && @entries == []} class="mt-3 text-body text-ink-muted">
@@ -4670,7 +4672,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         </li>
       </ol>
       <p :if={length(@lib_tracks) >= 50} class="mt-1.5 text-center text-[10px] text-ink-faint">
-        mostrando as primeiras 50 — refine a busca para achar o resto
+        50 faixas · refine a busca para ver mais
       </p>
     </section>
     """
