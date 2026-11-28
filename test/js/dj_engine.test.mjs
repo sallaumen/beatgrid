@@ -93,8 +93,10 @@ function booth(t, callbacks = {}) {
 }
 
 async function scratchBooth(t, ids, channels = 1, callbacks = {}, beforeDecode) {
-  const commands = []
+  const commands = [], scratchLevels = []
   globalThis.AudioWorkletNode = class extends AudioNodeStub {
+    constructor(_ctx, name) { super(); this.name = name }
+    connect(node) { if (this.name === "scratch-processor") scratchLevels.push(node.gain) }
     port = {postMessage: message => commands.push(message), close() {}}
   }
   t.after(() => { delete globalThis.AudioWorkletNode })
@@ -107,7 +109,7 @@ async function scratchBooth(t, ids, channels = 1, callbacks = {}, beforeDecode) 
       length: samples.length, sampleRate: 8000, duration: 8, numberOfChannels: channels, getChannelData: () => samples
     })})
   }
-  return {...rig, commands}
+  return {...rig, commands, scratchLevels}
 }
 
 for (const [fromId, mode] of [["a", "auto"], ["b", "manual"]]) {
@@ -1502,6 +1504,18 @@ async function preparedDrop(t, type, fromId = "a", accepted = false, callbacks =
     await Promise.resolve()
   }
   return {...rig, from, to, fromId, toId, gate, start, refused}
+}
+
+for (const [side, type] of [["b", "spinback"], ["a", "scribble"], ["b", "scratch_cut"], ["a", "chirp"], ["b", "transform"]]) {
+  test(`${type} plays at deck level and the next jog keeps its scratch boost`, async t => {
+    const {engine, scratchLevels} = await preparedDrop(t, type, side, true)
+    const level = scratchLevels[side === "a" ? 0 : 1]
+    assert.equal(level.value, 1, "a drop already owns the crossfader")
+    engine.cancelTransition()
+    engine.jogTouch(side, true)
+    assert.equal(level.value, 1.5, "a manual scratch keeps its boost")
+    engine.jogTouch(side, false)
+  })
 }
 
 for (const [fromId, type] of [["a", "brake"], ["b", "scratch_cut"], ["a", "spinback"],
