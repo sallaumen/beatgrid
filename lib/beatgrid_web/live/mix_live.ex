@@ -1438,6 +1438,7 @@ defmodule BeatgridWeb.MixLive do
         <button
           type="submit"
           aria-label="Salvar artista e título"
+          phx-disable-with="Salvando…"
           class="shrink-0 rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
         >Salvar</button>
       </form>
