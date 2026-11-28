@@ -813,7 +813,7 @@ defmodule BeatgridWeb.MixLive do
                   type="button"
                   data-mark="start"
                   title="Onde a prévia está agora vira o início do recorte (tecla I)"
-                  class="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20"
+                  class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
                 >
                   ⟵ marcar início <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">I</kbd>
                 </button>
@@ -821,7 +821,7 @@ defmodule BeatgridWeb.MixLive do
                   type="button"
                   data-mark="end"
                   title="Onde a prévia está agora vira o fim do recorte (tecla O)"
-                  class="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20"
+                  class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
                 >
                   marcar fim <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">O</kbd> ⟶
                 </button>
