@@ -118,6 +118,30 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert html =~ "Faixa Dois"
   end
 
+  test "distingue playlists com o mesmo nome pela primeira faixa", %{conn: conn} do
+    first = "https://youtube.com/playlist?list=ROOTS"
+    second = "https://youtube.com/playlist?list=MPB"
+    playlist_track("Forró de Mané Vito", first, 1, nil)
+    playlist_track("O Xote das Meninas", first, 2, nil)
+    playlist_track("Sina", second, 1, nil)
+
+    {:ok, view, html} = live(conn, ~p"/importados")
+
+    assert has_element?(
+             view,
+             "button[phx-click=toggle_playlist][phx-value-key='#{first}']",
+             "Forró de Mané Vito"
+           )
+
+    assert has_element?(
+             view,
+             "button[phx-click=toggle_playlist][phx-value-key='#{second}']",
+             "Sina"
+           )
+
+    refute html =~ "O Xote das Meninas"
+  end
+
   test "vídeo avulso (sem playlist) aparece em Avulsas", %{conn: conn} do
     insert(:track,
       status: :present,

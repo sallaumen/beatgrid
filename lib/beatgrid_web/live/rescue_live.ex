@@ -420,17 +420,20 @@ defmodule BeatgridWeb.RescueLive do
                     class="min-w-0 break-words text-body text-ink-secondary"
                   >{q.track.tag_artist}</span>
                 </div>
-                <dl class="mt-2 grid gap-2 text-body">
-                  <div>
-                    <dt class="text-caption text-ink-muted">Destino original</dt>
-                    <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-                      {q.restore_rel || "Origem desconhecida"}
-                    </dd>
-                  </div>
-                  <div>
+                <dl class="mt-2 grid gap-2 text-body lg:grid-cols-2 lg:gap-3">
+                  <div class="min-w-0">
                     <dt class="text-caption text-ink-muted">Caminho na quarentena</dt>
                     <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
                       {q.track.rel_path}
+                    </dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="flex items-center gap-1 text-caption text-ink-muted">
+                      <.icon name="hero-arrow-right-mini" class="hidden size-3 lg:block" />
+                      Destino original
+                    </dt>
+                    <dd class="break-words font-mono text-body-sm text-ink [overflow-wrap:anywhere]">
+                      {q.restore_rel || "Origem desconhecida"}
                     </dd>
                   </div>
                 </dl>
