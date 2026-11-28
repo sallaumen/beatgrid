@@ -898,55 +898,57 @@ defmodule BeatgridWeb.ImportsLive do
         Nenhum importado do YouTube por aqui.
       </div>
 
-      <div
-        :for={pl <- @playlists}
-        class="mb-2 overflow-hidden rounded-xl border border-white/8 bg-surface"
+      <ul
+        :if={@playlists != []}
+        class="divide-y divide-white/6 overflow-hidden rounded-xl border border-white/8 bg-surface"
       >
-        <div class="flex items-center gap-3 px-3 py-2.5">
-          <button
-            type="button"
-            phx-click="toggle_playlist"
-            phx-value-key={pl.key}
-            aria-expanded={to_string(MapSet.member?(@expanded, pl.key))}
-            class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left"
-          >
-            <.icon
-              name={
-                if MapSet.member?(@expanded, pl.key),
-                  do: "hero-chevron-down",
-                  else: "hero-chevron-right"
-              }
-              class="size-4 shrink-0 text-ink-muted"
-            />
-            <div class="min-w-0">
-              <div class="break-words text-body font-semibold text-ink">{pl.title}</div>
-              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
-                <span class="font-mono tabular-nums">{pl.count} {if pl.count == 1,
-                  do: "faixa",
-                  else: "faixas"}</span>
-                <span :if={@playlist_title_counts[pl.title] > 1} class="min-w-0 break-words">
-                  Começa com {track_title(hd(pl.tracks))}
-                </span>
+        <li :for={pl <- @playlists}>
+          <div class="flex items-center gap-3 px-3 py-2.5">
+            <button
+              type="button"
+              phx-click="toggle_playlist"
+              phx-value-key={pl.key}
+              aria-expanded={to_string(MapSet.member?(@expanded, pl.key))}
+              class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left"
+            >
+              <.icon
+                name={
+                  if MapSet.member?(@expanded, pl.key),
+                    do: "hero-chevron-down",
+                    else: "hero-chevron-right"
+                }
+                class="size-4 shrink-0 text-ink-muted"
+              />
+              <div class="min-w-0">
+                <div class="break-words text-body font-semibold text-ink">{pl.title}</div>
+                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+                  <span class="font-mono tabular-nums">{pl.count} {if pl.count == 1,
+                    do: "faixa",
+                    else: "faixas"}</span>
+                  <span :if={@playlist_title_counts[pl.title] > 1} class="min-w-0 break-words">
+                    Começa com {track_title(hd(pl.tracks))}
+                  </span>
+                </div>
               </div>
-            </div>
-          </button>
-          <button
-            phx-click="create_set"
-            phx-value-key={pl.key}
-            class="shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"
-            aria-label={playlist_set_label(pl, @playlist_title_counts)}
-            title="Criar um set com estas faixas, na ordem, com transições sugeridas"
+            </button>
+            <button
+              phx-click="create_set"
+              phx-value-key={pl.key}
+              class="shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"
+              aria-label={playlist_set_label(pl, @playlist_title_counts)}
+              title="Criar um set com estas faixas, na ordem, com transições sugeridas"
+            >
+              Criar set
+            </button>
+          </div>
+          <ul
+            :if={MapSet.member?(@expanded, pl.key)}
+            class="divide-y divide-white/6 border-t border-white/6"
           >
-            Criar set
-          </button>
-        </div>
-        <ul
-          :if={MapSet.member?(@expanded, pl.key)}
-          class="divide-y divide-white/6 border-t border-white/6"
-        >
-          <.track_row :for={track <- pl.tracks} track={track} />
-        </ul>
-      </div>
+            <.track_row :for={track <- pl.tracks} track={track} />
+          </ul>
+        </li>
+      </ul>
 
       <div :if={@singles != []}>
         <h2 class="mb-1.5 mt-4 text-caption font-semibold uppercase tracking-[0.14em] text-ink-faint">

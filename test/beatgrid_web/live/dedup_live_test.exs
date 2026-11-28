@@ -58,12 +58,12 @@ defmodule BeatgridWeb.DedupLiveTest do
   end
 
   test "renders the nav item and an empty state when nothing is pending", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/dedup")
+    {:ok, view, html} = live(conn, ~p"/dedup")
 
     assert html =~ "Duplicatas"
-    assert html =~ "Nenhuma duplicata pendente"
-    # a note that different-artist versions are never grouped
-    assert html =~ "artista"
+    assert has_element?(view, "[role=status]", "Nenhuma duplicata pendente.")
+    refute html =~ "Compare os arquivos, artista e título"
+    refute html =~ "Use Procurar duplicatas"
   end
 
   test "the empty queue offers one scan control and links to quarantine recovery", %{conn: conn} do
@@ -80,6 +80,7 @@ defmodule BeatgridWeb.DedupLiveTest do
 
     assert html =~ "Duplicatas"
     assert html =~ "· 1 grupo"
+    assert html =~ "Compare os arquivos, artista e título"
     # the exact-hash match reads as "exata"
     assert html =~ "exata"
     # both members shown (artist — title)
