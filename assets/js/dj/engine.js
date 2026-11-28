@@ -34,7 +34,7 @@ import {createPassage} from "./passage.js"
 import {createProgramMeter, observeRoomPassage} from "./passage_meter.js"
 import {scheduleBlend} from "./blend_curve.js"
 import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass} from "./rehearsal.js"
-import {audioDecodeFailed, getDeckAudio, getScratchPcm, pendingAudioDecode, retainScratch} from "./waveform.js"
+import {audioDecodeFailed, getDeckAudio, getScratchPcm, getTrackPeak, pendingAudioDecode, retainScratch} from "./waveform.js"
 import {ensureScratchModule, scratchPattern} from "./scratch.js"
 
 const RAMP = Object.freeze({
@@ -70,7 +70,7 @@ const RAMP = Object.freeze({
   jogTickS: 1.8 / 236, // DJ2GO2 Touch: 236 ticks per turn at 33⅓ rpm
   jogSeekStepS: 0.036, // faster search with the paused platter's outer edge
   scratchDepthS: 0.16,
-  scratchGain: 1.5, // the scratched deck sits ~3.5 dB above its own music (Lucas mixes at max on the crossfader)
+  scratchGain: 1.5, // up to +3.5 dB for a manual scratch when the recording has headroom
   // Scratch DROP transitions — runs last WHOLE beats of the outgoing track
   // (knob-scaled), so a fire on the count drops on a count. Stroke depths are
   // seconds of record travel; the gate retard matches tickAutoScratch's (the
@@ -2073,7 +2073,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     .catch(() => {}) // no worklet → the jog falls back to the silent scrub below
 
   // Ship the current track's PCM to the deck's scratch node (once per track).
-  function scratchArm(deckId, {fromRecording = !!decks[deckId].entry, level = RAMP.scratchGain} = {}) {
+  function scratchArm(deckId, {fromRecording = !!decks[deckId].entry, level} = {}) {
     const s = scratch[deckId]
     const deck = decks[deckId]
     s.fromRecording = fromRecording
@@ -2088,10 +2088,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!pcm) return false // the waveform load fills the cache
       const copy = pcm.slice()
       s.node.port.postMessage({type: "load", pcm: copy}, [copy.buffer])
+      // Reserve 3 dB for scratch reversals and overlap with the live deck.
+      s.manualLevel = Math.min(RAMP.scratchGain, Math.SQRT1_2 / getTrackPeak(deck.trackId))
       s.loaded = deck.trackId
     }
-    // A transition has the outgoing deck to itself. Only a scratch mixed by hand needs the boost.
-    s.level.setTargetAtTime(level, ctx.currentTime, 0.004)
+    s.level.setTargetAtTime(level ?? s.manualLevel, ctx.currentTime, 0.004)
     deck.useMedia()
     return true
   }

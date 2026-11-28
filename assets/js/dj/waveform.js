@@ -65,6 +65,10 @@ export function getScratchPcm(trackId) {
   return clips.get(trackId)?.pcm || null
 }
 
+export function getTrackPeak(trackId) {
+  return clips.get(trackId)?.peak ?? 0
+}
+
 // The scratch head reads mono. Use the same phase-safe balance heard in one ear.
 function scratchSamples(audio, left, right) {
   if (audio.numberOfChannels === 1) return left.slice()
@@ -102,6 +106,7 @@ async function decode(clip, src, ctx) {
   const bps = 50
   const total = Math.ceil(audio.duration * bps)
   const peaks = new Float32Array(total)
+  clip.peak = 0
   for (let i = 0; i < total; i++) {
     let max = 0
     const start = Math.ceil(i * audio.sampleRate / bps)
@@ -113,6 +118,7 @@ async function decode(clip, src, ctx) {
       if (b > max) max = b
     }
     peaks[i] = max
+    clip.peak = Math.max(clip.peak, max)
   }
 
   return {peaks, bps, durationS: audio.duration, sampleRate: audio.sampleRate}
