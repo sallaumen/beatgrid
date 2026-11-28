@@ -1191,7 +1191,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     if (delayed && !wasPlaying) to.primeDrop(to.clampPosition(entryMs / 1000))
     receiveEntry(from, to, toMs, cue => {
-      if (delayed && (from.ended() || (run === scratchDrop && !scratchArm(from.id, {level: 1})))) return fallback(cue)
+      if (delayed && from.ended()) return fallback(cue)
+      if (run === scratchDrop) {
+        // In-phase repeats add send / (1 - feedback) to the dry stroke.
+        const echo = SCRATCH_DROPS[type].echoTail ? RAMP.dropEchoSend / (1 - from.feedback.gain.value) : 0
+        if (!scratchArm(from.id, {level: 1 / (1 + echo)})) return fallback(cue)
+      }
       if (delayed && from.loop.on) clearLoop(from)
       if (run === bassSwap || run === crossfade) syncTempo(to, from)
       if (!delayed) playCachedCue(to, cue)

@@ -1510,13 +1510,27 @@ for (const [side, type] of [["b", "spinback"], ["a", "scribble"], ["b", "scratch
   test(`${type} plays at deck level and the next jog keeps its scratch boost`, async t => {
     const {engine, scratchLevels} = await preparedDrop(t, type, side, true)
     const level = scratchLevels[side === "a" ? 0 : 1]
-    assert.equal(level.value, 1, "a drop already owns the crossfader")
+    const outgoing = engine.decks[side]
+    const repeats = outgoing.echoSend.gain.value / (1 - outgoing.feedback.gain.value)
+    assert.ok(Math.abs(level.value * (1 + repeats) - 1) < 1e-6, "reserve room for the dry stroke and its full echo return")
+    if (type === "chirp" || type === "transform") assert.ok(repeats > 0, "the gated stroke keeps its echo")
     engine.cancelTransition()
     engine.jogTouch(side, true)
     assert.equal(level.value, 1.5, "a manual scratch keeps its boost")
     engine.jogTouch(side, false)
   })
 }
+
+test("a chirp reserves room for the feedback already on the outgoing deck", async t => {
+  const {engine, gate, scratchLevels} = await preparedDrop(t, "chirp")
+  const deck = engine.decks.a
+  deck.feedback.gain.setValueAtTime(0.8, engine.ctx.currentTime)
+  gate.resolve()
+  await Promise.resolve()
+  assert.equal(deck.feedback.gain.value, 0.8)
+  assert.equal(deck.echoSend.gain.value, 0.3)
+  assert.ok(Math.abs(scratchLevels[0].value - 0.4) < 1e-6)
+})
 
 for (const [fromId, type] of [["a", "brake"], ["b", "scratch_cut"], ["a", "spinback"],
                                ["b", "chirp"], ["a", "transform"], ["b", "scribble"]]) {
