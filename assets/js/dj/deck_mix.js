@@ -33,8 +33,10 @@ export function createEq(ctx) {
   hpf.connect(lpf)
   lpf.connect(bass)
   bass.connect(toneBass)
-  toneBass.connect(toneTreble)
-  return {hpf, lpf, bass, toneBass, toneTreble}
+  const toneTrim = ctx.createGain()
+  toneBass.connect(toneTrim)
+  toneTrim.connect(toneTreble)
+  return {hpf, lpf, bass, toneBass, toneTreble, toneTrim}
 }
 
 export function setMixParam(param, value, time, smooth = true, tau = 0.01) {
@@ -50,6 +52,9 @@ export function applyFilter(eq, value, time, smooth) {
 }
 
 export function applyTone(eq, value, time, smooth) {
-  setMixParam(eq.toneBass.gain, -value * 9, time, smooth, 0.03)
-  setMixParam(eq.toneTreble.gain, value * 9, time, smooth, 0.03)
+  const tilt = value * 9
+  // Keep the louder shelf at unity without changing the contrast between bands.
+  setMixParam(eq.toneTrim.gain, 10 ** (-Math.abs(tilt) / 20), time, smooth, 0.03)
+  setMixParam(eq.toneBass.gain, -tilt, time, smooth, 0.03)
+  setMixParam(eq.toneTreble.gain, tilt, time, smooth, 0.03)
 }

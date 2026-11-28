@@ -524,6 +524,7 @@ class Deck {
       this.hpf,
       this.lpf,
       this.bass,
+      this.toneTrim,
       this.toneBass,
       this.toneTreble,
       this.dry,
@@ -764,7 +765,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       from.playbackRate === 1 && from.controls.tone === 0 && from.controls.filter === 0 &&
       Math.abs(from.hpf.frequency.value - 10) < 0.1 && Math.abs(from.lpf.frequency.value - 20_000) < 1 &&
       Math.abs(from.toneBass.gain.value) < 0.01 && Math.abs(from.toneTreble.gain.value) < 0.01 &&
-      from.gain.gain.value <= (mix?.out.level ?? 1) + 0.001
+      Math.abs(from.toneTrim.gain.value - 1) < 0.001 && from.gain.gain.value <= (mix?.out.level ?? 1) + 0.001
   }
 
   // Echo tails and a live bass effect aren't part of the saved deck controls.
@@ -1357,6 +1358,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     to.hpf.frequency.linearRampToValueAtTime(10, now + 0.2)
     to.lpf.frequency.linearRampToValueAtTime(20_000, now + 0.2)
     if (type !== "bass_swap") to.bass.gain.linearRampToValueAtTime(0, now + 0.3)
+    to.toneTrim.gain.exponentialRampToValueAtTime(1, now + 0.3)
     to.toneBass.gain.linearRampToValueAtTime(0, now + 0.3)
     to.toneTreble.gain.linearRampToValueAtTime(0, now + 0.3)
     if (type === "cut" || type === "crossfade" || type === "brake") {
@@ -1918,10 +1920,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.lpf.frequency.setValueAtTime(20_000, now)
     deck.settleParam(deck.bass.gain)
     deck.bass.gain.setValueAtTime(0, now)
-    deck.settleParam(deck.toneBass.gain)
-    deck.toneBass.gain.setValueAtTime(0, now)
-    deck.settleParam(deck.toneTreble.gain)
-    deck.toneTreble.gain.setValueAtTime(0, now)
+    applyTone(deck, 0, now, false)
     // The echo blooms the feedback — bring it back to its resting value.
     deck.settleParam(deck.feedback.gain)
     deck.feedback.gain.setValueAtTime(RAMP.echoFeedback, now)
