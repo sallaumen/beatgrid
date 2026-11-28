@@ -47,6 +47,21 @@ defmodule BeatgridWeb.UITest do
     end
   end
 
+  test "marker type controls expose one selected state per cue" do
+    html =
+      render_component(&BeatgridWeb.UI.marker_list/1,
+        markers: [%{"ms" => 0, "label" => "Entrada", "type" => "intro"}],
+        track_id: "local",
+        play_src: "/audio/local"
+      )
+
+    assert ["intro"] =
+             html
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("button[aria-pressed=true]")
+             |> LazyHTML.attribute("phx-value-type")
+  end
+
   describe "cover_src/1 art trust" do
     test "shows art only when trusted and confidence isn't low" do
       song = %{image_url: "https://img/x.jpg"}

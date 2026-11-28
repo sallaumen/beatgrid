@@ -281,7 +281,7 @@ defmodule BeatgridWeb.UI do
             aria-pressed={to_string(Marker.type(m) == t)}
             aria-label={"#{marker_type_title(t)} em #{format_ms(m["ms"])}"}
             class={[
-              "min-h-6 min-w-6 px-1 text-[9px] font-semibold uppercase leading-none",
+              "min-h-6 min-w-6 px-1 text-[9px] font-semibold uppercase leading-none focus-visible:outline-offset-[-2px]",
               (Marker.type(m) == t && "text-black") || "text-ink-faint hover:text-ink"
             ]}
             style={
