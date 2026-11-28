@@ -1121,7 +1121,10 @@ defmodule BeatgridWeb.TrackLive do
             >
               <div class="flex items-center justify-between gap-3">
                 <.section_label major>
-                  Outras versões desta música ({length(@versions)})
+                  Outras versões desta música
+                  <span :if={@versions != []} class="font-mono text-body font-normal text-ink-muted">
+                    ({length(@versions)})
+                  </span>
                 </.section_label>
               </div>
               <ul :if={@versions != []} class="mt-2 divide-y divide-white/4">
@@ -1257,7 +1260,7 @@ defmodule BeatgridWeb.TrackLive do
                 :if={@recs == [] and not @recommending?}
                 class="mt-3 text-body-sm text-ink-faint"
               >
-                Nenhuma sugestão salva para esta faixa. Clique em <span class="text-ink-secondary">Buscar parecidas</span>.
+                Nenhuma sugestão salva para esta faixa.
               </p>
             </section>
           </div>

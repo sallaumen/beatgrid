@@ -1149,7 +1149,7 @@ defmodule BeatgridWeb.LibraryLive do
         <.folder_badge :if={@track.genre_folder} folder={@track.genre_folder} />
         <span
           :if={is_nil(@track.genre_folder)}
-          class="rounded-sm border border-dashed border-white/15 px-1.5 py-[2px] text-[10px] text-ink-faint group-hover/fld:border-white/30 group-hover/fld:text-ink-muted"
+          class="text-caption text-ink-faint group-hover/fld:text-ink-secondary"
         >
           sem pasta
         </span>
@@ -1320,7 +1320,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp empty_state(assigns) do
     ~H"""
     <div class="flex flex-col items-center justify-center gap-3 px-4 py-16 text-center">
-      <span class="hero-musical-note size-8 text-ink-faint" aria-hidden="true" />
+      <span :if={!@filtered?} class="hero-musical-note size-8 text-ink-faint" aria-hidden="true" />
       <p class="text-body text-ink-muted">
         {if @filtered?,
           do: "Nenhuma faixa com esses filtros.",
