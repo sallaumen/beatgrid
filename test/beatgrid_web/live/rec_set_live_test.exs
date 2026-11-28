@@ -638,11 +638,27 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, _} = Sets.append(set, t_1, "pico")
     {:ok, _} = Sets.append(set, t_2, "respiro")
 
-    {:ok, _view, html} = live(conn, ~p"/set/#{set.id}")
+    {:ok, view, html} = live(conn, ~p"/set/#{set.id}")
 
     assert html =~ "Arco do set"
     assert html =~ "<svg"
     assert html =~ "<polyline"
+    assert has_element?(view, "[data-arc-scale=energy]", "0–100%")
+    assert has_element?(view, "[data-arc-scale=bpm]", "120–124 BPM")
+  end
+
+  test "the arc marks missing BPM as a gap instead of a measured midpoint", %{conn: conn} do
+    {:ok, set} = Sets.create("Partial BPM")
+    known = track_with("8A", 120.0, tag_title: "Known")
+    unknown = insert(:track, status: :present, tag_title: "Unknown")
+    {:ok, _} = Sets.append(set, known)
+    {:ok, _} = Sets.append(set, unknown)
+
+    {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
+
+    assert has_element?(view, "[data-arc-scale=bpm]", "120 BPM")
+    assert has_element?(view, "[data-arc-missing-bpm]", "1 sem BPM")
+    refute has_element?(view, ~s([aria-label="BPM por faixa"] circle title), "BPM —")
   end
 
   @tag :tmp_dir
