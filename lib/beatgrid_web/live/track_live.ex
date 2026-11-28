@@ -1301,7 +1301,7 @@ defmodule BeatgridWeb.TrackLive do
     ~H"""
     <div class="space-y-1">
       <dt class="text-caption font-semibold uppercase tracking-wider text-ink-faint">{@label}</dt>
-      <dd class={["flex min-h-6 items-center font-mono text-body-lg font-semibold tabular-nums", @class]}>
+      <dd class={["flex min-h-6 items-center font-mono text-body-lg font-semibold", @class]}>
         {@value}
       </dd>
     </div>
