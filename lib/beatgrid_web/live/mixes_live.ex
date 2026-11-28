@@ -147,9 +147,10 @@ defmodule BeatgridWeb.MixesLive do
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-[18px] font-semibold">
               Gravações
-              <span class="ml-1 font-mono text-body font-normal text-ink-muted">{length(
+              <span class="ml-1 font-mono text-body font-normal text-ink-muted" aria-hidden="true">{length(
                 @visible_mixes
               )}/{length(@mixes)}</span>
+              <span class="sr-only">{length(@visible_mixes)} de {length(@mixes)} gravações</span>
             </h2>
             <form
               :if={@mixes != []}
@@ -172,7 +173,8 @@ defmodule BeatgridWeb.MixesLive do
                 :if={@query != ""}
                 type="button"
                 phx-click="clear_search"
-                class="text-body-sm text-ink-secondary hover:text-ink"
+                aria-label="Limpar busca de gravações"
+                class="inline-flex min-h-8 items-center rounded-sm px-1 text-body-sm text-ink-secondary hover:text-ink"
               >Limpar</button>
             </form>
           </div>

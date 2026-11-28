@@ -158,6 +158,13 @@ defmodule BeatgridWeb.MixesLiveTest do
     view |> form("#mix-search", query: "raízes") |> render_submit()
     assert has_element?(view, "#recorded-mixes article", "Baile de domingo")
     refute has_element?(view, "#recorded-mixes article", "Outra gravação")
+    assert has_element?(view, "#recorded-mixes h2 .sr-only", "1 de 2 gravações")
+
+    assert has_element?(
+             view,
+             ~s(button[phx-click=clear_search][aria-label="Limpar busca de gravações"])
+           )
+
     view |> element("button[phx-click=clear_search]") |> render_click()
     assert has_element?(view, "#recorded-mixes article", "Outra gravação")
   end

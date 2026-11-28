@@ -475,10 +475,10 @@ defmodule BeatgridWeb.MixLive do
         <p :if={@mix.status == :analyzing} class="mt-4 text-body-sm text-ink-muted">
           Analisando o set… as faixas aparecem quando terminar.
         </p>
-        <p :if={@progress} class="mt-1 text-body-sm text-ink-muted font-mono">
+        <p :if={@progress} role="status" class="mt-1 text-body-sm text-ink-muted font-mono">
           {@progress}
         </p>
-        <p :if={@mix.status == :failed} class="mt-4 text-body-sm text-coral">
+        <p :if={@mix.status == :failed} role="alert" class="mt-4 text-body-sm text-coral">
           {if playable?(@mix),
             do: "A análise falhou. Tente analisar as faixas novamente.",
             else: "Não foi possível baixar o áudio da gravação."}
@@ -813,7 +813,7 @@ defmodule BeatgridWeb.MixLive do
                   type="button"
                   data-mark="start"
                   title="Onde a prévia está agora vira o início do recorte (tecla I)"
-                  class="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20"
+                  class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
                 >
                   ⟵ marcar início <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">I</kbd>
                 </button>
@@ -821,7 +821,7 @@ defmodule BeatgridWeb.MixLive do
                   type="button"
                   data-mark="end"
                   title="Onde a prévia está agora vira o fim do recorte (tecla O)"
-                  class="flex h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20"
+                  class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
                 >
                   marcar fim <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">O</kbd> ⟶
                 </button>
