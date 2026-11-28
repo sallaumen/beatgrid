@@ -174,7 +174,7 @@ defmodule BeatgridWeb.AjustesLive do
                         type="submit"
                         phx-disable-with="Salvando…"
                         aria-label={"Salvar #{e.label}"}
-                        class="shrink-0 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-body-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-40"
+                        class="booth-feedback shrink-0 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-body-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-40"
                       >
                         Salvar
                       </button>
@@ -186,7 +186,7 @@ defmodule BeatgridWeb.AjustesLive do
                       phx-value-key={e.key}
                       phx-disable-with="Restaurando…"
                       aria-label={"Restaurar padrão de #{e.label}"}
-                      class="rounded-md border border-white/10 bg-input px-2.5 py-2 text-body-sm text-ink-secondary hover:text-ink disabled:opacity-40"
+                      class="booth-feedback rounded-md border border-white/10 bg-input px-2.5 py-2 text-body-sm text-ink-secondary hover:text-ink disabled:opacity-40"
                     >
                       Restaurar padrão
                     </button>

@@ -208,7 +208,10 @@ defmodule BeatgridWeb.JobsLive do
                 }
                 patch={jobs_path(state, @worker)}
                 aria-current={@group == state && "true"}
-                class={["rounded-md border px-2.5 py-1.5 text-body", chip_class(@group == state)]}
+                class={[
+                  "booth-feedback rounded-md border px-2.5 py-1.5 text-body",
+                  chip_class(@group == state)
+                ]}
               >
                 {label}
               </.link>
@@ -224,7 +227,10 @@ defmodule BeatgridWeb.JobsLive do
                 :for={state <- group_phases(@group)}
                 patch={jobs_path(state, @worker)}
                 aria-current={@filter == state && "true"}
-                class={["rounded-md border px-2 py-1 text-body-sm", chip_class(@filter == state)]}
+                class={[
+                  "booth-feedback rounded-md border px-2 py-1 text-body-sm",
+                  chip_class(@filter == state)
+                ]}
               >
                 {state_label(state)}
               </.link>
@@ -385,7 +391,8 @@ defmodule BeatgridWeb.JobsLive do
 
             <div
               :if={MapSet.member?(@expanded, j.id)}
-              class="space-y-1 rounded-md bg-surface px-3 py-2"
+              id={"job-details-#{j.id}"}
+              class="booth-disclosure space-y-1 rounded-md bg-surface px-3 py-2"
             >
               <p class="break-all font-mono text-body-sm text-ink-muted">{full_url(j)}</p>
               <p
