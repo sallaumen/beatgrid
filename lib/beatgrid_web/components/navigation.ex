@@ -206,9 +206,10 @@ defmodule BeatgridWeb.Navigation do
       aria-label={@item.label}
       aria-current={@active && "page"}
       class={[
-        "flex min-h-11 items-center gap-3 md:min-h-0 rounded-lg px-2.5 py-2 transition-colors",
+        "relative flex min-h-11 items-center gap-3 md:min-h-0 rounded-lg px-2.5 py-2 transition-colors",
         "md:nav-collapsed:flex-col md:nav-collapsed:gap-0.5 md:nav-collapsed:px-0.5 md:nav-collapsed:py-1.5",
-        @active && "bg-primary/12 text-primary",
+        @active &&
+          "bg-primary/12 text-primary before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-primary",
         !@active && "text-ink-muted hover:bg-white/5 hover:text-ink"
       ]}
     >
