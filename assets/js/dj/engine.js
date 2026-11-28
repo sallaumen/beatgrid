@@ -152,7 +152,7 @@ class Deck {
     this.dry = ctx.createGain()
     this.echoSend = ctx.createGain()
     this.feedback = ctx.createGain()
-    this.channel = ctx.createGain() // post-fader channel bus (metered)
+    this.channel = ctx.createGain() // dry + delay, before PFL and the deck fader
     this.analyser = ctx.createAnalyser()
     this.analyser.fftSize = 256
     this._meterBuf = new Uint8Array(this.analyser.fftSize)
@@ -174,6 +174,37 @@ class Deck {
     this.channel.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
   }
 
+  balanceEcho(send, fresh) {
+    const now = this.ctx.currentTime, gain = this.channel.gain
+    const feedback = Math.min(this.feedback.gain.value, 0.99)
+    const delay = this.delay.delayTime.value
+    const sum = 1 + send / (1 - feedback)
+    const current = gain.value
+    this.settleParam(gain)
+    if (1 / sum <= current) {
+      const start = fresh ? now + Math.max(0, delay - 0.1) : now
+      gain.setTargetAtTime(1 / sum, start, 0.02)
+      return
+    }
+    // Old repeats survive a lower send. Give back their headroom one tap at a time.
+    let when = now + delay + 0.1 // allow the 20 ms send ramp to settle
+    gain.setValueAtTime(current, when)
+    for (let tail = (1 / current - sum) * feedback; tail > 0.001; tail *= feedback) {
+      when += delay
+      gain.linearRampToValueAtTime(1 / (sum + tail), when)
+    }
+    gain.linearRampToValueAtTime(1 / sum, when + delay)
+  }
+
+  clearEcho(seconds = 0) {
+    this.settleGain(this.channel)
+    if (this.channel.gain.value < 0.999) return this.releaseEcho()
+    const now = this.ctx.currentTime
+    this.channel.gain.setValueAtTime(1, now)
+    this.settleGain(this.echoSend)
+    this.echoSend.gain.linearRampToValueAtTime(0, now + seconds)
+  }
+
   connectDelay(seconds) {
     this.delay = this.ctx.createDelay(2)
     this.delay.delayTime.value = seconds
@@ -183,7 +214,7 @@ class Deck {
     this.delay.connect(this.channel)
   }
 
-  releaseBreatherEcho() {
+  releaseEcho() {
     const old = this.delay, now = this.ctx.currentTime
     this.settleGain(this.echoSend)
     this.echoSend.gain.setValueAtTime(0, now)
@@ -197,6 +228,11 @@ class Deck {
     release.connect(this.channel)
     release.gain.setValueAtTime(1, now)
     release.gain.linearRampToValueAtTime(0, now + RAMP.echoReleaseMs / 1000)
+    // Restore unity only after the compensated repeats have faded away.
+    const end = now + RAMP.echoReleaseMs / 1000
+    this.settleGain(this.channel)
+    this.channel.gain.setValueAtTime(this.channel.gain.value, end)
+    this.channel.gain.linearRampToValueAtTime(1, end + RAMP.echoReleaseMs / 1000)
     this.connectDelay(old.delayTime.value)
     this.settleGain(this.feedback)
     this.feedback.gain.setValueAtTime(RAMP.echoFeedback, now)
@@ -715,7 +751,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function dryForBlend(deck) {
     return !deck.stopEcho && deck.echoSend.gain.value < 0.0001 && !(ctx.currentTime < deck.echoTailUntil) &&
-      Math.abs(deck.dry.gain.value - 1) < 0.001 && Math.abs(deck.bass.gain.value) < 0.01
+      Math.abs(deck.channel.gain.value - 1) < 0.001 && Math.abs(deck.dry.gain.value - 1) < 0.001 && Math.abs(deck.bass.gain.value) < 0.01
   }
 
   function canMeasureBlend(from, to, mix) {
@@ -1314,7 +1350,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (["cut", "crossfade", "brake"].includes(type)) to.controls.level = 1
     const now = ctx.currentTime
     to.dry.gain.linearRampToValueAtTime(1, now + 0.3)
-    to.echoSend.gain.linearRampToValueAtTime(0, now + 0.3)
+    to.clearEcho(0.3)
     to.feedback.gain.linearRampToValueAtTime(RAMP.echoFeedback, now + 0.3)
     to.hpf.frequency.linearRampToValueAtTime(10, now + 0.2)
     to.lpf.frequency.linearRampToValueAtTime(20_000, now + 0.2)
@@ -1775,7 +1811,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const ringing = echoPhrase || from.echoSend.gain.value >= 0.0001 || from.echoTailUntil > ctx.currentTime
         const release = ringing && ownsOutgoing(from, token)
         if (release) {
-          from.releaseBreatherEcho()
+          from.releaseEcho()
           if (state.faderVersion === faderVersion) {
             gap.mutedSide = from.id
             const out = xfade[from.id].gain
@@ -1873,8 +1909,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.settleGain(deck.dry)
     deck.dry.gain.setValueAtTime(1, now)
     releaseEchoTail(deck, now)
-    deck.settleGain(deck.echoSend)
-    deck.echoSend.gain.setValueAtTime(0, now)
+    deck.clearEcho()
     deck.settleParam(deck.hpf.frequency)
     deck.hpf.frequency.setValueAtTime(10, now)
     deck.settleParam(deck.lpf.frequency)
@@ -2534,7 +2569,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     rescued.gain.gain.linearRampToValueAtTime(1, now + 0.25)
     rescued.dry.gain.linearRampToValueAtTime(1, now + (recording ? 0.02 : 0.25))
     rescued.bass.gain.linearRampToValueAtTime(0, now + 0.25)
-    rescued.echoSend.gain.linearRampToValueAtTime(0, now + 0.25)
+    rescued.clearEcho(0.25)
     rescued.hpf.frequency.linearRampToValueAtTime(10, now + 0.2)
     rescued.lpf.frequency.linearRampToValueAtTime(20_000, now + 0.2)
     // A brake mid-flight left the rate collapsed — restore the deck's own.
@@ -2862,7 +2897,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         if (deck.gain.gain.value < 0.05) deck.gain.gain.setValueAtTime(1, now)
         deck.dry.gain.linearRampToValueAtTime(1, now + 0.2)
         deck.bass.gain.linearRampToValueAtTime(0, now + 0.15)
-        deck.echoSend.gain.linearRampToValueAtTime(0, now + 0.2)
+        deck.clearEcho(0.2)
         deck.hpf.frequency.linearRampToValueAtTime(10, now + 0.15)
         deck.lpf.frequency.linearRampToValueAtTime(20_000, now + 0.15)
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
@@ -2980,11 +3015,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const deck = decks[deckId]
       const now = ctx.currentTime
       const send = Math.min(Math.max(value, 0), 1) * 0.9
+      const fresh = deck.echoTailUntil <= now && deck.echoSend.gain.value < 0.0001
       if (send > 0) deck.echoTailUntil = Infinity
       else releaseEchoTail(deck, now)
       if (passage.current()?.plan.blendCurve && send > 0) passage.mixChanged()
       deck.settleGain(deck.echoSend)
       deck.echoSend.gain.setTargetAtTime(send, now, 0.02)
+      deck.balanceEcho(send, fresh)
     },
 
     // "Tom": tilt EQ grave↔agudo. v<0 puxa grave e abafa agudo (quente),
