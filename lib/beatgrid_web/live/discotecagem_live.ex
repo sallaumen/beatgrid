@@ -1311,12 +1311,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
     ~H"""
     <.app_shell flash={@flash} active={:discotecagem} socket={@socket}>
       <div class="@container mx-auto max-w-[1600px] px-4 py-3">
-        <header class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/8 pb-3">
+        <header class="grid items-center gap-x-4 gap-y-2 border-b border-white/8 pb-3 @min-[44rem]:grid-cols-[auto_minmax(0,1fr)] @min-[60rem]:grid-cols-[auto_minmax(0,1fr)_auto]">
           <h1 class="text-[22px] font-semibold tracking-tight">Discotecagem</h1>
           <div
             role="group"
             aria-label="Preparação do set"
-            class="flex w-full min-w-0 items-center gap-1.5 @min-[44rem]:w-auto @min-[44rem]:min-w-48 @min-[44rem]:flex-1"
+            class="flex min-w-0 items-center gap-1.5"
           >
             <form id="dj-set-picker" phx-change="select_set" class="min-w-0 flex-1 sm:max-w-64">
               <select
@@ -1342,7 +1342,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <.icon name="hero-clipboard-document-check" class="size-4" /> Conferir
             </button>
           </div>
-          <div role="group" aria-label="Transporte" class="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Transporte"
+            class="flex flex-wrap items-center gap-1.5 @min-[44rem]:col-span-full @min-[60rem]:col-span-1 @min-[60rem]:justify-end"
+          >
             <button
               :if={@set}
               type="button"
@@ -1412,7 +1416,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               type="button"
               phx-click="close_preflight"
               aria-label="Fechar checagem"
-              class="inline-flex min-h-6 shrink-0 items-center text-ink-faint hover:text-ink"
+              class="grid size-8 shrink-0 place-items-center rounded-md text-ink-faint hover:bg-white/5 hover:text-ink"
             >
               <.icon name="hero-x-mark" class="size-4" />
             </button>
@@ -1540,7 +1544,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 type="button"
                 data-trip="auto"
                 id="trip-auto"
-                class="rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+                class="min-h-11 rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
               >
                 AUTO
               </button>
@@ -1548,7 +1552,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 type="button"
                 data-trip="off"
                 autofocus
-                class="rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+                class="min-h-11 rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
               >
                 Sair do modo viagem
               </button>
@@ -1687,27 +1691,31 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <div
                   id="dj-transitions"
                   phx-update="ignore"
-                  class="grid grid-cols-2 gap-1 px-3 pb-2 @min-[44rem]:grid-cols-4 @min-[60rem]:grid-cols-2"
+                  class="grid gap-2 px-3 pb-2 @min-[44rem]:grid-cols-2 @min-[60rem]:grid-cols-1"
                 >
-                  <.fire_chip
-                    :for={{key, label, desc, color} <- transition_buttons(:classicas)}
-                    key={key}
-                    label={label}
-                    desc={desc}
-                    color={color}
-                  />
-                  <div class="col-span-full mt-1 border-t border-white/8 pt-1 text-[8px] font-bold uppercase tracking-[0.18em] text-ink-faint">
-                    Scratch
-                  </div>
-                  <div class="col-span-full grid grid-cols-5 gap-1">
+                  <div class="grid grid-cols-2 gap-1 @min-[44rem]:grid-cols-4 @min-[60rem]:grid-cols-2">
                     <.fire_chip
-                      :for={{key, label, desc, color} <- transition_buttons(:scratch)}
+                      :for={{key, label, desc, color} <- transition_buttons(:classicas)}
                       key={key}
                       label={label}
                       desc={desc}
                       color={color}
-                      compact
                     />
+                  </div>
+                  <div class="border-t border-white/8 pt-1 @min-[44rem]:border-l @min-[44rem]:border-t-0 @min-[44rem]:pt-0 @min-[44rem]:pl-2 @min-[60rem]:border-l-0 @min-[60rem]:border-t @min-[60rem]:pt-1 @min-[60rem]:pl-0">
+                    <p class="mb-1 text-[8px] font-bold uppercase tracking-[0.18em] text-ink-faint">
+                      Scratch
+                    </p>
+                    <div class="grid grid-cols-5 gap-1">
+                      <.fire_chip
+                        :for={{key, label, desc, color} <- transition_buttons(:scratch)}
+                        key={key}
+                        label={label}
+                        desc={desc}
+                        color={color}
+                        compact
+                      />
+                    </div>
                   </div>
                 </div>
                 <div class="px-3">
