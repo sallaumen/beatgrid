@@ -76,7 +76,11 @@ defmodule BeatgridWeb.MaintenanceLive do
         </div>
       </header>
 
-      <div class="mx-auto max-w-[1100px] space-y-5 px-3 py-5 sm:px-6">
+      <div
+        id="maintenance-workspace"
+        phx-hook=".MaintenanceAnchorFocus"
+        class="mx-auto max-w-[1100px] space-y-5 px-3 py-5 sm:px-6"
+      >
         <nav
           aria-label="Seções de manutenção"
           class="flex flex-wrap items-center gap-2 text-body-sm"
@@ -280,6 +284,19 @@ defmodule BeatgridWeb.MaintenanceLive do
           </.operation>
         </.group>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".MaintenanceAnchorFocus">
+        export default {
+          mounted() {
+            // LiveView scrolls history fragments, but pushState does not move focus.
+            requestAnimationFrame(() => {
+              const target = document.getElementById(window.location.hash.slice(1))
+              if (target?.tabIndex === -1 && this.el.contains(target)) {
+                target.focus({preventScroll: true})
+              }
+            })
+          }
+        }
+      </script>
     </.app_shell>
     """
   end
