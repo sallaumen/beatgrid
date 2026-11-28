@@ -52,6 +52,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(view, "h2", "Sets e discotecagem")
     assert has_element?(view, "h2", "Áudio e backup")
     assert has_element?(view, "h2", "Curadoria")
+    assert has_element?(view, "#ajuste-target_lufs button[phx-disable-with='Salvando…']")
   end
 
   test "audio controls are adjacent and precede backup retention", %{conn: conn} do

@@ -170,7 +170,12 @@ defmodule BeatgridWeb.AjustesLive do
                         />
                         <span :if={e.unit} class="text-body-sm text-ink-muted">{e.unit}</span>
                       </div>
-                      <button class="shrink-0 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-body-sm font-semibold text-primary hover:bg-primary/15">
+                      <button
+                        type="submit"
+                        phx-disable-with="Salvando…"
+                        aria-label={"Salvar #{e.label}"}
+                        class="shrink-0 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-body-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-40"
+                      >
                         Salvar
                       </button>
                     </div>
@@ -179,7 +184,9 @@ defmodule BeatgridWeb.AjustesLive do
                       type="button"
                       phx-click="reset"
                       phx-value-key={e.key}
-                      class="rounded-md border border-white/10 bg-input px-2.5 py-2 text-body-sm text-ink-secondary hover:text-ink"
+                      phx-disable-with="Restaurando…"
+                      aria-label={"Restaurar padrão de #{e.label}"}
+                      class="rounded-md border border-white/10 bg-input px-2.5 py-2 text-body-sm text-ink-secondary hover:text-ink disabled:opacity-40"
                     >
                       Restaurar padrão
                     </button>
