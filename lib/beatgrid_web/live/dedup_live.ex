@@ -303,7 +303,7 @@ defmodule BeatgridWeb.DedupLive do
         <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6">
           <.undo_toast :if={@undo} undo={@undo} />
           <div class="mb-4 flex flex-wrap items-center justify-between gap-2 text-body">
-            <p class="text-ink-muted">
+            <p :if={@groups != []} class="text-ink-muted">
               Compare os arquivos, artista e título de cada gravação antes de escolher qual cópia manter.
             </p>
             <.link navigate={~p"/resgate" <> "#quarentena"} class="text-primary hover:underline">
@@ -328,10 +328,8 @@ defmodule BeatgridWeb.DedupLive do
               <p class="text-body-lg font-semibold text-ink">
                 {if @scanning?, do: "Busca em andamento", else: "Nenhuma duplicata pendente."}
               </p>
-              <p class="mt-1 text-body text-ink-muted">
-                {if @scanning?,
-                  do: "Os grupos aparecem ao concluir a busca.",
-                  else: "Use Procurar duplicatas para conferir a biblioteca novamente."}
+              <p :if={@scanning?} class="mt-1 text-body text-ink-muted">
+                Os grupos aparecem ao concluir a busca.
               </p>
             </div>
           </div>

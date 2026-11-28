@@ -390,30 +390,51 @@ defmodule BeatgridWeb.ReviewLive do
             class="mb-4 rounded-xl border border-white/8 bg-surface px-3 py-3"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <div :if={@eligible != []} class="flex flex-wrap items-center gap-1.5">
+              <div
+                :if={@eligible != []}
+                role="group"
+                aria-label="Marcar sugestões por confiança"
+                class="flex flex-wrap items-center gap-1.5"
+              >
+                <span class="mr-1 text-body-sm text-ink-muted">Marcar:</span>
                 <button
                   phx-click="select_high"
                   disabled={@high_count == 0}
+                  aria-label={"Marcar alta confiança (#{@high_count})"}
                   class="rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Marcar alta confiança <span class="font-mono text-ink-muted">({@high_count})</span>
+                  Alta <span class="font-mono text-ink-muted">({@high_count})</span>
                 </button>
                 <button
                   phx-click="select_medium"
                   disabled={@medium_count == 0}
+                  aria-label={"Marcar média confiança (#{@medium_count})"}
                   title="Soma à seleção atual — clique também em alta pra pegar as duas faixas de confiança"
                   class="rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Marcar média confiança
-                  <span class="font-mono text-ink-muted">({@medium_count})</span>
+                  Média <span class="font-mono text-ink-muted">({@medium_count})</span>
                 </button>
                 <button
                   phx-click="select_all"
+                  aria-label={"Marcar todas (#{length(@eligible)})"}
                   class="rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
                 >
-                  Marcar todas <span class="font-mono text-ink-muted">({length(@eligible)})</span>
+                  Todas <span class="font-mono text-ink-muted">({length(@eligible)})</span>
                 </button>
               </div>
+
+              <p id="review-selection" role="status" class="text-body text-ink-secondary">
+                <%= if @tab == :auditoria do %>
+                  Seleção nas filas de sugestões: <b class="font-mono">{MapSet.size(@selected)}</b>
+                <% else %>
+                  <b class="font-mono">{@selected_here}</b>
+                  {if @selected_here == 1, do: "selecionada", else: "selecionadas"} nesta fila
+                  <span :if={@selected_elsewhere > 0} class="text-amber">
+                    · <b class="font-mono">{@selected_elsewhere}</b>
+                    em {if @selected_elsewhere == 1, do: "outra fila", else: "outras filas"}
+                  </span>
+                <% end %>
+              </p>
 
               <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
                 <button
@@ -434,23 +455,6 @@ defmodule BeatgridWeb.ReviewLive do
                 </button>
               </div>
             </div>
-
-            <p
-              id="review-selection"
-              role="status"
-              class="mt-3 border-t border-white/6 pt-2 text-body text-ink-secondary"
-            >
-              <%= if @tab == :auditoria do %>
-                Seleção nas filas de sugestões: <b class="font-mono">{MapSet.size(@selected)}</b>
-              <% else %>
-                <b class="font-mono">{@selected_here}</b>
-                {if @selected_here == 1, do: "selecionada", else: "selecionadas"} nesta fila
-                <span :if={@selected_elsewhere > 0} class="text-amber">
-                  · <b class="font-mono">{@selected_elsewhere}</b>
-                  em {if @selected_elsewhere == 1, do: "outra fila", else: "outras filas"}
-                </span>
-              <% end %>
-            </p>
           </div>
 
           <div
