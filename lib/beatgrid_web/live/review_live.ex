@@ -465,7 +465,7 @@ defmodule BeatgridWeb.ReviewLive do
             <p class="text-body-sm text-ink-secondary">{reeval_label(@reeval)}</p>
             <div class="mt-1.5 h-1.5 w-full rounded-full bg-white/5">
               <div
-                class="h-full rounded-full bg-primary transition-[width]"
+                class="h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-150 motion-safe:ease-out"
                 style={"width:#{reeval_pct(@reeval)}%"}
               />
             </div>
@@ -605,7 +605,7 @@ defmodule BeatgridWeb.ReviewLive do
       patch={@path}
       aria-current={@active && "page"}
       class={[
-        "flex min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-2 py-2 text-body-sm font-medium transition-colors sm:flex-row sm:gap-2 sm:px-3",
+        "booth-feedback flex min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-2 py-2 text-body-sm font-medium sm:flex-row sm:gap-2 sm:px-3",
         @active && "border-primary bg-surface text-primary",
         !@active && "border-transparent text-ink-muted hover:text-ink"
       ]}

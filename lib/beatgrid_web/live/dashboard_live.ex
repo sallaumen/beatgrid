@@ -289,7 +289,7 @@ defmodule BeatgridWeb.DashboardLive do
               aria-pressed={to_string(f.key == @gaps_folder)}
               aria-label={"#{f.display_name}: #{saved_label(Map.get(@gap_counts, f.key, 0))}"}
               class={[
-                "inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-body font-semibold transition-colors",
+                "booth-feedback inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-body font-semibold",
                 f.key == @gaps_folder && "border-primary/60 bg-primary/15 text-ink",
                 f.key != @gaps_folder && "border-white/8 text-ink-muted hover:text-ink"
               ]}
@@ -335,11 +335,11 @@ defmodule BeatgridWeb.DashboardLive do
               type="button"
               phx-click="fetch_gaps"
               disabled={@recommending? or is_nil(@gaps_folder)}
-              class="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white transition-opacity disabled:opacity-50"
+              class="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:opacity-50"
             >
               <span
                 :if={@recommending?}
-                class="size-2 rounded-full bg-white/90 motion-safe:animate-pulse"
+                class="size-2 rounded-full bg-white/90"
                 aria-hidden="true"
               ></span>
               {if @recommending?, do: "Gerando…", else: "Buscar lacunas (IA)"}
