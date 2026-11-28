@@ -792,9 +792,27 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, view, _} = live(conn, ~p"/set")
     new_set(view)
     refute has_element?(view, "#track-search")
+
+    assert has_element?(
+             view,
+             "#set-find-track[aria-controls=set-panel-search][aria-expanded=false]"
+           )
+
+    assert has_element?(view, "#set-panel-search[hidden]")
+
+    open_panel(view, "search")
+
+    assert has_element?(
+             view,
+             "#set-panel-toggle-search[aria-expanded=true][aria-controls=set-panel-search]"
+           )
+
+    refute has_element?(view, "#track-search-input[phx-mounted]")
+    open_panel(view, "search")
+
     view |> element("#set-find-track") |> render_click()
-    assert has_element?(view, "#track-search-input")
-    assert has_element?(view, "#set-find-track[phx-click*='focus']")
+    assert has_element?(view, "#track-search-input[phx-mounted]")
+    assert has_element?(view, "#set-find-track[phx-click*='focus'][aria-expanded=true]")
     assert has_element?(view, "button[phx-value-panel=search][aria-expanded=true]")
   end
 

@@ -24,6 +24,7 @@ defmodule BeatgridWeb.RecSetLive do
        toast: nil,
        search_query: "",
        search_results: [],
+       focus_search?: false,
        active_section: nil,
        folders: GenreFolders.list(),
        show_criteria: false,
@@ -528,7 +529,14 @@ defmodule BeatgridWeb.RecSetLive do
 
     open = if MapSet.member?(open, key), do: MapSet.delete(open, key), else: MapSet.put(open, key)
 
-    {:noreply, assign(socket, open_panels: open)}
+    {:noreply, assign(socket, open_panels: open, focus_search?: false)}
+  end
+
+  def handle_event("open_track_search", _params, socket) do
+    {:noreply,
+     socket
+     |> update(:open_panels, &MapSet.put(&1, "search"))
+     |> assign(focus_search?: true)}
   end
 
   def handle_event("toggle_sets", _params, socket) do
@@ -1116,10 +1124,12 @@ defmodule BeatgridWeb.RecSetLive do
               <button
                 type="button"
                 id="set-find-track"
+                aria-controls="set-panel-search"
+                aria-expanded={to_string(MapSet.member?(@open_panels, "search"))}
                 phx-click={
                   if MapSet.member?(@open_panels, "search"),
                     do: JS.focus(to: "#track-search-input"),
-                    else: JS.push("toggle_panel", value: %{panel: "search"})
+                    else: JS.push("open_track_search")
                 }
                 class="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft"
               >
@@ -1372,6 +1382,7 @@ defmodule BeatgridWeb.RecSetLive do
 
               <.collapsible id="search" title="Buscar faixa" open_panels={@open_panels}>
                 <.search_box
+                  focus?={@focus_search?}
                   query={@search_query}
                   ambiguous_ids={@ambiguous_ids}
                   set_id={@set.id}
@@ -1494,10 +1505,12 @@ defmodule BeatgridWeb.RecSetLive do
         @open && "border-b border-white/6"
       ]}>
         <button
+          id={"set-panel-toggle-#{@id}"}
           type="button"
           phx-click="toggle_panel"
           phx-value-panel={@id}
           aria-expanded={to_string(@open)}
+          aria-controls={"set-panel-#{@id}"}
           class="flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left hover:bg-white/5"
         >
           <span class={[
@@ -1511,7 +1524,9 @@ defmodule BeatgridWeb.RecSetLive do
         </button>
         <div :if={@open and @action != []} class="shrink-0 pr-3">{render_slot(@action)}</div>
       </header>
-      <div :if={@open}>{render_slot(@inner_block)}</div>
+      <div id={"set-panel-#{@id}"} hidden={not @open}>
+        {if @open, do: render_slot(@inner_block)}
+      </div>
     </section>
     """
   end
@@ -2187,6 +2202,7 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   attr :query, :string, required: true
+  attr :focus?, :boolean, default: false
   attr :ambiguous_ids, :any, required: true
   attr :set_id, :string, required: true
   attr :results, :list, required: true
@@ -2203,7 +2219,7 @@ defmodule BeatgridWeb.RecSetLive do
         <input
           id="track-search-input"
           type="search"
-          phx-mounted={JS.focus()}
+          phx-mounted={if @focus?, do: JS.focus()}
           name="q"
           value={@query}
           phx-debounce="250"
