@@ -1779,14 +1779,16 @@ defmodule BeatgridWeb.RecSetLive do
     n = length(series)
     bpms = series |> Enum.map(& &1.bpm) |> Enum.filter(&is_number/1)
     {bmin, bmax} = if bpms == [], do: {0.0, 1.0}, else: {Enum.min(bpms), Enum.max(bpms)}
+    bpm_paths = arc_bpm_paths(series, n, bmin, bmax)
 
     assigns =
       assign(assigns,
         n: n,
         energy_pts: arc_energy_pts(series, n),
-        bpm_pts: arc_bpm_pts(series, n, bmin, bmax),
-        bmin: bmin,
-        bmax: bmax
+        bpm_paths: bpm_paths,
+        bpm_pts: List.flatten(bpm_paths),
+        bpm_missing: n - length(bpms),
+        bpm_scale: arc_bpm_scale(bpms, bmin, bmax)
       )
 
     ~H"""
@@ -1795,9 +1797,7 @@ defmodule BeatgridWeb.RecSetLive do
       class="mt-3 max-w-3xl rounded-xl border border-white/8 bg-surface px-4 pb-3 pt-3"
     >
       <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h3 class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-          Arco do set
-        </h3>
+        <h3 class="text-body-lg font-semibold text-ink-secondary">Arco do set</h3>
         <div class="flex items-center gap-3 text-[10px] text-ink-faint">
           <span class="flex items-center gap-1">
             <span class="inline-block size-2 rounded-full bg-primary-deep"></span>pico
@@ -1812,7 +1812,10 @@ defmodule BeatgridWeb.RecSetLive do
       </div>
       <div class="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-2">
         <div>
-          <p class="mb-0.5 text-[10px] text-ink-faint">energia</p>
+          <div class="flex items-baseline justify-between gap-2 text-caption text-ink-muted">
+            <span>Energia</span>
+            <span data-arc-scale="energy" class="font-mono tabular-nums">0–100%</span>
+          </div>
           <svg
             viewBox="0 0 320 92"
             width="100%"
@@ -1820,6 +1823,15 @@ defmodule BeatgridWeb.RecSetLive do
             role="img"
             aria-label="Arco de energia por faixa"
           >
+            <line
+              :for={y <- [12, 47, 82]}
+              x1="10"
+              x2="310"
+              y1={y}
+              y2={y}
+              class="stroke-white/10"
+              stroke-dasharray="2 3"
+            />
             <polyline
               points={arc_poly(@energy_pts)}
               fill="none"
@@ -1833,7 +1845,10 @@ defmodule BeatgridWeb.RecSetLive do
           </svg>
         </div>
         <div>
-          <p class="mb-0.5 text-[10px] text-ink-faint">bpm {round(@bmin)}–{round(@bmax)}</p>
+          <div class="flex items-baseline justify-between gap-2 text-caption text-ink-muted">
+            <span>Andamento</span>
+            <span data-arc-scale="bpm" class="font-mono tabular-nums">{@bpm_scale}</span>
+          </div>
           <svg
             viewBox="0 0 320 92"
             width="100%"
@@ -1841,8 +1856,19 @@ defmodule BeatgridWeb.RecSetLive do
             role="img"
             aria-label="BPM por faixa"
           >
+            <line
+              :for={y <- [12, 47, 82]}
+              x1="10"
+              x2="310"
+              y1={y}
+              y2={y}
+              class="stroke-white/10"
+              stroke-dasharray="2 3"
+            />
             <polyline
-              points={arc_poly(@bpm_pts)}
+              :for={path <- @bpm_paths}
+              :if={length(path) > 1}
+              points={arc_poly(path)}
               fill="none"
               class="stroke-green"
               stroke-width="1.5"
@@ -1852,7 +1878,15 @@ defmodule BeatgridWeb.RecSetLive do
               <title>{d.label}</title>
             </circle>
           </svg>
+          <p :if={@bpm_missing > 0} data-arc-missing-bpm class="text-caption text-ink-muted">
+            <span class="font-mono tabular-nums">{@bpm_missing}</span> sem BPM
+          </p>
         </div>
+      </div>
+      <div class="mt-1 flex items-center justify-between gap-2 text-caption text-ink-faint">
+        <span>Início</span>
+        <span class="font-mono tabular-nums">{@n} faixas</span>
+        <span>Fim</span>
       </div>
     </section>
     """
@@ -1871,18 +1905,28 @@ defmodule BeatgridWeb.RecSetLive do
     end)
   end
 
-  defp arc_bpm_pts(series, n, bmin, bmax) do
+  defp arc_bpm_paths(series, n, bmin, bmax) do
     series
     |> Enum.with_index()
-    |> Enum.map(fn {p, i} ->
-      %{
-        x: arc_px(i, n),
-        y: Float.round(82.0 - arc_norm(p.bpm, bmin, bmax) * 70.0, 1),
-        role: p.role,
-        label: arc_bpm_label(p.bpm)
-      }
+    |> Enum.map(fn
+      {%{bpm: bpm} = p, i} when is_number(bpm) ->
+        %{
+          x: arc_px(i, n),
+          y: Float.round(82.0 - arc_norm(bpm, bmin, bmax) * 70.0, 1),
+          role: p.role,
+          label: "#{round(bpm)} BPM"
+        }
+
+      _ ->
+        nil
     end)
+    |> Enum.chunk_by(&is_nil/1)
+    |> Enum.reject(&is_nil(hd(&1)))
   end
+
+  defp arc_bpm_scale([], _bmin, _bmax), do: "Sem BPM"
+  defp arc_bpm_scale(_bpms, bpm, bpm), do: "#{round(bpm)} BPM"
+  defp arc_bpm_scale(_bpms, bmin, bmax), do: "#{round(bmin)}–#{round(bmax)} BPM"
 
   defp arc_px(_i, n) when n <= 1, do: 160.0
   defp arc_px(i, n), do: Float.round(10.0 + i / (n - 1) * 300.0, 1)
@@ -1909,9 +1953,6 @@ defmodule BeatgridWeb.RecSetLive do
   defp arc_role("abertura"), do: "Abertura"
   defp arc_role("queda"), do: "Queda"
   defp arc_role(_), do: "Faixa"
-
-  defp arc_bpm_label(bpm) when is_number(bpm), do: "#{round(bpm)} BPM"
-  defp arc_bpm_label(_), do: "BPM —"
 
   attr :active, :string, default: nil
 
