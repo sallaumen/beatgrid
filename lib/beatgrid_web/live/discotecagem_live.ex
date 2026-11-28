@@ -893,7 +893,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         type="button"
         aria-haspopup="dialog"
         aria-controls="dj-rehearse-dialog"
-        class="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-white/10 px-3 text-body font-semibold text-ink-secondary hover:border-primary/50 hover:text-ink @min-[44rem]:w-auto @min-[60rem]:w-full"
+        class="booth-feedback flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-white/10 px-3 text-body font-semibold text-ink-secondary hover:border-primary/50 hover:text-ink @min-[44rem]:w-auto @min-[60rem]:w-full"
       >
         <.icon name="hero-musical-note" class="size-4" /> Ensaiar a próxima
       </button>
@@ -1098,7 +1098,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <p data-cue-note aria-live="polite" tabindex="-1" class="text-body text-ink-muted"></p>
         </section>
         <details class="mt-3 border-y border-white/10 py-2">
-          <summary class="cursor-pointer text-body font-semibold text-ink">Ajustar no fone</summary>
+          <summary class="booth-feedback cursor-pointer text-body font-semibold text-ink">
+            Ajustar no fone
+          </summary>
           <p class="mt-2 text-body text-ink-muted">
             Edite a cópia no fone. Ao confirmar, os dois decks usam os ajustes salvos no ponto da passagem.
           </p>
@@ -1251,7 +1253,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           type="button"
           data-close
           aria-label="Fechar ensaio"
-          class="grid size-11 shrink-0 place-items-center rounded-md text-ink-secondary hover:bg-input hover:text-ink"
+          class="booth-feedback grid size-11 shrink-0 place-items-center rounded-md text-ink-secondary hover:bg-input hover:text-ink"
         >
           <.icon name="hero-x-mark" class="size-4" />
         </button>
@@ -1623,7 +1625,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 class="group/transitions rounded-xl border border-white/8"
                 style="background:linear-gradient(180deg,#11131a,#0e0f15)"
               >
-                <summary class="flex cursor-pointer list-none flex-col gap-1 px-3 py-2">
+                <summary class="booth-feedback flex cursor-pointer list-none flex-col gap-1 px-3 py-2">
                   <div class="flex items-center justify-between gap-2">
                     <h2
                       class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary"
@@ -1747,7 +1749,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               class="group/scratch rounded-xl border border-white/8"
               style="background:linear-gradient(180deg,#11131a,#0e0f15)"
             >
-              <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5">
+              <summary class="booth-feedback flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5">
                 <h2 class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary">
                   Scratch
                 </h2>
@@ -1903,10 +1905,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         summary::-webkit-details-marker {
           display: none;
         }
-        details > summary {
-          transition: background 0.15s;
-        }
-        details > summary:hover {
+        #dj-console details > summary:hover {
           background: rgba(255, 255, 255, 0.03);
         }
         #dj-pfl-a[aria-pressed="true"],
