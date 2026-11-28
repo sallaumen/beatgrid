@@ -590,6 +590,9 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   defp online_imports(assigns) do
+    assigns =
+      assign(assigns, :playlist_title_counts, Enum.frequencies_by(assigns.playlists, & &1.title))
+
     ~H"""
     <div>
       <div class="mb-6 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -917,14 +920,21 @@ defmodule BeatgridWeb.ImportsLive do
             />
             <div class="min-w-0">
               <div class="break-words text-body font-semibold text-ink">{pl.title}</div>
-              <div class="font-mono text-caption text-ink-muted tabular-nums">{pl.count} faixas</div>
+              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+                <span class="font-mono tabular-nums">{pl.count} {if pl.count == 1,
+                  do: "faixa",
+                  else: "faixas"}</span>
+                <span :if={@playlist_title_counts[pl.title] > 1} class="min-w-0 break-words">
+                  Começa com {track_title(hd(pl.tracks))}
+                </span>
+              </div>
             </div>
           </button>
           <button
             phx-click="create_set"
             phx-value-key={pl.key}
             class="shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"
-            aria-label={"Criar set com #{pl.title}"}
+            aria-label={playlist_set_label(pl, @playlist_title_counts)}
             title="Criar um set com estas faixas, na ordem, com transições sugeridas"
           >
             Criar set
@@ -1048,6 +1058,14 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   defp track_title(track), do: track.tag_title || track.filename
+
+  defp playlist_set_label(playlist, title_counts) do
+    label = "Criar set com #{playlist.title}"
+
+    if title_counts[playlist.title] > 1,
+      do: "#{label}, começando com #{track_title(hd(playlist.tracks))}",
+      else: label
+  end
 
   defp chip_class(active?) do
     [
