@@ -866,9 +866,9 @@ defmodule BeatgridWeb.RecSetLive do
   defp candidate_header(false, nil), do: "Próxima faixa ideal · Automático"
   defp candidate_header(false, label), do: "Próxima faixa ideal · #{label}"
 
-  defp tier_symbol(:combina), do: "✅"
-  defp tier_symbol(:cuidado), do: "⚠️"
-  defp tier_symbol(:evitar), do: "❌"
+  defp affinity(:combina), do: {"hero-check", "text-green", "Combina"}
+  defp affinity(:cuidado), do: {"hero-exclamation-triangle", "text-amber", "Com cuidado"}
+  defp affinity(:evitar), do: {"hero-x-mark", "text-coral", "Evitar"}
 
   @impl true
   def render(assigns) do
@@ -1344,9 +1344,9 @@ defmodule BeatgridWeb.RecSetLive do
                 <:action>
                   <button
                     phx-click="reset_console"
-                    class="rounded-md border border-white/8 px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-ink"
+                    class="inline-flex items-center gap-1 rounded-md border border-white/8 px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-ink"
                   >
-                    ↺ Resetar
+                    <span class="hero-arrow-path size-3.5" aria-hidden="true" /> Resetar
                   </button>
                 </:action>
                 <div class="px-4 pt-3"><.criteria_button /></div>
@@ -1360,22 +1360,12 @@ defmodule BeatgridWeb.RecSetLive do
 
               <.collapsible id="candidates" title="Próximas faixas" open_panels={@open_panels}>
                 <.candidate_list
-                  :if={@entries != []}
                   candidates={@candidates}
                   ambiguous_ids={@ambiguous_ids}
                   set_id={@set.id}
                   weights={@weights}
-                  empty?={false}
+                  empty?={@entries == []}
                   section={role_label(@active_section)}
-                  playing_id={@playing_track_id}
-                />
-                <.candidate_list
-                  :if={@entries == []}
-                  candidates={@candidates}
-                  ambiguous_ids={@ambiguous_ids}
-                  set_id={@set.id}
-                  weights={@weights}
-                  empty?={true}
                   playing_id={@playing_track_id}
                 />
               </.collapsible>
@@ -1547,18 +1537,12 @@ defmodule BeatgridWeb.RecSetLive do
 
     ~H"""
     <form id="plan-set-form" phx-submit="plan_set" class="space-y-3 p-4">
-      <div>
-        <h3 class="text-body-sm font-semibold text-ink">Planejamento automático</h3>
-        <p class="mt-1 text-caption text-ink-muted">
-          Um preset é o ponto de partida — ele preenche os controles e você ajusta o que quiser.
-        </p>
-      </div>
-
       <label class="block space-y-1">
         <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Preset</span>
         <select name="preset" phx-change="preset_changed" class={plan_input()}>
           <option :for={p <- @presets} value={p.key} selected={p.key == @preset}>{p.name}</option>
         </select>
+        <span class="block text-caption text-ink-muted">Escolha um preset e ajuste os controles.</span>
       </label>
 
       <div class="grid grid-cols-2 gap-2 @min-[22rem]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)]">
@@ -1687,7 +1671,7 @@ defmodule BeatgridWeb.RecSetLive do
           title="Garante pelo menos 1 música ouro a cada N faixas — tempera o set sem exigir ouro em tudo"
         >
           <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-            Ouro garantido ✨
+            Ouro garantido
           </span>
           <select name="gold_every" class={plan_input()}>
             <option value="" selected>—</option>
@@ -1991,7 +1975,7 @@ defmodule BeatgridWeb.RecSetLive do
         </button>
       </div>
       <p class="text-caption text-ink-faint">
-        adiciona N faixas; a seção define a intensidade-alvo (e o preview abaixo)
+        Adiciona a quantidade escolhida de faixas com a intensidade da seção.
       </p>
     </form>
     """
@@ -2030,7 +2014,13 @@ defmodule BeatgridWeb.RecSetLive do
               "border border-white/8 text-ink-muted hover:text-ink"
           ]}
         >
-          <span aria-hidden="true">{if @filters.harmonic_only, do: "🔒", else: "🔓"}</span> Travar tom
+          <span
+            class={[
+              "size-3.5",
+              if(@filters.harmonic_only, do: "hero-lock-closed", else: "hero-lock-open")
+            ]}
+            aria-hidden="true"
+          /> Travar tom
         </button>
 
         <form
@@ -2355,15 +2345,32 @@ defmodule BeatgridWeb.RecSetLive do
                   class="p-1 text-center"
                   title={"#{r.display_name} × #{c.display_name}"}
                 >
-                  {tier_symbol(StyleAffinity.tier(r.key, c.key))}
+                  <.affinity_mark tier={StyleAffinity.tier(r.key, c.key)} />
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p class="mt-2 text-caption text-ink-faint">✅ combina · ⚠️ com cuidado · ❌ evitar</p>
+        <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+          <.affinity_mark :for={tier <- [:combina, :cuidado, :evitar]} tier={tier} legend?={true} />
+        </div>
       </.focus_wrap>
     </div>
+    """
+  end
+
+  attr :tier, :atom, required: true
+  attr :legend?, :boolean, default: false
+
+  defp affinity_mark(assigns) do
+    {icon, tone, label} = affinity(assigns.tier)
+    assigns = assign(assigns, icon: icon, tone: tone, label: label)
+
+    ~H"""
+    <span class="inline-flex items-center gap-1 text-caption text-ink-secondary">
+      <span class={[@icon, @tone, "size-3.5 shrink-0"]} aria-hidden="true" />
+      <span class={!@legend? && "sr-only"}>{@label}</span>
+    </span>
     """
   end
 
