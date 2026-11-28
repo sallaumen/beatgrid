@@ -2834,6 +2834,24 @@ test("reloading after a loud manual echo retires its repeats before restoring de
   assert.equal(deck.echoSend.gain.value, 0)
 })
 
+test("Punch compensates its drive after compression independently of the master", t => {
+  const compressor = new AudioNodeStub(), edges = []
+  t.mock.method(Context.prototype, "createDynamicsCompressor", () => compressor)
+  t.mock.method(AudioNodeStub.prototype, "connect", function(to) { edges.push([this, to]) })
+  const {engine} = booth(t)
+  const drive = edges.find(([, to]) => to === compressor)[0].gain
+  const output = edges.find(([from]) => from === compressor)[1].gain
+  for (const value of [.5, 1, .25, 0]) {
+    engine.setMasterLevel(.7)
+    engine.setPunch(value)
+    assert.equal(drive.value, 1 + 1.2 * value)
+    assert.equal(compressor.threshold.value, -24 * value)
+    assert.ok(Math.abs(drive.value * output.value - 1) < 1e-6)
+    engine.setMasterLevel(.4)
+    assert.ok(Math.abs(drive.value * output.value - 1) < 1e-6)
+  }
+})
+
 test("a manual echo after arming keeps the heard blend saved until the tail clears", t => {
   const rig = booth(t)
   const {engine} = rig

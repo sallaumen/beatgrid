@@ -572,6 +572,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // threshold para baixo e o drive para cima.
   const punch = ctx.createGain()
   const punchComp = ctx.createDynamicsCompressor()
+  const punchOutput = ctx.createGain()
   punchComp.threshold.value = 0
   punchComp.knee.value = 12
   punchComp.ratio.value = 8
@@ -583,7 +584,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   xfade.a.connect(punch)
   xfade.b.connect(punch)
   punch.connect(punchComp)
-  punchComp.connect(master)
+  punchComp.connect(punchOutput)
+  punchOutput.connect(master)
 
   const g = xfadeGains(xfade.pos)
   xfade.a.gain.value = g.a
@@ -3072,8 +3074,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const v = Math.min(Math.max(value, 0), 1)
       if (v > 0 && passage.current()?.plan.blendCurve) passage.mixChanged()
       punchComp.threshold.setTargetAtTime(-24 * v, now, 0.05)
-      punch.gain.cancelScheduledValues(now)
-      punch.gain.setTargetAtTime(1 + v * 1.2, now, 0.05)
+      // Reciprocal dB ramps drive the compressor without boosting the master mid-sweep.
+      const drive = 1 + v * 1.2
+      for (const [gain, target] of [[punch.gain, drive], [punchOutput.gain, 1 / drive]]) {
+        const current = gain.value
+        gain.cancelScheduledValues(now)
+        gain.setValueAtTime(current, now)
+        gain.exponentialRampToValueAtTime(target, now + 0.1)
+      }
     },
 
     setCrossfader,
@@ -3246,6 +3254,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         xfade.b,
         punch,
         punchComp,
+        punchOutput,
         master,
         masterAnalyser,
         pfl,
