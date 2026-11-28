@@ -52,9 +52,11 @@ defmodule BeatgridWeb.AjustesLive do
         Map.merge(entry, %{current: entry.effective.(), override?: Registry.override?(entry.key)})
       end
 
+    entries_by_key = Map.new(entries, &{&1.key, &1})
+
     groups =
       Enum.map(@sections, fn {title, keys} ->
-        {title, Enum.filter(entries, &(&1.key in keys))}
+        {title, Enum.flat_map(keys, &List.wrap(entries_by_key[&1]))}
       end)
 
     grouped_keys = Enum.flat_map(@sections, &elem(&1, 1))
