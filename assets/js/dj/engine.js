@@ -1191,7 +1191,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     if (delayed && !wasPlaying) to.primeDrop(to.clampPosition(entryMs / 1000))
     receiveEntry(from, to, toMs, cue => {
-      if (delayed && (from.ended() || (run === scratchDrop && !scratchArm(from.id)))) return fallback(cue)
+      if (delayed && (from.ended() || (run === scratchDrop && !scratchArm(from.id, {level: 1})))) return fallback(cue)
       if (delayed && from.loop.on) clearLoop(from)
       if (run === bassSwap || run === crossfade) syncTempo(to, from)
       if (!delayed) playCachedCue(to, cue)
@@ -2022,11 +2022,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           numberOfOutputs: 1,
           outputChannelCount: [2],
         })
-        // A little louder than the deck's own music: Lucas keeps channel
-        // volume maxed and mixes on the crossfader, so a unity scratch sat at
-        // exactly the track's level and got buried.
         const g = ctx.createGain()
-        g.gain.value = RAMP.scratchGain
+        scratch[id].level = g.gain
         node.connect(g)
         g.connect(decks[id].hpf) // parallel with the media source; silent when idle
         scratch[id].node = node
@@ -2035,7 +2032,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     .catch(() => {}) // no worklet → the jog falls back to the silent scrub below
 
   // Ship the current track's PCM to the deck's scratch node (once per track).
-  function scratchArm(deckId, fromRecording = !!decks[deckId].entry) {
+  function scratchArm(deckId, {fromRecording = !!decks[deckId].entry, level = RAMP.scratchGain} = {}) {
     const s = scratch[deckId]
     const deck = decks[deckId]
     s.fromRecording = fromRecording
@@ -2052,6 +2049,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       s.node.port.postMessage({type: "load", pcm: copy}, [copy.buffer])
       s.loaded = deck.trackId
     }
+    // A transition has the outgoing deck to itself. Only a scratch mixed by hand needs the boost.
+    s.level.setTargetAtTime(level, ctx.currentTime, 0.004)
     deck.useMedia()
     return true
   }
@@ -2213,7 +2212,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         deck.pause()
         j.resumeToken = deck.playToken
       }
-      if (scratchArm(deckId, fromRecording)) {
+      if (scratchArm(deckId, {fromRecording})) {
         s.active = true
         s.token = deck.loadToken
         scratchScrub(deckId, deck.platterTime() * sr, inputTime)
@@ -3193,6 +3192,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           node.port.close()
           node.disconnect()
           scratch[d].node = null
+          scratch[d].level = null
         }
       }
       decks.a.pause()
