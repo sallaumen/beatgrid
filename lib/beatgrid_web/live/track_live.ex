@@ -579,28 +579,34 @@ defmodule BeatgridWeb.TrackLive do
                 >
                   <.vinyl size={12} /> Tocando agora
                 </span>
-              </div>
-
-              <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <.stat label="BPM" value={bpm(@track)} class="text-primary" />
-                <div class="flex items-center gap-1.5">
-                  <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-                    Tom
-                  </span>
-                  <.camelot_seal value={camelot(@track)} />
-                </div>
-                <.stat
-                  :if={@track.loudness_lufs}
-                  label="Ganho recomendado"
-                  value={format_gain(Loudness.gain_db(@track.loudness_lufs, @track.true_peak_dbtp))}
-                />
                 <.confidence_chip level={@track.sc_match_confidence} />
               </div>
             </div>
 
+            <dl
+              id="track-mix-data"
+              aria-label="Dados para mixagem"
+              class="col-span-2 flex min-w-0 flex-wrap items-end gap-x-5 gap-y-2 md:col-span-1 md:col-start-2 md:row-start-2"
+            >
+              <.stat label="BPM" value={bpm(@track)} class="text-primary" />
+              <div class="space-y-1">
+                <dt class="text-caption font-semibold uppercase tracking-wider text-ink-faint">
+                  Tom
+                </dt>
+                <dd class="flex min-h-6 items-center">
+                  <.camelot_seal value={camelot(@track)} />
+                </dd>
+              </div>
+              <.stat
+                :if={@track.loudness_lufs}
+                label="Ganho recomendado"
+                value={format_gain(Loudness.gain_db(@track.loudness_lufs, @track.true_peak_dbtp))}
+              />
+            </dl>
+
             <div
               :if={not needs_recovery?(@track)}
-              class="col-span-2 flex flex-wrap items-center gap-3 md:col-span-1 md:flex-col md:items-end md:justify-self-end"
+              class="col-span-2 flex flex-wrap items-center gap-3 md:col-span-1 md:col-start-3 md:row-span-2 md:row-start-1 md:flex-col md:items-end md:justify-self-end"
             >
               <button
                 id="play-track"
@@ -1293,9 +1299,11 @@ defmodule BeatgridWeb.TrackLive do
 
   defp stat(assigns) do
     ~H"""
-    <div class="flex items-center gap-1.5">
-      <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">{@label}</span>
-      <span class={["font-mono text-body-lg", @class]}>{@value}</span>
+    <div class="space-y-1">
+      <dt class="text-caption font-semibold uppercase tracking-wider text-ink-faint">{@label}</dt>
+      <dd class={["flex min-h-6 items-center font-mono text-body-lg font-semibold tabular-nums", @class]}>
+        {@value}
+      </dd>
     </div>
     """
   end

@@ -24,6 +24,10 @@ defmodule BeatgridWeb.TrackLiveTest do
     {:ok, view, html} = live(conn, ~p"/track/#{track.id}")
     assert html =~ "Sina"
     assert html =~ "Metadados"
+    assert has_element?(view, "dl#track-mix-data dt", "BPM")
+    assert has_element?(view, "dl#track-mix-data dd", "120")
+    assert has_element?(view, "dl#track-mix-data dt", "Tom")
+    assert has_element?(view, "dl#track-mix-data dd", "8A")
 
     assert has_element?(
              view,
