@@ -37,6 +37,20 @@ defmodule BeatgridWeb.LibraryLiveTest do
     end
   end
 
+  test "sort header names its active direction and next action", %{conn: conn} do
+    insert(:track, status: :present, tag_title: "Sina")
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    title_sort = "#library-rows button[phx-click=sort][phx-value-by=artist]"
+    assert has_element?(view, title_sort <> ~s([aria-label="Faixa, ordem crescente. Inverter."]))
+    view |> element(title_sort) |> render_click()
+
+    assert has_element?(
+             view,
+             title_sort <> ~s([aria-label="Faixa, ordem decrescente. Inverter."])
+           )
+  end
+
   test "native library selectors reserve the same control height on all browsers", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 

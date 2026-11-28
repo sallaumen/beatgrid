@@ -1076,7 +1076,12 @@ defmodule BeatgridWeb.TrackLive do
                   class="flex justify-between gap-4 text-body-sm"
                 >
                   <dt class="text-ink-faint">{k}</dt>
-                  <dd class="min-w-0 break-words text-right text-ink-secondary">{v}</dd>
+                  <dd class={[
+                    "min-w-0 break-words text-right text-ink-secondary [overflow-wrap:anywhere]",
+                    k in ["Duração", "Bitrate", "ISRC", "Ano", "Compasso"] && "font-mono tabular-nums"
+                  ]}>
+                    {v}
+                  </dd>
                 </div>
                 <div
                   :if={is_binary((@track.raw_tags || %{})["youtube_url"])}
@@ -1145,7 +1150,8 @@ defmodule BeatgridWeb.TrackLive do
                   <div class="min-w-0 flex-1">
                     <.link
                       navigate={~p"/track/#{v.id}?#{@origin.params}"}
-                      class="block truncate text-body-sm font-medium text-ink hover:text-primary hover:underline"
+                      class="line-clamp-2 break-words text-body-sm font-medium text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"
+                      title={title(v)}
                     >
                       {title(v)}
                     </.link>
@@ -1187,7 +1193,12 @@ defmodule BeatgridWeb.TrackLive do
                 >
                   <.cover src={cover_src(s.track)} artist={s.track.tag_artist} size={34} />
                   <div class="min-w-0 flex-1">
-                    <p class="truncate text-body font-medium">{title(s.track)}</p>
+                    <p
+                      class="line-clamp-2 break-words text-body font-medium [overflow-wrap:anywhere]"
+                      title={title(s.track)}
+                    >
+                      {title(s.track)}
+                    </p>
                     <p class="truncate text-caption text-ink-muted">{s.track.tag_artist || "—"}</p>
                   </div>
                   <.camelot_seal value={s.camelot} />
@@ -1338,7 +1349,10 @@ defmodule BeatgridWeb.TrackLive do
           phx-mounted={JS.focus()}
           phx-keydown="cancel_edit"
           phx-key="Escape"
-          class="min-w-0 flex-1 rounded-md border border-primary/50 bg-input px-2 py-1 text-body-sm"
+          class={[
+            "min-w-0 flex-1 rounded-md border border-primary/50 bg-input px-2 py-1 text-body-sm",
+            @field in [:year, :bpm, :key] && "font-mono tabular-nums"
+          ]}
         />
         <button
           type="submit"
@@ -1357,6 +1371,7 @@ defmodule BeatgridWeb.TrackLive do
       <span :if={@editing != @field} class="flex min-w-0 items-center gap-1.5">
         <span class={[
           "min-w-0 break-words text-body-sm [overflow-wrap:anywhere]",
+          @field in [:year, :bpm, :key] && "font-mono tabular-nums",
           @display in [nil, ""] && "text-ink-faint"
         ]}>
           {(@display in [nil, ""] && "—") || @display}
