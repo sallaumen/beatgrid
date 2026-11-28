@@ -2791,6 +2791,49 @@ test("confirmation schedules the saved blend at the same gain heard on headphone
   assert.equal(middle.length, 2)
 })
 
+for (const id of ["a", "b"]) {
+  test(`manual echo on deck ${id} leaves room for its repeats without moving the fader`, t => {
+    const {engine} = booth(t)
+    const deck = engine.decks[id]
+    engine.setDeckLevel(id, .7)
+    engine.setEchoSend(id, 1)
+    assert.equal(deck.echoSend.gain.value, .9)
+    assert.ok(Math.abs(deck.channel.gain.value * (1 + .9 / (1 - .6)) - 1) < 1e-6)
+    assert.equal(deck.gain.gain.value, .7)
+    const delay = deck.delay
+    const recover = t.mock.method(deck.channel.gain, "linearRampToValueAtTime")
+    engine.setEchoSend(id, 0)
+    assert.ok(recover.mock.calls[0].arguments[1] > engine.ctx.currentTime + delay.delayTime.value)
+    assert.equal(deck.delay, delay, "closing the send lets the buffered repeats ring")
+    assert.equal(deck.channel.gain.value, 1)
+    assert.equal(deck.gain.gain.value, .7)
+  })
+}
+
+test("opening a fresh send leaves the dry attack audible before its first repeat", t => {
+  const {engine} = booth(t)
+  const deck = engine.decks.a, now = engine.ctx.currentTime
+  const moves = t.mock.method(deck.channel.gain, "setTargetAtTime")
+  engine.setEchoSend("a", 1)
+  const start = moves.mock.calls[0].arguments[1]
+  assert.ok(start > now && start < now + deck.delay.delayTime.value)
+  engine.setEchoSend("a", .8)
+  engine.setEchoSend("a", 1)
+  assert.equal(moves.mock.calls.at(-1).arguments[1], now, "repeats in flight need immediate headroom")
+})
+
+test("reloading after a loud manual echo retires its repeats before restoring deck level", t => {
+  const {engine} = booth(t)
+  const deck = engine.decks.a
+  engine.setEchoSend("a", 1)
+  const ringing = deck.delay
+  engine.stopAll()
+  assert.equal(engine.loadDeck("a", {id: "next", src: "next"}), true)
+  assert.notEqual(deck.delay, ringing)
+  assert.equal(deck.channel.gain.value, 1)
+  assert.equal(deck.echoSend.gain.value, 0)
+})
+
 test("a manual echo after arming keeps the heard blend saved until the tail clears", t => {
   const rig = booth(t)
   const {engine} = rig
