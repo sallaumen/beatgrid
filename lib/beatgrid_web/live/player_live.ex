@@ -290,7 +290,7 @@ defmodule BeatgridWeb.PlayerLive do
             type="button"
             phx-click="toggle_markers"
             class={[
-              "flex items-center gap-1 rounded-full px-2.5 py-1 text-caption font-semibold",
+              "booth-feedback flex items-center gap-1 rounded-full px-2.5 py-1 text-caption font-semibold",
               @show_markers && "bg-amber/25 text-amber",
               !@show_markers && "bg-amber/10 text-amber hover:bg-amber/20"
             ]}
@@ -305,7 +305,7 @@ defmodule BeatgridWeb.PlayerLive do
           <div
             :if={@show_markers}
             id="player-markers"
-            class="absolute right-0 bottom-full z-50 mb-2 max-h-[60dvh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-white/10 bg-rail p-3 shadow-xl"
+            class="booth-disclosure absolute right-0 bottom-full z-50 mb-2 max-h-[60dvh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-white/10 bg-rail p-3 shadow-[var(--shadow-elevated)]"
           >
             <div class="mb-2 flex items-center justify-between">
               <span class="text-caption font-semibold text-ink-secondary">Marcadores</span>
