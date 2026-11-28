@@ -278,8 +278,10 @@ defmodule BeatgridWeb.UI do
             phx-click="set_marker_type"
             phx-value-ms={m["ms"]}
             phx-value-type={t}
+            aria-pressed={to_string(Marker.type(m) == t)}
+            aria-label={"#{marker_type_title(t)} em #{format_ms(m["ms"])}"}
             class={[
-              "min-h-6 min-w-6 px-1 text-[9px] font-semibold uppercase leading-none",
+              "min-h-6 min-w-6 px-1 text-[9px] font-semibold uppercase leading-none marker-type-button",
               (Marker.type(m) == t && "text-black") || "text-ink-faint hover:text-ink"
             ]}
             style={
@@ -300,7 +302,7 @@ defmodule BeatgridWeb.UI do
             value={m["label"]}
             placeholder="nomear (Enter salva)…"
             aria-label={"Nome do marcador em #{format_ms(m["ms"])}"}
-            class="w-full rounded bg-transparent px-1 py-0.5 text-[12px] text-ink placeholder:text-ink-faint focus:bg-white/5 focus:outline-none"
+            class="w-full rounded bg-transparent px-1 py-0.5 text-[12px] text-ink placeholder:text-ink-faint focus:bg-white/5"
           />
         </form>
         <span
@@ -366,7 +368,7 @@ defmodule BeatgridWeb.UI do
   def folder_badge(assigns) do
     ~H"""
     <span
-      class="bg-folder-badge inline-flex items-center rounded-sm px-2 py-[2px] text-[10px] font-semibold"
+      class="bg-folder-badge inline-flex max-w-full items-center rounded-sm px-2 py-[2px] text-[10px] font-semibold [overflow-wrap:anywhere]"
       style={"--c:#{folder_color(@folder)}"}
     >
       {folder_label(@folder)}

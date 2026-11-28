@@ -354,7 +354,7 @@ defmodule BeatgridWeb.PlayerLive do
               max="100"
               value="0"
               aria-label="Posição na faixa"
-              class="h-1 w-full"
+              class="h-1 w-full box-content py-2.5"
               style="accent-color:var(--color-primary)"
             />
           </div>
@@ -367,7 +367,7 @@ defmodule BeatgridWeb.PlayerLive do
             max="100"
             value="100"
             aria-label="Volume"
-            class="h-1 w-12 shrink-0 sm:w-20"
+            class="h-1 w-12 shrink-0 box-content py-2.5 sm:w-20"
             style="accent-color:var(--color-primary)"
           />
           <button

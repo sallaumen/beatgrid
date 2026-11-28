@@ -130,6 +130,8 @@ html, body { color-scheme: dark; background: var(--bg-base); color: var(--text-p
    carry their own focus treatment (`focus:border-primary/50` and friends) win
    on specificity and keep it. */
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Segmented cue buttons sit inside a clipping border; keep their ring visible. */
+.marker-type-button:focus-visible { outline-offset: -2px; }
 
 #workspace-content {
   --workspace-player-reserve: 5rem;
