@@ -1156,7 +1156,7 @@ defmodule BeatgridWeb.LibraryLive do
           sem pasta
         </span>
         <span
-          class="text-[9px] text-ink-faint opacity-0 group-hover/fld:opacity-100"
+          class="text-[9px] text-ink-faint opacity-0 group-hover/fld:opacity-100 group-focus-visible/fld:opacity-100 group-aria-expanded/fld:opacity-100"
           aria-hidden="true"
         >
           ▾
@@ -1195,7 +1195,7 @@ defmodule BeatgridWeb.LibraryLive do
               class="size-2 shrink-0 rounded-full"
               style={"background:#{folder_color(folder.key)}"}
             />
-            {folder.display_name}
+            <span class="min-w-0 break-words [overflow-wrap:anywhere]">{folder.display_name}</span>
           </button>
         </div>
       <% end %>
@@ -1267,7 +1267,7 @@ defmodule BeatgridWeb.LibraryLive do
                 class="size-2 shrink-0 rounded-full"
                 style={"background:#{folder_color(folder.key)}"}
               />
-              {folder.display_name}
+              <span class="min-w-0 break-words [overflow-wrap:anywhere]">{folder.display_name}</span>
             </button>
             <div class="my-1 border-t border-white/8"></div>
           </div>
@@ -1305,6 +1305,7 @@ defmodule BeatgridWeb.LibraryLive do
     assigns =
       assign(assigns,
         active?: active?,
+        direction: if(dir == :asc, do: "crescente", else: "decrescente"),
         arrow: if(active?, do: if(dir == :asc, do: "▲", else: "▼"), else: "↕")
       )
 
@@ -1313,6 +1314,9 @@ defmodule BeatgridWeb.LibraryLive do
       type="button"
       phx-click="sort"
       phx-value-by={@field}
+      aria-label={
+        if @active?, do: "#{@label}, ordem #{@direction}. Inverter.", else: "Ordenar por #{@label}"
+      }
       class={[
         "group flex items-center gap-1 uppercase tracking-wider booth-feedback",
         @align == "right" && "justify-end",
@@ -1321,11 +1325,14 @@ defmodule BeatgridWeb.LibraryLive do
       ]}
     >
       <span>{@label}</span>
-      <span class={[
-        "text-[8px] leading-none",
-        @active? && "text-primary opacity-100",
-        !@active? && "opacity-0 group-hover:opacity-60"
-      ]}>
+      <span
+        aria-hidden="true"
+        class={[
+          "text-[8px] leading-none",
+          @active? && "text-primary opacity-100",
+          !@active? && "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-100"
+        ]}
+      >
         {@arrow}
       </span>
     </button>
