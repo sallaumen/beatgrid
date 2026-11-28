@@ -276,6 +276,32 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
+  test "booth controls name their deck and keep actions outside disclosure summaries", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    for deck <- ["a", "b"],
+        {control, label} <- [{"cue", "Cue"}, {"sync", "Sync"}, {"vinil", "Modo vinil"}] do
+      assert has_element?(
+               view,
+               ~s(#dj-#{control}-#{deck}[aria-label="#{label} do deck #{String.upcase(deck)}"])
+             )
+    end
+
+    assert has_element?(view, "#dj-details-trans #dj-tlen")
+    assert has_element?(view, "#dj-details-trans #dj-tlen-num")
+    refute has_element?(view, "#dj-details-trans summary input")
+    assert has_element?(view, "#dj-rehearse-dialog header #dj-rehearse-status[role=status]")
+
+    for action <- ~w(data-listen data-listen-both data-arm) do
+      assert has_element?(
+               view,
+               "#dj-rehearse-dialog button[#{action}][aria-describedby=dj-rehearse-status]"
+             )
+    end
+  end
+
   test "the two waveform lanes expose independent media status before a load", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
 

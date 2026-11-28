@@ -1012,6 +1012,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <button
             type="button"
             data-listen
+            aria-describedby="dj-rehearse-status"
             disabled
             class="min-h-9 rounded-md border border-primary/40 bg-primary/15 px-3 text-body font-semibold text-ink hover:border-primary disabled:opacity-40"
           >Ouvir no fone</button>
@@ -1045,6 +1046,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <button
             type="button"
             data-listen-both
+            aria-describedby="dj-rehearse-status"
             aria-controls="dj-heard-differences"
             disabled
             class="min-h-9 rounded-md border border-white/10 px-3 text-body font-semibold text-ink-secondary hover:border-primary/50 hover:text-ink disabled:opacity-40"
@@ -1209,6 +1211,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             id="dj-rehearsal-arm"
             type="button"
             data-arm
+            aria-describedby="dj-rehearse-status"
             disabled
             class="min-h-9 rounded-md border border-primary/40 px-3 text-body font-semibold text-ink hover:border-primary disabled:opacity-40"
           >Armar esta passagem</button>
@@ -1617,7 +1620,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <details
                 id="dj-details-trans"
                 open
-                class="rounded-xl border border-white/8"
+                class="group/transitions rounded-xl border border-white/8"
                 style="background:linear-gradient(180deg,#11131a,#0e0f15)"
               >
                 <summary class="flex cursor-pointer list-none flex-col gap-1 px-3 py-2">
@@ -1628,50 +1631,56 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     >
                       Transições
                     </h2>
-                    <span
-                      id="dj-tdir-wrap"
-                      phx-update="ignore"
-                      class="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px]"
-                      title="Deck no ar (lado do crossfader) ▸ deck de destino"
-                    >
-                      <span id="dj-tdir" class="text-ink-faint">—</span>
-                    </span>
-                  </div>
-                  <div class="flex items-center justify-between gap-2">
-                    <span
-                      id="dj-tlen-wrap"
-                      phx-update="ignore"
-                      class="flex items-center gap-1 opacity-60 transition-opacity hover:opacity-100"
-                      title="Comprimento das transições (segundos, aceita quebrado)"
-                    >
-                      <input
-                        id="dj-tlen"
-                        type="range"
-                        min="1.5"
-                        max="20"
-                        step="0.1"
-                        value="8"
-                        aria-label="Comprimento das transições"
-                        class="h-1 w-14 cursor-pointer"
-                        style="accent-color:#8b7bf0"
+                    <div class="flex shrink-0 items-center gap-2">
+                      <span
+                        id="dj-tdir-wrap"
+                        phx-update="ignore"
+                        class="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px]"
+                        title="Deck no ar (lado do crossfader) ▸ deck de destino"
+                      >
+                        <span id="dj-tdir" class="text-ink-faint">—</span>
+                      </span>
+                      <span
+                        class="hero-chevron-down size-3.5 text-ink-muted group-open/transitions:rotate-180"
+                        aria-hidden="true"
                       />
-                      <input
-                        id="dj-tlen-num"
-                        type="number"
-                        min="1.5"
-                        max="20"
-                        step="0.1"
-                        value="8"
-                        aria-label="Comprimento em segundos"
-                        class="w-8 border-0 bg-transparent p-0 text-right font-mono text-[10px] text-ink-secondary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                      />
-                      <span class="text-[9px] text-ink-faint">s</span>
-                    </span>
-                    <span class="whitespace-nowrap text-[9px] text-ink-faint">
-                      {if @auto?, do: "AUTO fura a fila", else: "clique dispara"}
-                    </span>
+                    </div>
                   </div>
                 </summary>
+                <div class="flex flex-wrap items-center justify-between gap-2 px-3 pb-2">
+                  <span
+                    id="dj-tlen-wrap"
+                    phx-update="ignore"
+                    class="flex min-w-0 items-center gap-1"
+                    title="Comprimento das transições (segundos, aceita quebrado)"
+                  >
+                    <input
+                      id="dj-tlen"
+                      type="range"
+                      min="1.5"
+                      max="20"
+                      step="0.1"
+                      value="8"
+                      aria-label="Comprimento das transições"
+                      class="h-6 w-14 cursor-pointer"
+                      style="accent-color:#8b7bf0"
+                    />
+                    <input
+                      id="dj-tlen-num"
+                      type="number"
+                      min="1.5"
+                      max="20"
+                      step="0.1"
+                      value="8"
+                      aria-label="Comprimento em segundos"
+                      class="w-8 border-0 bg-transparent p-0 text-right font-mono text-[10px] text-ink-secondary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                    <span class="text-[9px] text-ink-faint">s</span>
+                  </span>
+                  <span class="whitespace-nowrap text-[9px] text-ink-faint">
+                    {if @auto?, do: "AUTO fura a fila", else: "clique dispara"}
+                  </span>
+                </div>
                 <.rehearsal_panel />
                 <div
                   id="dj-transitions"
@@ -1735,20 +1744,26 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <div class="mt-3 grid items-start gap-3 @min-[44rem]:grid-cols-2">
             <details
               id="dj-details-scratch"
-              class="rounded-xl border border-white/8"
+              class="group/scratch rounded-xl border border-white/8"
               style="background:linear-gradient(180deg,#11131a,#0e0f15)"
             >
               <summary class="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5">
                 <h2 class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary">
                   Scratch
                 </h2>
-                <span
-                  id="dj-scratch-target"
-                  phx-update="ignore"
-                  class="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-ink-faint"
-                  title="Disco que vai ser arranhado (o que não está no ar)"
-                >
-                  —
+                <span class="flex shrink-0 items-center gap-2">
+                  <span
+                    id="dj-scratch-target"
+                    phx-update="ignore"
+                    class="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-ink-faint"
+                    title="Disco que vai ser arranhado (o que não está no ar)"
+                  >
+                    —
+                  </span>
+                  <span
+                    class="hero-chevron-down size-3.5 text-ink-muted group-open/scratch:rotate-180"
+                    aria-hidden="true"
+                  />
                 </span>
               </summary>
               <div id="dj-scratch" phx-update="ignore" class="flex flex-col gap-2 px-3 pb-3">
@@ -1950,9 +1965,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
           -webkit-appearance: none;
           appearance: none;
         }
-        .dj-knob-dial:focus-within {
+        .dj-knob-dial:has(.dj-knob-native:focus-visible) {
           border-radius: 9999px;
-          outline: 2px solid rgba(255, 255, 255, 0.25);
+          outline: 2px solid var(--focus-ring);
           outline-offset: 2px;
         }
       </style>
@@ -4103,6 +4118,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button
                 id={"dj-cue-#{@d}"}
                 type="button"
+                aria-label={"Cue do deck #{String.upcase(@d)}"}
                 title="Com a faixa pausada, marque o cue. Segure para ouvir e solte para voltar. Aperte Play enquanto segura para continuar tocando."
                 class="h-8 w-12 rounded-lg border border-white/10 bg-input text-[9px] font-bold uppercase tracking-wider text-ink-muted transition-colors hover:border-amber/50 hover:text-amber"
               >
@@ -4122,6 +4138,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button
                 id={"dj-sync-#{@d}"}
                 type="button"
+                aria-label={"Sync do deck #{String.upcase(@d)}"}
                 aria-describedby={"dj-pitch-wait-#{@d}"}
                 title="Igualar o BPM ao outro deck (até ±8%). Use a borda do jog para encaixar as batidas."
                 class="h-8 w-12 rounded-lg border border-white/10 bg-input text-[9px] font-bold uppercase tracking-wider text-ink-muted transition-colors hover:border-green/50 hover:text-green"
@@ -4190,6 +4207,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button
                 id={"dj-vinil-#{@d}"}
                 type="button"
+                aria-label={"Modo vinil do deck #{String.upcase(@d)}"}
                 data-on="false"
                 title="Modo vinil: o pitch passa a mudar a afinação (tom) junto com o tempo"
                 class="h-8 rounded-md border border-white/10 bg-input px-1.5 text-[8px] font-bold uppercase tracking-wider text-ink-faint transition-colors hover:text-ink"
@@ -4212,7 +4230,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
               </button>
             </div>
 
-            <fieldset id={"dj-loops-#{@d}"} disabled class="flex w-full items-center gap-1">
+            <fieldset
+              id={"dj-loops-#{@d}"}
+              aria-label={"Loops do deck #{String.upcase(@d)}"}
+              disabled
+              class="flex w-full items-center gap-1"
+            >
               <span class="w-7 text-[8px] font-bold uppercase tracking-wider text-ink-faint">
                 Loop
               </span>
