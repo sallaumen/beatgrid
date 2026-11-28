@@ -2393,6 +2393,7 @@ test("live edits withdraw the confirmation without losing either saved deck mix"
   assert.equal(b.playbackRate, 0.9)
   assert.equal(b.preservesPitch, false)
   assert.equal(engine.decks.a.toneBass.gain.value, -3.6)
+  assert.equal(engine.decks.a.toneTrim.gain.value, 10 ** (-3.6 / 20))
   assert.equal(engine.decks.b.gain.gain.value, 0.25)
   assert.deepEqual(engine.deckMix("b"), into)
   engine.setTone("b", -1)
@@ -2833,6 +2834,26 @@ test("reloading after a loud manual echo retires its repeats before restoring de
   assert.equal(deck.channel.gain.value, 1)
   assert.equal(deck.echoSend.gain.value, 0)
 })
+
+for (const id of ["a", "b"]) {
+  test(`tilting the tone on deck ${id} preserves headroom and its fader level`, t => {
+    const {engine} = booth(t)
+    const deck = engine.decks[id]
+    engine.setDeckLevel(id, .7)
+    for (const value of [-1, .5, 1, -.5, 0]) {
+      engine.setTone(id, value)
+      const tilt = value * 9
+      assert.equal(deck.toneBass.gain.value, -tilt)
+      assert.equal(deck.toneTreble.gain.value, tilt)
+      assert.equal(deck.toneTrim.gain.value, 10 ** (-Math.abs(tilt) / 20))
+      assert.equal(deck.gain.gain.value, .7)
+    }
+    engine.setTone(id, -1)
+    engine.stopAll()
+    assert.equal(engine.loadDeck(id, {id: "next", src: "next"}), true)
+    assert.equal(deck.toneTrim.gain.value, 1)
+  })
+}
 
 test("Punch compensates its drive after compression independently of the master", t => {
   const compressor = new AudioNodeStub(), edges = []
