@@ -281,8 +281,15 @@ defmodule BeatgridWeb.JobsLiveTest do
 
     {:ok, view, html} = live(conn, ~p"/jobs")
 
-    # Collapsed: long tail token must NOT be visible
+    # Collapsed: the control retains a real, hidden target but the full error is not rendered.
     refute html =~ "ERRO_FIM_TOKEN"
+    assert html =~ "…"
+    assert has_element?(view, "#job-details-#{job.id}[hidden]")
+
+    assert has_element?(
+             view,
+             "button[aria-controls='job-details-#{job.id}'][aria-expanded='false']"
+           )
 
     expanded_html =
       view
@@ -292,6 +299,11 @@ defmodule BeatgridWeb.JobsLiveTest do
     # Expanded: full error must now be visible
     assert expanded_html =~ "ERRO_FIM_TOKEN"
     assert has_element?(view, "button[phx-click='toggle_details'][aria-expanded='true']")
+    refute has_element?(view, "#job-details-#{job.id}[hidden]")
+
+    view |> element("button[aria-controls='job-details-#{job.id}']") |> render_click()
+    assert has_element?(view, "#job-details-#{job.id}[hidden]")
+    refute render(view) =~ "ERRO_FIM_TOKEN"
   end
 
   test "scheduled jobs show a future time and the phase beside their subject", %{conn: conn} do

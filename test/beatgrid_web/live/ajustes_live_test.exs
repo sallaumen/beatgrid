@@ -23,6 +23,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
       {:ok, prefs, _} = live(conn, link)
       assert has_element?(prefs, "#ajuste-card-#{key} a[href='/manutencao##{section}']")
       refute has_element?(prefs, "#ajustes-maintenance")
+      assert has_element?(prefs, "#ajuste-value-#{key}[phx-mounted]")
 
       prefs |> form("#ajuste-#{key}") |> render_submit(%{"value" => value})
       assert has_element?(prefs, "#ajuste-card-#{key} [role=status]", "Valor salvo.")
@@ -108,6 +109,13 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert html =~ "inválido"
     assert has_element?(view, "#ajuste-card-instrumental_min [role=alert]", "inválido")
     assert has_element?(view, "#ajuste-instrumental_min input[aria-invalid=true]")
+
+    assert has_element?(
+             view,
+             "#ajuste-value-instrumental_min[aria-describedby~='ajuste-feedback-instrumental_min']"
+           )
+
+    assert has_element?(view, "#ajuste-feedback-instrumental_min[role=alert]")
     assert TrackQuery.instrumental_min() == 0.1
   end
 
