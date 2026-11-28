@@ -915,7 +915,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             type="button"
             data-confirm
             disabled
-            class="min-h-9 rounded-md bg-primary px-3 text-body font-semibold text-deep"
+            class="min-h-9 rounded-md bg-primary-deep px-3 text-body font-semibold text-white disabled:opacity-40"
           >Confirmar para a pista</button>
           <button
             type="button"
@@ -1218,7 +1218,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             class="min-h-11 text-body font-semibold text-primary-soft hover:underline"
           ></button>
         </div>
-        <p id="dj-rehearse-status" role="status" class="mt-2 text-body text-ink-muted"></p>
       </.rehearsal_dialog>
     </div>
     """
@@ -1234,7 +1233,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
       class="fixed inset-0 m-auto hidden max-h-[90dvh] w-[min(94vw,40rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-surface text-ink shadow-2xl open:flex backdrop:bg-black/70"
     >
       <header class="flex shrink-0 items-center justify-between gap-3 border-b border-white/8 px-4 py-1 sm:px-5">
-        <h2 id="dj-rehearse-title" class="text-title font-semibold">Ensaiar a próxima</h2>
+        <div class="min-w-0 py-2">
+          <h2 id="dj-rehearse-title" class="text-heading font-semibold">Ensaiar a próxima</h2>
+          <p
+            id="dj-rehearse-status"
+            role="status"
+            class="mt-1 text-body text-ink-secondary empty:hidden"
+          >
+          </p>
+        </div>
         <button
           type="button"
           data-close
@@ -3893,6 +3900,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   attr :track, :map, required: true
 
   attr :set_id, :string, default: nil
+  attr :emphasis, :boolean, default: false
 
   defp booth_track_link(assigns) do
     ~H"""
@@ -3901,7 +3909,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
       target="_blank"
       rel="noopener"
       aria-label={"Abrir ficha de #{@track.tag_title || @track.filename} — #{@track.rel_path} em outra aba"}
-      class="block min-w-0 break-words text-body font-medium leading-tight text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
+      class={[
+        "block min-w-0 break-words leading-tight text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]",
+        if(@emphasis, do: "text-body-lg font-semibold", else: "text-body font-medium")
+      ]}
     >
       {@track.tag_title || @track.filename}
       <.icon name="hero-arrow-top-right-on-square" class="inline-block size-3 text-ink-muted" />
@@ -3951,7 +3962,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       <div class="flex items-start justify-between gap-2">
         <h2
           id={"dj-deck-label-#{@d}"}
-          class="shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.16em]"
+          class="shrink-0 rounded-md px-2 py-0.5 text-body-sm font-bold uppercase tracking-wider"
           style={"background:#{@accent}22;color:#{@accent}"}
         >
           Deck {String.upcase(@d)}
@@ -3979,7 +3990,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       <div class="mt-2 flex min-h-9 items-start gap-2 @min-[48rem]:mt-0">
         <.cover :if={@track} src={cover_src(@track)} artist={@track.tag_artist} size={32} />
         <div :if={@track} class="min-w-0 flex-1">
-          <.booth_track_link track={@track} set_id={@set_id} />
+          <.booth_track_link track={@track} set_id={@set_id} emphasis />
           <p class="break-words text-body-sm text-ink-muted [overflow-wrap:anywhere]">
             {@track.tag_artist || "—"}
           </p>
@@ -4252,17 +4263,27 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp mixer(assigns) do
     ~H"""
     <section
+      aria-labelledby="dj-mixer-label"
       class="flex min-w-0 flex-col rounded-2xl border border-white/8 p-3 @min-[48rem]:row-span-3"
       style="background:linear-gradient(180deg,#11131a,#0e0f15)"
     >
-      <div id="dj-mixer" phx-update="ignore" class="flex flex-1 flex-col items-center gap-2.5">
+      <div id="dj-mixer" phx-update="ignore" class="flex flex-1 flex-col items-center gap-2">
+        <h2
+          id="dj-mixer-label"
+          class="text-body-sm font-bold uppercase tracking-wider text-ink-secondary"
+        >
+          Mixer
+        </h2>
         <div class="flex flex-col items-center">
           <div class="flex items-end justify-center gap-3">
             <div
-              :for={{id, lab} <- [{"dj-meter-a", "A"}, {"dj-meter-m", "MST"}, {"dj-meter-b", "B"}]}
+              :for={{id, lab} <- [{"dj-meter-a", "A"}, {"dj-meter-m", "Master"}, {"dj-meter-b", "B"}]}
               class="flex flex-col items-center gap-0.5"
             >
-              <div class="flex h-14 w-2.5 items-end overflow-hidden rounded-sm bg-base">
+              <div class={[
+                "flex h-14 items-end overflow-hidden rounded-sm bg-base",
+                if(lab == "Master", do: "w-3", else: "w-2.5")
+              ]}>
                 <div
                   id={id}
                   class="w-full"
@@ -4282,6 +4303,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           </p>
         </div>
 
+        <p class="text-caption font-medium text-ink-muted">Volume dos decks</p>
         <div class="flex justify-center gap-6">
           <div
             :for={{d, accent} <- [{"a", "#8b7bf0"}, {"b", "#2d9cff"}]}
@@ -4362,7 +4384,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <span class="text-[9px] font-bold uppercase tracking-[0.16em] text-amber">
             Próxima · {if @hint_deck, do: "Deck #{String.upcase(@hint_deck)}", else: "Aguardando deck"}
           </span>
-          <span id="dj-countdown-wrap" phx-update="ignore" class="font-mono text-[10px] text-amber">
+          <span
+            id="dj-countdown-wrap"
+            phx-update="ignore"
+            class="font-mono text-body-lg font-semibold tabular-nums text-amber"
+          >
             <span id="dj-countdown">—</span>
           </span>
         </div>
@@ -4376,7 +4402,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             @hint.transition && @hint.transition["type"]
           )}
         </p>
-        <p class="mt-0.5 break-words text-body font-medium text-ink">
+        <p class="mt-0.5 break-words text-body-lg font-semibold text-ink [overflow-wrap:anywhere]">
           {@hint.track.tag_title || @hint.track.filename}
         </p>
         <p class="break-words text-body-sm text-ink-muted [overflow-wrap:anywhere]">
