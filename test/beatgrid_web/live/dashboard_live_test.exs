@@ -204,15 +204,34 @@ defmodule BeatgridWeb.DashboardLiveTest do
   end
 
   test "tempo overview surfaces the busiest range and keeps exact counts on demand", %{conn: conn} do
-    for bpm <- [91.0, 106.0, 108.0], do: insert(:track, bpm_detected: bpm)
+    for bpm <- [94.99, 105.0, 109.99], do: insert(:track, bpm_detected: bpm)
 
     {:ok, view, _html} = live(conn, ~p"/painel")
 
-    assert has_element?(view, "#dashboard-tempo figcaption", "105–110 BPM")
+    assert has_element?(view, "#dashboard-tempo figcaption", "De 105 a menos de 110 BPM")
     assert has_element?(view, "#dashboard-tempo figcaption", "2 faixas")
     assert has_element?(view, "#dashboard-tempo details summary", "Ver contagens")
-    assert has_element?(view, "#dashboard-tempo details li", "90–<95")
-    assert has_element?(view, "#dashboard-tempo details li", "105–<110")
+    assert has_element?(view, "#dashboard-tempo details li", "De 90 a menos de 95 BPM")
+    assert has_element?(view, "#dashboard-tempo details li", "De 105 a menos de 110 BPM")
+  end
+
+  test "equally populated tempo intervals share the peak", %{conn: conn} do
+    for bpm <- [94.99, 95.0], do: insert(:track, bpm_detected: bpm)
+
+    {:ok, view, _html} = live(conn, ~p"/painel")
+
+    assert has_element?(view, "#dashboard-tempo figcaption", "2 intervalos")
+    assert has_element?(view, "#dashboard-tempo figcaption", "1 faixa em cada")
+
+    assert has_element?(
+             view,
+             "#dashboard-tempo li[aria-label='De 90 a menos de 95 BPM, 1 faixa']"
+           )
+
+    assert has_element?(
+             view,
+             "#dashboard-tempo li[aria-label='De 95 a menos de 100 BPM, 1 faixa']"
+           )
   end
 
   test "empty tempo overview has no chart or count disclosure", %{conn: conn} do

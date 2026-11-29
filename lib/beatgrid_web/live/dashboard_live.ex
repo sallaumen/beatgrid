@@ -8,6 +8,13 @@ defmodule BeatgridWeb.DashboardLive do
   alias Beatgrid.Dashboard
   alias BeatgridWeb.LibraryNavigation
 
+  @charts [
+    {"genres", "Gêneros"},
+    {"artists", "Artistas"},
+    {"tempo", "Andamento (BPM)"},
+    {"decades", "Décadas"}
+  ]
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -43,7 +50,7 @@ defmodule BeatgridWeb.DashboardLive do
 
   @impl true
   def handle_event("select_chart", %{"chart" => chart}, socket) do
-    if chart in ["genres", "artists", "tempo", "decades"] do
+    if List.keymember?(@charts, chart, 0) do
       {:noreply, assign(socket, :chart, chart)}
     else
       {:noreply, socket}
@@ -141,6 +148,7 @@ defmodule BeatgridWeb.DashboardLive do
 
     assigns =
       assign(assigns,
+        charts: @charts,
         pending: pending,
         imported: imported,
         folders_by_key: folders_by_key,
@@ -229,14 +237,7 @@ defmodule BeatgridWeb.DashboardLive do
                 class="h-9 min-w-0 flex-1 rounded-md border border-white/10 bg-input px-3 text-body"
               >
                 <option
-                  :for={
-                    {value, label} <- [
-                      {"genres", "Gêneros"},
-                      {"artists", "Artistas"},
-                      {"tempo", "Andamento (BPM)"},
-                      {"decades", "Décadas"}
-                    ]
-                  }
+                  :for={{value, label} <- @charts}
                   value={value}
                   selected={@chart == value}
                 >
@@ -543,16 +544,30 @@ defmodule BeatgridWeb.DashboardLive do
   defp tempo_histogram(assigns) do
     [{first, _} | _] = assigns.buckets
     {last, _} = List.last(assigns.buckets)
-    {peak, count} = Enum.max_by(assigns.buckets, &elem(&1, 1))
+    count = max_count(assigns.buckets)
+    peaks = for {bucket, n} <- assigns.buckets, n == count, do: bucket
 
-    assigns = assign(assigns, first: first, upper: last + 5, peak: peak, count: count)
+    {label, quantity} =
+      case peaks do
+        [only] -> {tempo_range(only), track_count(count)}
+        tied -> {"#{length(tied)} intervalos", "#{track_count(count)} em cada"}
+      end
+
+    assigns =
+      assign(assigns,
+        first: first,
+        upper: last + 5,
+        peak_label: label,
+        peak_quantity: quantity,
+        count: count
+      )
 
     ~H"""
     <figure>
       <figcaption class="mb-2 flex flex-wrap items-baseline gap-x-2 text-body-sm text-ink-muted">
         Pico do acervo
-        <strong class="font-mono text-body-lg font-semibold text-ink">{@peak}–{@peak + 5} BPM</strong>
-        <span>{track_count(@count)}</span>
+        <strong class="text-body-lg font-semibold tabular-nums text-ink">{@peak_label}</strong>
+        <span class="tabular-nums">{@peak_quantity}</span>
       </figcaption>
       <svg
         viewBox={"#{@first} 0 #{@upper - @first} #{@count}"}
@@ -579,23 +594,22 @@ defmodule BeatgridWeb.DashboardLive do
       <summary class="booth-feedback cursor-pointer rounded-sm py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
         Ver contagens por intervalo
       </summary>
-      <ol class="booth-panel grid gap-1">
-        <li :for={{bucket, n} <- @buckets} aria-label={tempo_range_label(bucket, n)}>
-          <.bar_row
-            label={"#{bucket}–<#{bucket + 5}"}
-            value={n}
-            max={@count}
-            color="var(--color-primary)"
-            mono
-          />
+      <ol class="booth-panel divide-y divide-white/6">
+        <li
+          :for={{bucket, n} <- @buckets}
+          aria-label={tempo_range_label(bucket, n)}
+          class="flex items-baseline justify-between gap-2 py-1 text-body-sm text-ink-secondary"
+        >
+          <span class="tabular-nums">{tempo_range(bucket)}</span>
+          <span class="shrink-0 font-mono tabular-nums">{track_count(n)}</span>
         </li>
       </ol>
     </details>
     """
   end
 
-  defp tempo_range_label(bucket, n),
-    do: "De #{bucket} a menos de #{bucket + 5} BPM, #{track_count(n)}"
+  defp tempo_range(bucket), do: "De #{bucket} a menos de #{bucket + 5} BPM"
+  defp tempo_range_label(bucket, n), do: "#{tempo_range(bucket)}, #{track_count(n)}"
 
   defp track_count(1), do: "1 faixa"
   defp track_count(n), do: "#{n} faixas"
@@ -627,7 +641,6 @@ defmodule BeatgridWeb.DashboardLive do
   attr :max, :integer, required: true
   attr :color, :string, default: "var(--color-primary)"
 
-  attr :mono, :boolean, default: false
   attr :wide_label, :boolean, default: false
   attr :linked, :boolean, default: false
 
@@ -635,17 +648,15 @@ defmodule BeatgridWeb.DashboardLive do
     ~H"""
     <div class={[
       "grid min-w-0 items-center gap-2",
-      cond do
-        @wide_label -> "grid-cols-[minmax(0,3fr)_minmax(1rem,2fr)_auto]"
-        @mono -> "grid-cols-[4rem_minmax(0,1fr)_auto]"
-        true -> "grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
-      end
+      if(@wide_label,
+        do: "grid-cols-[minmax(0,3fr)_minmax(1rem,2fr)_auto]",
+        else: "grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
+      )
     ]}>
       <span
         title={@label}
         class={[
           "min-w-0 break-words text-body text-ink-secondary",
-          @mono && "font-mono",
           @linked && "underline decoration-white/30 underline-offset-2 group-hover:text-ink"
         ]}
       >
