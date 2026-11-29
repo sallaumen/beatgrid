@@ -1430,6 +1430,25 @@ test("pausing the incoming deck during a blend leaves the outgoing record on air
   assert.equal(engine.snapshot().xfadePos, 0)
 })
 
+for (const [deck, curve] of [["a", "smooth"], ["b", "sharp"]]) {
+  test(`the Baby pad shares the two deck gains and releases the ${curve} manual curve`, async t => {
+    const connections = new Map()
+    t.mock.method(AudioNodeStub.prototype, "connect", function(next) { connections.set(this, next) })
+    const {engine, tick} = await scratchBooth(t, "layered-pad")
+    engine.stopAll()
+    engine.loadDeck(deck, {id: "layered-pad", src: "record"})
+    engine.setCrossfaderCurve(curve)
+    engine.setCrossfader(.5)
+    const gains = ["a", "b"].map(id => connections.get(engine.decks[id].gain).gain)
+    const manual = gains.map(g => g.value)
+    assert.ok(engine.startAutoScratch(deck, "baby").ok)
+    tick(16)
+    assert.deepEqual(gains.map(g => g.value), [.5, .5])
+    engine.stopAutoScratch(deck)
+    assert.deepEqual(gains.map(g => g.value), manual)
+  })
+}
+
 test("releasing the scratch pad starts the waiting AUTO track at its prepared entry", async t => {
   const {engine, a, b, advances, hint} = await scratchBooth(t, "scratch-entry")
   hint({type: "cut", from_ms: 48_000, to_ms: 5000}, "scratch-entry")
