@@ -792,7 +792,7 @@ defmodule BeatgridWeb.UI do
           <.confidence_chip level={@confidence_level} />
           <span
             :if={@audit}
-            class="bg-token-chip inline-flex min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 text-chip font-bold uppercase tracking-wide [overflow-wrap:anywhere]"
+            class="bg-token-chip inline-flex min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide [overflow-wrap:anywhere]"
             style="--c:var(--color-amber)"
           >
             <span class="hero-exclamation-triangle size-3 shrink-0" aria-hidden="true" /> {@audit}
