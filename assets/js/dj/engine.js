@@ -2914,6 +2914,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // how a live set edit swaps the next track before the transition fires.
     armHint(hint) {
       if (earlyReceiver) passage.arrive()
+      if (hint.source_track_id && state.activeDeck && decks[state.activeDeck].trackId !== hint.source_track_id) return null
       const idle = state.activeDeck === "a" ? "b" : "a"
       const deck = decks[idle]
       if ((state.cancelEntry || deck === earlyReceiver) && deck.trackId === hint.track.id) {
