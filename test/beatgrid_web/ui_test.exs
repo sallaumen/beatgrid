@@ -134,6 +134,27 @@ defmodule BeatgridWeb.UITest do
   end
 
   describe "cover_play/1" do
+    test "the playable tile reserves its face for playback while a standalone cover keeps the artist initials" do
+      artist = "Elis Regina"
+      cover = render_component(&BeatgridWeb.UI.cover/1, artist: artist)
+      assert LazyHTML.text(LazyHTML.from_fragment(cover)) =~ "ER"
+
+      for src <- [nil, "/images/record.jpg"] do
+        preview =
+          render_component(&BeatgridWeb.UI.cover_play/1,
+            artist: artist,
+            src: src,
+            play_src: "/audio/xyz",
+            track_id: "xyz"
+          )
+          |> LazyHTML.from_fragment()
+
+        refute LazyHTML.text(preview) =~ "ER"
+        assert LazyHTML.attribute(LazyHTML.query(preview, "button"), "aria-label") == ["Tocar"]
+        assert LazyHTML.attribute(LazyHTML.query(preview, "img"), "src") == List.wrap(src)
+      end
+    end
+
     test "the cover keeps its preview button visible and focusable before hover" do
       html =
         render_component(&BeatgridWeb.UI.cover_play/1,

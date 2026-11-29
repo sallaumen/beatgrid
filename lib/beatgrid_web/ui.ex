@@ -95,6 +95,8 @@ defmodule BeatgridWeb.UI do
   attr :src, :string, default: nil
   attr :size, :integer, default: 38
 
+  attr :show_initials, :boolean, default: true
+
   def cover(assigns) do
     {a, b} = cover_gradient(assigns.artist)
 
@@ -111,7 +113,7 @@ defmodule BeatgridWeb.UI do
       class="relative flex shrink-0 items-center justify-center overflow-hidden font-semibold text-white/90"
       style={"width:#{@size}px;height:#{@size}px;border-radius:#{@radius}px;font-size:#{max(round(@size / 3.4), 10)}px;background:linear-gradient(135deg,#{@a},#{@b})"}
     >
-      {@initials}
+      <span :if={@show_initials} aria-hidden="true">{@initials}</span>
       <img
         :if={@src}
         src={@src}
@@ -209,13 +211,13 @@ defmodule BeatgridWeb.UI do
     assigns = assign(assigns, :radius, if(assigns.size > 60, do: 14, else: 7))
 
     ~H"""
-    <div class="relative shrink-0" style={"width:#{@size}px;height:#{@size}px"}>
-      <.cover src={@src} artist={@artist} size={@size} />
+    <div class="cover-preview relative shrink-0" style={"width:#{@size}px;height:#{@size}px"}>
+      <.cover src={@src} artist={@artist} size={@size} show_initials={false} />
       <button
         type="button"
         phx-click={toggle_track(%{src: @play_src, id: @track_id, preview: @preview})}
         class={[
-          "absolute inset-0 flex text-white motion-safe:transition-colors motion-safe:duration-150",
+          "booth-feedback absolute inset-0 flex text-white",
           if(@playing?,
             do: "items-center justify-center bg-black/40",
             else: "items-end justify-end p-0.5 hover:bg-black/55 focus-visible:bg-black/55"
@@ -228,7 +230,7 @@ defmodule BeatgridWeb.UI do
         <.vinyl :if={@playing?} size={max(trunc(@size * 0.5), 16)} />
         <span
           :if={!@playing?}
-          class="grid size-4 place-items-center rounded-full bg-black/70"
+          class="cover-preview-glyph grid size-4 place-items-center rounded-full bg-black/70"
           aria-hidden="true"
         >
           <span class="hero-play-solid size-2.5" />

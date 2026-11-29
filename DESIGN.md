@@ -476,7 +476,10 @@ The most physical surface in the app; its materials stay inside it:
 ### Covers
 Album art at `sm` (7px) radius (≤60px) or `2xl` (14px) above; fallback is a
 stable two-color gradient seeded by artist (from the 8-color brand palette) with
-1–2 initials. Hover reveals a ▶ scrim (black/55).
+1–2 initials on standalone covers. A playable cover keeps its control in the
+lower corner when artwork exists. Without artwork, a surface-colored scrim
+softens the artist tint and the play glyph occupies the center. Keyboard focus
+and hover lift the tint, and the current track retains the vinyl indicator.
 
 ### KPI Card
 Label (10px/600 uppercase, `ink-faint`) over a 25px mono semibold numeral in a
