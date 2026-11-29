@@ -9,6 +9,7 @@ defmodule BeatgridWeb.TrackLive do
   alias Beatgrid.Library
   alias Beatgrid.Library.{GenreFolders, Marker, Tracks}
   alias Beatgrid.Loudness
+  alias Beatgrid.Mixes
   alias Beatgrid.Mixing
   alias Beatgrid.Operations
   alias Beatgrid.Playback
@@ -16,7 +17,7 @@ defmodule BeatgridWeb.TrackLive do
   alias Beatgrid.Sets
   alias Beatgrid.Workers.{AnalyzeWorker, EnrichWorker, MarkerAnalyzeWorker, RecommendWorker}
   alias Beatgrid.YouTube
-  alias BeatgridWeb.LibraryNavigation
+  alias BeatgridWeb.{LibraryNavigation, TrackNavigation}
   alias Phoenix.LiveView.JS
 
   # The only fields the inline pencils may edit. `phx-value-field` is client-supplied,
@@ -487,6 +488,7 @@ defmodule BeatgridWeb.TrackLive do
         path: ~p"/set/#{set.id}",
         label: "Voltar ao set · #{set.name}",
         set: set,
+        active: :sets,
         params: %{set_id: set.id}
       }
     else
@@ -494,12 +496,23 @@ defmodule BeatgridWeb.TrackLive do
     end
   end
 
-  defp track_origin(params), do: library_origin(params)
+  defp track_origin(params) do
+    case TrackNavigation.origin(params) do
+      %{active: :mixes, params: %{"mix_id" => id}} = origin ->
+        if Mixes.get_mix(id), do: origin, else: library_origin(params)
+
+      nil ->
+        library_origin(params)
+
+      origin ->
+        origin
+    end
+  end
 
   defp library_origin(params) do
     path = LibraryNavigation.return_path(params["library"])
     query = if path == ~p"/", do: %{}, else: %{library: path}
-    %{path: path, label: "Biblioteca", set: nil, params: query}
+    %{path: path, label: "Biblioteca", set: nil, active: :biblioteca, params: query}
   end
 
   defp planner_action(%{set: nil}, id),
@@ -541,7 +554,7 @@ defmodule BeatgridWeb.TrackLive do
     assigns = assign(assigns, pending_recs: pending, imported_recs: imported)
 
     ~H"""
-    <.app_shell viewport flash={@flash} active={:biblioteca} socket={@socket}>
+    <.app_shell viewport flash={@flash} active={@origin.active} socket={@socket}>
       <div
         id="track-workspace"
         phx-hook=".TrackPanelNavigation"

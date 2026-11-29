@@ -1,0 +1,110 @@
+defmodule BeatgridWeb.TrackNavigation do
+  @moduledoc "Shareable task context for track details, limited to known application routes."
+  use BeatgridWeb, :verified_routes
+
+  @review_tabs ~w(renames classifications auditoria)
+  @availability ~w(all ready missing unknown)
+
+  def from_review(track_id, tab),
+    do: ~p"/track/#{track_id}?#{%{"from" => "review", "aba" => to_string(tab)}}"
+
+  def from_imports(track_id, source, batch \\ nil) do
+    query = import_query(if(source == :local, do: "local"), batch)
+    ~p"/track/#{track_id}?#{Map.put(query, "from", "imports")}"
+  end
+
+  def from_rescue(track_id, query, availability) do
+    params = rescue_query(query, availability) |> Map.put("from", "rescue")
+    ~p"/track/#{track_id}?#{params}"
+  end
+
+  def from_dedup(track_id), do: ~p"/track/#{track_id}?from=dedup"
+
+  def from_recording(track_id, mix_id),
+    do: ~p"/track/#{track_id}?from=recording&mix_id=#{mix_id}"
+
+  @doc "Only recognized, local task origins can supply a return destination."
+  def origin(%{"from" => "review", "aba" => tab}) when tab in @review_tabs do
+    context(~p"/revisao?aba=#{tab}", "Voltar à revisão", :revisao, %{
+      "from" => "review",
+      "aba" => tab
+    })
+  end
+
+  def origin(%{"from" => "imports"} = params) do
+    query = import_query(params["origem"], params["lote"])
+
+    context(
+      ~p"/importados?#{query}",
+      "Voltar às importações",
+      :importados,
+      Map.put(query, "from", "imports")
+    )
+  end
+
+  def origin(%{"from" => "rescue"} = params) do
+    %{query: query, availability: availability} = rescue_filters(params)
+
+    context(
+      rescue_path(query, availability),
+      "Voltar à recuperação",
+      :resgate,
+      Map.put(rescue_query(query, availability), "from", "rescue")
+    )
+  end
+
+  def origin(%{"from" => "dedup"}),
+    do: context(~p"/dedup", "Voltar às duplicatas", :dedup, %{"from" => "dedup"})
+
+  def origin(%{"from" => "recording", "mix_id" => mix_id}) do
+    case Ecto.UUID.cast(mix_id) do
+      {:ok, id} ->
+        context(~p"/sets-online/#{id}", "Voltar à gravação", :mixes, %{
+          "from" => "recording",
+          "mix_id" => id
+        })
+
+      :error ->
+        nil
+    end
+  end
+
+  def origin(_params), do: nil
+
+  def rescue_filters(params) do
+    %{
+      query: normalize_query(params["query"]),
+      availability: normalize_availability(params["availability"])
+    }
+  end
+
+  def rescue_path(query, availability), do: ~p"/resgate?#{rescue_query(query, availability)}"
+
+  defp rescue_query(query, availability) do
+    query = normalize_query(query)
+    availability = normalize_availability(availability)
+    params = if query == "", do: %{}, else: %{"query" => query}
+    if availability == "all", do: params, else: Map.put(params, "availability", availability)
+  end
+
+  defp normalize_query(value) when is_binary(value) do
+    if String.valid?(value) and String.trim(value) != "", do: value, else: ""
+  end
+
+  defp normalize_query(_value), do: ""
+
+  defp normalize_availability(value) when value in @availability, do: value
+  defp normalize_availability(_value), do: "all"
+
+  defp import_query(source, batch) do
+    params = if source == "local", do: %{"origem" => "local"}, else: %{}
+
+    case Ecto.UUID.cast(batch) do
+      {:ok, id} -> Map.put(params, "lote", id)
+      :error -> params
+    end
+  end
+
+  defp context(path, label, active, params),
+    do: %{path: path, label: label, active: active, set: nil, params: params}
+end

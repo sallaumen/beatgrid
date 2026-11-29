@@ -301,20 +301,24 @@ defmodule BeatgridWeb.TrackLiveTest do
         analyzed_at: ~U[2026-01-01 00:00:00Z]
       )
 
-    insert(:track,
-      status: :present,
-      tag_artist: "Gonzaga",
-      tag_title: "Asa Branca (Ao Vivo)",
-      norm_artist: "gonzaga",
-      norm_title: "asa branca ao vivo",
-      content_sha256: "b"
-    )
+    version =
+      insert(:track,
+        status: :present,
+        tag_artist: "Gonzaga",
+        tag_title: "Asa Branca (Ao Vivo)",
+        norm_artist: "gonzaga",
+        norm_title: "asa branca ao vivo",
+        content_sha256: "b"
+      )
 
     {:ok, _view, html} = live(conn, ~p"/track/#{studio.id}")
 
     assert html =~ "Outras versões desta música"
     assert html =~ "Asa Branca (Ao Vivo)"
     assert html =~ "ao vivo"
+
+    {:ok, contextual, _} = live(conn, ~p"/track/#{studio.id}?aba=auditoria&from=review")
+    assert has_element?(contextual, "a[href='/track/#{version.id}?aba=auditoria&from=review']")
   end
 
   test "shows a compact comparison cockpit with original-backup playback and playable versions",
@@ -404,6 +408,7 @@ defmodule BeatgridWeb.TrackLiveTest do
     {:ok, view, _html} = live(conn, ~p"/track/#{track.id}?set_id=#{set.id}")
 
     assert has_element?(view, "#track-return[href='/set/#{set.id}']", "Baile de sexta")
+    assert has_element?(view, "a[href='/set'][aria-current=page]")
     assert has_element?(view, "#track-use-in-set[href='/set/#{set.id}?track_id=#{track.id}']")
     assert Sets.entries(set) == []
 
@@ -420,6 +425,31 @@ defmodule BeatgridWeb.TrackLiveTest do
       {:ok, fallback, _} = live(conn, ~p"/track/#{track.id}?set_id=#{invalid}")
       assert has_element?(fallback, "#track-return[href='/']", "Biblioteca")
     end
+  end
+
+  test "track detail returns to its task and highlights the originating navigation", %{conn: conn} do
+    track = insert(:track, status: :present)
+    mix = insert(:mix)
+    batch = Ecto.UUID.generate()
+
+    for {params, expected_path, nav} <- [
+          {%{from: "review", aba: "classifications"}, ~p"/revisao?aba=classifications",
+           "/revisao"},
+          {%{from: "imports", origem: "local", lote: batch},
+           ~p"/importados?lote=#{batch}&origem=local", "/importados"},
+          {%{from: "rescue", query: "Sina", availability: "ready"},
+           ~p"/resgate?availability=ready&query=Sina", "/resgate"},
+          {%{from: "dedup"}, ~p"/dedup", "/dedup"},
+          {%{from: "recording", mix_id: mix.id}, ~p"/sets-online/#{mix.id}", "/sets-online"}
+        ] do
+      {:ok, view, _} = live(conn, ~p"/track/#{track.id}?#{params}")
+      assert has_element?(view, "#track-return[href='#{expected_path}']")
+      assert has_element?(view, "a[href='#{nav}'][aria-current=page]")
+    end
+
+    missing = Ecto.UUID.generate()
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}?from=recording&mix_id=#{missing}")
+    assert has_element?(view, "#track-return[href='/']", "Biblioteca")
   end
 
   test "the track sheet restores the library view and ignores foreign return destinations", %{
