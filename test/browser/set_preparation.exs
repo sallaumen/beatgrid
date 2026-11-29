@@ -1,5 +1,5 @@
 # MIX_ENV=test PLAYWRIGHT_MODULE=/path/to/playwright mix run --no-start test/browser/set_preparation.exs
-alias Beatgrid.{Factory, Repo, Sets}
+alias Beatgrid.{Factory, Mixes, Repo, Sets}
 alias BeatgridWeb.Endpoint
 alias Ecto.Adapters.SQL.Sandbox
 
@@ -27,6 +27,8 @@ Sandbox.mode(Repo, {:shared, self()})
 {:ok, {_address, port}} = Endpoint.server_info(:http)
 {:ok, set} = Sets.create("Ensaio de montagem")
 {:ok, alternate} = Sets.create("Segundo ensaio")
+recording = Factory.insert(:mix, status: :ready)
+Factory.insert(:mix_segment, mix: recording, position: 0, start_ms: 0, title: "Faixa do ensaio")
 
 tracks =
   for position <- 1..38 do
@@ -50,12 +52,14 @@ tracks =
       {"BEATGRID_FIXTURE_URL", "http://localhost:#{port}"},
       {"BEATGRID_FIXTURE_SET", set.id},
       {"BEATGRID_FIXTURE_OTHER_SET", alternate.id},
-      {"BEATGRID_FIXTURE_TRACK", hd(tracks).id}
+      {"BEATGRID_FIXTURE_TRACK", hd(tracks).id},
+      {"BEATGRID_FIXTURE_RECORDING", recording.id}
     ]
   )
 
 :ok = Sandbox.checkin(Repo)
 :ok = Sandbox.checkout(Repo)
 true = is_nil(Sets.get(set.id)) and is_nil(Sets.get(alternate.id))
+true = is_nil(Mixes.get_mix(recording.id))
 :ok = Sandbox.checkin(Repo)
 System.halt(status)
