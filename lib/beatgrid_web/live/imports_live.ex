@@ -5,7 +5,7 @@ defmodule BeatgridWeb.ImportsLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.{Jobs, Library, Repertoire}
-  alias Beatgrid.Library.{TrackQuery, Tracks}
+  alias Beatgrid.Library.Tracks
   alias Beatgrid.Spotify.Playlist
   alias Beatgrid.YouTube
   alias Beatgrid.YouTube.{Link, Playlists, Preview}
@@ -167,7 +167,7 @@ defmodule BeatgridWeb.ImportsLive do
     filters = Map.put(socket.assigns.filters, :sort, socket.assigns.sort)
 
     %{playlists: playlists, singles: singles} =
-      Playlists.group(TrackQuery.youtube_imports(filters))
+      Playlists.group(Tracks.youtube_imports(filters))
 
     assign(socket, playlists: playlists, singles: singles)
   end

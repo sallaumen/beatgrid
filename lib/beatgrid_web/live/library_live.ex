@@ -5,7 +5,7 @@ defmodule BeatgridWeb.LibraryLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, TrackQuery, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Operations
   alias Beatgrid.Playback
@@ -272,7 +272,7 @@ defmodule BeatgridWeb.LibraryLive do
       page = socket.assigns.page + 1
 
       more =
-        TrackQuery.library(
+        Tracks.library(
           Map.merge(base_filters(socket), %{limit: @per_page, offset: (page - 1) * @per_page})
         )
 
@@ -291,7 +291,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_event("select_all", _params, socket) do
     # All ids matching the current filters (across every page), not just the loaded rows.
-    selected = MapSet.new(TrackQuery.library_ids(base_filters(socket)))
+    selected = MapSet.new(Tracks.library_ids(base_filters(socket)))
     {:noreply, assign(socket, selected: selected)}
   end
 
@@ -363,8 +363,8 @@ defmodule BeatgridWeb.LibraryLive do
   # (100 rows) + the total count so the header and has-more? are accurate.
   defp load_tracks(socket) do
     filters = base_filters(socket)
-    total = TrackQuery.count_library(filters)
-    tracks = TrackQuery.library(Map.merge(filters, %{limit: @per_page, offset: 0}))
+    total = Tracks.count_library(filters)
+    tracks = Tracks.library(Map.merge(filters, %{limit: @per_page, offset: 0}))
 
     socket
     |> retain_matching_selection(filters)
@@ -387,7 +387,7 @@ defmodule BeatgridWeb.LibraryLive do
       retained =
         filters
         |> Map.put(:ids, MapSet.to_list(selected))
-        |> TrackQuery.library_ids()
+        |> Tracks.library_ids()
         |> MapSet.new()
 
       dropped = MapSet.size(selected) - MapSet.size(retained)
