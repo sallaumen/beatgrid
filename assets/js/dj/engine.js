@@ -2488,6 +2488,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function jogTurn(deckId, delta, inputTime) {
+    if (earlyReceiver) passage.arrive()
     const deck = decks[deckId]
     if (!delta || deck.trackId == null || deck.cueState) return
     if (deck.stopBrake) return // the brake owns playbackRate until it finishes
