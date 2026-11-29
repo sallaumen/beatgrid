@@ -1020,7 +1020,9 @@ defmodule BeatgridWeb.MixLive do
           this.handleEvent("mix-segment-saved", ({id}) => {
             const editor = document.getElementById("segment-metadata-" + id)
             if (!editor?.open) return
-            const returnFocus = editor.contains(document.activeElement)
+            // LiveView blurs the submitted form while it awaits the reply.
+            const active = document.activeElement
+            const returnFocus = active === document.body || editor.contains(active)
             editor.open = false
             if (returnFocus) editor.querySelector("summary").focus({preventScroll: true})
           })
