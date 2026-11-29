@@ -4009,6 +4009,41 @@ for (const disarm of [false, true]) {
   })
 }
 
+for (const path of ["decoded", "native", "disarm"]) {
+  test(`the incoming record gets an empty echo at its rehearsed cue: ${path}`, async t => {
+    const rig = booth(t), {engine, a, tick} = rig
+    if (path === "native") preparePassage(rig)
+    else reserveDecoded(rig)
+    const {pair, plan} = engine.passage(), to = engine.decks.b
+    engine.setEchoSend("b", .7)
+    const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+    const parked = to.delay, now = engine.ctx.currentTime
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "cut").ok)
+    assert.ok(engine.confirmPassage().ok)
+    if (path === "native") {
+      a.at(48)
+    } else {
+      engine.ctx.currentTime = now + .16
+      tick(160)
+    }
+    await Promise.resolve()
+    if (path !== "native") {
+      assert.equal(to.delay, parked)
+      if (path === "disarm") engine.disarmPassage()
+      engine.ctx.currentTime = now + .21
+      tick(50)
+    }
+    if (path === "disarm") {
+      assert.equal(to.delay, parked)
+      assert.equal(engine.sessionDeck(), "a")
+    } else {
+      assert.notEqual(to.delay, parked)
+      assert.equal(to.echoSend.gain.value, .7 * .9)
+      assert.equal(engine.sessionDeck(), "b")
+    }
+  })
+}
+
 test("reconfirming after an outgoing scratch recalls the echo heard before grabbing the record", async t => {
   const track = "scratched-echo"
   const rig = await scratchBooth(t, track, 2, {}, ({engine}) => {
