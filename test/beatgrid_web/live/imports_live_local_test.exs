@@ -73,6 +73,8 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     {:ok, view, _html} = live(conn, ~p"/importados?origem=local")
 
+    assert has_element?(view, "details#import-picker[open] #import-browser")
+
     view
     |> form("#import-source", %{source: src})
     |> render_submit()

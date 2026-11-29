@@ -316,15 +316,22 @@ defmodule BeatgridWeb.LocalImportComponent do
   attr :show_queue_link, :boolean, required: true
 
   defp local_import_panel(assigns) do
+    assigns =
+      assign(assigns, :choosing_source?, assigns.show_queue_link && is_nil(assigns.import[:rows]))
+
     ~H"""
     <section
       class={[
-        "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:max-h-full desk:flex-col desk:overflow-y-auto desk:p-3",
+        "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:min-h-0 desk:max-h-full desk:overflow-y-auto desk:p-3",
+        if(@choosing_source?,
+          do: "desk:grid desk:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] desk:items-start desk:gap-x-5",
+          else: "desk:flex desk:flex-col"
+        ),
         @import[:rows] && "desk:h-full"
       ]}
       aria-labelledby="local-import-title"
     >
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 desk:shrink-0">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 desk:col-span-full desk:shrink-0">
         <h2 id="local-import-title" class="booth-context text-[18px] font-semibold">
           Importar pasta ou arquivo
         </h2>
@@ -335,61 +342,63 @@ defmodule BeatgridWeb.LocalImportComponent do
         >Ver fila e tentativas</.link>
       </div>
 
-      <details id="local-source-details" open={is_nil(@import[:rows])} class="desk:shrink-0">
-        <summary
-          hidden={is_nil(@import[:rows])}
-          class="cursor-pointer rounded-md py-2 text-body-sm font-semibold text-primary-soft"
-        >
-          Alterar caminho ou opções
-          <span
-            class="block truncate font-mono text-caption font-normal text-ink-muted"
-            title={@import[:source]}
+      <div class="min-w-0 desk:shrink-0">
+        <details id="local-source-details" open={is_nil(@import[:rows])} class="desk:shrink-0">
+          <summary
+            hidden={is_nil(@import[:rows])}
+            class="cursor-pointer rounded-md py-2 text-body-sm font-semibold text-primary-soft"
           >
-            {@import[:source]}
-          </span>
-        </summary>
-        <form
-          id="import-source"
-          phx-target={@target}
-          phx-change="edit_local_import"
-          phx-submit="preview_import"
-          class={["space-y-2 desk:shrink-0", @import[:rows] && "booth-panel mt-2"]}
-        >
-          <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
-          <input
-            id="local-source"
-            type="text"
-            name="source"
-            value={@import[:source]}
-            placeholder="Cole um caminho ou escolha abaixo"
-            class="w-full rounded-md border border-white/8 bg-input px-3 py-2 text-body"
-          />
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-              <input type="checkbox" name="ai" checked={@import[:ai]} /> Refinar títulos com IA
-            </label>
-            <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-              <input type="checkbox" name="soundcharts" checked={@import[:soundcharts]} />
-              Resolver no Soundcharts depois (gasta cota)
-            </label>
+            Alterar caminho ou opções
+            <span
+              class="block truncate font-mono text-caption font-normal text-ink-muted"
+              title={@import[:source]}
+            >
+              {@import[:source]}
+            </span>
+          </summary>
+          <form
+            id="import-source"
+            phx-target={@target}
+            phx-change="edit_local_import"
+            phx-submit="preview_import"
+            class={["space-y-2 desk:shrink-0", @import[:rows] && "booth-panel mt-2"]}
+          >
+            <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
+            <input
+              id="local-source"
+              type="text"
+              name="source"
+              value={@import[:source]}
+              placeholder="Cole o caminho da pasta ou do arquivo"
+              class="w-full rounded-md border border-white/8 bg-input px-3 py-2 font-mono text-body"
+            />
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
+                <input type="checkbox" name="ai" checked={@import[:ai]} /> Refinar títulos com IA
+              </label>
+              <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
+                <input type="checkbox" name="soundcharts" checked={@import[:soundcharts]} />
+                Resolver no Soundcharts depois (gasta cota)
+              </label>
+            </div>
             <button
               type="submit"
               disabled={@import[:loading]}
-              class="booth-feedback booth-press ml-auto rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+              class="booth-feedback booth-press min-h-9 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white disabled:opacity-40"
             >
               Pré-visualizar caminho
             </button>
-          </div>
-        </form>
-      </details>
+          </form>
+        </details>
 
-      <p :if={@import[:error]} role="alert" class="mt-3 text-body-sm text-coral-soft">
-        {@import.error}
-      </p>
+        <p :if={@import[:error]} role="alert" class="mt-3 text-body-sm text-coral-soft">
+          {@import.error}
+        </p>
 
-      <p :if={@import[:loading]} role="status" class="mt-4 text-body-sm text-ink-muted">
-        Pré-visualizando…
-      </p>
+        <p :if={@import[:loading]} role="status" class="mt-4 text-body-sm text-ink-muted">
+          Pré-visualizando…
+        </p>
+      </div>
 
       <.preview_table
         :if={@import[:rows]}
@@ -398,11 +407,25 @@ defmodule BeatgridWeb.LocalImportComponent do
         target={@target}
       />
 
-      <details id="import-picker" class="mt-3 border-t border-white/8 desk:shrink-0">
-        <summary class="cursor-pointer py-3 text-body-sm font-semibold text-ink-secondary hover:text-ink">
+      <details
+        id="import-picker"
+        open={@choosing_source?}
+        class={[
+          "mt-3 min-w-0 border-t border-white/8 desk:shrink-0",
+          @choosing_source? && "desk:mt-0 desk:border-s desk:border-t-0 desk:ps-5"
+        ]}
+      >
+        <summary class={[
+          "cursor-pointer py-3 text-body font-semibold text-ink-secondary hover:text-ink",
+          @choosing_source? && "desk:pt-0"
+        ]}>
           Procurar no disco
         </summary>
-        <.source_browser browse={@import.browse} target={@target} />
+        <.source_browser
+          browse={@import.browse}
+          target={@target}
+          choosing_source?={@choosing_source?}
+        />
       </details>
     </section>
     """
@@ -584,10 +607,12 @@ defmodule BeatgridWeb.LocalImportComponent do
 
   attr :target, :any, required: true
 
+  attr :choosing_source?, :boolean, required: true
+
   defp source_browser(assigns) do
     ~H"""
-    <div id="import-browser" class="booth-panel mt-3 rounded-lg border border-white/8">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 px-3 py-2">
+    <div id="import-browser" class="booth-panel">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-2">
         <div class="min-w-0">
           <p class="text-caption font-semibold uppercase tracking-wider text-ink-muted">
             Pasta atual
@@ -612,7 +637,10 @@ defmodule BeatgridWeb.LocalImportComponent do
         role="region"
         aria-label="Arquivos e pastas disponíveis"
         tabindex="0"
-        class="max-h-56 divide-y divide-white/5 overflow-y-auto desk:max-h-36"
+        class={[
+          "max-h-56 divide-y divide-white/5 overflow-y-auto",
+          if(@choosing_source?, do: "desk:max-h-72", else: "desk:max-h-36")
+        ]}
       >
         <button
           :if={@browse.parent}
@@ -628,6 +656,7 @@ defmodule BeatgridWeb.LocalImportComponent do
           phx-target={@target}
           phx-click="browse_to"
           phx-value-dir={dir.path}
+          title={dir.name}
           class="block min-h-11 w-full sm:min-h-0 truncate px-3 py-1.5 text-left text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
         >
           <.icon name="hero-folder" class="mr-1.5 size-4 align-middle text-ink-muted" />
@@ -638,6 +667,7 @@ defmodule BeatgridWeb.LocalImportComponent do
           phx-target={@target}
           phx-click="browse_pick"
           phx-value-file={file.path}
+          title={file.name}
           class="block min-h-11 w-full sm:min-h-0 truncate px-3 py-1.5 text-left text-body-sm text-ink hover:bg-primary/10"
         >
           <.icon name="hero-musical-note" class="mr-1.5 size-4 align-middle text-primary-soft" />

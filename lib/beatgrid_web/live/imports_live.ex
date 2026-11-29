@@ -948,7 +948,7 @@ defmodule BeatgridWeb.ImportsLive do
             <li :for={pl <- @playlists}>
               <% expanded? = MapSet.member?(@expanded, pl.key) %>
               <% playlist_id = "imported-playlist-" <> Base.url_encode64(pl.key, padding: false) %>
-              <div class="flex items-center gap-3 px-3 py-2.5">
+              <div class="flex items-center gap-3 px-3 py-1.5">
                 <button
                   type="button"
                   phx-click="toggle_playlist"
@@ -956,7 +956,7 @@ defmodule BeatgridWeb.ImportsLive do
                   aria-expanded={to_string(expanded?)}
                   aria-controls={playlist_id}
                   class={[
-                    "booth-feedback booth-press flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left",
+                    "booth-feedback booth-press flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left",
                     expanded? && "bg-surface-2"
                   ]}
                 >
@@ -968,22 +968,23 @@ defmodule BeatgridWeb.ImportsLive do
                     }
                     class="size-4 shrink-0 text-ink-muted"
                   />
-                  <div class="min-w-0">
-                    <div class="break-words text-body font-semibold text-ink [overflow-wrap:anywhere]">
+                  <span class="min-w-0 flex-1">
+                    <span class="block break-words text-body font-semibold text-ink [overflow-wrap:anywhere]">
                       {pl.title}
-                    </div>
-                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
-                      <span class="font-mono tabular-nums">{pl.count} {if pl.count == 1,
-                        do: "faixa",
-                        else: "faixas"}</span>
-                      <span
-                        :if={@playlist_title_counts[pl.title] > 1}
-                        class="min-w-0 break-words [overflow-wrap:anywhere]"
-                      >
-                        Começa com {track_title(hd(pl.tracks))}
-                      </span>
-                    </div>
-                  </div>
+                    </span>
+                    <span
+                      :if={@playlist_title_counts[pl.title] > 1}
+                      class="block break-words text-caption text-ink-muted [overflow-wrap:anywhere]"
+                    >
+                      Começa com {track_title(hd(pl.tracks))}
+                    </span>
+                  </span>
+                  <span class="shrink-0 whitespace-nowrap font-mono text-caption tabular-nums text-ink-muted">{pl.count} {if pl.count ==
+                                                                                                                               1,
+                                                                                                                             do:
+                                                                                                                               "faixa",
+                                                                                                                             else:
+                                                                                                                               "faixas"}</span>
                 </button>
                 <button
                   phx-click="create_set"
@@ -1058,7 +1059,15 @@ defmodule BeatgridWeb.ImportsLive do
 
   defp track_row(assigns) do
     {gold?, reason} = Library.gold(assigns.track)
-    assigns = assign(assigns, gold?: gold?, gold_reason: reason)
+    source_title = (assigns.track.raw_tags || %{})["youtube_title"]
+
+    assigns =
+      assign(assigns,
+        gold?: gold?,
+        gold_reason: reason,
+        source_title: source_title,
+        credit: recording_credit(assigns.track, source_title)
+      )
 
     ~H"""
     <li class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 hover:bg-surface-2">
@@ -1071,55 +1080,57 @@ defmodule BeatgridWeb.ImportsLive do
         preview={true}
       />
       <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-          <.link
-            navigate={TrackNavigation.from_imports(@track.id, :online, @batch)}
-            class="min-w-0 break-words text-body font-medium text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
-          >
-            {track_title(@track)}
-          </.link>
-          <button
-            type="button"
-            phx-click="toggle_gold"
-            phx-value-id={@track.id}
-            phx-disable-with="Ouro…"
-            aria-label={"Selo Ouro em #{track_title(@track)}"}
-            aria-pressed={to_string(@gold?)}
-            title={gold_toggle_title(@track, @gold_reason)}
-            class={[
-              "booth-feedback booth-press inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold phx-click-loading:opacity-50 sm:min-h-7 disabled:opacity-50",
-              @gold_reason == :raro_candidato && "border-amber/30 bg-amber/10 text-amber",
-              @gold? && @gold_reason != :raro_candidato && "border-gold/30 bg-gold/10 text-gold",
-              not @gold? && "border-white/8 bg-input text-ink-muted hover:text-gold"
-            ]}
-          >
-            <.icon name={if @gold?, do: "hero-star-solid", else: "hero-star"} class="size-3.5" />
-            {if @gold_reason == :raro_candidato, do: "Ouro?", else: "Ouro"}
-          </button>
-        </div>
-        <p class="break-words text-caption text-ink-muted [overflow-wrap:anywhere]">
-          {@track.tag_artist || "—"}<span :if={
-            (@track.raw_tags || %{})["youtube_title"] not in [nil, ""]
-          }> · {(@track.raw_tags || %{})["youtube_title"]}</span>
+        <.link
+          navigate={TrackNavigation.from_imports(@track.id, :online, @batch)}
+          class="min-w-0 break-words text-body font-medium text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
+        >
+          {track_title(@track)}
+        </.link>
+        <p
+          :if={@credit != ""}
+          class="break-words text-body-sm text-ink-secondary [overflow-wrap:anywhere]"
+        >
+          {@credit}
         </p>
         <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-muted">
-          <span>{format_views(@track.youtube_views)} views</span>
-          <span>· {format_age(@track.youtube_published_at)}</span>
-          <span :if={@track.genre_folder} class="text-green">· classificada</span>
-          <span :if={@track.soundcharts_song_id} class="text-primary">· resolvida</span>
+          <span :if={@track.youtube_views} class="font-mono tabular-nums">{format_views(
+            @track.youtube_views
+          )} views</span>
+          <span :if={@track.youtube_published_at}>{format_age(@track.youtube_published_at)}</span>
+          <span :if={@track.genre_folder} class="text-green">classificada</span>
+          <span :if={@track.soundcharts_song_id} class="text-primary-soft">resolvida</span>
           <a
             :if={(@track.raw_tags || %{})["youtube_url"]}
             href={(@track.raw_tags || %{})["youtube_url"]}
             target="_blank"
             rel="noopener"
+            title={@source_title}
             aria-label={"Abrir o vídeo de #{track_title(@track)} no YouTube"}
             class="text-ink-muted hover:text-ink"
           >
-            ↗ vídeo
+            <.icon name="hero-arrow-top-right-on-square" class="size-3" /> vídeo
           </a>
         </p>
       </div>
-      <div class="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row">
+      <div class="flex shrink-0 flex-col items-end gap-1 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          phx-click="toggle_gold"
+          phx-value-id={@track.id}
+          phx-disable-with="Ouro…"
+          aria-label={"Selo Ouro em #{track_title(@track)}"}
+          aria-pressed={to_string(@gold?)}
+          title={gold_toggle_title(@track, @gold_reason)}
+          class={[
+            "booth-feedback booth-press inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold phx-click-loading:opacity-50 sm:min-h-7 disabled:opacity-50",
+            @gold_reason == :raro_candidato && "border-amber/30 bg-amber/10 text-amber",
+            @gold? && @gold_reason != :raro_candidato && "border-gold/30 bg-gold/10 text-gold",
+            not @gold? && "border-white/8 bg-input text-ink-muted hover:text-gold"
+          ]}
+        >
+          <.icon name={if @gold?, do: "hero-star-solid", else: "hero-star"} class="size-3.5" />
+          {if @gold_reason == :raro_candidato, do: "Ouro?", else: "Ouro"}
+        </button>
         <button
           phx-click="delete"
           phx-value-id={@track.id}
@@ -1136,6 +1147,15 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   defp track_title(track), do: track.tag_title || track.filename
+
+  defp recording_credit(track, source_title) do
+    artist = track.tag_artist
+    title = track_title(track)
+    repeats = [nil, "", artist, title, "#{artist} - #{title}", "#{title} - #{artist}"]
+    original = if source_title not in repeats, do: source_title
+
+    [artist, original] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
+  end
 
   defp gold_toggle_title(track, reason) do
     state =
