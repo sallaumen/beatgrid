@@ -2356,14 +2356,23 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
   }
 
-  function syncTempo(deck, reference) {
+  function keepQueuedTempo(deck, next) {
+    if (deck.baseRate === next) return earlyReceiver === deck
+    passage.mixChanged()
+    return false
+  }
+
+  function syncTempo(deck, reference, manual = false) {
     if (!(deck.bpm > 0 && reference.bpm > 0)) return false
-    deck.stopBrake?.()
-    cancelBend(deck.id)
     const targetBpm = reference.bpm * reference.baseRate
-    deck.baseRate = syncedRate(deck.baseRate, deck.bpm, targetBpm)
-    applyRate(deck, "pitch")
-    return Math.abs(deck.baseRate - targetBpm / deck.bpm) < 1e-9
+    const next = syncedRate(deck.baseRate, deck.bpm, targetBpm)
+    if (!manual || !keepQueuedTempo(deck, next)) {
+      deck.stopBrake?.()
+      cancelBend(deck.id)
+      deck.baseRate = next
+      applyRate(deck, "pitch")
+    }
+    return Math.abs(next - targetBpm / deck.bpm) < 1e-9
   }
 
   // Keep the latest hand position through buffering, PLAY and the next AUTO fire.
@@ -3161,18 +3170,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     sync(deckId) {
-      const before = decks[deckId].baseRate
-      const ok = syncTempo(decks[deckId], decks[otherId(deckId)])
-      if (before !== decks[deckId].baseRate) passage.mixChanged()
-      return ok
+      passage.arrive()
+      return syncTempo(decks[deckId], decks[otherId(deckId)], true)
     },
 
     setRate(deckId, rate, midiStep = 0) {
+      passage.arrive()
       const deck = decks[deckId]
       const next = Math.min(Math.max(rate, 1 - PITCH_RATE_CLAMP), 1 + PITCH_RATE_CLAMP)
-      if (reservedMidiJitter(deck.baseRate, next, midiStep)) return
+      if (reservedMidiJitter(deck.baseRate, next, midiStep) || keepQueuedTempo(deck, next)) return
       deck.stopBrake?.()
-      if (deck.baseRate !== next) passage.mixChanged()
       deck.baseRate = next
       applyRate(deck, "pitch")
     },
