@@ -276,9 +276,9 @@ defmodule BeatgridWeb.DedupLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.app_shell flash={@flash} active={:dedup} socket={@socket}>
-      <div class="flex min-w-0 flex-col">
-        <header class="border-b border-white/6 bg-rail">
+    <.app_shell flash={@flash} active={:dedup} socket={@socket} viewport>
+      <div class="flex min-w-0 flex-col desk:min-h-0 desk:flex-1">
+        <header class="border-b border-white/6 bg-rail desk:shrink-0">
           <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h1 class="text-[22px] font-semibold">Duplicatas</h1>
@@ -300,9 +300,9 @@ defmodule BeatgridWeb.DedupLive do
           </div>
         </header>
 
-        <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6">
+        <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
           <.undo_toast :if={@undo} undo={@undo} />
-          <div class="mb-4 flex flex-wrap items-center justify-between gap-2 text-body">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2 text-body desk:mb-0 desk:shrink-0">
             <p :if={@groups != []} class="text-ink-muted">
               Compare os arquivos, artista e título de cada gravação antes de escolher qual cópia manter.
             </p>
@@ -311,28 +311,36 @@ defmodule BeatgridWeb.DedupLive do
             </.link>
           </div>
 
-          <div :if={@groups != []} class="space-y-3">
-            <.group_card :for={group <- @groups} group={group} pick={@picks[group.id]} />
-          </div>
-
-          <div
-            :if={@groups == []}
-            class="flex items-start gap-3 rounded-xl border border-white/8 bg-surface px-4 py-5"
-            role="status"
+          <section
+            id="duplicate-decisions"
+            role="region"
+            aria-label="Grupos de duplicatas"
+            tabindex="0"
+            class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
           >
-            <.icon
-              name={if @scanning?, do: "hero-magnifying-glass", else: "hero-check-circle"}
-              class="size-6 shrink-0 text-ink-muted"
-            />
-            <div>
-              <p class="text-body-lg font-semibold text-ink">
-                {if @scanning?, do: "Busca em andamento", else: "Nenhuma duplicata pendente."}
-              </p>
-              <p :if={@scanning?} class="mt-1 text-body text-ink-muted">
-                Os grupos aparecem ao concluir a busca.
-              </p>
+            <div :if={@groups != []} class="space-y-3">
+              <.group_card :for={group <- @groups} group={group} pick={@picks[group.id]} />
             </div>
-          </div>
+
+            <div
+              :if={@groups == []}
+              class="flex items-start gap-3 rounded-xl border border-white/8 bg-surface px-4 py-5"
+              role="status"
+            >
+              <.icon
+                name={if @scanning?, do: "hero-magnifying-glass", else: "hero-check-circle"}
+                class="size-6 shrink-0 text-ink-muted"
+              />
+              <div>
+                <p class="text-body-lg font-semibold text-ink">
+                  {if @scanning?, do: "Busca em andamento", else: "Nenhuma duplicata pendente."}
+                </p>
+                <p :if={@scanning?} class="mt-1 text-body text-ink-muted">
+                  Os grupos aparecem ao concluir a busca.
+                </p>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </.app_shell>
@@ -566,7 +574,7 @@ defmodule BeatgridWeb.DedupLive do
     <div
       role="status"
       class={[
-        "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3",
+        "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 desk:mb-0 desk:shrink-0",
         if(undo_problem?(@undo),
           do: "border-coral/30 bg-coral/10",
           else: "border-green/30 bg-green/10"
