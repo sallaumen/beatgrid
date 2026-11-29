@@ -707,7 +707,15 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     {:ok, ficha, _html} = live(conn, path)
     assert has_element?(ficha, "a[href='/set/#{set.id}']", "Voltar ao set · #{set.name}")
-    assert has_element?(ficha, "a[href='/set/#{set.id}?track_id=#{avulsa.id}']", "Usar neste set")
+
+    {:ok, picker, _html} =
+      ficha
+      |> element("#track-use-in-set", "Usar neste set")
+      |> render_click()
+      |> follow_redirect(conn)
+
+    assert has_element?(picker, "#set-add-proposed-track[phx-value-set_id='#{set.id}']")
+    assert has_element?(picker, "#set-proposed-track a[href='#{path}']", "Voltar à ficha")
     assert has_element?(view, "#dj-deck-b [data-version-path]", avulsa.rel_path)
 
     render_change(view, "select_set", %{"set_id" => ""})
