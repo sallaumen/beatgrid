@@ -227,7 +227,7 @@ defmodule BeatgridWeb.DashboardLive do
                     <.link
                       navigate={library_path(%{genre_folder: key})}
                       aria-label={library_drilldown_label(label, n)}
-                      class="booth-feedback booth-press group block min-w-0 rounded-sm hover:bg-input/50"
+                      class="booth-feedback booth-press group grid min-h-8 min-w-0 content-center rounded-sm hover:bg-input/50"
                     >
                       <.bar_row
                         label={label}
@@ -487,7 +487,7 @@ defmodule BeatgridWeb.DashboardLive do
           :if={@navigate}
           navigate={@navigate}
           aria-label={@link_label}
-          class="booth-feedback booth-press inline-flex w-fit items-center gap-1 rounded-sm hover:underline"
+          class="booth-feedback booth-press inline-flex min-h-8 w-fit items-center gap-1 rounded-sm hover:underline desk:min-h-6"
         >
           {@value}<.icon name="hero-arrow-right-mini" class="size-3.5 shrink-0 text-ink-muted" />
         </.link>
