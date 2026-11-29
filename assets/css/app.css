@@ -195,10 +195,11 @@ html, body { color-scheme: dark; background: var(--bg-base); color: var(--text-p
 
 /* Keyboard focus. The browser's own ring is a light blue that belongs to no
    part of this palette, so the booth draws its own. `:focus-visible` means a
-   mouse click stays silent and only keyboard travel lights up. Controls that
-   carry their own focus treatment (`focus:border-primary/50` and friends) win
-   on specificity and keep it. */
-:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+   mouse click stays silent and only keyboard travel lights up. Returning to a
+   library title restores focus intentionally, even after a pointer click.
+   Controls that carry their own focus treatment (`focus:border-primary/50`
+   and friends) win on specificity and keep it. */
+:focus-visible, .library-return-anchor:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* Segmented cue buttons sit inside a clipping border; keep their ring visible. */
 .marker-type-button:focus-visible { outline-offset: -2px; }
 

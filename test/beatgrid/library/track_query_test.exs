@@ -3,6 +3,54 @@ defmodule Beatgrid.Library.TrackQueryTest do
 
   alias Beatgrid.Library.TrackQuery
 
+  test "the library position uses the same filtered ordering and tie-break as its paginated rows" do
+    tracks = [
+      insert(:track,
+        genre_folder: "mpb",
+        norm_artist: "a",
+        norm_title: "a",
+        bpm_manual: 122.0,
+        rating: 5,
+        camelot_detected: "2A",
+        loudness_lufs: -15.0
+      ),
+      insert(:track,
+        genre_folder: "mpb",
+        norm_artist: "a",
+        norm_title: "a",
+        bpm_detected: 122.0,
+        rating: 5,
+        camelot_detected: "10A",
+        loudness_lufs: -13.0
+      ),
+      insert(:track,
+        genre_folder: "mpb",
+        norm_artist: "b",
+        norm_title: "b",
+        soundcharts_song: build(:soundcharts_song, tempo_bpm: 90.0, energy: 0.8),
+        sc_match_confidence: :high
+      ),
+      insert(:track, genre_folder: "mpb", norm_artist: "c", norm_title: "c")
+    ]
+
+    missing = insert(:track, genre_folder: "mpb", status: :missing)
+    other = insert(:track, genre_folder: "forro_roots")
+
+    for field <- [:artist, :folder, :bpm, :key, :energy, :rating, :loudness, :confidence],
+        direction <- [:asc, :desc] do
+      filters = %{genre_folder: "mpb", sort: {field, direction}}
+      ordered = TrackQuery.library(filters)
+      assert MapSet.new(Enum.map(ordered, & &1.id)) == MapSet.new(Enum.map(tracks, & &1.id))
+
+      for {track, index} <- Enum.with_index(ordered) do
+        assert TrackQuery.library_position(track.id, filters) == index
+      end
+
+      assert TrackQuery.library_position(missing.id, filters) == nil
+      assert TrackQuery.library_position(other.id, filters) == nil
+    end
+  end
+
   test "exact source lookups exclude absent tracks and retain ambiguous copies" do
     id = "ZvODpklNB2c"
     canonical = "https://www.youtube.com/watch?v=" <> id

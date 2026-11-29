@@ -65,7 +65,7 @@ defmodule BeatgridWeb.LibraryNavigation do
   end
 
   @doc "A canonical library path carrying all active filters and non-default sorting."
-  def path(filters, sort) do
+  def path(filters, sort, focus \\ nil) do
     entries = filters(filters)
 
     entries =
@@ -73,10 +73,13 @@ defmodule BeatgridWeb.LibraryNavigation do
         do: entries,
         else: Map.merge(entries, %{sort: elem(sort, 0), dir: elem(sort, 1)})
 
-    case Enum.sort(entries) do
-      [] -> "/"
-      entries -> "/?" <> URI.encode_query(entries)
-    end
+    base =
+      case Enum.sort(entries) do
+        [] -> "/"
+        entries -> "/?" <> URI.encode_query(entries)
+      end
+
+    if focus, do: focus_path(base, focus), else: base
   end
 
   @doc "Accepts only the local Library route; strips all unknown and unsafe URL parameters."
@@ -84,7 +87,7 @@ defmodule BeatgridWeb.LibraryNavigation do
     with true <- valid_query?(query),
          params = URI.decode_query(query),
          true <- Enum.all?(params, fn {key, value} -> valid_text?(key) and valid_text?(value) end) do
-      path(filters(params), sort(params))
+      path(filters(params), sort(params), focus(params))
     else
       _ -> "/"
     end
@@ -93,6 +96,24 @@ defmodule BeatgridWeb.LibraryNavigation do
   end
 
   def return_path(_), do: "/"
+
+  @doc "Accepts only a printed track UUID as a return position (never an offset)."
+  def focus(%{"focus" => id}) when is_binary(id) and byte_size(id) == 36 do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> uuid
+      :error -> nil
+    end
+  end
+
+  def focus(_params), do: nil
+
+  @doc "Appends a track UUID to an internal, already canonical filter/sort path from path/2."
+  def focus_path(base, track_id) do
+    # This runs per visible row; external URL validation stays in return_path/1
+    # and focus/1 rather than repeatedly parsing the same trusted filter path.
+    separator = if base == "/", do: "?", else: "&"
+    base <> separator <> URI.encode_query(focus: track_id)
+  end
 
   # The only accepted outer route is the literal `/?`. Raw fragments and
   # invalid query escapes must not become filter values after reconstruction.

@@ -152,11 +152,24 @@ defmodule Beatgrid.Library.TrackQuery do
   def library(filters \\ %{}) do
     filters
     |> library_base()
-    |> sorted(filters)
-    |> order_by([t], asc: t.id)
+    |> order_by(^library_order(filters))
     |> paginate(filters)
     |> preload([song: s], soundcharts_song: s)
     |> Repo.all()
+  end
+
+  @doc "Zero-based position of a matching track in the complete filtered, sorted library."
+  @spec library_position(Ecto.UUID.t(), map()) :: non_neg_integer() | nil
+  def library_position(id, filters) do
+    # Rank in the same query order before narrowing to the target; only its
+    # index crosses the database boundary, regardless of library size.
+    ranked =
+      filters
+      |> library_base()
+      |> windows([t], library_order: [order_by: ^library_order(filters)])
+      |> select([t], %{id: t.id, position: over(row_number(), :library_order)})
+
+    Repo.one(from t in subquery(ranked), where: t.id == ^id, select: t.position - 1)
   end
 
   @doc "Total present tracks matching the same filters (ignores limit/offset) — for the header count + has-more."
@@ -554,11 +567,14 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.one()
   end
 
-  defp sorted(q, filters) do
-    case filters[:sort] || filters["sort"] do
-      {field, dir} -> order_by(q, ^order_terms(field, dir))
-      _ -> order_by(q, [t], asc: t.norm_artist, asc: t.norm_title)
-    end
+  defp library_order(filters) do
+    terms =
+      case filters[:sort] || filters["sort"] do
+        {field, dir} -> order_terms(field, dir)
+        _ -> order_terms(:artist, :asc)
+      end
+
+    terms ++ [asc: dynamic([t], t.id)]
   end
 
   defp order_terms(:artist, d),
