@@ -93,7 +93,7 @@ defmodule BeatgridWeb.TrackLiveTest do
       {"track-analysis", "Análise"},
       {"track-origin", "Origem"},
       {"track-versions", "Versões"},
-      {"track-next", "Próxima faixa"},
+      {"track-next", "Compatíveis"},
       {"track-matches", "Parecidas (IA)"}
     ]
 
