@@ -77,3 +77,19 @@ O teste de percursos acima passou a reproduzir essas três interações. Ele con
 Uma conclusão de importação, movimentação ou desfazer em segundo plano também pode atualizar a Biblioteca aberta. A regressão usa notificações locais e verifica que a faixa, as páginas já abertas e a navegação anterior/posterior continuam disponíveis enquanto ela pertence à busca. A marca de foco usa o contorno de 2 px do projeto e desaparece quando o DJ leva o foco para outro controle.
 
 A matriz cobriu as 16 rotas LiveView de produto e suas variantes com dados locais. Chromium e WebKit passaram em 54 percursos de navegação e em 232 estados de janela, incluindo 1024×576, 1280×720, celular e ultrawide. Os documentos de notebook couberam na janela, com rolagem interna nas listas extensas. As 20 verificações de movimento com e sem redução passaram. Em 38 estados, a amostra de contraste de texto sobre fundos planos avaliou 1.586 textos elegíveis e retornou zero achados. As seis famílias de tarefas também passaram em 36 percursos dedicados de histórico, recarga e foco. A validação de Ajustes incluiu seis combinações de navegador e largura com reconexão e descarte por teclado e ponteiro.
+
+## Avaliar e comparar faixas da mesma busca
+
+O ponto de partida foi a Biblioteca filtrada por BPM. No estado anterior, o menu da linha oferecia acesso à ficha e a faixas parecidas. Avaliar uma música exigia entrar na ficha ou iniciar uma seleção em lote. A ficha também não oferecia passagem direta para a faixa seguinte daquela busca.
+
+| Tela e responsável | Percurso conferido | Resultado |
+|---|---|---|
+| Biblioteca · Curadoria · #437 | Abrir o menu da primeira e da última linha visível, consultar a nota, percorrer opções e fechar | A linha conserva 50 px de altura. O menu cabe acima ou abaixo do acionador, abre na nota salva e devolve o foco ao fechar. Na janela de 1280×720, o menu da última linha termina em 638 px. |
+| Ficha · Curadoria · #435 | Comparar zero, nota positiva e ausência de nota na mesma escala | A escolha salva é anunciada. As setas exploram as opções e Enter ou Espaço confirma. A escala ocupa uma única parada na navegação por teclado. |
+| Biblioteca e ficha · Navegação · #436 | Avançar e voltar dentro de uma busca por BPM, mantendo a seção “Nota e tags” | A faixa segue o filtro e a ordenação da Biblioteca. O link de retorno foca a faixa que está na ficha. O player permanece parado. As sugestões harmônicas ficam em “Compatíveis”. |
+
+A verificação de bordas usou Chromium e WebKit em 375×812, 1024×576 e 1280×720, com doze combinações de linha, janela e navegador. Acionar “Sem nota” por ponteiro ficou ao alcance em todas. Uma faixa do acervo com nota 7 abriu com o foco no 7 nos dois navegadores. Os valores do acervo permaneceram intactos. Gravação, limpeza de nota e mudanças de filtro foram exercitadas com dados de teste.
+
+Na Biblioteca e na ficha, outra aba também pode editar as notas usadas para ordenar e filtrar o acervo. A regressão abre as telas simultaneamente no banco de teste, muda uma nota e verifica a remoção da seleção e o novo destino de “Seguinte”. Outra prova atrasa o aviso da alteração e confere os IDs realmente gravados na tarefa de movimento e as notas persistidas pela ação em lote.
+
+O inventário de 16 rotas de produto foi reconferido no router. A matriz dos dois navegadores cobriu 232 estados de janela, de 375×812 a 2560×1080, e os 66 percursos de tarefa encontraram exemplos no acervo local. As cinco transições foram verificadas com movimento normal e reduzido nos dois motores. A amostragem de contraste incluiu 38 estados.
