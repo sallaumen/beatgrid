@@ -55,7 +55,7 @@ defmodule Beatgrid.YouTube.YtDlp do
 
     argv = ["-c", ~s|exec "$@" < /dev/null|, "sh", executable() | cli_args]
 
-    case Cli.run(fn -> System.cmd("/bin/sh", argv, stderr_to_stdout: true) end, timeout()) do
+    case Cli.command("/bin/sh", argv, timeout(), stderr_to_stdout: true) do
       {:ok, {out, 0}} ->
         {:ok, parse(out, dest_dir)}
 
@@ -111,7 +111,7 @@ defmodule Beatgrid.YouTube.YtDlp do
 
     argv = ["-c", ~s|exec "$@" < /dev/null|, "sh", executable() | cli_args]
 
-    case Cli.run(fn -> System.cmd("/bin/sh", argv, stderr_to_stdout: true) end, @list_timeout_ms) do
+    case Cli.command("/bin/sh", argv, @list_timeout_ms, stderr_to_stdout: true) do
       {:ok, {out, 0}} ->
         {:ok, parse_entries(out)}
 

@@ -1,7 +1,25 @@
 defmodule Beatgrid.Mixes.Source.YtDlpTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias Beatgrid.Mixes.Source.YtDlp
+
+  @tag :tmp_dir
+  test "missing configured executable retains the shell exit contract", %{tmp_dir: dir} do
+    previous = Application.get_env(:beatgrid, YtDlp, [])
+    on_exit(fn -> Application.put_env(:beatgrid, YtDlp, previous) end)
+    missing = Path.join(dir, "not-installed")
+    Application.put_env(:beatgrid, YtDlp, executable: missing)
+    # A missing absolute executable reports different shell exit statuses on macOS and Linux.
+    {_, status} =
+      System.cmd("/bin/sh", ["-c", ~s|exec "$@" < /dev/null|, "sh", missing],
+        stderr_to_stdout: true
+      )
+
+    assert status in [126, 127]
+
+    assert {:error, %Beatgrid.Error{code: :yt_dlp_exit, details: %{exit_code: ^status}}} =
+             YtDlp.fetch("https://youtu.be/fixture", dir)
+  end
 
   test "parse_meta/2 builds the meta map and JSON-decodes the multi-line description" do
     # yt-dlp --print emits: id \t title \t uploader \t duration(secs) \t description(JSON) \t chapters(JSON)

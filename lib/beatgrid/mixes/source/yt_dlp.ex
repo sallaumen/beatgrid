@@ -36,7 +36,7 @@ defmodule Beatgrid.Mixes.Source.YtDlp do
 
     argv = ["-c", ~s|exec "$@" < /dev/null|, "sh", executable() | cli_args]
 
-    case Cli.run(fn -> System.cmd("/bin/sh", argv, stderr_to_stdout: true) end, timeout()) do
+    case Cli.command("/bin/sh", argv, timeout(), stderr_to_stdout: true) do
       {:ok, {out, 0}} ->
         parse_meta(out, dest_dir)
 
