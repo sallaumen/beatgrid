@@ -323,6 +323,7 @@ class Deck {
       m.type !== "outro" && Number.isFinite(m.ms) && m.ms >= 0)
     this.cueMs = markers.length ? Math.min(...markers.map(m => m.ms)) : atMs
     const token = ++this.loadToken
+    this.waitForTrackEnd = false
     this.trackId = track.id
     this.title = track.title
     this.bpm = Number.isFinite(track.bpm) && track.bpm > 0 ? track.bpm : null
@@ -1294,7 +1295,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // silent) deck must never be the source of an automatic transition. Nor may
     // AUTO fire while a scratch is in the DJ's hands (it steers the crossfader).
     if (!deck.audible() || deck.cueState || jog[deck.id].held || autoScratch.a || autoScratch.b) return
-    if (!hint.transition) return // sequential entries advance on `ended`
+    if (!hint.transition || deck.waitForTrackEnd) return // sequential entries advance on `ended`
     if (!hintFireable(hint)) return // waits; the ended fallback still covers it
 
     const fromMs = firePoint(hint.transition, deck)
@@ -1463,6 +1464,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function handoff(from, to, event, overlap, change = ctx.currentTime) {
+    from.waitForTrackEnd = false
     state.activeDeck = to.id
     state.hint = null
     state.firedForTrack = null
@@ -2885,6 +2887,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // Only a silent breather frees a deck that still owns a live set boundary.
       if (!autoplay && sessionDeck() === deckId && !activeBreatherGap()) return false
       if (deckBusy(deckId) || !deck.load(track, atMs)) return false
+      // Replacing a reserved record withdraws the old timed handoff, even with AUTO on.
+      if (!autoplay && saved?.pair.to === deckId) decks[saved.pair.from].waitForTrackEnd = true
       // A fresh load is a fresh instrument — loop off (chips/região avisados),
       // FX neutros, tempo natural. Vale para preload manual também.
       resetDeck(deck)
@@ -2973,6 +2977,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     setAuto(on) {
+      if (on && !state.autoOn && state.activeDeck) decks[state.activeDeck].waitForTrackEnd = false
       state.autoOn = on
       if (!on && state.waitingForNext) {
         state.waitingForNext = false
@@ -3063,7 +3068,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     firePointMs() {
       const hint = state.hint
       const active = state.activeDeck
-      if (!hint || !hint.transition || !active) return null
+      if (!hint || !hint.transition || !active || decks[active].waitForTrackEnd) return null
       return firePoint(hint.transition, decks[active])
     },
 
