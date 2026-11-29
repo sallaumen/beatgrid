@@ -1,0 +1,147 @@
+// Started by set_preparation.exs with a disposable set in an SQL sandbox.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const base = process.env.BEATGRID_FIXTURE_URL;
+const set = process.env.BEATGRID_FIXTURE_SET;
+const other = process.env.BEATGRID_FIXTURE_OTHER_SET;
+const track = process.env.BEATGRID_FIXTURE_TRACK;
+assert(base && set && other && track, 'Run through the SQL sandbox fixture');
+
+async function connected(page) {
+  await page.locator('[data-phx-main].phx-connected').waitFor();
+}
+
+async function position(page, value) {
+  const trigger = page.locator('#set-position-' + track);
+  await trigger.press('Enter');
+  const input = page.locator('#set-position-form input[type=number]');
+  await input.waitFor();
+  await page.waitForFunction(() => document.activeElement?.matches('#set-position-form input[type=number]'));
+  await page.waitForFunction(() => {
+    const form = document.getElementById('set-position-form');
+    const rect = form.getBoundingClientRect();
+    const pane = form.closest('#set-track-scroll').getBoundingClientRect();
+    const visible = rect.top >= Math.max(0, pane.top) - 1 && rect.bottom <= Math.min(innerHeight, pane.bottom) + 1;
+    return visible && [...form.querySelectorAll('button')].every(button => {
+      const bounds = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+    });
+  });
+  await input.fill(String(value));
+  return input;
+}
+
+async function moveAndCheck(page, value) {
+  const input = await position(page, value);
+  await input.press('Enter');
+  await input.waitFor({ state: 'detached' });
+  await page.waitForFunction(({ id, value }) => {
+    const trigger = document.getElementById('set-position-' + id);
+    const ordered = [...document.querySelectorAll('ol[aria-label="Ordem das faixas"] > li')];
+    return ordered[value - 1]?.contains(trigger) && trigger === document.activeElement;
+  }, { id: track, value });
+  assert(await page.locator('#set-position-' + track).evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), 'The moved track should remain visible and reachable');
+}
+
+async function reorder(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  const before = await page.locator('ol[aria-label="Ordem das faixas"] > li').evaluateAll(rows => rows.map(row => row.id));
+  assert.equal(before.length, 38);
+  const input = await position(page, 39);
+  assert.equal(await input.evaluate(field => field.validity.rangeOverflow), true);
+  await input.press('Enter');
+  assert(await input.isVisible());
+  await input.fill('20');
+  await input.press('Escape');
+  await input.waitFor({ state: 'detached' });
+  await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);
+  const observer = await page.context().newPage();
+  try {
+    await observer.goto(page.url());
+    await connected(observer);
+    await moveAndCheck(page, 35);
+    await observer.waitForFunction(id =>
+      document.getElementById('set-track-' + id)?.dataset.position === '35', track);
+  } finally {
+    await observer.close();
+  }
+  await page.reload();
+  await connected(page);
+  const after = await page.locator('ol[aria-label="Ordem das faixas"] > li').evaluateAll(rows => rows.map(row => row.id));
+  assert.deepEqual(after, [...before.slice(1, 35), before[0], ...before.slice(35)]);
+  await moveAndCheck(page, 1);
+}
+
+async function chooseSet(page, id) {
+  const compact = page.locator('#compact-set-id');
+  if (await compact.isVisible()) await compact.selectOption(id);
+  else await page.locator('#set-list-scroll a[href^="/set/' + id + '?"]').first().click();
+  await page.waitForURL(url => url.pathname === '/set/' + id);
+}
+
+async function returnToCrate(page) {
+  const filter = '/?bpm_min=80&dir=desc&sort=bpm';
+  await page.goto(base + filter);
+  await connected(page);
+  const link = page.locator('#library-title-' + track);
+  const source = new URL(await link.getAttribute('href'), base);
+  await link.click();
+  await page.locator('a[href="#track-curation"]:visible').first().click();
+  await page.locator('#track-use-in-set').click();
+  const proposal = page.locator('#set-proposed-track');
+  await proposal.waitFor();
+
+  await chooseSet(page, other);
+  await chooseSet(page, set);
+
+  await page.reload();
+  await connected(page);
+  await proposal.getByRole('link', { name: 'Voltar à ficha' }).click();
+  await page.waitForURL(url => url.pathname === source.pathname && url.hash === '#track-curation');
+  await connected(page);
+  assert.equal(new URL(page.url()).searchParams.get('library'), source.searchParams.get('library'));
+  await page.locator('#track-return').click();
+  await page.waitForFunction(id => document.activeElement?.id === 'library-title-' + id, track);
+  const crate = new URL(page.url());
+  for (const [key, value] of new URL(filter, base).searchParams) assert.equal(crate.searchParams.get(key), value);
+}
+
+async function returnToBookmark(page) {
+  await page.goto(base + '/track/' + track);
+  await connected(page);
+  await page.locator('#track-use-in-set').click();
+  await page.locator('#set-proposed-track').waitFor();
+  await chooseSet(page, other);
+  await page.locator('#set-proposed-track').getByRole('link', { name: 'Voltar à ficha' }).click();
+  await connected(page);
+  assert.equal(await page.locator('#track-return').getAttribute('href'), '/');
+}
+
+for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  const browser = await engine.launch();
+  try {
+    for (const [width, height] of [[1280, 720], [1024, 576], [375, 812]]) {
+      const context = await browser.newContext({ viewport: { width, height } });
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await reorder(page);
+      await returnToCrate(page);
+      await returnToBookmark(page);
+      assert(await page.locator('#player-audio').evaluate(audio => audio.paused));
+      assert.deepEqual(errors, []);
+      await context.close();
+      console.log(name, width + '×' + height, 'position, cancellation, reload and return passed');
+    }
+  } finally {
+    await browser.close();
+  }
+}

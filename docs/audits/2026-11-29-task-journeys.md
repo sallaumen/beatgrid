@@ -93,3 +93,23 @@ A verificação de bordas usou Chromium e WebKit em 375×812, 1024×576 e 1280×
 Na Biblioteca e na ficha, outra aba também pode editar as notas usadas para ordenar e filtrar o acervo. A regressão abre as telas simultaneamente no banco de teste, muda uma nota e verifica a remoção da seleção e o novo destino de “Seguinte”. Outra prova atrasa o aviso da alteração e confere os IDs realmente gravados na tarefa de movimento e as notas persistidas pela ação em lote.
 
 O inventário de 16 rotas de produto foi reconferido no router. A matriz dos dois navegadores cobriu 232 estados de janela, de 375×812 a 2560×1080, e os 66 percursos de tarefa encontraram exemplos no acervo local. As cinco transições foram verificadas com movimento normal e reduzido nos dois motores. A amostragem de contraste incluiu 38 estados.
+
+## Colocar a faixa na posição certa
+
+No set real de 70 faixas, passar a primeira para a posição 35 exigia 34 acionamentos de “Descer”. No mesmo notebook de 1280×720, o DJ agora abre o número da linha, digita 35 e confirma. As setas para subir, descer ou ir às extremidades continuam disponíveis.
+
+| Tela e responsável | Antes | Conferência |
+|---|---|---|
+| Montagem · Sequência | O número da posição era texto. Uma mudança longa exigia repetir a ação e acompanhar a faixa na lista. | O número abre o campo com intervalo, Mover e Cancelar. Enter confirma e Escape devolve o foco. Após mover, a faixa reaparece na região visível e outra aba recebe a nova ordem. |
+| Ficha e escolha de set · Navegação | Ao abrir a ficha pela Biblioteca filtrada, escolher dois sets e voltar, o último set substituía a Biblioteca como destino. A seção da ficha também se perdia. | O retorno conserva os filtros, a ordem, a faixa e a seção de origem mesmo após recarga. Uma ficha aberta pelo set A volta a A após consultar B. Um favorito direto volta à Biblioteca. |
+| Montagem · Revisão de dados | Uma exclusão na Biblioteca podia mudar o número de faixas entre a leitura da sequência e a gravação. | Operações sobre a mesma sequência se coordenam no banco. Um destino que deixou de existir mostra o novo intervalo. A regressão usa duas conexões ao PostgreSQL e asserções sobre os IDs da fixture. |
+
+As linhas da Montagem mantiveram 50 px de altura a 1280×720 e 89 px a 1024×576. O formulário aberto mede 44 px nas duas larguras. Na janela de 1024×576, abrir o controle revelou tanto “Mover” quanto “Cancelar” sem rolar a página manualmente. A verificação usou Chromium e WebKit, inclusive a 375×812.
+
+Para repetir as gravações no navegador, com os assets do projeto compilados e Playwright disponível, execute:
+
+```sh
+MIX_ENV=test PLAYWRIGHT_MODULE=/caminho/para/playwright mix run --no-start test/browser/set_preparation.exs
+```
+
+O comando cria dois sets e 38 faixas dentro de uma transação do banco de teste. Ele confere o cancelamento, o intervalo, a gravação na posição 35, a propagação para outra aba, o retorno ao início após a recarga e a origem da ficha. Ao terminar, verifica que os sets desapareceram com a reversão da transação. Os percursos de leitura também foram conferidos no aplicativo da porta 4003.
