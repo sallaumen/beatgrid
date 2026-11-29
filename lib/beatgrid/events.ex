@@ -21,9 +21,13 @@ defmodule Beatgrid.Events do
   | `dedup`           | `Beatgrid.Dedup`                  | `{:dedup_progress, dedup_progress()}`               | Duplicatas                     |
   | `recommendations` | `Beatgrid.Repertoire`             | `{:recommend_progress, recommend_progress()}`       | Repertório, Detalhe da faixa       |
   | `now_playing`     | `Beatgrid.Playback`               | `{:now_playing, now_playing()}`                     | Player + todas as telas        |
+  | `track_ratings`   | `Beatgrid.Library.Tracks`         | `{:ratings_changed, rated_track_ids()}`             | Biblioteca, Detalhe da faixa   |
   | `markers`         | `Beatgrid.Playback` (`_markers`)  | `{:markers_changed, track_id}`                      | Player, Detalhe da faixa, Discotecagem |
   | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`                            | Discotecagem (queue edits, hint revalidation, set deletion) |
   """
+
+  @typedoc "Tracks affected by one successful rating command. Consumers reload the persisted scores."
+  @type rated_track_ids :: [Ecto.UUID.t()]
 
   @typedoc "Pointer to what is playing — never the track itself."
   @type now_playing :: %{track_id: Ecto.UUID.t() | nil, set_id: Ecto.UUID.t() | nil}
