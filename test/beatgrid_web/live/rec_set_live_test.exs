@@ -745,7 +745,14 @@ defmodule BeatgridWeb.RecSetLiveTest do
     view |> form("#track-search", %{q: "no such track"}) |> render_change()
     assert has_element?(view, "#set-search-empty[role=status]", "Nenhuma faixa encontrada.")
     assert has_element?(view, "#track-search-input[aria-describedby=set-search-empty]")
-    assert has_element?(view, "#set-search-clear[phx-click*='focus']", "Limpar")
+    assert has_element?(view, "#track-search-input[phx-hook*=SetSearchInput]")
+
+    assert has_element?(
+             view,
+             "#set-search-clear[phx-click*='beatgrid:clear-set-search'][phx-click*='focus']",
+             "Limpar"
+           )
+
     refute has_element?(view, "#search-results")
 
     view |> element("#set-search-clear") |> render_click()

@@ -2270,6 +2270,7 @@ defmodule BeatgridWeb.RecSetLive do
         <div class="flex items-center gap-2">
           <input
             id="track-search-input"
+            phx-hook=".SetSearchInput"
             type="search"
             phx-mounted={if @focus?, do: JS.focus()}
             name="q"
@@ -2290,7 +2291,11 @@ defmodule BeatgridWeb.RecSetLive do
             id="set-search-clear"
             type="button"
             aria-label="Limpar busca de faixas"
-            phx-click={JS.push("search", value: %{q: ""}) |> JS.focus(to: "#track-search-input")}
+            phx-click={
+              JS.push("search", value: %{q: ""})
+              |> JS.dispatch("beatgrid:clear-set-search", to: "#track-search-input")
+              |> JS.focus(to: "#track-search-input")
+            }
             class="booth-feedback booth-press inline-flex min-h-8 shrink-0 items-center rounded-sm px-1 text-body-sm text-ink-secondary hover:text-ink"
           >Limpar</button>
         </div>
@@ -2353,6 +2358,19 @@ defmodule BeatgridWeb.RecSetLive do
         </div>
       </div>
     </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSearchInput">
+      export default {
+        mounted() {
+          // LiveView preserves the value of focused inputs during a patch.
+          // Clear the field before returning focus to it.
+          this.clearSearch = () => { this.el.value = "" }
+          this.el.addEventListener("beatgrid:clear-set-search", this.clearSearch)
+        },
+        destroyed() {
+          this.el.removeEventListener("beatgrid:clear-set-search", this.clearSearch)
+        },
+      }
+    </script>
     """
   end
 
