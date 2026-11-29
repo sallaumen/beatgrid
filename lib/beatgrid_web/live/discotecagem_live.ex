@@ -1312,7 +1312,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
     <.app_shell flash={@flash} active={:discotecagem} socket={@socket} viewport>
       <div class="@container mx-auto max-w-[1600px] px-4 py-3 desk:flex desk:min-h-0 desk:w-full desk:flex-1 desk:flex-col desk:overflow-hidden desk:py-2">
         <div class="relative shrink-0">
-          <header class="grid items-center gap-x-4 gap-y-2 border-b border-white/8 pb-3 desk:pb-2 @min-[44rem]:grid-cols-[auto_minmax(0,1fr)] @min-[60rem]:grid-cols-[auto_minmax(0,1fr)_auto]">
+          <header
+            id="dj-preparation"
+            class="grid items-center gap-x-4 gap-y-2 border-b border-white/8 pb-3 desk:pb-2 @min-[44rem]:grid-cols-[auto_minmax(0,1fr)] @min-[60rem]:grid-cols-[auto_minmax(0,1fr)_auto]"
+          >
             <h1 class="text-[22px] font-semibold tracking-tight">Discotecagem</h1>
             <div
               role="group"
@@ -1323,6 +1326,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <select
                   name="set_id"
                   aria-label="Escolher set"
+                  title={@set && @set.name}
                   class="h-9 w-full min-w-0 truncate rounded-lg border border-white/10 bg-input px-2 text-body text-ink"
                 >
                   <option value="">Escolher set…</option>
@@ -1631,11 +1635,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <section
               id="dj-tools"
               aria-label="Ferramentas da cabine"
-              class="min-w-0 space-y-2 @min-[44rem]:col-span-2 desk:relative desk:col-span-1 desk:flex desk:min-h-0 desk:items-start desk:gap-0 desk:space-y-0 desk:rounded-xl desk:border desk:border-white/8 desk:bg-surface"
+              class="min-w-0 space-y-2 @min-[44rem]:col-span-2 desk:@container desk:relative desk:col-span-1 desk:flex desk:min-h-0 desk:items-start desk:gap-0 desk:space-y-0 desk:rounded-xl desk:border desk:border-white/8 desk:bg-surface"
             >
               <details
                 id="dj-details-trans"
                 name="dj-tools"
+                phx-mounted={JS.ignore_attributes("open")}
                 open
                 class="group/transitions rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
               >
@@ -1701,7 +1706,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     phx-update="ignore"
                     class="grid gap-2 px-3 pb-2 @min-[44rem]:grid-cols-2 @min-[60rem]:grid-cols-1 desk:grid-cols-1"
                   >
-                    <div class="grid grid-cols-2 gap-1 @min-[44rem]:grid-cols-4 @min-[60rem]:grid-cols-2 desk:grid-cols-2">
+                    <div class="grid grid-cols-2 gap-1 @min-[44rem]:grid-cols-4 @min-[60rem]:grid-cols-2 desk:grid-cols-2 desk:@min-[14rem]:grid-cols-4">
                       <.fire_chip
                         :for={{key, label, desc, color} <- transition_buttons(:classicas)}
                         key={key}
@@ -1738,6 +1743,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <details
                 id="dj-details-scratch"
                 name="dj-tools"
+                phx-mounted={JS.ignore_attributes("open")}
                 class="group/scratch rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
               >
                 <summary class="booth-feedback flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 py-2 desk:h-9 desk:justify-center desk:px-1 desk:py-0 desk:group-open/scratch:bg-primary/10">
@@ -1824,6 +1830,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <details
                 id="dj-details-midi"
                 name="dj-tools"
+                phx-mounted={JS.ignore_attributes("open")}
                 class="group/midi rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
               >
                 <summary
@@ -1889,6 +1896,28 @@ defmodule BeatgridWeb.DiscotecagemLive do
       </div>
 
       <style>
+        /* Shorter desktop windows keep the same transport and waveform targets:
+           split the waveform lanes horizontally and use one preparation row. */
+        @media (min-width: 64rem) and (min-height: 36rem) and (max-height: 40rem) {
+          #dj-preparation {
+            grid-template-columns: auto minmax(0, 1fr) auto;
+          }
+          #dj-preparation [aria-label="Transporte"] {
+            grid-column: auto;
+            justify-content: flex-end;
+          }
+          #dj-waves {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          #dj-waves > div {
+            border-block-end-width: 0;
+            border-block-start-width: 0;
+          }
+          #dj-waves > div + div {
+            border-left: 1px solid rgba(255, 255, 255, 0.08);
+          }
+        }
         @media (prefers-reduced-motion: no-preference) {
           .dj-wave-status[data-state="loading"]::after {
             content: "";
@@ -4019,7 +4048,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         </div>
       </div>
 
-      <div class="mt-2 flex min-h-9 items-start gap-2 @min-[48rem]:mt-0 desk:mt-0">
+      <div class="mt-2 flex min-h-9 items-start gap-2 @min-[48rem]:mt-0 desk:mt-0 desk:min-h-0">
         <.cover :if={@track} src={cover_src(@track)} artist={@track.tag_artist} size={32} />
         <div :if={@track} class="min-w-0 flex-1 desk:max-h-20 desk:overflow-y-auto">
           <.booth_track_link track={@track} set_id={@set_id} emphasis />
@@ -4846,21 +4875,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
           {(@midi.connected && (@midi.name || "conectada")) || "desconectada"}
         </span>
       </div>
-      <p class="mt-1 text-[10px] leading-relaxed text-ink-faint">
-        Numark DJ2GO2 Touch via USB — plugue e os controles físicos passam a mexer na mesa:
-        play, cue, sync, pitch, volumes, crossfader, o prato (segurar o topo = vinil na mão,
-        girar pela borda = ajuste fino), fone e o load pelo browse. Pads: CUES = hot cues ·
-        AUTO = loops · MANUAL = reservado (loops criativos, em breve) · SAMPLER = seções
-        (1 Biblioteca, 2 Fila, 3 Efeitos, 4 Transições — o browse navega a seção focada e o
-        cue level vira o knob de valor dela).
-      </p>
-      <div
-        id="dj-midi-log"
-        phx-update="ignore"
-        class="mt-2 flex max-h-28 flex-col gap-0.5 overflow-auto font-mono text-[10px] text-ink-faint"
-      >
-      </div>
-
       <div id="dj-cue-panel" phx-update="ignore" class="mt-3 border-t border-white/6 pt-3">
         <div class="flex items-center justify-between gap-2">
           <h3 class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary">
@@ -4902,6 +4916,21 @@ defmodule BeatgridWeb.DiscotecagemLive do
           class="mt-0.5 hidden h-8 w-full rounded-md border border-white/10 bg-input px-2 text-[10px] text-ink"
         ></select>
         <audio id="dj-cue-audio" class="hidden"></audio>
+      </div>
+
+      <p class="mt-3 border-t border-white/6 pt-3 text-[10px] leading-relaxed text-ink-faint">
+        Numark DJ2GO2 Touch via USB — plugue e os controles físicos passam a mexer na mesa:
+        play, cue, sync, pitch, volumes, crossfader, o prato (segurar o topo = vinil na mão,
+        girar pela borda = ajuste fino), fone e o load pelo browse. Pads: CUES = hot cues ·
+        AUTO = loops · MANUAL = reservado (loops criativos, em breve) · SAMPLER = seções
+        (1 Biblioteca, 2 Fila, 3 Efeitos, 4 Transições — o browse navega a seção focada e o
+        cue level vira o knob de valor dela).
+      </p>
+      <div
+        id="dj-midi-log"
+        phx-update="ignore"
+        class="mt-2 flex max-h-28 flex-col gap-0.5 overflow-auto font-mono text-[10px] text-ink-faint"
+      >
       </div>
     </section>
     """

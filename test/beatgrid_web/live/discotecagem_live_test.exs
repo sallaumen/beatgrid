@@ -309,11 +309,18 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert has_element?(
              view,
-             "#dj-console #dj-workspaces #dj-tools > #dj-details-trans[name=dj-tools][open]"
+             "#dj-console #dj-workspaces #dj-tools > #dj-details-trans[name=dj-tools][open][phx-mounted]"
            )
 
-    assert has_element?(view, "#dj-tools > #dj-details-scratch[name=dj-tools]:not([open])")
-    assert has_element?(view, "#dj-tools > #dj-details-midi[name=dj-tools]:not([open])")
+    assert has_element?(
+             view,
+             "#dj-tools > #dj-details-scratch[name=dj-tools][phx-mounted]:not([open])"
+           )
+
+    assert has_element?(
+             view,
+             "#dj-tools > #dj-details-midi[name=dj-tools][phx-mounted]:not([open])"
+           )
 
     for selector <-
           ~w(#dj-transitions #dj-rehearsal #dj-scratch #dj-midi #dj-queue-panel #dj-lib-list) do
