@@ -387,6 +387,19 @@ defmodule BeatgridWeb.AjustesLive do
                       >
                         Restaurar padrão
                       </button>
+                    </form>
+
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p id={"ajuste-range-#{e.key}"} class="min-w-0 grow text-body-sm text-ink-muted">
+                        Valor padrão <span class="font-mono tabular-nums">{e.default}</span>{if e.unit,
+                          do: " #{e.unit}"}
+                        <span aria-hidden="true"> · </span>
+                        Faixa <span class="font-mono tabular-nums">{e.min}</span>
+                        {if e.max, do: " a ", else: " ou mais"}<span
+                          :if={e.max}
+                          class="font-mono tabular-nums"
+                        >{e.max}</span>
+                      </p>
                       <button
                         :if={draft?}
                         id={"ajuste-discard-#{e.key}"}
@@ -395,26 +408,15 @@ defmodule BeatgridWeb.AjustesLive do
                         phx-remove={
                           JS.focus(
                             to:
-                              "#ajuste-#{e.key}:has(#ajuste-discard-#{e.key}:focus) #ajuste-value-#{e.key}"
+                              "#ajuste-card-#{e.key}:has(#ajuste-discard-#{e.key}:focus) #ajuste-value-#{e.key}"
                           )
                         }
                         aria-label={"Descartar edição de #{e.label}"}
-                        class="booth-feedback shrink-0 rounded-sm px-1.5 py-2 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+                        class="booth-feedback shrink-0 rounded-sm px-2 py-1 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink min-h-9 desk:min-h-6"
                       >
                         Descartar
                       </button>
-                    </form>
-
-                    <p id={"ajuste-range-#{e.key}"} class="text-body-sm text-ink-muted">
-                      Valor padrão <span class="font-mono tabular-nums">{e.default}</span>{if e.unit,
-                        do: " #{e.unit}"}
-                      <span aria-hidden="true"> · </span>
-                      Faixa <span class="font-mono tabular-nums">{e.min}</span>
-                      {if e.max, do: " a ", else: " ou mais"}<span
-                        :if={e.max}
-                        class="font-mono tabular-nums"
-                      >{e.max}</span>
-                    </p>
+                    </div>
                     <div
                       :if={feedback}
                       class="booth-disclosure flex items-center gap-2"
