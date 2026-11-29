@@ -53,6 +53,37 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
              |> render_click()
   end
 
+  test "maintenance links to the exact worker without requesting an operation", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/manutencao")
+
+    for {id, worker} <- [
+          {"maintenance-analysis", "AnalyzeWorker"},
+          {"maintenance-markers", "MarkerAnalyzeWorker"},
+          {"maintenance-loudness", "LoudnessWorker"},
+          {"maintenance-gain", "GainApplyWorker"},
+          {"maintenance-enrichment", "EnrichWorker"},
+          {"maintenance-database", "DbBackupWorker"}
+        ] do
+      assert has_element?(
+               view,
+               "##{id} a[href='/jobs?worker=#{worker}']",
+               "Ver tarefas"
+             )
+    end
+
+    # EnrichWorker covers pending, rare and single-track enrichment; its link
+    # belongs to the shared group, not an operation-specific subset.
+    refute has_element?(view, "#maintenance-youtube a[href^='/jobs?worker=']")
+    refute has_element?(view, "#maintenance-rare a[href^='/jobs?worker=']")
+
+    assert {:error, {:live_redirect, %{to: "/jobs?worker=GainApplyWorker"}}} =
+             view
+             |> element("#maintenance-gain a", "Ver tarefas")
+             |> render_click()
+
+    refute_enqueued(worker: GainApplyWorker)
+  end
+
   test "Mapear marcadores enqueues a worker per unmapped present track", %{conn: conn} do
     insert(:track, status: :present, rel_path: "u1.mp3", cue_points: [])
     insert(:track, status: :present, rel_path: "u2.mp3", cue_points: [])

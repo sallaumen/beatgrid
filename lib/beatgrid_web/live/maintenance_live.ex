@@ -5,6 +5,7 @@ defmodule BeatgridWeb.MaintenanceLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.{Backup, Dashboard, Integrations}
+  alias BeatgridWeb.MaintenanceNavigation
 
   @commands %{
     "analyze_library" => :analyze_library,
@@ -394,7 +395,10 @@ defmodule BeatgridWeb.MaintenanceLive do
       tabindex="-1"
       class="scroll-mt-20 rounded-xl border border-white/8 bg-surface px-3 pt-3 sm:px-4 desk:hidden desk:scroll-mt-1 desk:data-[selected=true]:block"
     >
-      <h2 id={"#{@id}-title"} class="text-heading font-semibold">{@title}</h2>
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h2 id={"#{@id}-title"} class="text-heading font-semibold">{@title}</h2>
+        <.tasks_link section={@id} title={@title} />
+      </div>
       <div data-maintenance-body class="divide-y divide-white/8">{render_slot(@inner_block)}</div>
     </section>
     """
@@ -418,8 +422,27 @@ defmodule BeatgridWeb.MaintenanceLive do
       </div>
       <div class="flex min-w-0 flex-wrap items-start gap-2 xl:justify-end">
         {render_slot(@actions)}
+        <.tasks_link section={@id} title={@title} />
       </div>
     </div>
+    """
+  end
+
+  attr :section, :string, required: true
+  attr :title, :string, required: true
+
+  defp tasks_link(assigns) do
+    assigns = assign(assigns, :href, MaintenanceNavigation.jobs_path(assigns.section))
+
+    ~H"""
+    <.link
+      :if={@href}
+      navigate={@href}
+      aria-label={"Ver tarefas: #{@title}"}
+      class="inline-flex min-h-9 items-center gap-1 text-body-sm text-primary underline-offset-2 hover:underline"
+    >
+      Ver tarefas <.icon name="hero-arrow-right-mini" class="size-4" />
+    </.link>
     """
   end
 

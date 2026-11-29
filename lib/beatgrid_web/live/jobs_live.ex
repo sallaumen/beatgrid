@@ -10,6 +10,7 @@ defmodule BeatgridWeb.JobsLive do
 
   alias Beatgrid.{Error, Jobs}
   alias Beatgrid.Library.Tracks
+  alias BeatgridWeb.MaintenanceNavigation
 
   @refresh_ms 2_000
 
@@ -157,11 +158,7 @@ defmodule BeatgridWeb.JobsLive do
        when worker in ~w(MixDownloadWorker MixAnalyzeWorker MixDjAudioWorker MixDjVisionWorker MixRecognizeWorker MixCutWorker),
        do: {~p"/sets-online", "Sets gravados"}
 
-  defp worker_destination(worker)
-       when worker in ~w(AnalyzeWorker MarkerAnalyzeWorker LoudnessWorker GainApplyWorker DbBackupWorker EnrichWorker),
-       do: {~p"/manutencao", "Manutenção"}
-
-  defp worker_destination(_), do: nil
+  defp worker_destination(worker), do: MaintenanceNavigation.destination(worker)
 
   # Resolve the track titles referenced by the visible jobs in one batched query,
   # so the summary reads "Asa Branca" instead of a bare UUID.
