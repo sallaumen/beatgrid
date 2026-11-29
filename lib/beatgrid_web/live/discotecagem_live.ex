@@ -1344,7 +1344,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 title="Conferir arquivos, marcadores e BPM do set"
                 class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-secondary hover:bg-white/5 hover:text-ink"
               >
-                <.icon name="hero-clipboard-document-check" class="size-4" /> Conferir
+                <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
+                Conferir
               </button>
             </div>
             <div
@@ -1356,11 +1357,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 :if={@set}
                 type="button"
                 phx-click="play_set"
+                aria-label="Tocar set do início"
+                title="Tocar set do início"
                 disabled={@entries == [] or !@room_available?}
                 aria-describedby={!@room_available? && "dj-out-recovery"}
                 class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary-deep px-3 text-body font-semibold text-white hover:bg-primary-deep/90 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <.icon name="hero-play-solid" class="size-3.5" /> Tocar set do início
+                <.icon name="hero-play-solid" class="size-3.5" />
+                <span class="dj-play-full-label">Tocar set do início</span>
+                <span class="dj-play-short-label hidden">Do início</span>
               </button>
               <button
                 type="button"
@@ -1953,21 +1958,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
           #dj-waves > div + div {
             border-left: 1px solid rgba(255, 255, 255, 0.08);
           }
-          /* A sticky player consumes the last list row at this height. Keep the
-             booth visible; the user can deliberately expand the same mounted dock. */
-          body:has(#player-bar:not(.hidden)) #dj-workspace-expand {
+          /* Long loaded metadata or the sticky player can consume the list
+             viewport at this height. Keep the booth visible and expose its
+             mounted dock explicitly, consistently in every short window. */
+          #dj-preparation .dj-play-full-label,
+          #dj-preparation .dj-preflight-icon {
+            display: none;
+          }
+          #dj-preparation .dj-play-short-label {
+            display: inline;
+          }
+          #dj-workspace-expand {
             display: inline-flex;
           }
-          body:has(#player-bar:not(.hidden)) #dj-workspace-dock {
+          #dj-workspace-dock {
             display: none;
           }
-          body:has(#player-bar:not(.hidden)) #dj-workspace-expand[aria-expanded="true"] .dj-workspace-open-label {
+          #dj-workspace-expand[aria-expanded="true"] .dj-workspace-open-label {
             display: none;
           }
-          body:has(#player-bar:not(.hidden)) #dj-workspace-expand[aria-expanded="true"] .dj-workspace-close-label {
+          #dj-workspace-expand[aria-expanded="true"] .dj-workspace-close-label {
             display: flex;
           }
-          body:has(#player-bar:not(.hidden)):has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
+          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
             position: absolute;
             inset-inline: 0;
             bottom: 0;
@@ -1982,10 +1995,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
             background: var(--surface);
             box-shadow: var(--shadow-elevated);
           }
-          body:has(#player-bar:not(.hidden)):has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-collapse {
+          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-collapse {
             display: inline-flex;
           }
-          body:has(#player-bar:not(.hidden)):has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspaces {
+          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspaces {
             margin-top: 0;
           }
         }
