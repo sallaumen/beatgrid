@@ -212,8 +212,8 @@ defmodule BeatgridWeb.GenresLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.app_shell flash={@flash} active={:generos} socket={@socket}>
-      <header class="border-b border-white/6 bg-rail">
+    <.app_shell flash={@flash} active={:generos} socket={@socket} viewport>
+      <header class="border-b border-white/6 bg-rail desk:shrink-0">
         <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <div class="min-w-0">
             <h1 class="text-[22px] font-semibold">Gêneros</h1>
@@ -230,11 +230,11 @@ defmodule BeatgridWeb.GenresLive do
         </div>
       </header>
 
-      <div class="mx-auto max-w-[1600px] px-3 py-5 sm:px-6">
+      <div class="mx-auto w-full max-w-[1600px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3">
         <.toast toast={@toast} />
 
-        <section>
-          <div class="flex flex-wrap items-center justify-between gap-2">
+        <section class="desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
+          <div class="flex flex-wrap items-center justify-between gap-2 desk:shrink-0">
             <h2 class="text-[18px] font-semibold">
               Critérios por gênero
               <span class="font-mono text-body-lg font-normal text-ink-muted">{length(@folders)}</span>
@@ -256,7 +256,7 @@ defmodule BeatgridWeb.GenresLive do
             id="new-genre"
             phx-change="change_create"
             phx-submit="create_genre"
-            class="mt-3 grid gap-3 rounded-xl border border-white/8 bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
+            class="mt-3 grid gap-3 rounded-xl border border-white/8 bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end desk:shrink-0 desk:p-3"
           >
             <div class="min-w-0">
               <label
@@ -312,153 +312,188 @@ defmodule BeatgridWeb.GenresLive do
             Nenhum gênero cadastrado.
           </p>
 
-          <div class={[
-            "mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3",
-            if(map_size(@editing) == 0, do: "items-stretch", else: "items-start")
-          ]}>
-            <article
-              :for={f <- @folders}
-              id={"genre-#{f.key}"}
-              class="flex min-w-0 flex-col rounded-xl border border-white/8 bg-surface p-4"
+          <div
+            :if={@folders != []}
+            class="desk:mt-3 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(10rem,12rem)_minmax(0,1fr)] desk:gap-3"
+          >
+            <nav
+              aria-label="Gêneros cadastrados"
+              class="hidden min-w-0 rounded-lg border border-white/8 bg-surface desk:block desk:min-h-0 desk:overflow-y-auto"
             >
-              <header class="flex items-start gap-2">
-                <span
-                  class="mt-1 size-3 shrink-0 rounded-full"
-                  style={"background:#{folder_color(f.key)}"}
-                  aria-hidden="true"
-                />
-                <h3 class="min-w-0 flex-1 break-words text-body-lg font-semibold text-ink">
-                  {f.display_name}
-                </h3>
-                <span
-                  :if={f.key in @in_use}
-                  class="shrink-0 pt-0.5 text-body-sm text-ink-muted"
-                  title="Mova as faixas antes de excluir."
-                >
-                  Em uso
-                </span>
-              </header>
+              <ul class="divide-y divide-white/6">
+                <li :for={f <- @folders}>
+                  <a
+                    href={"#genre-#{f.key}"}
+                    class="flex items-start gap-2 px-3 py-3 text-body font-medium text-ink-secondary hover:bg-input hover:text-ink"
+                  >
+                    <span
+                      class="mt-1 size-2.5 shrink-0 rounded-full"
+                      style={"background:#{folder_color(f.key)}"}
+                      aria-hidden="true"
+                    />
+                    <span class="min-w-0 break-words">{f.display_name}</span>
+                    <.icon
+                      name="hero-chevron-right-mini"
+                      class="ml-auto size-3.5 shrink-0 text-ink-muted"
+                    />
+                  </a>
+                </li>
+              </ul>
+            </nav>
+            <div
+              role="region"
+              aria-label="Descrições e edição de gêneros"
+              tabindex="0"
+              class={[
+                "mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3 desk:relative desk:mt-0 desk:min-h-0 desk:grid-cols-1 desk:content-start desk:overflow-y-auto desk:px-1 desk:xl:grid-cols-2 desk:2xl:grid-cols-3",
+                if(map_size(@editing) == 0, do: "items-stretch", else: "items-start")
+              ]}
+            >
+              <article
+                :for={f <- @folders}
+                id={"genre-#{f.key}"}
+                tabindex="-1"
+                class="flex min-w-0 scroll-mt-2 flex-col rounded-xl border border-white/8 bg-surface p-4 target:border-primary/40 desk:p-3"
+              >
+                <header class="flex items-start gap-2">
+                  <span
+                    class="mt-1 size-3 shrink-0 rounded-full"
+                    style={"background:#{folder_color(f.key)}"}
+                    aria-hidden="true"
+                  />
+                  <h3 class="min-w-0 flex-1 break-words text-body-lg font-semibold text-ink">
+                    {f.display_name}
+                  </h3>
+                  <span
+                    :if={f.key in @in_use}
+                    class="shrink-0 pt-0.5 text-body-sm text-ink-muted"
+                    title="Mova as faixas antes de excluir."
+                  >
+                    Em uso
+                  </span>
+                </header>
 
-              <%= if editor = @editing[f.key] do %>
-                <form
-                  id={"folder-#{f.key}"}
-                  phx-change="change_description"
-                  phx-submit="save_description"
-                  class="mt-3 space-y-3"
-                >
-                  <input type="hidden" name="key" value={f.key} />
-                  <div class="space-y-1">
-                    <label
-                      for={"description-#{f.key}"}
-                      class="block text-body-sm font-medium text-ink-secondary"
-                    >
-                      Critério de classificação
-                    </label>
-                    <textarea
-                      id={"description-#{f.key}"}
-                      name="description"
-                      phx-no-format
-                      rows="8"
-                      phx-mounted={JS.focus()}
-                      aria-label={"Descrição de #{f.display_name}"}
-                      aria-describedby={if editor.error, do: "description-error-#{f.key}"}
-                      class="block w-full resize-y rounded-md border border-white/10 bg-input px-3 py-2 text-body leading-relaxed"
-                      placeholder="Descreva o que define esta pasta (estilo, época, instrumentação)…"
-                    >{editor.description}</textarea>
-                    <p
-                      :if={editor.error}
-                      id={"description-error-#{f.key}"}
-                      role="alert"
-                      class="text-body-sm text-coral"
-                    >
-                      {editor.error}
-                    </p>
-                  </div>
-                  <p role="status" class="sr-only">
-                    {cond do
-                      editor.request -> "Gerando rascunho com IA."
-                      editor.suggestion -> "Rascunho da IA pronto para conferir."
-                      true -> ""
-                    end}
-                  </p>
-                  <div
-                    :if={editor.suggestion}
-                    id={"suggestion-#{f.key}"}
-                    class="space-y-2 border-t border-white/8 pt-3"
+                <%= if editor = @editing[f.key] do %>
+                  <form
+                    id={"folder-#{f.key}"}
+                    phx-change="change_description"
+                    phx-submit="save_description"
+                    class="mt-3 space-y-3"
                   >
-                    <h4 class="text-body font-semibold text-primary">Rascunho da IA</h4>
-                    <p
-                      phx-no-format
-                      class="whitespace-pre-wrap break-words text-body text-ink-secondary"
-                    >{editor.suggestion.description}</p>
-                    <p class="text-body-sm text-ink-muted">{editor.suggestion.rationale}</p>
-                    <button
-                      type="button"
-                      id={"apply-suggestion-#{f.key}"}
-                      phx-click={JS.focus() |> JS.push("apply_suggestion", value: %{key: f.key})}
-                      class="rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
-                    >Substituir texto em edição</button>
-                  </div>
-                  <div class="flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      phx-click="suggest_description"
-                      phx-value-key={f.key}
-                      disabled={not is_nil(@suggesting)}
-                      class="mr-auto rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-medium text-primary hover:bg-primary/15 disabled:opacity-50"
-                    >
+                    <input type="hidden" name="key" value={f.key} />
+                    <div class="space-y-1">
+                      <label
+                        for={"description-#{f.key}"}
+                        class="block text-body-sm font-medium text-ink-secondary"
+                      >
+                        Critério de classificação
+                      </label>
+                      <textarea
+                        id={"description-#{f.key}"}
+                        name="description"
+                        phx-no-format
+                        rows="8"
+                        phx-mounted={JS.focus()}
+                        aria-label={"Descrição de #{f.display_name}"}
+                        aria-describedby={if editor.error, do: "description-error-#{f.key}"}
+                        class="block w-full resize-y rounded-md border border-white/10 bg-input px-3 py-2 text-body leading-relaxed"
+                        placeholder="Descreva o que define esta pasta (estilo, época, instrumentação)…"
+                      >{editor.description}</textarea>
+                      <p
+                        :if={editor.error}
+                        id={"description-error-#{f.key}"}
+                        role="alert"
+                        class="text-body-sm text-coral"
+                      >
+                        {editor.error}
+                      </p>
+                    </div>
+                    <p role="status" class="sr-only">
                       {cond do
-                        editor.request -> "Gerando rascunho…"
-                        @suggesting -> "IA ocupada…"
-                        true -> "Gerar rascunho com IA"
+                        editor.request -> "Gerando rascunho com IA."
+                        editor.suggestion -> "Rascunho da IA pronto para conferir."
+                        true -> ""
                       end}
+                    </p>
+                    <div
+                      :if={editor.suggestion}
+                      id={"suggestion-#{f.key}"}
+                      class="space-y-2 border-t border-white/8 pt-3"
+                    >
+                      <h4 class="text-body font-semibold text-primary">Rascunho da IA</h4>
+                      <p
+                        phx-no-format
+                        class="whitespace-pre-wrap break-words text-body text-ink-secondary"
+                      >{editor.suggestion.description}</p>
+                      <p class="text-body-sm text-ink-muted">{editor.suggestion.rationale}</p>
+                      <button
+                        type="button"
+                        id={"apply-suggestion-#{f.key}"}
+                        phx-click={JS.focus() |> JS.push("apply_suggestion", value: %{key: f.key})}
+                        class="rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
+                      >Substituir texto em edição</button>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-end gap-2 desk:sticky desk:bottom-0 desk:z-10 desk:border-t desk:border-white/6 desk:bg-surface desk:py-2">
+                      <button
+                        type="button"
+                        phx-click="suggest_description"
+                        phx-value-key={f.key}
+                        disabled={not is_nil(@suggesting)}
+                        class="mr-auto rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-medium text-primary hover:bg-primary/15 disabled:opacity-50"
+                      >
+                        {cond do
+                          editor.request -> "Gerando rascunho…"
+                          @suggesting -> "IA ocupada…"
+                          true -> "Gerar rascunho com IA"
+                        end}
+                      </button>
+                      <button
+                        type="button"
+                        phx-click="cancel_edit"
+                        phx-value-key={f.key}
+                        class="rounded-md px-3 py-2 text-body text-ink-secondary hover:bg-input disabled:opacity-50"
+                      >
+                        Cancelar
+                      </button>
+                      <button class="rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-50">
+                        Salvar descrição
+                      </button>
+                    </div>
+                  </form>
+                <% else %>
+                  <p
+                    phx-no-format
+                    class={[
+                      "mt-3 mb-4 whitespace-pre-wrap break-words text-body leading-relaxed",
+                      if(f.description in [nil, ""], do: "text-ink-muted", else: "text-ink-secondary")
+                    ]}
+                  >{if f.description in [nil, ""], do: "Nenhum critério definido.", else: f.description}</p>
+                  <footer class="mt-auto flex flex-wrap items-center gap-2 border-t border-white/6 pt-3">
+                    <button
+                      :if={f.key not in @in_use}
+                      type="button"
+                      phx-click="delete_genre"
+                      phx-value-key={f.key}
+                      data-confirm={"Excluir o gênero “#{f.display_name}”? Esta ação não pode ser desfeita."}
+                      class="rounded-md px-3 py-2 text-body text-coral hover:bg-coral/10"
+                    >
+                      Excluir
                     </button>
                     <button
                       type="button"
-                      phx-click="cancel_edit"
+                      id={"edit-description-#{f.key}"}
+                      phx-click="edit_description"
                       phx-value-key={f.key}
-                      class="rounded-md px-3 py-2 text-body text-ink-secondary hover:bg-input disabled:opacity-50"
+                      aria-label={"Editar descrição de #{f.display_name}"}
+                      phx-mounted={if @return_focus == f.key, do: JS.focus()}
+                      class="ml-auto inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
                     >
-                      Cancelar
+                      <.icon name="hero-pencil-square" class="size-4" /> Editar descrição
                     </button>
-                    <button class="rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-50">
-                      Salvar descrição
-                    </button>
-                  </div>
-                </form>
-              <% else %>
-                <p
-                  phx-no-format
-                  class={[
-                    "mt-3 mb-4 whitespace-pre-wrap break-words text-body leading-relaxed",
-                    if(f.description in [nil, ""], do: "text-ink-muted", else: "text-ink-secondary")
-                  ]}
-                >{if f.description in [nil, ""], do: "Nenhum critério definido.", else: f.description}</p>
-                <footer class="mt-auto flex flex-wrap items-center gap-2 border-t border-white/6 pt-3">
-                  <button
-                    :if={f.key not in @in_use}
-                    type="button"
-                    phx-click="delete_genre"
-                    phx-value-key={f.key}
-                    data-confirm={"Excluir o gênero “#{f.display_name}”? Esta ação não pode ser desfeita."}
-                    class="rounded-md px-3 py-2 text-body text-coral hover:bg-coral/10"
-                  >
-                    Excluir
-                  </button>
-                  <button
-                    type="button"
-                    id={"edit-description-#{f.key}"}
-                    phx-click="edit_description"
-                    phx-value-key={f.key}
-                    aria-label={"Editar descrição de #{f.display_name}"}
-                    phx-mounted={if @return_focus == f.key, do: JS.focus()}
-                    class="ml-auto inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
-                  >
-                    <.icon name="hero-pencil-square" class="size-4" /> Editar descrição
-                  </button>
-                </footer>
-              <% end %>
-            </article>
+                  </footer>
+                <% end %>
+              </article>
+            </div>
           </div>
         </section>
       </div>

@@ -296,15 +296,15 @@ defmodule BeatgridWeb.ReviewLive do
       )
 
     ~H"""
-    <.app_shell flash={@flash} active={:revisao} socket={@socket}>
-      <div class="flex min-w-0 flex-col">
-        <header class="border-b border-white/6 bg-rail">
-          <div class="mx-auto max-w-[1600px] px-3 pt-4 sm:px-6">
-            <h1 class="text-[22px] font-semibold">Revisão de sugestões</h1>
+    <.app_shell flash={@flash} active={:revisao} socket={@socket} viewport>
+      <div class="flex min-w-0 flex-col desk:min-h-0 desk:flex-1">
+        <header class="border-b border-white/6 bg-rail desk:shrink-0">
+          <div class="mx-auto max-w-[1600px] px-3 pt-4 sm:px-6 desk:flex desk:flex-wrap desk:items-end desk:justify-between desk:gap-3 desk:px-4 desk:pt-2">
+            <h1 class="text-[22px] font-semibold desk:pb-2">Revisão de sugestões</h1>
 
             <nav
               aria-label="Tipos de revisão"
-              class="mt-3 grid grid-cols-3 gap-1 sm:flex sm:flex-wrap"
+              class="mt-3 grid grid-cols-3 gap-1 sm:flex sm:flex-wrap desk:mt-0"
             >
               <.tab
                 path={~p"/revisao?aba=renames"}
@@ -328,10 +328,10 @@ defmodule BeatgridWeb.ReviewLive do
           </div>
         </header>
 
-        <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6">
+        <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
           <.toast :if={@toast} toast={@toast} />
 
-          <div class="mb-4 flex flex-wrap items-start gap-2">
+          <div class="mb-4 flex flex-wrap items-start gap-2 desk:mb-0 desk:shrink-0">
             <.applied_batches :if={@recent_batches != []} batches={@recent_batches} />
 
             <.link
@@ -387,7 +387,7 @@ defmodule BeatgridWeb.ReviewLive do
 
           <div
             :if={@eligible != [] or MapSet.size(@selected) > 0}
-            class="mb-4 rounded-xl border border-white/8 bg-surface px-3 py-3"
+            class="mb-4 rounded-xl border border-white/8 bg-surface px-3 py-3 desk:mb-0 desk:shrink-0 desk:py-2"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div
@@ -460,7 +460,7 @@ defmodule BeatgridWeb.ReviewLive do
           <div
             :if={@reeval}
             role="status"
-            class="mb-3 rounded-lg border border-white/8 bg-surface px-3 py-2"
+            class="mb-3 rounded-lg border border-white/8 bg-surface px-3 py-2 desk:mb-0 desk:shrink-0"
           >
             <p class="text-body-sm text-ink-secondary">{reeval_label(@reeval)}</p>
             <div class="mt-1.5 h-1.5 w-full rounded-full bg-white/5">
@@ -471,123 +471,131 @@ defmodule BeatgridWeb.ReviewLive do
             </div>
           </div>
 
-          <div :if={@items != []} class="space-y-2.5">
-            <%= for s <- @items do %>
-              <h2
-                :if={@tab != :auditoria and s == @first_rejected}
-                class="border-t border-white/8 pt-3 text-body-lg font-semibold text-ink-secondary"
-              >
-                Sugestões rejeitadas
-              </h2>
-              <.suggestion_card
-                :if={@tab == :classifications}
-                id={s.id}
-                type={:classification}
-                status={s.status}
-                selected={MapSet.member?(@selected, s.id)}
-                editing={@editing == s.id}
-                artist={artist_of(s.track)}
-                title={card_title(s.track)}
-                from_folder={s.track && s.track.genre_folder}
-                to={s.to_genre_folder}
-                confidence_level={move_level(s.confidence)}
-                rationale={s.reason}
-                folders={@folders}
-                audio_src={~p"/audio/#{s.track_id}"}
-                track_id={s.track_id}
-                playing?={s.track_id == @playing_track_id}
-                cover_src={cover_src(s.track)}
-              />
-              <.suggestion_card
-                :if={@tab == :renames}
-                id={s.id}
-                type={:rename}
-                status={s.status}
-                selected={MapSet.member?(@selected, s.id)}
-                editing={@editing == s.id}
-                artist={artist_of(s.track)}
-                title={card_title(s.track)}
-                from={s.from_filename}
-                to={s.to_filename}
-                confidence_level={s.confidence}
-                audit={audit_flag(s.reason)}
-                audio_src={~p"/audio/#{s.track_id}"}
-                track_id={s.track_id}
-                playing?={s.track_id == @playing_track_id}
-                cover_src={cover_src(s.track)}
-                rationale={s.rationale}
-              >
-                <:extra>
-                  <button
-                    :if={s.status == :pending}
-                    phx-click="reevaluate_one"
-                    phx-value-id={s.id}
-                    aria-label={"Reavaliar com IA: #{card_title(s.track)}"}
-                    class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink"
-                  >
-                    Reavaliar com IA
-                  </button>
-                </:extra>
-              </.suggestion_card>
-              <.suggestion_card
-                :if={@tab == :auditoria}
-                id={s.id}
-                type={:rename}
-                status={s.status}
-                selectable={false}
-                editing={@editing == s.id}
-                artist={artist_of(s.track)}
-                title={card_title(s.track)}
-                from={s.from_filename}
-                to={s.to_filename}
-                confidence_level={s.confidence}
-                audit={audit_flag(s.reason)}
-                audio_src={~p"/audio/#{s.track_id}"}
-                track_id={s.track_id}
-                playing?={s.track_id == @playing_track_id}
-                cover_src={cover_src(s.track)}
-              >
-                <:extra>
-                  <button
-                    phx-click="re_resolve"
-                    phx-value-id={s.id}
-                    aria-label={"Consultar Soundcharts: #{card_title(s.track)}"}
-                    data-confirm="Re-resolver gasta chamadas da cota Soundcharts. Continuar?"
-                    disabled={not Beatgrid.Integrations.configured?(:soundcharts)}
-                    class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Consultar Soundcharts
-                  </button>
-                  <.integration_gate key={:soundcharts} />
-                  <button
-                    phx-click="dismiss_audit"
-                    phx-value-id={s.id}
-                    aria-label={"Ignorar alerta: #{card_title(s.track)}"}
-                    class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink"
-                  >
-                    Ignorar alerta
-                  </button>
-                  <button
-                    phx-click="quarantine"
-                    phx-value-id={s.id}
-                    aria-label={"Mover para a quarentena: #{card_title(s.track)}"}
-                    data-confirm="Mover esta faixa para _Quarantine no disco?"
-                    class="rounded-md bg-coral/10 px-2.5 py-1 text-[11px] text-coral hover:bg-coral/20"
-                  >
-                    Mover para a quarentena
-                  </button>
-                </:extra>
-              </.suggestion_card>
-            <% end %>
-          </div>
-
-          <div
-            :if={@items == []}
-            class="flex items-start gap-3 rounded-xl border border-white/8 bg-surface px-4 py-5"
+          <section
+            id="review-decisions"
+            role="region"
+            aria-label="Sugestões para revisar"
+            tabindex="0"
+            class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
           >
-            <.icon name="hero-check-circle" class="size-6 shrink-0 text-ink-muted" />
-            <p class="text-body-lg font-medium text-ink-secondary">Nada pendente nesta aba.</p>
-          </div>
+            <div :if={@items != []} class="space-y-2.5">
+              <%= for s <- @items do %>
+                <h2
+                  :if={@tab != :auditoria and s == @first_rejected}
+                  class="border-t border-white/8 pt-3 text-body-lg font-semibold text-ink-secondary"
+                >
+                  Sugestões rejeitadas
+                </h2>
+                <.suggestion_card
+                  :if={@tab == :classifications}
+                  id={s.id}
+                  type={:classification}
+                  status={s.status}
+                  selected={MapSet.member?(@selected, s.id)}
+                  editing={@editing == s.id}
+                  artist={artist_of(s.track)}
+                  title={card_title(s.track)}
+                  from_folder={s.track && s.track.genre_folder}
+                  to={s.to_genre_folder}
+                  confidence_level={move_level(s.confidence)}
+                  rationale={s.reason}
+                  folders={@folders}
+                  audio_src={~p"/audio/#{s.track_id}"}
+                  track_id={s.track_id}
+                  playing?={s.track_id == @playing_track_id}
+                  cover_src={cover_src(s.track)}
+                />
+                <.suggestion_card
+                  :if={@tab == :renames}
+                  id={s.id}
+                  type={:rename}
+                  status={s.status}
+                  selected={MapSet.member?(@selected, s.id)}
+                  editing={@editing == s.id}
+                  artist={artist_of(s.track)}
+                  title={card_title(s.track)}
+                  from={s.from_filename}
+                  to={s.to_filename}
+                  confidence_level={s.confidence}
+                  audit={audit_flag(s.reason)}
+                  audio_src={~p"/audio/#{s.track_id}"}
+                  track_id={s.track_id}
+                  playing?={s.track_id == @playing_track_id}
+                  cover_src={cover_src(s.track)}
+                  rationale={s.rationale}
+                >
+                  <:extra>
+                    <button
+                      :if={s.status == :pending}
+                      phx-click="reevaluate_one"
+                      phx-value-id={s.id}
+                      aria-label={"Reavaliar com IA: #{card_title(s.track)}"}
+                      class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink"
+                    >
+                      Reavaliar com IA
+                    </button>
+                  </:extra>
+                </.suggestion_card>
+                <.suggestion_card
+                  :if={@tab == :auditoria}
+                  id={s.id}
+                  type={:rename}
+                  status={s.status}
+                  selectable={false}
+                  editing={@editing == s.id}
+                  artist={artist_of(s.track)}
+                  title={card_title(s.track)}
+                  from={s.from_filename}
+                  to={s.to_filename}
+                  confidence_level={s.confidence}
+                  audit={audit_flag(s.reason)}
+                  audio_src={~p"/audio/#{s.track_id}"}
+                  track_id={s.track_id}
+                  playing?={s.track_id == @playing_track_id}
+                  cover_src={cover_src(s.track)}
+                >
+                  <:extra>
+                    <button
+                      phx-click="re_resolve"
+                      phx-value-id={s.id}
+                      aria-label={"Consultar Soundcharts: #{card_title(s.track)}"}
+                      data-confirm="Re-resolver gasta chamadas da cota Soundcharts. Continuar?"
+                      disabled={not Beatgrid.Integrations.configured?(:soundcharts)}
+                      class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Consultar Soundcharts
+                    </button>
+                    <.integration_gate key={:soundcharts} />
+                    <button
+                      phx-click="dismiss_audit"
+                      phx-value-id={s.id}
+                      aria-label={"Ignorar alerta: #{card_title(s.track)}"}
+                      class="rounded-md bg-input px-2.5 py-1 text-[11px] text-ink-muted hover:text-ink"
+                    >
+                      Ignorar alerta
+                    </button>
+                    <button
+                      phx-click="quarantine"
+                      phx-value-id={s.id}
+                      aria-label={"Mover para a quarentena: #{card_title(s.track)}"}
+                      data-confirm="Mover esta faixa para _Quarantine no disco?"
+                      class="rounded-md bg-coral/10 px-2.5 py-1 text-[11px] text-coral hover:bg-coral/20"
+                    >
+                      Mover para a quarentena
+                    </button>
+                  </:extra>
+                </.suggestion_card>
+              <% end %>
+            </div>
+
+            <div
+              :if={@items == []}
+              class="flex items-start gap-3 rounded-xl border border-white/8 bg-surface px-4 py-5"
+            >
+              <.icon name="hero-check-circle" class="size-6 shrink-0 text-ink-muted" />
+              <p class="text-body-lg font-medium text-ink-secondary">Nada pendente nesta aba.</p>
+            </div>
+          </section>
         </div>
       </div>
     </.app_shell>
@@ -633,7 +641,10 @@ defmodule BeatgridWeb.ReviewLive do
       <summary class="cursor-pointer text-body font-medium text-ink-secondary">
         Últimos lotes aplicados
       </summary>
-      <ul class="mt-2 divide-y divide-white/5">
+      <ul
+        aria-label="Lotes aplicados recentemente"
+        class="mt-2 divide-y divide-white/5 desk:max-h-28 desk:overflow-y-auto"
+      >
         <li :for={b <- @batches} class="flex items-center justify-between gap-3 py-1.5">
           <p class="text-body-sm text-ink-secondary">
             {b.count} {if b.count == 1, do: "alteração", else: "alterações"} · {format_batch_at(b.at)}
@@ -661,7 +672,7 @@ defmodule BeatgridWeb.ReviewLive do
       id="review-toast"
       role="status"
       class={[
-        "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3",
+        "mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 desk:mb-0 desk:shrink-0",
         toast_frame(@toast)
       ]}
     >
