@@ -927,6 +927,39 @@ defmodule BeatgridWeb.LibraryLive do
               }
             }
           </script>
+          <script :type={Phoenix.LiveView.ColocatedHook} name=".RowMenuPlacement">
+            export default {
+              mounted() {
+                this.pane = this.el.closest("#library-rows");
+                const anchor = this.el.parentElement;
+                const style = getComputedStyle(this.el);
+                const limit = parseFloat(style.maxHeight);
+                const gap = parseFloat(style.top) - anchor.offsetHeight;
+
+                this.place = () => {
+                  const bounds = this.pane.getBoundingClientRect();
+                  const rect = anchor.getBoundingClientRect();
+                  const below = Math.min(bounds.bottom, window.innerHeight) - rect.bottom - gap;
+                  const above = rect.top - Math.max(bounds.top, 0) - gap;
+                  const natural = this.el.scrollHeight + this.el.offsetHeight - this.el.clientHeight;
+                  const flip = below < Math.min(natural, limit) && above > below;
+                  this.el.style.top = flip ? "auto" : "";
+                  this.el.style.bottom = flip ? `calc(100% + ${gap}px)` : "";
+                  this.el.style.maxHeight = `${Math.max(0, Math.min(limit, flip ? above : below))}px`;
+                };
+
+                this.place();
+                this.observer = new ResizeObserver(this.place);
+                this.observer.observe(this.pane);
+                this.pane.addEventListener("scroll", this.place, {passive: true});
+              },
+              updated() { this.place(); },
+              destroyed() {
+                this.observer.disconnect();
+                this.pane.removeEventListener("scroll", this.place);
+              }
+            }
+          </script>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".InfiniteScroll">
             export default {
               mounted() {
@@ -1584,7 +1617,12 @@ defmodule BeatgridWeb.LibraryLive do
           id={"library-row-actions-#{@track.id}"}
           role="group"
           aria-label={"Ações de #{@track.tag_title || @track.filename}"}
-          phx-mounted={JS.focus_first()}
+          phx-hook=".RowMenuPlacement"
+          phx-mounted={
+            if @selecting?,
+              do: JS.focus_first(),
+              else: JS.focus(to: "#library-row-actions-#{@track.id} [phx-value-n][aria-pressed=true]")
+          }
           phx-remove={JS.focus(to: "#library-row-trigger-#{@track.id}")}
           class="booth-disclosure absolute right-0 top-8 z-40 max-h-64 w-60 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
         >
