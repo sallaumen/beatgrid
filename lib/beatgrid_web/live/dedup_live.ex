@@ -607,8 +607,10 @@ defmodule BeatgridWeb.DedupLive do
         <button
           phx-click="dismiss_undo"
           aria-label="Fechar aviso"
-          class="text-body-sm text-ink-muted hover:text-ink"
-        >✕</button>
+          class="booth-feedback booth-press inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:text-ink"
+        >
+          <.icon name="hero-x-mark" class="size-4" />
+        </button>
       </div>
     </div>
     """

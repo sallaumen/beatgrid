@@ -624,8 +624,8 @@ defmodule BeatgridWeb.ReviewLive do
       {@label}
       <span class={[
         "rounded-full px-1.5 py-px font-mono text-[10px]",
-        @active && "bg-primary/20 text-primary",
-        !@active && "bg-white/8 text-ink-faint"
+        @active && "bg-primary/20 text-primary-soft",
+        !@active && "bg-white/8 text-ink-muted"
       ]}>
         {@count}
       </span>
