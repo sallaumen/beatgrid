@@ -1482,6 +1482,46 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_load", %{deck: "b", track: %{title: "Asa Branca"}})
   end
 
+  test "library search distinguishes no matches and clears back to the available tracks", %{
+    conn: conn
+  } do
+    track = insert(:track, status: :present, tag_title: "Asa Branca", norm_title: "asa branca")
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    assert has_element?(view, "#dj-library-track-#{track.id}")
+
+    render_change(form(view, "#dj-lib-search", %{"q" => "sem-correspondencia"}))
+
+    assert has_element?(
+             view,
+             "#dj-lib-search-status[role=status]",
+             "Nenhuma faixa corresponde à busca."
+           )
+
+    refute has_element?(view, "#dj-library-track-#{track.id}")
+    assert has_element?(view, "#dj-lib-query[aria-label='Buscar na biblioteca']")
+    assert has_element?(view, "#dj-lib-clear[aria-label='Limpar busca da biblioteca']", "Limpar")
+
+    render_click(element(view, "#dj-lib-clear"))
+
+    assert has_element?(view, ~s(#dj-lib-query[value=""]))
+    assert has_element?(view, "#dj-library-track-#{track.id}")
+    refute has_element?(view, "#dj-lib-clear")
+    refute_push_event(view, "dj_load", %{})
+  end
+
+  test "an unfiltered empty library explains its state without a clear action", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    assert has_element?(
+             view,
+             "#dj-lib-search-status[role=status]",
+             "Nenhuma faixa disponível na biblioteca."
+           )
+
+    refute has_element?(view, "#dj-lib-clear")
+  end
+
   test "track_ended clears the playing state (end of set keeps auto on)", %{conn: conn} do
     {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
     view = open_console(conn, set)
