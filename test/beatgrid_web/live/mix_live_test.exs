@@ -127,6 +127,20 @@ defmodule BeatgridWeb.MixLiveTest do
     assert reloaded.matched_track_id == track.id
   end
 
+  test "overlong segment metadata leaves the original available for a correction", %{conn: conn} do
+    mix = insert(:mix, status: :ready)
+    segment = insert(:mix_segment, mix: mix, position: 0, start_ms: 0, title: "Original")
+    {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
+
+    view
+    |> form("#seg-form-#{segment.id}", artist: "", title: String.duplicate("a", 256))
+    |> render_submit()
+
+    assert render(view) =~ "até 255 caracteres"
+    assert has_element?(view, "#segment-metadata-#{segment.id} > summary", "Original")
+    assert Repo.get!(Segment, segment.id).title == "Original"
+  end
+
   test "Re-analisar re-enqueues the analyze worker", %{conn: conn} do
     mix = insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/m.mp3")
     {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")

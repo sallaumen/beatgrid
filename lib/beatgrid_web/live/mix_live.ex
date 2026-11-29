@@ -62,28 +62,18 @@ defmodule BeatgridWeb.MixLive do
         %{"segment_id" => id, "artist" => artist, "title" => title},
         socket
       ) do
-    case Enum.find(socket.assigns.mix.segments, &(&1.id == id)) do
+    with %{} = seg <- Enum.find(socket.assigns.mix.segments, &(&1.id == id)),
+         {:ok, _} <- Mixes.identify_segment_manually(seg, artist, title) do
+      {:noreply,
+       socket
+       |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))
+       |> push_event("mix-segment-saved", %{id: seg.id})}
+    else
       nil ->
         {:noreply, put_flash(socket, :error, "Segmento não encontrado.")}
 
-      seg ->
-        artist = blank_to_nil(artist)
-        title = blank_to_nil(title)
-        match = Mixes.match_track(artist, title)
-
-        {:ok, _} =
-          Mixes.update_segment(seg, %{
-            artist: artist,
-            title: title,
-            name_source: :manual,
-            matched_track_id: match && match.track_id,
-            match_confidence: match && match.confidence
-          })
-
-        {:noreply,
-         socket
-         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))
-         |> push_event("mix-segment-saved", %{id: seg.id})}
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "Artista e título aceitam até 255 caracteres cada.")}
     end
   end
 
@@ -1685,9 +1675,6 @@ defmodule BeatgridWeb.MixLive do
   defp stage_pt("dj_audio"), do: "Detectando DJs"
   defp stage_pt("recognize"), do: "Reconhecendo faixa"
   defp stage_pt(_), do: "…"
-
-  defp blank_to_nil(s) when is_binary(s), do: if(String.trim(s) == "", do: nil, else: s)
-  defp blank_to_nil(_), do: nil
 
   defp camelot_label(:perfect), do: "mesmo tom"
   defp camelot_label(:compatible), do: "compatível"

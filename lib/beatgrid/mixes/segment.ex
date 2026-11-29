@@ -42,5 +42,7 @@ defmodule Beatgrid.Mixes.Segment do
     segment
     |> cast(attrs, @fields)
     |> validate_required([:position, :start_ms])
+    |> validate_length(:artist, max: 255, count: :codepoints)
+    |> validate_length(:title, max: 255, count: :codepoints)
   end
 end

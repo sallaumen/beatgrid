@@ -109,6 +109,24 @@ defmodule Beatgrid.Mixes do
   @spec create_segment(map()) :: {:ok, Segment.t()} | {:error, Ecto.Changeset.t()}
   def create_segment(attrs), do: %Segment{} |> Segment.changeset(attrs) |> Repo.insert()
 
+  @doc "Saves the DJ's segment identification and updates its library match."
+  @spec identify_segment_manually(Segment.t(), String.t(), String.t()) ::
+          {:ok, Segment.t()} | {:error, Ecto.Changeset.t()}
+  def identify_segment_manually(%Segment{} = segment, artist, title) do
+    changeset = Segment.changeset(segment, %{artist: artist, title: title, name_source: :manual})
+
+    with {:ok, identified} <- Ecto.Changeset.apply_action(changeset, :update) do
+      match = match_track(identified.artist, identified.title)
+
+      changeset
+      |> Ecto.Changeset.change(%{
+        matched_track_id: match && match.track_id,
+        match_confidence: match && match.confidence
+      })
+      |> Repo.update()
+    end
+  end
+
   @spec update_segment(Segment.t(), map()) :: {:ok, Segment.t()} | {:error, Ecto.Changeset.t()}
   def update_segment(%Segment{} = segment, attrs),
     do: segment |> Segment.changeset(attrs) |> Repo.update()
