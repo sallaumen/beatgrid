@@ -644,6 +644,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert html =~ "<svg"
     assert html =~ "<polyline"
     assert has_element?(view, "#set-editor-controls")
+    assert has_element?(view, "#set-editor-header-#{set.id}.booth-context")
+    assert has_element?(view, "#set-arc-chart.booth-panel")
     assert has_element?(view, "#set-order-toolbar #set-find-track")
 
     assert has_element?(
@@ -752,6 +754,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
     # the energy arc + a style-affinity cell, both sourced from the backend (the
     # per-criterion weights moved to the live "Mesa de mixagem" console)
     assert has_element?(view, "#set-criteria[role=dialog][aria-labelledby=set-criteria-title]")
+    assert has_element?(view, "#set-criteria .booth-sheet")
+    refute has_element?(view, "#set-criteria.booth-disclosure")
     assert html =~ "Critérios"
     assert html =~ "arco de energia"
     assert html =~ "Pico"
@@ -818,6 +822,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
            )
 
     assert has_element?(view, "#set-panel-search[hidden]")
+    refute has_element?(view, "#set-panel-search.booth-context")
 
     open_panel(view, "search")
 
@@ -827,6 +832,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
            )
 
     refute has_element?(view, "#track-search-input[phx-mounted]")
+    assert has_element?(view, "#set-panel-search.booth-context")
     open_panel(view, "search")
 
     view |> element("#set-find-track") |> render_click()

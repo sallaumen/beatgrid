@@ -620,6 +620,7 @@ defmodule BeatgridWeb.MixLiveTest do
       assert has_element?(view, "#mix-track-toolbar #mix-tracklist-heading")
       assert has_element?(view, "#mix-track-scroll[role=region] #mix-segments")
       assert has_element?(view, "#mix-study-tools[aria-label]")
+      assert has_element?(view, "#mix-study-tools details.booth-panel summary", "Divisão por DJ")
       assert has_element?(view, "#mix-to-tracks[href='#mix-tracklist-heading']")
       assert has_element?(view, "#mix-to-timeline[href='#mix-timeline-heading']")
       assert has_element?(view, "#mix-back-to-tracks[href='#mix-tracklist-heading']")
@@ -656,6 +657,7 @@ defmodule BeatgridWeb.MixLiveTest do
       assert has_element?(view, "#{opener}[aria-expanded=false]")
 
       view |> element("#recorte-open-free") |> render_click()
+      assert has_element?(view, "#recorte-editor .booth-context")
 
       assert has_element?(
                view,

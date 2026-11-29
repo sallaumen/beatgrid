@@ -115,7 +115,7 @@ defmodule BeatgridWeb.MixesLive do
             />
             <button
               phx-disable-with="Importando..."
-              class="rounded-md bg-primary-deep px-3 py-2 text-body-sm font-semibold text-white hover:bg-primary-deep/90"
+              class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body-sm font-semibold text-white hover:bg-primary-deep/90"
             >
               Importar gravação
             </button>
@@ -183,7 +183,7 @@ defmodule BeatgridWeb.MixesLive do
                 type="button"
                 phx-click="clear_search"
                 aria-label="Limpar busca de gravações"
-                class="inline-flex min-h-8 items-center rounded-sm px-1 text-body-sm text-ink-secondary hover:text-ink"
+                class="booth-feedback booth-press inline-flex min-h-8 items-center rounded-sm px-1 text-body-sm text-ink-secondary hover:text-ink"
               >Limpar</button>
             </form>
           </div>

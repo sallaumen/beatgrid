@@ -521,7 +521,7 @@ defmodule BeatgridWeb.MixLive do
                   disabled={not is_nil(@recorte)}
                   aria-controls="recorte-editor"
                   aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
-                  class="booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                  class="booth-press booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
                 >
                   <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
                 </button>
@@ -609,7 +609,7 @@ defmodule BeatgridWeb.MixLive do
                 O recorte gera uma nova faixa MP3 vinculada à gravação original. O arquivo da gravação é preservado.
               </p>
 
-              <div class="mt-4 space-y-4">
+              <div class="booth-context mt-4 space-y-4">
                 <section>
                   <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <h3 class="text-body-lg font-semibold">
@@ -656,7 +656,7 @@ defmodule BeatgridWeb.MixLive do
                         phx-value-field={field}
                         phx-value-delta={delta}
                         aria-label={"#{delta_label} no #{label}"}
-                        class="h-8 w-11 rounded-md border border-white/12 font-mono text-caption text-ink-secondary hover:border-primary/50 hover:text-ink"
+                        class="booth-feedback booth-press h-8 w-11 rounded-md border border-white/12 font-mono text-caption text-ink-secondary hover:border-primary/50 hover:text-ink"
                       >
                         {delta_label}
                       </button>
@@ -698,7 +698,7 @@ defmodule BeatgridWeb.MixLive do
                           phx-value-mode={mode}
                           aria-pressed={to_string(@recorte.mode == mode)}
                           class={[
-                            "booth-feedback px-2.5 py-1 text-caption",
+                            "booth-feedback booth-press px-2.5 py-1 text-caption",
                             (@recorte.mode == mode && "bg-primary/20 text-primary") ||
                               "text-ink-muted hover:text-ink"
                           ]}
@@ -723,7 +723,7 @@ defmodule BeatgridWeb.MixLive do
                       type="button"
                       data-mark="start"
                       title="Onde a prévia está agora vira o início do recorte (tecla I)"
-                      class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
+                      class="booth-feedback booth-press flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
                     >
                       ⟵ marcar início
                       <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">I</kbd>
@@ -732,7 +732,7 @@ defmodule BeatgridWeb.MixLive do
                       type="button"
                       data-mark="end"
                       title="Onde a prévia está agora vira o fim do recorte (tecla O)"
-                      class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
+                      class="booth-feedback booth-press flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
                     >
                       marcar fim <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">O</kbd> ⟶
                     </button>
@@ -793,7 +793,7 @@ defmodule BeatgridWeb.MixLive do
                       type="submit"
                       disabled={is_nil(recorte_range(@recorte))}
                       phx-disable-with="Enfileirando…"
-                      class="h-10 rounded-lg bg-primary-deep px-4 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                      class="booth-feedback booth-press h-10 rounded-lg bg-primary-deep px-4 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
                     >
                       Salvar MP3
                     </button>
@@ -802,7 +802,10 @@ defmodule BeatgridWeb.MixLive do
               </div>
             </section>
 
-            <details :if={@mix.description not in [nil, ""]} class="mt-3 text-body-sm text-ink-muted">
+            <details
+              :if={@mix.description not in [nil, ""]}
+              class="booth-panel mt-3 text-body-sm text-ink-muted"
+            >
               <summary class="cursor-pointer text-ink-secondary hover:text-ink">
                 Sobre a gravação
               </summary>
@@ -822,7 +825,7 @@ defmodule BeatgridWeb.MixLive do
             </p>
 
             <div class="mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2 desk:grid-cols-1">
-              <details class="rounded-lg border border-white/8 bg-surface">
+              <details class="booth-panel rounded-lg border border-white/8 bg-surface">
                 <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
                   Análise e arquivo de áudio
                 </summary>
@@ -873,7 +876,7 @@ defmodule BeatgridWeb.MixLive do
               </details>
 
               <%!-- DJ panel --%>
-              <details class="rounded-lg border border-white/8 bg-surface">
+              <details class="booth-panel rounded-lg border border-white/8 bg-surface">
                 <summary class="cursor-pointer select-none px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
                   Divisão por DJ
                 </summary>
