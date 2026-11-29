@@ -9,7 +9,7 @@ defmodule BeatgridWeb.ImportsLive do
   alias Beatgrid.Spotify.Playlist
   alias Beatgrid.YouTube
   alias Beatgrid.YouTube.{Link, Playlists, Preview}
-  alias BeatgridWeb.LocalImportComponent
+  alias BeatgridWeb.{LocalImportComponent, TrackNavigation}
 
   @impl true
   def mount(params, _session, socket) do
@@ -498,6 +498,7 @@ defmodule BeatgridWeb.ImportsLive do
   attr :tracks, :list, required: true
   attr :filter, :string, required: true
   attr :last_index, :integer, default: nil
+  attr :batch, :string, default: nil
 
   defp spotify_catalog(assigns) do
     tracks = Enum.with_index(assigns.tracks)
@@ -569,7 +570,7 @@ defmodule BeatgridWeb.ImportsLive do
             <p class="break-words text-body-sm text-ink-muted">{track.artist}</p>
             <.link
               :if={track.library_id}
-              navigate={~p"/track/#{track.library_id}"}
+              navigate={TrackNavigation.from_imports(track.library_id, :online, @batch)}
               aria-label={"Abrir #{track.title} na biblioteca"}
               title="Mesmo artista e título; a versão pode ser diferente"
               class="inline-block py-1 text-caption text-green hover:underline"
@@ -660,6 +661,7 @@ defmodule BeatgridWeb.ImportsLive do
           <.spotify_catalog
             :if={@spotify && is_nil(@search)}
             tracks={@spotify.tracks}
+            batch={@batch}
             filter={@spotify_filter}
             last_index={@spotify_index}
           />
@@ -759,6 +761,7 @@ defmodule BeatgridWeb.ImportsLive do
                   <.video_library_match
                     ids={Map.get(@video_matches, row.id, [])}
                     title={row.title}
+                    batch={@batch}
                   />
                 </div>
               </div>
@@ -847,6 +850,7 @@ defmodule BeatgridWeb.ImportsLive do
                 :if={job.state == "completed"}
                 ids={Map.get(@video_matches, job_video_id(job), [])}
                 title={job.args["title"] || job.args["video_id"] || job.args["url"]}
+                batch={@batch}
                 completed?={true}
               />
             </li>
@@ -996,7 +1000,11 @@ defmodule BeatgridWeb.ImportsLive do
                 hidden={!expanded?}
                 class="divide-y divide-white/6 border-t border-white/6"
               >
-                <.track_row :for={track <- if(expanded?, do: pl.tracks, else: [])} track={track} />
+                <.track_row
+                  :for={track <- if(expanded?, do: pl.tracks, else: [])}
+                  track={track}
+                  batch={@batch}
+                />
               </ul>
             </li>
           </ul>
@@ -1006,7 +1014,7 @@ defmodule BeatgridWeb.ImportsLive do
               Avulsas
             </h2>
             <ul class="divide-y divide-white/6 overflow-hidden rounded-xl border border-white/8 bg-surface">
-              <.track_row :for={track <- @singles} track={track} />
+              <.track_row :for={track <- @singles} track={track} batch={@batch} />
             </ul>
           </div>
         </div>
@@ -1018,6 +1026,7 @@ defmodule BeatgridWeb.ImportsLive do
   attr :ids, :list, required: true
   attr :title, :string, required: true
   attr :completed?, :boolean, default: false
+  attr :batch, :string, default: nil
 
   defp video_library_match(assigns) do
     ~H"""
@@ -1029,7 +1038,7 @@ defmodule BeatgridWeb.ImportsLive do
         <% [id] -> %>
           <span :if={not @completed?} class="text-green">Já na biblioteca</span>
           <.link
-            navigate={~p"/track/#{id}"}
+            navigate={TrackNavigation.from_imports(id, :online, @batch)}
             aria-label={"Abrir faixa #{@title}"}
             class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
           >
@@ -1045,6 +1054,7 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   attr :track, :map, required: true
+  attr :batch, :string, default: nil
 
   defp track_row(assigns) do
     {gold?, reason} = Library.gold(assigns.track)
@@ -1063,7 +1073,7 @@ defmodule BeatgridWeb.ImportsLive do
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <.link
-            navigate={~p"/track/#{@track.id}"}
+            navigate={TrackNavigation.from_imports(@track.id, :online, @batch)}
             class="min-w-0 break-words text-body font-medium text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
           >
             {track_title(@track)}

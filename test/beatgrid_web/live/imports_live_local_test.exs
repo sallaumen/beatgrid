@@ -218,15 +218,20 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     view |> form("#import-source", %{source: file}) |> render_submit()
     render_async(view)
 
-    assert has_element?(view, "#import-run a[href='/track/#{exact.id}']", "Abrir faixa")
-    refute has_element?(view, "#import-run a[href='/track/#{other.id}']")
+    assert has_element?(
+             view,
+             "#import-run a[href='/track/#{exact.id}?from=imports&origem=local']",
+             "Abrir faixa"
+           )
+
+    refute has_element?(view, "#import-run a[href^='/track/#{other.id}']")
     refute_enqueued(worker: ImportWorker)
 
     insert(:track, content_sha256: hash, tag_title: "Outra cópia")
     view |> form("#import-source", %{source: file}) |> render_submit()
     render_async(view)
     assert has_element?(view, "#import-run", "Mais de uma faixa com este conteúdo")
-    refute has_element?(view, "#import-run a[href='/track/#{exact.id}']")
+    refute has_element?(view, "#import-run a[href^='/track/#{exact.id}']")
   end
 
   @tag :tmp_dir
@@ -262,15 +267,20 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     assert has_element?(view, "#local-import-activity", "1 faixa importada, 1 duplicada")
     assert before?(render(view), ~s(id="local-import-receipt"), ~s(id="import-source"))
-    assert has_element?(view, "#local-import-receipt a[href='/track/#{new.id}']", "Abrir faixa")
 
     assert has_element?(
              view,
-             "#local-import-receipt a[href='/track/#{existing.id}']",
+             "#local-import-receipt a[href='/track/#{new.id}?from=imports&lote=#{job.args["batch_id"]}&origem=local']",
              "Abrir faixa"
            )
 
-    refute has_element?(view, "#local-import-receipt a[href='/track/#{wrong.id}']")
+    assert has_element?(
+             view,
+             "#local-import-receipt a[href='/track/#{existing.id}?from=imports&lote=#{job.args["batch_id"]}&origem=local']",
+             "Abrir faixa"
+           )
+
+    refute has_element?(view, "#local-import-receipt a[href^='/track/#{wrong.id}']")
   end
 
   @tag :tmp_dir
@@ -316,10 +326,15 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
       Enum.filter(Tracks.list_by(status: :present), &(&1.source_playlist == "import"))
 
     assert has_element?(reopened, "#local-import-batch-status", "1 faixa importada")
-    assert has_element?(reopened, "#local-import-receipt a[href='/track/#{first_track.id}']")
+
+    assert has_element?(
+             reopened,
+             "#local-import-receipt a[href='/track/#{first_track.id}?from=imports&lote=#{first_job.args["batch_id"]}&origem=local']"
+           )
+
     assert has_element?(reopened, "#local-import-receipt", "missing.mp3")
     assert has_element?(reopened, "#local-import-receipt", "Faixa não localizada")
-    refute has_element?(original, "#local-import-receipt a[href='/track/#{first_track.id}']")
+    refute has_element?(original, "#local-import-receipt a[href^='/track/#{first_track.id}']")
     assert has_element?(original, "#local-import-batch-status", "Na fila")
 
     {:ok, first_reloaded, _} = live(conn, first_path)
@@ -328,7 +343,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     assert has_element?(
              first_reloaded,
-             "#local-import-receipt a[href='/track/#{first_track.id}']"
+             "#local-import-receipt a[href='/track/#{first_track.id}?from=imports&lote=#{first_job.args["batch_id"]}&origem=local']"
            )
 
     assert %{imported: 1, failed: 0} =
@@ -341,12 +356,12 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     assert has_element?(
              second_reloaded,
-             "#local-import-receipt a[href='/track/#{second_track.id}']"
+             "#local-import-receipt a[href='/track/#{second_track.id}?from=imports&lote=#{second_job.args["batch_id"]}&origem=local']"
            )
 
     refute has_element?(
              second_reloaded,
-             "#local-import-receipt a[href='/track/#{first_track.id}']"
+             "#local-import-receipt a[href^='/track/#{first_track.id}']"
            )
 
     view_path = ~p"/importados?origem=local"
@@ -381,7 +396,20 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     send(watcher.pid, :refresh_downloads)
     assert has_element?(watcher, "#local-import-batch-status", "Lote concluído")
-    assert has_element?(watcher, "#local-import-receipt a[href='/track/#{track.id}']")
+    detail_path = "/track/#{track.id}?from=imports&lote=#{job.args["batch_id"]}&origem=local"
+    return_path = "/importados?lote=#{job.args["batch_id"]}&origem=local"
+
+    {:ok, detail, _} =
+      watcher
+      |> element("#local-import-receipt a[href='#{detail_path}']")
+      |> render_click()
+      |> follow_redirect(conn, detail_path)
+
+    {:ok, returned, _} =
+      detail |> element("#track-return") |> render_click() |> follow_redirect(conn, return_path)
+
+    assert has_element?(returned, "#local-import-batch-status", "Lote concluído")
+    assert has_element?(returned, "#local-import-receipt a[href='#{detail_path}']")
   end
 
   test "a pruned local batch has an exit without invented results", %{conn: conn} do

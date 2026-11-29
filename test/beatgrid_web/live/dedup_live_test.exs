@@ -86,8 +86,8 @@ defmodule BeatgridWeb.DedupLiveTest do
     # both members shown (artist — title)
     assert html =~ "Djavan"
     assert html =~ "Sina"
-    assert has_element?(view, "a[href='/track/#{keep.id}']", "Sina")
-    assert has_element?(view, "a[href='/track/#{dup.id}']", "Sina")
+    assert has_element?(view, "a[href='/track/#{keep.id}?from=dedup']", "Sina")
+    assert has_element?(view, "a[href='/track/#{dup.id}?from=dedup']", "Sina")
     # A DJ must be able to identify the specific recording and its file, even when
     # the artist/title match exactly.
     assert has_element?(view, "#copy-#{keep.id}", "MPB/a.mp3")

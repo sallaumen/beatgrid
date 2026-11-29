@@ -6,6 +6,7 @@ defmodule BeatgridWeb.RescueLive do
 
   alias Beatgrid.Library.{Normalize, Tracks}
   alias Beatgrid.Rescue
+  alias BeatgridWeb.TrackNavigation
 
   @impl true
   def mount(_params, _session, socket) do
@@ -23,6 +24,11 @@ defmodule BeatgridWeb.RescueLive do
       damaged: Rescue.damaged(),
       quarantined: Rescue.quarantined()
     )
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    {:noreply, assign(socket, TrackNavigation.rescue_filters(params))}
   end
 
   defp with_track(socket, track_id, fun) do
@@ -48,17 +54,15 @@ defmodule BeatgridWeb.RescueLive do
      |> load()}
   end
 
-  def handle_event(
-        "filter_quarantine",
-        %{"query" => query, "availability" => availability},
-        socket
-      ) do
-    availability = if availability in ~w(all ready missing unknown), do: availability, else: "all"
-    {:noreply, assign(socket, query: query, availability: availability)}
+  def handle_event("filter_quarantine", params, socket) do
+    %{query: query, availability: availability} = TrackNavigation.rescue_filters(params)
+
+    {:noreply,
+     push_patch(socket, to: TrackNavigation.rescue_path(query, availability), replace: true)}
   end
 
   def handle_event("clear_quarantine_filter", _params, socket),
-    do: {:noreply, assign(socket, query: "", availability: "all")}
+    do: {:noreply, push_patch(socket, to: TrackNavigation.rescue_path("", "all"), replace: true)}
 
   def handle_event("restore", %{"track" => id}, socket) do
     {:noreply,
@@ -274,7 +278,7 @@ defmodule BeatgridWeb.RescueLive do
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <.link
-                        navigate={~p"/track/#{d.track.id}"}
+                        navigate={TrackNavigation.from_rescue(d.track.id, @query, @availability)}
                         class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
                       >
                         {title(d.track)}
@@ -435,7 +439,7 @@ defmodule BeatgridWeb.RescueLive do
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <.link
-                        navigate={~p"/track/#{q.track.id}"}
+                        navigate={TrackNavigation.from_rescue(q.track.id, @query, @availability)}
                         class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
                       >{title(q.track)}</.link>
                       <span

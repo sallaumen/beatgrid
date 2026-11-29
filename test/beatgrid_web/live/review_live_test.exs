@@ -81,7 +81,13 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert has_element?(view, "##{suggestion.id} dl dt", "Proposta")
     assert has_element?(view, "##{suggestion.id} dl dd", "Djavan - Sina.mp3")
     assert has_element?(view, "##{suggestion.id} button[phx-click=reject]", "Rejeitar")
-    assert has_element?(view, "a[href='/track/#{suggestion.track_id}']", "Sina")
+
+    assert has_element?(
+             view,
+             "a[href='/track/#{suggestion.track_id}?aba=renames&from=review']",
+             "Sina"
+           )
+
     # global player present; no local review-player
     assert html =~ ~s(id="player-audio")
     refute html =~ ~s(id="review-player")
@@ -233,7 +239,33 @@ defmodule BeatgridWeb.ReviewLiveTest do
     {:ok, view, _} = live(conn, ~p"/revisao")
     assert has_element?(view, "a[aria-current=page]", "Auditoria")
     assert has_element?(view, "button[phx-click=dismiss_audit]")
+
+    assert has_element?(view, "a[href='/track/#{flagged.track_id}?aba=auditoria&from=review']")
     refute has_element?(view, "h2", "Sugestões rejeitadas")
+  end
+
+  test "track details return to the review queue without retaining an armed selection", %{
+    conn: conn
+  } do
+    rename = pending_rename()
+    {:ok, view, _} = live(conn, ~p"/revisao?aba=renames")
+    view |> element(select_btn(rename.id)) |> render_click()
+    assert has_element?(view, "#review-selection", "1 selecionada nesta fila")
+
+    path = "/track/#{rename.track_id}?aba=renames&from=review"
+
+    {:ok, detail, _} =
+      view |> element("a[href='#{path}']") |> render_click() |> follow_redirect(conn, path)
+
+    {:ok, returned, _} =
+      detail
+      |> element("#track-return")
+      |> render_click()
+      |> follow_redirect(conn, ~p"/revisao?aba=renames")
+
+    assert has_element?(returned, "a[href='/revisao?aba=renames'][aria-current=page]")
+    assert has_element?(returned, "##{rename.id}")
+    refute render(returned) =~ "Aplicar 1 no disco"
   end
 
   test "review queues follow the URL and preserve selections when revisiting them", %{conn: conn} do
@@ -270,6 +302,8 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert has_element?(view, "a[href='/revisao?aba=classifications'][aria-current=page]")
     assert has_element?(view, "a[href='/generos']", "Editar critérios de gênero")
     assert html =~ "soa como MPB"
+
+    assert has_element?(view, "a[href='/track/#{t.id}?aba=classifications&from=review']")
     assert html =~ "IA:"
     assert html =~ "Aplicar 1 no disco"
     assert has_element?(view, "#review-selection", "1 em outra fila")

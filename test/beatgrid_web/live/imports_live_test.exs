@@ -60,7 +60,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
 
     {:ok, view, html} = live(conn, ~p"/importados")
     assert html =~ "Do Tubo"
-    assert has_element?(view, "a[href='/track/#{youtube_track.id}']", "Do Tubo")
+    assert has_element?(view, "a[href='/track/#{youtube_track.id}?from=imports']", "Do Tubo")
     refute html =~ "Do Disco"
   end
 
@@ -308,8 +308,13 @@ defmodule BeatgridWeb.ImportsLiveTest do
     view |> form("#link-preview", %{urls: url}) |> render_submit()
     render_async(view)
 
-    assert has_element?(view, "#video-preview-#{id} a[href='/track/#{exact.id}']", "Abrir faixa")
-    refute has_element?(view, "#video-preview-#{id} a[href='/track/#{other.id}']")
+    assert has_element?(
+             view,
+             "#video-preview-#{id} a[href='/track/#{exact.id}?from=imports']",
+             "Abrir faixa"
+           )
+
+    refute has_element?(view, "#video-preview-#{id} a[href^='/track/#{other.id}']")
     refute has_element?(view, "#video-preview-#{id} input[checked]")
     assert has_element?(view, "#confirm-downloads button[disabled]", "Baixar 0 faixas")
     refute_enqueued(worker: DownloadWorker)
@@ -341,9 +346,15 @@ defmodule BeatgridWeb.ImportsLiveTest do
 
     job |> Ecto.Changeset.change(state: "completed") |> Beatgrid.Repo.update!()
     send(view.pid, {:youtube_tick})
-    assert has_element?(view, "#{row} a[href='/track/#{exact.id}']", "Abrir faixa")
+
+    assert has_element?(
+             view,
+             "#{row} a[href='/track/#{exact.id}?from=imports&lote=#{batch}']",
+             "Abrir faixa"
+           )
+
     view |> element("button[phx-value-key=unfiled]") |> render_click()
-    assert has_element?(view, "#{row} a[href='/track/#{exact.id}']")
+    assert has_element?(view, "#{row} a[href='/track/#{exact.id}?from=imports&lote=#{batch}']")
 
     insert(:track, source_playlist: "youtube", raw_tags: %{"youtube_url" => url})
     send(view.pid, :refresh_downloads)
@@ -474,7 +485,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
 
     assert has_element?(
              view,
-             "#video-preview-aaaaaaaaaaa a[href='/track/#{existing.id}']",
+             "#video-preview-aaaaaaaaaaa a[href='/track/#{existing.id}?from=imports']",
              "Abrir faixa"
            )
 
@@ -517,7 +528,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
     {:ok, view, _} = live(conn, ~p"/importados")
     view |> form("#link-preview", %{urls: url}) |> render_submit()
     render_async(view)
-    assert has_element?(view, "#spotify-tracks a[href='/track/#{track.id}']")
+    assert has_element?(view, "#spotify-tracks a[href='/track/#{track.id}?from=imports']")
     view |> element("#spotify-filters button", "Faltam") |> render_click()
     assert has_element?(view, "#spotify-filters [aria-pressed=true]", "Faltam 1")
     refute has_element?(view, "#spotify-tracks", "Primeira")
