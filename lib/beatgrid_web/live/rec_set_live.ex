@@ -25,6 +25,8 @@ defmodule BeatgridWeb.RecSetLive do
        search_query: "",
        search_results: [],
        focus_search?: false,
+       position_track: nil,
+       position_error?: false,
        active_section: nil,
        folders: GenreFolders.list(),
        show_criteria: false,
@@ -109,6 +111,7 @@ defmodule BeatgridWeb.RecSetLive do
   defp load_selection(socket, set) do
     socket
     |> assign(search_query: "", search_results: [], name_input: nil, name_error: nil, toast: nil)
+    |> assign(:position_track, nil)
     |> subscribe_selection(set)
     |> load_set(set)
   end
@@ -178,7 +181,21 @@ defmodule BeatgridWeb.RecSetLive do
       pair_timings: pair_timings(entries),
       arc: Sets.arc_series(set)
     )
+    |> reconcile_position_editor(entries)
     |> assign_candidates()
+  end
+
+  defp reconcile_position_editor(%{assigns: %{position_track: nil}} = socket, _entries),
+    do: socket
+
+  defp reconcile_position_editor(socket, entries) do
+    if Enum.any?(entries, &(&1.track.id == socket.assigns.position_track)) do
+      socket
+    else
+      socket
+      |> assign(:position_track, nil)
+      |> put_flash(:error, "A faixa saiu deste set.")
+    end
   end
 
   # What the console will actually DO at each boundary — current markers, with
@@ -208,6 +225,12 @@ defmodule BeatgridWeb.RecSetLive do
       nil -> missing_set(socket)
       set -> load_set(socket, set)
     end
+  end
+
+  defp close_position_editor(socket, track_id) do
+    socket
+    |> assign(:position_track, nil)
+    |> push_event("set-position-focus", %{id: "set-position-#{track_id}"})
   end
 
   defp with_track(socket, track_id, fun) do
@@ -391,6 +414,53 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   def handle_event("move", _params, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "edit_position",
+        %{"set_id" => set_id, "track" => track_id},
+        %{assigns: %{set: %{id: set_id}, entries: entries}} = socket
+      ) do
+    if Enum.any?(entries, &(&1.track.id == track_id)) do
+      {:noreply,
+       socket
+       |> assign(position_track: track_id, position_error?: false)
+       |> push_event("set-position-focus", %{id: "set-position-input-#{track_id}"})}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event(
+        "save_position",
+        %{"set_id" => set_id, "track" => track_id, "position" => value},
+        %{assigns: %{set: %{id: set_id} = set, position_track: track_id}} = socket
+      )
+      when is_binary(track_id) and is_binary(value) do
+    with {position, ""} <- Integer.parse(value),
+         {:ok, ordinal} <- Sets.move_to_position(set, track_id, position) do
+      {:noreply,
+       socket
+       |> close_position_editor(track_id)
+       |> reload()
+       |> put_flash(:info, "Faixa na posição #{ordinal}.")}
+    else
+      {:error, %{code: :set_not_found}} -> {:noreply, missing_set(socket)}
+      {:error, %{code: :track_not_in_set}} -> {:noreply, reload(socket)}
+      _invalid_position -> {:noreply, socket |> reload() |> assign(:position_error?, true)}
+    end
+  end
+
+  def handle_event(
+        "cancel_position",
+        %{"set_id" => set_id, "track" => track_id},
+        %{assigns: %{set: %{id: set_id}, position_track: track_id}} = socket
+      )
+      when is_binary(track_id),
+      do: {:noreply, close_position_editor(socket, track_id)}
+
+  def handle_event(event, _params, socket)
+      when event in ~w(edit_position save_position cancel_position),
+      do: {:noreply, socket}
 
   # --- connections (transition into a track from its predecessor) ---
 
@@ -1164,6 +1234,7 @@ defmodule BeatgridWeb.RecSetLive do
             </div>
             <div
               id="set-track-scroll"
+              phx-hook=".SetPositionFocus"
               role="region"
               aria-label="Sequência do set"
               tabindex="0"
@@ -1271,7 +1342,20 @@ defmodule BeatgridWeb.RecSetLive do
                     (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
                       "bg-surface"
                   ]}>
-                    <span class="w-5 shrink-0 text-right font-mono text-[12px] text-ink-faint">{e.position}</span>
+                    <button
+                      id={"set-position-#{e.track.id}"}
+                      type="button"
+                      phx-click={
+                        if @position_track == e.track.id, do: "cancel_position", else: "edit_position"
+                      }
+                      phx-value-set_id={@set.id}
+                      phx-value-track={e.track.id}
+                      aria-label={"Mover #{title(e.track)} da posição #{e.position}"}
+                      aria-expanded={to_string(@position_track == e.track.id)}
+                      aria-controls={if @position_track == e.track.id, do: "set-position-form"}
+                      title="Mover para posição"
+                      class="booth-feedback booth-press inline-grid min-h-8 min-w-7 shrink-0 place-items-center rounded-sm font-mono text-body tabular-nums text-ink-secondary underline decoration-dotted underline-offset-4 hover:bg-white/5 hover:text-ink aria-expanded:text-primary-soft"
+                    >{e.position}</button>
                     <.play_button
                       src={~p"/audio/#{e.track.id}"}
                       track_id={e.track.id}
@@ -1359,8 +1443,39 @@ defmodule BeatgridWeb.RecSetLive do
                       </div>
                     </div>
                   </div>
+                  <.position_form
+                    :if={@position_track == e.track.id}
+                    track_id={e.track.id}
+                    set_id={@set.id}
+                    position={e.position}
+                    count={@entry_count}
+                    error?={@position_error?}
+                  />
                 </li>
               </ol>
+              <script :type={Phoenix.LiveView.ColocatedHook} name=".SetPositionFocus">
+                export default {
+                  mounted() {
+                    this.handleEvent("set-position-focus", ({id}) => {
+                      const target = document.getElementById(id);
+                      if (!target || !this.el.contains(target)) return;
+                      target.focus({preventScroll: true});
+                      (target.form || target).scrollIntoView({block: "nearest", inline: "nearest"});
+                      if (target instanceof HTMLInputElement) target.select();
+                    });
+                    this.cancelOnEscape = event => {
+                      const form = event.target.closest("#set-position-form");
+                      if (event.key !== "Escape" || !form) return;
+                      event.preventDefault();
+                      form.querySelector("#set-position-cancel").click();
+                    };
+                    this.el.addEventListener("keydown", this.cancelOnEscape);
+                  },
+                  destroyed() {
+                    this.el.removeEventListener("keydown", this.cancelOnEscape);
+                  }
+                }
+              </script>
             </div>
           </section>
 
@@ -1500,6 +1615,63 @@ defmodule BeatgridWeb.RecSetLive do
         >Voltar à ficha</.link>
       </div>
     </section>
+    """
+  end
+
+  attr :track_id, :string, required: true
+  attr :set_id, :string, required: true
+  attr :position, :integer, required: true
+  attr :count, :integer, required: true
+  attr :error?, :boolean, required: true
+
+  defp position_form(assigns) do
+    ~H"""
+    <form
+      id="set-position-form"
+      phx-submit="save_position"
+      class="booth-disclosure flex flex-wrap items-center gap-2 px-2.5 py-1.5"
+    >
+      <input type="hidden" name="set_id" value={@set_id} />
+      <input type="hidden" name="track" value={@track_id} />
+      <label
+        for={"set-position-input-#{@track_id}"}
+        class="text-body-sm font-semibold text-ink-secondary"
+      >
+        Posição
+      </label>
+      <input
+        id={"set-position-input-#{@track_id}"}
+        type="number"
+        name="position"
+        inputmode="numeric"
+        min="1"
+        max={@count}
+        required
+        value={@position}
+        aria-invalid={to_string(@error?)}
+        aria-describedby={if @error?, do: "set-position-error", else: "set-position-range"}
+        class="h-8 w-16 rounded-md border border-white/10 bg-input px-2 font-mono text-body text-ink"
+      />
+      <span id="set-position-range" class="text-caption text-ink-muted">de 1 a {@count}</span>
+      <button
+        type="submit"
+        phx-disable-with="Movendo…"
+        class="booth-feedback booth-press min-h-8 rounded-md bg-primary/15 px-2.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/25"
+      >
+        Mover
+      </button>
+      <button
+        type="button"
+        id="set-position-cancel"
+        phx-click="cancel_position"
+        phx-value-set_id={@set_id}
+        phx-value-track={@track_id}
+        class="booth-feedback min-h-8 rounded-md px-2 text-body-sm text-ink-secondary hover:text-ink"
+      >Cancelar</button>
+      <p :if={@error?} id="set-position-error" role="alert" class="w-full text-body-sm text-coral">
+        Informe uma posição de 1 a {@count}.
+      </p>
+    </form>
     """
   end
 
