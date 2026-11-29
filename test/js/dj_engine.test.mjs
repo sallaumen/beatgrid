@@ -4167,6 +4167,53 @@ test("a future pitch change can be withdrawn without scheduling a stop on the li
   assert.ok(from.audible())
 })
 
+for (const gesture of ["pitch", "sync"]) {
+  test(`repeating ${gesture} before the cue leaves the queued incoming record at its rehearsed rate`, async t => {
+    const rig = booth(t), {engine, tick} = rig
+    reserveDecoded(rig)
+    const {pair, plan} = engine.passage()
+    engine.decks.a.bpm = 110.4
+    engine.decks.b.bpm = 120
+    const mix = {out: engine.deckMix("a"), into: {...engine.deckMix("b"), rate: 1.04, vinyl: true}}
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    engine.setRate("b", .92)
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime += .16
+    tick(160)
+    await Promise.resolve()
+    if (gesture === "pitch") engine.setRate("b", .92)
+    else assert.ok(engine.sync("b"))
+    assert.equal(engine.passage().phase, "starting")
+    engine.ctx.currentTime += .06
+    tick(60)
+    assert.equal(engine.decks.b.playbackRate, 1.04)
+  })
+
+  test(`${gesture} at the audio cue uses the recalled tempo before the panel updates`, async t => {
+    const rig = booth(t), {engine, tick} = rig
+    reserveDecoded(rig)
+    const {pair, plan} = engine.passage()
+    engine.decks.a.bpm = engine.decks.b.bpm = 120
+    const mix = {out: {...engine.deckMix("a"), rate: 1.04, vinyl: true}, into: {...engine.deckMix("b"), rate: .97, vinyl: true}}
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    engine.setRate("b", .92)
+    assert.ok(engine.confirmPassage().ok)
+    const now = engine.ctx.currentTime
+    engine.ctx.currentTime = now + .16
+    tick(160)
+    await Promise.resolve()
+    assert.equal(engine.passage().phase, "starting")
+    engine.ctx.currentTime = now + .205
+    if (gesture === "pitch") engine.setRate("b", .92)
+    else assert.ok(engine.sync("b"))
+    tick(50)
+    const expected = gesture === "pitch" ? .92 : 1.04
+    assert.equal(engine.sessionDeck(), "b")
+    assert.equal(engine.deckMix("b").rate, expected)
+    assert.equal(engine.decks.b.el.playbackRate, expected)
+  })
+}
+
 test("rescue sees the actual room handoff even before the delayed confirmation callback runs", async t => {
   const rig = booth(t), {engine, tick, advances} = rig
   reserveDecoded(rig)
