@@ -5,10 +5,46 @@ defmodule Beatgrid.Cli do
   a LiveView async) does not wait indefinitely. Command exceptions and exits
   are returned as data. The task stays linked to the caller so abandoning the
   operation also stops the task; this does not guarantee reaping OS descendants.
-  Every adapter that shells out wraps its `System.cmd` call in `run/2`.
+  Prefer `command/4` or `reduce_command/6` for explicit argv: a one-shot
+  port owner verifies and controls its own Unix process group, including
+  foreground descendants, on an absolute deadline or caller cancellation.
+  `run/2` is retained for legacy opaque callbacks.
   """
 
   @type cmd_result :: {binary(), non_neg_integer()}
+  @type command_error :: {:error, :timeout | {:exit, term()}}
+
+  @doc "Runs an explicit executable/argv with closed stdin and captures its output."
+  @spec command(String.t(), [String.t()], pos_integer(), keyword()) ::
+          {:ok, cmd_result()} | command_error()
+  def command(executable, args, timeout_ms, opts \\ []) do
+    case reduce_command(
+           executable,
+           args,
+           timeout_ms,
+           [],
+           fn chunk, acc -> [chunk | acc] end,
+           opts
+         ) do
+      {:ok, {chunks, status}} -> {:ok, {IO.iodata_to_binary(Enum.reverse(chunks)), status}}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  @doc "Consumes binary output chunks in the caller while a port owner enforces the command lifetime."
+  @spec reduce_command(
+          String.t(),
+          [String.t()],
+          pos_integer(),
+          acc,
+          (binary(), acc -> acc),
+          keyword()
+        ) ::
+          {:ok, {acc, non_neg_integer()}} | command_error()
+        when acc: term()
+  defdelegate reduce_command(executable, args, timeout_ms, acc, reducer, opts \\ []),
+    to: Beatgrid.Cli.Command,
+    as: :reduce
 
   @doc "Prefer the Beatgrid-local yt-dlp installation, then the system executable."
   @spec yt_dlp() :: String.t()
