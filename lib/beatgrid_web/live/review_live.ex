@@ -480,13 +480,13 @@ defmodule BeatgridWeb.ReviewLive do
             role="region"
             aria-label="Sugestões para revisar"
             tabindex="0"
-            class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+            class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto"
           >
-            <div :if={@items != []} class="space-y-2.5">
+            <div :if={@items != []} class="@container divide-y divide-white/8">
               <%= for s <- @items do %>
                 <h2
                   :if={@tab != :auditoria and s == @first_rejected}
-                  class="border-t border-white/8 pt-3 text-body-lg font-semibold text-ink-secondary"
+                  class="px-2 py-3 text-body-lg font-semibold text-ink-secondary @2xl:px-3"
                 >
                   Sugestões rejeitadas
                 </h2>
