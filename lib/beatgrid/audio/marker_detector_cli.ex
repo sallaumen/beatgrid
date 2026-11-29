@@ -36,11 +36,10 @@ defmodule Beatgrid.Audio.MarkerDetectorCli do
   end
 
   defp run_script(path) do
-    cmd = fn ->
-      System.cmd(python(), [script(), path], stderr_to_stdout: false, env: @thread_env)
-    end
-
-    case Cli.run(cmd, timeout()) do
+    case Cli.command(python(), [script(), path], timeout(),
+           stderr_to_stdout: false,
+           env: @thread_env
+         ) do
       {:ok, {output, 0}} -> parse(output)
       {:ok, {output, code}} -> {:error, {:marker_detect_exit, code, String.slice(output, 0, 500)}}
       {:error, :timeout} -> {:error, :timeout}

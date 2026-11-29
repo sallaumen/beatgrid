@@ -32,9 +32,7 @@ defmodule Beatgrid.Audio.FfmpegLoudness do
   end
 
   defp run_measure(path) do
-    cmd = fn -> System.cmd("ffmpeg", @args ++ [path | @tail], stderr_to_stdout: true) end
-
-    case Cli.run(cmd, timeout()) do
+    case Cli.command("ffmpeg", @args ++ [path | @tail], timeout(), stderr_to_stdout: true) do
       {:ok, {output, 0}} -> parse(output)
       {:ok, {output, code}} -> {:error, {:ffmpeg_exit, code, String.slice(output, -300..-1//1)}}
       {:error, reason} -> {:error, reason}

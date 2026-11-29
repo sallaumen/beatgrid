@@ -77,6 +77,27 @@ defmodule Beatgrid.Audio.FfprobeTest do
       assert {:error, :timeout} = Ffprobe.read_metadata(audio)
     end
 
+    test "a timed-out probe cannot finish a late child write", %{
+      tmp_dir: dir,
+      audio: audio,
+      executable: bin
+    } do
+      ready = Path.join(dir, "ready")
+      late = Path.join(dir, "late")
+
+      write_script(
+        bin,
+        ~s|(/bin/sleep 1; printf late > "#{late}") & printf ready > "#{ready}"; wait|
+      )
+
+      Application.put_env(:beatgrid, Ffprobe, timeout_ms: 500)
+
+      assert {:error, :timeout} = Ffprobe.read_metadata(audio)
+      assert File.exists?(ready)
+      Process.sleep(1_100)
+      refute File.exists?(late)
+    end
+
     test "reports an unavailable executable without attempting a probe", %{audio: audio} do
       assert {:error, :ffprobe_not_found} = Ffprobe.read_metadata(audio)
     end

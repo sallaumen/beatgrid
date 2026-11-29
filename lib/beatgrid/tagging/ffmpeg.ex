@@ -18,7 +18,7 @@ defmodule Beatgrid.Tagging.Ffmpeg do
 
     args = ["-y", "-i", path, "-map", "0", "-c", "copy", "-metadata", "genre=#{genre}", tmp]
 
-    case Cli.run(fn -> System.cmd(executable(), args, stderr_to_stdout: true) end, timeout()) do
+    case Cli.command(executable(), args, timeout(), stderr_to_stdout: true) do
       {:ok, {_out, 0}} ->
         File.rename(tmp, path)
 

@@ -31,9 +31,7 @@ defmodule Beatgrid.Audio.Ffprobe do
   end
 
   defp run_probe(executable, path) do
-    command = fn -> System.cmd(executable, @args ++ [path], stderr_to_stdout: true) end
-
-    case Cli.run(command, timeout()) do
+    case Cli.command(executable, @args ++ [path], timeout(), stderr_to_stdout: true) do
       {:ok, {output, 0}} -> decode(output)
       {:ok, {_output, _nonzero}} -> {:error, :ffprobe_failed}
       {:error, reason} -> {:error, reason}
