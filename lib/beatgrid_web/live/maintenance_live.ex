@@ -62,13 +62,13 @@ defmodule BeatgridWeb.MaintenanceLive do
             <.link
               id="maintenance-ajustes"
               navigate={~p"/ajustes"}
-              class="rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
             >
               Ajustes
             </.link>
             <.link
               navigate={~p"/jobs"}
-              class="inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              class="booth-feedback booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
             >
               Ver fila de tarefas <.icon name="hero-arrow-right-mini" class="size-4" />
             </.link>
@@ -283,12 +283,14 @@ defmodule BeatgridWeb.MaintenanceLive do
               </.link>
               <details :if={@backup} class="max-w-full text-body-sm text-ink-muted">
                 <summary class="cursor-pointer text-primary">Comando para restaurar o backup</summary>
-                <p class="mt-2 text-body-sm text-amber">
-                  Pare o Beatgrid antes de restaurar. O comando substitui os objetos do banco pelos dados do backup.
-                </p>
-                <code class="mt-2 block break-all rounded-md bg-input p-2 font-mono text-ink-secondary">
-                  {Backup.restore_command(@backup)}
-                </code>
+                <div class="booth-panel mt-2 space-y-2">
+                  <p class="text-body-sm text-amber">
+                    Pare o Beatgrid antes de restaurar. O comando substitui os objetos do banco pelos dados do backup.
+                  </p>
+                  <code class="block break-all rounded-md bg-input p-2 font-mono text-ink-secondary">
+                    {Backup.restore_command(@backup)}
+                  </code>
+                </div>
               </details>
               <p :if={@backup_note} role="status" class="text-body-sm text-ink-muted">
                 {@backup_note}
@@ -335,7 +337,17 @@ defmodule BeatgridWeb.MaintenanceLive do
 
             const pane = this.el.querySelector("#maintenance-sections")
             if (getComputedStyle(pane).overflowY === "auto") {
-              if (changed) pane.scrollTop = 0
+              if (changed) {
+                pane.scrollTop = 0
+                // Only a deliberate new hash context earns an arrival. A live
+                // status refresh never re-adds the class or animates the ledger.
+                if (focusTarget && group) {
+                  this.el.querySelectorAll("[data-maintenance-body].booth-context").forEach(body => {
+                    body.classList.remove("booth-context")
+                  })
+                  group.querySelector("[data-maintenance-body]")?.classList.add("booth-context")
+                }
+              }
               if (focusTarget && group) target.scrollIntoView({block: "nearest"})
             }
             if (focusTarget && group && target.tabIndex === -1) {
@@ -358,7 +370,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       href={"##{@id}"}
       data-maintenance-link={@id}
       data-selected={to_string(@id == "maintenance-audio")}
-      class="booth-feedback rounded-md border border-white/10 px-3 py-1.5 text-ink-secondary hover:text-ink desk:block desk:py-2 desk:data-[selected=true]:border-primary/35 desk:data-[selected=true]:bg-primary/10 desk:data-[selected=true]:text-ink"
+      class="booth-feedback booth-press rounded-md border border-white/10 px-3 py-1.5 text-ink-secondary hover:text-ink desk:block desk:py-2 desk:data-[selected=true]:border-primary/35 desk:data-[selected=true]:bg-primary/10 desk:data-[selected=true]:text-ink"
     >
       <span class="desk:block desk:text-body desk:font-semibold">{@title}</span>
       <span class="hidden desk:mt-1 desk:block desk:text-body-sm desk:text-ink-muted">
@@ -383,7 +395,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       class="scroll-mt-20 rounded-xl border border-white/8 bg-surface px-3 pt-3 sm:px-4 desk:hidden desk:scroll-mt-1 desk:data-[selected=true]:block"
     >
       <h2 id={"#{@id}-title"} class="text-heading font-semibold">{@title}</h2>
-      <div class="divide-y divide-white/8">{render_slot(@inner_block)}</div>
+      <div data-maintenance-body class="divide-y divide-white/8">{render_slot(@inner_block)}</div>
     </section>
     """
   end
@@ -426,7 +438,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       phx-disable-with={@pending_label}
       disabled={@disabled}
       class={[
-        "booth-feedback rounded-md border px-3 py-2 text-body-sm font-semibold disabled:opacity-40",
+        "booth-feedback booth-press rounded-md border px-3 py-2 text-body-sm font-semibold disabled:opacity-40",
         if(@tone == :caution,
           do: "border-amber/30 bg-amber/10 text-amber hover:bg-amber/15",
           else: "border-white/10 bg-input text-ink-secondary hover:text-ink"
