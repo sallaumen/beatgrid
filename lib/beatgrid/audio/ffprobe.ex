@@ -3,8 +3,10 @@ defmodule Beatgrid.Audio.Ffprobe do
   @behaviour Beatgrid.Audio.Behaviour
 
   alias Beatgrid.Audio.Metadata
+  alias Beatgrid.Cli
 
   @args ~w(-v quiet -print_format json -show_format -show_streams)
+  @default_timeout_ms 30_000
 
   @impl true
   def read_metadata(path) do
@@ -14,20 +16,32 @@ defmodule Beatgrid.Audio.Ffprobe do
   end
 
   defp probe(path) do
+    executable = System.find_executable("ffprobe")
+
     cond do
-      System.find_executable("ffprobe") == nil ->
+      is_nil(executable) ->
         {:error, :ffprobe_not_found}
 
       not File.regular?(path) ->
         {:error, :enoent}
 
       true ->
-        case System.cmd("ffprobe", @args ++ [path], stderr_to_stdout: true) do
-          {output, 0} -> decode(output)
-          {_output, _nonzero} -> {:error, :ffprobe_failed}
-        end
+        run_probe(executable, path)
     end
   end
+
+  defp run_probe(executable, path) do
+    command = fn -> System.cmd(executable, @args ++ [path], stderr_to_stdout: true) end
+
+    case Cli.run(command, timeout()) do
+      {:ok, {output, 0}} -> decode(output)
+      {:ok, {_output, _nonzero}} -> {:error, :ffprobe_failed}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp timeout,
+    do: Application.get_env(:beatgrid, __MODULE__, [])[:timeout_ms] || @default_timeout_ms
 
   defp decode(output) do
     case Jason.decode(output) do
