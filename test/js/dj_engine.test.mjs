@@ -3983,6 +3983,12 @@ for (const cancel of [false, true]) {
     await Promise.resolve()
     assert.deepEqual(engine.deckMix("a"), liveA)
     assert.deepEqual(engine.deckMix("b"), liveB)
+    // A controller can repeat its current position while the audio cue is queued.
+    for (const [id, live] of [["a", liveA], ["b", liveB]]) {
+      engine.setDeckLevel(id, live.level)
+      engine.setTone(id, live.tone)
+      engine.setFilter(id, live.filter)
+    }
     const expected = [.83, 2.7, 10 * 400 ** .12, -.18 * 9, .64]
     for (const [i, param] of params.entries()) {
       const scheduled = events.get(param).at(-1)
