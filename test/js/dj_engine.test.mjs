@@ -2438,6 +2438,36 @@ test("only confirmation lets the saved entry and overlap take the room at the ou
   assert.equal(engine.snapshot().auto, true)
 })
 
+for (const finish of ["manual", "ended", "auto"]) {
+  test(`a new LOAD cannot inherit the armed pair's AUTO cue before ${finish}`, async t => {
+    const rig = booth(t), {a, b, engine, hint, advances} = rig
+    preparePassage(rig, "cut")
+    if (finish !== "ended") assert.ok(engine.confirmPassage().ok)
+    const next = {id: "third", src: "third"}
+    assert.ok(engine.loadDeck("b", next))
+    b.ready()
+    hint({type: "echo", from_ms: 42000, to_ms: null}, next.id)
+    assert.equal(engine.passage(), null)
+    assert.equal(engine.snapshot().auto, true)
+    a.at(41)
+    a.at(42.01)
+    await Promise.resolve()
+    assert.deepEqual(advances, [])
+    assert.equal(b.plays, 0)
+    assert.equal(engine.firePointMs(), null)
+    if (finish === "ended") a.end()
+    else if (finish === "manual") assert.ok(engine.fireHint().ok)
+    else {
+      engine.setAuto(false)
+      engine.setAuto(true)
+      assert.equal(engine.firePointMs(), 42000)
+      a.at(42.1)
+    }
+    await Promise.resolve()
+    assert.deepEqual(advances.map(event => event.toTrackId), [next.id])
+  })
+}
+
 test("discard and replacement invalidate a confirmed passage with AUTO off", t => {
   const rig = booth(t)
   const {a, b, engine, advances} = rig
