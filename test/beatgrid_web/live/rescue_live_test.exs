@@ -81,7 +81,7 @@ defmodule BeatgridWeb.RescueLiveTest do
 
     assert has_element?(
              view,
-             "#arquivo-#{ghost.id} a[href='/track/#{ghost.id}']",
+             "#arquivo-#{ghost.id} a[href='/track/#{ghost.id}?from=rescue']",
              "Hora do Adeus"
            )
 
@@ -139,7 +139,7 @@ defmodule BeatgridWeb.RescueLiveTest do
 
     assert has_element?(
              view,
-             "#arquivo-#{first.id} a[href='/track/#{first.id}']",
+             "#arquivo-#{first.id} a[href='/track/#{first.id}?from=rescue']",
              "Águas de Março"
            )
 
@@ -148,14 +148,17 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert has_element?(view, "#arquivo-#{second.id} dd", "MPB/tom.mp3")
 
     search_quarantine(view, "aguas de marco", "all")
+    assert_patch(view, "/resgate?query=aguas+de+marco")
     assert has_element?(view, "#arquivo-#{first.id}")
     assert has_element?(view, "#arquivo-#{second.id}")
 
     search_quarantine(view, "tom jobim", "all")
+    assert_patch(view, "/resgate?query=tom+jobim")
     refute has_element?(view, "#arquivo-#{first.id}")
     assert has_element?(view, "#arquivo-#{second.id}")
 
     search_quarantine(view, "versao-2.mp3", "all")
+    assert_patch(view, "/resgate?query=versao-2.mp3")
     assert has_element?(view, "#arquivo-#{second.id}")
 
     assert has_element?(
@@ -172,6 +175,7 @@ defmodule BeatgridWeb.RescueLiveTest do
     refute File.exists?(Path.join(Library.library_root(), second.rel_path))
 
     search_quarantine(view, "elis.mp3", "all")
+    assert_patch(view, "/resgate?query=elis.mp3")
     assert has_element?(view, "#arquivo-#{first.id}")
   end
 
@@ -204,24 +208,65 @@ defmodule BeatgridWeb.RescueLiveTest do
 
     assert has_element?(view, "#quarantine-availability.h-9")
     search_quarantine(view, "", "ready")
+    assert_patch(view, "/resgate?availability=ready")
     assert has_element?(view, "#arquivo-#{available.id} button[phx-click=unquarantine]")
     refute has_element?(view, "#arquivo-#{missing.id}")
     refute has_element?(view, "#arquivo-#{unknown.id}")
 
     search_quarantine(view, "", "missing")
+    assert_patch(view, "/resgate?availability=missing")
     assert has_element?(view, "#arquivo-#{missing.id}", "Arquivo ausente na quarentena")
     refute has_element?(view, "#arquivo-#{missing.id} button[phx-click=unquarantine]")
     refute has_element?(view, "#arquivo-#{available.id}")
 
     search_quarantine(view, "", "unknown")
+    assert_patch(view, "/resgate?availability=unknown")
     assert has_element?(view, "#arquivo-#{unknown.id}", "Pasta de origem desconhecida")
     refute has_element?(view, "#arquivo-#{unknown.id} button[phx-click=unquarantine]")
     refute has_element?(view, "#arquivo-#{missing.id}")
 
     view |> element("#clear-quarantine-filter") |> render_click()
+    assert_patch(view, "/resgate")
 
     for track <- [available, missing, unknown],
         do: assert(has_element?(view, "#arquivo-#{track.id}"))
+  end
+
+  test "quarantine filters and track origin survive a direct URL", %{conn: conn} do
+    track = quarantine_copy("Sina", "Djavan", "_Quarantine/djavan.mp3", "MPB/djavan.mp3")
+    other = quarantine_copy("Sina", "Outro", "_Quarantine/outro.mp3", "MPB/outro.mp3")
+    path = "/resgate?availability=ready&query=Djavan"
+
+    {:ok, view, _} = live(conn, path)
+    assert has_element?(view, "#quarantine-query[value=Djavan]")
+    assert has_element?(view, "#quarantine-availability option[value=ready][selected]")
+    assert has_element?(view, "#arquivo-#{track.id}")
+    refute has_element?(view, "#arquivo-#{other.id}")
+
+    origin = "/track/#{track.id}?availability=ready&from=rescue&query=Djavan"
+    assert has_element?(view, "#arquivo-#{track.id} a[href='#{origin}']")
+
+    {:ok, detail, _} =
+      view
+      |> element("#arquivo-#{track.id} a[href='#{origin}']")
+      |> render_click()
+      |> follow_redirect(conn, origin)
+
+    {:ok, returned, _} =
+      detail |> element("#track-return") |> render_click() |> follow_redirect(conn, path)
+
+    assert has_element?(returned, "#quarantine-query[value=Djavan]")
+    assert has_element?(returned, "#quarantine-availability option[value=ready][selected]")
+    assert has_element?(returned, "#arquivo-#{track.id}")
+    refute has_element?(returned, "#arquivo-#{other.id}")
+  end
+
+  test "invalid quarantine URL filters fall back to all copies", %{conn: conn} do
+    track = quarantine_copy("Sina", "Djavan", "_Quarantine/djavan.mp3", "MPB/djavan.mp3")
+    {:ok, view, _} = live(conn, "/resgate?availability=invalid&query[]=invalid")
+    assert has_element?(view, "#quarantine-query[value='']")
+    assert has_element?(view, "#quarantine-availability option[value=all][selected]")
+    assert has_element?(view, "#arquivo-#{track.id}")
   end
 
   defp search_quarantine(view, query, availability) do

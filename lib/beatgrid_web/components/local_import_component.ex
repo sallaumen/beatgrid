@@ -5,6 +5,7 @@ defmodule BeatgridWeb.LocalImportComponent do
   alias Beatgrid.Library
   alias Beatgrid.Library.{SourceBrowser, Tracks}
   alias Beatgrid.Workers.ImportWorker
+  alias BeatgridWeb.TrackNavigation
 
   @impl true
   def mount(socket) do
@@ -514,7 +515,11 @@ defmodule BeatgridWeb.LocalImportComponent do
             class="flex flex-wrap items-center justify-between gap-2 py-1.5 text-body-sm"
           >
             <span class="min-w-0 [overflow-wrap:anywhere]">{row.filename}</span>
-            <.local_library_match ids={row.ids} filename={row.filename} />
+            <.local_library_match
+              ids={row.ids}
+              filename={row.filename}
+              batch={@batch || (@result && @result.batch_id)}
+            />
           </li>
         </ul>
       </div>
@@ -538,13 +543,14 @@ defmodule BeatgridWeb.LocalImportComponent do
 
   attr :ids, :list, required: true
   attr :filename, :string, required: true
+  attr :batch, :string, default: nil
 
   defp local_library_match(assigns) do
     ~H"""
     <%= case @ids do %>
       <% [id] -> %>
         <.link
-          navigate={~p"/track/#{id}"}
+          navigate={TrackNavigation.from_imports(id, :local, @batch)}
           aria-label={"Abrir faixa #{@filename}"}
           class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
         >Abrir faixa</.link>

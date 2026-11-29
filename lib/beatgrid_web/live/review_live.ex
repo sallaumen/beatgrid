@@ -7,6 +7,7 @@ defmodule BeatgridWeb.ReviewLive do
   alias Beatgrid.Library.GenreFolders
   alias Beatgrid.{Operations, Playback, Review}
   alias Beatgrid.Workers.{ReevaluateWorker, ReResolveWorker, ReviewApplyWorker, UndoBatchWorker}
+  alias BeatgridWeb.TrackNavigation
 
   @impl true
   def mount(_params, _session, socket) do
@@ -505,6 +506,7 @@ defmodule BeatgridWeb.ReviewLive do
                   folders={@folders}
                   audio_src={~p"/audio/#{s.track_id}"}
                   track_id={s.track_id}
+                  track_path={TrackNavigation.from_review(s.track_id, @tab)}
                   playing?={s.track_id == @playing_track_id}
                   cover_src={cover_src(s.track)}
                 />
@@ -523,6 +525,7 @@ defmodule BeatgridWeb.ReviewLive do
                   audit={audit_flag(s.reason)}
                   audio_src={~p"/audio/#{s.track_id}"}
                   track_id={s.track_id}
+                  track_path={TrackNavigation.from_review(s.track_id, @tab)}
                   playing?={s.track_id == @playing_track_id}
                   cover_src={cover_src(s.track)}
                   rationale={s.rationale}
@@ -554,6 +557,7 @@ defmodule BeatgridWeb.ReviewLive do
                   audit={audit_flag(s.reason)}
                   audio_src={~p"/audio/#{s.track_id}"}
                   track_id={s.track_id}
+                  track_path={TrackNavigation.from_review(s.track_id, @tab)}
                   playing?={s.track_id == @playing_track_id}
                   cover_src={cover_src(s.track)}
                 >

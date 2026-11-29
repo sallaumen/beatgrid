@@ -15,6 +15,7 @@ defmodule BeatgridWeb.DedupLive do
 
   alias Beatgrid.{Dedup, Operations}
   alias Beatgrid.Workers.DedupWorker
+  alias BeatgridWeb.TrackNavigation
 
   @impl true
   def mount(_params, _session, socket) do
@@ -483,7 +484,7 @@ defmodule BeatgridWeb.DedupLive do
 
       <div class="min-w-0">
         <.link
-          navigate={~p"/track/#{@member.track.id}"}
+          navigate={TrackNavigation.from_dedup(@member.track.id)}
           class="block break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
         >
           {@title}
