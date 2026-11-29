@@ -69,6 +69,26 @@ defmodule BeatgridWeb.RatingSyncTest do
     assert Tracks.get(b.id).rating == 10
   end
 
+  test "an open action or folder menu survives unrelated scores but stays closed after its row leaves and returns",
+       %{conn: conn} do
+    target = track(8)
+    other = track(9)
+
+    for menu <- ["row", "folder"] do
+      {:ok, view, _} = live(conn, ~p"/?rating_min=8")
+      trigger = "#library-#{menu}-trigger-#{target.id}"
+      view |> element(trigger) |> render_click()
+      {:ok, _} = Tracks.set_rating(other.id, 10, origin: :library)
+      assert has_element?(view, "#{trigger}[aria-expanded=true]")
+
+      {:ok, _} = Tracks.set_rating(target.id, 1, origin: :library)
+      refute has_element?(view, trigger)
+      {:ok, _} = Tracks.set_rating(target.id, 8, origin: :library)
+      assert has_element?(view, "#{trigger}[aria-expanded=false]")
+      refute has_element?(view, "#library-#{menu}-actions-#{target.id}")
+    end
+  end
+
   defp track(rating), do: insert(:track, rating: rating, analyzed_at: DateTime.utc_now(:second))
   defp detail(path, id), do: ~p"/track/#{id}?library=#{LibraryNavigation.focus_path(path, id)}"
 end

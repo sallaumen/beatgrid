@@ -455,8 +455,7 @@ defmodule BeatgridWeb.LibraryLive do
     first = min(socket.assigns.first_page, last_page)
     page = min(socket.assigns.page, last_page)
     tracks = window_rows(filters, first, page)
-    focus = socket.assigns.return_focus
-    return_focus = if focus && Enum.any?(tracks, &(&1.id == focus)), do: focus
+    return_focus = visible_id(socket.assigns.return_focus, tracks)
     assign_window(socket, filters, total, {tracks, first, page, return_focus})
   end
 
@@ -482,9 +481,14 @@ defmodule BeatgridWeb.LibraryLive do
       page: page,
       first_page: first_page,
       return_focus: return_focus,
+      row_menu: visible_id(socket.assigns.row_menu, tracks),
+      folder_menu: visible_id(socket.assigns.folder_menu, tracks),
       has_more?: page * @per_page < total
     )
   end
+
+  defp visible_id(nil, _tracks), do: nil
+  defp visible_id(id, tracks), do: if(Enum.any?(tracks, &(&1.id == id)), do: id)
 
   defp library_window(filters, nil, _range), do: {first_page(filters), 1, 1, nil}
 
