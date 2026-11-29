@@ -17,6 +17,15 @@ defmodule BeatgridWeb.UITest do
       assert html =~ "beatgrid:play"
       assert html =~ "#player-audio"
       assert html =~ "abc-123"
+      assert html =~ "hero-play-solid"
+    end
+  end
+
+  test "unknown confidence keeps a distinct neutral chip state" do
+    for level <- [nil, :none] do
+      html = render_component(&BeatgridWeb.UI.confidence_chip/1, level: level)
+      assert html =~ ~s(data-confidence="none")
+      assert html =~ "SEM MATCH"
     end
   end
 

@@ -316,10 +316,10 @@ defmodule BeatgridWeb.PlayerLive do
               <button
                 type="button"
                 phx-click={JS.dispatch("beatgrid:add-marker", to: "#player-audio")}
-                class="rounded-md border border-amber/40 bg-amber/10 px-2 py-0.5 text-[11px] font-semibold text-amber hover:bg-amber/20"
+                class="booth-feedback booth-press inline-flex items-center gap-1 rounded-md border border-amber/40 bg-amber/10 px-2 py-0.5 text-[11px] font-semibold text-amber hover:bg-amber/20"
                 title="Marcar a posição atual"
               >
-                ＋ marcar
+                <span class="hero-plus size-3.5" aria-hidden="true" /> Marcar
               </button>
             </div>
             <.marker_list
@@ -343,9 +343,10 @@ defmodule BeatgridWeb.PlayerLive do
             phx-click={JS.dispatch("beatgrid:toggle", to: "#player-audio")}
             class="booth-feedback booth-press flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary hover:bg-primary/25"
             aria-label="Tocar ou pausar"
+            aria-pressed="false"
             title="Tocar / pausar"
           >
-            <span id="player-toggle-icon" aria-hidden="true">▶</span>
+            <span id="player-toggle-icon" class="hero-play-solid size-4" aria-hidden="true" />
           </button>
           <span id="player-elapsed" class="text-ink-faint w-9 text-right font-mono text-[11px]">0:00</span>
           <div class="relative min-w-0 flex-1">
@@ -381,7 +382,7 @@ defmodule BeatgridWeb.PlayerLive do
             aria-label="Fechar"
             title="Fechar"
           >
-            ✕
+            <span class="hero-x-mark size-4" aria-hidden="true" />
           </button>
         </div>
       </div>

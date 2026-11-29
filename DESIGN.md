@@ -181,7 +181,10 @@ forró — amber, coral, gold — doing the semantic work.
   channel, the Forró In The Light folder. Its utility is `text-info`/`bg-info`,
   not `text-blue`: the frontmatter key and the `@theme` token must carry the
   same name, or a class that looks right compiles to nothing.
-- **Ouro de Crate** (`gold` #f5c518): the rare-gem star (Selo Ouro).
+- **Ouro de Crate** (`gold` #f5c518): the rare-gem star (Selo Ouro). The star
+  uses the shared heroicon family, as do play/pause, check, add and close
+  actions. Icon-only controls carry an accessible name and toggle state when
+  applicable; mathematical and music-data symbols remain text.
 - **Violeta-rosa** (`violet-pink` #c08bf0): the Forró MPB folder blend.
 
 ### Neutral
@@ -191,7 +194,9 @@ forró — amber, coral, gold — doing the semantic work.
   surface-2 → #15171f input → #1b1d26 pill; #0d0e14 deep for recesses): layering
   is tonal, one step per level.
 - **Hairlines** (white at 6% / 8% / 10%): all separation. **Sem Match**
-  (`neutral-none` #7d818c): the "no data" chip tone. Scrims are black at 40–55%.
+  (`neutral-none` #7d818c): the "no data" chip tint; its small label uses
+  `ink-muted` for legibility on the compounded surface. Selected violet chips
+  use `primary-soft` when their stronger tint would otherwise reduce contrast. Scrims are black at 40–55%.
 
 ### Named Rules
 **The Readable-In-The-Dark Rule.** Every text tone clears WCAG AA (4.5:1) on

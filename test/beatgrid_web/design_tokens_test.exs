@@ -82,6 +82,24 @@ defmodule BeatgridWeb.DesignTokensTest do
       end
     end
 
+    test "readable chip ink clears AA after the tint is composited" do
+      tokens = "assets/css/tokens.css"
+
+      for {ink, tint, opacity} <- [
+            {"text-muted", "conf-none", 0.11},
+            {"primary-soft", "primary", 0.20}
+          ],
+          {_name, surface} <- Map.put(@surfaces, "pill", "#1b1d26") do
+        background =
+          Enum.zip_with(rgb(css_var(tokens, tint)), rgb(surface), fn from, base ->
+            from * opacity + base * (1 - opacity)
+          end)
+
+        ratio = (luminance(rgb(css_var(tokens, ink))) + 0.05) / (luminance(background) + 0.05)
+        assert ratio >= 4.5, "#{ink} on #{tint} over #{surface}: #{ratio}"
+      end
+    end
+
     test "the focus ring clears 3:1 against every surface it is drawn over" do
       ring = css_var("assets/css/tokens.css", "focus-ring")
 

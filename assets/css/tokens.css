@@ -93,6 +93,10 @@
   background: color-mix(in srgb, var(--c) 11%, transparent);
   border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
 }
+/* Neutral confidence keeps its subdued tint, but the label must remain
+   readable on the compounded chip/surface background. */
+.bg-token-chip[data-confidence="none"] { color: var(--text-muted); }
+
 /* helper: badge de pasta. Defina --c na cor da pasta. */
 .bg-folder-badge {
   color: var(--c);

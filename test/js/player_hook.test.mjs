@@ -80,6 +80,33 @@ function fixture(t, lane = null, nodes = {}) {
   return {hook, select, signal, media, browser, document, body, pushes, listeners}
 }
 
+test("transport presents the real playback state with consistent icons and pressed semantics", t => {
+  const icons = new Set(["hero-play-solid"])
+  const attrs = new Map([["aria-pressed", "false"]])
+  const {select, signal, media} = fixture(t, null, {
+    "player-toggle-icon": {classList: {toggle(name, enabled) {
+      if (enabled) icons.add(name)
+      else icons.delete(name)
+    }}},
+    "player-toggle": {setAttribute(name, value) { attrs.set(name, value) }},
+  })
+  const expectState = playing => {
+    assert.equal(icons.has("hero-play-solid"), !playing)
+    assert.equal(icons.has("hero-pause-solid"), playing)
+    assert.equal(attrs.get("aria-pressed"), String(playing))
+  }
+  select("one")
+  expectState(false)
+  media.metadata()
+  expectState(true)
+  signal("toggle")
+  expectState(false)
+  signal("toggle")
+  expectState(true)
+  signal("stop")
+  expectState(false)
+})
+
 test("closing a preview before metadata arrives never starts the hidden player", t => {
   const {select, signal, media, pushes} = fixture(t)
   select("one", {set_id: "baile"})
