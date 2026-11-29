@@ -905,7 +905,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     let outgoing
     try {
       const splice = recallSplice(choice.splices, plan.outgoing, head, mix.out.rate)
-      if (splice || rate !== mix.out.rate || from.playbackRate !== mix.out.rate || vinyl !== mix.out.vinyl) {
+      if (splice || jog[from.id].bend || rate !== mix.out.rate || from.playbackRate !== mix.out.rate || vinyl !== mix.out.vinyl) {
         outgoing = from.preparePassageAudio(plan.outgoing, head, mix.out, true, splice)
       }
       if (warmEffects && entry) {
