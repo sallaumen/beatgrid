@@ -299,6 +299,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
       draw()
     }
     lastDeckCue = deckCue
+    engine.prepareRehearsalEcho?.(from, plan?.mix.out)
     comparison.bind(pair, plan, a.bpm)
     const phones = hasPhones()
     copyMix.disabled = !plan
@@ -410,7 +411,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
     update()
   }
   dialog.querySelector("[data-close]").onclick = () => dialog.close()
-  dialog.onclose = () => { blendReview.lock(); stop(true); assist.reset(); pair = plan = null }
+  dialog.onclose = () => { engine.prepareRehearsalEcho?.(); blendReview.lock(); stop(true); assist.reset(); pair = plan = null }
   dialog.onchange = e => {
     if (e.target.matches("[data-mix]")) return
     if (e.target === pan) {

@@ -3930,7 +3930,11 @@ for (const disarm of [false, true]) {
       delays.push(node)
       return node
     })
-    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    engine.prepareRehearsalEcho("a", mix.out)
+    engine.prepareRehearsalEcho("a", {...mix.out, level: .8})
+    engine.ctx.currentTime += 2
+    assert.ok(engine.armPassage(pair, {...plan, exit: 50, mix}, "blend").ok)
+    engine.prepareRehearsalEcho() // Closing the dialog after arming transfers the delay.
     assert.equal(delays.length, 1)
     const pending = delays[0], disconnected = t.mock.method(pending, "disconnect")
     const now = engine.ctx.currentTime
@@ -3954,6 +3958,25 @@ for (const disarm of [false, true]) {
     assert.equal(advances.length, disarm ? 0 : 1)
   })
 }
+
+test("arming with less than one echo repeat keeps the ringing deck when its knobs are restored", async t => {
+  const rig = booth(t), {engine, tick} = rig
+  reserveDecoded(rig)
+  const {plan, pair} = engine.passage(), live = engine.decks.a.delay
+  engine.setEchoSend("a", .55)
+  const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+  assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+  engine.setTone("a", .5)
+  engine.setTone("a", mix.out.tone)
+  assert.ok(engine.confirmPassage().ok)
+  engine.ctx.currentTime += .16
+  tick(160)
+  await Promise.resolve()
+  engine.ctx.currentTime += .08
+  tick(80)
+  assert.equal(engine.sessionDeck(), "b")
+  assert.equal(engine.decks.a.delay, live)
+})
 
 for (const cancel of [false, true]) {
   test(`reconfirmed Punch ${cancel ? "can be withdrawn" : "lands on the audio cue"} after a live edit`, async t => {

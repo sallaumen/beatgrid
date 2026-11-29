@@ -846,7 +846,20 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       (saved.echo ? deck.delay.delayTime.value !== saved.echoDelay : ctx.currentTime < deck.echoTailUntil)
   }
 
-  let preparedPassage = null, earlyReceiver = null, armedEcho = null
+  let preparedPassage = null, earlyReceiver = null, armedEcho = null, draftEcho = null
+
+  function prepareRehearsalEcho(deckId, mix) {
+    const deck = decks[deckId]
+    if (draftEcho && deck?.entry === draftEcho.entry &&
+        ["echo", "echoDelay", "tone", "filter"].every(key => draftEcho.mix[key] === mix?.[key])) return
+    draftEcho?.effect.discard()
+    draftEcho = null
+    if (!deck?.entry || !mix?.echo) return
+    try {
+      draftEcho = {deck, entry: deck.entry, mix, edited: false, firstRepeat: ctx.currentTime + mix.echoDelay,
+        effect: deck.prepareEchoRecall(mix, true)}
+    } catch { /* Arming or confirming can retry if the private delay is unavailable. */ }
+  }
 
   function releaseArmedEcho(choice) {
     if (!armedEcho || armedEcho.choice !== choice) return
@@ -874,7 +887,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (warmEffects && entry) {
         const warmEq = mix.out.echo > 0 && (mix.out.filter !== from.controls.filter || mix.out.tone !== from.controls.tone)
         const recall = warmEq || needsEchoRecall(from, mix.out)
-        if (armedEcho?.choice === choice && armedEcho.entry === entry && (armedEcho.edited || recall)) {
+        const heardEdits = armedEcho?.edited && (from.cueClock(head) ?? ctx.currentTime) >= armedEcho.firstRepeat
+        if (armedEcho?.choice === choice && armedEcho.entry === entry && (heardEdits || recall)) {
           const {effect} = armedEcho
           // Withdrawing confirmation cancels the switch while the armed delay keeps ringing privately.
           effects.push({...effect, discard: effect.cancel})
@@ -902,11 +916,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     to.trackId != null && !deckBusy(to.id) && !to.el.error && to.ready() &&
     canRecallPassage(from, to, plan, kind), startPassage, {
       armed(choice) {
-        const deck = decks[choice.pair.from], mix = choice.plan.mix?.out
-        if (!deck.entry || !mix?.echo) return
-        try {
-          armedEcho = {choice, entry: deck.entry, edited: false, effect: deck.prepareEchoRecall(mix, true)}
-        } catch { /* Confirmation can retry if the private delay is unavailable. */ }
+        prepareRehearsalEcho(choice.pair.from, choice.plan.mix?.out)
+        if (draftEcho) {
+          armedEcho = {...draftEcho, choice}
+          draftEcho = null
+        }
       },
       canSchedule(choice) {
         if (preparedPassage?.choice !== choice || !preparedPassage.matches()) return false
@@ -2151,7 +2165,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const recalled = passage.arrive()
     if (deck.controls[key] !== value) {
       passage.mixChanged()
-      if (key !== "level" && armedEcho?.choice.pair.from === deckId) armedEcho.edited = true
+      if (key !== "level") {
+        if (armedEcho?.deck === deck) armedEcho.edited = true
+        if (draftEcho?.deck === deck) draftEcho.edited = true
+      }
     } else if (earlyReceiver) return // Rewriting a resting control would cancel its queued audio change.
     deck.controls[key] = value
     apply(deck, value, ctx.currentTime)
@@ -2895,6 +2912,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // "No ar" for the UI and for manual fires: crossfader side wins when both
     // decks are running.
     rehearsal,
+    prepareRehearsalEcho,
     deckMix,
     punchLevel: () => punchLevel,
     canRecallBass: (pair, mix) => bassReady(decks[pair.from], decks[pair.to], mix),
@@ -3356,6 +3374,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     destroy() {
+      prepareRehearsalEcho()
       programMeter?.stop()
       rehearsal.stop()
       mediaEvents.abort()
