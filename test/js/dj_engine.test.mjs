@@ -3921,6 +3921,41 @@ for (const cancel of [false, true]) {
   })
 }
 
+for (const control of ["echo", "punch"]) {
+  for (const value of [.18, .37]) {
+    test(`${control} input after the cue but before the panel refresh keeps the DJ's ${value} on the panel and in the room`, async t => {
+      let panel
+      const rig = booth(t, {
+        punchApplied: ({level}) => { if (control === "punch") panel = level },
+        mixApplied: ({deck, mix}) => { if (control === "echo" && deck === "b") panel = mix.echo }
+      })
+      const {engine, tick} = rig
+      reserveDecoded(rig)
+      const {plan, pair} = engine.passage(), now = engine.ctx.currentTime
+      const turn = amount => {
+        panel = amount
+        if (control === "punch") engine.setPunch(amount)
+        else engine.setEchoSend("b", amount)
+      }
+      turn(.75)
+      const mix = {out: engine.deckMix("a"), into: engine.deckMix("b"), punch: engine.punchLevel()}
+      assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+      turn(.18)
+      assert.ok(engine.confirmPassage().ok)
+      engine.ctx.currentTime = now + .16
+      tick(160)
+      await Promise.resolve()
+      assert.equal(engine.passage().phase, "starting")
+      engine.ctx.currentTime = now + .21
+      turn(value)
+      tick(70)
+      assert.equal(engine.sessionDeck(), "b")
+      assert.equal(control === "punch" ? engine.punchLevel() : engine.deckMix("b").echo, value)
+      assert.equal(panel, value)
+    })
+  }
+}
+
 for (const cancel of [false, true]) {
   test(`edited deck EQ and levels are ${cancel ? "withdrawn before" : "applied on"} the rehearsed audio cue`, async t => {
     const rig = booth(t), {engine, tick, advances} = rig

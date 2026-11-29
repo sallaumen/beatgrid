@@ -3109,8 +3109,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setEchoSend(deckId, value) {
       const deck = decks[deckId]
       const amount = Math.min(Math.max(value, 0), 1)
+      const recalled = passage.arrive()
       if (amount !== deck.controls.echo) passage.mixChanged()
       applyDeckEcho(deck, amount, ctx.currentTime)
+      if (recalled) emit("mixApplied", {deck: deckId, mix: deckMix(deckId)})
     },
 
     // "Tom": tilt EQ grave↔agudo. v<0 puxa grave e abafa agudo (quente),
@@ -3158,8 +3160,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // compressor não pega nada (transparente), no talo esmaga e engorda.
     setPunch(value) {
       const next = Math.min(1, Math.max(0, value))
+      const recalled = passage.arrive()
       if (punchLevel !== next) passage.mixChanged()
       punchLevel = punch.set(next)
+      if (recalled) emit("punchApplied", {level: punchLevel})
     },
 
     setCrossfader,

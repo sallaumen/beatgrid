@@ -8,13 +8,14 @@ export function createPassage(decks, available, start, observer = {}) {
   let startVersion = 0, arrival = null
 
   function arrive() {
-    if (!arrival || arrival.remaining() > 0) return
+    if (!arrival || arrival.remaining() > 0) return false
     const publish = arrival.publish
     arrival = null
     clearTimeout(timer)
     abortStart = null
     choice = null
     publish()
+    return true
   }
 
   function stopWaiting(saved = choice) {
