@@ -868,7 +868,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       title={@desc}
       disabled
       class={[
-        "min-h-6 rounded-lg border border-white/8 bg-[#101218] font-bold uppercase transition-all disabled:opacity-35",
+        "booth-feedback min-h-6 rounded-lg border border-white/8 bg-[#101218] font-bold uppercase disabled:opacity-35",
         (@compact && "px-1 py-1 text-[8px] tracking-normal") || "px-2 py-1 text-[9px] tracking-wider"
       ]}
       style={"--tc:#{@color};color:#{@color}"}
@@ -893,7 +893,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         type="button"
         aria-haspopup="dialog"
         aria-controls="dj-rehearse-dialog"
-        class="booth-feedback flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-white/10 px-3 text-body font-semibold text-ink-secondary hover:border-primary/50 hover:text-ink @min-[44rem]:w-auto @min-[60rem]:w-full"
+        class="booth-feedback booth-press flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-white/10 px-3 text-body font-semibold text-ink-secondary hover:border-primary/50 hover:text-ink @min-[44rem]:w-auto @min-[60rem]:w-full"
       >
         <.icon name="hero-musical-note" class="size-4" /> Ensaiar a próxima
       </button>
@@ -1107,7 +1107,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <p data-sync-hint hidden class="mt-2 text-body text-ink-secondary">
             O SYNC precisa do BPM dos dois decks. Use o pitch para acertar o andamento de ouvido.
           </p>
-          <div class="mt-3 grid gap-4 sm:grid-cols-2">
+          <div class="booth-panel mt-3 grid gap-4 sm:grid-cols-2">
             <fieldset
               :for={{side, label} <- [{"out", "Saída"}, {"into", "Entrada"}]}
               data-side={side}
@@ -1237,7 +1237,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     <dialog
       id="dj-rehearse-dialog"
       aria-labelledby="dj-rehearse-title"
-      class="fixed inset-0 m-auto hidden max-h-[90dvh] w-[min(94vw,40rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-surface text-ink shadow-[var(--shadow-elevated)] open:flex backdrop:bg-black/70"
+      class="booth-sheet fixed inset-0 m-auto hidden max-h-[90dvh] w-[min(94vw,40rem)] flex-col overflow-hidden rounded-xl border border-white/10 bg-surface text-ink shadow-[var(--shadow-elevated)] open:flex backdrop:bg-black/70"
     >
       <header class="flex shrink-0 items-center justify-between gap-3 border-b border-white/8 px-4 py-1 sm:px-5">
         <div class="min-w-0 py-2">
@@ -1253,7 +1253,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           type="button"
           data-close
           aria-label="Fechar ensaio"
-          class="booth-feedback grid size-11 shrink-0 place-items-center rounded-md text-ink-secondary hover:bg-input hover:text-ink"
+          class="booth-feedback booth-press grid size-11 shrink-0 place-items-center rounded-md text-ink-secondary hover:bg-input hover:text-ink"
         >
           <.icon name="hero-x-mark" class="size-4" />
         </button>
@@ -1342,7 +1342,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 aria-expanded={to_string(!is_nil(@preflight))}
                 aria-controls={@preflight && "dj-preflight"}
                 title="Conferir arquivos, marcadores e BPM do set"
-                class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-secondary hover:bg-white/5 hover:text-ink"
+                class="booth-feedback booth-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-secondary hover:bg-white/5 hover:text-ink aria-expanded:bg-primary/10 aria-expanded:text-primary"
               >
                 <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
                 Conferir
@@ -1396,7 +1396,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 aria-haspopup="dialog"
                 aria-controls="dj-trip"
                 title="Modo viagem em tela cheia"
-                class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-muted hover:bg-white/5 hover:text-ink"
+                class="booth-feedback booth-press inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-muted hover:bg-white/5 hover:text-ink"
               >
                 <.icon name="hero-arrows-pointing-out" class="size-4" /> Viagem
               </button>
@@ -1411,7 +1411,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   JS.toggle_attribute({"aria-expanded", "true", "false"})
                   |> JS.focus_first(to: "#dj-workspace-dock")
                 }
-                class="hidden h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/10 bg-input px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+                class="booth-feedback booth-press hidden h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/10 bg-input px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink aria-expanded:border-primary/40 aria-expanded:bg-primary/10 aria-expanded:text-primary"
               >
                 <span class="dj-workspace-open-label flex items-center gap-1">
                   <.icon name="hero-queue-list" class="size-4" /> Painéis
@@ -1446,7 +1446,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 type="button"
                 phx-click="close_preflight"
                 aria-label="Fechar checagem"
-                class="grid size-8 shrink-0 place-items-center rounded-md text-ink-faint hover:bg-white/5 hover:text-ink"
+                class="booth-feedback booth-press grid size-8 shrink-0 place-items-center rounded-md text-ink-faint hover:bg-white/5 hover:text-ink"
               >
                 <.icon name="hero-x-mark" class="size-4" />
               </button>
@@ -1479,7 +1479,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             id="dj-trip"
             aria-label="Modo viagem"
             phx-update="ignore"
-            class="fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none flex-col items-center justify-start gap-4 overflow-y-auto border-0 bg-base p-4 text-ink open:flex sm:justify-center-safe sm:gap-6 sm:p-8"
+            class="booth-sheet fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none flex-col items-center justify-start gap-4 overflow-y-auto border-0 bg-base p-4 text-ink open:flex sm:justify-center-safe sm:gap-6 sm:p-8"
           >
             <div class="w-full min-w-0 max-w-4xl shrink-0 text-center">
               <div
@@ -1584,7 +1584,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 type="button"
                 data-trip="off"
                 autofocus
-                class="min-h-11 rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+                class="booth-feedback booth-press min-h-11 rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
               >
                 Sair do modo viagem
               </button>
@@ -1597,7 +1597,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             id="dj-toast"
             phx-update="ignore"
             data-show="false"
-            class="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-input/95 px-4 py-2 text-[12px] font-semibold text-ink shadow-lg shadow-black/50 backdrop-blur duration-200 motion-safe:transition-all data-[show=false]:-translate-y-3 data-[show=false]:opacity-0"
+            class="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-input/95 px-4 py-2 text-[12px] font-semibold text-ink shadow-lg shadow-black/50 backdrop-blur data-[show=false]:opacity-0"
           >
           </div>
           <div
@@ -1661,7 +1661,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 JS.set_attribute({"aria-expanded", "false"}, to: "#dj-workspace-expand")
                 |> JS.focus(to: "#dj-workspace-expand")
               }
-              class="hidden h-8 shrink-0 items-center gap-1.5 self-end rounded-md border border-white/10 px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              class="booth-feedback booth-press hidden h-8 shrink-0 items-center gap-1.5 self-end rounded-md border border-white/10 px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
             >
               <.icon name="hero-x-mark" class="size-4" /> Voltar à cabine
             </button>
@@ -1693,7 +1693,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                       aria-hidden="true"
                     />
                   </summary>
-                  <div class="dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
+                  <div class="booth-panel dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
                     <div class="flex flex-wrap items-center justify-between gap-2 px-3 pb-2">
                       <span
                         id="dj-tdir-wrap"
@@ -1792,7 +1792,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                       aria-hidden="true"
                     />
                   </summary>
-                  <div class="dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
+                  <div class="booth-panel dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
                     <div class="flex items-center justify-between px-3 pb-2">
                       <span class="text-caption text-ink-muted">Deck alvo</span>
                       <span
@@ -1824,7 +1824,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                         type="button"
                         data-on="false"
                         title="Segure para arranhar o disco parado — solte para voltar"
-                        class="flex h-11 select-none items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-[10px] font-bold uppercase tracking-[0.14em] text-primary transition-all"
+                        class="flex h-11 select-none items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-[10px] font-bold uppercase tracking-[0.14em] text-primary"
                       >
                         Segurar p/ scratch
                       </button>
@@ -1885,7 +1885,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                       !@midi.connected && "bg-white/20"
                     ]}></span>
                   </summary>
-                  <div class="dj-tool-body max-h-[220px] overflow-auto border-t border-white/6 desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:max-h-none desk:overflow-y-auto desk:overscroll-contain">
+                  <div class="booth-panel dj-tool-body max-h-[220px] overflow-auto border-t border-white/6 desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:max-h-none desk:overflow-y-auto desk:overscroll-contain">
                     <.midi_panel midi={@midi} />
                     <div class="border-t border-white/6 px-3 py-3">
                       <h3 class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary">
@@ -2002,7 +2002,21 @@ defmodule BeatgridWeb.DiscotecagemLive do
             margin-top: 0;
           }
         }
+        @media (min-width: 64rem) and (min-height: 36rem) and (max-height: 40rem) and (prefers-reduced-motion: no-preference) {
+          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
+            animation: booth-sheet-in var(--motion-sheet) var(--motion-out) both;
+          }
+        }
         @media (prefers-reduced-motion: no-preference) {
+          #dj-preflight {
+            animation: booth-sheet-in var(--motion-disclosure) var(--motion-out) both;
+          }
+          #dj-toast {
+            transition: opacity var(--motion-disclosure) var(--motion-out);
+          }
+          #dj-toast[data-show="false"] {
+            transition-duration: var(--motion-feedback);
+          }
           .dj-wave-status[data-state="loading"]::after {
             content: "";
             position: absolute;
@@ -4496,7 +4510,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <span
               id="dj-echo-light"
               data-on="false"
-              class="size-2 rounded-full bg-white/10 transition-all"
+              class="size-2 rounded-full bg-white/10"
             ></span>
             <span class="text-[8px] font-bold uppercase tracking-[0.18em] text-ink-faint">Eco</span>
           </div>
@@ -4623,7 +4637,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     <section
       id="dj-queue-panel"
       class={[
-        "flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface p-3 transition-colors desk:min-h-0 desk:p-2",
+        "booth-feedback flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface p-3 desk:min-h-0 desk:p-2",
         @entries != [] &&
           "max-h-[50dvh] min-h-64 @min-[60rem]:max-h-[calc(100dvh-600px)] desk:min-h-0 desk:max-h-none",
         @rail_tab == "fila" && "border-primary/40",
@@ -4755,7 +4769,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp library_panel(assigns) do
     ~H"""
     <section class={[
-      "flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface p-3 transition-colors desk:min-h-0 desk:p-2",
+      "booth-feedback flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-surface p-3 desk:min-h-0 desk:p-2",
       @lib_tracks != [] &&
         "max-h-[50dvh] min-h-64 @min-[60rem]:max-h-[calc(100dvh-600px)] desk:min-h-0 desk:max-h-none",
       @rail_tab == "biblioteca" && "border-primary/40",

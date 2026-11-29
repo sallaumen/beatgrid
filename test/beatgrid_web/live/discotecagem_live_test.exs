@@ -338,6 +338,23 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-console #dj-audio-rack #dj-audio-b")
   end
 
+  test "motion belongs to the booth disclosures rather than instrument signals", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    for tool <- ~w(trans scratch midi) do
+      assert has_element?(view, "#dj-details-#{tool} > .dj-tool-body.booth-panel")
+    end
+
+    assert has_element?(view, "#dj-rehearse-dialog.booth-sheet")
+    assert has_element?(view, "#dj-trip.booth-sheet")
+    assert has_element?(view, "#dj-workspace-expand.booth-feedback.booth-press")
+
+    refute has_element?(
+             view,
+             "#dj-toast.transition-all, #dj-echo-light.transition-all, #dj-scratch-pad.transition-all"
+           )
+  end
+
   test "the two waveform lanes expose independent media status before a load", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
 
