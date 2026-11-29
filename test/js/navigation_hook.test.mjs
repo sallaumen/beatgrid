@@ -3,7 +3,13 @@ import test from "node:test"
 import Navigation from "../../assets/js/navigation.js"
 
 function fixture(t, {mobile = true, hasCurrent = true} = {}) {
+  let onResize
   const browser = Object.assign(new EventTarget(), {
+    ResizeObserver: class {
+      constructor(callback) { onResize = callback }
+      observe() {}
+      disconnect() { onResize = null }
+    },
     location: {href: "https://beatgrid.test/ajustes"},
     requestAnimationFrame: callback => callback(),
   })
@@ -34,8 +40,12 @@ function fixture(t, {mobile = true, hasCurrent = true} = {}) {
     scrollTop: 0,
     clientTop: 0,
     clientHeight: 200,
+    scrollHeight: 440,
     getBoundingClientRect: () => ({top: 100, bottom: 300}),
-    querySelector: selector => selector === "a[aria-current=page]" ? (hasCurrent ? current : null) : first,
+    querySelector: selector => {
+      if (selector === "a:focus") return [first, current].find(link => link === document.activeElement) ?? null
+      return selector === "a[aria-current=page]" ? (hasCurrent ? current : null) : first
+    },
   }
   const link = (href, top) => {
     const element = Object.assign(focusable(), {
@@ -79,7 +89,11 @@ function fixture(t, {mobile = true, hasCurrent = true} = {}) {
   const navigate = (href, pop = false) =>
     browser.dispatchEvent(new CustomEvent("phx:navigate", {detail: {href, pop}}))
 
-  return {browser, document, hook, toggle, panel, current, first, click, escape, navigate, focusable}
+  const resize = height => {
+    panel.clientHeight = height
+    onResize?.()
+  }
+  return {browser, document, hook, toggle, panel, current, first, click, escape, navigate, focusable, resize}
 }
 
 test("opening focuses the current destination and reveals it inside the menu only", t => {
@@ -158,4 +172,36 @@ test("desktop activation and Escape do not change focus", t => {
   assert.equal(toggle.expanded, "false")
   assert.equal(document.activeElement, null)
   assert.equal(escape().defaultPrevented, false)
+})
+
+test("desktop entry reveals the current destination and leaves the typing focus alone", t => {
+  const {panel, document, hook} = fixture(t, {mobile: false})
+  assert.equal(panel.scrollTop, 64)
+  assert.equal(document.activeElement, null)
+
+  document.workspace.focus()
+  panel.scrollTop = 0
+  hook.updated()
+  assert.equal(panel.scrollTop, 0)
+  assert.equal(document.activeElement, document.workspace)
+})
+
+test("a shorter desktop rail keeps the current page visible until the user scrolls elsewhere", t => {
+  const {panel, document, resize} = fixture(t, {mobile: false})
+  document.workspace.focus()
+  resize(140)
+  assert.equal(panel.scrollTop, 124)
+  assert.equal(document.activeElement, document.workspace)
+
+  panel.scrollTop = 0
+  resize(120)
+  assert.equal(panel.scrollTop, 0)
+})
+
+test("resizing a desktop rail keeps the destination being browsed by keyboard in view", t => {
+  const {first, panel, document, resize} = fixture(t, {mobile: false})
+  first.focus()
+  resize(140)
+  assert.equal(panel.scrollTop, 20)
+  assert.equal(document.activeElement, first)
 })

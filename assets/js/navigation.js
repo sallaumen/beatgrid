@@ -1,4 +1,4 @@
-// Mobile disclosure only. Desktop rail sizing and persistence are owned by the
+// Navigation disclosure and local scroll. Desktop rail sizing and persistence belong to the
 // root layout; LiveView remains responsible for history and page scroll.
 let pendingDestination = null
 
@@ -26,6 +26,8 @@ export default {
   mounted() {
     this.open = false
     this.updated()
+    this.railResize = new window.ResizeObserver(() => this.revealDesktopDestination())
+    this.railResize.observe(this.panel)
 
     this.onClick = event => {
       if (!this.isMobile()) return
@@ -77,11 +79,35 @@ export default {
     this.toggle = this.el.querySelector("#mobile-nav-toggle")
     this.panel = this.el.querySelector("#app-destinations")
     this.setOpen(this.open)
+    const previousHref = this.current?.href
+    this.current = this.panel.querySelector("a[aria-current=page]")
+    if (this.current?.href !== previousHref) {
+      this.revealedTop = undefined
+      this.revealDesktopDestination()
+    }
   },
 
   destroyed() {
+    this.railResize.disconnect()
     this.el.removeEventListener("click", this.onClick)
     window.removeEventListener("keydown", this.onKeyDown)
+  },
+
+  revealDesktopDestination() {
+    if (this.isMobile() || !this.current) {
+      this.revealedTop = undefined
+      return
+    }
+
+    // Keep keyboard exploration and deliberate scrolling intact. A growing
+    // panel can also clamp scrollTop to its new maximum without a user scroll.
+    const focused = this.panel.querySelector("a:focus")
+    const limit = this.panel.scrollHeight - this.panel.clientHeight
+    const expectedTop = Math.min(this.revealedTop ?? this.panel.scrollTop, limit)
+    if (!focused && Math.abs(this.panel.scrollTop - expectedTop) > 1) return
+
+    revealWithinPanel(this.panel, focused || this.current)
+    this.revealedTop = this.panel.scrollTop
   },
 
   isMobile() {
