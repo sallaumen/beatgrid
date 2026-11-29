@@ -51,6 +51,34 @@ defmodule BeatgridWeb.LibraryLiveTest do
            )
   end
 
+  test "notebook filter sections preserve current filters when switching or collapsing", %{
+    conn: conn
+  } do
+    insert(:track, status: :present, tag_title: "Sina", bpm_manual: 120)
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    collection = "#library-filter-section-collection"
+    mix = "#library-filter-section-mix"
+    toggle = "#library-desktop-filter-toggle"
+
+    assert has_element?(view, collection <> "[aria-pressed=true]")
+    view |> element(mix) |> render_click()
+    assert has_element?(view, mix <> "[aria-pressed=true]")
+
+    view |> form("#library-filters", %{bpm_min: "100"}) |> render_change()
+    assert has_element?(view, "#library-remove-bpm")
+
+    view |> element(collection) |> render_click()
+    assert has_element?(view, collection <> "[aria-pressed=true]")
+    assert has_element?(view, "#library-remove-bpm")
+
+    view |> element(toggle) |> render_click()
+    assert has_element?(view, toggle <> "[aria-expanded=false]")
+    view |> element(toggle) |> render_click()
+    assert has_element?(view, toggle <> "[aria-expanded=true]")
+    assert has_element?(view, "#library-remove-bpm")
+  end
+
   test "native library selectors reserve the same control height on all browsers", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 

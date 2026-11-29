@@ -48,6 +48,8 @@ defmodule BeatgridWeb.LibraryLive do
        filters: %{},
        library_path: "/",
        filters_open?: false,
+       desktop_filters_open?: true,
+       filter_section: "collection",
        sort: {:artist, :asc},
        selecting?: false,
        selected: MapSet.new(),
@@ -144,6 +146,21 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply,
      assign(socket, filters_open?: not socket.assigns.filters_open?, tom_wheel_open: false)}
   end
+
+  def handle_event("toggle_desktop_filters", _params, socket) do
+    {:noreply,
+     assign(socket,
+       desktop_filters_open?: not socket.assigns.desktop_filters_open?,
+       tom_wheel_open: false
+     )}
+  end
+
+  def handle_event("switch_filter_section", %{"section" => section}, socket)
+      when section in ["collection", "mix"] do
+    {:noreply, assign(socket, filter_section: section, tom_wheel_open: false)}
+  end
+
+  def handle_event("switch_filter_section", _params, socket), do: {:noreply, socket}
 
   def handle_event("toggle_tom_wheel", _params, socket),
     do: {:noreply, assign(socket, tom_wheel_open: not socket.assigns.tom_wheel_open)}
@@ -507,11 +524,14 @@ defmodule BeatgridWeb.LibraryLive do
       assign(assigns, :active_filters, active_filter_items(assigns.filters, assigns.folders))
 
     ~H"""
-    <.app_shell flash={@flash} active={:biblioteca} socket={@socket}>
-      <%!-- Below md the 44px menu button, 8px vertical padding and 1px
-      hairline take room above this viewport; the player reserve comes from the shell. --%>
-      <div class="flex h-[calc(100dvh_-_var(--workspace-player-reserve,5rem)_-_3.25rem_-_1px)] w-full max-w-[1840px] flex-col md:h-[calc(100dvh_-_var(--workspace-player-reserve,5rem))]">
-        <header class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 border-b border-white/6 bg-rail px-3 py-3 lg:flex lg:flex-wrap lg:px-5">
+    <.app_shell viewport flash={@flash} active={:biblioteca} socket={@socket}>
+      <%!-- Compact flow retains the record table's internal scroll. At desk size
+      the shell already reserves the real player height, so fill its available pane. --%>
+      <div
+        id="library-workspace"
+        class="flex h-[calc(100dvh_-_var(--workspace-player-reserve,0px)_-_3.25rem_-_1px)] w-full max-w-[1840px] flex-col md:h-[calc(100dvh_-_var(--workspace-player-reserve,0px))] desk:h-auto desk:min-h-0 desk:flex-1"
+      >
+        <header class="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 border-b border-white/6 bg-rail px-3 py-3 lg:flex lg:flex-wrap lg:px-5">
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 class="text-[22px] font-semibold">Biblioteca</h1>
             <span role="status" class="font-mono text-body-sm text-ink-muted tabular-nums">
@@ -590,6 +610,30 @@ defmodule BeatgridWeb.LibraryLive do
             >
               <span class="hero-adjustments-horizontal size-4" aria-hidden="true" /> Filtros
             </button>
+            <button
+              id="library-desktop-filter-toggle"
+              type="button"
+              phx-click="toggle_desktop_filters"
+              aria-controls="library-filter-panel"
+              aria-expanded={to_string(@desktop_filters_open?)}
+              class={[
+                "hidden items-center gap-1 rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm font-semibold booth-feedback xl:inline-flex",
+                if(@desktop_filters_open?,
+                  do: "border-primary/30 text-primary",
+                  else: "text-ink-muted hover:text-ink"
+                )
+              ]}
+            >
+              <span class="hero-adjustments-horizontal size-4" aria-hidden="true" /> Filtros
+              <.icon
+                name={
+                  if @desktop_filters_open?,
+                    do: "hero-chevron-left-mini",
+                    else: "hero-chevron-right-mini"
+                }
+                class="size-3.5"
+              />
+            </button>
           </div>
           <div
             :if={@active_filters != []}
@@ -619,8 +663,9 @@ defmodule BeatgridWeb.LibraryLive do
             id="library-filter-panel"
             aria-label="Filtros da biblioteca"
             class={[
-              "max-h-[45dvh] shrink-0 overflow-y-auto border-b border-white/6 bg-rail px-4 py-3 xl:block xl:max-h-none xl:w-60 xl:border-r xl:border-b-0 xl:py-4",
-              !@filters_open? && "hidden"
+              "max-h-[45dvh] shrink-0 overflow-y-auto overscroll-contain border-b border-white/6 bg-rail px-4 py-3 xl:max-h-none xl:w-60 xl:border-r xl:border-b-0 xl:py-4",
+              !@filters_open? && "hidden",
+              if(@desktop_filters_open?, do: "xl:block", else: "xl:hidden")
             ]}
           >
             <.filters_panel
@@ -629,12 +674,15 @@ defmodule BeatgridWeb.LibraryLive do
               tags={@all_tags}
               sort={@sort}
               wheel_open?={@tom_wheel_open}
+              section={@filter_section}
             />
           </aside>
 
           <section
             id="library-rows"
-            class="min-h-0 min-w-0 flex-1 overflow-y-auto px-2 py-3 sm:px-5 sm:py-4"
+            aria-label="Faixas da biblioteca"
+            tabindex="0"
+            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
           >
             <.track_table
               :if={@tracks != []}
@@ -739,6 +787,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   attr :sort, :any, required: true
   attr :wheel_open?, :boolean, required: true
+  attr :section, :string, required: true
 
   defp filters_panel(assigns) do
     assigns = assign(assigns, confidences: @confidences)
@@ -796,190 +845,219 @@ defmodule BeatgridWeb.LibraryLive do
       </button>
     </form>
 
-    <div class="mt-3 mb-3">
+    <div
+      role="group"
+      aria-label="Categoria de filtros"
+      class="mt-3 hidden grid-cols-2 gap-1 rounded-md border border-white/8 bg-deep p-1 desk:grid"
+    >
       <button
-        phx-click="toggle_gold_filter"
-        aria-pressed={to_string(@filters[:gold] == true)}
-        class={chip_class(@filters[:gold] == true)}
-        title="Só faixas Ouro"
-      >
-        ★ Ouro
-      </button>
-    </div>
-
-    <div class="mt-4 mb-1.5 flex items-center justify-between">
-      <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Pasta</span>
-      <button
-        phx-click="toggle_unclassified"
-        aria-pressed={to_string(@filters[:unclassified] == true)}
+        :for={{id, label} <- [{"collection", "Acervo"}, {"mix", "Mixagem"}]}
+        id={"library-filter-section-#{id}"}
+        type="button"
+        phx-click="switch_filter_section"
+        phx-value-section={id}
+        aria-controls={"library-filter-#{id}"}
+        aria-pressed={to_string(@section == id)}
         class={[
-          "rounded-sm border px-[7px] py-[3px] text-[10px] font-semibold booth-feedback",
-          @filters[:unclassified] && "border-primary/60 bg-primary/20 text-ink",
-          !@filters[:unclassified] && "border-white/8 bg-input text-ink-faint hover:text-ink-muted"
+          "rounded-sm px-2 py-1.5 text-body-sm font-semibold booth-feedback",
+          if(@section == id, do: "bg-primary/15 text-primary", else: "text-ink-muted hover:text-ink")
         ]}
-      >
-        só não classificadas
-      </button>
-    </div>
-    <div class="flex flex-wrap gap-1.5">
-      <button
-        :for={folder <- @folders}
-        phx-click="toggle_genre"
-        phx-value-key={folder.key}
-        aria-pressed={to_string(@filters[:genre_folder] == folder.key)}
-        class={chip_class(@filters[:genre_folder] == folder.key)}
-        style={
-          @filters[:genre_folder] == folder.key &&
-            "--c:#{folder_color(folder.key)};color:var(--color-ink);background:color-mix(in srgb,#{folder_color(folder.key)} 22%,transparent);border-color:color-mix(in srgb,#{folder_color(folder.key)} 60%,transparent)"
-        }
-      >
-        {folder.display_name}
-      </button>
-    </div>
-
-    <div :if={@tags != []}>
-      <p class="mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-        Tags
-      </p>
-      <div class="flex flex-wrap gap-1.5">
-        <button
-          :for={tag <- @tags}
-          phx-click="toggle_tag"
-          phx-value-tag={tag}
-          aria-pressed={to_string(@filters[:tag] == tag)}
-          class={chip_class(@filters[:tag] == tag)}
-        >
-          {tag}
-        </button>
-      </div>
-    </div>
-
-    <p class="mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-      Confiança
-    </p>
-    <div class="flex flex-wrap gap-1.5">
-      <button
-        :for={{label, level} <- @confidences}
-        phx-click="toggle_confidence"
-        phx-value-level={level}
-        aria-pressed={to_string(@filters[:confidence] == to_string(level))}
-        class={chip_class(@filters[:confidence] == to_string(level))}
       >
         {label}
       </button>
     </div>
+    <div id="library-filter-collection" class={@section != "collection" && "desk:hidden"}>
+      <div class="mt-3 mb-3">
+        <button
+          phx-click="toggle_gold_filter"
+          aria-pressed={to_string(@filters[:gold] == true)}
+          class={chip_class(@filters[:gold] == true)}
+          title="Só faixas Ouro"
+        >
+          ★ Ouro
+        </button>
+      </div>
 
-    <div class="mt-4">
-      <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Tom</p>
-      <button
-        id="library-wheel-toggle"
-        type="button"
-        phx-click="toggle_tom_wheel"
-        aria-label={"Escolher tom, #{@filters[:camelot] || "qualquer"}"}
-        aria-haspopup="dialog"
-        aria-expanded={to_string(@wheel_open?)}
-        class="flex w-full items-center justify-between rounded-md border border-white/8 bg-input px-2 py-1.5 text-body-sm hover:border-primary/50"
-      >
-        <span class="flex items-center gap-2 font-mono">
-          <span
-            :if={@filters[:camelot]}
-            class="inline-block size-2.5 rounded-full"
-            style={"background:#{camelot_dot(@filters[:camelot])}"}
-          />
-          {@filters[:camelot] || "Qualquer"}
-          <span
-            :if={@filters[:camelot] && @filters[:camelot_compatible]}
-            class="text-[10px] text-ink-faint"
+      <div class="mt-4 mb-1.5 flex items-center justify-between">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Pasta</span>
+        <button
+          phx-click="toggle_unclassified"
+          aria-pressed={to_string(@filters[:unclassified] == true)}
+          class={[
+            "rounded-sm border px-[7px] py-[3px] text-[10px] font-semibold booth-feedback",
+            @filters[:unclassified] && "border-primary/60 bg-primary/20 text-ink",
+            !@filters[:unclassified] && "border-white/8 bg-input text-ink-faint hover:text-ink-muted"
+          ]}
+        >
+          só não classificadas
+        </button>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          :for={folder <- @folders}
+          phx-click="toggle_genre"
+          phx-value-key={folder.key}
+          aria-pressed={to_string(@filters[:genre_folder] == folder.key)}
+          class={chip_class(@filters[:genre_folder] == folder.key)}
+          style={
+            @filters[:genre_folder] == folder.key &&
+              "--c:#{folder_color(folder.key)};color:var(--color-ink);background:color-mix(in srgb,#{folder_color(folder.key)} 22%,transparent);border-color:color-mix(in srgb,#{folder_color(folder.key)} 60%,transparent)"
+          }
+        >
+          {folder.display_name}
+        </button>
+      </div>
+
+      <div :if={@tags != []}>
+        <p class="mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+          Tags
+        </p>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            :for={tag <- @tags}
+            phx-click="toggle_tag"
+            phx-value-tag={tag}
+            aria-pressed={to_string(@filters[:tag] == tag)}
+            class={chip_class(@filters[:tag] == tag)}
           >
-            + comp.
-          </span>
-        </span>
-        <span class="hero-chevron-down size-3.5 text-ink-faint" />
-      </button>
+            {tag}
+          </button>
+        </div>
+      </div>
+
+      <p class="mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+        Confiança
+      </p>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          :for={{label, level} <- @confidences}
+          phx-click="toggle_confidence"
+          phx-value-level={level}
+          aria-pressed={to_string(@filters[:confidence] == to_string(level))}
+          class={chip_class(@filters[:confidence] == to_string(level))}
+        >
+          {label}
+        </button>
+      </div>
     </div>
-
-    <form id="library-filters" phx-change="filter" phx-submit="filter" class="mt-4 max-w-52 space-y-4">
-      <div>
-        <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Nota</p>
-        <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
-          <input
-            type="number"
-            name="rating_min"
-            min="0"
-            max="10"
-            aria-label="Nota mínima"
-            placeholder="min"
-            value={@filters[:rating_min]}
-            class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
-          />
-          <span class="text-ink-faint">–</span>
-          <input
-            type="number"
-            name="rating_max"
-            min="0"
-            max="10"
-            aria-label="Nota máxima"
-            placeholder="max"
-            value={@filters[:rating_max]}
-            class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
-          />
-        </div>
+    <div id="library-filter-mix" class={@section != "mix" && "desk:hidden"}>
+      <div class="mt-4">
+        <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Tom</p>
+        <button
+          id="library-wheel-toggle"
+          type="button"
+          phx-click="toggle_tom_wheel"
+          aria-label={"Escolher tom, #{@filters[:camelot] || "qualquer"}"}
+          aria-haspopup="dialog"
+          aria-expanded={to_string(@wheel_open?)}
+          class="flex w-full items-center justify-between rounded-md border border-white/8 bg-input px-2 py-1.5 text-body-sm hover:border-primary/50"
+        >
+          <span class="flex items-center gap-2 font-mono">
+            <span
+              :if={@filters[:camelot]}
+              class="inline-block size-2.5 rounded-full"
+              style={"background:#{camelot_dot(@filters[:camelot])}"}
+            />
+            {@filters[:camelot] || "Qualquer"}
+            <span
+              :if={@filters[:camelot] && @filters[:camelot_compatible]}
+              class="text-[10px] text-ink-faint"
+            >
+              + comp.
+            </span>
+          </span>
+          <span class="hero-chevron-down size-3.5 text-ink-faint" />
+        </button>
       </div>
 
-      <div>
-        <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-          Energia
-        </p>
-        <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
-          <input
-            type="number"
-            name="energy_min"
-            min="0"
-            max="100"
-            aria-label="Energia mínima"
-            placeholder="min"
-            value={@filters[:energy_min]}
-            class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
-          />
-          <span class="text-ink-faint">–</span>
-          <input
-            type="number"
-            name="energy_max"
-            min="0"
-            max="100"
-            aria-label="Energia máxima"
-            placeholder="max"
-            value={@filters[:energy_max]}
-            class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
-          />
+      <form
+        id="library-filters"
+        phx-change="filter"
+        phx-submit="filter"
+        class="mt-4 max-w-52 space-y-4"
+      >
+        <div>
+          <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Nota</p>
+          <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
+            <input
+              type="number"
+              name="rating_min"
+              min="0"
+              max="10"
+              aria-label="Nota mínima"
+              placeholder="min"
+              value={@filters[:rating_min]}
+              class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
+            />
+            <span class="text-ink-faint">–</span>
+            <input
+              type="number"
+              name="rating_max"
+              min="0"
+              max="10"
+              aria-label="Nota máxima"
+              placeholder="max"
+              value={@filters[:rating_max]}
+              class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
+            />
+          </div>
         </div>
-      </div>
 
-      <div>
-        <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-          Faixa de BPM
-        </p>
-        <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
-          <input
-            type="number"
-            name="bpm_min"
-            aria-label="BPM mínimo"
-            placeholder="min"
-            value={@filters[:bpm_min]}
-            class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
-          />
-          <span class="text-ink-faint">–</span>
-          <input
-            type="number"
-            name="bpm_max"
-            aria-label="BPM máximo"
-            placeholder="max"
-            value={@filters[:bpm_max]}
-            class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
-          />
+        <div>
+          <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+            Energia
+          </p>
+          <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
+            <input
+              type="number"
+              name="energy_min"
+              min="0"
+              max="100"
+              aria-label="Energia mínima"
+              placeholder="min"
+              value={@filters[:energy_min]}
+              class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
+            />
+            <span class="text-ink-faint">–</span>
+            <input
+              type="number"
+              name="energy_max"
+              min="0"
+              max="100"
+              aria-label="Energia máxima"
+              placeholder="max"
+              value={@filters[:energy_max]}
+              class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
+            />
+          </div>
         </div>
-      </div>
-    </form>
+
+        <div>
+          <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+            Faixa de BPM
+          </p>
+          <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
+            <input
+              type="number"
+              name="bpm_min"
+              aria-label="BPM mínimo"
+              placeholder="min"
+              value={@filters[:bpm_min]}
+              class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
+            />
+            <span class="text-ink-faint">–</span>
+            <input
+              type="number"
+              name="bpm_max"
+              aria-label="BPM máximo"
+              placeholder="max"
+              value={@filters[:bpm_max]}
+              class="w-full min-w-0 rounded-md border border-white/8 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
+            />
+          </div>
+        </div>
+      </form>
+    </div>
     """
   end
 
@@ -998,7 +1076,7 @@ defmodule BeatgridWeb.LibraryLive do
     ~H"""
     <div class="space-y-1">
       <div class={[
-        "lib-grid grid items-center gap-2 px-1.5 pb-2 text-[10px] font-semibold uppercase tracking-wider text-ink-faint",
+        "lib-grid sticky top-0 z-10 grid items-center gap-2 border-b border-white/6 bg-base px-1.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-ink-faint",
         @selecting? && "is-selecting"
       ]}>
         <span :if={@selecting?}></span>
@@ -1383,7 +1461,7 @@ defmodule BeatgridWeb.LibraryLive do
     assigns = assign(assigns, label: label, undoable: undoable)
 
     ~H"""
-    <div class="flex items-center justify-between gap-3 border-b border-primary/30 bg-primary/10 px-3 py-2 lg:px-5">
+    <div class="flex shrink-0 items-center justify-between gap-3 border-b border-primary/30 bg-primary/10 px-3 py-2 lg:px-5">
       <p class="text-body-sm text-ink">
         {@label}
       </p>
@@ -1418,7 +1496,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp batch_bar(assigns) do
     ~H"""
-    <div class="border-t border-primary/30 bg-primary/10 px-3 py-2.5 lg:px-5">
+    <div class="shrink-0 border-t border-primary/30 bg-primary/10 px-3 py-2.5 lg:px-5">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <span class="text-body-sm font-semibold text-ink">
           {@count} {if @count == 1, do: "selecionada", else: "selecionadas"}
