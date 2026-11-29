@@ -10,6 +10,7 @@ export function stageEffectSwitch(ctx, live, next, adopt, disposeLive, disposeNe
       live.gain.linearRampToValueAtTime(0, when + edge)
       next.gain.setValueAtTime(0, when)
       next.gain.linearRampToValueAtTime(1, when + edge)
+      return when + edge
     },
     commit() {
       if (finished) return

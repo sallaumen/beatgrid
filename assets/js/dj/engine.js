@@ -168,7 +168,9 @@ class Deck {
     this.dropCue = null
     this.mediaGain = ctx.createGain()
     sourceFor(el).connect(this.mediaGain)
-    this.mediaGain.connect(this.hpf)
+    this.input = ctx.createGain()
+    this.mediaGain.connect(this.input)
+    this.input.connect(this.hpf)
     this.toneTreble.connect(this.dry)
     this.toneTreble.connect(this.echoSend)
     this.connectDelay(0)
@@ -179,7 +181,7 @@ class Deck {
     this.analyser.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
   }
 
-  prepareEchoRecall(mix) {
+  prepareEchoRecall(mix, warmEq = false) {
     const ctx = this.ctx
     const {echoSend, feedback, delay, channel, echoOutput} = this
     const live = {echoSend, feedback, delay, channel, echoOutput}
@@ -189,7 +191,24 @@ class Deck {
     next.echoSend.gain.value = 0
     next.delay = connectEchoDelay(ctx, next, mix.echoDelay ?? delay.delayTime.value)
     setManualEcho(next, mix.echo ?? 0, ctx.currentTime, true)
+    // Repeats heard after the cue include music from before it, with the rehearsed EQ.
+    const history = warmEq ? createEq(ctx) : null
+    const send = next.echoSend.gain.value
+    if (history) {
+      applyFilter(history, mix.filter, ctx.currentTime, false)
+      applyTone(history, mix.tone, ctx.currentTime, false)
+      history.send = ctx.createGain()
+      history.send.gain.value = send
+      next.echoSend.gain.value = 0
+      this.input.connect(history.hpf)
+      history.toneTreble.connect(history.send)
+      history.send.connect(next.delay)
+    }
     const dispose = rack => {
+      if (history) {
+        if (!this.graphDestroyed) this.input.disconnect(history.hpf)
+        for (const node of Object.values(history)) node.disconnect()
+      }
       if (!this.graphDestroyed) {
         this.toneTreble.disconnect(rack.echoSend)
         this.dry.disconnect(rack.channel)
@@ -202,7 +221,14 @@ class Deck {
     this.dry.connect(next.channel)
     next.channel.connect(next.echoOutput)
     next.echoOutput.connect(this.analyser)
-    return swap
+    if (!history) return swap
+    return {...swap, schedule(when) {
+      const end = swap.schedule(when)
+      history.send.gain.setValueAtTime(send, when)
+      history.send.gain.linearRampToValueAtTime(0, end)
+      next.echoSend.gain.setValueAtTime(0, when)
+      next.echoSend.gain.linearRampToValueAtTime(send, end)
+    }}
   }
 
   clearEcho(seconds = 0) {
@@ -373,7 +399,7 @@ class Deck {
 
   decodedTransport(buffer, offset, mix, stage, softenStart) {
     let progressTimer
-    const entry = startDecodedEntry(this.ctx, this.el, buffer, offset, this.hpf, this.mediaGain, ended => {
+    const entry = startDecodedEntry(this.ctx, this.el, buffer, offset, this.input, this.mediaGain, ended => {
       clearInterval(progressTimer)
       if (this.entry !== entry) return // a deliberate handoff or stop already took ownership
       this.entry = null
@@ -538,6 +564,7 @@ class Deck {
     const nodes = [
       this.gain,
       this.mediaGain,
+      this.input,
       this.hpf,
       this.lpf,
       this.bass,
@@ -832,7 +859,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         outgoing = from.preparePassageAudio(plan.outgoing, head, mix.out, true, splice)
       }
       if (warmEffects && entry) {
-        if (needsEchoRecall(from, mix.out)) effects.push(from.prepareEchoRecall(mix.out))
+        const warmEq = mix.out.echo > 0 && (mix.out.filter !== from.controls.filter || mix.out.tone !== from.controls.tone)
+        if (warmEq || needsEchoRecall(from, mix.out)) effects.push(from.prepareEchoRecall(mix.out, warmEq))
         if (needsEchoRecall(to, mix.into)) effects.push(to.prepareEchoRecall(mix.into))
         if (mix.punch != null && mix.punch !== punchLevel) effects.push(preparePunchRecall(mix.punch))
       }
@@ -2158,7 +2186,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const g = ctx.createGain()
         scratch[id].level = g.gain
         node.connect(g)
-        g.connect(decks[id].hpf) // parallel with the media source; silent when idle
+        g.connect(decks[id].input) // parallel with the media source; silent when idle
         scratch[id].node = node
       }
     })
