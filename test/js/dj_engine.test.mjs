@@ -4044,8 +4044,8 @@ for (const path of ["decoded", "native", "disarm"]) {
   })
 }
 
-for (const gesture of ["hot cue", "loop wrap"]) {
-  test(`the saved echo follows the rehearsed record after an outgoing ${gesture}`, async t => {
+for (const [gesture, late] of [["hot cue", false], ["loop wrap", false], ["hot cue", true], ["loop wrap", true]]) {
+  test(`the saved echo follows the rehearsed record after an outgoing ${gesture} with ${late ? "a late" : "an on-time"} clock check`, async t => {
     const rig = booth(t), {engine, tick} = rig, from = engine.decks.a
     reserveDecoded(rig)
     const {pair, plan} = engine.passage()
@@ -4059,7 +4059,7 @@ for (const gesture of ["hot cue", "loop wrap"]) {
     const make = engine.ctx.createBufferSource.bind(engine.ctx)
     t.mock.method(engine.ctx, "createBufferSource", () => {
       const voice = make()
-      voice.start = when => { if (voice.buffer === tail) starts.push(when) }
+      voice.start = (when, offset) => { if (voice.buffer === tail) starts.push({when, offset}) }
       return voice
     })
     if (gesture === "hot cue") {
@@ -4073,13 +4073,14 @@ for (const gesture of ["hot cue", "loop wrap"]) {
     }
     const cue = from.cueClock(48)
     assert.ok(engine.confirmPassage().ok)
-    const wait = cue - .04 - engine.ctx.currentTime
+    const wait = cue + (late ? .02 : -.04) - engine.ctx.currentTime
     engine.ctx.currentTime += wait
     tick(Math.ceil(wait * 1000))
     await Promise.resolve()
-    assert.equal(engine.passage().phase, "starting")
+    assert.equal(engine.passage()?.phase, late ? undefined : "starting")
     assert.equal(starts.length, 1)
-    assert.ok(Math.abs(starts[0] - cue) < 1e-8)
+    assert.ok(Math.abs(starts[0].when - Math.max(cue, engine.ctx.currentTime)) < 1e-8)
+    assert.ok(Math.abs(starts[0].offset - (late ? .02 : 0)) < 1e-8)
   })
 }
 

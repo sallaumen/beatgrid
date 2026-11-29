@@ -905,7 +905,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const entry = from.entry, rate = from.baseRate, vinyl = from.vinylMode
     const incoming = to.preparePassageAudio(plan.incoming, plan.inStart, mix.into)
     const effects = []
-    let outgoing, incomingEcho
+    let outgoing
     try {
       const splice = recallSplice(choice.splices, plan.outgoing, head, mix.out.rate)
       if (splice || jog[from.id].bend || rate !== mix.out.rate || from.playbackRate !== mix.out.rate || vinyl !== mix.out.vinyl) {
@@ -928,8 +928,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       // The audition starts the incoming delay at its first sample, even after a parked scratch.
       if (mix.into.echo || needsEchoRecall(to, mix.into)) {
-        incomingEcho = to.prepareEchoRecall(mix.into, {fromCue: true})
-        effects.push(incomingEcho)
+        effects.push(to.prepareEchoRecall(mix.into, {fromCue: true}))
       }
     } catch (error) {
       incoming.discard()
@@ -937,7 +936,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       for (const effect of effects) effect.discard()
       throw error
     }
-    return {choice, incoming, outgoing, effects, incomingEcho,
+    return {choice, incoming, outgoing, effects,
       matches: () => from.entry === entry && from.baseRate === rate && from.vinylMode === vinyl,
       discard() {
         incoming.discard()
@@ -1079,13 +1078,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       scheduleBlend(mute, curve, 1, change, fade, now)
     }
     function publish() {
+      if (early) prepared.outgoing?.commit()
+      for (const effect of prepared.effects) effect.commit()
       if (early) {
         earlyReceiver = null
-        prepared.outgoing?.commit()
-        for (const effect of prepared.effects) effect.commit()
         token = interruptTransition({startingPassage: true})
         to.dropCue = null
-      } else prepared.incomingEcho?.commit()
+      }
       releaseArmedEcho(choice)
       state.lastFireAt = performance.now()
       state.rescue = {deck: from.id, load: from.loadToken}
@@ -1142,10 +1141,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           if (early) prepared.outgoing?.schedule(now, liveHead)
           else prepared.outgoing?.launch(now, liveHead)
           scheduled = early
-          for (const effect of prepared.effects) {
-            if (early || effect === prepared.incomingEcho) effect.schedule(now, elapsed)
-            else effect.discard()
-          }
+          for (const effect of prepared.effects) effect.schedule(now, elapsed)
           scheduleFaders()
         }, early && {remaining: () => (now - ctx.currentTime) * 1000, publish})
       } catch { complete(false) } finally {
