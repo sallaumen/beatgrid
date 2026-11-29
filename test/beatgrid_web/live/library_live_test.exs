@@ -19,6 +19,117 @@ defmodule BeatgridWeb.LibraryLiveTest do
     :ok
   end
 
+  test "the row rates just its track, distinguishes zero from unrated and ignores batch mode", %{
+    conn: conn
+  } do
+    first = insert(:track, tag_title: "A primeira", rating: nil)
+    other = insert(:track, tag_title: "A segunda", rating: 4)
+    {:ok, view, _} = live(conn, ~p"/")
+    open = "#library-row-trigger-#{first.id}"
+    menu = "#library-row-actions-#{first.id}"
+
+    for {input, stored, previous} <- [{"8", 8, "clear"}, {"0", 0, "8"}, {"clear", nil, "0"}] do
+      view |> element(open) |> render_click()
+      assert has_element?(view, "#{menu} button[phx-value-n='#{previous}'][aria-pressed=true]")
+      view |> element("#{menu} button[phx-value-n='#{input}']") |> render_click()
+      assert Tracks.get(first.id).rating == stored
+      assert Tracks.get(other.id).rating == 4
+      refute has_element?(view, menu)
+      refute has_element?(view, "#library-batch-bar")
+      assert_push_event(view, "library-rating-focus", %{id: first_id})
+      assert first_id == first.id
+    end
+
+    view |> element("button[phx-click=toggle_select_mode]") |> render_click()
+
+    view
+    |> element("#library-track-#{other.id} button[phx-click=toggle_select]")
+    |> render_click()
+
+    view |> element(open) |> render_click()
+    refute has_element?(view, "#{menu} button[phx-click=rate_track]")
+    render_click(view, "rate_track", %{"track_id" => first.id, "n" => "6"})
+    assert Tracks.get(first.id).rating == nil
+    assert Tracks.get(other.id).rating == 4
+    assert has_element?(view, "#library-batch-bar", "1 selecionada")
+  end
+
+  test "invalid, closed, unrelated and unavailable row rating events do not change stored scores",
+       %{
+         conn: conn
+       } do
+    first = insert(:track, rating: 5)
+    other = insert(:track, rating: 7)
+    {:ok, view, _} = live(conn, ~p"/")
+    render_click(view, "rate_track", %{"track_id" => first.id, "n" => "8"})
+    assert Tracks.get(first.id).rating == 5
+
+    view |> element("#library-row-trigger-#{first.id}") |> render_click()
+    render_click(view, "rate_track", %{"track_id" => other.id, "n" => "0"})
+
+    for invalid <- ["11", "1.5", "bad", %{}, nil] do
+      render_click(view, "rate_track", %{"track_id" => first.id, "n" => invalid})
+      assert Tracks.get(first.id).rating == 5
+    end
+
+    assert has_element?(
+             view,
+             "#library-row-actions-#{first.id} button[phx-value-n='5'][aria-pressed=true]"
+           )
+
+    assert render(view) =~ "Escolha uma nota"
+    assert Tracks.get(other.id).rating == 7
+
+    {:ok, _} = Tracks.update(first, %{status: :missing})
+    view |> element("#library-row-actions-#{first.id} button[phx-value-n='8']") |> render_click()
+    assert Tracks.get(first.id).rating == 5
+    refute has_element?(view, "#library-track-#{first.id}")
+    assert render(view) =~ "Faixa indisponível"
+    assert_push_event(view, "library-rating-focus", %{id: remaining})
+    assert remaining == other.id
+  end
+
+  test "rating a later page preserves its window and refreshes sorting and active rating filters",
+       %{
+         conn: conn
+       } do
+    for i <- 1..100 do
+      insert(:track, norm_artist: "a", norm_title: Integer.to_string(i), rating: 6)
+    end
+
+    target = insert(:track, norm_artist: "z", rating: 7)
+    tail = insert(:track, norm_artist: "zz", rating: 9)
+    {:ok, view, _} = live(conn, ~p"/?sort=rating&dir=asc&rating_min=5")
+    render_hook(view, "load_more", %{})
+
+    view |> element("#library-row-trigger-#{target.id}") |> render_click()
+
+    html =
+      view
+      |> element("#library-row-actions-#{target.id} button[phx-value-n='10']")
+      |> render_click()
+
+    assert before?(html, "library-track-#{tail.id}", "library-track-#{target.id}")
+    assert has_element?(view, "#library-track-#{target.id}")
+    assert has_element?(view, "#library-remove-rating")
+    assert_push_event(view, "library-rating-focus", %{id: same})
+    assert same == target.id
+
+    view |> element("#library-row-trigger-#{target.id}") |> render_click()
+    view |> element("#library-row-actions-#{target.id} button[phx-value-n='0']") |> render_click()
+    refute has_element?(view, "#library-track-#{target.id}")
+    assert has_element?(view, "#library-row-trigger-#{tail.id}")
+    assert render(view) =~ "101 faixas"
+    assert_push_event(view, "library-rating-focus", %{id: adjacent})
+    assert adjacent == tail.id
+
+    {:ok, only, _} = live(conn, ~p"/?search=#{target.id}&rating_max=0")
+    only |> element("#library-row-trigger-#{target.id}") |> render_click()
+    only |> element("#library-row-actions-#{target.id} button[phx-value-n='8']") |> render_click()
+    refute has_element?(only, "#library-track-#{target.id}")
+    assert_push_event(only, "library-rating-focus", %{id: nil})
+  end
+
   test "row action disclosures expose their controls only while open", %{conn: conn} do
     track = insert(:track, status: :present, tag_title: "Sina", genre_folder: "mpb")
     {:ok, view, _html} = live(conn, ~p"/")
