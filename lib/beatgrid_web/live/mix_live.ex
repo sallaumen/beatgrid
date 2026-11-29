@@ -590,7 +590,7 @@ defmodule BeatgridWeb.MixLive do
               aria-labelledby="recorte-title"
               class="mt-4 scroll-mt-36 rounded-xl border border-primary/25 bg-surface p-3 sm:p-4 desk:mt-2 desk:scroll-mt-0 desk:p-3"
             >
-              <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center justify-between gap-3 desk:sticky desk:top-0 desk:z-10 desk:bg-surface desk:py-1">
                 <h2 id="recorte-title" tabindex="-1" class="text-[18px] font-semibold">
                   Novo recorte
                 </h2>
@@ -756,7 +756,7 @@ defmodule BeatgridWeb.MixLive do
                     id="recorte-form"
                     phx-change="recorte_change"
                     phx-submit="create_recorte"
-                    class="mt-1.5 grid items-end gap-2 @min-[30rem]:grid-cols-2 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,0.7fr)_auto]"
+                    class="mt-1.5 grid items-end gap-2 @min-[24rem]:grid-cols-2 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,0.7fr)_auto]"
                   >
                     <label class="min-w-0 text-caption text-ink-muted">
                       Título da música
@@ -1459,7 +1459,7 @@ defmodule BeatgridWeb.MixLive do
       data-seg
       data-start-ms={@seg.start_ms}
       data-end-ms={@seg.end_ms}
-      class="grid min-w-0 gap-2 rounded-lg border border-white/6 bg-surface px-3 py-2.5 @min-[38rem]:grid-cols-[8rem_minmax(0,1fr)_12rem] @min-[38rem]:items-center"
+      class="grid min-w-0 gap-2 rounded-lg border border-white/6 bg-surface px-3 py-2.5 @min-[42rem]:grid-cols-[9rem_minmax(0,1fr)_13rem] @min-[42rem]:items-center"
     >
       <div class="flex flex-wrap items-center gap-2">
         <button
@@ -1523,7 +1523,7 @@ defmodule BeatgridWeb.MixLive do
           class="shrink-0 rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
         >Salvar</button>
       </form>
-      <div class="flex flex-wrap items-center gap-2 @min-[38rem]:justify-end">
+      <div class="flex flex-wrap items-center gap-2 @min-[42rem]:justify-end">
         <button
           :if={@playable}
           type="button"
