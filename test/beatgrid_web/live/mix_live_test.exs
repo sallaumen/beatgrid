@@ -66,6 +66,28 @@ defmodule BeatgridWeb.MixLiveTest do
     refute html =~ ~s|search_query="|
   end
 
+  test "invalid manual division reports an error instead of crashing or clearing existing parts",
+       %{
+         conn: conn
+       } do
+    mix = insert(:mix, status: :ready, duration_ms: 600_000)
+    insert(:dj_part, mix: mix, source: :image, dj_name: "Previous DJ")
+    insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
+    # Give both timestamps distinct segment anchors so the invalid name reaches
+    # the changeset rather than intentionally collapsing into the first part.
+    insert(:mix_segment, mix: mix, position: 1, start_ms: 300_000)
+    {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
+
+    html =
+      render_submit(view, "dj_manual", %{
+        "timestamps" => "0:00 A\n5:00 #{String.duplicate("B", 256)}"
+      })
+
+    assert html =~ "Não foi possível aplicar a divisão por DJ."
+    assert html =~ "Previous DJ"
+    refute html =~ "Divisão por DJ aplicada."
+  end
+
   test "redirects to the index when the mix is missing", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/sets-online"}}} =
              live(conn, ~p"/sets-online/#{Ecto.UUID.generate()}")

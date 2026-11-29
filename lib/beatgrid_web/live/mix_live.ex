@@ -170,77 +170,66 @@ defmodule BeatgridWeb.MixLive do
 
   def handle_event("dj_manual", %{"timestamps" => text}, socket) do
     mix = socket.assigns.mix
-
-    case Mixes.set_dj_parts_manual(mix, text) do
-      {:ok, _n} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Divisão por DJ aplicada.")
-         |> assign(mix: Mixes.get_with_dj_parts(mix.id))}
-    end
+    {:noreply, dj_division_result(socket, Mixes.set_dj_parts_manual(mix, text))}
   end
 
   def handle_event("dj_chapters", _params, socket) do
     mix = socket.assigns.mix
-
-    case Mixes.set_dj_parts_from_chapters(mix) do
-      {:ok, _n} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Divisão por DJ aplicada.")
-         |> assign(mix: Mixes.get_with_dj_parts(mix.id))}
-
-      {:error, :no_chapters} ->
-        {:noreply, put_flash(socket, :error, "Esse set não tem capítulos.")}
-
-      {:error, :manual_present} ->
-        {:noreply, put_flash(socket, :error, "Limpe a divisão manual primeiro.")}
-    end
+    {:noreply, dj_division_result(socket, Mixes.set_dj_parts_from_chapters(mix))}
   end
 
   def handle_event("dj_audio", _params, socket) do
     mix = socket.assigns.mix
-    {:ok, _job} = Mixes.detect_djs_by_audio(mix)
-
-    {:noreply,
-     socket
-     |> put_flash(:info, "Detecção iniciada — atualiza quando terminar.")
-     |> assign(mix: Mixes.get_with_dj_parts(mix.id))}
+    {:noreply, dj_detection_result(socket, Mixes.detect_djs_by_audio(mix))}
   end
 
   def handle_event("dj_image", _params, socket) do
     mix = socket.assigns.mix
-    {:ok, _job} = Mixes.detect_djs_by_image(mix)
-
-    {:noreply,
-     socket
-     |> put_flash(:info, "Detecção iniciada — atualiza quando terminar.")
-     |> assign(mix: Mixes.get_with_dj_parts(mix.id))}
+    {:noreply, dj_detection_result(socket, Mixes.detect_djs_by_image(mix))}
   end
 
   def handle_event("dj_clear", _params, socket) do
     mix = socket.assigns.mix
-    {_deleted, nil} = Mixes.clear_dj_parts(mix)
 
-    {:noreply,
-     socket
-     |> put_flash(:info, "Divisão por DJ removida.")
-     |> assign(mix: Mixes.get_with_dj_parts(mix.id))}
+    case Mixes.clear_dj_parts(mix) do
+      {_deleted, nil} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Divisão por DJ removida.")
+         |> reload_mix()}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Não foi possível remover a divisão por DJ.")}
+    end
   end
 
   def handle_event("rename_dj", %{"part_id" => id, "name" => name}, socket) do
-    # Ignore the result (a concurrent delete → {:error, :not_found}); the reload reflects reality.
-    Mixes.rename_dj_part(id, name)
-    {:noreply, assign(socket, mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+    case Mixes.rename_dj_part(id, name) do
+      {:ok, _part} ->
+        {:noreply, reload_mix(socket)}
+
+      {:error, :not_found} ->
+        {:noreply, reload_mix(socket)}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Não foi possível renomear a divisória.")
+         |> reload_mix()}
+    end
   end
 
   def handle_event("delete_dj", %{"id" => id}, socket) do
-    Mixes.delete_dj_part(id)
+    case Mixes.delete_dj_part(id) do
+      {:ok, _part} ->
+        {:noreply, socket |> put_flash(:info, "Divisória removida.") |> reload_mix()}
 
-    {:noreply,
-     socket
-     |> put_flash(:info, "Divisória removida.")
-     |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Não foi possível remover a divisória.")
+         |> reload_mix()}
+    end
   end
 
   def handle_event("open_recorte", params, socket) do
@@ -1242,6 +1231,37 @@ defmodule BeatgridWeb.MixLive do
       }
     </script>
     """
+  end
+
+  defp dj_division_result(socket, {:ok, _n}),
+    do: socket |> put_flash(:info, "Divisão por DJ aplicada.") |> reload_mix()
+
+  defp dj_division_result(socket, {:error, :no_chapters}),
+    do: put_flash(socket, :error, "Esse set não tem capítulos.")
+
+  defp dj_division_result(socket, {:error, :manual_present}),
+    do: put_flash(socket, :error, "Limpe a divisão manual primeiro.")
+
+  defp dj_division_result(socket, {:error, _reason}),
+    do: put_flash(socket, :error, "Não foi possível aplicar a divisão por DJ.")
+
+  defp dj_detection_result(socket, {:ok, _job}) do
+    socket
+    |> put_flash(:info, "Detecção iniciada — atualiza quando terminar.")
+    |> reload_mix()
+  end
+
+  defp dj_detection_result(socket, {:error, _reason}),
+    do: put_flash(socket, :error, "Não foi possível iniciar a detecção por DJ.")
+
+  defp reload_mix(socket) do
+    case Mixes.get_with_dj_parts(socket.assigns.mix.id) do
+      nil ->
+        socket |> put_flash(:error, "Set não encontrado.") |> push_navigate(to: ~p"/sets-online")
+
+      mix ->
+        assign(socket, mix: mix)
+    end
   end
 
   defp timeline_available?(mix),

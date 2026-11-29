@@ -44,6 +44,12 @@ defmodule Beatgrid.Workers.MixDjAudioWorker do
 
       {:error, :manual_present} ->
         {:cancel, :manual_present}
+
+      {:error, %Beatgrid.Error{code: :mix_not_found}} ->
+        {:cancel, :mix_not_found}
+
+      {:error, _reason} = error ->
+        error
     end
   end
 end

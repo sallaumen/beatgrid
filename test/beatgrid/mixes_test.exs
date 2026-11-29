@@ -3,6 +3,7 @@ defmodule Beatgrid.MixesTest do
 
   import Beatgrid.Factory
 
+  alias Beatgrid.Error
   alias Beatgrid.Library.Normalize
   alias Beatgrid.Mixes
 
@@ -204,6 +205,22 @@ defmodule Beatgrid.MixesTest do
       assert p.dj_name == nil
     end
 
+    test "renaming rejects oversized names and stale or invalid ids are safe" do
+      mix = insert(:mix)
+      part = insert(:dj_part, mix: mix, source: :image, dj_name: "Keep")
+
+      assert {:error, cs} = Mixes.rename_dj_part(part, String.duplicate("á", 256))
+      assert %{dj_name: ["should be at most 255 character(s)"]} = errors_on(cs)
+      assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
+      assert retained.id == part.id and retained.dj_name == "Keep"
+
+      assert {:ok, _} = Mixes.delete_dj_part(part)
+      assert {:error, :not_found} = Mixes.rename_dj_part(part, "Stale")
+      assert {:error, :not_found} = Mixes.delete_dj_part(part)
+      assert {:error, :not_found} = Mixes.rename_dj_part("invalid", "Other")
+      assert {:error, :not_found} = Mixes.delete_dj_part("invalid")
+    end
+
     test "delete_dj_part removes it" do
       mix = insert(:mix)
       part = insert(:dj_part, mix: mix, source: :image)
@@ -227,13 +244,117 @@ defmodule Beatgrid.MixesTest do
       assert Enum.all?(parts, &(&1.source == :manual))
     end
 
-    test "automatic source is blocked when manual parts exist" do
+    test "manual replacement rolls back all writes when a later name exceeds the persisted width" do
+      mix = insert(:mix, duration_ms: 600_000)
+      previous = insert(:dj_part, mix: mix, source: :image, dj_name: "Keep")
+      name = String.duplicate("á", 256)
+
+      assert {:error, changeset} = Mixes.set_dj_parts_manual(mix, "0:00 A\n5:00 #{name}")
+      assert %{dj_name: ["should be at most 255 character(s)"]} = errors_on(changeset)
+      assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
+      assert retained.id == previous.id and retained.dj_name == "Keep"
+    end
+
+    test "invalid automatic boundaries fail before snapping and retain prior parts" do
       mix = insert(:mix, duration_ms: 600_000)
       insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
-      {:ok, _} = Mixes.set_dj_parts_manual(mix, "0:00 A")
+      previous = insert(:dj_part, mix: mix, source: :image)
 
-      assert Mixes.replace_dj_parts(mix, :audio, [%{start_ms: 0, dj_name: nil}]) ==
-               {:error, :manual_present}
+      for start_ms <- [nil, "seconds", -1, 2_147_483_648] do
+        assert {:error, %Error{code: :invalid_dj_parts}} =
+                 Mixes.replace_dj_parts(mix, :audio, [%{start_ms: start_ms, dj_name: nil}])
+      end
+
+      assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
+      assert retained.id == previous.id
+    end
+
+    test "automatic image replacement rolls back a valid earlier part on a later invalid row" do
+      mix = insert(:mix, duration_ms: 600_000)
+      previous = insert(:dj_part, mix: mix, source: :audio, dj_name: "Keep")
+      parts = [%{start_ms: 0, dj_name: "A"}, %{start_ms: 300_000, dj_name: %{}}]
+
+      assert {:error, changeset} = Mixes.replace_dj_parts(mix, :image, parts)
+      assert %{dj_name: ["is invalid"]} = errors_on(changeset)
+      assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
+      assert retained.id == previous.id
+    end
+
+    test "invalid chapter names retain the division and chapter role without enqueuing analysis" do
+      mix =
+        insert(:mix,
+          duration_ms: 600_000,
+          chapters_role: :tracks,
+          chapters: [
+            %{"start_ms" => 0, "title" => "A"},
+            %{"start_ms" => 300_000, "title" => String.duplicate("B", 256)}
+          ]
+        )
+
+      previous = insert(:dj_part, mix: mix, source: :image)
+
+      assert {:error, changeset} = Mixes.set_dj_parts_from_chapters(mix)
+      assert %{dj_name: ["should be at most 255 character(s)"]} = errors_on(changeset)
+      reloaded = Mixes.get_with_dj_parts(mix.id)
+      assert reloaded.chapters_role == :tracks
+      assert [retained] = reloaded.dj_parts
+      assert retained.id == previous.id
+      refute_enqueued(worker: Beatgrid.Workers.MixAnalyzeWorker, args: %{mix_id: mix.id})
+    end
+
+    test "all automatic sources respect manual parts and do not change the chapter role" do
+      mix =
+        insert(:mix,
+          duration_ms: 600_000,
+          chapters_role: :tracks,
+          chapters: [%{"start_ms" => 0, "title" => "B"}]
+        )
+
+      insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
+      {:ok, _} = Mixes.set_dj_parts_manual(mix, "0:00 A")
+      [previous] = Mixes.get_with_dj_parts(mix.id).dj_parts
+
+      for source <- [:audio, :image] do
+        assert Mixes.replace_dj_parts(mix, source, [%{start_ms: 0, dj_name: nil}]) ==
+                 {:error, :manual_present}
+      end
+
+      assert Mixes.set_dj_parts_from_chapters(mix) == {:error, :manual_present}
+      reloaded = Mixes.get_with_dj_parts(mix.id)
+      assert [retained] = reloaded.dj_parts
+      assert retained.id == previous.id and retained.source == :manual
+      assert reloaded.chapters_role == :tracks
+      refute_enqueued(worker: Beatgrid.Workers.MixAnalyzeWorker, args: %{mix_id: mix.id})
+    end
+
+    test "automatic replacement holds the parent lock before checking manual parts and writing" do
+      mix = insert(:mix, duration_ms: 600_000)
+      insert(:dj_part, mix: mix, source: :image)
+      test_pid = self()
+      handler_id = {__MODULE__, test_pid}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:beatgrid, :repo, :query],
+          fn _event, _measurements, meta, pid ->
+            if self() == pid, do: send(pid, {:dj_query, meta.query})
+          end,
+          test_pid
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      assert {:ok, 1} = Mixes.replace_dj_parts(mix, :audio, [%{start_ms: 0, dj_name: nil}])
+      queries = drain_dj_queries([])
+
+      lock = Enum.find_index(queries, &(&1 =~ ~s(FROM "mixes") and &1 =~ "FOR UPDATE"))
+      guard = Enum.find_index(queries, &(&1 =~ "SELECT" and &1 =~ ~s("mix_dj_parts")))
+      deletion = Enum.find_index(queries, &(&1 =~ ~s(DELETE FROM "mix_dj_parts")))
+      insertion = Enum.find_index(queries, &(&1 =~ ~s(INSERT INTO "mix_dj_parts")))
+
+      assert Enum.all?([lock, guard, deletion, insertion], &is_integer/1)
+      assert lock < guard and guard < deletion and deletion < insertion
     end
 
     test "group_by_dj groups segments by containment, leftovers under nil" do
@@ -364,6 +485,14 @@ defmodule Beatgrid.MixesTest do
       persisted = Mixes.get_with_dj_parts(mix.id).dj_parts
       assert Enum.map(persisted, & &1.start_ms) == [0]
       assert Enum.map(persisted, & &1.dj_name) == ["DJ A"]
+    end
+  end
+
+  defp drain_dj_queries(acc) do
+    receive do
+      {:dj_query, query} -> drain_dj_queries([query | acc])
+    after
+      0 -> Enum.reverse(acc)
     end
   end
 end
