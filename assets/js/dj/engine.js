@@ -27,6 +27,7 @@
 // the headphones either as channels 3/4 of a 4-channel interface (DJ2GO2
 // Touch main = 1/2, phones = 3/4) or via a routable MediaStream element.
 
+import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam, syncedRate} from "./deck_mix.js"
 import {recallSplice} from "./record_source.js"
 import {startDecodedEntry} from "./decoded_entry.js"
@@ -581,28 +582,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   const scratchMix = ctx.createGain()
 
-  // "Estourado": compressor before the master. IMPORTANT: WebAudio's
-  // DynamicsCompressor applies automatic makeup gain, so a low fixed threshold
-  // would boost/squash the whole night even "at zero". Transparência em 0 vem
-  // de threshold 0 dB (nada a comprimir → makeup 1); o slider EMPURRA o
-  // threshold para baixo e o drive para cima.
-  const punch = ctx.createGain()
-  const punchComp = ctx.createDynamicsCompressor()
-  const punchOutput = ctx.createGain()
-  punchComp.threshold.value = 0
-  punchComp.knee.value = 12
-  punchComp.ratio.value = 8
-  punchComp.attack.value = 0.004
-  punchComp.release.value = 0.24
+  const punch = createPunch(ctx)
+  let punchLevel = 0
 
   decks.a.gain.connect(xfade.a)
   decks.b.gain.connect(xfade.b)
   xfade.a.connect(scratchMix)
   xfade.b.connect(scratchMix)
-  scratchMix.connect(punch)
-  punch.connect(punchComp)
-  punchComp.connect(punchOutput)
-  punchOutput.connect(master)
+  scratchMix.connect(punch.input)
+  punch.output.connect(master)
 
   const g = xfadeGains(xfade.pos)
   xfade.a.gain.value = g.a
@@ -776,7 +764,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function canMeasureBlend(from, to, mix) {
     // Room recall smooths the already-playing deck. Only promise measured headroom
     // when its live path is already neutral and at or below the saved level.
-    return punch.gain.value <= 1.001 && punchComp.threshold.value >= -0.01 && master.gain.value <= 1.001 &&
+    return !mix?.punch && !punchLevel && punch.input.gain.value <= 1.001 && punch.compressor.threshold.value >= -0.01 && master.gain.value <= 1.001 &&
       dryForBlend(from) && dryForBlend(to) && xfade[from.id].gain.value >= 0.999 &&
       from.playbackRate === 1 && from.controls.tone === 0 && from.controls.filter === 0 &&
       Math.abs(from.hpf.frequency.value - 10) < 0.1 && Math.abs(from.lpf.frequency.value - 20_000) < 1 &&
@@ -839,7 +827,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const exit = plan.exit ?? choice.exitMs / 1000
         const when = ctx.currentTime + (exit - from.platterTime()) / from.playbackRate
         if (Math.abs(from.entry.position(when) - exit) > 1 / ctx.sampleRate) return false
-        return !to.entry && to.el.paused && bassReady(from, to) &&
+        return (plan.mix.punch ?? punchLevel) === punchLevel && !to.entry && to.el.paused && bassReady(from, to) &&
           xfade[to.id].gain.value < .001 && hasSavedEq(from, plan.mix.out) && hasSavedEq(to, plan.mix.into)
       },
       confirmed(choice) {
@@ -950,6 +938,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       after(remaining, () => finishOutgoing(from, token))
       // Decoder rate setters and UI callbacks may run synchronously. The CUE,
       // EQ and both faders must already be on the audio clock before these.
+      if (mix.punch != null && mix.punch !== punchLevel) {
+        punchLevel = punch.set(mix.punch)
+        emit("punchApplied", {level: punchLevel})
+      }
       recallControls(from, mix.out)
       recallControls(to, mix.into)
       rehearsal.stop()
@@ -2782,6 +2774,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // decks are running.
     rehearsal,
     deckMix,
+    punchLevel: () => punchLevel,
     canRecallBass: pair => bassReady(decks[pair.from], decks[pair.to]),
     canMeasureBlend: (pair, mix) => canMeasureBlend(decks[pair.from], decks[pair.to], mix),
     armPassage: (pair, plan, kind, reference) => passage.arm(pair, plan, kind, reference, rehearsal.splices(plan, kind)),
@@ -3113,18 +3106,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // PUNCH ("estourado"): abaixa o threshold e sobe o drive juntos — em 0 o
     // compressor não pega nada (transparente), no talo esmaga e engorda.
     setPunch(value) {
-      const now = ctx.currentTime
-      const v = Math.min(Math.max(value, 0), 1)
-      if (v > 0 && passage.current()?.plan.blendCurve) passage.mixChanged()
-      punchComp.threshold.setTargetAtTime(-24 * v, now, 0.05)
-      // Reciprocal dB ramps drive the compressor without boosting the master mid-sweep.
-      const drive = 1 + v * 1.2
-      for (const [gain, target] of [[punch.gain, drive], [punchOutput.gain, 1 / drive]]) {
-        const current = gain.value
-        gain.cancelScheduledValues(now)
-        gain.setValueAtTime(current, now)
-        gain.exponentialRampToValueAtTime(target, now + 0.1)
-      }
+      const next = Math.min(1, Math.max(0, value))
+      if (punchLevel !== next) passage.mixChanged()
+      punchLevel = punch.set(next)
     },
 
     setCrossfader,
@@ -3296,9 +3280,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         xfade.a,
         xfade.b,
         scratchMix,
-        punch,
-        punchComp,
-        punchOutput,
+        punch.input,
+        punch.compressor,
+        punch.output,
         master,
         masterAnalyser,
         pfl,

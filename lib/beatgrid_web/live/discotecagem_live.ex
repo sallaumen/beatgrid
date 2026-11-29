@@ -2336,6 +2336,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     )
                   }
                 },
+                punchApplied: ({level}) => {
+                  byId("dj-punch").value = Math.round(level * 100)
+                  this.renderKnobById("dj-punch")
+                },
                 mixApplied: ({deck, mix}) => {
                   byId(`dj-level-${deck}`).value = Math.round(mix.level * 100)
                   byId(`dj-vinil-${deck}`).dataset.on = String(mix.vinyl)

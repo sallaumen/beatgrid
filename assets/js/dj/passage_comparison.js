@@ -4,7 +4,7 @@ export function rehearsalKey(pair, plan, bpm, curve = plan?.blendCurve) {
   if (!plan) return null
   const controls = ({rate, vinyl, filter, tone, level}) => [rate, vinyl, filter, tone, level]
   return JSON.stringify([pair.from, pair.to, pair.fromLoad, pair.toLoad, bpm, plan.exit, plan.inStart,
-    plan.lead, plan.blend, plan.duration, controls(plan.mix.out), controls(plan.mix.into), curve ?? null])
+    plan.lead, plan.blend, plan.duration, controls(plan.mix.out), controls(plan.mix.into), plan.mix.punch ?? 0, curve ?? null])
 }
 
 function scoreLabel(result, unavailable) {

@@ -37,7 +37,7 @@ function rehearsalFixture() {
   const sources = [], splitters = [], routed = []
   const preparationDelays = [], targets = [], clocks = []
   const param = () => ({value: 1, points: [], setValueAtTime(v, t) { this.value = v; this.points.push([v, t]) }, linearRampToValueAtTime() {},
-    cancelScheduledValues() {}, setTargetAtTime(value) { targets.push({param: this, value}) }})
+    cancelScheduledValues() {}, exponentialRampToValueAtTime(v) { this.value = v }, setTargetAtTime(value) { targets.push({param: this, value}) }})
   const node = () => ({
     connections: [],
     connect(next, output = 0) { this.connections.push({next, output}) },
@@ -55,6 +55,7 @@ function rehearsalFixture() {
       routed.push(ctx.currentTime)
     }}),
     createGain: node, createBiquadFilter: node,
+    createDynamicsCompressor: () => ({...node(), threshold: param(), knee: param(), ratio: param(), release: param(), attack: param()}),
     createConstantSource() {
       const clock = {...node(), offset: param(), start() {}, stop(when) { this.stopAt = when }}
       clocks.push(clock)
@@ -85,6 +86,28 @@ function rehearsalFixture() {
   const plan = planRehearsal(track(14, 1), track(8, -1), 12, 5, 120)
   return {preview, plan, ctx, phones, pfl, sources, splitters, routed, preparationDelays, targets, clocks}
 }
+
+test("a saved Punch processes both the stereo audition and the one-ear fold upstream of the phones", () => {
+  const {preview, plan, ctx, phones, sources, splitters} = rehearsalFixture()
+  const compressors = []
+  ctx.createDynamicsCompressor = () => {
+    const node = ctx.createGain()
+    for (const key of ["threshold", "ratio", "attack", "release", "knee"]) node[key] = ctx.createGain().gain
+    compressors.push(node)
+    return node
+  }
+  preview.play({...plan, mix: {...plan.mix, punch: .75}}, "cut", -1)
+  const reachable = (root, target, seen = new Set()) => root === target || (!seen.has(root) &&
+    (seen.add(root), root.connections.some(({next}) => reachable(next, target, seen))))
+  assert.equal(compressors.length, 2)
+  for (const node of compressors) {
+    assert.equal(node.threshold.value, -18)
+    assert.equal(node.ratio.value, 8)
+    assert.ok(reachable(sources[0], node) && reachable(node, phones))
+  }
+  assert.equal(compressors.filter(node => reachable(splitters[0], node)).length, 1)
+  preview.stop()
+})
 
 test("the live cue fades before an audition and returns smoothly when the DJ stops listening", async () => {
   const {preview, plan, ctx, pfl, sources, clocks} = rehearsalFixture()
@@ -143,14 +166,17 @@ test("auditions schedule independent sources only into phones and restore PFL on
   for (const [index, source] of [a, b].entries()) {
     let fader = source
     while (fader.connections.length === 1) fader = fader.connections[0].next
-    assert.deepEqual(fader.connections.map(edge => edge.next), [stereoTap, splitters[index]])
+    const stereoIn = fader.connections[0].next
+    assert.equal(stereoIn.connections[0].next.connections[0].next.connections[0].next, stereoTap)
+    assert.equal(fader.connections[1].next, splitters[index])
     const [left, right] = splitters[index].connections
     assert.deepEqual([left.output, right.output], [0, 1])
     assert.deepEqual([left.next.gain.value, right.next.gain.value], [0.5, index === 0 ? 0.5 : -0.5])
     const monitor = left.next.connections[0].next
     assert.equal(right.next.connections[0].next, monitor)
     assert.equal(monitor.channelCount, 1)
-    const panner = monitor.connections[0].next.connections[0].next
+    const envelope = monitor.connections[0].next.connections[0].next.connections[0].next
+    const panner = envelope.connections[0].next.connections[0].next
     assert.equal(panner.pan.value, -1)
     assert.equal(panner.connections[0].next, phones)
   }
@@ -346,7 +372,8 @@ test("editing a single transport keeps the opposite record and its filter runnin
     assert.equal(kept.connections[0].next, initialFilter)
     let level = initialFilter
     while (level.connections.length === 1) level = level.connections[0].next
-    const replacementBus = level.connections.at(-1).next.connections[0].next
+    const drive = level.connections.at(-1).next.connections[0].next
+    const replacementBus = drive.connections[0].next.connections[0].next.connections[0].next
     assert.deepEqual(replacementBus.gain.points[0], [0, ctx.currentTime], "a live voice was muted until its new edge")
     assert.equal(sources.filter(source => source.buffer).length, 3, "only the edited transport was prepared")
     preview.stop()

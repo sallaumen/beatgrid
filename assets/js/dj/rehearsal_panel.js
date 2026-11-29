@@ -1,6 +1,6 @@
 import {createBlendReview} from "./blend_measurement.js"
 import {mountCueAssist} from "./cue_assist.js"
-import {prepareCompressorDelay} from "./compressor_delay.js"
+import {measuredCompressorDelay, prepareCompressorDelay} from "./compressor_delay.js"
 import {measurePassage, preparePassageMeter} from "./passage_meter.js"
 import {mountPassageComparison, rehearsalKey} from "./passage_comparison.js"
 import {scorePassage} from "./passage_score.js"
@@ -140,7 +140,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
   }
 
   function boothMix() {
-    return {out: engine.deckMix(pair.from), into: engine.deckMix(pair.to)}
+    return {out: engine.deckMix(pair.from), into: engine.deckMix(pair.to), punch: engine.punchLevel()}
   }
 
   function syncTarget(side) {
@@ -462,7 +462,9 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
     const audio = transport.play(plan, transition, Number(pan.value), 0, (node, timing) => {
       const take = comparison.begin(transition)
       const bpm = engine.decks[pair.from].bpm * plan.mix.out.rate
-      const cancel = measurePassage(engine.ctx, node, {...timing, bpm}, data => {
+      const delay = measuredCompressorDelay(engine.ctx) ?? 0
+      const window = {...timing, start: timing.start + delay, change: timing.change + delay, end: timing.end + delay, bpm}
+      const cancel = measurePassage(engine.ctx, node, window, data => {
         if (dialog.open && id === request) {
           if (data) take.finish(scorePassage(data))
           else take.unavailable()

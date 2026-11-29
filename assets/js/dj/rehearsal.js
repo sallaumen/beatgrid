@@ -1,3 +1,4 @@
+import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam} from "./deck_mix.js"
 import {blendGains, scheduleBlend} from "./blend_curve.js"
 import {createRecordSource} from "./record_source.js"
@@ -234,7 +235,7 @@ export function createRehearsal(ctx, phones, pfl) {
       const begin = Math.max(ctx.currentTime, at), end = side === "out" ? take.change + take.overlap : take.end
       if (begin >= end) continue
       const position = offset + (begin - at) * record.rate
-      take.nodes.push(...connectHeadphoneFold(ctx, fader, take.monitor, record.buffer, begin, position, end - begin, record.rate))
+      take.nodes.push(...connectHeadphoneFold(ctx, fader, take.foldPunch.input, record.buffer, begin, position, end - begin, record.rate))
       channel.folded = true
     }
   }
@@ -277,6 +278,11 @@ export function createRehearsal(ctx, phones, pfl) {
       monitor.channelCountMode = "explicit"
       stereo.gain.value = oneEar ? 0 : 1
       fold.gain.value = oneEar ? 1 : 0
+      const stereoPunch = createPunch(ctx, plan.mix.punch), foldPunch = createPunch(ctx, plan.mix.punch)
+      foldPunch.input.channelCount = 1
+      foldPunch.input.channelCountMode = "explicit"
+      stereoPunch.output.connect(level)
+      foldPunch.output.connect(monitor)
       level.connect(stereo)
       monitor.connect(fold)
       fold.connect(output)
@@ -290,7 +296,7 @@ export function createRehearsal(ctx, phones, pfl) {
         bus.gain.linearRampToValueAtTime(0, finish)
       }
       const ended = new Promise(resolve => {
-        current = {start, change, overlap: fade, from, playAt, end: finish, edge, buses, plan, kind, channels: {}, nodes: [...buses, stereo, fold, output], monitor, stereo, fold, output, pan, finish: resolve}
+        current = {start, change, overlap: fade, from, playAt, end: finish, edge, buses, plan, kind, channels: {}, nodes: [...buses, stereo, fold, output, stereoPunch.input, stereoPunch.compressor, stereoPunch.output, foldPunch.input, foldPunch.compressor, foldPunch.output], stereoPunch, foldPunch, monitor, stereo, fold, output, pan, finish: resolve}
       })
       const sample = 1 / ctx.sampleRate
       const add = (side, buffer, at, end) => {
@@ -318,7 +324,7 @@ export function createRehearsal(ctx, phones, pfl) {
         record.level.connect(fader)
         record.users++
         current.channels[side] = {record, fader, at, offset}
-        fader.connect(level)
+        fader.connect(stereoPunch.input)
         const gain = rehearsalGains(plan, kind, at - start)[side === "out" ? 0 : 1]
         fader.gain.setValueAtTime(gain, at)
         if (change + fade > at) {
@@ -391,6 +397,10 @@ export function createRehearsal(ctx, phones, pfl) {
         current.outSource = null // The revised outgoing grains were never heard.
       }
       for (const [side, {record}] of Object.entries(current.channels)) applyMix(record, plan.mix[side], before.mix[side])
+      if (plan.mix.punch !== before.mix.punch) {
+        current.stereoPunch.set(plan.mix.punch ?? 0)
+        current.foldPunch.set(plan.mix.punch ?? 0)
+      }
       current.plan = plan
     }
   }
