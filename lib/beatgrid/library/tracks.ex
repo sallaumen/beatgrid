@@ -3,14 +3,18 @@ defmodule Beatgrid.Library.Tracks do
   Context for tracks — the physical audio files in the library. Reads are
   delegated to `Beatgrid.Library.TrackQuery`; mutations live here.
   """
-  # `where` only — reads live in `TrackQuery`; the import serves the
-  # `mark_missing_except/1` bulk mutation below.
-  import Ecto.Query, only: [where: 3]
+  import Ecto.Query, only: [select: 3, where: 3]
 
   alias Beatgrid.Error
   alias Beatgrid.Gold
   alias Beatgrid.Library.{Marker, Normalize, Track, TrackQuery, Version}
   alias Beatgrid.Repo
+
+  @ratings_topic "track_ratings"
+
+  @doc "Subscribes to successful single-track and bulk ratings from other processes."
+  @spec subscribe_ratings() :: :ok | {:error, term()}
+  def subscribe_ratings, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @ratings_topic)
 
   defdelegate get(id), to: TrackQuery
   defdelegate lock_at_path(id, rel_path), to: TrackQuery
@@ -213,8 +217,25 @@ defmodule Beatgrid.Library.Tracks do
     if origin == :library, do: where(query, [t], t.status == :present), else: query
   end
 
-  defp write_rating(query, value),
-    do: Repo.update_all(query, set: [rating: value, updated_at: DateTime.utc_now(:second)])
+  defp write_rating(query, value) do
+    {count, ids} =
+      query
+      |> select([t], t.id)
+      |> Repo.update_all(set: [rating: value, updated_at: DateTime.utc_now(:second)])
+
+    if count > 0, do: broadcast_ratings(ids)
+    {count, ids}
+  end
+
+  @spec broadcast_ratings(Beatgrid.Events.rated_track_ids()) :: :ok | {:error, term()}
+  defp broadcast_ratings(ids) do
+    Phoenix.PubSub.broadcast_from(
+      Beatgrid.PubSub,
+      self(),
+      @ratings_topic,
+      {:ratings_changed, ids}
+    )
+  end
 
   @doc "Remove permanentemente o REGISTRO da faixa (o arquivo é tratado por Library.hard_delete/1)."
   @spec delete(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}

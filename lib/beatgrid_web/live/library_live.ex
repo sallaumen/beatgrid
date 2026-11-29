@@ -34,6 +34,7 @@ defmodule BeatgridWeb.LibraryLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Library.subscribe_import()
+      Tracks.subscribe_ratings()
       Operations.subscribe()
       Playback.subscribe()
     end
@@ -347,10 +348,16 @@ defmodule BeatgridWeb.LibraryLive do
   # worker (durable, visible in /jobs) and {:tracks_moved, _} pops the toast.
   def handle_event("move_selected", %{"folder" => folder_key}, socket)
       when folder_key not in [nil, ""] do
-    ids = MapSet.to_list(socket.assigns.selected)
-    {:ok, _job} = MoveBatchWorker.enqueue(ids, folder_key)
+    socket = retain_matching_selection(socket, base_filters(socket))
 
-    {:noreply, assign(socket, move_toast: {:moving, length(ids)}, selected: MapSet.new())}
+    case MapSet.to_list(socket.assigns.selected) do
+      [] ->
+        {:noreply, socket}
+
+      ids ->
+        {:ok, _job} = MoveBatchWorker.enqueue(ids, folder_key)
+        {:noreply, assign(socket, move_toast: {:moving, length(ids)}, selected: MapSet.new())}
+    end
   end
 
   def handle_event("move_selected", _params, socket), do: {:noreply, socket}
@@ -358,6 +365,7 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_event("rate_selected", %{"rating" => rating}, socket) do
     case Integer.parse(rating) do
       {n, ""} when n in 0..10 ->
+        socket = retain_matching_selection(socket, base_filters(socket))
         {:ok, _count} = Tracks.rate_many(MapSet.to_list(socket.assigns.selected), n)
         {:noreply, load_tracks(socket)}
 
@@ -400,6 +408,8 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply, socket |> assign(move_toast: nil) |> load_tracks()}
   end
 
+  def handle_info({:ratings_changed, _ids}, socket), do: {:noreply, refresh_rating_window(socket)}
+
   def handle_info({:now_playing, np}, socket) do
     {:noreply, assign(socket, playing_track_id: np.track_id)}
   end
@@ -429,6 +439,16 @@ defmodule BeatgridWeb.LibraryLive do
   # A rating can reorder this track or remove it from the active filters. Keep
   # the current slice and, when the row leaves it, continue at its former slot.
   defp refresh_rated_row(socket, id, index) do
+    socket = refresh_rating_window(socket)
+    tracks = socket.assigns.tracks
+    next = Enum.find(tracks, &(&1.id == id)) || Enum.at(tracks, min(index, length(tracks) - 1))
+
+    socket
+    |> assign(row_menu: nil)
+    |> push_event("library-rating-focus", %{id: next && next.id})
+  end
+
+  defp refresh_rating_window(socket) do
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
     last_page = div(max(total - 1, 0), @per_page) + 1
@@ -437,12 +457,7 @@ defmodule BeatgridWeb.LibraryLive do
     tracks = window_rows(filters, first, page)
     focus = socket.assigns.return_focus
     return_focus = if focus && Enum.any?(tracks, &(&1.id == focus)), do: focus
-    next = Enum.find(tracks, &(&1.id == id)) || Enum.at(tracks, min(index, length(tracks) - 1))
-
-    socket
-    |> assign(row_menu: nil)
-    |> assign_window(filters, total, {tracks, first, page, return_focus})
-    |> push_event("library-rating-focus", %{id: next && next.id})
+    assign_window(socket, filters, total, {tracks, first, page, return_focus})
   end
 
   # Keep a restored window across refreshes, but reset ordinary visits to the

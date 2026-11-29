@@ -30,6 +30,7 @@ defmodule BeatgridWeb.TrackLive do
 
   @impl true
   def mount(%{"id" => id} = params, _session, socket) do
+    if connected?(socket), do: Tracks.subscribe_ratings()
     origin = track_origin(params)
 
     case fetch_track(id) do
@@ -353,6 +354,21 @@ defmodule BeatgridWeb.TrackLive do
 
   def handle_info({:recommend_progress, _payload}, socket), do: {:noreply, socket}
 
+  def handle_info({:ratings_changed, ids}, socket) do
+    %{track: track, origin: origin} = socket.assigns
+
+    cond do
+      track.id in ids ->
+        {:noreply, reload(socket)}
+
+      rating_order_or_filter?(origin) ->
+        {:noreply, assign(socket, :neighbors, library_neighbors(origin, track.id))}
+
+      true ->
+        {:noreply, socket}
+    end
+  end
+
   # Global now-playing pointer changed — light up this page if it's our track.
   def handle_info({:now_playing, np}, socket) do
     {:noreply, assign(socket, playing_track_id: np.track_id)}
@@ -541,6 +557,13 @@ defmodule BeatgridWeb.TrackLive do
       library_filters: LibraryNavigation.row_filters(path, params["id"])
     }
   end
+
+  defp rating_order_or_filter?(%{library_filters: filters}) when is_map(filters),
+    do:
+      match?({:rating, _}, filters.sort) or is_map_key(filters, :rating_min) or
+        is_map_key(filters, :rating_max)
+
+  defp rating_order_or_filter?(_origin), do: false
 
   defp library_neighbors(%{library_filters: filters}, id) when is_map(filters) do
     case Tracks.library_neighbors(id, filters) do
