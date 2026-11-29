@@ -912,7 +912,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const warmEq = mix.out.echo > 0 && (mix.out.filter !== from.controls.filter || mix.out.tone !== from.controls.tone)
         const recall = warmEq || needsEchoRecall(from, mix.out)
         const heardEdits = armedEcho?.edited && (from.cueClock(head) ?? ctx.currentTime) >= armedEcho.firstRepeat
-        const tail = armedEcho?.choice === choice && armedEcho.tempoEdited && rehearsal.echoTail(plan)
+        const tail = armedEcho?.choice === choice && (armedEcho.tempoEdited || armedEcho.entry !== entry) && rehearsal.echoTail(plan)
         if (tail) effects.push(from.prepareEchoRecall(mix.out, false, tail))
         else if (armedEcho?.choice === choice && armedEcho.entry === entry && (heardEdits || recall)) {
           const {effect} = armedEcho

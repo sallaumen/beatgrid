@@ -3987,6 +3987,45 @@ for (const disarm of [false, true]) {
   })
 }
 
+test("reconfirming after an outgoing scratch recalls the echo heard before grabbing the record", async t => {
+  const track = "scratched-echo"
+  const rig = await scratchBooth(t, track, 2, {}, ({engine}) => {
+    engine.stopAll()
+    engine.loadDeck("a", {id: track, src: track, bpm: 120}, {autoplay: true})
+  })
+  const {engine, tick} = rig, from = engine.decks.a
+  reserveDecoded(rig)
+  const {pair, plan} = engine.passage()
+  engine.setEchoSend("a", .55)
+  const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+  const audio = getDeckAudio(from.trackId)
+  from.playDecoded(audio, 3.8, mix.out)
+  assert.ok(engine.armPassage(pair, {...plan, outgoing: audio, exit: 4, mix}, "blend").ok)
+  assert.ok(engine.confirmPassage().ok)
+  const tail = {}, start = t.mock.fn()
+  engine.rehearsal.echoTail = () => tail
+  const make = engine.ctx.createBufferSource.bind(engine.ctx)
+  t.mock.method(engine.ctx, "createBufferSource", () => {
+    const voice = make()
+    voice.start = when => { if (voice.buffer === tail) start(when) }
+    return voice
+  })
+  engine.jogTouch("a", true)
+  engine.jogTurn("a", -3)
+  engine.jogTouch("a", false)
+  assert.equal(engine.passage().phase, "armed")
+  const cue = from.cueClock(4)
+  assert.ok(engine.confirmPassage().ok)
+  assert.equal(start.mock.callCount(), 0)
+  const wait = cue - .04 - engine.ctx.currentTime
+  engine.ctx.currentTime += wait
+  tick(Math.ceil(wait * 1000))
+  await Promise.resolve()
+  assert.equal(engine.passage().phase, "starting")
+  assert.equal(start.mock.callCount(), 1)
+  assert.ok(Math.abs(start.mock.calls[0].arguments[0] - cue) < 1e-8)
+})
+
 test("a live tempo edit recalls the heard echo tail only on the cue and cancellation silences it", async t => {
   const rig = booth(t), {engine, tick} = rig
   engine.setVinylMode("a", true)
