@@ -136,6 +136,11 @@ mocks — those two files are the ground truth). The current ports:
 - `docker compose up -d db` — start Postgres for dev/test.
 - `mix setup` — deps.get + ecto.setup + assets.
 
+Use the versions in `.tool-versions` and let Mix choose its build directory.
+If a worktree needs an explicit `MIX_BUILD_PATH`, give it a directory unique
+to that checkout, Elixir version, OTP release and Mix environment. Sharing a
+build between runtimes can break the running Phoenix code reloader.
+
 ## Boundaries (from the playbook)
 
 - **Always:** write tests for new behavior; `mix format` before commit;

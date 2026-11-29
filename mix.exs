@@ -6,6 +6,7 @@ defmodule Beatgrid.MixProject do
       app: :beatgrid,
       version: "0.1.0",
       elixir: "~> 1.15",
+      build_path: "_build/elixir-#{System.version()}-otp-#{System.otp_release()}",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),

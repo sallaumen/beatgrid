@@ -96,12 +96,16 @@ pip install librosa                  # optional: offline analysis
 
 ### Run it
 
+If you use asdf, run `asdf install` from the project root with the Erlang and Elixir plugins installed. Check `elixir --version` against `.tool-versions`. If your shell picks Homebrew first, run `export PATH="${ASDF_DATA_DIR:-$HOME/.asdf}/shims:$PATH"`.
+
 ```sh
 cp -n .env.example .env              # keep existing local settings
 docker compose up -d db              # start Beatgrid’s PostgreSQL
 mix setup                            # deps + db + seeds + assets
 mix phx.server                       # http://localhost:4003
 ```
+
+Mix separates builds by Elixir version, OTP major version and environment. You can also start the server with `iex -S mix phx.server`. Scripts should use the default build path to keep this isolation.
 
 Point `LIBRARY_ROOT` in `.env` at your music folder (default: `~/Music/DJ`).
 If port 5434 is already in use, set `BEATGRID_DB_PORT` in `.env` before starting the database. Use the same port in `.env.test` for tests.

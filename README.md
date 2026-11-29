@@ -94,12 +94,16 @@ pip install librosa                  # opcional: análise offline
 
 ### Subir o app
 
+Se usa asdf, rode `asdf install` na raiz do projeto com os plugins de Erlang e Elixir instalados. Confira as versões de `elixir --version` com `.tool-versions`. Se o terminal escolher o Homebrew primeiro, rode `export PATH="${ASDF_DATA_DIR:-$HOME/.asdf}/shims:$PATH"`.
+
 ```sh
 cp -n .env.example .env              # mantém a configuração local existente
 docker compose up -d db              # inicia o PostgreSQL do Beatgrid
 mix setup                            # deps + banco + seeds + assets
 mix phx.server                       # http://localhost:4003
 ```
+
+O Mix separa a compilação por versão do Elixir, versão principal do OTP e ambiente. Você também pode iniciar com `iex -S mix phx.server`. Prefira o caminho padrão nos scripts para manter esse isolamento.
 
 Aponte `LIBRARY_ROOT` no `.env` para a sua pasta de músicas (padrão:
 `~/Music/DJ`).
