@@ -4,6 +4,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
+  alias Beatgrid.Library.Tracks
   alias BeatgridWeb.LibraryNavigation
 
   setup do
@@ -878,7 +879,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     # If edited metadata changes the return target's rank, load its new page
     # instead of reading every page between the old and new positions.
-    assert {:ok, renamed} = Beatgrid.Library.Tracks.update(target, %{tag_artist: "ZZZ"})
+    assert {:ok, renamed} = Tracks.update(target, %{tag_artist: "ZZZ"})
     send(view.pid, {:import_progress, %{status: :done}})
 
     assert has_element?(
@@ -890,7 +891,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
     refute has_element?(view, "#library-previous")
     refute has_element?(view, "#library-track-#{latest.id}")
 
-    assert {:ok, target} = Beatgrid.Library.Tracks.update(renamed, %{tag_artist: "A097"})
+    assert {:ok, target} = Tracks.update(renamed, %{tag_artist: "A097"})
     send(view.pid, {:import_progress, %{status: :done}})
 
     assert has_element?(
@@ -915,7 +916,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
     assert has_element?(view, "#library-rows[data-return-focus='#{target.id}']")
 
     # A changed target must not widen the active filters merely to retain focus.
-    assert {:ok, _} = Beatgrid.Library.Tracks.update(target, %{genre_folder: "forro_roots"})
+    assert {:ok, _} = Tracks.update(target, %{genre_folder: "forro_roots"})
     send(view.pid, {:import_progress, %{status: :done}})
     refute has_element?(view, "#library-rows[data-return-focus]")
     refute has_element?(view, "#library-track-#{target.id}")
