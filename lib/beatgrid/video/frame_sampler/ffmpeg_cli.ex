@@ -16,17 +16,31 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
   """
   @behaviour Beatgrid.Video.FrameSampler
 
+  alias Beatgrid.Cli
+
+  # Do not shorten the existing 70-minute OCR worker budget: long video downloads
+  # and a sequential extraction can legitimately take a substantial part of it.
+  @default_timeout_ms :timer.minutes(70)
+
   @impl true
   def download_video(url, dir) do
-    case System.cmd(ytdlp(), download_args(url, dir), stderr_to_stdout: true) do
-      {_o, 0} ->
+    # Keep stdin closed, passing every executable and input as a separate argv
+    # element (the shell program itself is fixed).
+    argv = ["-c", ~s|exec "$@" < /dev/null|, "sh", ytdlp() | download_args(url, dir)]
+    command = fn -> System.cmd("/bin/sh", argv, stderr_to_stdout: true) end
+
+    case Cli.run(command, timeout()) do
+      {:ok, {_o, 0}} ->
         case completed_video(dir) do
           nil -> {:error, :no_video_file}
           path -> {:ok, path}
         end
 
-      {o, code} ->
+      {:ok, {o, code}} ->
         {:error, {:ytdlp_exit, code, tail_excerpt(o)}}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -74,17 +88,23 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
       pattern
     ]
 
-    case System.cmd(ffmpeg(), args, stderr_to_stdout: true) do
-      {_out, 0} -> {:ok, dir |> Path.join("f*.jpg") |> Path.wildcard() |> Enum.sort()}
-      {out, code} -> {:error, {:ffmpeg_exit, code, tail_excerpt(out)}}
+    with :ok <- run_ffmpeg(args) do
+      {:ok, dir |> Path.join("f*.jpg") |> Path.wildcard() |> Enum.sort()}
     end
   end
 
   @impl true
   def montage(frame_paths, dest) do
-    case System.cmd(ffmpeg(), build_montage_args(frame_paths, dest), stderr_to_stdout: true) do
-      {_out, 0} -> {:ok, dest}
-      {out, code} -> {:error, {:ffmpeg_exit, code, tail_excerpt(out)}}
+    with :ok <- run_ffmpeg(build_montage_args(frame_paths, dest)), do: {:ok, dest}
+  end
+
+  defp run_ffmpeg(args) do
+    command = fn -> System.cmd(ffmpeg(), args, stderr_to_stdout: true) end
+
+    case Cli.run(command, timeout()) do
+      {:ok, {_out, 0}} -> :ok
+      {:ok, {out, code}} -> {:error, {:ffmpeg_exit, code, tail_excerpt(out)}}
+      {:error, reason} -> {:error, reason}
     end
   end
 
@@ -103,7 +123,8 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
         "#{tags}xstack=inputs=#{n}:layout=#{xstack_layout(n, cols)}[out]"
       end
 
-    inputs ++ ["-filter_complex", filter, "-map", "[out]", "-frames:v", "1", "-y", dest]
+    ["-nostdin" | inputs] ++
+      ["-filter_complex", filter, "-map", "[out]", "-frames:v", "1", "-y", dest]
   end
 
   defp xstack_layout(n, cols) do
@@ -129,4 +150,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
 
   defp ytdlp, do: Application.get_env(:beatgrid, __MODULE__, [])[:ytdlp] || "yt-dlp"
   defp ffmpeg, do: Application.get_env(:beatgrid, __MODULE__, [])[:ffmpeg] || "ffmpeg"
+
+  defp timeout,
+    do: Application.get_env(:beatgrid, __MODULE__, [])[:timeout_ms] || @default_timeout_ms
 end

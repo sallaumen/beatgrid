@@ -1,5 +1,6 @@
 defmodule Beatgrid.Audio.FfprobeTest do
-  use ExUnit.Case, async: true
+  # The bounded-command fixtures temporarily replace PATH and adapter settings.
+  use ExUnit.Case, async: false
 
   alias Beatgrid.Audio.{Ffprobe, Metadata}
 
@@ -33,5 +34,56 @@ defmodule Beatgrid.Audio.FfprobeTest do
 
   test "returns an error when the file does not exist" do
     assert {:error, :enoent} = Ffprobe.read_metadata("/no/such/file.mp3")
+  end
+
+  describe "bounded command execution" do
+    @describetag :tmp_dir
+
+    setup %{tmp_dir: dir} do
+      previous_path = System.get_env("PATH")
+      previous_config = Application.get_env(:beatgrid, Ffprobe)
+      System.put_env("PATH", dir)
+
+      on_exit(fn ->
+        if previous_path,
+          do: System.put_env("PATH", previous_path),
+          else: System.delete_env("PATH")
+
+        if previous_config,
+          do: Application.put_env(:beatgrid, Ffprobe, previous_config),
+          else: Application.delete_env(:beatgrid, Ffprobe)
+      end)
+
+      audio = Path.join(dir, "track with spaces.mp3")
+      File.write!(audio, "fixture")
+      {:ok, audio: audio, executable: Path.join(dir, "ffprobe")}
+    end
+
+    test "retains the nonzero and malformed-output error contracts", %{
+      audio: audio,
+      executable: bin
+    } do
+      write_script(bin, "exit 3")
+      assert {:error, :ffprobe_failed} = Ffprobe.read_metadata(audio)
+
+      write_script(bin, "printf 'not json'")
+      assert {:error, :ffprobe_bad_output} = Ffprobe.read_metadata(audio)
+    end
+
+    test "returns a timeout from a stalled command", %{audio: audio, executable: bin} do
+      write_script(bin, "exec /bin/sleep 1")
+      Application.put_env(:beatgrid, Ffprobe, timeout_ms: 40)
+
+      assert {:error, :timeout} = Ffprobe.read_metadata(audio)
+    end
+
+    test "reports an unavailable executable without attempting a probe", %{audio: audio} do
+      assert {:error, :ffprobe_not_found} = Ffprobe.read_metadata(audio)
+    end
+
+    defp write_script(path, body) do
+      File.write!(path, "#!/bin/sh\n" <> body <> "\n")
+      File.chmod!(path, 0o755)
+    end
   end
 end
