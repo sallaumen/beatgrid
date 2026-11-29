@@ -8,6 +8,13 @@ defmodule BeatgridWeb.DashboardLive do
   alias Beatgrid.Dashboard
   alias BeatgridWeb.LibraryNavigation
 
+  @charts [
+    {"genres", "Gêneros"},
+    {"artists", "Artistas"},
+    {"tempo", "Andamento (BPM)"},
+    {"decades", "Décadas"}
+  ]
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -16,7 +23,8 @@ defmodule BeatgridWeb.DashboardLive do
 
     {:ok,
      socket
-     |> assign(Dashboard.snapshot())}
+     |> assign(Dashboard.snapshot())
+     |> assign(:chart, "genres")}
   end
 
   defp assign_gaps(socket, folder) do
@@ -41,6 +49,14 @@ defmodule BeatgridWeb.DashboardLive do
   defp folder_path(key), do: ~p"/painel?genero=#{key}" <> "#dashboard-gaps"
 
   @impl true
+  def handle_event("select_chart", %{"chart" => chart}, socket) do
+    if List.keymember?(@charts, chart, 0) do
+      {:noreply, assign(socket, :chart, chart)}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_event("select_folder", %{"folder" => key}, socket) do
     if Enum.any?(socket.assigns.folders, &(&1.key == key)) do
       {:noreply, push_patch(socket, to: folder_path(key))}
@@ -132,6 +148,7 @@ defmodule BeatgridWeb.DashboardLive do
 
     assigns =
       assign(assigns,
+        charts: @charts,
         pending: pending,
         imported: imported,
         folders_by_key: folders_by_key,
@@ -167,7 +184,7 @@ defmodule BeatgridWeb.DashboardLive do
           aria-labelledby="dashboard-overview-title"
           class="rounded-lg border border-white/8 bg-surface px-3 py-3 sm:px-4 desk:shrink-0"
         >
-          <h2 id="dashboard-overview-title" class="mb-3 text-[18px] font-semibold desk:mb-2">
+          <h2 id="dashboard-overview-title" class="mb-3 text-[18px] font-semibold desk:sr-only">
             Panorama do acervo
           </h2>
           <dl class="grid grid-cols-3 gap-x-3 gap-y-3 sm:gap-4 xl:grid-cols-6 desk:grid-cols-6">
@@ -205,100 +222,125 @@ defmodule BeatgridWeb.DashboardLive do
         </section>
 
         <div class="space-y-5 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)] desk:gap-3 desk:space-y-0 desk:xl:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
-          <div
-            id="dashboard-insights"
-            role="region"
-            aria-label="Distribuição do acervo"
-            tabindex="0"
-            class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,0.75fr)] desk:min-h-0 desk:grid-cols-1 desk:content-start desk:gap-3 desk:overflow-y-auto desk:px-1 desk:xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
-          >
-            <.panel id="dashboard-genres" title="Distribuição por gênero">
-              <div :if={@genres != []}>
-                <p class="mb-2 text-body-sm text-ink-muted">
-                  Faixas do acervo e sugestões salvas para cada gênero.
-                </p>
-                <ul class="divide-y divide-white/6">
-                  <li
-                    :for={{key, n} <- @genres}
-                    class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1"
-                  >
-                    <% folder = @folders_by_key[key] %>
-                    <% label = if folder, do: folder.display_name, else: key %>
-                    <.link
-                      navigate={library_path(%{genre_folder: key})}
-                      aria-label={library_drilldown_label(label, n)}
-                      class="booth-feedback booth-press group grid min-h-8 min-w-0 content-center rounded-sm hover:bg-input/50"
-                    >
-                      <.bar_row
-                        label={label}
-                        value={n}
-                        max={max_count(@genres)}
-                        color={folder_color(folder || %{key: key})}
-                        wide_label
-                        linked
-                      />
-                    </.link>
-                    <.link
-                      :if={folder}
-                      patch={folder_path(key)}
-                      aria-label={"Lacunas de #{folder.display_name}: #{saved_label(Map.get(@gap_counts, key, 0))}"}
-                      class="inline-flex min-h-8 shrink-0 items-center justify-end gap-1 rounded-md px-1.5 py-1 text-body-sm font-medium text-primary-soft hover:bg-input hover:underline"
-                    >
-                      Lacunas
-                      <span class="font-mono tabular-nums">({Map.get(@gap_counts, key, 0)})</span>
-                      <.icon name="hero-arrow-right-mini" class="size-4 shrink-0" />
-                    </.link>
-                  </li>
-                </ul>
-              </div>
-              <.empty :if={@genres == []} />
-            </.panel>
-
-            <.panel title="Artistas mais presentes">
-              <div :if={@artists != []} class="space-y-2">
-                <.bar_row
-                  :for={{artist, n} <- @artists}
-                  label={artist}
-                  value={n}
-                  max={max_count(@artists)}
-                  color="var(--color-primary)"
-                  wide_label
-                />
-              </div>
-              <.empty :if={@artists == []} />
-            </.panel>
-
-            <.panel id="dashboard-tempo" title="Andamento (BPM)">
-              <ol :if={@bpm != []} class="lg:columns-2 lg:gap-3 desk:columns-1 desk:2xl:columns-2">
-                <li
-                  :for={{bucket, count} <- @bpm}
-                  aria-label={"De #{bucket} a menos de #{bucket + 5} BPM, #{count} #{if count == 1, do: "faixa", else: "faixas"}"}
-                  class="mb-2 break-inside-avoid"
+          <div class="min-w-0 desk:flex desk:min-h-0 desk:flex-col">
+            <form
+              id="dashboard-chart-picker"
+              phx-change="select_chart"
+              class="mb-2 hidden shrink-0 items-center gap-3 px-1 desk:max-xl:flex"
+            >
+              <label for="dashboard-chart" class="text-body-sm font-semibold text-ink-secondary">
+                Distribuição
+              </label>
+              <select
+                id="dashboard-chart"
+                name="chart"
+                class="h-9 min-w-0 flex-1 rounded-md border border-white/10 bg-input px-3 text-body"
+              >
+                <option
+                  :for={{value, label} <- @charts}
+                  value={value}
+                  selected={@chart == value}
                 >
-                  <.bar_row
-                    label={"#{bucket}–<#{bucket + 5}"}
-                    value={count}
-                    max={max_count(@bpm)}
-                    color="var(--color-primary)"
-                    mono
-                  />
-                </li>
-              </ol>
-              <.empty :if={@bpm == []} />
-            </.panel>
+                  {label}
+                </option>
+              </select>
+            </form>
+            <div
+              id="dashboard-insights"
+              role="region"
+              aria-label="Distribuição do acervo"
+              tabindex="0"
+              class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,0.75fr)] desk:min-h-0 desk:flex-1 desk:grid-cols-1 desk:content-start desk:gap-3 desk:overflow-y-auto desk:px-1 desk:xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+            >
+              <.panel
+                id="dashboard-genres"
+                title="Distribuição por gênero"
+                class={@chart != "genres" && "desk:max-xl:hidden"}
+              >
+                <table :if={@genres != []} class="w-full table-fixed">
+                  <caption class="sr-only">Distribuição por gênero</caption>
+                  <thead class="text-body-sm text-ink-muted">
+                    <tr>
+                      <th scope="col" class="pb-1 text-left font-medium">Faixas no acervo</th>
+                      <th scope="col" class="w-16 pb-1 text-right font-medium">Lacunas</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-white/6">
+                    <tr :for={{key, n} <- @genres}>
+                      <% folder = @folders_by_key[key] %>
+                      <% label = if folder, do: folder.display_name, else: key %>
+                      <td class="py-0.5 desk:py-0">
+                        <.link
+                          navigate={library_path(%{genre_folder: key})}
+                          aria-label={library_drilldown_label(label, n)}
+                          class="booth-feedback booth-press group grid min-h-8 min-w-0 content-center rounded-sm hover:bg-input/50"
+                        >
+                          <.bar_row
+                            label={label}
+                            value={n}
+                            max={max_count(@genres)}
+                            color={folder_color(folder || %{key: key})}
+                            wide_label
+                            linked
+                          />
+                        </.link>
+                      </td>
+                      <td class="py-0.5 text-right desk:py-0">
+                        <.link
+                          :if={folder}
+                          patch={folder_path(key)}
+                          aria-label={"Lacunas de #{folder.display_name}: #{saved_label(Map.get(@gap_counts, key, 0))}"}
+                          class="booth-feedback inline-flex min-h-8 min-w-10 items-center justify-end gap-1 rounded-md px-1 text-body-sm font-medium text-primary-soft hover:bg-input hover:underline"
+                        >
+                          <span class="font-mono tabular-nums">{Map.get(@gap_counts, key, 0)}</span>
+                          <.icon name="hero-arrow-right-mini" class="size-4 shrink-0" />
+                        </.link>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <.empty :if={@genres == []} />
+              </.panel>
 
-            <.panel title="Décadas">
-              <div :if={@decades != []} class="space-y-2">
-                <.bar_row
-                  :for={{d, n} <- @decades}
-                  label={decade_label(d)}
-                  value={n}
-                  max={max_count(@decades)}
-                  color="var(--color-info)"
-                />
-              </div>
-              <.empty :if={@decades == []} />
-            </.panel>
+              <.panel
+                title="Artistas mais presentes"
+                class={@chart != "artists" && "desk:max-xl:hidden"}
+              >
+                <div :if={@artists != []} class="space-y-2">
+                  <.bar_row
+                    :for={{artist, n} <- @artists}
+                    label={artist}
+                    value={n}
+                    max={max_count(@artists)}
+                    color="var(--color-primary)"
+                    wide_label
+                  />
+                </div>
+                <.empty :if={@artists == []} />
+              </.panel>
+
+              <.panel
+                id="dashboard-tempo"
+                title="Andamento (BPM)"
+                class={@chart != "tempo" && "desk:max-xl:hidden"}
+              >
+                <.tempo_histogram :if={@bpm != []} buckets={@bpm} />
+                <.empty :if={@bpm == []} />
+              </.panel>
+
+              <.panel title="Décadas" class={@chart != "decades" && "desk:max-xl:hidden"}>
+                <div :if={@decades != []} class="space-y-2">
+                  <.bar_row
+                    :for={{d, n} <- @decades}
+                    label={decade_label(d)}
+                    value={n}
+                    max={max_count(@decades)}
+                    color="var(--color-info)"
+                  />
+                </div>
+                <.empty :if={@decades == []} />
+              </.panel>
+            </div>
           </div>
           <.panel
             id="dashboard-gaps"
@@ -497,6 +539,81 @@ defmodule BeatgridWeb.DashboardLive do
     """
   end
 
+  attr :buckets, :list, required: true
+
+  defp tempo_histogram(assigns) do
+    [{first, _} | _] = assigns.buckets
+    {last, _} = List.last(assigns.buckets)
+    count = max_count(assigns.buckets)
+    peaks = for {bucket, n} <- assigns.buckets, n == count, do: bucket
+
+    {label, quantity} =
+      case peaks do
+        [only] -> {tempo_range(only), track_count(count)}
+        tied -> {"#{length(tied)} intervalos", "#{track_count(count)} em cada"}
+      end
+
+    assigns =
+      assign(assigns,
+        first: first,
+        upper: last + 5,
+        peak_label: label,
+        peak_quantity: quantity,
+        count: count
+      )
+
+    ~H"""
+    <figure>
+      <figcaption class="mb-2 flex flex-wrap items-baseline gap-x-2 text-body-sm text-ink-muted">
+        Pico do acervo
+        <strong class="text-body-lg font-semibold tabular-nums text-ink">{@peak_label}</strong>
+        <span class="tabular-nums">{@peak_quantity}</span>
+      </figcaption>
+      <svg
+        viewBox={"#{@first} 0 #{@upper - @first} #{@count}"}
+        preserveAspectRatio="none"
+        class="block h-12 w-full border-b border-white/10 text-primary"
+        aria-hidden="true"
+      >
+        <rect
+          :for={{bucket, n} <- @buckets}
+          x={bucket}
+          y={@count - n}
+          width="4.5"
+          height={n}
+          fill="currentColor"
+        >
+          <title>{tempo_range_label(bucket, n)}</title>
+        </rect>
+      </svg>
+      <div aria-hidden="true" class="mt-1 flex justify-between font-mono text-caption text-ink-muted">
+        <span>{@first}</span><span>{@upper} BPM</span>
+      </div>
+    </figure>
+    <details id="dashboard-tempo-counts" class="mt-2 border-t border-white/8">
+      <summary class="booth-feedback cursor-pointer rounded-sm py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
+        Ver contagens por intervalo
+      </summary>
+      <ol class="booth-panel divide-y divide-white/6">
+        <li
+          :for={{bucket, n} <- @buckets}
+          aria-label={tempo_range_label(bucket, n)}
+          class="flex items-baseline justify-between gap-2 py-1 text-body-sm text-ink-secondary"
+        >
+          <span class="tabular-nums">{tempo_range(bucket)}</span>
+          <span class="shrink-0 font-mono tabular-nums">{track_count(n)}</span>
+        </li>
+      </ol>
+    </details>
+    """
+  end
+
+  defp tempo_range(bucket), do: "De #{bucket} a menos de #{bucket + 5} BPM"
+  defp tempo_range_label(bucket, n), do: "#{tempo_range(bucket)}, #{track_count(n)}"
+
+  defp track_count(1), do: "1 faixa"
+  defp track_count(n), do: "#{n} faixas"
+
   attr :id, :string, default: nil
   attr :title, :string, required: true
   attr :class, :string, default: nil
@@ -524,7 +641,6 @@ defmodule BeatgridWeb.DashboardLive do
   attr :max, :integer, required: true
   attr :color, :string, default: "var(--color-primary)"
 
-  attr :mono, :boolean, default: false
   attr :wide_label, :boolean, default: false
   attr :linked, :boolean, default: false
 
@@ -532,17 +648,15 @@ defmodule BeatgridWeb.DashboardLive do
     ~H"""
     <div class={[
       "grid min-w-0 items-center gap-2",
-      cond do
-        @wide_label -> "grid-cols-[minmax(0,3fr)_minmax(1rem,2fr)_auto]"
-        @mono -> "grid-cols-[4rem_minmax(0,1fr)_auto]"
-        true -> "grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
-      end
+      if(@wide_label,
+        do: "grid-cols-[minmax(0,3fr)_minmax(1rem,2fr)_auto]",
+        else: "grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]"
+      )
     ]}>
       <span
         title={@label}
         class={[
           "min-w-0 break-words text-body text-ink-secondary",
-          @mono && "font-mono",
           @linked && "underline decoration-white/30 underline-offset-2 group-hover:text-ink"
         ]}
       >
