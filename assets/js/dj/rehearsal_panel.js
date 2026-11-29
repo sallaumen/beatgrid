@@ -1,5 +1,6 @@
 import {createBlendReview} from "./blend_measurement.js"
 import {mountCueAssist} from "./cue_assist.js"
+import {prepareEchoHistory} from "./rehearsal_echo.js"
 import {measuredCompressorDelay, prepareCompressorDelay} from "./compressor_delay.js"
 import {measurePassage, preparePassageMeter} from "./passage_meter.js"
 import {mountPassageComparison, rehearsalKey} from "./passage_comparison.js"
@@ -501,6 +502,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
       if (compare) sequence = {kind: first, index: 0}
       update()
       await engine.ctx.resume()
+      if (plan?.mix.out.echo || plan?.mix.into.echo) await prepareEchoHistory(engine.ctx)
       for (const [index, transition] of kinds.entries()) {
         update()
         if (id !== request || !dialog.open || !hasPhones()) return
