@@ -4,6 +4,8 @@ defmodule BeatgridWeb.LibraryLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
+  alias BeatgridWeb.LibraryNavigation
+
   setup do
     insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
 
@@ -180,7 +182,13 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     assert html =~ "beatgrid:play"
     assert html =~ "#player-audio"
-    assert has_element?(view, "a[href='/track/#{track.id}']", "Sina")
+
+    assert has_element?(
+             view,
+             "a[href='#{~p"/track/#{track.id}?#{%{library: LibraryNavigation.focus_path("/", track.id)}}"}']",
+             "Sina"
+           )
+
     refute html =~ ~s(<a href="/track/#{track.id}" class="contents">)
   end
 
@@ -214,7 +222,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     assert has_element?(
              view,
-             "a[href='#{~p"/track/#{chosen.id}?#{%{library: library}}"}']",
+             "a[href='#{~p"/track/#{chosen.id}?#{%{library: LibraryNavigation.focus_path(library, chosen.id)}}"}']",
              "Sina"
            )
   end
@@ -269,7 +277,12 @@ defmodule BeatgridWeb.LibraryLiveTest do
     assert before?(html, ~s(id="library-track-#{chosen.id}"), ~s(id="library-track-#{first.id}"))
     assert has_element?(reentered, "#library-search input[value=Djavan]")
     assert has_element?(reentered, "#library-remove-genre_folder")
-    assert has_element?(reentered, "a[href='#{~p"/track/#{chosen.id}?#{%{library: path}}"}']")
+
+    assert has_element?(
+             reentered,
+             "a[href='#{~p"/track/#{chosen.id}?#{%{library: LibraryNavigation.focus_path(path, chosen.id)}}"}']"
+           )
+
     refute html =~ "Asa Branca"
   end
 
@@ -811,6 +824,61 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     assert html =~ "Joia Rara"
     refute html =~ "Comum"
+  end
+
+  test "a return deep link loads a bounded window around an off-page track and can browse backwards or forwards",
+       %{conn: conn} do
+    tracks =
+      for i <- 1..302 do
+        n = String.pad_leading(Integer.to_string(i), 3, "0")
+        insert(:track, genre_folder: "mpb", norm_artist: "a#{n}", norm_title: "t#{n}")
+      end
+
+    target = Enum.at(tracks, 96)
+    earliest = List.last(tracks)
+    latest = hd(tracks)
+    library = ~p"/?#{%{genre_folder: "mpb", sort: "artist", dir: "desc"}}"
+    path = LibraryNavigation.focus_path(library, target.id)
+    {:ok, view, html} = live(conn, path)
+
+    assert html =~ "302 faixas"
+    assert has_element?(view, "#library-rows[data-return-focus='#{target.id}']")
+    assert has_element?(view, "#library-title-#{target.id}")
+    refute has_element?(view, "#library-track-#{earliest.id}")
+    refute has_element?(view, "#library-track-#{latest.id}")
+
+    row_ids =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#library-rows [id^=library-track-]")
+      |> LazyHTML.attribute("id")
+
+    assert length(row_ids) == 200
+
+    view |> element("#library-previous") |> render_click()
+    assert has_element?(view, "#library-track-#{earliest.id}")
+    assert has_element?(view, "#library-track-#{target.id}")
+    refute has_element?(view, "#library-previous")
+
+    render_hook(view, "load_more", %{})
+    assert has_element?(view, "#library-track-#{latest.id}")
+    refute has_element?(view, "#library-sentinel")
+  end
+
+  test "a return target outside current filters falls back to the first result without changing filters",
+       %{conn: conn} do
+    first = insert(:track, genre_folder: "mpb", norm_artist: "a")
+    moved = insert(:track, genre_folder: "forro_roots")
+    missing = insert(:track, genre_folder: "mpb", status: :missing)
+    base = ~p"/?genre_folder=mpb"
+
+    for target <- [moved.id, missing.id, Ecto.UUID.generate()] do
+      {:ok, view, _} = live(conn, LibraryNavigation.focus_path(base, target))
+      assert has_element?(view, "#library-track-#{first.id}")
+      assert has_element?(view, "#library-remove-genre_folder")
+      refute has_element?(view, "#library-rows[data-return-focus]")
+      refute has_element?(view, "#library-previous")
+    end
   end
 
   test "paged selection spans every result, survives sorting and excludes tracks outside a changed filter",

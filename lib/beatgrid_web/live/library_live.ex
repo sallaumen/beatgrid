@@ -66,11 +66,16 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_params(params, _uri, socket) do
     filters = LibraryNavigation.filters(params)
     sort = LibraryNavigation.sort(params)
+    focus = LibraryNavigation.focus(params)
 
     {:noreply,
      socket
-     |> assign(filters: filters, sort: sort, library_path: LibraryNavigation.path(filters, sort))
-     |> load_tracks()}
+     |> assign(
+       filters: filters,
+       sort: sort,
+       library_path: LibraryNavigation.path(filters, sort, focus)
+     )
+     |> load_tracks(focus)}
   end
 
   @impl true
@@ -276,14 +281,30 @@ defmodule BeatgridWeb.LibraryLive do
           Map.merge(base_filters(socket), %{limit: @per_page, offset: (page - 1) * @per_page})
         )
 
-      tracks = socket.assigns.tracks ++ more
+      tracks = Enum.uniq_by(socket.assigns.tracks ++ more, & &1.id)
 
       {:noreply,
        assign(socket,
          tracks: tracks,
          page: page,
-         has_more?: length(tracks) < socket.assigns.total
+         has_more?: page * @per_page < socket.assigns.total
        )}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("load_previous", _params, socket) do
+    if socket.assigns.first_page > 1 do
+      page = socket.assigns.first_page - 1
+
+      previous =
+        Tracks.library(
+          Map.merge(base_filters(socket), %{limit: @per_page, offset: (page - 1) * @per_page})
+        )
+
+      tracks = Enum.uniq_by(previous ++ socket.assigns.tracks, & &1.id)
+      {:noreply, assign(socket, tracks: tracks, first_page: page)}
     else
       {:noreply, socket}
     end
@@ -359,22 +380,54 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply, assign(socket, playing_track_id: np.track_id)}
   end
 
-  # Resets to the first page — used after any filter/sort/move change. Loads page 1
-  # (100 rows) + the total count so the header and has-more? are accurate.
-  defp load_tracks(socket) do
+  # On ordinary filter/sort/move changes load page 1. An explicit return
+  # position may instead open a two-page window around the current rank of the
+  # same track, without reading/rendering every preceding page.
+  defp load_tracks(socket, focus \\ nil) do
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
-    tracks = Tracks.library(Map.merge(filters, %{limit: @per_page, offset: 0}))
+    {tracks, first_page, page, return_focus} = library_window(filters, focus)
 
     socket
     |> retain_matching_selection(filters)
     |> assign(
       tracks: tracks,
       total: total,
-      page: 1,
-      has_more?: length(tracks) < total
+      page: page,
+      first_page: first_page,
+      return_focus: return_focus,
+      has_more?: page * @per_page < total
     )
   end
+
+  defp library_window(filters, nil), do: {first_page(filters), 1, 1, nil}
+
+  defp library_window(filters, focus) do
+    case Tracks.library_position(focus, filters) do
+      nil -> library_window(filters, nil)
+      position -> focused_window(filters, focus, div(position, @per_page) + 1)
+    end
+  end
+
+  defp focused_window(filters, focus, page) do
+    first = max(1, page - 1)
+
+    tracks =
+      Tracks.library(
+        Map.merge(filters, %{
+          offset: (first - 1) * @per_page,
+          limit: (page - first + 1) * @per_page
+        })
+      )
+
+    # A concurrent move/delete can invalidate the rank between the two reads.
+    # Never scroll/focus a different track in its place.
+    if Enum.any?(tracks, &(&1.id == focus)),
+      do: {tracks, first, page, focus},
+      else: library_window(filters, nil)
+  end
+
+  defp first_page(filters), do: Tracks.library(Map.merge(filters, %{limit: @per_page, offset: 0}))
 
   # The batch controls label the current result scope. Keep matching selected
   # ids from every page, not just the rows currently loaded on screen.
@@ -682,10 +735,22 @@ defmodule BeatgridWeb.LibraryLive do
 
           <section
             id="library-rows"
+            phx-hook=".LibraryReturnPosition"
+            data-return-focus={@return_focus}
+            data-first-page={@first_page}
             aria-label="Faixas da biblioteca"
             tabindex="0"
             class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
           >
+            <button
+              :if={@first_page > 1}
+              type="button"
+              id="library-previous"
+              phx-click="load_previous"
+              class="w-full py-4 text-center text-body-sm text-ink-muted hover:text-ink"
+            >
+              Carregar faixas anteriores
+            </button>
             <.track_table
               :if={@tracks != []}
               tracks={@tracks}
@@ -711,6 +776,62 @@ defmodule BeatgridWeb.LibraryLive do
             </button>
             <.empty_state :if={@tracks == []} filtered?={@filters != %{}} />
           </section>
+          <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryReturnPosition">
+            export default {
+              mounted() {
+                // Mark only this history entry, before LiveView navigates from a
+                // title or menu link. Both Back and reload can then recover the
+                // same origin without a global popstate hook or cached rows.
+                this.remember = (event) => {
+                  if (event.defaultPrevented || event.button !== 0 || event.metaKey ||
+                      event.ctrlKey || event.shiftKey || event.altKey) return;
+                  const link = event.target.closest("a[data-library-return]");
+                  if (!link || (link.target && link.target !== "_self")) return;
+                  history.replaceState(history.state, "", link.dataset.libraryReturn);
+                };
+                this.el.addEventListener("click", this.remember, true);
+                this.restore();
+              },
+              beforeUpdate() {
+                this.firstPage = Number(this.el.dataset.firstPage);
+                this.previousFocused = document.activeElement?.id === "library-previous";
+              },
+              updated() {
+                // Prepending pages is deliberate. Start at the newly loaded
+                // rows instead of keeping a viewport stranded on the old page.
+                if (Number(this.el.dataset.firstPage) < this.firstPage) {
+                  this.el.scrollTop = 0;
+                  if (this.previousFocused && !this.el.querySelector("#library-previous")) {
+                    this.el.querySelector("[data-library-return]")?.focus({preventScroll: true});
+                  }
+                }
+                this.restore();
+              },
+              restore() {
+                const id = this.el.dataset.returnFocus;
+                if (id === this.restored) return;
+                this.restored = id;
+                if (this.frame) cancelAnimationFrame(this.frame);
+                if (!id) return;
+                this.frame = requestAnimationFrame(() => {
+                  const title = document.getElementById(`library-title-${id}`);
+                  if (!title || !this.el.contains(title)) return;
+                  // Keep the row under the sticky header, without scrolling the
+                  // document or moving focus whenever an unrelated tick arrives.
+                  const row = document.getElementById(`library-track-${id}`);
+                  const pane = this.el.getBoundingClientRect();
+                  const rect = row.getBoundingClientRect();
+                  const offset = this.el.scrollTop + rect.top - pane.top;
+                  this.el.scrollTop = offset - Math.max(0, (this.el.clientHeight - rect.height) / 2);
+                  title.focus({preventScroll: true});
+                });
+              },
+              destroyed() {
+                if (this.frame) cancelAnimationFrame(this.frame);
+                this.el.removeEventListener("click", this.remember, true);
+              }
+            }
+          </script>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".InfiniteScroll">
             export default {
               mounted() {
@@ -1180,6 +1301,8 @@ defmodule BeatgridWeb.LibraryLive do
         <div class="min-w-0">
           <div class="flex min-w-0 items-center gap-1.5">
             <.link
+              id={"library-title-#{track.id}"}
+              data-library-return={LibraryNavigation.focus_path(@library_path, track.id)}
               navigate={track_path(track.id, @library_path)}
               class="line-clamp-2 min-w-0 break-words text-body font-medium leading-tight text-ink hover:text-primary hover:underline lg:truncate"
               title={track.tag_title || track.filename}
@@ -1317,8 +1440,8 @@ defmodule BeatgridWeb.LibraryLive do
     """
   end
 
-  defp track_path(id, "/"), do: ~p"/track/#{id}"
-  defp track_path(id, library), do: ~p"/track/#{id}?#{%{library: library}}"
+  defp track_path(id, library),
+    do: ~p"/track/#{id}?#{%{library: LibraryNavigation.focus_path(library, id)}}"
 
   # The per-row ⋯ popover: move-to-folder, "Parecidas", and open. A full-screen
   # backdrop (rendered only when open) closes it on an outside click.
@@ -1394,6 +1517,7 @@ defmodule BeatgridWeb.LibraryLive do
             Buscar faixas parecidas
           </button>
           <.link
+            data-library-return={LibraryNavigation.focus_path(@library_path, @track.id)}
             navigate={track_path(@track.id, @library_path)}
             class="flex w-full items-center px-3 py-1.5 text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink"
           >

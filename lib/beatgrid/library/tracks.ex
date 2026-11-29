@@ -25,6 +25,10 @@ defmodule Beatgrid.Library.Tracks do
   @spec library(map()) :: [Track.t()]
   defdelegate library(filters \\ %{}), to: TrackQuery
 
+  @doc "Zero-based position in the complete filtered, sorted library, or nil if not a result."
+  @spec library_position(Ecto.UUID.t(), map()) :: non_neg_integer() | nil
+  defdelegate library_position(id, filters), to: TrackQuery
+
   @doc "Count of present tracks matching library filters, regardless of pagination."
   @spec count_library(map()) :: non_neg_integer()
   defdelegate count_library(filters \\ %{}), to: TrackQuery

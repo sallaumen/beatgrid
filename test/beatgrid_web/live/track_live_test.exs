@@ -460,6 +460,10 @@ defmodule BeatgridWeb.TrackLiveTest do
     {:ok, view, _} = live(conn, ~p"/track/#{track.id}?library=#{path}")
     assert has_element?(view, "#track-return[href='#{path}']", "Biblioteca")
 
+    focused_path = BeatgridWeb.LibraryNavigation.focus_path(path, track.id)
+    {:ok, focused, _} = live(conn, ~p"/track/#{track.id}?library=#{focused_path}")
+    assert has_element?(focused, "#track-return[href='#{focused_path}']", "Biblioteca")
+
     for dest <- ["//example.org", "/ajustes", "https://example.org/?search=Sina"] do
       {:ok, safe, _} = live(conn, ~p"/track/#{track.id}?library=#{dest}")
       assert has_element?(safe, "#track-return[href='/']")

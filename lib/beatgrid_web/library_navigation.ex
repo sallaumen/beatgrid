@@ -65,13 +65,15 @@ defmodule BeatgridWeb.LibraryNavigation do
   end
 
   @doc "A canonical library path carrying all active filters and non-default sorting."
-  def path(filters, sort) do
+  def path(filters, sort, focus \\ nil) do
     entries = filters(filters)
 
     entries =
       if sort == @default_sort,
         do: entries,
         else: Map.merge(entries, %{sort: elem(sort, 0), dir: elem(sort, 1)})
+
+    entries = if focus, do: Map.put(entries, :focus, focus), else: entries
 
     case Enum.sort(entries) do
       [] -> "/"
@@ -84,7 +86,7 @@ defmodule BeatgridWeb.LibraryNavigation do
     with true <- valid_query?(query),
          params = URI.decode_query(query),
          true <- Enum.all?(params, fn {key, value} -> valid_text?(key) and valid_text?(value) end) do
-      path(filters(params), sort(params))
+      path(filters(params), sort(params), focus(params))
     else
       _ -> "/"
     end
@@ -93,6 +95,27 @@ defmodule BeatgridWeb.LibraryNavigation do
   end
 
   def return_path(_), do: "/"
+
+  @doc "Accepts only a printed track UUID as a return position (never an offset)."
+  def focus(%{"focus" => id}) when is_binary(id) and byte_size(id) == 36 do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> uuid
+      :error -> nil
+    end
+  end
+
+  def focus(_params), do: nil
+
+  @doc "Replaces any existing return position, keeping only canonical filters and sorting."
+  def focus_path(origin, track_id) do
+    params =
+      case return_path(origin) do
+        "/?" <> query -> URI.decode_query(query)
+        _ -> %{}
+      end
+
+    path(filters(params), sort(params), focus(%{"focus" => track_id}))
+  end
 
   # The only accepted outer route is the literal `/?`. Raw fragments and
   # invalid query escapes must not become filter values after reconstruction.
