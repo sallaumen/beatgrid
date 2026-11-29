@@ -284,11 +284,33 @@ defmodule BeatgridWeb.DashboardLive do
             tabindex={-1}
             class="desk:flex desk:min-h-0 desk:flex-col"
           >
+            <form
+              :if={@folders != []}
+              id="gaps-folder-picker"
+              phx-change="select_folder"
+              class="hidden desk:block desk:shrink-0 desk:xl:hidden"
+            >
+              <label
+                for="gaps-folder-select"
+                class="mb-1 block text-body-sm font-medium text-ink-secondary"
+              >
+                Gênero das sugestões
+              </label>
+              <select
+                id="gaps-folder-select"
+                name="folder"
+                class="h-9 w-full rounded-md border border-white/10 bg-input px-3 text-body"
+              >
+                <option :for={f <- @folders} value={f.key} selected={f.key == @gaps_folder}>
+                  {f.display_name} ({Map.get(@gap_counts, f.key, 0)})
+                </option>
+              </select>
+            </form>
             <div
               :if={@folders != []}
               role="group"
               aria-label="Gênero das sugestões"
-              class="flex flex-wrap items-center gap-1.5 desk:shrink-0"
+              class="flex flex-wrap items-center gap-1.5 desk:hidden desk:shrink-0 desk:xl:flex"
             >
               <button
                 :for={f <- @folders}
