@@ -1,13 +1,15 @@
 defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
   @moduledoc """
   `SetSegmenter` adapter backed by `priv/scripts/segment_analyze.py` (librosa).
-  Spawns the script as an Erlang Port in line-mode so progress events are dispatched
-  LIVE while the script runs — important for 3h+ mixes. One thread per process (same
-  oversubscription guard as `Beatgrid.Audio.LibrosaCli`).
+  Streams lines through the managed command runner so progress events are
+  dispatched LIVE while the script runs — important for 3h+ mixes. One thread
+  per process (same oversubscription guard as `Beatgrid.Audio.LibrosaCli`).
   """
   @behaviour Beatgrid.Audio.SetSegmenter
 
-  @run_timeout_ms Application.compile_env(:beatgrid, [__MODULE__, :run_timeout_ms]) || 2_700_000
+  alias Beatgrid.Cli
+
+  @default_timeout_ms 2_700_000
 
   @thread_env [
     {"OMP_NUM_THREADS", "1"},
@@ -17,9 +19,6 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
     {"NUMBA_NUM_THREADS", "1"},
     {"VECLIB_MAXIMUM_THREADS", "1"}
   ]
-
-  # Port.open/2's :env requires charlist tuples (unlike System.cmd, which takes binaries).
-  @port_env Enum.map(@thread_env, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
 
   @impl Beatgrid.Audio.SetSegmenter
   def analyze(audio_path, boundaries_ms, opts \\ []) do
@@ -33,56 +32,31 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
   end
 
   defp run(args, final_key, on_progress) do
-    exe = System.find_executable(python()) || python()
+    reducer = fn chunk, acc -> consume(chunk, acc, final_key, on_progress) end
 
-    port =
-      Port.open({:spawn_executable, exe}, [
-        :binary,
-        :exit_status,
-        :hide,
-        :use_stdio,
-        {:line, 1_000_000},
-        args: args,
-        env: @port_env
-      ])
-
-    collect(port, final_key, on_progress, "", nil)
+    case Cli.reduce_command(python(), args, timeout_ms(), {"", nil}, reducer, env: @thread_env) do
+      {:ok, {{_pending, nil}, 0}} -> {:error, :no_final_line}
+      {:ok, {{_pending, result}, 0}} -> {:ok, result}
+      {:ok, {_acc, code}} -> {:error, {:segment_exit, code}}
+      {:error, :timeout} -> {:error, :segment_timeout}
+      {:error, {:exit, reason}} -> {:error, {:segment_exception, exit_message(reason)}}
+    end
   rescue
     error -> {:error, {:segment_exception, Exception.message(error)}}
   end
 
-  # Buffer :noeol fragments until the matching :eol completes a line.
-  defp collect(port, final_key, on_progress, buf, result) do
-    receive do
-      {^port, {:data, {:noeol, frag}}} ->
-        collect(port, final_key, on_progress, buf <> frag, result)
-
-      {^port, {:data, {:eol, frag}}} ->
-        result = handle_line(buf <> frag, final_key, on_progress, result)
-        collect(port, final_key, on_progress, "", result)
-
-      {^port, {:exit_status, 0}} ->
-        if result, do: {:ok, result}, else: {:error, :no_final_line}
-
-      {^port, {:exit_status, code}} ->
-        {:error, {:segment_exit, code}}
-    after
-      @run_timeout_ms ->
-        kill_port(port)
-        {:error, :segment_timeout}
-    end
+  # Port chunks may contain several records or end partway through a record
+  # (including in the middle of a UTF-8 character). Decode only complete lines.
+  defp consume(chunk, {pending, result}, final_key, on_progress) do
+    {lines, [pending]} = Enum.split(:binary.split(pending <> chunk, "\n", [:global]), -1)
+    result = Enum.reduce(lines, result, &handle_line(&1, final_key, on_progress, &2))
+    {pending, result}
   end
 
-  defp kill_port(port) do
-    case Port.info(port, :os_pid) do
-      {:os_pid, os_pid} -> System.cmd("kill", ["-9", Integer.to_string(os_pid)])
-      _ -> :ok
-    end
+  defp exit_message({exception, _stack}) when is_exception(exception),
+    do: Exception.message(exception)
 
-    if Port.info(port), do: Port.close(port)
-  rescue
-    _ -> :ok
-  end
+  defp exit_message(reason), do: inspect(reason)
 
   defp handle_line(line, final_key, on_progress, result) do
     case classify_line(Jason.decode(line)) do
@@ -138,6 +112,9 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
   defp num(_), do: nil
 
   defp python, do: Application.get_env(:beatgrid, __MODULE__, [])[:python] || "python3"
+
+  defp timeout_ms,
+    do: Application.get_env(:beatgrid, __MODULE__, [])[:run_timeout_ms] || @default_timeout_ms
 
   defp script,
     do:
