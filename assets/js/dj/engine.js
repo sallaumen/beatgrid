@@ -228,6 +228,13 @@ class Deck {
       history.send.gain.linearRampToValueAtTime(0, end)
       next.echoSend.gain.setValueAtTime(0, when)
       next.echoSend.gain.linearRampToValueAtTime(send, end)
+    }, cancel() {
+      const when = swap.cancel()
+      if (when === null) return
+      history.send.gain.cancelScheduledValues(when)
+      history.send.gain.setValueAtTime(send, ctx.currentTime)
+      next.echoSend.gain.cancelScheduledValues(when)
+      next.echoSend.gain.setValueAtTime(0, ctx.currentTime)
     }}
   }
 
@@ -839,7 +846,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       (saved.echo ? deck.delay.delayTime.value !== saved.echoDelay : ctx.currentTime < deck.echoTailUntil)
   }
 
-  let preparedPassage = null, earlyReceiver = null
+  let preparedPassage = null, earlyReceiver = null, armedEcho = null
+
+  function releaseArmedEcho(choice) {
+    if (!armedEcho || armedEcho.choice !== choice) return
+    armedEcho.effect.discard()
+    armedEcho = null
+  }
 
   function releasePrepared(choice) {
     if (preparedPassage?.choice !== choice) return
@@ -860,7 +873,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       if (warmEffects && entry) {
         const warmEq = mix.out.echo > 0 && (mix.out.filter !== from.controls.filter || mix.out.tone !== from.controls.tone)
-        if (warmEq || needsEchoRecall(from, mix.out)) effects.push(from.prepareEchoRecall(mix.out, warmEq))
+        const recall = warmEq || needsEchoRecall(from, mix.out)
+        if (armedEcho?.choice === choice && armedEcho.entry === entry && (armedEcho.edited || recall)) {
+          const {effect} = armedEcho
+          // Withdrawing confirmation cancels the switch while the armed delay keeps ringing privately.
+          effects.push({...effect, discard: effect.cancel})
+        } else if (recall) effects.push(from.prepareEchoRecall(mix.out, warmEq))
         if (needsEchoRecall(to, mix.into)) effects.push(to.prepareEchoRecall(mix.into))
         if (mix.punch != null && mix.punch !== punchLevel) effects.push(preparePunchRecall(mix.punch))
       }
@@ -883,6 +901,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     from.audible() && !deckHeld(from.id) && !from.loop.on && !state.breatherGap &&
     to.trackId != null && !deckBusy(to.id) && !to.el.error && to.ready() &&
     canRecallPassage(from, to, plan, kind), startPassage, {
+      armed(choice) {
+        const deck = decks[choice.pair.from], mix = choice.plan.mix?.out
+        if (!deck.entry || !mix?.echo) return
+        try {
+          armedEcho = {choice, entry: deck.entry, edited: false, effect: deck.prepareEchoRecall(mix, true)}
+        } catch { /* Confirmation can retry if the private delay is unavailable. */ }
+      },
       canSchedule(choice) {
         if (preparedPassage?.choice !== choice || !preparedPassage.matches()) return false
         const {pair, plan} = choice
@@ -906,8 +931,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           emit("roomScore", {data, reference})
         })
       },
-      abandoned(choice) {
+      abandoned(choice, keepArmed) {
         releasePrepared(choice)
+        if (!keepArmed) releaseArmedEcho(choice)
         if (roomReading?.choice === choice) cancelRoomReading()
       }
     })
@@ -1009,6 +1035,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         token = interruptTransition({startingPassage: true})
         to.dropCue = null
       }
+      releaseArmedEcho(choice)
       state.lastFireAt = performance.now()
       state.rescue = {deck: from.id, load: from.loadToken}
       state.faderVersion = faderVersion
@@ -2122,8 +2149,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function setLiveDeckControl(deckId, key, value, apply) {
     const deck = decks[deckId]
     const recalled = passage.arrive()
-    if (deck.controls[key] !== value) passage.mixChanged()
-    else if (earlyReceiver) return // Rewriting a resting control would cancel its queued audio change.
+    if (deck.controls[key] !== value) {
+      passage.mixChanged()
+      if (key !== "level" && armedEcho?.choice.pair.from === deckId) armedEcho.edited = true
+    } else if (earlyReceiver) return // Rewriting a resting control would cancel its queued audio change.
     deck.controls[key] = value
     apply(deck, value, ctx.currentTime)
     if (recalled) emit("mixApplied", {deck: deckId, mix: deckMix(deckId)})

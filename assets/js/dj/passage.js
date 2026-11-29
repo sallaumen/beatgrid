@@ -18,10 +18,10 @@ export function createPassage(decks, available, start, observer = {}) {
     return true
   }
 
-  function stopWaiting(saved = choice) {
+  function stopWaiting(saved = choice, keepArmed = false) {
     arrival = null
     startVersion++
-    if (saved) observer.abandoned?.(saved)
+    if (saved) observer.abandoned?.(saved, keepArmed)
     clearTimeout(timer)
     const abort = abortStart
     abortStart = null
@@ -48,6 +48,7 @@ export function createPassage(decks, available, start, observer = {}) {
         from.positionMs() > exitMs || !(["cut", "blend"].includes(kind) || (kind === "bass_swap" && plan.fullBlend))) return {ok: false}
     disarm()
     choice = {pair, plan, kind, exitMs, phase: "armed", reference, splices}
+    observer.armed?.(choice)
     return {ok: true}
   }
 
@@ -124,7 +125,7 @@ export function createPassage(decks, available, start, observer = {}) {
     arrive()
     if (!choice || !["armed", "confirmed", "starting"].includes(choice.phase)) return
     if (reason === "draft" && choice.phase === "armed") return
-    stopWaiting()
+    stopWaiting(choice, true)
     choice.phase = "armed"
     choice.review = reason
   }

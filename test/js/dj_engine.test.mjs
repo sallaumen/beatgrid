@@ -3888,15 +3888,15 @@ test("an edited outgoing EQ feeds the saved echo in private before the rehearsed
   engine.setFilter("a", -.17)
   const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
   const savedCutoff = deck.lpf.frequency.value
-  assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
-  engine.setTone("a", .58)
-  engine.setFilter("a", .5)
   const filters = []
   t.mock.method(engine.ctx, "createBiquadFilter", () => {
     const filter = new AudioNodeStub()
     filters.push(filter)
     return filter
   })
+  assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+  engine.setTone("a", .58)
+  engine.setFilter("a", .5)
   assert.ok(engine.confirmPassage().ok)
   assert.ok(filters.some(f => f.type === "highshelf" && Math.abs(f.gain.value + 2.7) < 1e-8))
   assert.ok(filters.some(f => f.type === "lowpass" && f.frequency.value === savedCutoff))
@@ -3912,6 +3912,48 @@ test("an edited outgoing EQ feeds the saved echo in private before the rehearsed
   assert.equal(engine.deckMix("a").tone, -.3)
   assert.equal(deck.echoSend.gain.value, .55 * .9)
 })
+
+for (const disarm of [false, true]) {
+  test(`the echo armed before a last-beat edit ${disarm ? "is discarded on disarm" : "survives reconfirmation with restored knobs"}`, async t => {
+    const rig = booth(t), {engine, tick, advances} = rig
+    reserveDecoded(rig)
+    const {plan, pair} = engine.passage(), deck = engine.decks.a, live = deck.delay
+    engine.setEchoSend("a", .55)
+    const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+    // Web Audio reports the current fader position until its scheduled ramp starts.
+    t.mock.method(Param.prototype, "linearRampToValueAtTime", function(value, when) {
+      if (when <= engine.ctx.currentTime) this.value = value
+    })
+    const delays = []
+    t.mock.method(engine.ctx, "createDelay", () => {
+      const node = new AudioNodeStub()
+      delays.push(node)
+      return node
+    })
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    assert.equal(delays.length, 1)
+    const pending = delays[0], disconnected = t.mock.method(pending, "disconnect")
+    const now = engine.ctx.currentTime
+    engine.setTone("a", .5)
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime = now + .16
+    tick(160)
+    await Promise.resolve()
+    assert.equal(engine.passage().phase, "starting")
+    engine.setTone("a", mix.out.tone)
+    assert.equal(engine.passage().phase, "armed")
+    assert.equal(deck.delay, live)
+    assert.equal(disconnected.mock.callCount(), 0)
+    if (disarm) engine.disarmPassage()
+    else assert.ok(engine.confirmPassage().ok)
+    await Promise.resolve()
+    engine.ctx.currentTime = now + .24
+    tick(80)
+    assert.equal(deck.delay, disarm ? live : pending)
+    assert.equal(disconnected.mock.callCount(), disarm ? 1 : 0)
+    assert.equal(advances.length, disarm ? 0 : 1)
+  })
+}
 
 for (const cancel of [false, true]) {
   test(`reconfirmed Punch ${cancel ? "can be withdrawn" : "lands on the audio cue"} after a live edit`, async t => {
