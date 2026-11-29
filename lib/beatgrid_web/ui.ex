@@ -917,6 +917,7 @@ defmodule BeatgridWeb.UI do
         </span>
         <button
           :if={!@editing}
+          id={"review-edit-#{@id}"}
           phx-mounted={if @return_focus, do: JS.focus()}
           phx-click="edit_start"
           phx-value-id={@id}
