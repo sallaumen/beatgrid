@@ -1482,6 +1482,47 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_load", %{deck: "b", track: %{title: "Asa Branca"}})
   end
 
+  test "both rendered lists retain LiveView browse and paused LOAD commands", %{conn: conn} do
+    {set, [first, second]} = set_with_tracks([{"Abertura", 100.0}, {"Segunda", 104.0}])
+    view = open_console(conn, set)
+
+    queue = "button[phx-value-tab=fila]"
+    library = "button[phx-value-tab=biblioteca]"
+    assert has_element?(view, "#{queue}[aria-pressed=true]")
+    assert has_element?(view, "#{library}[aria-pressed=false]")
+
+    view |> element(library) |> render_click()
+    assert has_element?(view, "#dj-console[data-rail-tab=biblioteca]")
+    assert has_element?(view, "#{library}[aria-pressed=true]", "Browse ativo")
+    assert has_element?(view, "#{queue}[aria-pressed=false]")
+
+    for {rail, deck, track} <- [{"queue", "a", first}, {"library", "b", second}] do
+      id = track.id
+      row = "#dj-#{rail}-track-#{id}"
+      assert has_element?(view, "#{row}[data-dj-entry][data-track-id='#{id}']")
+
+      view
+      |> element("#{row} button[phx-click=load_deck][phx-value-deck=#{deck}]")
+      |> render_click()
+
+      assert_push_event(view, "dj_load", %{deck: ^deck, track: %{id: ^id}, autoplay: false})
+      refute has_element?(view, "#{row} [data-loaded-deck=#{deck}]")
+
+      render_hook(view, "deck_loaded", %{"deck" => deck, "track_id" => id})
+
+      for list <- ["queue", "library"] do
+        assert has_element?(view, "#dj-#{list}-track-#{id} [data-loaded-deck=#{deck}]")
+      end
+    end
+
+    view |> element(queue) |> render_click()
+    assert has_element?(view, "#dj-console[data-rail-tab=fila]")
+    assert has_element?(view, "#{queue}[aria-pressed=true]", "Browse ativo")
+    assert has_element?(view, "#{library}[aria-pressed=false]")
+    assert has_element?(view, "#dj-queue-track-#{first.id} [data-loaded-deck=a]")
+    assert has_element?(view, "#dj-library-track-#{second.id} [data-loaded-deck=b]")
+  end
+
   test "library search distinguishes no matches and clears back to the available tracks", %{
     conn: conn
   } do
