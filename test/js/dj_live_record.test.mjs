@@ -236,6 +236,23 @@ test("changing vinyl pitch before a scheduled voice starts keeps its cue on the 
   voice.stop()
 })
 
+test("a queued vinyl reversal sets the native rate before the first audio block", () => {
+  const {ctx, input, voices} = recording()
+  ctx.currentTime = 7 * 128 / ctx.sampleRate
+  const when = ctx.currentTime + 256 / ctx.sampleRate
+  const firstBlock = 9 * 128 / ctx.sampleRate
+  assert.ok(when > firstBlock && Math.round(when * ctx.sampleRate) === 9 * 128)
+  const deck = startLiveRecord(ctx, ctx.createGain(), input, .5, {rate: 1.04, vinyl: true}, () => {}, () => {}, 0, when)
+  const [voice] = voices
+  voice.playbackRate.setValueAtTime = (rate, time) => {
+    if (time <= firstBlock) voice.playbackRate.value = rate
+  }
+  deck.setRate(.97)
+  assert.equal(voice.playbackRate.value, .97)
+  assert.equal(deck.position(when), .5)
+  deck.stop()
+})
+
 test("a headphone seek at 97% or 104% follows the grains already playing in the room", async () => {
   for (const rate of [.97, 1.04]) {
     const room = recording(8), phones = recording(8), mix = {rate, vinyl: false}
