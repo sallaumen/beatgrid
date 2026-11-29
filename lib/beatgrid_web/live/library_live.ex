@@ -48,6 +48,7 @@ defmodule BeatgridWeb.LibraryLive do
        filters: %{},
        library_path: "/",
        library_location: "/",
+       previous_version: 0,
        filters_open?: false,
        desktop_filters_open?: true,
        filter_section: "collection",
@@ -308,7 +309,13 @@ defmodule BeatgridWeb.LibraryLive do
         )
 
       tracks = Enum.uniq_by(previous ++ socket.assigns.tracks, & &1.id)
-      {:noreply, assign(socket, tracks: tracks, first_page: page)}
+
+      {:noreply,
+       assign(socket,
+         tracks: tracks,
+         first_page: page,
+         previous_version: socket.assigns.previous_version + 1
+       )}
     else
       {:noreply, socket}
     end
@@ -384,13 +391,17 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply, assign(socket, playing_track_id: np.track_id)}
   end
 
-  # On ordinary filter/sort/move changes load page 1. An explicit return
-  # position may instead open a two-page window around the current rank of the
-  # same track, without reading/rendering every preceding page.
-  defp load_tracks(socket, focus \\ nil) do
+  # Keep a restored window across refreshes, but reset ordinary visits to the
+  # first page and open at most two pages for a new return position.
+  defp load_tracks(socket) do
+    range = {socket.assigns.first_page, socket.assigns.page}
+    load_tracks(socket, socket.assigns.return_focus, range)
+  end
+
+  defp load_tracks(socket, focus, range \\ nil) do
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
-    {tracks, first_page, page, return_focus} = library_window(filters, focus)
+    {tracks, first_page, page, return_focus} = library_window(filters, focus, range)
 
     socket
     |> retain_matching_selection(filters)
@@ -404,18 +415,22 @@ defmodule BeatgridWeb.LibraryLive do
     )
   end
 
-  defp library_window(filters, nil), do: {first_page(filters), 1, 1, nil}
+  defp library_window(filters, nil, _range), do: {first_page(filters), 1, 1, nil}
 
-  defp library_window(filters, focus) do
+  defp library_window(filters, focus, range) do
     case Tracks.library_position(focus, filters) do
-      nil -> library_window(filters, nil)
-      position -> focused_window(filters, focus, div(position, @per_page) + 1)
+      nil -> library_window(filters, nil, nil)
+      position -> focused_window(filters, focus, focus_range(div(position, @per_page) + 1, range))
     end
   end
 
-  defp focused_window(filters, focus, page) do
-    first = max(1, page - 1)
+  # Refresh only the already-open range if the anchor still belongs there. If
+  # its rank moved outside (e.g. an import added earlier tracks), re-anchor to
+  # the bounded two-page window instead of loading every page before it.
+  defp focus_range(page, {first, last}) when page >= first and page <= last, do: {first, last}
+  defp focus_range(page, _range), do: {max(1, page - 1), page}
 
+  defp focused_window(filters, focus, {first, page}) do
     tracks =
       Tracks.library(
         Map.merge(filters, %{
@@ -428,7 +443,7 @@ defmodule BeatgridWeb.LibraryLive do
     # Never scroll/focus a different track in its place.
     if Enum.any?(tracks, &(&1.id == focus)),
       do: {tracks, first, page, focus},
-      else: library_window(filters, nil)
+      else: library_window(filters, nil, nil)
   end
 
   defp first_page(filters), do: Tracks.library(Map.merge(filters, %{limit: @per_page, offset: 0}))
@@ -742,6 +757,7 @@ defmodule BeatgridWeb.LibraryLive do
             phx-hook=".LibraryReturnPosition"
             data-return-focus={@return_focus}
             data-first-page={@first_page}
+            data-previous-version={@previous_version}
             aria-label="Faixas da biblioteca"
             tabindex="0"
             class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
@@ -766,6 +782,7 @@ defmodule BeatgridWeb.LibraryLive do
               folders={@folders}
               playing_id={@playing_track_id}
               library_path={@library_path}
+              return_focus={@return_focus}
               show_paths?={is_binary(@filters[:search])}
             />
             <button
@@ -797,16 +814,30 @@ defmodule BeatgridWeb.LibraryLive do
                 this.restore();
               },
               beforeUpdate() {
-                this.firstPage = Number(this.el.dataset.firstPage);
+                this.previousVersion = Number(this.el.dataset.previousVersion);
                 this.previousFocused = document.activeElement?.id === "library-previous";
+                const row = this.el.dataset.returnFocus && document.getElementById(`library-track-${this.el.dataset.returnFocus}`);
+                this.anchorOffset = null;
+                if (row) {
+                  const pane = this.el.getBoundingClientRect();
+                  const rect = row.getBoundingClientRect();
+                  if (rect.bottom > pane.top && rect.top < pane.bottom) this.anchorOffset = rect.top - pane.top;
+                }
               },
               updated() {
                 // Prepending pages is deliberate. Start at the newly loaded
-                // rows instead of keeping a viewport stranded on the old page.
-                if (Number(this.el.dataset.firstPage) < this.firstPage) {
+                // rows; do not confuse that with a rank change on a background
+                // refresh (which should keep a visible anchor in place).
+                if (Number(this.el.dataset.previousVersion) !== this.previousVersion) {
                   this.el.scrollTop = 0;
                   if (this.previousFocused && !this.el.querySelector("#library-previous")) {
                     this.el.querySelector("[data-library-return]")?.focus({preventScroll: true});
+                  }
+                } else if (this.anchorOffset !== null && this.el.dataset.returnFocus === this.restored) {
+                  const row = document.getElementById(`library-track-${this.restored}`);
+                  if (row) {
+                    const offset = row.getBoundingClientRect().top - this.el.getBoundingClientRect().top;
+                    if (Math.abs(offset - this.anchorOffset) > 1) this.el.scrollTop += offset - this.anchorOffset;
                   }
                 }
                 this.restore();
@@ -1220,6 +1251,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   attr :tracks, :list, required: true
   attr :library_path, :string, required: true
+  attr :return_focus, :string, default: nil
   attr :show_paths?, :boolean, default: false
   attr :sort, :any, required: true
   attr :selecting?, :boolean, required: true
@@ -1309,7 +1341,10 @@ defmodule BeatgridWeb.LibraryLive do
               id={"library-title-#{track.id}"}
               data-library-return={return_path}
               navigate={track_path(track.id, return_path)}
-              class="line-clamp-2 min-w-0 break-words text-body font-medium leading-tight text-ink hover:text-primary hover:underline lg:truncate"
+              class={[
+                "line-clamp-2 min-w-0 break-words text-body font-medium leading-tight text-ink hover:text-primary hover:underline lg:truncate",
+                track.id == @return_focus && "library-return-anchor"
+              ]}
               title={track.tag_title || track.filename}
             >
               {track.tag_title || track.filename}

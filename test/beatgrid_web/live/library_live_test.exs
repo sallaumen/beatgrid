@@ -843,7 +843,14 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     assert html =~ "302 faixas"
     assert has_element?(view, "#library-rows[data-return-focus='#{target.id}']")
-    assert has_element?(view, "#library-title-#{target.id}")
+    assert has_element?(view, "#library-title-#{target.id}.library-return-anchor")
+
+    assert ["library-title-#{target.id}"] ==
+             html
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query(".library-return-anchor")
+             |> LazyHTML.attribute("id")
+
     refute has_element?(view, "#library-track-#{earliest.id}")
     refute has_element?(view, "#library-track-#{latest.id}")
 
@@ -855,6 +862,44 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     assert length(row_ids) == 200
 
+    # Ordinary navigation can be interrupted by import or operation broadcasts;
+    # they must not reset the off-page return window to the first 100 rows.
+    for event <- [
+          {:import_progress, %{status: :done}},
+          {:tracks_moved, %{moved: 1, batch_id: Ecto.UUID.generate()}},
+          {:batch_undone, %{restored: 1}}
+        ] do
+      send(view.pid, event)
+      assert has_element?(view, "#library-rows[data-return-focus='#{target.id}']")
+      assert has_element?(view, "#library-track-#{target.id}")
+      refute has_element?(view, "#library-track-#{earliest.id}")
+      refute has_element?(view, "#library-track-#{latest.id}")
+    end
+
+    # If edited metadata changes the return target's rank, load its new page
+    # instead of reading every page between the old and new positions.
+    assert {:ok, renamed} = Beatgrid.Library.Tracks.update(target, %{tag_artist: "ZZZ"})
+    send(view.pid, {:import_progress, %{status: :done}})
+
+    assert has_element?(
+             view,
+             "#library-rows[data-return-focus='#{target.id}'][data-first-page='1']"
+           )
+
+    assert has_element?(view, "#library-track-#{earliest.id}")
+    refute has_element?(view, "#library-previous")
+    refute has_element?(view, "#library-track-#{latest.id}")
+
+    assert {:ok, target} = Beatgrid.Library.Tracks.update(renamed, %{tag_artist: "A097"})
+    send(view.pid, {:import_progress, %{status: :done}})
+
+    assert has_element?(
+             view,
+             "#library-rows[data-return-focus='#{target.id}'][data-first-page='2']"
+           )
+
+    refute has_element?(view, "#library-track-#{earliest.id}")
+
     view |> element("#library-previous") |> render_click()
     assert has_element?(view, "#library-track-#{earliest.id}")
     assert has_element?(view, "#library-track-#{target.id}")
@@ -863,6 +908,19 @@ defmodule BeatgridWeb.LibraryLiveTest do
     render_hook(view, "load_more", %{})
     assert has_element?(view, "#library-track-#{latest.id}")
     refute has_element?(view, "#library-sentinel")
+
+    send(view.pid, {:import_progress, %{status: :done}})
+    assert has_element?(view, "#library-track-#{earliest.id}")
+    assert has_element?(view, "#library-track-#{latest.id}")
+    assert has_element?(view, "#library-rows[data-return-focus='#{target.id}']")
+
+    # A changed target must not widen the active filters merely to retain focus.
+    assert {:ok, _} = Beatgrid.Library.Tracks.update(target, %{genre_folder: "forro_roots"})
+    send(view.pid, {:import_progress, %{status: :done}})
+    refute has_element?(view, "#library-rows[data-return-focus]")
+    refute has_element?(view, "#library-track-#{target.id}")
+    assert has_element?(view, "#library-track-#{earliest.id}")
+    refute has_element?(view, "#library-track-#{latest.id}")
   end
 
   test "a return target outside current filters falls back to the first result without changing filters",
