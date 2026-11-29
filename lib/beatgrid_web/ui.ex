@@ -658,6 +658,7 @@ defmodule BeatgridWeb.UI do
   attr :folders, :list, default: [], doc: "classification: folder options for the edit picker"
   attr :audio_src, :string, default: nil, doc: "URL to preview the track (▶ skips to 20s)"
   attr :track_id, :string, default: nil, doc: "track id for the global player"
+  attr :track_path, :string, default: nil, doc: "optional contextual track detail route"
   attr :cover_src, :string, default: nil, doc: "album art URL"
   attr :playing?, :boolean, default: false, doc: "true when this card's track is the current one"
   slot :extra, doc: "optional extra action buttons (e.g. audit-tab actions)"
@@ -688,7 +689,7 @@ defmodule BeatgridWeb.UI do
           <div class="min-w-0">
             <.link
               :if={@track_id}
-              navigate={"/track/#{@track_id}"}
+              navigate={@track_path || "/track/#{@track_id}"}
               class="block break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
             >
               {@title}
