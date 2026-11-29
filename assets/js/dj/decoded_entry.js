@@ -116,6 +116,8 @@ export function startDecodedEntry(ctx, media, buffer, offset, input, mediaGain, 
   }
 
   return {position: time => closed ? media.currentTime : source.position(time), rate: () => source.rate(),
+    grainCursor: (recording, rate, earliestFrame) =>
+      !closed && recording === buffer ? source.grainCursor(rate, earliestFrame) : null,
     nudge, setMode, seek, prepareRecall, release,
     launch(when, head) { source.launch(when, head); takeMedia(when) }, discard: () => source.stop()}
 }

@@ -1,9 +1,9 @@
-import {primeEcho} from "./rehearsal_echo.js"
+import {echoHistorySeconds, primeEcho} from "./rehearsal_echo.js"
 import {connectEchoDelay, ECHO_FEEDBACK, setManualEcho} from "./manual_echo.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam} from "./deck_mix.js"
 import {blendGains, scheduleBlend} from "./blend_curve.js"
-import {createRecordSource} from "./record_source.js"
+import {createRecordSource, projectRecordSplices} from "./record_source.js"
 import {connectHeadphoneFold} from "./headphone_fold.js"
 
 // Cue points are record seconds. Durations and automation use the audio clock.
@@ -72,6 +72,19 @@ export function createRehearsal(ctx, phones, pfl) {
   const guard = 256 / ctx.sampleRate // Two render quanta for the audio thread.
   const startLead = 3 * guard
   let current = null, cancelMeasurement = null, pflTarget = 1
+  const projections = new WeakMap()
+  const punchPreroll = .096
+  async function prepare(plan, grainCursor, wanted) {
+    const {out} = plan.mix
+    if (!grainCursor || out.vinyl || out.rate === 1 || projections.has(plan)) return
+    const start = Math.max(0, plan.outStart - (punchPreroll + echoHistorySeconds(ctx, out)) * out.rate)
+    const cursor = grainCursor(plan.outgoing, out.rate, start * plan.outgoing.sampleRate)
+    if (!cursor) return
+    const projection = await projectRecordSplices(ctx, plan.outgoing, cursor, out.rate, start,
+      plan.exit + plan.blend * out.rate, wanted)
+    if (projection && wanted()) projections.set(plan, projection)
+  }
+
   const heardSplices = new WeakMap()
   const fading = new Set()
 
@@ -280,7 +293,7 @@ export function createRehearsal(ctx, phones, pfl) {
       // Both sources and their automation must reach the render thread before their shared start.
       const setupStart = ctx.currentTime
       // Give Punch preceding music to settle its envelope behind the closed headphone bus.
-      const preroll = !previous && !skip && plan.mix.punch ? Math.min(.096, plan.outStart / plan.mix.out.rate) : 0
+      const preroll = !previous && !skip && plan.mix.punch ? Math.min(punchPreroll, plan.outStart / plan.mix.out.rate) : 0
       const audioAt = setupStart + (retryLead ?? startLead)
       const playAt = audioAt + preroll
       const handoff = previous ? Math.max(playAt, previous.playAt) : playAt
@@ -327,6 +340,7 @@ export function createRehearsal(ctx, phones, pfl) {
       const add = (side, buffer, at, end) => {
         if (end <= at) return null
         const mix = plan.mix[side]
+        const projection = side === "out" ? projections.get(plan) : undefined
         const old = previous?.channels[side]?.record
         const offset = heardPosition(previous, side, handoff) ?? Math.max(0, recordTime(plan, side, at - start))
         // Reuse the original filter history and grains only while their audio covers the new clock.
@@ -337,7 +351,7 @@ export function createRehearsal(ctx, phones, pfl) {
         let record = old
         if (!keep) {
           const remember = side === "out" && kind !== "cut" && from <= plan.lead
-          const source = createRecordSource(ctx, buffer, mix, remember ? plan.exit : undefined)
+          const source = createRecordSource(ctx, buffer, mix, remember ? plan.exit : undefined, projection)
           const eq = createEq(ctx), level = ctx.createGain()
           source.connect(eq.hpf)
           eq.toneTreble.connect(level)
@@ -358,7 +372,7 @@ export function createRehearsal(ctx, phones, pfl) {
         current.nodes.push(fader)
         if (!keep) {
           record.source.start(at, offset, (audioEnd - at) * mix.rate)
-          primeEcho(ctx, record, mix, side === "out" ? 0 : plan.inStart)
+          primeEcho(ctx, record, mix, side === "out" ? 0 : plan.inStart, projection)
         }
         return record.source
       }
@@ -433,5 +447,5 @@ export function createRehearsal(ctx, phones, pfl) {
     }
   }
 
-  return {play, edit, setPan, stop, stopListening, splices, elapsed}
+  return {prepare, play, edit, setPan, stop, stopListening, splices, elapsed}
 }

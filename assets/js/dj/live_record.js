@@ -17,7 +17,8 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
   let silenceTail = null
   let direct = null, renderer = null, closed = false, lastBend = -Infinity
   let next = {when: start, frame: Math.round(offset * sr), rate: mix.rate, previous: null}
-  let renderEnd = buffer.length, skip = 0
+  const floor = saved?.first ?? Math.round(offset * sr)
+  let runOrigin, renderEnd = buffer.length, skip = 0
   if (saved) {
     skip = saved.skip
     renderEnd = saved.end
@@ -44,13 +45,14 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
   }
 
   function queue() {
-    if (!renderer) renderer = createRecordRenderer(ctx, buffer, Math.round(offset * sr), buffer.length)
+    if (!renderer) renderer = createRecordRenderer(ctx, buffer, floor, buffer.length)
     // Keep the full 960 ms runway of the rehearsal when steady. While the
     // wheel moves, precompute 240 ms and replace only its unplayed blocks.
     const grains = ctx.currentTime - lastBend < 0.24 ? 6 : 24
     const horizon = (pending ? start : ctx.currentTime) + (2 * grains * renderer.hop - skip) / sr
     while (!closed && next.when < horizon - 1e-8 && next.frame < buffer.length) {
       const {when, frame, rate, previous} = next
+      if (runOrigin?.rate !== rate) runOrigin = {frame, rate, previous}
       if (frame >= renderEnd - rate / 2 && renderEnd < buffer.length) {
         // A rescue may let the deck run beyond the outgoing audio heard privately.
         renderEnd = buffer.length
@@ -83,6 +85,16 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
     }
   }
 
+  function grainCursor(rate, earliestFrame) {
+    if (closed || pending || mix.vinyl || runOrigin?.rate !== rate) return null
+    // A future cue can start from the queued audio. A nearby cue may need the
+    // beginning of this tempo run to reconstruct the echo already ringing.
+    const recent = [next, ...blocks.slice().reverse()].find(part => part.rate === rate &&
+      part.frame >= runOrigin.frame && part.frame <= earliestFrame)
+    const {frame, previous} = recent ?? runOrigin
+    return {floor, frame, previous}
+  }
+
   function setRate(rate) {
     if (closed) return
     const now = ctx.currentTime
@@ -100,7 +112,7 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
     if (direct?.until === Infinity) {
       if (rate === direct.rate || position(earliest) >= buffer.duration) return
       const frame = position(earliest) * sr
-      renderer = createRecordRenderer(ctx, buffer, Math.round(offset * sr), buffer.length)
+      renderer = createRecordRenderer(ctx, buffer, floor, buffer.length)
       next = {when: earliest, frame, rate, previous: Math.round(frame) - renderer.hop}
       direct.until = earliest
       direct.voice.stop(earliest)
@@ -234,5 +246,5 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
     }
   }
   return {position, rate: () => audibleSegment(ctx.currentTime)?.rate ?? next.rate,
-    setRate, stop, launch, fadeOut, get fadeAt() { return fadeAt }}
+    grainCursor, setRate, stop, launch, fadeOut, get fadeAt() { return fadeAt }}
 }

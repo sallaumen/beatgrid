@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {startLiveRecord} from "../../assets/js/dj/live_record.js"
-import {createRecordSource, recallSplice} from "../../assets/js/dj/record_source.js"
+import {createRecordSource, projectRecordSplices, recallSplice} from "../../assets/js/dj/record_source.js"
 
 function recording(seconds = 3) {
   const sr = 16_000
@@ -234,4 +234,25 @@ test("changing vinyl pitch before a scheduled voice starts keeps its cue on the 
   assert.equal(voice.position(start), cue)
   assert.ok(Math.abs(voice.position(start + .1) - (cue + .104)) < 1e-10)
   voice.stop()
+})
+
+test("a headphone seek at 97% or 104% follows the grains already playing in the room", async () => {
+  for (const rate of [.97, 1.04]) {
+    const room = recording(8), phones = recording(8), mix = {rate, vinyl: false}
+    const start = .413, head = .03, skip = 17519, count = 5717
+    const live = startLiveRecord(room.ctx, room.ctx.createGain(), room.input, start, mix, () => {})
+    room.run(head)
+    const offset = start + skip * rate / room.ctx.sampleRate
+    const lookup = live.grainCursor(rate, (offset - .3) * room.ctx.sampleRate)
+    assert.equal(live.grainCursor(1, 0), null)
+    const plan = await projectRecordSplices(phones.ctx, phones.input, lookup, rate, offset - .3, offset + .5, () => true)
+    const preview = createRecordSource(phones.ctx, phones.input, mix, offset + .2, plan)
+    preview.start(0, offset, count / phones.ctx.sampleRate * rate)
+    room.run(skip / room.ctx.sampleRate - head)
+    const actual = room.run(count / room.ctx.sampleRate), heard = phones.run(count / phones.ctx.sampleRate)
+    for (const side of ["left", "right"]) {
+      assert.ok(actual[side].every((sample, i) => Math.abs(sample - heard[side][i]) < .00001), side)
+    }
+    assert.ok(recallSplice(preview.splices(), phones.input, offset + .2, rate))
+  }
 })
