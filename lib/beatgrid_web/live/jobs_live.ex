@@ -8,13 +8,10 @@ defmodule BeatgridWeb.JobsLive do
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.Jobs
+  alias Beatgrid.{Error, Jobs}
   alias Beatgrid.Library.Tracks
 
   @refresh_ms 2_000
-  @active_states ~w(available scheduled executing retryable suspended)
-  @failed_states ~w(discarded cancelled)
-  @states @active_states ++ @failed_states ++ ["completed"]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -38,8 +35,9 @@ defmodule BeatgridWeb.JobsLive do
      |> assign_jobs()}
   end
 
-  defp valid_state(state) when state in @states or state in ["active", "failed"], do: state
-  defp valid_state(_state), do: nil
+  defp valid_state(state) do
+    if state in ["active", "failed"] or state in Jobs.states(), do: state
+  end
 
   defp valid_worker(worker) when is_binary(worker) do
     if Regex.match?(~r/^[A-Za-z]+$/, worker), do: worker
@@ -58,22 +56,22 @@ defmodule BeatgridWeb.JobsLive do
     {:noreply, push_patch(socket, to: jobs_path(socket.assigns.filter, valid_worker(name)))}
   end
 
-  def handle_event("retry", %{"id" => id}, socket) do
-    Jobs.retry(String.to_integer(id))
-
-    {:noreply,
-     socket
-     |> put_flash(:info, "Pedido de nova tentativa enviado. Acompanhe em andamento.")
-     |> assign_jobs()}
+  def handle_event("retry", params, socket) do
+    control_job(
+      socket,
+      params,
+      &Jobs.retry/1,
+      "Pedido de nova tentativa enviado. Acompanhe em andamento."
+    )
   end
 
-  def handle_event("cancel", %{"id" => id}, socket) do
-    Jobs.cancel(String.to_integer(id))
-
-    {:noreply,
-     socket
-     |> put_flash(:info, "Pedido de cancelamento enviado. Confira o estado em Todas.")
-     |> assign_jobs()}
+  def handle_event("cancel", params, socket) do
+    control_job(
+      socket,
+      params,
+      &Jobs.cancel/1,
+      "Pedido de cancelamento enviado. Confira o estado em Todas."
+    )
   end
 
   def handle_event("retry_all_failed", _params, socket) do
@@ -88,17 +86,42 @@ defmodule BeatgridWeb.JobsLive do
     {:noreply, socket |> put_flash(:info, "#{count} falha(s) limpa(s).") |> assign_jobs()}
   end
 
-  def handle_event("toggle_details", %{"id" => id}, socket) do
-    id = String.to_integer(id)
+  def handle_event("toggle_details", params, socket) do
+    id = parse_job_id(params)
     expanded = socket.assigns.expanded
 
-    expanded =
-      if MapSet.member?(expanded, id),
-        do: MapSet.delete(expanded, id),
-        else: MapSet.put(expanded, id)
+    if Enum.any?(socket.assigns.jobs, &(&1.id == id and &1.errors != [])) do
+      expanded =
+        if MapSet.member?(expanded, id),
+          do: MapSet.delete(expanded, id),
+          else: MapSet.put(expanded, id)
 
-    {:noreply, assign(socket, expanded: expanded)}
+      {:noreply, assign(socket, expanded: expanded)}
+    else
+      {:noreply, socket}
+    end
   end
+
+  defp control_job(socket, params, action, message) do
+    socket = clear_flash(socket)
+
+    socket =
+      case action.(parse_job_id(params)) do
+        :ok -> put_flash(socket, :info, message)
+        {:error, %Error{message: detail}} -> put_flash(socket, :error, detail)
+      end
+
+    {:noreply, assign_jobs(socket)}
+  end
+
+  defp parse_job_id(%{"id" => id}) when is_binary(id) do
+    case Integer.parse(id) do
+      {value, ""} -> value
+      _ -> nil
+    end
+  end
+
+  defp parse_job_id(_params), do: nil
 
   defp assign_jobs(socket) do
     jobs = load(socket.assigns.filter, socket.assigns.worker)
@@ -109,19 +132,20 @@ defmodule BeatgridWeb.JobsLive do
     do: Jobs.list_recent(limit: 100, states: filter_states(filter), worker: worker)
 
   defp filter_states(nil), do: nil
-  defp filter_states("active"), do: @active_states
-  defp filter_states("failed"), do: @failed_states
+  defp filter_states("active"), do: Jobs.active_states()
+  defp filter_states("failed"), do: Jobs.failed_states()
   defp filter_states(state), do: [state]
 
-  defp active_state?(state), do: state in @active_states
-  defp retryable_state?(state), do: state == "retryable" or state in @failed_states
+  defp state_group(state) do
+    cond do
+      Jobs.active_state?(state) -> "active"
+      Jobs.failed_state?(state) -> "failed"
+      true -> state
+    end
+  end
 
-  defp state_group(state) when state in @active_states, do: "active"
-  defp state_group(state) when state in @failed_states, do: "failed"
-  defp state_group(state), do: state
-
-  defp group_phases("active"), do: @active_states
-  defp group_phases("failed"), do: @failed_states
+  defp group_phases("active"), do: Jobs.active_states()
+  defp group_phases("failed"), do: Jobs.failed_states()
   defp group_phases(_), do: []
 
   defp worker_destination(worker) when worker in ~w(DownloadWorker ExpandWorker),
@@ -369,7 +393,9 @@ defmodule BeatgridWeb.JobsLive do
                   </div>
 
                   <div
-                    :if={j.errors != [] or active_state?(j.state) or retryable_state?(j.state)}
+                    :if={
+                      j.errors != [] or Jobs.active_state?(j.state) or Jobs.retryable_state?(j.state)
+                    }
                     class="flex flex-wrap items-start gap-1.5 sm:col-span-2 lg:col-span-1 lg:justify-end"
                   >
                     <button
@@ -389,7 +415,7 @@ defmodule BeatgridWeb.JobsLive do
                       {if MapSet.member?(@expanded, j.id), do: "Ocultar", else: "Detalhes"}
                     </button>
                     <button
-                      :if={retryable_state?(j.state)}
+                      :if={Jobs.retryable_state?(j.state)}
                       phx-click="retry"
                       phx-disable-with="Solicitando…"
                       phx-value-id={j.id}
@@ -398,7 +424,7 @@ defmodule BeatgridWeb.JobsLive do
                       Tentar novamente
                     </button>
                     <button
-                      :if={active_state?(j.state)}
+                      :if={Jobs.active_state?(j.state)}
                       phx-click="cancel"
                       phx-disable-with="Cancelando…"
                       phx-value-id={j.id}

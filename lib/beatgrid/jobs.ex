@@ -2,14 +2,42 @@ defmodule Beatgrid.Jobs do
   @moduledoc """
   UI-facing read/control of background jobs — a thin wrapper over Oban's job table.
   The state shown is Oban's own (`available`/`executing`/`completed`/`retryable`/
-  `discarded`/`cancelled`), so there is no parallel state machine to drift.
+  `discarded`/`cancelled`/`suspended`), so there is no parallel state machine to drift.
   """
   import Ecto.Query
 
-  alias Beatgrid.Repo
+  alias Beatgrid.{Error, Repo}
 
+  # Keep incomplete phases in the order the DJ reads them in the task queue.
+  @active_states ~w(available scheduled executing retryable suspended)
   # The two terminal give-up states — what "failed" means across the UI.
-  @failed_states ["discarded", "cancelled"]
+  @failed_states ~w(discarded cancelled)
+  @retryable_states ["retryable" | @failed_states]
+  @max_job_id 9_223_372_036_854_775_807
+
+  @doc "All job state names supported by Oban."
+  @spec states() :: [String.t()]
+  def states, do: Enum.map(Oban.Job.states(), &Atom.to_string/1)
+
+  @doc "Incomplete phases in task-queue display order."
+  @spec active_states() :: [String.t()]
+  def active_states, do: @active_states
+
+  @doc "Terminal failed states eligible for recovery."
+  @spec failed_states() :: [String.t()]
+  def failed_states, do: @failed_states
+
+  @doc "Whether a job is unfinished and may be cancelled."
+  @spec active_state?(term()) :: boolean()
+  def active_state?(state), do: state in @active_states
+
+  @doc "Whether a job has reached a terminal failure state."
+  @spec failed_state?(term()) :: boolean()
+  def failed_state?(state), do: state in @failed_states
+
+  @doc "Whether the task queue offers an explicit retry for this state."
+  @spec retryable_state?(term()) :: boolean()
+  def retryable_state?(state), do: state in @retryable_states
 
   @doc "Most recent jobs (newest first), optionally filtered by `:states` and `:worker` (short name)."
   @spec list_recent(keyword()) :: [Oban.Job.t()]
@@ -106,15 +134,36 @@ defmodule Beatgrid.Jobs do
     name = worker |> Module.split() |> Enum.join(".")
 
     Oban.Job
-    |> where([j], j.worker == ^name and j.state in ["discarded", "cancelled"])
+    |> where([j], j.worker == ^name and j.state in ^@failed_states)
     |> Repo.aggregate(:count, :id)
   end
 
-  @doc "Re-run a failed/cancelled job."
-  @spec retry(integer()) :: :ok
-  def retry(id), do: Oban.retry_job(id)
+  @doc "Re-queue a retryable or failed job, reporting when that state is no longer eligible."
+  @spec retry(term()) :: :ok | {:error, Error.t()}
+  def retry(id), do: control_job(id, @retryable_states, &Oban.retry_all_jobs/1)
 
-  @doc "Cancel a queued/executing job."
-  @spec cancel(integer()) :: :ok
-  def cancel(id), do: Oban.cancel_job(id)
+  @doc "Cancel an unfinished job, reporting when it is no longer eligible."
+  @spec cancel(term()) :: :ok | {:error, Error.t()}
+  def cancel(id), do: control_job(id, @active_states, &Oban.cancel_all_jobs/1)
+
+  # Oban's singular operations return :ok even for absent or ineligible jobs.
+  # The counted operations preserve Oban's notifications and distinguish no effect.
+  defp control_job(id, states, action)
+       when is_integer(id) and id > 0 and id <= @max_job_id do
+    query = where(Oban.Job, [j], j.id == ^id and j.state in ^states)
+
+    case action.(query) do
+      {:ok, 1} ->
+        :ok
+
+      {:ok, 0} ->
+        {:error,
+         Error.new(:job_not_actionable, "A tarefa não está mais disponível para esta ação.", %{
+           job_id: id
+         })}
+    end
+  end
+
+  defp control_job(_id, _states, _action),
+    do: {:error, Error.new(:invalid_job_id, "Identificador da tarefa inválido.")}
 end
