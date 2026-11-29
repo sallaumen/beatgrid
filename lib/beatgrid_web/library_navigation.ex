@@ -107,6 +107,14 @@ defmodule BeatgridWeb.LibraryNavigation do
 
   def focus(_params), do: nil
 
+  @doc "Filters and order for a detail opened from this exact row of a canonical Library path."
+  def row_filters("/?" <> query, track_id) when is_binary(track_id) do
+    params = URI.decode_query(query)
+    if focus(params) == track_id, do: Map.put(filters(params), :sort, sort(params))
+  end
+
+  def row_filters(_path, _track_id), do: nil
+
   @doc "Appends a track UUID to an internal, already canonical filter/sort path from path/2."
   def focus_path(base, track_id) do
     # This runs per visible row; external URL validation stays in return_path/1

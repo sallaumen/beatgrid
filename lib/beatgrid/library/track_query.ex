@@ -165,11 +165,32 @@ defmodule Beatgrid.Library.TrackQuery do
     # index crosses the database boundary, regardless of library size.
     ranked =
       filters
-      |> library_base()
-      |> windows([t], library_order: [order_by: ^library_order(filters)])
+      |> library_window()
       |> select([t], %{id: t.id, position: over(row_number(), :library_order)})
 
     Repo.one(from t in subquery(ranked), where: t.id == ^id, select: t.position - 1)
+  end
+
+  @doc "Immediate neighbors in Library order. A track outside the filtered results returns nil."
+  @spec library_neighbors(Ecto.UUID.t(), map()) ::
+          %{previous: Ecto.UUID.t() | nil, next: Ecto.UUID.t() | nil} | nil
+  def library_neighbors(id, filters) do
+    ordered =
+      filters
+      |> library_window()
+      |> select([t], %{
+        id: t.id,
+        previous: over(lag(t.id), :library_order),
+        next: over(lead(t.id), :library_order)
+      })
+
+    Repo.one(from t in subquery(ordered), where: t.id == ^id, select: map(t, [:previous, :next]))
+  end
+
+  defp library_window(filters) do
+    filters
+    |> library_base()
+    |> windows([t], library_order: [order_by: ^library_order(filters)])
   end
 
   @doc "Total present tracks matching the same filters (ignores limit/offset) — for the header count + has-more."

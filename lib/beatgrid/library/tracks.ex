@@ -29,6 +29,11 @@ defmodule Beatgrid.Library.Tracks do
   @spec library_position(Ecto.UUID.t(), map()) :: non_neg_integer() | nil
   defdelegate library_position(id, filters), to: TrackQuery
 
+  @doc "Adjacent track IDs in the filtered Library order, with nil at either end."
+  @spec library_neighbors(Ecto.UUID.t(), map()) ::
+          %{previous: Ecto.UUID.t() | nil, next: Ecto.UUID.t() | nil} | nil
+  defdelegate library_neighbors(id, filters), to: TrackQuery
+
   @doc "Count of present tracks matching library filters, regardless of pagination."
   @spec count_library(map()) :: non_neg_integer()
   defdelegate count_library(filters \\ %{}), to: TrackQuery

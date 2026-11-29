@@ -42,6 +42,7 @@ defmodule BeatgridWeb.TrackLive do
          socket
          |> assign(
            origin: origin,
+           neighbors: library_neighbors(origin, track.id),
            planner: planner_action(origin, track.id),
            track: track,
            folders: GenreFolders.list(),
@@ -465,13 +466,20 @@ defmodule BeatgridWeb.TrackLive do
   end
 
   defp reload(socket) do
-    track = Tracks.get_with_song(socket.assigns.track.id)
+    case Tracks.get_with_song(socket.assigns.track.id) do
+      nil ->
+        socket
+        |> put_flash(:error, "Faixa não encontrada.")
+        |> push_navigate(to: socket.assigns.origin.path)
 
-    assign(socket,
-      track: track,
-      versions: Tracks.same_song_versions_of(track),
-      gain_backup: Operations.latest_gain_backup(track.id)
-    )
+      track ->
+        assign(socket,
+          track: track,
+          neighbors: library_neighbors(socket.assigns.origin, track.id),
+          versions: Tracks.same_song_versions_of(track),
+          gain_backup: Operations.latest_gain_backup(track.id)
+        )
+    end
   end
 
   defp fetch_track(id) do
@@ -512,8 +520,41 @@ defmodule BeatgridWeb.TrackLive do
   defp library_origin(params) do
     path = LibraryNavigation.return_path(params["library"])
     query = if path == ~p"/", do: %{}, else: %{library: path}
-    %{path: path, label: "Biblioteca", set: nil, active: :biblioteca, params: query}
+
+    %{
+      path: path,
+      label: "Biblioteca",
+      set: nil,
+      active: :biblioteca,
+      params: query,
+      library_filters: LibraryNavigation.row_filters(path, params["id"])
+    }
   end
+
+  defp library_neighbors(%{library_filters: filters}, id) when is_map(filters) do
+    case Tracks.library_neighbors(id, filters) do
+      nil ->
+        nil
+
+      %{previous: nil, next: nil} ->
+        nil
+
+      neighbors ->
+        base = LibraryNavigation.path(filters, filters.sort)
+
+        %{
+          previous: neighbor_path(neighbors.previous, base),
+          next: neighbor_path(neighbors.next, base)
+        }
+    end
+  end
+
+  defp library_neighbors(_origin, _id), do: nil
+
+  defp neighbor_path(nil, _base), do: nil
+
+  defp neighbor_path(id, base),
+    do: ~p"/track/#{id}?library=#{LibraryNavigation.focus_path(base, id)}"
 
   defp planner_action(%{set: nil}, id),
     do: %{path: ~p"/set?track_id=#{id}", label: "Usar em um set"}
@@ -560,14 +601,41 @@ defmodule BeatgridWeb.TrackLive do
         phx-hook=".TrackPanelNavigation"
         class="mx-auto w-full max-w-[1280px] px-3 py-4 sm:px-5 lg:px-6 lg:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:overflow-hidden desk:px-4 desk:py-3"
       >
-        <.link
-          id="track-return"
-          navigate={@origin.path}
-          class="inline-flex max-w-full items-center gap-1.5 text-body-sm text-ink-secondary hover:text-ink hover:underline desk:shrink-0 desk:self-start"
-        >
-          <.icon name="hero-arrow-left-mini" class="size-4 shrink-0" />
-          <span class="break-words">{@origin.label}</span>
-        </.link>
+        <div class="flex min-w-0 items-center justify-between gap-3 desk:shrink-0">
+          <.link
+            id="track-return"
+            navigate={@origin.path}
+            class="inline-flex max-w-full items-center gap-1.5 text-body-sm text-ink-secondary hover:text-ink hover:underline"
+          >
+            <.icon name="hero-arrow-left-mini" class="size-4 shrink-0" />
+            <span class="break-words">{@origin.label}</span>
+          </.link>
+          <nav
+            :if={@neighbors}
+            id="track-library-neighbors"
+            aria-label="Faixas na ordem da Biblioteca"
+            class="flex shrink-0 items-center gap-1"
+          >
+            <.link
+              :if={@neighbors.previous}
+              id="track-library-previous"
+              navigate={@neighbors.previous}
+              aria-label="Faixa anterior na Biblioteca"
+              class="booth-feedback inline-flex min-h-9 items-center gap-1 rounded-sm px-2 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink desk:min-h-7"
+            >
+              <.icon name="hero-chevron-left-mini" class="size-4" /> Anterior
+            </.link>
+            <.link
+              :if={@neighbors.next}
+              id="track-library-next"
+              navigate={@neighbors.next}
+              aria-label="Faixa seguinte na Biblioteca"
+              class="booth-feedback inline-flex min-h-9 items-center gap-1 rounded-sm px-2 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink desk:min-h-7"
+            >
+              Seguinte <.icon name="hero-chevron-right-mini" class="size-4" />
+            </.link>
+          </nav>
+        </div>
 
         <.enrich_toast :if={@toast} toast={@toast} />
 
@@ -692,7 +760,7 @@ defmodule BeatgridWeb.TrackLive do
                 <.track_section_link target="track-analysis">Análise</.track_section_link>
                 <.track_section_link target="track-origin">Origem</.track_section_link>
                 <.track_section_link target="track-versions">Versões</.track_section_link>
-                <.track_section_link target="track-next">Próxima faixa</.track_section_link>
+                <.track_section_link target="track-next">Compatíveis</.track_section_link>
                 <.track_section_link target="track-matches">Parecidas (IA)</.track_section_link>
               </div>
             </div>
@@ -1375,6 +1443,11 @@ defmodule BeatgridWeb.TrackLive do
               for (const link of this.el.querySelectorAll("#track-sections-nav a")) {
                 if (link.hash === "#" + current.id) link.setAttribute("aria-current", "location");
                 else link.removeAttribute("aria-current");
+              }
+              // Reopen the same explicit section when comparing adjacent tracks.
+              const sectionHash = exact ? "#" + exact.id : "";
+              for (const link of this.el.querySelectorAll("#track-library-neighbors a")) {
+                if (link.hash !== sectionHash) link.setAttribute("href", link.pathname + link.search + sectionHash);
               }
               const scroll = this.el.querySelector("#track-panel-scroll");
               // Mobile anchors use native document flow; the desktop pane alone

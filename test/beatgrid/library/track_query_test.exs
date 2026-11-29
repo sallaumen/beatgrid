@@ -3,7 +3,7 @@ defmodule Beatgrid.Library.TrackQueryTest do
 
   alias Beatgrid.Library.TrackQuery
 
-  test "the library position uses the same filtered ordering and tie-break as its paginated rows" do
+  test "library positions and adjacent IDs follow the same filtered ordering and ties as library pages" do
     tracks = [
       insert(:track,
         genre_folder: "mpb",
@@ -42,12 +42,20 @@ defmodule Beatgrid.Library.TrackQueryTest do
       ordered = TrackQuery.library(filters)
       assert MapSet.new(Enum.map(ordered, & &1.id)) == MapSet.new(Enum.map(tracks, & &1.id))
 
-      for {track, index} <- Enum.with_index(ordered) do
-        assert TrackQuery.library_position(track.id, filters) == index
+      ids = Enum.map(ordered, & &1.id)
+
+      for {id, index} <- Enum.with_index(ids) do
+        assert TrackQuery.library_position(id, filters) == index
+        previous = if index > 0, do: Enum.at(ids, index - 1)
+
+        assert TrackQuery.library_neighbors(id, filters) ==
+                 %{previous: previous, next: Enum.at(ids, index + 1)}
       end
 
       assert TrackQuery.library_position(missing.id, filters) == nil
       assert TrackQuery.library_position(other.id, filters) == nil
+      assert TrackQuery.library_neighbors(missing.id, filters) == nil
+      assert TrackQuery.library_neighbors(other.id, filters) == nil
     end
   end
 
