@@ -723,6 +723,9 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/set")
     open_panel(view, "search")
+    assert has_element?(view, "#set-search-hint", "Digite parte do título ou do artista")
+    assert has_element?(view, "#track-search-input[aria-describedby=set-search-hint]")
+    refute has_element?(view, "#set-search-clear")
     view |> form("#track-search", %{q: "zz"}) |> render_change()
 
     # the in-set track shows up, but flagged and NOT addable…
@@ -741,10 +744,20 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     view |> form("#track-search", %{q: "no such track"}) |> render_change()
     assert has_element?(view, "#set-search-empty[role=status]", "Nenhuma faixa encontrada.")
+    assert has_element?(view, "#track-search-input[aria-describedby=set-search-empty]")
+    assert has_element?(view, "#set-search-clear[phx-click*='focus']", "Limpar")
     refute has_element?(view, "#search-results")
 
-    view |> form("#track-search", %{q: ""}) |> render_change()
+    view |> element("#set-search-clear") |> render_click()
+    assert has_element?(view, ~s(#track-search-input[value=""]))
+    assert has_element?(view, "#set-search-hint")
     refute has_element?(view, "#set-search-empty")
+    refute has_element?(view, "#set-search-clear")
+
+    view |> form("#track-search", %{q: "   "}) |> render_change()
+    assert has_element?(view, "#set-search-hint")
+    refute has_element?(view, "#set-search-empty")
+    refute has_element?(view, "#search-results")
   end
 
   @tag :tmp_dir

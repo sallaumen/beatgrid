@@ -37,7 +37,7 @@ defmodule BeatgridWeb.MixLiveTest do
       camelot_detected: "9A"
     )
 
-    {:ok, _view, html} = live(conn, ~p"/sets-online/#{mix.id}")
+    {:ok, view, html} = live(conn, ~p"/sets-online/#{mix.id}")
 
     assert html =~ "Live Set"
     assert html =~ "A" and html =~ "One" and html =~ "Two"
@@ -46,7 +46,8 @@ defmodule BeatgridWeb.MixLiveTest do
     assert html =~ "04:30"
     # matched segment badge
     assert html =~ "Abrir faixa"
-    assert html =~ "/track/#{track.id}"
+    path = "/track/#{track.id}?from=recording&mix_id=#{mix.id}"
+    assert has_element?(view, ~s([data-seg] a[href="#{path}"]), "Abrir faixa")
   end
 
   test "unnamed unmatched segment shows 'sem nome' instead of a broken empty YouTube link", %{
@@ -538,7 +539,9 @@ defmodule BeatgridWeb.MixLiveTest do
         {:mix_progress, %{stage: "cut_done", mix_id: mix.id, title: "Teste", track_id: track.id}}
       )
 
-      assert has_element?(view, "a[href='/track/#{track.id}']", "Abrir faixa do recorte")
+      path = "/track/#{track.id}?from=recording&mix_id=#{mix.id}"
+      assert has_element?(view, ~s(a[href="#{path}"]), "Abrir faixa do recorte")
+      assert has_element?(view, ~s([data-seg] a[href="#{path}"]), "Abrir faixa")
       assert has_element?(view, "#mix-coverage", "100%")
     end
 
