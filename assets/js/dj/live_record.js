@@ -88,10 +88,11 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
     const now = ctx.currentTime
     if (direct && mix.vinyl) {
       if (direct.rate === rate) return
-      direct.offset = position(now)
-      direct.when = now
+      const when = Math.max(now, direct.when) // A queued voice still holds its first sample.
+      direct.offset = position(when)
+      direct.when = when
       direct.rate = rate
-      direct.voice.playbackRate.setValueAtTime(rate, now)
+      direct.voice.playbackRate.setValueAtTime(rate, when)
       return
     }
     // Leave two render quanta for Web Audio to accept a new scheduling command.
