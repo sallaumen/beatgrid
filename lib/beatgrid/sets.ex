@@ -481,24 +481,50 @@ defmodule Beatgrid.Sets do
   def move(%RecSet{id: id}, track, direction) when direction in [:up, :down, :top, :bottom],
     do: edit_order(id, track.id, direction)
 
+  @doc """
+  Places a member at its one-based ordinal in the current set. Counts only
+  surviving members when stored positions have gaps. Repeating a move to the
+  same ordinal leaves the sequence untouched.
+  """
+  @spec move_to_position(RecSet.t(), Ecto.UUID.t(), integer()) ::
+          {:ok, pos_integer()} | {:error, Error.t()}
+  def move_to_position(%RecSet{id: id}, track_id, position) do
+    with :ok <- edit_order(id, track_id, {:position, position}), do: {:ok, position}
+  end
+
   defp edit_order(set_id, track_id, action) do
-    if edit_order_quiet(set_id, track_id, action) == :changed, do: broadcast_set_changed(set_id)
-    :ok
+    case edit_order_quiet(set_id, track_id, action) do
+      {:ok, :changed} ->
+        broadcast_set_changed(set_id)
+        :ok
+
+      {:ok, :unchanged} ->
+        :ok
+
+      {:error, %Error{code: code}}
+      when is_atom(action) and code in [:set_not_found, :track_not_in_set] ->
+        :ok
+
+      {:error, _} = error ->
+        error
+    end
   end
 
   defp edit_order_quiet(set_id, track_id, action) do
-    {:ok, result} =
-      Repo.transact(fn ->
-        RecSetQuery.lock(set_id)
-        rows = RecSetQuery.rows(set_id)
+    with_locked_set(set_id, fn _set ->
+      rows = RecSetQuery.rows(set_id)
 
-        case Enum.find_index(rows, &(&1.track_id == track_id)) do
-          nil -> {:ok, :unchanged}
-          index -> {:ok, apply_order_edit(rows, index, action)}
-        end
-      end)
+      case Enum.find_index(rows, &(&1.track_id == track_id)) do
+        nil -> {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+        index -> apply_order_edit(rows, index, action)
+      end
+    end)
+  end
 
-    result
+  defp apply_order_edit(rows, _index, {:position, position})
+       when not is_integer(position) or position < 1 or position > length(rows) do
+    {:error,
+     Error.new(:invalid_position, "Position is outside the set", %{max_position: length(rows)})}
   end
 
   defp apply_order_edit(rows, index, action) do
@@ -515,10 +541,10 @@ defmodule Beatgrid.Sets do
       end
 
     if ordered == rows do
-      :unchanged
+      {:ok, :unchanged}
     else
       persist_order(rows, ordered)
-      :changed
+      {:ok, :changed}
     end
   end
 
@@ -542,6 +568,7 @@ defmodule Beatgrid.Sets do
 
   defp move_index(:top, _index, _last), do: 0
   defp move_index(:bottom, _index, last), do: last
+  defp move_index({:position, position}, _index, _last), do: position - 1
   defp move_index(:up, index, _last), do: max(index - 1, 0)
   defp move_index(:down, index, last), do: min(index + 1, last)
 
