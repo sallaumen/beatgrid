@@ -27,7 +27,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Library
-  alias Beatgrid.Library.TrackQuery
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Playback
   alias Beatgrid.Sets
@@ -542,7 +541,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     filters =
       if q in [nil, ""], do: %{limit: @library_page}, else: %{search: q, limit: @library_page}
 
-    TrackQuery.library(filters)
+    Tracks.library(filters)
   end
 
   # Ids vêm do cliente: um id malformado não pode derrubar a LiveView (o

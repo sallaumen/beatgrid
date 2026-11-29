@@ -4,7 +4,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.Library.{GenreFolders, TrackQuery, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Tracks}
   alias Beatgrid.Mixing
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
@@ -578,7 +578,7 @@ defmodule BeatgridWeb.RecSetLive do
     # O limite vai NA QUERY — materializar a biblioteca inteira pra pegar 12
     # era o custo de cada tecla (o console corrigiu isso primeiro; mesma regra).
     term = String.trim(q)
-    results = if term == "", do: [], else: TrackQuery.library(%{search: term, limit: 12})
+    results = if term == "", do: [], else: Tracks.library(%{search: term, limit: 12})
 
     {:noreply, assign(socket, search_query: q, search_results: results)}
   end

@@ -82,6 +82,56 @@ defmodule Beatgrid.Library.TracksTest do
     end
   end
 
+  describe "library reads" do
+    test "browses a sorted page but counts and selects the entire matching result" do
+      first = insert(:track, status: :present, genre_folder: "mpb", rating: 9)
+      second = insert(:track, status: :present, genre_folder: "mpb", rating: 6)
+      other = insert(:track, status: :present, genre_folder: "forro_roots", rating: 8)
+      insert(:track, status: :missing, genre_folder: "mpb", rating: 10)
+
+      assert MapSet.new(Enum.map(Tracks.library(), & &1.id)) ==
+               MapSet.new([first.id, second.id, other.id])
+
+      assert Tracks.count_library() == 3
+      assert MapSet.new(Tracks.library_ids()) == MapSet.new([first.id, second.id, other.id])
+
+      filters = %{genre_folder: "mpb", sort: {:rating, :desc}, limit: 1, offset: 1}
+
+      assert [track] = Tracks.library(filters)
+      assert track.id == second.id
+      assert Ecto.assoc_loaded?(track.soundcharts_song)
+      assert Tracks.count_library(filters) == 2
+      assert MapSet.new(Tracks.library_ids(filters)) == MapSet.new([first.id, second.id])
+    end
+
+    test "lists present YouTube imports with optional filters and sorting" do
+      filed =
+        insert(:track,
+          status: :present,
+          source_playlist: "youtube",
+          genre_folder: "mpb",
+          youtube_views: 999
+        )
+
+      unfiled =
+        insert(:track,
+          status: :present,
+          source_playlist: "youtube",
+          genre_folder: nil,
+          youtube_views: 10
+        )
+
+      insert(:track, status: :present, source_playlist: "import")
+      insert(:track, status: :missing, source_playlist: "youtube")
+
+      assert MapSet.new(Enum.map(Tracks.youtube_imports(), & &1.id)) ==
+               MapSet.new([filed.id, unfiled.id])
+
+      assert Enum.map(Tracks.youtube_imports(%{sort: :views}), & &1.id) == [filed.id, unfiled.id]
+      assert Enum.map(Tracks.youtube_imports(%{unfiled: true}), & &1.id) == [unfiled.id]
+    end
+  end
+
   describe "versions_of/1" do
     test "finds same-song versions across artists by title base" do
       reference =

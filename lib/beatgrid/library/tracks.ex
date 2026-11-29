@@ -20,6 +20,22 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate get_by_path(rel_path), to: TrackQuery
   defdelegate all_tags(), to: TrackQuery
 
+  @doc "Present library tracks with their song preloaded, filtered, sorted and optionally paginated."
+  @spec library(map()) :: [Track.t()]
+  defdelegate library(filters \\ %{}), to: TrackQuery
+
+  @doc "Count of present tracks matching library filters, regardless of pagination."
+  @spec count_library(map()) :: non_neg_integer()
+  defdelegate count_library(filters \\ %{}), to: TrackQuery
+
+  @doc "All matching library track IDs, regardless of pagination; optionally restricted to selected IDs."
+  @spec library_ids(map()) :: [Ecto.UUID.t()]
+  defdelegate library_ids(filters \\ %{}), to: TrackQuery
+
+  @doc "Present YouTube imports with songs preloaded and optional filters and sorting."
+  @spec youtube_imports(map()) :: [Track.t()]
+  defdelegate youtube_imports(filters \\ %{}), to: TrackQuery
+
   @spec list_by(keyword()) :: [Track.t()]
   def list_by(opts \\ []), do: TrackQuery.list_by(opts)
 
