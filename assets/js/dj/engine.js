@@ -3124,18 +3124,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (!latchPreview && (deck.audible() || deck.playPending)) {
         pauseTransport(deck)
       } else if (deck.trackId) {
-        // Manual restart takes ownership: cancel stale transition cleanups and
-        // resume with a SANE chain — a stop mid-echo/filter may have frozen
-        // dry at zero or the filter swept; resuming must always sound clean.
+        // Release transition automation and resume at the DJ's live mixer settings.
         interruptTransition({keepPassage: true})
         settleTransitionParams(deck)
         const now = ctx.currentTime
-        if (deck.gain.gain.value < 0.05) deck.gain.gain.setValueAtTime(1, now)
+        scheduleDeckEqAndLevel(deck, deck.controls, true, now)
         deck.dry.gain.linearRampToValueAtTime(1, now + 0.2)
         deck.bass.gain.linearRampToValueAtTime(0, now + 0.15)
-        deck.clearEcho(0.2)
-        deck.hpf.frequency.linearRampToValueAtTime(10, now + 0.15)
-        deck.lpf.frequency.linearRampToValueAtTime(20_000, now + 0.15)
+        if (deck.controls.echo) setManualEcho(deck, deck.controls.echo, now)
+        else deck.clearEcho(0.2)
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
           resumePlatter(deck, deck.resumeFromRecording)
         }
