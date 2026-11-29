@@ -65,6 +65,9 @@ defmodule BeatgridWeb.DashboardLiveTest do
     {:ok, view, _html} = live(conn, ~p"/painel?genero=roots")
     path = ~p"/?genre_folder=roots"
 
+    assert has_element?(view, "#dashboard-genres th[scope=col]", "Faixas no acervo")
+    assert has_element?(view, "#dashboard-genres th[scope=col]", "Lacunas")
+
     assert has_element?(
              view,
              "#dashboard-genres a[href='#{path}'][aria-label='Abrir Biblioteca: Roots, 2 faixas']"
@@ -154,7 +157,10 @@ defmodule BeatgridWeb.DashboardLiveTest do
     path = ~p"/painel?genero=roots" <> "#dashboard-gaps"
 
     view
-    |> element("#dashboard-genres a[href='#{path}']", "Lacunas")
+    |> element(
+      "#dashboard-genres a[href='#{path}'][aria-label='Lacunas de Roots: 2 sugestões salvas']",
+      "2"
+    )
     |> render_click()
 
     assert_patch(view, ~p"/painel?genero=roots")
@@ -178,6 +184,25 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert has_element?(view, "button[phx-value-folder=roots][aria-pressed=true]")
     {:ok, reopened, _} = live(conn, ~p"/painel?genero=roots")
     assert has_element?(reopened, "#gaps-pending", "Forró Pesado")
+  end
+
+  test "tempo overview surfaces the busiest range and keeps exact counts on demand", %{conn: conn} do
+    for bpm <- [91.0, 106.0, 108.0], do: insert(:track, bpm_detected: bpm)
+
+    {:ok, view, _html} = live(conn, ~p"/painel")
+
+    assert has_element?(view, "#dashboard-tempo figcaption", "105–110 BPM")
+    assert has_element?(view, "#dashboard-tempo figcaption", "2 faixas")
+    assert has_element?(view, "#dashboard-tempo details summary", "Ver contagens")
+    assert has_element?(view, "#dashboard-tempo details li", "90–<95")
+    assert has_element?(view, "#dashboard-tempo details li", "105–<110")
+  end
+
+  test "empty tempo overview has no chart or count disclosure", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/painel")
+    assert has_element?(view, "#dashboard-tempo", "Sem dados ainda")
+    refute has_element?(view, "#dashboard-tempo figure")
+    refute has_element?(view, "#dashboard-tempo details")
   end
 
   test "offline tempo appears on mount and refreshes while repertoire is open", %{conn: conn} do
