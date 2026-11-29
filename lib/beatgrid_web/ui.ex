@@ -727,6 +727,7 @@ defmodule BeatgridWeb.UI do
   attr :selected, :boolean, default: false, doc: "checkbox state (queued to apply)"
   attr :selectable, :boolean, default: true, doc: "false hides the checkbox (e.g. Auditoria)"
   attr :editing, :boolean, default: false
+  attr :return_focus, :boolean, default: false
   attr :artist, :string, default: nil
   attr :title, :string, default: nil
   attr :from, :string, default: nil, doc: "rename: old filename (struck)"
@@ -751,10 +752,12 @@ defmodule BeatgridWeb.UI do
     ~H"""
     <article
       id={@id}
+      aria-labelledby={"review-title-#{@id}"}
       class={[
-        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-3 rounded-xl p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]",
-        suggestion_card_class(@selected, @status),
-        @playing? && "ring-1 ring-primary/50"
+        "booth-feedback grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-2 py-3 @2xl:grid-cols-[auto_minmax(0,3fr)_minmax(0,4fr)_auto] @2xl:px-3",
+        @selected && "bg-green/5",
+        @status == :rejected && "bg-coral/5",
+        @playing? && "ring-1 ring-inset ring-primary/50"
       ]}
     >
       <.cover_play
@@ -769,40 +772,42 @@ defmodule BeatgridWeb.UI do
       />
       <.cover :if={!(@audio_src && @track_id)} src={@cover_src} artist={@artist} size={42} />
       <div class="min-w-0">
-        <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5">
-          <div class="min-w-0">
-            <.link
-              :if={@track_id}
-              navigate={@track_path || "/track/#{@track_id}"}
-              class="block break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
-            >
-              {@title}
-            </.link>
-            <p :if={!@track_id} class="break-words text-body-lg font-semibold text-ink">{@title}</p>
-            <p :if={@artist} class="mt-0.5 break-words text-body-sm text-ink-secondary">{@artist}</p>
-          </div>
-          <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-            <.confidence_chip level={@confidence_level} />
-            <span
-              :if={@audit}
-              class="bg-token-chip inline-flex min-w-0 items-center gap-1 break-words rounded-xs px-[7px] py-[2px] text-[9.5px] font-bold uppercase tracking-wide [overflow-wrap:anywhere]"
-              style="--c:var(--color-amber)"
-            >
-              <span class="hero-exclamation-triangle size-3 shrink-0" aria-hidden="true" /> {@audit}
-            </span>
-          </div>
+        <h2
+          id={"review-title-#{@id}"}
+          class="text-body-lg font-semibold text-ink [overflow-wrap:anywhere]"
+        >
+          <.link
+            :if={@track_id}
+            navigate={@track_path || "/track/#{@track_id}"}
+            class="hover:text-primary hover:underline"
+          >
+            {@title}
+          </.link>
+          <%= if !@track_id do %>
+            {@title}
+          <% end %>
+        </h2>
+        <div class="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <p :if={@artist} class="text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+            {@artist}
+          </p>
+          <.confidence_chip level={@confidence_level} />
+          <span
+            :if={@audit}
+            class="bg-token-chip inline-flex min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide [overflow-wrap:anywhere]"
+            style="--c:var(--color-amber)"
+          >
+            <span class="hero-exclamation-triangle size-3 shrink-0" aria-hidden="true" /> {@audit}
+          </span>
         </div>
       </div>
 
-      <div class="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-2">
+      <div class="col-span-full min-w-0 @2xl:col-span-1">
         <dl
           :if={!@editing}
           class={[
-            "grid gap-x-4 gap-y-2 border-t border-white/8 pt-2",
-            if(@type == :classification,
-              do: "grid-cols-2 sm:grid-cols-[minmax(0,max-content)_minmax(0,max-content)] sm:gap-x-6",
-              else: "sm:grid-cols-2"
-            )
+            "grid gap-x-3 gap-y-2",
+            if(@type == :classification, do: "grid-cols-2", else: "@md:grid-cols-2")
           ]}
         >
           <div class="min-w-0">
@@ -876,20 +881,16 @@ defmodule BeatgridWeb.UI do
             </button>
           </div>
         </form>
-
-        <p
-          :if={@rationale}
-          class="mt-2 break-words text-body leading-relaxed text-ink-secondary [overflow-wrap:anywhere]"
-        >
-          <span class="font-semibold text-primary">IA:</span> {@rationale}
-        </p>
-
-        <div :if={@extra != []} class="mt-2 flex flex-wrap gap-1.5">
-          {render_slot(@extra)}
-        </div>
       </div>
 
-      <div class="col-span-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-white/6 pt-2 sm:col-span-1 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:flex-col sm:items-stretch sm:border-t-0 sm:pt-0">
+      <p
+        :if={@rationale}
+        class="col-span-full text-body leading-relaxed text-ink-secondary [overflow-wrap:anywhere] @2xl:col-start-2 @2xl:col-end-5"
+      >
+        <span class="font-semibold text-ink-muted">IA:</span> {@rationale}
+      </p>
+
+      <div class="col-span-full flex flex-wrap items-center gap-1.5 @2xl:col-span-1 @2xl:col-start-4 @2xl:row-start-1 @2xl:justify-end">
         <button
           :if={@selectable and @status != :rejected}
           type="button"
@@ -918,11 +919,13 @@ defmodule BeatgridWeb.UI do
         </span>
         <button
           :if={!@editing}
+          id={"review-edit-#{@id}"}
+          phx-mounted={if @return_focus, do: JS.focus()}
           phx-click="edit_start"
           phx-value-id={@id}
           phx-value-type={@type}
           aria-label={"Editar sugestão: #{@title}"}
-          class="booth-feedback booth-press rounded-md bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
+          class="booth-feedback booth-press rounded-md px-3 py-2 text-body text-ink-secondary hover:bg-input hover:text-ink"
         >
           Editar
         </button>
@@ -939,6 +942,13 @@ defmodule BeatgridWeb.UI do
           {if @status == :rejected, do: "Reabrir", else: "Rejeitar"}
         </button>
       </div>
+
+      <div
+        :if={@extra != []}
+        class="col-span-full flex flex-wrap items-center gap-1.5 @2xl:col-start-2 @2xl:col-end-5"
+      >
+        {render_slot(@extra)}
+      </div>
     </article>
     """
   end
@@ -954,12 +964,6 @@ defmodule BeatgridWeb.UI do
     """
   end
 
-  defp suggestion_card_class(_selected, :rejected),
-    do: "border border-coral/35 bg-coral/5"
-
-  defp suggestion_card_class(true, _status), do: "border border-green/40 bg-green/5"
-  defp suggestion_card_class(false, _status), do: "border border-white/8 bg-surface"
-
   defp select_btn_class(true), do: "bg-green text-[#0b0c10]"
 
   defp select_btn_class(false),
@@ -971,5 +975,5 @@ defmodule BeatgridWeb.UI do
   defp reject_btn_class(:rejected),
     do: "border border-white/10 bg-input text-ink-secondary hover:text-ink"
 
-  defp reject_btn_class(_), do: "bg-coral/10 text-coral hover:bg-coral/20"
+  defp reject_btn_class(_), do: "text-ink-muted hover:bg-coral/10 hover:text-coral"
 end

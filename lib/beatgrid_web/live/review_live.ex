@@ -53,7 +53,12 @@ defmodule BeatgridWeb.ReviewLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    {:noreply, assign(socket, tab: review_tab(params["aba"], socket.assigns), editing: nil)}
+    {:noreply,
+     assign(socket,
+       tab: review_tab(params["aba"], socket.assigns),
+       editing: nil,
+       return_focus: nil
+     )}
   end
 
   # --- selection (ephemeral; no DB writes, so the list never reorders) ---
@@ -92,13 +97,13 @@ defmodule BeatgridWeb.ReviewLive do
   end
 
   def handle_event("edit_start", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, editing: id)}
+    do: {:noreply, assign(socket, editing: id, return_focus: nil)}
 
-  def handle_event("edit_cancel", _params, socket), do: {:noreply, assign(socket, editing: nil)}
+  def handle_event("edit_cancel", _params, socket), do: {:noreply, close_editor(socket)}
 
   def handle_event("edit_save", %{"sid" => id, "type" => type, "value" => value}, socket) do
     Review.edit(find(socket, id, type), value)
-    {:noreply, socket |> assign(editing: nil) |> update(:selected, &MapSet.put(&1, id)) |> load()}
+    {:noreply, socket |> close_editor() |> update(:selected, &MapSet.put(&1, id)) |> load()}
   end
 
   # --- audit-tab actions ---
@@ -208,6 +213,9 @@ defmodule BeatgridWeb.ReviewLive do
   end
 
   # --- helpers ---
+
+  defp close_editor(socket),
+    do: assign(socket, editing: nil, return_focus: socket.assigns.editing)
 
   defp find(socket, id, "classification"),
     do: Enum.find(socket.assigns.classifications, &(&1.id == id))
@@ -480,13 +488,13 @@ defmodule BeatgridWeb.ReviewLive do
             role="region"
             aria-label="Sugestões para revisar"
             tabindex="0"
-            class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+            class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto"
           >
-            <div :if={@items != []} class="space-y-2.5">
+            <div :if={@items != []} class="@container divide-y divide-white/8">
               <%= for s <- @items do %>
                 <h2
                   :if={@tab != :auditoria and s == @first_rejected}
-                  class="border-t border-white/8 pt-3 text-body-lg font-semibold text-ink-secondary"
+                  class="px-2 py-3 text-body-lg font-semibold text-ink-secondary @2xl:px-3"
                 >
                   Sugestões rejeitadas
                 </h2>
@@ -497,6 +505,7 @@ defmodule BeatgridWeb.ReviewLive do
                   status={s.status}
                   selected={MapSet.member?(@selected, s.id)}
                   editing={@editing == s.id}
+                  return_focus={@return_focus == s.id}
                   artist={artist_of(s.track)}
                   title={card_title(s.track)}
                   from_folder={s.track && s.track.genre_folder}
@@ -517,6 +526,7 @@ defmodule BeatgridWeb.ReviewLive do
                   status={s.status}
                   selected={MapSet.member?(@selected, s.id)}
                   editing={@editing == s.id}
+                  return_focus={@return_focus == s.id}
                   artist={artist_of(s.track)}
                   title={card_title(s.track)}
                   from={s.from_filename}
@@ -549,6 +559,7 @@ defmodule BeatgridWeb.ReviewLive do
                   status={s.status}
                   selectable={false}
                   editing={@editing == s.id}
+                  return_focus={@return_focus == s.id}
                   artist={artist_of(s.track)}
                   title={card_title(s.track)}
                   from={s.from_filename}
