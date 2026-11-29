@@ -184,7 +184,13 @@ defmodule Beatgrid.Library.TrackQuery do
         next: over(lead(t.id), :library_order)
       })
 
-    Repo.one(from t in subquery(ordered), where: t.id == ^id, select: map(t, [:previous, :next]))
+    # Window functions expose raw UUIDs through the subquery. Load both as
+    # printed UUIDs just like the schema's primary key.
+    Repo.one(
+      from t in subquery(ordered),
+        where: t.id == ^id,
+        select: %{previous: type(t.previous, Ecto.UUID), next: type(t.next, Ecto.UUID)}
+    )
   end
 
   defp library_window(filters) do
