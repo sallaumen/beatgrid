@@ -186,6 +186,23 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert has_element?(reopened, "#gaps-pending", "Forró Pesado")
   end
 
+  test "compact distribution picker switches charts without changing the recommendations folder",
+       %{
+         conn: conn
+       } do
+    insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+    {:ok, view, _html} = live(conn, ~p"/painel?genero=mpb")
+
+    picker = "#dashboard-chart-picker"
+    assert has_element?(view, "#{picker} option[value=genres][selected]")
+
+    for chart <- ["tempo", "decades", "artists", "genres"] do
+      view |> form(picker, %{chart: chart}) |> render_change()
+      assert has_element?(view, "#{picker} option[value=#{chart}][selected]")
+      assert has_element?(view, "#gaps-selected-mpb")
+    end
+  end
+
   test "tempo overview surfaces the busiest range and keeps exact counts on demand", %{conn: conn} do
     for bpm <- [91.0, 106.0, 108.0], do: insert(:track, bpm_detected: bpm)
 
