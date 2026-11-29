@@ -2997,7 +2997,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           // Executa uma carga vinda do servidor; false = deck ainda audível.
           applyLoad({deck, track, autoplay, at_ms}) {
-            if (!this.engine.loadDeck(deck, track, {autoplay, atMs: at_ms || 0})) return false
+            const loaded = this.engine.loadDeck(deck, track, {autoplay, atMs: at_ms || 0})
+            if (loaded === "unchanged") return true
+            if (!loaded) return false
             if (this.pendingLoad?.deck === deck) this.pendingLoad = null
             if (!autoplay) {
               if (this.engine.snapshot().activeDeck === deck && !this.engine.sessionDeck() && track.id !== this.lastPlayedId) this.lastPlayedId = null

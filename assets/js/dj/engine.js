@@ -2874,6 +2874,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     loadDeck(deckId, track, {autoplay = false, atMs = 0} = {}) {
       if (autoplay && !roomAvailable) return false
       const deck = decks[deckId]
+      if (earlyReceiver) passage.arrive()
+      const saved = passage.current()
+      if (!autoplay && atMs === 0 && saved?.pair.to === deckId && saved.pair.toLoad === deck.loadToken &&
+          ["armed", "confirmed", "starting"].includes(saved.phase) && deck.trackId === track.id && !deck.el.error && !deck.el.ended) {
+        return "unchanged"
+      }
       if (deck === earlyReceiver) passage.mixChanged()
       if (state.pendingEntry === deckId) state.cancelEntry?.()
       // Only a silent breather frees a deck that still owns a live set boundary.

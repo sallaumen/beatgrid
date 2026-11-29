@@ -4438,6 +4438,34 @@ for (const cancel of [false, true]) {
   })
 }
 
+for (const confirmed of [false, true]) {
+  test(`LOAD on the reserved record preserves its cue and ${confirmed ? "scheduled" : "armed"} transition`, async t => {
+    const rig = booth(t), {engine, tick, advances} = rig
+    reserveDecoded(rig)
+    const saved = engine.passage(), receiver = engine.decks.b
+    const start = engine.ctx.currentTime
+    if (confirmed) {
+      assert.ok(engine.confirmPassage().ok)
+      engine.ctx.currentTime = start + .16
+      tick(160)
+      await Promise.resolve()
+    }
+    assert.equal(engine.loadDeck("b", {id: "two", src: "two"}), "unchanged")
+    assert.equal(receiver.loadToken, saved.pair.toLoad)
+    assert.equal(receiver.platterTime(), 7)
+    assert.equal(engine.passage(), saved)
+    if (!confirmed) {
+      assert.ok(engine.confirmPassage().ok)
+      engine.ctx.currentTime = start + .16
+      tick(160)
+      await Promise.resolve()
+    }
+    engine.ctx.currentTime = start + .21
+    tick(50)
+    assert.deepEqual(advances.map(e => e.toTrackId), ["two"])
+  })
+}
+
 for (const action of ["disarm", "pause", "pitch", "load", "output", "reject"]) {
   test(`an accepted or pending decoded cue remains revocable before the beat: ${action}`, async t => {
     const rig = booth(t), {engine, a, b, advances, tick} = rig
