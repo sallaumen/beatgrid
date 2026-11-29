@@ -6,6 +6,7 @@ defmodule BeatgridWeb.DashboardLive do
   import BeatgridWeb.RecommendationComponents, only: [rec_row: 1]
 
   alias Beatgrid.Dashboard
+  alias BeatgridWeb.LibraryNavigation
 
   @impl true
   def mount(_params, _session, socket) do
@@ -119,6 +120,11 @@ defmodule BeatgridWeb.DashboardLive do
   defp saved_label(1), do: "1 sugestão salva"
   defp saved_label(count), do: "#{count} sugestões salvas"
 
+  defp library_path(filters), do: LibraryNavigation.path(filters, {:artist, :asc})
+
+  defp library_drilldown_label(scope, 1), do: "Abrir Biblioteca: #{scope}, 1 faixa"
+  defp library_drilldown_label(scope, count), do: "Abrir Biblioteca: #{scope}, #{count} faixas"
+
   @impl true
   def render(assigns) do
     {imported, pending} = Enum.split_with(assigns.recs, &(&1.status == :imported))
@@ -181,11 +187,19 @@ defmodule BeatgridWeb.DashboardLive do
               label="Conf. alta"
               value={conf(@overview.by_confidence, :high)}
               tone="text-green"
+              navigate={library_path(%{confidence: "high"})}
+              link_label={
+                library_drilldown_label("confiança alta", conf(@overview.by_confidence, :high))
+              }
             />
             <.overview_stat
               label="Conf. baixa"
               value={conf(@overview.by_confidence, :low)}
               tone="text-coral"
+              navigate={library_path(%{confidence: "low"})}
+              link_label={
+                library_drilldown_label("confiança baixa", conf(@overview.by_confidence, :low))
+              }
             />
           </dl>
         </section>
@@ -209,13 +223,21 @@ defmodule BeatgridWeb.DashboardLive do
                     class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1"
                   >
                     <% folder = @folders_by_key[key] %>
-                    <.bar_row
-                      label={if folder, do: folder.display_name, else: key}
-                      value={n}
-                      max={max_count(@genres)}
-                      color={folder_color(folder || %{key: key})}
-                      wide_label
-                    />
+                    <% label = if folder, do: folder.display_name, else: key %>
+                    <.link
+                      navigate={library_path(%{genre_folder: key})}
+                      aria-label={library_drilldown_label(label, n)}
+                      class="booth-feedback booth-press group grid min-h-8 min-w-0 content-center rounded-sm hover:bg-input/50"
+                    >
+                      <.bar_row
+                        label={label}
+                        value={n}
+                        max={max_count(@genres)}
+                        color={folder_color(folder || %{key: key})}
+                        wide_label
+                        linked
+                      />
+                    </.link>
                     <.link
                       :if={folder}
                       patch={folder_path(key)}
@@ -449,6 +471,8 @@ defmodule BeatgridWeb.DashboardLive do
   attr :value, :integer, required: true
   attr :tone, :string, default: "text-ink"
   attr :prominent, :boolean, default: false
+  attr :navigate, :string, default: nil
+  attr :link_label, :string, default: nil
 
   defp overview_stat(assigns) do
     ~H"""
@@ -459,7 +483,15 @@ defmodule BeatgridWeb.DashboardLive do
         @tone,
         if(@prominent, do: "text-[25px]", else: "text-[18px]")
       ]}>
-        {@value}
+        <.link
+          :if={@navigate}
+          navigate={@navigate}
+          aria-label={@link_label}
+          class="booth-feedback booth-press inline-flex min-h-8 w-fit items-center gap-1 rounded-sm hover:underline desk:min-h-6"
+        >
+          {@value}<.icon name="hero-arrow-right-mini" class="size-3.5 shrink-0 text-ink-muted" />
+        </.link>
+        <span :if={is_nil(@navigate)}>{@value}</span>
       </dd>
     </div>
     """
@@ -494,6 +526,7 @@ defmodule BeatgridWeb.DashboardLive do
 
   attr :mono, :boolean, default: false
   attr :wide_label, :boolean, default: false
+  attr :linked, :boolean, default: false
 
   defp bar_row(assigns) do
     ~H"""
@@ -509,7 +542,8 @@ defmodule BeatgridWeb.DashboardLive do
         title={@label}
         class={[
           "min-w-0 break-words text-body text-ink-secondary",
-          @mono && "font-mono"
+          @mono && "font-mono",
+          @linked && "underline decoration-white/30 underline-offset-2 group-hover:text-ink"
         ]}
       >
         {@label}

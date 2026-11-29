@@ -52,6 +52,73 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert html =~ "1970s"
   end
 
+  test "genre distribution opens the exact present library folder and retains the gaps link", %{
+    conn: conn
+  } do
+    insert(:genre_folder, key: "roots", display_name: "Roots", dir_name: "Roots")
+    insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+    first = insert(:track, status: :present, genre_folder: "roots")
+    second = insert(:track, status: :present, genre_folder: "roots")
+    other = insert(:track, status: :present, genre_folder: "mpb")
+    missing = insert(:track, status: :missing, genre_folder: "roots")
+
+    {:ok, view, _html} = live(conn, ~p"/painel?genero=roots")
+    path = ~p"/?genre_folder=roots"
+
+    assert has_element?(
+             view,
+             "#dashboard-genres a[href='#{path}'][aria-label='Abrir Biblioteca: Roots, 2 faixas']"
+           )
+
+    assert has_element?(view, "#dashboard-genres a[href='/painel?genero=roots#dashboard-gaps']")
+
+    assert {:ok, library, _html} =
+             view
+             |> element("#dashboard-genres a[href='#{path}']")
+             |> render_click()
+             |> follow_redirect(conn, path)
+
+    assert has_element?(library, "main header [role=status]", "2 faixas")
+    assert has_element?(library, "#library-active-filters", "Pasta: Roots")
+    assert has_element?(library, "#library-track-#{first.id}")
+    assert has_element?(library, "#library-track-#{second.id}")
+    refute has_element?(library, "#library-track-#{other.id}")
+    refute has_element?(library, "#library-track-#{missing.id}")
+  end
+
+  test "confidence KPIs open exactly the displayed present-track confidence scopes", %{conn: conn} do
+    high = insert(:track, status: :present, sc_match_confidence: :high)
+    low = insert(:track, status: :present, sc_match_confidence: :low)
+    medium = insert(:track, status: :present, sc_match_confidence: :medium)
+    missing = insert(:track, status: :missing, sc_match_confidence: :high)
+
+    for {level, label, expected, excluded} <- [
+          {"high", "alta", high, low},
+          {"low", "baixa", low, high}
+        ] do
+      {:ok, view, _html} = live(conn, ~p"/painel")
+      path = ~p"/?confidence=#{level}"
+
+      assert has_element?(
+               view,
+               "#dashboard-kpis a[href='#{path}'][aria-label='Abrir Biblioteca: confiança #{label}, 1 faixa']"
+             )
+
+      assert {:ok, library, _html} =
+               view
+               |> element("#dashboard-kpis a[href='#{path}']")
+               |> render_click()
+               |> follow_redirect(conn, path)
+
+      assert has_element?(library, "main header [role=status]", "1 faixa")
+      assert has_element?(library, "#library-active-filters", "Confiança #{label}")
+      assert has_element?(library, "#library-track-#{expected.id}")
+      refute has_element?(library, "#library-track-#{excluded.id}")
+      refute has_element?(library, "#library-track-#{medium.id}")
+      refute has_element?(library, "#library-track-#{missing.id}")
+    end
+  end
+
   test "opens a genre's saved gaps directly from its distribution and keeps that scope in the URL",
        %{conn: conn} do
     insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB", sort_order: 1)
@@ -278,6 +345,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert has_element?(view, "#dashboard-genres [title=unknown_folder]")
     assert has_element?(view, "#dashboard-genres [style$='background:#9498a6']")
     refute has_element?(view, "#dashboard-genres a[href*='genero=unknown_folder']")
+    assert has_element?(view, "#dashboard-genres a[href='/?genre_folder=unknown_folder']")
   end
 
   test "a recommend-progress :done event reloads the persisted gaps live", %{conn: conn} do
