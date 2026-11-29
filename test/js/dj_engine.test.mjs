@@ -2788,6 +2788,24 @@ for (const action of ["crossfader", "touch outgoing", "touch incoming", "nudge o
   })
 }
 
+for (const id of ["a", "b"]) {
+  test(`PLAY on armed deck ${id} keeps the live fader, filter and echo`, t => {
+    const rig = booth(t), {engine} = rig
+    preparePassage(rig)
+    const saved = engine.passage(), deck = engine.decks[id]
+    engine.setDeckLevel(id, 0)
+    engine.setFilter(id, -.5)
+    engine.setEchoSend(id, .6)
+    const cutoff = deck.lpf.frequency.value
+    if (deck.audible()) engine.playPause(id)
+    engine.playPause(id)
+    assert.equal(engine.passage(), saved)
+    assert.equal(deck.gain.gain.value, 0)
+    assert.equal(deck.lpf.frequency.value, cutoff)
+    assert.equal(engine.deckMix(id).echo, .6)
+  })
+}
+
 test("one MIDI step of fader or pitch chatter keeps the confirmation until movement accumulates", async t => {
   const rig = booth(t)
   const {engine, a, advances} = rig
