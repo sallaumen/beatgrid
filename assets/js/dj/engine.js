@@ -159,6 +159,7 @@ class Deck {
 
     this.echoSend.gain.value = 0
     this.echoTailUntil = 0
+    this.echoAttack = null
     this.feedback.gain.value = RAMP.echoFeedback
 
     sourceFor(el).disconnect()
@@ -174,22 +175,33 @@ class Deck {
     this.channel.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
   }
 
+  // A target with a 20 ms time constant needs about 100 ms to settle.
+  pendingEchoAttack() {
+    const attack = this.echoAttack
+    return attack && this.ctx.currentTime < attack.start + 0.1 ? attack : null
+  }
+
   balanceEcho(send, fresh) {
     const now = this.ctx.currentTime, gain = this.channel.gain
     const feedback = Math.min(this.feedback.gain.value, 0.99)
     const delay = this.delay.delayTime.value
     const sum = 1 + send / (1 - feedback)
     const current = gain.value
+    const attack = this.pendingEchoAttack()
+    const reserved = attack ? Math.min(current, attack.gain) : current
     this.settleParam(gain)
-    if (1 / sum <= current) {
+    if (1 / sum <= reserved) {
       const start = fresh ? now + Math.max(0, delay - 0.1) : now
+      this.echoAttack = send > 0 ? {start, gain: 1 / sum} : null
       gain.setTargetAtTime(1 / sum, start, 0.02)
       return
     }
+    // A short throw can close at unity before its first repeat reaches the channel.
+    if (reserved < current) gain.setTargetAtTime(reserved, Math.max(now, attack.start), 0.02)
     // Old repeats survive a lower send. Give back their headroom one tap at a time.
     let when = now + delay + 0.1 // allow the 20 ms send ramp to settle
-    gain.setValueAtTime(current, when)
-    for (let tail = (1 / current - sum) * feedback; tail > 0.001; tail *= feedback) {
+    gain.setValueAtTime(reserved, when)
+    for (let tail = (1 / reserved - sum) * feedback; tail > 0.001; tail *= feedback) {
       when += delay
       gain.linearRampToValueAtTime(1 / (sum + tail), when)
     }
@@ -198,7 +210,7 @@ class Deck {
 
   clearEcho(seconds = 0) {
     this.settleGain(this.channel)
-    if (this.channel.gain.value < 0.999) return this.releaseEcho()
+    if (this.channel.gain.value < 0.999 || this.pendingEchoAttack()) return this.releaseEcho()
     const now = this.ctx.currentTime
     this.channel.gain.setValueAtTime(1, now)
     this.settleGain(this.echoSend)
@@ -215,6 +227,7 @@ class Deck {
   }
 
   releaseEcho() {
+    this.echoAttack = null
     const old = this.delay, now = this.ctx.currentTime
     this.settleGain(this.echoSend)
     this.echoSend.gain.setValueAtTime(0, now)
@@ -566,6 +579,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
 
+  const scratchMix = ctx.createGain()
+
   // "Estourado": compressor before the master. IMPORTANT: WebAudio's
   // DynamicsCompressor applies automatic makeup gain, so a low fixed threshold
   // would boost/squash the whole night even "at zero". Transparência em 0 vem
@@ -582,8 +597,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   decks.a.gain.connect(xfade.a)
   decks.b.gain.connect(xfade.b)
-  xfade.a.connect(punch)
-  xfade.b.connect(punch)
+  xfade.a.connect(scratchMix)
+  xfade.b.connect(scratchMix)
+  scratchMix.connect(punch)
   punch.connect(punchComp)
   punchComp.connect(punchOutput)
   punchOutput.connect(master)
@@ -2011,6 +2027,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     for (const side of ["a", "b"]) {
       takeOver(xfade[side].gain, g2[side], RAMP.manualFaderTau)
     }
+    balanceJogMix(g2)
     emit("xfadePos", {pos: xfade.pos, automated: false})
   }
 
@@ -2030,6 +2047,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const level = Math.min(Math.max(value, 0), 1)
     if (deck.controls.level !== level) passage.mixChanged()
     deck.controls.level = level
+    balanceJogMix()
     takeOver(deck.gain.gain, level, RAMP.manualFaderTau)
   }
 
@@ -2053,6 +2071,23 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     b: {node: null, loaded: null, active: false, pos: 0, token: 0, rate: 3},
   }
   const autoScratch = {a: null, b: null}
+  let scratchMixTarget = 1
+
+  // Reserve room only for voices sharing the manual fader. PFL stays pre-fader.
+  function balanceJogMix(gains) {
+    let sum = 0
+    if (scratch.a.hand || scratch.b.hand) {
+      for (const id of ["a", "b"]) {
+        const peak = scratch[id].hand ? scratch[id].manualPeak : Number(scratch[id].active || decks[id].audible())
+        sum += (gains?.[id] ?? xfade[id].gain.value) * decks[id].controls.level * peak
+      }
+    }
+    const target = 1 / Math.max(1, sum)
+    if (target === scratchMixTarget) return
+    const tau = target < scratchMixTarget ? 0.004 : RAMP.manualFaderTau
+    scratchMixTarget = target
+    scratchMix.gain.setTargetAtTime(target, ctx.currentTime, tau)
+  }
 
   ensureScratchModule(ctx)
     .then(ready => {
@@ -2089,7 +2124,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const copy = pcm.slice()
       s.node.port.postMessage({type: "load", pcm: copy}, [copy.buffer])
       // Reserve 3 dB for scratch reversals and overlap with the live deck.
-      s.manualLevel = Math.min(RAMP.scratchGain, Math.SQRT1_2 / getTrackPeak(deck.trackId))
+      const peak = getTrackPeak(deck.trackId)
+      s.manualLevel = Math.min(RAMP.scratchGain, Math.SQRT1_2 / peak)
+      s.manualPeak = s.manualLevel * peak
       s.loaded = deck.trackId
     }
     s.level.setTargetAtTime(level ?? s.manualLevel, ctx.currentTime, 0.004)
@@ -2105,6 +2142,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // seek fire `ended` and advance the set.
     const maxPos = (decks[deckId].duration || 0) * sr
     s.pos = Math.min(Math.max(posSamples, 0), maxPos > 0 ? maxPos : posSamples)
+    if (s.hand) balanceJogMix()
     if (s.node) s.node.port.postMessage({type: "scrub", position: s.pos,
       t: Number.isFinite(inputTime) ? inputTime : performance.now()})
   }
@@ -2115,6 +2153,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const deck = decks[deckId]
     if (!s.active) return
     s.active = false
+    s.hand = false
+    balanceJogMix()
     if (s.node) s.node.port.postMessage({type: "stop"})
     if (s.token === deck.loadToken && deck.trackId != null) {
       placePlatter(deck, s.pos / sr)
@@ -2255,6 +2295,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         j.resumeToken = deck.playToken
       }
       if (scratchArm(deckId, {fromRecording})) {
+        s.hand = true
         s.active = true
         s.token = deck.loadToken
         scratchScrub(deckId, deck.platterTime() * sr, inputTime)
@@ -2409,6 +2450,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     if (s.active) {
       s.active = false
+      s.hand = false
+      balanceJogMix()
       if (s.node) s.node.port.postMessage({type: "stop"})
       emit("scratchEnded", {deck: deckId})
     }
@@ -3252,6 +3295,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const nodes = [
         xfade.a,
         xfade.b,
+        scratchMix,
         punch,
         punchComp,
         punchOutput,

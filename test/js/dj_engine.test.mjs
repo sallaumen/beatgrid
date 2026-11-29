@@ -1540,6 +1540,48 @@ for (const [side, type] of [["b", "spinback"], ["a", "scribble"], ["b", "scratch
   })
 }
 
+for (const side of ["a", "b"]) {
+  test(`a hand scratch on ${side} shares the room with the opposite record until the DJ cuts it`, async t => {
+    const edges = new Map()
+    t.mock.method(AudioNodeStub.prototype, "connect", function(next) { edges.set(this, next) })
+    const {engine} = await scratchBooth(t, [])
+    const track = "jog-overlap-" + side
+    const samples = Float32Array.of(side === "a" ? 1 : .125)
+    await loadPeaks(track, track, {decodeAudioData: async () => ({
+      length: 1, sampleRate: 8000, duration: 1 / 8000, numberOfChannels: 1, getChannelData: () => samples
+    })})
+    const peak = side === "a" ? Math.SQRT1_2 : .125 * 1.5
+    const bed = side === "a" ? "b" : "a"
+    engine.stopAll()
+    engine.loadDeck(bed, {id: "bed", src: "bed"}, {autoplay: true})
+    engine.loadDeck(side, {id: track, src: track})
+    engine.setCrossfaderCurve("sharp")
+    engine.setCrossfader(.5)
+    const leftFader = edges.get(engine.decks.a.gain), rightFader = edges.get(engine.decks.b.gain)
+    const room = edges.get(leftFader).gain
+    assert.equal(edges.get(leftFader), edges.get(rightFader))
+    engine.jogTouch(side, true)
+    assert.equal(engine.snapshot().xfadePos, .5)
+    assert.ok(Math.abs(room.value * (1 + peak) - 1) < 1e-6)
+    engine.setCrossfader(bed === "a" ? 0 : 1)
+    assert.equal(room.value, 1, "the cut hides the scratch and keeps the backing record at full level")
+    engine.setCrossfader(.5)
+    assert.ok(room.value < 1)
+    engine.setDeckLevel(bed, .15)
+    assert.equal(room.value, 1, "a quiet backing fader leaves space")
+    engine.setDeckLevel(bed, 1)
+    assert.ok(room.value < 1)
+    engine.jogTouch(side, false)
+    assert.equal(room.value, 1, "release hands the original mix back")
+    engine.jogTouch(side, true)
+    engine.stopAll()
+    assert.equal(room.value, 1, "a forced stop releases the scratch mix")
+    engine.jogTouch(side, false)
+    engine.jogTouch(side, true)
+    assert.equal(room.value, 1, "a solo scratch keeps its own level")
+  })
+}
+
 test("manual scratches keep their lift on quiet records and respect the peaks of a new load", async t => {
   const {engine, scratchLevels} = await scratchBooth(t, "quiet-platter")
   const level = scratchLevels[1]
@@ -2863,6 +2905,38 @@ test("opening a fresh send leaves the dry attack audible before its first repeat
   engine.setEchoSend("a", .8)
   engine.setEchoSend("a", 1)
   assert.equal(moves.mock.calls.at(-1).arguments[1], now, "repeats in flight need immediate headroom")
+})
+
+test("closing a short echo throw keeps headroom for the first repeat still in the delay", t => {
+  const {engine} = booth(t), deck = engine.decks.a
+  const changes = t.mock.method(deck.channel.gain, "setTargetAtTime")
+  const recovery = t.mock.method(deck.channel.gain, "linearRampToValueAtTime")
+  engine.setEchoSend("a", 1)
+  const [reserved, start] = changes.mock.calls[0].arguments
+  engine.ctx.currentTime = start / 2
+  deck.channel.gain.value = 1 // The scheduled attenuation has not started on the audio clock.
+  engine.setEchoSend("a", 0)
+  const [level, at] = changes.mock.calls.at(-1).arguments
+  assert.ok(level <= 1 / (1 + .9) && level >= reserved)
+  assert.equal(at, start)
+  const [restored, end] = recovery.mock.calls.at(-1).arguments
+  assert.equal(restored, 1)
+  assert.ok(end > deck.delay.delayTime.value)
+
+  engine.ctx.currentTime = Math.max(end, deck.echoTailUntil) + 1
+  engine.setEchoSend("a", .5)
+  assert.ok(changes.mock.calls.at(-1).arguments[1] > engine.ctx.currentTime, "a fresh throw keeps its dry attack")
+})
+
+test("reloading before an echo's first tap retires the old recording", t => {
+  const {engine} = booth(t), deck = engine.decks.b
+  engine.loadDeck("b", {id: "old", src: "old"})
+  engine.setEchoSend("b", 1)
+  const oldDelay = deck.delay
+  deck.channel.gain.value = 1
+  assert.ok(engine.loadDeck("b", {id: "new", src: "new"}))
+  assert.notEqual(deck.delay, oldDelay)
+  assert.equal(deck.echoSend.gain.value, 0)
 })
 
 test("reloading after a loud manual echo retires its repeats before restoring deck level", t => {
