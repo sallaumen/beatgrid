@@ -57,20 +57,26 @@ function bestSplice(channel, previous, target, hop, first, last) {
 export function createRecordRenderer(ctx, buffer, first, end) {
   const channels = Array.from({length: buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i))
   const sr = buffer.sampleRate, hop = Math.max(16, Math.round(sr * 0.02))
+  function spliceAt(frame, previous) {
+    const tail = previous == null ? null : previous + hop
+    let splice = Math.round(frame)
+    if (tail != null) {
+      let loudest = channels[0], peak = 0
+      for (const channel of channels) {
+        let energy = 0
+        for (let j = 0; j < hop; j += 16) energy += (channel[tail + j] || 0) ** 2
+        if (energy > peak) { peak = energy; loudest = channel }
+      }
+      splice = bestSplice(loudest, tail, splice, hop, first, Math.max(first, end - 2 * hop))
+    }
+    return splice
+  }
+
   function render(recordFrame, rate, previous, frames, splices) {
     const block = ctx.createBuffer(channels.length, frames, sr)
     for (let i = 0; i < frames; i += hop) {
       const tail = previous == null ? null : previous + hop
-      let splice = Math.round(recordFrame + i * rate)
-      if (tail != null) {
-        let loudest = channels[0], peak = 0
-        for (const channel of channels) {
-          let energy = 0
-          for (let j = 0; j < hop; j += 16) energy += (channel[tail + j] || 0) ** 2
-          if (energy > peak) { peak = energy; loudest = channel }
-        }
-        splice = bestSplice(loudest, tail, splice, hop, first, Math.max(first, end - 2 * hop))
-      }
+      const splice = spliceAt(recordFrame + i * rate, previous)
       const count = Math.min(hop, frames - i)
       channels.forEach((channel, index) => {
         const out = block.getChannelData(index)
@@ -84,7 +90,30 @@ export function createRecordRenderer(ctx, buffer, first, end) {
     }
     return {block, previous}
   }
-  return {render, hop}
+  return {render, hop, spliceAt}
+}
+
+// Project the running platter without starting audio or storing song-length PCM.
+export async function projectRecordSplices(ctx, buffer, cursor, rate, start, end, wanted) {
+  if (!wanted()) return null
+  const sr = buffer.sampleRate
+  const {frame: first, floor, previous} = cursor
+  const {hop, spliceAt} = createRecordRenderer(ctx, buffer, floor, buffer.length)
+  const grainAt = seconds => Math.floor((seconds * sr - first) / (hop * rate))
+  const begin = Math.max(0, grainAt(start)), last = grainAt(end) + 1
+  if (last < begin) return null
+  const prior = []
+  let tail = previous, since = performance.now()
+  for (let i = 0; i <= last; i++) {
+    if (i >= begin) prior.push(tail)
+    tail = spliceAt(first + i * hop * rate, tail)
+    if (i % 16 === 0 && performance.now() - since > 5) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      if (!wanted()) return null
+      since = performance.now()
+    }
+  }
+  return {first, floor, end: buffer.length, rate, hop, begin, prior}
 }
 
 // Only the grains around an accepted cue can be recalled. The sample data stays
@@ -95,11 +124,11 @@ export function recallSplice(saved, buffer, seconds, rate) {
   const grain = Math.floor(output / saved.hop)
   const previous = saved.prior[grain - saved.begin]
   if (previous === undefined) return null
-  return {first: saved.first, end: saved.end, previous, skip: output % saved.hop,
+  return {first: saved.floor ?? saved.first, end: saved.end, previous, skip: output % saved.hop,
     frame: saved.first + grain * saved.hop * rate}
 }
 
-export function createRecordSource(ctx, buffer, {rate, vinyl}, cue) {
+export function createRecordSource(ctx, buffer, {rate, vinyl}, cue, projection) {
   if (rate === 1 || vinyl) {
     const source = ctx.createBufferSource()
     source.buffer = buffer
@@ -110,7 +139,7 @@ export function createRecordSource(ctx, buffer, {rate, vinyl}, cue) {
   const output = ctx.createGain()
   const sr = buffer.sampleRate
   const voices = new Set()
-  let at, first, length, renderer, memory, written = 0, previous, stopped = false, ended = false
+  let audibleAt, at, first, length, renderer, memory, written = 0, previous, stopped = false, ended = false
   if (Number.isFinite(cue)) {
     output.splices = () => memory?.prior.length ? {...memory, prior: memory.prior.slice()} : null
   }
@@ -140,21 +169,26 @@ export function createRecordSource(ctx, buffer, {rate, vinyl}, cue) {
       queue()
       if (!voices.size && !ended) { ended = true; output.onended?.() }
     }
-    voice.start(when)
+    const start = Math.max(when, audibleAt)
+    voice.start(start, start - when)
   }
 
   output.start = (when, offset, seconds = buffer.duration - offset) => {
-    at = when
-    first = Math.round(offset * sr)
-    const end = Math.min(buffer.length, first + Math.round(seconds * sr))
+    const seed = recallSplice(projection, buffer, offset, rate)
+    const skip = seed?.skip ?? 0
+    audibleAt = when
+    at = when - skip / sr
+    first = seed?.frame ?? Math.round(offset * sr)
+    previous = seed?.previous
+    const lengthOnRecord = Math.min(buffer.length - Math.round(offset * sr), seconds * sr)
     // Stopping an audition early must preserve the same grains as the running record.
-    renderer = createRecordRenderer(ctx, buffer, first, buffer.length)
+    renderer = createRecordRenderer(ctx, buffer, seed?.first ?? first, buffer.length)
     if (Number.isFinite(cue)) {
       const grainAt = seconds => Math.floor((seconds * sr - first) / (rate * renderer.hop))
-      memory = {rate, first, end: buffer.length, hop: renderer.hop, begin: Math.max(0, grainAt(cue - .005)),
+      memory = {rate, first, floor: seed?.first ?? first, end: buffer.length, hop: renderer.hop, begin: Math.max(0, grainAt(cue - .005)),
         last: grainAt(cue + .105), prior: []}
     }
-    length = Math.max(1, Math.round((end - first) / rate))
+    length = Math.max(1, skip + Math.round(lengthOnRecord / rate))
     queue()
     queue()
   }

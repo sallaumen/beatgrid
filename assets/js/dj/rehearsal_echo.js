@@ -31,8 +31,14 @@ export function prepareEchoHistory(ctx) {
   return probe.ready
 }
 
+export function echoHistorySeconds(ctx, mix) {
+  if (!mix.echo) return 0
+  const period = mix.echoDelay + (probes.get(ctx)?.extra ?? 0)
+  return period * Math.max(0, Math.ceil(Math.log(.0001 / (mix.echo * .9)) / Math.log(ECHO_FEEDBACK)))
+}
+
 // Only music played before the preview is missing from its new delay line.
-export function primeEcho(ctx, record, mix, earliest) {
+export function primeEcho(ctx, record, mix, earliest, projection) {
   const {at, offset, echo, buffer} = record
   if (!echo || offset <= earliest) return
   const delay = echo.delay.delayTime.value, rate = mix.rate
@@ -57,7 +63,7 @@ export function primeEcho(ctx, record, mix, earliest) {
     const wait = Math.max(0, (earliest - before) / rate)
     const start = at + wait, duration = Math.min(lag - wait, record.end - start)
     if (duration > 0) {
-      const source = createRecordSource(ctx, buffer, mix), tap = ctx.createGain()
+      const source = createRecordSource(ctx, buffer, mix, undefined, projection), tap = ctx.createGain()
       tap.gain.value = gain
       source.connect(tap)
       tap.connect(eq.hpf)

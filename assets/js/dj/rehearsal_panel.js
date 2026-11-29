@@ -503,6 +503,12 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
       update()
       await engine.ctx.resume()
       if (plan?.mix.out.echo || plan?.mix.into.echo) await prepareEchoHistory(engine.ctx)
+      if (plan && pair) {
+        const draft = plan
+        const wanted = () => id === request && dialog.open && plan === draft
+        await transport.prepare?.(draft, engine.decks[pair.from].entry?.grainCursor, wanted)
+        if (!wanted()) return
+      }
       for (const [index, transition] of kinds.entries()) {
         update()
         if (id !== request || !dialog.open || !hasPhones()) return
