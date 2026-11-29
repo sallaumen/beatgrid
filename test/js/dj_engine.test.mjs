@@ -4266,6 +4266,42 @@ test("a future pitch change can be withdrawn without scheduling a stop on the li
   assert.ok(from.audible())
 })
 
+for (const expired of [false, true]) {
+  test(`after a reconfirmed jog, a delayed PLAY ${expired ? "leaves an expired entry silent" : "joins the rehearsed beat"}`, async t => {
+    const rig = booth(t), {engine, b, tick, advances} = rig
+    reserveDecoded(rig)
+    const {pair, plan} = engine.passage()
+    const mix = {...plan.mix, into: {...plan.mix.into, rate: 1.04, vinyl: true}}
+    const inStart = expired ? plan.incoming.duration - .01 : plan.inStart
+    assert.ok(engine.armPassage(pair, {...plan, inStart, mix}, "blend").ok)
+    assert.ok(engine.confirmPassage().ok)
+    t.mock.method(Param.prototype, "linearRampToValueAtTime", function(value, when) {
+      if (when <= engine.ctx.currentTime) this.value = value
+    })
+    const now = engine.ctx.currentTime, ready = Promise.withResolvers()
+    engine.ctx.currentTime = now + .16
+    tick(160)
+    await Promise.resolve()
+    engine.jogTurn("b", -2)
+    t.mock.method(b, "play", () => { b.paused = false; return ready.promise })
+    assert.ok(engine.confirmPassage().ok)
+    assert.equal(engine.passage().phase, "starting")
+    engine.ctx.currentTime = now + .218
+    ready.resolve()
+    await Promise.resolve()
+    engine.ctx.currentTime = now + .219
+    tick(70)
+    if (expired) {
+      assert.equal(b.paused, true)
+      assert.equal(engine.sessionDeck(), "a")
+      assert.deepEqual(advances, [])
+    } else {
+      assert.equal(engine.sessionDeck(), "b")
+      assert.ok(Math.abs(engine.decks.b.platterTime() - (inStart + .019 * mix.into.rate)) < 1 / engine.ctx.sampleRate)
+    }
+  })
+}
+
 test("turning the incoming jog at the audio cue bends the playing record from its rehearsed head", async t => {
   const rig = booth(t), {engine, tick, advances} = rig
   reserveDecoded(rig)

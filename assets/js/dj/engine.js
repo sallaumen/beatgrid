@@ -224,12 +224,12 @@ class Deck {
     next.echoOutput.connect(this.analyser)
     if (tail) {
       next.echoSend.gain.value = 0
-      return {...swap, schedule: when => {
+      return {...swap, schedule: (when, elapsed = 0) => {
         swap.schedule(when)
         next.echoSend.gain.setValueAtTime(send, when)
         const voice = ctx.createBufferSource()
         voice.buffer = tail
-        voice.start(when)
+        voice.start(when, elapsed)
         voice.connect(next.channel)
         next.tailVoice = voice
         voice.onended = () => {
@@ -1022,7 +1022,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       else param.setValueAtTime(value, time)
       queuedMix.push(param)
     }
-    let now, token, atMs, prepared, scheduled = false
+    let now, change, token, atMs, prepared, scheduled = false
     if (early) {
       earlyReceiver = to
       to.primeDrop(to.platterTime())
@@ -1062,11 +1062,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       outGain.cancelScheduledValues(now)
       const curve = kind === "blend" && plan.blendCurve
       if (kind === "bass_swap") {
-        scheduleRehearsalBass(from.bass.gain, "out", now, fade, now)
-        scheduleRehearsalBass(to.bass.gain, "into", now, fade, now)
+        scheduleRehearsalBass(from.bass.gain, "out", change, fade, now)
+        scheduleRehearsalBass(to.bass.gain, "into", change, fade, now)
       }
-      scheduleBlend(outGain, curve, 0, now, fade, now, outLevel)
-      scheduleBlend(mute, curve, 1, now, fade, now)
+      scheduleBlend(outGain, curve, 0, change, fade, now, outLevel)
+      scheduleBlend(mute, curve, 1, change, fade, now)
     }
     function publish() {
       if (early) {
@@ -1081,8 +1081,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       state.rescue = {deck: from.id, load: from.loadToken}
       state.faderVersion = faderVersion
       to._cued = false
-      if (roomReading?.choice === choice) roomReading.arrive(now)
-      const remaining = early ? Math.max(0, now + fade - ctx.currentTime) : fade
+      if (roomReading?.choice === choice) roomReading.arrive(change)
+      const remaining = Math.max(0, change + fade - ctx.currentTime)
       animateXfadePos(sideOf(to.id), Math.max(remaining, .001))
       after(remaining, () => finishOutgoing(from, token))
       // Decoder rate setters and UI callbacks may run synchronously. The CUE,
@@ -1113,22 +1113,27 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           releasePrepared(choice)
           prepared = preparePair(choice, from, to, from.platterTime(), mix)
         }
+        const clock = ctx.currentTime
+        const head = from.platterTime(clock), exit = plan.exit ?? choice.exitMs / 1000
+        const liveHead = Math.max(head, exit)
+        // A late PLAY acknowledgement must join the beat the outgoing record has reached.
+        const elapsed = from.entry ? (liveHead - exit) / mix.out.rate : 0
+        const incomingHead = plan.inStart + elapsed * mix.into.rate
+        if (incomingHead >= plan.incoming.duration) return complete(false)
         landed = complete(true, () => {
           if (!early) {
             token = interruptTransition({startingPassage: true})
             settleTransitionParams(to)
           }
-          const clock = ctx.currentTime
-          const head = from.platterTime(clock)
-          const liveHead = Math.max(head, plan.exit ?? choice.exitMs / 1000)
           now = Math.max(clock, from.cueClock(liveHead) ?? clock + (liveHead - head) / from.playbackRate)
+          change = now - elapsed
           atMs = Math.round(liveHead * 1000)
-          prepared.incoming.launch(now, plan.inStart)
+          prepared.incoming.launch(now, incomingHead)
           if (early) prepared.outgoing?.schedule(now, liveHead)
           else prepared.outgoing?.launch(now, liveHead)
           scheduled = early
           for (const effect of prepared.effects) {
-            if (early) effect.schedule(now)
+            if (early) effect.schedule(now, elapsed)
             else effect.discard()
           }
           scheduleFaders()
