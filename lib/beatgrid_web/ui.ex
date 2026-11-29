@@ -751,7 +751,7 @@ defmodule BeatgridWeb.UI do
       id={@id}
       aria-labelledby={"review-title-#{@id}"}
       class={[
-        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-2 py-3 @2xl:grid-cols-[auto_minmax(0,3fr)_minmax(0,4fr)_auto] @2xl:px-3",
+        "booth-feedback grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-2 py-3 @2xl:grid-cols-[auto_minmax(0,3fr)_minmax(0,4fr)_auto] @2xl:px-3",
         @selected && "bg-green/5",
         @status == :rejected && "bg-coral/5",
         @playing? && "ring-1 ring-inset ring-primary/50"
