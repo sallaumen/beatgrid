@@ -23,6 +23,9 @@
    filters column eat 511px — so it only fits from 1400px up. Tailwind's `xl`
    (1280px) is 100px too eager and pushes the last column off screen. */
 @custom-variant wide (@media (min-width: 1400px));
+/* A contained workspace needs both usable width and height; short/zoomed windows
+   retain normal document flow rather than clipping the keyboard path. */
+@custom-variant desk (@media (min-width: 64rem) and (min-height: 36rem));
 
 /* Sidebar collapsed state — driven by `data-nav=collapsed` on <html> (set before
    paint in root.html.heex). Descendant-only: every nav-collapsed:* utility lives
@@ -136,6 +139,34 @@ html, body { color-scheme: dark; background: var(--bg-base); color: var(--text-p
 #workspace-content {
   --workspace-player-reserve: 5rem;
   padding-bottom: var(--workspace-player-reserve);
+}
+
+/* Contained workspaces recover the idle player band, but reserve the existing
+   clearance as soon as the sticky player is visible. */
+.beatgrid-shell[data-workspace="viewport"] #workspace-content {
+  --workspace-player-reserve: 0px;
+}
+body:has(#player-bar:not(.hidden)) #workspace-content {
+  --workspace-player-reserve: 5rem;
+}
+
+@media (min-width: 64rem) and (min-height: 36rem) {
+  .beatgrid-shell[data-workspace="viewport"] #workspace-content {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+    overflow: clip;
+  }
+  .beatgrid-shell[data-workspace="viewport"] #workspace-content > header {
+    flex-shrink: 0;
+  }
+  .beatgrid-shell[data-workspace="viewport"] #app-navigation {
+    padding-bottom: 1rem;
+  }
+  body:has(#player-bar:not(.hidden)) .beatgrid-shell[data-workspace="viewport"] #app-navigation {
+    padding-bottom: 5rem;
+  }
 }
 
 @media (max-width: 63.999rem) {
