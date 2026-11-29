@@ -188,6 +188,35 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert html =~ "Solo"
   end
 
+  test "keeps the source title available without repeating the recording or inventing missing metrics",
+       %{conn: conn} do
+    url = "https://youtu.be/abcdefghijk"
+
+    insert(:track,
+      status: :present,
+      source_playlist: "youtube",
+      tag_artist: "Trio",
+      tag_title: "Dois passos",
+      raw_tags: %{"youtube_url" => url, "youtube_title" => "Trio - Dois passos"},
+      youtube_views: nil,
+      youtube_published_at: nil
+    )
+
+    insert(:track,
+      status: :present,
+      source_playlist: "youtube",
+      tag_artist: "Trio",
+      tag_title: "Baião",
+      raw_tags: %{"youtube_title" => "Gravação do ensaio"}
+    )
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    assert has_element?(view, ~s(a[href="#{url}"][title="Trio - Dois passos"]))
+    refute has_element?(view, "li p", "Trio - Dois passos")
+    assert has_element?(view, "li p", "Trio · Gravação do ensaio")
+    refute has_element?(view, "li p", "— views")
+  end
+
   test "criar set gera um RecSet na ordem da playlist e navega pra ele", %{conn: conn} do
     p = "https://youtube.com/playlist?list=SET"
     playlist_track("A", p, 1, "Festa")
