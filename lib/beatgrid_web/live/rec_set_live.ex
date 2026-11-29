@@ -9,7 +9,7 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
   alias Beatgrid.Sets
-  alias BeatgridWeb.TrackIdentity
+  alias BeatgridWeb.{TrackIdentity, TrackNavigation}
   alias Phoenix.LiveView.JS
 
   @impl true
@@ -49,7 +49,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
-    socket = load_proposal(socket, params["track_id"])
+    socket = load_proposal(socket, params)
 
     with {:ok, uuid} <- Ecto.UUID.cast(id),
          %{} = set <- Sets.get(uuid) do
@@ -63,31 +63,35 @@ defmodule BeatgridWeb.RecSetLive do
         {:noreply,
          socket
          |> put_flash(:error, "Set não encontrado.")
-         |> push_patch(to: set_path(nil, socket.assigns.proposed_track), replace: true)}
+         |> push_patch(to: set_path(nil, socket.assigns.proposal_query), replace: true)}
     end
   end
 
   def handle_params(params, _uri, socket) do
-    socket = socket |> load_proposal(params["track_id"]) |> refresh_sets()
+    socket = socket |> load_proposal(params) |> refresh_sets()
     {:noreply, load_selection(socket, initial_set(socket))}
   end
 
   defp initial_set(%{assigns: %{proposed_track: nil, sets: sets}}), do: List.first(sets)
   defp initial_set(_socket), do: nil
 
-  defp load_proposal(socket, nil), do: assign(socket, :proposed_track, nil)
-
-  defp load_proposal(socket, id) do
+  defp load_proposal(socket, %{"track_id" => id} = params) do
     case available_proposal(id) do
       nil ->
         socket
-        |> assign(:proposed_track, nil)
+        |> assign(proposed_track: nil, proposal_query: nil)
         |> put_flash(:error, "Faixa indisponível para adicionar ao set.")
 
       track ->
-        assign(socket, :proposed_track, track)
+        assign(socket,
+          proposed_track: track,
+          proposal_query: TrackNavigation.proposal_query(track.id, params)
+        )
     end
   end
+
+  defp load_proposal(socket, _params),
+    do: assign(socket, proposed_track: nil, proposal_query: nil)
 
   defp available_proposal(id) do
     with {:ok, uuid} <- Ecto.UUID.cast(id),
@@ -147,7 +151,7 @@ defmodule BeatgridWeb.RecSetLive do
     socket
     |> put_flash(:error, "Esse set já foi excluído.")
     |> push_navigate(
-      to: set_path(initial_set(socket), socket.assigns.proposed_track),
+      to: set_path(initial_set(socket), socket.assigns.proposal_query),
       replace: true
     )
   end
@@ -265,7 +269,7 @@ defmodule BeatgridWeb.RecSetLive do
   def handle_event("open_set", %{"set_id" => id}, socket) do
     case Enum.find(socket.assigns.sets, &(&1.id == id)) do
       nil -> {:noreply, socket}
-      set -> {:noreply, push_patch(socket, to: set_path(set, socket.assigns.proposed_track))}
+      set -> {:noreply, push_patch(socket, to: set_path(set, socket.assigns.proposal_query))}
     end
   end
 
@@ -273,7 +277,7 @@ defmodule BeatgridWeb.RecSetLive do
     {:ok, set} = Sets.create("Novo set")
 
     {:noreply,
-     socket |> refresh_sets() |> push_patch(to: set_path(set, socket.assigns.proposed_track))}
+     socket |> refresh_sets() |> push_patch(to: set_path(set, socket.assigns.proposal_query))}
   end
 
   def handle_event(
@@ -313,7 +317,7 @@ defmodule BeatgridWeb.RecSetLive do
          socket
          |> refresh_sets()
          |> put_flash(:info, "Cópia criada: “#{copy.name}”. Você está editando a cópia.")
-         |> push_patch(to: set_path(copy, socket.assigns.proposed_track))}
+         |> push_patch(to: set_path(copy, socket.assigns.proposal_query))}
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         {:noreply, missing_set(socket)}
@@ -689,7 +693,7 @@ defmodule BeatgridWeb.RecSetLive do
     socket = refresh_sets(socket)
 
     push_patch(socket,
-      to: set_path(initial_set(socket), socket.assigns.proposed_track),
+      to: set_path(initial_set(socket), socket.assigns.proposal_query),
       replace: true
     )
   end
@@ -724,8 +728,8 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp set_path(nil, nil), do: ~p"/set"
   defp set_path(set, nil), do: ~p"/set/#{set.id}"
-  defp set_path(nil, track), do: ~p"/set?track_id=#{track.id}"
-  defp set_path(set, track), do: ~p"/set/#{set.id}?track_id=#{track.id}"
+  defp set_path(nil, query), do: ~p"/set?#{query}"
+  defp set_path(set, query), do: ~p"/set/#{set.id}?#{query}"
 
   defp track_detail_path(track_id, nil), do: ~p"/track/#{track_id}"
   defp track_detail_path(track_id, set_id), do: ~p"/track/#{track_id}?set_id=#{set_id}"
@@ -948,7 +952,7 @@ defmodule BeatgridWeb.RecSetLive do
           >
             <.link
               :for={s <- @sets}
-              patch={set_path(s, @proposed_track)}
+              patch={set_path(s, @proposal_query)}
               aria-current={@set && @set.id == s.id && "page"}
               class={[
                 "booth-feedback flex w-full items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-body-sm",
@@ -984,7 +988,7 @@ defmodule BeatgridWeb.RecSetLive do
 
         <div :if={is_nil(@set)} class="flex-1 desk:min-h-0 desk:overflow-y-auto">
           <div :if={@proposed_track} class="p-4">
-            <.proposed_recording track={@proposed_track} set={nil} />
+            <.proposed_recording track={@proposed_track} set={nil} query={@proposal_query} />
           </div>
           <.empty_state :if={is_nil(@proposed_track)} />
         </div>
@@ -998,6 +1002,7 @@ defmodule BeatgridWeb.RecSetLive do
               <.proposed_recording
                 :if={@proposed_track}
                 track={@proposed_track}
+                query={@proposal_query}
                 set={@set}
                 member?={Enum.any?(@entries, &(&1.track.id == @proposed_track.id))}
               />
@@ -1446,6 +1451,7 @@ defmodule BeatgridWeb.RecSetLive do
   attr :track, :map, required: true
   attr :set, :any, required: true
   attr :member?, :boolean, default: false
+  attr :query, :map, required: true
 
   defp proposed_recording(assigns) do
     ~H"""
@@ -1489,7 +1495,7 @@ defmodule BeatgridWeb.RecSetLive do
           do: "Concluir escolha",
           else: "Cancelar escolha"}</.link>
         <.link
-          navigate={track_detail_path(@track.id, @set && @set.id)}
+          navigate={TrackNavigation.proposal_detail_path(@query, @set)}
           class="text-body-sm text-primary hover:underline"
         >Voltar à ficha</.link>
       </div>

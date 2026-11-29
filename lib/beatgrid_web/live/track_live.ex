@@ -590,8 +590,8 @@ defmodule BeatgridWeb.TrackLive do
   defp neighbor_path(id, base),
     do: ~p"/track/#{id}?library=#{LibraryNavigation.focus_path(base, id)}"
 
-  defp planner_action(%{set: nil}, id),
-    do: %{path: ~p"/set?track_id=#{id}", label: "Usar em um set"}
+  defp planner_action(%{set: nil, params: context}, id),
+    do: %{path: ~p"/set?#{Map.put(context, :track_id, id)}", label: "Usar em um set"}
 
   defp planner_action(%{set: set}, id) do
     if Sets.member?(set.id, id) do
@@ -1485,6 +1485,16 @@ defmodule BeatgridWeb.TrackLive do
               const sectionHash = exact ? "#" + exact.id : "";
               for (const link of this.el.querySelectorAll("#track-library-neighbors a")) {
                 if (link.hash !== sectionHash) link.setAttribute("href", link.pathname + link.search + sectionHash);
+              }
+              // The set picker is a different page, so carry the section in its query.
+              const planner = this.el.querySelector("#track-use-in-set");
+              if (planner) {
+                const url = new URL(planner.href);
+                if (url.searchParams.get("section") !== (exact?.id || null)) {
+                  if (exact) url.searchParams.set("section", exact.id);
+                  else url.searchParams.delete("section");
+                  planner.setAttribute("href", url.pathname + url.search);
+                }
               }
               const scroll = this.el.querySelector("#track-panel-scroll");
               // Mobile anchors use native document flow; the desktop pane alone

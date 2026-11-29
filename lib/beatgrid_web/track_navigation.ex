@@ -2,8 +2,11 @@ defmodule BeatgridWeb.TrackNavigation do
   @moduledoc "Shareable task context for track details, limited to known application routes."
   use BeatgridWeb, :verified_routes
 
+  alias BeatgridWeb.LibraryNavigation
+
   @review_tabs ~w(renames classifications auditoria)
   @availability ~w(all ready missing unknown)
+  @sections ~w(track-edit track-curation track-markers track-loudness track-analysis track-origin track-versions track-next track-matches)
 
   def from_review(track_id, tab),
     do: ~p"/track/#{track_id}?#{%{"from" => "review", "aba" => to_string(tab)}}"
@@ -70,6 +73,43 @@ defmodule BeatgridWeb.TrackNavigation do
   end
 
   def origin(_params), do: nil
+
+  @doc "Rebuilds a set proposal from the recording and a known detail context."
+  def proposal_query(track_id, params) do
+    context =
+      case origin(params) do
+        %{params: context} -> context
+        nil -> library_query(params["library"])
+      end
+
+    query = Map.put(context, "track_id", track_id)
+
+    case params["section"] do
+      section when section in @sections -> Map.put(query, "section", section)
+      _ -> query
+    end
+  end
+
+  defp library_query(raw) do
+    case LibraryNavigation.return_path(raw) do
+      "/" -> %{}
+      path -> %{"library" => path}
+    end
+  end
+
+  @doc "Returns to the recording that started the proposal, or the chosen set for a plain link."
+  def proposal_detail_path(%{"track_id" => id} = query, set) do
+    context = Map.drop(query, ["track_id", "section"])
+
+    path =
+      cond do
+        map_size(context) > 0 -> ~p"/track/#{id}?#{context}"
+        set -> ~p"/track/#{id}?set_id=#{set.id}"
+        true -> ~p"/track/#{id}"
+      end
+
+    if section = query["section"], do: path <> "#" <> section, else: path
+  end
 
   def rescue_filters(params) do
     %{
