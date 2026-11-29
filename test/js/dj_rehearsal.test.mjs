@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import {prepareEchoHistory} from "../../assets/js/dj/rehearsal_echo.js"
 import {createRehearsal, planRehearsal, recordTime, rehearsalBassDb, rehearsalBassWindow, rehearsalGains, scheduleRehearsalBass} from "../../assets/js/dj/rehearsal.js"
 
 test("the two choices compare the same entry and fit both real audio files", () => {
@@ -599,4 +600,67 @@ test("the headphone mix gives each deck its saved delay, repeats and headroom", 
   preview.stop()
   assert.equal(await playing, false)
   assert.ok(delays.every(d => !d.connections.length))
+})
+
+test("opening a wet outgoing record hears old repeats without playing pre-cue music from the incoming deck", async () => {
+  const {ctx, plan, preview, sources} = rehearsalFixture()
+  ctx.createDelay = () => ({...ctx.createGain(), delayTime: ctx.createGain().gain})
+  const settings = side => ({...plan.mix[side], echo: .6, echoDelay: .4})
+  const playing = preview.play({...plan, mix: {out: settings("out"), into: settings("into")}}, "blend", 0)
+  const past = sources.filter(s => s.buffer === plan.outgoing && s.args[1] < plan.outStart)
+  assert.ok(past.some(s => Math.abs(s.args[1] - (plan.outStart - .4)) < 1e-6))
+  assert.ok(past.every(s => s.args[1] >= 0 && s.args[1] + s.args[2] <= plan.outStart + 1e-6))
+  assert.ok(sources.filter(s => s.buffer === plan.incoming).every(s => s.args[1] >= plan.inStart))
+  preview.stop()
+  assert.equal(await playing, false)
+  assert.ok(past.every(s => s.stopped && !s.connections.length))
+})
+
+test("Punch hears the lead-in before the private bus opens at the displayed position", async () => {
+  const {preview, plan, sources} = rehearsalFixture()
+  let output, start
+  const playing = preview.play({...plan, mix: {...plan.mix, punch: .7}}, "blend", 0, 0, (bus, clock) => {
+    output = bus
+    start = clock.start
+  })
+  const [when, offset] = sources[0].args
+  assert.ok(start > when)
+  assert.ok(Math.abs(offset + start - when - plan.outStart) < 1e-9)
+  assert.ok(output.gain.points.some(([value, time]) => value === 0 && time === start))
+  preview.stop()
+  assert.equal(await playing, false)
+})
+
+test("the second old repeat includes the feedback latency measured for this browser", async t => {
+  const {ctx, plan, preview, sources} = rehearsalFixture()
+  ctx.createDelay = () => ({...ctx.createGain(), delayTime: ctx.createGain().gain})
+  const block = 128
+  let renders = 0
+  const original = Object.getOwnPropertyDescriptor(globalThis, "OfflineAudioContext")
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "OfflineAudioContext", original)
+    else delete globalThis.OfflineAudioContext
+  })
+  class Probe {
+    createBuffer(...args) { return ctx.createBuffer(...args) }
+    createBufferSource() { return {connect() {}, start() {}} }
+    createGain() { return ctx.createGain() }
+    createDelay() { return ctx.createDelay() }
+    async startRendering() {
+      renders++
+      const samples = new Float32Array(2048)
+      samples[512] = 1
+      samples[1024 + block] = .6
+      return {getChannelData: () => samples}
+    }
+  }
+  globalThis.OfflineAudioContext = Probe
+  await Promise.all([prepareEchoHistory(ctx), prepareEchoHistory(ctx)])
+  const out = {...plan.mix.out, echo: .6, echoDelay: .4}
+  const playing = preview.play({...plan, mix: {...plan.mix, out}}, "cut", 0)
+  assert.equal(renders, 1)
+  assert.ok(sources.some(s => s.buffer === plan.outgoing &&
+    Math.abs(s.args[1] - (plan.outStart - 2 * .4 - block / ctx.sampleRate)) < 1e-8))
+  preview.stop()
+  assert.equal(await playing, false)
 })

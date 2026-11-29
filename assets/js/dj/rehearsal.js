@@ -1,3 +1,4 @@
+import {primeEcho} from "./rehearsal_echo.js"
 import {connectEchoDelay, ECHO_FEEDBACK, setManualEcho} from "./manual_echo.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam} from "./deck_mix.js"
@@ -106,6 +107,7 @@ export function createRehearsal(ctx, phones, pfl) {
     for (const {record, fader} of Object.values(take.channels)) {
       record.level.disconnect(fader)
       if (--record.users === 0) {
+        record.clearHistory?.()
         record.source.onended = null
         record.source.stop()
         if (record.echo) {
@@ -277,7 +279,10 @@ export function createRehearsal(ctx, phones, pfl) {
     try {
       // Both sources and their automation must reach the render thread before their shared start.
       const setupStart = ctx.currentTime
-      const playAt = setupStart + (retryLead ?? startLead)
+      // Give Punch preceding music to settle its envelope behind the closed headphone bus.
+      const preroll = !previous && !skip && plan.mix.punch ? Math.min(.096, plan.outStart / plan.mix.out.rate) : 0
+      const audioAt = setupStart + (retryLead ?? startLead)
+      const playAt = audioAt + preroll
       const handoff = previous ? Math.max(playAt, previous.playAt) : playAt
       const from = previous ? editedTime(previous, plan, kind, handoff) : Math.max(0, skip)
       if (from >= plan.duration || (kind === "bass_swap" && !plan.fullBlend)) {
@@ -351,13 +356,16 @@ export function createRehearsal(ctx, phones, pfl) {
           scheduleBlend(fader.gain, kind === "blend" && plan.blendCurve, side === "out" ? 0 : 1, change, fade, at)
         }
         current.nodes.push(fader)
-        if (!keep) record.source.start(at, offset, (audioEnd - at) * mix.rate)
+        if (!keep) {
+          record.source.start(at, offset, (audioEnd - at) * mix.rate)
+          primeEcho(ctx, record, mix, side === "out" ? 0 : plan.inStart)
+        }
         return record.source
       }
-      const outgoing = add("out", plan.outgoing, playAt, change + fade)
+      const outgoing = add("out", plan.outgoing, audioAt, change + fade)
       const last = add("into", plan.incoming, Math.max(playAt, change), finish)
       if (oneEar) prepareFold(current)
-      if (ctx.currentTime + guard > playAt) {
+      if (ctx.currentTime + guard > audioAt) {
         // Nothing was routed. Retry a slow setup once with its measured cost in reserve.
         if (retryLead !== null) throw new Error("Headphone playback missed its scheduled start")
         release(current)
