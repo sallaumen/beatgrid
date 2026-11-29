@@ -27,6 +27,7 @@
 // the headphones either as channels 3/4 of a 4-channel interface (DJ2GO2
 // Touch main = 1/2, phones = 3/4) or via a routable MediaStream element.
 
+import {stageEffectSwitch} from "./effect_switch.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam, syncedRate} from "./deck_mix.js"
 import {recallSplice} from "./record_source.js"
@@ -172,8 +173,36 @@ class Deck {
     this.toneTreble.connect(this.echoSend)
     this.connectDelay(0)
     this.dry.connect(this.channel)
-    this.channel.connect(this.analyser)
-    this.channel.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
+    this.echoOutput = ctx.createGain()
+    this.channel.connect(this.echoOutput)
+    this.echoOutput.connect(this.analyser)
+    this.analyser.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
+  }
+
+  prepareEchoRecall(mix) {
+    const ctx = this.ctx
+    const {echoSend, feedback, delay, channel, echoOutput} = this
+    const live = {echoSend, feedback, delay, channel, echoOutput}
+    const next = {echoSend: ctx.createGain(), feedback: ctx.createGain(), channel: ctx.createGain(),
+      echoOutput: ctx.createGain(), echoAttack: null, echoTailUntil: 0}
+    next.feedback.gain.value = ECHO_FEEDBACK
+    next.echoSend.gain.value = 0
+    next.delay = connectEchoDelay(ctx, next, mix.echoDelay ?? delay.delayTime.value)
+    setManualEcho(next, mix.echo ?? 0, ctx.currentTime, true)
+    const dispose = rack => {
+      if (!this.graphDestroyed) {
+        this.toneTreble.disconnect(rack.echoSend)
+        this.dry.disconnect(rack.channel)
+      }
+      for (const node of [rack.echoSend, rack.feedback, rack.delay, rack.channel, rack.echoOutput]) node.disconnect()
+    }
+    const swap = stageEffectSwitch(ctx, echoOutput, next.echoOutput, () => Object.assign(this, next),
+      () => dispose(live), () => dispose(next))
+    this.toneTreble.connect(next.echoSend)
+    this.dry.connect(next.channel)
+    next.channel.connect(next.echoOutput)
+    next.echoOutput.connect(this.analyser)
+    return swap
   }
 
   clearEcho(seconds = 0) {
@@ -505,6 +534,7 @@ class Deck {
   }
 
   destroyGraph() {
+    this.graphDestroyed = true
     const nodes = [
       this.gain,
       this.mediaGain,
@@ -519,6 +549,7 @@ class Deck {
       this.delay,
       this.feedback,
       this.channel,
+      this.echoOutput,
       this.analyser,
     ]
     for (const node of nodes) {
@@ -579,8 +610,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
   cue.a.gain.value = 0
   cue.b.gain.value = 0
-  decks.a.channel.connect(cue.a)
-  decks.b.channel.connect(cue.b)
+  decks.a.analyser.connect(cue.a)
+  decks.b.analyser.connect(cue.b)
   const pfl = ctx.createGain()
   cue.a.connect(pfl)
   cue.b.connect(pfl)
@@ -744,9 +775,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function bassReady(from, to, mix) {
-    const ready = (deck, saved) => dryForBlend(deck) || (saved?.echo > 0 && deck.controls.echo > 0 &&
-      deck.echoTailUntil === Infinity && !deck.stopEcho && Math.abs(deck.feedback.gain.value - ECHO_FEEDBACK) < .001 &&
-      Math.abs(deck.dry.gain.value - 1) < .001 && Math.abs(deck.bass.gain.value) < .01)
+    function ready(deck, saved) {
+      if (dryForBlend(deck)) return true
+      if (!saved || deck.stopEcho || Math.abs(deck.feedback.gain.value - ECHO_FEEDBACK) >= .001 ||
+          Math.abs(deck.dry.gain.value - 1) >= .001 || Math.abs(deck.bass.gain.value) >= .01) return false
+      const steadyEcho = saved.echo > 0 && deck.controls.echo > 0 && deck.echoTailUntil === Infinity
+      return steadyEcho || Boolean(from.entry && needsEchoRecall(deck, saved))
+    }
     return xfade[from.id].gain.value >= .999 && ready(from, mix?.out) && ready(to, mix?.into)
   }
 
@@ -755,8 +790,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return kind !== "blend" || !plan?.blendCurve || canMeasureBlend(from, to, plan.mix)
   }
 
-  function hasSavedEcho(deck, saved) {
-    return (deck.controls.echo ?? 0) === (saved.echo ?? 0) && (!saved.echo || deck.delay.delayTime.value === saved.echoDelay)
+  function needsEchoRecall(deck, saved) {
+    return (deck.controls.echo ?? 0) !== (saved.echo ?? 0) ||
+      (saved.echo ? deck.delay.delayTime.value !== saved.echoDelay : ctx.currentTime < deck.echoTailUntil)
   }
 
   let preparedPassage = null, earlyReceiver = null
@@ -767,23 +803,34 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     preparedPassage = null
   }
 
-  function preparePair(choice, from, to, head, mix) {
+  function preparePair(choice, from, to, head, mix, warmEffects = false) {
     const {plan} = choice
     const entry = from.entry, rate = from.playbackRate, vinyl = from.vinylMode
     const incoming = to.preparePassageAudio(plan.incoming, plan.inStart, mix.into)
+    const effects = []
     let outgoing
     try {
       const splice = recallSplice(choice.splices, plan.outgoing, head, mix.out.rate)
       if (splice || rate !== mix.out.rate || vinyl !== mix.out.vinyl) {
         outgoing = from.preparePassageAudio(plan.outgoing, head, mix.out, true, splice)
       }
+      if (warmEffects && entry) {
+        if (needsEchoRecall(from, mix.out)) effects.push(from.prepareEchoRecall(mix.out))
+        if (needsEchoRecall(to, mix.into)) effects.push(to.prepareEchoRecall(mix.into))
+      }
     } catch (error) {
       incoming.discard()
+      outgoing?.discard()
+      for (const effect of effects) effect.discard()
       throw error
     }
-    return {choice, incoming, outgoing,
+    return {choice, incoming, outgoing, effects,
       matches: () => from.entry === entry && from.playbackRate === rate && from.vinylMode === vinyl,
-      discard() { incoming.discard(); outgoing?.discard() }}
+      discard() {
+        incoming.discard()
+        outgoing?.discard()
+        for (const effect of effects) effect.discard()
+      }}
   }
 
   const passage = createPassage(decks, (from, to, plan, kind) =>
@@ -796,14 +843,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const from = decks[pair.from], to = decks[pair.to]
         if (from.cueClock(plan.exit ?? choice.exitMs / 1000) == null) return false
         return (plan.mix.punch ?? punchLevel) === punchLevel && !to.entry && to.el.paused && bassReady(from, to, plan.mix) &&
-          xfade[to.id].gain.value < .001 && hasSavedEcho(from, plan.mix.out) && hasSavedEcho(to, plan.mix.into)
+          xfade[to.id].gain.value < .001
       },
       confirmed(choice) {
         const {plan, pair} = choice
         const from = decks[pair.from]
         if (plan.mix && from.positionMs() < choice.exitMs) {
           try {
-            preparedPassage = preparePair(choice, from, decks[pair.to], plan.exit ?? choice.exitMs / 1000, plan.mix)
+            preparedPassage = preparePair(choice, from, decks[pair.to], plan.exit ?? choice.exitMs / 1000, plan.mix, true)
           } catch { /* A failed speculative allocation gets one ordinary attempt at the cue. */ }
         }
         if (!callbacks.roomScore) return
@@ -874,6 +921,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (early) earlyReceiver = null
       if (scheduled) {
         prepared?.outgoing?.discard()
+        for (const effect of prepared.effects) effect.discard()
         for (const param of queuedMix) param.cancelScheduledValues(now)
         outGain.cancelScheduledValues(now)
         mute.cancelScheduledValues(now)
@@ -912,6 +960,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (early) {
         earlyReceiver = null
         prepared.outgoing?.commit()
+        for (const effect of prepared.effects) effect.commit()
         token = interruptTransition({startingPassage: true})
         to.dropCue = null
       }
@@ -965,6 +1014,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           if (early) prepared.outgoing?.schedule(now, liveHead)
           else prepared.outgoing?.launch(now, liveHead)
           scheduled = early
+          for (const effect of prepared.effects) {
+            if (early) effect.schedule(now)
+            else effect.discard()
+          }
           scheduleFaders()
         }, early && {remaining: () => (now - ctx.currentTime) * 1000, publish})
       } catch { complete(false) } finally {

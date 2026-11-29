@@ -3844,6 +3844,42 @@ test("a confirmed decoded record schedules the other deck on the fractional cue 
 })
 
 for (const cancel of [false, true]) {
+  test(`reconfirmed deck echoes stay private until the cue and ${cancel ? "can be withdrawn" : "land on time"}`, async t => {
+    const rig = booth(t), {engine, tick, advances} = rig
+    reserveDecoded(rig)
+    const {plan, pair} = engine.passage(), now = engine.ctx.currentTime
+    engine.setEchoSend("a", .55)
+    engine.setEchoSend("b", .7)
+    const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    assert.ok(engine.confirmPassage().ok)
+    engine.setEchoSend("a", .2)
+    engine.setEchoSend("b", .15)
+    assert.equal(engine.passage().phase, "armed")
+    assert.equal(engine.passage().plan.mix, mix)
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime = now + .16
+    tick(160)
+    await Promise.resolve()
+    assert.equal(engine.passage().phase, "starting")
+    assert.equal(engine.deckMix("a").echo, .2)
+    assert.equal(engine.deckMix("b").echo, .15)
+    if (cancel) engine.disarmPassage()
+    engine.ctx.currentTime = now + .238
+    tick(78)
+    assert.deepEqual(advances.map(e => e.atMs), cancel ? [] : [48000])
+    for (const [id, amount] of [["a", cancel ? .2 : .55], ["b", cancel ? .15 : .7]]) {
+      const deck = engine.decks[id]
+      assert.equal(engine.deckMix(id).echo, amount)
+      assert.equal(deck.echoSend.gain.value, amount * .9)
+      assert.ok(Math.abs(deck.channel.gain.value - 1 / (1 + amount * .9 / .4)) < 1e-8)
+      engine.setEchoSend(id, .3)
+      assert.equal(deck.echoSend.gain.value, .3 * .9)
+    }
+  })
+}
+
+for (const cancel of [false, true]) {
   test(`edited deck EQ and levels are ${cancel ? "withdrawn before" : "applied on"} the rehearsed audio cue`, async t => {
     const rig = booth(t), {engine, tick, advances} = rig
     reserveDecoded(rig)
