@@ -3879,6 +3879,40 @@ for (const cancel of [false, true]) {
   })
 }
 
+test("an edited outgoing EQ feeds the saved echo in private before the rehearsed cue", async t => {
+  const rig = booth(t), {engine, tick} = rig
+  reserveDecoded(rig)
+  const {plan, pair} = engine.passage(), deck = engine.decks.a, liveDelay = deck.delay
+  engine.setEchoSend("a", .55)
+  engine.setTone("a", -.3)
+  engine.setFilter("a", -.17)
+  const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+  const savedCutoff = deck.lpf.frequency.value
+  assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+  engine.setTone("a", .58)
+  engine.setFilter("a", .5)
+  const filters = []
+  t.mock.method(engine.ctx, "createBiquadFilter", () => {
+    const filter = new AudioNodeStub()
+    filters.push(filter)
+    return filter
+  })
+  assert.ok(engine.confirmPassage().ok)
+  assert.ok(filters.some(f => f.type === "highshelf" && Math.abs(f.gain.value + 2.7) < 1e-8))
+  assert.ok(filters.some(f => f.type === "lowpass" && f.frequency.value === savedCutoff))
+  assert.equal(deck.delay, liveDelay)
+  assert.ok(Math.abs(deck.toneTreble.gain.value - 5.22) < 1e-8)
+  const now = engine.ctx.currentTime
+  engine.ctx.currentTime = now + .16
+  tick(160)
+  await Promise.resolve()
+  engine.ctx.currentTime = now + .24
+  tick(80)
+  assert.notEqual(deck.delay, liveDelay)
+  assert.equal(engine.deckMix("a").tone, -.3)
+  assert.equal(deck.echoSend.gain.value, .55 * .9)
+})
+
 for (const cancel of [false, true]) {
   test(`reconfirmed Punch ${cancel ? "can be withdrawn" : "lands on the audio cue"} after a live edit`, async t => {
     const levels = [], compressors = []
