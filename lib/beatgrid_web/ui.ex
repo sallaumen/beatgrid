@@ -341,12 +341,16 @@ defmodule BeatgridWeb.UI do
   # Every page passes @flash — the shell is the ONE place flashes render (there
   # is no LiveView layout; without this, every put_flash in the app is invisible).
   attr :flash, :map, default: %{}
+  attr :viewport, :boolean, default: false, doc: "opts into a bounded desktop workspace"
   slot :inner_block, required: true
 
   def app_shell(assigns) do
     ~H"""
     <BeatgridWeb.Layouts.flash_group flash={@flash} />
-    <div class="flex min-h-screen flex-col bg-base text-ink md:flex-row">
+    <div
+      class="beatgrid-shell flex min-h-screen flex-col bg-base text-ink md:flex-row"
+      data-workspace={if @viewport, do: "viewport"}
+    >
       <a
         href="#workspace-content"
         class="sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-ink"

@@ -289,10 +289,23 @@ stat numerals (the Painel's status pills).
 ## Layout
 
 A fixed left rail (216px, `rail` background, right hairline) carries grouped
-navigation — Coleção / Curadoria / Sistema — and collapses to 68px
-(`data-nav=collapsed`, applied before paint, 200ms ease-out width transition;
-collapsed items show 3-letter codes). Main content clears the sticky global
-player with `pb-20`.
+navigation — Coleção / Curadoria / Sets e palco / Sistema — and collapses to 88px
+(`data-nav=collapsed`, applied before paint, reduced-motion-aware width transition;
+collapsed items keep short readable labels). The sticky global player clears the
+workspace through `--workspace-player-reserve`; an idle contained workspace
+reclaims the reserved space.
+
+**Notebook workspace.** The reference viewport is 1280 × 720 CSS px (also
+1280 × 800 and 1440 × 900). Opt in with `<.app_shell viewport>` only when the
+whole page is composed for the bounded workspace. The `desk:` variant starts at
+64rem width and 36rem height; below those boundaries the page keeps its normal
+flow. A desktop workspace has persistent task controls, `min-height: 0` and
+independently scrollable lists or detail panes. Do not hide overflow to make a
+page appear to fit: a primary action must be reachable without moving the
+document, while longer content remains reachable in named panels, tabs or native
+disclosures. Keep navigation and player clearance visible; test long states,
+keyboard focus and an active player. Avoid shrinking the typography or tap
+targets to make the layout fit.
 
 Pages are single-column operational surfaces: `mx-auto max-w-[1600px] px-6
 py-5/6` for dense screens (library, console), `max-w-[1100px]` for focused ones.
