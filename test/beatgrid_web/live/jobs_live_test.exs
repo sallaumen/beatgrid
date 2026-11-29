@@ -49,9 +49,17 @@ defmodule BeatgridWeb.JobsLiveTest do
   test "choosing the task type keeps the current status in the URL", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/jobs?state=failed")
     assert has_element?(view, "main h1", "Fila de tarefas")
+
+    assert has_element?(
+             view,
+             "#jobs-ledger-failed-all[role=region][aria-labelledby=jobs-results-title]"
+           )
+
     view |> form("#task-type", worker: "DownloadWorker") |> render_change()
     assert_patch(view, ~p"/jobs?state=failed&worker=DownloadWorker")
     assert has_element?(view, "#task-type option[selected]", "Baixar do YouTube")
+    assert has_element?(view, "#jobs-ledger-failed-DownloadWorker[tabindex='0']")
+    refute has_element?(view, "#jobs-ledger-failed-all")
     view |> form("#task-type", worker: "") |> render_change()
     assert_patch(view, ~p"/jobs?state=failed")
   end

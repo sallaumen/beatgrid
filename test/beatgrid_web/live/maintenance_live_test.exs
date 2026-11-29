@@ -37,6 +37,16 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     refute has_element?(maintenance, "#dashboard-gaps")
     assert has_element?(maintenance, "header a[href='/jobs']", "Ver fila de tarefas")
 
+    for section <-
+          ~w(maintenance-audio maintenance-volume maintenance-enrichment maintenance-backup) do
+      assert has_element?(
+               maintenance,
+               "nav a[href='##{section}'][data-maintenance-link='#{section}']"
+             )
+
+      assert has_element?(maintenance, "##{section}[data-maintenance-group][tabindex='-1']")
+    end
+
     assert {:error, {:live_redirect, %{to: "/ajustes"}}} =
              maintenance
              |> element("#maintenance-ajustes")
