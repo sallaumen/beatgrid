@@ -44,6 +44,12 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
     return Math.min(buffer.duration, part.offset + Math.max(0, time - part.when) * part.rate)
   }
 
+  function clockAt(seconds) {
+    const part = blocks.findLast(block => block.offset <= seconds) ?? direct
+    if (!part || seconds < part.offset || seconds > buffer.duration) return null
+    return part.when + (seconds - part.offset) / part.rate
+  }
+
   function queue() {
     if (!renderer) renderer = createRecordRenderer(ctx, buffer, floor, buffer.length)
     // Keep the full 960 ms runway of the rehearsal when steady. While the
@@ -246,6 +252,6 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
       voice.stop(until)
     }
   }
-  return {position, rate: () => audibleSegment(ctx.currentTime)?.rate ?? next.rate,
+  return {position, clockAt, rate: () => audibleSegment(ctx.currentTime)?.rate ?? next.rate,
     grainCursor, setRate, stop, launch, fadeOut, get fadeAt() { return fadeAt }}
 }

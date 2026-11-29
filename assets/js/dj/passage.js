@@ -69,9 +69,11 @@ export function createPassage(decks, available, start, observer = {}) {
     const remaining = exitMs - from.positionMs()
     if (remaining < (phase === "armed" ? 0 : -MAX_LATE_MS)) return fail("missed")
     if (phase === "armed") return
-    const leadMs = observer.canSchedule?.(choice) ? PCM_LEAD_MS : 0
-    if (remaining / from.playbackRate > leadMs) {
-      timer = setTimeout(check, Math.max(10, remaining / from.playbackRate - leadMs))
+    const cueWait = observer.cueWaitMs?.(choice)
+    const leadMs = cueWait == null ? 0 : PCM_LEAD_MS
+    const waitMs = cueWait ?? remaining / from.playbackRate
+    if (waitMs > leadMs) {
+      timer = setTimeout(check, Math.max(10, waitMs - leadMs))
       return
     }
     if (from.seeking() || !available(from, to, choice.plan, choice.kind)) return fail()
