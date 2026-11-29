@@ -4478,3 +4478,26 @@ test("a room over clears on unplug, pause and stop without returning on a stale 
   engine.stopAll()
   assert.deepEqual(notices, [1.7, null, 1.7, null, 1.7, null])
 })
+
+test("a rehearsed bass exchange recalls both manual echoes only at the confirmed cue", async t => {
+  const rig = booth(t), {engine, a, advances} = rig
+  preparePassage(rig)
+  const {pair, plan} = engine.passage()
+  engine.setEchoSend("a", .4)
+  engine.setEchoSend("b", .7)
+  const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+  assert.equal(mix.out.echo, .4)
+  assert.equal(mix.into.echoDelay, engine.decks.b.delay.delayTime.value)
+  assert.equal(engine.canMeasureBlend(pair, mix), false)
+  assert.ok(engine.armPassage(pair, {...plan, mix}, "bass_swap").ok)
+  engine.setEchoSend("a", .2)
+  assert.ok(engine.confirmPassage().ok)
+  assert.equal(engine.deckMix("a").echo, .2)
+  assert.equal(mix.out.echo, .4)
+  a.at(48)
+  await Promise.resolve()
+  assert.equal(advances.at(-1)?.type, "bass_swap")
+  assert.equal(engine.deckMix("a").echo, .4)
+  assert.equal(engine.deckMix("b").echo, .7)
+  assert.equal(engine.decks.a.echoSend.gain.value, .4 * .9)
+})

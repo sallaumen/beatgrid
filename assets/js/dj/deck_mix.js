@@ -1,4 +1,4 @@
-export const neutralMix = Object.freeze({rate: 1, vinyl: false, filter: 0, tone: 0, level: 1})
+export const neutralMix = Object.freeze({rate: 1, vinyl: false, filter: 0, tone: 0, echo: 0, level: 1})
 
 const MIN_SYNC_RATE = 0.92, MAX_SYNC_RATE = 1.08
 

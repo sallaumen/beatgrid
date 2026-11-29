@@ -2,7 +2,7 @@
 // intentionally outside the identity. The latter selects one of the two takes.
 export function rehearsalKey(pair, plan, bpm, curve = plan?.blendCurve) {
   if (!plan) return null
-  const controls = ({rate, vinyl, filter, tone, level}) => [rate, vinyl, filter, tone, level]
+  const controls = ({rate, vinyl, filter, tone, level, echo = 0, echoDelay}) => [rate, vinyl, filter, tone, level, echo, echo ? echoDelay : null]
   return JSON.stringify([pair.from, pair.to, pair.fromLoad, pair.toLoad, bpm, plan.exit, plan.inStart,
     plan.lead, plan.blend, plan.duration, controls(plan.mix.out), controls(plan.mix.into), plan.mix.punch ?? 0, curve ?? null])
 }

@@ -37,7 +37,7 @@ test("short, boosted EQ, muted or stretched windows never start an offline rende
   const old = globalThis.OfflineAudioContext
   globalThis.OfflineAudioContext = class { constructor() { throw Error("unexpected render") } }
   try {
-    for (const into of [{...neutralMix, level: 0}, {...neutralMix, tone: .2}, {...neutralMix, filter: -.2}, {...neutralMix, rate: 1.04}]) {
+    for (const into of [{...neutralMix, echo: .6}, {...neutralMix, level: 0}, {...neutralMix, tone: .2}, {...neutralMix, filter: -.2}, {...neutralMix, rate: 1.04}]) {
       assert.equal(await measureBlendCurve(planRehearsal(buffer, buffer, 3, 0, 120, {out: neutralMix, into})), null)
     }
     assert.equal(await measureBlendCurve(planRehearsal(buffer, buffer, 7.8, 0, 120)), null)

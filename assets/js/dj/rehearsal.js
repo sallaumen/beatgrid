@@ -1,3 +1,4 @@
+import {connectEchoDelay, ECHO_FEEDBACK, setManualEcho} from "./manual_echo.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam} from "./deck_mix.js"
 import {blendGains, scheduleBlend} from "./blend_curve.js"
@@ -107,6 +108,10 @@ export function createRehearsal(ctx, phones, pfl) {
       if (--record.users === 0) {
         record.source.onended = null
         record.source.stop()
+        if (record.echo) {
+          const {channel, echoSend, delay, feedback} = record.echo
+          for (const node of [channel, echoSend, delay, feedback]) node.disconnect()
+        }
         for (const node of [record.source, ...Object.values(record.eq), record.level]) node.disconnect()
       }
     }
@@ -192,8 +197,23 @@ export function createRehearsal(ctx, phones, pfl) {
     if (!keepPhones) fadePfl(1, now + edgeSeconds)
   }
 
-  function applyMix({eq, level}, next, previous) {
-    const now = ctx.currentTime
+  function applyMix(record, next, previous) {
+    const {eq, level} = record, now = ctx.currentTime
+    if (next.echo && !record.echo) {
+      const rack = {channel: ctx.createGain(), echoSend: ctx.createGain(), feedback: ctx.createGain()}
+      rack.feedback.gain.value = ECHO_FEEDBACK
+      rack.echoSend.gain.value = 0
+      rack.delay = connectEchoDelay(ctx, rack, next.echoDelay)
+      eq.toneTreble.disconnect(level)
+      eq.toneTreble.connect(rack.channel)
+      eq.toneTreble.connect(rack.echoSend)
+      rack.channel.connect(level)
+      record.echo = rack
+    }
+    if (record.echo) {
+      if (next.echo && next.echoDelay !== previous?.echoDelay) record.echo.delay.delayTime.setValueAtTime(next.echoDelay, now)
+      if ((next.echo ?? 0) !== previous?.echo) setManualEcho(record.echo, next.echo ?? 0, now, !previous)
+    }
     if (next.filter !== previous?.filter) applyFilter(eq, next.filter, now, !!previous)
     if (next.tone !== previous?.tone) applyTone(eq, next.tone, now, !!previous)
     if (next.level !== previous?.level) setMixParam(level.gain, next.level, now, !!previous)
