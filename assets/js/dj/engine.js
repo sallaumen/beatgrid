@@ -2796,6 +2796,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return {ok: true}
   }
 
+  function restoreDeckMix(deck, now) {
+    scheduleDeckEqAndLevel(deck, deck.controls, true, now)
+    if (deck.controls.echo) setManualEcho(deck, deck.controls.echo, now)
+    else deck.clearEcho(0.2)
+  }
+
   function restoreOutgoing(rescued, dropped, position, keepIncoming) {
     const head = state.stopScratchDrop ? scratchPosSec(rescued.id) : null
     const recording = head === null ? null : getDeckAudio(rescued.trackId)
@@ -2803,12 +2809,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     settleTransitionParams(rescued)
     settleTransitionParams(dropped)
     const now = ctx.currentTime
-    rescued.gain.gain.linearRampToValueAtTime(1, now + 0.25)
+    restoreDeckMix(rescued, now)
     rescued.dry.gain.linearRampToValueAtTime(1, now + (recording ? 0.02 : 0.25))
     rescued.bass.gain.linearRampToValueAtTime(0, now + 0.25)
-    rescued.clearEcho(0.25)
-    rescued.hpf.frequency.linearRampToValueAtTime(10, now + 0.2)
-    rescued.lpf.frequency.linearRampToValueAtTime(20_000, now + 0.2)
     // A brake mid-flight left the rate collapsed — restore the deck's own.
     rescued.el.preservesPitch = !rescued.vinylMode
     rescued.el.playbackRate = rescued.baseRate
@@ -2830,7 +2833,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.firedForTrack = null
     state.postponeMs = 0
     state.lastFireAt = null
-    emit("fxReset", {deck: rescued.id})
+    emit("mixApplied", {deck: rescued.id, mix: deckMix(rescued.id)})
   }
 
   function pauseTransport(deck) {
@@ -3131,11 +3134,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         interruptTransition({keepPassage: true})
         settleTransitionParams(deck)
         const now = ctx.currentTime
-        scheduleDeckEqAndLevel(deck, deck.controls, true, now)
+        restoreDeckMix(deck, now)
         deck.dry.gain.linearRampToValueAtTime(1, now + 0.2)
         deck.bass.gain.linearRampToValueAtTime(0, now + 0.15)
-        if (deck.controls.echo) setManualEcho(deck, deck.controls.echo, now)
-        else deck.clearEcho(0.2)
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
           resumePlatter(deck, deck.resumeFromRecording)
         }

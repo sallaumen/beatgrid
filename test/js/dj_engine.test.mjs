@@ -2373,6 +2373,34 @@ test("pausing and restarting during the bass handoff restores the full record", 
   assert.equal(shelf.value, 0)
 })
 
+for (const key of ["PLAY/PAUSE", "CUE"]) {
+  test(`${key} on the first incoming beat restores the outgoing deck at its mixer settings`, async t => {
+    const rig = booth(t), {engine, tick} = rig
+    reserveDecoded(rig)
+    const {pair, plan} = engine.passage(), out = engine.decks.a
+    engine.setDeckLevel("a", 0)
+    engine.setFilter("a", -.45)
+    engine.setEchoSend("a", .6)
+    const cutoff = out.lpf.frequency.value
+    const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime += .16
+    tick(160)
+    await Promise.resolve()
+    engine.ctx.currentTime += .047
+    if (key === "CUE") {
+      engine.cueButton("b", true)
+      engine.cueButton("b", false)
+    } else engine.playPause("b")
+    assert.equal(engine.sessionDeck(), "a")
+    assert.equal(engine.decks.b.audible(), false)
+    assert.equal(out.gain.gain.value, 0)
+    assert.equal(out.lpf.frequency.value, cutoff)
+    assert.equal(engine.deckMix("a").echo, .6)
+  })
+}
+
 test("a shortened or already-colored passage cannot promise a four-beat bass exchange", t => {
   const rig = booth(t), {engine, a} = rig
   assert.equal(preparePassage(rig, "bass_swap").ok, true)
