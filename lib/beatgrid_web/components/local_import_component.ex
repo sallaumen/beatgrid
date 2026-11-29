@@ -374,19 +374,19 @@ defmodule BeatgridWeb.LocalImportComponent do
         Pré-visualizando…
       </p>
 
-      <details id="import-picker" class="mt-3 border-t border-white/8 desk:shrink-0">
-        <summary class="cursor-pointer py-3 text-body-sm font-semibold text-ink-secondary hover:text-ink">
-          Procurar no disco
-        </summary>
-        <.source_browser browse={@import.browse} target={@target} />
-      </details>
-
       <.preview_table
         :if={@import[:rows]}
         rows={@import.rows}
         soundcharts={@import[:soundcharts]}
         target={@target}
       />
+
+      <details id="import-picker" class="mt-3 border-t border-white/8 desk:shrink-0">
+        <summary class="cursor-pointer py-3 text-body-sm font-semibold text-ink-secondary hover:text-ink">
+          Procurar no disco
+        </summary>
+        <.source_browser browse={@import.browse} target={@target} />
+      </details>
     </section>
     """
   end
