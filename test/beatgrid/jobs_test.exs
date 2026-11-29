@@ -12,6 +12,23 @@ defmodule Beatgrid.JobsTest do
     |> Beatgrid.Repo.update!()
   end
 
+  test "state groups match Oban without changing the order of active phases" do
+    assert Jobs.active_states() == ~w(available scheduled executing retryable suspended)
+
+    assert MapSet.new(Jobs.active_states()) ==
+             MapSet.new(Enum.map(Oban.Job.unique_states(:incomplete), &Atom.to_string/1))
+
+    assert MapSet.new(Jobs.states()) == MapSet.new(Enum.map(Oban.Job.states(), &Atom.to_string/1))
+    assert Jobs.failed_states() == ~w(discarded cancelled)
+    assert Jobs.active_state?("retryable")
+    assert Jobs.retryable_state?("retryable")
+    assert Jobs.retryable_state?("discarded")
+    assert Jobs.retryable_state?("cancelled")
+    refute Jobs.retryable_state?("completed")
+    refute Jobs.active_state?("completed")
+    refute Jobs.failed_state?("available")
+  end
+
   test "list_recent returns jobs newest-first" do
     _old = insert_job(%{url: "https://y/1"})
     new = insert_job(%{url: "https://y/2"})

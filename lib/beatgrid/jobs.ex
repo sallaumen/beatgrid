@@ -2,14 +2,41 @@ defmodule Beatgrid.Jobs do
   @moduledoc """
   UI-facing read/control of background jobs — a thin wrapper over Oban's job table.
   The state shown is Oban's own (`available`/`executing`/`completed`/`retryable`/
-  `discarded`/`cancelled`), so there is no parallel state machine to drift.
+  `discarded`/`cancelled`/`suspended`), so there is no parallel state machine to drift.
   """
   import Ecto.Query
 
   alias Beatgrid.Repo
 
+  # Keep incomplete phases in the order the DJ reads them in the task queue.
+  @active_states ~w(available scheduled executing retryable suspended)
   # The two terminal give-up states — what "failed" means across the UI.
-  @failed_states ["discarded", "cancelled"]
+  @failed_states ~w(discarded cancelled)
+  @retryable_states ["retryable" | @failed_states]
+
+  @doc "All job state names supported by Oban."
+  @spec states() :: [String.t()]
+  def states, do: Enum.map(Oban.Job.states(), &Atom.to_string/1)
+
+  @doc "Incomplete phases in task-queue display order."
+  @spec active_states() :: [String.t()]
+  def active_states, do: @active_states
+
+  @doc "Terminal failed states eligible for recovery."
+  @spec failed_states() :: [String.t()]
+  def failed_states, do: @failed_states
+
+  @doc "Whether a job is unfinished and may be cancelled."
+  @spec active_state?(term()) :: boolean()
+  def active_state?(state), do: state in @active_states
+
+  @doc "Whether a job has reached a terminal failure state."
+  @spec failed_state?(term()) :: boolean()
+  def failed_state?(state), do: state in @failed_states
+
+  @doc "Whether the task queue offers an explicit retry for this state."
+  @spec retryable_state?(term()) :: boolean()
+  def retryable_state?(state), do: state in @retryable_states
 
   @doc "Most recent jobs (newest first), optionally filtered by `:states` and `:worker` (short name)."
   @spec list_recent(keyword()) :: [Oban.Job.t()]
@@ -106,7 +133,7 @@ defmodule Beatgrid.Jobs do
     name = worker |> Module.split() |> Enum.join(".")
 
     Oban.Job
-    |> where([j], j.worker == ^name and j.state in ["discarded", "cancelled"])
+    |> where([j], j.worker == ^name and j.state in ^@failed_states)
     |> Repo.aggregate(:count, :id)
   end
 
