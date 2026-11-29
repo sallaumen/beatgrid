@@ -3,7 +3,18 @@ export function stageEffectSwitch(ctx, live, next, adopt, disposeLive, disposeNe
   let at = null, finished = false
   const edge = .008
   next.gain.value = 0
+  function cancel() {
+    if (finished || at === null) return null
+    const when = at
+    at = null
+    for (const [gate, value] of [[live, 1], [next, 0]]) {
+      gate.gain.cancelScheduledValues(when)
+      gate.gain.setValueAtTime(value, ctx.currentTime)
+    }
+    return when
+  }
   return {
+    cancel,
     schedule(when) {
       at = when
       live.gain.setValueAtTime(1, when)
@@ -20,11 +31,8 @@ export function stageEffectSwitch(ctx, live, next, adopt, disposeLive, disposeNe
     },
     discard() {
       if (finished) return
+      cancel()
       finished = true
-      if (at !== null) {
-        live.gain.cancelScheduledValues(at)
-        live.gain.setValueAtTime(1, ctx.currentTime)
-      }
       disposeNext()
     }
   }
