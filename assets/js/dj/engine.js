@@ -2375,10 +2375,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function scratchCrossfade(pos) {
     xfade.pos = Math.min(Math.max(pos, 0), 1)
-    const g = xfadeGains(xfade.pos)
     const now = ctx.currentTime
-    xfade.a.gain.setTargetAtTime(g.a, now, 0.004)
-    xfade.b.gain.setTargetAtTime(g.b, now, 0.004)
+    // The Baby pad layers two records. Share unity gain until the DJ takes the fader.
+    xfade.a.gain.setTargetAtTime(1 - xfade.pos, now, 0.004)
+    xfade.b.gain.setTargetAtTime(xfade.pos, now, 0.004)
     emit("xfadePos", {pos: xfade.pos, automated: true})
   }
 
