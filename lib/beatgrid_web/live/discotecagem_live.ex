@@ -4806,20 +4806,53 @@ defmodule BeatgridWeb.DiscotecagemLive do
         </button>
       </h2>
 
-      <form id="dj-lib-search" phx-change="search_library" class="mt-2 shrink-0">
+      <form
+        id="dj-lib-search"
+        phx-change="search_library"
+        phx-submit="search_library"
+        class="mt-2 flex shrink-0 items-center gap-1.5"
+      >
         <input
+          id="dj-lib-query"
           type="search"
           name="q"
           value={@lib_query}
           placeholder="Buscar na biblioteca…"
           aria-label="Buscar na biblioteca"
+          aria-controls="dj-lib-list"
           phx-debounce="250"
           autocomplete="off"
-          class="w-full rounded-lg border border-white/10 bg-input px-3 py-1.5 text-[12px] text-ink placeholder:text-ink-faint focus:border-primary/60"
+          class="w-full min-w-0 rounded-lg border border-white/10 bg-input px-3 py-1.5 text-[12px] text-ink placeholder:text-ink-faint focus:border-primary/60"
         />
+        <button
+          :if={@lib_query != ""}
+          id="dj-lib-clear"
+          type="button"
+          aria-label="Limpar busca da biblioteca"
+          phx-click={JS.focus() |> JS.push("search_library", value: %{q: ""})}
+          phx-remove={JS.focus(to: "#dj-lib-search:has(#dj-lib-clear:focus) #dj-lib-query")}
+          class="booth-feedback shrink-0 rounded-md px-2 py-1.5 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+        >
+          Limpar
+        </button>
       </form>
-      <p :if={@lib_tracks == []} class="mt-3 text-[12px] text-ink-faint">
-        Nenhuma faixa encontrada.
+      <p
+        id="dj-lib-search-status"
+        role="status"
+        class={if @lib_tracks == [], do: "mt-2 text-body-sm text-ink-muted", else: "sr-only"}
+      >
+        {case @lib_tracks do
+          [] ->
+            if String.trim(@lib_query) == "",
+              do: "Nenhuma faixa disponível na biblioteca.",
+              else: "Nenhuma faixa corresponde à busca."
+
+          [_] ->
+            "1 faixa exibida."
+
+          tracks ->
+            "#{length(tracks)} faixas exibidas."
+        end}
       </p>
       <ol id="dj-lib-list" class="mt-2 flex min-h-0 flex-1 flex-col gap-1 overflow-auto pr-1">
         <li
