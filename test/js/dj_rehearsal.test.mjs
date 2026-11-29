@@ -110,6 +110,27 @@ test("a saved Punch processes both the stereo audition and the one-ear fold upst
   preview.stop()
 })
 
+test("an ordinary stereo excerpt feeds one ear from the already compressed stereo mix", () => {
+  const {preview, plan, ctx, splitters} = rehearsalFixture()
+  const into = plan.incoming
+  const right = into.getChannelData(1)
+  right.fill(.2, 4000) // The track has reversed polarity elsewhere, before this cue.
+  const createCompressor = ctx.createDynamicsCompressor, compressors = []
+  ctx.createDynamicsCompressor = () => {
+    const node = createCompressor()
+    compressors.push(node)
+    return node
+  }
+  preview.play({...plan, mix: {...plan.mix, punch: .75}}, "blend", 0)
+  ctx.currentTime += .4
+  for (const ear of [-1, 1, 0]) preview.setPan(ear)
+  assert.equal(compressors.length, 1)
+  const output = compressors[0].connections[0].next
+  assert.equal(output.connections.filter(({next}) => next.channelCount === 1).length, 1)
+  assert.equal(splitters.length, 0)
+  preview.stop()
+})
+
 test("the live cue fades before an audition and returns smoothly when the DJ stops listening", async () => {
   const {preview, plan, ctx, pfl, sources, clocks} = rehearsalFixture()
   const ramps = []

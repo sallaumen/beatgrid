@@ -4,7 +4,7 @@ import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam} from "./deck_mix.js"
 import {blendGains, scheduleBlend} from "./blend_curve.js"
 import {createRecordSource, projectRecordSplices} from "./record_source.js"
-import {connectHeadphoneFold} from "./headphone_fold.js"
+import {connectHeadphoneFold, usesStereoAverage} from "./headphone_fold.js"
 
 // Cue points are record seconds. Durations and automation use the audio clock.
 export function planRehearsal(outgoing, incoming, exit, entry, bpm, mix = {out: neutralMix, into: neutralMix}) {
@@ -265,15 +265,33 @@ export function createRehearsal(ctx, phones, pfl) {
   }
 
   function prepareFold(take) {
-    for (const [side, channel] of Object.entries(take.channels)) {
+    if (take.foldReady) return
+    const channels = Object.entries(take.channels)
+    const finish = side => side === "out" ? take.change + take.overlap : take.end
+    if (channels.every(([side, {record, at, offset}]) =>
+      usesStereoAverage(record.buffer, offset, offset + (finish(side) - at) * record.rate))) {
+      // One-ear volume follows the stereo detector that the floor hears.
+      take.stereoPunch.output.connect(take.monitor)
+      take.foldReady = true
+      return
+    }
+    if (!take.foldPunch) {
+      const punch = take.foldPunch = createPunch(ctx, take.plan.mix.punch)
+      punch.input.channelCount = 1
+      punch.input.channelCountMode = "explicit"
+      punch.output.connect(take.monitor)
+      take.nodes.push(punch.input, punch.compressor, punch.output)
+    }
+    for (const [side, channel] of channels) {
       if (channel.folded) continue
       const {record, fader, at, offset} = channel
-      const begin = Math.max(ctx.currentTime, at), end = side === "out" ? take.change + take.overlap : take.end
+      const begin = Math.max(ctx.currentTime, at), end = finish(side)
       if (begin >= end) continue
       const position = offset + (begin - at) * record.rate
       take.nodes.push(...connectHeadphoneFold(ctx, fader, take.foldPunch.input, record.buffer, begin, position, end - begin, record.rate))
       channel.folded = true
     }
+    take.foldReady = true
   }
 
   function setPan(pan) {
@@ -323,11 +341,8 @@ export function createRehearsal(ctx, phones, pfl) {
       monitor.channelCountMode = "explicit"
       stereo.gain.value = oneEar ? 0 : 1
       fold.gain.value = oneEar ? 1 : 0
-      const stereoPunch = createPunch(ctx, plan.mix.punch), foldPunch = createPunch(ctx, plan.mix.punch)
-      foldPunch.input.channelCount = 1
-      foldPunch.input.channelCountMode = "explicit"
+      const stereoPunch = createPunch(ctx, plan.mix.punch)
       stereoPunch.output.connect(level)
-      foldPunch.output.connect(monitor)
       level.connect(stereo)
       monitor.connect(fold)
       fold.connect(output)
@@ -341,7 +356,7 @@ export function createRehearsal(ctx, phones, pfl) {
         bus.gain.linearRampToValueAtTime(0, finish)
       }
       const ended = new Promise(resolve => {
-        current = {start, change, overlap: fade, from, playAt, end: finish, edge, buses, plan, kind, channels: {}, nodes: [...buses, stereo, fold, output, stereoPunch.input, stereoPunch.compressor, stereoPunch.output, foldPunch.input, foldPunch.compressor, foldPunch.output], stereoPunch, foldPunch, monitor, stereo, fold, output, pan, finish: resolve}
+        current = {start, change, overlap: fade, from, playAt, end: finish, edge, buses, plan, kind, channels: {}, nodes: [...buses, stereo, fold, output, stereoPunch.input, stereoPunch.compressor, stereoPunch.output], stereoPunch, monitor, stereo, fold, output, pan, finish: resolve}
       })
       const sample = 1 / ctx.sampleRate
       const add = (side, buffer, at, end) => {
@@ -448,7 +463,7 @@ export function createRehearsal(ctx, phones, pfl) {
       for (const [side, {record}] of Object.entries(current.channels)) applyMix(record, plan.mix[side], before.mix[side])
       if (plan.mix.punch !== before.mix.punch) {
         current.stereoPunch.set(plan.mix.punch ?? 0)
-        current.foldPunch.set(plan.mix.punch ?? 0)
+        current.foldPunch?.set(plan.mix.punch ?? 0)
       }
       current.plan = plan
     }
