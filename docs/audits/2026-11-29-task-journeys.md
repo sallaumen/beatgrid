@@ -61,3 +61,19 @@ O script descobre exemplos do acervo, abre a ficha pelos links reais, confere hi
 - Matriz de viewport: 114 estados e dois estados extras por motor, sem transbordamento do documento desktop, amostras ausentes ou erros; movimento: cinco transições × duas preferências × dois motores; contraste: 38 estados, 1.584 amostras elegíveis, zero achados (amostragem de texto sobre fundo plano, não auditoria de acessibilidade exaustiva).
 - Player global e cabine: reprodução e pausa reais com navegador silenciado, 1280×720/1024×576, dois decks carregados (apenas A tocou), crossfader por teclado 50 → 56 → retorno, documento exatamente do tamanho da janela. Hardware MIDI não testado nesta rodada.
 - Sem chamadas pagas, ações de importação, exclusões/movimentos de arquivos ou alterações de preferências. A alteração local preexistente de `root.html.heex` e artefatos de outras frentes foram preservados. Sem deploy.
+
+## Retomada da faixa, dos ajustes e das tarefas
+
+Segunda passagem pelas três perdas de contexto reproduzidas acima, em 29 de novembro. A base inicial foi `a13173e1`. O lint inicial passou.
+
+| Telas e responsável | Antes, em Chromium e WebKit a 1280×720 | Comportamento integrado |
+|---|---|---|
+| Biblioteca e ficha · Biblioteca · #432 | Abrir a 104ª faixa ordenada por BPM e voltar deixava a rolagem em zero. A faixa já não estava entre as 100 carregadas. | O histórico e o link Biblioteca recuperam os filtros, a ordem e o foco pelo ID da faixa. O banco calcula a posição na mesma ordenação da lista. O retorno inicial traz até 200 faixas, com acesso às páginas anteriores e seguintes. Se a faixa deixou de corresponder ao filtro, abre a primeira página. |
+| Ajustes · Preferências · #431 | Ao alternar entre Áudio e backup e Curadoria, −12,5 LUFS voltava silenciosamente a −10,0. | Cada campo conserva seu rascunho e informa que falta salvar. Salvar, descartar ou restaurar um ajuste preserva os demais. Uma reconexão recupera o formulário. Abrir uma nova visita mostra os valores efetivos. |
+| Manutenção e Fila de tarefas · Operações · #430 | A tarefa de ganho retornava à preparação de áudio. A operação de ganho não oferecia um caminho para seu histórico filtrado. | Seis tipos de tarefa têm ida e volta pelo filtro de tipo, com foco na operação de origem. O trabalhador compartilhado de enriquecimento volta ao grupo de metadados. Falhas e histórico continuam disponíveis. |
+
+O teste de percursos acima passou a reproduzir essas três interações. Ele consulta uma coleção local e usa contextos isolados de navegador. A edição de preferências fica no formulário durante a prova. Os testes com banco de teste exercitam salvar e restaurar. Para a Biblioteca, os testes também comparam os oito critérios de ordenação em ambos os sentidos, com empates, valores ausentes e uma coleção de 302 faixas.
+
+Uma conclusão de importação, movimentação ou desfazer em segundo plano também pode atualizar a Biblioteca aberta. A regressão usa notificações locais e verifica que a faixa, as páginas já abertas e a navegação anterior/posterior continuam disponíveis enquanto ela pertence à busca. A marca de foco usa o contorno de 2 px do projeto e desaparece quando o DJ leva o foco para outro controle.
+
+A matriz cobriu as 16 rotas LiveView de produto e suas variantes com dados locais. Chromium e WebKit passaram em 54 percursos de navegação e em 232 estados de janela, incluindo 1024×576, 1280×720, celular e ultrawide. Os documentos de notebook couberam na janela, com rolagem interna nas listas extensas. As 20 verificações de movimento com e sem redução passaram. Em 38 estados, a amostra de contraste de texto sobre fundos planos avaliou 1.586 textos elegíveis e retornou zero achados. As seis famílias de tarefas também passaram em 36 percursos dedicados de histórico, recarga e foco. A validação de Ajustes incluiu seis combinações de navegador e largura com reconexão e descarte por teclado e ponteiro.
