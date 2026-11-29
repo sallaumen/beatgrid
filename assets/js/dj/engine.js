@@ -579,6 +579,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // equal-power — a fired blend stays smooth regardless of the toggle.
   const xfadeGains = (pos) => (xfade.curve === "sharp" ? cutCurve(pos) : equalPower(pos))
 
+  const scratchMix = ctx.createGain()
+
   // "Estourado": compressor before the master. IMPORTANT: WebAudio's
   // DynamicsCompressor applies automatic makeup gain, so a low fixed threshold
   // would boost/squash the whole night even "at zero". Transparência em 0 vem
@@ -595,8 +597,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   decks.a.gain.connect(xfade.a)
   decks.b.gain.connect(xfade.b)
-  xfade.a.connect(punch)
-  xfade.b.connect(punch)
+  xfade.a.connect(scratchMix)
+  xfade.b.connect(scratchMix)
+  scratchMix.connect(punch)
   punch.connect(punchComp)
   punchComp.connect(punchOutput)
   punchOutput.connect(master)
@@ -2024,6 +2027,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     for (const side of ["a", "b"]) {
       takeOver(xfade[side].gain, g2[side], RAMP.manualFaderTau)
     }
+    balanceJogMix(g2)
     emit("xfadePos", {pos: xfade.pos, automated: false})
   }
 
@@ -2043,6 +2047,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const level = Math.min(Math.max(value, 0), 1)
     if (deck.controls.level !== level) passage.mixChanged()
     deck.controls.level = level
+    balanceJogMix()
     takeOver(deck.gain.gain, level, RAMP.manualFaderTau)
   }
 
@@ -2066,6 +2071,23 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     b: {node: null, loaded: null, active: false, pos: 0, token: 0, rate: 3},
   }
   const autoScratch = {a: null, b: null}
+  let scratchMixTarget = 1
+
+  // Reserve room only for voices sharing the manual fader. PFL stays pre-fader.
+  function balanceJogMix(gains) {
+    let sum = 0
+    if (scratch.a.hand || scratch.b.hand) {
+      for (const id of ["a", "b"]) {
+        const peak = scratch[id].hand ? scratch[id].manualPeak : Number(scratch[id].active || decks[id].audible())
+        sum += (gains?.[id] ?? xfade[id].gain.value) * decks[id].controls.level * peak
+      }
+    }
+    const target = 1 / Math.max(1, sum)
+    if (target === scratchMixTarget) return
+    const tau = target < scratchMixTarget ? 0.004 : RAMP.manualFaderTau
+    scratchMixTarget = target
+    scratchMix.gain.setTargetAtTime(target, ctx.currentTime, tau)
+  }
 
   ensureScratchModule(ctx)
     .then(ready => {
@@ -2102,7 +2124,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const copy = pcm.slice()
       s.node.port.postMessage({type: "load", pcm: copy}, [copy.buffer])
       // Reserve 3 dB for scratch reversals and overlap with the live deck.
-      s.manualLevel = Math.min(RAMP.scratchGain, Math.SQRT1_2 / getTrackPeak(deck.trackId))
+      const peak = getTrackPeak(deck.trackId)
+      s.manualLevel = Math.min(RAMP.scratchGain, Math.SQRT1_2 / peak)
+      s.manualPeak = s.manualLevel * peak
       s.loaded = deck.trackId
     }
     s.level.setTargetAtTime(level ?? s.manualLevel, ctx.currentTime, 0.004)
@@ -2118,6 +2142,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // seek fire `ended` and advance the set.
     const maxPos = (decks[deckId].duration || 0) * sr
     s.pos = Math.min(Math.max(posSamples, 0), maxPos > 0 ? maxPos : posSamples)
+    if (s.hand) balanceJogMix()
     if (s.node) s.node.port.postMessage({type: "scrub", position: s.pos,
       t: Number.isFinite(inputTime) ? inputTime : performance.now()})
   }
@@ -2128,6 +2153,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const deck = decks[deckId]
     if (!s.active) return
     s.active = false
+    s.hand = false
+    balanceJogMix()
     if (s.node) s.node.port.postMessage({type: "stop"})
     if (s.token === deck.loadToken && deck.trackId != null) {
       placePlatter(deck, s.pos / sr)
@@ -2268,6 +2295,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         j.resumeToken = deck.playToken
       }
       if (scratchArm(deckId, {fromRecording})) {
+        s.hand = true
         s.active = true
         s.token = deck.loadToken
         scratchScrub(deckId, deck.platterTime() * sr, inputTime)
@@ -2422,6 +2450,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     if (s.active) {
       s.active = false
+      s.hand = false
+      balanceJogMix()
       if (s.node) s.node.port.postMessage({type: "stop"})
       emit("scratchEnded", {deck: deckId})
     }
@@ -3265,6 +3295,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const nodes = [
         xfade.a,
         xfade.b,
+        scratchMix,
         punch,
         punchComp,
         punchOutput,

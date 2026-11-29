@@ -1540,6 +1540,48 @@ for (const [side, type] of [["b", "spinback"], ["a", "scribble"], ["b", "scratch
   })
 }
 
+for (const side of ["a", "b"]) {
+  test(`a hand scratch on ${side} shares the room with the opposite record until the DJ cuts it`, async t => {
+    const edges = new Map()
+    t.mock.method(AudioNodeStub.prototype, "connect", function(next) { edges.set(this, next) })
+    const {engine} = await scratchBooth(t, [])
+    const track = "jog-overlap-" + side
+    const samples = Float32Array.of(side === "a" ? 1 : .125)
+    await loadPeaks(track, track, {decodeAudioData: async () => ({
+      length: 1, sampleRate: 8000, duration: 1 / 8000, numberOfChannels: 1, getChannelData: () => samples
+    })})
+    const peak = side === "a" ? Math.SQRT1_2 : .125 * 1.5
+    const bed = side === "a" ? "b" : "a"
+    engine.stopAll()
+    engine.loadDeck(bed, {id: "bed", src: "bed"}, {autoplay: true})
+    engine.loadDeck(side, {id: track, src: track})
+    engine.setCrossfaderCurve("sharp")
+    engine.setCrossfader(.5)
+    const leftFader = edges.get(engine.decks.a.gain), rightFader = edges.get(engine.decks.b.gain)
+    const room = edges.get(leftFader).gain
+    assert.equal(edges.get(leftFader), edges.get(rightFader))
+    engine.jogTouch(side, true)
+    assert.equal(engine.snapshot().xfadePos, .5)
+    assert.ok(Math.abs(room.value * (1 + peak) - 1) < 1e-6)
+    engine.setCrossfader(bed === "a" ? 0 : 1)
+    assert.equal(room.value, 1, "the cut hides the scratch and keeps the backing record at full level")
+    engine.setCrossfader(.5)
+    assert.ok(room.value < 1)
+    engine.setDeckLevel(bed, .15)
+    assert.equal(room.value, 1, "a quiet backing fader leaves space")
+    engine.setDeckLevel(bed, 1)
+    assert.ok(room.value < 1)
+    engine.jogTouch(side, false)
+    assert.equal(room.value, 1, "release hands the original mix back")
+    engine.jogTouch(side, true)
+    engine.stopAll()
+    assert.equal(room.value, 1, "a forced stop releases the scratch mix")
+    engine.jogTouch(side, false)
+    engine.jogTouch(side, true)
+    assert.equal(room.value, 1, "a solo scratch keeps its own level")
+  })
+}
+
 test("manual scratches keep their lift on quiet records and respect the peaks of a new load", async t => {
   const {engine, scratchLevels} = await scratchBooth(t, "quiet-platter")
   const level = scratchLevels[1]
