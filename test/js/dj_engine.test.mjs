@@ -3930,6 +3930,27 @@ test("a restarted outgoing record rejoins the incoming voice on the rehearsed au
   assert.equal(incoming.offset, plan.inStart)
 })
 
+test("a delayed queue reply after PLAY and PAUSE cannot replace the reserved receiver", async t => {
+  const rig = booth(t), {engine, tick, advances} = rig
+  reserveDecoded(rig)
+  const saved = engine.passage(), receiver = engine.decks.b
+  engine.playPause("b")
+  engine.playPause("b")
+  assert.equal(engine.sessionDeck(), "a")
+  assert.equal(engine.armHint({source_track_id: "two", track: {id: "third", src: "third"}}), null)
+  assert.equal(receiver.trackId, "two")
+  assert.equal(receiver.platterTime(), 7)
+  assert.equal(engine.passage(), saved)
+  assert.equal(engine.armHint({source_track_id: "one", track: {id: "two", src: "two"}}), "b")
+  assert.ok(engine.confirmPassage().ok)
+  engine.ctx.currentTime += .16
+  tick(160)
+  await Promise.resolve()
+  engine.ctx.currentTime += .05
+  tick(50)
+  assert.deepEqual(advances.map(e => e.toTrackId), ["two"])
+})
+
 function reservePitchLockedRecord(rig, head) {
   const {engine} = rig
   reserveDecoded(rig)

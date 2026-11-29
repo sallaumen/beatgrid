@@ -2976,6 +2976,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           armHint(hint) {
             const deck = this.engine.armHint(hint)
+            if (deck === null) {
+              if (this.pendingHint === hint) this.pendingHint = null
+              return
+            }
             if (deck === false) {
               // O deck ocioso ainda solta a cauda da transição anterior — o loop
               // de pintura tenta de novo até ele liberar.
