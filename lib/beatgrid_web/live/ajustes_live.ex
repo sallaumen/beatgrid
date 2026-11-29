@@ -24,7 +24,13 @@ defmodule BeatgridWeb.AjustesLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
-     |> assign(page_title: "Ajustes", toast: nil, active_group: :sets, motion_group: nil)
+     |> assign(
+       page_title: "Ajustes",
+       drafts: %{},
+       feedback: %{},
+       active_group: :sets,
+       motion_group: nil
+     )
      |> load()}
   end
 
@@ -93,41 +99,120 @@ defmodule BeatgridWeb.AjustesLive do
     end
   end
 
-  def handle_event("save", %{"key" => key, "value" => value}, socket) do
-    with %{} = entry <- Registry.by_param(key),
-         {:ok, parsed} <- Registry.parse(entry.key, value) do
-      {:ok, _} = Settings.put(entry.key, parsed)
-      {:noreply, socket |> assign(toast: {:ok, key, "Valor salvo."}) |> load()}
-    else
-      nil ->
-        {:noreply, socket}
-
-      :error ->
-        {:noreply,
-         assign(socket, toast: {:error, key, "Valor inválido. Confira a faixa permitida."})}
-    end
-  end
-
-  def handle_event("reset", %{"key" => key}, socket) do
+  # `phx-change` (including LiveView form recovery) records the user's text,
+  # never an effective preference. Only the explicit Save/Restore commands
+  # below mutate Settings.
+  def handle_event("draft", %{"key" => key, "value" => value}, socket)
+      when is_binary(key) and is_binary(value) do
     case Registry.by_param(key) do
       nil ->
         {:noreply, socket}
 
       entry ->
-        :ok = Settings.delete(entry.key)
-        {:noreply, socket |> assign(toast: {:ok, key, "Valor padrão restaurado."}) |> load()}
+        {socket, _parsed} = remember_draft(socket, entry, value)
+        {:noreply, clear_feedback(socket, entry.key)}
     end
   end
 
-  def handle_event("dismiss_toast", _params, socket),
-    do: {:noreply, assign(socket, toast: nil)}
+  def handle_event("save", %{"key" => key, "value" => value}, socket)
+      when is_binary(key) and is_binary(value) do
+    case Registry.by_param(key) do
+      nil ->
+        {:noreply, socket}
 
-  defp setting_error?({:error, key, _}, setting), do: key == to_string(setting)
-  defp setting_error?(_, _), do: false
+      entry ->
+        {socket, parsed} = remember_draft(socket, entry, value)
+        {:noreply, save_setting(socket, entry.key, parsed)}
+    end
+  end
 
-  defp description_ids(key, toast) do
+  def handle_event("reset", %{"key" => key}, socket) when is_binary(key) do
+    case Registry.by_param(key) do
+      nil ->
+        {:noreply, socket}
+
+      entry ->
+        case Settings.delete(entry.key) do
+          :ok ->
+            {:noreply, saved(socket, entry.key, "Valor padrão restaurado.")}
+
+          {:error, _reason} ->
+            {:noreply,
+             put_feedback(
+               socket,
+               entry.key,
+               :error,
+               "Não foi possível restaurar o padrão. Tente novamente."
+             )}
+        end
+    end
+  end
+
+  def handle_event("discard_draft", %{"key" => key}, socket) when is_binary(key) do
+    case Registry.by_param(key) do
+      nil -> {:noreply, socket}
+      entry -> {:noreply, socket |> clear_draft(entry.key) |> clear_feedback(entry.key)}
+    end
+  end
+
+  def handle_event("dismiss_toast", %{"key" => key}, socket) when is_binary(key) do
+    case Registry.by_param(key) do
+      nil -> {:noreply, socket}
+      entry -> {:noreply, clear_feedback(socket, entry.key)}
+    end
+  end
+
+  def handle_event(event, _params, socket)
+      when event in ["draft", "save", "reset", "discard_draft", "dismiss_toast"],
+      do: {:noreply, socket}
+
+  defp remember_draft(socket, entry, raw) do
+    parsed = Registry.parse(entry.key, raw)
+
+    socket =
+      if parsed == {:ok, entry.effective.()},
+        do: clear_draft(socket, entry.key),
+        else: update(socket, :drafts, &Map.put(&1, entry.key, raw))
+
+    {socket, parsed}
+  end
+
+  defp save_setting(socket, key, {:ok, parsed}) do
+    case Settings.put(key, parsed) do
+      {:ok, _} ->
+        saved(socket, key, "Valor salvo.")
+
+      {:error, _} ->
+        put_feedback(socket, key, :error, "Não foi possível salvar. Tente novamente.")
+    end
+  end
+
+  defp save_setting(socket, key, :error),
+    do: put_feedback(socket, key, :invalid, "Valor inválido. Confira a faixa permitida.")
+
+  defp saved(socket, key, message) do
+    socket
+    |> clear_draft(key)
+    |> put_feedback(key, :ok, message)
+    |> load()
+  end
+
+  defp clear_draft(socket, key), do: update(socket, :drafts, &Map.delete(&1, key))
+  defp clear_feedback(socket, key), do: update(socket, :feedback, &Map.delete(&1, key))
+
+  defp put_feedback(socket, key, kind, message),
+    do: update(socket, :feedback, &Map.put(&1, key, {kind, message}))
+
+  defp pending_count(entries, drafts), do: Enum.count(entries, &Map.has_key?(drafts, &1.key))
+
+  defp description_ids(key, draft?, feedback) do
     ids = "ajuste-range-#{key} ajuste-description-#{key}"
-    if setting_error?(toast, key), do: ids <> " ajuste-feedback-#{key}", else: ids
+    ids = if draft?, do: ids <> " ajuste-pending-#{key}", else: ids
+
+    case feedback do
+      {kind, _} when kind != :ok -> ids <> " ajuste-feedback-#{key}"
+      _ -> ids
+    end
   end
 
   @impl true
@@ -188,6 +273,16 @@ defmodule BeatgridWeb.AjustesLive do
               Personalizados:
               <span class="font-mono tabular-nums">{Enum.count(entries, & &1.override?)}</span>
             </span>
+            <% pending = pending_count(entries, @drafts) %>
+            <span
+              :if={pending > 0}
+              id={"ajustes-drafts-#{id}"}
+              class="mt-0.5 block text-body-sm font-semibold text-amber"
+            >
+              <span class="font-mono tabular-nums">{pending}</span> {if pending == 1,
+                do: "não salvo",
+                else: "não salvos"}
+            </span>
           </button>
         </nav>
 
@@ -221,10 +316,21 @@ defmodule BeatgridWeb.AjustesLive do
                   id={"ajuste-card-#{e.key}"}
                   class="grid gap-3 py-3 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start xl:gap-4"
                 >
+                  <% draft? = Map.has_key?(@drafts, e.key) %>
+                  <% feedback = Map.get(@feedback, e.key) %>
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                       <label for={"ajuste-value-#{e.key}"} class="text-body-lg font-semibold">{e.label}</label>
                       <span :if={e.override?} class="text-caption font-semibold text-amber">personalizado</span>
+                      <span
+                        id={"ajuste-pending-#{e.key}"}
+                        role="status"
+                        class={
+                          if draft?, do: "text-caption font-semibold text-amber", else: "sr-only"
+                        }
+                      >
+                        {if draft?, do: "Não salvo"}
+                      </span>
                     </div>
                     <p
                       id={"ajuste-description-#{e.key}"}
@@ -237,8 +343,9 @@ defmodule BeatgridWeb.AjustesLive do
                   <div class="min-w-0 space-y-1.5">
                     <form
                       id={"ajuste-#{e.key}"}
+                      phx-change="draft"
                       phx-submit="save"
-                      phx-auto-recover="ignore"
+                      phx-auto-recover="draft"
                       class="flex flex-wrap items-center gap-x-2 gap-y-1.5"
                     >
                       <input type="hidden" name="key" value={e.key} />
@@ -248,9 +355,9 @@ defmodule BeatgridWeb.AjustesLive do
                             id={"ajuste-value-#{e.key}"}
                             type="number"
                             name="value"
-                            value={e.current}
-                            aria-describedby={description_ids(e.key, @toast)}
-                            aria-invalid={to_string(setting_error?(@toast, e.key))}
+                            value={Map.get(@drafts, e.key, e.current)}
+                            aria-describedby={description_ids(e.key, draft?, feedback)}
+                            aria-invalid={to_string(match?({:invalid, _}, feedback))}
                             phx-mounted={if @return_to && @return_to.key == e.key, do: JS.focus()}
                             required
                             step={if e.type == :integer, do: "1", else: "any"}
@@ -282,34 +389,53 @@ defmodule BeatgridWeb.AjustesLive do
                       </button>
                     </form>
 
-                    <p id={"ajuste-range-#{e.key}"} class="text-body-sm text-ink-muted">
-                      Valor padrão <span class="font-mono tabular-nums">{e.default}</span>{if e.unit,
-                        do: " #{e.unit}"}
-                      <span aria-hidden="true"> · </span>
-                      Faixa <span class="font-mono tabular-nums">{e.min}</span>
-                      {if e.max, do: " a ", else: " ou mais"}<span
-                        :if={e.max}
-                        class="font-mono tabular-nums"
-                      >{e.max}</span>
-                    </p>
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <p id={"ajuste-range-#{e.key}"} class="min-w-0 grow text-body-sm text-ink-muted">
+                        Valor padrão <span class="font-mono tabular-nums">{e.default}</span>{if e.unit,
+                          do: " #{e.unit}"}
+                        <span aria-hidden="true"> · </span>
+                        Faixa <span class="font-mono tabular-nums">{e.min}</span>
+                        {if e.max, do: " a ", else: " ou mais"}<span
+                          :if={e.max}
+                          class="font-mono tabular-nums"
+                        >{e.max}</span>
+                      </p>
+                      <button
+                        :if={draft?}
+                        id={"ajuste-discard-#{e.key}"}
+                        type="button"
+                        phx-click={JS.focus() |> JS.push("discard_draft", value: %{key: e.key})}
+                        phx-remove={
+                          JS.focus(
+                            to:
+                              "#ajuste-card-#{e.key}:has(#ajuste-discard-#{e.key}:focus) #ajuste-value-#{e.key}"
+                          )
+                        }
+                        aria-label={"Descartar edição de #{e.label}"}
+                        class="booth-feedback shrink-0 rounded-sm px-2 py-1 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink min-h-9 desk:min-h-6"
+                      >
+                        Descartar
+                      </button>
+                    </div>
                     <div
-                      :if={@toast && elem(@toast, 1) == to_string(e.key)}
+                      :if={feedback}
                       class="booth-disclosure flex items-center gap-2"
                     >
                       <p
                         id={"ajuste-feedback-#{e.key}"}
-                        role={if elem(@toast, 0) == :error, do: "alert", else: "status"}
+                        role={if elem(feedback, 0) == :ok, do: "status", else: "alert"}
                         class={[
                           "min-w-0 break-words text-body-sm",
-                          if(elem(@toast, 0) == :error, do: "text-coral", else: "text-green")
+                          if(elem(feedback, 0) == :ok, do: "text-green", else: "text-coral")
                         ]}
                       >
-                        {elem(@toast, 2)}
+                        {elem(feedback, 1)}
                       </p>
                       <button
                         type="button"
                         phx-click="dismiss_toast"
-                        aria-label="Fechar aviso"
+                        phx-value-key={e.key}
+                        aria-label={"Fechar aviso de #{e.label}"}
                         class="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-white/5 hover:text-ink"
                       ><.icon name="hero-x-mark-mini" class="size-4" /></button>
                     </div>

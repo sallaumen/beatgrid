@@ -40,7 +40,7 @@ defmodule Beatgrid.Settings do
   end
 
   @doc "Removes the override for `key` (falling back to the default) and refreshes the cache."
-  @spec delete(atom() | String.t()) :: :ok
+  @spec delete(atom() | String.t()) :: :ok | {:error, Ecto.Changeset.t()}
   def delete(key) do
     case SettingQuery.get_by_key(to_string(key)) do
       nil -> :ok
