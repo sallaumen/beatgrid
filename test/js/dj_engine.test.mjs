@@ -3987,6 +3987,38 @@ for (const disarm of [false, true]) {
   })
 }
 
+test("a live tempo edit recalls the heard echo tail only on the cue and cancellation silences it", async t => {
+  const rig = booth(t), {engine, tick} = rig
+  engine.setVinylMode("a", true)
+  reserveDecoded(rig)
+  const {pair, plan} = engine.passage()
+  engine.setEchoSend("a", .55)
+  const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+  const tail = {}, starts = [], stops = []
+  engine.rehearsal.echoTail = () => tail
+  const make = engine.ctx.createBufferSource.bind(engine.ctx)
+  t.mock.method(engine.ctx, "createBufferSource", () => {
+    const voice = make()
+    voice.start = when => { if (voice.buffer === tail) starts.push(when) }
+    voice.stop = () => { if (voice.buffer === tail) stops.push(true) }
+    return voice
+  })
+  assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+  engine.setRate("a", 1.05)
+  assert.ok(engine.confirmPassage().ok)
+  assert.deepEqual(starts, [])
+  const now = engine.ctx.currentTime
+  engine.ctx.currentTime = now + .15
+  tick(150)
+  await Promise.resolve()
+  assert.equal(engine.passage().phase, "starting")
+  assert.equal(starts.length, 1)
+  assert.ok(Math.abs(starts[0] - now - .2 / 1.05) < 1e-8)
+  engine.disarmPassage()
+  assert.ok(stops.length > 0)
+  assert.equal(engine.sessionDeck(), "a")
+})
+
 test("arming with less than one echo repeat keeps the ringing deck when its knobs are restored", async t => {
   const rig = booth(t), {engine, tick} = rig
   reserveDecoded(rig)

@@ -181,12 +181,12 @@ class Deck {
     this.analyser.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
   }
 
-  prepareEchoRecall(mix, warmEq = false) {
+  prepareEchoRecall(mix, warmEq = false, tail = null) {
     const ctx = this.ctx
     const {echoSend, feedback, delay, channel, echoOutput} = this
-    const live = {echoSend, feedback, delay, channel, echoOutput}
+    const live = {echoSend, feedback, delay, channel, echoOutput, tailVoice: this.tailVoice}
     const next = {echoSend: ctx.createGain(), feedback: ctx.createGain(), channel: ctx.createGain(),
-      echoOutput: ctx.createGain(), echoAttack: null, echoTailUntil: 0}
+      echoOutput: ctx.createGain(), echoAttack: null, echoTailUntil: 0, tailVoice: null}
     next.feedback.gain.value = ECHO_FEEDBACK
     next.echoSend.gain.value = 0
     next.delay = connectEchoDelay(ctx, next, mix.echoDelay ?? delay.delayTime.value)
@@ -205,6 +205,7 @@ class Deck {
       history.send.connect(next.delay)
     }
     const dispose = rack => {
+      if (rack.tailVoice) { rack.tailVoice.stop(); rack.tailVoice.disconnect() }
       if (history) {
         if (!this.graphDestroyed) this.input.disconnect(history.hpf)
         for (const node of Object.values(history)) node.disconnect()
@@ -221,6 +222,23 @@ class Deck {
     this.dry.connect(next.channel)
     next.channel.connect(next.echoOutput)
     next.echoOutput.connect(this.analyser)
+    if (tail) {
+      next.echoSend.gain.value = 0
+      return {...swap, schedule: when => {
+        swap.schedule(when)
+        next.echoSend.gain.setValueAtTime(send, when)
+        const voice = ctx.createBufferSource()
+        voice.buffer = tail
+        voice.start(when)
+        voice.connect(next.channel)
+        next.tailVoice = voice
+        voice.onended = () => {
+          voice.disconnect()
+          next.tailVoice = null
+          if (this.tailVoice === voice) this.tailVoice = null
+        }
+      }}
+    }
     if (!history) return swap
     return {...swap, schedule(when) {
       const end = swap.schedule(when)
@@ -266,6 +284,12 @@ class Deck {
     // rescue has its own empty delay, even if it happens during these 8 ms.
     const release = this.ctx.createGain()
     old.connect(release)
+    if (this.tailVoice) {
+      this.tailVoice.disconnect()
+      this.tailVoice.connect(release)
+      this.tailVoice.stop(now + RAMP.echoReleaseMs / 1000)
+      this.tailVoice = null
+    }
     release.connect(this.channel)
     release.gain.setValueAtTime(1, now)
     release.gain.linearRampToValueAtTime(0, now + RAMP.echoReleaseMs / 1000)
@@ -566,6 +590,7 @@ class Deck {
 
   destroyGraph() {
     this.graphDestroyed = true
+    this.tailVoice?.stop()
     const nodes = [
       this.gain,
       this.mediaGain,
@@ -849,12 +874,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function prepareRehearsalEcho(deckId, mix) {
     const deck = decks[deckId]
     if (draftEcho && deck?.entry === draftEcho.entry &&
-        ["echo", "echoDelay", "tone", "filter"].every(key => draftEcho.mix[key] === mix?.[key])) return
+        ["echo", "echoDelay", "tone", "filter", "rate", "vinyl"].every(key => draftEcho.mix[key] === mix?.[key])) return
     draftEcho?.effect.discard()
     draftEcho = null
     if (!deck?.entry || !mix?.echo) return
     try {
-      draftEcho = {deck, entry: deck.entry, mix, edited: false, firstRepeat: ctx.currentTime + mix.echoDelay,
+      draftEcho = {deck, entry: deck.entry, mix, edited: false,
+        tempoEdited: deck.baseRate !== mix.rate || deck.vinylMode !== mix.vinyl, firstRepeat: ctx.currentTime + mix.echoDelay,
         effect: deck.prepareEchoRecall(mix, true)}
     } catch { /* Arming or confirming can retry if the private delay is unavailable. */ }
   }
@@ -886,7 +912,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const warmEq = mix.out.echo > 0 && (mix.out.filter !== from.controls.filter || mix.out.tone !== from.controls.tone)
         const recall = warmEq || needsEchoRecall(from, mix.out)
         const heardEdits = armedEcho?.edited && (from.cueClock(head) ?? ctx.currentTime) >= armedEcho.firstRepeat
-        if (armedEcho?.choice === choice && armedEcho.entry === entry && (heardEdits || recall)) {
+        const tail = armedEcho?.choice === choice && armedEcho.tempoEdited && rehearsal.echoTail(plan)
+        if (tail) effects.push(from.prepareEchoRecall(mix.out, false, tail))
+        else if (armedEcho?.choice === choice && armedEcho.entry === entry && (heardEdits || recall)) {
           const {effect} = armedEcho
           // Withdrawing confirmation cancels the switch while the armed delay keeps ringing privately.
           effects.push({...effect, discard: effect.cancel})
@@ -2317,6 +2345,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const nudge = gesture === "bend"
     const hand = jog[deck.id]
     const rate = Math.max(deck.baseRate * (1 + hand.bend), 0.0625)
+    for (const echo of [draftEcho, armedEcho]) {
+      if (echo?.deck === deck && (rate !== echo.mix.rate || deck.vinylMode !== echo.mix.vinyl)) echo.tempoEdited = true
+    }
     if (!nudge || !hand.bend) hand.rateSample = null
     const changesNative = deck.el.playbackRate !== rate || deck.el.preservesPitch !== !deck.vinylMode
     if (gesture && changesNative && deferRateWhileDecoding(deck)) return

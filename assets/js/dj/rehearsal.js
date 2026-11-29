@@ -1,4 +1,4 @@
-import {echoHistorySeconds, primeEcho} from "./rehearsal_echo.js"
+import {echoHistorySeconds, primeEcho, renderEchoTail} from "./rehearsal_echo.js"
 import {connectEchoDelay, ECHO_FEEDBACK, setManualEcho} from "./manual_echo.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam} from "./deck_mix.js"
@@ -72,18 +72,26 @@ export function createRehearsal(ctx, phones, pfl) {
   const guard = 256 / ctx.sampleRate // Two render quanta for the audio thread.
   const startLead = 3 * guard
   let current = null, cancelMeasurement = null, pflTarget = 1
-  const projections = new WeakMap(), roomCues = new WeakMap()
+  const projections = new WeakMap(), roomCues = new WeakMap(), echoTails = new WeakMap()
   const punchPreroll = .096
   async function prepare(plan, grainCursor, wanted, roomCue) {
     const {out} = plan.mix
     if (Number.isFinite(roomCue) && (out.rate !== 1 || plan.mix.into.rate !== 1)) roomCues.set(plan, roomCue)
-    if (!grainCursor || out.vinyl || out.rate === 1 || projections.has(plan)) return
-    const start = Math.max(0, plan.outStart - (punchPreroll + echoHistorySeconds(ctx, out)) * out.rate)
-    const cursor = grainCursor(plan.outgoing, out.rate, start * plan.outgoing.sampleRate)
-    if (!cursor) return
-    const projection = await projectRecordSplices(ctx, plan.outgoing, cursor, out.rate, start,
-      plan.exit + plan.blend * out.rate, wanted)
-    if (projection && wanted()) projections.set(plan, projection)
+    if (grainCursor && !out.vinyl && out.rate !== 1 && !projections.has(plan)) {
+      const start = Math.max(0, plan.outStart - (punchPreroll + echoHistorySeconds(ctx, out)) * out.rate)
+      const cursor = grainCursor(plan.outgoing, out.rate, start * plan.outgoing.sampleRate)
+      if (cursor) {
+        const projection = await projectRecordSplices(ctx, plan.outgoing, cursor, out.rate, start,
+          plan.exit + plan.blend * out.rate, wanted)
+        if (projection && wanted()) projections.set(plan, projection)
+      }
+    }
+    if (out.echo && !echoTails.has(plan) && wanted()) {
+      try {
+        const tail = await renderEchoTail(ctx, plan, projections.get(plan), wanted, punchPreroll)
+        if (tail && wanted()) echoTails.set(plan, tail)
+      } catch { /* Audition and ordinary live echo remain available on allocation failure. */ }
+    }
   }
 
   const heardSplices = new WeakMap()
@@ -469,5 +477,5 @@ export function createRehearsal(ctx, phones, pfl) {
     }
   }
 
-  return {prepare, play, edit, setPan, stop, stopListening, splices, elapsed}
+  return {prepare, play, edit, setPan, stop, stopListening, splices, elapsed, echoTail: plan => echoTails.get(plan)}
 }

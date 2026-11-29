@@ -192,6 +192,17 @@ export function createRecordSource(ctx, buffer, {rate, vinyl}, cue, projection) 
     queue()
     queue()
   }
+  // Offline rendering does not wait for onended to refill the live playback queue.
+  if (ctx.startRendering) output.renderAhead = async wanted => {
+    let since = performance.now()
+    while (written < length && wanted()) {
+      queue()
+      if (performance.now() - since > 5) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        since = performance.now()
+      }
+    }
+  }
   output.stop = (when = ctx.currentTime) => {
     stopped = true
     for (const voice of voices) voice.stop(when)
