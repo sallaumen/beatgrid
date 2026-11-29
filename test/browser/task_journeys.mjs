@@ -117,6 +117,126 @@ async function panelDrilldown(page) {
     checks.push({ name: 'panel-drilldown', width: page.viewportSize().width, filter: new URL(href, base).search, count });
   }
 }
+async function libraryReturn(page) {
+  // A second-page row catches fixes that only scroll through the initial DOM.
+  const route = '/?bpm_min=80&dir=desc&sort=bpm';
+  await visit(page, route);
+  const rows = page.locator('#library-rows [id^="library-track-"]');
+  const sentinel = page.locator('#library-sentinel');
+  const firstPage = await rows.count();
+  if (firstPage === 0) {
+    unavailable.push(`library return ${page.viewportSize().width}: no tracks matching this filter`);
+    return;
+  }
+  const hasMore = await sentinel.count() > 0;
+  if (hasMore) {
+    await sentinel.scrollIntoViewIfNeeded();
+    await rows.nth(firstPage).waitFor({ state: 'attached' });
+  } else {
+    unavailable.push(`library deep return ${page.viewportSize().width}: only one page in this filter`);
+  }
+  const row = rows.nth(hasMore ? Math.min(firstPage + 3, (await rows.count()) - 1) : firstPage - 1);
+  const rowId = await row.getAttribute('id');
+  const title = row.locator('a[href^="/track/"]').first();
+  await title.focus();
+  await title.press('Enter');
+  const detail = page.locator('#track-return');
+  await detail.waitFor();
+  const detailUrl = page.url();
+  const verifyReturn = async () => {
+    await connected(page);
+    await page.waitForFunction(id => {
+      const link = document.getElementById(id)?.querySelector('a[href^="/track/"]');
+      if (!link || document.activeElement !== link) return false;
+      const bounds = link.getBoundingClientRect();
+      const pane = document.getElementById('library-rows').getBoundingClientRect();
+      const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      return link.contains(hit) && bounds.top >= Math.max(0, pane.top) &&
+        bounds.bottom <= Math.min(innerHeight, pane.bottom) + 1;
+    }, rowId, { timeout: 10_000 });
+    const query = new URL(page.url()).searchParams;
+    for (const [name, value] of new URL(route, base).searchParams) {
+      assert.equal(query.get(name), value);
+    }
+  };
+  await page.goBack();
+  await verifyReturn();
+  await page.goForward();
+  await page.waitForURL(matches(detailUrl));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await connected(page);
+  await detail.click();
+  await verifyReturn();
+  const outline = await page.locator(':focus').evaluate(element => {
+    const style = getComputedStyle(element);
+    return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+  });
+  assert(outline, 'The returned track needs a visible focus mark after a pointer return');
+  if (evidence) await page.screenshot({ path: join(evidence, `${engine}-${page.viewportSize().width}-library-return.png`) });
+  await page.keyboard.press('Tab');
+  const markCleared = await page.locator(`#${rowId} a[href^="/track/"]`).first().evaluate(link =>
+    document.activeElement !== link && getComputedStyle(link).outlineStyle === 'none');
+  assert(markCleared, 'The focus mark should follow the keyboard away from the restored track');
+  checks.push({ name: hasMore ? 'library-deep-return' : 'library-return', width: page.viewportSize().width, return: 'same visible and focused track after history and detail reload' });
+}
+
+async function settingsDraft(page) {
+  await visit(page, '/ajustes');
+  const field = page.locator('#ajuste-value-target_lufs');
+  const audio = page.locator('#ajustes-select-audio');
+  const curation = page.locator('#ajustes-select-curation');
+  if (await audio.isVisible()) await audio.click();
+  const saved = await field.inputValue();
+  const draft = Number(saved) === -12.5 ? '-13.5' : '-12.5';
+  await field.fill(draft);
+  if (await curation.isVisible()) {
+    await curation.click();
+    await field.waitFor({ state: 'hidden' });
+    await audio.click();
+  } else {
+    // At phone width the groups are consecutive sections in a single view.
+    await page.locator('#ajuste-value-gold_view_threshold').focus();
+  }
+  await field.waitFor({ state: 'visible' });
+  assert.equal(await field.inputValue(), draft);
+  await page.locator('#ajuste-pending-target_lufs').filter({ hasText: 'Não salvo' }).waitFor();
+  if (evidence) await page.screenshot({ path: join(evidence, `${engine}-${page.viewportSize().width}-settings-draft.png`) });
+  // A separate visit verifies that editing alone did not write the preference.
+  const other = await browser.newPage({ viewport: page.viewportSize() });
+  try {
+    await visit(other, '/ajustes?origem=volume');
+    assert.equal(await other.locator('#ajuste-value-target_lufs').inputValue(), saved);
+  } finally {
+    await other.close();
+  }
+  const discard = page.locator('#ajuste-discard-target_lufs');
+  await discard.focus();
+  await discard.press('Enter');
+  await page.waitForFunction(value => {
+    const field = document.getElementById('ajuste-value-target_lufs');
+    return field?.value === value && document.activeElement === field;
+  }, saved);
+  checks.push({ name: 'settings-unsaved-edit', width: page.viewportSize().width, return: 'draft kept locally, effective preference preserved' });
+}
+
+async function maintenanceJobs(page) {
+  await visit(page, '/manutencao#maintenance-gain');
+  const jobs = page.locator('#maintenance-gain a[href*="worker=GainApplyWorker"]');
+  await jobs.click();
+  await connected(page);
+  assert.equal(await page.locator('#worker-filter').inputValue(), 'GainApplyWorker');
+  const back = page.locator('#jobs-context-link');
+  assert.equal(new URL(await back.getAttribute('href'), base).hash, '#maintenance-gain');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await connected(page);
+  await back.click();
+  await connected(page);
+  await page.waitForFunction(() => document.querySelector('#maintenance-volume')?.dataset.selected === 'true' &&
+    document.activeElement?.id === 'maintenance-gain');
+  if (evidence) await page.screenshot({ path: join(evidence, `${engine}-${page.viewportSize().width}-maintenance-gain.png`) });
+  checks.push({ name: 'maintenance-task-origin', width: page.viewportSize().width, return: 'filtered jobs to the focused gain operation' });
+}
+
 async function discover(page, route, prefix, predicate = async () => true) {
   await visit(page, route);
   const candidates = [...new Set(await page.locator(`main a[href^="${prefix}"]`).evaluateAll((links) => links.map(link => link.getAttribute('href'))))];
@@ -135,6 +255,9 @@ try {
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    await settingsDraft(page);
+    await maintenanceJobs(page);
+    await libraryReturn(page);
     await panelDrilldown(page);
     await roundTrip(page, 'review', '/revisao?aba=classifications', '/revisao', { key: 'from', value: 'review' });
     await roundTrip(page, 'imports', '/importados', '/importados', { key: 'from', value: 'imports' });
