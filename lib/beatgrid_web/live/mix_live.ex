@@ -804,12 +804,14 @@ defmodule BeatgridWeb.MixLive do
 
             <details
               :if={@mix.description not in [nil, ""]}
-              class="booth-panel mt-3 text-body-sm text-ink-muted"
+              class="mt-3 text-body-sm text-ink-muted"
             >
               <summary class="cursor-pointer text-ink-secondary hover:text-ink">
                 Sobre a gravação
               </summary>
-              <p class="mt-2 max-w-prose whitespace-pre-wrap break-words">{@mix.description}</p>
+              <p class="booth-panel mt-2 max-w-prose whitespace-pre-wrap break-words">
+                {@mix.description}
+              </p>
             </details>
 
             <p :if={@mix.status == :analyzing} class="mt-4 text-body-sm text-ink-muted">
@@ -825,11 +827,11 @@ defmodule BeatgridWeb.MixLive do
             </p>
 
             <div class="mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2 desk:grid-cols-1">
-              <details class="booth-panel rounded-lg border border-white/8 bg-surface">
+              <details class="rounded-lg border border-white/8 bg-surface">
                 <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
                   Análise e arquivo de áudio
                 </summary>
-                <div class="space-y-3 border-t border-white/8 px-4 py-3">
+                <div class="booth-panel space-y-3 border-t border-white/8 px-4 py-3">
                   <div class="flex flex-wrap items-center gap-2">
                     <button
                       phx-click="reanalyze"
@@ -876,11 +878,11 @@ defmodule BeatgridWeb.MixLive do
               </details>
 
               <%!-- DJ panel --%>
-              <details class="booth-panel rounded-lg border border-white/8 bg-surface">
+              <details class="rounded-lg border border-white/8 bg-surface">
                 <summary class="cursor-pointer select-none px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
                   Divisão por DJ
                 </summary>
-                <div class="border-t border-white/8 px-4 py-3 space-y-3">
+                <div class="booth-panel border-t border-white/8 px-4 py-3 space-y-3">
                   <form id="dj-manual-form" phx-submit="dj_manual" class="space-y-2">
                     <label
                       for="dj-start-times"

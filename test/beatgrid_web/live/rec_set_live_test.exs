@@ -645,7 +645,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert html =~ "<polyline"
     assert has_element?(view, "#set-editor-controls")
     assert has_element?(view, "#set-editor-header-#{set.id}.booth-context")
-    assert has_element?(view, "#set-arc-chart.booth-panel")
+    assert has_element?(view, "#set-arc-chart > .booth-panel")
     assert has_element?(view, "#set-order-toolbar #set-find-track")
 
     assert has_element?(

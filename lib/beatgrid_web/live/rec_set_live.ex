@@ -1056,12 +1056,12 @@ defmodule BeatgridWeb.RecSetLive do
                 </div>
                 <details
                   id={"set-tools-#{@set.id}"}
-                  class="booth-panel basis-full border-b border-white/8 pb-2"
+                  class="basis-full border-b border-white/8 pb-2"
                 >
                   <summary class="booth-feedback w-fit cursor-pointer rounded-sm py-1 text-body-sm font-medium text-ink-secondary hover:text-ink">
                     Ferramentas do set
                   </summary>
-                  <div class="mt-1 flex flex-wrap items-center gap-2">
+                  <div class="booth-panel mt-1 flex flex-wrap items-center gap-2">
                     <button
                       :if={length(@entries) > 1}
                       phx-click="remix"
@@ -1833,12 +1833,12 @@ defmodule BeatgridWeb.RecSetLive do
     <details
       :if={@n >= 2}
       id="set-arc-chart"
-      class="booth-panel mt-2 max-w-3xl rounded-lg border border-white/8 bg-surface"
+      class="mt-2 max-w-3xl rounded-lg border border-white/8 bg-surface"
     >
       <summary class="booth-feedback cursor-pointer px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
         Arco do set <span class="ml-1 font-normal text-ink-muted">Energia e BPM</span>
       </summary>
-      <div class="border-t border-white/8 px-3 pb-3 pt-2">
+      <div class="booth-panel border-t border-white/8 px-3 pb-3 pt-2">
         <div class="mb-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <div class="flex items-center gap-3 text-[10px] text-ink-faint">
             <span class="flex items-center gap-1">
