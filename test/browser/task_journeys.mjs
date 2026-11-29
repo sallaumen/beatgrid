@@ -180,6 +180,85 @@ async function libraryReturn(page) {
   checks.push({ name: hasMore ? 'library-deep-return' : 'library-return', width: page.viewportSize().width, return: 'same visible and focused track after history and detail reload' });
 }
 
+async function curateFromLibrary(page) {
+  await visit(page, '/?bpm_min=80&dir=desc&sort=bpm');
+  const rows = page.locator('#library-rows [id^="library-track-"]');
+  if (await rows.count() < 3) {
+    unavailable.push(`curation ${page.viewportSize().width}: fewer than three tracks match the filter`);
+    return;
+  }
+  const row = rows.nth(1);
+  const nextId = (await rows.nth(2).getAttribute('id')).slice('library-track-'.length);
+  const trigger = row.getByRole('button', { name: /^Ações de / });
+  await trigger.focus();
+  await trigger.press('Enter');
+  const scores = row.getByRole('toolbar', { name: 'Nota da faixa' });
+  const saved = scores.locator('[aria-pressed=true]');
+  const savedValue = await saved.getAttribute('phx-value-n');
+  await page.waitForFunction(() => document.activeElement?.matches('[role=toolbar] [aria-pressed=true]'));
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator(':focus').getAttribute('phx-value-n'), '1');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator(':focus').getAttribute('phx-value-n'), '7');
+  assert.equal(await saved.getAttribute('phx-value-n'), savedValue, 'Exploring scores changed the saved value');
+  // macOS WebKit uses Option+Tab to include links and buttons in normal traversal.
+  await page.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab');
+  const menu = row.locator('[id^="library-row-actions-"]');
+  assert(await menu.evaluate(panel =>
+    panel.contains(document.activeElement) && !document.activeElement.closest('[role=toolbar]')
+  ), 'One keyboard stop should reach another action in the same menu');
+  await page.keyboard.press('Escape');
+  await scores.waitFor({ state: 'detached' });
+  assert(await trigger.evaluate(element => document.activeElement === element));
+  checks.push({ name: 'library-score-keyboard', width: page.viewportSize().width, return: 'one keyboard stop, no write while exploring, focus returns to row' });
+
+  const pane = page.locator('#library-rows');
+  const bottomTrigger = await pane.evaluate(list => {
+    const bottom = Math.min(list.getBoundingClientRect().bottom, innerHeight);
+    const top = Math.max(list.getBoundingClientRect().top, 0);
+    return [...list.querySelectorAll('[id^="library-row-trigger-"]')].filter(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.top >= top && rect.bottom <= bottom;
+    }).at(-1)?.id;
+  });
+  assert(bottomTrigger, 'No visible row action at the edge of the list');
+  await page.locator('#' + bottomTrigger).click();
+  const clear = pane.getByRole('button', { name: 'Sem nota', exact: true });
+  await clear.waitFor();
+  assert(await clear.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), 'The last visible row should expose the clear action inside the list');
+  if (evidence) await page.screenshot({ path: join(evidence, `${engine}-${page.viewportSize().width}-row-rating.png`) });
+  await page.keyboard.press('Escape');
+  await clear.waitFor({ state: 'detached' });
+  checks.push({ name: 'library-score-bottom-row', width: page.viewportSize().width, return: 'clear action reachable at the edge of the list' });
+
+  await row.locator('a[href^="/track/"]').first().click();
+  await connected(page);
+  // Set the explicit section through its link even on the stacked phone layout.
+  const sectionLink = page.locator('a[href="#track-curation"]').filter({ visible: true }).first();
+  await sectionLink.click();
+  const next = page.locator('#track-library-next');
+  await page.waitForFunction(() => document.getElementById('track-library-next')?.hash === '#track-curation');
+  const href = new URL(await next.getAttribute('href'), base);
+  assert.equal(href.pathname, '/track/' + nextId);
+  const crate = new URL(href.searchParams.get('library'), base);
+  assert.equal(crate.searchParams.get('focus'), nextId);
+  assert.equal(crate.searchParams.get('sort'), 'bpm');
+  assert.equal(crate.searchParams.get('dir'), 'desc');
+  assert.equal(crate.searchParams.get('bpm_min'), '80');
+  await next.click();
+  await page.waitForURL(url => url.pathname === href.pathname && url.hash === '#track-curation');
+  await connected(page);
+  assert(await page.locator('#player-audio').evaluate(audio => audio.paused));
+  await page.locator('#track-return').click();
+  await connected(page);
+  await page.waitForFunction(id => document.activeElement?.id === 'library-title-' + id, nextId);
+  checks.push({ name: 'library-adjacent-detail', width: page.viewportSize().width, return: 'same section and filter, silent audio, return to the new track' });
+}
+
 async function settingsDraft(page) {
   await visit(page, '/ajustes');
   const field = page.locator('#ajuste-value-target_lufs');
@@ -255,6 +334,7 @@ try {
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    await curateFromLibrary(page);
     await settingsDraft(page);
     await maintenanceJobs(page);
     await libraryReturn(page);
