@@ -84,14 +84,32 @@ function shareAt(before, after, time) {
   return before.share + (after.share - before.share) * (time - before.time) / (after.time - before.time)
 }
 
-export function scheduleHeadphoneFold(leftGain, rightGain, buffer, at, offset, duration, rate) {
-  const knots = profiles.get(buffer) ?? prepareHeadphoneFold(buffer, buffer.getChannelData(0), buffer.getChannelData(1))
+function foldProfile(buffer) {
+  return profiles.get(buffer) ?? prepareHeadphoneFold(buffer, buffer.getChannelData(0), buffer.getChannelData(1))
+}
+
+function knotAt(knots, offset) {
   let low = 0, high = knots.length
   while (high - low > 1) {
     const mid = (low + high) >>> 1
     if (knots[mid].time <= offset) low = mid
     else high = mid
   }
+  return low
+}
+
+export function usesStereoAverage(buffer, start, end) {
+  if (buffer.numberOfChannels !== 2) return true
+  const knots = foldProfile(buffer)
+  for (let i = knotAt(knots, start); i < knots.length; i++) {
+    if (knots[i].share !== 0.5) return false
+    if (knots[i].time >= end) break
+  }
+  return true
+}
+
+export function scheduleHeadphoneFold(leftGain, rightGain, buffer, at, offset, duration, rate) {
+  const knots = foldProfile(buffer), low = knotAt(knots, offset)
   const end = offset + duration * rate
   const initial = shareAt(knots[low], knots[low + 1], offset)
   leftGain.setValueAtTime(1 - Math.abs(initial), at)
