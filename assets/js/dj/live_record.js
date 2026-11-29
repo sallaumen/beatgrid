@@ -104,7 +104,8 @@ export function startLiveRecord(ctx, input, buffer, offset, mix, onEnd, onFailur
       direct.offset = position(when)
       direct.when = when
       direct.rate = rate
-      direct.voice.playbackRate.setValueAtTime(rate, when)
+      // The buffer start rounds to a sample, but playbackRate is sampled at block boundaries.
+      direct.voice.playbackRate.setValueAtTime(rate, now)
       return
     }
     // Leave two render quanta for Web Audio to accept a new scheduling command.
