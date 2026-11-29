@@ -8,7 +8,8 @@ const base = process.env.BEATGRID_FIXTURE_URL;
 const set = process.env.BEATGRID_FIXTURE_SET;
 const other = process.env.BEATGRID_FIXTURE_OTHER_SET;
 const track = process.env.BEATGRID_FIXTURE_TRACK;
-assert(base && set && other && track, 'Run through the SQL sandbox fixture');
+const recording = process.env.BEATGRID_FIXTURE_RECORDING;
+assert(base && set && other && track && recording, 'Run through the SQL sandbox fixture');
 
 async function connected(page) {
   await page.locator('[data-phx-main].phx-connected').waitFor();
@@ -79,6 +80,27 @@ async function reorder(page) {
   await moveAndCheck(page, 1);
 }
 
+async function editRecordingTitle(page, newTitle) {
+  await page.goto(base + '/sets-online/' + recording);
+  await connected(page);
+  const editor = page.locator('[data-seg] details');
+  const summary = editor.locator('summary');
+  const title = editor.getByLabel('Título', { exact: true });
+  await summary.press('Enter');
+  await title.fill('a'.repeat(256));
+  await title.press('Enter');
+  await page.getByRole('alert').filter({ hasText: 'até 255 caracteres' }).waitFor();
+  assert.equal(await title.inputValue(), 'a'.repeat(256));
+
+  await title.fill(newTitle);
+  await title.press('Enter');
+  await page.waitForFunction(expected => {
+    const editor = document.querySelector('[data-seg] details');
+    const summary = editor.querySelector('summary');
+    return !editor.open && summary === document.activeElement && summary.textContent.includes(expected);
+  }, newTitle);
+}
+
 async function chooseSet(page, id) {
   const compact = page.locator('#compact-set-id');
   if (await compact.isVisible()) await compact.selectOption(id);
@@ -136,10 +158,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await reorder(page);
       await returnToCrate(page);
       await returnToBookmark(page);
+      await editRecordingTitle(page, name + " " + width);
       assert(await page.locator('#player-audio').evaluate(audio => audio.paused));
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(name, width + '×' + height, 'position, cancellation, reload and return passed');
+      console.log(name, width + '×' + height, 'position, cancellation, reload, return and recorded title editing passed');
     }
   } finally {
     await browser.close();

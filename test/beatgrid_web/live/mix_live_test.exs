@@ -108,13 +108,37 @@ defmodule BeatgridWeb.MixLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
 
+    editor = "#segment-metadata-#{seg.id}"
+    assert has_element?(view, "#{editor}:not([open]) > summary", "Faixa sem nome")
+    assert has_element?(view, "#{editor} form", "Salvar")
+
     view
     |> form("#seg-form-#{seg.id}", %{artist: "Djavan", title: "Sina"})
     |> render_submit()
 
+    assert has_element?(view, "#{editor} > summary", "Sina")
+    assert has_element?(view, "#{editor} > summary", "Djavan")
+    assert_push_event(view, "mix-segment-saved", %{id: saved_id})
+
+    assert saved_id == seg.id
+
     reloaded = Repo.get(Segment, seg.id)
     assert reloaded.artist == "Djavan" and reloaded.name_source == :manual
     assert reloaded.matched_track_id == track.id
+  end
+
+  test "overlong segment metadata leaves the original available for a correction", %{conn: conn} do
+    mix = insert(:mix, status: :ready)
+    segment = insert(:mix_segment, mix: mix, position: 0, start_ms: 0, title: "Original")
+    {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
+
+    view
+    |> form("#seg-form-#{segment.id}", artist: "", title: String.duplicate("a", 256))
+    |> render_submit()
+
+    assert render(view) =~ "até 255 caracteres"
+    assert has_element?(view, "#segment-metadata-#{segment.id} > summary", "Original")
+    assert Repo.get!(Segment, segment.id).title == "Original"
   end
 
   test "Re-analisar re-enqueues the analyze worker", %{conn: conn} do
@@ -511,7 +535,7 @@ defmodule BeatgridWeb.MixLiveTest do
       refute has_element?(view, "button[phx-click=recognize_retry_all]")
     end
 
-    test "an unnamed segment AudD already tried shows a 'sem match' marker", %{conn: conn} do
+    test "an unnamed segment shows when AudD returned no result", %{conn: conn} do
       mix = insert(:mix, status: :ready, audio_path: "/tmp/_Mixes/x.mp3")
 
       insert(:mix_segment,
@@ -524,8 +548,8 @@ defmodule BeatgridWeb.MixLiveTest do
       )
 
       {:ok, view, html} = live(conn, ~p"/sets-online/#{mix.id}")
-      assert html =~ "sem match"
-      assert has_element?(view, "[data-seg] span.text-ink-muted", "sem match")
+      assert html =~ "AudD sem resultado"
+      assert has_element?(view, "[data-seg] span.text-ink-muted", "AudD sem resultado")
     end
 
     test "shows the recognition summary when the batch finishes", %{conn: conn} do
