@@ -8,7 +8,7 @@ defmodule BeatgridWeb.JobsLive do
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.Jobs
+  alias Beatgrid.{Error, Jobs}
   alias Beatgrid.Library.Tracks
 
   @refresh_ms 2_000
@@ -56,22 +56,22 @@ defmodule BeatgridWeb.JobsLive do
     {:noreply, push_patch(socket, to: jobs_path(socket.assigns.filter, valid_worker(name)))}
   end
 
-  def handle_event("retry", %{"id" => id}, socket) do
-    Jobs.retry(String.to_integer(id))
-
-    {:noreply,
-     socket
-     |> put_flash(:info, "Pedido de nova tentativa enviado. Acompanhe em andamento.")
-     |> assign_jobs()}
+  def handle_event("retry", params, socket) do
+    control_job(
+      socket,
+      params,
+      &Jobs.retry/1,
+      "Pedido de nova tentativa enviado. Acompanhe em andamento."
+    )
   end
 
-  def handle_event("cancel", %{"id" => id}, socket) do
-    Jobs.cancel(String.to_integer(id))
-
-    {:noreply,
-     socket
-     |> put_flash(:info, "Pedido de cancelamento enviado. Confira o estado em Todas.")
-     |> assign_jobs()}
+  def handle_event("cancel", params, socket) do
+    control_job(
+      socket,
+      params,
+      &Jobs.cancel/1,
+      "Pedido de cancelamento enviado. Confira o estado em Todas."
+    )
   end
 
   def handle_event("retry_all_failed", _params, socket) do
@@ -86,17 +86,42 @@ defmodule BeatgridWeb.JobsLive do
     {:noreply, socket |> put_flash(:info, "#{count} falha(s) limpa(s).") |> assign_jobs()}
   end
 
-  def handle_event("toggle_details", %{"id" => id}, socket) do
-    id = String.to_integer(id)
+  def handle_event("toggle_details", params, socket) do
+    id = parse_job_id(params)
     expanded = socket.assigns.expanded
 
-    expanded =
-      if MapSet.member?(expanded, id),
-        do: MapSet.delete(expanded, id),
-        else: MapSet.put(expanded, id)
+    if Enum.any?(socket.assigns.jobs, &(&1.id == id and &1.errors != [])) do
+      expanded =
+        if MapSet.member?(expanded, id),
+          do: MapSet.delete(expanded, id),
+          else: MapSet.put(expanded, id)
 
-    {:noreply, assign(socket, expanded: expanded)}
+      {:noreply, assign(socket, expanded: expanded)}
+    else
+      {:noreply, socket}
+    end
   end
+
+  defp control_job(socket, params, action, message) do
+    socket = clear_flash(socket)
+
+    socket =
+      case action.(parse_job_id(params)) do
+        :ok -> put_flash(socket, :info, message)
+        {:error, %Error{message: detail}} -> put_flash(socket, :error, detail)
+      end
+
+    {:noreply, assign_jobs(socket)}
+  end
+
+  defp parse_job_id(%{"id" => id}) when is_binary(id) do
+    case Integer.parse(id) do
+      {value, ""} -> value
+      _ -> nil
+    end
+  end
+
+  defp parse_job_id(_params), do: nil
 
   defp assign_jobs(socket) do
     jobs = load(socket.assigns.filter, socket.assigns.worker)

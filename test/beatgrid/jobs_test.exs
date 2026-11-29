@@ -1,7 +1,7 @@
 defmodule Beatgrid.JobsTest do
   use Beatgrid.DataCase, async: false, oban: true
 
-  alias Beatgrid.Jobs
+  alias Beatgrid.{Error, Jobs}
   alias Beatgrid.Workers.{DedupWorker, DownloadWorker}
 
   defp insert_job(args, state \\ "available") do
@@ -9,7 +9,7 @@ defmodule Beatgrid.JobsTest do
     |> DownloadWorker.new()
     |> Oban.insert!()
     |> Ecto.Changeset.change(state: state)
-    |> Beatgrid.Repo.update!()
+    |> Repo.update!()
   end
 
   test "state groups match Oban without changing the order of active phases" do
@@ -56,6 +56,50 @@ defmodule Beatgrid.JobsTest do
     assert [only] = Jobs.list_recent(worker: "DownloadWorker")
     assert only.worker == "Beatgrid.Workers.DownloadWorker"
     assert Jobs.list_recent(worker: "DedupWorker") |> length() == 1
+  end
+
+  test "retry reports exactly one eligible job changed and refuses a stale state" do
+    for state <- ~w(discarded cancelled retryable) do
+      job = insert_job(%{url: "https://y/retry-#{state}"}, state)
+      assert :ok = Jobs.retry(job.id)
+      assert Repo.get!(Oban.Job, job.id).state == "available"
+      assert {:error, %Error{code: :job_not_actionable}} = Jobs.retry(job.id)
+    end
+
+    for state <- ~w(completed scheduled suspended executing) do
+      job = insert_job(%{url: "https://y/no-retry-#{state}"}, state)
+      assert {:error, %Error{code: :job_not_actionable}} = Jobs.retry(job.id)
+      assert Repo.get!(Oban.Job, job.id).state == state
+    end
+  end
+
+  test "cancel reports exactly one incomplete job changed and refuses terminal jobs" do
+    for state <- Jobs.active_states() do
+      job = insert_job(%{url: "https://y/cancel-#{state}"}, state)
+      assert :ok = Jobs.cancel(job.id)
+      assert Repo.get!(Oban.Job, job.id).state == "cancelled"
+      assert {:error, %Error{code: :job_not_actionable}} = Jobs.cancel(job.id)
+    end
+
+    for state <- ~w(completed discarded cancelled) do
+      job = insert_job(%{url: "https://y/no-cancel-#{state}"}, state)
+      assert {:error, %Error{code: :job_not_actionable}} = Jobs.cancel(job.id)
+      assert Repo.get!(Oban.Job, job.id).state == state
+    end
+  end
+
+  test "invalid and absent job ids are errors without changing any jobs" do
+    job = insert_job(%{url: "https://y/untouched"}, "discarded")
+
+    for action <- [&Jobs.retry/1, &Jobs.cancel/1] do
+      for id <- [nil, "not-an-integer", 0, -1, 9_223_372_036_854_775_808] do
+        assert {:error, %Error{code: :invalid_job_id}} = action.(id)
+      end
+
+      assert {:error, %Error{code: :job_not_actionable}} = action.(9_223_372_036_854_775_807)
+    end
+
+    assert Repo.get!(Oban.Job, job.id).state == "discarded"
   end
 
   test "retry_failed re-queues and clear_failed deletes only terminal jobs" do

@@ -169,6 +169,71 @@ defmodule BeatgridWeb.JobsLiveTest do
     assert Beatgrid.Repo.get(Oban.Job, job.id).state == "cancelled"
   end
 
+  test "malformed control ids are rejected without crashing or changing jobs", %{conn: conn} do
+    job = insert_job(%{"url" => "https://y/untouched"}, "discarded")
+    {:ok, view, _html} = live(conn, ~p"/jobs")
+
+    for params <- [
+          %{},
+          %{"id" => "oops"},
+          %{"id" => "1x"},
+          %{"id" => "0"},
+          %{"id" => "9223372036854775808"}
+        ] do
+      for event <- ["retry", "cancel"] do
+        html = render_click(view, event, params)
+        assert html =~ "Identificador da tarefa inválido"
+        refute html =~ "Pedido de nova tentativa enviado"
+        refute html =~ "Pedido de cancelamento enviado"
+      end
+
+      assert render_click(view, "toggle_details", params) =~ "Fila de tarefas"
+    end
+
+    assert Beatgrid.Repo.get!(Oban.Job, job.id).state == "discarded"
+  end
+
+  test "stale retry and cancel buttons report no effect and refresh the real state", %{conn: conn} do
+    retry = insert_job(%{"url" => "https://y/stale-retry"}, "discarded")
+    cancel = insert_job(%{"url" => "https://y/stale-cancel"}, "available")
+    {:ok, view, _html} = live(conn, ~p"/jobs")
+
+    assert has_element?(view, "#job-#{retry.id} button[phx-click=retry]")
+    assert has_element?(view, "#job-#{cancel.id} button[phx-click=cancel]")
+
+    retry |> Ecto.Changeset.change(state: "completed") |> Beatgrid.Repo.update!()
+
+    html = render_click(view, "retry", %{"id" => to_string(retry.id)})
+    assert html =~ "A tarefa não está mais disponível para esta ação"
+    refute html =~ "Pedido de nova tentativa enviado"
+    assert has_element?(view, "#job-#{retry.id}", "Concluída")
+    assert Beatgrid.Repo.get!(Oban.Job, retry.id).state == "completed"
+
+    cancel |> Ecto.Changeset.change(state: "completed") |> Beatgrid.Repo.update!()
+
+    html = render_click(view, "cancel", %{"id" => to_string(cancel.id)})
+    assert html =~ "A tarefa não está mais disponível para esta ação"
+    refute html =~ "Pedido de cancelamento enviado"
+    assert has_element?(view, "#job-#{cancel.id}", "Concluída")
+    assert Beatgrid.Repo.get!(Oban.Job, cancel.id).state == "completed"
+  end
+
+  test "control feedback shows the latest result rather than conflicting messages", %{conn: conn} do
+    job = insert_job(%{"url" => "https://y/retry-twice"}, "discarded")
+    {:ok, view, _html} = live(conn, ~p"/jobs")
+    params = %{"id" => to_string(job.id)}
+
+    assert render_click(view, "retry", params) =~ "Pedido de nova tentativa enviado"
+
+    html = render_click(view, "retry", params)
+    assert html =~ "A tarefa não está mais disponível para esta ação"
+    refute html =~ "Pedido de nova tentativa enviado"
+
+    html = render_click(view, "cancel", params)
+    assert html =~ "Pedido de cancelamento enviado"
+    refute html =~ "A tarefa não está mais disponível para esta ação"
+  end
+
   test "lists jobs with state and args, and a retry button for failed ones", %{conn: conn} do
     insert_job(%{"url" => "https://y/bad"}, "discarded")
 
