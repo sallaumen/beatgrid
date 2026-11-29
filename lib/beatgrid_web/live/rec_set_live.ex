@@ -950,7 +950,7 @@ defmodule BeatgridWeb.RecSetLive do
               patch={set_path(s, @proposed_track)}
               aria-current={@set && @set.id == s.id && "page"}
               class={[
-                "flex w-full items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-body-sm",
+                "booth-feedback flex w-full items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-body-sm",
                 @set && @set.id == s.id && "bg-primary/15 text-primary",
                 !(@set && @set.id == s.id) && "text-ink-secondary hover:bg-white/5"
               ]}
@@ -998,7 +998,10 @@ defmodule BeatgridWeb.RecSetLive do
                 set={@set}
                 member?={Enum.any?(@entries, &(&1.track.id == @proposed_track.id))}
               />
-              <header id={"set-editor-header-#{@set.id}"} class="flex flex-wrap items-center gap-3">
+              <header
+                id={"set-editor-header-#{@set.id}"}
+                class="booth-context flex flex-wrap items-center gap-3"
+              >
                 <form
                   id="set-name"
                   phx-change="rename"
@@ -1051,11 +1054,14 @@ defmodule BeatgridWeb.RecSetLive do
                     Tocar set
                   </button>
                 </div>
-                <details id={"set-tools-#{@set.id}"} class="basis-full border-b border-white/8 pb-2">
-                  <summary class="w-fit cursor-pointer rounded-sm py-1 text-body-sm font-medium text-ink-secondary">
+                <details
+                  id={"set-tools-#{@set.id}"}
+                  class="basis-full border-b border-white/8 pb-2"
+                >
+                  <summary class="booth-feedback w-fit cursor-pointer rounded-sm py-1 text-body-sm font-medium text-ink-secondary hover:text-ink">
                     Ferramentas do set
                   </summary>
-                  <div class="mt-1 flex flex-wrap items-center gap-2">
+                  <div class="booth-panel mt-1 flex flex-wrap items-center gap-2">
                     <button
                       :if={length(@entries) > 1}
                       phx-click="remix"
@@ -1143,7 +1149,7 @@ defmodule BeatgridWeb.RecSetLive do
                     do: JS.focus(to: "#track-search-input"),
                     else: JS.push("open_track_search")
                 }
-                class="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft"
+                class="booth-feedback booth-press inline-flex min-h-9 items-center gap-1.5 rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-white/8"
               >
                 <span class="hero-magnifying-glass size-4" aria-hidden="true" /> Buscar para adicionar
               </button>
@@ -1544,7 +1550,7 @@ defmodule BeatgridWeb.RecSetLive do
           phx-value-panel={@id}
           aria-expanded={to_string(@open)}
           aria-controls={"set-panel-#{@id}"}
-          class="booth-feedback flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left hover:bg-white/5"
+          class="booth-feedback booth-press flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left hover:bg-white/5"
         >
           <span class={[
             "hero-chevron-down size-4 shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out",
@@ -1557,7 +1563,7 @@ defmodule BeatgridWeb.RecSetLive do
         </button>
         <div :if={@open and @action != []} class="shrink-0 pr-3">{render_slot(@action)}</div>
       </header>
-      <div id={"set-panel-#{@id}"} hidden={not @open}>
+      <div id={"set-panel-#{@id}"} hidden={not @open} class={@open && "booth-context"}>
         {if @open, do: render_slot(@inner_block)}
       </div>
     </section>
@@ -1783,7 +1789,7 @@ defmodule BeatgridWeb.RecSetLive do
           name="fill_mode"
           value="replace"
           disabled={@planning?}
-          class="flex-1 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+          class="booth-feedback booth-press flex-1 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
         >
           {if @planning?, do: "Planejando…", else: "Refazer"}
         </button>
@@ -1791,7 +1797,7 @@ defmodule BeatgridWeb.RecSetLive do
           name="fill_mode"
           value="append"
           disabled={@planning?}
-          class="flex-1 rounded-md border border-white/12 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink disabled:opacity-40"
+          class="booth-feedback booth-press flex-1 rounded-md border border-white/12 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink disabled:opacity-40"
         >
           Adicionar
         </button>
@@ -1829,10 +1835,10 @@ defmodule BeatgridWeb.RecSetLive do
       id="set-arc-chart"
       class="mt-2 max-w-3xl rounded-lg border border-white/8 bg-surface"
     >
-      <summary class="cursor-pointer px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
+      <summary class="booth-feedback cursor-pointer px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
         Arco do set <span class="ml-1 font-normal text-ink-muted">Energia e BPM</span>
       </summary>
-      <div class="border-t border-white/8 px-3 pb-3 pt-2">
+      <div class="booth-panel border-t border-white/8 px-3 pb-3 pt-2">
         <div class="mb-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <div class="flex items-center gap-3 text-[10px] text-ink-faint">
             <span class="flex items-center gap-1">
@@ -2023,7 +2029,7 @@ defmodule BeatgridWeb.RecSetLive do
             class={plan_input()}
           />
         </label>
-        <button class="shrink-0 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white">
+        <button class="booth-feedback booth-press shrink-0 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white">
           Preencher
         </button>
       </div>
@@ -2346,86 +2352,88 @@ defmodule BeatgridWeb.RecSetLive do
         aria-modal="true"
         aria-labelledby="set-criteria-title"
         phx-mounted={JS.focus(to: "#close-set-criteria")}
-        class="booth-disclosure relative max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-white/10 bg-surface p-5"
+        class="relative max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-white/10 bg-surface p-5"
       >
-        <div class="mb-4 flex items-center justify-between">
-          <h2 id="set-criteria-title" class="text-heading font-semibold">Critérios de montagem</h2>
-          <button
-            id="close-set-criteria"
-            phx-click={JS.exec("data-dismiss", to: "#set-criteria-overlay")}
-            aria-label="Fechar critérios"
-            class="inline-grid size-8 place-items-center rounded-md text-ink-muted hover:text-ink"
-          ><span class="hero-x-mark size-4" aria-hidden="true"></span></button>
-        </div>
-        <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-          Seções (arco de energia)
-        </p>
-        <div class="mb-4 space-y-1">
-          <div
-            :for={s <- Mixing.sections()}
-            class="grid grid-cols-[5rem_minmax(0,1fr)_2.5rem] items-center gap-2 rounded-lg bg-base px-2.5 py-1.5 sm:grid-cols-[5rem_minmax(0,1fr)_2.5rem_12rem]"
-          >
-            <span class="text-body-sm font-semibold text-primary">{s.label}</span>
-            <div class="h-1.5 rounded-full bg-white/5">
-              <div
-                class="h-full rounded-full bg-green"
-                style={"width:#{round(s.target_intensity * 100)}%"}
-              >
-              </div>
-            </div>
-            <span class="text-right font-mono text-caption tabular-nums text-ink-muted">
-              {round(s.target_intensity * 100)}%
-            </span>
-            <span class="hidden text-caption text-ink-faint sm:inline">{s.hint}</span>
+        <div class="booth-sheet">
+          <div class="mb-4 flex items-center justify-between">
+            <h2 id="set-criteria-title" class="text-heading font-semibold">Critérios de montagem</h2>
+            <button
+              id="close-set-criteria"
+              phx-click={JS.exec("data-dismiss", to: "#set-criteria-overlay")}
+              aria-label="Fechar critérios"
+              class="inline-grid size-8 place-items-center rounded-md text-ink-muted hover:text-ink"
+            ><span class="hero-x-mark size-4" aria-hidden="true"></span></button>
           </div>
-        </div>
+          <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+            Seções (arco de energia)
+          </p>
+          <div class="mb-4 space-y-1">
+            <div
+              :for={s <- Mixing.sections()}
+              class="grid grid-cols-[5rem_minmax(0,1fr)_2.5rem] items-center gap-2 rounded-lg bg-base px-2.5 py-1.5 sm:grid-cols-[5rem_minmax(0,1fr)_2.5rem_12rem]"
+            >
+              <span class="text-body-sm font-semibold text-primary">{s.label}</span>
+              <div class="h-1.5 rounded-full bg-white/5">
+                <div
+                  class="h-full rounded-full bg-green"
+                  style={"width:#{round(s.target_intensity * 100)}%"}
+                >
+                </div>
+              </div>
+              <span class="text-right font-mono text-caption tabular-nums text-ink-muted">
+                {round(s.target_intensity * 100)}%
+              </span>
+              <span class="hidden text-caption text-ink-faint sm:inline">{s.hint}</span>
+            </div>
+          </div>
 
-        <h3
-          id="set-affinity-heading"
-          class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint"
-        >
-          Afinidade de estilos
-        </h3>
-        <div
-          id="set-affinity-scroll"
-          role="region"
-          aria-labelledby="set-affinity-heading"
-          tabindex="0"
-          class="overflow-x-auto rounded-sm"
-        >
-          <table class="min-w-full border-collapse text-[11px]">
-            <thead>
-              <tr>
-                <th scope="col" class="p-1"><span class="sr-only">Estilo de origem</span></th>
-                <th
-                  :for={c <- @folders}
-                  scope="col"
-                  aria-label={c.display_name}
-                  title={c.display_name}
-                  class="p-1 text-ink-faint"
-                >
-                  {short(c.display_name)}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr :for={r <- @folders}>
-                <th scope="row" class="whitespace-nowrap p-1 text-right font-normal text-ink-muted">
-                  {r.display_name}
-                </th>
-                <td
-                  :for={c <- @folders}
-                  class="p-1 text-center"
-                  title={"#{r.display_name} × #{c.display_name}"}
-                >
-                  <.affinity_mark tier={StyleAffinity.tier(r.key, c.key)} />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-          <.affinity_mark :for={tier <- [:combina, :cuidado, :evitar]} tier={tier} legend?={true} />
+          <h3
+            id="set-affinity-heading"
+            class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint"
+          >
+            Afinidade de estilos
+          </h3>
+          <div
+            id="set-affinity-scroll"
+            role="region"
+            aria-labelledby="set-affinity-heading"
+            tabindex="0"
+            class="overflow-x-auto rounded-sm"
+          >
+            <table class="min-w-full border-collapse text-[11px]">
+              <thead>
+                <tr>
+                  <th scope="col" class="p-1"><span class="sr-only">Estilo de origem</span></th>
+                  <th
+                    :for={c <- @folders}
+                    scope="col"
+                    aria-label={c.display_name}
+                    title={c.display_name}
+                    class="p-1 text-ink-faint"
+                  >
+                    {short(c.display_name)}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={r <- @folders}>
+                  <th scope="row" class="whitespace-nowrap p-1 text-right font-normal text-ink-muted">
+                    {r.display_name}
+                  </th>
+                  <td
+                    :for={c <- @folders}
+                    class="p-1 text-center"
+                    title={"#{r.display_name} × #{c.display_name}"}
+                  >
+                    <.affinity_mark tier={StyleAffinity.tier(r.key, c.key)} />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+            <.affinity_mark :for={tier <- [:combina, :cuidado, :evitar]} tier={tier} legend?={true} />
+          </div>
         </div>
       </.focus_wrap>
     </div>
