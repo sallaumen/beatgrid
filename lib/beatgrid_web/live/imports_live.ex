@@ -526,7 +526,7 @@ defmodule BeatgridWeb.ImportsLive do
       aria-label="Prévia da playlist do Spotify"
       class="mt-2 border-t border-white/10 pt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
     >
-      <p class="text-body-sm text-ink-muted">Faixas da prévia pública do Spotify</p>
+      <p class="booth-context text-body-sm text-ink-muted">Faixas da prévia pública do Spotify</p>
       <div
         id="spotify-filters"
         role="group"
@@ -610,7 +610,10 @@ defmodule BeatgridWeb.ImportsLive do
           ]}
           aria-labelledby="online-import-title"
         >
-          <h2 id="online-import-title" class="break-words text-[18px] font-semibold desk:shrink-0">
+          <h2
+            id="online-import-title"
+            class="booth-context break-words text-[18px] font-semibold desk:shrink-0"
+          >
             {if @spotify, do: @spotify.title, else: "Importar de um link"}
           </h2>
           <details id="playlist-source" open={is_nil(@spotify) && @rows == []} class="desk:shrink-0">
@@ -620,7 +623,12 @@ defmodule BeatgridWeb.ImportsLive do
             >
               Alterar links
             </summary>
-            <form id="link-preview" phx-submit="preview_links" phx-change="edit_links" class="mt-3">
+            <form
+              id="link-preview"
+              phx-submit="preview_links"
+              phx-change="edit_links"
+              class={["mt-3", (@spotify || @rows != []) && "booth-panel"]}
+            >
               <label for="import-urls" class="block text-body font-semibold">Links do YouTube ou playlist do Spotify</label>
               <p id="link-hint" class="mb-2 text-body-sm text-ink-muted">
                 Cole um link por linha. Para baixar uma playlist do YouTube, use o link da própria playlist.
@@ -638,7 +646,7 @@ defmodule BeatgridWeb.ImportsLive do
                   type="submit"
                   disabled={@loading}
                   class={[
-                    "rounded-md px-4 py-2 text-body-sm font-semibold disabled:opacity-50",
+                    "booth-feedback booth-press rounded-md px-4 py-2 text-body-sm font-semibold disabled:opacity-50",
                     if(is_nil(@spotify) && @rows == [],
                       do: "bg-primary-deep text-white",
                       else: "border border-white/10 bg-input text-ink-secondary hover:text-ink"
@@ -658,7 +666,7 @@ defmodule BeatgridWeb.ImportsLive do
           <div
             :if={track = @spotify && @search && Enum.at(@spotify.tracks, @spotify_index)}
             id="spotify-versions"
-            class="mt-3 border-t border-white/10 pt-3"
+            class="booth-context mt-3 border-t border-white/10 pt-3"
           >
             <button
               id="back-to-spotify"
@@ -697,7 +705,7 @@ defmodule BeatgridWeb.ImportsLive do
             class="mt-4 border-t border-white/10 pt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
           >
             <fieldset class="min-w-0 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
-              <legend class="mb-2 text-body font-semibold">
+              <legend class="booth-context mb-2 text-body font-semibold">
                 {cond do
                   @spotify -> "Vídeos encontrados"
                   @search -> "Versões para “#{@search}”"
@@ -758,7 +766,7 @@ defmodule BeatgridWeb.ImportsLive do
             <button
               type="submit"
               disabled={MapSet.size(@selected) == 0}
-              class="mt-3 rounded-sm bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white disabled:opacity-50 desk:shrink-0 desk:self-end"
+              class="booth-feedback booth-press mt-3 rounded-sm bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white disabled:opacity-50 desk:shrink-0 desk:self-end"
             >
               Baixar {MapSet.size(@selected)} {if MapSet.size(@selected) == 1,
                 do: "faixa",
@@ -943,7 +951,10 @@ defmodule BeatgridWeb.ImportsLive do
                   phx-value-key={pl.key}
                   aria-expanded={to_string(expanded?)}
                   aria-controls={playlist_id}
-                  class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left"
+                  class={[
+                    "booth-feedback booth-press flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left",
+                    expanded? && "bg-surface-2"
+                  ]}
                 >
                   <.icon
                     name={
@@ -973,7 +984,7 @@ defmodule BeatgridWeb.ImportsLive do
                 <button
                   phx-click="create_set"
                   phx-value-key={pl.key}
-                  class="shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"
+                  class="booth-feedback booth-press shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"
                   aria-label={playlist_set_label(pl, @playlist_title_counts)}
                   title="Criar um set com estas faixas, na ordem, com transições sugeridas"
                 >
@@ -1066,7 +1077,7 @@ defmodule BeatgridWeb.ImportsLive do
             aria-pressed={to_string(@gold?)}
             title={gold_toggle_title(@track, @gold_reason)}
             class={[
-              "booth-feedback inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold phx-click-loading:opacity-50 sm:min-h-7 disabled:opacity-50",
+              "booth-feedback booth-press inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-caption font-semibold phx-click-loading:opacity-50 sm:min-h-7 disabled:opacity-50",
               @gold_reason == :raro_candidato && "border-amber/30 bg-amber/10 text-amber",
               @gold? && @gold_reason != :raro_candidato && "border-gold/30 bg-gold/10 text-gold",
               not @gold? && "border-white/8 bg-input text-ink-muted hover:text-gold"
@@ -1146,7 +1157,7 @@ defmodule BeatgridWeb.ImportsLive do
 
   defp chip_class(active?) do
     [
-      "booth-feedback rounded-sm border px-2.5 py-1.5 text-body-sm font-semibold",
+      "booth-feedback booth-press rounded-sm border px-2.5 py-1.5 text-body-sm font-semibold",
       active? && "border-primary/60 bg-primary/20 text-ink",
       !active? && "border-white/8 bg-input text-ink-muted hover:border-white/20"
     ]

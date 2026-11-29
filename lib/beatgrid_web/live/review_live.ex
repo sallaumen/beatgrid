@@ -336,28 +336,31 @@ defmodule BeatgridWeb.ReviewLive do
 
             <.link
               :if={@tab == :classifications}
+              id="review-genre-criteria-link"
               navigate={~p"/generos"}
-              class="inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-primary hover:underline"
+              class="booth-context booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-primary hover:underline"
             >
               Editar critérios de gênero <.icon name="hero-arrow-right-mini" class="size-4" />
             </.link>
 
             <.link
               :if={@tab == :auditoria}
+              id="review-recovery-link"
               navigate={~p"/resgate" <> "#quarentena"}
-              class="inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-primary hover:underline"
+              class="booth-context booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-primary hover:underline"
             >
               Recuperar arquivos da quarentena <.icon name="hero-arrow-right-mini" class="size-4" />
             </.link>
 
             <details
               :if={@tab == :renames}
+              id="review-reevaluation-tools"
               class="max-w-full rounded-md border border-white/10 bg-input px-3 py-2"
             >
-              <summary class="cursor-pointer text-body font-medium text-ink-secondary">
+              <summary class="booth-context cursor-pointer text-body font-medium text-ink-secondary">
                 Reavaliar renomeações com IA
               </summary>
-              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+              <div class="booth-panel mt-2 flex flex-wrap items-center gap-1.5">
                 <button phx-click="reevaluate" phx-value-scope="unevaluated" class={reeval_btn()}>
                   Não-avaliados
                 </button>
@@ -401,7 +404,7 @@ defmodule BeatgridWeb.ReviewLive do
                   phx-click="select_high"
                   disabled={@high_count == 0}
                   aria-label={"Marcar alta confiança (#{@high_count})"}
-                  class="rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                  class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Alta <span class="font-mono text-ink-muted">({@high_count})</span>
                 </button>
@@ -410,14 +413,14 @@ defmodule BeatgridWeb.ReviewLive do
                   disabled={@medium_count == 0}
                   aria-label={"Marcar média confiança (#{@medium_count})"}
                   title="Soma à seleção atual — clique também em alta pra pegar as duas faixas de confiança"
-                  class="rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                  class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Média <span class="font-mono text-ink-muted">({@medium_count})</span>
                 </button>
                 <button
                   phx-click="select_all"
                   aria-label={"Marcar todas (#{length(@eligible)})"}
-                  class="rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
+                  class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
                 >
                   Todas <span class="font-mono text-ink-muted">({length(@eligible)})</span>
                 </button>
@@ -447,7 +450,7 @@ defmodule BeatgridWeb.ReviewLive do
                 <button
                   phx-click="apply"
                   disabled={@applying? or MapSet.size(@selected) == 0}
-                  class="rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {if @applying?,
                     do: "Aplicando…",
@@ -613,7 +616,7 @@ defmodule BeatgridWeb.ReviewLive do
       patch={@path}
       aria-current={@active && "page"}
       class={[
-        "booth-feedback flex min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-2 py-2 text-body-sm font-medium sm:flex-row sm:gap-2 sm:px-3",
+        "booth-feedback booth-press flex min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-2 py-2 text-body-sm font-medium sm:flex-row sm:gap-2 sm:px-3",
         @active && "border-primary bg-surface text-primary",
         !@active && "border-transparent text-ink-muted hover:text-ink"
       ]}
@@ -643,7 +646,7 @@ defmodule BeatgridWeb.ReviewLive do
       </summary>
       <ul
         aria-label="Lotes aplicados recentemente"
-        class="mt-2 divide-y divide-white/5 desk:max-h-28 desk:overflow-y-auto"
+        class="booth-panel mt-2 divide-y divide-white/5 desk:max-h-28 desk:overflow-y-auto"
       >
         <li :for={b <- @batches} class="flex items-center justify-between gap-3 py-1.5">
           <p class="text-body-sm text-ink-secondary">
@@ -756,7 +759,7 @@ defmodule BeatgridWeb.ReviewLive do
 
   defp reeval_btn,
     do:
-      "rounded-md border border-white/10 bg-input px-2.5 py-1.5 text-[12px] text-ink-secondary hover:text-ink"
+      "booth-feedback booth-press rounded-md border border-white/10 bg-input px-2.5 py-1.5 text-[12px] text-ink-secondary hover:text-ink"
 
   defp reeval_label(%{status: :error}), do: "Falha ao enfileirar a re-avaliação."
   defp reeval_label(%{status: :queued}), do: "Re-avaliando com IA — na fila…"

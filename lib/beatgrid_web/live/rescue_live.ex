@@ -161,7 +161,7 @@ defmodule BeatgridWeb.RescueLive do
           </div>
           <button
             phx-click="check_all"
-            class="inline-flex items-center gap-2 rounded-md bg-primary-deep px-3 py-2.5 text-body font-semibold text-white hover:bg-primary-deep/90 sm:py-2"
+            class="booth-feedback booth-press inline-flex items-center gap-2 rounded-md bg-primary-deep px-3 py-2.5 text-body font-semibold text-white hover:bg-primary-deep/90 sm:py-2"
           >
             <.icon name="hero-magnifying-glass" class="size-4" /> Verificar biblioteca
           </button>
@@ -248,7 +248,7 @@ defmodule BeatgridWeb.RescueLive do
                 :if={restorable_count(@damaged) > 0}
                 phx-click="restore_all"
                 data-confirm={"Restaurar #{restorable_count(@damaged)} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
-                class="rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15"
+                class="booth-feedback booth-press rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15"
               >
                 Restaurar todas com backup ({restorable_count(@damaged)})
               </button>
@@ -303,7 +303,7 @@ defmodule BeatgridWeb.RescueLive do
                       class="mt-2 text-body text-ink-secondary"
                     >
                       <summary class="cursor-pointer text-ink-muted">Diagnóstico</summary>
-                      <p class="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      <p class="booth-panel mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                         {d.track.integrity_error}
                       </p>
                     </details>
@@ -314,7 +314,7 @@ defmodule BeatgridWeb.RescueLive do
                     phx-value-track={d.track.id}
                     data-confirm={"Restaurar “#{title(d.track)}” do backup pré-ganho no caminho #{d.track.rel_path}?"}
                     aria-label={"Restaurar do backup: #{title(d.track)}"}
-                    class="justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end desk:justify-self-start"
+                    class="booth-feedback booth-press justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end desk:justify-self-start"
                   >
                     Restaurar do backup
                   </button>
@@ -467,7 +467,7 @@ defmodule BeatgridWeb.RescueLive do
                     phx-value-track={q.track.id}
                     data-confirm={"Restaurar “#{title(q.track)}” de #{q.track.rel_path} para a origem #{q.restore_rel}? Se o caminho estiver ocupado, o arquivo restaurado receberá outro nome."}
                     aria-label={"Restaurar #{title(q.track)} à origem: #{q.restore_rel}"}
-                    class="justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end"
+                    class="booth-feedback booth-press justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end"
                   >
                     Restaurar à origem
                   </button>
