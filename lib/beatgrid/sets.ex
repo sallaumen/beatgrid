@@ -882,7 +882,7 @@ defmodule Beatgrid.Sets do
 
   defp apply_plan(set, config) do
     with {:ok, selections} <- Planner.selections(set, config) do
-      if config.fill_mode == :replace, do: clear_quiet(set)
+      prepare_plan_membership(set, config.fill_mode)
 
       Enum.each(selections, fn {prev, track, role} ->
         transition = prev && suggest_transition(prev, track)
@@ -892,6 +892,9 @@ defmodule Beatgrid.Sets do
       {:ok, set}
     end
   end
+
+  defp prepare_plan_membership(set, :replace), do: clear_quiet(set)
+  defp prepare_plan_membership(set, :append), do: set
 
   @doc """
   Estimates how many tracks fill `minutes`, from the average duration of present
