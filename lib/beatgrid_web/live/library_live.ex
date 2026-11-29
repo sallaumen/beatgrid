@@ -678,9 +678,9 @@ defmodule BeatgridWeb.LibraryLive do
         id="library-workspace"
         class="flex h-[calc(100dvh_-_var(--workspace-player-reserve,0px)_-_3.25rem_-_1px)] w-full max-w-[1840px] flex-col md:h-[calc(100dvh_-_var(--workspace-player-reserve,0px))] desk:h-auto desk:min-h-0 desk:flex-1"
       >
-        <header class="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-3 border-b border-white/6 bg-rail px-3 py-3 lg:flex lg:flex-wrap lg:px-5">
+        <header class="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 border-b border-white/6 bg-rail px-3 py-3 lg:flex lg:flex-wrap lg:gap-3 lg:px-5">
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 class="text-[22px] font-semibold">Biblioteca</h1>
+            <h1 class="text-title font-semibold">Biblioteca</h1>
             <span role="status" class="font-mono text-body-sm text-ink-muted tabular-nums">
               {total_label(@total)}
             </span>
@@ -696,7 +696,10 @@ defmodule BeatgridWeb.LibraryLive do
             id="library-search"
             phx-change="filter"
             phx-submit="filter"
-            class="relative col-span-2 min-w-0 lg:ml-auto lg:min-w-56 lg:max-w-3xl lg:flex-1"
+            class={[
+              "relative min-w-0 lg:ml-auto lg:min-w-56 lg:max-w-3xl lg:flex-1",
+              @selecting? && "col-span-2"
+            ]}
           >
             <span
               class="hero-magnifying-glass pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted"
@@ -714,7 +717,10 @@ defmodule BeatgridWeb.LibraryLive do
             />
           </form>
 
-          <div class="col-span-2 flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
+          <div class={[
+            "flex min-w-0 flex-wrap items-center gap-1.5 lg:justify-end lg:gap-2",
+            if(@selecting?, do: "col-span-2 justify-start", else: "justify-end")
+          ]}>
             <%= if @selecting? do %>
               <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <button
@@ -1087,7 +1093,11 @@ defmodule BeatgridWeb.LibraryLive do
   attr :section, :string, required: true
 
   defp filters_panel(assigns) do
-    assigns = assign(assigns, confidences: @confidences)
+    assigns =
+      assign(assigns,
+        confidences: @confidences,
+        sort_direction: if(elem(assigns.sort, 1) == :asc, do: "crescente", else: "decrescente")
+      )
 
     ~H"""
     <div class="flex items-center justify-between">
@@ -1104,13 +1114,13 @@ defmodule BeatgridWeb.LibraryLive do
     <form
       id="library-compact-sort"
       phx-change="sort"
-      class="mt-3 flex flex-wrap items-center gap-2 lg:hidden"
+      class="mt-3 flex items-center gap-2 wide:hidden"
     >
       <label for="library-sort-field" class="text-body-sm text-ink-muted">Ordenar por</label>
       <select
         id="library-sort-field"
         name="by"
-        class="h-8 rounded-md border border-white/8 bg-input px-2 py-1 text-body-sm"
+        class="h-8 min-w-0 flex-1 rounded-md border border-white/8 bg-input px-2 py-1 text-body-sm"
       >
         <option
           :for={
@@ -1135,10 +1145,14 @@ defmodule BeatgridWeb.LibraryLive do
         type="button"
         phx-click="sort"
         phx-value-by={elem(@sort, 0)}
-        aria-label="Inverter ordem"
-        class="rounded-md px-2 py-1 text-body-sm text-ink-muted hover:text-ink"
+        aria-label={"Inverter ordem #{@sort_direction}"}
+        title={"Ordem #{@sort_direction}. Inverter."}
+        class="booth-feedback booth-press grid size-8 shrink-0 place-items-center rounded-md border border-white/8 bg-input text-ink-muted hover:text-ink"
       >
-        {if elem(@sort, 1) == :asc, do: "Crescente", else: "Decrescente"}
+        <.icon
+          name={if elem(@sort, 1) == :asc, do: "hero-bars-arrow-up", else: "hero-bars-arrow-down"}
+          class="size-4"
+        />
       </button>
     </form>
 
@@ -1472,8 +1486,12 @@ defmodule BeatgridWeb.LibraryLive do
               <span class="hero-scissors size-3" aria-hidden="true" />
             </span>
           </div>
-          <p class="mt-0.5 truncate text-caption text-ink-muted" title={track.tag_artist}>
-            {track.tag_artist || "—"}
+          <p
+            :if={track.tag_artist not in [nil, ""]}
+            class="mt-0.5 truncate text-caption text-ink-muted"
+            title={track.tag_artist}
+          >
+            {track.tag_artist}
           </p>
         </div>
         <.folder_cell track={track} open?={@folder_menu == track.id} folders={@folders} />
@@ -1565,6 +1583,7 @@ defmodule BeatgridWeb.LibraryLive do
           id={"library-folder-actions-#{@track.id}"}
           role="group"
           aria-label="Mover para outra pasta"
+          phx-hook=".RowMenuPlacement"
           phx-mounted={JS.focus_first()}
           phx-remove={JS.focus(to: "#library-folder-trigger-#{@track.id}")}
           class="booth-disclosure absolute left-0 top-7 z-40 max-h-64 w-48 overflow-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
@@ -1722,13 +1741,13 @@ defmodule BeatgridWeb.LibraryLive do
         if @active?, do: "#{@label}, ordem #{@direction}. Inverter.", else: "Ordenar por #{@label}"
       }
       class={[
-        "group flex items-center gap-1 uppercase tracking-wider booth-feedback",
+        "group flex w-full min-w-0 items-center gap-1 uppercase tracking-wider booth-feedback",
         @align == "right" && "justify-end",
         @active? && "text-ink",
         !@active? && "text-ink-faint hover:text-ink-muted"
       ]}
     >
-      <span>{@label}</span>
+      <span class={@align == "right" && "order-last"}>{@label}</span>
       <span
         aria-hidden="true"
         class={[
