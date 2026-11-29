@@ -209,6 +209,19 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply, assign(socket, row_menu: toggle(socket.assigns.row_menu, id), folder_menu: nil)}
   end
 
+  def handle_event(
+        "rate_track",
+        %{"track_id" => id, "n" => value},
+        %{assigns: %{row_menu: id, selecting?: false}} = socket
+      ) do
+    case Enum.find_index(socket.assigns.tracks, &(&1.id == id)) do
+      nil -> {:noreply, socket}
+      index -> {:noreply, rate_row(socket, Enum.at(socket.assigns.tracks, index), index, value)}
+    end
+  end
+
+  def handle_event("rate_track", _params, socket), do: {:noreply, socket}
+
   def handle_event("close_row_menu", _params, socket),
     do: {:noreply, assign(socket, row_menu: nil)}
 
@@ -391,6 +404,47 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply, assign(socket, playing_track_id: np.track_id)}
   end
 
+  defp rate_row(socket, track, index, value) do
+    with {:ok, rating} <- parse_rating(value),
+         {:ok, _} <- Tracks.set_rating(track.id, rating, origin: :library) do
+      title = track.tag_title || track.filename
+
+      message =
+        if is_nil(rating),
+          do: "Nota removida de #{title}.",
+          else: "Nota #{rating} salva para #{title}."
+
+      socket |> refresh_rated_row(track.id, index) |> put_flash(:info, message)
+    else
+      {:error, %{code: :track_unavailable}} ->
+        socket
+        |> refresh_rated_row(track.id, index)
+        |> put_flash(:error, "Faixa indisponível na biblioteca.")
+
+      _invalid ->
+        put_flash(socket, :error, "Escolha uma nota de 0 a 10 ou Sem nota.")
+    end
+  end
+
+  # A rating can reorder this track or remove it from the active filters. Keep
+  # the current slice and, when the row leaves it, continue at its former slot.
+  defp refresh_rated_row(socket, id, index) do
+    filters = base_filters(socket)
+    total = Tracks.count_library(filters)
+    last_page = max(1, Integer.ceil_div(total, @per_page))
+    first = min(socket.assigns.first_page, last_page)
+    page = min(socket.assigns.page, last_page)
+    tracks = window_rows(filters, first, page)
+    focus = socket.assigns.return_focus
+    return_focus = if focus && Enum.any?(tracks, &(&1.id == focus)), do: focus
+    next = Enum.find(tracks, &(&1.id == id)) || Enum.at(tracks, min(index, length(tracks) - 1))
+
+    socket
+    |> assign(row_menu: nil)
+    |> assign_window(filters, total, {tracks, first, page, return_focus})
+    |> push_event("library-rating-focus", %{id: next && next.id})
+  end
+
   # Keep a restored window across refreshes, but reset ordinary visits to the
   # first page and open at most two pages for a new return position.
   defp load_tracks(socket) do
@@ -401,8 +455,10 @@ defmodule BeatgridWeb.LibraryLive do
   defp load_tracks(socket, focus, range \\ nil) do
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
-    {tracks, first_page, page, return_focus} = library_window(filters, focus, range)
+    assign_window(socket, filters, total, library_window(filters, focus, range))
+  end
 
+  defp assign_window(socket, filters, total, {tracks, first_page, page, return_focus}) do
     socket
     |> retain_matching_selection(filters)
     |> assign(
@@ -431,13 +487,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp focus_range(page, _range), do: {max(1, page - 1), page}
 
   defp focused_window(filters, focus, {first, page}) do
-    tracks =
-      Tracks.library(
-        Map.merge(filters, %{
-          offset: (first - 1) * @per_page,
-          limit: (page - first + 1) * @per_page
-        })
-      )
+    tracks = window_rows(filters, first, page)
 
     # A concurrent move/delete can invalidate the rank between the two reads.
     # Never scroll/focus a different track in its place.
@@ -446,7 +496,13 @@ defmodule BeatgridWeb.LibraryLive do
       else: library_window(filters, nil, nil)
   end
 
-  defp first_page(filters), do: Tracks.library(Map.merge(filters, %{limit: @per_page, offset: 0}))
+  defp window_rows(filters, first, last) do
+    Tracks.library(
+      Map.merge(filters, %{offset: (first - 1) * @per_page, limit: (last - first + 1) * @per_page})
+    )
+  end
+
+  defp first_page(filters), do: window_rows(filters, 1, 1)
 
   # The batch controls label the current result scope. Keep matching selected
   # ids from every page, not just the rows currently loaded on screen.
@@ -811,6 +867,10 @@ defmodule BeatgridWeb.LibraryLive do
                   history.replaceState(history.state, "", link.dataset.libraryReturn);
                 };
                 this.el.addEventListener("click", this.remember, true);
+                this.handleEvent("library-rating-focus", ({id}) => {
+                  const trigger = id && document.getElementById(`library-row-trigger-${id}`);
+                  (trigger || this.el).focus();
+                });
                 this.restore();
               },
               beforeUpdate() {
@@ -1387,6 +1447,7 @@ defmodule BeatgridWeb.LibraryLive do
         <.row_menu
           track={track}
           open?={@row_menu == track.id}
+          selecting?={@selecting?}
           folders={@folders}
           return_path={return_path}
         />
@@ -1488,6 +1549,7 @@ defmodule BeatgridWeb.LibraryLive do
   attr :open?, :boolean, required: true
   attr :folders, :list, required: true
   attr :return_path, :string, required: true
+  attr :selecting?, :boolean, required: true
 
   defp row_menu(assigns) do
     ~H"""
@@ -1524,8 +1586,12 @@ defmodule BeatgridWeb.LibraryLive do
           aria-label={"Ações de #{@track.tag_title || @track.filename}"}
           phx-mounted={JS.focus_first()}
           phx-remove={JS.focus(to: "#library-row-trigger-#{@track.id}")}
-          class="booth-disclosure absolute right-0 top-8 z-40 max-h-64 w-52 overflow-y-auto rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
+          class="booth-disclosure absolute right-0 top-8 z-40 max-h-64 w-60 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-white/10 bg-surface py-1 shadow-xl shadow-black/40"
         >
+          <div :if={!@selecting?} class="mb-1 border-b border-white/8 px-2 py-2">
+            <p class="mb-1 text-caption font-semibold text-ink-secondary">Nota</p>
+            <.rating_control compact event="rate_track" track_id={@track.id} value={@track.rating} />
+          </div>
           <div class="lg:hidden">
             <p class="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
               Mover para
