@@ -400,14 +400,17 @@ defmodule BeatgridWeb.RecSetLiveTest do
   end
 
   @tag :tmp_dir
-  test "a set holding a track that left the library wears the ⚠ badge in the list", %{conn: conn} do
+  test "a set holding a track that left the library wears a warning badge in the list", %{
+    conn: conn
+  } do
     {:ok, sick} = Sets.create("Festa do interior")
     gone = insert(:track, status: :quarantined, tag_title: "Sumida")
     {:ok, _} = Sets.append(sick, gone)
 
-    {:ok, _view, html} = live(conn, ~p"/set")
+    {:ok, view, html} = live(conn, ~p"/set")
 
-    assert html =~ "⚠ 1"
+    assert has_element?(view, "span[title*='fora da biblioteca']", "1")
+    assert has_element?(view, "span[title*='fora da biblioteca'] .hero-exclamation-triangle")
     assert html =~ "fora da biblioteca"
   end
 
@@ -728,7 +731,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
              "#search-results button[phx-click=append][phx-value-track='#{member.id}']"
            )
 
-    assert render(view) =~ "✓ no set"
+    assert has_element?(view, "#set-search-#{member.id} span.text-ink-muted", "no set")
+    assert has_element?(view, "#set-search-#{member.id} .hero-check-mini")
     # …while a non-member is still addable.
     assert has_element?(
              view,
@@ -847,7 +851,15 @@ defmodule BeatgridWeb.RecSetLiveTest do
     open_panel(view, "console")
 
     view |> render_hook("set_weight", %{"dim" => "harmony", "value" => "0"})
+    view |> element("button[phx-click=toggle_exclude_style][phx-value-key=mpb]") |> render_click()
+
+    assert has_element?(
+             view,
+             "button[phx-click=toggle_exclude_style][aria-pressed=true] .hero-x-mark-mini"
+           )
+
     html = view |> element("button[phx-click=reset_console]") |> render_click()
+    refute has_element?(view, "button[phx-click=toggle_exclude_style][aria-pressed=true]")
     # harmony default fader restored to 30
     assert html =~ ~s(value="30")
   end
@@ -1102,6 +1114,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     {:ok, view, html} = live(conn, ~p"/set/#{set.id}")
     assert html =~ "conectar"
+    assert has_element?(view, "button[phx-click=connect_pair] .hero-link")
     assert has_element?(view, "button[phx-click=connect_all]")
 
     view |> element("button[phx-click=connect_all]") |> render_click()
@@ -1160,7 +1173,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     view |> element("button[phx-value-type=chirp]") |> render_click()
     assert [%{}, %{transition: %{"type" => "chirp", "breather" => true}}] = Sets.entries(set)
-    assert has_element?(view, "button[phx-value-type=chirp][aria-pressed=true]")
+    assert has_element?(view, "button[phx-value-type=chirp][aria-pressed=true].text-primary-soft")
   end
 
   test "a breather click from an outdated list recovers if the receiving track was removed", %{

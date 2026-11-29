@@ -699,7 +699,7 @@ defmodule BeatgridWeb.MixLive do
                           aria-pressed={to_string(@recorte.mode == mode)}
                           class={[
                             "booth-feedback booth-press px-2.5 py-1 text-caption",
-                            (@recorte.mode == mode && "bg-primary/20 text-primary") ||
+                            (@recorte.mode == mode && "bg-primary/20 text-primary-soft") ||
                               "text-ink-muted hover:text-ink"
                           ]}
                         >
@@ -869,7 +869,7 @@ defmodule BeatgridWeb.MixLive do
                       phx-click="delete_audio"
                       data-confirm="Apagar o áudio deste set? (a análise é preservada)"
                       title="Apagar o arquivo de áudio (mantém a análise)"
-                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-faint hover:bg-coral/10 hover:text-coral"
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-coral/10 hover:text-coral"
                     >
                       Apagar áudio baixado
                     </button>
@@ -1597,7 +1597,7 @@ defmodule BeatgridWeb.MixLive do
           do: "O AudD tentou e não reconheceu esta faixa — preencha artista e título",
           else: "Faixa sem nome — preencha artista e título (ou use o reconhecimento depois)"
       }
-      class="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-ink-faint"
+      class="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-ink-muted"
     >
       {if @seg.audd_attempted_at, do: "sem match", else: "sem nome"}
     </span>
