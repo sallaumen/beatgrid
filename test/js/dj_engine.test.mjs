@@ -4044,6 +4044,45 @@ for (const path of ["decoded", "native", "disarm"]) {
   })
 }
 
+for (const gesture of ["hot cue", "loop wrap"]) {
+  test(`the saved echo follows the rehearsed record after an outgoing ${gesture}`, async t => {
+    const rig = booth(t), {engine, tick} = rig, from = engine.decks.a
+    reserveDecoded(rig)
+    const {pair, plan} = engine.passage()
+    engine.setEchoSend("a", .55)
+    const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+    from.playDecoded(plan.outgoing, 47.4, mix.out)
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    assert.ok(engine.confirmPassage().ok)
+    const tail = {}, starts = []
+    engine.rehearsal.echoTail = () => tail
+    const make = engine.ctx.createBufferSource.bind(engine.ctx)
+    t.mock.method(engine.ctx, "createBufferSource", () => {
+      const voice = make()
+      voice.start = when => { if (voice.buffer === tail) starts.push(when) }
+      return voice
+    })
+    if (gesture === "hot cue") {
+      engine.cueTo("a", 47_750)
+    } else {
+      engine.beatLoop("a", 1)
+      engine.ctx.currentTime += .55
+      tick(550)
+      assert.ok(from.platterTime() < 47.5)
+      engine.beatLoop("a", 1)
+    }
+    const cue = from.cueClock(48)
+    assert.ok(engine.confirmPassage().ok)
+    const wait = cue - .04 - engine.ctx.currentTime
+    engine.ctx.currentTime += wait
+    tick(Math.ceil(wait * 1000))
+    await Promise.resolve()
+    assert.equal(engine.passage().phase, "starting")
+    assert.equal(starts.length, 1)
+    assert.ok(Math.abs(starts[0] - cue) < 1e-8)
+  })
+}
+
 test("reconfirming after an outgoing scratch recalls the echo heard before grabbing the record", async t => {
   const track = "scratched-echo"
   const rig = await scratchBooth(t, track, 2, {}, ({engine}) => {

@@ -142,6 +142,7 @@ class Deck {
     this.bpm = null
     this.durationMs = null
     this.loadToken = 0
+    this.seekVersion = 0
     this.playToken = 0
     this.playPending = false
 
@@ -486,6 +487,7 @@ class Deck {
 
   seek(seconds, positionAfter) {
     const recording = this.entry
+    if (recording || seconds !== this.el.currentTime) this.seekVersion++
     if (recording) {
       recording.seek(seconds, positionAfter)
     } else if (seconds !== this.el.currentTime) {
@@ -913,7 +915,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const warmEq = mix.out.echo > 0 && (mix.out.filter !== from.controls.filter || mix.out.tone !== from.controls.tone)
         const recall = warmEq || needsEchoRecall(from, mix.out)
         const heardEdits = armedEcho?.edited && (from.cueClock(head) ?? ctx.currentTime) >= armedEcho.firstRepeat
-        const tail = armedEcho?.choice === choice && (armedEcho.tempoEdited || armedEcho.entry !== entry) && rehearsal.echoTail(plan)
+        const moved = from.seekVersion !== choice.outSeekVersion
+        const changedRecord = armedEcho?.choice === choice && (armedEcho.tempoEdited || armedEcho.entry !== entry)
+        const tail = (moved || changedRecord) && rehearsal.echoTail(plan)
         if (tail) effects.push(from.prepareEchoRecall(mix.out, {tail}))
         else if (armedEcho?.choice === choice && armedEcho.entry === entry && (heardEdits || recall)) {
           const {effect} = armedEcho
@@ -947,6 +951,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     to.trackId != null && !deckBusy(to.id) && !to.el.error && to.ready() &&
     canRecallPassage(from, to, plan, kind), startPassage, {
       armed(choice) {
+        choice.outSeekVersion = decks[choice.pair.from].seekVersion
         prepareRehearsalEcho(choice.pair.from, choice.plan.mix?.out)
         if (draftEcho) {
           armedEcho = {...draftEcho, choice}
