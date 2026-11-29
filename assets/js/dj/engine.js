@@ -586,15 +586,32 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   const scratchMix = ctx.createGain()
 
-  const punch = createPunch(ctx)
-  let punchLevel = 0
+  function connectPunch(level, audible) {
+    const rack = createPunch(ctx, level)
+    rack.gate = ctx.createGain()
+    rack.gate.gain.value = audible ? 1 : 0
+    scratchMix.connect(rack.input)
+    rack.output.connect(rack.gate)
+    rack.gate.connect(master)
+    return rack
+  }
+
+  let punch = connectPunch(0, true), punchLevel = 0
+
+  function preparePunchRecall(level) {
+    const live = punch, next = connectPunch(level, false)
+    const dispose = rack => {
+      if (!mediaEvents.signal.aborted) scratchMix.disconnect(rack.input)
+      for (const node of [rack.input, rack.compressor, rack.output, rack.gate]) node.disconnect()
+    }
+    return stageEffectSwitch(ctx, live.gate, next.gate, () => { punch = next },
+      () => dispose(live), () => dispose(next))
+  }
 
   decks.a.gain.connect(xfade.a)
   decks.b.gain.connect(xfade.b)
   xfade.a.connect(scratchMix)
   xfade.b.connect(scratchMix)
-  scratchMix.connect(punch.input)
-  punch.output.connect(master)
 
   const g = xfadeGains(xfade.pos)
   xfade.a.gain.value = g.a
@@ -817,6 +834,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (warmEffects && entry) {
         if (needsEchoRecall(from, mix.out)) effects.push(from.prepareEchoRecall(mix.out))
         if (needsEchoRecall(to, mix.into)) effects.push(to.prepareEchoRecall(mix.into))
+        if (mix.punch != null && mix.punch !== punchLevel) effects.push(preparePunchRecall(mix.punch))
       }
     } catch (error) {
       incoming.discard()
@@ -842,8 +860,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const {pair, plan} = choice
         const from = decks[pair.from], to = decks[pair.to]
         if (from.cueClock(plan.exit ?? choice.exitMs / 1000) == null) return false
-        return (plan.mix.punch ?? punchLevel) === punchLevel && !to.entry && to.el.paused && bassReady(from, to, plan.mix) &&
-          xfade[to.id].gain.value < .001
+        return !to.entry && to.el.paused && bassReady(from, to, plan.mix) && xfade[to.id].gain.value < .001
       },
       confirmed(choice) {
         const {plan, pair} = choice
@@ -975,7 +992,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // Decoder rate setters and UI callbacks may run synchronously. The CUE,
       // EQ and both faders must already be on the audio clock before these.
       if (mix.punch != null && mix.punch !== punchLevel) {
-        punchLevel = punch.set(mix.punch)
+        punchLevel = early ? mix.punch : punch.set(mix.punch)
         emit("punchApplied", {level: punchLevel})
       }
       recallControls(from, mix.out)
@@ -3317,6 +3334,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         punch.input,
         punch.compressor,
         punch.output,
+        punch.gate,
         master,
         masterAnalyser,
         pfl,

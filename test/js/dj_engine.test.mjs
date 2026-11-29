@@ -3880,6 +3880,48 @@ for (const cancel of [false, true]) {
 }
 
 for (const cancel of [false, true]) {
+  test(`reconfirmed Punch ${cancel ? "can be withdrawn" : "lands on the audio cue"} after a live edit`, async t => {
+    const levels = [], compressors = []
+    t.mock.method(Context.prototype, "createDynamicsCompressor", () => {
+      const node = new AudioNodeStub()
+      compressors.push(node)
+      return node
+    })
+    const rig = booth(t, {punchApplied: ({level}) => levels.push(level)})
+    const {engine, tick, advances} = rig
+    reserveDecoded(rig)
+    const {plan, pair} = engine.passage(), now = engine.ctx.currentTime
+    engine.setPunch(.75)
+    const mix = {out: engine.deckMix("a"), into: engine.deckMix("b"), punch: engine.punchLevel()}
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "blend").ok)
+    assert.ok(engine.confirmPassage().ok)
+    engine.setPunch(.18)
+    assert.equal(engine.passage().phase, "armed")
+    assert.equal(engine.passage().plan.mix, mix)
+    const live = compressors.find(node => node.threshold.value === -24 * .18)
+    assert.ok(live)
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime = now + .16
+    tick(160)
+    await Promise.resolve()
+    assert.equal(engine.passage().phase, "starting")
+    assert.equal(engine.punchLevel(), .18)
+    assert.equal(live.threshold.value, -24 * .18)
+    assert.deepEqual(levels, [])
+    const staged = compressors.find(node => node.threshold.value === -24 * .75)
+    assert.ok(staged)
+    if (cancel) engine.disarmPassage()
+    engine.ctx.currentTime = now + .238
+    tick(78)
+    assert.deepEqual(advances.map(e => e.atMs), cancel ? [] : [48000])
+    assert.deepEqual(levels, cancel ? [] : [.75])
+    assert.equal(engine.punchLevel(), cancel ? .18 : .75)
+    engine.setPunch(.33)
+    assert.equal((cancel ? live : staged).threshold.value, -24 * .33)
+  })
+}
+
+for (const cancel of [false, true]) {
   test(`edited deck EQ and levels are ${cancel ? "withdrawn before" : "applied on"} the rehearsed audio cue`, async t => {
     const rig = booth(t), {engine, tick, advances} = rig
     reserveDecoded(rig)
