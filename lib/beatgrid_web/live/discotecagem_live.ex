@@ -1896,6 +1896,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
       </div>
 
       <style>
+        #dj-tools > details:not([open]) > .dj-tool-body {
+          display: none;
+        }
         /* Shorter desktop windows keep the same transport and waveform targets:
            split the waveform lanes horizontally and use one preparation row. */
         @media (min-width: 64rem) and (min-height: 36rem) and (max-height: 40rem) {
