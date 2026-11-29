@@ -159,6 +159,7 @@ class Deck {
 
     this.echoSend.gain.value = 0
     this.echoTailUntil = 0
+    this.echoAttack = null
     this.feedback.gain.value = RAMP.echoFeedback
 
     sourceFor(el).disconnect()
@@ -174,22 +175,33 @@ class Deck {
     this.channel.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
   }
 
+  // A target with a 20 ms time constant needs about 100 ms to settle.
+  pendingEchoAttack() {
+    const attack = this.echoAttack
+    return attack && this.ctx.currentTime < attack.start + 0.1 ? attack : null
+  }
+
   balanceEcho(send, fresh) {
     const now = this.ctx.currentTime, gain = this.channel.gain
     const feedback = Math.min(this.feedback.gain.value, 0.99)
     const delay = this.delay.delayTime.value
     const sum = 1 + send / (1 - feedback)
     const current = gain.value
+    const attack = this.pendingEchoAttack()
+    const reserved = attack ? Math.min(current, attack.gain) : current
     this.settleParam(gain)
-    if (1 / sum <= current) {
+    if (1 / sum <= reserved) {
       const start = fresh ? now + Math.max(0, delay - 0.1) : now
+      this.echoAttack = send > 0 ? {start, gain: 1 / sum} : null
       gain.setTargetAtTime(1 / sum, start, 0.02)
       return
     }
+    // A short throw can close at unity before its first repeat reaches the channel.
+    if (reserved < current) gain.setTargetAtTime(reserved, Math.max(now, attack.start), 0.02)
     // Old repeats survive a lower send. Give back their headroom one tap at a time.
     let when = now + delay + 0.1 // allow the 20 ms send ramp to settle
-    gain.setValueAtTime(current, when)
-    for (let tail = (1 / current - sum) * feedback; tail > 0.001; tail *= feedback) {
+    gain.setValueAtTime(reserved, when)
+    for (let tail = (1 / reserved - sum) * feedback; tail > 0.001; tail *= feedback) {
       when += delay
       gain.linearRampToValueAtTime(1 / (sum + tail), when)
     }
@@ -198,7 +210,7 @@ class Deck {
 
   clearEcho(seconds = 0) {
     this.settleGain(this.channel)
-    if (this.channel.gain.value < 0.999) return this.releaseEcho()
+    if (this.channel.gain.value < 0.999 || this.pendingEchoAttack()) return this.releaseEcho()
     const now = this.ctx.currentTime
     this.channel.gain.setValueAtTime(1, now)
     this.settleGain(this.echoSend)
@@ -215,6 +227,7 @@ class Deck {
   }
 
   releaseEcho() {
+    this.echoAttack = null
     const old = this.delay, now = this.ctx.currentTime
     this.settleGain(this.echoSend)
     this.echoSend.gain.setValueAtTime(0, now)
