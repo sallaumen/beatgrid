@@ -12,7 +12,7 @@ defmodule Beatgrid.Sets do
 
   alias Beatgrid.Error
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Marker, TrackQuery}
+  alias Beatgrid.Library.Marker
   alias Beatgrid.Mixing
   alias Beatgrid.Repo
   alias Beatgrid.Settings
@@ -467,10 +467,7 @@ defmodule Beatgrid.Sets do
 
   @doc "Distinct track ids already in ANY of the given sets — the cross-playlist dedup pool."
   @spec cross_set_track_ids([Ecto.UUID.t()]) :: [Ecto.UUID.t()]
-  def cross_set_track_ids(set_ids) when is_list(set_ids),
-    do: set_ids |> Enum.reject(&is_nil/1) |> RecSetQuery.track_ids_in()
-
-  def cross_set_track_ids(_), do: []
+  defdelegate cross_set_track_ids(set_ids), to: RecSetQuery
 
   @doc "Removes a track from the set and re-numbers the remaining positions."
   @spec remove(RecSet.t(), Library.Track.t()) :: :ok
@@ -877,33 +874,34 @@ defmodule Beatgrid.Sets do
   @spec plan(RecSet.t(), map()) :: {:ok, RecSet.t()} | {:error, term()}
   def plan(%RecSet{id: id}, params) when is_map(params) do
     with {:ok, planned} <-
-           with_locked_set(id, &Planner.run(&1, PlanConfig.from_params(params))) do
+           with_locked_set(id, &apply_plan(&1, PlanConfig.from_params(params))) do
       broadcast_set_changed(id)
       {:ok, planned}
     end
   end
+
+  defp apply_plan(set, config) do
+    with {:ok, selections} <- Planner.selections(set, config) do
+      prepare_plan_membership(set, config.fill_mode)
+
+      Enum.each(selections, fn {prev, track, role} ->
+        transition = prev && suggest_transition(prev, track)
+        {:ok, _} = append_quiet(set, track, role, transition)
+      end)
+
+      {:ok, set}
+    end
+  end
+
+  defp prepare_plan_membership(set, :replace), do: clear_quiet(set)
+  defp prepare_plan_membership(set, :append), do: set
 
   @doc """
   Estimates how many tracks fill `minutes`, from the average duration of present
   library tracks that fit the preset (its excluded styles are left out of the mean).
   """
   @spec estimate_count_for_duration(pos_integer(), keyword()) :: pos_integer()
-  def estimate_count_for_duration(minutes, opts \\ []) when is_integer(minutes) and minutes > 0 do
-    preset = Presets.get(Keyword.get(opts, :preset, "custom"))
-
-    track_ms = preset.exclude_styles |> TrackQuery.avg_present_duration_ms() |> duration_ms()
-
-    minutes
-    |> Kernel.*(60_000)
-    |> Kernel./(track_ms)
-    |> ceil()
-    |> max(2)
-    |> min(preset.max_tracks)
-  end
-
-  defp duration_ms(nil), do: 210_000
-  defp duration_ms(%Decimal{} = value), do: Decimal.to_float(value)
-  defp duration_ms(value), do: value
+  defdelegate estimate_count_for_duration(minutes, opts \\ []), to: Planner
 
   @doc """
   Remixes an EXISTING set: keeps the same tracks but reorders them along the energy

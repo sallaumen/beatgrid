@@ -113,6 +113,13 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> Repo.all()
   end
 
+  @doc "Track ids excluded by a selection of other sets; empty or missing selections are ignored."
+  @spec cross_set_track_ids([Ecto.UUID.t()]) :: [Ecto.UUID.t()]
+  def cross_set_track_ids(set_ids) when is_list(set_ids),
+    do: set_ids |> Enum.reject(&is_nil/1) |> track_ids_in()
+
+  def cross_set_track_ids(_), do: []
+
   @doc "Distinct track ids that appear in ANY of the given sets (cross-set dedup)."
   @spec track_ids_in([Ecto.UUID.t()]) :: [Ecto.UUID.t()]
   def track_ids_in([]), do: []

@@ -22,7 +22,7 @@ defmodule Beatgrid.Sets.PlannerTest do
     )
   end
 
-  defp plan(set, params), do: Planner.run(set, PlanConfig.from_params(params))
+  defp plan(set, params), do: Sets.plan(set, params)
 
   setup do
     for i <- 1..30, do: track(tag_artist: "Artist #{i}", tag_title: "Song #{i}")
@@ -30,13 +30,15 @@ defmodule Beatgrid.Sets.PlannerTest do
     %{set: set}
   end
 
-  test "a whole plan broadcasts a handful of set_changed, not ~2 per track", %{set: set} do
-    Phoenix.PubSub.subscribe(Beatgrid.PubSub, "sets:#{set.id}")
+  test "a whole plan broadcasts exactly once after all tracks are written", %{set: set} do
+    id = set.id
+    Sets.subscribe_set(id)
 
-    {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "12"})
+    assert {:ok, %{id: ^id}} = plan(set, %{"mode" => "tracks", "track_count" => "12"})
 
-    broadcasts = drain_set_changed(0)
-    assert broadcasts <= 3
+    assert_receive {:set_changed, ^id}, 500
+    assert length(Sets.entries(set)) == 12
+    refute_receive {:set_changed, ^id}, 100
   end
 
   test "candidate fetching hits the tracks table a fixed number of times, not once per slot",
@@ -59,27 +61,54 @@ defmodule Beatgrid.Sets.PlannerTest do
     on_exit(fn -> :telemetry.detach(handler_id) end)
 
     {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "2"})
-    small = drain_track_selects(0)
+    small = drain_queries([])
 
     {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "8", "fill_mode" => "replace"})
-    large = drain_track_selects(0)
+    large = drain_queries([])
 
-    assert large == small,
-           "an 8-slot plan issued #{large} tracks SELECTs vs #{small} for 2 slots — " <>
-             "the candidate pool must be fetched per plan, not per slot"
+    assert small == [:lock, :pool, :clear] ++ Enum.flat_map(1..2, fn _ -> [:lock, :append] end)
+    assert large == [:lock, :pool, :clear] ++ Enum.flat_map(1..8, fn _ -> [:lock, :append] end)
   end
 
-  defp drain_track_selects(acc) do
+  defp drain_queries(acc) do
     receive do
       {:repo_query, q} ->
-        if String.starts_with?(q, "SELECT") and q =~ ~s(FROM "tracks") do
-          drain_track_selects(acc + 1)
-        else
-          drain_track_selects(acc)
-        end
+        kind =
+          cond do
+            q =~ ~s(FROM "rec_sets") and q =~ "FOR UPDATE" -> :lock
+            String.starts_with?(q, "SELECT") and q =~ ~s(FROM "tracks") -> :pool
+            String.starts_with?(q, ~s(DELETE FROM "rec_set_tracks")) -> :clear
+            String.starts_with?(q, ~s(INSERT INTO "rec_set_tracks")) -> :append
+            true -> nil
+          end
+
+        drain_queries(if(kind, do: [kind | acc], else: acc))
     after
-      0 -> acc
+      0 -> Enum.reverse(acc)
     end
+  end
+
+  test "the planner yields ordered choices without mutating memberships or broadcasting", %{
+    set: set
+  } do
+    seed = track(tag_title: "Seed")
+    {:ok, _} = Sets.append(set, seed)
+    before = Sets.entries(set)
+    id = set.id
+    Sets.subscribe_set(id)
+
+    config =
+      PlanConfig.from_params(%{"mode" => "tracks", "track_count" => "3", "fill_mode" => "append"})
+
+    assert {:ok, selections} = Planner.selections(set, config)
+
+    assert [{previous, first, _}, {next_previous, second, _}, {last_previous, third, _}] =
+             Enum.to_list(selections)
+
+    assert {previous.id, next_previous.id, last_previous.id} == {seed.id, first.id, second.id}
+    assert MapSet.size(MapSet.new([seed.id, first.id, second.id, third.id])) == 4
+    assert Sets.entries(set) == before
+    refute_receive {:set_changed, ^id}, 100
   end
 
   test "plans exactly the requested number of tracks", %{set: set} do
@@ -378,14 +407,6 @@ defmodule Beatgrid.Sets.PlannerTest do
     assert length(Sets.tracks(set)) >= 2
   end
 
-  defp drain_set_changed(count) do
-    receive do
-      {:set_changed, _id} -> drain_set_changed(count + 1)
-    after
-      50 -> count
-    end
-  end
-
   test "extending the set carries the gold quota across its existing tail", %{set: set} do
     {:ok, _} = Sets.append(set, track(tag_artist: "Opening"))
     gold = track(tag_artist: "Next", gold_status: :confirmed)
@@ -422,12 +443,29 @@ defmodule Beatgrid.Sets.PlannerTest do
   test "an obsolete reference cannot broaden a replacement plan or clear the set", %{set: set} do
     original = track(tag_title: "Manter")
     {:ok, _} = Sets.append(set, original)
+    second = track(tag_title: "Manter também")
+    {:ok, _} = Sets.append(set, second)
+    {:ok, _} = Sets.connect(set, second, %{"type" => "fade", "enabled" => false})
+    before = Sets.entries(set)
+    id = set.id
+    Sets.subscribe_set(id)
 
     assert {:error, %{code: :no_candidates}} =
              Sets.plan(set, %{"reference_set_id" => "referência antiga"})
 
-    assert [kept] = Sets.tracks(set)
-    assert kept.id == original.id
+    assert Sets.entries(set) == before
     assert original.id in Sets.cross_set_track_ids(["desconhecido", set.id])
+    refute_receive {:set_changed, ^id}, 100
+  end
+
+  test "planning a deleted set fails before publishing any change", %{set: set} do
+    {:ok, _} = Sets.delete(set)
+    id = set.id
+    Sets.subscribe_set(id)
+
+    assert {:error, %{code: :set_not_found}} =
+             plan(set, %{"mode" => "tracks", "track_count" => "2"})
+
+    refute_receive {:set_changed, ^id}, 100
   end
 end

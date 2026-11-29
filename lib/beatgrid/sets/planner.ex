@@ -9,14 +9,14 @@ defmodule Beatgrid.Sets.Planner do
 
   The candidate pool is fetched once per plan (every SQL filter, BPM window
   included, is plan-constant) and each slot re-ranks it in memory; the running
-  exclude set is threaded the same way (no per-slot re-query). A `:replace`
-  fill replaces the set once candidates exist. Each new track connects to its
-  predecessor, leaving earlier transitions intact when extending a set.
+  exclude set is threaded the same way (no per-slot re-query). The planner
+  yields ordered choices; the owning Sets context persists them and connects
+  consecutive tracks within its existing locked transaction.
   """
 
   alias Beatgrid.{Error, Gold}
+  alias Beatgrid.Library.TrackQuery
   alias Beatgrid.Mixing
-  alias Beatgrid.Sets
   alias Beatgrid.Sets.{EnergyArc, PlanConfig, Presets, RecSet, RecSetQuery}
 
   @topk 5
@@ -31,9 +31,13 @@ defmodule Beatgrid.Sets.Planner do
   # keep competing on the other dimensions.
   @rating_weights %{style: 15, harmony: 20, intensity: 25, bpm: 12, rating: 28}
 
-  @doc "Plans or extends the set. An empty candidate pool leaves it untouched."
-  @spec run(RecSet.t(), PlanConfig.t()) :: {:ok, RecSet.t()} | {:error, Error.t()}
-  def run(%RecSet{} = set, %PlanConfig{} = config) do
+  @doc """
+  Prepares the candidate pool and returns a stream of `{previous, track, role}`
+  choices without mutating the set. The caller consumes the stream once, inside
+  the same locked transaction, after clearing a replacement set.
+  """
+  @spec selections(RecSet.t(), PlanConfig.t()) :: {:ok, Enumerable.t()} | {:error, Error.t()}
+  def selections(%RecSet{} = set, %PlanConfig{} = config) do
     # Read BEFORE a :replace clears — the reference may be this very set.
     reference = reference_pool(config)
     preset = Presets.get(config.preset)
@@ -45,7 +49,7 @@ defmodule Beatgrid.Sets.Planner do
       {:error, Error.new(:no_candidates, "No tracks match the planning criteria")}
     else
       ctx = %{
-        set: set,
+        target_style: set.target_style,
         config: config,
         preset: preset,
         count: min(plan_count(config, preset, pool), length(pool)),
@@ -53,16 +57,36 @@ defmodule Beatgrid.Sets.Planner do
         gold_pool: Enum.filter(pool, &Gold.gold?/1)
       }
 
-      maybe_clear(set, config.fill_mode)
-      artists = MapSet.new(members, &artist_key/1)
-      since_gold = members |> Enum.reverse() |> Enum.take_while(&(not Gold.gold?(&1))) |> length()
-      fill_slots(ctx, {exclude, artists, List.last(members), since_gold})
-      {:ok, set}
+      {:ok, selection_stream(ctx, members, exclude)}
     end
   end
 
+  @doc """
+  Estimates how many tracks fill `minutes`, from the average duration of present
+  library tracks that fit the preset (its excluded styles are left out of the mean).
+  """
+  @spec estimate_count_for_duration(pos_integer(), keyword()) :: pos_integer()
+  def estimate_count_for_duration(minutes, opts \\ []) when is_integer(minutes) and minutes > 0 do
+    preset = Presets.get(Keyword.get(opts, :preset, "custom"))
+
+    track_ms = preset.exclude_styles |> TrackQuery.avg_present_duration_ms() |> duration_ms()
+
+    minutes
+    |> Kernel.*(60_000)
+    |> Kernel./(track_ms)
+    |> ceil()
+    |> max(2)
+    |> min(preset.max_tracks)
+  end
+
+  defp duration_ms(nil), do: 210_000
+  defp duration_ms(%Decimal{} = value), do: Decimal.to_float(value)
+  defp duration_ms(value), do: value
+
   defp initial_exclusions(members, config) do
-    MapSet.new(Enum.map(members, & &1.id) ++ Sets.cross_set_track_ids(config.exclude_set_ids))
+    MapSet.new(
+      Enum.map(members, & &1.id) ++ RecSetQuery.cross_set_track_ids(config.exclude_set_ids)
+    )
   end
 
   # One SQL fetch per plan (every hard filter is plan-constant); slots re-rank
@@ -73,23 +97,31 @@ defmodule Beatgrid.Sets.Planner do
     |> Mixing.candidate_pool(candidate_opts(config, preset, reference))
   end
 
-  defp fill_slots(ctx, initial_acc) do
-    _spent_acc =
-      ctx.count
-      |> EnergyArc.plan(ctx.config.arc_shape)
-      |> Enum.with_index()
-      |> Enum.reduce(initial_acc, fn {slot, index}, acc -> fill_slot(ctx, slot, index, acc) end)
+  defp selection_stream(ctx, members, exclude) do
+    Stream.resource(
+      fn ->
+        artists = MapSet.new(members, &artist_key/1)
 
-    :ok
+        since_gold =
+          members |> Enum.reverse() |> Enum.take_while(&(not Gold.gold?(&1))) |> length()
+
+        slots = ctx.count |> EnergyArc.plan(ctx.config.arc_shape) |> Enum.with_index()
+        {slots, {exclude, artists, List.last(members), since_gold}, nil}
+      end,
+      fn {slots, acc, previous_pick} ->
+        # Advance only when the caller has consumed the previous choice, keeping
+        # gold-gap settings reads and random picks interleaved with row writes.
+        acc = if previous_pick, do: advance_slot(ctx.config, acc, previous_pick), else: acc
+        next_selection(ctx, slots, acc)
+      end,
+      fn _state -> :ok end
+    )
   end
 
   # nil = plan from the whole library; a list = restrict the pool to these track
   # ids (the reference set's members). Read once, up front.
   defp reference_pool(%PlanConfig{reference_set_id: id}) when id in [nil, ""], do: nil
   defp reference_pool(%PlanConfig{reference_set_id: id}), do: RecSetQuery.track_ids_in([id])
-
-  defp maybe_clear(set, :replace), do: Sets.clear_quiet(set)
-  defp maybe_clear(set, :append), do: set
 
   defp plan_count(config, preset, pool) do
     config
@@ -102,26 +134,29 @@ defmodule Beatgrid.Sets.Planner do
     durations = for %{duration_ms: ms} <- pool, is_integer(ms) and ms > 0, do: ms
 
     case durations do
-      [] -> Sets.estimate_count_for_duration(minutes, preset: preset.key)
+      [] -> estimate_count_for_duration(minutes, preset: preset.key)
       known -> max(2, ceil(minutes * 60_000 * length(known) / Enum.sum(known)))
     end
   end
 
-  defp fill_slot(ctx, slot, index, {exclude, artists, prev, since_gold}) do
+  defp next_selection(_ctx, [], acc), do: {:halt, {[], acc, nil}}
+
+  defp next_selection(ctx, [{slot, index} | rest], {exclude, artists, prev, since_gold} = acc) do
     opts = rank_opts(ctx, slot, index, exclude, prev)
 
     case ranked_for(ctx, since_gold, opts) do
       [] ->
-        {exclude, artists, prev, since_gold}
+        {[], {rest, acc, nil}}
 
       ranked ->
         chosen = pick(ranked, artists, ctx.config.avoid_artist_repeat, slot.role)
-        transition = prev && Sets.suggest_transition(prev, chosen.track)
-        {:ok, _} = Sets.append_quiet(ctx.set, chosen.track, slot.role, transition)
-
-        {MapSet.put(exclude, chosen.track.id), MapSet.put(artists, artist_key(chosen.track)),
-         chosen.track, next_gold_gap(ctx.config, since_gold, chosen.track)}
+        {[{prev, chosen.track, slot.role}], {rest, acc, chosen.track}}
     end
+  end
+
+  defp advance_slot(config, {exclude, artists, _prev, since_gold}, track) do
+    {MapSet.put(exclude, track.id), MapSet.put(artists, artist_key(track)), track,
+     next_gold_gap(config, since_gold, track)}
   end
 
   # The gold quota ("garantir 1 ouro a cada N"): when the last N-1 picks had no
@@ -147,8 +182,7 @@ defmodule Beatgrid.Sets.Planner do
   defp rank_opts(ctx, slot, index, exclude, prev) do
     [
       prev: prev,
-      target_style:
-        Presets.phase_target_style(ctx.preset, index, ctx.count, ctx.set.target_style),
+      target_style: Presets.phase_target_style(ctx.preset, index, ctx.count, ctx.target_style),
       target_intensity: slot.target_intensity,
       exclude: MapSet.to_list(exclude),
       limit: @topk,

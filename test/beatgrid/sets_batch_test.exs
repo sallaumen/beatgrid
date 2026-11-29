@@ -2,7 +2,9 @@ defmodule Beatgrid.SetsBatchTest do
   use Beatgrid.DataCase, async: true
 
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Repo
   alias Beatgrid.Sets
+  alias Beatgrid.Sets.SetTrack
 
   defp rankable_track(n) do
     song = build(:soundcharts_song, camelot: "8A", tempo_bpm: 120.0, energy: 0.6)
@@ -67,6 +69,27 @@ defmodule Beatgrid.SetsBatchTest do
       assert_receive {:set_changed, _}, 2_000
       refute_receive {:set_changed, _}, 100
     end
+  end
+
+  test "a failed second insert rolls back an appended plan without broadcasting" do
+    [tail, _a, _b] = for n <- 1..3, do: rankable_track(n)
+    {:ok, set} = Sets.create("Falha no preenchimento")
+    {:ok, row} = Sets.append(set, tail)
+
+    # The persisted integer column permits max-1 and the first new slot at max,
+    # but the second new slot cannot be encoded. No fake persistence is needed.
+    {:ok, row} = row |> SetTrack.changeset(%{position: 2_147_483_646}) |> Repo.update()
+    before = Sets.entries(set)
+    id = set.id
+    Sets.subscribe_set(id)
+
+    assert_raise DBConnection.EncodeError, fn ->
+      Sets.plan(set, %{"mode" => "tracks", "track_count" => "2", "fill_mode" => "append"})
+    end
+
+    assert Sets.entries(set) == before
+    assert Repo.reload!(row).position == 2_147_483_646
+    refute_receive {:set_changed, ^id}, 100
   end
 
   test "extending connects only new boundaries and preserves manual and disconnected pairs" do
