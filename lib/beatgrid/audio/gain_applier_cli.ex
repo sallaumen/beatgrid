@@ -51,7 +51,7 @@ defmodule Beatgrid.Audio.GainApplierCli do
 
     with :ok <- File.cp(path, tmp),
          {:ok, {_out, 0}} <-
-           Cli.run(fn -> System.cmd("mp3gain", args, stderr_to_stdout: true) end, timeout()),
+           Cli.command("mp3gain", args, timeout(), stderr_to_stdout: true),
          :ok <- non_empty_file(tmp),
          :ok <- File.rename(tmp, path) do
       :ok
@@ -95,7 +95,7 @@ defmodule Beatgrid.Audio.GainApplierCli do
   end
 
   defp run_ffmpeg(args) do
-    Cli.run(fn -> System.cmd("ffmpeg", args, stderr_to_stdout: true) end, timeout())
+    Cli.command("ffmpeg", args, timeout(), stderr_to_stdout: true)
   end
 
   defp ensure_ffmpeg do

@@ -26,9 +26,7 @@ defmodule Beatgrid.Audio.MixCutterCli do
       ["-id3v2_version", "3", tmp]
     ]
 
-    run = fn -> System.cmd("ffmpeg", List.flatten(args), stderr_to_stdout: true) end
-
-    case Cli.run(run, @timeout_ms) do
+    case Cli.command("ffmpeg", List.flatten(args), @timeout_ms, stderr_to_stdout: true) do
       {:ok, {_out, 0}} -> seal(tmp, dest)
       {:ok, {out, code}} -> cleanup(tmp, {:cut_exit, code, String.slice(out, 0, 300)})
       {:error, reason} -> cleanup(tmp, reason)

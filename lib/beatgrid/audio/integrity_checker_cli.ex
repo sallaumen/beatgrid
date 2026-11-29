@@ -21,15 +21,9 @@ defmodule Beatgrid.Audio.IntegrityCheckerCli do
   end
 
   defp decode(path) do
-    cmd = fn ->
-      System.cmd(
-        "ffmpeg",
-        ["-v", "error", "-nostdin", "-xerror", "-i", path, "-f", "null", "-"],
-        stderr_to_stdout: true
-      )
-    end
+    args = ["-v", "error", "-nostdin", "-xerror", "-i", path, "-f", "null", "-"]
 
-    case Cli.run(cmd, timeout()) do
+    case Cli.command("ffmpeg", args, timeout(), stderr_to_stdout: true) do
       {:ok, {_output, 0}} -> :ok
       {:ok, {output, _code}} -> {:error, {:corrupt, String.slice(output, 0, 200)}}
       {:error, :timeout} -> {:error, {:corrupt, "decode timeout"}}

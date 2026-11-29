@@ -55,9 +55,7 @@ defmodule Beatgrid.Recognition.Audd do
     ]
 
     try do
-      cmd = fn -> System.cmd(ffmpeg(), args, stderr_to_stdout: true) end
-
-      case Cli.run(cmd, @snippet_timeout_ms) do
+      case Cli.command(ffmpeg(), args, @snippet_timeout_ms, stderr_to_stdout: true) do
         {:ok, {_out, 0}} ->
           fun.(dest)
 

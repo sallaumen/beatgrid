@@ -27,9 +27,8 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
     # Keep stdin closed, passing every executable and input as a separate argv
     # element (the shell program itself is fixed).
     argv = ["-c", ~s|exec "$@" < /dev/null|, "sh", ytdlp() | download_args(url, dir)]
-    command = fn -> System.cmd("/bin/sh", argv, stderr_to_stdout: true) end
 
-    case Cli.run(command, timeout()) do
+    case Cli.command("/bin/sh", argv, timeout(), stderr_to_stdout: true) do
       {:ok, {_o, 0}} ->
         case completed_video(dir) do
           nil -> {:error, :no_video_file}
@@ -99,9 +98,7 @@ defmodule Beatgrid.Video.FrameSampler.FfmpegCli do
   end
 
   defp run_ffmpeg(args) do
-    command = fn -> System.cmd(ffmpeg(), args, stderr_to_stdout: true) end
-
-    case Cli.run(command, timeout()) do
+    case Cli.command(ffmpeg(), args, timeout(), stderr_to_stdout: true) do
       {:ok, {_out, 0}} -> :ok
       {:ok, {out, code}} -> {:error, {:ffmpeg_exit, code, tail_excerpt(out)}}
       {:error, reason} -> {:error, reason}
