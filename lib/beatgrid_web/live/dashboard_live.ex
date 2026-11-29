@@ -333,8 +333,11 @@ defmodule BeatgridWeb.DashboardLive do
                 <span class="min-w-0 break-words text-left">{f.display_name}</span>
                 <span class={[
                   "shrink-0 rounded-full px-1.5 font-mono text-caption font-bold tabular-nums",
-                  (Map.get(@gap_counts, f.key, 0) > 0 && "bg-primary/15 text-primary") ||
-                    "text-ink-muted bg-white/8"
+                  cond do
+                    Map.get(@gap_counts, f.key, 0) > 0 -> "bg-primary/15 text-primary"
+                    f.key == @gaps_folder -> "bg-white/8 text-ink-secondary"
+                    true -> "bg-white/8 text-ink-muted"
+                  end
                 ]}>
                   {Map.get(@gap_counts, f.key, 0)}
                 </span>

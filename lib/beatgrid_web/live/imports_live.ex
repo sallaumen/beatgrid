@@ -886,9 +886,9 @@ defmodule BeatgridWeb.ImportsLive do
               phx-click="toggle_filter"
               phx-value-key="gold"
               aria-pressed={to_string(@filters[:gold] == true)}
-              class={chip_class(@filters[:gold] == true)}
+              class={["inline-flex items-center gap-1.5", chip_class(@filters[:gold] == true)]}
             >
-              ★ Ouro
+              <.icon name="hero-star-solid" class="size-3.5 shrink-0" /> Ouro
             </button>
           </div>
           <div
