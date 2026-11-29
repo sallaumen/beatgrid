@@ -180,7 +180,50 @@ async function libraryReturn(page) {
   checks.push({ name: hasMore ? 'library-deep-return' : 'library-return', width: page.viewportSize().width, return: 'same visible and focused track after history and detail reload' });
 }
 
+async function libraryNotebookControls(page) {
+  await visit(page, '/');
+  const field = page.getByLabel('Ordenar por', { exact: true });
+  assert(await field.isVisible(), 'Notebook sorting must include fields omitted from the table');
+  await field.selectOption('energy');
+  await page.waitForURL(matches('/?dir=asc&sort=energy'));
+  await page.getByRole('button', { name: 'Inverter ordem', exact: false }).click();
+  await page.waitForURL(matches('/?dir=desc&sort=energy'));
+  await field.selectOption('loudness');
+  await page.waitForURL(matches('/?dir=asc&sort=loudness'));
+  checks.push({ name: 'library-notebook-sort', width: page.viewportSize().width });
+
+  const triggerId = await page.locator('#library-rows').evaluate(pane => {
+    const bottom = Math.min(innerHeight, pane.getBoundingClientRect().bottom);
+    return [...pane.querySelectorAll('[id^="library-folder-trigger-"]')].filter(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.top >= pane.getBoundingClientRect().top && rect.bottom <= bottom;
+    }).at(-1)?.id;
+  });
+  if (!triggerId) {
+    unavailable.push('Notebook folder menu: no visible tracks');
+    return;
+  }
+  const trigger = page.locator('#' + triggerId);
+  await trigger.focus();
+  const pane = page.locator('#library-rows');
+  const scrollBefore = await pane.evaluate(list => list.scrollTop);
+  await trigger.press('Enter');
+  const menu = page.getByRole('group', { name: 'Mover para outra pasta' });
+  await menu.waitFor();
+  assert(await menu.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const bounds = el.closest('#library-rows').getBoundingClientRect();
+    return rect.height > 0 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+  }), 'The folder chooser must open inside the visible crate');
+  assert.equal(await pane.evaluate(list => list.scrollTop), scrollBefore, 'Opening choices moved the tracks');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert(await trigger.evaluate(el => document.activeElement === el), 'Escape must return to the folder cell');
+  checks.push({ name: 'library-folder-at-edge', width: page.viewportSize().width });
+}
+
 async function curateFromLibrary(page) {
+  if (page.viewportSize().width === 1280) await libraryNotebookControls(page);
   await visit(page, '/?bpm_min=80&dir=desc&sort=bpm');
   const rows = page.locator('#library-rows [id^="library-track-"]');
   if (await rows.count() < 3) {
