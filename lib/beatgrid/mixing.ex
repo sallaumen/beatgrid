@@ -15,7 +15,7 @@ defmodule Beatgrid.Mixing do
   Soundcharts match still participate.
   """
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Track, TrackQuery}
+  alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts.{Camelot, Song}
@@ -181,7 +181,7 @@ defmodule Beatgrid.Mixing do
   @doc "Loads the SQL-filtered candidate pool (hard filters only; no scoring)."
   @spec candidate_pool([Ecto.UUID.t()], keyword()) :: [Track.t()]
   def candidate_pool(exclude, opts \\ []) do
-    TrackQuery.mixing_candidates(
+    Tracks.mixing_candidates(
       exclude,
       Keyword.take(opts, [
         :bpm_min,

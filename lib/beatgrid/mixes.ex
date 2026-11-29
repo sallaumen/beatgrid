@@ -11,7 +11,7 @@ defmodule Beatgrid.Mixes do
 
   alias Beatgrid.Integrations
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, NameSync, Normalize, TrackQuery, Tracks}
+  alias Beatgrid.Library.{GenreFolders, NameSync, Normalize, Tracks}
   alias Beatgrid.Mixes.{DjPart, DjTimestamps, Mix, MixQuery, Segment}
   alias Beatgrid.Repo
 
@@ -576,7 +576,7 @@ defmodule Beatgrid.Mixes do
     nt = Normalize.normalize(title)
 
     if na != "" and nt != "" do
-      case TrackQuery.present_by_normalized_pair(na, nt) do
+      case Tracks.present_by_normalized_pair(na, nt) do
         nil -> nil
         track -> %{track_id: track.id, confidence: :high}
       end

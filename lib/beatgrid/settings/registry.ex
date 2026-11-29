@@ -11,7 +11,7 @@ defmodule Beatgrid.Settings.Registry do
 
   alias Beatgrid.Backup
   alias Beatgrid.Gold
-  alias Beatgrid.Library.TrackQuery
+  alias Beatgrid.Library.Tracks
   alias Beatgrid.Loudness
   alias Beatgrid.Organization.ClassificationAI
   alias Beatgrid.Sets
@@ -115,7 +115,7 @@ defmodule Beatgrid.Settings.Registry do
         max: 1.0,
         default: 0.1,
         unit: nil,
-        effective: &TrackQuery.instrumental_min/0
+        effective: &Tracks.instrumental_min/0
       },
       %{
         key: :auto_file_confidence,

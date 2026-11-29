@@ -132,6 +132,40 @@ defmodule Beatgrid.Library.TracksTest do
     end
   end
 
+  describe "planning and enrichment reads" do
+    test "mixing candidates keep the song preload and apply effective BPM and exclusions" do
+      resolved =
+        insert(:track,
+          status: :present,
+          soundcharts_song: build(:soundcharts_song, tempo_bpm: 125.0)
+        )
+
+      detected = insert(:track, status: :present, bpm_detected: 122.0)
+      excluded = insert(:track, status: :present, bpm_detected: 123.0)
+      outside = insert(:track, status: :present, bpm_manual: 90.0, bpm_detected: 125.0)
+      insert(:track, status: :missing, bpm_detected: 125.0)
+
+      all = Tracks.mixing_candidates([excluded.id])
+
+      assert MapSet.new(Enum.map(all, & &1.id)) ==
+               MapSet.new([resolved.id, detected.id, outside.id])
+
+      filtered = Tracks.mixing_candidates([excluded.id], bpm_min: 120, bpm_max: 130)
+      assert MapSet.new(Enum.map(filtered, & &1.id)) == MapSet.new([resolved.id, detected.id])
+      assert Enum.all?(filtered, &Ecto.assoc_loaded?(&1.soundcharts_song))
+    end
+
+    test "enrichment backfill reads every linked track, including missing files" do
+      present = insert(:track, status: :present, soundcharts_song: build(:soundcharts_song))
+      missing = insert(:track, status: :missing, soundcharts_song: build(:soundcharts_song))
+      insert(:track, status: :present)
+
+      tracks = Tracks.resolved_with_song()
+      assert MapSet.new(Enum.map(tracks, & &1.id)) == MapSet.new([present.id, missing.id])
+      assert Enum.all?(tracks, &match?(%Beatgrid.Soundcharts.Song{}, &1.soundcharts_song))
+    end
+  end
+
   describe "gold transitions" do
     test "a Soundcharts match clears the rare axis and no match confirms it" do
       matched = insert(:track, gold_status: :candidate)

@@ -37,6 +37,30 @@ defmodule Beatgrid.Library.Tracks do
   @spec youtube_imports(map()) :: [Track.t()]
   defdelegate youtube_imports(filters \\ %{}), to: TrackQuery
 
+  @doc "Present tracks with mixing signals, optionally hard-filtered, with the song preloaded."
+  @spec mixing_candidates([Ecto.UUID.t()], keyword()) :: [Track.t()]
+  defdelegate mixing_candidates(exclude, opts \\ []), to: TrackQuery
+
+  @doc "Instrumentalness floor for the optional less-vocals candidate filter."
+  @spec instrumental_min() :: float()
+  defdelegate instrumental_min(), to: TrackQuery
+
+  @doc "The oldest present track matching a normalized artist and title exactly."
+  @spec present_by_normalized_pair(String.t(), String.t()) :: Track.t() | nil
+  defdelegate present_by_normalized_pair(norm_artist, norm_title), to: TrackQuery
+
+  @doc "Average positive duration (ms) of present tracks outside the excluded styles."
+  @spec avg_present_duration_ms([String.t()]) :: number() | Decimal.t() | nil
+  defdelegate avg_present_duration_ms(excluded_styles), to: TrackQuery
+
+  @doc "Every linked track with the cached Soundcharts song preloaded, for enrichment backfill."
+  @spec resolved_with_song() :: [Track.t()]
+  defdelegate resolved_with_song(), to: TrackQuery
+
+  @doc "Present tracks grouped by positive effective BPM in buckets of the given width."
+  @spec bpm_histogram(pos_integer()) :: %{integer() => non_neg_integer()}
+  defdelegate bpm_histogram(bucket), to: TrackQuery
+
   @spec list_by(keyword()) :: [Track.t()]
   def list_by(opts \\ []), do: TrackQuery.list_by(opts)
 
