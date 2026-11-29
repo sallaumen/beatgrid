@@ -39,6 +39,68 @@ defmodule Beatgrid.SetsBatchTest do
     end
   end
 
+  describe "move_to_position/3" do
+    test "moves directly to an occupied ordinal and preserves the other tracks across a gap" do
+      [a, b, c, d, e] = for n <- 1..5, do: rankable_track(n)
+      set = filled_set([a, b, c, d, e])
+      {:ok, _} = Tracks.delete(b)
+      id = set.id
+      Sets.subscribe_set(id)
+
+      assert {:ok, 2} = Sets.move_to_position(set, e.id, 2)
+
+      assert Enum.map(Sets.entries(set), &{&1.track.id, &1.position}) ==
+               [{a.id, 1}, {e.id, 2}, {c.id, 3}, {d.id, 4}]
+
+      assert_receive {:set_changed, ^id}
+      assert {:ok, 2} = Sets.move_to_position(set, e.id, 2)
+      refute_receive {:set_changed, ^id}, 100
+    end
+
+    test "rejects positions outside the currently locked sequence and stale membership" do
+      [a, b, c] = for n <- 1..3, do: rankable_track(n)
+      set = filled_set([a, b, c])
+      :ok = Sets.remove(set, c)
+      Sets.subscribe_set(set.id)
+
+      for invalid <- [3, 0, -1, "2", nil] do
+        assert {:error, %Beatgrid.Error{code: :invalid_position, details: %{max_position: 2}}} =
+                 Sets.move_to_position(set, a.id, invalid)
+      end
+
+      assert {:error, %Beatgrid.Error{code: :track_not_in_set}} =
+               Sets.move_to_position(set, c.id, 1)
+
+      assert Enum.map(Sets.tracks(set), & &1.id) == [a.id, b.id]
+      refute_receive {:set_changed, _}, 100
+
+      {:ok, _} = Sets.delete(set)
+      assert_receive {:set_changed, _}
+      assert {:error, %Beatgrid.Error{code: :set_not_found}} = Sets.move_to_position(set, a.id, 1)
+      refute_receive {:set_changed, _}, 100
+    end
+
+    test "moving down preserves a legacy transition's actual predecessor and the track's role" do
+      [a, b, c, d] = for n <- 1..4, do: rankable_track(n)
+      set = filled_set([a, b])
+      {:ok, _} = Sets.append_quiet(set, c, "pico", %{"learned_from_ms" => 95_000})
+      {:ok, _} = Sets.append(set, d)
+
+      assert {:ok, 3} = Sets.move_to_position(set, b.id, 3)
+      [first, receiving, third, last] = Sets.entries(set)
+
+      assert [first.track.id, receiving.track.id, third.track.id, last.track.id] ==
+               [a.id, c.id, b.id, d.id]
+
+      assert receiving.role == "pico"
+
+      assert receiving.transition == %{
+               "learned_from_ms" => 95_000,
+               "learned_from_track_id" => b.id
+             }
+    end
+  end
+
   describe "batch fills notify subscribers once" do
     setup do
       for n <- 1..12, do: rankable_track(n)
