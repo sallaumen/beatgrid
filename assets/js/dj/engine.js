@@ -2095,6 +2095,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const deck = decks[deckId]
     const recalled = passage.arrive()
     if (deck.controls[key] !== value) passage.mixChanged()
+    else if (earlyReceiver) return // Rewriting a resting control would cancel its queued audio change.
     deck.controls[key] = value
     apply(deck, value, ctx.currentTime)
     if (recalled) emit("mixApplied", {deck: deckId, mix: deckMix(deckId)})
