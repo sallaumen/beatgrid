@@ -2417,12 +2417,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   // Keep the latest hand position through buffering, PLAY and the next AUTO fire.
   function placePlatter(deck, seconds) {
+    if (deck === earlyReceiver) passage.arrive()
     if (deck.stoppedRecordingState === "ended") deck.stoppedRecordingState = null
     const targetMs = deck.clampPosition(seconds) * 1000
     if (Math.abs(deck.platterTime() * 1000 - targetMs) > 1) {
       if (roomEnd?.deck === deck) roomEnd = null
       if (state.pendingEntry === deck.id) state.cancelEntry?.()
       passage.mixChanged()
+    } else if (deck === earlyReceiver) {
+      // The parked head is already here. Seeking the queued voice would start it before the beat.
+      return
     }
     passage.seek(deck, targetMs)
     if (deck.loop.on && (targetMs < deck.loop.startMs || targetMs >= deck.loop.endMs)) clearLoop(deck)

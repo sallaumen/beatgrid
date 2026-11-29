@@ -4395,6 +4395,27 @@ test("a loop pad on the first incoming beat captures the playing record and stay
   assert.equal(engine.loopState("b").on, true)
 })
 
+for (const landed of [false, true]) {
+  test(`a hot cue at the parked position ${landed ? "seeks the playing deck after the audio beat" : "leaves the queued entrance on the rehearsed beat"}`, async t => {
+    const rig = booth(t), {engine, tick} = rig
+    const plan = reserveDecoded(rig), now = engine.ctx.currentTime
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime = now + .16
+    tick(160)
+    await Promise.resolve()
+    assert.equal(engine.passage().phase, "starting")
+    assert.equal(engine.decks.b.platterTime(), 7)
+    if (landed) engine.ctx.currentTime = now + .205
+    engine.cueTo("b", 7000)
+    if (!landed) assert.equal(engine.passage().phase, "starting")
+    engine.ctx.currentTime = now + .25
+    tick(90)
+    assert.equal(engine.sessionDeck(), "b")
+    const expected = landed ? 7 + .045 - 256 / engine.ctx.sampleRate : plan.inStart + .05
+    assert.ok(Math.abs(engine.decks.b.platterTime() - expected) < 1 / engine.ctx.sampleRate)
+  })
+}
+
 test("turning the incoming jog at the audio cue bends the playing record from its rehearsed head", async t => {
   const rig = booth(t), {engine, tick, advances} = rig
   reserveDecoded(rig)
