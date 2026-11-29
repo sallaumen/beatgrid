@@ -27,6 +27,11 @@ defmodule BeatgridWeb.UITest do
 
         assert [selected] ==
                  control
+                 |> LazyHTML.query("[role=toolbar] button[tabindex='0']")
+                 |> LazyHTML.attribute("phx-value-n")
+
+        assert [selected] ==
+                 control
                  |> LazyHTML.query("button[aria-pressed=true]")
                  |> LazyHTML.attribute("phx-value-n")
       end

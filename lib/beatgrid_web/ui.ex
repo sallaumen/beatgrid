@@ -446,7 +446,9 @@ defmodule BeatgridWeb.UI do
   def rating_control(assigns) do
     ~H"""
     <div
-      role="group"
+      id={if @track_id, do: "library-score-#{@track_id}", else: "track-score"}
+      phx-hook=".RatingKeys"
+      role="toolbar"
       aria-label="Nota da faixa"
       class={["grid grid-cols-6 gap-1", !@compact && "sm:flex"]}
       style={"--rating-color:#{rating_color(@value)}"}
@@ -458,6 +460,7 @@ defmodule BeatgridWeb.UI do
         phx-value-n={n}
         phx-value-track_id={@track_id}
         aria-label={"Nota #{n}"}
+        tabindex={if n == @value, do: "0", else: "-1"}
         aria-pressed={to_string(n == @value)}
         class="booth-feedback booth-press min-h-8 min-w-0 flex-1 rounded-md border border-white/8 bg-input font-mono text-body font-semibold text-ink-muted hover:border-white/20"
         style={
@@ -472,12 +475,60 @@ defmodule BeatgridWeb.UI do
         phx-click={@event}
         phx-value-n="clear"
         phx-value-track_id={@track_id}
+        tabindex={if is_nil(@value), do: "0", else: "-1"}
         aria-pressed={to_string(is_nil(@value))}
         class="booth-feedback booth-press min-h-8 rounded-md border border-white/8 bg-input px-1 text-caption font-semibold leading-tight text-ink-muted hover:text-ink aria-pressed:text-ink"
       >
         Sem nota
       </button>
     </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".RatingKeys">
+      export default {
+        mounted() {
+          this.onFocus = (event) => this.tabStop(event.target);
+          this.onKey = (event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const buttons = Array.from(this.el.querySelectorAll("button"));
+            const index = buttons.indexOf(event.target);
+            if (index < 0) return;
+
+            let next;
+            switch (event.key) {
+              case "Home": next = 0; break;
+              case "End": next = buttons.length - 1; break;
+              case "ArrowLeft": next = (index + buttons.length - 1) % buttons.length; break;
+              case "ArrowRight": next = (index + 1) % buttons.length; break;
+              case "ArrowUp":
+              case "ArrowDown": {
+                // The compact score wraps into rows; find the button in the same column.
+                const sibling = buttons.find(button =>
+                  button !== event.target && button.offsetLeft === event.target.offsetLeft &&
+                  (event.key === "ArrowUp" ? button.offsetTop < event.target.offsetTop : button.offsetTop > event.target.offsetTop));
+                if (!sibling) return;
+                next = buttons.indexOf(sibling);
+                break;
+              }
+              default: return;
+            }
+            event.preventDefault();
+            buttons[next].focus();
+          };
+          this.el.addEventListener("focusin", this.onFocus);
+          this.el.addEventListener("keydown", this.onKey);
+        },
+        updated() {
+          if (this.el.contains(document.activeElement)) this.tabStop(document.activeElement);
+        },
+        tabStop(target) {
+          if (target.tagName !== "BUTTON") return;
+          for (const button of this.el.querySelectorAll("button")) button.tabIndex = button === target ? 0 : -1;
+        },
+        destroyed() {
+          this.el.removeEventListener("focusin", this.onFocus);
+          this.el.removeEventListener("keydown", this.onKey);
+        }
+      }
+    </script>
     """
   end
 
