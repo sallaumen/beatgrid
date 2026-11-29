@@ -2865,6 +2865,38 @@ test("opening a fresh send leaves the dry attack audible before its first repeat
   assert.equal(moves.mock.calls.at(-1).arguments[1], now, "repeats in flight need immediate headroom")
 })
 
+test("closing a short echo throw keeps headroom for the first repeat still in the delay", t => {
+  const {engine} = booth(t), deck = engine.decks.a
+  const changes = t.mock.method(deck.channel.gain, "setTargetAtTime")
+  const recovery = t.mock.method(deck.channel.gain, "linearRampToValueAtTime")
+  engine.setEchoSend("a", 1)
+  const [reserved, start] = changes.mock.calls[0].arguments
+  engine.ctx.currentTime = start / 2
+  deck.channel.gain.value = 1 // The scheduled attenuation has not started on the audio clock.
+  engine.setEchoSend("a", 0)
+  const [level, at] = changes.mock.calls.at(-1).arguments
+  assert.ok(level <= 1 / (1 + .9) && level >= reserved)
+  assert.equal(at, start)
+  const [restored, end] = recovery.mock.calls.at(-1).arguments
+  assert.equal(restored, 1)
+  assert.ok(end > deck.delay.delayTime.value)
+
+  engine.ctx.currentTime = Math.max(end, deck.echoTailUntil) + 1
+  engine.setEchoSend("a", .5)
+  assert.ok(changes.mock.calls.at(-1).arguments[1] > engine.ctx.currentTime, "a fresh throw keeps its dry attack")
+})
+
+test("reloading before an echo's first tap retires the old recording", t => {
+  const {engine} = booth(t), deck = engine.decks.b
+  engine.loadDeck("b", {id: "old", src: "old"})
+  engine.setEchoSend("b", 1)
+  const oldDelay = deck.delay
+  deck.channel.gain.value = 1
+  assert.ok(engine.loadDeck("b", {id: "new", src: "new"}))
+  assert.notEqual(deck.delay, oldDelay)
+  assert.equal(deck.echoSend.gain.value, 0)
+})
+
 test("reloading after a loud manual echo retires its repeats before restoring deck level", t => {
   const {engine} = booth(t)
   const deck = engine.decks.a
