@@ -117,16 +117,21 @@ defmodule Beatgrid.Mixes do
     do: update_mix(mix, Map.put(extra, :status, status))
 
   @doc "Replaces all of a mix's segments with the given attrs (in a transaction)."
-  @spec replace_segments(Mix.t(), [map()]) :: {:ok, non_neg_integer()}
+  @spec replace_segments(Mix.t(), [map()]) ::
+          {:ok, non_neg_integer()} | {:error, Ecto.Changeset.t()}
   def replace_segments(%Mix{id: mix_id}, segments) do
-    Repo.transaction(fn ->
+    Repo.transact(fn ->
       Repo.delete_all(from s in Segment, where: s.mix_id == ^mix_id)
+      insert_segments(segments, mix_id)
+    end)
+  end
 
-      Enum.each(segments, fn attrs ->
-        %Segment{} |> Segment.changeset(Map.put(attrs, :mix_id, mix_id)) |> Repo.insert!()
-      end)
-
-      length(segments)
+  defp insert_segments(segments, mix_id) do
+    Enum.reduce_while(segments, {:ok, 0}, fn attrs, {:ok, count} ->
+      case create_segment(Map.put(attrs, :mix_id, mix_id)) do
+        {:ok, _segment} -> {:cont, {:ok, count + 1}}
+        {:error, _changeset} = error -> {:halt, error}
+      end
     end)
   end
 

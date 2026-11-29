@@ -46,21 +46,18 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
 
     on_progress = fn p -> Mixes.broadcast(Map.put(p, :mix_id, mix.id)) end
 
-    case @segmenter.analyze(mix.audio_path, boundaries, on_progress: on_progress) do
-      {:ok, raw_segments} ->
-        segments = build_segments(raw_segments, tracklist)
-        {:ok, _n} = Mixes.replace_segments(mix, segments)
-
-        {:ok, _} =
-          Mixes.set_status(mix, :ready, %{
-            analyzed_at: DateTime.utc_now() |> DateTime.truncate(:second),
-            error: nil
-          })
-
-        Mixes.broadcast(%{mix_id: mix.id, status: :ready})
-        maybe_free_djs(job, mix)
-        :ok
-
+    with {:ok, raw_segments} <-
+           @segmenter.analyze(mix.audio_path, boundaries, on_progress: on_progress),
+         {:ok, _n} <- Mixes.replace_segments(mix, build_segments(raw_segments, tracklist)),
+         {:ok, _} <-
+           Mixes.set_status(mix, :ready, %{
+             analyzed_at: DateTime.utc_now() |> DateTime.truncate(:second),
+             error: nil
+           }) do
+      Mixes.broadcast(%{mix_id: mix.id, status: :ready})
+      maybe_free_djs(job, mix)
+      :ok
+    else
       {:error, reason} ->
         fail(mix, reason)
     end
@@ -149,8 +146,20 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   end
 
   defp fail(mix, reason) do
-    Mixes.set_status(mix, :failed, %{error: inspect(reason)})
+    Mixes.set_status(mix, :failed, %{error: failure_message(reason)})
     Mixes.broadcast(%{mix_id: mix.id, status: :failed})
     {:error, reason}
+  end
+
+  defp failure_message(%Ecto.Changeset{errors: errors}), do: failure_message(errors)
+
+  # The mixes.error column is varchar(255); an unexpected analyzer error must
+  # not crash the failure path while trying to record a long diagnostic.
+  defp failure_message(reason) do
+    reason
+    |> inspect(limit: 10, printable_limit: 200)
+    |> String.codepoints()
+    |> Enum.take(255)
+    |> Enum.join()
   end
 end
