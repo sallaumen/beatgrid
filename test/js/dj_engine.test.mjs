@@ -3817,6 +3817,34 @@ function reserveDecoded(rig, exit = 48, outgoing) {
   return plan
 }
 
+test("a pitch change in the render queue schedules the rehearsed cue at its record position", async t => {
+  const rig = booth(t), {engine, tick} = rig
+  reserveDecoded(rig)
+  const {pair, plan} = engine.passage(), sr = engine.ctx.sampleRate
+  engine.ctx.createBuffer = (channels, length) => {
+    const data = Array.from({length: channels}, () => new Float32Array(length))
+    return {numberOfChannels: channels, length, sampleRate: sr, duration: length / sr, getChannelData: i => data[i]}
+  }
+  const audio = engine.ctx.createBuffer(1, 60 * sr)
+  const from = engine.decks.a
+  from.playDecoded(audio, 47.8, engine.deckMix("a"))
+  const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
+  assert.ok(engine.armPassage(pair, {...plan, outgoing: audio, mix}, "blend").ok)
+  engine.setRate("a", 1.2)
+  assert.ok(engine.confirmPassage().ok)
+  const first = 256 / sr, cue = first + (.2 - first) / 1.2
+  const now = engine.ctx.currentTime
+  engine.ctx.currentTime = now + cue - .04
+  tick(Math.round((cue - .04) * 1000))
+  await Promise.resolve()
+  assert.equal(engine.passage().phase, "starting")
+  assert.ok(Math.abs(from.platterTime(now + cue) - 48) < 1 / sr)
+  engine.ctx.currentTime = now + cue + .002
+  tick(45)
+  assert.equal(engine.sessionDeck(), "b")
+  assert.ok(Math.abs(engine.decks.b.platterTime() - (plan.inStart + .002)) < 1 / sr)
+})
+
 test("a confirmed decoded record schedules the other deck on the fractional cue before a busy callback", async t => {
   const rig = booth(t), {engine, b, advances, tick} = rig
   const now = engine.ctx.currentTime

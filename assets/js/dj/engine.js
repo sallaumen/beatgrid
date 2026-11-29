@@ -515,11 +515,9 @@ class Deck {
   }
 
   cueClock(exit, mix) {
-    const rate = this.playbackRate
-    if (!this.entry || (mix && (mix.rate !== rate || mix.vinyl !== this.vinylMode))) return null
-    const now = this.ctx.currentTime
-    const when = now + (exit - this.platterTime(now)) / rate
-    return Math.abs(this.entry.position(when) - exit) <= 1 / this.ctx.sampleRate ? when : null
+    if (!this.entry || this._pendingSeekMs != null || this.dropCue != null ||
+        (mix && (mix.rate !== this.playbackRate || mix.vinyl !== this.vinylMode))) return null
+    return this.entry.clockAt(exit)
   }
 
   get duration() {
@@ -875,13 +873,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function preparePair(choice, from, to, head, mix, warmEffects = false) {
     const {plan} = choice
-    const entry = from.entry, rate = from.playbackRate, vinyl = from.vinylMode
+    const entry = from.entry, rate = from.baseRate, vinyl = from.vinylMode
     const incoming = to.preparePassageAudio(plan.incoming, plan.inStart, mix.into)
     const effects = []
     let outgoing
     try {
       const splice = recallSplice(choice.splices, plan.outgoing, head, mix.out.rate)
-      if (splice || rate !== mix.out.rate || vinyl !== mix.out.vinyl) {
+      if (splice || rate !== mix.out.rate || from.playbackRate !== mix.out.rate || vinyl !== mix.out.vinyl) {
         outgoing = from.preparePassageAudio(plan.outgoing, head, mix.out, true, splice)
       }
       if (warmEffects && entry) {
@@ -903,7 +901,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       throw error
     }
     return {choice, incoming, outgoing, effects,
-      matches: () => from.entry === entry && from.playbackRate === rate && from.vinylMode === vinyl,
+      matches: () => from.entry === entry && from.baseRate === rate && from.vinylMode === vinyl,
       discard() {
         incoming.discard()
         outgoing?.discard()
@@ -922,12 +920,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           draftEcho = null
         }
       },
-      canSchedule(choice) {
-        if (preparedPassage?.choice !== choice || !preparedPassage.matches()) return false
+      cueWaitMs(choice) {
+        if (preparedPassage?.choice !== choice || !preparedPassage.matches()) return null
         const {pair, plan} = choice
         const from = decks[pair.from], to = decks[pair.to]
-        if (from.cueClock(plan.exit ?? choice.exitMs / 1000) == null) return false
-        return !to.entry && to.el.paused && bassReady(from, to, plan.mix) && xfade[to.id].gain.value < .001
+        if (to.entry || !to.el.paused || !bassReady(from, to, plan.mix) || xfade[to.id].gain.value >= .001) return null
+        const at = from.cueClock(plan.exit ?? choice.exitMs / 1000)
+        return at == null ? null : (at - ctx.currentTime) * 1000
       },
       confirmed(choice) {
         const {plan, pair} = choice
@@ -1094,7 +1093,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           const clock = ctx.currentTime
           const head = from.platterTime(clock)
           const liveHead = Math.max(head, plan.exit ?? choice.exitMs / 1000)
-          now = clock + (liveHead - head) / from.playbackRate
+          now = Math.max(clock, from.cueClock(liveHead) ?? clock + (liveHead - head) / from.playbackRate)
           atMs = Math.round(liveHead * 1000)
           prepared.incoming.launch(now, plan.inStart)
           if (early) prepared.outgoing?.schedule(now, liveHead)
