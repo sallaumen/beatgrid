@@ -8,6 +8,7 @@ defmodule BeatgridWeb.MixLive do
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.Transition
   alias Beatgrid.Workers.MixAnalyzeWorker
+  alias BeatgridWeb.TrackNavigation
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -563,7 +564,10 @@ defmodule BeatgridWeb.MixLive do
               class="mt-3 flex flex-wrap items-center gap-2 text-body-sm desk:mt-1"
             >
               <span class="text-ink-secondary">Recorte salvo na biblioteca: {@latest_cut.title}</span>
-              <.link navigate={~p"/track/#{@latest_cut.id}"} class="text-primary hover:underline">
+              <.link
+                navigate={TrackNavigation.from_recording(@latest_cut.id, @mix.id)}
+                class="text-primary hover:underline"
+              >
                 Abrir faixa do recorte
               </.link>
             </div>
@@ -965,7 +969,12 @@ defmodule BeatgridWeb.MixLive do
                 </li>
                 <li :for={{seg, i} <- Enum.with_index(segs)}>
                   <.transition_row :if={i > 0} t={Transition.between(Enum.at(segs, i - 1), seg)} />
-                  <.segment_row seg={seg} playable={playable?(@mix)} recorte={@recorte} />
+                  <.segment_row
+                    seg={seg}
+                    mix_id={@mix.id}
+                    playable={playable?(@mix)}
+                    recorte={@recorte}
+                  />
                 </li>
               <% end %>
             </ol>
@@ -1455,6 +1464,7 @@ defmodule BeatgridWeb.MixLive do
   end
 
   attr :seg, :map, required: true
+  attr :mix_id, :string, required: true
   attr :playable, :boolean, required: true
   attr :recorte, :map, required: true
 
@@ -1551,7 +1561,7 @@ defmodule BeatgridWeb.MixLive do
           class="shrink-0 font-mono text-body-sm tabular-nums text-ink-secondary"
         >{round(@seg.bpm_detected)} BPM</span>
         <.camelot_seal value={@seg.camelot_detected} />
-        <.coverage_badge seg={@seg} />
+        <.coverage_badge seg={@seg} mix_id={@mix_id} />
       </div>
     </div>
     """
@@ -1570,12 +1580,13 @@ defmodule BeatgridWeb.MixLive do
   end
 
   attr :seg, :map, required: true
+  attr :mix_id, :string, required: true
 
   defp coverage_badge(assigns) do
     ~H"""
     <.link
       :if={@seg.matched_track_id}
-      navigate={~p"/track/#{@seg.matched_track_id}"}
+      navigate={TrackNavigation.from_recording(@seg.matched_track_id, @mix_id)}
       aria-label={"Abrir faixa da biblioteca em #{format_clock(@seg.start_ms)}"}
       class="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary"
     >

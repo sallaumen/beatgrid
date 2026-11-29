@@ -577,7 +577,8 @@ defmodule BeatgridWeb.RecSetLive do
     # exclusion). The render marks members; non-members get the "+ Add" button.
     # O limite vai NA QUERY — materializar a biblioteca inteira pra pegar 12
     # era o custo de cada tecla (o console corrigiu isso primeiro; mesma regra).
-    results = if q == "", do: [], else: TrackQuery.library(%{search: q, limit: 12})
+    term = String.trim(q)
+    results = if term == "", do: [], else: TrackQuery.library(%{search: term, limit: 12})
 
     {:noreply, assign(socket, search_query: q, search_results: results)}
   end
@@ -2266,25 +2267,49 @@ defmodule BeatgridWeb.RecSetLive do
         <label for="track-search-input" class="mb-2 block text-body-sm text-ink-secondary">
           Título ou artista
         </label>
-        <input
-          id="track-search-input"
-          type="search"
-          phx-mounted={if @focus?, do: JS.focus()}
-          name="q"
-          value={@query}
-          phx-debounce="250"
-          placeholder="Buscar faixa por título ou artista…"
-          aria-label="Buscar faixa por título ou artista"
-          class="w-full rounded-md border border-white/8 bg-input px-3 py-2 text-body focus:border-primary/50 focus:outline-none"
-        />
+        <div class="flex items-center gap-2">
+          <input
+            id="track-search-input"
+            phx-hook=".SetSearchInput"
+            type="search"
+            phx-mounted={if @focus?, do: JS.focus()}
+            name="q"
+            value={@query}
+            phx-debounce="250"
+            placeholder="Buscar faixa por título ou artista…"
+            aria-label="Buscar faixa por título ou artista"
+            aria-describedby={
+              if(String.trim(@query) == "",
+                do: "set-search-hint",
+                else: @results == [] && "set-search-empty"
+              )
+            }
+            class="min-w-0 flex-1 rounded-md border border-white/8 bg-input px-3 py-2 text-body focus:border-primary/50 focus:outline-none"
+          />
+          <button
+            :if={@query != ""}
+            id="set-search-clear"
+            type="button"
+            aria-label="Limpar busca de faixas"
+            phx-click={
+              JS.push("search", value: %{q: ""})
+              |> JS.dispatch("beatgrid:clear-set-search", to: "#track-search-input")
+              |> JS.focus(to: "#track-search-input")
+            }
+            class="booth-feedback booth-press inline-flex min-h-8 shrink-0 items-center rounded-sm px-1 text-body-sm text-ink-secondary hover:text-ink"
+          >Limpar</button>
+        </div>
       </form>
+      <p :if={String.trim(@query) == ""} id="set-search-hint" class="mt-2 text-body-sm text-ink-muted">
+        Digite parte do título ou do artista. Ouça a prévia antes de adicionar ao set.
+      </p>
       <p
         :if={@results == [] and String.trim(@query) != ""}
         id="set-search-empty"
         role="status"
         class="mt-2 text-body-sm text-ink-muted"
       >
-        Nenhuma faixa encontrada.
+        Nenhuma faixa encontrada. Tente outro título ou artista, ou limpe a busca.
       </p>
       <div :if={@results != []} id="search-results" class="mt-2 space-y-1">
         <div
@@ -2333,6 +2358,19 @@ defmodule BeatgridWeb.RecSetLive do
         </div>
       </div>
     </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSearchInput">
+      export default {
+        mounted() {
+          // LiveView preserves the value of focused inputs during a patch.
+          // Clear the field before returning focus to it.
+          this.clearSearch = () => { this.el.value = "" }
+          this.el.addEventListener("beatgrid:clear-set-search", this.clearSearch)
+        },
+        destroyed() {
+          this.el.removeEventListener("beatgrid:clear-set-search", this.clearSearch)
+        },
+      }
+    </script>
     """
   end
 
