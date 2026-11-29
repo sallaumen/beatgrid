@@ -448,8 +448,16 @@ class Deck {
     return Math.round((this.dropCue ?? this.entry?.position() ?? this.el.currentTime) * 1000)
   }
 
-  platterTime() {
-    return this._pendingSeekMs == null ? (this.dropCue ?? this.entry?.position() ?? this.el.currentTime) : this._pendingSeekMs / 1000
+  platterTime(time) {
+    return this._pendingSeekMs == null ? (this.dropCue ?? this.entry?.position(time) ?? this.el.currentTime) : this._pendingSeekMs / 1000
+  }
+
+  cueClock(exit, mix) {
+    const rate = this.playbackRate
+    if (!this.entry || (mix && (mix.rate !== rate || mix.vinyl !== this.vinylMode))) return null
+    const now = this.ctx.currentTime
+    const when = now + (exit - this.platterTime(now)) / rate
+    return Math.abs(this.entry.position(when) - exit) <= 1 / this.ctx.sampleRate ? when : null
   }
 
   get duration() {
@@ -788,10 +796,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         if (preparedPassage?.choice !== choice || !preparedPassage.matches()) return false
         const {pair, plan} = choice
         const from = decks[pair.from], to = decks[pair.to]
-        if (!from.entry) return false
-        const exit = plan.exit ?? choice.exitMs / 1000
-        const when = ctx.currentTime + (exit - from.platterTime()) / from.playbackRate
-        if (Math.abs(from.entry.position(when) - exit) > 1 / ctx.sampleRate) return false
+        if (from.cueClock(plan.exit ?? choice.exitMs / 1000) == null) return false
         return (plan.mix.punch ?? punchLevel) === punchLevel && !to.entry && to.el.paused && bassReady(from, to, plan.mix) &&
           xfade[to.id].gain.value < .001 && hasSavedMix(from, plan.mix.out) && hasSavedMix(to, plan.mix.into)
       },
@@ -938,9 +943,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
             token = interruptTransition({startingPassage: true})
             settleTransitionParams(to)
           }
-          const head = from.platterTime()
+          const clock = ctx.currentTime
+          const head = from.platterTime(clock)
           const liveHead = Math.max(head, plan.exit ?? choice.exitMs / 1000)
-          now = ctx.currentTime + (liveHead - head) / from.playbackRate
+          now = clock + (liveHead - head) / from.playbackRate
           atMs = Math.round(liveHead * 1000)
           prepared.incoming.launch(now, plan.inStart)
           if (early) prepared.outgoing?.schedule(now, liveHead)

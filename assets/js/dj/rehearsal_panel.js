@@ -506,7 +506,8 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
       if (plan && pair) {
         const draft = plan
         const wanted = () => id === request && dialog.open && plan === draft
-        await transport.prepare?.(draft, engine.decks[pair.from].entry?.grainCursor, wanted)
+        const deck = engine.decks[pair.from]
+        await transport.prepare?.(draft, deck.entry?.grainCursor, wanted, deck.cueClock?.(draft.exit, draft.mix.out))
         if (!wanted()) return
       }
       for (const [index, transition] of kinds.entries()) {

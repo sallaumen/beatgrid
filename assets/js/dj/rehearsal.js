@@ -72,10 +72,11 @@ export function createRehearsal(ctx, phones, pfl) {
   const guard = 256 / ctx.sampleRate // Two render quanta for the audio thread.
   const startLead = 3 * guard
   let current = null, cancelMeasurement = null, pflTarget = 1
-  const projections = new WeakMap()
+  const projections = new WeakMap(), roomCues = new WeakMap()
   const punchPreroll = .096
-  async function prepare(plan, grainCursor, wanted) {
+  async function prepare(plan, grainCursor, wanted, roomCue) {
     const {out} = plan.mix
+    if (Number.isFinite(roomCue) && (out.rate !== 1 || plan.mix.into.rate !== 1)) roomCues.set(plan, roomCue)
     if (!grainCursor || out.vinyl || out.rate === 1 || projections.has(plan)) return
     const start = Math.max(0, plan.outStart - (punchPreroll + echoHistorySeconds(ctx, out)) * out.rate)
     const cursor = grainCursor(plan.outgoing, out.rate, start * plan.outgoing.sampleRate)
@@ -295,7 +296,13 @@ export function createRehearsal(ctx, phones, pfl) {
       // Give Punch preceding music to settle its envelope behind the closed headphone bus.
       const preroll = !previous && !skip && plan.mix.punch ? Math.min(punchPreroll, plan.outStart / plan.mix.out.rate) : 0
       const audioAt = setupStart + (retryLead ?? startLead)
-      const playAt = audioAt + preroll
+      let playAt = audioAt + preroll
+      const roomCue = roomCues.get(plan)
+      if (!previous && !skip && roomCue !== undefined) {
+        // Match the receiver's sub-sample start without shifting the running record's sample grid.
+        const frames = (roomCue - (playAt + plan.lead)) * ctx.sampleRate
+        playAt += (frames - Math.round(frames)) / ctx.sampleRate
+      }
       const handoff = previous ? Math.max(playAt, previous.playAt) : playAt
       const from = previous ? editedTime(previous, plan, kind, handoff) : Math.max(0, skip)
       if (from >= plan.duration || (kind === "bass_swap" && !plan.fullBlend)) {
