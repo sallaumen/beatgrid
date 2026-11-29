@@ -46,6 +46,40 @@ defmodule BeatgridWeb.JobsLiveTest do
     assert has_element?(view, "#jobs-context-link[href='/sets-online']", "Sets gravados")
   end
 
+  test "maintenance worker filters return to the matching operation or shared group", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/jobs?state=failed&worker=GainApplyWorker")
+
+    for {worker, anchor} <- [
+          {"AnalyzeWorker", "maintenance-analysis"},
+          {"MarkerAnalyzeWorker", "maintenance-markers"},
+          {"LoudnessWorker", "maintenance-loudness"},
+          {"DbBackupWorker", "maintenance-database"},
+          {"EnrichWorker", "maintenance-enrichment"},
+          {"GainApplyWorker", "maintenance-gain"}
+        ] do
+      view |> form("#task-type", worker: worker) |> render_change()
+      assert_patch(view, ~p"/jobs?state=failed&worker=#{worker}")
+      assert has_element?(view, "#worker-filter option[value='#{worker}'][selected]")
+      assert has_element?(view, "#job-state-groups a[aria-current='true']", "Falhas")
+
+      assert has_element?(
+               view,
+               "#jobs-context-link[href='/manutencao##{anchor}']",
+               "Manutenção"
+             )
+    end
+
+    assert {:error, {:live_redirect, %{to: "/manutencao#maintenance-gain"}}} =
+             view |> element("#jobs-context-link") |> render_click()
+  end
+
+  test "an unknown worker does not invent a navigation destination", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/jobs?worker=UnknownWorker")
+    refute has_element?(view, "#jobs-context-link")
+  end
+
   test "choosing the task type keeps the current status in the URL", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/jobs?state=failed")
     assert has_element?(view, "main h1", "Fila de tarefas")
@@ -146,7 +180,12 @@ defmodule BeatgridWeb.JobsLiveTest do
 
     view |> form("#task-type", worker: "AnalyzeWorker") |> render_change()
     assert_patch(view, ~p"/jobs?state=discarded&worker=AnalyzeWorker")
-    assert has_element?(view, "#jobs-context-link[href='/manutencao']", "Manutenção")
+
+    assert has_element?(
+             view,
+             "#jobs-context-link[href='/manutencao#maintenance-analysis']",
+             "Manutenção"
+           )
   end
 
   test "retry provides feedback after leaving failures, while cancel warns it does not undo work",
