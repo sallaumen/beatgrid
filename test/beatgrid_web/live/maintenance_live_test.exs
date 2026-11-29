@@ -209,7 +209,15 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manutencao")
     assert has_element?(view, "#maintenance-youtube a[href='/importados']", "Conferir links")
-    refute has_element?(view, "#maintenance-enrichment a[href^='/jobs']")
+    refute has_element?(view, "#maintenance-enrichment a[href*='worker=DownloadWorker']")
+    refute has_element?(view, "#maintenance-youtube a[href^='/jobs']")
+
+    assert has_element?(
+             view,
+             "#maintenance-enrichment a[href='/jobs?worker=EnrichWorker']",
+             "Ver tarefas"
+           )
+
     refute Map.has_key?(Beatgrid.Dashboard.maintenance_snapshot(), :youtube_failed)
     assert {:ok, %{youtube_pending: _} = assigns} = Beatgrid.Dashboard.refresh(:youtube_tick)
     refute Map.has_key?(assigns, :youtube_failed)
