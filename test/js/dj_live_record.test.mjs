@@ -60,6 +60,20 @@ function hz(samples, sr, start, end) {
   return (at.length - 1) * sr / (at.at(-1) - at[0])
 }
 
+test("offline echo preparation includes the pitch-locked audio beyond the live render queue", async () => {
+  const offline = recording()
+  offline.ctx.startRendering = () => {}
+  const rate = .97
+  const source = createRecordSource(offline.ctx, offline.input, {rate, vinyl: false})
+  source.start(0, 0, 2 * rate)
+  const queuedUntil = () => Math.max(...Array.from(offline.voices, v => v.when + v.buffer.duration))
+  assert.ok(queuedUntil() < 1)
+  await source.renderAhead(() => false)
+  assert.ok(queuedUntil() < 1)
+  await source.renderAhead(() => true)
+  assert.ok(Math.abs(queuedUntil() - 2) < 1 / offline.ctx.sampleRate)
+})
+
 test("the room uses the same samples as the unedited rehearsal and keeps its scheduling runway", () => {
   const mix = {rate: 1.08, vinyl: false}
   const rehearsal = recording(), live = recording()
