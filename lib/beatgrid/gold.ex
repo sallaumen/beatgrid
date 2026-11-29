@@ -11,9 +11,9 @@ defmodule Beatgrid.Gold do
       leitura pra que mexer no limiar reavalie tudo sem migração.
     * **manual** — `gold_manual` (true/false) vence os dois.
 
-  Não conhece UI nem HTTP: recebe dados/structs e devolve estado.
+  Não conhece UI, HTTP nem persistência de faixas: devolve estado e decisões.
   """
-  alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.Library.Track
   alias Beatgrid.Settings
 
   @view_threshold Application.compile_env(:beatgrid, [__MODULE__, :view_threshold], 1_000_000)
@@ -53,29 +53,22 @@ defmodule Beatgrid.Gold do
   end
 
   @doc """
-  Transição do eixo raro a partir do retorno bruto de `Soundcharts.resolve_track/1`.
-  Achou (qualquer Song) → rebaixa; `:no_match` → confirma; já-ligado/budget → no-op.
+  Decides the rare-axis transition from a Soundcharts resolution result.
+  An existing link stays unchanged; unrelated failures are ignored.
   """
-  @spec apply_resolve_result(Track.t(), term()) :: {:ok, Track.t()} | :ok
-  def apply_resolve_result(track, {:ok, :already_linked}), do: {:ok, track}
-  def apply_resolve_result(track, {:ok, _song}), do: set_status(track, nil)
-  def apply_resolve_result(track, {:error, :no_match}), do: set_status(track, :confirmed)
-  def apply_resolve_result(_track, _other), do: :ok
+  @spec resolve_transition(term()) :: {:set, nil | :confirmed} | :keep | :ignore
+  def resolve_transition({:ok, :already_linked}), do: :keep
+  def resolve_transition({:ok, _song}), do: {:set, nil}
+  def resolve_transition({:error, :no_match}), do: {:set, :confirmed}
+  def resolve_transition(_other), do: :ignore
 
-  @doc """
-  Marca `:candidate` só quando o status automático e o manual estão `nil` (não
-  rebaixa um `:confirmed` num re-ingest). Idempotente.
-  """
-  @spec maybe_mark_candidate(Track.t()) :: {:ok, Track.t()}
-  def maybe_mark_candidate(%Track{gold_status: nil, gold_manual: nil} = track) do
-    if candidate?(track), do: set_status(track, :candidate), else: {:ok, track}
+  @doc "Decides whether to mark a rare candidate when automatic status and manual override are unset."
+  @spec candidate_transition(Track.t()) :: {:set, :candidate} | :keep
+  def candidate_transition(%Track{gold_status: nil, gold_manual: nil} = track) do
+    if candidate?(track), do: {:set, :candidate}, else: :keep
   end
 
-  def maybe_mark_candidate(%Track{} = track), do: {:ok, track}
-
-  defp set_status(track, status) do
-    {:ok, _} = Tracks.update(track, %{gold_status: status})
-  end
+  def candidate_transition(%Track{}), do: :keep
 
   defp blank?(nil), do: true
   defp blank?(s) when is_binary(s), do: String.trim(s) == ""

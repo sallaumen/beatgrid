@@ -132,6 +132,43 @@ defmodule Beatgrid.Library.TracksTest do
     end
   end
 
+  describe "gold transitions" do
+    test "a Soundcharts match clears the rare axis and no match confirms it" do
+      matched = insert(:track, gold_status: :candidate)
+
+      assert {:ok, cleared} =
+               Tracks.apply_gold_resolve_result(matched, {:ok, %Beatgrid.Soundcharts.Song{}})
+
+      assert is_nil(Tracks.get(cleared.id).gold_status)
+
+      unmatched = insert(:track, gold_status: :candidate)
+      assert {:ok, confirmed} = Tracks.apply_gold_resolve_result(unmatched, {:error, :no_match})
+      assert Tracks.get(confirmed.id).gold_status == :confirmed
+    end
+
+    test "already-linked and other resolution outcomes do not change the track" do
+      track = insert(:track, gold_status: :candidate)
+      assert {:ok, ^track} = Tracks.apply_gold_resolve_result(track, {:ok, :already_linked})
+      assert :ok = Tracks.apply_gold_resolve_result(track, {:error, :budget_exhausted})
+      assert :ok = Tracks.apply_gold_resolve_result(track, {:error, :timeout})
+      assert Tracks.get(track.id).gold_status == :candidate
+    end
+
+    test "marks candidates and preserves an existing automatic or manual decision" do
+      track = insert(:track, source_playlist: "youtube", tag_isrc: nil)
+      assert {:ok, candidate} = Tracks.maybe_mark_gold_candidate(track)
+      assert Tracks.get(track.id).gold_status == :candidate
+      assert {:ok, ^candidate} = Tracks.maybe_mark_gold_candidate(candidate)
+
+      confirmed = insert(:track, source_playlist: "youtube", gold_status: :confirmed)
+      manual = insert(:track, source_playlist: "youtube", gold_manual: false)
+      assert {:ok, ^confirmed} = Tracks.maybe_mark_gold_candidate(confirmed)
+      assert {:ok, ^manual} = Tracks.maybe_mark_gold_candidate(manual)
+      assert Tracks.get(confirmed.id).gold_status == :confirmed
+      assert is_nil(Tracks.get(manual.id).gold_status)
+    end
+  end
+
   describe "versions_of/1" do
     test "finds same-song versions across artists by title base" do
       reference =
