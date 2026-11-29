@@ -664,3 +664,21 @@ test("the second old repeat includes the feedback latency measured for this brow
   preview.stop()
   assert.equal(await playing, false)
 })
+
+test("the private pitched cue keeps the room's fractional sample while the outgoing voice starts on a frame", async () => {
+  const {ctx, plan, preview, sources} = rehearsalFixture()
+  const out = {...plan.mix.out, rate: .97, vinyl: true}
+  const into = {...plan.mix.into, rate: 1.04, vinyl: true}
+  const draft = planRehearsal(plan.outgoing, plan.incoming, plan.exit, plan.inStart, 120, {out, into, punch: .75})
+  const roomCue = 18 + .46 / ctx.sampleRate
+  await preview.prepare(draft, null, () => true, roomCue)
+  let change
+  const playing = preview.play(draft, "blend", 0, 0, (_, timing) => { change = timing.change })
+  const [at, offset] = sources[0].args
+  const frames = (roomCue - change) * ctx.sampleRate
+  assert.ok(Math.abs(frames - Math.round(frames)) < 1e-6)
+  assert.ok(Math.abs(at * ctx.sampleRate - Math.round(at * ctx.sampleRate)) < 1e-6)
+  assert.ok(Math.abs(offset + (change - at) * out.rate - draft.exit) < 1e-9)
+  preview.stop()
+  assert.equal(await playing, false)
+})
