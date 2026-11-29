@@ -25,9 +25,8 @@ defmodule Beatgrid.Backup.DumperCli do
     ]
 
     env = [{"PGPASSWORD", to_string(cfg[:password])}]
-    run = fn -> System.cmd("pg_dump", args, env: env, stderr_to_stdout: true) end
 
-    case Cli.run(run, @timeout_ms) do
+    case Cli.command("pg_dump", args, @timeout_ms, env: env, stderr_to_stdout: true) do
       {:ok, {_out, 0}} -> :ok
       {:ok, {out, code}} -> {:error, {:pg_dump_exit, code, String.slice(out, 0, 300)}}
       {:error, reason} -> {:error, reason}

@@ -1,5 +1,5 @@
 defmodule Beatgrid.YouTube.YtDlpTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias Beatgrid.YouTube.YtDlp
 
@@ -140,6 +140,38 @@ defmodule Beatgrid.YouTube.YtDlpTest do
 
       assert {:error, %Beatgrid.Error{code: :invalid_link}} =
                YtDlp.download("https://www.youtube.com/playlist?list=PLabc", dir)
+    end
+
+    test "missing configured executable retains the shell exit contract", %{dir: dir} do
+      missing = Path.join(dir, "not-installed")
+      Application.put_env(:beatgrid, YtDlp, executable: missing)
+      # A missing absolute executable reports different shell exit statuses on macOS and Linux.
+      {_, status} =
+        System.cmd("/bin/sh", ["-c", ~s|exec "$@" < /dev/null|, "sh", missing],
+          stderr_to_stdout: true
+        )
+
+      assert status in [126, 127]
+
+      assert {:error, %Beatgrid.Error{code: :yt_dlp_exit, details: %{exit_code: ^status}}} =
+               YtDlp.download("https://youtu.be/ZvODpklNB2c", dir)
+
+      assert {:error, %Beatgrid.Error{code: :yt_dlp_exit, details: %{exit_code: ^status}}} =
+               YtDlp.list_entries("https://www.youtube.com/playlist?list=PLabc")
+    end
+
+    test "timed-out downloads stop their local child processes", %{dir: dir} do
+      ready = Path.join(dir, "ready")
+      late = Path.join(dir, "late")
+
+      fake(dir, ~s|(/bin/sleep 1; printf late > "#{late}") & printf ready > "#{ready}"; wait|,
+        timeout_ms: 500
+      )
+
+      assert {:error, :timeout} = YtDlp.download("https://youtu.be/ZvODpklNB2c", dir)
+      assert File.exists?(ready)
+      Process.sleep(1_100)
+      refute File.exists?(late)
     end
 
     test "returns {:error, :timeout} instead of hanging", %{dir: dir} do
