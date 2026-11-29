@@ -1701,7 +1701,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                         class="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px]"
                         title="Deck no ar (lado do crossfader) ▸ deck de destino"
                       >
-                        <span id="dj-tdir" class="text-ink-faint">—</span>
+                        <span id="dj-tdir" class="text-ink-muted">—</span>
                       </span>
 
                       <span
@@ -1798,7 +1798,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                       <span
                         id="dj-scratch-target"
                         phx-update="ignore"
-                        class="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-ink-faint"
+                        class="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted"
                         title="Disco que vai ser arranhado (o que não está no ar)"
                       >
                         —
@@ -3341,7 +3341,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const playing = deck.audible()
             if (play.ariaPressed !== String(playing)) {
               play.ariaPressed = String(playing)
-              byId(`dj-playicon-${d}`).textContent = playing ? "⏸" : "▶"
+              const icon = byId(`dj-playicon-${d}`)
+              icon.classList.toggle("hero-play-solid", !playing)
+              icon.classList.toggle("hero-pause-solid", playing)
             }
             // O pitch na tela segue o baseRate real — SYNC (botão, MIDI ou o
             // auto-sync do xfade/grave) nunca mais deixa o fader mentindo.
@@ -4172,7 +4174,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           title="Ejetar o deck (só quando parado)"
           class="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] text-ink-faint transition-colors hover:bg-white/5 hover:text-coral disabled:cursor-not-allowed disabled:opacity-40"
         >
-          ✕
+          <span class="hero-x-mark pointer-events-none size-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -4279,7 +4281,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 class="flex h-9 w-14 items-center justify-center rounded-lg border text-[13px] font-semibold transition-colors"
                 style={"border-color:#{@accent}55;background:#{@accent}1a;color:#{@accent}"}
               >
-                <span id={"dj-playicon-#{@d}"} aria-hidden="true" class="pointer-events-none">▶</span>
+                <span
+                  id={"dj-playicon-#{@d}"}
+                  aria-hidden="true"
+                  class="hero-play-solid size-4 pointer-events-none"
+                />
               </button>
               <button
                 id={"dj-sync-#{@d}"}
@@ -4615,10 +4621,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp played_seal(assigns) do
     ~H"""
     <span
-      class="shrink-0 rounded bg-green/15 px-1.5 py-px text-[9px] font-bold uppercase tracking-wider text-green"
+      class="inline-flex shrink-0 items-center gap-1 rounded bg-green/15 px-1.5 py-px text-[9px] font-bold uppercase tracking-wider text-green"
       title="Já tocada nesta sessão do set"
     >
-      ✓ tocada
+      <span class="hero-check-mini size-3" aria-hidden="true" /> tocada
     </span>
     """
   end
@@ -4972,7 +4978,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         <span class={[
           "rounded-full px-2 py-0.5 text-[10px] font-semibold",
           @midi.connected && "bg-green/15 text-green",
-          !@midi.connected && "bg-white/5 text-ink-faint"
+          !@midi.connected && "bg-white/5 text-ink-muted"
         ]}>
           {(@midi.connected && (@midi.name || "conectada")) || "desconectada"}
         </span>

@@ -271,9 +271,16 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     for deck <- ["a", "b"] do
       assert has_element?(
                view,
-               ~s(#dj-play-#{deck}[aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false] > span.pointer-events-none[aria-hidden=true])
+               ~s(#dj-play-#{deck}[aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false] > span#dj-playicon-#{deck}.hero-play-solid.size-4.pointer-events-none[aria-hidden=true])
              )
     end
+  end
+
+  test "unavailable transition and scratch readouts remain legible on tinted chips", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    assert has_element?(view, "#dj-tdir.text-ink-muted", "—")
+    assert has_element?(view, "#dj-scratch-target.text-ink-muted", "—")
   end
 
   test "booth controls name their deck and keep actions outside disclosure summaries", %{
