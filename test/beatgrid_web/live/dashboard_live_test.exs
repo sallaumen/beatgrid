@@ -101,6 +101,11 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert_patch(view, ~p"/painel?genero=mpb")
     assert has_element?(view, "#gaps-pending", "Águas de Março")
 
+    view |> form("#gaps-folder-picker", %{folder: "roots"}) |> render_change()
+    assert_patch(view, ~p"/painel?genero=roots")
+    assert has_element?(view, "#gaps-folder-select option[value=roots][selected]")
+    assert has_element?(view, "#gaps-pending", "Forró Pesado")
+
     # Back/forward or a fresh opening honours the folder encoded in the URL.
     render_patch(view, ~p"/painel?genero=roots")
     assert has_element?(view, "button[phx-value-folder=roots][aria-pressed=true]")

@@ -79,6 +79,14 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     html = render_async(view)
     assert html =~ "1 nova, 0 duplicadas"
+
+    assert has_element?(
+             view,
+             "details#local-source-details:not([open]) summary",
+             "Alterar caminho ou opções"
+           )
+
+    assert has_element?(view, "details#local-source-details:not([open]) summary", src)
     assert has_element?(view, "details#import-picker:not([open]) summary", "Procurar no disco")
     assert has_element?(view, "#import-preview-title[tabindex='-1']")
     assert before?(html, ~s(id="import-preview-title"), ~s(id="import-picker"))

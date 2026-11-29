@@ -455,29 +455,31 @@ defmodule BeatgridWeb.ImportsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.app_shell flash={@flash} active={:importados} socket={@socket}>
-      <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5">
-        <h1 class="mb-3 text-[22px] font-semibold">Importações</h1>
-        <nav
-          id="import-sources"
-          aria-label="Origem da importação"
-          class="mb-4 flex flex-wrap gap-2 border-b border-white/8 pb-3"
-        >
-          <.link
-            patch={@online_route}
-            aria-current={@mode == :online && "page"}
-            class={["inline-flex min-h-11 items-center sm:min-h-0", chip_class(@mode == :online)]}
+    <.app_shell flash={@flash} active={:importados} socket={@socket} viewport>
+      <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3">
+        <header class="desk:mb-3 desk:flex desk:shrink-0 desk:flex-wrap desk:items-center desk:justify-between desk:gap-3 desk:border-b desk:border-white/8 desk:pb-3">
+          <h1 class="mb-3 text-[22px] font-semibold desk:mb-0">Importações</h1>
+          <nav
+            id="import-sources"
+            aria-label="Origem da importação"
+            class="mb-4 flex flex-wrap gap-2 border-b border-white/8 pb-3 desk:mb-0 desk:border-b-0 desk:pb-0"
           >
-            <.icon name="hero-link" class="mr-1.5 size-4" /> YouTube e Spotify
-          </.link>
-          <.link
-            patch={@local_route}
-            aria-current={@mode == :local && "page"}
-            class={["inline-flex min-h-11 items-center sm:min-h-0", chip_class(@mode == :local)]}
-          >
-            <.icon name="hero-folder" class="mr-1.5 size-4" /> Pasta ou arquivo
-          </.link>
-        </nav>
+            <.link
+              patch={@online_route}
+              aria-current={@mode == :online && "page"}
+              class={["inline-flex min-h-11 items-center sm:min-h-0", chip_class(@mode == :online)]}
+            >
+              <.icon name="hero-link" class="mr-1.5 size-4" /> YouTube e Spotify
+            </.link>
+            <.link
+              patch={@local_route}
+              aria-current={@mode == :local && "page"}
+              class={["inline-flex min-h-11 items-center sm:min-h-0", chip_class(@mode == :local)]}
+            >
+              <.icon name="hero-folder" class="mr-1.5 size-4" /> Pasta ou arquivo
+            </.link>
+          </nav>
+        </header>
 
         <.live_component
           module={LocalImportComponent}
@@ -522,14 +524,14 @@ defmodule BeatgridWeb.ImportsLive do
     <section
       id="spotify-catalog"
       aria-label="Prévia da playlist do Spotify"
-      class="mt-2 border-t border-white/10 pt-3"
+      class="mt-2 border-t border-white/10 pt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
     >
       <p class="text-body-sm text-ink-muted">Faixas da prévia pública do Spotify</p>
       <div
         id="spotify-filters"
         role="group"
         aria-label="Filtrar por presença na biblioteca"
-        class="my-2 flex flex-wrap gap-1.5"
+        class="my-2 flex flex-wrap gap-1.5 desk:shrink-0"
       >
         <button
           :for={{key, label, count} <- @counts}
@@ -545,7 +547,8 @@ defmodule BeatgridWeb.ImportsLive do
       </div>
       <ol
         id="spotify-tracks"
-        class="max-h-96 overflow-y-auto"
+        aria-label="Faixas da playlist"
+        class="max-h-96 overflow-y-auto desk:min-h-0 desk:max-h-none desk:flex-1"
         phx-mounted={
           if is_integer(@last_index),
             do: JS.focus(to: "#spotify-version-#{@last_index}"),
@@ -598,21 +601,24 @@ defmodule BeatgridWeb.ImportsLive do
       assign(assigns, :playlist_title_counts, Enum.frequencies_by(assigns.playlists, & &1.title))
 
     ~H"""
-    <div>
-      <div class="mb-6 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+    <div class="desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] desk:gap-3">
+      <div class="mb-6 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px] desk:mb-0 desk:flex desk:min-h-0 desk:flex-col desk:items-stretch desk:gap-3">
         <section
-          class="min-w-0 rounded-lg border border-white/8 bg-surface p-4"
+          class={[
+            "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:flex-col desk:overflow-y-auto desk:p-3",
+            (@spotify || @rows != []) && "desk:flex-1"
+          ]}
           aria-labelledby="online-import-title"
         >
-          <h2 id="online-import-title" class="break-words text-[18px] font-semibold">
+          <h2 id="online-import-title" class="break-words text-[18px] font-semibold desk:shrink-0">
             {if @spotify, do: @spotify.title, else: "Importar de um link"}
           </h2>
-          <details id="playlist-source" open={is_nil(@spotify)}>
+          <details id="playlist-source" open={is_nil(@spotify) && @rows == []} class="desk:shrink-0">
             <summary
-              hidden={is_nil(@spotify)}
+              hidden={is_nil(@spotify) && @rows == []}
               class="w-fit cursor-pointer py-2 text-body-sm text-primary-soft"
             >
-              Alterar link da playlist
+              Alterar links
             </summary>
             <form id="link-preview" phx-submit="preview_links" phx-change="edit_links" class="mt-3">
               <label for="import-urls" class="block text-body font-semibold">Links do YouTube ou playlist do Spotify</label>
@@ -688,9 +694,9 @@ defmodule BeatgridWeb.ImportsLive do
             id="confirm-downloads"
             phx-change="select_downloads"
             phx-submit="confirm_downloads"
-            class="mt-4 border-t border-white/10 pt-3"
+            class="mt-4 border-t border-white/10 pt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
           >
-            <fieldset>
+            <fieldset class="min-w-0 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
               <legend class="mb-2 text-body font-semibold">
                 {cond do
                   @spotify -> "Vídeos encontrados"
@@ -711,7 +717,12 @@ defmodule BeatgridWeb.ImportsLive do
               >{if MapSet.size(@selected) == length(@rows),
                 do: "Limpar seleção",
                 else: "Selecionar todas"}</button>
-              <div class="max-h-72 overflow-y-auto">
+              <div
+                role="region"
+                aria-label="Vídeos disponíveis para baixar"
+                tabindex="0"
+                class="max-h-72 overflow-y-auto desk:min-h-0 desk:max-h-none desk:flex-1"
+              >
                 <div
                   :for={row <- @rows}
                   id={"video-preview-#{row.id}"}
@@ -747,7 +758,7 @@ defmodule BeatgridWeb.ImportsLive do
             <button
               type="submit"
               disabled={MapSet.size(@selected) == 0}
-              class="mt-3 rounded-sm bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white disabled:opacity-50"
+              class="mt-3 rounded-sm bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white disabled:opacity-50 desk:shrink-0 desk:self-end"
             >
               Baixar {MapSet.size(@selected)} {if MapSet.size(@selected) == 1,
                 do: "faixa",
@@ -766,7 +777,7 @@ defmodule BeatgridWeb.ImportsLive do
         </section>
         <section
           id="download-activity"
-          class="min-w-0 rounded-lg border border-white/8 bg-surface p-4"
+          class="min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:max-h-[36%] desk:shrink-0 desk:flex-col desk:p-3"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-[18px] font-semibold">
@@ -808,7 +819,11 @@ defmodule BeatgridWeb.ImportsLive do
               class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
             >{download_queue_label(@batch, @failed)}</.link>
           </div>
-          <ul class="mt-2 max-h-40 overflow-y-auto xl:max-h-52">
+          <ul
+            :if={@downloads != []}
+            aria-label="Histórico de downloads"
+            class="mt-2 max-h-40 overflow-y-auto xl:max-h-52 desk:min-h-0 desk:max-h-none desk:flex-1"
+          >
             <li
               :for={job <- @downloads}
               id={"download-job-#{job.id}"}
@@ -830,147 +845,161 @@ defmodule BeatgridWeb.ImportsLive do
           </ul>
         </section>
       </div>
-      <h2 class="mb-3 text-[18px] font-semibold">Faixas importadas do YouTube</h2>
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div
-          role="group"
-          aria-label="Filtrar faixas importadas"
-          class="flex flex-wrap items-center gap-1.5"
-        >
-          <button
-            phx-click="toggle_filter"
-            phx-value-key="unfiled"
-            aria-pressed={to_string(@filters[:unfiled] == true)}
-            class={chip_class(@filters[:unfiled] == true)}
-          >
-            Não classificadas
-          </button>
-          <button
-            phx-click="toggle_filter"
-            phx-value-key="unresolved"
-            aria-pressed={to_string(@filters[:unresolved] == true)}
-            class={chip_class(@filters[:unresolved] == true)}
-          >
-            Não resolvidas
-          </button>
-          <button
-            phx-click="toggle_filter"
-            phx-value-key="gold"
-            aria-pressed={to_string(@filters[:gold] == true)}
-            class={chip_class(@filters[:gold] == true)}
-          >
-            ★ Ouro
-          </button>
-        </div>
-        <div
-          role="group"
-          aria-label="Ordenar faixas importadas"
-          class="flex flex-wrap items-center gap-1.5"
-        >
-          <span class="mr-1 text-caption text-ink-faint">Ordenar:</span>
-          <button
-            phx-click="sort"
-            phx-value-by="recent"
-            aria-pressed={to_string(@sort == :recent)}
-            class={chip_class(@sort == :recent)}
-          >
-            Recentes
-          </button>
-          <button
-            phx-click="sort"
-            phx-value-by="views"
-            aria-pressed={to_string(@sort == :views)}
-            class={chip_class(@sort == :views)}
-          >
-            Views
-          </button>
-          <button
-            phx-click="sort"
-            phx-value-by="published"
-            aria-pressed={to_string(@sort == :published)}
-            class={chip_class(@sort == :published)}
-          >
-            Idade
-          </button>
-        </div>
-      </div>
-
-      <div
-        :if={@playlists == [] and @singles == []}
-        class="rounded-xl border border-white/6 bg-surface px-4 py-5 text-body text-ink-muted"
+      <section
+        class="min-w-0 desk:flex desk:min-h-0 desk:flex-col"
+        aria-labelledby="imported-crates-title"
       >
-        Nenhum importado do YouTube por aqui.
-      </div>
-
-      <ul
-        :if={@playlists != []}
-        class="divide-y divide-white/6 overflow-hidden rounded-xl border border-white/8 bg-surface"
-      >
-        <li :for={pl <- @playlists}>
-          <% expanded? = MapSet.member?(@expanded, pl.key) %>
-          <% playlist_id = "imported-playlist-" <> Base.url_encode64(pl.key, padding: false) %>
-          <div class="flex items-center gap-3 px-3 py-2.5">
+        <h2 id="imported-crates-title" class="mb-3 text-[18px] font-semibold desk:shrink-0">
+          Faixas importadas do YouTube
+        </h2>
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 desk:shrink-0">
+          <div
+            role="group"
+            aria-label="Filtrar faixas importadas"
+            class="flex flex-wrap items-center gap-1.5"
+          >
             <button
-              type="button"
-              phx-click="toggle_playlist"
-              phx-value-key={pl.key}
-              aria-expanded={to_string(expanded?)}
-              aria-controls={playlist_id}
-              class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left"
+              phx-click="toggle_filter"
+              phx-value-key="unfiled"
+              aria-pressed={to_string(@filters[:unfiled] == true)}
+              class={chip_class(@filters[:unfiled] == true)}
             >
-              <.icon
-                name={
-                  if expanded?,
-                    do: "hero-chevron-down",
-                    else: "hero-chevron-right"
-                }
-                class="size-4 shrink-0 text-ink-muted"
-              />
-              <div class="min-w-0">
-                <div class="break-words text-body font-semibold text-ink [overflow-wrap:anywhere]">
-                  {pl.title}
-                </div>
-                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
-                  <span class="font-mono tabular-nums">{pl.count} {if pl.count == 1,
-                    do: "faixa",
-                    else: "faixas"}</span>
-                  <span
-                    :if={@playlist_title_counts[pl.title] > 1}
-                    class="min-w-0 break-words [overflow-wrap:anywhere]"
-                  >
-                    Começa com {track_title(hd(pl.tracks))}
-                  </span>
-                </div>
-              </div>
+              Não classificadas
             </button>
             <button
-              phx-click="create_set"
-              phx-value-key={pl.key}
-              class="shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"
-              aria-label={playlist_set_label(pl, @playlist_title_counts)}
-              title="Criar um set com estas faixas, na ordem, com transições sugeridas"
+              phx-click="toggle_filter"
+              phx-value-key="unresolved"
+              aria-pressed={to_string(@filters[:unresolved] == true)}
+              class={chip_class(@filters[:unresolved] == true)}
             >
-              Criar set
+              Não resolvidas
+            </button>
+            <button
+              phx-click="toggle_filter"
+              phx-value-key="gold"
+              aria-pressed={to_string(@filters[:gold] == true)}
+              class={chip_class(@filters[:gold] == true)}
+            >
+              ★ Ouro
             </button>
           </div>
-          <ul
-            id={playlist_id}
-            hidden={!expanded?}
-            class="divide-y divide-white/6 border-t border-white/6"
+          <div
+            role="group"
+            aria-label="Ordenar faixas importadas"
+            class="flex flex-wrap items-center gap-1.5"
           >
-            <.track_row :for={track <- if(expanded?, do: pl.tracks, else: [])} track={track} />
-          </ul>
-        </li>
-      </ul>
+            <span class="mr-1 text-caption text-ink-faint">Ordenar:</span>
+            <button
+              phx-click="sort"
+              phx-value-by="recent"
+              aria-pressed={to_string(@sort == :recent)}
+              class={chip_class(@sort == :recent)}
+            >
+              Recentes
+            </button>
+            <button
+              phx-click="sort"
+              phx-value-by="views"
+              aria-pressed={to_string(@sort == :views)}
+              class={chip_class(@sort == :views)}
+            >
+              Views
+            </button>
+            <button
+              phx-click="sort"
+              phx-value-by="published"
+              aria-pressed={to_string(@sort == :published)}
+              class={chip_class(@sort == :published)}
+            >
+              Idade
+            </button>
+          </div>
+        </div>
 
-      <div :if={@singles != []}>
-        <h2 class="mb-1.5 mt-4 text-caption font-semibold uppercase tracking-[0.14em] text-ink-faint">
-          Avulsas
-        </h2>
-        <ul class="divide-y divide-white/6 overflow-hidden rounded-xl border border-white/8 bg-surface">
-          <.track_row :for={track <- @singles} track={track} />
-        </ul>
-      </div>
+        <div
+          role="region"
+          aria-label="Playlists e faixas importadas"
+          tabindex="0"
+          class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+        >
+          <div
+            :if={@playlists == [] and @singles == []}
+            class="rounded-xl border border-white/6 bg-surface px-4 py-5 text-body text-ink-muted"
+          >
+            Nenhum importado do YouTube por aqui.
+          </div>
+
+          <ul
+            :if={@playlists != []}
+            class="divide-y divide-white/6 overflow-hidden rounded-xl border border-white/8 bg-surface"
+          >
+            <li :for={pl <- @playlists}>
+              <% expanded? = MapSet.member?(@expanded, pl.key) %>
+              <% playlist_id = "imported-playlist-" <> Base.url_encode64(pl.key, padding: false) %>
+              <div class="flex items-center gap-3 px-3 py-2.5">
+                <button
+                  type="button"
+                  phx-click="toggle_playlist"
+                  phx-value-key={pl.key}
+                  aria-expanded={to_string(expanded?)}
+                  aria-controls={playlist_id}
+                  class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left"
+                >
+                  <.icon
+                    name={
+                      if expanded?,
+                        do: "hero-chevron-down",
+                        else: "hero-chevron-right"
+                    }
+                    class="size-4 shrink-0 text-ink-muted"
+                  />
+                  <div class="min-w-0">
+                    <div class="break-words text-body font-semibold text-ink [overflow-wrap:anywhere]">
+                      {pl.title}
+                    </div>
+                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-caption text-ink-muted">
+                      <span class="font-mono tabular-nums">{pl.count} {if pl.count == 1,
+                        do: "faixa",
+                        else: "faixas"}</span>
+                      <span
+                        :if={@playlist_title_counts[pl.title] > 1}
+                        class="min-w-0 break-words [overflow-wrap:anywhere]"
+                      >
+                        Começa com {track_title(hd(pl.tracks))}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+                <button
+                  phx-click="create_set"
+                  phx-value-key={pl.key}
+                  class="shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"
+                  aria-label={playlist_set_label(pl, @playlist_title_counts)}
+                  title="Criar um set com estas faixas, na ordem, com transições sugeridas"
+                >
+                  Criar set
+                </button>
+              </div>
+              <ul
+                id={playlist_id}
+                hidden={!expanded?}
+                class="divide-y divide-white/6 border-t border-white/6"
+              >
+                <.track_row :for={track <- if(expanded?, do: pl.tracks, else: [])} track={track} />
+              </ul>
+            </li>
+          </ul>
+
+          <div :if={@singles != []}>
+            <h2 class="mb-1.5 mt-4 text-caption font-semibold uppercase tracking-[0.14em] text-ink-faint">
+              Avulsas
+            </h2>
+            <ul class="divide-y divide-white/6 overflow-hidden rounded-xl border border-white/8 bg-surface">
+              <.track_row :for={track <- @singles} track={track} />
+            </ul>
+          </div>
+        </div>
+      </section>
     </div>
     """
   end

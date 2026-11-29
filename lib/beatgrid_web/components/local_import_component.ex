@@ -50,7 +50,16 @@ defmodule BeatgridWeb.LocalImportComponent do
       )
 
     ~H"""
-    <div id={@id} hidden={!@active} class="max-w-[1100px] space-y-4">
+    <div
+      id={@id}
+      hidden={!@active}
+      class={[
+        "max-w-[1100px] space-y-4",
+        @active &&
+          "desk:grid desk:min-h-0 desk:max-w-none desk:flex-1 desk:grid-rows-[minmax(0,1fr)] desk:items-start desk:gap-3 desk:space-y-0",
+        @active_batch? && "desk:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)]"
+      ]}
+    >
       <.local_import_activity
         :if={@active && @active_batch?}
         progress={@visible_progress}
@@ -308,10 +317,13 @@ defmodule BeatgridWeb.LocalImportComponent do
   defp local_import_panel(assigns) do
     ~H"""
     <section
-      class="rounded-lg border border-white/8 bg-surface p-4"
+      class={[
+        "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:max-h-full desk:flex-col desk:overflow-y-auto desk:p-3",
+        @import[:rows] && "desk:h-full"
+      ]}
       aria-labelledby="local-import-title"
     >
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 desk:shrink-0">
         <h2 id="local-import-title" class="text-[18px] font-semibold">Importar pasta ou arquivo</h2>
         <.link
           :if={@show_queue_link}
@@ -320,39 +332,53 @@ defmodule BeatgridWeb.LocalImportComponent do
         >Ver fila e tentativas</.link>
       </div>
 
-      <form
-        id="import-source"
-        phx-target={@target}
-        phx-change="edit_local_import"
-        phx-submit="preview_import"
-        class="space-y-2"
-      >
-        <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
-        <input
-          id="local-source"
-          type="text"
-          name="source"
-          value={@import[:source]}
-          placeholder="Cole um caminho ou escolha abaixo"
-          class="w-full rounded-md border border-white/8 bg-input px-3 py-2 text-body"
-        />
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-            <input type="checkbox" name="ai" checked={@import[:ai]} /> Refinar títulos com IA
-          </label>
-          <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-            <input type="checkbox" name="soundcharts" checked={@import[:soundcharts]} />
-            Resolver no Soundcharts depois (gasta cota)
-          </label>
-          <button
-            type="submit"
-            disabled={@import[:loading]}
-            class="ml-auto rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+      <details id="local-source-details" open={is_nil(@import[:rows])} class="desk:shrink-0">
+        <summary
+          hidden={is_nil(@import[:rows])}
+          class="cursor-pointer rounded-md py-2 text-body-sm font-semibold text-primary-soft"
+        >
+          Alterar caminho ou opções
+          <span
+            class="block truncate font-mono text-caption font-normal text-ink-muted"
+            title={@import[:source]}
           >
-            Pré-visualizar caminho
-          </button>
-        </div>
-      </form>
+            {@import[:source]}
+          </span>
+        </summary>
+        <form
+          id="import-source"
+          phx-target={@target}
+          phx-change="edit_local_import"
+          phx-submit="preview_import"
+          class={["space-y-2 desk:shrink-0", @import[:rows] && "mt-2"]}
+        >
+          <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
+          <input
+            id="local-source"
+            type="text"
+            name="source"
+            value={@import[:source]}
+            placeholder="Cole um caminho ou escolha abaixo"
+            class="w-full rounded-md border border-white/8 bg-input px-3 py-2 text-body"
+          />
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
+              <input type="checkbox" name="ai" checked={@import[:ai]} /> Refinar títulos com IA
+            </label>
+            <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
+              <input type="checkbox" name="soundcharts" checked={@import[:soundcharts]} />
+              Resolver no Soundcharts depois (gasta cota)
+            </label>
+            <button
+              type="submit"
+              disabled={@import[:loading]}
+              class="ml-auto rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+            >
+              Pré-visualizar caminho
+            </button>
+          </div>
+        </form>
+      </details>
 
       <p :if={@import[:error]} role="alert" class="mt-3 text-body-sm text-coral-soft">
         {@import.error}
@@ -369,7 +395,7 @@ defmodule BeatgridWeb.LocalImportComponent do
         target={@target}
       />
 
-      <details id="import-picker" class="mt-3 border-t border-white/8">
+      <details id="import-picker" class="mt-3 border-t border-white/8 desk:shrink-0">
         <summary class="cursor-pointer py-3 text-body-sm font-semibold text-ink-secondary hover:text-ink">
           Procurar no disco
         </summary>
@@ -398,8 +424,9 @@ defmodule BeatgridWeb.LocalImportComponent do
     ~H"""
     <section
       id="local-import-activity"
-      class="border-b border-white/8 pb-4"
+      class="min-w-0 border-b border-white/8 pb-4 desk:flex desk:min-h-0 desk:max-h-full desk:flex-col desk:overflow-y-auto desk:rounded-lg desk:border desk:bg-surface desk:p-3"
       aria-labelledby="local-activity-title"
+      tabindex="0"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 id="local-activity-title" class="text-[18px] font-semibold">
@@ -468,11 +495,18 @@ defmodule BeatgridWeb.LocalImportComponent do
           Fechar aviso
         </button>
       </div>
-      <div :if={@receipt} id="local-import-receipt" class="mt-3">
+      <div
+        :if={@receipt}
+        id="local-import-receipt"
+        class="mt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
+      >
         <h3 class="text-body font-semibold text-ink-secondary">
           Faixas do lote — correspondência por conteúdo
         </h3>
-        <ul class="mt-1 max-h-64 overflow-y-auto divide-y divide-white/6">
+        <ul
+          aria-label="Faixas copiadas no lote"
+          class="mt-1 max-h-64 overflow-y-auto divide-y divide-white/6 desk:min-h-0 desk:max-h-none desk:flex-1"
+        >
           <li
             :for={row <- @receipt}
             class="flex flex-wrap items-center justify-between gap-2 py-1.5 text-body-sm"
@@ -566,7 +600,12 @@ defmodule BeatgridWeb.LocalImportComponent do
         {@browse.error}
       </p>
 
-      <div class="max-h-56 divide-y divide-white/5 overflow-y-auto">
+      <div
+        role="region"
+        aria-label="Arquivos e pastas disponíveis"
+        tabindex="0"
+        class="max-h-56 divide-y divide-white/5 overflow-y-auto desk:max-h-36"
+      >
         <button
           :if={@browse.parent}
           phx-target={@target}
@@ -619,7 +658,10 @@ defmodule BeatgridWeb.LocalImportComponent do
       |> assign(:dupes, Enum.count(assigns.rows, & &1.duplicate))
 
     ~H"""
-    <div class="mt-5 border-t border-white/8 pt-4" aria-labelledby="import-preview-title">
+    <div
+      class="mt-5 border-t border-white/8 pt-4 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:mt-3 desk:pt-3"
+      aria-labelledby="import-preview-title"
+    >
       <h3
         id="import-preview-title"
         tabindex="-1"
@@ -632,65 +674,77 @@ defmodule BeatgridWeb.LocalImportComponent do
         {counted(length(@new_rows), "nova", "novas")}, {counted(@dupes, "duplicada", "duplicadas")}
       </p>
 
-      <form id="import-run" phx-target={@target} phx-submit="run_import" class="space-y-1">
+      <form
+        id="import-run"
+        phx-target={@target}
+        phx-submit="run_import"
+        class="space-y-1 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
+      >
         <div
           :if={@rows != []}
-          class="hidden grid-cols-[1fr_1fr_1.2fr_60px_60px] gap-2 px-2 text-caption font-semibold text-ink-muted lg:grid"
+          class="hidden grid-cols-[1fr_1fr_1.2fr_60px_60px] gap-2 px-2 text-caption font-semibold text-ink-muted lg:grid desk:shrink-0"
         >
           <span>Artista</span><span>Título</span><span>Arquivo</span><span class="text-right">Duração</span><span class="text-right">Formato</span>
         </div>
         <div
-          :for={{row, i} <- Enum.with_index(@rows)}
-          class={[
-            "grid grid-cols-2 items-center gap-2 rounded-lg px-2 py-2 lg:grid-cols-[1fr_1fr_1.2fr_60px_60px]",
-            row.duplicate && "border border-white/8",
-            !row.duplicate && "bg-base"
-          ]}
+          role="region"
+          aria-label="Faixas na prévia de importação"
+          tabindex="0"
+          class="space-y-1 desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
         >
-          <%= if row.duplicate do %>
-            <span class="truncate text-body-sm text-ink-muted">{row.artist || "—"}</span>
-            <span class="truncate text-body-sm text-ink-muted">{row.title || "—"}</span>
-          <% else %>
-            <input type="hidden" name={"items[#{i}][source_path]"} value={row.source_path} />
-            <input
-              type="text"
-              name={"items[#{i}][artist]"}
-              value={row.artist}
-              aria-label={"Artista de #{row.filename}"}
-              placeholder="Artista"
-              class="min-w-0 w-full rounded-md border border-white/8 bg-input px-2 py-1.5 text-body-sm"
-            />
-            <input
-              type="text"
-              name={"items[#{i}][title]"}
-              value={row.title}
-              aria-label={"Título de #{row.filename}"}
-              placeholder="Título"
-              class="min-w-0 w-full rounded-md border border-white/8 bg-input px-2 py-1.5 text-body-sm"
-            />
-          <% end %>
-          <span class="col-span-2 min-w-0 text-caption text-ink-faint lg:col-span-1">
-            <span class="block break-words" title={row.filename}>{row.filename}</span>
-            <span
-              :if={row.duplicate}
-              class="inline-block rounded bg-white/8 px-1.5 py-px text-[10px] text-ink-muted"
-            >
-              duplicada — será pulada
+          <div
+            :for={{row, i} <- Enum.with_index(@rows)}
+            class={[
+              "grid grid-cols-2 items-center gap-2 rounded-lg px-2 py-2 lg:grid-cols-[1fr_1fr_1.2fr_60px_60px]",
+              row.duplicate && "border border-white/8",
+              !row.duplicate && "bg-base"
+            ]}
+          >
+            <%= if row.duplicate do %>
+              <span class="truncate text-body-sm text-ink-muted">{row.artist || "—"}</span>
+              <span class="truncate text-body-sm text-ink-muted">{row.title || "—"}</span>
+            <% else %>
+              <input type="hidden" name={"items[#{i}][source_path]"} value={row.source_path} />
+              <input
+                type="text"
+                name={"items[#{i}][artist]"}
+                value={row.artist}
+                aria-label={"Artista de #{row.filename}"}
+                placeholder="Artista"
+                class="min-w-0 w-full rounded-md border border-white/8 bg-input px-2 py-1.5 text-body-sm"
+              />
+              <input
+                type="text"
+                name={"items[#{i}][title]"}
+                value={row.title}
+                aria-label={"Título de #{row.filename}"}
+                placeholder="Título"
+                class="min-w-0 w-full rounded-md border border-white/8 bg-input px-2 py-1.5 text-body-sm"
+              />
+            <% end %>
+            <span class="col-span-2 min-w-0 text-caption text-ink-faint lg:col-span-1">
+              <span class="block break-words" title={row.filename}>{row.filename}</span>
+              <span
+                :if={row.duplicate}
+                class="inline-block rounded bg-white/8 px-1.5 py-px text-[10px] text-ink-muted"
+              >
+                duplicada — será pulada
+              </span>
+              <.local_library_match :if={row.duplicate} ids={row.library_ids} filename={row.filename} />
+              <span
+                :if={row.near_dup}
+                class="inline-block rounded bg-amber/15 px-1.5 py-px text-[10px] font-semibold text-amber"
+                title="Já existe uma faixa com o mesmo artista e título (versão diferente). Você ainda pode importar."
+              >
+                parecida já existe
+              </span>
             </span>
-            <.local_library_match :if={row.duplicate} ids={row.library_ids} filename={row.filename} />
-            <span
-              :if={row.near_dup}
-              class="inline-block rounded bg-amber/15 px-1.5 py-px text-[10px] font-semibold text-amber"
-              title="Já existe uma faixa com o mesmo artista e título (versão diferente). Você ainda pode importar."
-            >
-              parecida já existe
-            </span>
-          </span>
-          <span class="text-right font-mono text-caption text-ink-muted">{duration(row.duration_ms)}</span>
-          <span class="text-right font-mono text-caption text-ink-faint">{format_label(row.format)}</span>
+            <span class="text-right font-mono text-caption text-ink-muted">{duration(row.duration_ms)}</span>
+            <span class="text-right font-mono text-caption text-ink-faint">{format_label(row.format)}</span>
+          </div>
         </div>
 
-        <div :if={@new_rows != []} class="flex justify-end pt-3">
+        <div :if={@new_rows != []} class="flex justify-end pt-3 desk:shrink-0">
           <button class="rounded-md bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white">
             Importar {counted(length(@new_rows), "faixa", "faixas")}{if @soundcharts,
               do: " + Soundcharts",
