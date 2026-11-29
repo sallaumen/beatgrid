@@ -892,18 +892,21 @@ defmodule BeatgridWeb.RecSetLive do
       )
 
     ~H"""
-    <.app_shell flash={@flash} active={:sets} socket={@socket}>
-      <h1 class="border-b border-white/6 bg-rail px-4 py-2 text-title font-semibold">
+    <.app_shell flash={@flash} active={:sets} socket={@socket} viewport>
+      <h1 class="shrink-0 border-b border-white/6 bg-rail px-4 py-2 text-title font-semibold">
         Montagem de sets
       </h1>
-      <div class="flex min-w-0 flex-col lg:h-[calc(100dvh_-_8rem)] lg:flex-row">
+      <div
+        id="set-workspace"
+        class="flex min-w-0 flex-col desk:mx-auto desk:w-full desk:max-w-[1600px] desk:min-h-0 desk:flex-1 desk:flex-row desk:overflow-hidden"
+      >
         <aside
           :if={@sets_open}
-          class="flex w-full shrink-0 flex-col border-b border-white/6 bg-rail lg:w-48 lg:border-r lg:border-b-0 xl:w-56"
+          class="flex w-full shrink-0 flex-col border-b border-white/6 bg-rail desk:w-48 desk:min-h-0 desk:border-r desk:border-b-0 2xl:desk:w-56"
         >
-          <div class="flex items-end justify-between gap-2 px-3 py-3 lg:items-center">
-            <h2 class="hidden text-body-lg font-semibold lg:block">Meus sets</h2>
-            <form id="compact-set-picker" phx-change="open_set" class="min-w-0 flex-1 lg:hidden">
+          <div class="flex shrink-0 items-end justify-between gap-2 px-3 py-3 desk:flex-wrap desk:items-center">
+            <h2 class="hidden text-body-lg font-semibold desk:block">Meus sets</h2>
+            <form id="compact-set-picker" phx-change="open_set" class="min-w-0 flex-1 desk:hidden">
               <label for="compact-set-id" class="block text-caption text-ink-muted">Meus sets</label>
               <select
                 id="compact-set-id"
@@ -921,7 +924,7 @@ defmodule BeatgridWeb.RecSetLive do
             <div class="flex items-center gap-1.5">
               <button
                 phx-click="new_set"
-                class="min-h-9 shrink-0 whitespace-nowrap rounded-md bg-primary-deep px-2.5 py-1 text-[12px] font-semibold text-white lg:min-h-0"
+                class="min-h-9 shrink-0 whitespace-nowrap rounded-md bg-primary-deep px-2.5 py-1 text-[12px] font-semibold text-white desk:min-h-0"
               >
                 + Novo set
               </button>
@@ -929,13 +932,19 @@ defmodule BeatgridWeb.RecSetLive do
                 phx-click="toggle_sets"
                 title="Recolher lista de sets"
                 aria-label="Recolher lista de sets"
-                class="hidden rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink lg:inline-flex"
+                class="hidden rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink desk:inline-flex"
               >
                 <span class="hero-chevron-double-left size-4" />
               </button>
             </div>
           </div>
-          <div class="hidden min-h-0 flex-1 overflow-y-auto px-2 pb-3 lg:block">
+          <div
+            id="set-list-scroll"
+            role="region"
+            aria-label="Lista dos meus sets"
+            tabindex="0"
+            class="hidden min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 desk:block"
+          >
             <.link
               :for={s <- @sets}
               patch={set_path(s, @proposed_track)}
@@ -964,13 +973,13 @@ defmodule BeatgridWeb.RecSetLive do
           phx-click="toggle_sets"
           title="Mostrar lista de sets"
           aria-label="Mostrar lista de sets"
-          class="flex shrink-0 items-center justify-center gap-2 border-b border-white/6 bg-rail px-2 py-2 text-body-sm text-ink-muted hover:text-ink lg:items-start lg:border-r lg:border-b-0"
+          class="flex shrink-0 items-center justify-center gap-2 border-b border-white/6 bg-rail px-2 py-2 text-body-sm text-ink-muted hover:text-ink desk:items-start desk:border-r desk:border-b-0"
         >
           <span class="hero-chevron-double-right size-4" aria-hidden="true" />
-          <span class="lg:sr-only">Mostrar meus sets</span>
+          <span class="desk:sr-only">Mostrar meus sets</span>
         </button>
 
-        <div :if={is_nil(@set)} class="flex-1">
+        <div :if={is_nil(@set)} class="flex-1 desk:min-h-0 desk:overflow-y-auto">
           <div :if={@proposed_track} class="p-4">
             <.proposed_recording track={@proposed_track} set={nil} />
           </div>
@@ -979,147 +988,150 @@ defmodule BeatgridWeb.RecSetLive do
 
         <div
           :if={@set}
-          class="flex min-w-0 flex-1 flex-col lg:min-h-0 lg:overflow-y-auto xl:flex-row xl:overflow-hidden"
+          class="flex min-w-0 flex-1 flex-col desk:min-h-0 desk:flex-row desk:overflow-hidden"
         >
-          <section class="@container min-w-0 px-4 py-4 xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
-            <.proposed_recording
-              :if={@proposed_track}
-              track={@proposed_track}
-              set={@set}
-              member?={Enum.any?(@entries, &(&1.track.id == @proposed_track.id))}
-            />
-            <header id={"set-editor-header-#{@set.id}"} class="flex flex-wrap items-center gap-3">
-              <form
-                id="set-name"
-                phx-change="rename"
-                phx-submit="rename"
-                class="w-full min-w-0"
-              >
-                <input type="hidden" name="set_id" value={@set.id} />
-                <label for="set-title-input" class="block text-caption text-ink-muted">Nome do set</label>
-                <input
-                  id="set-title-input"
-                  name="name"
-                  value={@name_input || @set.name}
-                  phx-debounce="500"
-                  aria-label="Nome do set"
-                  aria-invalid={@name_error && "true"}
-                  aria-describedby={@name_error && "set-name-error"}
-                  class="w-full rounded-sm bg-transparent text-title font-semibold text-ink"
-                />
-                <p
-                  :if={@name_error}
-                  id="set-name-error"
-                  role="alert"
-                  class="text-caption text-coral-soft"
+          <section class="@container min-w-0 px-4 py-4 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-0 desk:py-0">
+            <div id="set-editor-controls" class="desk:shrink-0 desk:px-4 desk:pt-3">
+              <.proposed_recording
+                :if={@proposed_track}
+                track={@proposed_track}
+                set={@set}
+                member?={Enum.any?(@entries, &(&1.track.id == @proposed_track.id))}
+              />
+              <header id={"set-editor-header-#{@set.id}"} class="flex flex-wrap items-center gap-3">
+                <form
+                  id="set-name"
+                  phx-change="rename"
+                  phx-submit="rename"
+                  class="w-full min-w-0"
                 >
-                  {@name_error}
-                </p>
-              </form>
-              <div class="flex min-w-0 flex-wrap items-center gap-2">
-                <.link
-                  navigate={~p"/discotecagem?set=#{@set.id}"}
-                  class="rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
-                >
-                  Abrir na discotecagem
-                </.link>
-                <button
-                  :if={@entries != []}
-                  phx-click={
-                    JS.dispatch("beatgrid:play",
-                      to: "#player-audio",
-                      detail: %{
-                        src: ~p"/audio/#{first_track_id(@entries)}",
-                        id: first_track_id(@entries),
-                        preview: false,
-                        set_id: @set.id
-                      }
-                    )
-                  }
-                  class="text-green rounded-md bg-green/15 px-3 py-1.5 text-body-sm font-semibold hover:bg-green/25"
-                >
-                  Tocar set
-                </button>
-              </div>
-              <details id={"set-tools-#{@set.id}"} class="basis-full border-b border-white/8 pb-2">
-                <summary class="w-fit cursor-pointer rounded-sm py-1 text-body-sm font-medium text-ink-secondary">
-                  Ferramentas do set
-                </summary>
-                <div class="mt-1 flex flex-wrap items-center gap-2">
-                  <button
-                    :if={length(@entries) > 1}
-                    phx-click="remix"
-                    disabled={MapSet.member?(@planning_sets, @set.id)}
-                    class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
-                    title="Reorganiza as faixas atuais no arco de energia (ouro nos picos) e reconecta"
+                  <input type="hidden" name="set_id" value={@set.id} />
+                  <label for="set-title-input" class="block text-caption text-ink-muted">Nome do set</label>
+                  <input
+                    id="set-title-input"
+                    name="name"
+                    value={@name_input || @set.name}
+                    phx-debounce="500"
+                    aria-label="Nome do set"
+                    aria-invalid={@name_error && "true"}
+                    aria-describedby={@name_error && "set-name-error"}
+                    class="w-full rounded-sm bg-transparent text-title font-semibold text-ink"
+                  />
+                  <p
+                    :if={@name_error}
+                    id="set-name-error"
+                    role="alert"
+                    class="text-caption text-coral-soft"
                   >
-                    Remixar
-                  </button>
-                  <button
-                    :if={length(@entries) > 1}
-                    phx-click="connect_all"
-                    class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-                    title="Conectar todas as faixas com transições sugeridas (BPM/marcadores)"
+                    {@name_error}
+                  </p>
+                </form>
+                <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <.link
+                    navigate={~p"/discotecagem?set=#{@set.id}"}
+                    class="rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
                   >
-                    Conectar todas
-                  </button>
+                    Abrir na discotecagem
+                  </.link>
                   <button
-                    phx-click="export"
-                    disabled={@entries == []}
-                    class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary disabled:opacity-40"
+                    :if={@entries != []}
+                    phx-click={
+                      JS.dispatch("beatgrid:play",
+                        to: "#player-audio",
+                        detail: %{
+                          src: ~p"/audio/#{first_track_id(@entries)}",
+                          id: first_track_id(@entries),
+                          preview: false,
+                          set_id: @set.id
+                        }
+                      )
+                    }
+                    class="text-green rounded-md bg-green/15 px-3 py-1.5 text-body-sm font-semibold hover:bg-green/25"
                   >
-                    Exportar M3U
-                  </button>
-                  <button
-                    phx-click="duplicate_set"
-                    phx-value-id={@set.id}
-                    class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-primary"
-                    title="Criar uma cópia com as faixas deste set"
-                  >
-                    Duplicar
-                  </button>
-                  <button
-                    phx-click="delete_set"
-                    phx-value-id={@set.id}
-                    data-confirm="Excluir este set?"
-                    class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-coral"
-                  >
-                    Excluir
+                    Tocar set
                   </button>
                 </div>
-              </details>
-            </header>
-
-            <div class="mt-2 flex flex-wrap items-center gap-3">
-              <form id="target-style" phx-change="set_target_style" class="min-w-0 max-w-full">
-                <input type="hidden" name="set_id" value={@set.id} />
-                <label class="flex min-w-0 items-center gap-2 text-caption text-ink-muted">
-                  <span class="shrink-0">Estilo-alvo</span>
-                  <select
-                    name="style"
-                    class="h-8 min-w-0 max-w-full flex-1 truncate rounded-md border border-white/8 bg-input px-2 py-1 text-body-sm focus:border-primary/50 focus:outline-none"
-                  >
-                    <option value="" selected={is_nil(@set.target_style)}>— qualquer —</option>
-                    <option
-                      :for={f <- @folders}
-                      value={f.key}
-                      selected={f.key == @set.target_style}
+                <details id={"set-tools-#{@set.id}"} class="basis-full border-b border-white/8 pb-2">
+                  <summary class="w-fit cursor-pointer rounded-sm py-1 text-body-sm font-medium text-ink-secondary">
+                    Ferramentas do set
+                  </summary>
+                  <div class="mt-1 flex flex-wrap items-center gap-2">
+                    <button
+                      :if={length(@entries) > 1}
+                      phx-click="remix"
+                      disabled={MapSet.member?(@planning_sets, @set.id)}
+                      class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+                      title="Reorganiza as faixas atuais no arco de energia (ouro nos picos) e reconecta"
                     >
-                      {f.display_name}
-                    </option>
-                  </select>
-                </label>
-              </form>
-              <span class="font-mono text-caption text-ink-muted">
-                {length(@entries)} faixas · {total_time(@entries)}
-              </span>
+                      Remixar
+                    </button>
+                    <button
+                      :if={length(@entries) > 1}
+                      phx-click="connect_all"
+                      class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+                      title="Conectar todas as faixas com transições sugeridas (BPM/marcadores)"
+                    >
+                      Conectar todas
+                    </button>
+                    <button
+                      phx-click="export"
+                      disabled={@entries == []}
+                      class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary disabled:opacity-40"
+                    >
+                      Exportar M3U
+                    </button>
+                    <button
+                      phx-click="duplicate_set"
+                      phx-value-id={@set.id}
+                      class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-primary"
+                      title="Criar uma cópia com as faixas deste set"
+                    >
+                      Duplicar
+                    </button>
+                    <button
+                      phx-click="delete_set"
+                      phx-value-id={@set.id}
+                      data-confirm="Excluir este set?"
+                      class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-coral"
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </details>
+              </header>
+
+              <div class="mt-2 flex flex-wrap items-center gap-3">
+                <form id="target-style" phx-change="set_target_style" class="min-w-0 max-w-full">
+                  <input type="hidden" name="set_id" value={@set.id} />
+                  <label class="flex min-w-0 items-center gap-2 text-caption text-ink-muted">
+                    <span class="shrink-0">Estilo-alvo</span>
+                    <select
+                      name="style"
+                      class="h-8 min-w-0 max-w-full flex-1 truncate rounded-md border border-white/8 bg-input px-2 py-1 text-body-sm focus:border-primary/50 focus:outline-none"
+                    >
+                      <option value="" selected={is_nil(@set.target_style)}>— qualquer —</option>
+                      <option
+                        :for={f <- @folders}
+                        value={f.key}
+                        selected={f.key == @set.target_style}
+                      >
+                        {f.display_name}
+                      </option>
+                    </select>
+                  </label>
+                </form>
+                <span class="font-mono text-caption text-ink-muted">
+                  {length(@entries)} faixas · {total_time(@entries)}
+                </span>
+              </div>
+
+              <.toast :if={@toast} toast={@toast} />
             </div>
 
-            <.toast :if={@toast} toast={@toast} />
-
-            <.arc_chart series={@arc} />
-
-            <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-2">
+            <div
+              id="set-order-toolbar"
+              class="mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-2 desk:mt-3 desk:shrink-0 desk:px-4"
+            >
               <h2 class="text-body-lg font-semibold">Ordem das faixas</h2>
               <button
                 type="button"
@@ -1136,199 +1148,220 @@ defmodule BeatgridWeb.RecSetLive do
                 <span class="hero-magnifying-glass size-4" aria-hidden="true" /> Buscar para adicionar
               </button>
             </div>
-            <ol aria-label="Ordem das faixas" class="mt-2 space-y-0.5">
-              <li
-                :for={e <- @entries}
-                id={"set-track-#{e.track.id}"}
-                data-position={e.position}
-                class="space-y-0.5"
-              >
-                <div
-                  :if={e.position > 1 || @loudness_jumps[e.position]}
-                  class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
+            <div
+              id="set-track-scroll"
+              role="region"
+              aria-label="Sequência do set"
+              tabindex="0"
+              class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:px-4 desk:pb-4"
+            >
+              <.arc_chart series={@arc} />
+              <p :if={@entries == []} class="py-4 text-body text-ink-muted">
+                Nenhuma faixa neste set. Busque uma faixa ou use Planejar set para começar.
+              </p>
+              <ol aria-label="Ordem das faixas" class="mt-2 space-y-0.5">
+                <li
+                  :for={e <- @entries}
+                  id={"set-track-#{e.track.id}"}
+                  data-position={e.position}
+                  class="space-y-0.5"
                 >
-                  <div class="flex max-w-full flex-wrap items-center justify-center gap-1.5">
-                    <span
-                      :if={@loudness_jumps[e.position]}
-                      class={[
-                        "font-mono text-[10px]",
-                        loudness_delta_class(@loudness_jumps[e.position])
-                      ]}
-                    >
-                      {loudness_jump_label(@loudness_jumps[e.position])}
-                    </span>
-                    <button
-                      :if={e.position > 1 && transition_on?(e)}
-                      type="button"
-                      phx-click="toggle_breather"
-                      phx-value-track={e.track.id}
-                      class={[
-                        "booth-feedback grid size-6 shrink-0 place-items-center rounded-sm",
-                        (Sets.breather?(e) && "bg-green/15 text-green") ||
-                          "text-ink-faint hover:text-ink",
-                        is_boolean(breather_override(e)) && "ring-1 ring-green/50"
-                      ]}
-                      title={breather_title(e)}
-                      aria-label={breather_title(e)}
-                      aria-pressed={to_string(Sets.breather?(e))}
-                    >
-                      <span class="hero-pause size-4" aria-hidden="true" />
-                    </button>
-                    <span
-                      :if={e.position > 1 && transition_on?(e) && @pair_timings[e.track.id]}
-                      class={[
-                        "whitespace-nowrap font-mono text-[9px]",
-                        (@pair_timings[e.track.id].source == :fallback && "text-amber") ||
-                          "text-ink-faint"
-                      ]}
-                      title="Saída da faixa atual e entrada da próxima. ~fim indica uma saída estimada."
-                    >
-                      {pair_summary(@pair_timings[e.track.id])}
-                    </span>
-                    <button
-                      :if={e.position > 1 && transition_on?(e)}
-                      type="button"
-                      phx-click="disconnect_pair"
-                      phx-value-track={e.track.id}
-                      class="grid size-6 place-items-center rounded-sm text-[11px] text-ink-faint hover:text-coral"
-                      title="Desconectar (volta a tocar em sequência)"
-                      aria-label="Desconectar transição"
-                    >
-                      <span class="hero-link-slash size-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      :if={e.position > 1 && !transition_on?(e)}
-                      type="button"
-                      phx-click="connect_pair"
-                      phx-value-track={e.track.id}
-                      class="min-h-6 rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-ink-faint hover:border-primary/40 hover:text-ink"
-                      title="Conectar à faixa anterior (transição automática sugerida)"
-                    >
-                      ⛓ conectar
-                    </button>
-                  </div>
                   <div
-                    :if={e.position > 1 && transition_on?(e)}
-                    class="flex max-w-full flex-wrap rounded border border-primary/30"
+                    :if={e.position > 1 || @loudness_jumps[e.position]}
+                    class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
                   >
-                    <button
-                      :for={t <- Sets.transition_types()}
-                      type="button"
-                      phx-click="set_transition_type"
-                      phx-value-track={e.track.id}
-                      phx-value-type={t}
-                      aria-pressed={to_string(e.transition["type"] == t)}
-                      class={[
-                        "booth-feedback min-h-6 px-1.5 py-0.5 text-[9px] font-semibold uppercase",
-                        (e.transition["type"] == t && "bg-primary/30 text-primary") ||
-                          "text-ink-faint hover:text-ink"
-                      ]}
-                      title={transition_title(t)}
-                    >
-                      {String.downcase(transition_label(t))}
-                    </button>
-                  </div>
-                </div>
-                <div class={[
-                  "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg px-2.5 py-2 @min-[40rem]:flex-nowrap",
-                  (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
-                    "bg-surface"
-                ]}>
-                  <span class="w-5 shrink-0 text-right font-mono text-[12px] text-ink-faint">{e.position}</span>
-                  <.play_button
-                    src={~p"/audio/#{e.track.id}"}
-                    track_id={e.track.id}
-                    preview={false}
-                    size={28}
-                    set_id={@set.id}
-                    playing?={e.track.id == @playing_track_id}
-                  />
-                  <.cover src={cover_src(e.track)} artist={e.track.tag_artist} size={34} />
-                  <div class="min-w-0 flex-[1_1_8rem]">
-                    <div class="flex min-w-0 items-center gap-1.5">
-                      <.link
-                        navigate={track_detail_path(e.track.id, @set.id)}
-                        class="min-w-0 break-words text-body font-medium text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
+                    <div class="flex max-w-full flex-wrap items-center justify-center gap-1.5">
+                      <span
+                        :if={@loudness_jumps[e.position]}
+                        class={[
+                          "font-mono text-[10px]",
+                          loudness_delta_class(@loudness_jumps[e.position])
+                        ]}
                       >
-                        {title(e.track)}
-                      </.link>
-                      <.ouro_badge track={e.track} />
+                        {loudness_jump_label(@loudness_jumps[e.position])}
+                      </span>
+                      <button
+                        :if={e.position > 1 && transition_on?(e)}
+                        type="button"
+                        phx-click="toggle_breather"
+                        phx-value-track={e.track.id}
+                        class={[
+                          "booth-feedback grid size-6 shrink-0 place-items-center rounded-sm",
+                          (Sets.breather?(e) && "bg-green/15 text-green") ||
+                            "text-ink-faint hover:text-ink",
+                          is_boolean(breather_override(e)) && "ring-1 ring-green/50"
+                        ]}
+                        title={breather_title(e)}
+                        aria-label={breather_title(e)}
+                        aria-pressed={to_string(Sets.breather?(e))}
+                      >
+                        <span class="hero-pause size-4" aria-hidden="true" />
+                      </button>
+                      <span
+                        :if={e.position > 1 && transition_on?(e) && @pair_timings[e.track.id]}
+                        class={[
+                          "whitespace-nowrap font-mono text-[9px]",
+                          (@pair_timings[e.track.id].source == :fallback && "text-amber") ||
+                            "text-ink-faint"
+                        ]}
+                        title="Saída da faixa atual e entrada da próxima. ~fim indica uma saída estimada."
+                      >
+                        {pair_summary(@pair_timings[e.track.id])}
+                      </span>
+                      <button
+                        :if={e.position > 1 && transition_on?(e)}
+                        type="button"
+                        phx-click="disconnect_pair"
+                        phx-value-track={e.track.id}
+                        class="grid size-6 place-items-center rounded-sm text-[11px] text-ink-faint hover:text-coral"
+                        title="Desconectar (volta a tocar em sequência)"
+                        aria-label="Desconectar transição"
+                      >
+                        <span class="hero-link-slash size-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        :if={e.position > 1 && !transition_on?(e)}
+                        type="button"
+                        phx-click="connect_pair"
+                        phx-value-track={e.track.id}
+                        class="min-h-6 rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-ink-faint hover:border-primary/40 hover:text-ink"
+                        title="Conectar à faixa anterior (transição automática sugerida)"
+                      >
+                        ⛓ conectar
+                      </button>
                     </div>
-                    <p class="break-words text-caption text-ink-muted">{e.track.tag_artist || "—"}</p>
-                    <.recording_path track={e.track} ambiguous_ids={@ambiguous_ids} />
-                  </div>
-                  <div class="flex w-full flex-wrap items-center gap-2 border-t border-white/6 pt-1 @min-[40rem]:w-auto @min-[40rem]:border-0 @min-[40rem]:pt-0">
-                    <span
-                      :if={role_label(e.role)}
-                      class="shrink-0 rounded-full bg-primary/15 px-2 py-px text-[10px] font-semibold text-primary"
+                    <div
+                      :if={e.position > 1 && transition_on?(e)}
+                      class="flex max-w-full flex-wrap rounded border border-primary/30"
                     >
-                      {role_label(e.role)}
-                    </span>
-                    <.camelot_seal value={camelot(e.track)} />
-                    <span class="shrink-0 font-mono text-body text-primary"><span class="sr-only">BPM </span>{bpm(
-                      e.track
-                    )}</span>
-                    <div class="ml-auto flex shrink-0 items-center gap-1 text-body [&>button]:inline-grid [&>button]:min-h-7 [&>button]:min-w-7 [&>button]:place-items-center">
                       <button
-                        phx-click="move"
-                        phx-value-set_id={@set.id}
+                        :for={t <- Sets.transition_types()}
+                        type="button"
+                        phx-click="set_transition_type"
                         phx-value-track={e.track.id}
-                        phx-value-dir="top"
-                        disabled={e.position == 1}
-                        class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                        title="Para o topo"
-                        aria-label={"Para o topo: faixa #{e.position}, #{title(e.track)}"}
-                      ><span class="hero-chevron-double-up size-4" aria-hidden="true" /></button>
-                      <button
-                        phx-click="move"
-                        phx-value-set_id={@set.id}
-                        phx-value-track={e.track.id}
-                        phx-value-dir="up"
-                        disabled={e.position == 1}
-                        class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                        title="Subir"
-                        aria-label={"Subir: faixa #{e.position}, #{title(e.track)}"}
-                      ><span class="hero-chevron-up size-4" aria-hidden="true" /></button>
-                      <button
-                        phx-click="move"
-                        phx-value-set_id={@set.id}
-                        phx-value-track={e.track.id}
-                        phx-value-dir="down"
-                        disabled={e.position == @entry_count}
-                        class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                        title="Descer"
-                        aria-label={"Descer: faixa #{e.position}, #{title(e.track)}"}
-                      ><span class="hero-chevron-down size-4" aria-hidden="true" /></button>
-                      <button
-                        phx-click="move"
-                        phx-value-set_id={@set.id}
-                        phx-value-track={e.track.id}
-                        phx-value-dir="bottom"
-                        disabled={e.position == @entry_count}
-                        class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                        title="Para o fim"
-                        aria-label={"Para o fim: faixa #{e.position}, #{title(e.track)}"}
-                      ><span class="hero-chevron-double-down size-4" aria-hidden="true" /></button>
-                      <button
-                        phx-click="remove"
-                        phx-value-set_id={@set.id}
-                        phx-value-track={e.track.id}
-                        class="ml-1 text-ink-muted hover:text-coral"
-                        title="Remover"
-                        aria-label={"Remover do set: faixa #{e.position}, #{title(e.track)}"}
-                      ><span class="hero-x-mark size-4" aria-hidden="true" /></button>
+                        phx-value-type={t}
+                        aria-pressed={to_string(e.transition["type"] == t)}
+                        class={[
+                          "booth-feedback min-h-6 px-1.5 py-0.5 text-[9px] font-semibold uppercase",
+                          (e.transition["type"] == t && "bg-primary/30 text-primary") ||
+                            "text-ink-faint hover:text-ink"
+                        ]}
+                        title={transition_title(t)}
+                      >
+                        {String.downcase(transition_label(t))}
+                      </button>
                     </div>
                   </div>
-                </div>
-              </li>
-            </ol>
+                  <div class={[
+                    "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg px-2.5 py-2 @min-[40rem]:flex-nowrap",
+                    (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
+                      "bg-surface"
+                  ]}>
+                    <span class="w-5 shrink-0 text-right font-mono text-[12px] text-ink-faint">{e.position}</span>
+                    <.play_button
+                      src={~p"/audio/#{e.track.id}"}
+                      track_id={e.track.id}
+                      preview={false}
+                      size={28}
+                      set_id={@set.id}
+                      playing?={e.track.id == @playing_track_id}
+                    />
+                    <.cover src={cover_src(e.track)} artist={e.track.tag_artist} size={34} />
+                    <div class="min-w-0 flex-[1_1_8rem]">
+                      <div class="flex min-w-0 items-center gap-1.5">
+                        <.link
+                          navigate={track_detail_path(e.track.id, @set.id)}
+                          class="min-w-0 break-words text-body font-medium text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
+                        >
+                          {title(e.track)}
+                        </.link>
+                        <.ouro_badge track={e.track} />
+                      </div>
+                      <p class="break-words text-caption text-ink-muted">
+                        {e.track.tag_artist || "—"}
+                      </p>
+                      <.recording_path track={e.track} ambiguous_ids={@ambiguous_ids} />
+                    </div>
+                    <div class="flex w-full flex-wrap items-center gap-2 border-t border-white/6 pt-1 @min-[40rem]:w-auto @min-[40rem]:border-0 @min-[40rem]:pt-0">
+                      <span
+                        :if={role_label(e.role)}
+                        class="shrink-0 rounded-full bg-primary/15 px-2 py-px text-[10px] font-semibold text-primary"
+                      >
+                        {role_label(e.role)}
+                      </span>
+                      <.camelot_seal value={camelot(e.track)} />
+                      <span class="shrink-0 font-mono text-body text-primary"><span class="sr-only">BPM </span>{bpm(
+                        e.track
+                      )}</span>
+                      <div class="ml-auto flex shrink-0 items-center gap-1 text-body [&>button]:inline-grid [&>button]:min-h-7 [&>button]:min-w-7 [&>button]:place-items-center">
+                        <button
+                          phx-click="move"
+                          phx-value-set_id={@set.id}
+                          phx-value-track={e.track.id}
+                          phx-value-dir="top"
+                          disabled={e.position == 1}
+                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
+                          title="Para o topo"
+                          aria-label={"Para o topo: faixa #{e.position}, #{title(e.track)}"}
+                        ><span class="hero-chevron-double-up size-4" aria-hidden="true" /></button>
+                        <button
+                          phx-click="move"
+                          phx-value-set_id={@set.id}
+                          phx-value-track={e.track.id}
+                          phx-value-dir="up"
+                          disabled={e.position == 1}
+                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
+                          title="Subir"
+                          aria-label={"Subir: faixa #{e.position}, #{title(e.track)}"}
+                        ><span class="hero-chevron-up size-4" aria-hidden="true" /></button>
+                        <button
+                          phx-click="move"
+                          phx-value-set_id={@set.id}
+                          phx-value-track={e.track.id}
+                          phx-value-dir="down"
+                          disabled={e.position == @entry_count}
+                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
+                          title="Descer"
+                          aria-label={"Descer: faixa #{e.position}, #{title(e.track)}"}
+                        ><span class="hero-chevron-down size-4" aria-hidden="true" /></button>
+                        <button
+                          phx-click="move"
+                          phx-value-set_id={@set.id}
+                          phx-value-track={e.track.id}
+                          phx-value-dir="bottom"
+                          disabled={e.position == @entry_count}
+                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
+                          title="Para o fim"
+                          aria-label={"Para o fim: faixa #{e.position}, #{title(e.track)}"}
+                        ><span class="hero-chevron-double-down size-4" aria-hidden="true" /></button>
+                        <button
+                          phx-click="remove"
+                          phx-value-set_id={@set.id}
+                          phx-value-track={e.track.id}
+                          class="ml-1 text-ink-muted hover:text-coral"
+                          title="Remover"
+                          aria-label={"Remover do set: faixa #{e.position}, #{title(e.track)}"}
+                        ><span class="hero-x-mark size-4" aria-hidden="true" /></button>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              </ol>
+            </div>
           </section>
 
           <aside class={[
-            "@container flex shrink-0 flex-col border-t border-white/6 bg-rail xl:min-h-0 xl:overflow-y-auto xl:border-l xl:border-t-0",
+            "@container flex shrink-0 flex-col border-t border-white/6 bg-rail desk:min-h-0 desk:border-l desk:border-t-0",
             rail_width(@open_panels)
           ]}>
-            <div class="space-y-2 p-3">
+            <h2 class="shrink-0 px-3 pt-3 text-body-lg font-semibold text-ink-secondary">Montagem</h2>
+            <div
+              id="set-tools-scroll"
+              role="region"
+              aria-label="Ferramentas de montagem"
+              tabindex="0"
+              class="space-y-2 p-3 desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain"
+            >
               <.collapsible id="plan" title="Planejar set" open_panels={@open_panels}>
                 <.plan_form
                   presets={@plan_presets}
@@ -1481,8 +1514,8 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp rail_width(open_panels) do
     if MapSet.size(open_panels) == 0,
-      do: "w-full xl:w-72",
-      else: "w-full xl:w-[400px] 2xl:w-[520px]"
+      do: "w-full desk:w-56",
+      else: "w-full desk:w-80 2xl:desk:w-[400px]"
   end
 
   defp console_subtitle(nil), do: "ajuste o peso de cada critério"
@@ -1791,103 +1824,108 @@ defmodule BeatgridWeb.RecSetLive do
       )
 
     ~H"""
-    <section
+    <details
       :if={@n >= 2}
-      class="mt-3 max-w-3xl rounded-xl border border-white/8 bg-surface px-4 pb-3 pt-3"
+      id="set-arc-chart"
+      class="mt-2 max-w-3xl rounded-lg border border-white/8 bg-surface"
     >
-      <div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <h3 class="text-body-lg font-semibold text-ink-secondary">Arco do set</h3>
-        <div class="flex items-center gap-3 text-[10px] text-ink-faint">
-          <span class="flex items-center gap-1">
-            <span class="inline-block size-2 rounded-full bg-primary-deep"></span>pico
-          </span>
-          <span class="flex items-center gap-1">
-            <span class="inline-block size-2 rounded-full bg-green"></span>respiro
-          </span>
-          <span class="flex items-center gap-1">
-            <span class="inline-block size-2 rounded-full bg-ink-faint"></span>abertura/queda
-          </span>
-        </div>
-      </div>
-      <div class="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-2">
-        <div>
-          <div class="flex items-baseline justify-between gap-2 text-caption text-ink-muted">
-            <span>Energia</span>
-            <span data-arc-scale="energy" class="font-mono tabular-nums">0–100%</span>
+      <summary class="cursor-pointer px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
+        Arco do set <span class="ml-1 font-normal text-ink-muted">Energia e BPM</span>
+      </summary>
+      <div class="border-t border-white/8 px-3 pb-3 pt-2">
+        <div class="mb-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <div class="flex items-center gap-3 text-[10px] text-ink-faint">
+            <span class="flex items-center gap-1">
+              <span class="inline-block size-2 rounded-full bg-primary-deep"></span>pico
+            </span>
+            <span class="flex items-center gap-1">
+              <span class="inline-block size-2 rounded-full bg-green"></span>respiro
+            </span>
+            <span class="flex items-center gap-1">
+              <span class="inline-block size-2 rounded-full bg-ink-faint"></span>abertura/queda
+            </span>
           </div>
-          <svg
-            viewBox="0 0 320 92"
-            width="100%"
-            preserveAspectRatio="xMidYMid meet"
-            role="img"
-            aria-label="Arco de energia por faixa"
-          >
-            <line
-              :for={y <- [12, 47, 82]}
-              x1="10"
-              x2="310"
-              y1={y}
-              y2={y}
-              class="stroke-white/10"
-              stroke-dasharray="2 3"
-            />
-            <polyline
-              points={arc_poly(@energy_pts)}
-              fill="none"
-              class="stroke-primary-deep"
-              stroke-width="1.5"
-              stroke-linejoin="round"
-            />
-            <circle :for={d <- @energy_pts} cx={d.x} cy={d.y} r="2.4" class={arc_color(d.role)}>
-              <title>{d.label}</title>
-            </circle>
-          </svg>
         </div>
-        <div>
-          <div class="flex items-baseline justify-between gap-2 text-caption text-ink-muted">
-            <span>Andamento</span>
-            <span data-arc-scale="bpm" class="font-mono tabular-nums">{@bpm_scale}</span>
+        <div class="grid grid-cols-1 gap-x-5 gap-y-2 sm:grid-cols-2">
+          <div>
+            <div class="flex items-baseline justify-between gap-2 text-caption text-ink-muted">
+              <span>Energia</span>
+              <span data-arc-scale="energy" class="font-mono tabular-nums">0–100%</span>
+            </div>
+            <svg
+              viewBox="0 0 320 92"
+              width="100%"
+              preserveAspectRatio="xMidYMid meet"
+              role="img"
+              aria-label="Arco de energia por faixa"
+            >
+              <line
+                :for={y <- [12, 47, 82]}
+                x1="10"
+                x2="310"
+                y1={y}
+                y2={y}
+                class="stroke-white/10"
+                stroke-dasharray="2 3"
+              />
+              <polyline
+                points={arc_poly(@energy_pts)}
+                fill="none"
+                class="stroke-primary-deep"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+              />
+              <circle :for={d <- @energy_pts} cx={d.x} cy={d.y} r="2.4" class={arc_color(d.role)}>
+                <title>{d.label}</title>
+              </circle>
+            </svg>
           </div>
-          <svg
-            viewBox="0 0 320 92"
-            width="100%"
-            preserveAspectRatio="xMidYMid meet"
-            role="img"
-            aria-label="BPM por faixa"
-          >
-            <line
-              :for={y <- [12, 47, 82]}
-              x1="10"
-              x2="310"
-              y1={y}
-              y2={y}
-              class="stroke-white/10"
-              stroke-dasharray="2 3"
-            />
-            <polyline
-              :for={path <- @bpm_paths}
-              :if={length(path) > 1}
-              points={arc_poly(path)}
-              fill="none"
-              class="stroke-green"
-              stroke-width="1.5"
-              stroke-linejoin="round"
-            />
-            <circle :for={d <- @bpm_pts} cx={d.x} cy={d.y} r="2.4" class={arc_color(d.role)}>
-              <title>{d.label}</title>
-            </circle>
-          </svg>
-          <p :if={@bpm_missing > 0} data-arc-missing-bpm class="text-caption text-ink-muted">
-            <span class="font-mono tabular-nums">{@bpm_missing}</span> sem BPM
-          </p>
+          <div>
+            <div class="flex items-baseline justify-between gap-2 text-caption text-ink-muted">
+              <span>Andamento</span>
+              <span data-arc-scale="bpm" class="font-mono tabular-nums">{@bpm_scale}</span>
+            </div>
+            <svg
+              viewBox="0 0 320 92"
+              width="100%"
+              preserveAspectRatio="xMidYMid meet"
+              role="img"
+              aria-label="BPM por faixa"
+            >
+              <line
+                :for={y <- [12, 47, 82]}
+                x1="10"
+                x2="310"
+                y1={y}
+                y2={y}
+                class="stroke-white/10"
+                stroke-dasharray="2 3"
+              />
+              <polyline
+                :for={path <- @bpm_paths}
+                :if={length(path) > 1}
+                points={arc_poly(path)}
+                fill="none"
+                class="stroke-green"
+                stroke-width="1.5"
+                stroke-linejoin="round"
+              />
+              <circle :for={d <- @bpm_pts} cx={d.x} cy={d.y} r="2.4" class={arc_color(d.role)}>
+                <title>{d.label}</title>
+              </circle>
+            </svg>
+            <p :if={@bpm_missing > 0} data-arc-missing-bpm class="text-caption text-ink-muted">
+              <span class="font-mono tabular-nums">{@bpm_missing}</span> sem BPM
+            </p>
+          </div>
+        </div>
+        <div class="mt-1 flex items-center justify-between gap-2 text-caption text-ink-faint">
+          <span>Início</span>
+          <span class="font-mono tabular-nums">{@n} faixas</span>
+          <span>Fim</span>
         </div>
       </div>
-      <div class="mt-1 flex items-center justify-between gap-2 text-caption text-ink-faint">
-        <span>Início</span>
-        <span class="font-mono tabular-nums">{@n} faixas</span>
-        <span>Fim</span>
-      </div>
-    </section>
+    </details>
     """
   end
 

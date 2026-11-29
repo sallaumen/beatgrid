@@ -643,6 +643,17 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert html =~ "Arco do set"
     assert html =~ "<svg"
     assert html =~ "<polyline"
+    assert has_element?(view, "#set-editor-controls")
+    assert has_element?(view, "#set-order-toolbar #set-find-track")
+
+    assert has_element?(
+             view,
+             "#set-track-scroll[role=region] #set-arc-chart summary",
+             "Arco do set"
+           )
+
+    assert has_element?(view, "#set-list-scroll[role=region]")
+    assert has_element?(view, "#set-tools-scroll[role=region]")
     assert has_element?(view, "[data-arc-scale=energy]", "0–100%")
     assert has_element?(view, "[data-arc-scale=bpm]", "120–124 BPM")
   end
