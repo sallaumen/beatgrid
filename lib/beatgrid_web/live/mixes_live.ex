@@ -85,22 +85,25 @@ defmodule BeatgridWeb.MixesLive do
     assigns = assign(assigns, :visible_mixes, search_mixes(assigns.mixes, assigns.query))
 
     ~H"""
-    <.app_shell flash={@flash} active={:mixes} socket={@socket}>
-      <header class="border-b border-white/6 bg-rail">
+    <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
+      <header class="shrink-0 border-b border-white/6 bg-rail">
         <div class="mx-auto max-w-[1600px] px-3 py-3 sm:px-6">
           <h1 class="text-[22px] font-semibold">Sets gravados</h1>
         </div>
       </header>
-      <div class="@container mx-auto max-w-[1600px] px-3 py-5 sm:px-6">
+      <div class="@container mx-auto max-w-[1600px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:w-full desk:flex-1 desk:flex-col desk:py-3">
         <form
           id="mix-import-form"
           phx-submit="import"
-          class="rounded-xl border border-white/8 bg-surface p-4"
+          class="shrink-0 rounded-xl border border-white/8 bg-surface p-4 desk:flex desk:items-center desk:gap-3 desk:p-3"
         >
-          <label for="mix-source-url" class="mb-2 block text-body font-semibold text-ink-secondary">
+          <label
+            for="mix-source-url"
+            class="mb-2 block text-body font-semibold text-ink-secondary desk:mb-0 desk:shrink-0"
+          >
             Link do YouTube ou SoundCloud
           </label>
-          <div class="flex flex-col gap-2 sm:flex-row">
+          <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
             <input
               id="mix-source-url"
               type="url"
@@ -122,7 +125,7 @@ defmodule BeatgridWeb.MixesLive do
         <div
           :if={@toast}
           id="mix-import-feedback"
-          class="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1"
+          class="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1"
         >
           <p
             role="status"
@@ -143,8 +146,14 @@ defmodule BeatgridWeb.MixesLive do
           </.link>
         </div>
 
-        <section id="recorded-mixes" class="mt-6">
-          <div class="flex flex-wrap items-center justify-between gap-3">
+        <section
+          id="recorded-mixes"
+          class="mt-6 desk:mt-4 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
+        >
+          <div
+            id="recordings-toolbar"
+            class="flex shrink-0 flex-wrap items-center justify-between gap-3"
+          >
             <h2 class="text-[18px] font-semibold">
               Gravações
               <span class="ml-1 font-mono text-body font-normal text-ink-muted" aria-hidden="true">{length(
@@ -178,85 +187,96 @@ defmodule BeatgridWeb.MixesLive do
               >Limpar</button>
             </form>
           </div>
-          <p :if={@mixes == []} class="mt-3 text-body text-ink-muted">
-            Importe uma gravação para conferir as faixas, estudar as transições e salvar recortes na biblioteca.
-          </p>
-          <p
-            :if={@mixes != [] && @visible_mixes == []}
-            role="status"
-            class="mt-3 text-body text-ink-muted"
+          <div
+            id="recordings-scroll"
+            role="region"
+            aria-label="Gravações encontradas"
+            tabindex="0"
+            class="desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:pb-2"
           >
-            Nenhuma gravação corresponde à busca.
-          </p>
-          <div :if={@visible_mixes != []} class="mt-3 divide-y divide-white/8 border-y border-white/8">
-            <article
-              :for={mix <- @visible_mixes}
-              id={"recorded-mix-#{mix.id}"}
-              class="grid gap-3 py-3 @min-[48rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[48rem]:items-center"
+            <p :if={@mixes == []} class="mt-3 text-body text-ink-muted">
+              Importe uma gravação para conferir as faixas, estudar as transições e salvar recortes na biblioteca.
+            </p>
+            <p
+              :if={@mixes != [] && @visible_mixes == []}
+              role="status"
+              class="mt-3 text-body text-ink-muted"
             >
-              <div class="min-w-0">
-                <.link
-                  navigate={~p"/sets-online/#{mix.id}"}
-                  class="group flex min-h-9 min-w-0 items-start justify-between gap-3 rounded-xs text-ink hover:text-primary sm:min-h-0"
-                >
-                  <span class="min-w-0 text-body-lg font-semibold [overflow-wrap:anywhere] group-hover:underline">
-                    {mix.title || mix.source_url}
-                  </span>
-                  <span class="inline-flex shrink-0 items-center gap-1 text-body-sm font-semibold text-primary">
-                    Abrir ficha <span class="hero-chevron-right size-3.5" aria-hidden="true" />
-                  </span>
-                </.link>
-                <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-muted">
-                  <span class={[
-                    "shrink-0 rounded-xs px-2 py-0.5 text-caption font-semibold",
-                    mix_status_tone(mix.status)
-                  ]}>
-                    {mix_status_label(mix.status)}
-                  </span>
-                  <span :if={mix.audio_deleted_at} class="text-caption text-ink-muted">Áudio apagado</span>
-                  <span class="min-w-0 [overflow-wrap:anywhere]">{mix.dj || "DJ desconhecido"}</span>
-                  <a
-                    href={mix.source_url}
-                    target="_blank"
-                    rel="noopener"
-                    class="inline-flex min-h-7 items-center gap-1 text-ink-muted underline decoration-white/20 hover:text-ink hover:decoration-current"
-                    aria-label={"#{source_label(mix.source)}: #{mix.title || mix.source_url} (nova aba)"}
+              Nenhuma gravação corresponde à busca.
+            </p>
+            <div
+              :if={@visible_mixes != []}
+              class="mt-3 divide-y divide-white/8 border-y border-white/8"
+            >
+              <article
+                :for={mix <- @visible_mixes}
+                id={"recorded-mix-#{mix.id}"}
+                class="grid gap-3 py-3 @min-[48rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[48rem]:items-center"
+              >
+                <div class="min-w-0">
+                  <.link
+                    navigate={~p"/sets-online/#{mix.id}"}
+                    class="group flex min-h-9 min-w-0 items-start justify-between gap-3 rounded-xs text-ink hover:text-primary sm:min-h-0"
                   >
-                    {source_label(mix.source)}
-                    <span class="hero-arrow-up-right size-3" aria-hidden="true" />
-                  </a>
-                </div>
-                <p
-                  :if={mix.status == :failed and mix.error}
-                  class="mt-1 text-body-sm text-coral [overflow-wrap:anywhere]"
-                >
-                  {mix.error}
-                </p>
-              </div>
-
-              <dl class="grid grid-cols-2 gap-x-4 gap-y-2 @min-[25rem]:grid-cols-4">
-                <.mix_fact label="Duração" value={format_clock(mix.duration_ms)} />
-                <.mix_fact label="Faixas" value={length(mix.segments)} />
-                <div>
-                  <dt class="text-caption text-ink-muted">Na biblioteca</dt>
-                  <dd class="mt-0.5 font-mono text-body tabular-nums text-ink-secondary">
-                    {library_coverage(mix.segments)}
-                  </dd>
-                  <div
-                    :if={mix.segments != []}
-                    aria-hidden="true"
-                    class="mt-1 h-1 rounded-full bg-white/8"
-                  >
-                    <div
-                      class="h-full rounded-full bg-primary"
-                      style={"width:#{library_coverage(mix.segments)}"}
+                    <span class="min-w-0 text-body-lg font-semibold [overflow-wrap:anywhere] group-hover:underline">
+                      {mix.title || mix.source_url}
+                    </span>
+                    <span class="inline-flex shrink-0 items-center gap-1 text-body-sm font-semibold text-primary">
+                      Abrir ficha <span class="hero-chevron-right size-3.5" aria-hidden="true" />
+                    </span>
+                  </.link>
+                  <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-muted">
+                    <span class={[
+                      "shrink-0 rounded-xs px-2 py-0.5 text-caption font-semibold",
+                      mix_status_tone(mix.status)
+                    ]}>
+                      {mix_status_label(mix.status)}
+                    </span>
+                    <span :if={mix.audio_deleted_at} class="text-caption text-ink-muted">Áudio apagado</span>
+                    <span class="min-w-0 [overflow-wrap:anywhere]">{mix.dj || "DJ desconhecido"}</span>
+                    <a
+                      href={mix.source_url}
+                      target="_blank"
+                      rel="noopener"
+                      class="inline-flex min-h-7 items-center gap-1 text-ink-muted underline decoration-white/20 hover:text-ink hover:decoration-current"
+                      aria-label={"#{source_label(mix.source)}: #{mix.title || mix.source_url} (nova aba)"}
                     >
+                      {source_label(mix.source)}
+                      <span class="hero-arrow-up-right size-3" aria-hidden="true" />
+                    </a>
+                  </div>
+                  <p
+                    :if={mix.status == :failed and mix.error}
+                    class="mt-1 text-body-sm text-coral [overflow-wrap:anywhere]"
+                  >
+                    {mix.error}
+                  </p>
+                </div>
+
+                <dl class="grid grid-cols-2 gap-x-4 gap-y-2 @min-[25rem]:grid-cols-4">
+                  <.mix_fact label="Duração" value={format_clock(mix.duration_ms)} />
+                  <.mix_fact label="Faixas" value={length(mix.segments)} />
+                  <div>
+                    <dt class="text-caption text-ink-muted">Na biblioteca</dt>
+                    <dd class="mt-0.5 font-mono text-body tabular-nums text-ink-secondary">
+                      {library_coverage(mix.segments)}
+                    </dd>
+                    <div
+                      :if={mix.segments != []}
+                      aria-hidden="true"
+                      class="mt-1 h-1 rounded-full bg-white/8"
+                    >
+                      <div
+                        class="h-full rounded-full bg-primary"
+                        style={"width:#{library_coverage(mix.segments)}"}
+                      >
+                      </div>
                     </div>
                   </div>
-                </div>
-                <.mix_fact label="Importado" value={format_date(mix.inserted_at)} />
-              </dl>
-            </article>
+                  <.mix_fact label="Importado" value={format_date(mix.inserted_at)} />
+                </dl>
+              </article>
+            </div>
           </div>
         </section>
       </div>

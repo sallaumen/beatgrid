@@ -616,6 +616,10 @@ defmodule BeatgridWeb.MixLiveTest do
       {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
       opener = "#recorte-open-#{last.id}"
       assert has_element?(view, "#{opener}[aria-controls=recorte-editor][aria-expanded=false]")
+      assert has_element?(view, "#mix-study-overview #mix-study-transport")
+      assert has_element?(view, "#mix-track-toolbar #mix-tracklist-heading")
+      assert has_element?(view, "#mix-track-scroll[role=region] #mix-segments")
+      assert has_element?(view, "#mix-study-tools[aria-label]")
       assert has_element?(view, "#mix-to-tracks[href='#mix-tracklist-heading']")
       assert has_element?(view, "#mix-to-timeline[href='#mix-timeline-heading']")
       assert has_element?(view, "#mix-back-to-tracks[href='#mix-tracklist-heading']")
@@ -652,7 +656,12 @@ defmodule BeatgridWeb.MixLiveTest do
       assert has_element?(view, "#{opener}[aria-expanded=false]")
 
       view |> element("#recorte-open-free") |> render_click()
-      assert has_element?(view, "#recorte-editor[data-origin-id='recorte-open-free']")
+
+      assert has_element?(
+               view,
+               "#mix-study-tools #recorte-editor[data-origin-id='recorte-open-free']"
+             )
+
       view |> element("#recorte-close") |> render_click()
       assert has_element?(view, "#recorte-open-free[aria-expanded=false]")
       refute_enqueued(worker: Beatgrid.Workers.MixCutWorker)

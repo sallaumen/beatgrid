@@ -155,6 +155,8 @@ defmodule BeatgridWeb.MixesLiveTest do
     insert(:mix, title: "Outra gravação", dj: "DJ X", status: :ready)
 
     {:ok, view, _} = live(conn, ~p"/sets-online")
+    assert has_element?(view, "#recordings-toolbar #mix-search")
+    assert has_element?(view, "#recordings-scroll[role=region]")
     view |> form("#mix-search", query: "raízes") |> render_submit()
     assert has_element?(view, "#recorded-mixes article", "Baile de domingo")
     refute has_element?(view, "#recorded-mixes article", "Outra gravação")
