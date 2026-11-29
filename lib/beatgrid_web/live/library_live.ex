@@ -431,7 +431,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp refresh_rated_row(socket, id, index) do
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
-    last_page = max(1, Integer.ceil_div(total, @per_page))
+    last_page = div(max(total - 1, 0), @per_page) + 1
     first = min(socket.assigns.first_page, last_page)
     page = min(socket.assigns.page, last_page)
     tracks = window_rows(filters, first, page)
