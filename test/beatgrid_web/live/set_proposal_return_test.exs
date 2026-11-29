@@ -89,4 +89,34 @@ defmodule BeatgridWeb.SetProposalReturnTest do
     assert has_element?(picker, "#set-proposed-track a[href='#{sheet}']", "Voltar à ficha")
     assert Sets.entries(target) == []
   end
+
+  test "a bookmarked sheet keeps its library return while a legacy proposal keeps the chosen set",
+       %{conn: conn} do
+    track = insert(:track, analyzed_at: DateTime.utc_now(:second))
+    {:ok, target} = Sets.create("Destino")
+    sheet = ~p"/track/#{track.id}"
+    {:ok, detail, _} = live(conn, sheet)
+
+    {:ok, picker, _} =
+      detail |> element("#track-use-in-set") |> render_click() |> follow_redirect(conn)
+
+    picker |> form("#compact-set-picker", %{"set_id" => target.id}) |> render_change()
+    {:ok, picker, _} = live(conn, assert_patch(picker))
+
+    {:ok, returned, _} =
+      picker
+      |> element("#set-proposed-track a", "Voltar à ficha")
+      |> render_click()
+      |> follow_redirect(conn, sheet)
+
+    assert has_element?(returned, "#track-return[href='/']", "Biblioteca")
+
+    {:ok, legacy, _} = live(conn, ~p"/set/#{target.id}?track_id=#{track.id}")
+
+    assert has_element?(
+             legacy,
+             "#set-proposed-track a[href='#{sheet}?set_id=#{target.id}']",
+             "Voltar à ficha"
+           )
+  end
 end

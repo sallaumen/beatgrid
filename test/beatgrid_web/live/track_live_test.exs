@@ -423,7 +423,7 @@ defmodule BeatgridWeb.TrackLiveTest do
 
     assert has_element?(
              view,
-             "#track-use-in-set[href='/set?track_id=#{track.id}']",
+             "#track-use-in-set[href='/set?library=%2F&track_id=#{track.id}']",
              "Usar em um set"
            )
 

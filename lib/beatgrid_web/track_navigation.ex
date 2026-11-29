@@ -91,6 +91,10 @@ defmodule BeatgridWeb.TrackNavigation do
     end
   end
 
+  # An explicit root is the origin of a bookmarked sheet. An absent library
+  # parameter keeps legacy set proposals pointing back to the chosen set.
+  defp library_query("/"), do: %{"library" => "/"}
+
   defp library_query(raw) do
     case LibraryNavigation.return_path(raw) do
       "/" -> %{}
@@ -104,6 +108,7 @@ defmodule BeatgridWeb.TrackNavigation do
 
     path =
       cond do
+        context == %{"library" => "/"} -> ~p"/track/#{id}"
         map_size(context) > 0 -> ~p"/track/#{id}?#{context}"
         set -> ~p"/track/#{id}?set_id=#{set.id}"
         true -> ~p"/track/#{id}"

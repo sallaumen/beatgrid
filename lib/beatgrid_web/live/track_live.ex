@@ -590,8 +590,10 @@ defmodule BeatgridWeb.TrackLive do
   defp neighbor_path(id, base),
     do: ~p"/track/#{id}?library=#{LibraryNavigation.focus_path(base, id)}"
 
-  defp planner_action(%{set: nil, params: context}, id),
-    do: %{path: ~p"/set?#{Map.put(context, :track_id, id)}", label: "Usar em um set"}
+  defp planner_action(%{set: nil} = origin, id) do
+    context = if origin.active == :biblioteca, do: %{library: origin.path}, else: origin.params
+    %{path: ~p"/set?#{Map.put(context, :track_id, id)}", label: "Usar em um set"}
+  end
 
   defp planner_action(%{set: set}, id) do
     query = %{track_id: id, set_id: set.id}
