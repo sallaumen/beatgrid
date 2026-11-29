@@ -738,7 +738,7 @@ defmodule BeatgridWeb.UI do
           id={"edit-#{@id}"}
           phx-mounted={JS.focus(to: "#value-#{@id}")}
           phx-submit="edit_save"
-          class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
+          class="booth-context grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
         >
           <input type="hidden" name="sid" value={@id} />
           <input type="hidden" name="type" value={@type} />
@@ -768,11 +768,11 @@ defmodule BeatgridWeb.UI do
             <button
               type="button"
               phx-click="edit_cancel"
-              class="rounded-md px-3 py-2 text-body text-ink-secondary hover:text-ink"
+              class="booth-feedback booth-press rounded-md px-3 py-2 text-body text-ink-secondary hover:text-ink"
             >
               Cancelar
             </button>
-            <button class="rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white">
+            <button class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white">
               Salvar
             </button>
           </div>
@@ -799,7 +799,7 @@ defmodule BeatgridWeb.UI do
           aria-pressed={to_string(@selected)}
           aria-label={"#{if @selected, do: "Marcada", else: "Marcar"}: #{@title}"}
           class={[
-            "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-body font-semibold transition-colors",
+            "booth-feedback booth-press inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-body font-semibold",
             select_btn_class(@selected)
           ]}
         >
@@ -823,7 +823,7 @@ defmodule BeatgridWeb.UI do
           phx-value-id={@id}
           phx-value-type={@type}
           aria-label={"Editar sugestão: #{@title}"}
-          class="rounded-md bg-input px-3 py-2 text-body text-ink-secondary transition-colors hover:text-ink"
+          class="booth-feedback booth-press rounded-md bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
         >
           Editar
         </button>
@@ -832,7 +832,10 @@ defmodule BeatgridWeb.UI do
           phx-value-id={@id}
           phx-value-type={@type}
           aria-label={"#{if @status == :rejected, do: "Reabrir", else: "Rejeitar"} sugestão: #{@title}"}
-          class={["rounded-md px-3 py-2 text-body transition-colors", reject_btn_class(@status)]}
+          class={[
+            "booth-feedback booth-press rounded-md px-3 py-2 text-body",
+            reject_btn_class(@status)
+          ]}
         >
           {if @status == :rejected, do: "Reabrir", else: "Rejeitar"}
         </button>

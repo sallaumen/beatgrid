@@ -19,7 +19,12 @@ defmodule BeatgridWeb.WorkspaceNavigationTest do
              )
     end
 
-    assert has_element?(view, "#app-destinations a[aria-current=page]", "Biblioteca")
+    assert has_element?(
+             view,
+             "#app-destinations a.booth-nav-item[aria-current=page]",
+             "Biblioteca"
+           )
+
     assert has_element?(view, "a[href='#workspace-content']", "Ir para o conteúdo")
     assert has_element?(view, "#app-navigation[phx-hook]")
 

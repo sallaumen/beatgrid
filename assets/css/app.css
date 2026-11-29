@@ -109,21 +109,87 @@
    from the daisyUI theme. */
 html, body { color-scheme: dark; background: var(--bg-base); color: var(--text-primary); font-family: var(--font-sans); }
 
-/* A disclosure arrives once, at the control that opened it. A LiveView patch
-   updates the existing node; it does not replay the entrance. */
+/* A disclosure arrives once at its control; later LiveView patches do not
+   replay it. Only select controls and bounded content move. Meters, streams,
+   counters, transport sliders and focus indicators never inherit motion. */
+.booth-press:not(:disabled):active { opacity: .88; }
 @media (prefers-reduced-motion: no-preference) {
   .booth-disclosure {
-    animation: booth-disclosure-in var(--motion-disclosure) var(--motion-out) both;
-    transform-origin: bottom right;
+    animation: booth-disclosure-in var(--motion-disclosure) var(--motion-out);
+  }
+  .booth-context {
+    animation: booth-context-in var(--motion-context) var(--motion-out);
+  }
+  details[open] > .booth-panel {
+    animation: booth-panel-in var(--motion-disclosure) var(--motion-out);
+  }
+  .booth-sheet {
+    animation: booth-sheet-in var(--motion-sheet) var(--motion-out);
+  }
+  .booth-notice {
+    animation: booth-notice-in var(--motion-context) var(--motion-out);
+  }
+  .booth-notice-exit {
+    transition: opacity var(--motion-exit) var(--motion-in);
+    pointer-events: none;
+  }
+  .booth-player:not(.hidden) {
+    animation: booth-player-in var(--motion-player) var(--motion-out);
+  }
+  .booth-nav-item[aria-current="page"]::before {
+    animation: booth-spine-in var(--motion-context) var(--motion-out);
   }
   .booth-feedback {
-    transition: background-color var(--motion-feedback) var(--motion-out),
-                color var(--motion-feedback) var(--motion-out),
-                border-color var(--motion-feedback) var(--motion-out);
+    transition: background-color var(--motion-feedback) var(--motion-standard),
+                color var(--motion-feedback) var(--motion-standard),
+                border-color var(--motion-feedback) var(--motion-standard);
   }
+  .booth-press {
+    transition: background-color var(--motion-feedback) var(--motion-standard),
+                color var(--motion-feedback) var(--motion-standard),
+                border-color var(--motion-feedback) var(--motion-standard),
+                opacity var(--motion-feedback) var(--motion-standard),
+                transform var(--motion-feedback) var(--motion-out);
+  }
+  .booth-press:not(:disabled):active { transform: translateY(1px); }
   @keyframes booth-disclosure-in {
-    from { opacity: 0; transform: translateY(4px); }
+    from { opacity: .6; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes booth-context-in {
+    from { opacity: .65; transform: translateX(-6px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes booth-panel-in {
+    from { opacity: .65; }
+    to { opacity: 1; }
+  }
+  @keyframes booth-sheet-in {
+    from { opacity: .7; }
+    to { opacity: 1; }
+  }
+  @keyframes booth-notice-in {
+    from { opacity: .5; transform: translateX(8px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  @keyframes booth-player-in {
+    from { opacity: .7; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes booth-spine-in {
+    from { transform: scaleY(.35); }
+    to { transform: scaleY(1); }
+  }
+}
+
+/* The rail's width is a deliberate layout transition: the library and the
+   workspace retain their positions relative to the changing rail. */
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  #app-navigation { transition: width var(--motion-context) var(--motion-standard); }
+}
+@media (max-width: 47.999rem) and (prefers-reduced-motion: no-preference) {
+  #app-navigation:has(#mobile-nav-toggle[aria-expanded="true"]) #app-destinations {
+    animation: booth-sheet-in var(--motion-context) var(--motion-out);
   }
 }
 
