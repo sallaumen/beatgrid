@@ -305,634 +305,715 @@ defmodule BeatgridWeb.MixLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.app_shell flash={@flash} active={:mixes} socket={@socket}>
+    <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
       <div
         id={"mix-study-#{@mix.id}"}
         data-mix-study
-        class="@container mx-auto max-w-[1100px] px-3 py-5 sm:px-6"
+        phx-hook=".MixWorkspace"
+        class="@container mx-auto max-w-[1100px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:w-full desk:max-w-[1600px] desk:flex-1 desk:flex-col desk:py-2"
       >
-        <.link
-          navigate={~p"/sets-online"}
-          class="inline-flex items-center gap-1 text-body-sm text-ink-muted hover:text-ink"
-        >
-          <.icon name="hero-arrow-left-mini" class="size-4" /> Sets gravados
-        </.link>
-
-        <header class="mt-3 min-w-0">
-          <div class="flex flex-wrap items-baseline gap-2">
-            <h1 class="min-w-0 break-words text-[22px] font-semibold">
-              {@mix.title || @mix.source_url}
-            </h1>
-            <span class={[
-              "rounded-xs px-2 py-0.5 text-caption font-semibold",
-              mix_status_tone(@mix.status)
-            ]}>
-              {mix_status_label(@mix.status)}
-            </span>
-          </div>
-          <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-secondary">
-            <span class="min-w-0 [overflow-wrap:anywhere]">{@mix.dj || "DJ desconhecido"}</span>
-            <a
-              href={@mix.source_url}
-              target="_blank"
-              rel="noopener"
-              class="text-primary hover:underline"
-            >{source_link_label(@mix.source)}</a>
-          </div>
-        </header>
-
-        <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-white/8 py-3 sm:grid-cols-4">
-          <div>
-            <dt class="text-body-sm text-ink-muted">Duração</dt>
-            <dd class="font-mono text-body-lg font-semibold tabular-nums">
-              {format_clock(@mix.duration_ms)}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-body-sm text-ink-muted">Faixas</dt>
-            <dd class="font-mono text-body-lg font-semibold tabular-nums">{length(@mix.segments)}</dd>
-          </div>
-          <div>
-            <dt class="text-body-sm text-ink-muted">Na biblioteca</dt>
-            <dd id="mix-coverage" class="font-mono text-body-lg font-semibold tabular-nums">
-              {library_coverage(@mix.segments)}%
-            </dd>
-          </div>
-          <div>
-            <dt class="text-body-sm text-ink-muted">DJs</dt>
-            <dd class="font-mono text-body-lg font-semibold tabular-nums">
-              {if @mix.dj_parts == [], do: "—", else: length(@mix.dj_parts)}
-            </dd>
-          </div>
-        </dl>
-
-        <div
-          :if={timeline_available?(@mix)}
-          id="mix-timeline"
-          data-duration-ms={@mix.duration_ms}
-          class="mt-3"
-        >
-          <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="mix-timeline-heading"
-              tabindex="-1"
-              class="scroll-mt-20 text-body-sm font-semibold text-ink-secondary"
-            >
-              Linha do tempo
-            </h2>
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted">
-              <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-green/70"></span>
-              Na biblioteca</span>
-              <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-primary/50"></span>
-              Outras faixas</span>
-            </div>
-          </div>
-          <div class="relative h-4 overflow-hidden rounded-xs bg-deep" aria-hidden="true">
-            <div
-              :for={seg <- @mix.segments}
-              :if={is_integer(seg.start_ms) && is_integer(seg.end_ms) && seg.end_ms > seg.start_ms}
-              data-segment-marker
-              class={[
-                "absolute inset-y-0 border-r border-base",
-                if(seg.matched_track_id, do: "bg-green/70", else: "bg-primary/50")
-              ]}
-              style={timeline_style(seg, @mix.duration_ms)}
-              title={"#{format_clock(seg.start_ms)} · #{seg.title || "Sem nome"}"}
-            >
-            </div>
-            <div
-              :if={playable?(@mix)}
-              data-timeline-cursor
-              class="absolute inset-y-0 left-0 w-px bg-white"
-            >
-            </div>
-          </div>
-          <div class="mt-1 flex items-center justify-between gap-2 font-mono text-caption tabular-nums text-ink-muted">
-            <span>00:00</span>
-            <a
-              id="mix-to-tracks"
-              href="#mix-tracklist-heading"
-              class="font-sans text-body-sm text-primary-soft underline"
-            >
-              Ver faixas
-            </a>
-            <span>{format_clock(@mix.duration_ms)}</span>
-          </div>
-        </div>
-
-        <div :if={@mix.audio_deleted_at} class="mt-3 flex flex-wrap items-center gap-2">
-          <p class="text-body-sm text-ink-muted">Áudio apagado (análise preservada).</p>
-          <button
-            :if={@mix.status != :downloading}
-            phx-click="redownload_audio"
-            class="rounded-md border border-primary/30 bg-primary/10 px-3 py-1 text-[12px] font-medium text-primary hover:bg-primary/20"
+        <div id="mix-study-overview" class="contents desk:block desk:shrink-0">
+          <.link
+            navigate={~p"/sets-online"}
+            class="inline-flex items-center gap-1 text-body-sm text-ink-muted hover:text-ink"
           >
-            Baixar áudio de novo
-          </button>
-        </div>
-
-        <div
-          :if={playable?(@mix)}
-          id="mix-player"
-          phx-hook=".MixPlayer"
-          data-segment-starts={segment_starts(@mix.segments)}
-          class="sticky top-0 z-10 mt-3 rounded-lg border border-white/8 bg-surface px-3 py-2"
-        >
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <p class="text-body-sm font-semibold text-ink-secondary">Ouvir gravação</p>
-            <div class="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-mix-prev
-                class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
-              >
-                Faixa anterior
-              </button>
-              <button
-                type="button"
-                data-mix-next
-                class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
-              >
-                Próxima faixa
-              </button>
-            </div>
-          </div>
-          <audio
-            id="mix-audio"
-            controls
-            preload="metadata"
-            aria-label="Player do set"
-            src={~p"/sets-online/#{@mix.id}/audio"}
-            class="w-full"
-          />
-        </div>
-
-        <details :if={@mix.description not in [nil, ""]} class="mt-3 text-body-sm text-ink-muted">
-          <summary class="cursor-pointer text-ink-secondary hover:text-ink">Sobre a gravação</summary>
-          <p class="mt-2 max-w-prose whitespace-pre-wrap break-words">{@mix.description}</p>
-        </details>
-
-        <p :if={@mix.status == :analyzing} class="mt-4 text-body-sm text-ink-muted">
-          Analisando o set… as faixas aparecem quando terminar.
-        </p>
-        <p :if={@progress} role="status" class="mt-1 text-body-sm text-ink-muted font-mono">
-          {@progress}
-        </p>
-        <p :if={@mix.status == :failed} role="alert" class="mt-4 text-body-sm text-coral">
-          {if playable?(@mix),
-            do: "A análise falhou. Tente analisar as faixas novamente.",
-            else: "Não foi possível baixar o áudio da gravação."}
-        </p>
-
-        <div class="mt-4 grid gap-2 md:grid-cols-2 items-start">
-          <details class="rounded-lg border border-white/8 bg-surface">
-            <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
-              Análise e arquivo de áudio
-            </summary>
-            <div class="space-y-3 border-t border-white/8 px-4 py-3">
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  phx-click="reanalyze"
-                  data-confirm={
-                    if @mix.segments != [],
-                      do:
-                        "A análise irá substituir as faixas e seus vínculos com a biblioteca, inclusive nomes já editados. Recortes salvos serão preservados. Continuar?"
-                  }
-                  disabled={not playable?(@mix)}
-                  title={unless playable?(@mix), do: "Áudio apagado — baixe de novo pra reprocessar"}
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  Reanalisar faixas
-                </button>
-                <button
-                  phx-click="analyze_all"
-                  data-confirm={
-                    if @mix.segments != [] || @mix.dj_parts != [],
-                      do:
-                        "A análise irá substituir as faixas e seus vínculos e poderá recalcular a divisão por DJ. Recortes salvos serão preservados. Continuar?"
-                  }
-                  disabled={not playable?(@mix)}
-                  title={unless playable?(@mix), do: "Áudio apagado — baixe de novo pra reprocessar"}
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  Reanalisar faixas e DJs
-                </button>
-              </div>
-              <div :if={playable?(@mix)} class="border-t border-white/8 pt-3">
-                <button
-                  phx-click="delete_audio"
-                  data-confirm="Apagar o áudio deste set? (a análise é preservada)"
-                  title="Apagar o arquivo de áudio (mantém a análise)"
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-faint hover:bg-coral/10 hover:text-coral"
-                >
-                  Apagar áudio baixado
-                </button>
-              </div>
-            </div>
-          </details>
-
-          <%!-- DJ panel --%>
-          <details class="rounded-lg border border-white/8 bg-surface">
-            <summary class="cursor-pointer select-none px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
-              Divisão por DJ
-            </summary>
-            <div class="border-t border-white/8 px-4 py-3 space-y-3">
-              <form id="dj-manual-form" phx-submit="dj_manual" class="space-y-2">
-                <label
-                  for="dj-start-times"
-                  class="block text-[11px] uppercase tracking-wider text-ink-faint"
-                >
-                  Horários de entrada dos DJs
-                </label>
-                <textarea
-                  id="dj-start-times"
-                  name="timestamps"
-                  rows="4"
-                  aria-label="Horários de entrada dos DJs"
-                  class="w-full rounded border border-white/10 bg-transparent px-2 py-1.5 text-body-sm text-ink placeholder:text-ink-faint focus:border-primary/50 font-mono"
-                  placeholder="0:00 DJ A\n30:00 DJ B"
-                ></textarea>
-                <button
-                  type="submit"
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
-                >
-                  Salvar divisão
-                </button>
-              </form>
-              <div class="flex flex-wrap gap-2">
-                <button
-                  phx-click="dj_chapters"
-                  data-confirm={
-                    if @mix.segments != [] || @mix.dj_parts != [],
-                      do:
-                        "Usar capítulos substitui a divisão por DJ e recalcula a lista de faixas existente. Continuar?"
-                  }
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
-                >
-                  Usar capítulos como DJs
-                </button>
-                <button
-                  phx-click="dj_image"
-                  data-confirm={
-                    if @mix.dj_parts != [],
-                      do: "Detectar novamente poderá substituir a divisão atual por DJs. Continuar?"
-                  }
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
-                >
-                  Detectar por imagem
-                </button>
-                <button
-                  phx-click="dj_audio"
-                  data-confirm={
-                    if @mix.dj_parts != [],
-                      do: "Detectar novamente poderá substituir a divisão atual por DJs. Continuar?"
-                  }
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
-                >
-                  Detectar por áudio
-                </button>
-                <button
-                  phx-click="dj_clear"
-                  data-confirm="Remover toda a divisão por DJs desta gravação?"
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
-                >
-                  Limpar divisão por DJ
-                </button>
-              </div>
-            </div>
-          </details>
-        </div>
-
-        <section
-          class="mt-5 space-y-2"
-          aria-labelledby="mix-tracklist-heading"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="mix-tracklist-heading"
-              tabindex="-1"
-              class="scroll-mt-20 text-[18px] font-semibold"
-            >
-              Faixas do set
-            </h2>
-            <button
-              :if={playable?(@mix)}
-              id="recorte-open-free"
-              type="button"
-              phx-click="open_recorte"
-              disabled={not is_nil(@recorte)}
-              aria-controls="recorte-editor"
-              aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
-              class="booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
-            >
-              <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
-            </button>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              :if={playable?(@mix)}
-              phx-click="recognize_all"
-              data-confirm="O AudD pode gerar cobrança por faixa consultada. Identificar faixas sem nome?"
-              disabled={not Beatgrid.Integrations.configured?(:audd)}
-              class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Reconhecer faixas com AudD
-            </button>
-            <button
-              :if={playable?(@mix) and has_unmatched_attempts?(@mix)}
-              phx-click="recognize_retry_all"
-              data-confirm="O AudD pode gerar cobrança de novo por faixa consultada. Reconhecer faixas sem nome, inclusive as já consultadas?"
-              disabled={not Beatgrid.Integrations.configured?(:audd)}
-              class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Incluir faixas já consultadas
-            </button>
-            <.integration_gate :if={playable?(@mix)} key={:audd} />
-            <a
-              :if={timeline_available?(@mix)}
-              id="mix-to-timeline"
-              href="#mix-timeline-heading"
-              class="text-body-sm text-primary-soft underline"
-            >
-              Linha do tempo
-            </a>
-          </div>
-        </section>
-
-        <div
-          :if={@latest_cut}
-          role="status"
-          class="mt-3 flex flex-wrap items-center gap-2 text-body-sm"
-        >
-          <span class="text-ink-secondary">Recorte salvo na biblioteca: {@latest_cut.title}</span>
-          <.link navigate={~p"/track/#{@latest_cut.id}"} class="text-primary hover:underline">
-            Abrir faixa do recorte
+            <.icon name="hero-arrow-left-mini" class="size-4" /> Sets gravados
           </.link>
-        </div>
 
-        <section
-          :if={@recorte}
-          id="recorte-editor"
-          phx-hook=".RecorteDraft"
-          data-origin-id={recorte_origin(@recorte_initial.segment_id)}
-          data-draft-version={@recorte_version}
-          data-initial-range={@recorte_initial.range}
-          data-initial-artist={@recorte_initial.artist}
-          data-initial-title={@recorte_initial.title}
-          data-initial-folder={@recorte_initial.folder || ""}
-          aria-labelledby="recorte-title"
-          class="mt-4 scroll-mt-36 rounded-xl border border-primary/25 bg-surface p-3 sm:p-4"
-        >
-          <div class="flex items-center justify-between gap-3">
-            <h2 id="recorte-title" tabindex="-1" class="text-[18px] font-semibold">Novo recorte</h2>
-            <button
-              id="recorte-close"
-              type="button"
-              phx-click="close_recorte"
-              aria-label="Fechar recorte"
-              data-recorte-confirm="Descartar esta edição de recorte?"
-              class="shrink-0 rounded-md border border-white/10 px-2 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
-            >
-              Fechar
-            </button>
-          </div>
-          <p class="mt-1 text-caption text-ink-muted">
-            O recorte gera uma nova faixa MP3 vinculada à gravação original. O arquivo da gravação é preservado.
-          </p>
-
-          <div class="mt-4 space-y-4">
-            <section>
-              <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <h3 class="text-body-lg font-semibold">
-                  <label for="recorte-range">Intervalo do recorte</label>
-                </h3>
-                <span class="text-caption text-ink-muted">5 segundos a 15 minutos</span>
-              </div>
-
-              <div class="mt-1.5 flex flex-wrap items-center gap-2">
-                <input
-                  id="recorte-range"
-                  form="recorte-form"
-                  name="range"
-                  value={@recorte.range}
-                  aria-label="Trecho do recorte (início-fim)"
-                  placeholder="3:59:14-4:00:50"
-                  class="h-10 w-full sm:w-56 rounded-lg border border-white/10 bg-input px-3 font-mono text-body text-ink placeholder:text-ink-faint focus:border-primary"
-                />
-                <span
-                  :if={recorte_range(@recorte)}
-                  class="font-mono text-body-sm tabular-nums text-ink-secondary"
-                >
-                  {recorte_summary(@recorte)}
-                </span>
-              </div>
-
-              <p
-                :if={is_nil(recorte_range(@recorte))}
-                class="mt-1.5 font-mono text-caption text-ink-faint"
+          <header class="mt-3 min-w-0 desk:mt-1">
+            <div class="flex flex-wrap items-baseline gap-2">
+              <h1
+                title={@mix.title || @mix.source_url}
+                class="min-w-0 break-words text-[22px] font-semibold leading-tight desk:line-clamp-2"
               >
-                aceita 3:59:14-4:00:50 · 59:14 - 1:00:50 · 3:59:14 4:00:50
-              </p>
+                {@mix.title || @mix.source_url}
+              </h1>
+              <span class={[
+                "rounded-xs px-2 py-0.5 text-caption font-semibold",
+                mix_status_tone(@mix.status)
+              ]}>
+                {mix_status_label(@mix.status)}
+              </span>
+            </div>
+            <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-secondary">
+              <span class="min-w-0 [overflow-wrap:anywhere]">{@mix.dj || "DJ desconhecido"}</span>
+              <a
+                href={@mix.source_url}
+                target="_blank"
+                rel="noopener"
+                class="text-primary hover:underline"
+              >{source_link_label(@mix.source)}</a>
+            </div>
+          </header>
 
-              <div :if={recorte_range(@recorte)} class="mt-2 flex flex-wrap items-center gap-3">
-                <div
-                  :for={{field, label} <- [{"start", "início"}, {"end", "fim"}]}
-                  class="flex items-center gap-1"
+          <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-white/8 py-3 sm:grid-cols-4 desk:mt-2 desk:py-1.5">
+            <div>
+              <dt class="text-body-sm text-ink-muted">Duração</dt>
+              <dd class="font-mono text-body-lg font-semibold tabular-nums">
+                {format_clock(@mix.duration_ms)}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-body-sm text-ink-muted">Faixas</dt>
+              <dd class="font-mono text-body-lg font-semibold tabular-nums">
+                {length(@mix.segments)}
+              </dd>
+            </div>
+            <div>
+              <dt class="text-body-sm text-ink-muted">Na biblioteca</dt>
+              <dd id="mix-coverage" class="font-mono text-body-lg font-semibold tabular-nums">
+                {library_coverage(@mix.segments)}%
+              </dd>
+            </div>
+            <div>
+              <dt class="text-body-sm text-ink-muted">DJs</dt>
+              <dd class="font-mono text-body-lg font-semibold tabular-nums">
+                {if @mix.dj_parts == [], do: "—", else: length(@mix.dj_parts)}
+              </dd>
+            </div>
+          </dl>
+
+          <div
+            id="mix-study-transport"
+            class={[
+              "contents desk:mt-2 desk:grid desk:items-center desk:gap-3",
+              if(timeline_available?(@mix) && (playable?(@mix) || @mix.audio_deleted_at),
+                do: "desk:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
+                else: "desk:grid-cols-1"
+              )
+            ]}
+          >
+            <div
+              :if={timeline_available?(@mix)}
+              id="mix-timeline"
+              data-duration-ms={@mix.duration_ms}
+              class="mt-3 desk:mt-0 desk:min-w-0"
+            >
+              <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <h2
+                  id="mix-timeline-heading"
+                  tabindex="-1"
+                  class="scroll-mt-20 text-body-sm font-semibold text-ink-secondary"
                 >
-                  <span class="w-11 text-caption text-ink-faint">{label}</span>
+                  Linha do tempo
+                </h2>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted">
+                  <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-green/70"></span>
+                  Na biblioteca</span>
+                  <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-primary/50"></span>
+                  Outras faixas</span>
+                </div>
+              </div>
+              <div class="relative h-4 overflow-hidden rounded-xs bg-deep" aria-hidden="true">
+                <div
+                  :for={seg <- @mix.segments}
+                  :if={
+                    is_integer(seg.start_ms) && is_integer(seg.end_ms) && seg.end_ms > seg.start_ms
+                  }
+                  data-segment-marker
+                  class={[
+                    "absolute inset-y-0 border-r border-base",
+                    if(seg.matched_track_id, do: "bg-green/70", else: "bg-primary/50")
+                  ]}
+                  style={timeline_style(seg, @mix.duration_ms)}
+                  title={"#{format_clock(seg.start_ms)} · #{seg.title || "Sem nome"}"}
+                >
+                </div>
+                <div
+                  :if={playable?(@mix)}
+                  data-timeline-cursor
+                  class="absolute inset-y-0 left-0 w-px bg-white"
+                >
+                </div>
+              </div>
+              <div class="mt-1 flex items-center justify-between gap-2 font-mono text-caption tabular-nums text-ink-muted">
+                <span>00:00</span>
+                <a
+                  id="mix-to-tracks"
+                  href="#mix-tracklist-heading"
+                  class="font-sans text-body-sm text-primary-soft underline"
+                >
+                  Ver faixas
+                </a>
+                <span>{format_clock(@mix.duration_ms)}</span>
+              </div>
+            </div>
+
+            <div :if={@mix.audio_deleted_at} class="mt-3 flex flex-wrap items-center gap-2 desk:mt-0">
+              <p class="text-body-sm text-ink-muted">Áudio apagado (análise preservada).</p>
+              <button
+                :if={@mix.status != :downloading}
+                phx-click="redownload_audio"
+                class="rounded-md border border-primary/30 bg-primary/10 px-3 py-1 text-[12px] font-medium text-primary hover:bg-primary/20"
+              >
+                Baixar áudio de novo
+              </button>
+            </div>
+
+            <div
+              :if={playable?(@mix)}
+              id="mix-player"
+              phx-hook=".MixPlayer"
+              data-segment-starts={segment_starts(@mix.segments)}
+              class="sticky top-0 z-10 mt-3 rounded-lg border border-white/8 bg-surface px-3 py-2 desk:static desk:mt-0 desk:min-w-0"
+            >
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p class="text-body-sm font-semibold text-ink-secondary">Ouvir gravação</p>
+                <div class="flex flex-wrap items-center gap-2">
                   <button
-                    :for={{delta, delta_label} <- [{-5000, "−5s"}, {5000, "+5s"}]}
                     type="button"
-                    phx-click="nudge_recorte"
-                    phx-value-field={field}
-                    phx-value-delta={delta}
-                    aria-label={"#{delta_label} no #{label}"}
-                    class="h-8 w-11 rounded-md border border-white/12 font-mono text-caption text-ink-secondary hover:border-primary/50 hover:text-ink"
+                    data-mix-prev
+                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
                   >
-                    {delta_label}
+                    Faixa anterior
+                  </button>
+                  <button
+                    type="button"
+                    data-mix-next
+                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
+                  >
+                    Próxima faixa
                   </button>
                 </div>
               </div>
+              <audio
+                id="mix-audio"
+                controls
+                preload="metadata"
+                aria-label="Player do set"
+                src={~p"/sets-online/#{@mix.id}/audio"}
+                class="w-full"
+              />
+            </div>
+          </div>
+        </div>
+        <div
+          id="mix-study-workspace"
+          class={[
+            "desk:grid desk:min-h-0 desk:flex-1 desk:grid-rows-[auto_minmax(0,1fr)] desk:gap-x-3 desk:pt-3",
+            if(@recorte,
+              do: "desk:grid-cols-[minmax(0,1.2fr)_minmax(22rem,1fr)]",
+              else: "desk:grid-cols-[minmax(0,1fr)_minmax(15rem,17rem)]"
+            )
+          ]}
+        >
+          <div
+            id="mix-track-toolbar"
+            class="desk:col-start-1 desk:row-start-1 desk:border-b desk:border-white/8 desk:pb-2"
+          >
+            <section
+              class="mt-5 space-y-2 desk:mt-0"
+              aria-labelledby="mix-tracklist-heading"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2
+                  id="mix-tracklist-heading"
+                  tabindex="-1"
+                  class="scroll-mt-20 text-[18px] font-semibold"
+                >
+                  Faixas do set
+                </h2>
+                <button
+                  :if={playable?(@mix)}
+                  id="recorte-open-free"
+                  type="button"
+                  phx-click="open_recorte"
+                  disabled={not is_nil(@recorte)}
+                  aria-controls="recorte-editor"
+                  aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
+                  class="booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                >
+                  <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  :if={playable?(@mix)}
+                  phx-click="recognize_all"
+                  data-confirm="O AudD pode gerar cobrança por faixa consultada. Identificar faixas sem nome?"
+                  disabled={not Beatgrid.Integrations.configured?(:audd)}
+                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Reconhecer faixas com AudD
+                </button>
+                <button
+                  :if={playable?(@mix) and has_unmatched_attempts?(@mix)}
+                  phx-click="recognize_retry_all"
+                  data-confirm="O AudD pode gerar cobrança de novo por faixa consultada. Reconhecer faixas sem nome, inclusive as já consultadas?"
+                  disabled={not Beatgrid.Integrations.configured?(:audd)}
+                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Incluir faixas já consultadas
+                </button>
+                <.integration_gate :if={playable?(@mix)} key={:audd} />
+                <a
+                  :if={timeline_available?(@mix)}
+                  id="mix-to-timeline"
+                  href="#mix-timeline-heading"
+                  class="text-body-sm text-primary-soft underline"
+                >
+                  Linha do tempo
+                </a>
+              </div>
             </section>
 
-            <section
-              :if={recorte_range(@recorte)}
-              id="recorte-preview"
-              tabindex="0"
-              aria-label="Prévia precisa do recorte"
-              phx-hook=".RecortePreview"
-              data-window-start={recorte_window_start(@recorte)}
-              data-range={recorte_canonical(@recorte)}
-              data-src={recorte_preview_src(@mix, @recorte, recorte_pad(@recorte))}
+            <div
+              :if={@latest_cut}
+              role="status"
+              class="mt-3 flex flex-wrap items-center gap-2 text-body-sm desk:mt-1"
             >
-              <div class="flex flex-wrap items-baseline gap-2">
-                <h3 class="text-body-lg font-semibold">Ouça e marque</h3>
-                <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
-                  <button
-                    type="button"
-                    data-recorte-copy
-                    class="rounded-md border border-white/10 px-2.5 py-1 text-body-sm text-ink-secondary hover:text-ink"
-                  >
-                    <.icon name="hero-document-duplicate-mini" class="size-3.5" /> Copiar intervalo
-                  </button>
-                  <div class="flex rounded-md border border-white/10">
-                    <button
-                      :for={
-                        {mode, label} <- [
-                          {"context", "com 15s de contexto"},
-                          {"exact", "só o corte"}
-                        ]
-                      }
-                      type="button"
-                      phx-click="recorte_mode"
-                      phx-value-mode={mode}
-                      aria-pressed={to_string(@recorte.mode == mode)}
-                      class={[
-                        "booth-feedback px-2.5 py-1 text-caption",
-                        (@recorte.mode == mode && "bg-primary/20 text-primary") ||
-                          "text-ink-muted hover:text-ink"
-                      ]}
+              <span class="text-ink-secondary">Recorte salvo na biblioteca: {@latest_cut.title}</span>
+              <.link navigate={~p"/track/#{@latest_cut.id}"} class="text-primary hover:underline">
+                Abrir faixa do recorte
+              </.link>
+            </div>
+          </div>
+          <aside
+            id="mix-study-tools"
+            aria-label="Ferramentas da gravação"
+            tabindex="0"
+            class="@container desk:relative desk:col-start-2 desk:row-span-2 desk:row-start-1 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:border-l desk:border-white/8 desk:pl-3 desk:pb-3"
+          >
+            <h2 class="hidden text-body-lg font-semibold text-ink-secondary desk:block">
+              Ferramentas da gravação
+            </h2>
+            <section
+              :if={@recorte}
+              id="recorte-editor"
+              phx-hook=".RecorteDraft"
+              data-origin-id={recorte_origin(@recorte_initial.segment_id)}
+              data-draft-version={@recorte_version}
+              data-initial-range={@recorte_initial.range}
+              data-initial-artist={@recorte_initial.artist}
+              data-initial-title={@recorte_initial.title}
+              data-initial-folder={@recorte_initial.folder || ""}
+              aria-labelledby="recorte-title"
+              class="mt-4 scroll-mt-36 rounded-xl border border-primary/25 bg-surface p-3 sm:p-4 desk:mt-2 desk:scroll-mt-0 desk:p-3"
+            >
+              <div class="flex items-center justify-between gap-3 desk:sticky desk:top-0 desk:z-10 desk:bg-surface desk:py-1">
+                <h2 id="recorte-title" tabindex="-1" class="text-[18px] font-semibold">
+                  Novo recorte
+                </h2>
+                <button
+                  id="recorte-close"
+                  type="button"
+                  phx-click="close_recorte"
+                  aria-label="Fechar recorte"
+                  data-recorte-confirm="Descartar esta edição de recorte?"
+                  class="shrink-0 rounded-md border border-white/10 px-2 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
+                >
+                  Fechar
+                </button>
+              </div>
+              <p class="mt-1 text-caption text-ink-muted">
+                O recorte gera uma nova faixa MP3 vinculada à gravação original. O arquivo da gravação é preservado.
+              </p>
+
+              <div class="mt-4 space-y-4">
+                <section>
+                  <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <h3 class="text-body-lg font-semibold">
+                      <label for="recorte-range">Intervalo do recorte</label>
+                    </h3>
+                    <span class="text-caption text-ink-muted">5 segundos a 15 minutos</span>
+                  </div>
+
+                  <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                    <input
+                      id="recorte-range"
+                      form="recorte-form"
+                      name="range"
+                      value={@recorte.range}
+                      aria-label="Trecho do recorte (início-fim)"
+                      placeholder="3:59:14-4:00:50"
+                      class="h-10 w-full @min-[30rem]:w-56 rounded-lg border border-white/10 bg-input px-3 font-mono text-body text-ink placeholder:text-ink-faint focus:border-primary"
+                    />
+                    <span
+                      :if={recorte_range(@recorte)}
+                      class="font-mono text-body-sm tabular-nums text-ink-secondary"
                     >
-                      {label}
+                      {recorte_summary(@recorte)}
+                    </span>
+                  </div>
+
+                  <p
+                    :if={is_nil(recorte_range(@recorte))}
+                    class="mt-1.5 font-mono text-caption text-ink-faint"
+                  >
+                    aceita 3:59:14-4:00:50 · 59:14 - 1:00:50 · 3:59:14 4:00:50
+                  </p>
+
+                  <div :if={recorte_range(@recorte)} class="mt-2 flex flex-wrap items-center gap-3">
+                    <div
+                      :for={{field, label} <- [{"start", "início"}, {"end", "fim"}]}
+                      class="flex items-center gap-1"
+                    >
+                      <span class="w-11 text-caption text-ink-faint">{label}</span>
+                      <button
+                        :for={{delta, delta_label} <- [{-5000, "−5s"}, {5000, "+5s"}]}
+                        type="button"
+                        phx-click="nudge_recorte"
+                        phx-value-field={field}
+                        phx-value-delta={delta}
+                        aria-label={"#{delta_label} no #{label}"}
+                        class="h-8 w-11 rounded-md border border-white/12 font-mono text-caption text-ink-secondary hover:border-primary/50 hover:text-ink"
+                      >
+                        {delta_label}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                <section
+                  :if={recorte_range(@recorte)}
+                  id="recorte-preview"
+                  tabindex="0"
+                  aria-label="Prévia precisa do recorte"
+                  phx-hook=".RecortePreview"
+                  data-window-start={recorte_window_start(@recorte)}
+                  data-range={recorte_canonical(@recorte)}
+                  data-src={recorte_preview_src(@mix, @recorte, recorte_pad(@recorte))}
+                >
+                  <div class="flex flex-wrap items-baseline gap-2">
+                    <h3 class="text-body-lg font-semibold">Ouça e marque</h3>
+                    <div class="flex flex-wrap items-center gap-2 sm:ml-auto">
+                      <button
+                        type="button"
+                        data-recorte-copy
+                        class="rounded-md border border-white/10 px-2.5 py-1 text-body-sm text-ink-secondary hover:text-ink"
+                      >
+                        <.icon name="hero-document-duplicate-mini" class="size-3.5" />
+                        Copiar intervalo
+                      </button>
+                      <div class="flex rounded-md border border-white/10">
+                        <button
+                          :for={
+                            {mode, label} <- [
+                              {"context", "com 15s de contexto"},
+                              {"exact", "só o corte"}
+                            ]
+                          }
+                          type="button"
+                          phx-click="recorte_mode"
+                          phx-value-mode={mode}
+                          aria-pressed={to_string(@recorte.mode == mode)}
+                          class={[
+                            "booth-feedback px-2.5 py-1 text-caption",
+                            (@recorte.mode == mode && "bg-primary/20 text-primary") ||
+                              "text-ink-muted hover:text-ink"
+                          ]}
+                        >
+                          {label}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <span role="status" data-copy-status class="text-caption text-ink-muted"></span>
+
+                  <audio
+                    id="recorte-player"
+                    controls
+                    preload="metadata"
+                    aria-label="Prévia do recorte"
+                    class="mt-1.5 w-full"
+                  />
+
+                  <div class="mt-2 flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      data-mark="start"
+                      title="Onde a prévia está agora vira o início do recorte (tecla I)"
+                      class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
+                    >
+                      ⟵ marcar início
+                      <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">I</kbd>
+                    </button>
+                    <button
+                      type="button"
+                      data-mark="end"
+                      title="Onde a prévia está agora vira o fim do recorte (tecla O)"
+                      class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
+                    >
+                      marcar fim <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">O</kbd> ⟶
+                    </button>
+                  </div>
+
+                  <p class="mt-1.5 text-caption text-ink-faint">
+                    Use a prévia para acertar os limites. O relógio da gravação inteira pode se deslocar em MP3 longos.
+                    Com foco na prévia: <b>I</b>
+                    marca início, <b>O</b>
+                    marca fim e <b>espaço</b>
+                    toca/pausa quando a região está focada.
+                  </p>
+                </section>
+
+                <section>
+                  <div class="flex items-baseline gap-2">
+                    <h3 class="text-body-lg font-semibold">Nome e destino</h3>
+                  </div>
+
+                  <form
+                    id="recorte-form"
+                    phx-change="recorte_change"
+                    phx-submit="create_recorte"
+                    class="mt-1.5 grid items-end gap-2 @min-[24rem]:grid-cols-2 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,0.7fr)_auto]"
+                  >
+                    <label class="min-w-0 text-caption text-ink-muted">
+                      Título da música
+                      <input
+                        name="title"
+                        value={@recorte.title}
+                        required
+                        placeholder="Osso duro de roer"
+                        class="mt-0.5 h-10 w-full rounded-lg border border-white/12 bg-input px-3 text-body-sm text-ink placeholder:text-ink-faint focus:border-primary"
+                      />
+                    </label>
+                    <label class="min-w-0 text-caption text-ink-muted">
+                      Artista <span class="text-ink-faint">(opcional)</span>
+                      <input
+                        name="artist"
+                        value={@recorte.artist}
+                        placeholder="Os 3 do Nordeste"
+                        class="mt-0.5 h-10 w-full rounded-lg border border-white/12 bg-input px-3 text-body-sm text-ink placeholder:text-ink-faint focus:border-primary"
+                      />
+                    </label>
+                    <label class="min-w-0 text-caption text-ink-muted">
+                      Pasta
+                      <select
+                        name="folder"
+                        class="mt-0.5 h-10 w-full min-w-0 rounded-lg border border-white/12 bg-input px-2 text-body-sm text-ink focus:border-primary"
+                      >
+                        <option value="">_Inbox</option>
+                        <option :for={f <- @folders} value={f.key} selected={@recorte.folder == f.key}>
+                          {f.display_name}
+                        </option>
+                      </select>
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={is_nil(recorte_range(@recorte))}
+                      phx-disable-with="Enfileirando…"
+                      class="h-10 rounded-lg bg-primary-deep px-4 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                    >
+                      Salvar MP3
+                    </button>
+                  </form>
+                </section>
+              </div>
+            </section>
+
+            <details :if={@mix.description not in [nil, ""]} class="mt-3 text-body-sm text-ink-muted">
+              <summary class="cursor-pointer text-ink-secondary hover:text-ink">
+                Sobre a gravação
+              </summary>
+              <p class="mt-2 max-w-prose whitespace-pre-wrap break-words">{@mix.description}</p>
+            </details>
+
+            <p :if={@mix.status == :analyzing} class="mt-4 text-body-sm text-ink-muted">
+              Analisando o set… as faixas aparecem quando terminar.
+            </p>
+            <p :if={@progress} role="status" class="mt-1 text-body-sm text-ink-muted font-mono">
+              {@progress}
+            </p>
+            <p :if={@mix.status == :failed} role="alert" class="mt-4 text-body-sm text-coral">
+              {if playable?(@mix),
+                do: "A análise falhou. Tente analisar as faixas novamente.",
+                else: "Não foi possível baixar o áudio da gravação."}
+            </p>
+
+            <div class="mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2 desk:grid-cols-1">
+              <details class="rounded-lg border border-white/8 bg-surface">
+                <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
+                  Análise e arquivo de áudio
+                </summary>
+                <div class="space-y-3 border-t border-white/8 px-4 py-3">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      phx-click="reanalyze"
+                      data-confirm={
+                        if @mix.segments != [],
+                          do:
+                            "A análise irá substituir as faixas e seus vínculos com a biblioteca, inclusive nomes já editados. Recortes salvos serão preservados. Continuar?"
+                      }
+                      disabled={not playable?(@mix)}
+                      title={
+                        unless playable?(@mix), do: "Áudio apagado — baixe de novo pra reprocessar"
+                      }
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Reanalisar faixas
+                    </button>
+                    <button
+                      phx-click="analyze_all"
+                      data-confirm={
+                        if @mix.segments != [] || @mix.dj_parts != [],
+                          do:
+                            "A análise irá substituir as faixas e seus vínculos e poderá recalcular a divisão por DJ. Recortes salvos serão preservados. Continuar?"
+                      }
+                      disabled={not playable?(@mix)}
+                      title={
+                        unless playable?(@mix), do: "Áudio apagado — baixe de novo pra reprocessar"
+                      }
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Reanalisar faixas e DJs
+                    </button>
+                  </div>
+                  <div :if={playable?(@mix)} class="border-t border-white/8 pt-3">
+                    <button
+                      phx-click="delete_audio"
+                      data-confirm="Apagar o áudio deste set? (a análise é preservada)"
+                      title="Apagar o arquivo de áudio (mantém a análise)"
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-faint hover:bg-coral/10 hover:text-coral"
+                    >
+                      Apagar áudio baixado
                     </button>
                   </div>
                 </div>
-              </div>
-              <span role="status" data-copy-status class="text-caption text-ink-muted"></span>
+              </details>
 
-              <audio
-                id="recorte-player"
-                controls
-                preload="metadata"
-                aria-label="Prévia do recorte"
-                class="mt-1.5 w-full"
-              />
+              <%!-- DJ panel --%>
+              <details class="rounded-lg border border-white/8 bg-surface">
+                <summary class="cursor-pointer select-none px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
+                  Divisão por DJ
+                </summary>
+                <div class="border-t border-white/8 px-4 py-3 space-y-3">
+                  <form id="dj-manual-form" phx-submit="dj_manual" class="space-y-2">
+                    <label
+                      for="dj-start-times"
+                      class="block text-[11px] uppercase tracking-wider text-ink-faint"
+                    >
+                      Horários de entrada dos DJs
+                    </label>
+                    <textarea
+                      id="dj-start-times"
+                      name="timestamps"
+                      rows="4"
+                      aria-label="Horários de entrada dos DJs"
+                      class="w-full rounded border border-white/10 bg-transparent px-2 py-1.5 text-body-sm text-ink placeholder:text-ink-faint focus:border-primary/50 font-mono"
+                      placeholder="0:00 DJ A\n30:00 DJ B"
+                    ></textarea>
+                    <button
+                      type="submit"
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
+                    >
+                      Salvar divisão
+                    </button>
+                  </form>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      phx-click="dj_chapters"
+                      data-confirm={
+                        if @mix.segments != [] || @mix.dj_parts != [],
+                          do:
+                            "Usar capítulos substitui a divisão por DJ e recalcula a lista de faixas existente. Continuar?"
+                      }
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
+                    >
+                      Usar capítulos como DJs
+                    </button>
+                    <button
+                      phx-click="dj_image"
+                      data-confirm={
+                        if @mix.dj_parts != [],
+                          do:
+                            "Detectar novamente poderá substituir a divisão atual por DJs. Continuar?"
+                      }
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
+                    >
+                      Detectar por imagem
+                    </button>
+                    <button
+                      phx-click="dj_audio"
+                      data-confirm={
+                        if @mix.dj_parts != [],
+                          do:
+                            "Detectar novamente poderá substituir a divisão atual por DJs. Continuar?"
+                      }
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
+                    >
+                      Detectar por áudio
+                    </button>
+                    <button
+                      phx-click="dj_clear"
+                      data-confirm="Remover toda a divisão por DJs desta gravação?"
+                      class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink"
+                    >
+                      Limpar divisão por DJ
+                    </button>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </aside>
+          <div
+            id="mix-track-scroll"
+            role="region"
+            aria-labelledby="mix-tracklist-heading"
+            tabindex="0"
+            class="@container desk:relative desk:col-start-1 desk:row-start-2 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:pb-3"
+          >
+            <ol :if={@mix.segments != []} id="mix-segments" class="mt-5 space-y-1 desk:mt-2">
+              <%= for {part, segs} <- Mixes.group_by_dj(@mix.segments, @mix.dj_parts) do %>
+                <li :if={@mix.dj_parts != []} class="list-none">
+                  <.dj_divider part={part} count={length(segs)} />
+                </li>
+                <li :for={{seg, i} <- Enum.with_index(segs)}>
+                  <.transition_row :if={i > 0} t={Transition.between(Enum.at(segs, i - 1), seg)} />
+                  <.segment_row seg={seg} playable={playable?(@mix)} recorte={@recorte} />
+                </li>
+              <% end %>
+            </ol>
 
-              <div class="mt-2 flex flex-col gap-2 sm:flex-row">
-                <button
-                  type="button"
-                  data-mark="start"
-                  title="Onde a prévia está agora vira o início do recorte (tecla I)"
-                  class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
-                >
-                  ⟵ marcar início <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">I</kbd>
-                </button>
-                <button
-                  type="button"
-                  data-mark="end"
-                  title="Onde a prévia está agora vira o fim do recorte (tecla O)"
-                  class="flex h-11 flex-none items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 text-body-sm font-semibold text-primary hover:bg-primary/20 sm:flex-1"
-                >
-                  marcar fim <kbd class="rounded bg-black/30 px-1 font-mono text-[10px]">O</kbd> ⟶
-                </button>
-              </div>
-
-              <p class="mt-1.5 text-caption text-ink-faint">
-                Use a prévia para acertar os limites. O relógio da gravação inteira pode se deslocar em MP3 longos.
-                Com foco na prévia: <b>I</b>
-                marca início, <b>O</b>
-                marca fim e <b>espaço</b>
-                toca/pausa quando a região está focada.
-              </p>
-            </section>
-
-            <section>
-              <div class="flex items-baseline gap-2">
-                <h3 class="text-body-lg font-semibold">Nome e destino</h3>
-              </div>
-
-              <form
-                id="recorte-form"
-                phx-change="recorte_change"
-                phx-submit="create_recorte"
-                class="mt-1.5 grid items-end gap-2 @min-[30rem]:grid-cols-2 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,0.7fr)_auto]"
+            <nav
+              :if={@mix.segments != []}
+              aria-label="Navegação da lista de faixas"
+              class="mt-3 flex flex-wrap items-center justify-between gap-2"
+            >
+              <a
+                id="mix-back-to-tracks"
+                href="#mix-tracklist-heading"
+                class="inline-flex min-h-9 items-center gap-1 text-body text-primary-soft underline"
               >
-                <label class="min-w-0 text-caption text-ink-muted">
-                  Título da música
-                  <input
-                    name="title"
-                    value={@recorte.title}
-                    required
-                    placeholder="Osso duro de roer"
-                    class="mt-0.5 h-10 w-full rounded-lg border border-white/12 bg-input px-3 text-body-sm text-ink placeholder:text-ink-faint focus:border-primary"
-                  />
-                </label>
-                <label class="min-w-0 text-caption text-ink-muted">
-                  Artista <span class="text-ink-faint">(opcional)</span>
-                  <input
-                    name="artist"
-                    value={@recorte.artist}
-                    placeholder="Os 3 do Nordeste"
-                    class="mt-0.5 h-10 w-full rounded-lg border border-white/12 bg-input px-3 text-body-sm text-ink placeholder:text-ink-faint focus:border-primary"
-                  />
-                </label>
-                <label class="min-w-0 text-caption text-ink-muted">
-                  Pasta
-                  <select
-                    name="folder"
-                    class="mt-0.5 h-10 w-full min-w-0 rounded-lg border border-white/12 bg-input px-2 text-body-sm text-ink focus:border-primary"
-                  >
-                    <option value="">_Inbox</option>
-                    <option :for={f <- @folders} value={f.key} selected={@recorte.folder == f.key}>
-                      {f.display_name}
-                    </option>
-                  </select>
-                </label>
-                <button
-                  type="submit"
-                  disabled={is_nil(recorte_range(@recorte))}
-                  phx-disable-with="Enfileirando…"
-                  class="h-10 rounded-lg bg-primary-deep px-4 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
-                >
-                  Salvar MP3
-                </button>
-              </form>
-            </section>
+                <span class="hero-arrow-up size-3.5" aria-hidden="true" /> Início da lista
+              </a>
+              <a
+                :if={timeline_available?(@mix)}
+                id="mix-back-to-timeline"
+                href="#mix-timeline-heading"
+                class="inline-flex min-h-9 items-center gap-1 text-body text-primary-soft underline"
+              >
+                Linha do tempo
+              </a>
+            </nav>
+
+            <p
+              :if={@mix.status == :ready and @mix.segments == []}
+              class="mt-5 text-body-sm text-ink-muted"
+            >
+              Nenhuma faixa detectada na gravação.
+            </p>
           </div>
-        </section>
-
-        <ol :if={@mix.segments != []} id="mix-segments" class="mt-5 space-y-1">
-          <%= for {part, segs} <- Mixes.group_by_dj(@mix.segments, @mix.dj_parts) do %>
-            <li :if={@mix.dj_parts != []} class="list-none">
-              <.dj_divider part={part} count={length(segs)} />
-            </li>
-            <li :for={{seg, i} <- Enum.with_index(segs)}>
-              <.transition_row :if={i > 0} t={Transition.between(Enum.at(segs, i - 1), seg)} />
-              <.segment_row seg={seg} playable={playable?(@mix)} recorte={@recorte} />
-            </li>
-          <% end %>
-        </ol>
-
-        <nav
-          :if={@mix.segments != []}
-          aria-label="Navegação da lista de faixas"
-          class="mt-3 flex flex-wrap items-center justify-between gap-2"
-        >
-          <a
-            id="mix-back-to-tracks"
-            href="#mix-tracklist-heading"
-            class="inline-flex min-h-9 items-center gap-1 text-body text-primary-soft underline"
-          >
-            <span class="hero-arrow-up size-3.5" aria-hidden="true" /> Início da lista
-          </a>
-          <a
-            :if={timeline_available?(@mix)}
-            id="mix-back-to-timeline"
-            href="#mix-timeline-heading"
-            class="inline-flex min-h-9 items-center gap-1 text-body text-primary-soft underline"
-          >
-            Linha do tempo
-          </a>
-        </nav>
-
-        <p
-          :if={@mix.status == :ready and @mix.segments == []}
-          class="mt-5 text-body-sm text-ink-muted"
-        >
-          Nenhuma faixa detectada na gravação.
-        </p>
+        </div>
       </div>
     </.app_shell>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".MixWorkspace">
+      export default {
+        mounted() {
+          this.onTrackAnchor = (event) => {
+            if (!event.target.closest('a[href="#mix-tracklist-heading"]')) return
+            const list = this.el.querySelector("#mix-track-scroll")
+            // The heading lives outside the desktop scroll pane. On phones the
+            // native fragment link still scrolls the document, as before.
+            if (list && getComputedStyle(list).overflowY === "auto") list.scrollTop = 0
+          }
+          this.el.addEventListener("click", this.onTrackAnchor)
+        },
+        destroyed() {
+          this.el.removeEventListener("click", this.onTrackAnchor)
+        },
+      }
+    </script>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".RecorteDraft">
       export default {
         mounted() {
@@ -1378,7 +1459,7 @@ defmodule BeatgridWeb.MixLive do
       data-seg
       data-start-ms={@seg.start_ms}
       data-end-ms={@seg.end_ms}
-      class="grid min-w-0 gap-2 rounded-lg border border-white/6 bg-surface px-3 py-2.5 @min-[50rem]:grid-cols-[10rem_minmax(0,1fr)_14rem] @min-[50rem]:items-center"
+      class="grid min-w-0 gap-2 rounded-lg border border-white/6 bg-surface px-3 py-2.5 @min-[42rem]:grid-cols-[9rem_minmax(0,1fr)_13rem] @min-[42rem]:items-center"
     >
       <div class="flex flex-wrap items-center gap-2">
         <button
@@ -1442,7 +1523,7 @@ defmodule BeatgridWeb.MixLive do
           class="shrink-0 rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
         >Salvar</button>
       </form>
-      <div class="flex flex-wrap items-center gap-2 @min-[50rem]:justify-end">
+      <div class="flex flex-wrap items-center gap-2 @min-[42rem]:justify-end">
         <button
           :if={@playable}
           type="button"
