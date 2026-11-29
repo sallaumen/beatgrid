@@ -33,7 +33,7 @@ test("decoded headphone auditions survive a media error while arming still requi
   const deck = playing => ({el: {}, bpm: 120, loadToken: 1, audible: () => playing, ready: () => true, platterTime: () => 0, positionMs: () => 0})
   const decks = {a: deck(true), b: deck(false)}
   let elapsed = null
-  const engine = {ctx: {}, decks, passage: () => null, audibleDeck: () => "a", deckMix: () => neutralMix,
+  const engine = {ctx: {}, decks, passage: () => null, audibleDeck: () => "a", punchLevel: () => 0, deckMix: () => neutralMix,
     canMeasureBlend: () => false, rehearsal: {elapsed: () => elapsed, stopListening() { elapsed = null }, stop() { elapsed = null }}}
   const el = panelElements()
   const panel = mountRehearsal({root: el("root"), tracks, waves, engine, hasPhones: () => true, hint: () => null})
@@ -89,7 +89,7 @@ test("the blend label counts measured beats and gives seconds for an unknown tem
   let entry = 0
   const deck = live => ({bpm: null, el: {}, loadToken: 1, audible: () => live, ready: () => true, platterTime: () => live ? 0 : entry, positionMs: () => 0})
   const decks = {a: deck(true), b: deck(false)}, el = panelElements()
-  const engine = {decks, ctx: {}, passage: () => null, deckMix: () => neutralMix, audibleDeck: () => "a", canMeasureBlend: () => false,
+  const engine = {decks, ctx: {}, passage: () => null, punchLevel: () => 0, deckMix: () => neutralMix, audibleDeck: () => "a", canMeasureBlend: () => false,
     rehearsal: {elapsed: () => null, stopListening() {}, stop() {}}}
   const panel = mountRehearsal({root: el("root"), engine, tracks, waves, hasPhones: () => true, hint: () => null})
   t.after(() => panel.destroy())

@@ -2157,6 +2157,25 @@ function preparePassage(rig, kind = "blend") {
   return engine.armPassage(pair, {outgoing: audio, incoming: audio, outStart: 45, lead: 3, inStart: 2.5, blend: 2, fullBlend: true}, kind)
 }
 
+test("the saved Punch waits for the confirmed cue and survives a later knob adjustment", async t => {
+  const restored = []
+  const rig = booth(t, {punchApplied: ({level}) => restored.push(level)})
+  const {engine, a} = rig
+  preparePassage(rig)
+  const {plan, pair} = engine.passage()
+  engine.setPunch(.7)
+  const mix = {out: engine.deckMix("a"), into: engine.deckMix("b"), punch: engine.punchLevel()}
+  assert.ok(engine.armPassage(pair, {...plan, mix}, "cut").ok)
+  engine.setPunch(.15)
+  assert.equal(engine.passage().plan.mix.punch, .7)
+  assert.ok(engine.confirmPassage().ok)
+  assert.equal(engine.punchLevel(), .15)
+  a.at(48)
+  await Promise.resolve()
+  assert.deepEqual(restored, [.7])
+  assert.equal(engine.punchLevel(), .7)
+})
+
 test("arming reserves the pair without touching either transport, even at the AUTO boundary", t => {
   const rig = booth(t)
   const {a, b, engine, advances} = rig

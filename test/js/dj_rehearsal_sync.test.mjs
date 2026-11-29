@@ -42,7 +42,7 @@ async function privateTake(t, outBpm = 133.01, intoBpm = 133.01, analysisAudio =
   const heard = [], auditions = []
   let phones = true, waiting = false
   const engine = {ctx: {resume: async () => {}}, decks: {a: deck(true, outBpm), b: deck(false, intoBpm)}, audibleDeck: () => "a",
-    sessionDeck: () => "a", deckMix: () => neutralMix,
+    sessionDeck: () => "a", punchLevel: () => 0, deckMix: () => neutralMix,
     passage: () => saved, canMeasureBlend: () => false,
     editPassageMix() { saved.phase = "armed" },
     armPassage(_pair, plan) { saved.plan = plan; return {ok: true} },
