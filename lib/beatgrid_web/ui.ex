@@ -424,31 +424,62 @@ defmodule BeatgridWeb.UI do
     """
   end
 
-  @doc "Interactive 0–10 rating control (emits `set_rating` with `n`)."
+  @doc "Decodes a rating control value, keeping an unrated track distinct from zero."
+  @spec parse_rating(term()) :: {:ok, 0..10 | nil} | :error
+  def parse_rating("clear"), do: {:ok, nil}
+
+  def parse_rating(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {n, ""} when n in 0..10 -> {:ok, n}
+      _ -> :error
+    end
+  end
+
+  def parse_rating(_value), do: :error
+
+  @doc "A single-track score. The compact arrangement fits a library row's action menu."
   attr :value, :integer, default: nil
+  attr :compact, :boolean, default: false
+  attr :event, :string, default: "set_rating"
+  attr :track_id, :string, default: nil
 
   def rating_control(assigns) do
     ~H"""
-    <div class="flex gap-1">
+    <div
+      role="group"
+      aria-label="Nota da faixa"
+      class={["grid grid-cols-6 gap-1", !@compact && "sm:flex"]}
+      style={"--rating-color:#{rating_color(@value)}"}
+    >
       <button
         :for={n <- 0..10}
         type="button"
-        phx-click="set_rating"
+        phx-click={@event}
         phx-value-n={n}
-        class="flex-1 rounded-md py-[7px] font-mono text-[12px] font-semibold transition-colors"
-        style={rating_cell_style(n, @value)}
+        phx-value-track_id={@track_id}
+        aria-label={"Nota #{n}"}
+        aria-pressed={to_string(n == @value)}
+        class="booth-feedback booth-press min-h-8 min-w-0 flex-1 rounded-md border border-white/8 bg-input font-mono text-body font-semibold text-ink-muted hover:border-white/20"
+        style={
+          is_integer(@value) && n <= @value &&
+            "background:var(--rating-color);color:var(--color-base)"
+        }
       >
         {n}
+      </button>
+      <button
+        type="button"
+        phx-click={@event}
+        phx-value-n="clear"
+        phx-value-track_id={@track_id}
+        aria-pressed={to_string(is_nil(@value))}
+        class="booth-feedback booth-press min-h-8 rounded-md border border-white/8 bg-input px-1 text-caption font-semibold leading-tight text-ink-muted hover:text-ink aria-pressed:text-ink"
+      >
+        Sem nota
       </button>
     </div>
     """
   end
-
-  defp rating_cell_style(n, value) when is_integer(value) and n <= value,
-    do: "background:#{rating_color(value)};color:#0b0c10"
-
-  defp rating_cell_style(_n, _value),
-    do: "background:#15171f;color:#9498a6;border:1px solid rgba(255,255,255,.07)"
 
   # ── Mixing console (REC SET) ───────────────────────────────────────────────
 

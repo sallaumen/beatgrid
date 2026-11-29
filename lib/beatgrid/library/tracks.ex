@@ -7,6 +7,7 @@ defmodule Beatgrid.Library.Tracks do
   # `mark_missing_except/1` bulk mutation below.
   import Ecto.Query, only: [where: 3]
 
+  alias Beatgrid.Error
   alias Beatgrid.Gold
   alias Beatgrid.Library.{Marker, Normalize, Track, TrackQuery, Version}
   alias Beatgrid.Repo
@@ -176,18 +177,39 @@ defmodule Beatgrid.Library.Tracks do
     {:ok, _} = update(track, %{gold_status: status})
   end
 
-  @doc "Rates a whole selection in ONE write (update_all bypasses timestamps — set it)."
+  @doc """
+  Changes one track's rating. Library rows must still be present when the write
+  occurs. A detail can also curate a missing or quarantined track.
+  """
+  @spec set_rating(Ecto.UUID.t(), 0..10 | nil, origin: :library | :track_detail) ::
+          {:ok, 0..10 | nil} | {:error, Error.t()}
+  def set_rating(id, rating, origin: origin)
+      when origin in [:library, :track_detail] and (rating in 0..10 or is_nil(rating)) do
+    with {:ok, uuid} <- Ecto.UUID.cast(id),
+         {1, _} <- write_rating(rating_scope(uuid, origin), rating) do
+      {:ok, rating}
+    else
+      _unavailable -> {:error, Error.new(:track_unavailable, "Track is no longer available")}
+    end
+  end
+
+  def set_rating(_id, _rating, origin: origin) when origin in [:library, :track_detail],
+    do: {:error, Error.new(:invalid_rating, "Rating must be an integer from 0 to 10 or nil")}
+
+  @doc "Rates a whole selection in one write."
   @spec rate_many([Ecto.UUID.t()], 0..10) :: {:ok, non_neg_integer()}
   def rate_many(ids, rating) when is_list(ids) and is_integer(rating) and rating in 0..10 do
-    now = DateTime.utc_now(:second)
-
-    {count, _} =
-      Track
-      |> where([t], t.id in ^ids)
-      |> Repo.update_all(set: [rating: rating, updated_at: now])
-
+    {count, _} = Track |> where([t], t.id in ^ids) |> write_rating(rating)
     {:ok, count}
   end
+
+  defp rating_scope(id, origin) do
+    query = where(Track, [t], t.id == ^id)
+    if origin == :library, do: where(query, [t], t.status == :present), else: query
+  end
+
+  defp write_rating(query, value),
+    do: Repo.update_all(query, set: [rating: value, updated_at: DateTime.utc_now(:second)])
 
   @doc "Remove permanentemente o REGISTRO da faixa (o arquivo é tratado por Library.hard_delete/1)."
   @spec delete(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}

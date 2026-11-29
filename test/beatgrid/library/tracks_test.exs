@@ -3,6 +3,31 @@ defmodule Beatgrid.Library.TracksTest do
 
   alias Beatgrid.Library.Tracks
 
+  test "single ratings apply to the chosen record and reject stale Library rows" do
+    track = insert(:track, rating: 3)
+    other = insert(:track, rating: 9)
+    assert {:ok, 0} = Tracks.set_rating(track.id, 0, origin: :library)
+    assert {:ok, nil} = Tracks.set_rating(track.id, nil, origin: :library)
+    assert is_nil(Tracks.get(track.id).rating)
+    assert Tracks.get(other.id).rating == 9
+
+    assert {:ok, _} = Tracks.update(track, %{status: :quarantined})
+
+    assert {:error, %{code: :track_unavailable}} =
+             Tracks.set_rating(track.id, 8, origin: :library)
+
+    assert {:ok, 8} = Tracks.set_rating(track.id, 8, origin: :track_detail)
+
+    assert {:error, %{code: :invalid_rating}} =
+             Tracks.set_rating(track.id, 11, origin: :track_detail)
+
+    assert Tracks.get(track.id).rating == 8
+
+    for id <- ["invalid", Ecto.UUID.generate()] do
+      assert {:error, %{code: :track_unavailable}} = Tracks.set_rating(id, 6, origin: :library)
+    end
+  end
+
   defp attrs(overrides \\ %{}) do
     Map.merge(
       %{rel_path: "MPB/song.mp3", filename: "song.mp3", format: :mp3},
