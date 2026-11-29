@@ -5,6 +5,7 @@ defmodule BeatgridWeb.MixesLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Mixes
+  alias BeatgridWeb.MixPresentation
 
   @impl true
   def mount(_params, _session, socket) do
@@ -228,9 +229,9 @@ defmodule BeatgridWeb.MixesLive do
                   <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-muted">
                     <span class={[
                       "shrink-0 rounded-xs px-2 py-0.5 text-caption font-semibold",
-                      mix_status_tone(mix.status)
+                      MixPresentation.status_tone(mix.status)
                     ]}>
-                      {mix_status_label(mix.status)}
+                      {MixPresentation.status_label(mix.status)}
                     </span>
                     <span :if={mix.audio_deleted_at} class="text-caption text-ink-muted">Áudio apagado</span>
                     <span class="min-w-0 [overflow-wrap:anywhere]">{mix.dj || "DJ desconhecido"}</span>
@@ -239,9 +240,9 @@ defmodule BeatgridWeb.MixesLive do
                       target="_blank"
                       rel="noopener"
                       class="inline-flex min-h-7 items-center gap-1 text-ink-muted underline decoration-white/20 hover:text-ink hover:decoration-current"
-                      aria-label={"#{source_label(mix.source)}: #{mix.title || mix.source_url} (nova aba)"}
+                      aria-label={"#{MixPresentation.source_link_label(mix.source)}: #{mix.title || mix.source_url} (nova aba)"}
                     >
-                      {source_label(mix.source)}
+                      {MixPresentation.source_link_label(mix.source)}
                       <span class="hero-arrow-up-right size-3" aria-hidden="true" />
                     </a>
                   </div>
@@ -253,22 +254,23 @@ defmodule BeatgridWeb.MixesLive do
                   </p>
                 </div>
 
+                <% coverage = MixPresentation.coverage_percent(mix.segments) %>
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 @min-[25rem]:grid-cols-4">
-                  <.mix_fact label="Duração" value={format_clock(mix.duration_ms)} />
+                  <.mix_fact label="Duração" value={MixPresentation.format_clock(mix.duration_ms)} />
                   <.mix_fact label="Faixas" value={length(mix.segments)} />
                   <div>
                     <dt class="text-caption text-ink-muted">Na biblioteca</dt>
                     <dd class="mt-0.5 font-mono text-body tabular-nums text-ink-secondary">
-                      {library_coverage(mix.segments)}
+                      {if is_nil(coverage), do: "—", else: "#{coverage}%"}
                     </dd>
                     <div
-                      :if={mix.segments != []}
+                      :if={not is_nil(coverage)}
                       aria-hidden="true"
                       class="mt-1 h-1 rounded-full bg-white/8"
                     >
                       <div
                         class="h-full rounded-full bg-primary"
-                        style={"width:#{library_coverage(mix.segments)}"}
+                        style={"width:#{coverage}%"}
                       >
                       </div>
                     </div>
@@ -294,15 +296,6 @@ defmodule BeatgridWeb.MixesLive do
     end)
   end
 
-  defp mix_status_tone(:ready), do: "bg-green/10 text-green"
-  defp mix_status_tone(:failed), do: "bg-coral/10 text-coral"
-  defp mix_status_tone(_), do: "bg-primary/10 text-primary"
-
-  defp mix_status_label(:downloading), do: "Baixando…"
-  defp mix_status_label(:analyzing), do: "Analisando…"
-  defp mix_status_label(:ready), do: "Pronto"
-  defp mix_status_label(:failed), do: "Falhou"
-
   attr :label, :string, required: true
   attr :value, :any, required: true
 
@@ -315,30 +308,7 @@ defmodule BeatgridWeb.MixesLive do
     """
   end
 
-  defp source_label("youtube"), do: "Abrir no YouTube"
-  defp source_label("soundcloud"), do: "Abrir no SoundCloud"
-  defp source_label(_), do: "Abrir gravação original"
-
-  defp library_coverage([]), do: "—"
-
-  defp library_coverage(segments) do
-    matched = Enum.count(segments, & &1.matched_track_id)
-    "#{round(matched / length(segments) * 100)}%"
-  end
-
   defp format_date(nil), do: "—"
   defp format_date(%DateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y")
   defp format_date(%NaiveDateTime{} = dt), do: Calendar.strftime(dt, "%d/%m/%Y")
-
-  defp format_clock(nil), do: "—"
-
-  defp format_clock(ms) do
-    total = div(ms, 1000)
-    h = div(total, 3600)
-    m = total |> div(60) |> rem(60)
-    s = rem(total, 60)
-    if h > 0, do: "#{h}:#{pad(m)}:#{pad(s)}", else: "#{pad(m)}:#{pad(s)}"
-  end
-
-  defp pad(n), do: n |> Integer.to_string() |> String.pad_leading(2, "0")
 end
