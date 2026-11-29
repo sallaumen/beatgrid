@@ -3817,8 +3817,8 @@ function reserveDecoded(rig, exit = 48, outgoing) {
   return plan
 }
 
-test("a pitch change in the render queue schedules the rehearsed cue at its record position", async t => {
-  const rig = booth(t), {engine, tick} = rig
+function reservePitchLockedRecord(rig, head) {
+  const {engine} = rig
   reserveDecoded(rig)
   const {pair, plan} = engine.passage(), sr = engine.ctx.sampleRate
   engine.ctx.createBuffer = (channels, length) => {
@@ -3827,9 +3827,31 @@ test("a pitch change in the render queue schedules the rehearsed cue at its reco
   }
   const audio = engine.ctx.createBuffer(1, 60 * sr)
   const from = engine.decks.a
-  from.playDecoded(audio, 47.8, engine.deckMix("a"))
+  from.playDecoded(audio, head, engine.deckMix("a"))
   const mix = {out: engine.deckMix("a"), into: engine.deckMix("b")}
   assert.ok(engine.armPassage(pair, {...plan, outgoing: audio, mix}, "blend").ok)
+  return plan
+}
+
+test("an immediate confirmation at neutral pitch recalls the straight record before a pending nudge grain", async t => {
+  const rig = booth(t), {engine, tick} = rig
+  reservePitchLockedRecord(rig, 47.95)
+  const from = engine.decks.a
+  engine.jogTurn("a", 8)
+  assert.equal(from.playbackRate, 1)
+  assert.ok(engine.confirmPassage().ok)
+  await Promise.resolve()
+  assert.equal(engine.passage().phase, "starting")
+  engine.ctx.currentTime += .08
+  tick(80)
+  assert.equal(engine.sessionDeck(), "b")
+  assert.equal(from.playbackRate, 1)
+})
+
+test("a pitch change in the render queue schedules the rehearsed cue at its record position", async t => {
+  const rig = booth(t), {engine, tick} = rig
+  const plan = reservePitchLockedRecord(rig, 47.8)
+  const from = engine.decks.a, sr = engine.ctx.sampleRate
   engine.setRate("a", 1.2)
   assert.ok(engine.confirmPassage().ok)
   const first = 256 / sr, cue = first + (.2 - first) / 1.2
