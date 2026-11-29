@@ -94,6 +94,54 @@ async function checkPage(page, path, viewport) {
   }
 }
 
+// Exercise the short-workspace disclosure with and without the CSS player
+// reserve in this private browser page. No audio or library mutations.
+async function checkShortBooth(browser, samples) {
+  const viewport = viewports[0];
+  const page = await browser.newPage({ viewport });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const sampleSet = samples.find((path) => path.startsWith('/set/'));
+  const setId = sampleSet && new URL(sampleSet, base).pathname.split('/').at(-1);
+  const path = setId ? `/discotecagem?set=${encodeURIComponent(setId)}` : '/discotecagem';
+  const states = [];
+  try {
+    await visit(page, path);
+    for (const reserve of [false, true]) {
+      if (reserve) await page.locator('#player-bar').evaluate((bar) => bar.classList.remove('hidden'));
+      const toggle = page.locator('#dj-workspace-expand');
+      await toggle.waitFor({ state: 'visible' });
+      if (await toggle.getAttribute('aria-expanded') !== 'false') throw new Error('Dock should start collapsed');
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('#dj-workspace-expand')?.getAttribute('aria-expanded') === 'true');
+      const lists = await page.evaluate(() => ['dj-lib-list', 'dj-queue-list'].flatMap((id) => {
+        const list = document.getElementById(id);
+        return list ? [{ id, height: list.clientHeight, content: list.scrollHeight }] : [];
+      }));
+      if (!lists.some(({ id }) => id === 'dj-lib-list') || lists.some(({ height }) => height < 44)) {
+        errors.push('Expanded short booth does not provide a usable list viewport');
+      }
+      const expanded = await dimensions(page);
+      if (expanded.documentHeight > viewport.height + 2 || expanded.documentWidth > viewport.width + 2 || expanded.scrollHeight > expanded.clientHeight + 2) {
+        errors.push('Expanded short booth overflows the workspace');
+      }
+      states.push({ reserve, lists, ...expanded });
+      if (evidence) await page.screenshot({ path: join(evidence, `${engine}-short-booth-expanded-${reserve}.png`) });
+      const close = page.locator('#dj-workspace-collapse');
+      await close.focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('#dj-workspace-expand')?.getAttribute('aria-expanded') === 'false');
+      if (!(await toggle.evaluate((element) => element === document.activeElement))) errors.push('Dock close did not restore focus');
+    }
+  } catch (error) {
+    errors.push(error.message);
+  } finally {
+    await page.close();
+  }
+  return { path, viewport, states, errors };
+}
+
 if (!engines[engine]) throw new Error(`Unknown browser: ${engine}`);
 if (evidence) await mkdir(evidence, { recursive: true });
 const browser = await engines[engine].launch({ headless: true });
@@ -110,8 +158,10 @@ try {
       await page.close();
     }
   }
+  const shortBooth = await checkShortBooth(browser, samples);
   const failures = checks.filter(({ errors }) => errors.length);
-  console.log(JSON.stringify({ engine, checks: checks.length, missingSamples: missing, failures }, null, 2));
+  if (shortBooth.errors.length) failures.push(shortBooth);
+  console.log(JSON.stringify({ engine, checks: checks.length, shortBooth, missingSamples: missing, failures }, null, 2));
   if (failures.length || missing.length) process.exitCode = 1;
 } finally {
   await browser.close();
