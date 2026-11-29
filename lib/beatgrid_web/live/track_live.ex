@@ -618,7 +618,7 @@ defmodule BeatgridWeb.TrackLive do
                 phx-click={
                   toggle_track(%{src: ~p"/audio/#{@track.id}", id: @track.id, preview: false})
                 }
-                class="inline-flex items-center justify-center gap-2 rounded-full bg-primary-deep px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary-deep/90"
+                class="booth-feedback booth-press inline-flex items-center justify-center gap-2 rounded-full bg-primary-deep px-4 py-2 text-[13px] font-semibold text-white hover:bg-primary-deep/90"
                 title="Tocar no player global"
               >
                 <.vinyl :if={@track.id == @playing_track_id} size={17} />
@@ -1310,7 +1310,7 @@ defmodule BeatgridWeb.TrackLive do
                         @imported_recs
                       )})</span>
                     </summary>
-                    <div class="mt-2 space-y-1.5">
+                    <div class="booth-panel mt-2 space-y-1.5">
                       <.rec_row :for={rec <- @imported_recs} rec={rec} />
                     </div>
                   </details>
@@ -1338,14 +1338,20 @@ defmodule BeatgridWeb.TrackLive do
       <script :type={Phoenix.LiveView.ColocatedHook} name=".TrackPanelNavigation">
         export default {
           mounted() {
+            this.endMotion = event => {
+              if (event.animationName === "booth-context-in") event.target.classList.remove("booth-context");
+            };
+            this.el.addEventListener("animationend", this.endMotion);
             this.syncPanels = (moveFocus = false) => {
               const panels = [...this.el.querySelectorAll("[data-track-panel]")];
               if (!panels.length) return;
               const hash = window.location.hash.slice(1);
               const exact = panels.find(panel => panel.id === hash);
               const current = exact || (hash && panels.find(panel => panel.id === this.currentPanel)) || panels[0];
+              const changed = this.currentPanel && this.currentPanel !== current.id;
               this.currentPanel = current.id;
               for (const panel of panels) {
+                if (changed) panel.classList.remove("booth-context");
                 panel.dataset.current = String(panel === current);
               }
               for (const link of this.el.querySelectorAll("#track-sections-nav a")) {
@@ -1358,6 +1364,11 @@ defmodule BeatgridWeb.TrackLive do
               if (moveFocus && (!hash || exact) && getComputedStyle(scroll).overflowY === "auto") {
                 scroll.scrollTop = 0;
                 current.focus({preventScroll: true});
+                // A fragment switch changes task context; patches to the same
+                // section and direct entry update quietly. Focus never waits.
+                if (changed && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                  current.classList.add("booth-context");
+                }
               }
             };
             this.onHashChange = () => this.syncPanels(true);
@@ -1369,6 +1380,7 @@ defmodule BeatgridWeb.TrackLive do
           },
           destroyed() {
             window.removeEventListener("hashchange", this.onHashChange);
+            this.el.removeEventListener("animationend", this.endMotion);
           }
         }
       </script>
@@ -1384,7 +1396,7 @@ defmodule BeatgridWeb.TrackLive do
     <a
       href={"#" <> @target}
       aria-current={if @target == "track-edit", do: "location"}
-      class="booth-feedback rounded-md text-ink-secondary hover:text-ink hover:underline desk:px-2 desk:py-2 desk:hover:bg-white/5 desk:hover:no-underline desk:aria-[current=location]:bg-primary/15 desk:aria-[current=location]:font-semibold desk:aria-[current=location]:text-primary"
+      class="booth-feedback booth-press rounded-md text-ink-secondary hover:text-ink hover:underline desk:px-2 desk:py-2 desk:hover:bg-white/5 desk:hover:no-underline desk:aria-[current=location]:bg-primary/15 desk:aria-[current=location]:font-semibold desk:aria-[current=location]:text-primary"
     >
       {render_slot(@inner_block)}
     </a>
@@ -1449,8 +1461,9 @@ defmodule BeatgridWeb.TrackLive do
       </span>
       <form
         :if={@editing == @field}
+        id={"track-edit-field-#{@field}"}
         phx-submit="save_field"
-        class="col-span-2 flex min-w-0 items-center gap-1.5 sm:col-span-1"
+        class="booth-disclosure col-span-2 flex min-w-0 items-center gap-1.5 sm:col-span-1"
       >
         <input type="hidden" name="field" value={@field} />
         <input
@@ -1469,13 +1482,13 @@ defmodule BeatgridWeb.TrackLive do
         />
         <button
           type="submit"
-          class="rounded-md px-2 py-1 text-body-sm font-semibold text-green hover:bg-green/10"
+          class="booth-feedback booth-press rounded-md px-2 py-1 text-body-sm font-semibold text-green hover:bg-green/10"
           aria-label={"Salvar #{@label}"}
         >Salvar</button>
         <button
           type="button"
           phx-click="cancel_edit"
-          class="rounded-md px-2 py-1 text-body-sm text-ink-muted hover:text-ink"
+          class="booth-feedback booth-press rounded-md px-2 py-1 text-body-sm text-ink-muted hover:text-ink"
           aria-label={"Cancelar #{@label}"}
         >
           <.icon name="hero-x-mark" class="size-4" />
@@ -1496,7 +1509,7 @@ defmodule BeatgridWeb.TrackLive do
           type="button"
           phx-click="edit_field"
           phx-value-field={@field}
-          class="ml-auto inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink focus-visible:outline-primary"
+          class="booth-feedback booth-press ml-auto inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink focus-visible:outline-primary"
           aria-label={"Editar #{@label}"}
           title={"Editar #{@label}"}
         >

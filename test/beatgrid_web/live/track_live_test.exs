@@ -82,12 +82,14 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert offsets == Enum.sort(offsets)
 
     view |> element("#track-edit button[aria-label='Editar Título']") |> render_click()
+    assert has_element?(view, "#track-edit-field-title")
 
     view
     |> form("#track-edit form[phx-submit=save_field]", %{value: "Nome corrigido"})
     |> render_submit()
 
     assert has_element?(view, "h1", "Nome corrigido")
+    refute has_element?(view, "#track-edit-field-title")
 
     view |> element("#track-curation button[phx-value-n='8']") |> render_click()
     view |> form("#track-curation #track-add-tag", %{tag: "abertura"}) |> render_submit()
