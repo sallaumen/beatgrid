@@ -755,10 +755,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return kind !== "blend" || !plan?.blendCurve || canMeasureBlend(from, to, plan.mix)
   }
 
-  function hasSavedMix(deck, saved) {
-    const {level, tone, filter} = deck.controls
-    return (deck.controls.echo ?? 0) === (saved.echo ?? 0) && (!saved.echo || deck.delay.delayTime.value === saved.echoDelay) &&
-      level === saved.level && tone === saved.tone && filter === saved.filter
+  function hasSavedEcho(deck, saved) {
+    return (deck.controls.echo ?? 0) === (saved.echo ?? 0) && (!saved.echo || deck.delay.delayTime.value === saved.echoDelay)
   }
 
   let preparedPassage = null, earlyReceiver = null
@@ -798,7 +796,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const from = decks[pair.from], to = decks[pair.to]
         if (from.cueClock(plan.exit ?? choice.exitMs / 1000) == null) return false
         return (plan.mix.punch ?? punchLevel) === punchLevel && !to.entry && to.el.paused && bassReady(from, to, plan.mix) &&
-          xfade[to.id].gain.value < .001 && hasSavedMix(from, plan.mix.out) && hasSavedMix(to, plan.mix.into)
+          xfade[to.id].gain.value < .001 && hasSavedEcho(from, plan.mix.out) && hasSavedEcho(to, plan.mix.into)
       },
       confirmed(choice) {
         const {plan, pair} = choice
@@ -838,12 +836,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.controls = {rate, vinyl, level, filter, tone, echo}
   }
 
+  function scheduleDeckEqAndLevel(deck, mix, smooth, now, write = setMixParam, previous) {
+    if (previous?.filter !== mix.filter) applyFilter(deck, mix.filter, now, smooth, write)
+    if (previous?.tone !== mix.tone) applyTone(deck, mix.tone, now, smooth, write)
+    if (previous?.level !== mix.level) write(deck.gain.gain, mix.level, now, smooth)
+  }
+
   function scheduleDeckMix(deck, mix, smooth, now) {
     if (mix.echo && deck.delay.delayTime.value !== mix.echoDelay) deck.delay.delayTime.setValueAtTime(mix.echoDelay, now)
     if ((mix.echo ?? 0) !== deck.controls.echo) applyDeckEcho(deck, mix.echo ?? 0, now)
-    applyFilter(deck, mix.filter, now, smooth)
-    applyTone(deck, mix.tone, now, smooth)
-    setMixParam(deck.gain.gain, mix.level, now, smooth)
+    scheduleDeckEqAndLevel(deck, mix, smooth, now)
   }
 
   function startPassage(from, to, choice, complete, early) {
@@ -854,6 +856,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const mute = xfade[to.id].gain
     const previous = mute.value
     const outGain = xfade[from.id].gain
+    const queuedMix = []
+    function queueParam(param, value, time, smooth, tau = .01) {
+      // A target starts at the value on the audio clock, including any ongoing knob adjustment.
+      if (smooth) param.setTargetAtTime(value, time, tau)
+      else param.setValueAtTime(value, time)
+      queuedMix.push(param)
+    }
     let now, token, atMs, prepared, scheduled = false
     if (early) {
       earlyReceiver = to
@@ -865,6 +874,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (early) earlyReceiver = null
       if (scheduled) {
         prepared?.outgoing?.discard()
+        for (const param of queuedMix) param.cancelScheduledValues(now)
         outGain.cancelScheduledValues(now)
         mute.cancelScheduledValues(now)
         if (kind === "bass_swap") {
@@ -879,7 +889,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (version === faderVersion) mute.setValueAtTime(previous, ctx.currentTime)
     }
     function scheduleFaders() {
-      if (!early) {
+      if (early) {
+        scheduleDeckEqAndLevel(from, mix.out, true, now, queueParam, from.controls)
+        scheduleDeckEqAndLevel(to, mix.into, false, now, queueParam, to.controls)
+      } else {
         to.dry.gain.setValueAtTime(1, now)
         to.bass.gain.setValueAtTime(0, now)
         scheduleDeckMix(from, mix.out, true, now)

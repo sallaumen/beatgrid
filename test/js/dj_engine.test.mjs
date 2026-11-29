@@ -3843,6 +3843,51 @@ test("a confirmed decoded record schedules the other deck on the fractional cue 
   assert.equal(engine.sessionDeck(), "b")
 })
 
+for (const cancel of [false, true]) {
+  test(`edited deck EQ and levels are ${cancel ? "withdrawn before" : "applied on"} the rehearsed audio cue`, async t => {
+    const rig = booth(t), {engine, tick, advances} = rig
+    reserveDecoded(rig)
+    const {plan, pair} = engine.passage(), now = engine.ctx.currentTime
+    const liveA = engine.deckMix("a"), liveB = engine.deckMix("b")
+    const mix = {out: {...liveA, tone: -.3, level: .83}, into: {...liveB, filter: .12, tone: -.18, level: .64}}
+    const params = [engine.decks.a.gain.gain, engine.decks.a.toneBass.gain,
+      engine.decks.b.hpf.frequency, engine.decks.b.toneTreble.gain, engine.decks.b.gain.gain]
+    const events = new Map(params.map(p => [p, []]))
+    for (const [p, queue] of events) {
+      for (const method of ["setValueAtTime", "setTargetAtTime"]) {
+        t.mock.method(p, method, (value, at) => queue.push({value, at}))
+      }
+      t.mock.method(p, "cancelScheduledValues", at => {
+        for (let i = queue.length - 1; i >= 0; i--) if (queue[i].at >= at) queue.splice(i, 1)
+      })
+    }
+    assert.ok(engine.armPassage(pair, {...plan, mix}, "cut").ok)
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime = now + .16
+    tick(160)
+    await Promise.resolve()
+    assert.deepEqual(engine.deckMix("a"), liveA)
+    assert.deepEqual(engine.deckMix("b"), liveB)
+    const expected = [.83, 2.7, 10 * 400 ** .12, -.18 * 9, .64]
+    for (const [i, param] of params.entries()) {
+      const scheduled = events.get(param).at(-1)
+      assert.ok(scheduled && Math.abs(scheduled.at - (now + .2)) < 1e-8)
+      assert.ok(Math.abs(scheduled.value - expected[i]) < 1e-8)
+    }
+    if (cancel) engine.disarmPassage()
+    engine.ctx.currentTime = now + .235
+    tick(75)
+    if (cancel) {
+      assert.ok([...events.values()].every(queue => queue.length === 0))
+      assert.deepEqual(advances, [])
+      assert.deepEqual(engine.deckMix("b"), liveB)
+    } else {
+      assert.deepEqual(advances.map(e => e.atMs), [48000])
+      assert.deepEqual(engine.deckMix("b"), mix.into)
+    }
+  })
+}
+
 for (const action of ["disarm", "pause", "pitch", "load", "output", "reject"]) {
   test(`an accepted or pending decoded cue remains revocable before the beat: ${action}`, async t => {
     const rig = booth(t), {engine, a, b, advances, tick} = rig

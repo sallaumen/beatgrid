@@ -46,15 +46,15 @@ export function setMixParam(param, value, time, smooth = true, tau = 0.01) {
   if (smooth) param.setTargetAtTime(value, time, tau)
 }
 
-export function applyFilter(eq, value, time, smooth) {
-  setMixParam(eq.hpf.frequency, value > 0 ? 10 * Math.pow(400, value) : 10, time, smooth, 0.03)
-  setMixParam(eq.lpf.frequency, value < 0 ? 20_000 * Math.pow(150 / 20_000, -value) : 20_000, time, smooth, 0.03)
+export function applyFilter(eq, value, time, smooth, write = setMixParam) {
+  write(eq.hpf.frequency, value > 0 ? 10 * Math.pow(400, value) : 10, time, smooth, 0.03)
+  write(eq.lpf.frequency, value < 0 ? 20_000 * Math.pow(150 / 20_000, -value) : 20_000, time, smooth, 0.03)
 }
 
-export function applyTone(eq, value, time, smooth) {
+export function applyTone(eq, value, time, smooth, write = setMixParam) {
   const tilt = value * 9
   // Keep the louder shelf at unity without changing the contrast between bands.
-  setMixParam(eq.toneTrim.gain, 10 ** (-Math.abs(tilt) / 20), time, smooth, 0.03)
-  setMixParam(eq.toneBass.gain, -tilt, time, smooth, 0.03)
-  setMixParam(eq.toneTreble.gain, tilt, time, smooth, 0.03)
+  write(eq.toneTrim.gain, 10 ** (-Math.abs(tilt) / 20), time, smooth, 0.03)
+  write(eq.toneBass.gain, -tilt, time, smooth, 0.03)
+  write(eq.toneTreble.gain, tilt, time, smooth, 0.03)
 }
