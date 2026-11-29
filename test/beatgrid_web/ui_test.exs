@@ -6,6 +6,37 @@ defmodule BeatgridWeb.UITest do
   alias Beatgrid.Library.GenreFolders
 
   describe "play_button/1" do
+    test "both score layouts express one choice, including zero and no rating" do
+      for compact <- [false, true], {score, selected} <- [{nil, "clear"}, {0, "0"}, {7, "7"}] do
+        control =
+          render_component(&BeatgridWeb.UI.rating_control/1,
+            value: score,
+            compact: compact,
+            event: "rate_track",
+            track_id: "test-track"
+          )
+          |> LazyHTML.from_fragment()
+
+        buttons =
+          LazyHTML.query(
+            control,
+            "[aria-label='Nota da faixa'] button[phx-click=rate_track][phx-value-track_id=test-track]"
+          )
+
+        assert length(LazyHTML.attribute(buttons, "phx-value-n")) == 12
+
+        assert [selected] ==
+                 control
+                 |> LazyHTML.query("[role=toolbar] button[tabindex='0']")
+                 |> LazyHTML.attribute("phx-value-n")
+
+        assert [selected] ==
+                 control
+                 |> LazyHTML.query("button[aria-pressed=true]")
+                 |> LazyHTML.attribute("phx-value-n")
+      end
+    end
+
     test "dispatches beatgrid:play to the global player with src + id" do
       html =
         render_component(&BeatgridWeb.UI.play_button/1,

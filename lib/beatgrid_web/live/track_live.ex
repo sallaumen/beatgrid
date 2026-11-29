@@ -49,6 +49,7 @@ defmodule BeatgridWeb.TrackLive do
            gain_backup: Operations.latest_gain_backup(track.id),
            next: Mixing.rank(prev: track, exclude: [track.id], limit: 8),
            tag_draft: "",
+           rating_error: nil,
            editing_field: nil,
            all_tags: Tracks.all_tags(),
            rename_undo: nil,
@@ -101,10 +102,20 @@ defmodule BeatgridWeb.TrackLive do
   end
 
   @impl true
-  def handle_event("set_rating", %{"n" => n}, socket) do
-    case Integer.parse(n) do
-      {rating, ""} -> {:noreply, save(socket, %{rating: rating})}
-      _ -> {:noreply, socket}
+  def handle_event("set_rating", params, socket) do
+    with {:ok, value} <- parse_rating(params["n"]),
+         {:ok, _} <- Tracks.set_rating(socket.assigns.track.id, value, origin: :track_detail) do
+      {:noreply, socket |> reload() |> assign(rename_undo: nil, rating_error: nil)}
+    else
+      {:error, %{code: :track_unavailable}} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Faixa não encontrada.")
+         |> push_navigate(to: socket.assigns.origin.path)}
+
+      :error ->
+        {:noreply,
+         assign(socket, :rating_error, "Nota inválida. Escolha um valor de 0 a 10 ou Sem nota.")}
     end
   end
 
@@ -857,6 +868,9 @@ defmodule BeatgridWeb.TrackLive do
                 >
                   <.section_label major>Minha nota e tags</.section_label>
                   <div class="mt-3"><.rating_control value={@track.rating} /></div>
+                  <p :if={@rating_error} role="alert" class="mt-1 text-body-sm text-coral">
+                    {@rating_error}
+                  </p>
 
                   <div class="mt-4 border-t border-white/6 pt-3">
                     <.section_label>Minhas tags</.section_label>

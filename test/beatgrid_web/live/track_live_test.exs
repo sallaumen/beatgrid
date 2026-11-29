@@ -11,6 +11,37 @@ defmodule BeatgridWeb.TrackLiveTest do
   alias Beatgrid.Sets
   alias Beatgrid.Workers.{AnalyzeWorker, EnrichWorker, ExpandWorker, RecommendWorker}
 
+  test "the score distinguishes an unrated track from zero and reports rejected input", %{
+    conn: conn
+  } do
+    track = insert(:track, rating: nil, analyzed_at: ~U[2026-01-01 00:00:00Z])
+    {:ok, view, _html} = live(conn, ~p"/track/#{track.id}")
+
+    assert has_element?(view, "#track-curation button[phx-value-n=clear][aria-pressed=true]")
+    view |> element("#track-curation button[phx-value-n='0']") |> render_click()
+    assert has_element?(view, "#track-curation button[phx-value-n='0'][aria-pressed=true]")
+    assert Tracks.get(track.id).rating == 0
+
+    for invalid <- ["99", "-1", "8x", ""] do
+      render_click(view, "set_rating", %{"n" => invalid})
+      assert has_element?(view, "[role=alert]", "Nota inválida")
+      assert Tracks.get(track.id).rating == 0
+    end
+
+    view |> element("#track-curation button[phx-value-n='clear']") |> render_click()
+    assert is_nil(Tracks.get(track.id).rating)
+    assert has_element?(view, "#track-curation button[phx-value-n=clear][aria-pressed=true]")
+    refute has_element?(view, "[role=alert]", "Nota inválida")
+  end
+
+  test "a removed track cannot receive a rating from a previously opened detail", %{conn: conn} do
+    track = insert(:track, analyzed_at: ~U[2026-01-01 00:00:00Z])
+    {:ok, view, _html} = live(conn, ~p"/track/#{track.id}")
+    Beatgrid.Repo.delete!(track)
+    render_click(view, "set_rating", %{"n" => "6"})
+    assert_redirect(view, "/")
+  end
+
   test "shows the detail and updates rating, tags and note", %{conn: conn} do
     track =
       insert(:track,
