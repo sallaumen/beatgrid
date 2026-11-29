@@ -2091,13 +2091,20 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     emit("xfadeCurve", {curve: xfade.curve})
   }
 
-  function setDeckLevel(deckId, value) {
+  function setLiveDeckControl(deckId, key, value, apply) {
     const deck = decks[deckId]
-    const level = Math.min(Math.max(value, 0), 1)
-    if (deck.controls.level !== level) passage.mixChanged()
-    deck.controls.level = level
-    balanceJogMix()
-    takeOver(deck.gain.gain, level, RAMP.manualFaderTau)
+    const recalled = passage.arrive()
+    if (deck.controls[key] !== value) passage.mixChanged()
+    deck.controls[key] = value
+    apply(deck, value, ctx.currentTime)
+    if (recalled) emit("mixApplied", {deck: deckId, mix: deckMix(deckId)})
+  }
+
+  function setDeckLevel(deckId, value) {
+    setLiveDeckControl(deckId, "level", Math.min(Math.max(value, 0), 1), (deck, level) => {
+      balanceJogMix()
+      takeOver(deck.gain.gain, level, RAMP.manualFaderTau)
+    })
   }
 
   function setMasterLevel(value) {
@@ -3098,31 +3105,18 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
     // Filtro bipolar: -1 = afogado no low-pass, 0 = neutro, +1 = só ar (high-pass).
     setFilter(deckId, value) {
-      const deck = decks[deckId]
-      const v = Math.min(Math.max(value, -1), 1)
-      if (deck.controls.filter !== v) passage.mixChanged()
-      deck.controls.filter = v
-      applyFilter(deck, v, ctx.currentTime)
+      setLiveDeckControl(deckId, "filter", Math.min(Math.max(value, -1), 1), applyFilter)
     },
 
     // Eco manual: abre o send do delay (já sincronizado ao BPM no load).
     setEchoSend(deckId, value) {
-      const deck = decks[deckId]
-      const amount = Math.min(Math.max(value, 0), 1)
-      const recalled = passage.arrive()
-      if (amount !== deck.controls.echo) passage.mixChanged()
-      applyDeckEcho(deck, amount, ctx.currentTime)
-      if (recalled) emit("mixApplied", {deck: deckId, mix: deckMix(deckId)})
+      setLiveDeckControl(deckId, "echo", Math.min(Math.max(value, 0), 1), setManualEcho)
     },
 
     // "Tom": tilt EQ grave↔agudo. v<0 puxa grave e abafa agudo (quente),
     // v>0 o contrário (brilhante). Nodes próprios — não encosta no bass_swap.
     setTone(deckId, value) {
-      const deck = decks[deckId]
-      const v = Math.min(Math.max(value, -1), 1)
-      if (deck.controls.tone !== v) passage.mixChanged()
-      deck.controls.tone = v
-      applyTone(deck, v, ctx.currentTime)
+      setLiveDeckControl(deckId, "tone", Math.min(Math.max(value, -1), 1), applyTone)
     },
 
     // Modo VINIL: o pitch passa a mudar a afinação junto com o tempo.

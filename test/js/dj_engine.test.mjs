@@ -3921,13 +3921,15 @@ for (const cancel of [false, true]) {
   })
 }
 
-for (const control of ["echo", "punch"]) {
+for (const [control, setter] of Object.entries({
+  echo: "setEchoSend", punch: "setPunch", tone: "setTone", filter: "setFilter", level: "setDeckLevel"
+})) {
   for (const value of [.18, .37]) {
     test(`${control} input after the cue but before the panel refresh keeps the DJ's ${value} on the panel and in the room`, async t => {
       let panel
       const rig = booth(t, {
         punchApplied: ({level}) => { if (control === "punch") panel = level },
-        mixApplied: ({deck, mix}) => { if (control === "echo" && deck === "b") panel = mix.echo }
+        mixApplied: ({deck, mix}) => { if (control !== "punch" && deck === "b") panel = mix[control] }
       })
       const {engine, tick} = rig
       reserveDecoded(rig)
@@ -3935,7 +3937,7 @@ for (const control of ["echo", "punch"]) {
       const turn = amount => {
         panel = amount
         if (control === "punch") engine.setPunch(amount)
-        else engine.setEchoSend("b", amount)
+        else engine[setter]("b", amount)
       }
       turn(.75)
       const mix = {out: engine.deckMix("a"), into: engine.deckMix("b"), punch: engine.punchLevel()}
@@ -3950,7 +3952,7 @@ for (const control of ["echo", "punch"]) {
       turn(value)
       tick(70)
       assert.equal(engine.sessionDeck(), "b")
-      assert.equal(control === "punch" ? engine.punchLevel() : engine.deckMix("b").echo, value)
+      assert.equal(control === "punch" ? engine.punchLevel() : engine.deckMix("b")[control], value)
       assert.equal(panel, value)
     })
   }
