@@ -302,6 +302,35 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
+  test "keeps booth utility disclosures and both browse lists mounted in the workspace", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    assert has_element?(
+             view,
+             "#dj-console #dj-workspaces #dj-tools > #dj-details-trans[name=dj-tools][open][phx-mounted]"
+           )
+
+    assert has_element?(
+             view,
+             "#dj-tools > #dj-details-scratch[name=dj-tools][phx-mounted]:not([open])"
+           )
+
+    assert has_element?(
+             view,
+             "#dj-tools > #dj-details-midi[name=dj-tools][phx-mounted]:not([open])"
+           )
+
+    for selector <-
+          ~w(#dj-transitions #dj-rehearsal #dj-scratch #dj-midi #dj-queue-panel #dj-lib-list) do
+      assert has_element?(view, "#dj-workspaces #{selector}")
+    end
+
+    assert has_element?(view, "#dj-console #dj-audio-rack #dj-audio-a")
+    assert has_element?(view, "#dj-console #dj-audio-rack #dj-audio-b")
+  end
+
   test "the two waveform lanes expose independent media status before a load", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
 
