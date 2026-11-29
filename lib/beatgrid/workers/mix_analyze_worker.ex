@@ -15,6 +15,8 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
       states: [:available, :scheduled, :executing, :retryable, :suspended]
     ]
 
+  require Logger
+
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.TracklistAI
   alias Beatgrid.Soundcharts.Camelot
@@ -65,14 +67,20 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
 
   defp maybe_free_djs(%Oban.Job{args: %{"free_djs" => true}}, mix) do
     if mix.chapters in [nil, []] do
-      case @segmenter.dj_candidates(mix.audio_path) do
-        {:ok, cands} ->
-          parts = Enum.map(cands, &%{start_ms: &1.start_ms, dj_name: nil})
-          _ = Mixes.replace_dj_parts(mix, :audio, parts)
-          Mixes.broadcast(%{mix_id: mix.id, stage: "dj_audio", done: 1, total: 1})
-
-        _ ->
+      with {:ok, cands} <- @segmenter.dj_candidates(mix.audio_path),
+           parts = Enum.map(cands, &%{start_ms: &1.start_ms, dj_name: nil}),
+           {:ok, _n} <- Mixes.replace_dj_parts(mix, :audio, parts) do
+        Mixes.broadcast(%{mix_id: mix.id, stage: "dj_audio", done: 1, total: 1})
+      else
+        {:error, :manual_present} ->
           :ok
+
+        {:error, reason} ->
+          # Optional enrichment must not invalidate a completed segment analysis,
+          # nor announce that a DJ division was saved when it was not.
+          Logger.warning("DJ audio division not applied: #{inspect(reason, limit: 5)}",
+            mix_id: mix.id
+          )
       end
     end
 

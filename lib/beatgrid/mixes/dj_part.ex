@@ -28,5 +28,7 @@ defmodule Beatgrid.Mixes.DjPart do
     part
     |> cast(attrs, @fields)
     |> validate_required([:position, :start_ms, :end_ms, :source])
+    # PostgreSQL varchar(255) counts codepoints, not graphemes.
+    |> validate_length(:dj_name, max: 255, count: :codepoints)
   end
 end

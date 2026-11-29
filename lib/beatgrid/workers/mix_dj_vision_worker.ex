@@ -66,6 +66,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
   # discard hook). On a non-final failure leave it: a retry resumes the partial download
   # (yt-dlp --continue) and reuses already-extracted frames.
   defp cleanup(dir, :ok, _job), do: File.rm_rf(dir)
+  defp cleanup(dir, {:cancel, _reason}, _job), do: File.rm_rf(dir)
 
   defp cleanup(dir, {:error, _}, %Oban.Job{attempt: attempt, max_attempts: max})
        when attempt >= max,
@@ -164,6 +165,8 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
     case Mixes.replace_dj_parts(mix, :image, parts, opts) do
       {:ok, _} -> :ok
       {:error, :manual_present} -> :ok
+      {:error, %Beatgrid.Error{code: :mix_not_found}} -> {:cancel, :mix_not_found}
+      {:error, _reason} = error -> error
     end
   end
 

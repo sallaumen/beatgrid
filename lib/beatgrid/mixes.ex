@@ -9,6 +9,7 @@ defmodule Beatgrid.Mixes do
   import Ecto.Query, only: [from: 2]
   require Logger
 
+  alias Beatgrid.Error
   alias Beatgrid.Integrations
   alias Beatgrid.Library
   alias Beatgrid.Library.{GenreFolders, NameSync, Normalize, Tracks}
@@ -178,37 +179,70 @@ defmodule Beatgrid.Mixes do
   defp snap_start(b, segments),
     do: segments |> Enum.map(& &1.start_ms) |> Enum.min_by(&abs(&1 - b))
 
-  @spec clear_dj_parts(Mix.t()) :: {non_neg_integer(), nil}
-  def clear_dj_parts(%Mix{id: id}), do: Repo.delete_all(from p in DjPart, where: p.mix_id == ^id)
+  @type dj_part_error :: :manual_present | Error.t() | Ecto.Changeset.t()
 
-  @spec set_dj_parts_manual(Mix.t(), String.t()) :: {:ok, non_neg_integer()}
-  def set_dj_parts_manual(%Mix{} = mix, text) do
-    parts =
-      text |> DjTimestamps.parse() |> Enum.map(&%{start_ms: &1.start_ms, dj_name: &1.dj_name})
-
-    do_replace_dj_parts(mix, :manual, parts)
+  @spec clear_dj_parts(Mix.t()) :: {non_neg_integer(), nil} | {:error, Error.t()}
+  def clear_dj_parts(%Mix{id: id}) do
+    with {:ok, deleted} <- with_locked_mix(id, &{:ok, delete_dj_parts(&1.id)}) do
+      deleted
+    end
   end
+
+  @spec set_dj_parts_manual(Mix.t(), String.t()) ::
+          {:ok, non_neg_integer()} | {:error, dj_part_error()}
+  def set_dj_parts_manual(%Mix{} = mix, text),
+    do: replace_dj_parts(mix, :manual, DjTimestamps.parse(text))
 
   @spec replace_dj_parts(Mix.t(), atom(), [map()], keyword()) ::
-          {:ok, non_neg_integer()} | {:error, :manual_present}
-  def replace_dj_parts(mix, source, parts, opts \\ [])
-
-  def replace_dj_parts(%Mix{} = mix, source, parts, opts)
-      when source in [:chapter, :image, :audio] do
-    if has_manual_dj_parts?(mix),
-      do: {:error, :manual_present},
-      else: do_replace_dj_parts(mix, source, parts, opts)
+          {:ok, non_neg_integer()} | {:error, dj_part_error()}
+  def replace_dj_parts(%Mix{id: id}, source, parts, opts \\ [])
+      when source in [:manual, :chapter, :image, :audio] do
+    with_locked_mix(id, &replace_locked_dj_parts(&1, source, parts, opts))
   end
 
-  def replace_dj_parts(%Mix{} = mix, :manual, parts, opts),
-    do: do_replace_dj_parts(mix, :manual, parts, opts)
+  # Every writer of DJ division rows takes the same parent-row lock. The manual
+  # guard and replacement are then one operation, not a stale check before deletion.
+  defp with_locked_mix(id, edit) do
+    Repo.transact(fn ->
+      case MixQuery.lock(id) do
+        nil -> {:error, Error.new(:mix_not_found, "Mix no longer exists", %{id: id})}
+        mix -> edit.(mix)
+      end
+    end)
+  end
 
-  defp has_manual_dj_parts?(%Mix{id: id}), do: MixQuery.manual_dj_parts?(id)
+  defp replace_locked_dj_parts(mix, source, parts, opts) do
+    with :ok <- permit_dj_source(mix, source),
+         :ok <- validate_dj_boundaries(parts) do
+      segments = MixQuery.segments_by_start(mix.id)
+      duration = mix.duration_ms || end_of(segments)
+      rows = dj_part_rows(mix.id, source, parts, segments, duration, opts)
 
-  defp do_replace_dj_parts(%Mix{id: id} = mix, source, parts, opts \\ []) do
-    segments = MixQuery.segments_by_start(id)
-    duration = mix.duration_ms || end_of(segments)
+      delete_dj_parts(mix.id)
+      insert_dj_parts(rows, mix.id)
+    end
+  end
 
+  defp permit_dj_source(_mix, :manual), do: :ok
+
+  defp permit_dj_source(mix, _source) do
+    if MixQuery.manual_dj_parts?(mix.id), do: {:error, :manual_present}, else: :ok
+  end
+
+  defp validate_dj_boundaries(parts) do
+    valid? = is_list(parts) and Enum.all?(parts, &valid_dj_boundary?/1)
+
+    if valid?,
+      do: :ok,
+      else: {:error, Error.new(:invalid_dj_parts, "Invalid DJ boundary timestamps")}
+  end
+
+  defp valid_dj_boundary?(%{start_ms: start, dj_name: _name}),
+    do: is_integer(start) and start in 0..2_147_483_647
+
+  defp valid_dj_boundary?(_), do: false
+
+  defp dj_part_rows(id, source, parts, segments, duration, opts) do
     snapped =
       parts
       |> Enum.sort_by(& &1.start_ms)
@@ -238,27 +272,31 @@ defmodule Beatgrid.Mixes do
     # last detected DJ's start and silently re-stretch it.
     deduped = maybe_append_coverage_tail(deduped, opts[:coverage_until_ms], segments, duration)
 
-    rows =
-      deduped
-      |> Enum.with_index()
-      |> Enum.map(fn {%{start_ms: start, dj_name: name}, i} ->
-        end_ms =
-          case Enum.at(deduped, i + 1) do
-            nil -> duration
-            next -> next.start_ms
-          end
+    rows_for_dj_parts(deduped, source, duration)
+  end
 
-        %{position: i, start_ms: start, end_ms: end_ms, dj_name: name, source: source}
-      end)
+  defp rows_for_dj_parts(parts, source, duration) do
+    parts
+    |> Enum.with_index()
+    |> Enum.map(fn {%{start_ms: start, dj_name: name}, i} ->
+      end_ms =
+        case Enum.at(parts, i + 1) do
+          nil -> duration
+          next -> next.start_ms
+        end
 
-    Repo.transaction(fn ->
-      Repo.delete_all(from p in DjPart, where: p.mix_id == ^id)
+      %{position: i, start_ms: start, end_ms: end_ms, dj_name: name, source: source}
+    end)
+  end
 
-      Enum.each(rows, fn attrs ->
-        %DjPart{} |> DjPart.changeset(Map.put(attrs, :mix_id, id)) |> Repo.insert!()
-      end)
+  defp delete_dj_parts(id), do: Repo.delete_all(from p in DjPart, where: p.mix_id == ^id)
 
-      length(rows)
+  defp insert_dj_parts(rows, mix_id) do
+    Enum.reduce_while(rows, {:ok, 0}, fn attrs, {:ok, count} ->
+      case %DjPart{} |> DjPart.changeset(Map.put(attrs, :mix_id, mix_id)) |> Repo.insert() do
+        {:ok, _part} -> {:cont, {:ok, count + 1}}
+        {:error, _changeset} = error -> {:halt, error}
+      end
     end)
   end
 
@@ -290,24 +328,31 @@ defmodule Beatgrid.Mixes do
 
   @spec rename_dj_part(binary() | DjPart.t(), String.t() | nil) ::
           {:ok, DjPart.t()} | {:error, term()}
-  def rename_dj_part(%DjPart{} = part, name) do
-    part |> DjPart.changeset(%{dj_name: blank_to_nil(name)}) |> Repo.update()
-  end
+  def rename_dj_part(%DjPart{id: id}, name), do: rename_dj_part(id, name)
 
   def rename_dj_part(id, name) when is_binary(id) do
-    case MixQuery.get_dj_part(id) do
-      nil -> {:error, :not_found}
-      part -> rename_dj_part(part, name)
-    end
+    with_locked_dj_part(id, fn part ->
+      part |> DjPart.changeset(%{dj_name: blank_to_nil(name)}) |> Repo.update()
+    end)
   end
 
   @spec delete_dj_part(binary() | DjPart.t()) :: {:ok, DjPart.t()} | {:error, term()}
-  def delete_dj_part(%DjPart{} = part), do: Repo.delete(part)
+  def delete_dj_part(%DjPart{id: id}), do: delete_dj_part(id)
+  def delete_dj_part(id) when is_binary(id), do: with_locked_dj_part(id, &Repo.delete/1)
 
-  def delete_dj_part(id) when is_binary(id) do
+  defp with_locked_dj_part(id, edit) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %DjPart{} = part <- MixQuery.get_dj_part(id) do
+      with_locked_mix(part.mix_id, fn _mix -> reload_dj_part(id, edit) end)
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp reload_dj_part(id, edit) do
     case MixQuery.get_dj_part(id) do
       nil -> {:error, :not_found}
-      part -> Repo.delete(part)
+      part -> edit.(part)
     end
   end
 
@@ -322,19 +367,22 @@ defmodule Beatgrid.Mixes do
   end
 
   @spec set_dj_parts_from_chapters(Mix.t()) ::
-          {:ok, non_neg_integer()} | {:error, :manual_present | :no_chapters}
-  def set_dj_parts_from_chapters(%Mix{chapters: chapters} = mix)
-      when is_list(chapters) and chapters != [] do
+          {:ok, non_neg_integer()} | {:error, :no_chapters | dj_part_error()}
+  def set_dj_parts_from_chapters(%Mix{id: id}),
+    do: with_locked_mix(id, &replace_chapter_dj_parts/1)
+
+  defp replace_chapter_dj_parts(%Mix{chapters: chapters} = mix)
+       when is_list(chapters) and chapters != [] do
     parts = Enum.map(chapters, fn c -> %{start_ms: c["start_ms"], dj_name: c["title"]} end)
 
-    with {:ok, n} <- replace_dj_parts(mix, :chapter, parts),
+    with {:ok, n} <- replace_locked_dj_parts(mix, :chapter, parts, []),
          {:ok, _} <- update_mix(mix, %{chapters_role: :djs}),
          {:ok, _} <- MixAnalyzeWorker.enqueue(mix) do
       {:ok, n}
     end
   end
 
-  def set_dj_parts_from_chapters(_mix), do: {:error, :no_chapters}
+  defp replace_chapter_dj_parts(_mix), do: {:error, :no_chapters}
 
   @spec analyze_all(Mix.t()) :: {:ok, Oban.Job.t()} | {:error, :no_audio}
   def analyze_all(%Mix{} = mix) do

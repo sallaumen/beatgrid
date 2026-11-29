@@ -170,6 +170,36 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       assert :ok = perform_job(MixDjVisionWorker, %{mix_id: mix.id})
     end
 
+    test "invalid OCR names return the changeset and keep the previous division" do
+      Application.put_env(:beatgrid, MixDjVisionWorker,
+        frame_interval_ms: 4_000,
+        tiles_per_grid: 9
+      )
+
+      mix = insert(:mix, duration_ms: 8_000, source_url: "https://youtu.be/x")
+      previous = insert(:dj_part, mix: mix, source: :audio)
+      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix)) end)
+
+      stub(Beatgrid.Video.FrameSamplerMock, :download_video, fn _u, dir ->
+        {:ok, Path.join(dir, "video.mp4")}
+      end)
+
+      stub(Beatgrid.Video.FrameSamplerMock, :extract_frames, fn _v, %{dir: dir} ->
+        {:ok, [Path.join(dir, "f00001.jpg"), Path.join(dir, "f00002.jpg")]}
+      end)
+
+      stub(Beatgrid.Video.FrameSamplerMock, :montage, fn _p, dest -> {:ok, dest} end)
+
+      expect(Beatgrid.AI.Mock, :complete, fn _p, _s, _o ->
+        {:ok, %{"names" => ["A", String.duplicate("B", 256)]}}
+      end)
+
+      assert {:error, changeset} = perform_job(MixDjVisionWorker, %{mix_id: mix.id})
+      assert %{dj_name: ["should be at most 255 character(s)"]} = errors_on(changeset)
+      assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
+      assert retained.id == previous.id
+    end
+
     test "a zero-frame extraction errors out without wiping existing dj parts" do
       Application.put_env(:beatgrid, MixDjVisionWorker,
         frame_interval_ms: 4_000,

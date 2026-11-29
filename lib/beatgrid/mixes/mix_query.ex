@@ -9,6 +9,10 @@ defmodule Beatgrid.Mixes.MixQuery do
   @spec get(binary()) :: Mix.t() | nil
   def get(id), do: Repo.get(Mix, id)
 
+  @doc "Lock the mix row while a transaction changes its DJ division."
+  @spec lock(binary()) :: Mix.t() | nil
+  def lock(id), do: Repo.one(from m in Mix, where: m.id == ^id, lock: "FOR UPDATE")
+
   @spec get_with_segments(binary()) :: Mix.t() | nil
   def get_with_segments(id) do
     Mix |> Repo.get(id) |> Repo.preload(segments: segments_by_position())

@@ -218,6 +218,36 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
     assert parts != [] and Enum.all?(parts, &(&1.source == :audio))
   end
 
+  test "free_djs does not claim completion if the optional division cannot be persisted" do
+    mix =
+      insert(:mix,
+        status: :analyzing,
+        audio_path: "/tmp/_Mixes/invalid-dj.mp3",
+        description: "",
+        chapters: []
+      )
+
+    previous = insert(:dj_part, mix: mix, source: :image)
+    Mixes.subscribe()
+    stub(Beatgrid.AI.Mock, :complete, fn _p, _s, _o -> {:ok, %{"tracklist" => []}} end)
+
+    expect(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _p, _b, _opts ->
+      {:ok, [%{start_ms: 0, end_ms: 120_000, bpm: 124.0, key: 7, mode: 1}]}
+    end)
+
+    expect(Beatgrid.Audio.SetSegmenterMock, :dj_candidates, fn _path ->
+      {:ok, [%{start_ms: nil, strength: 0.9}]}
+    end)
+
+    assert :ok = perform_job(MixAnalyzeWorker, %{mix_id: mix.id, free_djs: true})
+    reloaded = Mixes.get_with_dj_parts(mix.id)
+    assert reloaded.status == :ready and length(reloaded.segments) == 1
+    assert [retained] = reloaded.dj_parts
+    assert retained.id == previous.id
+    assert_received {:mix_progress, %{status: :ready}}
+    refute_received {:mix_progress, %{stage: "dj_audio"}}
+  end
+
   test "broadcasts per-segment progress" do
     Mixes.subscribe()
     mix = insert(:mix, status: :analyzing, audio_path: "/tmp/_Mixes/p.mp3", description: "")
