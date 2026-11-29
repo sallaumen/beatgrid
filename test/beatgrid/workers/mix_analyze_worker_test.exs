@@ -61,6 +61,41 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
     assert Mixes.get_mix(mix.id).cleanup_job_id == nil
   end
 
+  test "invalid analyzer rows preserve the last analysis and publish a failed state" do
+    mix = insert(:mix, status: :analyzing, audio_path: "/tmp/_Mixes/invalid.mp3", description: "")
+    original = insert(:mix_segment, mix: mix, position: 0, start_ms: 5_000)
+    Mixes.subscribe()
+
+    expect(Beatgrid.Audio.SetSegmenterMock, :analyze, fn "/tmp/_Mixes/invalid.mp3", [], _opts ->
+      {:ok, [%{start_ms: nil, end_ms: 120_000, bpm: 120.0, key: 7, mode: 1}]}
+    end)
+
+    assert {:error, %Ecto.Changeset{}} = perform_job(MixAnalyzeWorker, %{mix_id: mix.id})
+
+    refreshed = Mixes.get_with_segments(mix.id)
+    assert refreshed.status == :failed
+    assert refreshed.error =~ "start_ms"
+    assert [retained] = refreshed.segments
+    assert retained.id == original.id
+    assert_receive {:mix_progress, %{mix_id: id, status: :failed}}
+    assert id == mix.id
+    refute_receive {:mix_progress, %{status: :ready}}, 20
+  end
+
+  test "long analyzer diagnostics fit the stored failure without losing the returned reason" do
+    mix =
+      insert(:mix, status: :analyzing, audio_path: "/tmp/_Mixes/long-error.mp3", description: "")
+
+    reason = {:analysis_failed, String.duplicate("á", 600)}
+
+    expect(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _, [], _ -> {:error, reason} end)
+
+    assert {:error, ^reason} = perform_job(MixAnalyzeWorker, %{mix_id: mix.id})
+    assert %{status: :failed, error: error} = Mixes.get_mix(mix.id)
+    assert error =~ "analysis_failed"
+    assert length(String.codepoints(error)) <= 255
+  end
+
   test "uses chapters as track boundaries when there is no description tracklist" do
     mix =
       insert(:mix,

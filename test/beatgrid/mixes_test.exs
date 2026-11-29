@@ -20,6 +20,19 @@ defmodule Beatgrid.MixesTest do
     assert Enum.map(loaded.segments, & &1.position) == [0, 1]
   end
 
+  test "invalid replacement segments return their changeset and leave the previous analysis intact" do
+    mix = insert(:mix)
+    original = insert(:mix_segment, mix: mix, position: 0, start_ms: 5_000)
+
+    assert {:error, changeset} =
+             Mixes.replace_segments(mix, [%{position: 0, start_ms: 0}, %{position: 1}])
+
+    assert %{start_ms: ["can't be blank"]} = errors_on(changeset)
+    assert [retained] = Mixes.get_with_segments(mix.id).segments
+    assert retained.id == original.id
+    assert retained.start_ms == 5_000
+  end
+
   test "list_mixes/0 returns mixes newest first" do
     old = insert(:mix, inserted_at: ~U[2026-01-01 00:00:00Z])
     new = insert(:mix, inserted_at: ~U[2026-02-01 00:00:00Z])
