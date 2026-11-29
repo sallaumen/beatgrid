@@ -7,7 +7,7 @@ defmodule Beatgrid.Repertoire do
   """
   import Ecto.Query
 
-  alias Beatgrid.Library.{Track, TrackQuery}
+  alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Repertoire.{Recommendation, RecommendationQuery}
   alias Beatgrid.Repo
 
@@ -56,7 +56,7 @@ defmodule Beatgrid.Repertoire do
 
   @doc "Present-track counts by effective BPM (default bucket width 5)."
   @spec bpm_histogram(pos_integer()) :: %{integer() => non_neg_integer()}
-  defdelegate bpm_histogram(bucket \\ 5), to: TrackQuery
+  defdelegate bpm_histogram(bucket \\ 5), to: Tracks
 
   @doc "Resolved-track counts bucketed by release decade."
   @spec decade_distribution() :: %{integer() => non_neg_integer()}

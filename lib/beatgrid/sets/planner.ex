@@ -15,7 +15,7 @@ defmodule Beatgrid.Sets.Planner do
   """
 
   alias Beatgrid.{Error, Gold}
-  alias Beatgrid.Library.TrackQuery
+  alias Beatgrid.Library.Tracks
   alias Beatgrid.Mixing
   alias Beatgrid.Sets.{EnergyArc, PlanConfig, Presets, RecSet, RecSetQuery}
 
@@ -69,7 +69,7 @@ defmodule Beatgrid.Sets.Planner do
   def estimate_count_for_duration(minutes, opts \\ []) when is_integer(minutes) and minutes > 0 do
     preset = Presets.get(Keyword.get(opts, :preset, "custom"))
 
-    track_ms = preset.exclude_styles |> TrackQuery.avg_present_duration_ms() |> duration_ms()
+    track_ms = preset.exclude_styles |> Tracks.avg_present_duration_ms() |> duration_ms()
 
     minutes
     |> Kernel.*(60_000)

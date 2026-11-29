@@ -4,7 +4,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
 
   import Phoenix.LiveViewTest
 
-  alias Beatgrid.Library.TrackQuery
+  alias Beatgrid.Library.Tracks
   alias Beatgrid.Settings
 
   setup do
@@ -146,7 +146,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
            )
 
     assert has_element?(view, "#ajuste-feedback-instrumental_min[role=alert]")
-    assert TrackQuery.instrumental_min() == 0.1
+    assert Tracks.instrumental_min() == 0.1
   end
 
   test "hostile save/reset payloads are ignored, never crash the view", %{conn: conn} do

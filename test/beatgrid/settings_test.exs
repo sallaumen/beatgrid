@@ -3,8 +3,7 @@ defmodule Beatgrid.SettingsTest do
   use Beatgrid.DataCase, async: false
 
   alias Beatgrid.{Gold, Loudness, Settings}
-  alias Beatgrid.Library.Track
-  alias Beatgrid.Library.TrackQuery
+  alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Organization.ClassificationAI
 
   setup do
@@ -49,6 +48,6 @@ defmodule Beatgrid.SettingsTest do
     assert Gold.popular?(%Track{youtube_views: 5})
     assert {true, :popular} = Gold.effective(%Track{youtube_views: 5})
     assert ClassificationAI.auto_file_confidence() == 0.95
-    assert TrackQuery.instrumental_min() == 0.4
+    assert Tracks.instrumental_min() == 0.4
   end
 end
