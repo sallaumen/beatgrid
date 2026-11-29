@@ -66,10 +66,15 @@ defmodule BeatgridWeb.TrackLiveTest do
       {"track-matches", "Parecidas (IA)"}
     ]
 
+    assert has_element?(view, "#track-workspace[phx-hook]")
+    assert has_element?(view, "#track-panel-scroll")
+    assert has_element?(view, "#track-edit[data-current=true]")
+    assert has_element?(view, "#track-sections-nav a[href='#track-edit'][aria-current=location]")
+
     offsets =
       for {id, label} <- sections do
         assert has_element?(view, "nav[aria-label='Seções da ficha'] a[href='##{id}']", label)
-        assert has_element?(view, "section##{id}")
+        assert has_element?(view, "section##{id}[data-track-panel][tabindex='-1']")
         {offset, _length} = :binary.match(html, ~s(id="#{id}"))
         offset
       end

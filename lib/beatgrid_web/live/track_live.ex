@@ -541,12 +541,16 @@ defmodule BeatgridWeb.TrackLive do
     assigns = assign(assigns, pending_recs: pending, imported_recs: imported)
 
     ~H"""
-    <.app_shell flash={@flash} active={:biblioteca} socket={@socket}>
-      <div class="mx-auto w-full max-w-[1280px] px-3 py-4 sm:px-5 lg:px-6 lg:py-5">
+    <.app_shell viewport flash={@flash} active={:biblioteca} socket={@socket}>
+      <div
+        id="track-workspace"
+        phx-hook=".TrackPanelNavigation"
+        class="mx-auto w-full max-w-[1280px] px-3 py-4 sm:px-5 lg:px-6 lg:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:overflow-hidden desk:px-4 desk:py-3"
+      >
         <.link
           id="track-return"
           navigate={@origin.path}
-          class="inline-flex max-w-full items-center gap-1.5 text-body-sm text-ink-secondary hover:text-ink hover:underline"
+          class="inline-flex max-w-full items-center gap-1.5 text-body-sm text-ink-secondary hover:text-ink hover:underline desk:shrink-0 desk:self-start"
         >
           <.icon name="hero-arrow-left-mini" class="size-4 shrink-0" />
           <span class="break-words">{@origin.label}</span>
@@ -554,7 +558,7 @@ defmodule BeatgridWeb.TrackLive do
 
         <.enrich_toast :if={@toast} toast={@toast} />
 
-        <header class="mt-3 min-w-0 rounded-xl border border-white/6 bg-surface p-4">
+        <header class="mt-3 min-w-0 rounded-xl border border-white/6 bg-surface p-4 desk:mt-2 desk:shrink-0 desk:p-3">
           <div class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-4">
             <div class={[
               "shrink-0 rounded-xl",
@@ -652,629 +656,738 @@ defmodule BeatgridWeb.TrackLive do
           >
             Set de origem: {@track.raw_tags["recorte_mix_title"] || "abrir gravação"}
           </.link>
+        </header>
+
+        <div class="mt-3 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[10.5rem_minmax(0,1fr)] desk:gap-3">
           <nav
+            id="track-sections-nav"
             aria-label="Seções da ficha"
-            class="mt-3 space-y-2 border-t border-white/6 pt-3 text-body-sm"
+            class="space-y-2 rounded-xl border border-white/6 bg-surface p-3 text-body-sm desk:min-h-0 desk:space-y-4 desk:overflow-y-auto desk:overscroll-contain"
           >
-            <div class="grid items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_minmax(0,1fr)]">
-              <span class="font-semibold text-ink-muted">Preparar</span>
-              <div class="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5">
-                <a href="#track-edit" class="text-ink-secondary hover:text-ink hover:underline">Editar faixa</a>
-                <a href="#track-curation" class="text-ink-secondary hover:text-ink hover:underline">Nota e tags</a>
-                <a href="#track-markers" class="text-ink-secondary hover:text-ink hover:underline">Marcadores</a>
-                <a href="#track-loudness" class="text-ink-secondary hover:text-ink hover:underline">Volume</a>
+            <div class="grid items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_minmax(0,1fr)] desk:block">
+              <span class="font-semibold text-ink-muted desk:mb-1.5 desk:block desk:px-2">Preparar</span>
+              <div class="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5 desk:flex-col desk:items-stretch desk:gap-1">
+                <.track_section_link target="track-edit">Editar faixa</.track_section_link>
+                <.track_section_link target="track-curation">Nota e tags</.track_section_link>
+                <.track_section_link target="track-markers">Marcadores</.track_section_link>
+                <.track_section_link target="track-loudness">Volume</.track_section_link>
               </div>
             </div>
-            <div class="grid items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_minmax(0,1fr)]">
-              <span class="font-semibold text-ink-muted">Consultar</span>
-              <div class="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5">
-                <a href="#track-analysis" class="text-ink-secondary hover:text-ink hover:underline">Análise</a>
-                <a href="#track-origin" class="text-ink-secondary hover:text-ink hover:underline">Origem</a>
-                <a href="#track-versions" class="text-ink-secondary hover:text-ink hover:underline">Versões</a>
-                <a href="#track-next" class="text-ink-secondary hover:text-ink hover:underline">Próxima faixa</a>
-                <a href="#track-matches" class="text-ink-secondary hover:text-ink hover:underline">Parecidas (IA)</a>
+            <div class="grid items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_minmax(0,1fr)] desk:block">
+              <span class="font-semibold text-ink-muted desk:mb-1.5 desk:block desk:px-2">Consultar</span>
+              <div class="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5 desk:flex-col desk:items-stretch desk:gap-1">
+                <.track_section_link target="track-analysis">Análise</.track_section_link>
+                <.track_section_link target="track-origin">Origem</.track_section_link>
+                <.track_section_link target="track-versions">Versões</.track_section_link>
+                <.track_section_link target="track-next">Próxima faixa</.track_section_link>
+                <.track_section_link target="track-matches">Parecidas (IA)</.track_section_link>
               </div>
             </div>
           </nav>
-        </header>
-
-        <div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)] xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div class="min-w-0 space-y-4">
-            <section
-              id="track-edit"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <.section_label major>Editar faixa</.section_label>
-              <p class="mt-1 text-body-sm text-ink-muted">Use o lápis para corrigir um campo.</p>
-              <div class="divide-y divide-white/4 mt-2">
-                <.editable_row
-                  field={:title}
-                  label="Título"
-                  value={@track.tag_title}
-                  display={@track.tag_title}
-                  editing={@editing_field}
-                  edited?={edited?(@track, "title")}
-                  placeholder={@track.filename}
-                />
-                <.editable_row
-                  field={:artist}
-                  label="Artista"
-                  value={@track.tag_artist}
-                  display={@track.tag_artist}
-                  editing={@editing_field}
-                  edited?={edited?(@track, "artist")}
-                />
-                <.editable_row
-                  field={:album}
-                  label="Álbum"
-                  value={@track.tag_album}
-                  display={@track.tag_album}
-                  editing={@editing_field}
-                  edited?={edited?(@track, "album")}
-                />
-                <.editable_row
-                  field={:year}
-                  label="Ano"
-                  type="number"
-                  value={@track.tag_year}
-                  display={@track.tag_year}
-                  editing={@editing_field}
-                  edited?={edited?(@track, "year")}
-                />
-                <.editable_row
-                  field={:genre}
-                  label="Tag de gênero"
-                  value={@track.tag_genre}
-                  display={@track.tag_genre}
-                  editing={@editing_field}
-                  edited?={edited?(@track, "genre")}
-                />
-                <.editable_row
-                  field={:bpm}
-                  label="BPM"
-                  type="number"
-                  value={@track.bpm_manual}
-                  display={bpm(@track)}
-                  editing={@editing_field}
-                  edited?={not is_nil(@track.bpm_manual)}
-                  placeholder="auto"
-                />
-                <.editable_row
-                  field={:key}
-                  label="Tom"
-                  value={@track.camelot_manual}
-                  display={camelot(@track)}
-                  editing={@editing_field}
-                  edited?={not is_nil(@track.camelot_manual)}
-                  placeholder="ex. 8A"
-                />
-              </div>
-              <div class="mt-4 border-t border-white/6 pt-3">
-                <.section_label>Arquivo no disco</.section_label>
-                <.editable_row
-                  field={:filename}
-                  label="Nome"
-                  value={@track.filename}
-                  display={@track.filename}
-                  editing={@editing_field}
-                />
-                <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <form
-                    id="track-folder"
-                    phx-change="change_folder"
-                    class="flex min-w-0 flex-wrap items-center gap-2"
+          <div
+            id="track-panel-scroll"
+            class="min-w-0 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:p-1"
+          >
+            <div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)] xl:grid-cols-[minmax(0,1fr)_380px] desk:contents">
+              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
+                <section
+                  id="track-edit"
+                  data-track-panel="true"
+                  data-current="true"
+                  aria-label="Editar faixa"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                >
+                  <.section_label major>Editar faixa</.section_label>
+                  <p class="mt-1 text-body-sm text-ink-muted">Use o lápis para corrigir um campo.</p>
+                  <div class="mt-2 desk:grid desk:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] desk:items-start desk:gap-4">
+                    <div class="min-w-0 divide-y divide-white/4">
+                      <.editable_row
+                        field={:title}
+                        label="Título"
+                        value={@track.tag_title}
+                        display={@track.tag_title}
+                        editing={@editing_field}
+                        edited?={edited?(@track, "title")}
+                        placeholder={@track.filename}
+                      />
+                      <.editable_row
+                        field={:artist}
+                        label="Artista"
+                        value={@track.tag_artist}
+                        display={@track.tag_artist}
+                        editing={@editing_field}
+                        edited?={edited?(@track, "artist")}
+                      />
+                      <.editable_row
+                        field={:album}
+                        label="Álbum"
+                        value={@track.tag_album}
+                        display={@track.tag_album}
+                        editing={@editing_field}
+                        edited?={edited?(@track, "album")}
+                      />
+                      <.editable_row
+                        field={:year}
+                        label="Ano"
+                        type="number"
+                        value={@track.tag_year}
+                        display={@track.tag_year}
+                        editing={@editing_field}
+                        edited?={edited?(@track, "year")}
+                      />
+                      <.editable_row
+                        field={:genre}
+                        label="Tag de gênero"
+                        value={@track.tag_genre}
+                        display={@track.tag_genre}
+                        editing={@editing_field}
+                        edited?={edited?(@track, "genre")}
+                      />
+                      <.editable_row
+                        field={:bpm}
+                        label="BPM"
+                        type="number"
+                        value={@track.bpm_manual}
+                        display={bpm(@track)}
+                        editing={@editing_field}
+                        edited?={not is_nil(@track.bpm_manual)}
+                        placeholder="auto"
+                      />
+                      <.editable_row
+                        field={:key}
+                        label="Tom"
+                        value={@track.camelot_manual}
+                        display={camelot(@track)}
+                        editing={@editing_field}
+                        edited?={not is_nil(@track.camelot_manual)}
+                        placeholder="ex. 8A"
+                      />
+                    </div>
+                    <div class="mt-4 min-w-0 border-t border-white/6 pt-3 desk:mt-0 desk:border-t-0 desk:border-l desk:pt-0 desk:pl-4">
+                      <.section_label>Arquivo no disco</.section_label>
+                      <.editable_row
+                        field={:filename}
+                        label="Nome"
+                        value={@track.filename}
+                        display={@track.filename}
+                        editing={@editing_field}
+                      />
+                      <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <form
+                          id="track-folder"
+                          phx-change="change_folder"
+                          class="flex min-w-0 flex-wrap items-center gap-2"
+                        >
+                          <label for="track-folder-select" class="text-body-sm text-ink-secondary">
+                            Mover para outra pasta
+                          </label>
+                          <select
+                            id="track-folder-select"
+                            name="folder"
+                            class="h-8 min-w-0 max-w-full rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm text-ink focus:border-primary/50 sm:max-w-48"
+                            title="Mover a faixa para outra pasta (move o arquivo no disco)"
+                          >
+                            <option :if={is_nil(@track.genre_folder)} value="" selected>
+                              — sem pasta —
+                            </option>
+                            <option
+                              :for={f <- @folders}
+                              value={f.key}
+                              selected={f.key == @track.genre_folder}
+                            >
+                              {f.display_name}
+                            </option>
+                          </select>
+                        </form>
+                        <button
+                          phx-click="delete_track"
+                          data-confirm="Apagar esta faixa de vez? O arquivo sai do disco e não tem volta."
+                          class="rounded-md border border-coral/40 px-2.5 py-1 text-[11px] font-semibold text-coral hover:bg-coral/10"
+                          title="Apagar faixa"
+                        >
+                          Apagar faixa
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    :if={@rename_undo}
+                    class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-green/30 bg-green/10 px-3 py-2 text-body-sm"
                   >
-                    <label for="track-folder-select" class="text-body-sm text-ink-secondary">
-                      Mover para outra pasta
-                    </label>
-                    <select
-                      id="track-folder-select"
-                      name="folder"
-                      class="h-8 min-w-0 max-w-full rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm text-ink focus:border-primary/50 sm:max-w-48"
-                      title="Mover a faixa para outra pasta (move o arquivo no disco)"
-                    >
-                      <option :if={is_nil(@track.genre_folder)} value="" selected>
-                        — sem pasta —
-                      </option>
-                      <option
-                        :for={f <- @folders}
-                        value={f.key}
-                        selected={f.key == @track.genre_folder}
+                    <span class="truncate">Arquivo renomeado no disco.</span>
+                    <div class="flex shrink-0 items-center gap-3">
+                      <button
+                        phx-click="undo_rename"
+                        class="font-semibold text-primary hover:underline"
                       >
-                        {f.display_name}
-                      </option>
-                    </select>
+                        Desfazer
+                      </button>
+                      <button
+                        phx-click="dismiss_rename"
+                        class="text-ink-muted hover:text-ink"
+                        title="Dispensar"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                <section
+                  id="track-curation"
+                  data-track-panel="true"
+                  aria-label="Nota e tags"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                >
+                  <.section_label major>Minha nota e tags</.section_label>
+                  <div class="mt-3"><.rating_control value={@track.rating} /></div>
+
+                  <div class="mt-4 border-t border-white/6 pt-3">
+                    <.section_label>Minhas tags</.section_label>
+                    <div class="mt-2 flex flex-wrap gap-1.5">
+                      <span
+                        :for={tag <- @track.tags || []}
+                        class="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm border border-primary/40 bg-primary/15 px-2 py-1 text-[11px] text-ink"
+                      >
+                        <span class="min-w-0 break-words [overflow-wrap:anywhere]">{tag}</span>
+                        <button
+                          phx-click="remove_tag"
+                          phx-value-tag={tag}
+                          aria-label={"Remover tag #{tag}"}
+                          class="shrink-0 text-ink-muted hover:text-coral"
+                        >✕</button>
+                      </span>
+                      <span :if={(@track.tags || []) == []} class="text-body-sm text-ink-faint">Sem tags ainda.</span>
+                    </div>
+                    <form id="track-add-tag" phx-submit="add_tag" class="mt-2.5 flex gap-2">
+                      <input
+                        type="text"
+                        name="tag"
+                        value={@tag_draft}
+                        list="tag-suggestions"
+                        aria-label="Nova tag"
+                        placeholder="+ nova tag"
+                        class="min-w-0 flex-1 rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm focus:border-primary/50"
+                      />
+                      <datalist id="tag-suggestions">
+                        <option :for={t <- @all_tags} value={t} />
+                      </datalist>
+                      <button class="rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white">Adicionar</button>
+                    </form>
+                  </div>
+
+                  <form
+                    id="track-note"
+                    phx-change="save_note"
+                    class="mt-4 border-t border-white/6 pt-3"
+                  >
+                    <.section_label>Anotação pessoal</.section_label>
+                    <textarea
+                      name="note"
+                      rows="3"
+                      phx-debounce="600"
+                      aria-label="Anotação pessoal"
+                      placeholder="Observações suas sobre a faixa…"
+                      class="mt-2 w-full resize-none rounded-md border border-white/8 bg-input px-3 py-2 text-body-sm focus:border-primary/50"
+                    >{@track.personal_note}</textarea>
                   </form>
-                  <button
-                    phx-click="delete_track"
-                    data-confirm="Apagar esta faixa de vez? O arquivo sai do disco e não tem volta."
-                    class="rounded-md border border-coral/40 px-2.5 py-1 text-[11px] font-semibold text-coral hover:bg-coral/10"
-                    title="Apagar faixa"
-                  >
-                    Apagar faixa
-                  </button>
-                </div>
+                </section>
               </div>
-              <div
-                :if={@rename_undo}
-                class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-green/30 bg-green/10 px-3 py-2 text-body-sm"
-              >
-                <span class="truncate">Arquivo renomeado no disco.</span>
-                <div class="flex shrink-0 items-center gap-3">
-                  <button phx-click="undo_rename" class="font-semibold text-primary hover:underline">
-                    Desfazer
-                  </button>
-                  <button
-                    phx-click="dismiss_rename"
-                    class="text-ink-muted hover:text-ink"
-                    title="Dispensar"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section
-              id="track-curation"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <.section_label major>Minha nota e tags</.section_label>
-              <div class="mt-3"><.rating_control value={@track.rating} /></div>
-
-              <div class="mt-4 border-t border-white/6 pt-3">
-                <.section_label>Minhas tags</.section_label>
-                <div class="mt-2 flex flex-wrap gap-1.5">
-                  <span
-                    :for={tag <- @track.tags || []}
-                    class="inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm border border-primary/40 bg-primary/15 px-2 py-1 text-[11px] text-ink"
-                  >
-                    <span class="min-w-0 break-words [overflow-wrap:anywhere]">{tag}</span>
-                    <button
-                      phx-click="remove_tag"
-                      phx-value-tag={tag}
-                      aria-label={"Remover tag #{tag}"}
-                      class="shrink-0 text-ink-muted hover:text-coral"
-                    >✕</button>
-                  </span>
-                  <span :if={(@track.tags || []) == []} class="text-body-sm text-ink-faint">Sem tags ainda.</span>
-                </div>
-                <form id="track-add-tag" phx-submit="add_tag" class="mt-2.5 flex gap-2">
-                  <input
-                    type="text"
-                    name="tag"
-                    value={@tag_draft}
-                    list="tag-suggestions"
-                    aria-label="Nova tag"
-                    placeholder="+ nova tag"
-                    class="min-w-0 flex-1 rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm focus:border-primary/50"
-                  />
-                  <datalist id="tag-suggestions">
-                    <option :for={t <- @all_tags} value={t} />
-                  </datalist>
-                  <button class="rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white">Adicionar</button>
-                </form>
-              </div>
-
-              <form id="track-note" phx-change="save_note" class="mt-4 border-t border-white/6 pt-3">
-                <.section_label>Anotação pessoal</.section_label>
-                <textarea
-                  name="note"
-                  rows="3"
-                  phx-debounce="600"
-                  aria-label="Anotação pessoal"
-                  placeholder="Observações suas sobre a faixa…"
-                  class="mt-2 w-full resize-none rounded-md border border-white/8 bg-input px-3 py-2 text-body-sm focus:border-primary/50"
-                >{@track.personal_note}</textarea>
-              </form>
-            </section>
-          </div>
-          <div class="min-w-0 space-y-4">
-            <section
-              id="track-markers"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <.section_label major>Marcadores</.section_label>
-                <div class="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    phx-click="detect_markers"
-                    class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink"
-                    title="Detectar intro/saída automaticamente por análise de áudio"
-                  >
-                    Detectar
-                  </button>
-                  <button
-                    id="track-add-marker"
-                    type="button"
-                    data-track-id={@track.id}
-                    phx-click={
-                      JS.dispatch("beatgrid:add-marker",
-                        to: "#player-audio",
-                        detail: %{track_id: @track.id}
-                      )
-                    }
-                    disabled
-                    aria-describedby="track-add-marker-help"
-                    class="rounded-md border border-amber/40 bg-amber/10 px-2.5 py-1 text-[11px] font-semibold text-amber hover:bg-amber/20 disabled:cursor-not-allowed disabled:opacity-40"
-                    title="Toque esta faixa antes de adicionar um marcador"
-                  >
-                    Adicionar marcador
-                  </button>
-                </div>
-              </div>
-              <p id="track-add-marker-help" class="mt-2 text-body-sm text-ink-muted">
-                Toque esta faixa no player desta aba e avance até a posição do marcador.
-              </p>
-              <div class="mt-3">
-                <.marker_list
-                  markers={@track.cue_points || []}
-                  track_id={@track.id}
-                  play_src={~p"/audio/#{@track.id}"}
-                  seekable={false}
-                  id_prefix="track"
-                />
-              </div>
-            </section>
-
-            <section
-              id="track-loudness"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <div class="flex items-center justify-between gap-3">
-                <.section_label major>Volume (loudness)</.section_label>
-                <span class="text-caption text-ink-faint">
-                  Alvo {format_lufs(Loudness.target_lufs())}
-                </span>
-              </div>
-
-              <dl
-                :if={@track.loudness_lufs}
-                class="mt-3 grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-body-sm"
-              >
-                <dt class="text-ink-faint">Arquivo atual</dt>
-                <dd class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span class="text-amber font-mono">{format_lufs(@track.loudness_lufs)}</span>
-                  <span :if={@track.true_peak_dbtp} class="text-ink-secondary font-mono">
-                    {Float.round(@track.true_peak_dbtp, 1)} dBTP
-                  </span>
-                </dd>
-                <dt class="text-ink-faint">Ganho recomendado</dt>
-                <dd class="font-mono text-primary">
-                  {format_gain(Loudness.gain_db(@track.loudness_lufs, @track.true_peak_dbtp))}
-                </dd>
-
-                <dt :if={@track.original_loudness_lufs} class="text-ink-faint">Backup original</dt>
-                <dd
-                  :if={@track.original_loudness_lufs}
-                  class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
+              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
+                <section
+                  id="track-markers"
+                  data-track-panel="true"
+                  aria-label="Marcadores"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
                 >
-                  <span class="font-mono text-ink-secondary">
-                    {format_lufs(@track.original_loudness_lufs)}
-                  </span>
-                  <span :if={@track.original_true_peak_dbtp} class="font-mono text-ink-muted">
-                    {Float.round(@track.original_true_peak_dbtp, 1)} dBTP
-                  </span>
-                </dd>
-
-                <dt :if={@track.gain_applied_at} class="text-ink-faint">Ganho aplicado</dt>
-                <dd
-                  :if={@track.gain_applied_at}
-                  class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
-                >
-                  <span class="font-mono text-primary">{format_gain(@track.gain_applied_db)}</span>
-                  <span class="text-ink-muted">{if @gain_backup,
-                    do: "Backup original registrado",
-                    else: "Sem backup original registrado"}</span>
-                </dd>
-              </dl>
-
-              <p :if={!@track.loudness_lufs} class="text-ink-faint mt-3 text-caption">
-                Loudness ainda não medido.
-                <.link
-                  navigate={~p"/manutencao" <> "#maintenance-loudness"}
-                  class="text-primary hover:underline"
-                >
-                  Medir loudness em Manutenção
-                </.link>
-              </p>
-
-              <div :if={@gain_backup} class="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  phx-click={
-                    JS.dispatch("beatgrid:play",
-                      to: "#player-audio",
-                      detail: %{src: ~p"/audio/#{@track.id}/original", id: @track.id, preview: true}
-                    )
-                  }
-                  class="inline-flex items-center justify-center gap-2 rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-[12px] font-semibold text-primary hover:bg-primary/20"
-                >
-                  <span aria-hidden="true">▶</span> Tocar original
-                </button>
-                <button
-                  type="button"
-                  phx-click="restore_gain_backup"
-                  data-confirm="Restaurar o backup original (pré-ganho) por cima do arquivo atual?"
-                  class="inline-flex items-center justify-center rounded-md border border-amber/35 bg-amber/10 px-3 py-2 text-[12px] font-semibold text-amber hover:bg-amber/20"
-                >
-                  Restaurar backup original
-                </button>
-              </div>
-            </section>
-          </div>
-        </div>
-
-        <div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)] xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div class="min-w-0 space-y-4">
-            <section
-              id="track-analysis"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <.section_label major>Análise de BPM e tom</.section_label>
-                <button
-                  phx-click="reanalyze"
-                  disabled={@analyzing?}
-                  class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink disabled:opacity-50"
-                >
-                  {if @analyzing?, do: "Analisando…", else: "Reanalisar áudio local"}
-                </button>
-              </div>
-              <div class="mt-3 grid grid-cols-2 gap-4">
-                <div>
-                  <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-                    Soundcharts
-                  </p>
-                  <div class="mt-1 flex items-center gap-2 text-body-sm">
-                    <span class="font-mono text-primary">{sc_bpm(@track) || "—"}</span>
-                    <span class="text-ink-faint">BPM</span>
-                    <.camelot_seal value={sc_camelot(@track)} />
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <.section_label major>Marcadores</.section_label>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        phx-click="detect_markers"
+                        class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink"
+                        title="Detectar intro/saída automaticamente por análise de áudio"
+                      >
+                        Detectar
+                      </button>
+                      <button
+                        id="track-add-marker"
+                        type="button"
+                        data-track-id={@track.id}
+                        phx-click={
+                          JS.dispatch("beatgrid:add-marker",
+                            to: "#player-audio",
+                            detail: %{track_id: @track.id}
+                          )
+                        }
+                        disabled
+                        aria-describedby="track-add-marker-help"
+                        class="rounded-md border border-amber/40 bg-amber/10 px-2.5 py-1 text-[11px] font-semibold text-amber hover:bg-amber/20 disabled:cursor-not-allowed disabled:opacity-40"
+                        title="Toque esta faixa antes de adicionar um marcador"
+                      >
+                        Adicionar marcador
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-                    Detectado (local)
+                  <p id="track-add-marker-help" class="mt-2 text-body-sm text-ink-muted">
+                    Toque esta faixa no player desta aba e avance até a posição do marcador.
                   </p>
-                  <div class="mt-1 flex items-center gap-2 text-body-sm">
-                    <span class="font-mono text-amber">
-                      {(@track.bpm_detected && round(@track.bpm_detected)) ||
-                        if(@analyzing?, do: "…", else: "—")}
+                  <div class="mt-3">
+                    <.marker_list
+                      markers={@track.cue_points || []}
+                      track_id={@track.id}
+                      play_src={~p"/audio/#{@track.id}"}
+                      seekable={false}
+                      id_prefix="track"
+                    />
+                  </div>
+                </section>
+
+                <section
+                  id="track-loudness"
+                  data-track-panel="true"
+                  aria-label="Volume"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                >
+                  <div class="flex items-center justify-between gap-3">
+                    <.section_label major>Volume (loudness)</.section_label>
+                    <span class="text-caption text-ink-faint">
+                      Alvo {format_lufs(Loudness.target_lufs())}
                     </span>
-                    <span class="text-ink-faint">BPM</span>
-                    <.camelot_seal value={@track.camelot_detected} />
                   </div>
-                </div>
-              </div>
-              <p :if={bpm_discrepancy?(@track)} class="mt-2 text-caption text-amber">
-                Os BPMs divergem bastante (possível erro de dobro/metade) — confira ouvindo na onda.
-              </p>
-            </section>
 
-            <section
-              id="track-origin"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <.section_label major>Metadados de origem</.section_label>
-                <div class="flex flex-wrap items-center gap-2">
-                  <button
-                    phx-click="enrich_track"
-                    data-confirm="Atualizar metadados consulta o Soundcharts (gasta cota). Continuar?"
-                    disabled={@enriching? or not Beatgrid.Integrations.configured?(:soundcharts)}
-                    class="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  <dl
+                    :if={@track.loudness_lufs}
+                    class="mt-3 grid grid-cols-[7rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-body-sm"
                   >
-                    {if @enriching?, do: "Atualizando…", else: "Atualizar metadados"}
-                  </button>
-                  <.integration_gate key={:soundcharts} />
-                </div>
-              </div>
-              <dl class="mt-3 space-y-1.5">
-                <div
-                  :for={{k, v} <- meta_rows(@track)}
-                  class="flex justify-between gap-4 text-body-sm"
-                >
-                  <dt class="text-ink-faint">{k}</dt>
-                  <dd class={[
-                    "min-w-0 break-words text-right text-ink-secondary [overflow-wrap:anywhere]",
-                    k in ["Duração", "Bitrate", "ISRC", "Ano", "Compasso"] && "font-mono tabular-nums"
-                  ]}>
-                    {v}
-                  </dd>
-                </div>
-                <div
-                  :if={is_binary((@track.raw_tags || %{})["youtube_url"])}
-                  class="flex justify-between gap-4 text-body-sm"
-                >
-                  <dt class="text-ink-faint">YouTube</dt>
-                  <dd class="truncate text-right">
-                    <a
-                      href={@track.raw_tags["youtube_url"]}
-                      target="_blank"
-                      rel="noopener"
-                      class="text-primary hover:underline"
+                    <dt class="text-ink-faint">Arquivo atual</dt>
+                    <dd class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <span class="text-amber font-mono">{format_lufs(@track.loudness_lufs)}</span>
+                      <span :if={@track.true_peak_dbtp} class="text-ink-secondary font-mono">
+                        {Float.round(@track.true_peak_dbtp, 1)} dBTP
+                      </span>
+                    </dd>
+                    <dt class="text-ink-faint">Ganho recomendado</dt>
+                    <dd class="font-mono text-primary">
+                      {format_gain(Loudness.gain_db(@track.loudness_lufs, @track.true_peak_dbtp))}
+                    </dd>
+
+                    <dt :if={@track.original_loudness_lufs} class="text-ink-faint">
+                      Backup original
+                    </dt>
+                    <dd
+                      :if={@track.original_loudness_lufs}
+                      class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
                     >
-                      Abrir vídeo
-                    </a>
-                  </dd>
-                </div>
-                <div
-                  :if={is_binary((@track.raw_tags || %{})["youtube_playlist_url"])}
-                  class="flex justify-between gap-4 text-body-sm"
-                >
-                  <dt class="text-ink-faint">Playlist</dt>
-                  <dd class="truncate text-right">
-                    <a
-                      href={@track.raw_tags["youtube_playlist_url"]}
-                      target="_blank"
-                      rel="noopener"
-                      class="text-primary hover:underline"
+                      <span class="font-mono text-ink-secondary">
+                        {format_lufs(@track.original_loudness_lufs)}
+                      </span>
+                      <span :if={@track.original_true_peak_dbtp} class="font-mono text-ink-muted">
+                        {Float.round(@track.original_true_peak_dbtp, 1)} dBTP
+                      </span>
+                    </dd>
+
+                    <dt :if={@track.gain_applied_at} class="text-ink-faint">Ganho aplicado</dt>
+                    <dd
+                      :if={@track.gain_applied_at}
+                      class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
                     >
-                      Abrir playlist
-                    </a>
-                  </dd>
-                </div>
-              </dl>
-              <.audio_profile :if={@track.soundcharts_song} song={@track.soundcharts_song} />
-            </section>
-          </div>
-          <div class="min-w-0 space-y-4">
-            <section
-              id="track-versions"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <div class="flex items-center justify-between gap-3">
-                <.section_label major>
-                  Outras versões desta música
-                  <span :if={@versions != []} class="font-mono text-body font-normal text-ink-muted">
-                    ({length(@versions)})
-                  </span>
-                </.section_label>
-              </div>
-              <ul :if={@versions != []} class="mt-2 divide-y divide-white/4">
-                <li :for={v <- @versions} class="flex min-w-0 items-center gap-3 py-2">
-                  <button
-                    type="button"
-                    phx-click={
-                      JS.dispatch("beatgrid:play",
-                        to: "#player-audio",
-                        detail: %{src: ~p"/audio/#{v.id}", id: v.id, preview: true}
-                      )
-                    }
-                    class="flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-[12px] text-primary hover:bg-primary/20"
-                    title="Ouvir esta versão"
-                  >
-                    ▶
-                  </button>
-                  <div class="min-w-0 flex-1">
+                      <span class="font-mono text-primary">{format_gain(@track.gain_applied_db)}</span>
+                      <span class="text-ink-muted">{if @gain_backup,
+                        do: "Backup original registrado",
+                        else: "Sem backup original registrado"}</span>
+                    </dd>
+                  </dl>
+
+                  <p :if={!@track.loudness_lufs} class="text-ink-faint mt-3 text-caption">
+                    Loudness ainda não medido.
                     <.link
-                      navigate={~p"/track/#{v.id}?#{@origin.params}"}
-                      class="line-clamp-2 break-words text-body-sm font-medium text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"
-                      title={title(v)}
+                      navigate={~p"/manutencao" <> "#maintenance-loudness"}
+                      class="text-primary hover:underline"
                     >
-                      {title(v)}
+                      Medir loudness em Manutenção
                     </.link>
-                    <p class="truncate text-caption text-ink-muted">{v.tag_artist || "—"}</p>
-                  </div>
-                  <span
-                    :if={ver_label(v)}
-                    class="hidden shrink-0 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex"
-                  >
-                    {ver_label(v)}
-                  </span>
-                  <.camelot_seal value={camelot(v)} />
-                  <span class="hidden w-10 shrink-0 text-right font-mono text-[11px] text-primary sm:inline">
-                    {bpm(v)}
-                  </span>
-                  <span
-                    :if={v.loudness_lufs}
-                    class="hidden shrink-0 font-mono text-[11px] text-ink-muted md:inline"
-                  >
-                    {format_lufs(v.loudness_lufs)}
-                  </span>
-                </li>
-              </ul>
-              <p :if={@versions == []} class="mt-3 text-body-sm text-ink-faint">
-                Nenhuma outra versão encontrada.
-              </p>
-            </section>
-
-            <section
-              id="track-next"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <.section_label major>Próxima faixa compatível (harmônica)</.section_label>
-              <div :if={@next != []} class="mt-3 space-y-1">
-                <.link
-                  :for={s <- @next}
-                  navigate={~p"/track/#{s.track.id}?#{@origin.params}"}
-                  class="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2"
-                >
-                  <.cover src={cover_src(s.track)} artist={s.track.tag_artist} size={34} />
-                  <div class="min-w-0 flex-1">
-                    <p
-                      class="line-clamp-2 break-words text-body font-medium [overflow-wrap:anywhere]"
-                      title={title(s.track)}
-                    >
-                      {title(s.track)}
-                    </p>
-                    <p class="truncate text-caption text-ink-muted">{s.track.tag_artist || "—"}</p>
-                  </div>
-                  <.camelot_seal value={s.camelot} />
-                  <span class="w-12 text-right font-mono text-body text-primary">{round(s.bpm)}</span>
-                </.link>
-              </div>
-              <p :if={@next == []} class="mt-3 text-body-sm text-ink-faint">
-                Sem sugestões harmônicas (faixa sem tom/BPM, ou nada compatível).
-              </p>
-            </section>
-
-            <section
-              id="track-matches"
-              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
-            >
-              <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                <div class="min-w-0 flex-1 basis-48">
-                  <.section_label major>Sugestões parecidas (IA)</.section_label>
-                  <p class="mt-1 text-caption text-ink-faint">
-                    Faixas de outra origem que combinam com esta — mesmo clima, época e energia.
                   </p>
-                </div>
-                <button
-                  type="button"
-                  phx-click="fetch_matches"
-                  disabled={@recommending?}
-                  class="booth-feedback inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
+
+                  <div :if={@gain_backup} class="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      phx-click={
+                        JS.dispatch("beatgrid:play",
+                          to: "#player-audio",
+                          detail: %{
+                            src: ~p"/audio/#{@track.id}/original",
+                            id: @track.id,
+                            preview: true
+                          }
+                        )
+                      }
+                      class="inline-flex items-center justify-center gap-2 rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-[12px] font-semibold text-primary hover:bg-primary/20"
+                    >
+                      <span aria-hidden="true">▶</span> Tocar original
+                    </button>
+                    <button
+                      type="button"
+                      phx-click="restore_gain_backup"
+                      data-confirm="Restaurar o backup original (pré-ganho) por cima do arquivo atual?"
+                      class="inline-flex items-center justify-center rounded-md border border-amber/35 bg-amber/10 px-3 py-2 text-[12px] font-semibold text-amber hover:bg-amber/20"
+                    >
+                      Restaurar backup original
+                    </button>
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)] xl:grid-cols-[minmax(0,1fr)_380px] desk:contents">
+              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
+                <section
+                  id="track-analysis"
+                  data-track-panel="true"
+                  aria-label="Análise"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
                 >
-                  <span
-                    :if={@recommending?}
-                    class="size-2 motion-safe:animate-pulse rounded-full bg-white/90"
-                    aria-hidden="true"
-                  ></span>
-                  {if @recommending?, do: "Gerando…", else: "Buscar parecidas"}
-                </button>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <.section_label major>Análise de BPM e tom</.section_label>
+                    <button
+                      phx-click="reanalyze"
+                      disabled={@analyzing?}
+                      class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink disabled:opacity-50"
+                    >
+                      {if @analyzing?, do: "Analisando…", else: "Reanalisar áudio local"}
+                    </button>
+                  </div>
+                  <div class="mt-3 grid grid-cols-2 gap-4">
+                    <div>
+                      <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+                        Soundcharts
+                      </p>
+                      <div class="mt-1 flex items-center gap-2 text-body-sm">
+                        <span class="font-mono text-primary">{sc_bpm(@track) || "—"}</span>
+                        <span class="text-ink-faint">BPM</span>
+                        <.camelot_seal value={sc_camelot(@track)} />
+                      </div>
+                    </div>
+                    <div>
+                      <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+                        Detectado (local)
+                      </p>
+                      <div class="mt-1 flex items-center gap-2 text-body-sm">
+                        <span class="font-mono text-amber">
+                          {(@track.bpm_detected && round(@track.bpm_detected)) ||
+                            if(@analyzing?, do: "…", else: "—")}
+                        </span>
+                        <span class="text-ink-faint">BPM</span>
+                        <.camelot_seal value={@track.camelot_detected} />
+                      </div>
+                    </div>
+                  </div>
+                  <p :if={bpm_discrepancy?(@track)} class="mt-2 text-caption text-amber">
+                    Os BPMs divergem bastante (possível erro de dobro/metade) — confira ouvindo na onda.
+                  </p>
+                </section>
+
+                <section
+                  id="track-origin"
+                  data-track-panel="true"
+                  aria-label="Origem"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                >
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <.section_label major>Metadados de origem</.section_label>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <button
+                        phx-click="enrich_track"
+                        data-confirm="Atualizar metadados consulta o Soundcharts (gasta cota). Continuar?"
+                        disabled={@enriching? or not Beatgrid.Integrations.configured?(:soundcharts)}
+                        class="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {if @enriching?, do: "Atualizando…", else: "Atualizar metadados"}
+                      </button>
+                      <.integration_gate key={:soundcharts} />
+                    </div>
+                  </div>
+                  <dl class="mt-3 space-y-1.5">
+                    <div
+                      :for={{k, v} <- meta_rows(@track)}
+                      class="flex justify-between gap-4 text-body-sm"
+                    >
+                      <dt class="text-ink-faint">{k}</dt>
+                      <dd class={[
+                        "min-w-0 break-words text-right text-ink-secondary [overflow-wrap:anywhere]",
+                        k in ["Duração", "Bitrate", "ISRC", "Ano", "Compasso"] &&
+                          "font-mono tabular-nums"
+                      ]}>
+                        {v}
+                      </dd>
+                    </div>
+                    <div
+                      :if={is_binary((@track.raw_tags || %{})["youtube_url"])}
+                      class="flex justify-between gap-4 text-body-sm"
+                    >
+                      <dt class="text-ink-faint">YouTube</dt>
+                      <dd class="truncate text-right">
+                        <a
+                          href={@track.raw_tags["youtube_url"]}
+                          target="_blank"
+                          rel="noopener"
+                          class="text-primary hover:underline"
+                        >
+                          Abrir vídeo
+                        </a>
+                      </dd>
+                    </div>
+                    <div
+                      :if={is_binary((@track.raw_tags || %{})["youtube_playlist_url"])}
+                      class="flex justify-between gap-4 text-body-sm"
+                    >
+                      <dt class="text-ink-faint">Playlist</dt>
+                      <dd class="truncate text-right">
+                        <a
+                          href={@track.raw_tags["youtube_playlist_url"]}
+                          target="_blank"
+                          rel="noopener"
+                          class="text-primary hover:underline"
+                        >
+                          Abrir playlist
+                        </a>
+                      </dd>
+                    </div>
+                  </dl>
+                  <.audio_profile :if={@track.soundcharts_song} song={@track.soundcharts_song} />
+                </section>
               </div>
+              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
+                <section
+                  id="track-versions"
+                  data-track-panel="true"
+                  aria-label="Outras versões"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                >
+                  <div class="flex items-center justify-between gap-3">
+                    <.section_label major>
+                      Outras versões desta música
+                      <span
+                        :if={@versions != []}
+                        class="font-mono text-body font-normal text-ink-muted"
+                      >
+                        ({length(@versions)})
+                      </span>
+                    </.section_label>
+                  </div>
+                  <ul :if={@versions != []} class="mt-2 divide-y divide-white/4">
+                    <li :for={v <- @versions} class="flex min-w-0 items-center gap-3 py-2">
+                      <button
+                        type="button"
+                        phx-click={
+                          JS.dispatch("beatgrid:play",
+                            to: "#player-audio",
+                            detail: %{src: ~p"/audio/#{v.id}", id: v.id, preview: true}
+                          )
+                        }
+                        class="flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-[12px] text-primary hover:bg-primary/20"
+                        title="Ouvir esta versão"
+                      >
+                        ▶
+                      </button>
+                      <div class="min-w-0 flex-1">
+                        <.link
+                          navigate={~p"/track/#{v.id}?#{@origin.params}"}
+                          class="line-clamp-2 break-words text-body-sm font-medium text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"
+                          title={title(v)}
+                        >
+                          {title(v)}
+                        </.link>
+                        <p class="truncate text-caption text-ink-muted">{v.tag_artist || "—"}</p>
+                      </div>
+                      <span
+                        :if={ver_label(v)}
+                        class="hidden shrink-0 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex"
+                      >
+                        {ver_label(v)}
+                      </span>
+                      <.camelot_seal value={camelot(v)} />
+                      <span class="hidden w-10 shrink-0 text-right font-mono text-[11px] text-primary sm:inline">
+                        {bpm(v)}
+                      </span>
+                      <span
+                        :if={v.loudness_lufs}
+                        class="hidden shrink-0 font-mono text-[11px] text-ink-muted md:inline"
+                      >
+                        {format_lufs(v.loudness_lufs)}
+                      </span>
+                    </li>
+                  </ul>
+                  <p :if={@versions == []} class="mt-3 text-body-sm text-ink-faint">
+                    Nenhuma outra versão encontrada.
+                  </p>
+                </section>
 
-              <div :if={@pending_recs != []} id="track-matches-pending" class="mt-3 space-y-1.5">
-                <.rec_row :for={rec <- @pending_recs} rec={rec} />
+                <section
+                  id="track-next"
+                  data-track-panel="true"
+                  aria-label="Próxima faixa compatível"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                >
+                  <.section_label major>Próxima faixa compatível (harmônica)</.section_label>
+                  <div :if={@next != []} class="mt-3 space-y-1">
+                    <.link
+                      :for={s <- @next}
+                      navigate={~p"/track/#{s.track.id}?#{@origin.params}"}
+                      class="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2"
+                    >
+                      <.cover src={cover_src(s.track)} artist={s.track.tag_artist} size={34} />
+                      <div class="min-w-0 flex-1">
+                        <p
+                          class="line-clamp-2 break-words text-body font-medium [overflow-wrap:anywhere]"
+                          title={title(s.track)}
+                        >
+                          {title(s.track)}
+                        </p>
+                        <p class="truncate text-caption text-ink-muted">
+                          {s.track.tag_artist || "—"}
+                        </p>
+                      </div>
+                      <.camelot_seal value={s.camelot} />
+                      <span class="w-12 text-right font-mono text-body text-primary">{round(s.bpm)}</span>
+                    </.link>
+                  </div>
+                  <p :if={@next == []} class="mt-3 text-body-sm text-ink-faint">
+                    Sem sugestões harmônicas (faixa sem tom/BPM, ou nada compatível).
+                  </p>
+                </section>
+
+                <section
+                  id="track-matches"
+                  data-track-panel="true"
+                  aria-label="Sugestões parecidas (IA)"
+                  tabindex="-1"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                >
+                  <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                    <div class="min-w-0 flex-1 basis-48">
+                      <.section_label major>Sugestões parecidas (IA)</.section_label>
+                      <p class="mt-1 text-caption text-ink-faint">
+                        Faixas de outra origem que combinam com esta — mesmo clima, época e energia.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      phx-click="fetch_matches"
+                      disabled={@recommending?}
+                      class="booth-feedback inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
+                    >
+                      <span
+                        :if={@recommending?}
+                        class="size-2 motion-safe:animate-pulse rounded-full bg-white/90"
+                        aria-hidden="true"
+                      ></span>
+                      {if @recommending?, do: "Gerando…", else: "Buscar parecidas"}
+                    </button>
+                  </div>
+
+                  <div :if={@pending_recs != []} id="track-matches-pending" class="mt-3 space-y-1.5">
+                    <.rec_row :for={rec <- @pending_recs} rec={rec} />
+                  </div>
+
+                  <details
+                    :if={@imported_recs != []}
+                    id="track-matches-imported"
+                    class="mt-4 border-t border-white/8 pt-3"
+                  >
+                    <summary class="cursor-pointer rounded-md py-2 text-body-lg font-semibold text-ink-secondary hover:text-ink">
+                      Já importadas
+                      <span class="font-mono text-body font-normal text-ink-muted">({length(
+                        @imported_recs
+                      )})</span>
+                    </summary>
+                    <div class="mt-2 space-y-1.5">
+                      <.rec_row :for={rec <- @imported_recs} rec={rec} />
+                    </div>
+                  </details>
+
+                  <div
+                    :if={@recs == [] and @recommending?}
+                    role="status"
+                    class="mt-3 text-body-sm text-ink-secondary"
+                  >
+                    Gerando sugestões com a IA… isso pode levar alguns segundos.
+                  </div>
+
+                  <p
+                    :if={@recs == [] and not @recommending?}
+                    class="mt-3 text-body-sm text-ink-faint"
+                  >
+                    Nenhuma sugestão salva para esta faixa.
+                  </p>
+                </section>
               </div>
-
-              <details
-                :if={@imported_recs != []}
-                id="track-matches-imported"
-                class="mt-4 border-t border-white/8 pt-3"
-              >
-                <summary class="cursor-pointer rounded-md py-2 text-body-lg font-semibold text-ink-secondary hover:text-ink">
-                  Já importadas
-                  <span class="font-mono text-body font-normal text-ink-muted">({length(
-                    @imported_recs
-                  )})</span>
-                </summary>
-                <div class="mt-2 space-y-1.5">
-                  <.rec_row :for={rec <- @imported_recs} rec={rec} />
-                </div>
-              </details>
-
-              <div
-                :if={@recs == [] and @recommending?}
-                role="status"
-                class="mt-3 text-body-sm text-ink-secondary"
-              >
-                Gerando sugestões com a IA… isso pode levar alguns segundos.
-              </div>
-
-              <p
-                :if={@recs == [] and not @recommending?}
-                class="mt-3 text-body-sm text-ink-faint"
-              >
-                Nenhuma sugestão salva para esta faixa.
-              </p>
-            </section>
+            </div>
           </div>
         </div>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".TrackPanelNavigation">
+        export default {
+          mounted() {
+            this.syncPanels = (moveFocus = false) => {
+              const panels = [...this.el.querySelectorAll("[data-track-panel]")];
+              if (!panels.length) return;
+              const hash = window.location.hash.slice(1);
+              const exact = panels.find(panel => panel.id === hash);
+              const current = exact || (hash && panels.find(panel => panel.id === this.currentPanel)) || panels[0];
+              this.currentPanel = current.id;
+              for (const panel of panels) {
+                panel.dataset.current = String(panel === current);
+              }
+              for (const link of this.el.querySelectorAll("#track-sections-nav a")) {
+                if (link.hash === "#" + current.id) link.setAttribute("aria-current", "location");
+                else link.removeAttribute("aria-current");
+              }
+              const scroll = this.el.querySelector("#track-panel-scroll");
+              // Mobile anchors use native document flow; the desktop pane alone
+              // scrolls and receives focus after the requested section is visible.
+              if (moveFocus && (!hash || exact) && getComputedStyle(scroll).overflowY === "auto") {
+                scroll.scrollTop = 0;
+                current.focus({preventScroll: true});
+              }
+            };
+            this.onHashChange = () => this.syncPanels(true);
+            window.addEventListener("hashchange", this.onHashChange);
+            this.syncPanels(Boolean(window.location.hash));
+          },
+          updated() {
+            this.syncPanels();
+          },
+          destroyed() {
+            window.removeEventListener("hashchange", this.onHashChange);
+          }
+        }
+      </script>
     </.app_shell>
+    """
+  end
+
+  attr :target, :string, required: true
+  slot :inner_block, required: true
+
+  defp track_section_link(assigns) do
+    ~H"""
+    <a
+      href={"#" <> @target}
+      aria-current={if @target == "track-edit", do: "location"}
+      class="booth-feedback rounded-md text-ink-secondary hover:text-ink hover:underline desk:px-2 desk:py-2 desk:hover:bg-white/5 desk:hover:no-underline desk:aria-[current=location]:bg-primary/15 desk:aria-[current=location]:font-semibold desk:aria-[current=location]:text-primary"
+    >
+      {render_slot(@inner_block)}
+    </a>
     """
   end
 
@@ -1330,7 +1443,7 @@ defmodule BeatgridWeb.TrackLive do
 
   defp editable_row(assigns) do
     ~H"""
-    <div class="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 py-1.5">
+    <div class="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 py-1.5 desk:py-1">
       <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
         {@label}
       </span>
