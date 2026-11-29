@@ -10,7 +10,7 @@ defmodule BeatgridWeb.Navigation do
       id="app-navigation"
       phx-hook=".NavigationMenu"
       aria-label="Navegação principal"
-      class="group/nav flex w-full shrink-0 flex-col border-b border-white/6 bg-rail px-3 py-1 md:sticky md:top-0 md:h-dvh md:w-[216px] md:gap-3 md:border-r md:border-b-0 md:pt-4 md:pb-20 md:motion-safe:transition-[width] md:motion-safe:duration-200 md:motion-safe:ease-out md:nav-collapsed:w-[88px] md:nav-collapsed:px-2"
+      class="group/nav flex w-full shrink-0 flex-col border-b border-white/6 bg-rail px-3 py-1 md:sticky md:top-0 md:h-dvh md:w-[216px] md:gap-3 md:border-r md:border-b-0 md:pt-4 md:pb-20 md:nav-collapsed:w-[88px] md:nav-collapsed:px-2"
     >
       <div class="flex items-center gap-2.5 px-1 md:nav-collapsed:justify-center md:nav-collapsed:px-0">
         <img
@@ -28,7 +28,7 @@ defmodule BeatgridWeb.Navigation do
           type="button"
           aria-expanded="false"
           aria-controls="app-destinations"
-          class="flex min-h-11 items-center gap-2 rounded-md px-2 text-body font-medium text-ink-secondary hover:bg-white/5 md:hidden"
+          class="booth-feedback booth-press flex min-h-11 items-center gap-2 rounded-md px-2 text-body font-medium text-ink-secondary hover:bg-white/5 md:hidden"
         >
           <span class="hero-bars-3 size-4" aria-hidden="true" /> Menu
         </button>
@@ -36,7 +36,7 @@ defmodule BeatgridWeb.Navigation do
           type="button"
           data-nav-toggle
           aria-label="Recolher menu lateral"
-          class="hidden size-7 shrink-0 md:flex items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-white/5 hover:text-ink md:nav-collapsed:hidden"
+          class="hidden size-7 shrink-0 md:flex items-center justify-center rounded-md text-ink-faint booth-feedback booth-press hover:bg-white/5 hover:text-ink md:nav-collapsed:hidden"
         >
           <span class="hero-chevron-double-left size-4" aria-hidden="true" />
         </button>
@@ -46,7 +46,7 @@ defmodule BeatgridWeb.Navigation do
         type="button"
         data-nav-toggle
         aria-label="Expandir menu lateral"
-        class="mx-auto hidden size-7 items-center justify-center rounded-md text-ink-faint transition-colors hover:bg-white/5 hover:text-ink md:nav-collapsed:flex"
+        class="mx-auto hidden size-7 items-center justify-center rounded-md text-ink-faint booth-feedback booth-press hover:bg-white/5 hover:text-ink md:nav-collapsed:flex"
       >
         <span class="hero-chevron-double-right size-4" aria-hidden="true" />
       </button>
@@ -206,7 +206,7 @@ defmodule BeatgridWeb.Navigation do
       aria-label={@item.label}
       aria-current={@active && "page"}
       class={[
-        "relative flex min-h-11 items-center gap-3 md:min-h-0 rounded-lg px-2.5 py-2 booth-feedback",
+        "booth-nav-item relative flex min-h-11 items-center gap-3 md:min-h-0 rounded-lg px-2.5 py-2 booth-feedback",
         "md:nav-collapsed:flex-col md:nav-collapsed:gap-0.5 md:nav-collapsed:px-0.5 md:nav-collapsed:py-1.5",
         @active &&
           "bg-primary/12 text-primary before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-primary",

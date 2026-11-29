@@ -242,7 +242,7 @@ defmodule BeatgridWeb.PlayerLive do
       role="region"
       aria-label="Reprodutor"
       class={[
-        "fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-rail/95 px-3 py-2 backdrop-blur",
+        "booth-player fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-rail/95 px-3 py-2 backdrop-blur",
         !@now_playing && "hidden"
       ]}
     >
@@ -254,7 +254,11 @@ defmodule BeatgridWeb.PlayerLive do
             artist={@now_playing.tag_artist}
             size={44}
           />
-          <div :if={@now_playing} class="min-w-0">
+          <div
+            :if={@now_playing}
+            id={"player-identity-#{@now_playing.id}"}
+            class="booth-context min-w-0"
+          >
             <.link
               navigate={~p"/track/#{@now_playing.id}"}
               class="block truncate text-body-sm font-medium text-primary hover:underline"
@@ -337,7 +341,7 @@ defmodule BeatgridWeb.PlayerLive do
             id="player-toggle"
             type="button"
             phx-click={JS.dispatch("beatgrid:toggle", to: "#player-audio")}
-            class="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary hover:bg-primary/25"
+            class="booth-feedback booth-press flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary hover:bg-primary/25"
             aria-label="Tocar ou pausar"
             title="Tocar / pausar"
           >
@@ -373,7 +377,7 @@ defmodule BeatgridWeb.PlayerLive do
           <button
             type="button"
             phx-click={JS.push("close") |> JS.dispatch("beatgrid:stop", to: "#player-audio")}
-            class="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:text-ink"
+            class="booth-feedback booth-press flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:text-ink"
             aria-label="Fechar"
             title="Fechar"
           >

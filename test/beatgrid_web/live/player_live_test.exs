@@ -54,10 +54,12 @@ defmodule BeatgridWeb.PlayerLiveTest do
     {:ok, view, _html} = live_isolated(conn, BeatgridWeb.PlayerLive)
     render_hook(view, "now_playing", %{"id" => track.id})
 
-    assert has_element?(view, "#player-bar[aria-label='Reprodutor']")
+    assert has_element?(view, "#player-bar.booth-player[aria-label='Reprodutor']")
+    assert has_element?(view, "#player-identity-#{track.id}.booth-context")
     assert has_element?(view, "button[aria-controls='player-markers'][aria-expanded=false]")
     view |> element("button[aria-controls='player-markers']") |> render_click()
-    assert has_element?(view, "#player-markers")
+    assert has_element?(view, "#player-markers.booth-disclosure")
+    assert has_element?(view, "#player-identity-#{track.id}.booth-context")
     assert has_element?(view, "button[aria-controls='player-markers'][aria-expanded=true]")
 
     assert has_element?(

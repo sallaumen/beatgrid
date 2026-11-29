@@ -18,6 +18,14 @@ defmodule BeatgridWeb.LayoutsTest do
 
       assert [["show", %{"display" => "flex", "to" => ^selector}], ["remove_attr", _]] =
                Jason.decode!(commands)
+
+      [class] = LazyHTML.attribute(notice, "class")
+      assert "booth-notice" in String.split(class)
+
+      [connected] = LazyHTML.attribute(notice, "phx-connected")
+
+      assert [["hide", %{"blocking" => false, "time" => 100}], ["set_attr", _]] =
+               Jason.decode!(connected)
     end
   end
 end

@@ -324,6 +324,27 @@ Tailwind's `xl` — 1280px is 100px too eager and pushes the last column off
 screen. Do not reach for `overflow-x` on a table wrapper: it forces
 `overflow-y: auto` on the same box and clips every row popover inside it.
 
+## Motion: the Cabine answers
+
+Motion is technical and tactile, not decorative. The navigation spine grows toward
+its active state; a new task body travels 6 px from its control; a mounted popover
+arrives over 4 px; a sheet reveals without moving its controls; the global player
+rises 12 px on its first appearance. Feedback runs at 110 ms, disclosures at 160 ms,
+context and rail at 200 ms, player at 220 ms, sheet at 240 ms and notice exit at
+100 ms. `--motion-standard` is for in-place feedback, `--motion-out` for arrivals,
+and `--motion-in` for short exits (in `assets/css/tokens.css`).
+
+Use `booth-feedback` for small control cues, `booth-press` only on discrete actions,
+`booth-context` for the newly selected task content, `booth-disclosure` for an
+actually mounted popover, `booth-panel` on direct content of native details, and
+`booth-sheet` on a revealed overlay. An ongoing playback value, progress count,
+list row broadcast or LiveView patch must not replay an entrance. Never transform
+an independently scrolling pane or the ancestor of a fixed control. Keep the
+player and short-window layout geometry usable while the transition runs.
+All decorative travel is opt-in under `prefers-reduced-motion: no-preference`;
+selection, focus and press feedback remain legible without it. The interface
+never waits for motion to finish before handling an action.
+
 ## Elevation & Depth
 
 Flat plus hairline. Depth is conveyed by the surface ramp (one tonal step per

@@ -39,7 +39,7 @@ defmodule BeatgridWeb.CoreComponents do
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
       class={[
-        "pointer-events-auto flex cursor-pointer items-start gap-2.5 rounded-lg border",
+        "booth-notice pointer-events-auto flex cursor-pointer items-start gap-2.5 rounded-lg border",
         "bg-surface px-3 py-2.5 shadow-[var(--shadow-elevated)]",
         @kind == :info && "border-green/30",
         @kind == :error && "border-coral/35"
@@ -56,7 +56,7 @@ defmodule BeatgridWeb.CoreComponents do
       </div>
       <button
         type="button"
-        class="grid size-7 shrink-0 place-items-center rounded-md text-ink-faint transition-colors hover:bg-white/5 hover:text-ink"
+        class="grid size-7 shrink-0 place-items-center rounded-md text-ink-faint booth-feedback booth-press hover:bg-white/5 hover:text-ink"
         aria-label="Fechar"
       >
         <.icon name="hero-x-mark" class="size-4" />
@@ -95,23 +95,15 @@ defmodule BeatgridWeb.CoreComponents do
   ## JS Commands
 
   def show(js \\ %JS{}, selector) do
-    JS.show(js,
-      to: selector,
-      time: 300,
-      transition:
-        {"transition-all ease-out duration-300",
-         "opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95",
-         "opacity-100 translate-y-0 sm:scale-100"}
-    )
+    JS.show(js, to: selector, display: "flex")
   end
 
   def hide(js \\ %JS{}, selector) do
     JS.hide(js,
       to: selector,
-      time: 200,
-      transition:
-        {"transition-all ease-in duration-200", "opacity-100 translate-y-0 sm:scale-100",
-         "opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"}
+      time: 100,
+      blocking: false,
+      transition: {"booth-notice-exit", "opacity-100", "opacity-0"}
     )
   end
 end

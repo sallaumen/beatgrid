@@ -60,15 +60,7 @@ defmodule BeatgridWeb.Layouts do
 
   defp show_connection_notice(selector) do
     # JS.show defaults to display: block, which would override the flash's flex layout.
-    JS.show(
-      to: selector,
-      display: "flex",
-      time: 300,
-      transition:
-        {"transition-all ease-out duration-300",
-         "opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95",
-         "opacity-100 translate-y-0 sm:scale-100"}
-    )
+    JS.show(to: selector, display: "flex")
     |> JS.remove_attribute("hidden", to: selector)
   end
 end
