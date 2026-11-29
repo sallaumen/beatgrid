@@ -11,6 +11,7 @@ defmodule BeatgridWeb.MixLive do
   alias Beatgrid.Workers.MixAnalyzeWorker
   alias BeatgridWeb.MixPresentation
   alias BeatgridWeb.TrackNavigation
+  alias Phoenix.LiveView.JS
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -79,7 +80,10 @@ defmodule BeatgridWeb.MixLive do
             match_confidence: match && match.confidence
           })
 
-        {:noreply, assign(socket, mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+        {:noreply,
+         socket
+         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))
+         |> push_event("mix-segment-saved", %{id: seg.id})}
     end
   end
 
@@ -1013,6 +1017,13 @@ defmodule BeatgridWeb.MixLive do
             if (list && getComputedStyle(list).overflowY === "auto") list.scrollTop = 0
           }
           this.el.addEventListener("click", this.onTrackAnchor)
+          this.handleEvent("mix-segment-saved", ({id}) => {
+            const editor = document.getElementById("segment-metadata-" + id)
+            if (!editor?.open) return
+            const returnFocus = editor.contains(document.activeElement)
+            editor.open = false
+            if (returnFocus) editor.querySelector("summary").focus({preventScroll: true})
+          })
         },
         destroyed() {
           this.el.removeEventListener("click", this.onTrackAnchor)
@@ -1491,9 +1502,9 @@ defmodule BeatgridWeb.MixLive do
       data-seg
       data-start-ms={@seg.start_ms}
       data-end-ms={@seg.end_ms}
-      class="grid min-w-0 gap-2 rounded-lg border border-white/6 bg-surface px-3 py-2.5 @min-[42rem]:grid-cols-[9rem_minmax(0,1fr)_13rem] @min-[42rem]:items-center"
+      class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 border-b border-white/8 px-1 py-2 @min-[36rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto]"
     >
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="self-start">
         <button
           :if={@playable}
           type="button"
@@ -1508,54 +1519,76 @@ defmodule BeatgridWeb.MixLive do
         <span :if={not @playable} class="shrink-0 font-mono text-body-sm text-ink-muted">{format_clock(
           @seg.start_ms
         )}</span>
-        <button
-          :if={@playable and not named?(@seg)}
-          type="button"
-          phx-click="recognize_seg"
-          phx-value-id={@seg.id}
-          disabled={not Beatgrid.Integrations.configured?(:audd)}
-          data-confirm="O AudD pode gerar cobrança por consulta. Identificar esta faixa?"
-          title="Identificar faixa (AudD)"
-          aria-label={"Identificar a faixa em #{format_clock(@seg.start_ms)} (AudD)"}
-          class="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          Identificar
-        </button>
-        <span
-          :if={name_source_label(@seg.name_source)}
-          class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary/80"
-        >
-          {name_source_label(@seg.name_source)}
-        </span>
       </div>
-      <form
-        id={"seg-form-#{@seg.id}"}
-        phx-submit="save_segment"
-        class="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-1.5"
+      <details
+        id={"segment-metadata-#{@seg.id}"}
+        phx-mounted={JS.ignore_attributes("open")}
+        class="@container/metadata min-w-0"
       >
-        <input type="hidden" name="segment_id" value={@seg.id} />
-        <input
-          name="artist"
-          value={@seg.artist || ""}
-          placeholder="Artista"
-          aria-label={"Artista da faixa em #{format_clock(@seg.start_ms)}"}
-          class="w-full min-w-0 rounded border border-white/10 bg-transparent px-1.5 py-1.5 text-body text-ink placeholder:text-ink-faint focus:border-primary/50"
-        />
-        <input
-          name="title"
-          value={@seg.title || ""}
-          placeholder="Título"
-          aria-label={"Título da faixa em #{format_clock(@seg.start_ms)}"}
-          class="w-full min-w-0 rounded border border-white/10 bg-transparent px-1.5 py-1.5 text-body text-ink placeholder:text-ink-faint focus:border-primary/50"
-        />
-        <button
-          type="submit"
-          aria-label="Salvar artista e título"
-          phx-disable-with="Salvando…"
-          class="shrink-0 rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
-        >Salvar</button>
-      </form>
-      <div class="flex flex-wrap items-center gap-2 @min-[42rem]:justify-end">
+        <summary class="group flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-xs text-ink hover:text-primary-soft [&::-webkit-details-marker]:hidden">
+          <span class="min-w-0 [overflow-wrap:anywhere]">
+            <span class={["block text-body-lg font-semibold", !named?(@seg) && "text-ink-secondary"]}>
+              {if present?(@seg.title), do: @seg.title, else: "Faixa sem nome"}
+            </span>
+            <span :if={present?(@seg.artist)} class="block text-body-sm text-ink-muted">
+              {@seg.artist}
+            </span>
+          </span>
+          <span
+            class="hero-pencil-square size-3.5 shrink-0 text-ink-muted group-hover:text-primary-soft"
+            aria-hidden="true"
+          />
+          <span class="sr-only">Editar identificação em {format_clock(@seg.start_ms)}</span>
+        </summary>
+        <form
+          id={"seg-form-#{@seg.id}"}
+          phx-submit="save_segment"
+          class="booth-panel mt-2 grid gap-2 pb-1 @min-[24rem]/metadata:grid-cols-2"
+        >
+          <input type="hidden" name="segment_id" value={@seg.id} />
+          <label class="grid min-w-0 gap-1 text-body-sm text-ink-muted">
+            Artista
+            <input
+              name="artist"
+              value={@seg.artist || ""}
+              class="w-full min-w-0 rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
+            />
+          </label>
+          <label class="grid min-w-0 gap-1 text-body-sm text-ink-muted">
+            Título
+            <input
+              name="title"
+              value={@seg.title || ""}
+              class="w-full min-w-0 rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
+            />
+          </label>
+          <div class="col-span-full flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              aria-label="Salvar artista e título"
+              phx-disable-with="Salvando…"
+              class="booth-feedback booth-press rounded-md border border-white/10 px-2 py-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+            >Salvar</button>
+            <button
+              :if={@playable and not named?(@seg)}
+              type="button"
+              phx-click="recognize_seg"
+              phx-value-id={@seg.id}
+              disabled={not Beatgrid.Integrations.configured?(:audd)}
+              data-confirm="O AudD pode gerar cobrança por consulta. Identificar esta faixa?"
+              title="Identificar faixa (AudD)"
+              aria-label={"Identificar a faixa em #{format_clock(@seg.start_ms)} (AudD)"}
+              class="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              Identificar
+            </button>
+            <span :if={name_source_label(@seg.name_source)} class="text-body-sm text-ink-muted">
+              {name_source_label(@seg.name_source)}
+            </span>
+          </div>
+        </form>
+      </details>
+      <div class="col-start-2 flex flex-wrap items-center gap-2 @min-[36rem]:col-start-3 @min-[36rem]:justify-end">
         <button
           :if={@playable}
           type="button"
@@ -1619,15 +1652,11 @@ defmodule BeatgridWeb.MixLive do
       Buscar no YouTube
     </a>
     <span
-      :if={is_nil(@seg.matched_track_id) and not named?(@seg)}
-      title={
-        if @seg.audd_attempted_at,
-          do: "O AudD tentou e não reconheceu esta faixa — preencha artista e título",
-          else: "Faixa sem nome — preencha artista e título (ou use o reconhecimento depois)"
-      }
-      class="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-ink-muted"
+      :if={is_nil(@seg.matched_track_id) and not named?(@seg) and @seg.audd_attempted_at}
+      title="O AudD tentou identificar esta faixa. Edite a identificação para informar artista e título."
+      class="text-body-sm text-ink-muted"
     >
-      {if @seg.audd_attempted_at, do: "sem match", else: "sem nome"}
+      AudD sem resultado
     </span>
     """
   end

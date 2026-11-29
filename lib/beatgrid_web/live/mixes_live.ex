@@ -88,45 +88,44 @@ defmodule BeatgridWeb.MixesLive do
     ~H"""
     <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
       <header class="shrink-0 border-b border-white/6 bg-rail">
-        <div class="mx-auto max-w-[1600px] px-3 py-3 sm:px-6">
-          <h1 class="text-[22px] font-semibold">Sets gravados</h1>
+        <div class="mx-auto grid max-w-[1600px] gap-3 px-3 py-3 sm:px-6 desk:grid-cols-[minmax(0,1fr)_minmax(0,32rem)] desk:items-center">
+          <h1 class="text-title font-semibold">Sets gravados</h1>
+          <form
+            id="mix-import-form"
+            phx-submit="import"
+            class="min-w-0"
+          >
+            <label
+              for="mix-source-url"
+              class="mb-1 block text-body-sm text-ink-secondary"
+            >
+              Link do YouTube ou SoundCloud
+            </label>
+            <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
+              <input
+                id="mix-source-url"
+                type="url"
+                name="url"
+                value={@url}
+                required
+                placeholder="Cole o link da gravação"
+                class="min-w-0 flex-1 rounded-md border border-white/10 bg-input px-3 py-2 text-body"
+              />
+              <button
+                phx-disable-with="Importando..."
+                class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body-sm font-semibold text-white hover:bg-primary-deep/90"
+              >
+                Importar gravação
+              </button>
+            </div>
+          </form>
         </div>
       </header>
       <div class="@container mx-auto max-w-[1600px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:w-full desk:flex-1 desk:flex-col desk:py-3">
-        <form
-          id="mix-import-form"
-          phx-submit="import"
-          class="shrink-0 rounded-xl border border-white/8 bg-surface p-4 desk:flex desk:items-center desk:gap-3 desk:p-3"
-        >
-          <label
-            for="mix-source-url"
-            class="mb-2 block text-body font-semibold text-ink-secondary desk:mb-0 desk:shrink-0"
-          >
-            Link do YouTube ou SoundCloud
-          </label>
-          <div class="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
-            <input
-              id="mix-source-url"
-              type="url"
-              name="url"
-              value={@url}
-              required
-              placeholder="Cole o link da gravação"
-              class="min-w-0 flex-1 rounded-md border border-white/10 bg-input px-3 py-2 text-body"
-            />
-            <button
-              phx-disable-with="Importando..."
-              class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body-sm font-semibold text-white hover:bg-primary-deep/90"
-            >
-              Importar gravação
-            </button>
-          </div>
-        </form>
-
         <div
           :if={@toast}
           id="mix-import-feedback"
-          class="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1"
+          class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1"
         >
           <p
             role="status"
@@ -149,7 +148,7 @@ defmodule BeatgridWeb.MixesLive do
 
         <section
           id="recorded-mixes"
-          class="mt-6 desk:mt-4 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
+          class="desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
         >
           <div
             id="recordings-toolbar"
@@ -207,12 +206,23 @@ defmodule BeatgridWeb.MixesLive do
             </p>
             <div
               :if={@visible_mixes != []}
-              class="mt-3 divide-y divide-white/8 border-y border-white/8"
+              class="mt-3 divide-y divide-white/8 border-y border-white/8 @min-[48rem]:grid @min-[48rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[48rem]:gap-x-3"
             >
+              <div
+                aria-hidden="true"
+                class="sticky top-0 z-10 hidden bg-base py-2 text-caption text-ink-muted @min-[48rem]:col-span-full @min-[48rem]:grid @min-[48rem]:grid-cols-subgrid"
+              >
+                <span>Gravação</span>
+                <div class="grid grid-cols-4 gap-x-4">
+                  <span :for={label <- ["Duração", "Faixas", "Na biblioteca", "Importado"]}>
+                    {label}
+                  </span>
+                </div>
+              </div>
               <article
                 :for={mix <- @visible_mixes}
                 id={"recorded-mix-#{mix.id}"}
-                class="grid gap-3 py-3 @min-[48rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[48rem]:items-center"
+                class="grid gap-3 py-3 @min-[48rem]:col-span-full @min-[48rem]:grid-cols-subgrid @min-[48rem]:items-center @min-[48rem]:py-2"
               >
                 <div class="min-w-0">
                   <.link
@@ -259,7 +269,7 @@ defmodule BeatgridWeb.MixesLive do
                   <.mix_fact label="Duração" value={MixPresentation.format_clock(mix.duration_ms)} />
                   <.mix_fact label="Faixas" value={length(mix.segments)} />
                   <div>
-                    <dt class="text-caption text-ink-muted">Na biblioteca</dt>
+                    <dt class="text-caption text-ink-muted @min-[48rem]:sr-only">Na biblioteca</dt>
                     <dd class="mt-0.5 font-mono text-body tabular-nums text-ink-secondary">
                       {if is_nil(coverage), do: "—", else: "#{coverage}%"}
                     </dd>
@@ -302,7 +312,7 @@ defmodule BeatgridWeb.MixesLive do
   defp mix_fact(assigns) do
     ~H"""
     <div>
-      <dt class="text-caption text-ink-muted">{@label}</dt>
+      <dt class="text-caption text-ink-muted @min-[48rem]:sr-only">{@label}</dt>
       <dd class="mt-0.5 font-mono text-body tabular-nums text-ink-secondary">{@value}</dd>
     </div>
     """
