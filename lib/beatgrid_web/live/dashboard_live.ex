@@ -133,8 +133,8 @@ defmodule BeatgridWeb.DashboardLive do
       )
 
     ~H"""
-    <.app_shell flash={@flash} active={:painel} socket={@socket}>
-      <header class="border-b border-white/6 bg-rail">
+    <.app_shell flash={@flash} active={:painel} socket={@socket} viewport>
+      <header class="border-b border-white/6 bg-rail desk:shrink-0">
         <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <h1 class="text-[22px] font-semibold">Repertório</h1>
           <div class="flex flex-wrap items-center gap-2">
@@ -155,16 +155,16 @@ defmodule BeatgridWeb.DashboardLive do
         </div>
       </header>
 
-      <div class="mx-auto max-w-[1600px] space-y-5 px-3 py-5 sm:px-6">
+      <div class="mx-auto w-full max-w-[1600px] space-y-5 px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-3 desk:space-y-0 desk:px-4 desk:py-3">
         <section
           id="dashboard-kpis"
           aria-labelledby="dashboard-overview-title"
-          class="rounded-lg border border-white/8 bg-surface px-3 py-3 sm:px-4"
+          class="rounded-lg border border-white/8 bg-surface px-3 py-3 sm:px-4 desk:shrink-0"
         >
-          <h2 id="dashboard-overview-title" class="mb-3 text-[18px] font-semibold">
+          <h2 id="dashboard-overview-title" class="mb-3 text-[18px] font-semibold desk:mb-2">
             Panorama do acervo
           </h2>
-          <dl class="grid grid-cols-3 gap-x-3 gap-y-3 sm:gap-4 xl:grid-cols-6">
+          <dl class="grid grid-cols-3 gap-x-3 gap-y-3 sm:gap-4 xl:grid-cols-6 desk:grid-cols-6">
             <.overview_stat label="Total" value={@overview.total} tone="text-primary" prominent />
             <.overview_stat label="Resolvidas" value={@overview.resolved} tone="text-green" />
             <.overview_stat
@@ -190,210 +190,231 @@ defmodule BeatgridWeb.DashboardLive do
           </dl>
         </section>
 
-        <div
-          id="dashboard-insights"
-          class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,0.75fr)]"
-        >
-          <.panel id="dashboard-genres" title="Distribuição por gênero">
-            <div :if={@genres != []}>
-              <p class="mb-2 text-body-sm text-ink-muted">
-                Faixas do acervo e sugestões salvas para cada gênero.
-              </p>
-              <ul class="divide-y divide-white/6">
-                <li
-                  :for={{key, n} <- @genres}
-                  class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1"
-                >
-                  <% folder = @folders_by_key[key] %>
-                  <.bar_row
-                    label={if folder, do: folder.display_name, else: key}
-                    value={n}
-                    max={max_count(@genres)}
-                    color={folder_color(folder || %{key: key})}
-                    wide_label
-                  />
-                  <.link
-                    :if={folder}
-                    patch={folder_path(key)}
-                    aria-label={"Lacunas de #{folder.display_name}: #{saved_label(Map.get(@gap_counts, key, 0))}"}
-                    class="inline-flex min-h-8 shrink-0 items-center justify-end gap-1 rounded-md px-1.5 py-1 text-body-sm font-medium text-primary-soft hover:bg-input hover:underline"
+        <div class="space-y-5 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)] desk:gap-3 desk:space-y-0 desk:xl:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
+          <div
+            id="dashboard-insights"
+            role="region"
+            aria-label="Distribuição do acervo"
+            tabindex="0"
+            class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 2xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,0.75fr)] desk:min-h-0 desk:grid-cols-1 desk:content-start desk:gap-3 desk:overflow-y-auto desk:px-1 desk:xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]"
+          >
+            <.panel id="dashboard-genres" title="Distribuição por gênero">
+              <div :if={@genres != []}>
+                <p class="mb-2 text-body-sm text-ink-muted">
+                  Faixas do acervo e sugestões salvas para cada gênero.
+                </p>
+                <ul class="divide-y divide-white/6">
+                  <li
+                    :for={{key, n} <- @genres}
+                    class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-1"
                   >
-                    Lacunas
-                    <span class="font-mono tabular-nums">({Map.get(@gap_counts, key, 0)})</span>
-                    <.icon name="hero-arrow-right-mini" class="size-4 shrink-0" />
-                  </.link>
-                </li>
-              </ul>
-            </div>
-            <.empty :if={@genres == []} />
-          </.panel>
+                    <% folder = @folders_by_key[key] %>
+                    <.bar_row
+                      label={if folder, do: folder.display_name, else: key}
+                      value={n}
+                      max={max_count(@genres)}
+                      color={folder_color(folder || %{key: key})}
+                      wide_label
+                    />
+                    <.link
+                      :if={folder}
+                      patch={folder_path(key)}
+                      aria-label={"Lacunas de #{folder.display_name}: #{saved_label(Map.get(@gap_counts, key, 0))}"}
+                      class="inline-flex min-h-8 shrink-0 items-center justify-end gap-1 rounded-md px-1.5 py-1 text-body-sm font-medium text-primary-soft hover:bg-input hover:underline"
+                    >
+                      Lacunas
+                      <span class="font-mono tabular-nums">({Map.get(@gap_counts, key, 0)})</span>
+                      <.icon name="hero-arrow-right-mini" class="size-4 shrink-0" />
+                    </.link>
+                  </li>
+                </ul>
+              </div>
+              <.empty :if={@genres == []} />
+            </.panel>
 
-          <.panel title="Artistas mais presentes">
-            <div :if={@artists != []} class="space-y-2">
-              <.bar_row
-                :for={{artist, n} <- @artists}
-                label={artist}
-                value={n}
-                max={max_count(@artists)}
-                color="var(--color-primary)"
-                wide_label
-              />
-            </div>
-            <.empty :if={@artists == []} />
-          </.panel>
-
-          <.panel id="dashboard-tempo" title="Andamento (BPM)">
-            <ol :if={@bpm != []} class="lg:columns-2 lg:gap-3">
-              <li
-                :for={{bucket, count} <- @bpm}
-                aria-label={"De #{bucket} a menos de #{bucket + 5} BPM, #{count} #{if count == 1, do: "faixa", else: "faixas"}"}
-                class="mb-2 break-inside-avoid"
-              >
+            <.panel title="Artistas mais presentes">
+              <div :if={@artists != []} class="space-y-2">
                 <.bar_row
-                  label={"#{bucket}–<#{bucket + 5}"}
-                  value={count}
-                  max={max_count(@bpm)}
+                  :for={{artist, n} <- @artists}
+                  label={artist}
+                  value={n}
+                  max={max_count(@artists)}
                   color="var(--color-primary)"
-                  mono
+                  wide_label
                 />
-              </li>
-            </ol>
-            <.empty :if={@bpm == []} />
-          </.panel>
+              </div>
+              <.empty :if={@artists == []} />
+            </.panel>
 
-          <.panel title="Décadas">
-            <div :if={@decades != []} class="space-y-2">
-              <.bar_row
-                :for={{d, n} <- @decades}
-                label={decade_label(d)}
-                value={n}
-                max={max_count(@decades)}
-                color="var(--color-info)"
-              />
-            </div>
-            <.empty :if={@decades == []} />
-          </.panel>
-        </div>
-        <.panel id="dashboard-gaps" title="Lacunas no repertório (IA)">
-          <div
-            :if={@folders != []}
-            role="group"
-            aria-label="Gênero das sugestões"
-            class="flex flex-wrap items-center gap-1.5"
-          >
-            <button
-              :for={f <- @folders}
-              type="button"
-              phx-click="select_folder"
-              phx-value-folder={f.key}
-              aria-pressed={to_string(f.key == @gaps_folder)}
-              aria-label={"#{f.display_name}: #{saved_label(Map.get(@gap_counts, f.key, 0))}"}
-              class={[
-                "booth-feedback inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-body font-semibold",
-                f.key == @gaps_folder && "border-primary/60 bg-primary/15 text-ink",
-                f.key != @gaps_folder && "border-white/8 text-ink-muted hover:text-ink"
-              ]}
-            >
-              <span
-                class="size-2 shrink-0 rounded-full"
-                style={"background:#{folder_color(f)}"}
-                aria-hidden="true"
-              />
-              <span class="min-w-0 break-words text-left">{f.display_name}</span>
-              <span class={[
-                "shrink-0 rounded-full px-1.5 font-mono text-caption font-bold tabular-nums",
-                (Map.get(@gap_counts, f.key, 0) > 0 && "bg-primary/15 text-primary") ||
-                  "text-ink-muted bg-white/8"
-              ]}>
-                {Map.get(@gap_counts, f.key, 0)}
-              </span>
-            </button>
+            <.panel id="dashboard-tempo" title="Andamento (BPM)">
+              <ol :if={@bpm != []} class="lg:columns-2 lg:gap-3 desk:columns-1 desk:2xl:columns-2">
+                <li
+                  :for={{bucket, count} <- @bpm}
+                  aria-label={"De #{bucket} a menos de #{bucket + 5} BPM, #{count} #{if count == 1, do: "faixa", else: "faixas"}"}
+                  class="mb-2 break-inside-avoid"
+                >
+                  <.bar_row
+                    label={"#{bucket}–<#{bucket + 5}"}
+                    value={count}
+                    max={max_count(@bpm)}
+                    color="var(--color-primary)"
+                    mono
+                  />
+                </li>
+              </ol>
+              <.empty :if={@bpm == []} />
+            </.panel>
+
+            <.panel title="Décadas">
+              <div :if={@decades != []} class="space-y-2">
+                <.bar_row
+                  :for={{d, n} <- @decades}
+                  label={decade_label(d)}
+                  value={n}
+                  max={max_count(@decades)}
+                  color="var(--color-info)"
+                />
+              </div>
+              <.empty :if={@decades == []} />
+            </.panel>
           </div>
-
-          <div
-            :if={@selected_folder}
-            id="gaps-scope"
-            class="mt-4 flex flex-wrap items-center justify-between gap-3 border-y border-white/8 py-3"
+          <.panel
+            id="dashboard-gaps"
+            title="Lacunas no repertório (IA)"
+            tabindex={-1}
+            class="desk:flex desk:min-h-0 desk:flex-col"
           >
-            <div class="min-w-0">
-              <h3 class="flex items-start gap-2 text-body-lg font-semibold text-ink">
+            <div
+              :if={@folders != []}
+              role="group"
+              aria-label="Gênero das sugestões"
+              class="flex flex-wrap items-center gap-1.5 desk:shrink-0"
+            >
+              <button
+                :for={f <- @folders}
+                type="button"
+                phx-click="select_folder"
+                phx-value-folder={f.key}
+                aria-pressed={to_string(f.key == @gaps_folder)}
+                aria-label={"#{f.display_name}: #{saved_label(Map.get(@gap_counts, f.key, 0))}"}
+                class={[
+                  "booth-feedback inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-body font-semibold",
+                  f.key == @gaps_folder && "border-primary/60 bg-primary/15 text-ink",
+                  f.key != @gaps_folder && "border-white/8 text-ink-muted hover:text-ink"
+                ]}
+              >
                 <span
-                  class="mt-1 size-2.5 shrink-0 rounded-full"
-                  style={"background:#{folder_color(@selected_folder)}"}
+                  class="size-2 shrink-0 rounded-full"
+                  style={"background:#{folder_color(f)}"}
                   aria-hidden="true"
                 />
-                <span class="min-w-0 break-words">{@selected_folder.display_name}</span>
-              </h3>
-              <p class="mt-1 text-body text-ink-secondary">
-                <span class="font-mono tabular-nums">{length(@pending)}</span>
-                para conferir <span class="px-1 text-ink-muted">·</span>
-                <span class="font-mono tabular-nums">{length(@imported)}</span>
-                {if length(@imported) == 1, do: "importada", else: "importadas"}
+                <span class="min-w-0 break-words text-left">{f.display_name}</span>
+                <span class={[
+                  "shrink-0 rounded-full px-1.5 font-mono text-caption font-bold tabular-nums",
+                  (Map.get(@gap_counts, f.key, 0) > 0 && "bg-primary/15 text-primary") ||
+                    "text-ink-muted bg-white/8"
+                ]}>
+                  {Map.get(@gap_counts, f.key, 0)}
+                </span>
+              </button>
+            </div>
+
+            <div
+              :if={@selected_folder}
+              id="gaps-scope"
+              class="mt-4 flex flex-wrap items-center justify-between gap-3 border-y border-white/8 py-3 desk:mt-3 desk:shrink-0 desk:py-2"
+            >
+              <div class="min-w-0">
+                <h3 class="flex items-start gap-2 text-body-lg font-semibold text-ink">
+                  <span
+                    class="mt-1 size-2.5 shrink-0 rounded-full"
+                    style={"background:#{folder_color(@selected_folder)}"}
+                    aria-hidden="true"
+                  />
+                  <span class="min-w-0 break-words">{@selected_folder.display_name}</span>
+                </h3>
+                <p class="mt-1 text-body text-ink-secondary">
+                  <span class="font-mono tabular-nums">{length(@pending)}</span>
+                  para conferir <span class="px-1 text-ink-muted">·</span>
+                  <span class="font-mono tabular-nums">{length(@imported)}</span>
+                  {if length(@imported) == 1, do: "importada", else: "importadas"}
+                </p>
+              </div>
+              <button
+                type="button"
+                phx-click="fetch_gaps"
+                disabled={@recommending? or is_nil(@gaps_folder)}
+                class="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:opacity-50"
+              >
+                <span
+                  :if={@recommending?}
+                  class="size-2 rounded-full bg-white/90"
+                  aria-hidden="true"
+                ></span>
+                {if @recommending?, do: "Gerando…", else: "Buscar lacunas (IA)"}
+              </button>
+            </div>
+
+            <div
+              role="region"
+              aria-label="Sugestões de repertório"
+              tabindex="0"
+              class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+            >
+              <div
+                :if={@recommending?}
+                role="status"
+                class="mt-3 flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/8 px-3 py-3 text-body text-ink-secondary"
+              >
+                Gerando sugestões com a IA… isso pode levar alguns segundos.
+              </div>
+
+              <section
+                :if={@pending != []}
+                id="gaps-pending"
+                aria-labelledby="gaps-pending-title"
+                class="mt-4"
+              >
+                <h3 id="gaps-pending-title" class="text-body-lg font-semibold">Para conferir</h3>
+                <p class="mt-1 text-body-sm text-ink-muted">
+                  Confira as versões antes de importar uma faixa.
+                </p>
+                <div class="mt-2 grid gap-2 lg:grid-cols-2 desk:grid-cols-1">
+                  <.rec_row :for={rec <- @pending} rec={rec} />
+                </div>
+              </section>
+
+              <p
+                :if={not is_nil(@gaps_folder) and @pending == [] and not @recommending?}
+                class="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-4 text-body text-ink-secondary"
+              >
+                {if @imported == [],
+                  do: "Nenhuma sugestão salva para esta pasta.",
+                  else: "Nenhuma sugestão pendente para esta pasta."}
+              </p>
+
+              <details
+                :if={@imported != []}
+                id="gaps-imported"
+                class="mt-4 border-t border-white/8 pt-3"
+              >
+                <summary class="cursor-pointer rounded-md py-2 text-body-lg font-semibold text-ink-secondary hover:text-ink">
+                  Já importadas
+                  <span class="font-mono text-body font-normal text-ink-muted">({length(@imported)})</span>
+                </summary>
+                <div class="mt-2 grid gap-2 lg:grid-cols-2 desk:grid-cols-1">
+                  <.rec_row :for={rec <- @imported} rec={rec} />
+                </div>
+              </details>
+
+              <p :if={is_nil(@gaps_folder)} class="mt-3 text-body text-ink-muted">
+                Cadastre uma pasta em
+                <.link navigate={~p"/generos"} class="text-primary underline">Gêneros</.link>
+                para buscar sugestões.
               </p>
             </div>
-            <button
-              type="button"
-              phx-click="fetch_gaps"
-              disabled={@recommending? or is_nil(@gaps_folder)}
-              class="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:opacity-50"
-            >
-              <span
-                :if={@recommending?}
-                class="size-2 rounded-full bg-white/90"
-                aria-hidden="true"
-              ></span>
-              {if @recommending?, do: "Gerando…", else: "Buscar lacunas (IA)"}
-            </button>
-          </div>
-
-          <div
-            :if={@recommending?}
-            role="status"
-            class="mt-3 flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/8 px-3 py-3 text-body text-ink-secondary"
-          >
-            Gerando sugestões com a IA… isso pode levar alguns segundos.
-          </div>
-
-          <section
-            :if={@pending != []}
-            id="gaps-pending"
-            aria-labelledby="gaps-pending-title"
-            class="mt-4"
-          >
-            <h3 id="gaps-pending-title" class="text-body-lg font-semibold">Para conferir</h3>
-            <p class="mt-1 text-body-sm text-ink-muted">
-              Confira as versões antes de importar uma faixa.
-            </p>
-            <div class="mt-2 grid gap-2 lg:grid-cols-2">
-              <.rec_row :for={rec <- @pending} rec={rec} />
-            </div>
-          </section>
-
-          <p
-            :if={not is_nil(@gaps_folder) and @pending == [] and not @recommending?}
-            class="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-4 text-body text-ink-secondary"
-          >
-            {if @imported == [],
-              do: "Nenhuma sugestão salva para esta pasta.",
-              else: "Nenhuma sugestão pendente para esta pasta."}
-          </p>
-
-          <details :if={@imported != []} id="gaps-imported" class="mt-4 border-t border-white/8 pt-3">
-            <summary class="cursor-pointer rounded-md py-2 text-body-lg font-semibold text-ink-secondary hover:text-ink">
-              Já importadas
-              <span class="font-mono text-body font-normal text-ink-muted">({length(@imported)})</span>
-            </summary>
-            <div class="mt-2 grid gap-2 lg:grid-cols-2">
-              <.rec_row :for={rec <- @imported} rec={rec} />
-            </div>
-          </details>
-
-          <p :if={is_nil(@gaps_folder)} class="mt-3 text-body text-ink-muted">
-            Cadastre uma pasta em
-            <.link navigate={~p"/generos"} class="text-primary underline">Gêneros</.link>
-            para buscar sugestões.
-          </p>
-        </.panel>
+          </.panel>
+        </div>
       </div>
     </.app_shell>
     """
@@ -421,15 +442,21 @@ defmodule BeatgridWeb.DashboardLive do
 
   attr :id, :string, default: nil
   attr :title, :string, required: true
+  attr :class, :string, default: nil
+  attr :tabindex, :integer, default: nil
   slot :inner_block, required: true
 
   defp panel(assigns) do
     ~H"""
     <section
       id={@id}
-      class="min-w-0 scroll-mt-4 rounded-lg border border-white/6 bg-surface p-3 sm:p-4"
+      tabindex={@tabindex}
+      class={[
+        "min-w-0 scroll-mt-4 rounded-lg border border-white/6 bg-surface p-3 sm:p-4 desk:p-3",
+        @class
+      ]}
     >
-      <h2 class="mb-3 text-[18px] font-semibold">{@title}</h2>
+      <h2 class="mb-3 text-[18px] font-semibold desk:shrink-0">{@title}</h2>
       {render_slot(@inner_block)}
     </section>
     """
