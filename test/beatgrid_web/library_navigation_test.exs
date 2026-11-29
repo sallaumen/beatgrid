@@ -35,12 +35,16 @@ defmodule BeatgridWeb.LibraryNavigationTest do
     assert Navigation.return_path("/?search=Forr%C3%B3+%231") == "/?search=Forr%C3%B3+%231"
   end
 
-  test "valid return focus is canonical, replaces an old anchor and never accepts an offset" do
+  test "valid return focus is canonical and external paths never accept an offset" do
     id = Ecto.UUID.generate()
     previous = Ecto.UUID.generate()
-    path = Navigation.focus_path("/?search=Sina&focus=#{previous}&offset=999999", id)
+    path = Navigation.focus_path("/?search=Sina", id)
     assert URI.decode_query(URI.parse(path).query) == %{"search" => "Sina", "focus" => id}
     assert Navigation.return_path(path) == path
+
+    assert Navigation.return_path("/?search=Sina&focus=#{previous}&offset=999999") ==
+             Navigation.focus_path("/?search=Sina", previous)
+
     assert Navigation.focus(%{"focus" => id}) == id
     assert Navigation.focus(%{"focus" => "sixteen-byte-key"}) == nil
     assert Navigation.return_path("/?search=Sina&focus=invalid&offset=999999") == "/?search=Sina"

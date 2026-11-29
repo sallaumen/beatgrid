@@ -73,12 +73,13 @@ defmodule BeatgridWeb.LibraryNavigation do
         do: entries,
         else: Map.merge(entries, %{sort: elem(sort, 0), dir: elem(sort, 1)})
 
-    entries = if focus, do: Map.put(entries, :focus, focus), else: entries
+    base =
+      case Enum.sort(entries) do
+        [] -> "/"
+        entries -> "/?" <> URI.encode_query(entries)
+      end
 
-    case Enum.sort(entries) do
-      [] -> "/"
-      entries -> "/?" <> URI.encode_query(entries)
-    end
+    if focus, do: focus_path(base, focus), else: base
   end
 
   @doc "Accepts only the local Library route; strips all unknown and unsafe URL parameters."
@@ -106,15 +107,12 @@ defmodule BeatgridWeb.LibraryNavigation do
 
   def focus(_params), do: nil
 
-  @doc "Replaces any existing return position, keeping only canonical filters and sorting."
-  def focus_path(origin, track_id) do
-    params =
-      case return_path(origin) do
-        "/?" <> query -> URI.decode_query(query)
-        _ -> %{}
-      end
-
-    path(filters(params), sort(params), focus(%{"focus" => track_id}))
+  @doc "Appends a track UUID to an internal, already canonical filter/sort path from path/2."
+  def focus_path(base, track_id) do
+    # This runs per visible row; external URL validation stays in return_path/1
+    # and focus/1 rather than repeatedly parsing the same trusted filter path.
+    separator = if base == "/", do: "?", else: "&"
+    base <> separator <> URI.encode_query(focus: track_id)
   end
 
   # The only accepted outer route is the literal `/?`. Raw fragments and

@@ -47,6 +47,7 @@ defmodule BeatgridWeb.LibraryLive do
        folders: GenreFolders.list(),
        filters: %{},
        library_path: "/",
+       library_location: "/",
        filters_open?: false,
        desktop_filters_open?: true,
        filter_section: "collection",
@@ -67,13 +68,16 @@ defmodule BeatgridWeb.LibraryLive do
     filters = LibraryNavigation.filters(params)
     sort = LibraryNavigation.sort(params)
     focus = LibraryNavigation.focus(params)
+    path = LibraryNavigation.path(filters, sort)
+    location = if focus, do: LibraryNavigation.focus_path(path, focus), else: path
 
     {:noreply,
      socket
      |> assign(
        filters: filters,
        sort: sort,
-       library_path: LibraryNavigation.path(filters, sort, focus)
+       library_path: path,
+       library_location: location
      )
      |> load_tracks(focus)}
   end
@@ -471,7 +475,7 @@ defmodule BeatgridWeb.LibraryLive do
     to = LibraryNavigation.path(filters, socket.assigns.sort)
     socket = assign(socket, filters: filters, row_menu: nil, folder_menu: nil)
 
-    if to == socket.assigns.library_path,
+    if to == socket.assigns.library_location,
       do: socket,
       else: push_patch(socket, to: to, replace: true)
   end
@@ -1267,6 +1271,7 @@ defmodule BeatgridWeb.LibraryLive do
           end
         ]}
       >
+        <% return_path = LibraryNavigation.focus_path(@library_path, track.id) %>
         <button
           :if={@selecting?}
           type="button"
@@ -1302,8 +1307,8 @@ defmodule BeatgridWeb.LibraryLive do
           <div class="flex min-w-0 items-center gap-1.5">
             <.link
               id={"library-title-#{track.id}"}
-              data-library-return={LibraryNavigation.focus_path(@library_path, track.id)}
-              navigate={track_path(track.id, @library_path)}
+              data-library-return={return_path}
+              navigate={track_path(track.id, return_path)}
               class="line-clamp-2 min-w-0 break-words text-body font-medium leading-tight text-ink hover:text-primary hover:underline lg:truncate"
               title={track.tag_title || track.filename}
             >
@@ -1348,7 +1353,7 @@ defmodule BeatgridWeb.LibraryLive do
           track={track}
           open?={@row_menu == track.id}
           folders={@folders}
-          library_path={@library_path}
+          return_path={return_path}
         />
         <p
           :if={@show_paths?}
@@ -1440,15 +1445,14 @@ defmodule BeatgridWeb.LibraryLive do
     """
   end
 
-  defp track_path(id, library),
-    do: ~p"/track/#{id}?#{%{library: LibraryNavigation.focus_path(library, id)}}"
+  defp track_path(id, return_path), do: ~p"/track/#{id}?#{%{library: return_path}}"
 
   # The per-row ⋯ popover: move-to-folder, "Parecidas", and open. A full-screen
   # backdrop (rendered only when open) closes it on an outside click.
   attr :track, :map, required: true
   attr :open?, :boolean, required: true
   attr :folders, :list, required: true
-  attr :library_path, :string, required: true
+  attr :return_path, :string, required: true
 
   defp row_menu(assigns) do
     ~H"""
@@ -1517,8 +1521,8 @@ defmodule BeatgridWeb.LibraryLive do
             Buscar faixas parecidas
           </button>
           <.link
-            data-library-return={LibraryNavigation.focus_path(@library_path, @track.id)}
-            navigate={track_path(@track.id, @library_path)}
+            data-library-return={@return_path}
+            navigate={track_path(@track.id, @return_path)}
             class="flex w-full items-center px-3 py-1.5 text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink"
           >
             Abrir ficha
