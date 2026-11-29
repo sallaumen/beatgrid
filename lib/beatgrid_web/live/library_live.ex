@@ -584,7 +584,7 @@ defmodule BeatgridWeb.LibraryLive do
                 </button>
                 <button
                   phx-click="toggle_select_mode"
-                  class="rounded-md bg-primary/20 px-2.5 py-1.5 text-body-sm font-semibold text-primary"
+                  class="booth-press rounded-md bg-primary/20 px-2.5 py-1.5 text-body-sm font-semibold text-primary"
                 >
                   Concluir
                 </button>
@@ -592,7 +592,7 @@ defmodule BeatgridWeb.LibraryLive do
             <% else %>
               <button
                 phx-click="toggle_select_mode"
-                class="rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink"
+                class="booth-feedback booth-press rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink"
               >
                 Selecionar
               </button>
@@ -604,7 +604,7 @@ defmodule BeatgridWeb.LibraryLive do
               aria-controls="library-filter-panel"
               aria-expanded={to_string(@filters_open?)}
               class={[
-                "inline-flex items-center gap-1 rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm font-semibold xl:hidden",
+                "inline-flex items-center gap-1 rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm font-semibold booth-feedback booth-press xl:hidden",
                 if(@filters_open?, do: "text-primary", else: "text-ink-muted")
               ]}
             >
@@ -617,7 +617,7 @@ defmodule BeatgridWeb.LibraryLive do
               aria-controls="library-filter-panel"
               aria-expanded={to_string(@desktop_filters_open?)}
               class={[
-                "hidden items-center gap-1 rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm font-semibold booth-feedback xl:inline-flex",
+                "hidden items-center gap-1 rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm font-semibold booth-feedback booth-press xl:inline-flex",
                 if(@desktop_filters_open?,
                   do: "border-primary/30 text-primary",
                   else: "text-ink-muted hover:text-ink"
@@ -661,6 +661,8 @@ defmodule BeatgridWeb.LibraryLive do
         <div class="relative flex min-h-0 flex-1 flex-col xl:flex-row">
           <aside
             id="library-filter-panel"
+            phx-hook=".FilterSectionMotion"
+            data-section={@filter_section}
             aria-label="Filtros da biblioteca"
             class={[
               "max-h-[45dvh] shrink-0 overflow-y-auto overscroll-contain border-b border-white/6 bg-rail px-4 py-3 xl:max-h-none xl:w-60 xl:border-r xl:border-b-0 xl:py-4",
@@ -740,7 +742,7 @@ defmodule BeatgridWeb.LibraryLive do
             phx-key="Escape"
             phx-mounted={JS.focus(to: "#library-wheel-code")}
             phx-remove={JS.focus(to: "#library-wheel-toggle")}
-            class="fixed inset-x-3 top-1/2 z-30 mx-auto max-h-[calc(100dvh_-_2rem)] max-w-[324px] -translate-y-1/2 overflow-y-auto rounded-lg border border-white/10 bg-surface p-4 shadow-lg xl:absolute xl:inset-x-auto xl:left-[15.5rem] xl:top-3 xl:max-h-[calc(100%_-_1.5rem)] xl:w-[324px] xl:translate-y-0"
+            class="booth-sheet fixed inset-x-3 top-1/2 z-30 mx-auto max-h-[calc(100dvh_-_2rem)] max-w-[324px] -translate-y-1/2 overflow-y-auto rounded-lg border border-white/10 bg-surface p-4 shadow-lg xl:absolute xl:inset-x-auto xl:left-[15.5rem] xl:top-3 xl:max-h-[calc(100%_-_1.5rem)] xl:w-[324px] xl:translate-y-0"
           >
             <div class="mb-2 flex items-center justify-between">
               <h2 id="library-wheel-title" class="text-body-lg font-semibold text-ink">
@@ -777,6 +779,33 @@ defmodule BeatgridWeb.LibraryLive do
           move_toast={@move_toast}
         />
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".FilterSectionMotion">
+        export default {
+          mounted() {
+            this.currentSection = this.el.dataset.section;
+            this.endMotion = event => {
+              if (event.animationName === "booth-context-in") event.target.classList.remove("booth-context");
+            };
+            this.el.addEventListener("animationend", this.endMotion);
+          },
+          updated() {
+            const section = this.el.dataset.section;
+            if (section === this.currentSection) return;
+            this.currentSection = section;
+            for (const body of this.el.querySelectorAll(".booth-context")) body.classList.remove("booth-context");
+            const selector = this.el.querySelector("#library-filter-sections");
+            // On mobile both groups remain in normal document flow. Only the
+            // desk switch introduces a new task body; query edits cut in place.
+            if (getComputedStyle(selector).display !== "none" &&
+                !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+              this.el.querySelector("#library-filter-" + section)?.classList.add("booth-context");
+            }
+          },
+          destroyed() {
+            this.el.removeEventListener("animationend", this.endMotion);
+          }
+        }
+      </script>
     </.app_shell>
     """
   end
@@ -846,6 +875,7 @@ defmodule BeatgridWeb.LibraryLive do
     </form>
 
     <div
+      id="library-filter-sections"
       role="group"
       aria-label="Categoria de filtros"
       class="mt-3 hidden grid-cols-2 gap-1 rounded-md border border-white/8 bg-deep p-1 desk:grid"
@@ -859,7 +889,7 @@ defmodule BeatgridWeb.LibraryLive do
         aria-controls={"library-filter-#{id}"}
         aria-pressed={to_string(@section == id)}
         class={[
-          "rounded-sm px-2 py-1.5 text-body-sm font-semibold booth-feedback",
+          "rounded-sm px-2 py-1.5 text-body-sm font-semibold booth-feedback booth-press",
           if(@section == id, do: "bg-primary/15 text-primary", else: "text-ink-muted hover:text-ink")
         ]}
       >
@@ -1496,7 +1526,10 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp batch_bar(assigns) do
     ~H"""
-    <div class="shrink-0 border-t border-primary/30 bg-primary/10 px-3 py-2.5 lg:px-5">
+    <div
+      id="library-batch-bar"
+      class="booth-disclosure shrink-0 border-t border-primary/30 bg-primary/10 px-3 py-2.5 lg:px-5"
+    >
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <span class="text-body-sm font-semibold text-ink">
           {@count} {if @count == 1, do: "selecionada", else: "selecionadas"}

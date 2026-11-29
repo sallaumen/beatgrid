@@ -62,8 +62,10 @@ defmodule BeatgridWeb.LibraryLiveTest do
     toggle = "#library-desktop-filter-toggle"
 
     assert has_element?(view, collection <> "[aria-pressed=true]")
+    assert has_element?(view, "#library-filter-panel[data-section=collection]")
     view |> element(mix) |> render_click()
     assert has_element?(view, mix <> "[aria-pressed=true]")
+    assert has_element?(view, "#library-filter-panel[data-section=mix]")
 
     view |> form("#library-filters", %{bpm_min: "100"}) |> render_change()
     assert has_element?(view, "#library-remove-bpm")
@@ -832,6 +834,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
     view |> element("button[phx-click=toggle_select_mode]") |> render_click()
     html = view |> element("button[phx-click=select_all]") |> render_click()
     assert html =~ "101 selecionadas"
+    assert has_element?(view, "#library-batch-bar")
 
     html = render_hook(view, "load_more", %{})
 
