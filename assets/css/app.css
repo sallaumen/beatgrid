@@ -242,6 +242,25 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
   }
 }
 
+/* An empty sleeve is a transport control. A loaded image keeps its corner
+   button; a failed image reveals the same quiet control as a missing one. */
+.cover-preview:not(:has(img)) > button {
+  align-items: center;
+  justify-content: center;
+  background-color: color-mix(in srgb, var(--surface) 88%, transparent);
+}
+.cover-preview:not(:has(img)) > button:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--surface) 76%, transparent);
+}
+.cover-preview:not(:has(img)) .cover-preview-glyph {
+  color: var(--text-secondary);
+  background: transparent;
+}
+.cover-preview:not(:has(img)) .hero-play-solid {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
 /* Library table columns, shared by the header row and every track row. The title
    is the one thing you actually read, so it never collapses: it keeps a floor
    (minmax) and, below 1400px, the two most expendable columns leave instead —
