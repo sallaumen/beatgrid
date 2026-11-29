@@ -324,7 +324,9 @@ defmodule BeatgridWeb.LocalImportComponent do
       aria-labelledby="local-import-title"
     >
       <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 desk:shrink-0">
-        <h2 id="local-import-title" class="text-[18px] font-semibold">Importar pasta ou arquivo</h2>
+        <h2 id="local-import-title" class="booth-context text-[18px] font-semibold">
+          Importar pasta ou arquivo
+        </h2>
         <.link
           :if={@show_queue_link}
           navigate={~p"/jobs?worker=ImportWorker"}
@@ -350,7 +352,7 @@ defmodule BeatgridWeb.LocalImportComponent do
           phx-target={@target}
           phx-change="edit_local_import"
           phx-submit="preview_import"
-          class={["space-y-2 desk:shrink-0", @import[:rows] && "mt-2"]}
+          class={["space-y-2 desk:shrink-0", @import[:rows] && "booth-panel mt-2"]}
         >
           <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
           <input
@@ -372,7 +374,7 @@ defmodule BeatgridWeb.LocalImportComponent do
             <button
               type="submit"
               disabled={@import[:loading]}
-              class="ml-auto rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+              class="booth-feedback booth-press ml-auto rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
             >
               Pré-visualizar caminho
             </button>
@@ -464,7 +466,7 @@ defmodule BeatgridWeb.LocalImportComponent do
         <p role="status" class="font-mono text-caption text-ink-muted">{progress_label(progress)}</p>
         <div aria-hidden="true" class="h-1.5 w-32 rounded-full bg-white/5">
           <div
-            class="h-full rounded-full bg-primary motion-safe:transition-[width]"
+            class="h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-150 motion-safe:ease-out"
             style={"width:#{progress_pct(progress)}%"}
           />
         </div>
@@ -578,7 +580,7 @@ defmodule BeatgridWeb.LocalImportComponent do
 
   defp source_browser(assigns) do
     ~H"""
-    <div id="import-browser" class="mt-3 rounded-lg border border-white/8">
+    <div id="import-browser" class="booth-panel mt-3 rounded-lg border border-white/8">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 px-3 py-2">
         <div class="min-w-0">
           <p class="text-caption font-semibold uppercase tracking-wider text-ink-muted">
@@ -666,7 +668,7 @@ defmodule BeatgridWeb.LocalImportComponent do
         id="import-preview-title"
         tabindex="-1"
         phx-mounted={JS.focus()}
-        class="text-[18px] font-semibold"
+        class="booth-context text-[18px] font-semibold"
       >
         Prévia das faixas
       </h3>
@@ -745,7 +747,7 @@ defmodule BeatgridWeb.LocalImportComponent do
         </div>
 
         <div :if={@new_rows != []} class="flex justify-end pt-3 desk:shrink-0">
-          <button class="rounded-md bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white">
+          <button class="booth-feedback booth-press rounded-md bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white">
             Importar {counted(length(@new_rows), "faixa", "faixas")}{if @soundcharts,
               do: " + Soundcharts",
               else: ""}

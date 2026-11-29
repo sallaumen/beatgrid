@@ -245,7 +245,7 @@ defmodule BeatgridWeb.GenresLive do
               type="button"
               phx-click="open_create"
               phx-mounted={if @return_focus == :new, do: JS.focus()}
-              class="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
+              class="booth-feedback booth-press inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
             >
               <.icon name="hero-plus" class="size-4" /> Novo gênero
             </button>
@@ -256,7 +256,7 @@ defmodule BeatgridWeb.GenresLive do
             id="new-genre"
             phx-change="change_create"
             phx-submit="create_genre"
-            class="mt-3 grid gap-3 rounded-xl border border-white/8 bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end desk:shrink-0 desk:p-3"
+            class="booth-context mt-3 grid gap-3 rounded-xl border border-white/8 bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end desk:shrink-0 desk:p-3"
           >
             <div class="min-w-0">
               <label
@@ -324,7 +324,7 @@ defmodule BeatgridWeb.GenresLive do
                 <li :for={f <- @folders}>
                   <a
                     href={"#genre-#{f.key}"}
-                    class="flex items-start gap-2 px-3 py-3 text-body font-medium text-ink-secondary hover:bg-input hover:text-ink"
+                    class="booth-feedback booth-press flex items-start gap-2 px-3 py-3 text-body font-medium text-ink-secondary hover:bg-input hover:text-ink"
                   >
                     <span
                       class="mt-1 size-2.5 shrink-0 rounded-full"
@@ -353,7 +353,7 @@ defmodule BeatgridWeb.GenresLive do
                 :for={f <- @folders}
                 id={"genre-#{f.key}"}
                 tabindex="-1"
-                class="flex min-w-0 scroll-mt-2 flex-col rounded-xl border border-white/8 bg-surface p-4 target:border-primary/40 desk:p-3"
+                class="booth-feedback flex min-w-0 scroll-mt-2 flex-col rounded-xl border border-white/8 bg-surface p-4 target:border-primary/40 desk:p-3"
               >
                 <header class="flex items-start gap-2">
                   <span
@@ -381,7 +381,7 @@ defmodule BeatgridWeb.GenresLive do
                     class="mt-3 space-y-3"
                   >
                     <input type="hidden" name="key" value={f.key} />
-                    <div class="space-y-1">
+                    <div class="booth-context space-y-1">
                       <label
                         for={"description-#{f.key}"}
                         class="block text-body-sm font-medium text-ink-secondary"
@@ -418,7 +418,7 @@ defmodule BeatgridWeb.GenresLive do
                     <div
                       :if={editor.suggestion}
                       id={"suggestion-#{f.key}"}
-                      class="space-y-2 border-t border-white/8 pt-3"
+                      class="booth-disclosure space-y-2 border-t border-white/8 pt-3"
                     >
                       <h4 class="text-body font-semibold text-primary">Rascunho da IA</h4>
                       <p
@@ -439,7 +439,7 @@ defmodule BeatgridWeb.GenresLive do
                         phx-click="suggest_description"
                         phx-value-key={f.key}
                         disabled={not is_nil(@suggesting)}
-                        class="mr-auto rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-medium text-primary hover:bg-primary/15 disabled:opacity-50"
+                        class="booth-feedback booth-press mr-auto rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-medium text-primary hover:bg-primary/15 disabled:opacity-50"
                       >
                         {cond do
                           editor.request -> "Gerando rascunho…"
@@ -455,7 +455,7 @@ defmodule BeatgridWeb.GenresLive do
                       >
                         Cancelar
                       </button>
-                      <button class="rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-50">
+                      <button class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-50">
                         Salvar descrição
                       </button>
                     </div>
@@ -486,7 +486,7 @@ defmodule BeatgridWeb.GenresLive do
                       phx-value-key={f.key}
                       aria-label={"Editar descrição de #{f.display_name}"}
                       phx-mounted={if @return_focus == f.key, do: JS.focus()}
-                      class="ml-auto inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
+                      class="booth-feedback booth-press ml-auto inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
                     >
                       <.icon name="hero-pencil-square" class="size-4" /> Editar descrição
                     </button>

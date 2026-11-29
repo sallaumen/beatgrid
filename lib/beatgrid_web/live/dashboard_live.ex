@@ -320,7 +320,7 @@ defmodule BeatgridWeb.DashboardLive do
                 aria-pressed={to_string(f.key == @gaps_folder)}
                 aria-label={"#{f.display_name}: #{saved_label(Map.get(@gap_counts, f.key, 0))}"}
                 class={[
-                  "booth-feedback inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-body font-semibold",
+                  "booth-feedback booth-press inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-body font-semibold",
                   f.key == @gaps_folder && "border-primary/60 bg-primary/15 text-ink",
                   f.key != @gaps_folder && "border-white/8 text-ink-muted hover:text-ink"
                 ]}
@@ -346,7 +346,7 @@ defmodule BeatgridWeb.DashboardLive do
               id="gaps-scope"
               class="mt-4 flex flex-wrap items-center justify-between gap-3 border-y border-white/8 py-3 desk:mt-3 desk:shrink-0 desk:py-2"
             >
-              <div class="min-w-0">
+              <div id={"gaps-selected-#{@selected_folder.key}"} class="booth-context min-w-0">
                 <h3 class="flex items-start gap-2 text-body-lg font-semibold text-ink">
                   <span
                     class="mt-1 size-2.5 shrink-0 rounded-full"
@@ -366,7 +366,7 @@ defmodule BeatgridWeb.DashboardLive do
                 type="button"
                 phx-click="fetch_gaps"
                 disabled={@recommending? or is_nil(@gaps_folder)}
-                class="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:opacity-50"
+                class="booth-feedback booth-press inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:opacity-50"
               >
                 <span
                   :if={@recommending?}
@@ -424,7 +424,7 @@ defmodule BeatgridWeb.DashboardLive do
                   Já importadas
                   <span class="font-mono text-body font-normal text-ink-muted">({length(@imported)})</span>
                 </summary>
-                <div class="mt-2 grid gap-2 lg:grid-cols-2 desk:grid-cols-1">
+                <div class="booth-panel mt-2 grid gap-2 lg:grid-cols-2 desk:grid-cols-1">
                   <.rec_row :for={rec <- @imported} rec={rec} />
                 </div>
               </details>

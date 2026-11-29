@@ -287,7 +287,7 @@ defmodule BeatgridWeb.DedupLive do
             <button
               phx-click="scan"
               disabled={@scanning?}
-              class="flex items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+              class="booth-feedback booth-press flex items-center gap-2 rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
             >
               <span
                 :if={@scanning?}
@@ -434,7 +434,7 @@ defmodule BeatgridWeb.DedupLive do
           phx-click="ignore"
           phx-value-group={@group.id}
           aria-label={"#{if @previously_quarantined > 0, do: "Manter as restantes", else: "Manter todas as cópias"} — #{@group_label}"}
-          class="rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
+          class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
         >
           {if @previously_quarantined > 0, do: "Manter as restantes", else: "Manter todas as cópias"}
         </button>
@@ -445,7 +445,7 @@ defmodule BeatgridWeb.DedupLive do
           phx-value-track={@keeper_id}
           data-confirm={confirm_resolution(@keeper_path, @quarantine_count)}
           aria-label={"#{resolve_label(@quarantine_count)} — #{@keeper_path}"}
-          class="rounded-md bg-green px-3 py-2 text-body font-semibold text-[#0b0c10] hover:bg-green/90"
+          class="booth-feedback booth-press rounded-md bg-green px-3 py-2 text-body font-semibold text-[#0b0c10] hover:bg-green/90"
         >
           {resolve_label(@quarantine_count)}
         </button>
