@@ -2698,9 +2698,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function beatLoop(deckId, beats) {
+    if (earlyReceiver) passage.arrive()
     const deck = decks[deckId]
     if (deck.trackId == null) return
     if (deck.loop.on && deck.loop.beats === beats) {
+      passage.mixChanged()
       clearLoop(deck)
       return
     }
@@ -2710,6 +2712,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       emit("loopTooLong", {deck: deckId, beats})
       return
     }
+    passage.mixChanged()
     deck._cued = true
     deck.loop = {on: true, startMs: start, endMs, beats}
     armLoopChecker(deck)

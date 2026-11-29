@@ -4359,6 +4359,42 @@ for (const expired of [false, true]) {
   })
 }
 
+for (const id of ["a", "b"]) {
+  test(`a loop pad on deck ${id} withdraws a queued rehearsal until the DJ confirms again`, async t => {
+    const rig = booth(t), {engine, tick, advances} = rig
+    reserveDecoded(rig)
+    const saved = engine.passage()
+    assert.ok(engine.confirmPassage().ok)
+    engine.ctx.currentTime += .16
+    tick(160)
+    await Promise.resolve()
+    assert.equal(engine.passage().phase, "starting")
+    engine.beatLoop(id, 2)
+    assert.equal(engine.passage(), saved)
+    assert.equal(saved.phase, "armed")
+    assert.equal(engine.loopState(id).on, true)
+    engine.ctx.currentTime += .09
+    tick(90)
+    assert.deepEqual(advances, [])
+    assert.equal(engine.decks.b.el.paused, true)
+  })
+}
+
+test("a loop pad on the first incoming beat captures the playing record and stays active", async t => {
+  const rig = booth(t), {engine, tick} = rig
+  const plan = reserveDecoded(rig)
+  assert.ok(engine.confirmPassage().ok)
+  engine.ctx.currentTime += .16
+  tick(160)
+  await Promise.resolve()
+  engine.ctx.currentTime += .046
+  engine.beatLoop("b", 1)
+  tick(50)
+  assert.equal(engine.sessionDeck(), "b")
+  assert.equal(engine.loopState("b").startMs, Math.round((plan.inStart + .006) * 1000))
+  assert.equal(engine.loopState("b").on, true)
+})
+
 test("turning the incoming jog at the audio cue bends the playing record from its rehearsed head", async t => {
   const rig = booth(t), {engine, tick, advances} = rig
   reserveDecoded(rig)
