@@ -406,7 +406,7 @@ defmodule BeatgridWeb.MixLiveTest do
       {:ok, view, html} = live(conn, ~p"/sets-online/#{mix.id}")
 
       assert html =~ "data-confirm"
-      assert has_element?(view, "button[phx-click=delete_audio]")
+      assert has_element?(view, "button[phx-click=delete_audio].text-ink-muted")
 
       render_click(view, "delete_audio")
 
@@ -500,8 +500,9 @@ defmodule BeatgridWeb.MixLiveTest do
         audd_attempted_at: ~U[2026-06-30 00:00:00Z]
       )
 
-      {:ok, _v, html} = live(conn, ~p"/sets-online/#{mix.id}")
+      {:ok, view, html} = live(conn, ~p"/sets-online/#{mix.id}")
       assert html =~ "sem match"
+      assert has_element?(view, "[data-seg] span.text-ink-muted", "sem match")
     end
 
     test "shows the recognition summary when the batch finishes", %{conn: conn} do
@@ -573,6 +574,12 @@ defmodule BeatgridWeb.MixLiveTest do
       # the preview window starts 15s before the cut (the mark buttons' origin)
       assert html =~ ~s(data-window-start="28000")
       assert has_element?(view, "#recorte-preview button[data-recorte-copy]")
+
+      assert has_element?(
+               view,
+               "#recorte-preview button[phx-click=recorte_mode][aria-pressed=true].text-primary-soft"
+             )
+
       assert has_element?(view, "#recorte-editor button[phx-click=close_recorte]")
       refute has_element?(view, "button[phx-value-segment='#{seg.id}'][data-confirm]")
       assert has_element?(view, "button[phx-value-segment='#{seg.id}'][data-recorte-confirm]")

@@ -958,10 +958,12 @@ defmodule BeatgridWeb.RecSetLive do
               <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.name}</span>
               <span
                 :if={@set_health[s.id]}
-                class="shrink-0 rounded bg-amber/15 px-1 text-[10px] font-bold text-amber"
+                class="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber/15 px-1 text-[10px] font-bold text-amber"
                 title={"#{@set_health[s.id]} faixa(s) fora da biblioteca — abra o set para trocar, ou use Conferir na Discotecagem"}
               >
-                ⚠ {@set_health[s.id]}
+                <span class="hero-exclamation-triangle size-3 shrink-0" aria-hidden="true" /> {@set_health[
+                  s.id
+                ]}
               </span>
             </.link>
             <p :if={@sets == []} class="px-2.5 py-2 text-body-sm text-ink-faint">Nenhum set ainda.</p>
@@ -1230,10 +1232,10 @@ defmodule BeatgridWeb.RecSetLive do
                         type="button"
                         phx-click="connect_pair"
                         phx-value-track={e.track.id}
-                        class="min-h-6 rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-ink-faint hover:border-primary/40 hover:text-ink"
+                        class="inline-flex min-h-6 items-center gap-1 rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-ink-faint hover:border-primary/40 hover:text-ink"
                         title="Conectar à faixa anterior (transição automática sugerida)"
                       >
-                        ⛓ conectar
+                        <span class="hero-link size-3" aria-hidden="true" /> conectar
                       </button>
                     </div>
                     <div
@@ -1249,7 +1251,7 @@ defmodule BeatgridWeb.RecSetLive do
                         aria-pressed={to_string(e.transition["type"] == t)}
                         class={[
                           "booth-feedback min-h-6 px-1.5 py-0.5 text-[9px] font-semibold uppercase",
-                          (e.transition["type"] == t && "bg-primary/30 text-primary") ||
+                          (e.transition["type"] == t && "bg-primary/20 text-primary-soft") ||
                             "text-ink-faint hover:text-ink"
                         ]}
                         title={transition_title(t)}
@@ -2134,13 +2136,17 @@ defmodule BeatgridWeb.RecSetLive do
             phx-value-key={f.key}
             aria-pressed={to_string(f.key in @filters.exclude_styles)}
             class={[
-              "booth-feedback rounded-full px-2 py-0.5 text-[11px] font-semibold",
+              "booth-feedback inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
               f.key in @filters.exclude_styles && "bg-coral/15 text-coral border border-coral/40",
               f.key not in @filters.exclude_styles &&
                 "border border-white/8 text-ink-muted hover:text-ink"
             ]}
           >
-            {if f.key in @filters.exclude_styles, do: "✕ ", else: ""}{f.display_name}
+            <span
+              :if={f.key in @filters.exclude_styles}
+              class="hero-x-mark-mini size-3"
+              aria-hidden="true"
+            /> {f.display_name}
           </button>
         </div>
       </div>
@@ -2308,10 +2314,10 @@ defmodule BeatgridWeb.RecSetLive do
             <.camelot_seal value={camelot(t)} />
             <span
               :if={MapSet.member?(@in_set, t.id)}
-              class="ml-auto shrink-0 rounded-md bg-white/5 px-2.5 py-1 text-[12px] font-medium text-ink-faint"
+              class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md bg-white/5 px-2.5 py-1 text-[12px] font-medium text-ink-muted"
               title="Esta faixa já está no set"
             >
-              ✓ no set
+              <span class="hero-check-mini size-3" aria-hidden="true" /> no set
             </span>
             <button
               :if={!MapSet.member?(@in_set, t.id)}
