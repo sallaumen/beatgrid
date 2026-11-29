@@ -498,9 +498,9 @@ class Deck {
   }
 
   pause() {
-    if (this.entry && this.el.error) {
+    if (this.entry) {
       this.resumeFromRecording = true
-      this.stoppedRecordingState = getDeckAudio(this.trackId) ? "ready" : null
+      if (this.el.error) this.stoppedRecordingState = getDeckAudio(this.trackId) ? "ready" : null
     }
     this.wantsPlayback = false
     this.playToken++

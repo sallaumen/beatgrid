@@ -36,7 +36,8 @@ export function startDecodedEntry(ctx, media, buffer, offset, input, mediaGain, 
     if (ended && (!media.ended || media.error)) {
       media.currentTime = !media.error && Number.isFinite(media.duration) ? media.duration : buffer.duration
     }
-    if (sync && Math.abs(media.currentTime - heard) > 0.02) media.currentTime = heard
+    const tolerance = media.paused ? 0 : 0.02
+    if (sync && Math.abs(media.currentTime - heard) > tolerance) media.currentTime = heard
     mediaGain.gain.cancelScheduledValues(ctx.currentTime)
     mediaGain.gain.setValueAtTime(1, ctx.currentTime)
     onRelease(ended)
