@@ -59,6 +59,13 @@ defmodule BeatgridWeb.JobsLiveTest do
     assert_patch(view, ~p"/jobs?state=failed&worker=DownloadWorker")
     assert has_element?(view, "#task-type option[selected]", "Baixar do YouTube")
     assert has_element?(view, "#jobs-ledger-failed-DownloadWorker[tabindex='0']")
+
+    assert has_element?(
+             view,
+             "#jobs-ledger-failed-DownloadWorker > [data-jobs-context].booth-context"
+           )
+
+    refute has_element?(view, "#jobs-ledger-failed-DownloadWorker.booth-context")
     refute has_element?(view, "#jobs-ledger-failed-all")
     view |> form("#task-type", worker: "") |> render_change()
     assert_patch(view, ~p"/jobs?state=failed")

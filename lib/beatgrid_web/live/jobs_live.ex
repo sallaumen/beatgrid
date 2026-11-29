@@ -209,7 +209,7 @@ defmodule BeatgridWeb.JobsLive do
                 patch={jobs_path(state, @worker)}
                 aria-current={@group == state && "true"}
                 class={[
-                  "booth-feedback rounded-md border px-2.5 py-1.5 text-body",
+                  "booth-feedback booth-press rounded-md border px-2.5 py-1.5 text-body",
                   chip_class(@group == state)
                 ]}
               >
@@ -228,7 +228,7 @@ defmodule BeatgridWeb.JobsLive do
                 patch={jobs_path(state, @worker)}
                 aria-current={@filter == state && "true"}
                 class={[
-                  "booth-feedback rounded-md border px-2 py-1 text-body-sm",
+                  "booth-feedback booth-press rounded-md border px-2 py-1 text-body-sm",
                   chip_class(@filter == state)
                 ]}
               >
@@ -288,7 +288,7 @@ defmodule BeatgridWeb.JobsLive do
               phx-click="retry_all_failed"
               phx-disable-with="Recolocando…"
               data-confirm="Recolocar na fila todas as tarefas descartadas e canceladas deste filtro?"
-              class="rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
+              class="booth-feedback booth-press rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
             >
               Tentar todas novamente
             </button>
@@ -296,7 +296,7 @@ defmodule BeatgridWeb.JobsLive do
               phx-click="clear_all_failed"
               phx-disable-with="Limpando…"
               data-confirm="Limpar do histórico todas as falhas deste filtro, inclusive as que estão fora desta página?"
-              class="rounded-md border border-coral/25 bg-coral/10 px-3 py-1.5 text-body-sm font-medium text-coral hover:bg-coral/15"
+              class="booth-feedback booth-press rounded-md border border-coral/25 bg-coral/10 px-3 py-1.5 text-body-sm font-medium text-coral hover:bg-coral/15"
             >
               Limpar histórico de falhas
             </button>
@@ -321,126 +321,130 @@ defmodule BeatgridWeb.JobsLive do
           tabindex="0"
           class="mt-2 min-w-0 desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-y-contain desk:pr-1"
         >
-          <ul
-            :if={@jobs != []}
-            id="jobs-list"
-            role="list"
-            class="divide-y divide-white/8 border-y border-white/8"
-          >
-            <li :for={j <- @jobs} id={"job-#{j.id}"} class="py-2.5">
-              <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)] lg:grid-cols-[minmax(0,1fr)_14rem_12rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_14rem_17rem]">
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                    <p class="min-w-0 break-words text-body-lg font-semibold text-ink">
-                      {worker_label(j.worker)}
+          <div class="booth-context" data-jobs-context>
+            <ul
+              :if={@jobs != []}
+              id="jobs-list"
+              role="list"
+              class="divide-y divide-white/8 border-y border-white/8"
+            >
+              <li :for={j <- @jobs} id={"job-#{j.id}"} class="py-2.5">
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)] lg:grid-cols-[minmax(0,1fr)_14rem_12rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_14rem_17rem]">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                      <p class="min-w-0 break-words text-body-lg font-semibold text-ink">
+                        {worker_label(j.worker)}
+                      </p>
+                      <p
+                        :if={job_summary(j, @titles)}
+                        class="min-w-0 break-words text-body text-ink-secondary"
+                      >
+                        {job_summary(j, @titles)}
+                      </p>
+                    </div>
+                    <p :if={last_error(j)} class="mt-1 break-words text-body-sm text-coral">
+                      {last_error(j)}
                     </p>
-                    <p
-                      :if={job_summary(j, @titles)}
-                      class="min-w-0 break-words text-body text-ink-secondary"
-                    >
-                      {job_summary(j, @titles)}
+                    <p class="mt-1 break-words text-caption text-ink-muted">
+                      <span class="font-mono">{worker_name(j.worker)}</span>
+                      <span aria-hidden="true"> · </span>
+                      Fila <span class="font-mono">{j.queue}</span>
                     </p>
                   </div>
-                  <p :if={last_error(j)} class="mt-1 break-words text-body-sm text-coral">
-                    {last_error(j)}
-                  </p>
-                  <p class="mt-1 break-words text-caption text-ink-muted">
-                    <span class="font-mono">{worker_name(j.worker)}</span>
-                    <span aria-hidden="true"> · </span> Fila <span class="font-mono">{j.queue}</span>
-                  </p>
-                </div>
 
-                <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 sm:flex-col sm:items-start lg:flex-row lg:items-baseline">
-                  <span class={[
-                    "rounded-xs px-2 py-0.5 text-caption font-semibold",
-                    state_class(j.state)
-                  ]}>
-                    {state_label(j.state)}
-                  </span>
-                  <span class="font-mono text-body-sm text-ink-secondary tabular-nums">{ago(
-                    job_time(j)
-                  )}</span>
-                  <span class="text-body-sm text-ink-muted">
-                    Tentativa <span class="font-mono tabular-nums">{j.attempt}/{j.max_attempts}</span>
-                  </span>
+                  <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 sm:flex-col sm:items-start lg:flex-row lg:items-baseline">
+                    <span class={[
+                      "rounded-xs px-2 py-0.5 text-caption font-semibold",
+                      state_class(j.state)
+                    ]}>
+                      {state_label(j.state)}
+                    </span>
+                    <span class="font-mono text-body-sm text-ink-secondary tabular-nums">{ago(
+                      job_time(j)
+                    )}</span>
+                    <span class="text-body-sm text-ink-muted">
+                      Tentativa
+                      <span class="font-mono tabular-nums">{j.attempt}/{j.max_attempts}</span>
+                    </span>
+                  </div>
+
+                  <div
+                    :if={j.errors != [] or active_state?(j.state) or retryable_state?(j.state)}
+                    class="flex flex-wrap items-start gap-1.5 sm:col-span-2 lg:col-span-1 lg:justify-end"
+                  >
+                    <button
+                      :if={j.errors != []}
+                      type="button"
+                      phx-click="toggle_details"
+                      phx-value-id={j.id}
+                      aria-expanded={to_string(MapSet.member?(@expanded, j.id))}
+                      aria-controls={"job-details-#{j.id}"}
+                      aria-label={
+                        if MapSet.member?(@expanded, j.id),
+                          do: "Ocultar detalhes da tarefa #{j.id}",
+                          else: "Detalhes da tarefa #{j.id}"
+                      }
+                      class="booth-feedback booth-press rounded-md border border-white/10 px-2.5 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
+                    >
+                      {if MapSet.member?(@expanded, j.id), do: "Ocultar", else: "Detalhes"}
+                    </button>
+                    <button
+                      :if={retryable_state?(j.state)}
+                      phx-click="retry"
+                      phx-disable-with="Solicitando…"
+                      phx-value-id={j.id}
+                      class="booth-feedback booth-press rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
+                    >
+                      Tentar novamente
+                    </button>
+                    <button
+                      :if={active_state?(j.state)}
+                      phx-click="cancel"
+                      phx-disable-with="Cancelando…"
+                      phx-value-id={j.id}
+                      data-confirm="Cancelar esta tarefa? Se já estiver executando, pode haver alterações parciais. Cancelar não desfaz o que já foi realizado."
+                      class="booth-feedback booth-press rounded-md border border-coral/25 bg-coral/10 px-2.5 py-1.5 text-body-sm text-coral hover:bg-coral/15"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
                 </div>
 
                 <div
-                  :if={j.errors != [] or active_state?(j.state) or retryable_state?(j.state)}
-                  class="flex flex-wrap items-start gap-1.5 sm:col-span-2 lg:col-span-1 lg:justify-end"
+                  :if={j.errors != []}
+                  id={"job-details-#{j.id}"}
+                  hidden={!MapSet.member?(@expanded, j.id)}
                 >
-                  <button
-                    :if={j.errors != []}
-                    type="button"
-                    phx-click="toggle_details"
-                    phx-value-id={j.id}
-                    aria-expanded={to_string(MapSet.member?(@expanded, j.id))}
-                    aria-controls={"job-details-#{j.id}"}
-                    aria-label={
-                      if MapSet.member?(@expanded, j.id),
-                        do: "Ocultar detalhes da tarefa #{j.id}",
-                        else: "Detalhes da tarefa #{j.id}"
-                    }
-                    class="rounded-md border border-white/10 px-2.5 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
+                  <div
+                    :if={MapSet.member?(@expanded, j.id)}
+                    class="booth-disclosure mt-2 space-y-1 rounded-md bg-surface px-3 py-2"
                   >
-                    {if MapSet.member?(@expanded, j.id), do: "Ocultar", else: "Detalhes"}
-                  </button>
-                  <button
-                    :if={retryable_state?(j.state)}
-                    phx-click="retry"
-                    phx-disable-with="Solicitando…"
-                    phx-value-id={j.id}
-                    class="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
-                  >
-                    Tentar novamente
-                  </button>
-                  <button
-                    :if={active_state?(j.state)}
-                    phx-click="cancel"
-                    phx-disable-with="Cancelando…"
-                    phx-value-id={j.id}
-                    data-confirm="Cancelar esta tarefa? Se já estiver executando, pode haver alterações parciais. Cancelar não desfaz o que já foi realizado."
-                    class="rounded-md border border-coral/25 bg-coral/10 px-2.5 py-1.5 text-body-sm text-coral hover:bg-coral/15"
-                  >
-                    Cancelar
-                  </button>
+                    <p
+                      :if={full_url(j) != ""}
+                      class="break-all font-mono text-body-sm text-ink-muted"
+                    >
+                      {full_url(j)}
+                    </p>
+                    <p
+                      :for={line <- all_errors(j)}
+                      phx-no-format
+                      class="break-words whitespace-pre-wrap font-mono text-body-sm text-coral"
+                    >{line}</p>
+                  </div>
                 </div>
-              </div>
-
-              <div
-                :if={j.errors != []}
-                id={"job-details-#{j.id}"}
-                hidden={!MapSet.member?(@expanded, j.id)}
-              >
-                <div
-                  :if={MapSet.member?(@expanded, j.id)}
-                  class="booth-disclosure mt-2 space-y-1 rounded-md bg-surface px-3 py-2"
-                >
-                  <p
-                    :if={full_url(j) != ""}
-                    class="break-all font-mono text-body-sm text-ink-muted"
-                  >
-                    {full_url(j)}
-                  </p>
-                  <p
-                    :for={line <- all_errors(j)}
-                    phx-no-format
-                    class="break-words whitespace-pre-wrap font-mono text-body-sm text-coral"
-                  >{line}</p>
-                </div>
-              </div>
-            </li>
-          </ul>
-          <div
-            :if={@jobs == []}
-            class="space-y-1 border-t border-white/8 py-4 text-body text-ink-muted"
-          >
-            <p>{empty_message(@filter)}</p>
-            <.link
-              :if={@filter || @worker}
-              patch={jobs_path(nil, nil)}
-              class="inline-block text-primary hover:underline"
-            >Ver todas as tarefas</.link>
+              </li>
+            </ul>
+            <div
+              :if={@jobs == []}
+              class="space-y-1 border-t border-white/8 py-4 text-body text-ink-muted"
+            >
+              <p>{empty_message(@filter)}</p>
+              <.link
+                :if={@filter || @worker}
+                patch={jobs_path(nil, nil)}
+                class="inline-block text-primary hover:underline"
+              >Ver todas as tarefas</.link>
+            </div>
           </div>
         </div>
       </div>

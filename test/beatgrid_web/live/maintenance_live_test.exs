@@ -314,7 +314,13 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     send(view.pid, {:backup_tick})
 
     assert has_element?(view, "#maintenance-database details summary", "Comando para restaurar")
-    assert has_element?(view, "#maintenance-database details code", "pg_restore -W")
+
+    assert has_element?(
+             view,
+             "#maintenance-database details > .booth-panel code",
+             "pg_restore -W"
+           )
+
     assert has_element?(view, "#maintenance-database details code", "beatgrid-fixture.dump")
     refute has_element?(view, "#maintenance-database details code", "PGPASSWORD=")
   end

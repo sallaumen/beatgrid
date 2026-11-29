@@ -22,14 +22,20 @@ defmodule BeatgridWeb.AjustesLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(page_title: "Ajustes", toast: nil, active_group: :sets) |> load()}
+    {:ok,
+     socket
+     |> assign(page_title: "Ajustes", toast: nil, active_group: :sets, motion_group: nil)
+     |> load()}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
     return_to = maintenance_origin(params["origem"])
     active_group = if return_to, do: return_to.group, else: socket.assigns.active_group
-    {:noreply, assign(socket, return_to: return_to, active_group: active_group)}
+    motion_group = if return_to, do: active_group, else: socket.assigns.motion_group
+
+    {:noreply,
+     assign(socket, return_to: return_to, active_group: active_group, motion_group: motion_group)}
   end
 
   defp maintenance_origin("volume"),
@@ -79,8 +85,11 @@ defmodule BeatgridWeb.AjustesLive do
     case Enum.find(socket.assigns.groups, fn {id, _title, entries} ->
            entries != [] and Atom.to_string(id) == group
          end) do
-      {id, _, _} -> {:noreply, assign(socket, active_group: id)}
-      nil -> {:noreply, socket}
+      {id, _, _} when id != socket.assigns.active_group ->
+        {:noreply, assign(socket, active_group: id, motion_group: id)}
+
+      _ ->
+        {:noreply, socket}
     end
   end
 
@@ -135,7 +144,7 @@ defmodule BeatgridWeb.AjustesLive do
             :if={is_nil(@return_to)}
             id="ajustes-maintenance"
             navigate={~p"/manutencao"}
-            class="inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+            class="booth-feedback booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
           >
             Manutenção da biblioteca <.icon name="hero-arrow-right-mini" class="size-4" />
           </.link>
@@ -143,7 +152,7 @@ defmodule BeatgridWeb.AjustesLive do
             :if={@return_to && @active_group != @return_to.group}
             id="ajustes-context-return"
             navigate={@return_to.path}
-            class="hidden items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink desk:inline-flex"
+            class="booth-feedback booth-press hidden items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink desk:inline-flex"
           >
             <.icon name="hero-arrow-left-mini" class="size-4" /> {@return_to.label}
           </.link>
@@ -165,7 +174,7 @@ defmodule BeatgridWeb.AjustesLive do
             aria-pressed={to_string(@active_group == id)}
             aria-controls={"ajustes-group-#{id}"}
             class={[
-              "booth-feedback rounded-md border px-3 py-2 text-left",
+              "booth-feedback booth-press rounded-md border px-3 py-2 text-left",
               if(@active_group == id,
                 do: "border-primary/35 bg-primary/10 text-ink",
                 else: "border-white/10 text-ink-secondary hover:text-ink"
@@ -200,7 +209,13 @@ defmodule BeatgridWeb.AjustesLive do
               <h2 id={"ajustes-group-#{id}-title"} class="mb-2 text-heading font-semibold">
                 {title}
               </h2>
-              <div class="divide-y divide-white/8 rounded-xl border border-white/8 bg-surface px-3 sm:px-4">
+              <div
+                data-settings-body
+                class={[
+                  "divide-y divide-white/8 rounded-xl border border-white/8 bg-surface px-3 sm:px-4",
+                  @motion_group == id && "booth-context"
+                ]}
+              >
                 <section
                   :for={e <- entries}
                   id={"ajuste-card-#{e.key}"}
@@ -249,7 +264,7 @@ defmodule BeatgridWeb.AjustesLive do
                           type="submit"
                           phx-disable-with="Salvando…"
                           aria-label={"Salvar #{e.label}"}
-                          class="booth-feedback shrink-0 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-body-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-40"
+                          class="booth-feedback booth-press shrink-0 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-body-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-40"
                         >
                           Salvar
                         </button>
@@ -261,7 +276,7 @@ defmodule BeatgridWeb.AjustesLive do
                         phx-value-key={e.key}
                         phx-disable-with="Restaurando…"
                         aria-label={"Restaurar padrão de #{e.label}"}
-                        class="booth-feedback rounded-md border border-white/10 bg-input px-2.5 py-2 text-body-sm text-ink-secondary hover:text-ink disabled:opacity-40"
+                        class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-2.5 py-2 text-body-sm text-ink-secondary hover:text-ink disabled:opacity-40"
                       >
                         Restaurar padrão
                       </button>
@@ -279,7 +294,7 @@ defmodule BeatgridWeb.AjustesLive do
                     </p>
                     <div
                       :if={@toast && elem(@toast, 1) == to_string(e.key)}
-                      class="flex items-center gap-2"
+                      class="booth-disclosure flex items-center gap-2"
                     >
                       <p
                         id={"ajuste-feedback-#{e.key}"}

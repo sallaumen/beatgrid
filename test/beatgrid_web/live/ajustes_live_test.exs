@@ -77,11 +77,14 @@ defmodule BeatgridWeb.AjustesLiveTest do
     original = Beatgrid.Loudness.target_lufs()
     {:ok, view, _html} = live(conn, ~p"/ajustes")
     assert has_element?(view, "#ajustes-select-sets[aria-pressed=true]")
+    refute has_element?(view, "[data-settings-body].booth-context")
 
     view |> element("#ajustes-select-curation") |> render_click()
     assert has_element?(view, "#ajustes-select-curation[aria-pressed=true]")
     assert has_element?(view, "#ajustes-select-sets[aria-pressed=false]")
     assert has_element?(view, "#ajustes-group-curation form#ajuste-gold_view_threshold")
+    assert has_element?(view, "#ajustes-group-curation [data-settings-body].booth-context")
+    refute has_element?(view, "#ajustes-group-sets [data-settings-body].booth-context")
 
     render_click(view, "show_group", %{"group" => "unknown"})
     assert has_element?(view, "#ajustes-select-curation[aria-pressed=true]")
