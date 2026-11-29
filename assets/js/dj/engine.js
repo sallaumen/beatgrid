@@ -37,6 +37,7 @@ import {scheduleBlend} from "./blend_curve.js"
 import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass} from "./rehearsal.js"
 import {audioDecodeFailed, getDeckAudio, getScratchPcm, getTrackPeak, pendingAudioDecode, retainScratch} from "./waveform.js"
 import {ensureScratchModule, scratchPattern} from "./scratch.js"
+import {connectEchoDelay, ECHO_FEEDBACK, pendingEchoAttack, releaseEchoTail, setManualEcho} from "./manual_echo.js"
 
 const RAMP = Object.freeze({
   manualFaderTau: 0.01, // s — smoothing for hand moves (kills zipper noise)
@@ -50,7 +51,6 @@ const RAMP = Object.freeze({
   echoDryDownS: 2.4,
   echoInS: 2.0,
   echoTailBeats: 8,
-  echoFeedback: 0.6,
   echoWetLevel: 0.85,
   echoFallbackDelayMs: 375,
   echoFallbackTailS: 5.0,
@@ -161,7 +161,7 @@ class Deck {
     this.echoSend.gain.value = 0
     this.echoTailUntil = 0
     this.echoAttack = null
-    this.feedback.gain.value = RAMP.echoFeedback
+    this.feedback.gain.value = ECHO_FEEDBACK
 
     sourceFor(el).disconnect()
     this.dropCue = null
@@ -176,42 +176,11 @@ class Deck {
     this.channel.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
   }
 
-  // A target with a 20 ms time constant needs about 100 ms to settle.
-  pendingEchoAttack() {
-    const attack = this.echoAttack
-    return attack && this.ctx.currentTime < attack.start + 0.1 ? attack : null
-  }
-
-  balanceEcho(send, fresh) {
-    const now = this.ctx.currentTime, gain = this.channel.gain
-    const feedback = Math.min(this.feedback.gain.value, 0.99)
-    const delay = this.delay.delayTime.value
-    const sum = 1 + send / (1 - feedback)
-    const current = gain.value
-    const attack = this.pendingEchoAttack()
-    const reserved = attack ? Math.min(current, attack.gain) : current
-    this.settleParam(gain)
-    if (1 / sum <= reserved) {
-      const start = fresh ? now + Math.max(0, delay - 0.1) : now
-      this.echoAttack = send > 0 ? {start, gain: 1 / sum} : null
-      gain.setTargetAtTime(1 / sum, start, 0.02)
-      return
-    }
-    // A short throw can close at unity before its first repeat reaches the channel.
-    if (reserved < current) gain.setTargetAtTime(reserved, Math.max(now, attack.start), 0.02)
-    // Old repeats survive a lower send. Give back their headroom one tap at a time.
-    let when = now + delay + 0.1 // allow the 20 ms send ramp to settle
-    gain.setValueAtTime(reserved, when)
-    for (let tail = (1 / reserved - sum) * feedback; tail > 0.001; tail *= feedback) {
-      when += delay
-      gain.linearRampToValueAtTime(1 / (sum + tail), when)
-    }
-    gain.linearRampToValueAtTime(1 / sum, when + delay)
-  }
-
   clearEcho(seconds = 0) {
+    releaseEchoTail(this, this.ctx.currentTime)
+    this.controls.echo = 0
     this.settleGain(this.channel)
-    if (this.channel.gain.value < 0.999 || this.pendingEchoAttack()) return this.releaseEcho()
+    if (this.channel.gain.value < 0.999 || pendingEchoAttack(this, this.ctx.currentTime)) return this.releaseEcho()
     const now = this.ctx.currentTime
     this.channel.gain.setValueAtTime(1, now)
     this.settleGain(this.echoSend)
@@ -219,15 +188,11 @@ class Deck {
   }
 
   connectDelay(seconds) {
-    this.delay = this.ctx.createDelay(2)
-    this.delay.delayTime.value = seconds
-    this.echoSend.connect(this.delay)
-    this.delay.connect(this.feedback)
-    this.feedback.connect(this.delay)
-    this.delay.connect(this.channel)
+    this.delay = connectEchoDelay(this.ctx, this, seconds)
   }
 
   releaseEcho() {
+    this.controls.echo = 0
     this.echoAttack = null
     const old = this.delay, now = this.ctx.currentTime
     this.settleGain(this.echoSend)
@@ -249,7 +214,7 @@ class Deck {
     this.channel.gain.linearRampToValueAtTime(1, end + RAMP.echoReleaseMs / 1000)
     this.connectDelay(old.delayTime.value)
     this.settleGain(this.feedback)
-    this.feedback.gain.setValueAtTime(RAMP.echoFeedback, now)
+    this.feedback.gain.setValueAtTime(ECHO_FEEDBACK, now)
     this.echoTailUntil = now + RAMP.echoReleaseMs / 1000
     setTimeout(() => {
       old.disconnect()
@@ -749,11 +714,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     roomReading = null
   }
 
-  function releaseEchoTail(deck, now) {
-    if (deck.echoTailUntil !== Infinity && deck.echoSend.gain.value < 0.0001) return
-    const feedback = Math.max(0.01, Math.min(deck.feedback.gain.value, 0.99))
-    const repeats = Math.ceil(Math.log(0.0001) / Math.log(feedback))
-    deck.echoTailUntil = now + 0.2 + repeats * deck.delay.delayTime.value
+  function applyDeckEcho(deck, amount, now) {
+    deck.controls.echo = amount
+    setManualEcho(deck, amount, now)
   }
 
   function dryForBlend(deck) {
@@ -764,7 +727,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function canMeasureBlend(from, to, mix) {
     // Room recall smooths the already-playing deck. Only promise measured headroom
     // when its live path is already neutral and at or below the saved level.
-    return !mix?.punch && !punchLevel && punch.input.gain.value <= 1.001 && punch.compressor.threshold.value >= -0.01 && master.gain.value <= 1.001 &&
+    return !mix?.out.echo && !mix?.into.echo && !mix?.punch && !punchLevel && punch.input.gain.value <= 1.001 && punch.compressor.threshold.value >= -0.01 && master.gain.value <= 1.001 &&
       dryForBlend(from) && dryForBlend(to) && xfade[from.id].gain.value >= 0.999 &&
       from.playbackRate === 1 && from.controls.tone === 0 && from.controls.filter === 0 &&
       Math.abs(from.hpf.frequency.value - 10) < 0.1 && Math.abs(from.lpf.frequency.value - 20_000) < 1 &&
@@ -772,20 +735,22 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       Math.abs(from.toneTrim.gain.value - 1) < 0.001 && from.gain.gain.value <= (mix?.out.level ?? 1) + 0.001
   }
 
-  // Echo tails and a live bass effect aren't part of the saved deck controls.
-  // An exchange can be recalled once the room is back on a clean outgoing deck.
-  function bassReady(from, to) {
-    return xfade[from.id].gain.value >= 0.999 && dryForBlend(from) && dryForBlend(to)
+  function bassReady(from, to, mix) {
+    const ready = (deck, saved) => dryForBlend(deck) || (saved?.echo > 0 && deck.controls.echo > 0 &&
+      deck.echoTailUntil === Infinity && !deck.stopEcho && Math.abs(deck.feedback.gain.value - ECHO_FEEDBACK) < .001 &&
+      Math.abs(deck.dry.gain.value - 1) < .001 && Math.abs(deck.bass.gain.value) < .01)
+    return xfade[from.id].gain.value >= .999 && ready(from, mix?.out) && ready(to, mix?.into)
   }
 
   function canRecallPassage(from, to, plan, kind) {
-    if (kind === "bass_swap") return bassReady(from, to)
+    if (kind === "bass_swap") return bassReady(from, to, plan?.mix)
     return kind !== "blend" || !plan?.blendCurve || canMeasureBlend(from, to, plan.mix)
   }
 
-  function hasSavedEq(deck, saved) {
+  function hasSavedMix(deck, saved) {
     const {level, tone, filter} = deck.controls
-    return level === saved.level && tone === saved.tone && filter === saved.filter
+    return (deck.controls.echo ?? 0) === (saved.echo ?? 0) && (!saved.echo || deck.delay.delayTime.value === saved.echoDelay) &&
+      level === saved.level && tone === saved.tone && filter === saved.filter
   }
 
   let preparedPassage = null, earlyReceiver = null
@@ -827,8 +792,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const exit = plan.exit ?? choice.exitMs / 1000
         const when = ctx.currentTime + (exit - from.platterTime()) / from.playbackRate
         if (Math.abs(from.entry.position(when) - exit) > 1 / ctx.sampleRate) return false
-        return (plan.mix.punch ?? punchLevel) === punchLevel && !to.entry && to.el.paused && bassReady(from, to) &&
-          xfade[to.id].gain.value < .001 && hasSavedEq(from, plan.mix.out) && hasSavedEq(to, plan.mix.into)
+        return (plan.mix.punch ?? punchLevel) === punchLevel && !to.entry && to.el.paused && bassReady(from, to, plan.mix) &&
+          xfade[to.id].gain.value < .001 && hasSavedMix(from, plan.mix.out) && hasSavedMix(to, plan.mix.into)
       },
       confirmed(choice) {
         const {plan, pair} = choice
@@ -854,7 +819,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function deckMix(id) {
     const deck = decks[id]
-    return {...deck.controls, rate: deck.baseRate, vinyl: deck.vinylMode}
+    const echoDelay = deck.controls.echo ? {echoDelay: deck.delay.delayTime.value} : {}
+    return {...deck.controls, ...echoDelay, rate: deck.baseRate, vinyl: deck.vinylMode}
   }
 
   function recallControls(deck, mix) {
@@ -863,10 +829,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.vinylMode = mix.vinyl
     if (deck.el.preservesPitch !== !mix.vinyl) deck.el.preservesPitch = !mix.vinyl
     if (deck.el.playbackRate !== mix.rate) deck.el.playbackRate = mix.rate
-    deck.controls = {...mix}
+    const {rate, vinyl, level, filter, tone, echo = 0} = mix
+    deck.controls = {rate, vinyl, level, filter, tone, echo}
   }
 
   function scheduleDeckMix(deck, mix, smooth, now) {
+    if (mix.echo && deck.delay.delayTime.value !== mix.echoDelay) deck.delay.delayTime.setValueAtTime(mix.echoDelay, now)
+    if ((mix.echo ?? 0) !== deck.controls.echo) applyDeckEcho(deck, mix.echo ?? 0, now)
     applyFilter(deck, mix.filter, now, smooth)
     applyTone(deck, mix.tone, now, smooth)
     setMixParam(deck.gain.gain, mix.level, now, smooth)
@@ -1362,7 +1331,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const now = ctx.currentTime
     to.dry.gain.linearRampToValueAtTime(1, now + 0.3)
     to.clearEcho(0.3)
-    to.feedback.gain.linearRampToValueAtTime(RAMP.echoFeedback, now + 0.3)
+    to.feedback.gain.linearRampToValueAtTime(ECHO_FEEDBACK, now + 0.3)
     to.hpf.frequency.linearRampToValueAtTime(10, now + 0.2)
     to.lpf.frequency.linearRampToValueAtTime(20_000, now + 0.2)
     if (type !== "bass_swap") to.bass.gain.linearRampToValueAtTime(0, now + 0.3)
@@ -1920,7 +1889,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.gain.gain.setValueAtTime(1, now)
     deck.settleGain(deck.dry)
     deck.dry.gain.setValueAtTime(1, now)
-    releaseEchoTail(deck, now)
     deck.clearEcho()
     deck.settleParam(deck.hpf.frequency)
     deck.hpf.frequency.setValueAtTime(10, now)
@@ -1931,7 +1899,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     applyTone(deck, 0, now, false)
     // The echo blooms the feedback — bring it back to its resting value.
     deck.settleParam(deck.feedback.gain)
-    deck.feedback.gain.setValueAtTime(RAMP.echoFeedback, now)
+    deck.feedback.gain.setValueAtTime(ECHO_FEEDBACK, now)
     deck.vinylMode = false
     deck.stopEcho?.()
     deck.stopBrake?.()
@@ -2775,7 +2743,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     rehearsal,
     deckMix,
     punchLevel: () => punchLevel,
-    canRecallBass: pair => bassReady(decks[pair.from], decks[pair.to]),
+    canRecallBass: (pair, mix) => bassReady(decks[pair.from], decks[pair.to], mix),
     canMeasureBlend: (pair, mix) => canMeasureBlend(decks[pair.from], decks[pair.to], mix),
     armPassage: (pair, plan, kind, reference) => passage.arm(pair, plan, kind, reference, rehearsal.splices(plan, kind)),
     confirmPassage: passage.confirm,
@@ -3051,15 +3019,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // Eco manual: abre o send do delay (já sincronizado ao BPM no load).
     setEchoSend(deckId, value) {
       const deck = decks[deckId]
-      const now = ctx.currentTime
-      const send = Math.min(Math.max(value, 0), 1) * 0.9
-      const fresh = deck.echoTailUntil <= now && deck.echoSend.gain.value < 0.0001
-      if (send > 0) deck.echoTailUntil = Infinity
-      else releaseEchoTail(deck, now)
-      if (passage.current()?.plan.blendCurve && send > 0) passage.mixChanged()
-      deck.settleGain(deck.echoSend)
-      deck.echoSend.gain.setTargetAtTime(send, now, 0.02)
-      deck.balanceEcho(send, fresh)
+      const amount = Math.min(Math.max(value, 0), 1)
+      if (amount !== deck.controls.echo) passage.mixChanged()
+      applyDeckEcho(deck, amount, ctx.currentTime)
     },
 
     // "Tom": tilt EQ grave↔agudo. v<0 puxa grave e abafa agudo (quente),

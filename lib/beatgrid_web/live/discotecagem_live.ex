@@ -2344,7 +2344,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   byId(`dj-level-${deck}`).value = Math.round(mix.level * 100)
                   byId(`dj-vinil-${deck}`).dataset.on = String(mix.vinyl)
                   byId(`dj-pitch-${deck}`).value = (mix.rate - 0.8) * 250
-                  for (const [key, value] of [["filter", mix.filter], ["tom", mix.tone]]) {
+                  for (const [key, value] of [["filter", mix.filter], ["tom", mix.tone], ["echofx", mix.echo ?? 0]]) {
                     const id = `dj-${key}-${deck}`
                     byId(id).value = Math.round(value * 100)
                     this.renderKnobById(id)

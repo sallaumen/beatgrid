@@ -9,7 +9,7 @@ function eligible(plan) {
   const sr = outgoing.sampleRate
   return sr === incoming.sampleRate && sr >= 32_000 && sr <= 96_000 &&
     [outgoing, incoming].every(buffer => [1, 2].includes(buffer.numberOfChannels)) &&
-    [mix.out, mix.into].every(m => m.rate === 1 && m.filter === 0 && m.tone === 0 && m.level > 0 && m.level <= 1)
+    [mix.out, mix.into].every(m => m.rate === 1 && !m.echo && m.filter === 0 && m.tone === 0 && m.level > 0 && m.level <= 1)
 }
 
 // Keep stems separate so a quiet acoustic sum or opposite polarity can never hide a hot deck.

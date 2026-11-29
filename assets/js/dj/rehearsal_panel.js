@@ -367,7 +367,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
       update()
       return
     }
-    if (kind() === "bass_swap" && !engine.canRecallBass(pair)) {
+    if (kind() === "bass_swap" && !engine.canRecallBass(pair, plan.mix)) {
       failure = bassRecallHint
       update()
       return
@@ -386,7 +386,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
   confirm.onclick = () => {
     if (!engine.confirmPassage().ok && engine.passage()?.phase === "armed") {
       const saved = engine.passage()
-      if (saved.kind === "bass_swap" && !engine.canRecallBass(saved.pair)) text(passageState, bassRecallHint)
+      if (saved.kind === "bass_swap" && !engine.canRecallBass(saved.pair, saved.plan.mix)) text(passageState, bassRecallHint)
       else text(passageState, saved.kind === "blend" && saved.plan.blendCurve && !engine.canMeasureBlend(saved.pair, saved.plan.mix)
         ? "A cabine mudou. No ensaio, copie os ajustes atuais e ouça a mistura novamente."
         : "Solte os controles dos decks antes de confirmar a passagem.")

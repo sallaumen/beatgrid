@@ -577,3 +577,26 @@ test("restarting the final audition releases the first take softly and keeps the
   assert.equal(await second, true)
   assert.deepEqual(cue, [0, 1])
 })
+
+test("the headphone mix gives each deck its saved delay, repeats and headroom", async () => {
+  const {ctx, plan, preview} = rehearsalFixture()
+  const delays = []
+  ctx.createDelay = () => {
+    const delay = {...ctx.createGain(), delayTime: ctx.createGain().gain}
+    delays.push(delay)
+    return delay
+  }
+  const knobs = [.4, .7], times = [.36, .42]
+  const saved = (side, n) => ({...plan.mix[side], echo: knobs[n], echoDelay: times[n]})
+  const playing = preview.play({...plan, mix: {out: saved("out", 0), into: saved("into", 1)}}, "bass_swap", 0)
+  assert.deepEqual(delays.map(d => d.delayTime.value), times)
+  for (const [i, delay] of delays.entries()) {
+    const feedback = delay.connections.find(({next}) => next.connections.some(e => e.next === delay)).next
+    const channel = delay.connections.find(({next}) => next !== feedback).next
+    assert.equal(feedback.gain.value, .6)
+    assert.equal(channel.gain.value, 1 / (1 + knobs[i] * .9 / .4))
+  }
+  preview.stop()
+  assert.equal(await playing, false)
+  assert.ok(delays.every(d => !d.connections.length))
+})
