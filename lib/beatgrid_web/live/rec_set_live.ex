@@ -943,7 +943,7 @@ defmodule BeatgridWeb.RecSetLive do
             role="region"
             aria-label="Lista dos meus sets"
             tabindex="0"
-            class="hidden min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 desk:block"
+            class="hidden min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 desk:relative desk:block"
           >
             <.link
               :for={s <- @sets}
@@ -1153,7 +1153,7 @@ defmodule BeatgridWeb.RecSetLive do
               role="region"
               aria-label="Sequência do set"
               tabindex="0"
-              class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:px-4 desk:pb-4"
+              class="desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:px-4 desk:pb-4"
             >
               <.arc_chart series={@arc} />
               <p :if={@entries == []} class="py-4 text-body text-ink-muted">
@@ -1360,7 +1360,7 @@ defmodule BeatgridWeb.RecSetLive do
               role="region"
               aria-label="Ferramentas de montagem"
               tabindex="0"
-              class="space-y-2 p-3 desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain"
+              class="space-y-2 p-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain"
             >
               <.collapsible id="plan" title="Planejar set" open_panels={@open_panels}>
                 <.plan_form
