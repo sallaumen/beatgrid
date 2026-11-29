@@ -7,6 +7,7 @@ defmodule Beatgrid.Library.Tracks do
   # `mark_missing_except/1` bulk mutation below.
   import Ecto.Query, only: [where: 3]
 
+  alias Beatgrid.Gold
   alias Beatgrid.Library.{Marker, Normalize, Track, TrackQuery, Version}
   alias Beatgrid.Repo
 
@@ -123,6 +124,29 @@ defmodule Beatgrid.Library.Tracks do
 
   @spec update(Track.t(), map()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def update(track, attrs), do: track |> Track.changeset(attrs) |> Repo.update()
+
+  @doc "Applies the rare-axis transition decided from a Soundcharts resolution result."
+  @spec apply_gold_resolve_result(Track.t(), term()) :: {:ok, Track.t()} | :ok
+  def apply_gold_resolve_result(track, result) do
+    case Gold.resolve_transition(result) do
+      {:set, status} -> set_gold_status(track, status)
+      :keep -> {:ok, track}
+      :ignore -> :ok
+    end
+  end
+
+  @doc "Marks a rare candidate without overriding an existing automatic or manual decision."
+  @spec maybe_mark_gold_candidate(Track.t()) :: {:ok, Track.t()}
+  def maybe_mark_gold_candidate(%Track{} = track) do
+    case Gold.candidate_transition(track) do
+      {:set, status} -> set_gold_status(track, status)
+      :keep -> {:ok, track}
+    end
+  end
+
+  defp set_gold_status(track, status) do
+    {:ok, _} = update(track, %{gold_status: status})
+  end
 
   @doc "Rates a whole selection in ONE write (update_all bypasses timestamps — set it)."
   @spec rate_many([Ecto.UUID.t()], 0..10) :: {:ok, non_neg_integer()}

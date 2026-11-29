@@ -11,7 +11,7 @@ defmodule Beatgrid.YouTube do
   """
   require Logger
 
-  alias Beatgrid.{Gold, Library, Review, Soundcharts}
+  alias Beatgrid.{Library, Review, Soundcharts}
   alias Beatgrid.Library.{FileInfo, NameSync, Track, Tracks}
   alias Beatgrid.Library.MetadataAI
   alias Beatgrid.Organization.ClassificationAI
@@ -187,7 +187,7 @@ defmodule Beatgrid.YouTube do
 
     refreshed = Tracks.get_with_song(track.id)
     repropose_if_matched(refreshed)
-    Gold.apply_resolve_result(refreshed, result)
+    Tracks.apply_gold_resolve_result(refreshed, result)
 
     if match?({:error, :no_match}, result) do
       Tracks.update(refreshed, %{
@@ -356,7 +356,7 @@ defmodule Beatgrid.YouTube do
     case Tracks.upsert_by_path(ingest_attrs(file, parsed, item, playlist)) do
       {:ok, track} ->
         enqueue_track_analysis(track)
-        Gold.maybe_mark_candidate(track)
+        Tracks.maybe_mark_gold_candidate(track)
 
       error ->
         error
