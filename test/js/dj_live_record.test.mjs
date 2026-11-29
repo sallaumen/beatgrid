@@ -224,3 +224,14 @@ for (const mix of [{rate: 1, vinyl: false}, {rate: .95, vinyl: true}, {rate: 1.0
     prepared.stop()
   })
 }
+
+test("changing vinyl pitch before a scheduled voice starts keeps its cue on the audio clock", () => {
+  const {ctx, input} = recording(), start = 256 / ctx.sampleRate, cue = .5
+  const voice = startLiveRecord(ctx, ctx.createGain(), input, cue, {rate: 1, vinyl: true}, () => {}, () => {}, 0, start)
+  voice.setRate(.97)
+  ctx.currentTime = start / 2
+  voice.setRate(1.04)
+  assert.equal(voice.position(start), cue)
+  assert.ok(Math.abs(voice.position(start + .1) - (cue + .104)) < 1e-10)
+  voice.stop()
+})
