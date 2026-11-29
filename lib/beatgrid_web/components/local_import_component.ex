@@ -332,39 +332,53 @@ defmodule BeatgridWeb.LocalImportComponent do
         >Ver fila e tentativas</.link>
       </div>
 
-      <form
-        id="import-source"
-        phx-target={@target}
-        phx-change="edit_local_import"
-        phx-submit="preview_import"
-        class="space-y-2 desk:shrink-0"
-      >
-        <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
-        <input
-          id="local-source"
-          type="text"
-          name="source"
-          value={@import[:source]}
-          placeholder="Cole um caminho ou escolha abaixo"
-          class="w-full rounded-md border border-white/8 bg-input px-3 py-2 text-body"
-        />
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-            <input type="checkbox" name="ai" checked={@import[:ai]} /> Refinar títulos com IA
-          </label>
-          <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-            <input type="checkbox" name="soundcharts" checked={@import[:soundcharts]} />
-            Resolver no Soundcharts depois (gasta cota)
-          </label>
-          <button
-            type="submit"
-            disabled={@import[:loading]}
-            class="ml-auto rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+      <details id="local-source-details" open={is_nil(@import[:rows])} class="desk:shrink-0">
+        <summary
+          hidden={is_nil(@import[:rows])}
+          class="cursor-pointer rounded-md py-2 text-body-sm font-semibold text-primary-soft"
+        >
+          Alterar caminho ou opções
+          <span
+            class="block truncate font-mono text-caption font-normal text-ink-muted"
+            title={@import[:source]}
           >
-            Pré-visualizar caminho
-          </button>
-        </div>
-      </form>
+            {@import[:source]}
+          </span>
+        </summary>
+        <form
+          id="import-source"
+          phx-target={@target}
+          phx-change="edit_local_import"
+          phx-submit="preview_import"
+          class={["space-y-2 desk:shrink-0", @import[:rows] && "mt-2"]}
+        >
+          <label for="local-source" class="block text-body font-semibold">Caminho da pasta ou arquivo</label>
+          <input
+            id="local-source"
+            type="text"
+            name="source"
+            value={@import[:source]}
+            placeholder="Cole um caminho ou escolha abaixo"
+            class="w-full rounded-md border border-white/8 bg-input px-3 py-2 text-body"
+          />
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
+              <input type="checkbox" name="ai" checked={@import[:ai]} /> Refinar títulos com IA
+            </label>
+            <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
+              <input type="checkbox" name="soundcharts" checked={@import[:soundcharts]} />
+              Resolver no Soundcharts depois (gasta cota)
+            </label>
+            <button
+              type="submit"
+              disabled={@import[:loading]}
+              class="ml-auto rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+            >
+              Pré-visualizar caminho
+            </button>
+          </div>
+        </form>
+      </details>
 
       <p :if={@import[:error]} role="alert" class="mt-3 text-body-sm text-coral-soft">
         {@import.error}
