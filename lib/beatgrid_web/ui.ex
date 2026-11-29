@@ -725,6 +725,7 @@ defmodule BeatgridWeb.UI do
   attr :selected, :boolean, default: false, doc: "checkbox state (queued to apply)"
   attr :selectable, :boolean, default: true, doc: "false hides the checkbox (e.g. Auditoria)"
   attr :editing, :boolean, default: false
+  attr :return_focus, :boolean, default: false
   attr :artist, :string, default: nil
   attr :title, :string, default: nil
   attr :from, :string, default: nil, doc: "rename: old filename (struck)"
@@ -916,6 +917,7 @@ defmodule BeatgridWeb.UI do
         </span>
         <button
           :if={!@editing}
+          phx-mounted={if @return_focus, do: JS.focus()}
           phx-click="edit_start"
           phx-value-id={@id}
           phx-value-type={@type}

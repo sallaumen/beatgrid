@@ -170,6 +170,31 @@ defmodule BeatgridWeb.ReviewLiveTest do
     refute html =~ "Aplicar 2 no disco"
   end
 
+  test "canceling an inline edit returns focus to that suggestion's edit button", %{conn: conn} do
+    first = pending_rename()
+    second = pending_low_rename()
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+    edit_button = "button[phx-click=edit_start]"
+
+    refute has_element?(view, "#{edit_button}[phx-mounted]")
+
+    for suggestion <- [first, second] do
+      view |> element("##{suggestion.id} #{edit_button}") |> render_click()
+      view |> element("#edit-#{suggestion.id} button[phx-click=edit_cancel]") |> render_click()
+
+      assert has_element?(view, "##{suggestion.id} #{edit_button}[phx-mounted]")
+
+      refute has_element?(
+               view,
+               "article:not([id='#{suggestion.id}']) #{edit_button}[phx-mounted]"
+             )
+    end
+
+    view |> element("nav a[href='/revisao?aba=auditoria']") |> render_click()
+    view |> element("nav a[href='/revisao?aba=renames']") |> render_click()
+    refute has_element?(view, "#{edit_button}[phx-mounted]")
+  end
+
   test "editing a rename updates the proposed filename and marks the card", %{conn: conn} do
     r = pending_rename()
     {:ok, view, _html} = live(conn, ~p"/revisao")
@@ -180,6 +205,7 @@ defmodule BeatgridWeb.ReviewLiveTest do
     |> form("#edit-#{r.id}", %{value: "Custom - Name.mp3", sid: r.id, type: "rename"})
     |> render_submit()
 
+    assert has_element?(view, "##{r.id} button[phx-click=edit_start][phx-mounted]")
     assert NameSync.get(r.id).to_filename == "Custom - Name.mp3"
     assert render(view) =~ "Aplicar 1 no disco"
   end
