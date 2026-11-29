@@ -4227,6 +4227,28 @@ test("a future pitch change can be withdrawn without scheduling a stop on the li
   assert.ok(from.audible())
 })
 
+test("turning the incoming jog at the audio cue bends the playing record from its rehearsed head", async t => {
+  const rig = booth(t), {engine, tick, advances} = rig
+  reserveDecoded(rig)
+  const {pair, plan} = engine.passage()
+  assert.ok(engine.armPassage(pair, {...plan, mix: {...plan.mix, into: {...plan.mix.into, vinyl: true}}}, "cut").ok)
+  assert.ok(engine.confirmPassage().ok)
+  const now = engine.ctx.currentTime
+  engine.ctx.currentTime = now + .16
+  tick(160)
+  await Promise.resolve()
+  assert.equal(engine.passage().phase, "starting")
+  assert.equal(engine.decks.b.platterTime(), 7)
+
+  // The first sample reached the room, but the panel timer has not run yet.
+  engine.ctx.currentTime = now + .205
+  engine.jogTurn("b", 8)
+  const head = engine.decks.b.platterTime()
+  assert.ok(Math.abs(head - (plan.inStart + .005)) < 1 / engine.ctx.sampleRate, String(head))
+  assert.ok(engine.decks.b.playbackRate > 1)
+  assert.equal(advances.length, 1)
+})
+
 for (const gesture of ["pitch", "sync"]) {
   test(`repeating ${gesture} before the cue leaves the queued incoming record at its rehearsed rate`, async t => {
     const rig = booth(t), {engine, tick} = rig
