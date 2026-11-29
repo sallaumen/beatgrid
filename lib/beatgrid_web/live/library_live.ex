@@ -904,7 +904,9 @@ defmodule BeatgridWeb.LibraryLive do
           class={chip_class(@filters[:gold] == true)}
           title="Só faixas Ouro"
         >
-          ★ Ouro
+          <span class="inline-flex items-center gap-1">
+            <span class="hero-star-solid size-3 shrink-0" aria-hidden="true" /> Ouro
+          </span>
         </button>
       </div>
 
@@ -1155,11 +1157,15 @@ defmodule BeatgridWeb.LibraryLive do
           title="Selecionar"
         >
           <span class={[
-            "flex size-[18px] items-center justify-center rounded-[5px] border text-[11px] leading-none booth-feedback",
+            "flex size-[18px] items-center justify-center rounded-[5px] border booth-feedback",
             row_selected?(@selected, track.id) && "border-primary bg-primary-deep text-white",
             !row_selected?(@selected, track.id) && "border-white/20 hover:border-white/40"
           ]}>
-            <span :if={row_selected?(@selected, track.id)}>✓</span>
+            <span
+              :if={row_selected?(@selected, track.id)}
+              class="hero-check-mini size-3"
+              aria-hidden="true"
+            />
           </span>
         </button>
         <.cover_play
@@ -1183,10 +1189,12 @@ defmodule BeatgridWeb.LibraryLive do
             <.ouro_badge track={track} />
             <span
               :if={track.source_playlist == "recorte"}
+              role="img"
+              aria-label="Recorte — gravada por você a partir de um set importado"
               title="Recorte — gravada por você a partir de um set importado"
-              class="shrink-0 rounded-full bg-primary/15 px-1.5 py-px text-[10px] font-semibold text-primary/90"
+              class="inline-flex shrink-0 items-center rounded-full bg-primary/15 px-1.5 py-px text-primary-soft"
             >
-              ✂
+              <span class="hero-scissors size-3" aria-hidden="true" />
             </span>
           </div>
           <p class="mt-0.5 truncate text-caption text-ink-muted" title={track.tag_artist}>
@@ -1264,11 +1272,9 @@ defmodule BeatgridWeb.LibraryLive do
           sem pasta
         </span>
         <span
-          class="text-[9px] text-ink-faint opacity-0 group-hover/fld:opacity-100 group-focus-visible/fld:opacity-100 group-aria-expanded/fld:opacity-100"
+          class="hero-chevron-down size-3 shrink-0 text-ink-faint opacity-0 group-hover/fld:opacity-100 group-focus-visible/fld:opacity-100 group-aria-expanded/fld:opacity-100"
           aria-hidden="true"
-        >
-          ▾
-        </span>
+        />
       </button>
       <%= if @open? do %>
         <div
@@ -1332,14 +1338,14 @@ defmodule BeatgridWeb.LibraryLive do
         aria-expanded={to_string(@open?)}
         aria-controls={@open? && "library-row-actions-#{@track.id}"}
         class={[
-          "flex size-7 items-center justify-center rounded-md text-[15px] leading-none booth-feedback",
+          "flex size-7 items-center justify-center rounded-md booth-feedback",
           @open? && "bg-white/10 text-ink",
           !@open? && "text-ink-muted hover:bg-white/8 hover:text-ink"
         ]}
         title="Ações"
         aria-label={"Ações de #{@track.tag_title || @track.filename}"}
       >
-        ⋯
+        <span class="hero-ellipsis-horizontal size-4" aria-hidden="true" />
       </button>
       <%= if @open? do %>
         <div
@@ -1414,7 +1420,11 @@ defmodule BeatgridWeb.LibraryLive do
       assign(assigns,
         active?: active?,
         direction: if(dir == :asc, do: "crescente", else: "decrescente"),
-        arrow: if(active?, do: if(dir == :asc, do: "▲", else: "▼"), else: "↕")
+        arrow:
+          if(active?,
+            do: if(dir == :asc, do: "hero-chevron-up-mini", else: "hero-chevron-down-mini"),
+            else: "hero-arrows-up-down"
+          )
       )
 
     ~H"""
@@ -1436,13 +1446,12 @@ defmodule BeatgridWeb.LibraryLive do
       <span
         aria-hidden="true"
         class={[
-          "text-[8px] leading-none",
+          @arrow,
+          "size-3 shrink-0",
           @active? && "text-primary opacity-100",
           !@active? && "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-100"
         ]}
-      >
-        {@arrow}
-      </span>
+      />
     </button>
     """
   end
@@ -1508,7 +1517,7 @@ defmodule BeatgridWeb.LibraryLive do
           aria-label="Fechar aviso"
           class="text-body-sm text-ink-muted hover:text-ink"
         >
-          ✕
+          <span class="hero-x-mark-mini size-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>

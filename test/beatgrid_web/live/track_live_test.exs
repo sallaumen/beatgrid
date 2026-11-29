@@ -367,10 +367,17 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert html =~ "-14.1 LUFS"
     assert html =~ "Backup original registrado"
     assert has_element?(view, "button", "Tocar original")
+    assert has_element?(view, "#track-loudness button .hero-play-mini")
     assert has_element?(view, "button", "Restaurar backup original")
     assert html =~ ~p"/audio/#{track.id}/original"
     assert html =~ "Outras versões desta música"
     assert has_element?(view, "a[href='/track/#{version.id}']", "Asa Branca (Ao Vivo)")
+
+    assert has_element?(
+             view,
+             ~s|#track-versions button[aria-label="Ouvir esta versão: Asa Branca (Ao Vivo)"] .hero-play-mini|
+           )
+
     assert html =~ ~p"/audio/#{version.id}"
     refute html =~ "Start set"
   end

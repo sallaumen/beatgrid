@@ -827,8 +827,9 @@ defmodule BeatgridWeb.TrackLive do
                         phx-click="dismiss_rename"
                         class="text-ink-muted hover:text-ink"
                         title="Dispensar"
+                        aria-label="Dispensar aviso de renomeação"
                       >
-                        ✕
+                        <span class="hero-x-mark-mini size-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -857,7 +858,9 @@ defmodule BeatgridWeb.TrackLive do
                           phx-value-tag={tag}
                           aria-label={"Remover tag #{tag}"}
                           class="shrink-0 text-ink-muted hover:text-coral"
-                        >✕</button>
+                        >
+                          <span class="hero-x-mark-mini size-3" aria-hidden="true" />
+                        </button>
                       </span>
                       <span :if={(@track.tags || []) == []} class="text-body-sm text-ink-faint">Sem tags ainda.</span>
                     </div>
@@ -1029,7 +1032,8 @@ defmodule BeatgridWeb.TrackLive do
                       }
                       class="inline-flex items-center justify-center gap-2 rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-[12px] font-semibold text-primary hover:bg-primary/20"
                     >
-                      <span aria-hidden="true">▶</span> Tocar original
+                      <span class="hero-play-mini size-4 shrink-0" aria-hidden="true" />
+                      Tocar original
                     </button>
                     <button
                       type="button"
@@ -1195,8 +1199,9 @@ defmodule BeatgridWeb.TrackLive do
                         }
                         class="flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-[12px] text-primary hover:bg-primary/20"
                         title="Ouvir esta versão"
+                        aria-label={"Ouvir esta versão: #{title(v)}"}
                       >
-                        ▶
+                        <span class="hero-play-mini size-4" aria-hidden="true" />
                       </button>
                       <div class="min-w-0 flex-1">
                         <.link
@@ -1645,7 +1650,9 @@ defmodule BeatgridWeb.TrackLive do
         phx-click="dismiss_toast"
         aria-label="Fechar aviso"
         class="text-ink-muted hover:text-ink text-body-sm"
-      >✕</button>
+      >
+        <span class="hero-x-mark-mini size-3.5" aria-hidden="true" />
+      </button>
     </div>
     """
   end

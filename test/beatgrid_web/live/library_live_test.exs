@@ -106,20 +106,26 @@ defmodule BeatgridWeb.LibraryLiveTest do
       norm_artist: "gonzaga"
     )
 
-    insert(:track,
-      status: :present,
-      tag_title: "Perdida no Set",
-      source_playlist: "recorte",
-      rel_path: "_Inbox/recorte.mp3"
-    )
+    recorte =
+      insert(:track,
+        status: :present,
+        tag_title: "Perdida no Set",
+        source_playlist: "recorte",
+        rel_path: "_Inbox/recorte.mp3"
+      )
 
     {:ok, view, html} = live(conn, ~p"/")
     assert html =~ "Biblioteca"
     assert html =~ "Sina"
     assert html =~ "Asa Branca"
 
-    # recortes carry their ✂ badge in the row
-    assert html =~ "Recorte — gravada por você"
+    assert has_element?(
+             view,
+             ~s(#library-track-#{recorte.id} [role=img][aria-label="Recorte — gravada por você a partir de um set importado"][title] .hero-scissors)
+           )
+
+    assert has_element?(view, "button[phx-click=toggle_gold_filter]", "Ouro")
+    assert has_element?(view, "button[phx-click=toggle_gold_filter] .hero-star-solid")
 
     filtered = view |> element("button[phx-value-key='mpb']") |> render_click()
     assert filtered =~ "Sina"
@@ -841,6 +847,11 @@ defmodule BeatgridWeb.LibraryLiveTest do
     assert has_element?(
              view,
              "#library-track-#{last.id} button[phx-click=toggle_select][aria-pressed=true]"
+           )
+
+    assert has_element?(
+             view,
+             "#library-track-#{last.id} button[phx-click=toggle_select] .hero-check-mini"
            )
 
     refute html =~ "Carregar mais faixas"
