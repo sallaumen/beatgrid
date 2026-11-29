@@ -1344,7 +1344,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 title="Conferir arquivos, marcadores e BPM do set"
                 class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-secondary hover:bg-white/5 hover:text-ink"
               >
-                <.icon name="hero-clipboard-document-check" class="size-4" /> Conferir
+                <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
+                Conferir
               </button>
             </div>
             <div
@@ -1356,11 +1357,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 :if={@set}
                 type="button"
                 phx-click="play_set"
+                aria-label="Tocar set do início"
+                title="Tocar set do início"
                 disabled={@entries == [] or !@room_available?}
                 aria-describedby={!@room_available? && "dj-out-recovery"}
                 class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary-deep px-3 text-body font-semibold text-white hover:bg-primary-deep/90 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <.icon name="hero-play-solid" class="size-3.5" /> Tocar set do início
+                <.icon name="hero-play-solid" class="size-3.5" />
+                <span class="dj-play-full-label">Tocar set do início</span>
+                <span class="dj-play-short-label hidden">Do início</span>
               </button>
               <button
                 type="button"
@@ -1394,6 +1399,26 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 class="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-muted hover:bg-white/5 hover:text-ink"
               >
                 <.icon name="hero-arrows-pointing-out" class="size-4" /> Viagem
+              </button>
+              <button
+                id="dj-workspace-expand"
+                type="button"
+                aria-expanded="false"
+                aria-controls="dj-workspace-dock"
+                title="Abrir fila, biblioteca e ferramentas"
+                phx-mounted={JS.ignore_attributes("aria-expanded")}
+                phx-click={
+                  JS.toggle_attribute({"aria-expanded", "true", "false"})
+                  |> JS.focus_first(to: "#dj-workspace-dock")
+                }
+                class="hidden h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/10 bg-input px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              >
+                <span class="dj-workspace-open-label flex items-center gap-1">
+                  <.icon name="hero-queue-list" class="size-4" /> Painéis
+                </span>
+                <span class="dj-workspace-close-label hidden items-center gap-1">
+                  <.icon name="hero-x-mark" class="size-4" /> Fechar
+                </span>
               </button>
             </div>
           </header>
@@ -1446,7 +1471,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           phx-hook=".DjConsole"
           data-auto={to_string(@auto?)}
           data-rail-tab={@rail_tab}
-          class="mt-3 desk:mt-2 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
+          class="mt-3 desk:relative desk:mt-2 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
         >
           <%!-- Modo Viagem: overlay em tela cheia com o essencial GIGANTE,
           dirigido pelo mesmo engine (o hook pinta; o servidor nunca toca). --%>
@@ -1628,264 +1653,277 @@ defmodule BeatgridWeb.DiscotecagemLive do
               accent="#2d9cff"
             />
           </div>
-          <div
-            id="dj-workspaces"
-            class="mt-3 grid items-start gap-3 @min-[44rem]:grid-cols-2 desk:mt-2 desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(13rem,1fr)_minmax(0,1.5fr)_minmax(0,1.5fr)] desk:grid-rows-[minmax(0,1fr)] desk:items-stretch"
-          >
-            <section
-              id="dj-tools"
-              aria-label="Ferramentas da cabine"
-              class="min-w-0 space-y-2 @min-[44rem]:col-span-2 desk:@container desk:relative desk:col-span-1 desk:flex desk:min-h-0 desk:items-start desk:gap-0 desk:space-y-0 desk:rounded-xl desk:border desk:border-white/8 desk:bg-surface"
+          <div id="dj-workspace-dock" class="desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
+            <button
+              id="dj-workspace-collapse"
+              type="button"
+              phx-click={
+                JS.set_attribute({"aria-expanded", "false"}, to: "#dj-workspace-expand")
+                |> JS.focus(to: "#dj-workspace-expand")
+              }
+              class="hidden h-8 shrink-0 items-center gap-1.5 self-end rounded-md border border-white/10 px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
             >
-              <details
-                id="dj-details-trans"
-                name="dj-tools"
-                phx-mounted={JS.ignore_attributes("open")}
-                open
-                class="group/transitions rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
+              <.icon name="hero-x-mark" class="size-4" /> Voltar à cabine
+            </button>
+            <div
+              id="dj-workspaces"
+              class="mt-3 grid items-start gap-3 @min-[44rem]:grid-cols-2 desk:mt-2 desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(13rem,1fr)_minmax(0,1.5fr)_minmax(0,1.5fr)] desk:grid-rows-[minmax(0,1fr)] desk:items-stretch"
+            >
+              <section
+                id="dj-tools"
+                aria-label="Ferramentas da cabine"
+                class="min-w-0 space-y-2 @min-[44rem]:col-span-2 desk:@container desk:relative desk:col-span-1 desk:flex desk:min-h-0 desk:items-start desk:gap-0 desk:space-y-0 desk:rounded-xl desk:border desk:border-white/8 desk:bg-surface"
               >
-                <summary class="booth-feedback flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 py-2 desk:h-9 desk:justify-center desk:px-1 desk:py-0 desk:group-open/transitions:bg-primary/10">
-                  <h2
-                    class="text-[10px] font-bold uppercase tracking-wider text-ink-secondary group-open/transitions:text-primary"
-                    title="Teclado: T dispara a próxima · W adia +1s (segure) · X cancela · A auto · ←→ crossfader"
-                  >
-                    Transições
-                  </h2>
-                  <span
-                    class="hero-chevron-down size-3.5 text-ink-muted group-open/transitions:rotate-180 desk:hidden"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div class="dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
-                  <div class="flex flex-wrap items-center justify-between gap-2 px-3 pb-2">
-                    <span
-                      id="dj-tdir-wrap"
-                      phx-update="ignore"
-                      class="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px]"
-                      title="Deck no ar (lado do crossfader) ▸ deck de destino"
+                <details
+                  id="dj-details-trans"
+                  name="dj-tools"
+                  phx-mounted={JS.ignore_attributes("open")}
+                  open
+                  class="group/transitions rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
+                >
+                  <summary class="booth-feedback flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 py-2 desk:h-9 desk:justify-center desk:px-1 desk:py-0 desk:group-open/transitions:bg-primary/10">
+                    <h2
+                      class="text-[10px] font-bold uppercase tracking-wider text-ink-secondary group-open/transitions:text-primary"
+                      title="Teclado: T dispara a próxima · W adia +1s (segure) · X cancela · A auto · ←→ crossfader"
                     >
-                      <span id="dj-tdir" class="text-ink-faint">—</span>
-                    </span>
+                      Transições
+                    </h2>
+                    <span
+                      class="hero-chevron-down size-3.5 text-ink-muted group-open/transitions:rotate-180 desk:hidden"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div class="dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-3 pb-2">
+                      <span
+                        id="dj-tdir-wrap"
+                        phx-update="ignore"
+                        class="rounded-md bg-white/5 px-2 py-0.5 font-mono text-[11px]"
+                        title="Deck no ar (lado do crossfader) ▸ deck de destino"
+                      >
+                        <span id="dj-tdir" class="text-ink-faint">—</span>
+                      </span>
 
-                    <span
-                      id="dj-tlen-wrap"
-                      phx-update="ignore"
-                      class="flex min-w-0 items-center gap-1"
-                      title="Comprimento das transições (segundos, aceita quebrado)"
-                    >
-                      <input
-                        id="dj-tlen"
-                        type="range"
-                        min="1.5"
-                        max="20"
-                        step="0.1"
-                        value="8"
-                        aria-label="Comprimento das transições"
-                        class="h-6 w-14 cursor-pointer"
-                        style="accent-color:#8b7bf0"
-                      />
-                      <input
-                        id="dj-tlen-num"
-                        type="number"
-                        min="1.5"
-                        max="20"
-                        step="0.1"
-                        value="8"
-                        aria-label="Comprimento em segundos"
-                        class="w-8 border-0 bg-transparent p-0 text-right font-mono text-[10px] text-ink-secondary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                      />
-                      <span class="text-[9px] text-ink-faint">s</span>
-                    </span>
-                    <span class="whitespace-nowrap text-[9px] text-ink-faint">
-                      {if @auto?, do: "AUTO fura a fila", else: "clique dispara"}
-                    </span>
-                  </div>
-                  <.rehearsal_panel />
-                  <div
-                    id="dj-transitions"
-                    phx-update="ignore"
-                    class="grid gap-2 px-3 pb-2 @min-[44rem]:grid-cols-2 @min-[60rem]:grid-cols-1 desk:grid-cols-1"
-                  >
-                    <div class="grid grid-cols-2 gap-1 @min-[44rem]:grid-cols-4 @min-[60rem]:grid-cols-2 desk:grid-cols-2 desk:@min-[14rem]:grid-cols-4">
-                      <.fire_chip
-                        :for={{key, label, desc, color} <- transition_buttons(:classicas)}
-                        key={key}
-                        label={label}
-                        desc={desc}
-                        color={color}
-                      />
+                      <span
+                        id="dj-tlen-wrap"
+                        phx-update="ignore"
+                        class="flex min-w-0 items-center gap-1"
+                        title="Comprimento das transições (segundos, aceita quebrado)"
+                      >
+                        <input
+                          id="dj-tlen"
+                          type="range"
+                          min="1.5"
+                          max="20"
+                          step="0.1"
+                          value="8"
+                          aria-label="Comprimento das transições"
+                          class="h-6 w-14 cursor-pointer"
+                          style="accent-color:#8b7bf0"
+                        />
+                        <input
+                          id="dj-tlen-num"
+                          type="number"
+                          min="1.5"
+                          max="20"
+                          step="0.1"
+                          value="8"
+                          aria-label="Comprimento em segundos"
+                          class="w-8 border-0 bg-transparent p-0 text-right font-mono text-[10px] text-ink-secondary [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <span class="text-[9px] text-ink-faint">s</span>
+                      </span>
+                      <span class="whitespace-nowrap text-[9px] text-ink-faint">
+                        {if @auto?, do: "AUTO fura a fila", else: "clique dispara"}
+                      </span>
                     </div>
-                    <div class="border-t border-white/8 pt-1 @min-[44rem]:border-l @min-[44rem]:border-t-0 @min-[44rem]:pt-0 @min-[44rem]:pl-2 @min-[60rem]:border-l-0 @min-[60rem]:border-t @min-[60rem]:pt-1 @min-[60rem]:pl-0 desk:border-l-0 desk:border-t desk:pt-1 desk:pl-0">
-                      <p class="mb-1 text-[8px] font-bold uppercase tracking-[0.18em] text-ink-faint">
-                        Scratch
-                      </p>
-                      <div class="grid grid-cols-5 gap-1">
+                    <.rehearsal_panel />
+                    <div
+                      id="dj-transitions"
+                      phx-update="ignore"
+                      class="grid gap-2 px-3 pb-2 @min-[44rem]:grid-cols-2 @min-[60rem]:grid-cols-1 desk:grid-cols-1"
+                    >
+                      <div class="grid grid-cols-2 gap-1 @min-[44rem]:grid-cols-4 @min-[60rem]:grid-cols-2 desk:grid-cols-2 desk:@min-[14rem]:grid-cols-4">
                         <.fire_chip
-                          :for={{key, label, desc, color} <- transition_buttons(:scratch)}
+                          :for={{key, label, desc, color} <- transition_buttons(:classicas)}
                           key={key}
                           label={label}
                           desc={desc}
                           color={color}
-                          compact
+                        />
+                      </div>
+                      <div class="border-t border-white/8 pt-1 @min-[44rem]:border-l @min-[44rem]:border-t-0 @min-[44rem]:pt-0 @min-[44rem]:pl-2 @min-[60rem]:border-l-0 @min-[60rem]:border-t @min-[60rem]:pt-1 @min-[60rem]:pl-0 desk:border-l-0 desk:border-t desk:pt-1 desk:pl-0">
+                        <p class="mb-1 text-[8px] font-bold uppercase tracking-[0.18em] text-ink-faint">
+                          Scratch
+                        </p>
+                        <div class="grid grid-cols-5 gap-1">
+                          <.fire_chip
+                            :for={{key, label, desc, color} <- transition_buttons(:scratch)}
+                            key={key}
+                            label={label}
+                            desc={desc}
+                            color={color}
+                            compact
+                          />
+                        </div>
+                      </div>
+                    </div>
+                    <div class="px-3">
+                      <BeatgridWeb.PassageScore.result
+                        id="dj-program-score"
+                        title="Última troca medida na pista"
+                        identify
+                      />
+                    </div>
+                  </div>
+                </details>
+                <details
+                  id="dj-details-scratch"
+                  name="dj-tools"
+                  phx-mounted={JS.ignore_attributes("open")}
+                  class="group/scratch rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
+                >
+                  <summary class="booth-feedback flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 py-2 desk:h-9 desk:justify-center desk:px-1 desk:py-0 desk:group-open/scratch:bg-primary/10">
+                    <h2 class="text-[10px] font-bold uppercase tracking-wider text-ink-secondary group-open/scratch:text-primary">
+                      Scratch
+                    </h2>
+                    <span
+                      class="hero-chevron-down size-3.5 text-ink-muted group-open/scratch:rotate-180 desk:hidden"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div class="dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
+                    <div class="flex items-center justify-between px-3 pb-2">
+                      <span class="text-caption text-ink-muted">Deck alvo</span>
+                      <span
+                        id="dj-scratch-target"
+                        phx-update="ignore"
+                        class="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-ink-faint"
+                        title="Disco que vai ser arranhado (o que não está no ar)"
+                      >
+                        —
+                      </span>
+                    </div>
+                    <div id="dj-scratch" phx-update="ignore" class="flex flex-col gap-2 px-3 pb-3">
+                      <div class="grid grid-cols-3 gap-1">
+                        <button
+                          :for={
+                            {k, lab} <- [{"baby", "Baby"}, {"transform", "Trans"}, {"chop", "Chop"}]
+                          }
+                          type="button"
+                          data-dj-scratch-pat={k}
+                          data-on={to_string(k == "baby")}
+                          title={"Padrão " <> lab}
+                          class="dj-scratch-pat min-h-6 rounded-md border border-white/8 bg-[#101218] px-1 py-1 text-[9px] font-bold uppercase tracking-wider text-ink-faint transition-colors"
+                        >
+                          {lab}
+                        </button>
+                      </div>
+                      <button
+                        id="dj-scratch-pad"
+                        type="button"
+                        data-on="false"
+                        title="Segure para arranhar o disco parado — solte para voltar"
+                        class="flex h-11 select-none items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-[10px] font-bold uppercase tracking-[0.14em] text-primary transition-all"
+                      >
+                        Segurar p/ scratch
+                      </button>
+                      <div class="flex items-center gap-2">
+                        <span class="w-6 text-[8px] font-bold uppercase tracking-wider text-ink-faint">
+                          Vel
+                        </span>
+                        <input
+                          id="dj-scratch-rate"
+                          type="range"
+                          min="1"
+                          max="8"
+                          step="0.1"
+                          value="3"
+                          aria-label="Velocidade do scratch"
+                          class="h-1 flex-1 cursor-pointer"
+                          style="accent-color:#8b7bf0"
+                        />
+                      </div>
+                      <div>
+                        <div class="flex justify-between text-[8px] font-bold">
+                          <span style="color:#8b7bf0">A</span>
+                          <span class="uppercase tracking-[0.16em] text-ink-faint">Crossfader</span>
+                          <span style="color:#2d9cff">B</span>
+                        </div>
+                        <input
+                          id="dj-scratch-xfader"
+                          type="range"
+                          min="0"
+                          max="100"
+                          value="50"
+                          aria-label="Crossfader do scratch"
+                          class="mt-0.5 w-full cursor-pointer"
+                          style="accent-color:#e6e9f2"
                         />
                       </div>
                     </div>
                   </div>
-                  <div class="px-3">
-                    <BeatgridWeb.PassageScore.result
-                      id="dj-program-score"
-                      title="Última troca medida na pista"
-                      identify
-                    />
-                  </div>
-                </div>
-              </details>
-              <details
-                id="dj-details-scratch"
-                name="dj-tools"
-                phx-mounted={JS.ignore_attributes("open")}
-                class="group/scratch rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
-              >
-                <summary class="booth-feedback flex cursor-pointer list-none items-center justify-between gap-2 rounded-md px-3 py-2 desk:h-9 desk:justify-center desk:px-1 desk:py-0 desk:group-open/scratch:bg-primary/10">
-                  <h2 class="text-[10px] font-bold uppercase tracking-wider text-ink-secondary group-open/scratch:text-primary">
-                    Scratch
-                  </h2>
-                  <span
-                    class="hero-chevron-down size-3.5 text-ink-muted group-open/scratch:rotate-180 desk:hidden"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div class="dj-tool-body desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:overflow-y-auto desk:overscroll-contain desk:border-t desk:border-white/8 desk:pt-2">
-                  <div class="flex items-center justify-between px-3 pb-2">
-                    <span class="text-caption text-ink-muted">Deck alvo</span>
-                    <span
-                      id="dj-scratch-target"
-                      phx-update="ignore"
-                      class="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-ink-faint"
-                      title="Disco que vai ser arranhado (o que não está no ar)"
-                    >
-                      —
-                    </span>
-                  </div>
-                  <div id="dj-scratch" phx-update="ignore" class="flex flex-col gap-2 px-3 pb-3">
-                    <div class="grid grid-cols-3 gap-1">
-                      <button
-                        :for={
-                          {k, lab} <- [{"baby", "Baby"}, {"transform", "Trans"}, {"chop", "Chop"}]
-                        }
-                        type="button"
-                        data-dj-scratch-pat={k}
-                        data-on={to_string(k == "baby")}
-                        title={"Padrão " <> lab}
-                        class="dj-scratch-pat min-h-6 rounded-md border border-white/8 bg-[#101218] px-1 py-1 text-[9px] font-bold uppercase tracking-wider text-ink-faint transition-colors"
-                      >
-                        {lab}
-                      </button>
-                    </div>
-                    <button
-                      id="dj-scratch-pad"
-                      type="button"
-                      data-on="false"
-                      title="Segure para arranhar o disco parado — solte para voltar"
-                      class="flex h-11 select-none items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-[10px] font-bold uppercase tracking-[0.14em] text-primary transition-all"
-                    >
-                      Segurar p/ scratch
-                    </button>
-                    <div class="flex items-center gap-2">
-                      <span class="w-6 text-[8px] font-bold uppercase tracking-wider text-ink-faint">
-                        Vel
-                      </span>
-                      <input
-                        id="dj-scratch-rate"
-                        type="range"
-                        min="1"
-                        max="8"
-                        step="0.1"
-                        value="3"
-                        aria-label="Velocidade do scratch"
-                        class="h-1 flex-1 cursor-pointer"
-                        style="accent-color:#8b7bf0"
-                      />
-                    </div>
-                    <div>
-                      <div class="flex justify-between text-[8px] font-bold">
-                        <span style="color:#8b7bf0">A</span>
-                        <span class="uppercase tracking-[0.16em] text-ink-faint">Crossfader</span>
-                        <span style="color:#2d9cff">B</span>
-                      </div>
-                      <input
-                        id="dj-scratch-xfader"
-                        type="range"
-                        min="0"
-                        max="100"
-                        value="50"
-                        aria-label="Crossfader do scratch"
-                        class="mt-0.5 w-full cursor-pointer"
-                        style="accent-color:#e6e9f2"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </details>
-              <details
-                id="dj-details-midi"
-                name="dj-tools"
-                phx-mounted={JS.ignore_attributes("open")}
-                class="group/midi rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
-              >
-                <summary
-                  class="booth-feedback flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 desk:h-9 desk:justify-center desk:gap-1 desk:px-1 desk:py-0 desk:group-open/midi:bg-primary/10"
-                  title="Controladora & fone · Eventos — clique para abrir"
+                </details>
+                <details
+                  id="dj-details-midi"
+                  name="dj-tools"
+                  phx-mounted={JS.ignore_attributes("open")}
+                  class="group/midi rounded-xl border border-white/8 bg-surface desk:min-w-0 desk:flex-1 desk:rounded-none desk:border-0 desk:bg-transparent"
                 >
-                  <span
-                    class="hero-adjustments-vertical size-4 shrink-0 text-ink-muted desk:hidden"
-                    aria-hidden="true"
-                  />
-                  <span class="flex-1 text-[9px] font-bold uppercase tracking-wider text-ink-secondary group-open/midi:text-primary desk:flex-none"><span class="desk:hidden">Controladora · Eventos</span><span class="hidden desk:inline">MIDI · Fone</span></span>
-                  <span class={[
-                    "size-2 rounded-full",
-                    @midi.connected && "bg-green",
-                    !@midi.connected && "bg-white/20"
-                  ]}></span>
-                </summary>
-                <div class="dj-tool-body max-h-[220px] overflow-auto border-t border-white/6 desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:max-h-none desk:overflow-y-auto desk:overscroll-contain">
-                  <.midi_panel midi={@midi} />
-                  <div class="border-t border-white/6 px-3 py-3">
-                    <h3 class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary">
-                      Eventos
-                    </h3>
-                    <div
-                      id="dj-log"
-                      phx-update="ignore"
-                      class="mt-1 flex max-h-24 flex-col gap-0.5 overflow-auto font-mono text-[10px] leading-relaxed text-ink-muted"
-                    >
-                      <p class="text-ink-faint">— mesa pronta —</p>
+                  <summary
+                    class="booth-feedback flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 desk:h-9 desk:justify-center desk:gap-1 desk:px-1 desk:py-0 desk:group-open/midi:bg-primary/10"
+                    title="Controladora & fone · Eventos — clique para abrir"
+                  >
+                    <span
+                      class="hero-adjustments-vertical size-4 shrink-0 text-ink-muted desk:hidden"
+                      aria-hidden="true"
+                    />
+                    <span class="flex-1 text-[9px] font-bold uppercase tracking-wider text-ink-secondary group-open/midi:text-primary desk:flex-none"><span class="desk:hidden">Controladora · Eventos</span><span class="hidden desk:inline">MIDI · Fone</span></span>
+                    <span class={[
+                      "size-2 rounded-full",
+                      @midi.connected && "bg-green",
+                      !@midi.connected && "bg-white/20"
+                    ]}></span>
+                  </summary>
+                  <div class="dj-tool-body max-h-[220px] overflow-auto border-t border-white/6 desk:absolute desk:inset-x-0 desk:top-9 desk:bottom-0 desk:min-w-0 desk:max-h-none desk:overflow-y-auto desk:overscroll-contain">
+                    <.midi_panel midi={@midi} />
+                    <div class="border-t border-white/6 px-3 py-3">
+                      <h3 class="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-secondary">
+                        Eventos
+                      </h3>
+                      <div
+                        id="dj-log"
+                        phx-update="ignore"
+                        class="mt-1 flex max-h-24 flex-col gap-0.5 overflow-auto font-mono text-[10px] leading-relaxed text-ink-muted"
+                      >
+                        <p class="text-ink-faint">— mesa pronta —</p>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </details>
-            </section>
-            <.queue_panel
-              set={@set}
-              entries={@entries}
-              pointer_id={@active_deck && @pointer_id}
-              playing={@playing?}
-              hint={@hint}
-              ambiguous_ids={@ambiguous_ids}
-              deck_ids={@deck_ids}
-              rail_tab={@rail_tab}
-              played={@played}
-            />
-            <.library_panel
-              set_id={@set && @set.id}
-              rail_tab={@rail_tab}
-              lib_query={@lib_query}
-              lib_tracks={@lib_tracks}
-              ambiguous_ids={@ambiguous_ids}
-              deck_ids={@deck_ids}
-              played={@played}
-              member_ids={@entries |> MapSet.new(& &1.track.id)}
-            />
+                </details>
+              </section>
+              <.queue_panel
+                set={@set}
+                entries={@entries}
+                pointer_id={@active_deck && @pointer_id}
+                playing={@playing?}
+                hint={@hint}
+                ambiguous_ids={@ambiguous_ids}
+                deck_ids={@deck_ids}
+                rail_tab={@rail_tab}
+                played={@played}
+              />
+              <.library_panel
+                set_id={@set && @set.id}
+                rail_tab={@rail_tab}
+                lib_query={@lib_query}
+                lib_tracks={@lib_tracks}
+                ambiguous_ids={@ambiguous_ids}
+                deck_ids={@deck_ids}
+                played={@played}
+                member_ids={@entries |> MapSet.new(& &1.track.id)}
+              />
+            </div>
           </div>
 
           <div id="dj-audio-rack" phx-update="ignore">
@@ -1919,6 +1957,49 @@ defmodule BeatgridWeb.DiscotecagemLive do
           }
           #dj-waves > div + div {
             border-left: 1px solid rgba(255, 255, 255, 0.08);
+          }
+          /* Long loaded metadata or the sticky player can consume the list
+             viewport at this height. Keep the booth visible and expose its
+             mounted dock explicitly, consistently in every short window. */
+          #dj-preparation .dj-play-full-label,
+          #dj-preparation .dj-preflight-icon {
+            display: none;
+          }
+          #dj-preparation .dj-play-short-label {
+            display: inline;
+          }
+          #dj-workspace-expand {
+            display: inline-flex;
+          }
+          #dj-workspace-dock {
+            display: none;
+          }
+          #dj-workspace-expand[aria-expanded="true"] .dj-workspace-open-label {
+            display: none;
+          }
+          #dj-workspace-expand[aria-expanded="true"] .dj-workspace-close-label {
+            display: flex;
+          }
+          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
+            position: absolute;
+            inset-inline: 0;
+            bottom: 0;
+            z-index: 10;
+            display: flex;
+            height: min(18rem, 100%);
+            flex-direction: column;
+            gap: 0.25rem;
+            padding: 0.5rem;
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-xl);
+            background: var(--surface);
+            box-shadow: var(--shadow-elevated);
+          }
+          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-collapse {
+            display: inline-flex;
+          }
+          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspaces {
+            margin-top: 0;
           }
         }
         @media (prefers-reduced-motion: no-preference) {

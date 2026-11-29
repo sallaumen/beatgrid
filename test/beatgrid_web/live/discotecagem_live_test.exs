@@ -327,6 +327,13 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert has_element?(view, "#dj-workspaces #{selector}")
     end
 
+    assert has_element?(
+             view,
+             "#dj-workspace-expand[aria-expanded=false][aria-controls=dj-workspace-dock]"
+           )
+
+    assert has_element?(view, "#dj-workspace-dock #dj-workspace-collapse", "Voltar à cabine")
+    assert has_element?(view, "#dj-workspace-dock #dj-workspaces")
     assert has_element?(view, "#dj-console #dj-audio-rack #dj-audio-a")
     assert has_element?(view, "#dj-console #dj-audio-rack #dj-audio-b")
   end
