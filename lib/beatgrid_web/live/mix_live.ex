@@ -2,12 +2,14 @@ defmodule BeatgridWeb.MixLive do
   @moduledoc "Curadoria: study one recorded online set — segment timeline + transition map."
   use BeatgridWeb, :live_view
 
+  import BeatgridWeb.MixPresentation, only: [format_clock: 1]
   import BeatgridWeb.UI
 
   alias Beatgrid.Library.GenreFolders
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.Transition
   alias Beatgrid.Workers.MixAnalyzeWorker
+  alias BeatgridWeb.MixPresentation
   alias BeatgridWeb.TrackNavigation
 
   @impl true
@@ -331,9 +333,9 @@ defmodule BeatgridWeb.MixLive do
               </h1>
               <span class={[
                 "rounded-xs px-2 py-0.5 text-caption font-semibold",
-                mix_status_tone(@mix.status)
+                MixPresentation.status_tone(@mix.status)
               ]}>
-                {mix_status_label(@mix.status)}
+                {MixPresentation.status_label(@mix.status)}
               </span>
             </div>
             <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-secondary">
@@ -343,7 +345,7 @@ defmodule BeatgridWeb.MixLive do
                 target="_blank"
                 rel="noopener"
                 class="text-primary hover:underline"
-              >{source_link_label(@mix.source)}</a>
+              >{MixPresentation.source_link_label(@mix.source)}</a>
             </div>
           </header>
 
@@ -363,7 +365,7 @@ defmodule BeatgridWeb.MixLive do
             <div>
               <dt class="text-body-sm text-ink-muted">Na biblioteca</dt>
               <dd id="mix-coverage" class="font-mono text-body-lg font-semibold tabular-nums">
-                {library_coverage(@mix.segments)}%
+                {MixPresentation.coverage_percent(@mix.segments) || 0}%
               </dd>
             </div>
             <div>
@@ -1403,11 +1405,6 @@ defmodule BeatgridWeb.MixLive do
   defp name_source_label(:manual), do: "manual"
   defp name_source_label(_), do: nil
 
-  defp library_coverage([]), do: 0
-
-  defp library_coverage(segs),
-    do: round(Enum.count(segs, & &1.matched_track_id) / length(segs) * 100)
-
   attr :part, :map, default: nil
   attr :count, :integer, required: true
 
@@ -1653,29 +1650,4 @@ defmodule BeatgridWeb.MixLive do
     q = [a, t] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
     "https://www.youtube.com/results?search_query=" <> URI.encode(q)
   end
-
-  defp format_clock(nil), do: "—"
-
-  defp format_clock(ms) do
-    total = div(ms, 1000)
-    h = div(total, 3600)
-    m = total |> div(60) |> rem(60)
-    s = rem(total, 60)
-    if h > 0, do: "#{h}:#{pad(m)}:#{pad(s)}", else: "#{pad(m)}:#{pad(s)}"
-  end
-
-  defp pad(n), do: n |> Integer.to_string() |> String.pad_leading(2, "0")
-
-  defp source_link_label("youtube"), do: "Abrir no YouTube"
-  defp source_link_label("soundcloud"), do: "Abrir no SoundCloud"
-  defp source_link_label(_), do: "Abrir gravação original"
-
-  defp mix_status_tone(:ready), do: "bg-green/10 text-green"
-  defp mix_status_tone(:failed), do: "bg-coral/10 text-coral"
-  defp mix_status_tone(_), do: "bg-primary/10 text-primary"
-
-  defp mix_status_label(:downloading), do: "Baixando…"
-  defp mix_status_label(:analyzing), do: "Analisando…"
-  defp mix_status_label(:ready), do: "Pronto"
-  defp mix_status_label(:failed), do: "Falhou"
 end

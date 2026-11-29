@@ -48,6 +48,72 @@ defmodule BeatgridWeb.MixesLiveTest do
     assert html =~ "50%"
   end
 
+  test "recording index and detail preserve status, source, clock and coverage contracts", %{
+    conn: conn
+  } do
+    track = insert(:track, status: :present)
+
+    ready =
+      insert(:mix,
+        status: :ready,
+        source: "youtube",
+        source_url: "https://youtu.be/recording-contract",
+        duration_ms: 10_861_000
+      )
+
+    analyzing = insert(:mix, status: :analyzing, duration_ms: 62_000)
+    downloading = insert(:mix, status: :downloading, duration_ms: nil)
+    failed = insert(:mix, status: :failed, source: "other", duration_ms: 0)
+
+    for {mix, position, match} <- [
+          {ready, 0, track.id},
+          {ready, 1, nil},
+          {ready, 2, nil},
+          {analyzing, 0, nil}
+        ] do
+      insert(:mix_segment,
+        mix: mix,
+        position: position,
+        start_ms: position * 10_000,
+        end_ms: (position + 1) * 10_000,
+        matched_track_id: match
+      )
+    end
+
+    {:ok, index, _html} = live(conn, ~p"/sets-online")
+
+    for {mix, status, tone, source, clock, index_coverage, detail_coverage} <- [
+          {ready, "Pronto", "green", "Abrir no YouTube", "3:01:01", "33%", "33%"},
+          {analyzing, "Analisando…", "primary", "Abrir no SoundCloud", "01:02", "0%", "0%"},
+          {downloading, "Baixando…", "primary", "Abrir no SoundCloud", "—", "—", "0%"},
+          {failed, "Falhou", "coral", "Abrir gravação original", "00:00", "—", "0%"}
+        ] do
+      row = "#recorded-mix-#{mix.id}"
+      badge = ~s(span[class~="bg-#{tone}/10"][class~="text-#{tone}"])
+      source_link = ~s(a[href="#{mix.source_url}"][target=_blank])
+
+      assert has_element?(index, "#{row} #{badge}", status)
+      assert has_element?(index, "#{row} #{source_link}", source)
+      assert has_element?(index, "#{row} dl > div:first-child > dd", clock)
+      assert has_element?(index, "#{row} dl > div:nth-child(3) > dd", index_coverage)
+
+      if index_coverage == "—" do
+        refute has_element?(index, "#{row} dl > div:nth-child(3) [style^='width:']")
+      else
+        assert has_element?(
+                 index,
+                 ~s|#{row} dl > div:nth-child(3) [style="width:#{index_coverage}"]|
+               )
+      end
+
+      {:ok, detail, _html} = live(recycle(conn), ~p"/sets-online/#{mix.id}")
+      assert has_element?(detail, "header #{badge}", status)
+      assert has_element?(detail, "header #{source_link}", source)
+      assert has_element?(detail, "dl > div:first-child > dd", clock)
+      assert has_element?(detail, "#mix-coverage", detail_coverage)
+    end
+  end
+
   test "submitting a SoundCloud URL enqueues a download and shows the new mix", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/sets-online")
 
