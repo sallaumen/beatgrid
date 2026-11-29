@@ -679,7 +679,7 @@ defmodule BeatgridWeb.LibraryLive do
         class="flex h-[calc(100dvh_-_var(--workspace-player-reserve,0px)_-_3.25rem_-_1px)] w-full max-w-[1840px] flex-col md:h-[calc(100dvh_-_var(--workspace-player-reserve,0px))] desk:h-auto desk:min-h-0 desk:flex-1"
       >
         <header class="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 border-b border-white/6 bg-rail px-3 py-3 lg:flex lg:flex-wrap lg:gap-3 lg:px-5">
-          <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 sm:gap-x-3">
             <h1 class="text-title font-semibold">Biblioteca</h1>
             <span role="status" class="font-mono text-body-sm text-ink-muted tabular-nums">
               {total_label(@total)}
@@ -712,7 +712,7 @@ defmodule BeatgridWeb.LibraryLive do
               phx-debounce="250"
               value={@filters[:search] || ""}
               aria-label="Buscar artista, título ou ID da faixa"
-              placeholder="Buscar artista ou título…"
+              placeholder="Artista ou título…"
               class="w-full rounded-md border border-white/10 bg-input py-2 pl-9 pr-3 text-body placeholder:text-ink-faint"
             />
           </form>
