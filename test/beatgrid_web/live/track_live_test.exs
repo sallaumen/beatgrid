@@ -440,7 +440,8 @@ defmodule BeatgridWeb.TrackLiveTest do
 
     assert has_element?(view, "#track-return[href='/set/#{set.id}']", "Baile de sexta")
     assert has_element?(view, "a[href='/set'][aria-current=page]")
-    assert has_element?(view, "#track-use-in-set[href='/set/#{set.id}?track_id=#{track.id}']")
+    proposal = URI.encode_query(set_id: set.id, track_id: track.id)
+    assert has_element?(view, "#track-use-in-set[href='/set/#{set.id}?#{proposal}']")
     assert Sets.entries(set) == []
 
     {:ok, _} = Sets.append(set, track)
@@ -448,7 +449,7 @@ defmodule BeatgridWeb.TrackLiveTest do
 
     assert has_element?(
              member,
-             "#track-use-in-set[href='/set?track_id=#{track.id}']",
+             "#track-use-in-set[href='/set?#{proposal}']",
              "Usar em outro set"
            )
 

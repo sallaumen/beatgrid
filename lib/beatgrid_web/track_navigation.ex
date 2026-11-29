@@ -77,9 +77,10 @@ defmodule BeatgridWeb.TrackNavigation do
   @doc "Rebuilds a set proposal from the recording and a known detail context."
   def proposal_query(track_id, params) do
     context =
-      case origin(params) do
-        %{params: context} -> context
-        nil -> library_query(params["library"])
+      case {Ecto.UUID.cast(params["set_id"]), origin(params)} do
+        {{:ok, id}, _} -> %{"set_id" => id}
+        {_, %{params: context}} -> context
+        _ -> library_query(params["library"])
       end
 
     query = Map.put(context, "track_id", track_id)

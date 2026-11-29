@@ -594,10 +594,12 @@ defmodule BeatgridWeb.TrackLive do
     do: %{path: ~p"/set?#{Map.put(context, :track_id, id)}", label: "Usar em um set"}
 
   defp planner_action(%{set: set}, id) do
+    query = %{track_id: id, set_id: set.id}
+
     if Sets.member?(set.id, id) do
-      %{path: ~p"/set?track_id=#{id}", label: "Usar em outro set"}
+      %{path: ~p"/set?#{query}", label: "Usar em outro set"}
     else
-      %{path: ~p"/set/#{set.id}?track_id=#{id}", label: "Usar neste set"}
+      %{path: ~p"/set/#{set.id}?#{query}", label: "Usar neste set"}
     end
   end
 

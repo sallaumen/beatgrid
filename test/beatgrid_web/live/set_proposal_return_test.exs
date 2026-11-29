@@ -70,4 +70,23 @@ defmodule BeatgridWeb.SetProposalReturnTest do
     assert has_element?(picker, "#set-proposed-track a[href='#{sheet}']", "Voltar à ficha")
     assert has_element?(picker, "#set-list-scroll a[href='/set/#{set.id}?track_id=#{track.id}']")
   end
+
+  test "a proposal from a set member keeps its source when another set is chosen", %{conn: conn} do
+    track = insert(:track, analyzed_at: DateTime.utc_now(:second))
+    {:ok, source} = Sets.create_filled("Primeiro baile", [track])
+    {:ok, target} = Sets.create("Outro baile")
+    sheet = ~p"/track/#{track.id}?set_id=#{source.id}"
+    {:ok, detail, _} = live(conn, sheet)
+
+    {:ok, picker, _} =
+      detail
+      |> element("#track-use-in-set", "Usar em outro set")
+      |> render_click()
+      |> follow_redirect(conn)
+
+    picker |> form("#compact-set-picker", %{"set_id" => target.id}) |> render_change()
+    {:ok, picker, _} = live(conn, assert_patch(picker))
+    assert has_element?(picker, "#set-proposed-track a[href='#{sheet}']", "Voltar à ficha")
+    assert Sets.entries(target) == []
+  end
 end
