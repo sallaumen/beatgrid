@@ -3871,6 +3871,37 @@ for (const id of ["a", "b"]) {
   })
 }
 
+test("a restarted outgoing record rejoins the incoming voice on the rehearsed audio clock", async t => {
+  const track = "resumed-clock"
+  const rig = await scratchBooth(t, track, 2), {engine, tick} = rig
+  engine.stopAll()
+  engine.loadDeck("a", {id: track, src: track}, {autoplay: true})
+  reserveDecoded(rig)
+  const from = engine.decks.a, {pair, plan} = engine.passage()
+  const record = getDeckAudio(track)
+  from.playDecoded(record, 3.8)
+  assert.ok(engine.armPassage(pair, {...plan, outgoing: record, exit: 4}, "blend").ok)
+  from.cueMs = 3500
+  engine.cueButton("a", true)
+  engine.cueButton("a", false)
+  engine.playPause("a")
+  const starts = [], make = engine.ctx.createBufferSource.bind(engine.ctx)
+  t.mock.method(engine.ctx, "createBufferSource", () => {
+    const node = make()
+    node.start = (when, offset) => starts.push({buffer: node.buffer, when, offset})
+    return node
+  })
+  assert.ok(engine.confirmPassage().ok)
+  engine.ctx.currentTime += .46
+  tick(460)
+  await Promise.resolve()
+  const outgoing = starts.find(v => v.buffer === record), incoming = starts.find(v => v.buffer === plan.incoming)
+  assert.ok(outgoing && incoming)
+  assert.equal(outgoing.when, incoming.when)
+  assert.equal(outgoing.offset, 4)
+  assert.equal(incoming.offset, plan.inStart)
+})
+
 function reservePitchLockedRecord(rig, head) {
   const {engine} = rig
   reserveDecoded(rig)

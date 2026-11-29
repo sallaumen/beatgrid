@@ -908,7 +908,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     let outgoing
     try {
       const splice = recallSplice(choice.splices, plan.outgoing, head, mix.out.rate)
-      if (splice || jog[from.id].bend || rate !== mix.out.rate || from.playbackRate !== mix.out.rate || vinyl !== mix.out.vinyl) {
+      const restarted = entry && entry !== choice.outRecord
+      if (splice || restarted || jog[from.id].bend || rate !== mix.out.rate || from.playbackRate !== mix.out.rate || vinyl !== mix.out.vinyl) {
         outgoing = from.preparePassageAudio(plan.outgoing, head, mix.out, true, splice)
       }
       if (warmEffects && entry) {
@@ -916,8 +917,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const recall = warmEq || needsEchoRecall(from, mix.out)
         const heardEdits = armedEcho?.edited && (from.cueClock(head) ?? ctx.currentTime) >= armedEcho.firstRepeat
         const moved = from.seekVersion !== choice.outSeekVersion
-        const changedRecord = armedEcho?.choice === choice && (armedEcho.tempoEdited || armedEcho.entry !== entry)
-        const tail = (moved || changedRecord) && rehearsal.echoTail(plan)
+        const changedTempo = armedEcho?.choice === choice && armedEcho.tempoEdited
+        const tail = (moved || restarted || changedTempo) && rehearsal.echoTail(plan)
         if (tail) effects.push(from.prepareEchoRecall(mix.out, {tail}))
         else if (armedEcho?.choice === choice && armedEcho.entry === entry && (heardEdits || recall)) {
           const {effect} = armedEcho
@@ -950,7 +951,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     to.trackId != null && !deckBusy(to.id) && !to.el.error && to.ready() &&
     canRecallPassage(from, to, plan, kind), startPassage, {
       armed(choice) {
-        choice.outSeekVersion = decks[choice.pair.from].seekVersion
+        const from = decks[choice.pair.from]
+        choice.outRecord = from.entry
+        choice.outSeekVersion = from.seekVersion
         prepareRehearsalEcho(choice.pair.from, choice.plan.mix?.out)
         if (draftEcho) {
           armedEcho = {...draftEcho, choice}
