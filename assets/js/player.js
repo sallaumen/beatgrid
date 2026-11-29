@@ -11,7 +11,12 @@ export default {
       const m = Math.floor(s / 60), ss = Math.floor(s % 60)
       return `${m}:${ss < 10 ? "0" : ""}${ss}`
     }
-    const setIcon = (t) => { const el = byId("player-toggle-icon"); if (el) el.textContent = t }
+    const setIcon = (playing) => {
+      const icon = byId("player-toggle-icon")
+      icon?.classList.toggle("hero-play-solid", !playing)
+      icon?.classList.toggle("hero-pause-solid", playing)
+      byId("player-toggle")?.setAttribute("aria-pressed", String(playing))
+    }
     this.playToken = 0
     this.lastAdvanceToken = null
     this.loadingAudio = false
@@ -53,7 +58,7 @@ export default {
       if (attempt && typeof attempt.catch === "function") {
         attempt.catch((err) => {
           if (token !== this.playToken || !err || err.name === "AbortError") return
-          setIcon("▶")
+          setIcon(false)
           setPlaying(false)
           notifyPaused()
           console.warn("Beatgrid playback failed", err)
@@ -209,7 +214,7 @@ export default {
     const stop = () => {
       this.playToken++
       selection = null
-      setIcon("▶")
+      setIcon(false)
       setPlaying(false)
       this.loadingAudio = false
       clearPendingStart()
@@ -232,21 +237,21 @@ export default {
     // for pages mounted mid-playback.
     on(a, "play", () => {
       if (!selection || a.paused) return
-      setIcon("⏸")
+      setIcon(true)
       setPlaying(true)
       this.pushEvent("playback_playing", {track_id: selection.id, set_id: selection.set_id || null})
       window.dispatchEvent(new CustomEvent("beatgrid:playing", {detail: {source: "player-audio"}}))
     })
     on(a, "pause", () => {
       if (!a.paused || !selection) return
-      setIcon("▶")
+      setIcon(false)
       setPlaying(false)
       if (!this.loadingAudio) notifyPaused()
       window.dispatchEvent(new CustomEvent("beatgrid:paused"))
     })
     on(a, "ended", () => {
       if (!a.ended || this.loadingAudio || !selection) return
-      setIcon("▶")
+      setIcon(false)
       setPlaying(false)
       notifyPaused()
       window.dispatchEvent(new CustomEvent("beatgrid:paused"))
@@ -257,7 +262,7 @@ export default {
       clearPendingStart()
       this.loadingAudio = false
       syncMarkerControl()
-      setIcon("▶")
+      setIcon(false)
       setPlaying(false)
       notifyPaused()
       console.warn("Beatgrid media error", a.error)

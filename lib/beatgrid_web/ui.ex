@@ -49,25 +49,34 @@ defmodule BeatgridWeb.UI do
       phx-click="toggle_gold"
       phx-value-id={@track.id}
       title={if @gold?, do: ouro_tooltip(@reason, @track), else: "Clique para marcar como Ouro"}
+      aria-label="Selo Ouro"
+      aria-pressed={to_string(@gold?)}
       class={[
-        "inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-[10px] font-semibold transition",
+        "booth-feedback booth-press inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-[10px] font-semibold",
         @gold? && @reason == :raro_candidato && "bg-amber/15 text-amber",
-        @gold? && @reason != :raro_candidato && "bg-[#f5c518]/20 text-[#f5c518]",
-        not @gold? && "bg-white/5 text-ink-faint opacity-50 hover:opacity-100 hover:text-[#f5c518]"
+        @gold? && @reason != :raro_candidato && "bg-gold/20 text-gold",
+        not @gold? && "bg-white/5 text-ink-muted hover:text-gold"
       ]}
     >
-      ★<span :if={@gold? && @reason == :raro_candidato}>?</span>
+      <span
+        class={[if(@gold?, do: "hero-star-solid", else: "hero-star"), "size-3"]}
+        aria-hidden="true"
+      />
+      <span :if={@gold? && @reason == :raro_candidato} aria-hidden="true">?</span>
     </button>
     <span
       :if={not @interactive and @gold?}
       class={[
         "inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-px text-[10px] font-semibold",
         @reason == :raro_candidato && "bg-amber/15 text-amber",
-        @reason != :raro_candidato && "bg-[#f5c518]/20 text-[#f5c518]"
+        @reason != :raro_candidato && "bg-gold/20 text-gold"
       ]}
       title={ouro_tooltip(@reason, @track)}
+      role="img"
+      aria-label={ouro_tooltip(@reason, @track)}
     >
-      ★<span :if={@reason == :raro_candidato}>?</span>
+      <span class="hero-star-solid size-3" aria-hidden="true" />
+      <span :if={@reason == :raro_candidato} aria-hidden="true">?</span>
     </span>
     """
   end
@@ -147,16 +156,20 @@ defmodule BeatgridWeb.UI do
       type="button"
       phx-click={toggle_track(%{src: @src, id: @track_id, preview: @preview, set_id: @set_id})}
       class={[
-        "flex shrink-0 items-center justify-center rounded-full",
+        "booth-feedback booth-press flex shrink-0 items-center justify-center rounded-full",
         !@playing? && "bg-primary/15 text-primary hover:bg-primary/25",
         @class
       ]}
-      style={"width:#{@size}px;height:#{@size}px;font-size:#{max(round(@size / 2.6), 10)}px"}
+      style={"width:#{@size}px;height:#{@size}px"}
       title={if @playing?, do: "Tocar ou pausar", else: "Tocar"}
       aria-label={if @playing?, do: "Tocar ou pausar", else: "Tocar"}
     >
       <.vinyl :if={@playing?} size={@size} />
-      <span :if={!@playing?} aria-hidden="true">▶</span>
+      <span
+        :if={!@playing?}
+        class={["hero-play-solid", if(@size >= 28, do: "size-4", else: "size-3")]}
+        aria-hidden="true"
+      />
     </button>
     """
   end
@@ -388,6 +401,7 @@ defmodule BeatgridWeb.UI do
     <span
       class="bg-token-chip inline-flex items-center rounded-xs px-[7px] py-[2px] text-[9.5px] font-bold uppercase tracking-wide"
       style={"--c:#{confidence_color(@level)}"}
+      data-confidence={if @level in [:high, :medium, :low], do: @level, else: :none}
     >
       {confidence_label(@level)}
     </span>
