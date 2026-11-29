@@ -104,13 +104,18 @@ defmodule Beatgrid.Sets.RecSetQuery do
     end)
   end
 
-  @doc "Set-track rows in position order (for reindexing)."
+  @doc "Set-track rows in position order."
   @spec rows(Ecto.UUID.t()) :: [SetTrack.t()]
-  def rows(set_id) do
+  def rows(set_id), do: set_id |> ordered_rows() |> Repo.all()
+
+  @doc "Locks the ordered members during an edit, including against library deletions that cascade into the set."
+  @spec lock_rows(Ecto.UUID.t()) :: [SetTrack.t()]
+  def lock_rows(set_id), do: set_id |> ordered_rows() |> lock("FOR NO KEY UPDATE") |> Repo.all()
+
+  defp ordered_rows(set_id) do
     SetTrack
     |> where([st], st.rec_set_id == ^set_id)
     |> order_by([st], asc: st.position)
-    |> Repo.all()
   end
 
   @doc "Track ids excluded by a selection of other sets; empty or missing selections are ignored."

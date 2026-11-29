@@ -512,7 +512,7 @@ defmodule Beatgrid.Sets do
 
   defp edit_order_quiet(set_id, track_id, action) do
     with_locked_set(set_id, fn _set ->
-      rows = RecSetQuery.rows(set_id)
+      rows = RecSetQuery.lock_rows(set_id)
 
       case Enum.find_index(rows, &(&1.track_id == track_id)) do
         nil -> {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
