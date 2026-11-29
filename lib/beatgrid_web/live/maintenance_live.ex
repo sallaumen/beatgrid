@@ -51,8 +51,8 @@ defmodule BeatgridWeb.MaintenanceLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.app_shell flash={@flash} active={:manutencao} socket={@socket}>
-      <header class="border-b border-white/6 bg-rail">
+    <.app_shell flash={@flash} active={:manutencao} socket={@socket} viewport>
+      <header class="border-b border-white/6 bg-rail desk:shrink-0">
         <div class="mx-auto flex max-w-[1100px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <div>
             <h1 class="text-title font-semibold">Manutenção</h1>
@@ -79,225 +79,292 @@ defmodule BeatgridWeb.MaintenanceLive do
       <div
         id="maintenance-workspace"
         phx-hook=".MaintenanceAnchorFocus"
-        class="mx-auto max-w-[1100px] space-y-5 px-3 py-5 sm:px-6"
+        class="mx-auto w-full max-w-[1100px] space-y-5 px-3 py-5 sm:px-6 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[12rem_minmax(0,1fr)] desk:grid-rows-[minmax(0,1fr)] desk:gap-4 desk:space-y-0 desk:py-4"
       >
         <nav
           aria-label="Seções de manutenção"
-          class="flex flex-wrap items-center gap-2 text-body-sm"
+          class="flex flex-wrap items-center gap-2 text-body-sm desk:min-h-0 desk:flex-col desk:flex-nowrap desk:items-stretch desk:overflow-y-auto desk:p-1"
         >
-          <a
-            href="#maintenance-audio"
-            class="rounded-md border border-white/10 px-3 py-1.5 text-ink-secondary hover:text-ink"
-          >Preparação de áudio</a>
-          <a
-            href="#maintenance-volume"
-            class="rounded-md border border-white/10 px-3 py-1.5 text-ink-secondary hover:text-ink"
-          >Volume</a>
-          <a
-            href="#maintenance-enrichment"
-            class="rounded-md border border-white/10 px-3 py-1.5 text-ink-secondary hover:text-ink"
-          >Metadados</a>
-          <a
-            href="#maintenance-backup"
-            class="rounded-md border border-white/10 px-3 py-1.5 text-ink-secondary hover:text-ink"
-          >Backup</a>
+          <.section_link id="maintenance-audio" title="Preparação de áudio">
+            Análise <span class="font-mono tabular-nums">{@analysis.analyzed}/{@analysis.total}</span>
+            · Marcadores
+            <span class="font-mono tabular-nums">{@markers.mapped}/{@markers.total}</span>
+          </.section_link>
+          <.section_link id="maintenance-volume" title="Volume">
+            <span class="font-mono tabular-nums">{@gain_pending}</span> faixas elegíveis para ganho
+          </.section_link>
+          <.section_link id="maintenance-enrichment" title="Metadados">
+            <span class="font-mono tabular-nums">{@youtube_pending}</span>
+            importações · <span class="font-mono tabular-nums">{@rare_pending}</span>
+            raras
+          </.section_link>
+          <.section_link id="maintenance-backup" title="Backup">
+            {backup_label(@backup)}
+          </.section_link>
         </nav>
 
-        <.group id="maintenance-audio" title="Preparação de áudio">
-          <.operation title="Análise de áudio local (BPM e tom)" id="maintenance-analysis">
-            <.coverage_progress value={@analysis.analyzed} total={@analysis.total} label="analisadas" />
-            <p :if={@analysis_note} role="status" class="text-body-sm text-ink-muted">
-              {@analysis_note}
-            </p>
-            <:actions>
-              <.action
-                event="analyze_library"
-                disabled={@analysis.analyzed >= @analysis.total}
-              >
-                Analisar faltantes ({max(@analysis.total - @analysis.analyzed, 0)})
-              </.action>
-            </:actions>
-          </.operation>
-
-          <.operation title="Marcadores de entrada, saída e seção" id="maintenance-markers">
-            <.coverage_progress value={@markers.mapped} total={@markers.total} label="com marcadores" />
-            <p :if={@markers_queue > 0} class="text-body-sm text-ink-secondary">
-              <span class="font-mono tabular-nums">{@markers_queue}</span> na fila
-            </p>
-            <p :if={@markers_note} role="status" class="text-body-sm text-ink-muted">
-              {@markers_note}
-            </p>
-            <:actions>
-              <.action event="map_markers" disabled={@markers_unmapped == 0}>
-                Mapear faltantes ({@markers_unmapped})
-              </.action>
-              <.action
-                event="remap_markers"
-                disabled={@markers_queue > 0}
-                data-confirm="Remapear todas as faixas? Os marcadores manuais serão preservados e os automáticos serão recalculados."
-              >
-                {if @markers_queue > 0, do: "Mapeamento em andamento…", else: "Remapear tudo"}
-              </.action>
-            </:actions>
-          </.operation>
-        </.group>
-
-        <.group id="maintenance-volume" title="Normalização de volume">
-          <.operation title="Loudness (LUFS)" id="maintenance-loudness">
-            <.coverage_progress value={@loudness.measured} total={@loudness.total} label="medidas" />
-            <p :if={@loudness_note} role="status" class="text-body-sm text-ink-muted">
-              {@loudness_note}
-            </p>
-            <:actions>
-              <.action event="analyze_loudness" disabled={@loudness.measured >= @loudness.total}>
-                Medir loudness ({max(@loudness.total - @loudness.measured, 0)})
-              </.action>
-            </:actions>
-          </.operation>
-
-          <.operation title="Ajuste de ganho" id="maintenance-gain">
-            <p class="text-body text-ink-secondary">
-              Faixas elegíveis: <.pending_count value={@gain_pending} />
-            </p>
-            <p class="max-w-prose text-body-sm text-ink-muted">
-              O ganho altera os arquivos de áudio; uma cópia dos originais é guardada antes da alteração.
-            </p>
-            <.link
-              navigate={~p"/ajustes?origem=volume" <> "#ajuste-value-target_lufs"}
-              class="inline-flex items-center gap-1 text-body-sm text-primary hover:underline"
-            >
-              Alterar alvo de loudness <.icon name="hero-arrow-right-mini" class="size-4" />
-            </.link>
-            <p :if={@gain_note} role="status" class="text-body-sm text-ink-muted">
-              {@gain_note}
-            </p>
-            <:actions>
-              <.action
-                event="apply_gain"
-                tone={:caution}
-                disabled={@gain_pending == 0}
-                data-confirm={"Aplicar ganho às #{@gain_pending} faixas elegíveis? Os originais serão guardados antes da alteração."}
-              >
-                Aplicar ganho ({@gain_pending})
-              </.action>
-              <.action
-                :if={@gain_undo_batch}
-                event="restore_gain_backup"
-                pending_label="Restaurando…"
-                data-confirm="Desfazer o último lote de ganho em toda a biblioteca usando os backups dos arquivos originais?"
-              >
-                Desfazer último ajuste de ganho
-              </.action>
-            </:actions>
-          </.operation>
-        </.group>
-
-        <.group id="maintenance-enrichment" title="Enriquecimento de metadados">
-          <.operation title="Importações do YouTube" id="maintenance-youtube">
-            <p class="text-body text-ink-secondary">
-              Pendentes de enriquecimento: <.pending_count value={@youtube_pending} />
-            </p>
-            <p class="text-body-sm text-ink-muted">
-              O enriquecimento usa a cota do Soundcharts e envia sugestões para a Revisão.
-            </p>
-            <.integration_gate key={:soundcharts} />
-            <.enrich_progress :if={enrich_running?(@enrich)} progress={@enrich} />
-            <.link
-              navigate={~p"/importados"}
-              class="text-body-sm text-primary underline-offset-2 hover:underline"
-            >
-              Conferir links e importações
-            </.link>
-            <:actions>
-              <.action
-                event="enrich_youtube"
-                data-confirm="Enriquecer as importações pendentes usando a cota do Soundcharts?"
-                disabled={
-                  enrich_running?(@enrich) or @youtube_pending == 0 or
-                    not Integrations.configured?(:soundcharts)
-                }
-              >
-                {if enrich_running?(@enrich),
-                  do: "Enriquecendo…",
-                  else: "Enriquecer pendentes (#{@youtube_pending})"}
-              </.action>
-            </:actions>
-          </.operation>
-
-          <.operation title="Faixas raras" id="maintenance-rare">
-            <p class="text-body text-ink-secondary">
-              Soundcharts não achou <.pending_count value={@rare_pending} /> faixa(s).
-            </p>
-            <p class="text-body-sm text-ink-muted">
-              A análise local e a IA ajudam a classificá-las.
-            </p>
-            <.enrich_progress :if={enrich_running?(@enrich_rare)} progress={@enrich_rare} />
-            <:actions>
-              <.action
-                event="enrich_rare"
-                disabled={enrich_running?(@enrich_rare) or @rare_pending == 0}
-              >
-                {if enrich_running?(@enrich_rare),
-                  do: "Enriquecendo raras…",
-                  else: "Enriquecer raras (#{@rare_pending})"}
-              </.action>
-            </:actions>
-          </.operation>
-
-          <p :if={@youtube_note} role="status" class="py-3 text-body-sm text-ink-muted">
-            {@youtube_note}
-          </p>
-        </.group>
-
-        <.group id="maintenance-backup" title="Backup da curadoria">
-          <.operation title="Banco de dados" id="maintenance-database">
-            <p class={["font-mono text-body-sm tabular-nums", backup_tone(@backup)]}>
-              {backup_label(@backup)}
-            </p>
-            <p class="text-body-sm text-ink-muted">
-              O backup diário (5h) guarda sets, marcadores manuais, avaliações e decisões de curadoria.
-              As últimas <span class="font-mono tabular-nums">{@backup_keep}</span>
-              cópias ficam em <code class="font-mono">_Backups/DB</code>.
-            </p>
-            <.link
-              navigate={~p"/ajustes?origem=backup" <> "#ajuste-value-backup_keep"}
-              class="inline-flex items-center gap-1 text-body-sm text-primary hover:underline"
-            >
-              Alterar quantidade de cópias mantidas
-              <.icon name="hero-arrow-right-mini" class="size-4" />
-            </.link>
-            <details :if={@backup} class="max-w-full text-body-sm text-ink-muted">
-              <summary class="cursor-pointer text-primary">Comando para restaurar o backup</summary>
-              <p class="mt-2 text-body-sm text-amber">
-                Pare o Beatgrid antes de restaurar. O comando substitui os objetos do banco pelos dados do backup.
+        <div
+          id="maintenance-sections"
+          role="region"
+          aria-label="Operações de manutenção"
+          tabindex="0"
+          class="min-w-0 space-y-5 desk:min-h-0 desk:overflow-y-auto desk:overscroll-y-contain desk:space-y-0 desk:p-1"
+        >
+          <.group id="maintenance-audio" title="Preparação de áudio">
+            <.operation title="Análise de áudio local (BPM e tom)" id="maintenance-analysis">
+              <.coverage_progress
+                value={@analysis.analyzed}
+                total={@analysis.total}
+                label="analisadas"
+              />
+              <p :if={@analysis_note} role="status" class="text-body-sm text-ink-muted">
+                {@analysis_note}
               </p>
-              <code class="mt-2 block break-all rounded-md bg-input p-2 font-mono text-ink-secondary">
-                {Backup.restore_command(@backup)}
-              </code>
-            </details>
-            <p :if={@backup_note} role="status" class="text-body-sm text-ink-muted">
-              {@backup_note}
+              <:actions>
+                <.action
+                  event="analyze_library"
+                  disabled={@analysis.analyzed >= @analysis.total}
+                >
+                  Analisar faltantes ({max(@analysis.total - @analysis.analyzed, 0)})
+                </.action>
+              </:actions>
+            </.operation>
+
+            <.operation title="Marcadores de entrada, saída e seção" id="maintenance-markers">
+              <.coverage_progress
+                value={@markers.mapped}
+                total={@markers.total}
+                label="com marcadores"
+              />
+              <p :if={@markers_queue > 0} class="text-body-sm text-ink-secondary">
+                <span class="font-mono tabular-nums">{@markers_queue}</span> na fila
+              </p>
+              <p :if={@markers_note} role="status" class="text-body-sm text-ink-muted">
+                {@markers_note}
+              </p>
+              <:actions>
+                <.action event="map_markers" disabled={@markers_unmapped == 0}>
+                  Mapear faltantes ({@markers_unmapped})
+                </.action>
+                <.action
+                  event="remap_markers"
+                  disabled={@markers_queue > 0}
+                  data-confirm="Remapear todas as faixas? Os marcadores manuais serão preservados e os automáticos serão recalculados."
+                >
+                  {if @markers_queue > 0, do: "Mapeamento em andamento…", else: "Remapear tudo"}
+                </.action>
+              </:actions>
+            </.operation>
+          </.group>
+
+          <.group id="maintenance-volume" title="Normalização de volume">
+            <.operation title="Loudness (LUFS)" id="maintenance-loudness">
+              <.coverage_progress value={@loudness.measured} total={@loudness.total} label="medidas" />
+              <p :if={@loudness_note} role="status" class="text-body-sm text-ink-muted">
+                {@loudness_note}
+              </p>
+              <:actions>
+                <.action event="analyze_loudness" disabled={@loudness.measured >= @loudness.total}>
+                  Medir loudness ({max(@loudness.total - @loudness.measured, 0)})
+                </.action>
+              </:actions>
+            </.operation>
+
+            <.operation title="Ajuste de ganho" id="maintenance-gain">
+              <p class="text-body text-ink-secondary">
+                Faixas elegíveis: <.pending_count value={@gain_pending} />
+              </p>
+              <p class="max-w-prose text-body-sm text-ink-muted">
+                O ganho altera os arquivos de áudio; uma cópia dos originais é guardada antes da alteração.
+              </p>
+              <.link
+                navigate={~p"/ajustes?origem=volume" <> "#ajuste-value-target_lufs"}
+                class="inline-flex items-center gap-1 text-body-sm text-primary hover:underline"
+              >
+                Alterar alvo de loudness <.icon name="hero-arrow-right-mini" class="size-4" />
+              </.link>
+              <p :if={@gain_note} role="status" class="text-body-sm text-ink-muted">
+                {@gain_note}
+              </p>
+              <:actions>
+                <.action
+                  event="apply_gain"
+                  tone={:caution}
+                  disabled={@gain_pending == 0}
+                  data-confirm={"Aplicar ganho às #{@gain_pending} faixas elegíveis? Os originais serão guardados antes da alteração."}
+                >
+                  Aplicar ganho ({@gain_pending})
+                </.action>
+                <.action
+                  :if={@gain_undo_batch}
+                  event="restore_gain_backup"
+                  pending_label="Restaurando…"
+                  data-confirm="Desfazer o último lote de ganho em toda a biblioteca usando os backups dos arquivos originais?"
+                >
+                  Desfazer último ajuste de ganho
+                </.action>
+              </:actions>
+            </.operation>
+          </.group>
+
+          <.group id="maintenance-enrichment" title="Enriquecimento de metadados">
+            <.operation title="Importações do YouTube" id="maintenance-youtube">
+              <p class="text-body text-ink-secondary">
+                Pendentes de enriquecimento: <.pending_count value={@youtube_pending} />
+              </p>
+              <p class="text-body-sm text-ink-muted">
+                O enriquecimento usa a cota do Soundcharts e envia sugestões para a Revisão.
+              </p>
+              <.integration_gate key={:soundcharts} />
+              <.enrich_progress :if={enrich_running?(@enrich)} progress={@enrich} />
+              <.link
+                navigate={~p"/importados"}
+                class="text-body-sm text-primary underline-offset-2 hover:underline"
+              >
+                Conferir links e importações
+              </.link>
+              <:actions>
+                <.action
+                  event="enrich_youtube"
+                  data-confirm="Enriquecer as importações pendentes usando a cota do Soundcharts?"
+                  disabled={
+                    enrich_running?(@enrich) or @youtube_pending == 0 or
+                      not Integrations.configured?(:soundcharts)
+                  }
+                >
+                  {if enrich_running?(@enrich),
+                    do: "Enriquecendo…",
+                    else: "Enriquecer pendentes (#{@youtube_pending})"}
+                </.action>
+              </:actions>
+            </.operation>
+
+            <.operation title="Faixas raras" id="maintenance-rare">
+              <p class="text-body text-ink-secondary">
+                Soundcharts não achou <.pending_count value={@rare_pending} /> faixa(s).
+              </p>
+              <p class="text-body-sm text-ink-muted">
+                A análise local e a IA ajudam a classificá-las.
+              </p>
+              <.enrich_progress :if={enrich_running?(@enrich_rare)} progress={@enrich_rare} />
+              <:actions>
+                <.action
+                  event="enrich_rare"
+                  disabled={enrich_running?(@enrich_rare) or @rare_pending == 0}
+                >
+                  {if enrich_running?(@enrich_rare),
+                    do: "Enriquecendo raras…",
+                    else: "Enriquecer raras (#{@rare_pending})"}
+                </.action>
+              </:actions>
+            </.operation>
+
+            <p :if={@youtube_note} role="status" class="py-3 text-body-sm text-ink-muted">
+              {@youtube_note}
             </p>
-            <:actions>
-              <.action event="db_backup">Fazer backup agora</.action>
-            </:actions>
-          </.operation>
-        </.group>
+          </.group>
+
+          <.group id="maintenance-backup" title="Backup da curadoria">
+            <.operation title="Banco de dados" id="maintenance-database">
+              <p class={["font-mono text-body-sm tabular-nums", backup_tone(@backup)]}>
+                {backup_label(@backup)}
+              </p>
+              <p class="text-body-sm text-ink-muted">
+                O backup diário (5h) guarda sets, marcadores manuais, avaliações e decisões de curadoria.
+                As últimas <span class="font-mono tabular-nums">{@backup_keep}</span>
+                cópias ficam em <code class="font-mono">_Backups/DB</code>.
+              </p>
+              <.link
+                navigate={~p"/ajustes?origem=backup" <> "#ajuste-value-backup_keep"}
+                class="inline-flex items-center gap-1 text-body-sm text-primary hover:underline"
+              >
+                Alterar quantidade de cópias mantidas
+                <.icon name="hero-arrow-right-mini" class="size-4" />
+              </.link>
+              <details :if={@backup} class="max-w-full text-body-sm text-ink-muted">
+                <summary class="cursor-pointer text-primary">Comando para restaurar o backup</summary>
+                <p class="mt-2 text-body-sm text-amber">
+                  Pare o Beatgrid antes de restaurar. O comando substitui os objetos do banco pelos dados do backup.
+                </p>
+                <code class="mt-2 block break-all rounded-md bg-input p-2 font-mono text-ink-secondary">
+                  {Backup.restore_command(@backup)}
+                </code>
+              </details>
+              <p :if={@backup_note} role="status" class="text-body-sm text-ink-muted">
+                {@backup_note}
+              </p>
+              <:actions>
+                <.action event="db_backup">Fazer backup agora</.action>
+              </:actions>
+            </.operation>
+          </.group>
+        </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".MaintenanceAnchorFocus">
         export default {
           mounted() {
-            // LiveView scrolls history fragments, but pushState does not move focus.
-            requestAnimationFrame(() => {
-              const target = document.getElementById(window.location.hash.slice(1))
-              if (target?.tabIndex === -1 && this.el.contains(target)) {
-                target.focus({preventScroll: true})
-              }
+            this.onHashChange = () => this.syncSection(true)
+            window.addEventListener("hashchange", this.onHashChange)
+            // A LiveView redirect uses pushState and scrolls the hash after mount.
+            requestAnimationFrame(() => this.syncSection(true))
+          },
+          updated() {
+            // A PubSub patch may replace the default data attributes, but must
+            // not switch the selected operation or move focus during progress.
+            this.syncSection(false)
+          },
+          destroyed() {
+            window.removeEventListener("hashchange", this.onHashChange)
+          },
+          syncSection(focusTarget) {
+            const target = document.getElementById(window.location.hash.slice(1))
+            const group = this.el.contains(target) && target.closest("[data-maintenance-group]")
+            const selected = group?.id || "maintenance-audio"
+            const changed = this.selectedId !== selected
+            this.selectedId = selected
+
+            this.el.querySelectorAll("[data-maintenance-group]").forEach(section => {
+              section.dataset.selected = String(section.id === selected)
             })
+            this.el.querySelectorAll("[data-maintenance-link]").forEach(link => {
+              const current = link.dataset.maintenanceLink === selected
+              link.dataset.selected = String(current)
+              if (current) link.setAttribute("aria-current", "location")
+              else link.removeAttribute("aria-current")
+            })
+
+            const pane = this.el.querySelector("#maintenance-sections")
+            if (getComputedStyle(pane).overflowY === "auto") {
+              if (changed) pane.scrollTop = 0
+              if (focusTarget && group) target.scrollIntoView({block: "nearest"})
+            }
+            if (focusTarget && group && target.tabIndex === -1) {
+              target.focus({preventScroll: true})
+            }
           }
         }
       </script>
     </.app_shell>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  slot :inner_block, required: true
+
+  defp section_link(assigns) do
+    ~H"""
+    <a
+      href={"##{@id}"}
+      data-maintenance-link={@id}
+      data-selected={to_string(@id == "maintenance-audio")}
+      class="booth-feedback rounded-md border border-white/10 px-3 py-1.5 text-ink-secondary hover:text-ink desk:block desk:py-2 desk:data-[selected=true]:border-primary/35 desk:data-[selected=true]:bg-primary/10 desk:data-[selected=true]:text-ink"
+    >
+      <span class="desk:block desk:text-body desk:font-semibold">{@title}</span>
+      <span class="hidden desk:mt-1 desk:block desk:text-body-sm desk:text-ink-muted">
+        {render_slot(@inner_block)}
+      </span>
+    </a>
     """
   end
 
@@ -310,8 +377,10 @@ defmodule BeatgridWeb.MaintenanceLive do
     <section
       id={@id}
       aria-labelledby={"#{@id}-title"}
+      data-maintenance-group
+      data-selected={to_string(@id == "maintenance-audio")}
       tabindex="-1"
-      class="scroll-mt-20 rounded-xl border border-white/8 bg-surface px-3 pt-3 sm:px-4"
+      class="scroll-mt-20 rounded-xl border border-white/8 bg-surface px-3 pt-3 sm:px-4 desk:hidden desk:scroll-mt-1 desk:data-[selected=true]:block"
     >
       <h2 id={"#{@id}-title"} class="text-heading font-semibold">{@title}</h2>
       <div class="divide-y divide-white/8">{render_slot(@inner_block)}</div>
@@ -329,13 +398,13 @@ defmodule BeatgridWeb.MaintenanceLive do
     <div
       id={@id}
       tabindex="-1"
-      class="grid grid-cols-1 gap-3 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start lg:gap-4"
+      class="grid grid-cols-1 gap-3 py-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:items-start xl:gap-4 desk:scroll-mt-1"
     >
       <div class="min-w-0 space-y-1">
         <h3 class="text-body-lg font-semibold">{@title}</h3>
         {render_slot(@inner_block)}
       </div>
-      <div class="flex min-w-0 flex-wrap items-start gap-2 lg:justify-end">
+      <div class="flex min-w-0 flex-wrap items-start gap-2 xl:justify-end">
         {render_slot(@actions)}
       </div>
     </div>

@@ -24,6 +24,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
       assert has_element?(prefs, "#ajuste-card-#{key} a[href='/manutencao##{section}']")
       refute has_element?(prefs, "#ajustes-maintenance")
       assert has_element?(prefs, "#ajuste-value-#{key}[phx-mounted]")
+      assert has_element?(prefs, "#ajustes-select-audio[aria-pressed=true]")
 
       prefs |> form("#ajuste-#{key}") |> render_submit(%{"value" => value})
       assert has_element?(prefs, "#ajuste-card-#{key} [role=status]", "Valor salvo.")
@@ -68,6 +69,32 @@ defmodule BeatgridWeb.AjustesLiveTest do
       |> LazyHTML.attribute("id")
 
     assert Enum.filter(cards, &(&1 in expected)) == expected
+  end
+
+  test "notebook group navigation selects a preference group without saving anything", %{
+    conn: conn
+  } do
+    original = Beatgrid.Loudness.target_lufs()
+    {:ok, view, _html} = live(conn, ~p"/ajustes")
+    assert has_element?(view, "#ajustes-select-sets[aria-pressed=true]")
+
+    view |> element("#ajustes-select-curation") |> render_click()
+    assert has_element?(view, "#ajustes-select-curation[aria-pressed=true]")
+    assert has_element?(view, "#ajustes-select-sets[aria-pressed=false]")
+    assert has_element?(view, "#ajustes-group-curation form#ajuste-gold_view_threshold")
+
+    render_click(view, "show_group", %{"group" => "unknown"})
+    assert has_element?(view, "#ajustes-select-curation[aria-pressed=true]")
+    assert Beatgrid.Loudness.target_lufs() == original
+  end
+
+  test "the original maintenance return stays reachable from another preference group", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/ajustes?origem=volume")
+    assert has_element?(view, "#ajustes-select-audio[aria-pressed=true]")
+    view |> element("#ajustes-select-curation") |> render_click()
+    assert has_element?(view, "#ajustes-context-return[href='/manutencao#maintenance-gain']")
   end
 
   test "links preferences back to library maintenance", %{conn: conn} do
