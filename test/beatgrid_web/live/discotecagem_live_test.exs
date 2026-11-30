@@ -70,7 +70,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       side = String.upcase(deck)
 
       for slot <- 1..4 do
-        assert has_element?(view, ~s(#dj-pad-#{deck}-#{slot}.h-7.px-1[title="Hot cue #{slot}"]))
+        assert has_element?(view, ~s(button#dj-pad-#{deck}-#{slot}[type=button][title="Hot cue #{slot}"]))
         assert has_element?(view, "#dj-padlab-#{deck}-#{slot}.min-w-0.truncate")
 
         assert has_element?(
@@ -271,7 +271,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     for deck <- ["a", "b"] do
       assert has_element?(
                view,
-               ~s(#dj-play-#{deck}[aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false] > span#dj-playicon-#{deck}.hero-play-solid.size-4.pointer-events-none[aria-hidden=true])
+               ~s(button#dj-play-#{deck}[type=button][aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false]:not([disabled]) > span#dj-playicon-#{deck}.hero-play-solid.pointer-events-none[aria-hidden=true])
              )
     end
   end
