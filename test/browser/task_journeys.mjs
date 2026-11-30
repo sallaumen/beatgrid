@@ -280,6 +280,11 @@ async function curateFromLibrary(page) {
 
   await row.locator('a[href^="/track/"]').first().click();
   await connected(page);
+  const artist = page.getByRole('button', { name: 'Editar Artista', exact: true });
+  await artist.press('Enter');
+  await page.getByRole('textbox', { name: 'Artista', exact: true }).press('Escape');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Editar Artista');
+  checks.push({ name: 'track-cancel-editor', width: page.viewportSize().width, return: 'Escape returns to the edit control' });
   // Set the explicit section through its link even on the stacked phone layout.
   const sectionLink = page.locator('a[href="#track-curation"]').filter({ visible: true }).first();
   await sectionLink.click();
@@ -381,12 +386,20 @@ try {
     await settingsDraft(page);
     await maintenanceJobs(page);
     await libraryReturn(page);
+    await searchRecovery(page, 'library-search', '/', {
+      input: '#library-search-input', clear: '#library-empty-clear',
+      status: '#library-rows', message: 'Nenhuma faixa com esses filtros'
+    });
     await panelDrilldown(page);
     await roundTrip(page, 'review', '/revisao?aba=classifications', '/revisao', { key: 'from', value: 'review' });
     await roundTrip(page, 'imports', '/importados', '/importados', { key: 'from', value: 'imports' });
     await roundTrip(page, 'recovery', '/resgate', '/resgate', { key: 'from', value: 'rescue' });
     await visit(page, '/resgate');
     if (await page.locator('#quarantine-search').count()) {
+      await searchRecovery(page, 'quarantine-search', '/resgate', {
+        input: '#quarantine-query', clear: '#clear-quarantine-filter',
+        status: '#quarentena', message: 'Nenhuma faixa corresponde à busca e aos filtros'
+      });
       await roundTrip(page, 'recovery-filter', '/resgate', '/resgate', { key: 'from', value: 'rescue' }, async p => {
         await p.locator('#quarantine-query').fill('forró');
         await p.locator('#quarantine-availability').selectOption('ready');

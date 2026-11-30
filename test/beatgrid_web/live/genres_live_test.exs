@@ -100,12 +100,23 @@ defmodule BeatgridWeb.GenresLiveTest do
     insert(:track, genre_folder: "samba", status: :present)
 
     {:ok, view, _html} = live(conn, ~p"/generos")
+    assert has_element?(view, "#genre-samba a[href='/?genre_folder=samba']", "1 faixa")
 
     # the delete control is disabled while in use; drive the event directly
     html = render_click(view, "delete_genre", %{"key" => "samba"})
 
     assert html =~ "em uso"
     assert GenreFolders.get_by_key("samba")
+  end
+
+  test "a genre referenced only by an unavailable track is still protected", %{conn: conn} do
+    insert(:genre_folder, key: "samba", display_name: "Samba", dir_name: "Samba")
+    insert(:track, genre_folder: "samba", status: :missing)
+    {:ok, view, _html} = live(conn, ~p"/generos")
+
+    assert has_element?(view, "#genre-samba", "Em uso")
+    refute has_element?(view, "#genre-samba a[href='/?genre_folder=samba']")
+    refute has_element?(view, "#genre-samba button", "Excluir")
   end
 
   test "AI suggests a separate rubric without overwriting the typed draft", %{conn: conn} do

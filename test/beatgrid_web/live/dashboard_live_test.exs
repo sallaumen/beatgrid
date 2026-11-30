@@ -203,6 +203,40 @@ defmodule BeatgridWeb.DashboardLiveTest do
     end
   end
 
+  test "a saved gap opens its version review and finds local recordings by title", %{conn: conn} do
+    insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+
+    rec =
+      insert(:recommendation,
+        artist: "Elis Regina",
+        song: "Águas de Março",
+        genre_folder: "mpb",
+        source: :gaps,
+        status: :new
+      )
+
+    track = insert(:track, tag_artist: rec.artist, tag_title: rec.song)
+    {:ok, panel, _} = live(conn, ~p"/painel?genero=mpb")
+    route = ~p"/importados?recomendacao=#{rec.id}"
+
+    assert {:ok, review, _} =
+             panel
+             |> element("#gaps-pending a[href='#{route}']")
+             |> render_click()
+             |> follow_redirect(conn, route)
+
+    assert has_element?(review, "#recommendation-review h2", rec.song)
+    path = ~p"/?search=#{rec.song}"
+
+    assert {:ok, library, _} =
+             review
+             |> element("#recommendation-review a[href='#{path}']", "Buscar na Biblioteca")
+             |> render_click()
+             |> follow_redirect(conn, path)
+
+    assert has_element?(library, "#library-track-#{track.id}")
+  end
+
   test "tempo overview surfaces the busiest range and keeps exact counts on demand", %{conn: conn} do
     for bpm <- [94.99, 105.0, 109.99], do: insert(:track, bpm_detected: bpm)
 
@@ -213,6 +247,18 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert has_element?(view, "#dashboard-tempo details summary", "Ver contagens")
     assert has_element?(view, "#dashboard-tempo details li", "De 90 a menos de 95 BPM")
     assert has_element?(view, "#dashboard-tempo details li", "De 105 a menos de 110 BPM")
+
+    assert has_element?(
+             view,
+             "#dashboard-tempo li[aria-label^='De 105 a menos de 110 BPM']",
+             "Pico"
+           )
+
+    refute has_element?(
+             view,
+             "#dashboard-tempo li[aria-label^='De 90 a menos de 95 BPM']",
+             "Pico"
+           )
   end
 
   test "equally populated tempo intervals share the peak", %{conn: conn} do
@@ -222,6 +268,18 @@ defmodule BeatgridWeb.DashboardLiveTest do
 
     assert has_element?(view, "#dashboard-tempo figcaption", "2 intervalos")
     assert has_element?(view, "#dashboard-tempo figcaption", "1 faixa em cada")
+
+    assert has_element?(
+             view,
+             "#dashboard-tempo li[aria-label^='De 90 a menos de 95 BPM']",
+             "Pico"
+           )
+
+    assert has_element?(
+             view,
+             "#dashboard-tempo li[aria-label^='De 95 a menos de 100 BPM']",
+             "Pico"
+           )
 
     assert has_element?(
              view,

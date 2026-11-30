@@ -176,11 +176,15 @@ defmodule BeatgridWeb.ImportsLive do
   def handle_event("toggle_filter", %{"key" => key}, socket)
       when key in ~w(unfiled unresolved gold) do
     k = String.to_existing_atom(key)
-    filters = Map.update(socket.assigns.filters, k, true, fn v -> if v, do: nil, else: true end)
+    filters = socket.assigns.filters
+    filters = if filters[k], do: Map.delete(filters, k), else: Map.put(filters, k, true)
     {:noreply, socket |> assign(filters: filters) |> load()}
   end
 
   def handle_event("toggle_filter", _params, socket), do: {:noreply, socket}
+
+  def handle_event("clear_import_filters", _params, socket),
+    do: {:noreply, socket |> assign(filters: %{}) |> load()}
 
   def handle_event("sort", %{"by" => by}, socket) when by in ~w(recent views published) do
     {:noreply, socket |> assign(sort: String.to_existing_atom(by)) |> load()}
@@ -612,17 +616,42 @@ defmodule BeatgridWeb.ImportsLive do
           aria-labelledby="online-import-title"
         >
           <h2
+            :if={is_nil(@recommendation)}
             id="online-import-title"
             class="booth-context break-words text-[18px] font-semibold desk:shrink-0"
           >
             {if @spotify, do: @spotify.title, else: "Importar de um link"}
           </h2>
-          <details id="playlist-source" open={is_nil(@spotify) && @rows == []} class="desk:shrink-0">
+          <div :if={@recommendation} id="recommendation-review" class="desk:shrink-0">
+            <h2 id="online-import-title" class="break-words text-heading font-semibold">
+              {@recommendation.song}
+            </h2>
+            <p class="mt-1 break-words text-body-lg text-ink-secondary">{@recommendation.artist}</p>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              <.link
+                navigate={~p"/?search=#{@recommendation.song}"}
+                class="booth-feedback booth-press inline-flex min-h-9 items-center gap-1.5 rounded-md border border-primary/35 bg-primary/10 px-3 text-body-sm font-semibold text-primary-soft"
+              >
+                <.icon name="hero-magnifying-glass" class="size-4" /> Buscar na Biblioteca
+              </.link>
+              <button
+                type="button"
+                phx-click="find_recommendation"
+                disabled={@loading}
+                class="booth-feedback booth-press min-h-9 rounded-md border border-white/10 bg-input px-3 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-50"
+              >Buscar versões no YouTube</button>
+            </div>
+          </div>
+          <details
+            id="playlist-source"
+            open={is_nil(@recommendation) && is_nil(@spotify) && @rows == []}
+            class={["desk:shrink-0", @recommendation && "mt-3 border-t border-white/8 pt-1"]}
+          >
             <summary
-              hidden={is_nil(@spotify) && @rows == []}
+              hidden={is_nil(@recommendation) && is_nil(@spotify) && @rows == []}
               class="w-fit cursor-pointer py-2 text-body-sm text-primary-soft"
             >
-              Alterar links
+              {if @recommendation, do: "Importar de outro link", else: "Alterar links"}
             </summary>
             <form
               id="link-preview"
@@ -690,10 +719,6 @@ defmodule BeatgridWeb.ImportsLive do
               {track.artist}
             </p>
           </div>
-          <p :if={@recommendation} class="mt-3 text-body-sm">
-            {@recommendation.artist} · {@recommendation.song}
-            <button phx-click="find_recommendation" class="ml-2 text-primary-soft underline">Buscar versões</button>
-          </p>
           <p :if={@loading} role="status" class="mt-3 text-body-sm text-ink-muted">
             Consultando faixas…
           </p>
@@ -871,6 +896,7 @@ defmodule BeatgridWeb.ImportsLive do
             class="flex flex-wrap items-center gap-1.5"
           >
             <button
+              id="import-filter-unfiled"
               phx-click="toggle_filter"
               phx-value-key="unfiled"
               aria-pressed={to_string(@filters[:unfiled] == true)}
@@ -904,10 +930,11 @@ defmodule BeatgridWeb.ImportsLive do
             <button
               phx-click="sort"
               phx-value-by="recent"
+              title="Importações mais recentes primeiro"
               aria-pressed={to_string(@sort == :recent)}
               class={chip_class(@sort == :recent)}
             >
-              Recentes
+              Importação
             </button>
             <button
               phx-click="sort"
@@ -915,15 +942,16 @@ defmodule BeatgridWeb.ImportsLive do
               aria-pressed={to_string(@sort == :views)}
               class={chip_class(@sort == :views)}
             >
-              Views
+              Mais vistas
             </button>
             <button
               phx-click="sort"
               phx-value-by="published"
+              title="Vídeos publicados mais recentemente primeiro"
               aria-pressed={to_string(@sort == :published)}
               class={chip_class(@sort == :published)}
             >
-              Idade
+              Publicação
             </button>
           </div>
         </div>
@@ -936,9 +964,19 @@ defmodule BeatgridWeb.ImportsLive do
         >
           <div
             :if={@playlists == [] and @singles == []}
-            class="rounded-xl border border-white/6 bg-surface px-4 py-5 text-body text-ink-muted"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/8 bg-surface px-4 py-3"
           >
-            Nenhum importado do YouTube por aqui.
+            <p role="status" class="text-body font-medium text-ink-secondary">
+              {if @filters == %{},
+                do: "Nenhuma faixa importada do YouTube.",
+                else: "Nenhuma faixa com esses filtros."}
+            </p>
+            <button
+              :if={@filters != %{}}
+              type="button"
+              phx-click={JS.push("clear_import_filters") |> JS.focus(to: "#import-filter-unfiled")}
+              class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+            >Limpar filtros</button>
           </div>
 
           <ul
@@ -1095,7 +1133,7 @@ defmodule BeatgridWeb.ImportsLive do
         <p class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-muted">
           <span :if={@track.youtube_views} class="font-mono tabular-nums">{format_views(
             @track.youtube_views
-          )} views</span>
+          )} {if @track.youtube_views == 1, do: "visualização", else: "visualizações"}</span>
           <span :if={@track.youtube_published_at}>{format_age(@track.youtube_published_at)}</span>
           <span :if={@track.genre_folder} class="text-green">classificada</span>
           <span :if={@track.soundcharts_song_id} class="text-primary-soft">resolvida</span>
@@ -1161,7 +1199,7 @@ defmodule BeatgridWeb.ImportsLive do
     state =
       case reason do
         :manual -> "Marcado por você"
-        :popular -> "Clássico (#{format_views(track.youtube_views)} views)"
+        :popular -> "Clássico (#{format_views(track.youtube_views)} visualizações)"
         :raro_confirmado -> "Não está no Soundcharts"
         :raro_candidato -> "Candidato a Ouro"
         nil -> "Sem Selo Ouro"

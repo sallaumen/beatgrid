@@ -10,6 +10,7 @@ defmodule BeatgridWeb.GenresLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Library.GenreFolders
+  alias Beatgrid.Repertoire
   alias Beatgrid.Repertoire.RecommendationAI
 
   @impl true
@@ -27,10 +28,14 @@ defmodule BeatgridWeb.GenresLive do
      )}
   end
 
-  # Folders + their in-use flags in one place: the flags come as ONE set (two
-  # queries total), not two queries per card per render.
+  # A genre may still be referenced when it has no present tracks.
   defp assign_folders(socket),
-    do: assign(socket, folders: GenreFolders.list(), in_use: GenreFolders.in_use_keys())
+    do:
+      assign(socket,
+        folders: GenreFolders.list(),
+        in_use: GenreFolders.in_use_keys(),
+        track_counts: Repertoire.genre_distribution()
+      )
 
   @impl true
   def handle_event("edit_description", %{"key" => key}, socket) do
@@ -355,7 +360,8 @@ defmodule BeatgridWeb.GenresLive do
                 tabindex="-1"
                 class="booth-feedback flex min-w-0 scroll-mt-2 flex-col rounded-xl border border-white/8 bg-surface p-4 target:border-primary/40 desk:p-3"
               >
-                <header class="flex items-start gap-2">
+                <% track_count = Map.get(@track_counts, f.key, 0) %>
+                <header class="flex items-baseline gap-2">
                   <span
                     class="mt-1 size-3 shrink-0 rounded-full"
                     style={"background:#{folder_color(f.key)}"}
@@ -364,10 +370,19 @@ defmodule BeatgridWeb.GenresLive do
                   <h3 class="min-w-0 flex-1 break-words text-body-lg font-semibold text-ink">
                     {f.display_name}
                   </h3>
+                  <.link
+                    :if={track_count > 0}
+                    navigate={~p"/?#{[genre_folder: f.key]}"}
+                    aria-label={"Abrir #{f.display_name} na Biblioteca, #{count_label(track_count)}"}
+                    class="booth-feedback inline-flex min-h-7 shrink-0 items-center gap-1 rounded-sm px-1 text-body-sm text-primary-soft hover:underline"
+                  >
+                    <span class="font-mono tabular-nums">{count_label(track_count)}</span>
+                    <.icon name="hero-arrow-right-mini" class="size-3.5" />
+                  </.link>
                   <span
-                    :if={f.key in @in_use}
+                    :if={track_count == 0 && f.key in @in_use}
                     class="shrink-0 pt-0.5 text-body-sm text-ink-muted"
-                    title="Mova as faixas antes de excluir."
+                    title="Há faixas ou sugestões pendentes vinculadas a este gênero."
                   >
                     Em uso
                   </span>
@@ -464,7 +479,7 @@ defmodule BeatgridWeb.GenresLive do
                   <p
                     phx-no-format
                     class={[
-                      "mt-3 mb-4 whitespace-pre-wrap break-words text-body leading-relaxed",
+                      "my-3 max-w-prose whitespace-pre-wrap break-words text-body leading-relaxed",
                       if(f.description in [nil, ""], do: "text-ink-muted", else: "text-ink-secondary")
                     ]}
                   >{if f.description in [nil, ""], do: "Nenhum critério definido.", else: f.description}</p>
@@ -501,6 +516,9 @@ defmodule BeatgridWeb.GenresLive do
     """
   end
 
+  defp count_label(1), do: "1 faixa"
+  defp count_label(n), do: "#{n} faixas"
+
   attr :toast, :any, default: nil
 
   defp toast(assigns) do
@@ -516,7 +534,7 @@ defmodule BeatgridWeb.GenresLive do
         Gênero excluído.
       </p>
       <p :if={match?({:in_use, _}, @toast)} class="text-coral text-body">
-        Gênero em uso — mova as faixas antes de excluir.
+        Gênero em uso. Confira as faixas e as sugestões pendentes antes de excluir.
       </p>
       <p :if={match?({:error, _}, @toast)} class="text-coral text-body">
         Falha ao salvar. Tente novamente.

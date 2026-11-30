@@ -582,6 +582,7 @@ defmodule BeatgridWeb.DashboardLive do
           width="4.5"
           height={n}
           fill="currentColor"
+          class={if n == @count, do: "text-primary-soft", else: "text-ink-muted"}
         >
           <title>{tempo_range_label(bucket, n)}</title>
         </rect>
@@ -598,10 +599,16 @@ defmodule BeatgridWeb.DashboardLive do
         <li
           :for={{bucket, n} <- @buckets}
           aria-label={tempo_range_label(bucket, n)}
-          class="flex items-baseline justify-between gap-2 py-1 text-body-sm text-ink-secondary"
+          aria-describedby={if n == @count, do: "tempo-peak-#{bucket}"}
+          class="flex items-baseline gap-2 py-1 text-body-sm text-ink-secondary"
         >
           <span class="tabular-nums">{tempo_range(bucket)}</span>
-          <span class="shrink-0 font-mono tabular-nums">{track_count(n)}</span>
+          <span
+            :if={n == @count}
+            id={"tempo-peak-#{bucket}"}
+            class="font-semibold text-primary-soft"
+          >Pico</span>
+          <span class="ml-auto shrink-0 font-mono tabular-nums">{track_count(n)}</span>
         </li>
       </ol>
     </details>

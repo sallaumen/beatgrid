@@ -403,6 +403,10 @@ defmodule BeatgridWeb.RescueLive do
             </form>
             <div
               :if={@quarantined != [] && (@query != "" or @availability != "all")}
+              id="quarantine-filter-status"
+              phx-remove={
+                JS.focus(to: "#quarentena:has(#clear-quarantine-filter:focus) #quarantine-query")
+              }
               class="mt-2 flex flex-wrap items-center justify-between gap-2 text-body-sm text-ink-muted desk:shrink-0"
             >
               <p role="status">
@@ -411,7 +415,8 @@ defmodule BeatgridWeb.RescueLive do
               </p>
               <button
                 id="clear-quarantine-filter"
-                phx-click="clear_quarantine_filter"
+                type="button"
+                phx-click={JS.focus() |> JS.push("clear_quarantine_filter")}
                 class="text-primary hover:underline"
               >Limpar filtros</button>
             </div>

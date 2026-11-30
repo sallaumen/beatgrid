@@ -690,8 +690,13 @@ defmodule BeatgridWeb.TrackLive do
               <h1 class="min-w-0 break-words text-[24px] font-semibold leading-tight [overflow-wrap:anywhere] sm:text-[28px]">
                 {title(@track)}
               </h1>
-              <p class="mt-1 break-words text-body-lg text-ink-secondary [overflow-wrap:anywhere]">
-                {@track.tag_artist || "—"}
+              <p class={[
+                "mt-1 break-words text-body-lg [overflow-wrap:anywhere]",
+                if(@track.tag_artist in [nil, ""], do: "text-ink-muted", else: "text-ink-secondary")
+              ]}>
+                {if @track.tag_artist in [nil, ""],
+                  do: "Artista não informado",
+                  else: @track.tag_artist}
               </p>
 
               <div class="mt-2 flex min-w-0 flex-wrap items-center gap-2">
@@ -1605,6 +1610,12 @@ defmodule BeatgridWeb.TrackLive do
         :if={@editing == @field}
         id={"track-edit-field-#{@field}"}
         phx-submit="save_field"
+        phx-remove={
+          JS.focus(
+            to:
+              "#track-edit:has(#track-edit-field-#{@field}:focus-within) #track-edit-trigger-#{@field}"
+          )
+        }
         class="booth-disclosure col-span-2 flex min-w-0 items-center gap-1.5 sm:col-span-1"
       >
         <input type="hidden" name="field" value={@field} />
@@ -1629,7 +1640,7 @@ defmodule BeatgridWeb.TrackLive do
         >Salvar</button>
         <button
           type="button"
-          phx-click="cancel_edit"
+          phx-click={JS.focus() |> JS.push("cancel_edit")}
           class="booth-feedback booth-press rounded-md px-2 py-1 text-body-sm text-ink-muted hover:text-ink"
           aria-label={"Cancelar #{@label}"}
         >
@@ -1649,6 +1660,7 @@ defmodule BeatgridWeb.TrackLive do
         </span>
         <button
           type="button"
+          id={"track-edit-trigger-#{@field}"}
           phx-click="edit_field"
           phx-value-field={@field}
           class="booth-feedback booth-press ml-auto inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink focus-visible:outline-primary"

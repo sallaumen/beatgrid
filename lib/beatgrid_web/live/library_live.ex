@@ -1107,7 +1107,12 @@ defmodule BeatgridWeb.LibraryLive do
       <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Filtros</span>
       <button
         :if={@filters != %{}}
-        phx-click="clear_filters"
+        id="library-sidebar-clear"
+        type="button"
+        phx-click={JS.focus() |> JS.push("clear_filters")}
+        phx-remove={
+          JS.focus(to: "#library-workspace:has(#library-sidebar-clear:focus) #library-search-input")
+        }
         class="text-[11px] text-ink-muted hover:text-ink"
       >
         Limpar
@@ -1768,7 +1773,13 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp empty_state(assigns) do
     ~H"""
-    <div class="flex flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+    <div
+      id="library-empty"
+      phx-remove={
+        JS.focus(to: "#library-workspace:has(#library-empty-clear:focus) #library-search-input")
+      }
+      class="flex flex-col items-center justify-center gap-3 px-4 py-16 text-center"
+    >
       <span :if={!@filtered?} class="hero-musical-note size-8 text-ink-faint" aria-hidden="true" />
       <p class="text-body text-ink-muted">
         {if @filtered?,
@@ -1777,7 +1788,9 @@ defmodule BeatgridWeb.LibraryLive do
       </p>
       <button
         :if={@filtered?}
-        phx-click="clear_filters"
+        id="library-empty-clear"
+        type="button"
+        phx-click={JS.focus() |> JS.push("clear_filters")}
         class="rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm text-ink hover:bg-white/8"
       >
         Limpar filtros

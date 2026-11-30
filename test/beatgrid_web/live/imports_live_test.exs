@@ -582,6 +582,24 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert_enqueued(worker: Beatgrid.Workers.DownloadWorker, args: %{video_id: "aaaaaaaaaaa"})
   end
 
+  test "clearing an empty import search restores tracks and keeps the chosen order", %{conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/importados")
+    assert has_element?(view, "[role=status]", "Nenhuma faixa importada do YouTube.")
+
+    track = insert(:track, source_playlist: "youtube", genre_folder: "mpb")
+    send(view.pid, {:youtube_tick})
+    view |> element("button[phx-value-by=views]") |> render_click()
+    view |> element("button[phx-value-key=unfiled]") |> render_click()
+
+    assert has_element?(view, "[role=status]", "Nenhuma faixa com esses filtros.")
+    refute has_element?(view, "a[href^='/track/#{track.id}']")
+    view |> element("button", "Limpar filtros") |> render_click()
+
+    assert has_element?(view, "a[href^='/track/#{track.id}']")
+    assert has_element?(view, "button[phx-value-by=views][aria-pressed=true]")
+    assert has_element?(view, "button[phx-value-key=unfiled][aria-pressed=false]")
+  end
+
   test "hostile sort/filter payloads are ignored, never crash the view", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/importados")
 
