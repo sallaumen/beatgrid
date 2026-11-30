@@ -28,12 +28,14 @@ defmodule Beatgrid.Sets.TransitionTiming do
         to_ms: match.in_ms,
         learned?: false,
         source: :vocal,
+        entry_source: :vocal,
         phrase: match.phrase
       }
     else
       _ ->
-        entry = EntryCue.select(outgoing, incoming, exit, transition)
-        %{from_ms: ms, to_ms: entry, learned?: source == :learned, source: source}
+        outgoing
+        |> EntryCue.resolve(incoming, exit, transition)
+        |> Map.merge(%{from_ms: ms, learned?: source == :learned, source: source})
     end
   end
 
@@ -43,14 +45,28 @@ defmodule Beatgrid.Sets.TransitionTiming do
 
   @doc "The outgoing-only exit and its source, before considering a matched pair of vocal cues."
   @spec exit_point(Library.Track.t(), map() | nil) ::
-          {non_neg_integer() | nil, :breather | :learned | :protected | :marker | :fallback}
+          {non_neg_integer() | nil,
+           :breather | :learned | :protected | :marker | :fallback | :record_end}
   def exit_point(outgoing, %{"breather" => true}), do: {breather_from(outgoing), :breather}
 
   def exit_point(outgoing, transition) do
     cond do
       ms = learned_from(transition || %{}, outgoing) -> {ms, :learned}
+      finish_at_end?(outgoing, transition) -> end_or_authored_exit(outgoing)
       ms = sacred_from(outgoing) -> {ms, :protected}
       true -> marker_exit(outgoing)
+    end
+  end
+
+  defp finish_at_end?(%{duration_ms: ms}, %{"finish_at_end" => true}),
+    do: is_integer(ms) and ms > 0
+
+  defp finish_at_end?(_outgoing, _transition), do: false
+
+  defp end_or_authored_exit(outgoing) do
+    case Marker.manual(outgoing, "outro") do
+      nil -> {outgoing.duration_ms, :record_end}
+      %{"ms" => ms} -> {ms, :marker}
     end
   end
 
@@ -62,7 +78,7 @@ defmodule Beatgrid.Sets.TransitionTiming do
           %{from_ms: non_neg_integer() | nil, to_ms: non_neg_integer()}
   def derived_timing(outgoing, incoming) do
     {ms, _source} = marker_exit(outgoing)
-    %{from_ms: ms, to_ms: EntryCue.select(outgoing, incoming, {ms, :marker}, nil)}
+    %{from_ms: ms, to_ms: EntryCue.resolve(outgoing, incoming, {ms, :marker}, nil).to_ms}
   end
 
   # Uma fronteira de respiro não aprende: o ponto dela é o FIM da música por

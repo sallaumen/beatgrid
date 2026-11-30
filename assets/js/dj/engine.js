@@ -28,6 +28,7 @@
 // Touch main = 1/2, phones = 3/4) or via a routable MediaStream element.
 
 import {createShow} from "./show_score.js"
+import {isSectionCue} from "./section_cue.js"
 import {stageEffectSwitch} from "./effect_switch.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam, syncedRate} from "./deck_mix.js"
@@ -38,7 +39,7 @@ import {createProgramMeter, observeRoomPassage} from "./passage_meter.js"
 import {scheduleBlend} from "./blend_curve.js"
 import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass} from "./rehearsal.js"
 import {audioDecodeFailed, getDeckAudio, getScratchPcm, getTrackPeak, pendingAudioDecode, retainScratch} from "./waveform.js"
-import {ensureScratchModule, scratchDivisions, scratchGroove, scratchPulse, strokeOffset} from "./scratch.js"
+import {ensureScratchModule, scratchDivisions, scratchGroove, scratchPhrase, scratchPosition, scratchPulse} from "./scratch.js"
 import {connectEchoDelay, ECHO_FEEDBACK, pendingEchoAttack, releaseEchoTail, setManualEcho} from "./manual_echo.js"
 
 const RAMP = Object.freeze({
@@ -74,13 +75,6 @@ const RAMP = Object.freeze({
   jogSeekStepS: 0.036, // faster search with the paused platter's outer edge
   scratchDepthS: 0.16,
   scratchGain: 1.5, // up to +3.5 dB for a manual scratch when the recording has headroom
-  // Scratch DROP transitions — runs last WHOLE beats of the outgoing track
-  // (knob-scaled), so a fire on the count drops on a count. Stroke depths are
-  // seconds of record travel; the drop gate follows the smoothed read head.
-  rasgoDepthS: 0.1,
-  chirpDepthS: 0.14,
-  transformDuty: 0.55, // fraction of each 1/8-note chop the dry path stays open
-  dropGateRetardS: 0.02,
   // An early-fired breather rides the echo over the CURRENT phrase this long
   // before dissolving into the gap (mirrors the server's 4s fire lead).
   breatherMaxTailS: 4,
@@ -131,6 +125,14 @@ function sideOf(deckId) {
 
 function otherId(deckId) {
   return deckId === "a" ? "b" : "a"
+}
+
+// A freely loaded record opens its CUE memory on the first saved mark or credible entrance.
+function transportCue(track) {
+  const points = (track.markers || []).filter(m => m && Number.isInteger(m.ms) && m.ms >= 0 &&
+    (!track.duration_ms || m.ms < track.duration_ms) && m.type !== "outro" && m.type !== "vocal" &&
+    (m.source !== "auto" || m.type === "intro" || isSectionCue(m, track.duration_ms)))
+  return points.length ? Math.min(...points.map(m => m.ms)) : 0
 }
 
 class Deck {
@@ -311,7 +313,7 @@ class Deck {
   }
 
   // Loading is REFUSED while audible — the incoming track belongs on the idle deck.
-  load(track, atMs = 0) {
+  load(track, atMs = 0, cueMs = atMs || transportCue(track)) {
     if (this.audible()) return false
     this.useMedia(false)
     this.playPending = false
@@ -319,9 +321,7 @@ class Deck {
     this.cueState = null
     this.stoppedRecordingState = null
     this.resumeFromRecording = false
-    const markers = (track.markers || []).filter(m =>
-      m.type !== "outro" && m.type !== "vocal" && Number.isFinite(m.ms) && m.ms >= 0)
-    this.cueMs = markers.length ? Math.min(...markers.map(m => m.ms)) : atMs
+    this.cueMs = cueMs
     const token = ++this.loadToken
     this.waitForTrackEnd = false
     this.trackId = track.id
@@ -450,7 +450,8 @@ class Deck {
       this.durationMs = buffer.duration * 1000
       progressTimer = setInterval(this.recordProgress, 100)
     }
-    if (stage) return {launch(when, head) { entry.launch(when, head); own() }, discard: entry.discard}
+    if (stage) return {launch(when, head) { entry.launch(when, head); own() },
+      schedule: entry.launch, commit: own, discard: entry.discard}
     own()
   }
 
@@ -1323,7 +1324,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // silent) deck must never be the source of an automatic transition. Nor may
     // AUTO fire while a scratch is in the DJ's hands (it steers the crossfader).
     if (!deck.audible() || deck.cueState || jog[deck.id].held || autoScratch.a || autoScratch.b) return
-    if (!hint.transition || deck.waitForTrackEnd) return // sequential entries advance on `ended`
+    if (!hint.transition || hint.transition.finish_at_end || deck.waitForTrackEnd) return // the media ended event owns this handoff
     if (!hintFireable(hint)) return // waits; the ended fallback still covers it
 
     const fromMs = firePoint(hint.transition, deck)
@@ -1341,6 +1342,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function firePoint(transition, deck) {
     const duration = deck.duration
+    if (transition.finish_at_end) return duration > 0 ? duration * 1000 : Infinity
     const mark = transition.breather && Number.isFinite(duration) && duration > 0
       ? (duration - RAMP.breatherMaxTailS) * 1000
       : transition.from_ms
@@ -1451,27 +1453,72 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const effectStart = ctx.currentTime
       const land = (overlap, change) => handoff(from, to, {...event, atMs: from.positionMs()}, overlap, change)
       const position = xfade.pos
+      let receiver, landing
       if (delayed) {
         state.pendingEntry = to.id
         state.cancelEntry = (resume = true) => {
           state.cancelEntry = null
+          receiver?.discard()
+          if (landing != null) {
+            if (receiver) to.mediaGain.gain.cancelScheduledValues(landing)
+            xfade.a.gain.cancelScheduledValues(landing)
+            xfade.b.gain.cancelScheduledValues(landing)
+            to.gain.gain.cancelScheduledValues(landing)
+          }
           if (resume) restoreOutgoing(from, to, position, wasPlaying)
           else if (!wasPlaying) to.pause()
         }
       }
+      // Start the first sample and open its faders on the same clock as the
+      // final scratch. The main thread only publishes the handoff afterwards.
+      const queueDrop = (when, tail) => {
+        try {
+          receiver = audio && to.preparePassageAudio(audio, cue)
+          receiver?.schedule(when, cue)
+        } catch {
+          receiver?.discard()
+          // The native receiver already accepted PLAY behind its muted bus.
+          // Give it the cue and the bus back if allocating its PCM voice failed.
+          if (audio) {
+            to.el.currentTime = cue
+            to.dropCue = null
+            to.mediaGain.gain.setValueAtTime(1, ctx.currentTime)
+          }
+          state.cancelEntry = null
+          state.pendingEntry = null
+          fallback(cue)
+          return false
+        }
+        landing = when
+        for (const deck of [from, to]) {
+          xfade[deck.id].gain.setValueAtTime(deck === from ? 1 : 0, when)
+          xfade[deck.id].gain.linearRampToValueAtTime(deck === to ? 1 : 0, when + tail)
+        }
+        to.gain.gain.setValueAtTime(wasPlaying ? to.controls.level : 0, when)
+        to.gain.gain.linearRampToValueAtTime(1, when + .03)
+        return true
+      }
       const drop = tail => {
         state.cancelEntry = null
         state.pendingEntry = null
-        if (audio) to.playDecoded(audio, cue)
-        // The primed recording starts here. Include the actual gesture and the
-        // fader opening; a deck already playing has no isolated new entry.
-        const span = audio && ownsOutgoing(from, token) ? ctx.currentTime - effectStart + tail : null
-        setXfadeTo(sideOf(to.id), tail)
+        if (landing != null) {
+          to.controls.level = 1
+          if (receiver) {
+            receiver.commit()
+            to.dropCue = null
+            to.followRecording()
+          }
+          animateXfadePos(sideOf(to.id), Math.max(.001, landing + tail - ctx.currentTime))
+        } else {
+          if (audio) to.playDecoded(audio, cue)
+          setXfadeTo(sideOf(to.id), tail)
+        }
+        const span = audio && ownsOutgoing(from, token) ? (landing ?? ctx.currentTime) - effectStart + tail : null
         land(span, effectStart)
       }
       state.fireScale = fitScale(from, mode === "auto" ? state.hint : null, entryMs)
       if (state.fireScale < 0.95) emit("transitionSqueezed", {type, factor: state.fireScale})
-      const overlap = run(from, to, {token, type, wasPlaying, drop, pulse})
+      const overlap = run(from, to, {token, type, wasPlaying, drop, queueDrop, pulse})
       state.fireScale = 1
       if (!delayed) land(overlap)
     })
@@ -1530,13 +1577,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return Math.min(1, Math.min(...caps) / (REF_LEN_S * state.transitionScale))
   }
 
-  // Seconds from the incoming track's entry point to its first section cue —
-  // the v2 detector's structural boundaries double as "the music changes here".
+  // Seconds from the actual entry to the next marked chorus or evidenced recurrence.
   function introWindowS(hint, toMs) {
     if (!hint || !hint.track || !Array.isArray(hint.track.markers)) return null
     const startMs = toMs ?? 0
     const next = hint.track.markers
-      .filter((m) => m.type === "cue" && m.ms > startMs + 1000)
+      .filter((m) => isSectionCue(m, hint.track.duration_ms) && m.ms > startMs + 1000)
       .map((m) => m.ms)
       .sort((a, b) => a - b)[0]
     return next == null ? null : (next - startMs) / 1000
@@ -1849,68 +1895,20 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     after(brakeS + 0.05, () => finishOutgoing(from, token))
   }
 
-  // Scratch DROP transitions: scratch the OUTGOING track (real worklet audio)
-  // then slam the incoming in at its cued point. Each kind is a spec — a base
-  // run length in OUTGOING BEATS (fired on the count, the drop lands on a
-  // count), a read-head path, and an optional crossfader gate (in transform/
-  // chirp cuts the FADER is the instrument). All paths run at beat-locked
-  // rates, so the scratch pitch never changes with the length knob — the knob
-  // only buys more beats of scratch.
   const SCRATCH_DROPS = {
-    // An accented push, shorter reply, then the hard drop.
-    scratch_cut: {
-      beats: 2,
-      pos: (p, run) =>
-        run.center + RAMP.rasgoDepthS * sr * strokeOffset("baby", (run.beats * p) % 2),
-    },
-    // reverse spin-back: a steady ~2x rewind the WHOLE run (no silent
-    // accelerate-from-zero start, no aliased over-fast blur), capped at the
-    // track head so the platter never pins silent at 0.
-    spinback: {
-      beats: 2,
-      pos: (p, run) => run.center - run.backSamples * p,
-    },
-    // chirp: one full stroke per beat with the dry path closing on every
-    // turnaround — the crisp "bird" cuts (open mid-stroke, shut at the flips,
-    // where the head reverses and would smear). Each cut rings in the delay.
-    chirp: {
-      beats: 2,
-      echoTail: true,
-      pos: (p, run) =>
-        run.center + RAMP.chirpDepthS * sr * Math.sin(2 * Math.PI * run.beats * p),
-      gate: (p, run) => {
-        const ph = (p * run.beats * 2) % 1
-        return ph > 0.12 && ph < 0.88 ? 1 : 0
-      },
-    },
-    // transform: the record crawls forward at half speed while the dry path
-    // picota in 1/8 notes — the classic rhythmic chop, echoes filling the gaps.
-    transform: {
-      beats: 4,
-      echoTail: true,
-      pos: (p, run) => run.center + 0.5 * run.runS * p * sr,
-      gate: (p, run) => ((p * run.beats * 2) % 1 < RAMP.transformDuty ? 1 : 0),
-    },
-    // scribble: fast tiny wiggles that GROW into the drop — a tension riser.
-    scribble: {
-      beats: 2,
-      pos: (p, run) =>
-        run.center + (0.025 + 0.045 * p) * sr * Math.sin(2 * Math.PI * 6 * run.beats * p),
-    },
+    scratch_cut: {beats: 2},
+    spinback: {beats: 2},
+    chirp: {beats: 2, echoTail: true},
+    transform: {beats: 4, echoTail: true},
+    scribble: {beats: 2},
   }
 
   // Falls back to a plain cut when the outgoing has no decoded PCM/worklet.
-  function scratchDrop(from, to, {token, type: kind, wasPlaying, drop, pulse: grid}) {
+  function scratchDrop(from, to, {token, type: kind, drop, queueDrop, pulse: grid}) {
     const spec = SCRATCH_DROPS[kind]
     const s = scratch[from.id]
     const head = from.platterTime()
     const center = head * sr
-    from.el.pause()
-    s.active = true
-    s.token = from.loadToken
-    scratchScrub(from.id, center)
-    setXfadeTo(sideOf(from.id), 0.04) // hear only the scratch of the outgoing
-
     // A late fire joins the current count. Only measured attacks supply phase;
     // without them, count full beats from the fire at the tagged or fallback tempo.
     const beats = Math.min(
@@ -1920,17 +1918,19 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const beatS = (grid?.period ?? beatMs(from) / 1000) / from.playbackRate
     const count = grid ? (head - grid.origin) / grid.period : 0
     const phase = count - Math.floor(count)
-    const elapsedAtFire = phase * beatS
-    const runS = beats * beatS
-    const run = {center, beats, runS, backSamples: Math.min(2 * runS * sr, center)}
-    // Join the partial stroke at the current groove; no jump on first motion.
-    run.center += center - spec.pos(elapsedAtFire / runS, run)
-    const t0 = performance.now()
+    const phrase = scratchPhrase(kind, {start: ctx.currentTime, period: beatS, center,
+      length: s.length, sampleRate: sr, rate: from.playbackRate, beats, phase, drop: true})
+    const tail = spec.echoTail ? RAMP.dropTailFadeS : .06
+    setXfadeTo(sideOf(from.id), .04)
+    if (!queueDrop(phrase.end, tail)) return
+    from.el.pause()
+    s.active = true
+    s.token = from.loadToken
+    s.pos = center
+    s.dropPhrase = phrase
+    s.node.port.postMessage({...phrase, token})
 
-    // Chop kinds ring: the delay is tuned to the outgoing's quarter note and
-    // the send opens for the run. The gate chops the DRY path only — the echo
-    // keeps sounding through the still-open channel, and the crossfader stays
-    // where the DJ left it (the fader is HIS instrument, never the gate's).
+    // Gate the needle before the delay so the repeats ring over the hand's resets.
     if (spec.echoTail) {
       const now = ctx.currentTime
       from.delay.delayTime.setTargetAtTime(Math.min(beatS, 1.2), now, 0.03)
@@ -1939,7 +1939,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
 
     const stop = () => {
-      clearInterval(iv)
+      clearTimeout(timer)
+      s.dropPhrase = null
+      s.node.port.onmessage = null
       state.stopScratchDrop = null
       if (s.active) {
         s.active = false
@@ -1948,47 +1950,28 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
 
     const finish = () => {
+      if (token !== state.transitionToken || state.stopScratchDrop !== stop) return
+      const owns = s.token === from.loadToken
       stop()
-      from.pause()
-      riseIncoming(to, 0.03, wasPlaying)
-      // Echo kinds let the last chop's tail bleed under the incoming for a
-      // breath; the dry kinds slam. Either way the incoming is already at full.
-      drop(spec.echoTail ? RAMP.dropTailFadeS : 0.06)
-      after(0.2, () => ownsOutgoing(from, token) && resetChain(from))
-      // The outgoing deck is free the moment the drop lands — announce it, so
-      // a hint parked during the run re-arms EVENT-driven. drop() pauses an
-      // already-paused element (no `pause` event fires), and the rAF retry
-      // freezes in background tabs: audio flow must never ride on rAF.
+      if (owns) {
+        from.pause()
+        after(0.2, () => ownsOutgoing(from, token) && resetChain(from))
+      }
+      drop(tail)
       emit("deckFreed", {deck: from.id})
     }
 
-    const iv = setInterval(() => {
-      if (token !== state.transitionToken) return
-      if (s.token !== from.loadToken) {
-        // Something loaded over the outgoing deck mid-run (the load's
-        // resetScratch already silenced the worklet). The scratch is gone, but
-        // the HANDOFF must still land: die without starting the incoming and
-        // the room gets dead air with a stuck crossfader. Never touch `from`
-        // here — its new owner drives it now.
-        clearInterval(iv)
-        state.stopScratchDrop = null
-        riseIncoming(to, 0.03, wasPlaying)
-        drop(0.06)
-        return
-      }
-      const elapsed = elapsedAtFire + (performance.now() - t0) / 1000
-      const p = Math.min(elapsed / runS, 1)
-      scratchScrub(from.id, spec.pos(p, run))
-      if (spec.gate) {
-        // The commanded drop uses the hand smoother: the heard
-        // audio lags the commanded head by ~20ms of smoothing, so the chops
-        // must lag too or they land between the strokes the ear hears. The
-        // gate drives the DRY gain — resetChain restores it to 1 afterwards.
-        const pGate = Math.min(Math.max((elapsed - RAMP.dropGateRetardS) / runS, 0), 1)
-        from.dry.gain.setTargetAtTime(spec.gate(pGate, run), ctx.currentTime, 0.004)
-      }
-      if (p >= 1) finish()
-    }, 16)
+    // A reloaded outgoing record may no longer own the worklet. Its reserved
+    // receiver still lands. A suspended audio clock cannot announce it early.
+    const checkClock = () => {
+      const remaining = phrase.end - ctx.currentTime
+      if (remaining <= 0) finish()
+      else timer = setTimeout(checkClock, Math.max(20, remaining * 1000))
+    }
+    let timer = setTimeout(checkClock, Math.max(0, phrase.end - ctx.currentTime) * 1000)
+    s.node.port.onmessage = ({data}) => {
+      if (data.type === "finished" && data.token === token) finish()
+    }
     state.stopScratchDrop = stop
   }
 
@@ -2597,7 +2580,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   // ── auto-scratch: hold a pad → the idle deck scratches a chosen pattern; the
-  // speed bar selects beat subdivisions and the worklet renders the cuts ─────
+  // speed bar selects beat subdivisions and the worklet plays one phrase ─────
   function startAutoScratch(deckId, pattern) {
     const deck = decks[deckId]
     if (deck.trackId == null) return {ok: false, reason: "empty"}
@@ -2646,13 +2629,18 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const travel = Math.min(RAMP.scratchDepthS, turn * .35) * sr
     const room = Math.max(0, s.length - 3 - a.groove)
     const depth = room < travel && a.groove > room ? -Math.min(travel, a.groove) : Math.min(travel, room)
-    a.nextStroke = {type: "pattern", name: a.pattern, start, period: turn, center: a.groove, depth}
+    a.nextStroke = scratchPhrase(a.pattern, {start, period: turn, center: a.groove, depth,
+      length: s.length, sampleRate: sr})
     s.node.port.postMessage(a.nextStroke)
-    if (!a.stroke && a.faderVersion === faderVersion) {
-      // AudioParam time shares the worklet clock even if the UI thread sleeps.
+    if (a.faderVersion === faderVersion) {
+      // Keep the backing record open during the pickup and return the mix at
+      // the end of this one-shot even if the UI thread sleeps through the cut.
+      const restored = xfadeGains(a.savedXfade)
       for (const side of ["a", "b"]) {
-        xfade[side].gain.cancelScheduledValues(now)
-        xfade[side].gain.setTargetAtTime(.5, start, .004)
+        const gain = xfade[side].gain
+        gain.cancelScheduledValues(now)
+        gain.setTargetAtTime(.5, start, .004)
+        gain.setTargetAtTime(restored[side], a.nextStroke.end, RAMP.manualFaderTau)
       }
     }
   }
@@ -2671,6 +2659,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         emit("xfadePos", {pos: .5, automated: true})
       }
     }
+    // A held pad plays one phrase. A later clock estimate cannot retrigger it.
+    if (a.stroke && !a.nextStroke && now >= a.stroke.end) {
+      stopAutoScratch(deckId)
+      releaseDeck(decks[deckId])
+      return
+    }
     const other = decks[otherId(deckId)]
     const bed = other.audible() ? other : a.bed
     const position = bed.platterTime()
@@ -2686,10 +2680,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (jumped || changed) schedulePad(deckId)
     }
     if (bed.playbackRate !== a.liveRate) schedulePad(deckId)
-    if (a.stroke) {
-      const {name, start, period, center, depth} = a.stroke
-      scratch[deckId].pos = center + depth * strokeOffset(name, (now - start) / period)
-    }
   }
 
   // Normal pad release: put the fader back where the DJ had it and hand playback
@@ -2728,7 +2718,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function setAutoScratchRate(deckId, rate) {
     if (!Number.isFinite(rate)) return
-    scratch[deckId].rate = Math.min(scratchDivisions.length, Math.max(1, Math.round(rate)))
+    const division = Math.min(scratchDivisions.length, Math.max(1, Math.round(rate)))
+    if (division === scratch[deckId].rate) return
+    scratch[deckId].rate = division
     if (autoScratch[deckId]) schedulePad(deckId)
   }
 
@@ -2740,7 +2732,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // on-screen vinyl can spin WITH the scratch), else null.
   function scratchPosSec(deckId) {
     const s = scratch[deckId]
-    return s.active ? s.pos / sr : null
+    if (!s.active) return null
+    const pad = autoScratch[deckId]
+    const phrase = s.dropPhrase || (pad?.nextStroke && ctx.currentTime >= pad.nextStroke.start ? pad.nextStroke : pad?.stroke)
+    return (phrase ? scratchPosition(phrase, ctx.currentTime) : s.pos) / sr
   }
 
   // ── beat loops (pads AUTO/MANUAL da controladora + chips na tela) ───────────
@@ -3024,11 +3019,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // scratch visuals. The hint parks as pending and re-arms after the drop.
       if (deckBusy(idle)) return false
       const atMs = hint.transition?.to_ms ?? 0
+      const cueMs = hint.transition?.to_ms ?? transportCue(hint.track)
       if (deck.trackId !== hint.track.id || deck.el.error || deck.el.ended) {
         resetDeck(deck)
-        deck.load(hint.track, atMs)
+        deck.load(hint.track, atMs, cueMs)
       } else if (!deck._cued) {
         deck._pendingSeekMs = atMs
+        deck.cueMs = cueMs
       }
       state.hint = {...hint, deck: idle}
       retryReadyHint(deck)

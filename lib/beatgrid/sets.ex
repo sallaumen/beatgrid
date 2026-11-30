@@ -29,7 +29,8 @@ defmodule Beatgrid.Sets do
     SetTrack,
     TrackConnection,
     TransitionChooser,
-    TransitionTiming
+    TransitionTiming,
+    Trio
   }
 
   @transition_types ~w(cut fade crossfade echo filter bass_swap brake lowpass scratch_cut spinback chirp transform scribble)
@@ -126,6 +127,10 @@ defmodule Beatgrid.Sets do
   @doc "The set's entries (track + section role) in order — what the screen renders."
   @spec entries(RecSet.t()) :: [entry()]
   def entries(%RecSet{id: id}), do: RecSetQuery.ordered_entries(id)
+
+  @doc "The current groups of three, their observed contours and any still-applicable plan intent."
+  @spec trios([entry()]) :: [map()]
+  defdelegate trios(entries), to: Trio, as: :summaries
 
   @doc """
   Energy + BPM series for the set's arc chart: one point per entry, in order, each
@@ -267,7 +272,7 @@ defmodule Beatgrid.Sets do
       track: track,
       position: entry.position,
       role: entry.role,
-      transition: entry |> effective_transition() |> hint_transition(outgoing, track),
+      transition: entry |> effective_transition(outgoing) |> hint_transition(outgoing, track),
       bpm: Library.effective(track).bpm,
       outgoing_bpm: Library.effective(outgoing).bpm,
       duration_ms: track.duration_ms,
@@ -283,10 +288,13 @@ defmodule Beatgrid.Sets do
   # so the engine and every 🤝 chip read one truth. A positional breather over
   # a blend decision still ends the forró way — eco esticando a voz (fade/cut
   # endings keep their own character).
-  defp effective_transition(%{transition: nil}), do: nil
+  defp effective_transition(%{transition: nil}, _outgoing), do: nil
 
-  defp effective_transition(%{transition: transition} = entry) do
-    if breather?(entry) do
+  defp effective_transition(%{transition: transition} = entry, outgoing) do
+    breathes? = breather?(entry)
+    transition = resolve_closing(transition, entry, outgoing, breathes?)
+
+    if breathes? do
       transition
       |> Map.put("breather", true)
       |> Map.update("type", "echo", &if(&1 in ["fade", "cut"], do: &1, else: "echo"))
@@ -294,6 +302,43 @@ defmodule Beatgrid.Sets do
       Map.delete(transition, "breather")
     end
   end
+
+  defp resolve_closing(%{"enabled" => true} = decision, entry, outgoing, breathes?) do
+    source = decision["finish_from_track_id"] || decision["repeated_entry_from_track_id"]
+
+    if is_nil(source) do
+      decision
+    else
+      learned? =
+        match?(
+          {_, :learned},
+          TransitionTiming.exit_point(outgoing, Map.delete(decision, "finish_at_end"))
+        )
+
+      eligible? =
+        source == outgoing.id and Trio.boundary?(entry.position) and not breathes? and
+          not learned?
+
+      current =
+        if eligible?,
+          do: suggest_transition(outgoing, entry.track, entry.position),
+          else: suggest_transition(outgoing, entry.track)
+
+      refreshed =
+        decision
+        |> Map.drop(["finish_at_end", "finish_from_track_id", "repeated_entry_from_track_id"])
+        |> Map.merge(current)
+
+      arm_ending(refreshed)
+    end
+  end
+
+  defp resolve_closing(decision, _entry, _outgoing, _breathes?), do: decision
+
+  defp arm_ending(%{"finish_from_track_id" => _} = decision),
+    do: Map.put(decision, "finish_at_end", true)
+
+  defp arm_ending(decision), do: decision
 
   defp hint_transition(nil, _outgoing, _incoming), do: nil
   defp hint_transition(%{"enabled" => false}, _outgoing, _incoming), do: nil
@@ -317,6 +362,17 @@ defmodule Beatgrid.Sets do
   defp refresh_vocal_reason(%{"vocal_from_track_id" => _} = hint, _timing),
     do: Map.put(hint, "reason", "A passagem segue os pontos atuais deste par.")
 
+  defp refresh_vocal_reason(%{"repeated_entry_from_track_id" => _} = hint, timing) do
+    reason =
+      case Map.get(timing, :entry_source) do
+        :chorus -> "O trio fecha com um corte para o refrão marcado pelo DJ."
+        :recurring -> "O trio fecha com um corte na entrada de uma passagem que se repete."
+        _ -> "A passagem segue os pontos atuais deste par."
+      end
+
+    Map.put(hint, "reason", reason)
+  end
+
   defp refresh_vocal_reason(hint, _timing), do: hint
 
   defdelegate derived_timing(outgoing, incoming), to: TransitionTiming
@@ -325,9 +381,17 @@ defmodule Beatgrid.Sets do
   @spec pair_timing(Library.Track.t(), map()) :: map()
   def pair_timing(outgoing, %{track: incoming} = entry) do
     decision =
-      if Map.has_key?(entry, :position), do: effective_transition(entry), else: entry.transition
+      if Map.has_key?(entry, :position),
+        do: effective_transition(entry, outgoing),
+        else: entry.transition
 
-    TransitionTiming.resolve(outgoing, incoming, decision)
+    timing = TransitionTiming.resolve(outgoing, incoming, decision)
+
+    if decision && decision["type"] != (entry.transition || %{})["type"] do
+      Map.put(timing, :effective_type, decision["type"])
+    else
+      timing
+    end
   end
 
   @spec create(String.t()) :: {:ok, RecSet.t()} | {:error, Ecto.Changeset.t()}
@@ -672,6 +736,18 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  @doc "Suggests a set handoff at the one-based audible position of the receiving record."
+  @spec suggest_transition(Library.Track.t(), Library.Track.t(), pos_integer()) :: map()
+  def suggest_transition(prev, incoming, position) do
+    ordinary = suggest_transition(prev, incoming)
+
+    if Trio.boundary?(position) and is_nil(ordinary["vocal_from_track_id"]) do
+      Trio.closing(prev, incoming, ordinary)
+    else
+      ordinary
+    end
+  end
+
   defp suggest_mix(prev, this) do
     out = Marker.outro(prev)
     intro = Marker.intro(this)
@@ -695,7 +771,10 @@ defmodule Beatgrid.Sets do
     set
     |> tracks()
     |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.map(fn [prev, this] -> {this.id, suggest_transition(prev, this)} end)
+    |> Enum.with_index(2)
+    |> Enum.map(fn {[prev, this], position} ->
+      {this.id, suggest_transition(prev, this, position)}
+    end)
   end
 
   @doc """
@@ -711,10 +790,50 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  @doc "Connects the displayed pair if it is still adjacent, deriving its position under the set lock."
+  @spec connect_suggested_pair(RecSet.t(), Ecto.UUID.t(), Ecto.UUID.t()) ::
+          {:ok, SetTrack.t()} | {:error, term()}
+  def connect_suggested_pair(%RecSet{} = set, from_id, to_id),
+    do: edit_pair(set, from_id, to_id, :suggest)
+
+  @doc "Pins sequential playback to the pair still displayed in the editor."
+  @spec play_sequential_pair(RecSet.t(), Ecto.UUID.t(), Ecto.UUID.t()) ::
+          {:ok, SetTrack.t()} | {:error, term()}
+  def play_sequential_pair(%RecSet{} = set, from_id, to_id),
+    do: edit_pair(set, from_id, to_id, :sequential)
+
+  defp edit_pair(%RecSet{id: id}, from_id, to_id, mode) do
+    result =
+      with_locked_set(id, fn set ->
+        pair = set |> entries() |> Enum.drop_while(&(&1.track.id != from_id)) |> Enum.take(2)
+
+        with [prev, %{track: %{id: ^to_id}} = next] <- pair,
+             %{transition: decision} <- RecSetQuery.lock_row(id, to_id) do
+          edit_pair_decision(set, prev, %{next | transition: decision}, mode)
+        else
+          _ -> stale_transition()
+        end
+      end)
+
+    if match?({:ok, _}, result), do: broadcast_set_changed(id)
+    result
+  end
+
+  defp edit_pair_decision(set, _prev, next, :sequential),
+    do: connect_quiet(set, next.track, %{"enabled" => false, "type" => "cut"})
+
+  defp edit_pair_decision(set, _prev, %{transition: %{"enabled" => true}} = next, :suggest),
+    do: RecSetQuery.fetch_row(set.id, next.track.id)
+
+  defp edit_pair_decision(set, prev, next, :suggest),
+    do: connect_quiet(set, next.track, suggest_transition(prev.track, next.track, next.position))
+
   defp connect_quiet(%RecSet{id: set_id}, %{id: track_id}, attrs) do
     with {:ok, row} <- RecSetQuery.fetch_row(set_id, track_id) do
+      decision = Map.merge(Map.take(row.transition || %{}, ["trio"]), normalize_transition(attrs))
+
       row
-      |> SetTrack.changeset(%{transition: normalize_transition(attrs)})
+      |> SetTrack.changeset(%{transition: decision})
       |> Repo.update()
     end
   end
@@ -747,7 +866,10 @@ defmodule Beatgrid.Sets do
 
       ^previous ->
         decision =
-          saved |> Map.take(["breather"]) |> Map.put("type", type) |> normalize_transition()
+          saved
+          |> Map.take(["breather", "trio"])
+          |> Map.put("type", type)
+          |> normalize_transition()
 
         with {:ok, _} <- row |> SetTrack.changeset(%{transition: decision}) |> Repo.update(),
              do: {:ok, :changed}
@@ -793,7 +915,13 @@ defmodule Beatgrid.Sets do
          %{track: %{id: ^from_track_id} = outgoing} <- Enum.at(entries, idx - 1),
          %{transition: %{"enabled" => true} = transition} = entry <- Enum.at(entries, idx),
          false <- breather?(entry),
-         true <- TransitionTiming.learnable?(at_ms, transition, outgoing, entry.track) do
+         true <-
+           TransitionTiming.learnable?(
+             at_ms,
+             effective_transition(entry, outgoing),
+             outgoing,
+             entry.track
+           ) do
       persist_learned(
         set_id,
         receiving_track_id,
@@ -833,34 +961,40 @@ defmodule Beatgrid.Sets do
 
   @doc "`connect_all/1` without the broadcast — for batch owners that notify once at the end."
   @spec connect_all_quiet(RecSet.t()) :: {:ok, non_neg_integer()}
-  def connect_all_quiet(%RecSet{} = set), do: {:ok, connect_pairs_quiet(set)}
+  def connect_all_quiet(%RecSet{id: id}) do
+    Repo.transact(fn ->
+      case RecSetQuery.lock(id) do
+        nil -> {:ok, 0}
+        set -> {:ok, connect_pairs_quiet(set)}
+      end
+    end)
+  end
 
   defp connect_pairs_quiet(set) do
-    overrides =
-      set
-      |> entries()
-      |> Map.new(fn e -> {e.track.id, (e.transition || %{})["breather"]} end)
+    # Bulk suggestions and concurrent edits must agree on the same decisions.
+    RecSetQuery.lock_rows(set.id)
+    pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
 
-    pairs =
-      set
-      |> tracks()
-      |> Enum.chunk_every(2, 1, :discard)
+    Enum.each(pairs, fn [prev, next] ->
+      saved = next.transition || %{}
 
-    Enum.each(pairs, fn [prev, this] ->
-      suggestion =
-        case overrides[this.id] do
-          value when is_boolean(value) ->
-            Map.put(suggest_transition(prev, this), "breather", value)
+      unless keep_decision?(saved) do
+        suggestion =
+          suggest_transition(prev.track, next.track, next.position)
+          |> Map.merge(Map.take(saved, ["breather", "trio"]))
 
-          _cadence ->
-            suggest_transition(prev, this)
-        end
-
-      {:ok, _} = connect_quiet(set, this, suggestion)
+        {:ok, _} = connect_quiet(set, next.track, suggestion)
+      end
     end)
 
     length(pairs)
   end
+
+  # Existing rows distinguish hand-picked effects from suggestions by their absent reason.
+  defp keep_decision?(%{"enabled" => false}), do: true
+  defp keep_decision?(%{"learned_from_ms" => ms}) when is_integer(ms), do: true
+  defp keep_decision?(%{"enabled" => true} = saved), do: is_nil(saved["reason"])
+  defp keep_decision?(_), do: false
 
   @doc """
   Marks/unmarks this entry's incoming boundary as a respiro, keeping the rest
@@ -869,19 +1003,28 @@ defmodule Beatgrid.Sets do
   """
   @spec set_breather(RecSet.t(), Library.Track.t(), boolean()) ::
           {:ok, SetTrack.t()} | {:error, :not_a_member | Ecto.Changeset.t()}
-  def set_breather(%RecSet{id: set_id} = set, track, state)
+  def set_breather(%RecSet{id: set_id}, track, state)
       when is_boolean(state) or is_nil(state) do
-    with {:ok, row} <- RecSetQuery.fetch_row(set_id, track.id) do
-      decision = row.transition || %{"enabled" => true, "type" => "echo", "reason" => nil}
+    result =
+      Repo.transact(fn ->
+        set_id |> RecSetQuery.lock_row(track.id) |> save_breather(state)
+      end)
 
-      # true/false pin the boundary against the cadence; nil hands it back.
-      attrs =
-        if is_nil(state),
-          do: Map.delete(decision, "breather"),
-          else: Map.put(decision, "breather", state)
+    if match?({:ok, _}, result), do: broadcast_set_changed(set_id)
+    result
+  end
 
-      connect(set, track, attrs)
-    end
+  defp save_breather(nil, _state), do: {:error, :not_a_member}
+
+  defp save_breather(row, state) do
+    decision = row.transition || %{"enabled" => true, "type" => "echo", "reason" => nil}
+    # A pause edit keeps the pair's authored effect and learned timing.
+    updated =
+      if is_nil(state),
+        do: Map.delete(decision, "breather"),
+        else: Map.put(decision, "breather", state)
+
+    row |> SetTrack.changeset(%{transition: updated}) |> Repo.update()
   end
 
   # Only the DECISION persists (enabled/type/reason); timing keys are dropped —
@@ -903,13 +1046,20 @@ defmodule Beatgrid.Sets do
     }
 
     decision =
-      case attrs do
-        %{"type" => "cut", "vocal_from_track_id" => id} when is_binary(id) ->
-          Map.put(decision, "vocal_from_track_id", id)
-
-        _other ->
-          decision
+      if decision["type"] == "cut" do
+        Map.merge(
+          decision,
+          Map.take(attrs, [
+            "vocal_from_track_id",
+            "finish_from_track_id",
+            "repeated_entry_from_track_id"
+          ])
+        )
+      else
+        decision
       end
+
+    decision = Map.merge(decision, Map.take(attrs, ["trio"]))
 
     # O override de respiro é DECISÃO (true fixa, false desliga, ausente segue
     # a cadência posicional), então sobrevive à normalização.
@@ -1009,16 +1159,18 @@ defmodule Beatgrid.Sets do
   end
 
   defp apply_plan(set, config) do
-    with {:ok, selections} <- Planner.selections(set, config) do
+    with {:ok, selections} <- Planner.planned_selections(set, config) do
       prepare_plan_membership(set, config.fill_mode)
 
-      Enum.each(selections, fn {prev, track, role} ->
-        transition = prev && suggest_transition(prev, track)
-        {:ok, _} = append_quiet(set, track, role, transition)
-      end)
-
+      Enum.each(selections, &append_selection(set, &1))
       {:ok, set}
     end
+  end
+
+  defp append_selection(set, {prev, track, role, position, trio}) do
+    transition = prev && suggest_transition(prev, track, position)
+    transition = if trio, do: Map.put(transition, "trio", trio), else: transition
+    {:ok, _} = append_quiet(set, track, role, transition)
   end
 
   defp prepare_plan_membership(set, :replace), do: clear_quiet(set)

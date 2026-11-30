@@ -23,7 +23,18 @@ BrowserFixture.run(fn url ->
       1::little-16, rate::little-32, rate * 2::little-32, 2::little-16, 16::little-16, "data",
       byte_size(pcm)::little-32, pcm::binary>>
 
-  section = fn ms -> %{"ms" => ms, "source" => "auto", "type" => "cue"} end
+  section = fn ms ->
+    %{
+      "ms" => ms,
+      "source" => "auto",
+      "type" => "cue",
+      "role" => "repeated_section",
+      "repeat_ms" => ms + 12_000
+    }
+  end
+
+  legacy = %{"ms" => 14_000, "source" => "auto", "type" => "cue"}
+  chorus = %{"ms" => 18_000, "source" => "manual", "type" => "cue", "role" => "chorus"}
 
   vocal = fn ms ->
     %{"ms" => ms, "source" => "manual", "type" => "vocal", "label" => "Vem dançar"}
@@ -32,7 +43,7 @@ BrowserFixture.run(fn url ->
   tracks =
     for {name, tags, marks} <- [
           {"Salão", ["Abertura"],
-           Enum.map([18_000, 51_000, 81_000], section) ++ [vocal.(92_000)]},
+           [legacy, chorus, section.(51_000), section.(81_000), vocal.(92_000)]},
           {"Resposta", [], [vocal.(17_000)]},
           {"Despedida", [], []}
         ] do

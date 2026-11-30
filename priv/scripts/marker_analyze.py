@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Detect DJ cue markers for ONE track: entry point, mix-out point, beat grid,
-section cues — phrase-aware (v2).
+repeated arrangement launches.
 
 v1 marked the outro where the ENERGY DIES (start of the final fade) and the
 intro where the head first grows loud; transitions fired over a dying track
@@ -12,9 +12,9 @@ and skipped long real intros. v2 thinks like a DJ:
             that still leaves runway before the energy end. This is where a
             DJ starts mixing OUT, so the blend rides the outro instead of
             firing after the music is already gone.
-  sections  strongest structural boundaries (Foote checkerboard novelty over
-            beat-synchronous timbre+harmony, 16-beat kernel = phrase scale),
-            beat-snapped — they feed the hot-cue pads.
+  repeats   matched entrances into recurring beat-synchronous timbre/harmony.
+            These identify an arrangement repeat; its vocal role is unknown.
+  sections  first source positions of the retained repeats.
 
 Decoding is ffmpeg-driven (mono, low SR) so any container works and memory
 stays small. Tracks the beat tracker can't grid (tiny clips, rubato) degrade
@@ -26,7 +26,7 @@ stdout (one JSON object per line):
   {"progress": {"stage": str, "done": int, "total": int}}      # zero or more
   {"markers": {"intro_ms": int|null, "outro_ms": int|null,
                "beat_ms": int|null, "bpm": float|null,
-               "sections": [int, ...]}}                          # final
+               "sections": [int, ...], "repeats": [{"ms": int, "repeat_ms": int}, ...]}}                          # final
 """
 import sys
 import json
@@ -36,7 +36,7 @@ import librosa
 
 SR = 11025            # mono analysis rate — plenty for energy/beat/structure
 HOP = 512             # RMS/feature hop
-PHRASE_BEATS = 16     # forró phrases self-repeat at 16 beats (binary meter)
+PHRASE_BEATS = 16     # compare multi-bar passages on the estimated beat grid
 SOUND_DB = -50.0      # "there is music here" bound, dBFS-ish on mono RMS
 MIN_TAIL_MS = 3000    # never mark past the final runway the console needs
 OUTRO_FLOOR = 0.70    # a boundary in the front 70% is not an outro
@@ -132,21 +132,22 @@ def energy_end_ms(rms, times):
     return int(times[rms.size - 1 - from_tail] * 1000)
 
 
-def structure_boundaries(y, beat_frames, beat_times):
-    """Section starts as (ms, strength), via Foote checkerboard novelty on
-    beat-synchronous MFCC+chroma. The 16-beat kernel makes phrase-scale
-    changes peak while bar-level variation cancels out."""
-    n_beats = min(beat_frames.size, beat_times.size)
-    if n_beats < 3 * PHRASE_BEATS:
-        return []
+def beat_features(y, beat_frames):
+    """One timbre/harmony column per interval beginning at the corresponding beat."""
+    if beat_frames.size < 3 * PHRASE_BEATS:
+        return np.empty((0, 0))
     mfcc = librosa.feature.mfcc(y=y, sr=SR, n_mfcc=13, hop_length=HOP)
     chroma = librosa.feature.chroma_stft(y=y, sr=SR, hop_length=HOP)
-    feat = np.vstack([
-        librosa.util.normalize(mfcc, norm=2, axis=0),
-        librosa.util.normalize(chroma, norm=2, axis=0),
-    ])
-    sync = librosa.util.sync(feat, beat_frames)[:, :n_beats]
-    sync = librosa.util.normalize(sync, norm=2, axis=0)
+    feat = np.vstack([librosa.util.normalize(block, norm=2, axis=0) for block in (mfcc, chroma)])
+    # Padding adds a column BEFORE the first tracked beat and shifts every cue.
+    return librosa.util.sync(feat, beat_frames, pad=False)
+
+
+def structure_boundaries(features, beat_times):
+    """Local novelty boundaries are used for the outro only."""
+    if features.shape[1] == 0:
+        return []
+    sync = librosa.util.normalize(features, norm=2, axis=0)
     ssm = sync.T @ sync
 
     k = PHRASE_BEATS
@@ -205,17 +206,79 @@ def choose_outro(bounds, dur_ms, energy_end, intro_ms, beat_times):
     return outro
 
 
-def section_cues(bounds, dur_ms, intro_ms, outro_ms):
-    """A few strongest structural cues (~1/min, cap 6), clear of intro/outro."""
-    top = max(0, min(6, round(dur_ms / 1000 / 60)))
-    anchors = [ms for ms in (intro_ms, outro_ms) if ms is not None]
-    picked = []
-    for ms, _strength in sorted(bounds, key=lambda b: -b[1]):
-        if len(picked) >= top:
+def repeated_sections(features, beat_times):
+    """Find two entrances into the same sustained passage from different lead-ins.
+
+    Along a self-similarity diagonal the lag is constant. Require the first
+    bar AND the following bars to match, with a clear rise from the previous
+    bar. This locates the change into the repeat, including quieter pickups.
+    A steady vamp, a single accent and a loud change alone have no such edge.
+    """
+    beats = features.shape[1]
+    phrase = PHRASE_BEATS
+    bar = 4
+    if beats < 3 * phrase or beats > 3000:
+        return []
+    centered = features - features.mean(axis=1, keepdims=True)
+    centered /= np.maximum(features.std(axis=1, keepdims=True), 1e-5)
+    normalized = librosa.util.normalize(centered, norm=2, axis=0)
+    scores = normalized.T @ normalized
+    candidates = []
+    for lag in range(2 * phrase, beats - phrase - bar):
+        diagonal = scores.diagonal(lag)
+        total = np.concatenate(([0.0], np.cumsum(diagonal, dtype=float)))
+        start = np.arange(bar, len(diagonal) - phrase + 1)
+        before = (total[start] - total[start - bar]) / bar
+        first = (total[start + bar] - total[start]) / bar
+        following = (total[start + phrase] - total[start + bar]) / (phrase - bar)
+        rise = first - before
+        valid = (first >= .62) & (following >= .58) & (rise >= .32)
+        for i in np.flatnonzero(valid):
+            a = int(start[i])
+            score = min(first[i], following[i]) + .45 * rise[i]
+            candidates.append((score, a, a + lag))
+
+    # Group entrances supported by more than one rendition. Two later takes
+    # often sound closer to one another than either does to the first verse.
+    # Each edge still carries the exact pair that passed the acoustic checks.
+    centers = {}
+    neighbors = {}
+    for score, a, b in sorted(candidates, reverse=True):
+        pair = []
+        for pos in (a, b):
+            near = [centers[i] for i in range(pos - 2, pos + 3) if i in centers]
+            node = min(near, key=lambda i: abs(i - pos)) if near else pos
+            centers[node] = node
+            pair.append(node)
+        left, right = pair
+        neighbors.setdefault(left, {}).setdefault(right, (a, b, score))
+        neighbors.setdefault(right, {}).setdefault(left, (a, b, score))
+
+    kept = []
+    occupied = set()
+    for node, links in sorted(neighbors.items(), key=lambda item: (
+            len(item[1]), max(edge[2] for edge in item[1].values())), reverse=True):
+        family = {node, *links}
+        if any(abs(p - q) < phrase for p in family for q in occupied):
+            continue
+        # Earliest evidenced rendition; strongest direct partner for that take.
+        earliest = min(family)
+        edges = [edge for partner, edge in neighbors[earliest].items() if partner in family]
+        best = max(score for _, _, score in edges)
+        a, b, _ = min((edge for edge in edges if edge[2] >= .9 * best),
+                      key=lambda edge: edge[1])
+        # The strongest contrast can be a beat or two inside the phrase.
+        # Follow an already matching pickup back to its first grid interval.
+        for _ in range(bar):
+            if a == 0 or scores[a - 1, b - 1] < .45:
+                break
+            a, b = a - 1, b - 1
+        kept.append((a, b))
+        occupied.update(family)
+        if len(kept) == 3:
             break
-        if all(abs(ms - a) >= 3000 for a in anchors + picked):
-            picked.append(ms)
-    return sorted(picked)
+    return [{"ms": int(round(beat_times[a] * 1000)),
+             "repeat_ms": int(round(beat_times[b] * 1000))} for a, b in sorted(kept)]
 
 
 def main():
@@ -232,19 +295,22 @@ def main():
     energy_end = energy_end_ms(rms, times)
     intro_ms = snap_ms(first_sound, beat_times)
 
-    bounds = structure_boundaries(y, beat_frames, beat_times)
+    features = beat_features(y, beat_frames)
+    bounds = structure_boundaries(features, beat_times)
     outro_ms = choose_outro(bounds, dur, energy_end, intro_ms, beat_times)
     if outro_ms is None and energy_end is not None:
         rescue = min(snap_ms(energy_end, beat_times), dur - MIN_TAIL_MS)
         outro_ms = rescue if rescue > 0 else None
-    secs = section_cues(bounds, dur, intro_ms, outro_ms)
+    repeats = [r for r in repeated_sections(features, beat_times)
+               if r["ms"] >= (intro_ms or 0) + 3000 and r["repeat_ms"] < (outro_ms or dur)]
+    secs = [r["ms"] for r in repeats]
     progress("structure", 1, 1)
 
     beat_ms = None
     if beat_times.size >= 2:
         beat_ms = int(round(float(np.median(np.diff(beat_times))) * 1000))
     emit({"markers": {"intro_ms": intro_ms, "outro_ms": outro_ms,
-                      "beat_ms": beat_ms, "bpm": bpm, "sections": secs}})
+                      "beat_ms": beat_ms, "bpm": bpm, "sections": secs, "repeats": repeats}})
 
 
 if __name__ == "__main__":

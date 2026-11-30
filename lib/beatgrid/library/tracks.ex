@@ -318,9 +318,12 @@ defmodule Beatgrid.Library.Tracks do
   defp edit_vocal_point(point, _ms, _change), do: point
 
   @doc "Refreshes detected structure while retaining manual structure and confirmed lyric positions."
-  @spec replace_auto_markers(Track.t(), [map()]) ::
+  @spec replace_auto_markers(Track.t(), [map()] | ([map()] -> [map()])) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def replace_auto_markers(track, auto_markers) do
+  def replace_auto_markers(track, auto_markers) when is_list(auto_markers),
+    do: replace_auto_markers(track, fn _cues -> auto_markers end)
+
+  def replace_auto_markers(track, build) when is_function(build, 1) do
     edit_cues(track, fn cues ->
       vocals = for cue <- cues, label = Marker.vocal_label(cue), into: %{}, do: {cue["ms"], label}
 
@@ -330,13 +333,19 @@ defmodule Beatgrid.Library.Tracks do
           &(Marker.auto?(&1) or (Marker.type(&1) == "vocal" and Map.has_key?(vocals, &1["ms"])))
         )
 
-      edited = MapSet.new(manual, &{&1["ms"], Marker.type(&1)})
+      relocated =
+        for %{"type" => "cue", "role" => "chorus", "detected_ms" => ms} <- manual,
+            is_integer(ms),
+            do: {ms, "cue"}
+
+      edited =
+        MapSet.union(MapSet.new(relocated), MapSet.new(manual, &{&1["ms"], Marker.type(&1)}))
 
       annotated =
         for cue <- manual, Map.has_key?(vocals, cue["ms"]), into: MapSet.new(), do: cue["ms"]
 
       detected =
-        auto_markers
+        build.(cues)
         |> Enum.reject(
           &(MapSet.member?(edited, {&1["ms"], Marker.type(&1)}) or
               MapSet.member?(annotated, &1["ms"]))

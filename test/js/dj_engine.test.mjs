@@ -97,7 +97,13 @@ async function scratchBooth(t, ids, channels = 1, callbacks = {}, beforeDecode) 
   globalThis.AudioWorkletNode = class extends AudioNodeStub {
     constructor(_ctx, name) { super(); this.name = name }
     connect(node) { if (this.name === "scratch-processor") scratchLevels.push(node.gain) }
-    port = {postMessage: message => commands.push(message), close() {}}
+    port = {postMessage: message => {
+      commands.push(message)
+      if (message?.type === "pattern" && message.token != null) {
+        setTimeout(() => this.port.onmessage?.({data: {type: "finished", token: message.token}}),
+          (message.end - message.start) * 1000)
+      }
+    }, close() {}}
   }
   t.after(() => { delete globalThis.AudioWorkletNode })
   const rig = booth(t, callbacks)
@@ -121,7 +127,7 @@ async function showBooth(t, id, callbacks = {}) {
     duration: 60, sampleRate: 1000, length: level.length, numberOfChannels: 1, getChannelData: () => level
   })})
   engine.stopAll()
-  engine.loadDeck("a", {id, src: id, bpm: 120, markers: [{type: "cue", source: "auto", ms: 30_000}]}, {autoplay: true})
+  engine.loadDeck("a", {id, src: id, bpm: 120, markers: [{type: "cue", source: "auto", ms: 30_000, role: "repeated_section", repeat_ms: 51_000}]}, {autoplay: true})
   const clock = engine.ctx.currentTime
   t.after(() => { engine.ctx.currentTime = clock })
   const advance = (ms, position) => {
@@ -195,7 +201,7 @@ test("an edited section immediately withdraws the previous plan and keeps compar
   const {engine, advance, score} = await showBooth(t, "show-edit")
   engine.setShowArmed(true)
   advance(0, 28.8)
-  const cue = {ms: 30_000, type: "cue", source: "auto"}
+  const cue = {ms: 30_000, type: "cue", source: "auto", role: "repeated_section", repeat_ms: 51_000}
   engine.updateShowMarkers("show-edit", [cue])
   advance(300, 29.1)
   assert.deepEqual(score().events.map(e => e.status), ["active"])
@@ -1487,6 +1493,31 @@ test("the transport cue recognizes a saved manual marker without a type", t => {
   assert.equal(engine.decks.b.cueMs, 2750)
 })
 
+test("the transport CUE previews the current set entry and preserves a DJ takeover", t => {
+  const {engine, b} = booth(t)
+  const track = {id: "cue-entry", src: "cue-entry", duration_ms: 60_000, markers: [
+    {ms: 1000, type: "cue", source: "auto"}, {ms: 3000, type: "intro", source: "auto"}
+  ]}
+  const prepare = to_ms => engine.armHint({track, transition: {type: "cut", from_ms: 48_000, to_ms}})
+  prepare(7000)
+  prepare(9000)
+  engine.cueButton("b", true)
+  assert.equal(b.currentTime, 9)
+  engine.cueButton("b", false)
+  prepare(11_000)
+  engine.cueButton("b", true)
+  assert.equal(b.currentTime, 9)
+})
+
+test("a free deck ignores an old automatic novelty point when auditioning its saved cue", t => {
+  const {engine, b} = booth(t)
+  engine.loadDeck("b", {id: "novelty", src: "novelty", duration_ms: 60_000, markers: [
+    {ms: 1000, type: "cue", source: "auto"}, {ms: 3000, type: "intro", source: "manual"}
+  ]})
+  engine.cueButton("b", true)
+  assert.equal(b.currentTime, 3)
+})
+
 test("a saved hot cue in the last 300 ms lands on the marker and remains paused", t => {
   const {engine, b, hint, ends} = booth(t)
   hint(null)
@@ -1556,9 +1587,12 @@ for (const [deck, curve] of [["a", "smooth"], ["b", "sharp"]]) {
     engine.setCrossfader(.5)
     const gains = ["a", "b"].map(id => connections.get(engine.decks[id].gain).gain)
     const manual = gains.map(g => g.value)
+    const targets = gains.map(gain => t.mock.method(gain, "setTargetAtTime"))
     assert.ok(engine.startAutoScratch(deck, "baby").ok)
     tick(16)
-    assert.deepEqual(gains.map(g => g.value), [.5, .5])
+    assert.deepEqual(targets.map(g => g.mock.calls[0].arguments[0]), [.5, .5])
+    assert.deepEqual(targets.map(g => g.mock.calls[1].arguments[0]), manual)
+    assert.ok(targets[0].mock.calls[1].arguments[1] > targets[0].mock.calls[0].arguments[1])
     engine.stopAutoScratch(deck)
     assert.deepEqual(gains.map(g => g.value), manual)
   })
@@ -1639,15 +1673,49 @@ test("a pad at a silent lead-in plays the first nearby sound and releases at the
   assert.equal(engine.decks.b.platterTime(), 0)
 })
 
+test("a scratch DROP sends one finite render-clock phrase with both hands already scored", async t => {
+  const {engine, commands, tick} = await grooveBooth(t)
+  assert.ok(engine.fireManual("chirp").ok)
+  await Promise.resolve()
+  const phrase = commands.findLast(c => c.type === "pattern")
+  assert.ok(phrase && phrase.end > phrase.start, "arm the full gesture when PLAY is accepted")
+  const count = commands.length
+  tick(200)
+  assert.equal(commands.slice(count).some(c => c.type === "scrub"), false, "no UI-driven hand motion")
+})
+
+test("repeat reports from a resting rate control cannot restart a pad", async t => {
+  const {engine, commands} = await grooveBooth(t)
+  assert.ok(engine.startAutoScratch("b", "baby").ok)
+  for (let i = 0; i < 8; i++) engine.setAutoScratchRate("b", 2)
+  assert.equal(commands.filter(c => c.type === "pattern").length, 1)
+})
+
+test("leaving the pad held after its last stroke gives the mix and the platter back", async t => {
+  const {engine, commands, tick} = await grooveBooth(t)
+  const now = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = now })
+  engine.setCrossfader(.14)
+  assert.ok(engine.startAutoScratch("b", "baby").ok)
+  const phrase = commands.findLast(c => c.type === "pattern")
+  engine.ctx.currentTime = phrase.end + .1
+  tick(20)
+  assert.equal(engine.scratchPosSec("b"), null)
+  assert.equal(engine.snapshot().xfadePos, .14)
+  assert.equal(commands.filter(c => c.type === "pattern").length, 1)
+})
+
 test("an extended scratch drop keeps the outgoing needle moving through the third count", async t => {
   const {engine, a, tick} = await grooveBooth(t)
   engine.setTransitionLength(16)
   a.at(2.58)
   assert.equal(engine.fireManual("scratch_cut").ok, true)
   await Promise.resolve()
-  tick(1300)
+  const clock = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = clock })
+  engine.ctx.currentTime = clock + 1.30
   const first = engine.scratchPosSec("a")
-  tick(90)
+  engine.ctx.currentTime += .09
   assert.ok(Math.abs(engine.scratchPosSec("a") - first) > .01,
     "the incoming deck is still parked and cannot carry a full-beat pad rest")
 })
@@ -1725,7 +1793,7 @@ test("stopping a vinyl drop releases the reserved deck without a delayed restart
 
 async function preparedDrop(t, type, fromId = "a", accepted = false, callbacks = {}) {
   const out = "drop-out-" + t.name, into = "drop-in-" + t.name
-  const refused = [], start = []
+  const refused = [], start = [], scheduled = []
   const rig = await scratchBooth(t, [out, into], 2, {entryRefused: e => refused.push(e.deck), ...callbacks}, ({engine, hint, a, b}) => {
     // Mount the intended pair before decoding, just as the console does with its two recording slots.
     engine.stopAll()
@@ -1742,7 +1810,13 @@ async function preparedDrop(t, type, fromId = "a", accepted = false, callbacks =
   const create = engine.ctx.createBufferSource.bind(engine.ctx)
   t.mock.method(engine.ctx, "createBufferSource", () => {
     const node = create()
-    node.start = (_when, offset) => start.push(offset)
+    let timer
+    node.start = (when, offset) => {
+      scheduled.push({when, offset})
+      if (when <= engine.ctx.currentTime) start.push(offset)
+      else timer = setTimeout(() => start.push(offset), (when - engine.ctx.currentTime) * 1000)
+    }
+    node.stop = () => clearTimeout(timer)
     return node
   })
   assert.equal(engine.fireManual(type).ok, true)
@@ -1750,8 +1824,33 @@ async function preparedDrop(t, type, fromId = "a", accepted = false, callbacks =
     gate.resolve()
     await Promise.resolve()
   }
-  return {...rig, from, to, fromId, toId, gate, start, refused}
+  return {...rig, from, to, fromId, toId, gate, start, scheduled, refused}
 }
+
+test("the next recording and both faders are queued at the end of a DROP before the UI can stall", async t => {
+  const ramps = []
+  t.mock.method(Param.prototype, "linearRampToValueAtTime", function(value, when) {
+    this.value = value
+    ramps.push({value, when})
+  })
+  const {engine, commands, scheduled, start} = await preparedDrop(t, "scratch_cut", "a", true)
+  const phrase = commands.findLast(c => c.type === "pattern")
+  assert.deepEqual(scheduled, [{when: phrase.end, offset: 2.75}])
+  assert.deepEqual(start, [], "the incoming cue is reserved in the future")
+  const fades = ramps.filter(r => Math.abs(r.when - phrase.end - .06) < .0001)
+  assert.deepEqual(fades.map(r => r.value).sort(), [0, 1])
+  assert.equal(engine.sessionDeck(), "a")
+})
+
+test("canceling the scheduled scratch entry cannot mute a later native record at the old landing", async t => {
+  const {engine, toId, commands} = await preparedDrop(t, "chirp", "a", true)
+  const phrase = commands.findLast(c => c.type === "pattern")
+  const mute = engine.decks[toId].mediaGain.gain
+  const cancellation = t.mock.method(mute, "cancelScheduledValues")
+  engine.stopAll()
+  assert.ok(cancellation.mock.calls.some(c => c.arguments[0] <= phrase.end))
+  assert.equal(mute.value, 1)
+})
 
 for (const [side, type] of [["b", "spinback"], ["a", "scribble"], ["b", "scratch_cut"], ["a", "chirp"], ["b", "transform"]]) {
   test(`${type} plays at deck level and the next jog keeps its scratch boost`, async t => {
@@ -1888,7 +1987,10 @@ for (const [type, side, release] of [["brake", "a", .3], ["scratch_cut", "b", .0
     ctx.currentTime = 9.5
     tick(3000)
     assert.equal(advances[0].type, type)
-    assert.deepEqual(requests().map(({start, end}) => [start, end]), [[3, 9.5 + release + 4]])
+    // Brake lands on its callback. The pre-scheduled scratch lands at its scored time,
+    // including when the main thread receives completion late.
+    const landing = type === "brake" ? 9.5 : commands.findLast(c => c?.type === "pattern").end
+    assert.deepEqual(requests().map(({start, end}) => [start, end]), [[3, landing + release + 4]])
   })
 }
 
@@ -2347,7 +2449,7 @@ for (const type of ["fade", "filter", "lowpass", "echo", "bass_swap", "brake"]) 
 test("AUTO fits its crossfade to the section remaining after a prepared hot cue", async t => {
   const {engine, a, b, tick} = booth(t)
   engine.armHint({
-    track: {id: "next", src: "next", markers: [{type: "cue", ms: 6000}]},
+    track: {id: "next", src: "next", duration_ms: 60_000, markers: [{type: "cue", source: "manual", role: "chorus", ms: 6000}]},
     transition: {type: "crossfade", from_ms: 48_000, to_ms: 0},
   })
   engine.cueTo("b", 4000)
@@ -2359,6 +2461,23 @@ test("AUTO fits its crossfade to the section remaining after a prepared hot cue"
   tick(400)
   assert.equal(a.paused, true)
   assert.equal(b.paused, false)
+})
+
+test("an old novelty cue or ordinary hot cue leaves the full automatic crossfade available", async t => {
+  const {engine, a, tick} = booth(t)
+  engine.armHint({
+    track: {id: "next", src: "next", duration_ms: 60_000, markers: [
+      {type: "cue", source: "auto", ms: 6000},
+      {type: "cue", source: "manual", ms: 8000},
+    ]},
+    transition: {type: "crossfade", from_ms: 48_000, to_ms: 4000},
+  })
+  a.at(48)
+  await Promise.resolve()
+  tick(7000)
+  assert.equal(a.paused, false)
+  tick(1400)
+  assert.equal(a.paused, true)
 })
 
 for (const playing of [false, true]) {
@@ -5543,4 +5662,18 @@ test("a rehearsed bass exchange recalls both manual echoes only at the confirmed
   assert.equal(engine.deckMix("a").echo, .4)
   assert.equal(engine.deckMix("b").echo, .7)
   assert.equal(engine.decks.a.echoSend.gain.value, .4 * .9)
+})
+
+test("a trio's recorded ending owns the last beat and starts the next cue exactly once", async t => {
+  const {engine, a, b, hint, advances} = booth(t)
+  hint({type: "cut", from_ms: 57_000, to_ms: 7_500, finish_at_end: true})
+  assert.equal(engine.firePointMs(), 60_000)
+  for (const seconds of [57, 58.5, 59.99, 60]) a.at(seconds)
+  assert.equal(b.plays, 0)
+  a.end()
+  await Promise.resolve()
+  a.end()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 7.5)
+  assert.equal(advances.length, 1)
 })

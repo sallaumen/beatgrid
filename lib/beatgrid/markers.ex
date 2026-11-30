@@ -9,7 +9,7 @@ defmodule Beatgrid.Markers do
 
   alias Beatgrid.Audio.MarkerDetector
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Marker, Track, Tracks}
+  alias Beatgrid.Library.{Marker, RepeatedCue, Track, Tracks}
   alias Beatgrid.Playback
   alias Beatgrid.Repo
   alias Beatgrid.Workers.MarkerAnalyzeWorker
@@ -36,7 +36,10 @@ defmodule Beatgrid.Markers do
   @spec detect(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def detect(track) do
     with {:ok, detection} <- @adapter.detect(abs_path(track)),
-         {:ok, updated} <- Tracks.replace_auto_markers(track, auto_markers(detection)) do
+         {:ok, updated} <-
+           Tracks.replace_auto_markers(track, fn cues ->
+             auto_markers(detection, %{track | cue_points: cues})
+           end) do
       Playback.broadcast_markers_changed(updated.id)
       broadcast_tick()
       {:ok, updated}
@@ -44,9 +47,14 @@ defmodule Beatgrid.Markers do
   end
 
   @doc "Builds auto-marker maps from a detection (intro/outro + section cues)."
-  @spec auto_markers(MarkerDetector.detection()) :: [map()]
-  def auto_markers(detection) do
-    sections = for ms <- detection[:sections] || [], do: marker(ms, "cue")
+  @spec auto_markers(MarkerDetector.detection(), map()) :: [map()]
+  def auto_markers(detection, track \\ %{raw_tags: %{}, cue_points: [], duration_ms: nil}) do
+    sections =
+      if Map.has_key?(detection, :repeats) do
+        RepeatedCue.from_detection(detection, track)
+      else
+        for ms <- detection[:sections] || [], do: marker(ms, "cue")
+      end
 
     [marker(detection[:intro_ms], "intro"), marker(detection[:outro_ms], "outro") | sections]
     |> Enum.reject(&is_nil/1)

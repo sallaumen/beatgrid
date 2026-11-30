@@ -8,6 +8,18 @@
 4. Confira os pares no editor. Ouça no fone a saída de A e a entrada de B. Um eco escolhido à mão, um final protegido e uma entrada marcada pelo DJ têm prioridade nas decisões correspondentes.
 5. Escolha **Abrir na discotecagem** para tocar pelos dois decks. **Ouvir faixas inteiras** usa o player sequencial. Na cabine, selecione **Tocar set do início** e confira o estado do AUTO.
 
+## Montar uma jornada de três músicas
+
+No roteiro, cada trio mostra o contorno das músicas que entraram. Quando o planejador montou as três posições, o cabeçalho também identifica a intenção. Compare o andamento e a energia. Um trio pode sustentar um pico, ficar contido, crescer ou acelerar e voltar. As posições que sobraram no final continuam visíveis.
+
+A saída pertence ao terceiro disco. No intervalo para o próximo trio, confira o que a cabine vai executar. **Tocar até o fim** deixa o disco terminar em sequência. Um respiro configurado tem sua própria duração e técnica. Um final natural sugerido espera o fim real da gravação e deixa entrar o próximo disco no ponto preparado. Um arquivo com silêncio já gravado na cauda pode alongar a pausa percebida. Ouça o intervalo inteiro ao decidir quanto espaço dar à pista.
+
+## Conferir o início de um refrão
+
+Na ficha da faixa, abra **Marcadores** e use a detecção de marcadores para atualizar uma análise antiga. As novas sugestões comparam passagens que voltam em momentos distintos da gravação. Quando há frases com horário nas duas ocorrências, elas ajudam a localizar o início da passagem cantada. Uma repetição instrumental também pode gerar uma sugestão. Confira a voz e o arranjo no áudio.
+
+Abra **Conferir início do refrão**, escolha o CUE e use **Ouvir 4 s antes**. Ajuste o campo em minutos, segundos e milissegundos ou pause a faixa e escolha **Posição do player**. **Confirmar refrão** guarda a posição revisada. Quando o detector deixa a faixa sem candidato, escolha **Marcar um novo início**. Uma frase vocal que já estava marcada no ponto anterior conserva o seu próprio horário.
+
 ## Preparar uma troca na palavra
 
 Na ficha da faixa, em **Transcrever**, o Mac decodifica o áudio e roda o Whisper localmente. Abra **Revisar trechos**, clique no horário para ouvir e confirme a frase que começa naquele ponto. O trabalho aguarda durante a reprodução da pista. A prévia acompanha o histórico do trabalho de análise. Os marcadores confirmados ficam na faixa.
@@ -23,7 +35,7 @@ Em uma troca por substituição, o deck A chega ao começo da palavra e o B assu
 | AUTO | A próxima passagem usa os pontos resolvidos para aquele par. Uma entrada manual pode passar dos dez segundos. Num par compatível com seções analisadas, o planejador pode deixar quatro, oito ou dezesseis batidas de preparação, conforme a técnica e o espaço em A. |
 | FX de faixa | Ao armar, a faixa mostra até três gestos espaçados. O retorno do grave atenua a banda grave antes da seção e a devolve no ataque. O recorte rítmico reduz brevemente o nível em duas pulsações. O relógio do áudio agenda as curvas. |
 | Régua dos FX | A régua mostra o ponto da faixa e os estados previsto, no ar, tocado e interrompido. Um salto no transporte elimina a execução perdida. Desarmar ou assumir os controles interrompe a automação em curso. Abra **Histórico** para ver os gestos e as passagens das faixas anteriores. A lista continua disponível depois de parar e recomeça ao trocar de set. |
-| Scratch | O pad analisa ataques próximos à posição do disco de referência. A divisão escolhe ½, 1, 2 ou 4 ciclos por batida. A reprodução leva em conta o pitch vigente. No toque manual, a cabine informa quando só tem o BPM. No AUTO, um scratch sem pulso confirmado dá lugar ao corte no ponto preparado. |
+| Scratch | O pad analisa ataques próximos à posição do disco de referência. A divisão altera o tempo de uma frase com começo e fim. Segurar o pad deixa a frase terminar. Solte e pressione novamente para repetir. No Baby, ida e volta são audíveis. O Chop fecha o retorno e o Transform recorta com o fader um movimento de mão. A reprodução leva em conta o pitch vigente. No toque manual, a cabine informa quando só tem o BPM. No AUTO, um scratch sem pulso confirmado dá lugar ao corte no ponto preparado. |
 | Jog e passagem ensaiada | O jog segue a mão. A passagem preparada no fone permite comparar o ensaio com a pista. Antes de usar um efeito no baile, julgue o ataque do próximo disco e o espaço que sobra para a dança. |
 
 ## Plano de entrega e de avaliação
@@ -33,7 +45,7 @@ Em uma troca por substituição, o deck A chega ao começo da palavra e o B assu
 | Curadoria | Dar à abertura um papel, variar energia dentro do bloco e pontuar a compatibilidade da faixa seguinte | Gerar um set com o mesmo repertório, verificar a abertura, a cadência dos respiros e as razões por par. |
 | Letra e tempo | Tratar tema, texto e posição cantada como evidências diferentes | Transcrever localmente, ouvir uma linha, confirmar e conferir se o marcador aponta para o mesmo arquivo. |
 | Passagens | Usar a entrada de B e o espaço disponível em A, preservando decisões do DJ | Conferir no ensaio o par de posições e ouvir no set a substituição vocal seguida de um eco escolhido à mão. |
-| Scratch | Encontrar a fase próximo à agulha e seguir as alterações de velocidade | Comparar um toque antes do ataque, a soltura e uma gravação polifônica com triângulo no contratempo. |
+| Scratch | Encontrar a fase próximo à agulha e seguir as alterações de velocidade | Comparar um toque antes do ataque, a pausa depois da frase, o retorno do fader e uma gravação polifônica com triângulo no contratempo. |
 | Efeitos durante a faixa | Usar seções medidas para escolher gestos espaçados e reversíveis | Conferir em PCM o nível da banda grave e os dois recortes, depois assumir o controle durante o gesto. |
 | Cabine e escuta | Tornar o próximo gesto visível e registrar a execução | O ensaio de navegador cobre o estúdio, a cabine, a interrupção e duas transições em sequência. A escolha de levar cada técnica ao baile é do DJ. |
 
@@ -55,3 +67,5 @@ Para comparar duas versões de uma passagem, toque o mesmo trecho no mesmo volum
 - Mixxx, alinhamento de introdução, final e modos do Auto DJ. [Manual do Mixxx](https://manual.mixxx.org/2.3/en/chapters/djing_with_mixxx.html)
 - AlphaTheta, parâmetros profissionais de tempo, fração de batida e profundidade do eco. [Manual DJM-A9](https://downloads.support.alphatheta.com/manuals/DJM_A9_DRI1785B_manual.pdf)
 - MDN, agendamento em uma janela à frente do relógio de áudio. [Sequenciamento com Web Audio](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Advanced_techniques)
+
+Para estudar o movimento de mão e a abertura do fader em uma performance medida com sensores, consulte [DJ Scratching Performance Techniques: Analysis and Synthesis, Hansen e Bresin](https://www.csc.kth.se/~kjetil/files/papers/2003-SMAC-HansenBresin_Scratching.pdf).

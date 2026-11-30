@@ -73,6 +73,80 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert Sets.suggest_transition(a, b)["type"] == "bass_swap"
     end
 
+    test "a third record can ring to its actual end while the two internal links keep flowing" do
+      {:ok, set} = Sets.create("Trio")
+      opening = mixable(120.0)
+      middle = mixable(122.0)
+      closing = mixable(121.0, sacred_ending: true)
+      next = mixable(123.0)
+      for t <- [opening, middle, closing, next], do: Sets.append(set, t)
+      {:ok, 3} = Sets.connect_all(set)
+
+      assert Sets.entry_after(set.id, opening.id).transition["type"] == "crossfade"
+      assert Sets.entry_after(set.id, middle.id).transition["type"] == "crossfade"
+
+      assert %{"type" => "cut", "finish_at_end" => true, "from_ms" => 200_000} =
+               Sets.entry_after(set.id, closing.id).transition
+
+      assert Sets.pair_timing(closing, List.last(Sets.entries(set))).source == :record_end
+
+      {:ok, _} = Sets.set_breather(set, next, true)
+      hint = Sets.entry_after(set.id, closing.id).transition
+      assert hint["breather"] == true
+      refute hint["finish_at_end"]
+      {:ok, _} = Sets.set_breather(set, next, false)
+      {:ok, _} = Sets.learn_fire_point(set.id, next.id, closing.id, 155_000)
+      {:ok, _} = Sets.connect_all(set)
+      learned = Sets.entry_after(set.id, closing.id).transition
+      assert learned["from_ms"] == 155_000
+      refute learned["finish_at_end"]
+    end
+
+    test "a marked chorus can open the next group, and loses that invitation on reorder" do
+      {:ok, set} = Sets.create("Virada")
+      a = mixable(120.0)
+      b = mixable(121.0)
+      c = mixable(120.0)
+
+      d =
+        mixable(139.0,
+          cue_points: [
+            %{"type" => "intro", "source" => "auto", "ms" => 600},
+            %{"type" => "cue", "role" => "chorus", "source" => "manual", "ms" => 18_000}
+          ]
+        )
+
+      for t <- [a, b, c, d], do: Sets.append(set, t)
+      {:ok, _} = Sets.connect_all(set)
+
+      assert %{"type" => "cut", "to_ms" => 18_000, "reason" => reason} =
+               Sets.entry_after(set.id, c.id).transition
+
+      assert reason =~ "refrão marcado pelo DJ"
+
+      :ok = Sets.remove(set, a)
+      assert %{"type" => "brake", "to_ms" => 600} = Sets.entry_after(set.id, c.id).transition
+      assert {:error, %{code: :stale_transition}} = Sets.connect_suggested_pair(set, b.id, d.id)
+
+      assert {:error, %{code: :stale_transition}} =
+               Sets.play_sequential_pair(set, c.id, "missing")
+    end
+
+    test "a bulk suggestion keeps hand-picked effects and a DJ's explicit sequential ending" do
+      {:ok, set} = Sets.create("Mão do DJ")
+      [a, b, c, d] = tracks = for _ <- 1..4, do: mixable(120.0)
+      for t <- tracks, do: Sets.append(set, t)
+      # Older authored decisions have no "reason" key at all.
+      {:ok, row} = RecSetQuery.fetch_row(set.id, b.id)
+      row |> change(transition: %{"enabled" => true, "type" => "scratch_cut"}) |> Repo.update!()
+      {:ok, _} = Sets.connect(set, d, %{"type" => "cut", "enabled" => false})
+      {:ok, _} = Sets.connect_all(set)
+      assert Sets.entry_after(set.id, a.id).transition["type"] == "scratch_cut"
+      assert is_nil(Sets.entry_after(set.id, c.id).transition)
+      assert {:ok, _} = Sets.connect_suggested_pair(set, c.id, d.id)
+      assert Sets.entry_after(set.id, c.id).transition["enabled"] == true
+    end
+
     test "the transition vocabulary includes the console classics + scratch drops, in UI order" do
       assert Sets.transition_types() ==
                ~w(cut fade crossfade echo filter bass_swap brake lowpass scratch_cut spinback chirp transform scribble)

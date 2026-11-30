@@ -1101,6 +1101,11 @@ defmodule BeatgridWeb.TrackLive do
                     />
                   </div>
                   <.live_component
+                    module={BeatgridWeb.ChorusReviewComponent}
+                    id={"chorus-review-#{@track.id}"}
+                    track={@track}
+                  />
+                  <.live_component
                     module={BeatgridWeb.VocalReviewComponent}
                     id={"vocal-review-#{@track.id}"}
                     track={@track}

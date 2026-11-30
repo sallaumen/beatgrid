@@ -7,6 +7,8 @@ defmodule BeatgridWeb.SetPassages do
   alias Beatgrid.Sets
 
   attr :entries, :list, required: true
+  attr :trio_starts, :map, required: true
+  attr :passages_by_track, :map, required: true
 
   def map(assigns) do
     [opening | incoming] = assigns.entries
@@ -170,6 +172,12 @@ defmodule BeatgridWeb.SetPassages do
             }
             id={"set-index-row-#{entry.track.id}"}
           >
+            <span
+              :if={trio = @trio_starts[entry.position]}
+              class="block px-1.5 pb-0.5 pt-2 text-body-sm font-semibold text-ink-secondary"
+            >
+              Trio {trio.number}
+            </span>
             <button
               id={"set-index-track-#{entry.track.id}"}
               type="button"
@@ -198,7 +206,8 @@ defmodule BeatgridWeb.SetPassages do
                     Início
                   <% transition_on?(entry) -> %>
                     <span class="text-primary-soft">{transition_label(
-                      entry.transition["type"] || "cut"
+                      @passages_by_track[entry.track.id].timing[:effective_type] ||
+                        entry.transition["type"] || "cut"
                     )}</span>
                     <span :if={breather?} class="text-green">· Respiro</span>
                   <% true -> %>
@@ -217,7 +226,28 @@ defmodule BeatgridWeb.SetPassages do
     """
   end
 
+  attr :trio, :map, required: true
+
+  def trio(assigns) do
+    ~H"""
+    <div
+      id={"set-trio-#{@trio.number}"}
+      class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-white/10 px-2.5 pb-1 pt-2"
+    >
+      <h3 class="text-body font-semibold text-ink">Trio {@trio.number}</h3>
+      <span :if={@trio.intent} class="text-body-sm text-ink-secondary">
+        Intenção · {@trio.intent}
+      </span>
+      <span class="text-body-sm text-ink-muted">
+        <span :if={@trio.intent}>Nas faixas · </span>{@trio.contour}
+      </span>
+    </div>
+    """
+  end
+
   attr :entry, :map, required: true
+  attr :next_trio, :map, default: nil
+  attr :previous_id, :string, required: true
   attr :timing, :map, default: nil
   attr :loudness_jump, :float, default: nil
   attr :set_id, :string, required: true
@@ -230,6 +260,9 @@ defmodule BeatgridWeb.SetPassages do
       data-passage-controls={@entry.track.id}
       class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 pl-3 pr-2 text-body-sm"
     >
+      <span :if={@next_trio} class="font-semibold text-ink-secondary">
+        Saída do trio {@next_trio.number - 1}
+      </span>
       <span class="hero-arrow-turn-down-right size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
       <span class="whitespace-nowrap font-mono tabular-nums text-ink-muted">{@entry.position - 1} → {@entry.position}</span>
       <%= if @automatic? do %>
@@ -239,9 +272,17 @@ defmodule BeatgridWeb.SetPassages do
           type={@entry.transition["type"] || "cut"}
         />
         <span
+          :if={
+            @timing && @timing[:effective_type] && @timing.effective_type != @entry.transition["type"]
+          }
+          class="text-body-sm text-ink-secondary"
+        >
+          Na cabine · {transition_name(@timing.effective_type)}
+        </span>
+        <span
           :if={@timing}
           class={[
-            "whitespace-nowrap font-mono tabular-nums",
+            "font-mono tabular-nums",
             if(@timing.source == :fallback, do: "text-amber", else: "text-ink-muted")
           ]}
           title="Saída da faixa anterior e entrada desta faixa."
@@ -270,20 +311,29 @@ defmodule BeatgridWeb.SetPassages do
         <button
           type="button"
           phx-click="disconnect_pair"
+          phx-value-set_id={@set_id}
+          phx-value-previous={@previous_id}
           phx-value-track={@entry.track.id}
-          class="booth-feedback grid size-6 place-items-center rounded-sm text-ink-muted hover:text-coral"
+          class="booth-feedback inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 text-ink-muted hover:text-ink"
           title="Desconectar (volta a tocar em sequência)"
-          aria-label="Desconectar transição"
+          aria-label={
+            if @next_trio, do: "Tocar até o fim em sequência", else: "Desconectar transição"
+          }
         >
           <span class="hero-link-slash size-3.5" aria-hidden="true" />
+          <span :if={@next_trio}>Tocar até o fim</span>
         </button>
       <% else %>
-        <span class="text-ink-muted">Em sequência</span>
+        <span class="text-ink-muted">
+          Em sequência<span :if={@next_trio}> · a próxima entra após o fim</span>
+        </span>
         <button
           type="button"
           id={"set-connect-#{@entry.track.id}"}
           data-passage-target
           phx-click="connect_pair"
+          phx-value-set_id={@set_id}
+          phx-value-previous={@previous_id}
           phx-value-track={@entry.track.id}
           class="booth-feedback inline-flex min-h-6 items-center gap-1 rounded-sm px-1.5 font-medium text-ink-secondary hover:bg-white/5 hover:text-primary-soft"
           title="Conectar à faixa anterior com a transição sugerida"
@@ -308,17 +358,21 @@ defmodule BeatgridWeb.SetPassages do
   defp transition_on?(%{transition: %{"enabled" => true}}), do: true
   defp transition_on?(_entry), do: false
 
-  defp pair_summary(%{from_ms: from, to_ms: to} = timing) do
-    exit_label =
-      case timing do
-        %{source: :fallback} -> "sai perto do fim"
-        %{source: :learned} -> "sai #{format_ms(from)} (ponto aprendido)"
-        %{from_ms: nil} -> "sai no fim"
-        _ -> "sai #{format_ms(from)}"
-      end
-
-    "#{exit_label} · entra #{format_ms(to)}"
+  defp pair_summary(timing) do
+    "#{exit_label(timing)} · #{entry_label(timing[:entry_source])} #{format_ms(timing.to_ms)}"
   end
+
+  defp exit_label(%{source: :record_end}), do: "toca até o fim"
+  defp exit_label(%{source: :breather}), do: "fim com respiro"
+  defp exit_label(%{source: :fallback}), do: "sai perto do fim"
+  defp exit_label(%{source: :learned, from_ms: ms}), do: "sai #{format_ms(ms)} (ponto aprendido)"
+  defp exit_label(%{from_ms: nil}), do: "sai no fim"
+  defp exit_label(%{from_ms: ms}), do: "sai #{format_ms(ms)}"
+
+  defp entry_label(:chorus), do: "entra no refrão"
+  defp entry_label(:recurring), do: "entra no trecho que se repete"
+  defp entry_label(:vocal), do: "entra na frase marcada"
+  defp entry_label(_source), do: "entra"
 
   defp loudness_jump_label(delta) do
     sign = if delta >= 0, do: "+", else: ""

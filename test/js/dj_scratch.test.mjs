@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import vm from "node:vm"
-import {ensureScratchModule, SCRATCH_WORKLET} from "../../assets/js/dj/scratch.js"
+import {ensureScratchModule, scratchPhrase, scratchPosition, SCRATCH_WORKLET} from "../../assets/js/dj/scratch.js"
 
 function loadRecord(sampleRate, toneHz) {
   let Processor
@@ -171,6 +171,21 @@ test("the render clock plays a quantized scratch, its answer, rest and two picku
   }
 })
 
+test("one press finishes its phrase and keeps the record silent until another trigger", () => {
+  const rate = 48000, {scratch, send, clock} = loadRecord(rate, 220)
+  const block = new Float32Array(128)
+  for (const name of ["baby", "chop", "transform"]) {
+    const start = clock.currentTime
+    send({type: "pattern", name, center: rate, depth: rate * .14, start, period: .4})
+    for (let i = 0; i < 5 * rate; i += block.length) {
+      clock.currentTime = start + i / rate
+      scratch.process([], [[block]])
+      if (i > 2 * rate) assert.ok(block.every(sample => Math.abs(sample) < .0001),
+        name + " restarted while held")
+    }
+  }
+})
+
 test("a pad released in its pickup produces no scheduled stroke", () => {
   const {scratch, send, clock} = loadRecord(48000, 220)
   send({type: "pattern", name: "baby", center: 48000, depth: 8000, start: .2, period: .6})
@@ -179,4 +194,50 @@ test("a pad released in its pickup produces no scheduled stroke", () => {
   const output = new Float32Array(128)
   scratch.process([], [[output]])
   assert.ok(output.every(sample => sample === 0))
+})
+
+test("slow subdivisions leave the second Baby on its beat, with time to regrip", () => {
+  const rate = 48000, {scratch, send, clock} = loadRecord(rate, 220)
+  send({type: "pattern", name: "baby", center: rate, depth: rate * .16, start: 0, period: 1.4})
+  const output = new Float32Array(rate * 3)
+  for (let i = 0; i < output.length; i += 128) {
+    clock.currentTime = i / rate
+    scratch.process([], [[output.subarray(i, i + 128)]])
+  }
+  assert.ok(peakBetween(output, 1100, 1380) < .0001, "keep the space before the reply")
+  assert.ok(peakBetween(output, 1415, 1460) > .03)
+})
+
+test("a long DROP coasts into the catch without an abrupt change of speed", () => {
+  const sr = 48000, dt = 1 / 2000
+  for (const name of ["scratch_cut", "scribble", "chirp", "spinback", "transform"]) {
+    for (const period of [.13, .59, 1.4]) {
+      const phrase = scratchPhrase(name, {sampleRate: sr, length: 60 * sr, center: 5 * sr,
+        start: 0, period, beats: 8, phase: .7, drop: true, rate: 1.2})
+      let previous = phrase.center / sr, speed
+      for (let t = dt; t < phrase.end; t += dt) {
+        const head = scratchPosition(phrase, t) / sr, next = (head - previous) / dt
+        assert.ok(Math.abs(next) <= 2.61, name + " exceeded the stroke speed")
+        if (speed != null) assert.ok(Math.abs(next - speed) / dt < 66, name + " changed speed without braking")
+        previous = head
+        speed = next
+      }
+    }
+  }
+})
+
+test("a Baby brings the groove back audibly while a Chop hides that same direction of travel", () => {
+  const rate = 48000
+  for (const name of ["baby", "chop"]) {
+    const {scratch, send, clock} = loadRecord(rate, 330)
+    send({type: "pattern", name, center: rate, depth: rate * .16, start: 0, period: .5})
+    const output = new Float32Array(rate / 2)
+    for (let i = 0; i < output.length; i += 128) {
+      clock.currentTime = i / rate
+      scratch.process([], [[output.subarray(i, i + 128)]])
+    }
+    assert.ok(peakBetween(output, 45, 130) > .05, "outgoing attack")
+    const pull = peakBetween(output, 300, 370)
+    assert.ok(name === "baby" ? pull > .05 : pull < .0001, "fader on return")
+  }
 })

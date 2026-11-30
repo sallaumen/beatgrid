@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {planShow} from "../../assets/js/dj/show_score.js"
 
-const cue = ms => ({ms, type: "cue", source: "auto"})
+const cue = ms => ({ms, type: "cue", source: "auto", role: "repeated_section", repeat_ms: ms + 12_000})
 const track = {
   id: "record", bpm: 120, duration_ms: 120_000,
   markers: [cue(94_000), cue(30_000), cue(65_000), cue(30_100), cue(3_000),
@@ -24,4 +24,17 @@ test("analyzed sections receive a sparse lead that resolves on the measured beat
     ["bass_lift", 29_000, 30_000], ["beat_tuck", 64_000, 65_000], ["bass_lift", 93_000, 94_000]
   ])
   assert.equal(new Set(plan.map(e => e.id)).size, plan.length)
+})
+
+test("a legacy hot cue or invalid repeat supplies no effect; a DJ-marked chorus does", () => {
+  const marks = [
+    {ms: 24_000, type: "cue", source: "auto"},
+    {...cue(28_000), repeat_ms: 150_000},
+    {...cue(29_000), repeat_ms: 28_000},
+    {ms: 42_000, type: "cue", source: "manual", label: "refrão"},
+    cue(44_000),
+    {ms: 48_000, type: "cue", source: "manual", role: "chorus"},
+    {...cue(85_000), role: "repeated_vocal"},
+  ]
+  assert.deepEqual(planShow({...track, markers: marks}, recording()).map(e => e.endMs), [48_000, 85_000])
 })
