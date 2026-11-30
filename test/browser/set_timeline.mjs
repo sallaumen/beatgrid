@@ -113,6 +113,38 @@ async function findInTimeline(page) {
   assert.equal(await page.evaluate(() => document.activeElement.dataset.routeTrack), fixture.tracks[30]);
 }
 
+async function findTrio(page, wide) {
+  const search = page.locator('#set-running-search');
+  const choice = page.locator('#set-passage-choice');
+  const visible = page.locator('#set-running-order [data-route-track]:visible');
+  if (wide) {
+    for (const [query, expected] of [
+      ['Trio 1', fixture.tracks.slice(0, 3)],
+      ['Trio 12', fixture.tracks.slice(33, 36)],
+      ['Trio 21', fixture.tracks.slice(60)],
+      ['Trio 121', []],
+      ['baiao-34.mp3', [fixture.tracks[33]]],
+      ['Trio Nordestino', fixture.tracks.filter((_, i) => i % 5 === 1)],
+      ['Trio 12 marines', [fixture.tracks[35]]],
+    ]) {
+      await search.fill(query);
+      assert.deepEqual(await visible.evaluateAll(items => items.map(item => item.dataset.routeTrack)), expected, query);
+    }
+    assert.deepEqual(await page.locator('[data-trio-heading]:visible').allTextContents().then(items => items.map(text => text.trim())), ['Trio 12']);
+    await search.press('Enter');
+    await waitForFocus(page, row(page, fixture.tracks[35]).locator('[data-passage-target]'));
+    await search.fill('');
+  } else {
+    for (const [number, expected] of [[1, fixture.tracks.slice(0, 3)], [12, fixture.tracks.slice(33, 36)], [21, fixture.tracks.slice(60)]]) {
+      const options = choice.locator('optgroup[label="Trio ' + number + '"] option');
+      assert.deepEqual(await options.evaluateAll(items => items.map(item => item.value)), expected);
+    }
+    await choice.selectOption(fixture.tracks[33]);
+    await page.getByRole('button', { name: 'Ir à passagem escolhida' }).press('Enter');
+    await waitForFocus(page, row(page, fixture.tracks[33]).locator('[data-passage-target]'));
+  }
+}
+
 async function locate(page, id, wide) {
   if (wide) {
     await page.locator('[data-route-track="' + id + '"]').press('Enter');
@@ -171,6 +203,8 @@ async function exercise(page, set, wide, referenceEditor) {
   } else {
     assert.equal(await page.locator('#set-running-order:visible').count(), 0);
   }
+
+  await findTrio(page, wide);
 
   const mid = fixture.tracks[30];
   const technique = await locate(page, mid, wide);
