@@ -805,11 +805,12 @@ defmodule Beatgrid.Sets do
   defp edit_pair(%RecSet{id: id}, from_id, to_id, mode) do
     result =
       with_locked_set(id, fn set ->
-        RecSetQuery.lock_row(id, to_id)
         pair = set |> entries() |> Enum.drop_while(&(&1.track.id != from_id)) |> Enum.take(2)
 
-        case pair do
-          [prev, %{track: %{id: ^to_id}} = next] -> edit_pair_decision(set, prev, next, mode)
+        with [prev, %{track: %{id: ^to_id}} = next] <- pair,
+             %{transition: decision} <- RecSetQuery.lock_row(id, to_id) do
+          edit_pair_decision(set, prev, %{next | transition: decision}, mode)
+        else
           _ -> stale_transition()
         end
       end)

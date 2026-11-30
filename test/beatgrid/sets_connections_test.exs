@@ -127,6 +127,9 @@ defmodule Beatgrid.SetsConnectionsTest do
       :ok = Sets.remove(set, a)
       assert %{"type" => "brake", "to_ms" => 600} = Sets.entry_after(set.id, c.id).transition
       assert {:error, %{code: :stale_transition}} = Sets.connect_suggested_pair(set, b.id, d.id)
+
+      assert {:error, %{code: :stale_transition}} =
+               Sets.play_sequential_pair(set, c.id, "missing")
     end
 
     test "a bulk suggestion keeps hand-picked effects and a DJ's explicit sequential ending" do
