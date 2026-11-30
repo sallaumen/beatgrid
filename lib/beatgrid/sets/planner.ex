@@ -77,6 +77,7 @@ defmodule Beatgrid.Sets.Planner do
         preset: preset,
         count: min(plan_count(config, preset, pool), length(pool)),
         pool: pool,
+        tempos: Trio.tempos(pool),
         profiles: Map.new(pool ++ Enum.take(members, -1), &{&1.id, TrackConnection.profile(&1)}),
         gold_pool: Enum.filter(pool, &Gold.gold?/1)
       }
@@ -254,15 +255,34 @@ defmodule Beatgrid.Sets.Planner do
   end
 
   defp rank_opts(ctx, slot, index, exclude, prev) do
+    position = ctx.existing_count + index + 1
+
+    viable =
+      if Trio.boundary?(position) and slot.intent,
+        do: Trio.viable_starts(ctx.tempos, exclude),
+        else: MapSet.new()
+
     [
       prev: prev,
-      adjustment: adjustment(ctx, prev, index, slot),
+      adjustment: favor_viable_starts(adjustment(ctx, prev, index, slot), viable),
       target_style: Presets.phase_target_style(ctx.preset, index, ctx.count, ctx.target_style),
       target_intensity: slot.target_intensity,
       exclude: MapSet.to_list(exclude),
       limit: if(ctx.config.avoid_artist_repeat, do: length(ctx.pool), else: @topk),
       weights: weights_for(ctx.config)
     ] ++ tier_opts(ctx.config)
+  end
+
+  defp favor_viable_starts(pair_fit, viable) do
+    if MapSet.size(viable) == 0 do
+      pair_fit
+    else
+      fn candidate ->
+        # Soft preference: artist spread and an explicit gold quota still win.
+        penalty = if MapSet.member?(viable, candidate.track.id), do: 0, else: 26
+        pair_fit.(candidate) - penalty
+      end
+    end
   end
 
   # pool_opts/3 may also carry :style_tiers — a scoring knob candidate_pool/2
@@ -335,9 +355,15 @@ defmodule Beatgrid.Sets.Planner do
     ranked
     |> prefer(avoid_artist?, &(not MapSet.member?(artists, artist_key(&1.track))))
     |> Enum.take(@topk)
+    |> viable_highlights()
     |> prefer(true, gold_preference(role))
     |> pick_close()
   end
+
+  # Saving an exceptional record for later should never force a poor handoff now.
+  # An explicitly scheduled gold quota has already restricted the pool.
+  defp viable_highlights([best | _] = ranked),
+    do: Enum.take_while(ranked, &(&1.score >= best.score - 6))
 
   # Keep variation among musically equivalent options. A tiny or depleted
   # pool should not give a clearly weaker choice the same odds as its leader.

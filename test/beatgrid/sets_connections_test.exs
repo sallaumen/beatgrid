@@ -133,7 +133,9 @@ defmodule Beatgrid.SetsConnectionsTest do
       {:ok, set} = Sets.create("Mão do DJ")
       [a, b, c, d] = tracks = for _ <- 1..4, do: mixable(120.0)
       for t <- tracks, do: Sets.append(set, t)
-      {:ok, _} = Sets.connect(set, b, %{"type" => "scratch_cut"})
+      # Older authored decisions have no "reason" key at all.
+      {:ok, row} = RecSetQuery.fetch_row(set.id, b.id)
+      row |> change(transition: %{"enabled" => true, "type" => "scratch_cut"}) |> Repo.update!()
       {:ok, _} = Sets.connect(set, d, %{"type" => "cut", "enabled" => false})
       {:ok, _} = Sets.connect_all(set)
       assert Sets.entry_after(set.id, a.id).transition["type"] == "scratch_cut"

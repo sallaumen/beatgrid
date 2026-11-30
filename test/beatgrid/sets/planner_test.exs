@@ -299,6 +299,44 @@ defmodule Beatgrid.Sets.PlannerTest do
            ] = Sets.trios(Sets.entries(set))
   end
 
+  test "a depleted reference changes tempo between groups when three nearby records remain", %{
+    set: set
+  } do
+    for bpm <- [91.0, 90.0, 89.0], do: Sets.append(set, track(tempo_bpm: bpm))
+    isolated = track(tempo_bpm: 86.0, genre_folder: "ensaio")
+    for bpm <- [121.0, 123.0, 125.0], do: track(tempo_bpm: bpm, genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "4",
+        "fill_mode" => "append",
+        "arc_shape" => "steady",
+        "allow_styles" => ["ensaio"]
+      })
+
+    added = Enum.drop(Sets.tracks(set), 3)
+    assert List.last(added).id == isolated.id
+    assert Enum.all?(Enum.take(added, 3), &(Beatgrid.Library.effective(&1).bpm >= 121))
+  end
+
+  test "saving gold for a later peak cannot force a large tempo jump inside a trio", %{set: set} do
+    {:ok, _} = Sets.append(set, track(tempo_bpm: 100.0))
+    neighbor = track(tempo_bpm: 103.0, genre_folder: "ensaio", gold_status: :confirmed)
+    track(tempo_bpm: 150.0, genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "2",
+        "fill_mode" => "append",
+        "arc_shape" => "fall",
+        "allow_styles" => ["ensaio"]
+      })
+
+    assert Enum.at(Sets.tracks(set), 1).id == neighbor.id
+  end
+
   test "plans exactly the requested number of tracks", %{set: set} do
     {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "12"})
     assert length(Sets.tracks(set)) == 12

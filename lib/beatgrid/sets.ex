@@ -306,36 +306,39 @@ defmodule Beatgrid.Sets do
   defp resolve_closing(%{"enabled" => true} = decision, entry, outgoing, breathes?) do
     source = decision["finish_from_track_id"] || decision["repeated_entry_from_track_id"]
 
-    cond do
-      is_nil(source) ->
+    if is_nil(source) do
+      decision
+    else
+      learned? =
+        match?(
+          {_, :learned},
+          TransitionTiming.exit_point(outgoing, Map.delete(decision, "finish_at_end"))
+        )
+
+      eligible? =
+        source == outgoing.id and Trio.boundary?(entry.position) and not breathes? and
+          not learned?
+
+      current =
+        if eligible?,
+          do: suggest_transition(outgoing, entry.track, entry.position),
+          else: suggest_transition(outgoing, entry.track)
+
+      refreshed =
         decision
+        |> Map.drop(["finish_at_end", "finish_from_track_id", "repeated_entry_from_track_id"])
+        |> Map.merge(current)
 
-      source != outgoing.id or not Trio.boundary?(entry.position) or breathes? or
-          match?(
-            {_, :learned},
-            TransitionTiming.exit_point(outgoing, Map.delete(decision, "finish_at_end"))
-          ) ->
-        fallback_mix(decision, outgoing, entry.track)
-
-      is_binary(decision["finish_from_track_id"]) and is_integer(outgoing.duration_ms) and
-        outgoing.duration_ms > 0 and is_nil(Marker.manual(outgoing, "outro")) ->
-        Map.put(decision, "finish_at_end", true)
-
-      decision["repeated_entry_from_track_id"] ->
-        decision
-
-      true ->
-        fallback_mix(decision, outgoing, entry.track)
+      arm_ending(refreshed)
     end
   end
 
   defp resolve_closing(decision, _entry, _outgoing, _breathes?), do: decision
 
-  defp fallback_mix(decision, outgoing, incoming) do
-    decision
-    |> Map.drop(["finish_at_end", "finish_from_track_id", "repeated_entry_from_track_id"])
-    |> Map.merge(suggest_transition(outgoing, incoming))
-  end
+  defp arm_ending(%{"finish_from_track_id" => _} = decision),
+    do: Map.put(decision, "finish_at_end", true)
+
+  defp arm_ending(decision), do: decision
 
   defp hint_transition(nil, _outgoing, _incoming), do: nil
   defp hint_transition(%{"enabled" => false}, _outgoing, _incoming), do: nil
@@ -790,39 +793,46 @@ defmodule Beatgrid.Sets do
   @doc "Connects the displayed pair if it is still adjacent, deriving its position under the set lock."
   @spec connect_suggested_pair(RecSet.t(), Ecto.UUID.t(), Ecto.UUID.t()) ::
           {:ok, SetTrack.t()} | {:error, term()}
-  def connect_suggested_pair(%RecSet{id: id}, from_id, to_id) do
-    with {:ok, row} <-
-           with_locked_set(id, fn set ->
-             pair =
-               Enum.find(Enum.chunk_every(entries(set), 2, 1, :discard), fn [a, b] ->
-                 a.track.id == from_id and b.track.id == to_id
-               end)
+  def connect_suggested_pair(%RecSet{} = set, from_id, to_id),
+    do: edit_pair(set, from_id, to_id, :suggest)
 
-             case pair do
-               [prev, next] ->
-                 if (next.transition || %{})["enabled"] == true do
-                   RecSetQuery.fetch_row(id, to_id)
-                 else
-                   connect_quiet(
-                     set,
-                     next.track,
-                     suggest_transition(prev.track, next.track, next.position)
-                   )
-                 end
+  @doc "Pins sequential playback to the pair still displayed in the editor."
+  @spec play_sequential_pair(RecSet.t(), Ecto.UUID.t(), Ecto.UUID.t()) ::
+          {:ok, SetTrack.t()} | {:error, term()}
+  def play_sequential_pair(%RecSet{} = set, from_id, to_id),
+    do: edit_pair(set, from_id, to_id, :sequential)
 
-               _ ->
-                 stale_transition()
-             end
-           end) do
-      broadcast_set_changed(id)
-      {:ok, row}
-    end
+  defp edit_pair(%RecSet{id: id}, from_id, to_id, mode) do
+    result =
+      with_locked_set(id, fn set ->
+        RecSetQuery.lock_row(id, to_id)
+        pair = set |> entries() |> Enum.drop_while(&(&1.track.id != from_id)) |> Enum.take(2)
+
+        case pair do
+          [prev, %{track: %{id: ^to_id}} = next] -> edit_pair_decision(set, prev, next, mode)
+          _ -> stale_transition()
+        end
+      end)
+
+    if match?({:ok, _}, result), do: broadcast_set_changed(id)
+    result
   end
+
+  defp edit_pair_decision(set, _prev, next, :sequential),
+    do: connect_quiet(set, next.track, %{"enabled" => false, "type" => "cut"})
+
+  defp edit_pair_decision(set, _prev, %{transition: %{"enabled" => true}} = next, :suggest),
+    do: RecSetQuery.fetch_row(set.id, next.track.id)
+
+  defp edit_pair_decision(set, prev, next, :suggest),
+    do: connect_quiet(set, next.track, suggest_transition(prev.track, next.track, next.position))
 
   defp connect_quiet(%RecSet{id: set_id}, %{id: track_id}, attrs) do
     with {:ok, row} <- RecSetQuery.fetch_row(set_id, track_id) do
+      decision = Map.merge(Map.take(row.transition || %{}, ["trio"]), normalize_transition(attrs))
+
       row
-      |> SetTrack.changeset(%{transition: normalize_transition(attrs)})
+      |> SetTrack.changeset(%{transition: decision})
       |> Repo.update()
     end
   end
@@ -904,7 +914,13 @@ defmodule Beatgrid.Sets do
          %{track: %{id: ^from_track_id} = outgoing} <- Enum.at(entries, idx - 1),
          %{transition: %{"enabled" => true} = transition} = entry <- Enum.at(entries, idx),
          false <- breather?(entry),
-         true <- TransitionTiming.learnable?(at_ms, transition, outgoing, entry.track) do
+         true <-
+           TransitionTiming.learnable?(
+             at_ms,
+             effective_transition(entry, outgoing),
+             outgoing,
+             entry.track
+           ) do
       persist_learned(
         set_id,
         receiving_track_id,
@@ -944,9 +960,18 @@ defmodule Beatgrid.Sets do
 
   @doc "`connect_all/1` without the broadcast — for batch owners that notify once at the end."
   @spec connect_all_quiet(RecSet.t()) :: {:ok, non_neg_integer()}
-  def connect_all_quiet(%RecSet{} = set), do: {:ok, connect_pairs_quiet(set)}
+  def connect_all_quiet(%RecSet{id: id}) do
+    Repo.transact(fn ->
+      case RecSetQuery.lock(id) do
+        nil -> {:ok, 0}
+        set -> {:ok, connect_pairs_quiet(set)}
+      end
+    end)
+  end
 
   defp connect_pairs_quiet(set) do
+    # Bulk suggestions and concurrent edits must agree on the same decisions.
+    RecSetQuery.lock_rows(set.id)
     pairs = set |> entries() |> Enum.chunk_every(2, 1, :discard)
 
     Enum.each(pairs, fn [prev, next] ->
@@ -967,7 +992,7 @@ defmodule Beatgrid.Sets do
   # Existing rows distinguish hand-picked effects from suggestions by their absent reason.
   defp keep_decision?(%{"enabled" => false}), do: true
   defp keep_decision?(%{"learned_from_ms" => ms}) when is_integer(ms), do: true
-  defp keep_decision?(%{"enabled" => true, "reason" => nil}), do: true
+  defp keep_decision?(%{"enabled" => true} = saved), do: is_nil(saved["reason"])
   defp keep_decision?(_), do: false
 
   @doc """
@@ -977,19 +1002,28 @@ defmodule Beatgrid.Sets do
   """
   @spec set_breather(RecSet.t(), Library.Track.t(), boolean()) ::
           {:ok, SetTrack.t()} | {:error, :not_a_member | Ecto.Changeset.t()}
-  def set_breather(%RecSet{id: set_id} = set, track, state)
+  def set_breather(%RecSet{id: set_id}, track, state)
       when is_boolean(state) or is_nil(state) do
-    with {:ok, row} <- RecSetQuery.fetch_row(set_id, track.id) do
-      decision = row.transition || %{"enabled" => true, "type" => "echo", "reason" => nil}
+    result =
+      Repo.transact(fn ->
+        set_id |> RecSetQuery.lock_row(track.id) |> save_breather(state)
+      end)
 
-      # true/false pin the boundary against the cadence; nil hands it back.
-      attrs =
-        if is_nil(state),
-          do: Map.delete(decision, "breather"),
-          else: Map.put(decision, "breather", state)
+    if match?({:ok, _}, result), do: broadcast_set_changed(set_id)
+    result
+  end
 
-      connect(set, track, attrs)
-    end
+  defp save_breather(nil, _state), do: {:error, :not_a_member}
+
+  defp save_breather(row, state) do
+    decision = row.transition || %{"enabled" => true, "type" => "echo", "reason" => nil}
+    # A pause edit keeps the pair's authored effect and learned timing.
+    updated =
+      if is_nil(state),
+        do: Map.delete(decision, "breather"),
+        else: Map.put(decision, "breather", state)
+
+    row |> SetTrack.changeset(%{transition: updated}) |> Repo.update()
   end
 
   # Only the DECISION persists (enabled/type/reason); timing keys are dropped —
@@ -1127,14 +1161,15 @@ defmodule Beatgrid.Sets do
     with {:ok, selections} <- Planner.planned_selections(set, config) do
       prepare_plan_membership(set, config.fill_mode)
 
-      Enum.each(selections, fn {prev, track, role, position, trio} ->
-        transition = prev && suggest_transition(prev, track, position)
-        transition = if trio, do: Map.put(transition, "trio", trio), else: transition
-        {:ok, _} = append_quiet(set, track, role, transition)
-      end)
-
+      Enum.each(selections, &append_selection(set, &1))
       {:ok, set}
     end
+  end
+
+  defp append_selection(set, {prev, track, role, position, trio}) do
+    transition = prev && suggest_transition(prev, track, position)
+    transition = if trio, do: Map.put(transition, "trio", trio), else: transition
+    {:ok, _} = append_quiet(set, track, role, transition)
   end
 
   defp prepare_plan_membership(set, :replace), do: clear_quiet(set)

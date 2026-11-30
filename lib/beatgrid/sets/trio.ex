@@ -9,13 +9,13 @@ defmodule Beatgrid.Sets.Trio do
   alias Beatgrid.Sets.{EntryCue, TransitionTiming}
 
   @intents %{
-    rise: "Subida",
-    fall: "Descida",
-    arch: "Sobe e volta",
-    valley: "Desce e volta",
-    high: "Sustenta o alto",
-    low: "Segura no baixo",
-    steady: "Sustenta o andamento"
+    "rise" => "Subida",
+    "fall" => "Descida",
+    "arch" => "Sobe e volta",
+    "valley" => "Desce e volta",
+    "high" => "Sustenta o alto",
+    "low" => "Segura no baixo",
+    "steady" => "Sustenta o andamento"
   }
 
   @doc "Slots for the whole set, including the retained prefix of an append plan."
@@ -26,36 +26,59 @@ defmodule Beatgrid.Sets.Trio do
   defp phrase([_, _, _] = slots, shape) do
     targets = Enum.map(slots, & &1.target_intensity)
 
-    intent =
-      cond do
-        shape == :wave and Enum.all?(slots, &(&1.role == "respiro")) -> :low
-        Enum.min(targets) >= 0.80 and Enum.max(targets) - Enum.min(targets) <= 0.12 -> :high
-        Enum.max(targets) <= 0.60 and Enum.max(targets) - Enum.min(targets) <= 0.08 -> :low
-        true -> contour(targets, 0.015)
-      end
+    intent = intended_contour(slots, targets, shape)
+    steps = %{rise: [0, 1, 1], fall: [0, -1, -1], arch: [0, 1, -1], valley: [0, -1, 1]}
 
-    directions =
+    level =
       case intent do
-        :rise -> [0, 1, 1]
-        :fall -> [0, -1, -1]
-        :arch -> [0, 1, -1]
-        :valley -> [0, -1, 1]
-        _ -> [0, 0, 0]
+        :high -> Enum.max(targets)
+        :low -> Enum.min(targets)
+        _ -> nil
       end
 
-    Enum.zip_with(slots, directions, fn slot, direction ->
-      target =
-        case intent do
-          :high -> Enum.max(targets)
-          :low -> Enum.min(targets)
-          _moving -> slot.target_intensity
-        end
-
-      Map.merge(slot, %{step: direction, intent: intent, target_intensity: target})
+    Enum.zip_with(slots, Map.get(steps, intent, [0, 0, 0]), fn slot, step ->
+      Map.merge(slot, %{
+        step: step,
+        intent: intent,
+        target_intensity: level || slot.target_intensity
+      })
     end)
   end
 
   defp phrase(partial, _shape), do: Enum.map(partial, &Map.merge(&1, %{step: 0, intent: nil}))
+
+  defp intended_contour(slots, targets, shape) do
+    {low, high} = Enum.min_max(targets)
+
+    cond do
+      shape == :wave and Enum.all?(slots, &(&1.role == "respiro")) -> :low
+      low >= 0.80 and high - low <= 0.12 -> :high
+      high <= 0.60 and high - low <= 0.08 -> :low
+      true -> contour(targets, 0.015)
+    end
+  end
+
+  @doc "Measured tempos in order, prepared once for the whole candidate pool."
+  def tempos(pool) do
+    for track <- pool, bpm = Library.effective(track).bpm, is_number(bpm) and bpm > 0 do
+      {bpm, track.id}
+    end
+    |> Enum.sort()
+  end
+
+  @doc "Records with two other unused recordings within an eight-percent tempo band."
+  def viable_starts(tempos, used) do
+    tempos
+    |> Enum.reject(fn {_bpm, id} -> MapSet.member?(used, id) end)
+    |> Enum.chunk_every(3, 1, :discard)
+    |> Enum.reduce(MapSet.new(), fn
+      [{low, a}, {_, b}, {high, c}], ids when high <= low * 1.08 ->
+        ids |> MapSet.put(a) |> MapSet.put(b) |> MapSet.put(c)
+
+      _, ids ->
+        ids
+    end)
+  end
 
   @doc "BPM score for the requested pace change within the group."
   def tempo_adjustment(%{step: step}, previous, candidate, weight)
@@ -153,9 +176,7 @@ defmodule Beatgrid.Sets.Trio do
 
     case (c.transition || %{})["trio"] do
       %{"from" => ^previous, "intent" => key} ->
-        Enum.find_value(@intents, fn {intent, label} ->
-          if Atom.to_string(intent) == key, do: label
-        end)
+        Map.get(@intents, key)
 
       _ ->
         nil
