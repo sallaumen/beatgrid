@@ -65,6 +65,23 @@ defmodule Beatgrid.MarkersTest do
     refute Enum.any?(updated.cue_points, &(&1["ms"] == 20_000))
   end
 
+  test "analysis finishing after a chorus review preserves co-located structural roles and one vocal" do
+    track = insert(:track, cue_points: [Marker.vocal(1_000, "Vem")], duration_ms: 20_000)
+
+    expect(Beatgrid.Audio.MarkerDetectorMock, :detect, fn _ ->
+      assert {:ok, _} = Markers.ChorusReview.confirm(track, nil, 1_000, origin: :user)
+      {:ok, %{intro_ms: 1_000, outro_ms: 1_000, sections: [1_000]}}
+    end)
+
+    assert {:ok, updated} = Markers.detect(track)
+
+    assert Enum.map(updated.cue_points, &{Marker.type(&1), Marker.source(&1)}) ==
+             [{"cue", "manual"}, {"intro", "auto"}, {"outro", "auto"}]
+
+    assert Enum.map(updated.cue_points, &Marker.vocal_label/1) == ["Vem", nil, nil]
+    assert [%{"ms" => 1_000, "role" => "chorus"} | _] = updated.cue_points
+  end
+
   test "a confirmed relocation suppresses its old automatic cue while retaining a co-located intro and a reviewed vocal" do
     corrected = %{
       "ms" => 12_000,

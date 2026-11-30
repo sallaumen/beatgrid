@@ -69,7 +69,7 @@ defmodule Beatgrid.VocalReviewTest do
 
     section = Map.put(intro, "type", "cue")
     assert {:ok, same} = Tracks.replace_auto_markers(updated, [intro, section])
-    assert same.cue_points == [joined]
+    assert same.cue_points == [joined, section]
     assert {:ok, edited} = Tracks.rename_vocal_marker(same, 0, "O sol do salão")
     assert {:ok, shifted} = Tracks.replace_auto_markers(edited, [Map.put(intro, "ms", 4000)])
 
@@ -83,6 +83,29 @@ defmodule Beatgrid.VocalReviewTest do
     assert Marker.vocal_label(again) == "O sol do salão"
     assert {:ok, removed} = Tracks.remove_vocal_marker(reunited, 0)
     assert removed.cue_points == [intro]
+  end
+
+  test "a coincident boundary cannot hide a previously confirmed vocal from a retry", %{
+    track: track
+  } do
+    intro = %{"ms" => 9000, "type" => "intro", "source" => "manual"}
+
+    chorus =
+      Marker.with_vocal(
+        %{"ms" => 9000, "type" => "cue", "role" => "chorus", "source" => "manual"},
+        "Primeira voz"
+      )
+
+    track = track |> Ecto.Changeset.change(cue_points: [intro, chorus]) |> Repo.update!()
+    line = %{"ms" => 9000, "label" => "Outra frase"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+
+    assert {:error, %{code: :marker_conflict}} =
+             VocalReview.confirm(track, 9000, "Outra frase", origin: :user)
+
+    assert Tracks.get(track.id).cue_points == [intro, chorus]
   end
 
   test "an occupied position and a replaced recording cannot receive a pending cue", %{

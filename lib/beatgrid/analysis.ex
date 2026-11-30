@@ -7,6 +7,7 @@ defmodule Beatgrid.Analysis do
   """
   alias Beatgrid.Library
   alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Soundcharts.Camelot
   alias Beatgrid.Workers.AnalyzeWorker
 
@@ -53,7 +54,8 @@ defmodule Beatgrid.Analysis do
 
   @spec analyze_track(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def analyze_track(%Track{} = track) do
-    with {:ok, %{bpm: bpm, key: key, mode: mode}} <- @adapter.analyze(abs_path(track)) do
+    with {:ok, %{bpm: bpm, key: key, mode: mode}} <-
+           QuietMode.run_analysis(fn -> @adapter.analyze(abs_path(track)) end) do
       Tracks.update(track, %{
         bpm_detected: bpm,
         camelot_detected: Camelot.from_key(key, mode),

@@ -13,13 +13,20 @@ BrowserFixture.run(fn url ->
   true = old >= 0 and heard >= 0 and max(old, heard) < tags.duration_ms
   original = %{"ms" => old, "source" => "auto", "type" => "cue"}
 
+  intro = %{
+    "ms" => heard,
+    "source" => "manual",
+    "type" => "intro",
+    "label" => "Entrada da sanfona"
+  }
+
   track =
     Factory.insert(:track,
       duration_ms: tags.duration_ms,
       rel_path: filename,
       filename: filename,
       tag_title: tags.title || filename,
-      cue_points: [original],
+      cue_points: [original, intro],
       analyzed_at: DateTime.utc_now(:second)
     )
 
@@ -31,5 +38,9 @@ BrowserFixture.run(fn url ->
     )
 
   if status != 0, do: raise("Chorus review failed")
-  [%{"ms" => ^heard, "role" => "chorus", "source" => "manual"}] = Tracks.get(track.id).cue_points
+  points = Tracks.get(track.id).cue_points
+  true = intro in points
+
+  [%{"ms" => ^heard, "role" => "chorus", "source" => "manual", "label" => "Volta do refrão"}] =
+    Enum.reject(points, &(&1 == intro))
 end)

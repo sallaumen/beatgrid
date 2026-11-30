@@ -267,6 +267,7 @@ defmodule BeatgridWeb.SetPassages do
       <span class="whitespace-nowrap font-mono tabular-nums text-ink-muted">{@entry.position - 1} → {@entry.position}</span>
       <%= if @automatic? do %>
         <.transition_picker
+          previous_id={@previous_id}
           set_id={@set_id}
           track={@entry.track}
           type={@entry.transition["type"] || "cut"}
@@ -401,6 +402,7 @@ defmodule BeatgridWeb.SetPassages do
     end
   end
 
+  attr :previous_id, :string, required: true
   attr :set_id, :string, required: true
   attr :track, :map, required: true
   attr :type, :string, required: true
@@ -414,6 +416,7 @@ defmodule BeatgridWeb.SetPassages do
       class="inline-flex items-center gap-1.5"
     >
       <input type="hidden" name="set_id" value={@set_id} />
+      <input type="hidden" name="previous" value={@previous_id} />
       <input type="hidden" name="previous_type" value={@type} />
       <input type="hidden" name="track" value={@track.id} />
       <label

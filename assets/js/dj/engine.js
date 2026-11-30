@@ -633,6 +633,7 @@ class Deck {
 export function createEngine({deckElA, deckElB, callbacks = {}}) {
   const ctx = context()
   const master = ctx.createGain()
+  let masterLevel = master.gain.value
   const masterAnalyser = ctx.createAnalyser()
   masterAnalyser.fftSize = 256
   const masterBuf = new Uint8Array(masterAnalyser.fftSize)
@@ -839,7 +840,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const until = state.autoOn && state.hint?.transition && !deck.waitForTrackEnd
       ? firePoint(state.hint.transition, deck) - 4000 : Infinity
     if (!checkAudio) return {deck, until}
-    const ready = roomAvailable && ctx.state !== "suspended" && ctx.state !== "interrupted" &&
+    const ready = roomAvailable && masterLevel > .001 && ctx.state !== "suspended" && ctx.state !== "interrupted" &&
       deck.audible() && (deck.entry || deck.ready()) && !deck.seeking() && !deckHeld(deck.id) &&
       !deck.loop.on && !jog[deck.id].bend && !scratch.a.active && !scratch.b.active &&
       !decks[otherId(deck.id)].audible() && !passage.current() && !state.cancelEntry &&
@@ -1446,6 +1447,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         // In-phase repeats add send / (1 - feedback) to the dry stroke.
         const echo = SCRATCH_DROPS[type].echoTail ? RAMP.dropEchoSend / (1 - from.feedback.gain.value) : 0
         if (!scratchArm(from.id, {level: 1 / (1 + echo)})) return fallback(cue)
+        from.useMedia()
       }
       if (delayed && from.loop.on) clearLoop(from)
       if (run === bassSwap || run === crossfade) syncTempo(to, from)
@@ -2251,7 +2253,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function setMasterLevel(value) {
     if (value > 1 && passage.current()?.plan.blendCurve) passage.mixChanged()
-    takeOver(master.gain, Math.min(Math.max(value, 0), 1.2), RAMP.manualFaderTau)
+    masterLevel = Math.min(Math.max(value, 0), 1.2)
+    if (masterLevel <= .001) show.cancel()
+    takeOver(master.gain, masterLevel, RAMP.manualFaderTau)
   }
 
   // ── jog wheel: top touch = vinyl hold/scratch; edge turn = pitch bend ───────
@@ -2329,7 +2333,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       s.loaded = deck.trackId
     }
     s.level.setTargetAtTime(level ?? s.manualLevel, ctx.currentTime, 0.004)
-    deck.useMedia()
     return true
   }
 
@@ -2582,6 +2585,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // ── auto-scratch: hold a pad → the idle deck scratches a chosen pattern; the
   // speed bar selects beat subdivisions and the worklet plays one phrase ─────
   function startAutoScratch(deckId, pattern) {
+    passage.arrive()
     const deck = decks[deckId]
     if (deck.trackId == null) return {ok: false, reason: "empty"}
     if (state.pendingEntry === deckId) return {ok: false, reason: "busy"}
@@ -2591,13 +2595,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // (mid-run its outgoing deck is paused, so the pad's "idle deck" pick can
     // land here). Refuse — arming would kill its audio and split its fader.
     if (scratch[deckId].active) return {ok: false, reason: "busy"}
-    const wasPlaying = deck.audible()
+    if (!scratchArm(deckId)) return {ok: false, reason: "not_ready"}
+    // Withdraw a queued rehearsal before reading the head or the deck's play intent.
+    passage.mixChanged()
+    const wasPlaying = deck.audible() || deck.playPending
     const other = decks[otherId(deckId)]
     const bed = other.audible() ? other : deck
     const center = deck.platterTime() * sr
     const sourceTime = bed.platterTime()
     const grid = scratchPulse(getScratchPcm(bed.trackId), sr, sourceTime, bed.bpm)
-    if (!scratchArm(deckId)) return {ok: false, reason: "not_ready"}
     const s = scratch[deckId]
     const a = {
       pattern, center, groove: scratchGroove(getScratchPcm(deck.trackId), center, sr), bed, grid, sourceTime, clock: ctx.currentTime, measuredAt: sourceTime,
@@ -2607,7 +2613,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     autoScratch[deckId] = a
     s.active = true
     s.token = deck.loadToken
-    if (wasPlaying) deck.el.pause()
+    if (wasPlaying) deck.pause()
     s.pos = center
     schedulePad(deckId)
     a.timer = setInterval(() => tickAutoScratch(deckId), 16)
@@ -2660,9 +2666,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
     }
     // A held pad plays one phrase. A later clock estimate cannot retrigger it.
-    if (a.stroke && !a.nextStroke && now >= a.stroke.end) {
-      stopAutoScratch(deckId)
-      releaseDeck(decks[deckId])
+    if (a.stroke && !a.nextStroke) {
+      if (now >= a.stroke.end) {
+        stopAutoScratch(deckId)
+        releaseDeck(decks[deckId])
+      }
       return
     }
     const other = decks[otherId(deckId)]
@@ -3223,7 +3231,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     playPause(deckId) {
       if (earlyReceiver) passage.arrive()
       const deck = decks[deckId]
-      if (jog[deckId].held) return // nunca dar play embaixo da mão do DJ
+      if (jog[deckId].held || autoScratch[deckId]) return // the needle is already under the DJ's hand
       this.resume()
       if (state.cancelEntry && state.pendingEntry === deckId) {
         cancelTransition()

@@ -28,6 +28,39 @@ defmodule Beatgrid.Playback.QuietMode do
   @spec active?(GenServer.server()) :: boolean()
   def active?(server \\ __MODULE__), do: GenServer.call(server, :active?)
 
+  @doc """
+  Runs a disposable audio computation while playback is idle. The linked task
+  owns its CLI commands, so cancelling the task also triggers command cleanup.
+  Active playback is checked before starting and every 250 ms during computation.
+  Persist results in the caller, after this function returns.
+  """
+  @spec run_analysis((-> result)) :: result | {:error, :playback_active} when result: var
+  def run_analysis(fun) do
+    if active?() do
+      {:error, :playback_active}
+    else
+      fun |> Task.async() |> await_analysis()
+    end
+  end
+
+  defp await_analysis(task) do
+    case Task.yield(task, 250) do
+      {:ok, result} ->
+        result
+
+      {:exit, reason} ->
+        exit(reason)
+
+      nil ->
+        if active?() do
+          Task.shutdown(task, :brutal_kill)
+          {:error, :playback_active}
+        else
+          await_analysis(task)
+        end
+    end
+  end
+
   @impl GenServer
   def init(opts) do
     {:ok,

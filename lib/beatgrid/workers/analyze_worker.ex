@@ -18,17 +18,15 @@ defmodule Beatgrid.Workers.AnalyzeWorker do
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"track_id" => track_id}}) do
     case Tracks.get(track_id) do
-      nil ->
-        {:cancel, :track_not_found}
-
-      track ->
-        result = Analysis.analyze_track(track)
-        Analysis.broadcast_tick()
-
-        case result do
-          {:ok, _track} -> :ok
-          {:error, reason} -> {:error, reason}
-        end
+      nil -> {:cancel, :track_not_found}
+      track -> finish(Analysis.analyze_track(track))
     end
+  end
+
+  defp finish({:error, :playback_active}), do: {:snooze, 10}
+
+  defp finish(result) do
+    Analysis.broadcast_tick()
+    with {:ok, _track} <- result, do: :ok
   end
 end

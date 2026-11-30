@@ -7,7 +7,7 @@ defmodule BeatgridWeb.TrackLive do
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, Marker, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Mixes
   alias Beatgrid.Mixing
@@ -18,6 +18,8 @@ defmodule BeatgridWeb.TrackLive do
   alias Beatgrid.Workers.{AnalyzeWorker, EnrichWorker, MarkerAnalyzeWorker, RecommendWorker}
   alias Beatgrid.YouTube
   alias BeatgridWeb.{LibraryNavigation, TrackNavigation}
+  import BeatgridWeb.MarkerEvents, only: [is_edit: 1]
+  alias BeatgridWeb.MarkerEvents
   alias Phoenix.LiveView.JS
 
   # The only fields the inline pencils may edit. `phx-value-field` is client-supplied,
@@ -245,37 +247,18 @@ defmodule BeatgridWeb.TrackLive do
     end
   end
 
-  # Markers live on the global player now; this page only renames/removes them (the
-  # ＋ button dispatches to the player, which captures the live position). `mutate_markers`
-  # rejects junk ms (no crash), re-reads the track fresh (no lost update vs a player-side
-  # edit), persists, reloads, and broadcasts so the player + this page stay in sync.
-  def handle_event("rename_marker", %{"ms" => ms, "label" => label}, socket),
-    do: {:noreply, mutate_markers(socket, ms, &Tracks.rename_marker(&1, &2, label))}
+  def handle_event(event, params, socket) when is_edit(event) do
+    track = socket.assigns.track
 
-  def handle_event("remove_marker", %{"ms" => ms}, socket),
-    do: {:noreply, mutate_markers(socket, ms, &Tracks.remove_marker(&1, &2))}
+    case MarkerEvents.apply_edit(track, event, params) do
+      {:ok, _} ->
+        Playback.broadcast_markers_changed(track.id)
+        {:noreply, reload(socket)}
 
-  def handle_event("set_marker_type", %{"ms" => ms, "type" => type}, socket),
-    do: {:noreply, mutate_markers(socket, ms, &Tracks.set_marker_type(&1, &2, type))}
-
-  def handle_event(
-        "rename_vocal_marker",
-        %{"track_id" => id, "ms" => ms, "label" => label},
-        %{assigns: %{track: %{id: id}}} = socket
-      )
-      when is_binary(label),
-      do: {:noreply, mutate_markers(socket, ms, &Tracks.rename_vocal_marker(&1, &2, label))}
-
-  def handle_event(
-        "remove_vocal_marker",
-        %{"track_id" => id, "ms" => ms},
-        %{assigns: %{track: %{id: id}}} = socket
-      ),
-      do: {:noreply, mutate_markers(socket, ms, &Tracks.remove_vocal_marker/2)}
-
-  def handle_event(event, _params, socket)
-      when event in ~w(rename_vocal_marker remove_vocal_marker),
-      do: {:noreply, socket}
+      _ ->
+        {:noreply, socket}
+    end
+  end
 
   def handle_event("detect_markers", _params, socket) do
     {:ok, _job} = MarkerAnalyzeWorker.enqueue(socket.assigns.track.id)
@@ -635,17 +618,6 @@ defmodule BeatgridWeb.TrackLive do
   defp file_status(%{integrity_status: :corrupt}), do: "Arquivo corrompido"
 
   # Parse ms (no crash on junk), re-read the track fresh (no lost update), mutate, reload.
-  defp mutate_markers(socket, ms, fun) do
-    with {:ok, n} <- Marker.parse_position(ms),
-         track when not is_nil(track) <- Tracks.get_with_song(socket.assigns.track.id),
-         {:ok, _} <- fun.(track, n) do
-      Playback.broadcast_markers_changed(track.id)
-      reload(socket)
-    else
-      _ -> socket
-    end
-  end
-
   @impl true
   def render(assigns) do
     {imported, pending} = Enum.split_with(assigns.recs, &(&1.status == :imported))

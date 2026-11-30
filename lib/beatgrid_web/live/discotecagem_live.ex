@@ -177,6 +177,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
         previous = params["replaced_hint_id"]
 
         case socket.assigns.hint do
+          %{track: %{id: ^previous}, planned_track_id: ^id} = hint when id != previous ->
+            {:noreply, restore_planned_hint(socket, hint, track)}
+
           %{track: %{id: ^previous}} = hint ->
             {:noreply, assign(socket, hint: replace_hint_track(hint, track), hint_deck: deck)}
 
@@ -230,8 +233,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # ── protocolo do console (o cliente reporta, o servidor adota a realidade) ──
 
   def handle_event("deck_started", %{"deck" => deck, "track_id" => id}, socket) do
-    {socket, hint} = adopt_started_deck(socket, deck, id)
-    {:noreply, push_hint(socket, hint)}
+    {:noreply, follow_started_deck(socket, deck, id)}
   end
 
   def handle_event(
@@ -239,30 +241,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         %{"to_track_id" => to_id, "deck" => deck} = params,
         socket
       ) do
-    socket =
-      socket
-      |> assign(active_deck: deck, playing?: true)
-      |> assign_deck_by_id(deck, to_id)
-      |> mark_played(to_id)
-      |> maybe_learn_fire_point(params)
-
-    # Só faixa que PERTENCE ao set vira ponteiro do set — transicionar para uma
-    # faixa avulsa da Biblioteca não pode carimbar o set no now-playing.
-    case in_set_entry(socket, to_id) do
-      nil ->
-        Playback.set_now_playing(%{track_id: to_id, set_id: nil})
-        {:noreply, socket |> assign(pointer_id: to_id, predecessors: nil) |> push_hint(nil)}
-
-      _entry ->
-        set = socket.assigns.set
-        Playback.set_now_playing(%{track_id: to_id, set_id: set.id})
-        Playback.activate_quiet_mode()
-
-        {:noreply,
-         socket
-         |> assign(pointer_id: to_id, predecessors: nil)
-         |> push_hint(Sets.entry_after(set.id, to_id))}
-    end
+    {:noreply, socket |> maybe_learn_fire_point(params) |> follow_started_deck(deck, to_id)}
   end
 
   # Checagem pré-viagem: o que quebraria o set no meio da estrada, ANTES de sair.
@@ -280,22 +259,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # resgatada volta a ser o ponteiro do set e a dica seguinte é re-armada — o
   # deck derrubado acabou de silenciar, então o preload o reencontra livre.
   def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck}, socket) do
-    socket = socket |> assign(active_deck: deck, playing?: true) |> assign_deck_by_id(deck, id)
-
-    case in_set_entry(socket, id) do
-      nil ->
-        Playback.set_now_playing(%{track_id: id, set_id: nil})
-        {:noreply, socket |> assign(pointer_id: id, predecessors: nil) |> push_hint(nil)}
-
-      _entry ->
-        set = socket.assigns.set
-        Playback.set_now_playing(%{track_id: id, set_id: set.id})
-
-        {:noreply,
-         socket
-         |> assign(pointer_id: id, predecessors: nil)
-         |> push_hint(Sets.entry_after(set.id, id))}
-    end
+    {:noreply, follow_started_deck(socket, deck, id)}
   end
 
   # O cliente armou a dica num deck concreto — cabeçalho do deck + card Próxima.
@@ -319,16 +283,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   # Erro de mídia: a faixa é PULADA, nunca derruba o som (regra nunca-mais).
   def handle_event("deck_error", %{"deck" => deck, "track_id" => id} = params, socket) do
-    socket = put_flash(socket, :error, "Erro ao tocar uma faixa — pulada.")
-
-    socket =
-      if deck == socket.assigns.active_deck do
-        failed_active_deck(socket, deck, id, error_was_playing(params, socket))
-      else
-        failed_preload(socket, id)
-      end
-
-    {:noreply, socket}
+    if deck == socket.assigns.active_deck do
+      {:noreply, failed_active_deck(socket, deck, id, error_was_playing(params, socket))}
+    else
+      {:noreply, failed_preload(socket, id)}
+    end
   end
 
   # Reconexão de socket: o servidor remonta com assigns zerados, então o
@@ -417,6 +376,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp failed_active_deck(socket, deck, id, true) do
+    socket = put_flash(socket, :error, "Erro ao tocar a faixa.")
+
     if next = next_after_failed(socket, id) do
       # The client queues the load if the other deck is still releasing a ramp.
       push_event(socket, "dj_load", %{
@@ -440,8 +401,31 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
-  defp failed_preload(%{assigns: %{set: nil}} = socket, _id), do: socket
-  defp failed_preload(socket, id), do: push_hint(socket, next_after_failed(socket, id))
+  defp failed_preload(%{assigns: %{hint: %{track: %{id: id}, planned_track_id: id}}} = socket, id) do
+    socket
+    |> put_flash(:error, "Erro ao carregar a faixa preparada.")
+    |> push_hint(next_after_failed(socket, id))
+  end
+
+  defp failed_preload(%{assigns: %{hint: %{track: %{id: id}} = hint}} = socket, id) do
+    socket
+    |> put_flash(:error, "Erro ao carregar a substituta.")
+    |> restore_planned_hint(hint, get_track(hint.planned_track_id))
+  end
+
+  defp failed_preload(socket, _stale_id), do: socket
+
+  # Restore the exact reservation, even if a previous broken track was skipped.
+  # Re-read its timing because the DJ may have edited a cue during the override.
+  defp restore_planned_hint(socket, hint, planned_track) do
+    with %{} <- planned_track,
+         %{} = source <- get_track(hint.source_track_id) do
+      planned = Sets.retime_hint(%{hint | track: planned_track}, source, planned_track)
+      push_effective_hint(socket, identify_hint(socket, planned))
+    else
+      nil -> push_hint(socket, nil)
+    end
+  end
 
   defp next_after_failed(socket, id) do
     set = socket.assigns.set
@@ -614,7 +598,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp assign_deck(socket, "a", track), do: assign(socket, deck_a: track)
   defp assign_deck(socket, "b", track), do: assign(socket, deck_b: track)
 
+  defp follow_started_deck(socket, deck, id) do
+    {socket, hint} = adopt_started_deck(socket, deck, id)
+    push_hint(socket, hint)
+  end
+
   defp adopt_started_deck(socket, deck, id) do
+    Playback.activate_quiet_mode()
+
     resuming? =
       not socket.assigns.playing? and socket.assigns.active_deck == deck and
         socket.assigns.pointer_id == id
@@ -628,7 +619,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
     case in_set_entry(socket, id) do
       nil ->
         Playback.set_now_playing(%{track_id: id, set_id: nil})
-        Playback.activate_quiet_mode()
         hint = resumed_removed_source_hint(socket, resuming?)
 
         {assign(socket,
@@ -639,7 +629,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
       _entry ->
         set = socket.assigns.set
         Playback.set_now_playing(%{track_id: id, set_id: set.id})
-        Playback.activate_quiet_mode()
 
         {assign(socket, pointer_id: id, predecessors: nil), Sets.entry_after(set.id, id)}
     end

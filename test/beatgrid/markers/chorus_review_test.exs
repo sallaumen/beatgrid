@@ -45,10 +45,37 @@ defmodule Beatgrid.Markers.ChorusReviewTest do
              ChorusReview.confirm(updated, nil, 100_000, origin: :user)
   end
 
-  test "a stale review or occupied target never overwrites another edit" do
+  test "placing or moving a chorus onto an intro or outro preserves the boundary and its vocal" do
+    for type <- ["intro", "outro"], source <- ["manual", "auto"] do
+      structural =
+        Marker.with_vocal(
+          %{"ms" => 1_000, "type" => type, "source" => source, "label" => "Virada"},
+          "Vem"
+        )
+
+      track = insert(:track, cue_points: [structural], duration_ms: 3_000)
+      assert {:ok, first} = ChorusReview.confirm(track, nil, 1_000, origin: :user)
+      chorus = Enum.find(first.cue_points, &(&1["role"] == "chorus"))
+      assert %{"ms" => 1_000, "source" => "manual"} = chorus
+      assert structural in first.cue_points
+
+      assert {:ok, shifted} = ChorusReview.confirm(first, chorus, 1_250, origin: :user)
+      assert [^structural, %{"ms" => 1_250, "role" => "chorus"}] = shifted.cue_points
+    end
+  end
+
+  test "an unlabelled vocal mark stays on the track when the DJ marks a chorus there" do
+    vocal = %{"type" => "vocal", "ms" => 2_000, "source" => "manual", "label" => nil}
+    track = insert(:track, cue_points: [vocal])
+    assert {:ok, updated} = ChorusReview.confirm(track, nil, 2_000, origin: :user)
+    assert vocal in updated.cue_points
+    assert Enum.any?(updated.cue_points, &(&1["role"] == "chorus" and &1["ms"] == 2_000))
+  end
+
+  test "a stale review or occupied cue never overwrites another edit" do
     cue = %{"ms" => 2_000, "type" => "cue", "source" => "manual", "label" => "Meu ponto"}
-    intro = %{"ms" => 1_000, "type" => "intro", "source" => "manual"}
-    track = insert(:track, cue_points: [intro, cue], duration_ms: 3_000)
+    other = %{"ms" => 1_000, "type" => "cue", "source" => "manual"}
+    track = insert(:track, cue_points: [other, cue], duration_ms: 3_000)
 
     assert {:error, %Error{code: :marker_conflict}} =
              ChorusReview.confirm(track, cue, 1_000, origin: :user)
@@ -58,7 +85,7 @@ defmodule Beatgrid.Markers.ChorusReviewTest do
     assert {:error, %Error{code: :preview_changed}} =
              ChorusReview.confirm(track, cue, 1_500, origin: :user)
 
-    assert [^intro, %{"ms" => 2_000, "label" => "Outra decisão"}] =
+    assert [^other, %{"ms" => 2_000, "label" => "Outra decisão"}] =
              Tracks.get(track.id).cue_points
   end
 end

@@ -262,10 +262,15 @@ defmodule BeatgridWeb.UI do
   attr :empty_hint, :string, default: "Nenhum marcador ainda — toque a faixa e use ＋ para marcar."
 
   def marker_list(assigns) do
+    counts = Enum.frequencies_by(assigns.markers, & &1["ms"])
+
     rows =
-      for point <- assigns.markers do
+      for {point, index} <- Enum.with_index(assigns.markers) do
+        ms = point["ms"]
+        key = Marker.edit_key(point)
+        row_id = if counts[ms] == 1, do: ms, else: "#{key}-#{index}"
         phrase = if point["vocal_source"] == "manual", do: Marker.vocal_label(point)
-        {point, phrase}
+        {point, phrase, row_id, key}
       end
 
     assigns = assign(assigns, :rows, rows)
@@ -274,7 +279,7 @@ defmodule BeatgridWeb.UI do
     <div class="flex flex-col gap-1.5">
       <p :if={@markers == []} class="text-caption text-ink-faint">{@empty_hint}</p>
       <div
-        :for={{m, phrase} <- @rows}
+        :for={{m, phrase, row_id, key} <- @rows}
         class={[
           "flex items-center gap-2 rounded-md border border-white/8 bg-white/3 px-2 py-1",
           phrase && "flex-wrap"
@@ -303,6 +308,8 @@ defmodule BeatgridWeb.UI do
             type="button"
             phx-click="set_marker_type"
             phx-value-ms={m["ms"]}
+            phx-value-marker_key={key}
+            phx-value-track_id={@track_id}
             phx-value-type={t}
             aria-pressed={to_string(Marker.type(m) == t)}
             aria-label={"#{marker_type_title(t)} em #{format_ms(m["ms"])}"}
@@ -320,8 +327,10 @@ defmodule BeatgridWeb.UI do
             {marker_type_abbrev(t)}
           </button>
         </div>
-        <form id={"#{@id_prefix}-rename-#{m["ms"]}"} phx-submit="rename_marker" class="min-w-0 flex-1">
+        <form id={"#{@id_prefix}-rename-#{row_id}"} phx-submit="rename_marker" class="min-w-0 flex-1">
+          <input type="hidden" name="track_id" value={@track_id} />
           <input type="hidden" name="ms" value={m["ms"]} />
+          <input type="hidden" name="marker_key" value={key} />
           <input
             type="text"
             name="label"
@@ -349,7 +358,9 @@ defmodule BeatgridWeb.UI do
         <button
           type="button"
           phx-click="remove_marker"
+          phx-value-track_id={@track_id}
           phx-value-ms={m["ms"]}
+          phx-value-marker_key={key}
           class="grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-coral"
           title={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
           aria-label={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
@@ -361,20 +372,21 @@ defmodule BeatgridWeb.UI do
           class="flex w-full items-center gap-2 border-t border-white/8 pt-1"
         >
           <label
-            for={"#{@id_prefix}-vocal-label-#{m["ms"]}"}
+            for={"#{@id_prefix}-vocal-label-#{row_id}"}
             class="shrink-0 text-caption font-semibold text-primary-soft"
           >
             Voz<span class="sr-only"> em {format_ms(m["ms"])}</span>
           </label>
           <form
-            id={"#{@id_prefix}-vocal-#{m["ms"]}"}
+            id={"#{@id_prefix}-vocal-#{row_id}"}
             phx-submit="rename_vocal_marker"
             class="min-w-0 flex-1"
           >
             <input type="hidden" name="track_id" value={@track_id} />
             <input type="hidden" name="ms" value={m["ms"]} />
+            <input type="hidden" name="marker_key" value={key} />
             <input
-              id={"#{@id_prefix}-vocal-label-#{m["ms"]}"}
+              id={"#{@id_prefix}-vocal-label-#{row_id}"}
               type="text"
               name="label"
               value={phrase}
@@ -386,6 +398,7 @@ defmodule BeatgridWeb.UI do
             type="button"
             phx-click="remove_vocal_marker"
             phx-value-ms={m["ms"]}
+            phx-value-marker_key={key}
             phx-value-track_id={@track_id}
             aria-label={"Remover apenas a frase vocal em #{format_ms(m["ms"])}"}
             title="Remover apenas a frase vocal"

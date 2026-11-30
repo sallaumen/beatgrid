@@ -186,15 +186,11 @@ defmodule Beatgrid.Sets do
 
   # A skipped preload never went on air. Bind any legacy learning to its
   # original predecessor before timing this transition from the real source.
-  defp following_hint(
-         [current, %{transition: %{"learned_from_ms" => _} = decision} = next | _],
-         outgoing
-       ) do
-    bound = Map.put_new(decision, "learned_from_track_id", current.track.id)
-    build_hint(outgoing, %{next | transition: bound})
+  defp following_hint([current, next | _], outgoing) do
+    decision = bind_legacy_learning(next.transition, current.track.id)
+    build_hint(outgoing, %{next | transition: decision})
   end
 
-  defp following_hint([_current, next | _], outgoing), do: build_hint(outgoing, next)
   defp following_hint(_no_successor, _outgoing), do: nil
 
   @doc """
@@ -264,7 +260,10 @@ defmodule Beatgrid.Sets do
   @doc "Refreshes the already armed pair after a marker edit, including a receiver reached after skipping a broken preload."
   @spec retime_hint(map(), Library.Track.t(), Library.Track.t()) :: map()
   def retime_hint(%{track: %{id: id}} = hint, outgoing, %{id: id} = incoming) do
-    build_hint(outgoing, %{hint | track: incoming})
+    # Recompute from the saved decision. The last deck command only contains
+    # the effective pause and ending for the markers present at that moment.
+    decision = Map.get(hint, :decision, hint.transition)
+    build_hint(outgoing, %{hint | track: incoming, transition: decision})
   end
 
   defp build_hint(outgoing, %{track: track} = entry) do
@@ -272,6 +271,7 @@ defmodule Beatgrid.Sets do
       track: track,
       position: entry.position,
       role: entry.role,
+      decision: entry.transition,
       transition: entry |> effective_transition(outgoing) |> hint_transition(outgoing, track),
       bpm: Library.effective(track).bpm,
       outgoing_bpm: Library.effective(outgoing).bpm,
@@ -652,28 +652,34 @@ defmodule Beatgrid.Sets do
     if ordered == rows do
       {:ok, :unchanged}
     else
-      persist_order(rows, ordered)
+      persist_order(rows, Enum.map(ordered, &{&1.track_id, &1.role}))
       {:ok, :changed}
     end
   end
 
-  defp persist_order(before, ordered) do
-    # Older sets stored the fire time without the outgoing track's identity.
-    # Bind it while the original order is still known, even if the set has holes.
-    legacy =
-      for {prev, %{transition: %{"learned_from_ms" => _} = t} = entry} <-
-            Enum.zip([nil | before], before),
-          not is_map_key(t, "learned_from_track_id"),
-          into: %{},
-          do: {entry.id, Map.put(t, "learned_from_track_id", prev && prev.track_id)}
+  defp persist_order(before, track_roles) do
+    # Bind older fire times while the outgoing record can still be identified.
+    originals =
+      before
+      |> Enum.zip([nil | before])
+      |> Map.new(fn {row, prev} -> {row.track_id, {row, prev && prev.track_id}} end)
 
-    ordered
+    track_roles
     |> Enum.with_index(1)
-    |> Enum.each(fn {row, pos} ->
-      attrs = %{position: pos, transition: Map.get(legacy, row.id, row.transition)}
-      row |> SetTrack.changeset(attrs) |> Repo.update!()
+    |> Enum.each(fn {{track_id, role}, pos} ->
+      {row, from_id} = Map.fetch!(originals, track_id)
+      decision = bind_legacy_learning(row.transition, from_id)
+
+      row
+      |> SetTrack.changeset(%{position: pos, role: role, transition: decision})
+      |> Repo.update!()
     end)
   end
+
+  defp bind_legacy_learning(%{"learned_from_ms" => _} = decision, from_id),
+    do: Map.put_new(decision, "learned_from_track_id", from_id)
+
+  defp bind_legacy_learning(decision, _from_id), do: decision
 
   defp move_index(:top, _index, _last), do: 0
   defp move_index(:bottom, _index, last), do: last
@@ -802,62 +808,64 @@ defmodule Beatgrid.Sets do
   def play_sequential_pair(%RecSet{} = set, from_id, to_id),
     do: edit_pair(set, from_id, to_id, :sequential)
 
+  @doc """
+  Changes the effect only while both the displayed pair and its saved effect
+  still match. Repeating the saved choice preserves its reason and timing.
+  """
+  @spec change_transition_type(RecSet.t(), Ecto.UUID.t(), Ecto.UUID.t(), String.t(), String.t()) ::
+          {:ok, :unchanged | :changed} | {:error, Error.t() | Ecto.Changeset.t()}
+  def change_transition_type(%RecSet{} = set, from_id, to_id, previous, type)
+      when type in @transition_types,
+      do: edit_pair(set, from_id, to_id, {:type, previous, type})
+
+  def change_transition_type(%RecSet{}, _from_id, _to_id, _previous, _type),
+    do: {:error, Error.new(:invalid_transition, "Unknown transition type")}
+
   defp edit_pair(%RecSet{id: id}, from_id, to_id, mode) do
     result =
       with_locked_set(id, fn set ->
-        pair = set |> entries() |> Enum.drop_while(&(&1.track.id != from_id)) |> Enum.take(2)
+        pair =
+          set.id
+          |> RecSetQuery.lock_rows()
+          |> Enum.with_index(1)
+          |> Enum.drop_while(fn {row, _position} -> row.track_id != from_id end)
+          |> Enum.take(2)
 
-        with [prev, %{track: %{id: ^to_id}} = next] <- pair,
-             %{transition: decision} <- RecSetQuery.lock_row(id, to_id) do
-          edit_pair_decision(set, prev, %{next | transition: decision}, mode)
-        else
-          _ -> stale_transition()
+        case pair do
+          [{prev, _}, {%{track_id: ^to_id} = row, position}] ->
+            edit_pair_decision(prev, row, position, mode)
+
+          _stale ->
+            stale_transition()
         end
       end)
 
-    if match?({:ok, _}, result), do: broadcast_set_changed(id)
+    if match?({:ok, changed} when changed != :unchanged, result), do: broadcast_set_changed(id)
     result
   end
 
-  defp edit_pair_decision(set, _prev, next, :sequential),
-    do: connect_quiet(set, next.track, %{"enabled" => false, "type" => "cut"})
+  defp edit_pair_decision(_prev, row, _position, {:type, previous, type}),
+    do: update_transition_type(row, previous, type)
 
-  defp edit_pair_decision(set, _prev, %{transition: %{"enabled" => true}} = next, :suggest),
-    do: RecSetQuery.fetch_row(set.id, next.track.id)
+  defp edit_pair_decision(_prev, row, _position, :sequential),
+    do: save_connection(row, %{"enabled" => false, "type" => "cut"})
 
-  defp edit_pair_decision(set, prev, next, :suggest),
-    do: connect_quiet(set, next.track, suggest_transition(prev.track, next.track, next.position))
+  defp edit_pair_decision(_prev, %{transition: %{"enabled" => true}} = row, _position, :suggest),
+    do: {:ok, row}
+
+  defp edit_pair_decision(prev, row, position, :suggest) do
+    [from, to] = Repo.preload([prev, row], track: :soundcharts_song)
+    save_connection(row, suggest_transition(from.track, to.track, position))
+  end
 
   defp connect_quiet(%RecSet{id: set_id}, %{id: track_id}, attrs) do
-    with {:ok, row} <- RecSetQuery.fetch_row(set_id, track_id) do
-      decision = Map.merge(Map.take(row.transition || %{}, ["trio"]), normalize_transition(attrs))
-
-      row
-      |> SetTrack.changeset(%{transition: decision})
-      |> Repo.update()
-    end
+    with {:ok, row} <- RecSetQuery.fetch_row(set_id, track_id), do: save_connection(row, attrs)
   end
 
-  @doc """
-  Changes an existing connection only if its type still matches the editor's
-  selection. Repeating the saved choice preserves its reason and learned timing.
-  """
-  @spec change_transition_type(RecSet.t(), Ecto.UUID.t(), String.t(), String.t()) ::
-          {:ok, :unchanged | :changed} | {:error, Error.t() | Ecto.Changeset.t()}
-  def change_transition_type(%RecSet{id: set_id}, track_id, previous_type, type)
-      when type in @transition_types do
-    result =
-      Repo.transact(fn ->
-        row = RecSetQuery.lock_row(set_id, track_id)
-        update_transition_type(row, previous_type, type)
-      end)
-
-    if result == {:ok, :changed}, do: broadcast_set_changed(set_id)
-    result
+  defp save_connection(row, attrs) do
+    decision = Map.merge(Map.take(row.transition || %{}, ["trio"]), normalize_transition(attrs))
+    row |> SetTrack.changeset(%{transition: decision}) |> Repo.update()
   end
-
-  def change_transition_type(%RecSet{}, _track_id, _previous_type, _type),
-    do: {:error, Error.new(:invalid_transition, "Unknown transition type")}
 
   defp update_transition_type(%{transition: %{"enabled" => true} = saved} = row, previous, type) do
     case saved["type"] || "cut" do
@@ -1198,18 +1206,18 @@ defmodule Beatgrid.Sets do
   end
 
   defp remix_tracks(set) do
-    set
-    |> tracks()
-    |> Enum.map(&%{track: &1, intensity: Mixing.intensity(&1), gold: Beatgrid.Gold.gold?(&1)})
-    |> Remixer.order()
-    |> Enum.with_index(1)
-    |> Enum.each(fn {{track, role}, pos} ->
-      set.id
-      |> RecSetQuery.row!(track.id)
-      |> SetTrack.changeset(%{position: pos, role: role})
-      |> Repo.update!()
-    end)
+    rows = RecSetQuery.lock_rows(set.id)
 
+    track_roles =
+      rows
+      |> Repo.preload(track: :soundcharts_song)
+      |> Enum.map(fn %{track: track} ->
+        %{track: track, intensity: Mixing.intensity(track), gold: Beatgrid.Gold.gold?(track)}
+      end)
+      |> Remixer.order()
+      |> Enum.map(fn {track, role} -> {track.id, role} end)
+
+    persist_order(rows, track_roles)
     connect_pairs_quiet(set)
     {:ok, set}
   end

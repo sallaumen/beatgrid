@@ -249,73 +249,81 @@ defmodule Beatgrid.Library.Tracks do
     edit_cues(track, fn cues -> Enum.sort_by([marker | cues], & &1["ms"]) end)
   end
 
-  @doc "Removes the cue-point marker at `position_ms`."
-  @spec remove_marker(Track.t(), non_neg_integer()) ::
+  @doc "Removes the selected marker. An old position-only selection must be unambiguous."
+  @spec remove_marker(Track.t(), Marker.target()) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def remove_marker(track, position_ms) do
-    edit_cues(track, fn cues -> Enum.reject(cues, &(&1["ms"] == position_ms)) end)
+  def remove_marker(track, target), do: edit_marker(track, target, fn _ -> nil end)
+
+  @doc "Renames the selected marker. A blank label clears it."
+  @spec rename_marker(Track.t(), Marker.target(), String.t() | nil) ::
+          {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  def rename_marker(track, target, label) do
+    edit_marker(track, target, &manual_edit(&1, "label", normalize_label(label)))
   end
 
-  @doc "Sets the label of the marker at `position_ms`; a blank label clears it. Unknown position is a no-op."
-  @spec rename_marker(Track.t(), non_neg_integer(), String.t() | nil) ::
+  @doc "Changes the type of the selected marker."
+  @spec set_marker_type(Track.t(), Marker.target(), String.t()) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def rename_marker(track, position_ms, label) do
-    edit_cues(track, fn cues ->
-      Enum.map(cues, fn
-        %{"ms" => ^position_ms} = marker -> manual_edit(marker, "label", normalize_label(label))
-        marker -> marker
-      end)
-    end)
+  def set_marker_type(track, target, type) do
+    edit_marker(track, target, &change_marker_type(&1, Marker.normalize_type(type)))
   end
 
-  @doc "Sets the `type` (coerced via `Marker.normalize_type`) of the marker at `position_ms`."
-  @spec set_marker_type(Track.t(), non_neg_integer(), String.t()) ::
-          {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def set_marker_type(track, position_ms, type) do
-    edit_cues(track, fn cues ->
-      Enum.map(cues, fn
-        %{"ms" => ^position_ms} = marker ->
-          change_marker_type(marker, Marker.normalize_type(type))
+  defp change_marker_type(marker, type) do
+    if Marker.type(marker) == type do
+      marker
+    else
+      changed =
+        marker |> Map.drop(["role", "repeat_ms", "detected_ms"]) |> manual_edit("type", type)
 
-        marker ->
-          marker
-      end)
-    end)
+      if phrase = Marker.vocal_label(marker),
+        do: Marker.with_vocal(changed, phrase),
+        else: changed
+    end
   end
 
-  defp change_marker_type(marker, "vocal") do
-    vocal = manual_edit(marker, "type", "vocal")
-    if label = Marker.vocal_label(marker), do: Marker.with_vocal(vocal, label), else: vocal
-  end
-
-  defp change_marker_type(marker, type), do: manual_edit(marker, "type", type)
-
-  @doc "Edits only the confirmed phrase at this position. A blank phrase removes it."
-  @spec rename_vocal_marker(Track.t(), non_neg_integer(), String.t()) ::
+  @doc "Edits only the confirmed phrase. A blank phrase removes it."
+  @spec rename_vocal_marker(Track.t(), Marker.target(), String.t()) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def rename_vocal_marker(track, ms, label) do
+  def rename_vocal_marker(track, target, label) do
     case String.trim(label) do
-      "" -> remove_vocal_marker(track, ms)
-      text -> edit_vocal(track, ms, &Marker.with_vocal(&1, text))
+      "" -> remove_vocal_marker(track, target)
+      text -> edit_marker(track, target, &Marker.with_vocal(&1, text), &Marker.vocal_label/1)
     end
   end
 
   @doc "Removes only the vocal annotation, preserving any structural marker at its time."
-  @spec remove_vocal_marker(Track.t(), non_neg_integer()) ::
+  @spec remove_vocal_marker(Track.t(), Marker.target()) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def remove_vocal_marker(track, ms), do: edit_vocal(track, ms, &Marker.without_vocal/1)
+  def remove_vocal_marker(track, target),
+    do: edit_marker(track, target, &Marker.without_vocal/1, &Marker.vocal_label/1)
 
-  defp edit_vocal(track, ms, change) do
-    edit_cues(track, fn points ->
-      points |> Enum.map(&edit_vocal_point(&1, ms, change)) |> Enum.reject(&is_nil/1)
+  defp edit_marker(track, target, change, eligible? \\ fn _ -> true end) do
+    {ms, key} = if is_tuple(target), do: target, else: {target, nil}
+
+    edit_cues(track, fn cues ->
+      matches =
+        for {point, index} <- Enum.with_index(cues),
+            point["ms"] == ms,
+            eligible?.(point),
+            is_nil(key) or Marker.edit_key(point) == key,
+            do: index
+
+      case matches do
+        [index | rest] when rest == [] or is_binary(key) ->
+          update_marker_at(cues, index, change)
+
+        _ ->
+          cues
+      end
     end)
   end
 
-  defp edit_vocal_point(%{"ms" => ms} = point, ms, change) do
-    if Marker.vocal_label(point), do: change.(point), else: point
+  defp update_marker_at(cues, index, change) do
+    case change.(Enum.at(cues, index)) do
+      nil -> List.delete_at(cues, index)
+      updated -> List.replace_at(cues, index, updated)
+    end
   end
-
-  defp edit_vocal_point(point, _ms, _change), do: point
 
   @doc "Refreshes detected structure while retaining manual structure and confirmed lyric positions."
   @spec replace_auto_markers(Track.t(), [map()] | ([map()] -> [map()])) ::
@@ -325,53 +333,48 @@ defmodule Beatgrid.Library.Tracks do
 
   def replace_auto_markers(track, build) when is_function(build, 1) do
     edit_cues(track, fn cues ->
-      vocals = for cue <- cues, label = Marker.vocal_label(cue), into: %{}, do: {cue["ms"], label}
-
-      manual =
-        Enum.reject(
-          cues,
-          &(Marker.auto?(&1) or (Marker.type(&1) == "vocal" and Map.has_key?(vocals, &1["ms"])))
-        )
+      {manual, replaceable} =
+        Enum.split_with(cues, fn cue ->
+          not Marker.auto?(cue) and
+            not (Marker.type(cue) == "vocal" and is_binary(Marker.vocal_label(cue)))
+        end)
 
       relocated =
         for %{"type" => "cue", "role" => "chorus", "detected_ms" => ms} <- manual,
             is_integer(ms),
             do: {ms, "cue"}
 
-      edited =
-        MapSet.union(MapSet.new(relocated), MapSet.new(manual, &{&1["ms"], Marker.type(&1)}))
-
-      annotated =
-        for cue <- manual, Map.has_key?(vocals, cue["ms"]), into: MapSet.new(), do: cue["ms"]
+      edited = MapSet.new(manual, &{&1["ms"], Marker.type(&1)})
+      suppressed = MapSet.union(edited, MapSet.new(relocated))
 
       detected =
         build.(cues)
-        |> Enum.reject(
-          &(MapSet.member?(edited, {&1["ms"], Marker.type(&1)}) or
-              MapSet.member?(annotated, &1["ms"]))
-        )
-        |> Enum.uniq_by(&detection_key(&1, vocals))
+        |> Enum.reject(&MapSet.member?(suppressed, {&1["ms"], Marker.type(&1)}))
+        |> Enum.uniq()
 
-      restore_vocals(manual ++ detected, vocals)
+      restore_vocals(manual ++ detected, replaceable)
     end)
   end
 
-  # A reviewed instant occupies one position even when the detector calls it
-  # both an entrance and a section boundary.
-  defp detection_key(point, vocals) do
-    if Map.has_key?(vocals, point["ms"]), do: point["ms"], else: point
-  end
+  defp restore_vocals(points, replaceable) do
+    attached = MapSet.new(points, &{&1["ms"], Marker.vocal_label(&1)})
 
-  defp restore_vocals(structure, vocals) do
+    pending =
+      Map.new(Marker.vocal_labels(replaceable), fn {ms, labels} ->
+        {ms, Enum.reject(labels, &MapSet.member?(attached, {ms, &1}))}
+      end)
+
     {points, remaining} =
-      Enum.map_reduce(structure, vocals, fn point, waiting ->
-        case Map.pop(waiting, point["ms"]) do
-          {nil, rest} -> {point, rest}
-          {label, rest} -> {Marker.with_vocal(point, label), rest}
+      Enum.map_reduce(points, pending, fn point, waiting ->
+        ms = point["ms"]
+
+        case {Marker.vocal_label(point), waiting[ms]} do
+          {nil, [label | rest]} -> {Marker.with_vocal(point, label), Map.put(waiting, ms, rest)}
+          _ -> {point, waiting}
         end
       end)
 
-    standalone = for {ms, label} <- remaining, do: Marker.vocal(ms, label)
+    standalone = for {ms, labels} <- remaining, label <- labels, do: Marker.vocal(ms, label)
     Enum.sort_by(points ++ standalone, & &1["ms"])
   end
 
