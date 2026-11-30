@@ -27,7 +27,7 @@ export function mountBoothKeyboard(booth, rehearsal) {
   const finishSlider = e => {
     const t = e.target
     if (t?.tagName !== "INPUT" || t.type !== "range") return
-    if (rehearsal.open) t.focus({preventScroll: true})
+    if (rehearsal.open || t.closest?.(".dj-record-map")) t.focus({preventScroll: true})
     else t.blur()
   }
   const events = new AbortController()

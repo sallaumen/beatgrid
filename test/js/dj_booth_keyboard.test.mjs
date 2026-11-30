@@ -70,3 +70,13 @@ test("holding a transport shortcut acts once while continuous controls keep repe
   key("a", false)
   assert.deepEqual(calls, ["fire", "cancel", "auto", 1000, 1000, 1000, .56, .56, .56, "auto"])
 })
+
+test("fine seeking after clicking a record overview keeps arrows away from the crossfader", () => {
+  const {doc, rehearsal, slider, pointerUp, key, calls} = fixture()
+  rehearsal.open = false
+  slider.closest = selector => selector === ".dj-record-map" ? {} : null
+  pointerUp()
+  assert.equal(doc.activeElement, slider)
+  key("ArrowRight")
+  assert.deepEqual(calls, [])
+})
