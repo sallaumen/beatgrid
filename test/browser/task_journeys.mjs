@@ -180,6 +180,30 @@ async function libraryReturn(page) {
   checks.push({ name: hasMore ? 'library-deep-return' : 'library-return', width: page.viewportSize().width, return: 'same visible and focused track after history and detail reload' });
 }
 
+async function libraryFilterFocus(page) {
+  for (const view of ['collection', 'mix']) {
+    await visit(page, view === 'mix' ? '/?view=mix&bpm_min=100&gold=true' : '/?bpm_min=100&gold=true');
+    const toggle = page.getByRole('button', { name: 'Filtros', exact: true });
+    if (view === 'mix' && await toggle.getAttribute('aria-expanded') === 'true') {
+      await toggle.press('Enter');
+      await page.locator('#library-filter-panel').waitFor({ state: 'hidden' });
+    }
+    const gold = page.locator('#library-remove-gold');
+    const bpm = page.locator('#library-remove-bpm');
+    await gold.focus();
+    await page.keyboard.press('Enter');
+    await gold.waitFor({ state: 'detached' });
+    assert(await bpm.evaluate(el => document.activeElement === el), 'Focus should stay with remaining filters');
+    await page.keyboard.press('Enter');
+    await bpm.waitFor({ state: 'detached' });
+
+    const mode = page.locator('#library-filter-section-' + view);
+    assert(await mode.evaluate(el => document.activeElement === el && el.getClientRects().length > 0),
+      `Removing the final filter should focus the visible ${view} control`);
+  }
+  checks.push({ name: 'library-filter-focus', width: page.viewportSize().width });
+}
+
 async function libraryNotebookControls(page) {
   await visit(page, '/');
   const field = page.getByLabel('Ordenar por', { exact: true });
@@ -382,6 +406,7 @@ try {
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    await libraryFilterFocus(page);
     await curateFromLibrary(page);
     await settingsDraft(page);
     await maintenanceJobs(page);

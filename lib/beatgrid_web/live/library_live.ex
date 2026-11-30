@@ -645,9 +645,9 @@ defmodule BeatgridWeb.LibraryLive do
         {key, _, _} ->
           "#library-remove-#{key}"
 
-        # Compact screens must not summon the software keyboard on the final removal.
+        # The active view stays reachable at every width, including with filters collapsed.
         nil ->
-          "#library-filter-toggle, #library-filter-panel button[phx-click=toggle_gold_filter]"
+          "#library-filter-sections [aria-pressed=true]"
       end
 
     JS.push("remove_filter", value: %{filter: group}) |> JS.focus(to: target)
