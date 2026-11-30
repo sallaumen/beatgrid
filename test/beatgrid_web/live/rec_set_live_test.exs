@@ -133,6 +133,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, _} = Sets.append(set, d)
     refute has_element?(view, "#set-track-#{c.id}", "Fim do set")
     assert has_element?(view, "#set-track-#{d.id} h3", "Trio 2")
+    assert has_element?(view, "#set-index-row-#{d.id}", "Trio 2")
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Saída do trio 1")
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Em sequência")
 
@@ -1358,6 +1359,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     view |> element("button[phx-click=toggle_breather]") |> render_click()
     assert has_element?(view, "button[phx-click=toggle_breather][aria-pressed=true] .hero-pause")
     assert has_element?(view, "#set-track-#{b.id}", "Na cabine · Eco")
+    assert has_element?(view, "#set-index-track-#{b.id}", "ECO")
     assert has_element?(view, "#set-transition-#{b.id} option[value=crossfade][selected]")
     entry_b = Enum.find(Sets.entries(set), &(&1.track.id == b.id))
     assert entry_b.transition["breather"] == true

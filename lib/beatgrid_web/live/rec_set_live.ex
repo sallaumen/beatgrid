@@ -1253,7 +1253,12 @@ defmodule BeatgridWeb.RecSetLive do
                 <span class="hero-magnifying-glass size-4" aria-hidden="true" /> Buscar para adicionar
               </button>
             </div>
-            <SetPassages.map :if={@entry_count > 1} entries={@entries} />
+            <SetPassages.map
+              :if={@entry_count > 1}
+              entries={@entries}
+              trio_starts={@trio_starts}
+              passages_by_track={@passages}
+            />
             <div
               id="set-track-scroll"
               phx-hook=".SetSequenceFocus"

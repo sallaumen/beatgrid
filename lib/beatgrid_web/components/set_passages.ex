@@ -7,6 +7,8 @@ defmodule BeatgridWeb.SetPassages do
   alias Beatgrid.Sets
 
   attr :entries, :list, required: true
+  attr :trio_starts, :map, required: true
+  attr :passages_by_track, :map, required: true
 
   def map(assigns) do
     [opening | incoming] = assigns.entries
@@ -170,6 +172,12 @@ defmodule BeatgridWeb.SetPassages do
             }
             id={"set-index-row-#{entry.track.id}"}
           >
+            <span
+              :if={trio = @trio_starts[entry.position]}
+              class="block px-1.5 pb-0.5 pt-2 text-body-sm font-semibold text-ink-secondary"
+            >
+              Trio {trio.number}
+            </span>
             <button
               id={"set-index-track-#{entry.track.id}"}
               type="button"
@@ -198,7 +206,8 @@ defmodule BeatgridWeb.SetPassages do
                     Início
                   <% transition_on?(entry) -> %>
                     <span class="text-primary-soft">{transition_label(
-                      entry.transition["type"] || "cut"
+                      @passages_by_track[entry.track.id].timing[:effective_type] ||
+                        entry.transition["type"] || "cut"
                     )}</span>
                     <span :if={breather?} class="text-green">· Respiro</span>
                   <% true -> %>
