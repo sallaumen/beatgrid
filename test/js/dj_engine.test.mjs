@@ -1449,6 +1449,93 @@ for (const [deck, curve] of [["a", "smooth"], ["b", "sharp"]]) {
   })
 }
 
+async function grooveBooth(t) {
+  const rig = await scratchBooth(t, "pad-groove")
+  const {engine} = rig
+  // The recording is 100 BPM with a 180 ms pickup; its catalog tag says 120.
+  const samples = new Float32Array(8 * 8000)
+  for (let at = 1440; at < samples.length - 400; at += 4800) {
+    for (let i = 0; i < 400; i++) samples[at + i] = Math.sin(i * .13) * Math.exp(-i / 100)
+  }
+  const audio = {length: samples.length, duration: 8, sampleRate: 8000, numberOfChannels: 1, getChannelData: () => samples}
+  await loadPeaks("groove-bed", "groove-bed", {decodeAudioData: async () => audio})
+  engine.stopAll()
+  engine.loadDeck("a", {id: "groove-bed", src: "recording", bpm: 120}, {autoplay: true})
+  engine.loadDeck("b", {id: "pad-groove", src: "pad"})
+  engine.setAuto(false)
+  return {...rig, audio}
+}
+
+test("a pad pressed between beats waits for the playing record's attack and follows its live rate", async t => {
+  const {engine, a, audio, commands, tick} = await grooveBooth(t)
+  engine.setVinylMode("a", true)
+  engine.setRate("a", 1.1)
+  a.at(2.2)
+  engine.decks.a.playDecoded(audio, 2.2)
+  const clock = engine.ctx.currentTime
+  assert.equal(engine.startAutoScratch("b", "transform").ok, true)
+  const pattern = commands.findLast(c => c.type === "pattern")
+  assert.ok(pattern, "arm a trajectory on the render clock")
+  // Next kick at source 2.58 s; one turn per 600 ms source beat.
+  assert.ok(Math.abs(pattern.start - clock - .38 / 1.1) < .012)
+  assert.ok(Math.abs(pattern.period - .6 / 1.1) < .012)
+  tick(16)
+  assert.equal(engine.snapshot().xfadePos, 0, "leave the backing track open during the pickup")
+  engine.stopAutoScratch("b")
+  assert.equal(commands.at(-1).type, "stop", "release before the beat cancels the attack")
+})
+
+test("changing the subdivision queues the new speed on a beat and a seek reanchors the held pad", async t => {
+  const {engine, a, commands, tick} = await grooveBooth(t)
+  a.at(2.2)
+  assert.ok(engine.startAutoScratch("b", "chop").ok)
+  engine.setAutoScratchRate("b", 3)
+  let pattern = commands.findLast(c => c.type === "pattern")
+  assert.ok(Math.abs(pattern.period - .3) < .01)
+  engine.cueTo("a", 4200)
+  tick(16)
+  const reanchored = commands.findLast(c => c.type === "pattern")
+  assert.notEqual(reanchored, pattern, "follow a seek on the playing record")
+  assert.ok(Math.abs(reanchored.start - engine.ctx.currentTime - .18) < .012)
+})
+
+test("without attacks the pad starts on the press at the tagged tempo or a neutral 120 BPM", async t => {
+  const {engine, commands} = await scratchBooth(t, "quiet-pad")
+  for (const bpm of [90, null]) {
+    engine.stopAll()
+    engine.loadDeck("b", {id: "quiet-pad", src: "pad", bpm})
+    assert.ok(engine.startAutoScratch("b", "baby").ok)
+    const {start, period} = commands.findLast(c => c.type === "pattern")
+    assert.equal(start, engine.ctx.currentTime)
+    assert.equal(period, bpm ? 2 / 3 : .5)
+    engine.stopAutoScratch("b")
+  }
+})
+
+test("a pad at a silent lead-in plays the first nearby sound and releases at the chosen cue", async t => {
+  const {engine, commands} = await grooveBooth(t)
+  engine.stopAll()
+  engine.loadDeck("b", {id: "groove-bed", src: "recording", bpm: 100})
+  assert.ok(engine.startAutoScratch("b", "baby").ok)
+  const stroke = commands.findLast(c => c.type === "pattern")
+  assert.equal(stroke.start, engine.ctx.currentTime, "a parked record has no playing phase")
+  assert.ok(Math.abs(stroke.center / 8000 - .18) <= .012, "take the first kick after the pickup")
+  engine.stopAutoScratch("b")
+  assert.equal(engine.decks.b.platterTime(), 0)
+})
+
+test("a scratch fired late in a beat lands the incoming record on a recorded attack", async t => {
+  const {engine, a, tick, advances} = await grooveBooth(t)
+  a.at(2.51)
+  assert.equal(engine.fireManual("scratch_cut").ok, true)
+  await Promise.resolve()
+  tick(640)
+  assert.equal(advances.length, 0)
+  // Starting late in the beat at 1.98 s, finish the two counts at 3.18 s.
+  tick(60)
+  assert.deepEqual(advances.map(event => event.type), ["scratch_cut"])
+})
+
 test("releasing the scratch pad starts the waiting AUTO track at its prepared entry", async t => {
   const {engine, a, b, advances, hint} = await scratchBooth(t, "scratch-entry")
   hint({type: "cut", from_ms: 48_000, to_ms: 5000}, "scratch-entry")

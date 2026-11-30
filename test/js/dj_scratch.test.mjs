@@ -5,13 +5,14 @@ import {ensureScratchModule, SCRATCH_WORKLET} from "../../assets/js/dj/scratch.j
 
 function loadRecord(sampleRate, toneHz) {
   let Processor
-  vm.runInNewContext(SCRATCH_WORKLET, {sampleRate, AudioWorkletProcessor: class { port = {} },
-    registerProcessor(_, type) { Processor = type }})
+  const clock = {sampleRate, currentTime: 0, AudioWorkletProcessor: class { port = {} },
+    registerProcessor(_, type) { Processor = type }}
+  vm.runInNewContext(SCRATCH_WORKLET, clock)
   const scratch = new Processor()
   const send = data => scratch.port.onmessage({data})
   const pcm = Float32Array.from({length: sampleRate * 3}, (_, i) => .7 * Math.sin(2 * Math.PI * toneHz * i / sampleRate))
   send({type: "load", pcm})
-  return {scratch, send}
+  return {scratch, send, clock}
 }
 
 function stroke(sampleRate) {
@@ -152,4 +153,30 @@ test("a refused scratch installation frees its URL and can retry on the next mou
   assert.equal(await ensureScratchModule(ctx), true)
   assert.equal(calls, 2)
   assert.equal(revoked.mock.callCount(), 2)
+})
+
+test("the render clock plays a quantized scratch, its answer, rest and two pickups without another JS tick", () => {
+  const rate = 48000, {scratch, send, clock} = loadRecord(rate, 220)
+  send({type: "pattern", name: "transform", center: rate, depth: rate * .14, start: .1, period: .4})
+  const output = new Float32Array(rate * 1.8)
+  for (let i = 0; i < output.length; i += 128) {
+    clock.currentTime = i / rate
+    scratch.process([], [[output.subarray(i, i + 128)]])
+  }
+  for (const [from, to] of [[100, 120], [303, 330], [510, 525], [1310, 1330], [1510, 1530]]) {
+    assert.ok(peakBetween(output, from, to) > .03, `no attack at ${from} ms`)
+  }
+  for (const [from, to] of [[0, 100], [230, 295], [915, 1295]]) {
+    assert.ok(peakBetween(output, from, to) < .0001, `unexpected audio at ${from} ms`)
+  }
+})
+
+test("a pad released in its pickup produces no scheduled stroke", () => {
+  const {scratch, send, clock} = loadRecord(48000, 220)
+  send({type: "pattern", name: "baby", center: 48000, depth: 8000, start: .2, period: .6})
+  send({type: "stop"})
+  clock.currentTime = .25
+  const output = new Float32Array(128)
+  scratch.process([], [[output]])
+  assert.ok(output.every(sample => sample === 0))
 })

@@ -1909,15 +1909,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
                         <.icon name="hero-cursor-arrow-ripple" class="size-5" /> Segurar para scratch
                       </button>
                       <label class="dj-scratch-range">
-                        <span class="dj-tool-caption">Velocidade</span>
+                        <span class="dj-tool-caption">
+                          Ciclos/batida
+                          <output id="dj-scratch-division" for="dj-scratch-rate">1</output>
+                        </span>
                         <input
                           id="dj-scratch-rate"
                           type="range"
                           min="1"
-                          max="8"
-                          step="0.1"
-                          value="3"
-                          aria-label="Velocidade do scratch"
+                          max="4"
+                          step="1"
+                          value="2"
+                          aria-label="Ciclos de scratch por batida"
+                          aria-valuetext="1 ciclo por batida"
                         />
                       </label>
                       <label class="dj-scratch-range">
@@ -3622,6 +3626,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (rate) {
               rate.addEventListener("input", (e) => {
                 const r = Number(e.target.value)
+                const cycles = ["½", "1", "2", "4"][r - 1]
+                byId("dj-scratch-division").value = cycles
+                rate.setAttribute("aria-valuetext", `${cycles} ${r <= 2 ? "ciclo" : "ciclos"} por batida`)
                 this.engine.setAutoScratchRate("a", r)
                 this.engine.setAutoScratchRate("b", r)
               })
