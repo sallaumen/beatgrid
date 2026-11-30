@@ -1529,6 +1529,15 @@ defmodule BeatgridWeb.RecSetLive do
             this.wide.addEventListener("change", this.openCatalog);
             this.openCatalog();
           },
+          beforeUpdate() {
+            this.focusedOrderSet = document.activeElement?.closest("#set-passage-map")
+              ? this.el.dataset.selectedSet : null;
+          },
+          updated() {
+            if (!this.focusedOrderSet || this.el.dataset.selectedSet !== this.focusedOrderSet ||
+                this.el.dataset.runningOrder || document.activeElement !== document.body) return;
+            this.el.querySelector('#set-track-scroll [data-position="1"] button[id^="set-position-"]')?.focus();
+          },
           reconnected() { this.openCatalog(); },
           destroyed() {
             this.el.removeEventListener("click", this.remember, true);
