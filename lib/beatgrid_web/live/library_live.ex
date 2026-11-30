@@ -70,7 +70,8 @@ defmodule BeatgridWeb.LibraryLive do
     filters = LibraryNavigation.filters(params)
     sort = LibraryNavigation.sort(params)
     focus = LibraryNavigation.focus(params)
-    path = LibraryNavigation.path(filters, sort)
+    section = LibraryNavigation.view(params)
+    path = LibraryNavigation.path(filters, sort, nil, section)
     location = if focus, do: LibraryNavigation.focus_path(path, focus), else: path
 
     {:noreply,
@@ -78,6 +79,7 @@ defmodule BeatgridWeb.LibraryLive do
      |> assign(
        filters: filters,
        sort: sort,
+       filter_section: section,
        library_path: path,
        library_location: location
      )
@@ -168,7 +170,8 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_event("switch_filter_section", %{"section" => section}, socket)
       when section in ["collection", "mix"] do
-    {:noreply, assign(socket, filter_section: section, tom_wheel_open: false)}
+    {:noreply,
+     socket |> assign(filter_section: section, tom_wheel_open: false) |> patch_library()}
   end
 
   def handle_event("switch_filter_section", _params, socket), do: {:noreply, socket}
@@ -258,9 +261,11 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_event("similar_to", %{"track_id" => id}, socket) do
     socket = assign(socket, row_menu: nil)
 
-    case Tracks.get_with_song(id) do
-      nil -> {:noreply, socket}
-      track -> {:noreply, socket |> assign(filters: similar_filters(track)) |> patch_library()}
+    with track when not is_nil(track) <- Enum.find(socket.assigns.tracks, &(&1.id == id)),
+         filters when map_size(filters) > 0 <- similar_filters(track) do
+      {:noreply, socket |> assign(filters: filters) |> patch_library()}
+    else
+      _ -> {:noreply, socket}
     end
   end
 
@@ -565,7 +570,7 @@ defmodule BeatgridWeb.LibraryLive do
   # it after opening a track without putting every keystroke in browser history.
   defp patch_library(socket) do
     filters = LibraryNavigation.filters(socket.assigns.filters)
-    to = LibraryNavigation.path(filters, socket.assigns.sort)
+    to = LibraryNavigation.path(filters, socket.assigns.sort, nil, socket.assigns.filter_section)
     socket = assign(socket, filters: filters, row_menu: nil, folder_menu: nil)
 
     if to == socket.assigns.library_location,
@@ -688,12 +693,35 @@ defmodule BeatgridWeb.LibraryLive do
               {total_label(@total)}
             </span>
           </div>
-          <.link
-            navigate={~p"/importados?origem=local"}
-            class="justify-self-end rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+
+          <div
+            id="library-filter-sections"
+            role="group"
+            aria-label="Visualização da biblioteca"
+            class="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-white/8 bg-deep p-0.5"
           >
-            Importar
-          </.link>
+            <button
+              :for={{id, label} <- [{"collection", "Acervo"}, {"mix", "Mixagem"}]}
+              id={"library-filter-section-#{id}"}
+              type="button"
+              phx-click="switch_filter_section"
+              phx-value-section={id}
+              aria-controls={"library-rows library-filter-#{id}"}
+              aria-pressed={to_string(@filter_section == id)}
+              class={[
+                "inline-flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-body-sm font-semibold booth-feedback booth-press",
+                if(@filter_section == id,
+                  do: "bg-primary/15 text-primary",
+                  else: "text-ink-muted hover:text-ink"
+                )
+              ]}
+            >
+              <.icon
+                name={if id == "mix", do: "hero-adjustments-vertical", else: "hero-rectangle-stack"}
+                class="size-3.5"
+              /> {label}
+            </button>
+          </div>
 
           <form
             id="library-search"
@@ -720,6 +748,13 @@ defmodule BeatgridWeb.LibraryLive do
             />
           </form>
 
+          <.link
+            navigate={~p"/importados?origem=local"}
+            class="justify-self-end rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+          >
+            Importar
+          </.link>
+
           <div class={[
             "flex min-w-0 flex-wrap items-center gap-1.5 lg:justify-end lg:gap-2",
             if(@selecting?, do: "col-span-2 justify-start", else: "justify-end")
@@ -727,16 +762,11 @@ defmodule BeatgridWeb.LibraryLive do
             <%= if @selecting? do %>
               <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <button
-                  phx-click="select_all"
-                  class="rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink"
+                  aria-disabled={to_string(@total == MapSet.size(@selected))}
+                  phx-click={@total > MapSet.size(@selected) && "select_all"}
+                  class="rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-disabled:opacity-50"
                 >
                   Marcar todas
-                </button>
-                <button
-                  phx-click="clear_selection"
-                  class="rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink"
-                >
-                  Limpar seleção
                 </button>
                 <button
                   phx-click="toggle_select_mode"
@@ -858,6 +888,7 @@ defmodule BeatgridWeb.LibraryLive do
             <.track_table
               :if={@tracks != []}
               tracks={@tracks}
+              mixing?={@filter_section == "mix"}
               sort={@sort}
               selecting?={@selecting?}
               selected={@selected}
@@ -1070,10 +1101,8 @@ defmodule BeatgridWeb.LibraryLive do
             if (section === this.currentSection) return;
             this.currentSection = section;
             for (const body of this.el.querySelectorAll(".booth-context")) body.classList.remove("booth-context");
-            const selector = this.el.querySelector("#library-filter-sections");
-            // On mobile both groups remain in normal document flow. Only the
-            // desk switch introduces a new task body; query edits cut in place.
-            if (getComputedStyle(selector).display !== "none" &&
+
+            if (this.el.getClientRects().length &&
                 !matchMedia("(prefers-reduced-motion: reduce)").matches) {
               this.el.querySelector("#library-filter-" + section)?.classList.add("booth-context");
             }
@@ -1122,7 +1151,7 @@ defmodule BeatgridWeb.LibraryLive do
     <form
       id="library-compact-sort"
       phx-change="sort"
-      class="mt-3 flex items-center gap-2 wide:hidden"
+      class={["mt-3 flex items-center gap-2", @section != "mix" && "wide:hidden"]}
     >
       <label for="library-sort-field" class="text-body-sm text-ink-muted">Ordenar por</label>
       <select
@@ -1164,29 +1193,7 @@ defmodule BeatgridWeb.LibraryLive do
       </button>
     </form>
 
-    <div
-      id="library-filter-sections"
-      role="group"
-      aria-label="Categoria de filtros"
-      class="mt-3 hidden grid-cols-2 gap-1 rounded-md border border-white/8 bg-deep p-1 desk:grid"
-    >
-      <button
-        :for={{id, label} <- [{"collection", "Acervo"}, {"mix", "Mixagem"}]}
-        id={"library-filter-section-#{id}"}
-        type="button"
-        phx-click="switch_filter_section"
-        phx-value-section={id}
-        aria-controls={"library-filter-#{id}"}
-        aria-pressed={to_string(@section == id)}
-        class={[
-          "rounded-sm px-2 py-1.5 text-body-sm font-semibold booth-feedback booth-press",
-          if(@section == id, do: "bg-primary/15 text-primary", else: "text-ink-muted hover:text-ink")
-        ]}
-      >
-        {label}
-      </button>
-    </div>
-    <div id="library-filter-collection" class={@section != "collection" && "desk:hidden"}>
+    <div id="library-filter-collection" class={@section != "collection" && "hidden"}>
       <div class="mt-3 mb-3">
         <button
           phx-click="toggle_gold_filter"
@@ -1262,7 +1269,7 @@ defmodule BeatgridWeb.LibraryLive do
         </button>
       </div>
     </div>
-    <div id="library-filter-mix" class={@section != "mix" && "desk:hidden"}>
+    <div id="library-filter-mix" class={@section != "mix" && "hidden"}>
       <div class="mt-4">
         <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Tom</p>
         <button
@@ -1384,6 +1391,7 @@ defmodule BeatgridWeb.LibraryLive do
   end
 
   attr :tracks, :list, required: true
+  attr :mixing?, :boolean, required: true
   attr :library_path, :string, required: true
   attr :return_focus, :string, default: nil
   attr :show_paths?, :boolean, default: false
@@ -1397,7 +1405,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   defp track_table(assigns) do
     ~H"""
-    <div class="space-y-1">
+    <div class={["space-y-1", @mixing? && "library-mix-table"]}>
       <div class={[
         "lib-grid sticky top-0 z-10 grid items-center gap-2 border-b border-white/6 bg-base px-1.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-ink-faint",
         @selecting? && "is-selecting"
@@ -1407,23 +1415,24 @@ defmodule BeatgridWeb.LibraryLive do
         <.sort_header field={:artist} label="Faixa" sort={@sort} />
         <span class="lib-release">Álbum</span>
         <span class="lib-length text-right">Duração</span>
-        <div class="hidden lg:block">
+        <div :if={!@mixing?} class="hidden lg:block">
           <.sort_header field={:folder} label="Pasta" sort={@sort} />
         </div>
         <.sort_header field={:bpm} label="BPM" sort={@sort} align="right" />
         <.sort_header field={:key} label="Tom" sort={@sort} />
-        <span class="hidden wide:block">
+        <span class={if @mixing?, do: "lib-mix-energy", else: "hidden wide:block"}>
           <.sort_header field={:energy} label="Energia" sort={@sort} />
         </span>
-        <div class="hidden lg:block">
+        <div :if={!@mixing?} class="hidden lg:block">
           <.sort_header field={:rating} label="Nota" sort={@sort} align="right" />
         </div>
         <span class="hidden wide:block">
           <.sort_header field={:loudness} label="Vol." sort={@sort} align="right" />
         </span>
-        <div class="hidden lg:block">
+        <div :if={!@mixing?} class="hidden lg:block">
           <.sort_header field={:confidence} label="Sinal" sort={@sort} align="right" />
         </div>
+        <span :if={@mixing?} class="lib-mix-related">Faixas parecidas</span>
         <span></span>
       </div>
       <div
@@ -1478,7 +1487,7 @@ defmodule BeatgridWeb.LibraryLive do
               data-library-return={return_path}
               navigate={track_path(track.id, return_path)}
               class={[
-                "line-clamp-2 min-w-0 break-words text-body font-medium leading-tight text-ink hover:text-primary hover:underline lg:truncate",
+                "line-clamp-2 min-w-0 break-words text-body-lg font-semibold leading-tight text-ink hover:text-primary hover:underline",
                 track.id == @return_focus && "library-return-anchor"
               ]}
               title={track.tag_title || track.filename}
@@ -1498,7 +1507,7 @@ defmodule BeatgridWeb.LibraryLive do
           </div>
           <p
             :if={track.tag_artist not in [nil, ""]}
-            class="mt-0.5 truncate text-caption text-ink-muted"
+            class="mt-0.5 truncate text-body-sm text-ink-muted"
             title={track.tag_artist}
           >
             {track.tag_artist}
@@ -1515,13 +1524,18 @@ defmodule BeatgridWeb.LibraryLive do
             do: format_ms(track.duration_ms),
             else: "—"}
         </span>
-        <.folder_cell track={track} open?={@folder_menu == track.id} folders={@folders} />
+        <.folder_cell
+          :if={!@mixing?}
+          track={track}
+          open?={@folder_menu == track.id}
+          folders={@folders}
+        />
         <span class="text-right font-mono text-body text-primary">{bpm(track)}</span>
         <.camelot_seal value={camelot(track)} />
-        <div class="hidden h-[5px] w-full rounded-full bg-white/5 wide:block">
-          <div class="h-full rounded-full bg-green" style={"width:#{energy_pct(track)}%"} />
+        <.row_energy value={energy_pct(track)} mixing?={@mixing?} />
+        <div :if={!@mixing?} class="hidden text-right lg:block">
+          <.rating_badge value={track.rating} />
         </div>
-        <div class="hidden text-right lg:block"><.rating_badge value={track.rating} /></div>
         <div class="hidden text-right wide:block">
           <span
             :if={track.loudness_lufs}
@@ -1532,11 +1546,23 @@ defmodule BeatgridWeb.LibraryLive do
           </span>
           <span :if={!track.loudness_lufs} class="text-ink-faint text-caption">–</span>
         </div>
-        <div class="hidden text-right lg:block">
+        <div :if={!@mixing?} class="hidden text-right lg:block">
           <.confidence_chip level={track.sc_match_confidence} />
         </div>
+        <button
+          :if={@mixing?}
+          type="button"
+          phx-click="similar_to"
+          phx-value-track_id={track.id}
+          disabled={similar_filters(track) == %{}}
+          aria-label={"Buscar faixas parecidas com #{track.tag_title || track.filename}"}
+          class="lib-mix-related booth-press items-center gap-1.5 justify-self-start rounded-sm py-1 px-1.5 text-body-sm font-medium text-ink-secondary hover:bg-white/6 hover:text-ink disabled:text-ink-disabled"
+        >
+          <span class="hero-arrows-right-left size-3.5 shrink-0" aria-hidden="true" /> Parecidas
+        </button>
         <.row_menu
           track={track}
+          mixing?={@mixing?}
           open?={@row_menu == track.id}
           selecting?={@selecting?}
           folders={@folders}
@@ -1642,6 +1668,7 @@ defmodule BeatgridWeb.LibraryLive do
   attr :folders, :list, required: true
   attr :return_path, :string, required: true
   attr :selecting?, :boolean, required: true
+  attr :mixing?, :boolean, required: true
 
   defp row_menu(assigns) do
     ~H"""
@@ -1714,7 +1741,11 @@ defmodule BeatgridWeb.LibraryLive do
             type="button"
             phx-click="similar_to"
             phx-value-track_id={@track.id}
-            class="flex w-full items-center px-3 py-1.5 text-left text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink"
+            disabled={similar_filters(@track) == %{}}
+            class={[
+              "flex w-full items-center px-3 py-1.5 text-left text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink",
+              @mixing? && "lg:hidden"
+            ]}
           >
             Buscar faixas parecidas
           </button>
@@ -1874,7 +1905,7 @@ defmodule BeatgridWeb.LibraryLive do
       class="booth-disclosure shrink-0 border-t border-primary/30 bg-primary/10 px-3 py-2.5 lg:px-5"
     >
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span class="text-body-sm font-semibold text-ink">
+        <span role="status" class="text-body font-semibold tabular-nums text-primary-soft">
           {@count} {if @count == 1, do: "selecionada", else: "selecionadas"}
         </span>
 
@@ -1920,7 +1951,7 @@ defmodule BeatgridWeb.LibraryLive do
           phx-click="clear_selection"
           class="ml-auto rounded-md border border-white/10 bg-input px-2.5 py-1 text-body-sm text-ink-muted hover:text-ink"
         >
-          Limpar
+          Limpar seleção
         </button>
       </div>
     </div>
@@ -2093,5 +2124,26 @@ defmodule BeatgridWeb.LibraryLive do
   end
 
   defp energy_pct(%{soundcharts_song: %{energy: e}}) when is_number(e), do: round(e * 100)
-  defp energy_pct(_track), do: 0
+  defp energy_pct(_track), do: nil
+
+  attr :value, :integer, default: nil
+  attr :mixing?, :boolean, required: true
+
+  defp row_energy(assigns) do
+    ~H"""
+    <div
+      class={if @mixing?, do: "lib-mix-energy", else: "hidden wide:block"}
+      aria-label={if @value, do: "Energia #{@value}%", else: "Energia indisponível"}
+    >
+      <%= if is_integer(@value) do %>
+        <span class="block h-1 flex-1 overflow-hidden rounded-full bg-white/8">
+          <span class="block h-full rounded-full bg-green" style={"width:#{@value}%"} />
+        </span>
+        <span :if={@mixing?} class="font-mono text-body-sm tabular-nums text-ink-secondary">{@value}%</span>
+      <% else %>
+        <span class="text-ink-faint">—</span>
+      <% end %>
+    </div>
+    """
+  end
 end

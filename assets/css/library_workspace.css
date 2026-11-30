@@ -1,0 +1,25 @@
+/* The two readings share the crate. In Mixagem the record keeps its place
+   while duration, tempo, key and measured energy sit in adjacent columns. */
+.library-mix-table .lib-mix-energy,
+.library-mix-table .lib-mix-related {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  .library-mix-table {
+    --mix-columns: 38px minmax(160px, 1fr) 52px 48px 44px 74px 100px 28px;
+  }
+  .library-mix-table .lib-grid { grid-template-columns: var(--mix-columns); }
+  .library-mix-table .lib-grid.is-selecting { grid-template-columns: 24px var(--mix-columns); }
+  .library-mix-table .lib-length { display: block; }
+  .library-mix-table .lib-mix-energy,
+  .library-mix-table .lib-mix-related { display: flex; align-items: center; gap: 6px; }
+}
+
+/* The extra meter is gain. Album joins it only once a full release column fits. */
+@media (min-width: 1400px) {
+  .library-mix-table { --mix-columns: 38px minmax(200px, 1fr) 58px 56px 50px 90px 56px 108px 28px; }
+}
+@media (min-width: 1920px) {
+  .library-mix-table { --mix-columns: 38px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 64px 64px 60px 100px 62px 116px 28px; }
+}
