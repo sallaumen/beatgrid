@@ -698,6 +698,8 @@ defmodule BeatgridWeb.ImportsLive do
     ~H"""
     <section
       id="download-activity"
+      data-batch={@batch}
+      phx-hook=".DownloadActivityFocus"
       aria-labelledby={if @batch, do: "batch-title-#{@batch}", else: "recent-downloads-title"}
       class={[
         "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:flex-col desk:p-3",
@@ -712,7 +714,6 @@ defmodule BeatgridWeb.ImportsLive do
         <h2
           id={if @batch, do: "batch-title-#{@batch}", else: "recent-downloads-title"}
           tabindex={@batch && "-1"}
-          phx-mounted={@batch && JS.focus()}
           class="text-heading font-semibold"
         >
           {if @batch, do: "Lote de downloads", else: "Downloads recentes"}
@@ -812,9 +813,7 @@ defmodule BeatgridWeb.ImportsLive do
               id={"retry-download-#{job.id}"}
               type="button"
               aria-label={"Tentar novamente o download de #{download_title(job)}"}
-              phx-click={
-                JS.focus(to: "#download-filter-#{@download_filter}") |> JS.push("retry_download")
-              }
+              phx-click="retry_download"
               phx-value-id={job.id}
               phx-value-batch={@batch}
               class="booth-feedback inline-flex min-h-7 items-center gap-1.5 rounded-sm text-body-sm font-semibold text-primary-soft hover:underline"
@@ -841,6 +840,29 @@ defmodule BeatgridWeb.ImportsLive do
           else: "Nenhum download interrompido neste lote."}
       </p>
     </section>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".DownloadActivityFocus">
+      export default {
+        mounted() {
+          this.focusBatchHeading()
+        },
+        beforeUpdate() {
+          this.batch = this.el.dataset.batch
+          this.retry = this.el.querySelector('button[phx-click="retry_download"]:focus')
+        },
+        updated() {
+          if (this.batch !== this.el.dataset.batch) {
+            this.focusBatchHeading()
+          } else if (this.retry && !this.retry.isConnected && document.activeElement === document.body) {
+            this.el.querySelector('button[aria-pressed="true"]')?.focus()
+          }
+        },
+        focusBatchHeading() {
+          if (this.el.dataset.batch && document.activeElement === document.body) {
+            this.el.querySelector("h2").focus()
+          }
+        }
+      }
+    </script>
     """
   end
 
