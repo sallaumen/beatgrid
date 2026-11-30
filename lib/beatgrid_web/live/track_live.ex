@@ -1081,6 +1081,11 @@ defmodule BeatgridWeb.TrackLive do
                       id_prefix="track"
                     />
                   </div>
+                  <.live_component
+                    module={BeatgridWeb.VocalReviewComponent}
+                    id={"vocal-review-#{@track.id}"}
+                    track={@track}
+                  />
                 </section>
 
                 <section
