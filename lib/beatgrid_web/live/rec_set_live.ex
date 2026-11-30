@@ -1,6 +1,7 @@
 defmodule BeatgridWeb.RecSetLive do
   @moduledoc "REC SET — build a scored set (style + harmony + energy arc), audition tracks, export M3U."
   use BeatgridWeb, :live_view
+  on_mount BeatgridWeb.SetNames
 
   import BeatgridWeb.UI
 

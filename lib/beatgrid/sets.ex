@@ -85,6 +85,10 @@ defmodule Beatgrid.Sets do
   @spec subscribe_set(Ecto.UUID.t()) :: :ok | {:error, term()}
   def subscribe_set(set_id), do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "sets:#{set_id}")
 
+  @doc "Subscribes to name changes for all entries in a set picker."
+  @spec subscribe_names() :: :ok | {:error, term()}
+  def subscribe_names, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "sets:names")
+
   # Every mutation of a set's structure notifies live listeners (the Discotecagem
   # console re-pulls its next-track hint), keeping lookahead revocable.
   defp broadcast_set_changed(set_id),
@@ -346,7 +350,12 @@ defmodule Beatgrid.Sets do
 
   @spec rename(RecSet.t(), String.t()) ::
           {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}
-  def rename(set, name), do: update_set(set, %{name: name})
+  def rename(set, name) do
+    with {:ok, renamed} <- update_set(set, %{name: name}) do
+      Phoenix.PubSub.broadcast(Beatgrid.PubSub, "sets:names", {:set_renamed, renamed.id})
+      {:ok, renamed}
+    end
+  end
 
   @doc "Sets the set's target style (genre-folder key) — the anchor for style scoring."
   @spec set_target_style(RecSet.t(), String.t() | nil) ::

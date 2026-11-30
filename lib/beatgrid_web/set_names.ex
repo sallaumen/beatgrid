@@ -1,0 +1,27 @@
+defmodule BeatgridWeb.SetNames do
+  @moduledoc "Keeps open set pickers in sync without restarting the editor or the booth."
+
+  import Phoenix.Component, only: [assign: 3]
+  import Phoenix.LiveView, only: [attach_hook: 4, connected?: 1]
+
+  alias Beatgrid.Sets
+
+  def on_mount(:default, _params, _session, socket) do
+    if connected?(socket), do: Sets.subscribe_names()
+    {:cont, attach_hook(socket, :set_names, :handle_info, &handle_names/2)}
+  end
+
+  defp handle_names({:set_renamed, id}, socket) do
+    sets = Sets.list()
+    socket = assign(socket, :sets, sets)
+
+    with %{id: ^id} = selected <- socket.assigns.set,
+         %{name: name} <- Enum.find(sets, &(&1.id == id)) do
+      {:halt, assign(socket, :set, %{selected | name: name})}
+    else
+      _ -> {:halt, socket}
+    end
+  end
+
+  defp handle_names(_message, socket), do: {:cont, socket}
+end
