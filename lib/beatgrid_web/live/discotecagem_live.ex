@@ -1497,6 +1497,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
           >
             <header class="booth-trip-header">
               <h2 class="text-heading font-semibold text-ink-secondary">Modo viagem</h2>
+              <div class="booth-trip-feedback">
+                <div
+                  id="trip-toast"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  data-show="false"
+                  class="pointer-events-none rounded-lg border border-white/10 bg-surface px-4 py-2 text-lg font-semibold text-ink data-[show=false]:opacity-0"
+                >
+                </div>
+              </div>
               <div class="booth-trip-utilities">
                 <button
                   type="button"
@@ -1634,6 +1645,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <div
             id="dj-toast"
             phx-update="ignore"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
             data-show="false"
             class="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-input/95 px-4 py-2 text-[12px] font-semibold text-ink shadow-lg shadow-black/50 backdrop-blur data-[show=false]:opacity-0"
           >
@@ -2631,7 +2645,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
               const trip = byId("dj-trip")
               if (!trip) return
               if (e.target.closest("#dj-trip-toggle")) {
-                if (!trip.open) trip.showModal()
+                if (!trip.open) {
+                  this.clearToast("dj-toast")
+                  trip.showModal()
+                }
                 return
               }
               const btn = e.target.closest("[data-trip]")
@@ -2644,6 +2661,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
               else if (act === "auto") this.actAuto()
             }
             document.addEventListener("click", this.onTripClick)
+            this.tripDialog = byId("dj-trip")
+            this.onTripClose = () => this.clearToast("trip-toast")
+            this.tripDialog.addEventListener("close", this.onTripClose)
 
             // Return focus to the booth shortcuts after picking the set.
             // Delegado no document para sobreviver aos patches do LiveView.
@@ -2713,6 +2733,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             window.removeEventListener("beatgrid:playing", this.onForeignPlay)
             this.releaseKeyboard()
             document.removeEventListener("click", this.onTripClick)
+            this.tripDialog.removeEventListener("close", this.onTripClose)
+            clearTimeout(this._toastTimer)
             document.removeEventListener("change", this.onSetPicked)
             // End a scratch drag in flight and drop the pad's global listener so
             // neither leaks across a LiveView reconnect.
@@ -2770,14 +2792,25 @@ defmodule BeatgridWeb.DiscotecagemLive do
           // A pílula de notificação sobre o console: um aviso por vez, some
           // sozinha — a resposta imediata dos atalhos (o log guarda a história).
           toast(msg) {
-            const el = byId("dj-toast")
+            const inTrip = byId("dj-trip")?.open
+            const el = byId(inTrip ? "trip-toast" : "dj-toast")
             if (!el) return
+            // A native modal is a separate top layer. Publish to its status
+            // region OR the console's, never to both.
+            this.clearToast(inTrip ? "dj-toast" : "trip-toast")
             el.textContent = msg
             el.dataset.show = "true"
             clearTimeout(this._toastTimer)
             this._toastTimer = setTimeout(() => {
               el.dataset.show = "false"
             }, 2800)
+          },
+
+          clearToast(id) {
+            const el = byId(id)
+            if (!el) return
+            el.dataset.show = "false"
+            if (el.textContent) el.textContent = ""
           },
 
           notice(msg) {

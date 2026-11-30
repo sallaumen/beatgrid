@@ -2,10 +2,10 @@
   #dj-preflight {
     animation: booth-sheet-in var(--motion-disclosure) var(--motion-out) both;
   }
-  #dj-toast {
+  #dj-toast, #trip-toast {
     transition: opacity var(--motion-disclosure) var(--motion-out);
   }
-  #dj-toast[data-show="false"] {
+  #dj-toast[data-show="false"], #trip-toast[data-show="false"] {
     transition-duration: var(--motion-feedback);
   }
   .dj-wave-status[data-state="loading"]::after {

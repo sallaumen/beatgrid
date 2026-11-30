@@ -22,21 +22,43 @@
   gap: 1rem;
 }
 
-.booth-trip-header,
-.booth-trip-utilities {
-  display: flex;
+.booth-trip-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "title feedback utilities";
   align-items: center;
   gap: 0.75rem;
-}
-
-.booth-trip-header {
-  justify-content: space-between;
-  flex-wrap: wrap;
   padding-bottom: 1rem;
   border-bottom: 1px solid var(--border-soft);
 }
 
+.booth-trip-header h2 { grid-area: title; }
+
+.booth-trip-feedback {
+  grid-area: feedback;
+  align-self: stretch;
+  position: relative;
+  min-width: 0;
+}
+
+/* The empty header slot has no geometry changes when feedback appears. */
+#trip-toast {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .booth-trip-utilities {
+  grid-area: utilities;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   flex-wrap: wrap;
 }
 
@@ -142,6 +164,15 @@
 /* The desktop monitor remains the primary composition; zoomed or genuinely
    narrow windows can scroll the two identities without losing the controls. */
 @media (max-width: 56rem) {
+  .booth-trip-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title utilities" "feedback feedback";
+  }
+
+  .booth-trip-feedback {
+    min-height: 2.75rem;
+  }
+
   .booth-trip-content {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
