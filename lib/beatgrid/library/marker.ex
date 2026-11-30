@@ -6,10 +6,10 @@ defmodule Beatgrid.Library.Marker do
   `intro`/`outro` selectors pick the entry/exit points the set-transition engine
   wires (exit of A → entry of B).
   """
-  @types ~w(cue intro outro)
-  @colors %{"cue" => "#ffb020", "intro" => "#5ad1a0", "outro" => "#ff5d6c"}
+  @types ~w(cue intro outro vocal)
+  @colors %{"cue" => "#ffb020", "intro" => "#5ad1a0", "outro" => "#ff5d6c", "vocal" => "#a594f5"}
 
-  @doc "Marker type (`cue` | `intro` | `outro`); legacy/unknown → `cue`."
+  @doc "Marker type (`cue` | `intro` | `outro` | `vocal`); legacy/unknown → `cue`."
   def type(%{"type" => t}) when t in @types, do: t
   def type(_marker), do: "cue"
 
