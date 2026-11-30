@@ -133,9 +133,27 @@
     center / calc(100% - 1.25rem) .875rem no-repeat;
 }
 
-.dj-mix-master { padding-top: .25rem; }
+.dj-mix-master { min-height: 2.75rem; }
+.dj-mix-master > div:first-child { line-height: 1.1; }
 .dj-mix-master .dj-knob { flex-direction: row-reverse; }
 .dj-mix-strip .dj-mix-pfl[aria-pressed="true"] { box-shadow: none; }
+
+.dj-mix-next {
+  height: 2.375rem;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border-strong);
+}
+
+.dj-mix-next[open] .dj-mix-caret { rotate: 180deg; }
+
+.dj-mix-next-detail {
+  position: absolute;
+  z-index: 10;
+  bottom: calc(100% + .25rem);
+  inset-inline: 0;
+  max-height: min(13rem, 35vh);
+  overflow-y: auto;
+}
 
 @media (min-width: 80rem) and (min-height: 48rem) {
   .dj-mix-strip { --mix-travel: 5rem; padding: .75rem; }

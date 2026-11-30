@@ -4349,14 +4349,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
           </div>
           <.mix_channel deck="b" />
         </div>
-        <p
-          id="dj-master-peak"
-          aria-live="off"
-          title="Maior pico estimado da pista nos últimos 4 segundos"
-          class="text-center font-mono text-caption font-semibold tabular-nums text-coral-soft empty:hidden"
-        >
-        </p>
-
         <div class="dj-mix-cross">
           <div class="flex items-center justify-between gap-1">
             <label for="dj-xfader" class="text-body-sm font-semibold text-ink">Crossfader</label>
@@ -4388,7 +4380,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
         </div>
 
         <div class="dj-mix-master flex items-center justify-between gap-2 border-t border-white/8">
-          <span class="text-body-sm font-semibold text-ink-secondary">Compressor master</span>
+          <div class="min-w-0">
+            <span class="text-body-sm font-semibold text-ink-secondary">Compressor master</span>
+            <p
+              id="dj-master-peak"
+              aria-live="off"
+              title="Maior pico estimado da pista nos últimos 4 segundos"
+              class="font-mono text-caption leading-tight font-semibold tabular-nums text-coral-soft"
+            >
+            </p>
+          </div>
           <.knob
             id="dj-punch"
             label="Punch"
@@ -4403,51 +4404,52 @@ defmodule BeatgridWeb.DiscotecagemLive do
         </div>
       </div>
 
-      <div
-        :if={@hint}
-        id="dj-next-card"
-        class="mt-2 border-t border-amber/25 pt-2 desk:max-h-24 desk:overflow-y-auto"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[9px] font-bold uppercase tracking-[0.16em] text-amber">
-            Próxima · {if @hint_deck, do: "Deck #{String.upcase(@hint_deck)}", else: "Aguardando deck"}
-          </span>
-          <span
-            id="dj-countdown-wrap"
-            phx-update="ignore"
-            class="font-mono text-body-lg font-semibold tabular-nums text-amber"
-          >
-            <span id="dj-countdown">—</span>
-          </span>
-        </div>
-        <p class="mt-0.5 break-words text-body-lg font-semibold text-ink [overflow-wrap:anywhere]">
-          {@hint.track.tag_title || @hint.track.filename}
-        </p>
-        <p class="mt-1 text-body-sm text-ink-muted">
-          {if @hint_position, do: "Fila ##{@hint_position}", else: "Faixa avulsa"} · {if @hint.transition &&
-                                                                                           @hint.transition[
-                                                                                             "breather"
-                                                                                           ],
-                                                                                         do:
-                                                                                           "Respiro · "}{transition_label(
-            @hint.transition && @hint.transition["type"]
-          )}
-        </p>
-        <p class="break-words text-body-sm text-ink-muted [overflow-wrap:anywhere]">
-          {@hint.track.tag_artist || "—"}
-        </p>
-        <.version_path track={@hint.track} class="mt-0.5" />
-        <p
-          :if={@hint.transition && @hint.transition["reason"]}
-          class="mt-1 text-[9px] leading-tight text-amber/70"
+      <details :if={@hint} id="dj-next-card" class="dj-mix-next relative">
+        <summary
+          class="grid h-full cursor-pointer list-none content-center rounded-sm"
+          title="Ver detalhes da próxima faixa"
         >
-          {@hint.transition["reason"]}
-        </p>
-      </div>
+          <span class="flex items-center justify-between gap-1">
+            <span class="truncate text-caption font-semibold text-amber">
+              Próxima · {if @hint_deck, do: "Deck #{String.upcase(@hint_deck)}", else: "Aguardando deck"}
+            </span>
+            <span
+              id="dj-countdown-wrap"
+              phx-update="ignore"
+              class="font-mono text-body-sm font-semibold tabular-nums text-amber"
+            >
+              <span id="dj-countdown">—</span>
+            </span>
+          </span>
+          <span class="flex min-w-0 items-center justify-between gap-1">
+            <span class="truncate text-body-sm font-semibold text-ink">
+              {@hint.track.tag_title || @hint.track.filename}
+            </span>
+            <.icon name="hero-chevron-up-micro" class="dj-mix-caret size-3 shrink-0 text-ink-muted" />
+          </span>
+        </summary>
+        <div class="dj-mix-next-detail space-y-1 rounded-md border border-white/10 bg-surface-2 p-2 shadow-elevated">
+          <p class="text-body-lg font-semibold text-ink [overflow-wrap:anywhere]">
+            {@hint.track.tag_title || @hint.track.filename}
+          </p>
+          <p class="text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+            {@hint.track.tag_artist || "—"}
+          </p>
+          <.version_path track={@hint.track} />
+          <p class="text-caption text-amber">
+            {if @hint_position, do: "Fila ##{@hint_position}", else: "Faixa avulsa"} ·
+            <span :if={@hint.transition && @hint.transition["breather"]}>Respiro ·</span>
+            {transition_label(@hint.transition && @hint.transition["type"])}
+          </p>
+          <p :if={@hint.transition && @hint.transition["reason"]} class="text-body-sm text-ink-muted">
+            {@hint.transition["reason"]}
+          </p>
+        </div>
+      </details>
       <div
         :if={!@hint}
         id="dj-next-empty"
-        class="mt-1.5 border-t border-white/8 pt-1.5 text-caption text-ink-muted"
+        class="dj-mix-next flex items-center text-body-sm text-ink-muted"
       >
         {@empty_hint_label}
       </div>
