@@ -18,6 +18,7 @@ defmodule Beatgrid.Sets do
   alias Beatgrid.Settings
 
   alias Beatgrid.Sets.{
+    Breather,
     M3u,
     PlanConfig,
     Planner,
@@ -37,7 +38,6 @@ defmodule Beatgrid.Sets do
   # fronteira NÃO emenda — a que sai toca até o fim de verdade, o tratamento
   # (eco na voz) abre na última frase, e o console segura um silêncio para o
   # casal agradecer e trocar antes da próxima.
-  @breather_every_default 4
   # Floor-tuned in /ajustes (2.5s measured "ainda meio curto" at a real gig);
   # this is the code fallback when no override is stored.
   @breather_gap_s_default 5.0
@@ -52,7 +52,7 @@ defmodule Beatgrid.Sets do
 
   @doc "A breather lands every N boundaries by POSITION (Ajustes)."
   @spec breather_every() :: pos_integer()
-  def breather_every, do: Settings.get(:breather_every, @breather_every_default)
+  defdelegate breather_every(), to: Breather, as: :every
 
   @doc """
   Whether this boundary breathes. A hand override stored on the pair
@@ -78,7 +78,7 @@ defmodule Beatgrid.Sets do
       _cadence ->
         # The first entry has no incoming boundary (its stale transition row can
         # survive a reorder) — only positions 2+ can breathe by cadence.
-        pos > 1 and t["enabled"] == true and breather_boundary?(pos - 1, breather_every())
+        t["enabled"] == true and Breather.at_position?(pos, breather_every())
     end
   end
 
@@ -855,11 +855,6 @@ defmodule Beatgrid.Sets do
 
     length(pairs)
   end
-
-  defp breather_boundary?(idx, every) when is_integer(every) and every > 0,
-    do: rem(idx, every) == 0
-
-  defp breather_boundary?(_idx, _invalid), do: false
 
   @doc """
   Marks/unmarks this entry's incoming boundary as a respiro, keeping the rest

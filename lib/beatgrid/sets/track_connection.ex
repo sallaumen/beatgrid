@@ -16,12 +16,21 @@ defmodule Beatgrid.Sets.TrackConnection do
 
   @type evidence :: {:phrase, String.t()} | :line | {:theme, String.t()} | nil
 
-  @spec evidence(profile(), profile()) :: evidence()
-  def evidence(outgoing, incoming) do
+  @spec evidence(profile(), profile(), boolean()) :: evidence()
+  def evidence(outgoing, incoming, vocal? \\ true)
+
+  def evidence(outgoing, incoming, false), do: shared_theme(outgoing.themes, incoming.themes)
+
+  def evidence(outgoing, incoming, true) do
     cond do
-      phrase = VocalCue.match_prepared(outgoing.vocal, incoming.vocal) -> {:phrase, phrase.phrase}
-      not MapSet.disjoint?(outgoing.lines, incoming.lines) -> :line
-      true -> shared_theme(outgoing.themes, incoming.themes)
+      phrase = VocalCue.match_prepared(outgoing.vocal, incoming.vocal) ->
+        {:phrase, phrase.phrase}
+
+      not MapSet.disjoint?(outgoing.lines, incoming.lines) ->
+        :line
+
+      true ->
+        shared_theme(outgoing.themes, incoming.themes)
     end
   end
 

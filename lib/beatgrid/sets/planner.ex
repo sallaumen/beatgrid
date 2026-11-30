@@ -17,7 +17,17 @@ defmodule Beatgrid.Sets.Planner do
   alias Beatgrid.{Error, Gold, Library}
   alias Beatgrid.Library.{Marker, Normalize, Tracks}
   alias Beatgrid.Mixing
-  alias Beatgrid.Sets.{EnergyArc, PlanConfig, Presets, RecSet, RecSetQuery, TrackConnection}
+
+  alias Beatgrid.Sets.{
+    Breather,
+    EnergyArc,
+    PlanConfig,
+    Presets,
+    RecSet,
+    RecSetQuery,
+    TrackConnection
+  }
+
   alias Beatgrid.Soundcharts.Camelot
 
   @topk 5
@@ -51,6 +61,8 @@ defmodule Beatgrid.Sets.Planner do
     else
       ctx = %{
         target_style: set.target_style,
+        existing_count: length(members),
+        breather_every: Breather.every(),
         config: config,
         preset: preset,
         count: min(plan_count(config, preset, pool), length(pool)),
@@ -175,16 +187,17 @@ defmodule Beatgrid.Sets.Planner do
 
   defp ranked_for(ctx, _since_gold, opts), do: Mixing.rank_pool(ctx.pool, opts)
 
-  defp adjustment(_ctx, nil), do: &opening_fit(&1.track)
+  defp adjustment(_ctx, nil, _index), do: &opening_fit(&1.track)
 
-  defp adjustment(ctx, previous) do
+  defp adjustment(ctx, previous, index) do
+    vocal? = not Breather.at_position?(ctx.existing_count + index + 1, ctx.breather_every)
     outgoing = Map.fetch!(ctx.profiles, previous.id)
     neighbors = previous |> Library.effective() |> Map.fetch!(:camelot) |> Camelot.neighbors()
     harmony_weight = weights_for(ctx.config).harmony
 
     fn suggestion ->
       incoming = Map.fetch!(ctx.profiles, suggestion.track.id)
-      connection = TrackConnection.bonus(TrackConnection.evidence(outgoing, incoming))
+      connection = TrackConnection.bonus(TrackConnection.evidence(outgoing, incoming, vocal?))
       connection + harmonic_adjustment(suggestion, neighbors, harmony_weight)
     end
   end
@@ -221,7 +234,7 @@ defmodule Beatgrid.Sets.Planner do
   defp rank_opts(ctx, slot, index, exclude, prev) do
     [
       prev: prev,
-      adjustment: adjustment(ctx, prev),
+      adjustment: adjustment(ctx, prev, index),
       target_style: Presets.phase_target_style(ctx.preset, index, ctx.count, ctx.target_style),
       target_intensity: slot.target_intensity,
       exclude: MapSet.to_list(exclude),
