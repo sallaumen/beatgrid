@@ -69,7 +69,8 @@ async function review(page, engine, width) {
     const headingBox = await heading.boundingBox();
     assert.ok(rejectedBox.y >= headingBox.y + headingBox.height - 1);
     const previousCard = heading.locator('xpath=preceding-sibling::article[1]');
-    await previousCard.locator('button[phx-click=reject]').press('Tab');
+    // Option-Tab includes links in WebKit's default macOS navigation mode.
+    await previousCard.locator('button[phx-click=reject]').press(engine === 'webkit' ? 'Alt+Tab' : 'Tab');
     assert.ok(await rejected.evaluate(el => el.contains(document.activeElement)), 'Tab enters the rejected group in reading order');
     await rejected.locator('button[phx-click=reject]').press('Enter');
     await heading.waitFor({state: 'hidden'});
