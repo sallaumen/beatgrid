@@ -38,6 +38,7 @@
 /* ── Beatgrid design tokens (from the Claude Design handoff) ───────────────── */
 @import "./tokens.css";
 @import "./passage_score.css";
+@import "./curation_workspaces.css";
 @import "./booth_stage.css";
 @import "./booth_record_map.css";
 @import "./booth_controls.css";

@@ -1,0 +1,51 @@
+/* A wide desk can keep two queue decisions or four distributions in sight.
+   Keep their controls within the same reading area. */
+@media (min-width: 132rem) and (min-height: 36rem) {
+  .curation-workspace { max-width: 138rem; }
+  .rescue-workspace { max-width: 124rem; }
+
+  .review-nav, .review-batch { justify-content: flex-start; gap: 1.5rem; }
+  .review-apply { margin-inline-start: 0; }
+  .review-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+  }
+
+  .repertoire-columns { grid-template-columns: minmax(0, 1fr) 28rem; }
+  #dashboard-insights {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.05fr) minmax(0, 1.2fr) minmax(0, .75fr);
+  }
+}
+
+/* Align the same facts across both copies even when one file path wraps. */
+.duplicate-group { container: duplicate-group / inline-size; }
+@container duplicate-group (min-width: 75rem) {
+  .duplicate-copies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .duplicate-copy {
+    grid-row: span 3;
+    grid-template: subgrid / auto minmax(0, 1fr);
+    border-block-end-width: 0;
+    border-color: var(--border-subtle);
+    padding-block: .5rem;
+  }
+  .duplicate-copy:nth-child(even) { border-inline-start-width: 1px; }
+  .duplicate-copy:nth-child(n+3) { border-block-start-width: 1px; }
+  .copy-quality {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(auto-fit, minmax(5.75rem, 1fr));
+  }
+  .copy-decision { grid-column: 1 / -1; display: flex; }
+  .copy-decision p { margin-block-start: 0; }
+}
+
+.quarantine-files { container: quarantine / inline-size; }
+@container quarantine (min-width: 64rem) {
+  .quarantine-locations {
+    display: grid;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 2fr);
+    gap: .75rem;
+    align-items: start;
+  }
+  .quarantine-locations dl { margin-block-start: 0; }
+}

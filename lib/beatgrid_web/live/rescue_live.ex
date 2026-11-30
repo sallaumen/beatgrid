@@ -147,15 +147,15 @@ defmodule BeatgridWeb.RescueLive do
   @impl true
   def render(assigns) do
     assigns =
-      assign(
-        assigns,
-        :visible_quarantined,
-        quarantine_results(assigns.quarantined, assigns.query, assigns.availability)
+      assign(assigns,
+        restorable_count: restorable_count(assigns.damaged),
+        visible_quarantined:
+          quarantine_results(assigns.quarantined, assigns.query, assigns.availability)
       )
 
     ~H"""
     <.app_shell flash={@flash} active={:resgate} socket={@socket} viewport>
-      <div class="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:max-w-[1600px] desk:flex-1 desk:flex-col desk:gap-3 desk:px-4 desk:py-3">
+      <div class="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 desk:flex desk:min-h-0 curation-workspace rescue-workspace desk:max-w-[1600px] desk:flex-1 desk:flex-col desk:gap-3 desk:px-4 desk:py-3">
         <header class="flex flex-wrap items-start justify-between gap-3 desk:shrink-0">
           <div>
             <h1 class="text-[22px] font-semibold tracking-tight">Recuperação de arquivos</h1>
@@ -242,19 +242,19 @@ defmodule BeatgridWeb.RescueLive do
                   Arquivos ausentes ou corrompidos
                 </h2>
                 <p
-                  :if={@damaged != [] && restorable_count(@damaged) == 0}
+                  :if={@damaged != [] && @restorable_count == 0}
                   class="mt-1 text-body text-ink-muted"
                 >
                   Nenhum backup disponível para esses arquivos.
                 </p>
               </div>
               <button
-                :if={restorable_count(@damaged) > 0}
+                :if={@restorable_count > 0}
                 phx-click="restore_all"
-                data-confirm={"Restaurar #{restorable_count(@damaged)} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
+                data-confirm={"Restaurar #{@restorable_count} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
                 class="booth-feedback booth-press rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15"
               >
-                Restaurar todas com backup ({restorable_count(@damaged)})
+                Restaurar todas com backup ({@restorable_count})
               </button>
             </div>
 
@@ -433,7 +433,7 @@ defmodule BeatgridWeb.RescueLive do
               role="region"
               aria-label="Arquivos na quarentena"
               tabindex="0"
-              class="mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+              class="quarantine-files mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
             >
               <ul class="divide-y divide-white/6 rounded-xl border border-white/8 bg-surface">
                 <li
@@ -441,7 +441,7 @@ defmodule BeatgridWeb.RescueLive do
                   id={"arquivo-#{q.track.id}"}
                   class="grid min-w-0 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
                 >
-                  <div class="min-w-0">
+                  <div class="quarantine-locations min-w-0">
                     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       <.link
                         navigate={TrackNavigation.from_rescue(q.track.id, @query, @availability)}

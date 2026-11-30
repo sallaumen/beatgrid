@@ -104,8 +104,24 @@ defmodule BeatgridWeb.ReviewLive do
   def handle_event("edit_cancel", _params, socket), do: {:noreply, close_editor(socket)}
 
   def handle_event("edit_save", %{"sid" => id, "type" => type, "value" => value}, socket) do
-    Review.edit(find(socket, id, type), value)
-    {:noreply, socket |> close_editor() |> update(:selected, &MapSet.put(&1, id)) |> load()}
+    with %{} = suggestion <- find(socket, id, type),
+         {:ok, _updated} <- Review.edit(suggestion, value) do
+      {:noreply, socket |> close_editor() |> update(:selected, &MapSet.put(&1, id)) |> load()}
+    else
+      nil ->
+        {:noreply,
+         socket
+         |> update(:selected, &MapSet.delete(&1, id))
+         |> put_flash(:error, "A proposta saiu da fila antes de salvar.")}
+
+      {:error, _changeset} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Não foi possível salvar a proposta. Confira o valor informado."
+         )}
+    end
   end
 
   # --- audit-tab actions ---
@@ -310,7 +326,7 @@ defmodule BeatgridWeb.ReviewLive do
     <.app_shell flash={@flash} active={:revisao} socket={@socket} viewport>
       <div class="flex min-w-0 flex-col desk:min-h-0 desk:flex-1">
         <header class="border-b border-white/6 bg-rail desk:shrink-0">
-          <div class="mx-auto max-w-[1600px] px-3 pt-4 sm:px-6 desk:flex desk:flex-wrap desk:items-end desk:justify-between desk:gap-3 desk:px-4 desk:pt-2">
+          <div class="mx-auto curation-workspace max-w-[1600px] px-3 pt-4 sm:px-6 desk:flex desk:flex-wrap desk:items-end desk:justify-between desk:gap-3 review-nav desk:px-4 desk:pt-2">
             <h1 class="text-[22px] font-semibold desk:pb-2">Revisão de sugestões</h1>
 
             <nav
@@ -339,7 +355,7 @@ defmodule BeatgridWeb.ReviewLive do
           </div>
         </header>
 
-        <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
+        <div class="mx-auto w-full curation-workspace max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
           <.toast :if={@toast} toast={@toast} />
 
           <div class="mb-4 flex flex-wrap items-start gap-2 desk:mb-0 desk:shrink-0">
@@ -403,7 +419,7 @@ defmodule BeatgridWeb.ReviewLive do
             :if={@eligible != [] or MapSet.size(@selected) > 0}
             class="mb-4 rounded-xl border border-white/8 bg-surface px-3 py-3 desk:mb-0 desk:shrink-0 desk:py-2"
           >
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-3 review-batch">
               <div
                 :if={@eligible != []}
                 role="group"
@@ -450,7 +466,7 @@ defmodule BeatgridWeb.ReviewLive do
                 <% end %>
               </p>
 
-              <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+              <div class="ml-auto flex flex-wrap items-center justify-end gap-2 review-apply">
                 <button
                   :if={MapSet.size(@selected) > 0}
                   phx-click="clear_selection"
@@ -494,11 +510,14 @@ defmodule BeatgridWeb.ReviewLive do
             tabindex="0"
             class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto"
           >
-            <div :if={@items != []} class="@container divide-y divide-white/8">
+            <div
+              :if={@items != []}
+              class="@container review-rows divide-y divide-white/8"
+            >
               <%= for s <- @items do %>
                 <h2
                   :if={@tab != :auditoria and s == @first_rejected}
-                  class="px-2 py-3 text-body-lg font-semibold text-ink-secondary @2xl:px-3"
+                  class="col-span-full px-2 py-3 text-body-lg font-semibold text-ink-secondary @2xl:px-3"
                 >
                   Sugestões rejeitadas
                 </h2>

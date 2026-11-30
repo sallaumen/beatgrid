@@ -53,6 +53,27 @@ async function review(page, engine, width) {
   await next.press('Enter');
   await page.waitForURL(u => u.searchParams.get('aba') === 'classifications');
   assert.match(await selection.innerText(), /1\s+selecionada nesta fila/);
+  if (width >= 3000) {
+    const cards = page.locator('#review-decisions article');
+    const first = await cards.nth(0).boundingBox();
+    const second = await cards.nth(1).boundingBox();
+    assert.equal(first.y, second.y, 'Wide queues place two independent decisions in the same row');
+    assert.ok(first.x + first.width <= second.x);
+    const secondCard = cards.nth(1);
+    const reject = secondCard.locator('button[phx-click=reject]');
+    await reject.press('Enter');
+    const heading = page.getByRole('heading', {name: 'Sugestões rejeitadas'});
+    await heading.waitFor();
+    const rejected = heading.locator('xpath=following-sibling::article[1]');
+    const rejectedBox = await rejected.boundingBox();
+    const headingBox = await heading.boundingBox();
+    assert.ok(rejectedBox.y >= headingBox.y + headingBox.height - 1);
+    const previousCard = heading.locator('xpath=preceding-sibling::article[1]');
+    await previousCard.locator('button[phx-click=reject]').press('Tab');
+    assert.ok(await rejected.evaluate(el => el.contains(document.activeElement)), 'Tab enters the rejected group in reading order');
+    await rejected.locator('button[phx-click=reject]').press('Enter');
+    await heading.waitFor({state: 'hidden'});
+  }
   await inspect(page, engine, width, 'classifications');
   await page.goBack();
   await empty.waitFor();
@@ -84,6 +105,11 @@ async function duplicates(page, engine, width) {
   const group = region.getByRole('article');
   const copies = group.getByRole('radio');
   assert.equal(await copies.count(), 2);
+  if (width >= 3000) {
+    const [first, second] = await Promise.all([copies.nth(0).boundingBox(), copies.nth(1).boundingBox()]);
+    assert.equal(first.y, second.y, 'Compare both keeper choices on one horizontal track');
+    assert.ok(first.x < second.x);
+  }
   const alternate = group.locator('input[type=radio]:not(:checked)');
   const selectedId = await alternate.getAttribute('id');
   await alternate.press('Space');

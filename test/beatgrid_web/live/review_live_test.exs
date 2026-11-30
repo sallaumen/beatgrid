@@ -210,6 +210,45 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert render(view) =~ "Aplicar 1 no disco"
   end
 
+  test "an invalid edit keeps the editor open and leaves the proposal out of the disk batch", %{
+    conn: conn
+  } do
+    rename = pending_rename()
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+    view |> element("##{rename.id} button[phx-click=edit_start]") |> render_click()
+
+    view
+    |> form("#edit-#{rename.id}", %{value: "   "})
+    |> render_submit()
+
+    assert has_element?(view, "#edit-#{rename.id}")
+    assert has_element?(view, "#flash-error", "Não foi possível salvar a proposta")
+    assert has_element?(view, "button[phx-click=apply][disabled]")
+    assert NameSync.get(rename.id).status == :pending
+    assert NameSync.get(rename.id).to_filename == rename.to_filename
+  end
+
+  test "saving a proposal that left the queue leaves other suggestions untouched", %{conn: conn} do
+    stale = pending_rename()
+    other = pending_low_rename()
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+    view |> element("##{stale.id} button[phx-click=edit_start]") |> render_click()
+    {:ok, _} = NameSync.set_status(stale, :applied)
+    send(view.pid, {:reevaluate_progress, %{status: :done}})
+    refute has_element?(view, "#edit-#{stale.id}")
+
+    render_submit(view, "edit_save", %{
+      "sid" => stale.id,
+      "type" => "rename",
+      "value" => "Novo.mp3"
+    })
+
+    assert has_element?(view, "#flash-error", "A proposta saiu da fila")
+    assert has_element?(view, "button[phx-click=apply][disabled]")
+    assert NameSync.get(stale.id).to_filename == stale.to_filename
+    assert NameSync.get(other.id).status == :pending
+  end
+
   test "entry opens a queue with work while an explicit tab keeps past decisions visible", %{
     conn: conn
   } do

@@ -158,7 +158,7 @@ defmodule BeatgridWeb.DashboardLive do
     ~H"""
     <.app_shell flash={@flash} active={:painel} socket={@socket} viewport>
       <header class="border-b border-white/6 bg-rail desk:shrink-0">
-        <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
+        <div class="mx-auto flex curation-workspace max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <h1 class="text-[22px] font-semibold">Repertório</h1>
           <div class="flex flex-wrap items-center gap-2">
             <a
@@ -178,7 +178,7 @@ defmodule BeatgridWeb.DashboardLive do
         </div>
       </header>
 
-      <div class="mx-auto w-full max-w-[1600px] space-y-5 px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-3 desk:space-y-0 desk:px-4 desk:py-3">
+      <div class="mx-auto w-full curation-workspace max-w-[1600px] space-y-5 px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-3 desk:space-y-0 desk:px-4 desk:py-3">
         <section
           id="dashboard-kpis"
           aria-labelledby="dashboard-overview-title"
@@ -221,7 +221,7 @@ defmodule BeatgridWeb.DashboardLive do
           </dl>
         </section>
 
-        <div class="space-y-5 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)] desk:gap-3 desk:space-y-0 desk:xl:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
+        <div class="repertoire-columns space-y-5 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)] desk:gap-3 desk:space-y-0 desk:xl:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
           <div class="min-w-0 desk:flex desk:min-h-0 desk:flex-col">
             <form
               id="dashboard-chart-picker"

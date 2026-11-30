@@ -41,6 +41,12 @@ Factory.insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
 for bitrate <- [128, 320] do
   track =
     Factory.insert(:track,
+      rel_path:
+        if(bitrate == 128,
+          do: "_Inbox/Sina.mp3",
+          else:
+            "Acervo/Gravações ao vivo/Coletânea de festivais e apresentações especiais/Trio do Vale e convidados/Sina (gravação integral e restaurada).mp3"
+        ),
       tag_title: "Sina",
       tag_artist: "Djavan",
       content_sha256: "duplicate-fixture",

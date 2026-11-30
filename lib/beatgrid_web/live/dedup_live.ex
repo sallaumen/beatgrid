@@ -363,13 +363,15 @@ defmodule BeatgridWeb.DedupLive do
   attr :pick, :string, default: nil
 
   defp group_card(assigns) do
-    keeper_id = assigns.pick || keeper_of(assigns.group)
+    recommended_id = keeper_of(assigns.group)
+    keeper_id = assigns.pick || recommended_id
     keeper = Enum.find(assigns.group.members, &(&1.track_id == keeper_id))
     quarantine_count = non_keeper_count(assigns.group, keeper_id)
 
     assigns =
       assign(assigns,
         keeper_id: keeper_id,
+        recommended_id: recommended_id,
         keeper_path: keeper && keeper.track.rel_path,
         show_isrc?: Enum.any?(assigns.group.members, &(not is_nil(Dedup.member_isrc(&1)))),
         keeper_isrc: Dedup.member_isrc(keeper),
@@ -386,7 +388,7 @@ defmodule BeatgridWeb.DedupLive do
     <article
       id={"dedup-group-#{@group.id}"}
       aria-labelledby={"group-#{@group.id}"}
-      class="overflow-hidden rounded-xl border border-white/8 bg-surface"
+      class="duplicate-group overflow-hidden rounded-xl border border-white/8 bg-surface"
     >
       <header class="border-b border-white/6 px-4 py-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -414,14 +416,14 @@ defmodule BeatgridWeb.DedupLive do
       <div
         role="radiogroup"
         aria-label={"Cópia a manter — #{@group_label}"}
-        class="divide-y divide-white/6"
+        class="duplicate-copies divide-y divide-white/6"
       >
         <.member_row
           :for={member <- @members}
           group_id={@group.id}
           member={member}
           chosen={member.track_id == @keeper_id}
-          recommended?={member.track_id == keeper_of(@group)}
+          recommended?={member.track_id == @recommended_id}
           show_isrc?={@show_isrc?}
           different?={
             member.track_id != @keeper_id and Dedup.different_recording?(member, @keeper_isrc)
@@ -481,7 +483,7 @@ defmodule BeatgridWeb.DedupLive do
     <div
       id={"copy-#{@member.track_id}"}
       class={[
-        "grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-4 py-3 xl:grid-cols-[auto_minmax(0,1.25fr)_minmax(0,1fr)_minmax(9rem,auto)]",
+        "duplicate-copy grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 px-4 py-3 xl:grid-cols-[auto_minmax(0,1.25fr)_minmax(0,1fr)_minmax(9rem,auto)]",
         @chosen && "bg-green/5"
       ]}
     >
@@ -507,7 +509,7 @@ defmodule BeatgridWeb.DedupLive do
         </p>
       </div>
 
-      <dl class="col-span-2 grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 xl:col-span-1">
+      <dl class="copy-quality col-span-2 grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 xl:col-span-1">
         <div
           :for={{label, value} <- quality_fields(@member.track, @member, @show_isrc?)}
           class="min-w-0"
@@ -519,7 +521,7 @@ defmodule BeatgridWeb.DedupLive do
         </div>
       </dl>
 
-      <div class="col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 xl:col-span-1 xl:block">
+      <div class="copy-decision col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 xl:col-span-1 xl:block">
         <label class={[
           "booth-feedback flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-body font-medium",
           @chosen && "border-green/40 bg-green/10 text-green",
