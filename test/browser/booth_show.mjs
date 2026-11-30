@@ -11,6 +11,9 @@ const browser = await chromium.launch()
 try {
   for (const [width, height] of [[1280, 720], [3440, 1440]]) {
     const page = await browser.newPage({viewport: {width, height}, reducedMotion: "reduce"})
+    // Keep the show on this workstation even if optional remote artwork is present.
+    await page.route(/^https?:/, route =>
+      new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
     const errors = []
     page.on("pageerror", error => errors.push(error.message))
     await page.goto(new URL("/set/" + set, base).href)
@@ -79,7 +82,7 @@ try {
     await timeline.locator("[data-show-clock]").waitFor({state: "hidden"})
     assert.equal(await timeline.locator("[data-show-event]:visible").count(), 0)
     assert.deepEqual(errors, [])
-    console.log(width + "×" + height, "playing, interruption, stop and keyboard focus", layout)
+    console.log(width + "×" + height, "local generated set → FX → 17s vocal cut → echo → stop; focus and layout", layout)
     await page.close()
   }
 } finally {
