@@ -21,6 +21,18 @@ async function inspect(page, engine, width, name) {
   }
 }
 
+async function assertSideBySide(items, message) {
+  await items.nth(1).waitFor();
+  // A single layout read keeps both rectangles on the same frame during a LiveView patch.
+  const [first, second] = await items.evaluateAll(nodes => nodes.slice(0, 2).map(node => {
+    const { top, left, right, width, height } = node.getBoundingClientRect();
+    return { top, left, right, width, height };
+  }));
+  assert.ok(first.width > 0 && first.height > 0 && second.width > 0 && second.height > 0, message);
+  assert.equal(first.top, second.top, message);
+  assert.ok(first.right <= second.left, message);
+}
+
 async function review(page, engine, width) {
   await visit(page, '/revisao?aba=auditoria');
   const empty = page.locator('#review-empty');
@@ -61,10 +73,7 @@ async function review(page, engine, width) {
   assert.match(await selection.innerText(), /1\s+selecionada nesta fila/);
   if (width >= 3000) {
     const cards = page.locator('#review-decisions article');
-    const first = await cards.nth(0).boundingBox();
-    const second = await cards.nth(1).boundingBox();
-    assert.equal(first.y, second.y, 'Wide queues place two independent decisions in the same row');
-    assert.ok(first.x + first.width <= second.x);
+    await assertSideBySide(cards, 'Wide queues place two independent decisions in the same row');
     const secondCard = cards.nth(1);
     const reject = secondCard.locator('button[phx-click=reject]');
     await reject.press('Enter');
@@ -113,9 +122,7 @@ async function duplicates(page, engine, width) {
   const copies = group.getByRole('radio');
   assert.equal(await copies.count(), 2);
   if (width >= 3000) {
-    const [first, second] = await Promise.all([copies.nth(0).boundingBox(), copies.nth(1).boundingBox()]);
-    assert.equal(first.y, second.y, 'Compare both keeper choices on one horizontal track');
-    assert.ok(first.x < second.x);
+    await assertSideBySide(copies, 'Compare both keeper choices on one horizontal track');
   }
   const qualityFilter = group.getByRole('checkbox', {name: /Só diferenças/});
   const quality = group.locator('.copy-quality');
