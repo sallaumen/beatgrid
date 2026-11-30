@@ -1,21 +1,39 @@
 defmodule Beatgrid.Library.VocalCue do
   @moduledoc """
-  Finds an exact phrase the DJ marked in the closing and opening of two records.
-  Times denote the start of the sung phrase in each source. Consumers decide
-  whether to use the cut, respecting protected endings and authored passages.
+  Matches phrase onsets near a pair's exit and entry. A DJ can annotate a
+  single word. Embedded line-synchronized lyrics must match a whole line of
+  at least two words. Manual cues take precedence over embedded lyrics.
   """
-  alias Beatgrid.Library.Track
+  alias Beatgrid.Library.{TimedLyrics, Track}
 
   @type match_result :: %{out_ms: non_neg_integer(), in_ms: non_neg_integer(), phrase: String.t()}
+  @typep cue :: {key :: String.t(), ms :: non_neg_integer(), phrase :: String.t(), manual :: 0 | 1}
+  @opaque profile :: %{exit: [cue()], entry: [cue()]}
   @window_ms 32_000
 
   @spec match(Track.t() | map(), Track.t() | map()) :: match_result() | nil
-  def match(outgoing, incoming) do
+  def match(outgoing, incoming), do: match_prepared(prepare(outgoing), prepare(incoming))
+
+  @doc "Prepares a record once for repeated ranking across a set."
+  @spec prepare(map()) :: profile()
+  def prepare(%{duration_ms: duration} = track) when is_integer(duration) and duration > 0 do
+    window = min(@window_ms, div(duration * 3, 10))
+    cues = manual_cues(Map.get(track, :cue_points) || []) ++ timed_cues(Map.get(track, :raw_tags))
+
+    %{
+      entry: Enum.filter(cues, fn {_, ms, _, _} -> ms >= 0 and ms <= window end),
+      exit: Enum.filter(cues, fn {_, ms, _, _} -> ms >= duration - window and ms < duration end)
+    }
+  end
+
+  def prepare(_), do: %{entry: [], exit: []}
+
+  @doc "Selects the best matching timed phrase, preferring explicit marks, then specificity."
+  @spec match_prepared(profile(), profile()) :: match_result() | nil
+  def match_prepared(%{exit: exits}, %{entry: entries}) do
     matches =
-      for {key, out_ms, phrase} <- cues(outgoing, :exit),
-          {in_key, in_ms, _} <- cues(incoming, :entry),
-          in_key == key do
-        {{String.length(key), out_ms, -in_ms}, %{out_ms: out_ms, in_ms: in_ms, phrase: phrase}}
+      for {key, out_ms, phrase, a} <- exits, {in_key, in_ms, _, b} <- entries, key == in_key do
+        {{a + b, String.length(key), out_ms, -in_ms}, %{out_ms: out_ms, in_ms: in_ms, phrase: phrase}}
       end
 
     case Enum.max_by(matches, &elem(&1, 0), fn -> nil end) do
@@ -24,22 +42,24 @@ defmodule Beatgrid.Library.VocalCue do
     end
   end
 
-  defp cues(%{duration_ms: duration, cue_points: points}, side)
-       when is_integer(duration) and duration > 0 and is_list(points) do
-    window = min(@window_ms, div(duration * 3, 10))
-    range = if side == :entry, do: 0..window, else: (duration - window)..(duration - 1)
-
+  defp manual_cues(points) do
     for %{"type" => "vocal", "source" => "manual", "ms" => ms, "label" => label} <- points,
-        is_integer(ms) and ms >= 0 and ms < duration and ms in range,
-        is_binary(label),
+        is_integer(ms) and is_binary(label),
         key = phrase_key(label),
         key != "",
-        do: {key, ms, label}
+        do: {key, ms, label, 1}
   end
 
-  defp cues(_track, _side), do: []
+  defp timed_cues(tags) do
+    for {ms, phrase} <- TimedLyrics.lines(tags),
+        key = phrase_key(phrase),
+        String.contains?(key, " "),
+        do: {key, ms, phrase, 0}
+  end
 
-  defp phrase_key(label) do
+  @doc "Normalizes text for exact comparison while preserving the stored wording."
+  @spec phrase_key(String.t()) :: String.t()
+  def phrase_key(label) do
     label
     |> String.downcase()
     |> String.normalize(:nfd)
