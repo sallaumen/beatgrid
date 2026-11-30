@@ -39,6 +39,12 @@
 @import "./tokens.css";
 @import "./passage_score.css";
 @import "./booth_stage.css";
+@import "./booth_controls.css";
+@import "./booth_decks.css";
+@import "./booth_mixer.css";
+@import "./booth_sources.css";
+@import "./booth_tools.css";
+@import "./booth_trip.css";
 
 /* Expose the Beatgrid palette / fonts / radii as Tailwind v4 utilities
    (bg-surface, text-ink-muted, font-mono, rounded-xl, …). */

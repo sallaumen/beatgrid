@@ -1,0 +1,100 @@
+@media (prefers-reduced-motion: no-preference) {
+  #dj-preflight {
+    animation: booth-sheet-in var(--motion-disclosure) var(--motion-out) both;
+  }
+  #dj-toast {
+    transition: opacity var(--motion-disclosure) var(--motion-out);
+  }
+  #dj-toast[data-show="false"] {
+    transition-duration: var(--motion-feedback);
+  }
+  .dj-wave-status[data-state="loading"]::after {
+    content: "";
+    position: absolute;
+    bottom: -2px;
+    left: 0;
+    width: 0.75rem;
+    height: 2px;
+    background: currentColor;
+    animation: dj-buffer-activity 750ms cubic-bezier(0.45, 0, 0.55, 1) alternate infinite;
+  }
+  @keyframes dj-buffer-activity {
+    to {
+      transform: translateX(1.5rem);
+    }
+  }
+}
+#dj-echo-light[data-on="true"] {
+  background: var(--amber);
+}
+#dj-transitions button:not(:disabled) {
+  cursor: pointer;
+}
+#dj-transitions button:not(:disabled):hover {
+  border-color: var(--tc);
+  background: color-mix(in srgb, var(--tc) 10%, var(--surface-deep));
+}
+#dj-console summary::-webkit-details-marker {
+  display: none;
+}
+#dj-console details > summary:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+#dj-pfl-a[aria-pressed="true"],
+#dj-pfl-b[aria-pressed="true"] {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+[id^="dj-loop-"][aria-pressed="true"] {
+  border-color: var(--green);
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+[id^="dj-vinil-"][data-on="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+#dj-xfader-curve[data-on="true"] {
+  border-color: var(--coral);
+  color: var(--coral);
+  background: color-mix(in srgb, var(--coral) 12%, transparent);
+}
+.dj-scratch-pat[data-on="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+#dj-scratch-pad[data-on="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 35%, transparent);
+  color: var(--text-primary);
+}
+[id^="dj-jog-"].dj-scratching {
+  outline: 2px solid var(--primary);
+  border-radius: 9999px;
+}
+.dj-knob-face {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    0 2px 6px rgba(0, 0, 0, 0.5);
+}
+.dj-knob-hub {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+.dj-knob-native {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+  touch-action: none;
+}
+.dj-knob-native::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.dj-knob-dial:has(.dj-knob-native:focus-visible) {
+  border-radius: 9999px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

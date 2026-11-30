@@ -461,7 +461,19 @@ flips to near-black or white. Tint is the resting state; solid is the act.
   labels are the canonical Label (10px/600, uppercase, 0.14em, `ink-faint`).
 
 ### A Mesa (Discotecagem console) — signature
-The most physical surface in the app; its materials stay inside it:
+The transport stays under the DJ’s hands during a handoff. Loading a track,
+arming the next deck and starting playback preserve the position of Play, Cue
+and the crossfader. Time remaining and effective BPM are the first readings
+on each deck. The line faders and headphone cues sit together in the mixer.
+
+On a notebook, the set queue and library share the area below the decks.
+Tools open from the strip between the instruments and sources, and Escape
+returns focus to the trigger. From 104rem of available booth width, the queue
+and library flank the instruments at full height. The active tool occupies
+the space below the mixer. Lists scroll within their own area. Modo Viagem
+keeps the current title, countdown and transport visible during long sets.
+
+The most physical surface in the app keeps these materials inside the console:
 - **Fader:** recessed channel (`deep` bg + console recess + hairline), fill as a
   vertical `color-mix` gradient (70% → 22%) in the dimension color, mono value
   above, Label below. Dimension colors: style = primary, harmony = blue,
