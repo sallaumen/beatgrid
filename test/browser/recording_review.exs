@@ -1,0 +1,63 @@
+# MIX_ENV=test mix run --no-start test/browser/recording_review.exs
+alias Beatgrid.{BrowserFixture, Factory, Library}
+
+BrowserFixture.run(fn url ->
+  audio = Path.join(Library.library_root(), "ensaio.mp3")
+
+  {_, 0} =
+    System.cmd(
+      "ffmpeg",
+      ~w(-loglevel error -f lavfi -i sine=frequency=220:duration=120 -q:a 8) ++ [audio]
+    )
+
+  mix =
+    Factory.insert(:mix,
+      status: :ready,
+      duration_ms: 120_000,
+      title: "Forró na varanda · gravação do segundo baile de inverno",
+      dj: "DJ da Varanda",
+      audio_path: audio
+    )
+
+  titles = [
+    "A volta da asa branca",
+    "A dança da menina de vestido amarelo no salão da escola de samba",
+    "Feira de Mangaio",
+    "Retrato de um forró",
+    "A vida do viajante",
+    "Eu só quero um xodó"
+  ]
+
+  artists = ["Marinês", "Trio Nordestino", "Sivuca", "Dominguinhos", "Luiz Gonzaga"]
+  track = Factory.insert(:track, tag_title: hd(titles), tag_artist: "Marinês")
+
+  for position <- 0..23 do
+    linked = rem(position, 6) == 0
+
+    Factory.insert(:mix_segment,
+      mix: mix,
+      position: position,
+      start_ms: position * 5_000,
+      end_ms: (position + 1) * 5_000,
+      title: unless(position in [7, 20], do: Enum.at(titles, rem(position, 6))),
+      artist:
+        if(linked,
+          do: track.tag_artist,
+          else: unless(position == 20, do: Enum.at(artists, rem(position, 5)))
+        ),
+      matched_track_id: if(linked, do: track.id),
+      bpm_detected: 91.0 + position,
+      camelot_detected: "#{1 + rem(position, 12)}A"
+    )
+  end
+
+  {_, status} =
+    System.cmd(
+      "node",
+      [Path.join(__DIR__, "recording_review.mjs"), "#{url}/sets-online/#{mix.id}"],
+      into: IO.stream(),
+      stderr_to_stdout: true
+    )
+
+  if status != 0, do: raise("Recording review failed with status #{status}")
+end)

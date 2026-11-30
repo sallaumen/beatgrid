@@ -290,6 +290,8 @@ defmodule BeatgridWeb.MixLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :untitled, Enum.reject(assigns.mix.segments, &present?(&1.title)))
+
     ~H"""
     <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
       <div
@@ -390,28 +392,40 @@ defmodule BeatgridWeb.MixLive do
                   <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-green/70"></span>
                   Na biblioteca</span>
                   <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-primary/50"></span>
-                  Outras faixas</span>
+                  Com título</span>
+                  <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-amber/80"></span>
+                  Sem título</span>
                 </div>
               </div>
-              <div class="relative h-4 overflow-hidden rounded-xs bg-deep" aria-hidden="true">
-                <div
-                  :for={seg <- @mix.segments}
-                  :if={
-                    is_integer(seg.start_ms) && is_integer(seg.end_ms) && seg.end_ms > seg.start_ms
-                  }
+              <div
+                data-segment-map
+                role="group"
+                aria-label="Navegar pelas faixas da linha do tempo"
+                class="relative h-7 overflow-hidden rounded-xs bg-deep"
+              >
+                <a
+                  :for={{seg, index} <- Enum.with_index(timeline_segments(@mix.segments))}
                   data-segment-marker
-                  class={[
-                    "absolute inset-y-0 border-r border-base",
-                    if(seg.matched_track_id, do: "bg-green/70", else: "bg-primary/50")
-                  ]}
-                  style={timeline_style(seg, @mix.duration_ms)}
+                  href={"#segment-metadata-#{seg.id}"}
+                  tabindex={if index == 0, do: 0, else: -1}
+                  aria-label={"Ir para #{segment_title(seg)}, #{format_clock(seg.start_ms)}"}
                   title={"#{format_clock(seg.start_ms)} · #{segment_title(seg)}"}
+                  class="group absolute inset-y-0 border-r border-base aria-[current=location]:after:absolute aria-[current=location]:after:inset-x-0 aria-[current=location]:after:bottom-0 aria-[current=location]:after:h-0.5 aria-[current=location]:after:bg-ink focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+                  style={timeline_style(seg, @mix.duration_ms)}
                 >
-                </div>
+                  <span class={[
+                    "pointer-events-none absolute inset-x-0 bottom-0 group-hover:brightness-125",
+                    cond do
+                      not present?(seg.title) -> "h-full bg-amber/80"
+                      seg.matched_track_id -> "h-4/5 bg-green/70"
+                      true -> "h-3/5 bg-primary/50"
+                    end
+                  ]}></span>
+                </a>
                 <div
                   :if={playable?(@mix)}
                   data-timeline-cursor
-                  class="absolute inset-y-0 left-0 w-px bg-white"
+                  class="pointer-events-none absolute inset-y-0 left-0 w-px bg-white"
                 >
                 </div>
               </div>
@@ -515,26 +529,24 @@ defmodule BeatgridWeb.MixLive do
                   <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
                 </button>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  :if={playable?(@mix)}
-                  phx-click="recognize_all"
-                  data-confirm="O AudD pode gerar cobrança por faixa consultada. Identificar faixas sem nome?"
-                  disabled={not Beatgrid.Integrations.configured?(:audd)}
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <a
+                  :if={@untitled != []}
+                  id="mix-review-next"
+                  href={"#segment-metadata-#{hd(@untitled).id}"}
+                  class="booth-press inline-flex min-h-8 items-center gap-2 rounded-md bg-amber/10 px-2.5 text-body font-semibold text-amber hover:bg-amber/15"
                 >
-                  Reconhecer faixas com AudD
-                </button>
-                <button
-                  :if={playable?(@mix) and has_unmatched_attempts?(@mix)}
-                  phx-click="recognize_retry_all"
-                  data-confirm="O AudD pode gerar cobrança de novo por faixa consultada. Reconhecer faixas sem nome, inclusive as já consultadas?"
-                  disabled={not Beatgrid.Integrations.configured?(:audd)}
-                  class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                  Revisar {length(@untitled)} {if length(@untitled) == 1, do: "faixa", else: "faixas"} sem título
+                  <.icon name="hero-arrow-down-mini" class="size-3.5" />
+                </a>
+                <span
+                  :if={@mix.segments != [] and @untitled == []}
+                  id="mix-review-complete"
+                  class="inline-flex min-h-8 items-center gap-1.5 text-body-sm text-ink-secondary"
                 >
-                  Incluir faixas já consultadas
-                </button>
-                <.integration_gate :if={playable?(@mix)} key={:audd} />
+                  <.icon name="hero-check-mini" class="size-4 text-green" />
+                  Todas as faixas têm título
+                </span>
                 <a
                   :if={timeline_available?(@mix)}
                   id="mix-to-timeline"
@@ -869,6 +881,33 @@ defmodule BeatgridWeb.MixLive do
                 </div>
               </details>
 
+              <details :if={playable?(@mix)} class="rounded-lg border border-white/8 bg-surface">
+                <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
+                  Reconhecimento com AudD
+                </summary>
+                <div class="booth-panel flex flex-wrap items-center gap-2 border-t border-white/8 px-4 py-3">
+                  <button
+                    :if={playable?(@mix)}
+                    phx-click="recognize_all"
+                    data-confirm="O AudD pode gerar cobrança por faixa consultada. Identificar faixas sem nome?"
+                    disabled={not Beatgrid.Integrations.configured?(:audd)}
+                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Reconhecer faixas com AudD
+                  </button>
+                  <button
+                    :if={playable?(@mix) and has_unmatched_attempts?(@mix)}
+                    phx-click="recognize_retry_all"
+                    data-confirm="O AudD pode gerar cobrança de novo por faixa consultada. Reconhecer faixas sem nome, inclusive as já consultadas?"
+                    disabled={not Beatgrid.Integrations.configured?(:audd)}
+                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    Incluir faixas já consultadas
+                  </button>
+                  <.integration_gate :if={playable?(@mix)} key={:audd} />
+                </div>
+              </details>
+
               <%!-- DJ panel --%>
               <details class="rounded-lg border border-white/8 bg-surface">
                 <summary class="cursor-pointer select-none px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
@@ -1009,6 +1048,43 @@ defmodule BeatgridWeb.MixLive do
             // native fragment link still scrolls the document, as before.
             if (list && getComputedStyle(list).overflowY === "auto") list.scrollTop = 0
           }
+          this.onReview = (event) => {
+            const link = event.target.closest("#mix-review-next, [data-segment-marker]")
+            if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            let editor = document.getElementById(link.hash.slice(1))
+            if (link.id === "mix-review-next") {
+              const pending = Array.from(this.el.querySelectorAll("[data-review-position]"))
+              editor = pending.find(row => Number(row.dataset.reviewPosition) > (this.lastReview ?? -1)) || pending[0]
+            }
+            if (!editor) return
+            event.preventDefault()
+            if (editor.hasAttribute("data-review-position")) {
+              this.lastReview = Number(editor.dataset.reviewPosition)
+              editor.open = true
+            }
+            editor.querySelector("summary").focus()
+            editor.scrollIntoView({block: "nearest"})
+          }
+          this.onMapFocus = (event) => {
+            const marker = event.target.closest("[data-segment-marker]")
+            const editor = event.target.closest("[data-seg]")?.querySelector("details")
+            const hash = marker?.hash || (editor && "#" + editor.id)
+            if (!hash || hash === this.mapHash) return
+            this.mapHash = hash
+            this.syncMap()
+          }
+          this.onMapKey = (event) => {
+            if (!event.target.matches("[data-segment-marker]")) return
+            const markers = Array.from(event.target.parentElement.querySelectorAll("[data-segment-marker]"))
+            const index = markers.indexOf(event.target)
+            const destinations = {ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: markers.length - 1}
+            if (!Object.hasOwn(destinations, event.key)) return
+            event.preventDefault()
+            markers[Math.max(0, Math.min(markers.length - 1, destinations[event.key]))].focus()
+          }
+          this.el.addEventListener("click", this.onReview)
+          this.el.addEventListener("focusin", this.onMapFocus)
+          this.el.addEventListener("keydown", this.onMapKey)
           this.el.addEventListener("click", this.onTrackAnchor)
           this.handleEvent("mix-segment-saved", ({id}) => {
             const editor = document.getElementById("segment-metadata-" + id)
@@ -1020,8 +1096,21 @@ defmodule BeatgridWeb.MixLive do
             if (returnFocus) editor.querySelector("summary").focus({preventScroll: true})
           })
         },
+        syncMap() {
+          const markers = Array.from(this.el.querySelectorAll("[data-segment-marker]"))
+          const selected = markers.find(marker => marker.hash === this.mapHash)
+          for (const marker of markers) {
+            marker.tabIndex = marker === (selected || markers[0]) ? 0 : -1
+            if (marker === selected) marker.setAttribute("aria-current", "location")
+            else marker.removeAttribute("aria-current")
+          }
+        },
+        updated() { this.syncMap() },
         destroyed() {
+          this.el.removeEventListener("focusin", this.onMapFocus)
           this.el.removeEventListener("click", this.onTrackAnchor)
+          this.el.removeEventListener("click", this.onReview)
+          this.el.removeEventListener("keydown", this.onMapKey)
         },
       }
     </script>
@@ -1407,6 +1496,13 @@ defmodule BeatgridWeb.MixLive do
   defp recorte_error(:too_long), do: "Recorte muito longo — máximo de 15 minutos."
   defp recorte_error(_reason), do: "Não deu pra criar o recorte — veja os logs."
 
+  defp timeline_segments(segments) do
+    Enum.filter(
+      segments,
+      &(is_integer(&1.start_ms) and is_integer(&1.end_ms) and &1.end_ms > &1.start_ms)
+    )
+  end
+
   defp timeline_style(seg, duration) do
     start_pct = min(max(seg.start_ms / duration * 100, 0), 100)
     end_pct = min(max(seg.end_ms / duration * 100, start_pct), 100)
@@ -1526,6 +1622,7 @@ defmodule BeatgridWeb.MixLive do
       </div>
       <details
         id={"segment-metadata-#{@seg.id}"}
+        data-review-position={unless present?(@seg.title), do: @seg.position}
         phx-mounted={JS.ignore_attributes("open")}
         class="@container/metadata min-w-0"
       >
@@ -1581,10 +1678,10 @@ defmodule BeatgridWeb.MixLive do
               disabled={not Beatgrid.Integrations.configured?(:audd)}
               data-confirm="O AudD pode gerar cobrança por consulta. Identificar esta faixa?"
               title="Identificar faixa (AudD)"
-              aria-label={"Identificar a faixa em #{format_clock(@seg.start_ms)} (AudD)"}
+              aria-label={"Consultar AudD para a faixa em #{format_clock(@seg.start_ms)}"}
               class="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Identificar
+              Consultar AudD
             </button>
             <span :if={name_source_label(@seg.name_source)} class="text-body-sm text-ink-muted">
               {name_source_label(@seg.name_source)}

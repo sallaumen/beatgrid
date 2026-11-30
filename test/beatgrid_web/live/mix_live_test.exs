@@ -66,6 +66,47 @@ defmodule BeatgridWeb.MixLiveTest do
     refute html =~ ~s|search_query="|
   end
 
+  test "manual review includes artist-only segments until their title is saved", %{conn: conn} do
+    mix = insert(:mix, status: :ready, duration_ms: 180_000)
+    insert(:mix_segment, mix: mix, position: 0, start_ms: 0, end_ms: 60_000, title: "Baião")
+
+    unknown =
+      insert(:mix_segment,
+        mix: mix,
+        position: 1,
+        start_ms: 60_000,
+        end_ms: 120_000,
+        artist: "Marinês"
+      )
+
+    last = insert(:mix_segment, mix: mix, position: 2, start_ms: 120_000, end_ms: 180_000)
+
+    {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
+    assert has_element?(view, "#mix-review-next[href='#segment-metadata-#{unknown.id}']", "2")
+    assert has_element?(view, "#mix-segments [data-review-position='1']")
+    assert has_element?(view, "#mix-timeline", "Sem título")
+
+    view
+    |> form("#seg-form-#{unknown.id}", artist: "", title: "Feira de Mangaio")
+    |> render_submit()
+
+    assert has_element?(view, "#mix-review-next[href='#segment-metadata-#{last.id}']", "1")
+    refute has_element?(view, "#mix-segments [data-review-position='1']")
+
+    view
+    |> form("#seg-form-#{last.id}", artist: "Sivuca", title: "")
+    |> render_submit()
+
+    assert has_element?(view, "#mix-review-next", "1")
+
+    view
+    |> form("#seg-form-#{last.id}", artist: "Sivuca", title: "Baião da feira")
+    |> render_submit()
+
+    refute has_element?(view, "#mix-review-next")
+    assert has_element?(view, "#mix-review-complete", "Todas as faixas têm título")
+  end
+
   test "invalid manual division reports an error instead of crashing or clearing existing parts",
        %{
          conn: conn
