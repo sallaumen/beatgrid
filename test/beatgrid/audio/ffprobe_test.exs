@@ -77,25 +77,31 @@ defmodule Beatgrid.Audio.FfprobeTest do
       assert {:error, :timeout} = Ffprobe.read_metadata(audio)
     end
 
-    test "a timed-out probe cannot finish a late child write", %{
-      tmp_dir: dir,
-      audio: audio,
-      executable: bin
-    } do
-      ready = Path.join(dir, "ready")
-      late = Path.join(dir, "late")
+    test "a timed-out probe stops its running child", %{audio: audio, executable: bin} do
+      pipe = bin <> ".fifo"
+      {_, 0} = System.cmd("/usr/bin/mkfifo", [pipe])
 
-      write_script(
-        bin,
-        ~s|(/bin/sleep 1; printf late > "#{late}") & printf ready > "#{ready}"; wait|
-      )
+      write_script(bin, """
+      /bin/sh -c 'printf R; exec /bin/sleep 30' > "$0.fifo" &
+      wait
+      """)
 
-      Application.put_env(:beatgrid, Ffprobe, timeout_ms: 500)
+      Application.put_env(:beatgrid, Ffprobe, timeout_ms: 3_000)
 
-      assert {:error, :timeout} = Ffprobe.read_metadata(audio)
-      assert File.exists?(ready)
-      Process.sleep(1_100)
-      refute File.exists?(late)
+      # Keep the FIFO open during startup. Once the child reports ready, only it
+      # holds the write end, so the reader sees EOF as soon as the child dies.
+      {reader, probe} =
+        File.open!(pipe, [:read, :write], fn _guard ->
+          reader =
+            Port.open({:spawn_executable, "/bin/cat"}, [:binary, :exit_status, args: [pipe]])
+
+          probe = Task.async(fn -> Ffprobe.read_metadata(audio) end)
+          assert_receive {^reader, {:data, "R"}}, 5_000
+          {reader, probe}
+        end)
+
+      assert {:error, :timeout} = Task.await(probe, 5_000)
+      assert_receive {^reader, {:exit_status, 0}}, 2_000
     end
 
     test "reports an unavailable executable without attempting a probe", %{audio: audio} do
