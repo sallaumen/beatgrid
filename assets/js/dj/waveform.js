@@ -159,9 +159,10 @@ export function mountDeckWave(canvas) {
 //   windowS (visible seconds), bpm (beat grid), gridPhaseMs,
 //   markers [{ms,type}], loop {on,startMs,endMs}, label
 export function drawWave(canvas, state) {
-  const g = canvas.getContext("2d")
   const w = canvas.width
   const h = canvas.height
+  if (!w || !h) return
+  const g = canvas.getContext("2d")
   g.clearRect(0, 0, w, h)
 
   const {entry} = state

@@ -1706,6 +1706,31 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 aria-label={"Forma de onda do deck #{String.upcase(d)}"}
                 class="dj-wave-canvas"
               ></canvas>
+              <div
+                id={"dj-strip-#{d}"}
+                class="dj-record-map"
+                title={"Posição na faixa inteira do deck #{String.upcase(d)}"}
+              >
+                <div class="dj-record-caption" aria-hidden="true">
+                  <span>Faixa inteira</span><span data-map-time>—</span>
+                </div>
+                <div class="dj-record-envelope" aria-hidden="true">
+                  <canvas></canvas>
+                  <div id={"dj-fill-#{d}"} data-map-fill></div>
+                  <div id={"dj-loopregion-#{d}"} class="dj-record-loop"></div>
+                  <div id={"dj-marks-#{d}"} class="pointer-events-none absolute inset-0"></div>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="any"
+                  value="0"
+                  disabled
+                  aria-label={"Posição na faixa inteira do deck #{String.upcase(d)}"}
+                  aria-valuetext="Indisponível"
+                />
+              </div>
             </div>
           </div>
 
@@ -1987,6 +2012,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
         import {scorePassage} from "@/js/dj/passage_score.js"
         import {passageClock} from "@/js/dj/passage_clock.js"
+        import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
 
         const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
@@ -2055,16 +2081,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
             // ── formas de onda (estilo Serato: playhead fixo, a onda corre) ──
             this.waveViews = {a: mountDeckWave(byId("dj-wave-a")), b: mountDeckWave(byId("dj-wave-b"))}
-            this.sizeWaves = () => {
-              const dpr = window.devicePixelRatio || 1
-              this.waveViews.a.resize(dpr)
-              this.waveViews.b.resize(dpr)
-            }
-            this.sizeWaves()
-            this.waveResize = new ResizeObserver(this.sizeWaves)
-            this.waveResize.observe(byId("dj-wave-a"))
-            this.waveResize.observe(byId("dj-wave-b"))
-            window.addEventListener("resize", this.sizeWaves)
             for (const d of ["a", "b"]) {
               byId(`dj-wave-${d}`).addEventListener("click", (e) => {
                 const deck = this.engine.decks[d]
@@ -2391,17 +2407,31 @@ defmodule BeatgridWeb.DiscotecagemLive do
               this.pendingLoad = null
             })
 
+            this.recordMaps = {}
+            for (const d of ["a", "b"]) {
+              this.recordMaps[d] = mountRecordMap(
+                byId(`dj-strip-${d}`), this.engine.decks[d], ms => this.engine.cueTo(d, ms), ACCENTS[d]
+              )
+            }
+            this.sizeWaves = () => {
+              const dpr = window.devicePixelRatio || 1
+              for (const d of ["a", "b"]) {
+                this.waveViews[d].resize(dpr)
+                this.recordMaps[d].resize(dpr)
+              }
+            }
+            this.sizeWaves()
+            this.waveResize = new ResizeObserver(this.sizeWaves)
+            for (const d of ["a", "b"]) {
+              this.waveResize.observe(byId(`dj-wave-${d}`))
+              this.waveResize.observe(byId(`dj-strip-${d}`).querySelector("canvas"))
+            }
+            window.addEventListener("resize", this.sizeWaves)
             for (const d of ["a", "b"]) {
               byId(`dj-play-${d}`).addEventListener("click", () => this.engine.playPause(d))
               byId(`dj-pfl-${d}`).addEventListener("click", () => this.engine.togglePfl(d))
               this.wireCue(d)
               byId(`dj-sync-${d}`).addEventListener("click", () => this.applySync(d))
-              byId(`dj-strip-${d}`).addEventListener("click", (e) => {
-                const duration = this.engine.decks[d].el.duration
-                if (!Number.isFinite(duration)) return
-                const rect = e.currentTarget.getBoundingClientRect()
-                this.engine.cueTo(d, ((e.clientX - rect.left) / rect.width) * duration * 1000)
-              })
               byId(`dj-pitch-${d}`).addEventListener("input", (e) =>
                 this.applyPitch(d, Number(e.target.value) / 100)
               )
@@ -2759,6 +2789,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             window.removeEventListener("resize", this.sizeWaves)
             this.waveViews.a.destroy()
             this.waveViews.b.destroy()
+            this.recordMaps.a.destroy()
+            this.recordMaps.b.destroy()
             window.removeEventListener("dj:midi", this.onMidi)
             window.removeEventListener("dj:pfl-sync", this.onPflSync)
             window.removeEventListener("beatgrid:playing", this.onForeignPlay)
@@ -2973,9 +3005,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
               // Follow the scratch read-head so the wave scrolls WITH the scratch
               // (the media clock is frozen while scratching — the wave looked stuck).
               const scratchS = this.engine.scratchPosSec(d)
+              const position = scratchS ?? deck.platterTime()
+              this.recordMaps[d].paint(wave, position)
               this.waveViews[d].draw({
                 entry: failed ? null : wave,
-                posS: scratchS ?? deck.platterTime(),
+                posS: position,
                 playing: deck.audible() || scratchS != null,
                 accent: ACCENTS[d],
                 windowS: waveWindow(deck),
@@ -3198,8 +3232,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const rem = byId(`dj-rem-${d}`)
             if (elapsed) elapsed.textContent = fmt(pos)
             if (rem) rem.textContent = `−${fmt(Math.max(dur - pos, 0))}`
-            const fill = byId(`dj-fill-${d}`)
-            if (fill) fill.style.width = dur ? `${Math.min((pos / dur) * 100, 100)}%` : "0%"
             // BPM efetivo AO VIVO (muda com pitch/sync/bend) + o alvo do outro
             // deck, para casar tempos na mão vendo os dois números.
             const bpmEl = byId(`dj-jogbpm-${d}`)

@@ -171,28 +171,6 @@ defmodule BeatgridWeb.BoothInstruments do
               ></span>
               <span class="shrink-0">Decorrido <span id={"dj-el-#{@d}"}>0:00</span></span>
             </div>
-            <div
-              id={"dj-strip-#{@d}"}
-              data-mixing-only
-              class="relative h-2.5 w-full cursor-pointer overflow-hidden rounded-full bg-base"
-              style="box-shadow:inset 0 1px 2px rgba(0,0,0,.7)"
-              title="Clique para buscar"
-            >
-              <div
-                id={"dj-fill-#{@d}"}
-                class="absolute inset-y-0 left-0"
-                style={"width:0%;background:linear-gradient(90deg,#{@accent}55,#{@accent})"}
-              >
-              </div>
-              <div
-                id={"dj-loopregion-#{@d}"}
-                class="pointer-events-none absolute inset-y-0 rounded-sm"
-                style="display:none;background:rgba(90,209,160,.35);border:1px solid rgba(90,209,160,.7)"
-              >
-              </div>
-              <div id={"dj-marks-#{@d}"} class="pointer-events-none absolute inset-0"></div>
-            </div>
-
             <span
               id={"dj-pitch-wait-#{@d}"}
               data-mixing-only
