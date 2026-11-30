@@ -1081,6 +1081,61 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert render(view) =~ "Convidada"
   end
 
+  test "removing a phrase on either record revokes only that armed pair's vocal times", %{
+    conn: conn
+  } do
+    cue = fn ms ->
+      %{"ms" => ms, "type" => "vocal", "source" => "manual", "label" => "Lua cheia"}
+    end
+
+    a = insert(:track, duration_ms: 100_000, cue_points: [cue.(95_000)])
+    b = insert(:track, duration_ms: 100_000, cue_points: [cue.(7_250)])
+    c = insert(:track, duration_ms: 100_000)
+    {:ok, set} = Sets.create_filled("Frase", [a, b, c])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 95_000, "to_ms" => 7_250}})
+
+    for {track, position} <- [{c, 1_000}, {b, 82_000}] do
+      {:ok, _} = Tracks.add_marker(track, position, "Solo")
+      Playback.broadcast_markers_changed(track.id)
+      assert_push_event(view, "dj_markers", %{})
+      refute_push_event(view, "dj_hint", %{})
+    end
+
+    {:ok, _} = Tracks.remove_marker(b, 7_250)
+    Playback.broadcast_markers_changed(b.id)
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 92_000, "to_ms" => 0}})
+    {:ok, _} = Tracks.update(b, %{cue_points: [cue.(8_200)]})
+    Playback.broadcast_markers_changed(b.id)
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 95_000, "to_ms" => 8_200}})
+    {:ok, _} = Tracks.remove_marker(a, 95_000)
+    Playback.broadcast_markers_changed(a.id)
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 92_000, "to_ms" => 0}})
+  end
+
+  test "editing the planned record cannot reclaim a deck loaded by hand", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Sai", 100.0}, {"Entra", 104.0}])
+    manual = insert(:track, tag_title: "Escolhida", duration_ms: 100_000)
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{})
+
+    render_hook(view, "deck_loaded", %{
+      "deck" => "b",
+      "track_id" => manual.id,
+      "replaced_hint_id" => b.id
+    })
+
+    for track <- [a, b, manual] do
+      {:ok, updated} = Tracks.add_marker(track, 4_000, "Solo")
+      {:ok, _} = Tracks.set_marker_type(updated, 4_000, "intro")
+      Playback.broadcast_markers_changed(track.id)
+      assert_push_event(view, "dj_markers", %{})
+      refute_push_event(view, "dj_hint", %{})
+    end
+  end
+
   test "saved marker edits reach a loaded deck without loading its audio again", %{conn: conn} do
     {set, [track]} = set_with_tracks([{"Um", 120.0}])
     view = open_console(conn, set)

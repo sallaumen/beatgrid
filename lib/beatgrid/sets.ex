@@ -256,6 +256,12 @@ defmodule Beatgrid.Sets do
     pair_timing(outgoing, next).source == :fallback
   end
 
+  @doc "Refreshes the already armed pair after a marker edit, including a receiver reached after skipping a broken preload."
+  @spec retime_hint(map(), Library.Track.t(), Library.Track.t()) :: map()
+  def retime_hint(%{track: %{id: id}} = hint, outgoing, %{id: id} = incoming) do
+    build_hint(outgoing, %{hint | track: incoming})
+  end
+
   defp build_hint(outgoing, %{track: track} = entry) do
     %{
       track: track,

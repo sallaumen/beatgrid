@@ -380,7 +380,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # The browser also holds unacknowledged loads and deferred hints. Send the
   # marker delta by track ID so it reaches those as well as either platter.
   def handle_info({:markers_changed, id}, socket) do
-    {:noreply, push_markers(socket, Tracks.get(id))}
+    track = get_track(id)
+    {:noreply, socket |> push_markers(track) |> refresh_marker_hint(track)}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
@@ -660,6 +661,32 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp restore_loaded_decks(socket, _decks), do: socket
+
+  # Retain the boundary already armed, including skipped preloads. A manually
+  # substituted record owns its own entry; editing the planned track cannot reclaim it.
+  defp refresh_marker_hint(
+         %{
+           assigns: %{
+             pointer_id: source,
+             hint:
+               %{source_track_id: source, planned_track_id: target, track: %{id: target}} = hint
+           }
+         } = socket,
+         %{id: changed_id} = changed
+       )
+       when changed_id == source or changed_id == target do
+    with %{} = outgoing <- current_record(source, changed),
+         %{} = incoming <- current_record(target, changed) do
+      push_hint(socket, Sets.retime_hint(hint, outgoing, incoming))
+    else
+      _removed -> socket
+    end
+  end
+
+  defp refresh_marker_hint(socket, _changed), do: socket
+
+  defp current_record(id, %{id: id} = changed), do: changed
+  defp current_record(id, _changed), do: get_track(id)
 
   defp push_markers(socket, nil), do: socket
 

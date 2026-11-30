@@ -394,6 +394,30 @@ function pendingCut(t, fromId = "a", callbacks = {}, type = "cut") {
   return {...rig, fromId, toId, from, to, next, play, attempts}
 }
 
+test("a revised marker changes the AUTO window and entry while the same records stay loaded", async t => {
+  const {engine, a, b, hint, advances} = booth(t)
+  hint({type: "cut", from_ms: 48_000, to_ms: 7500})
+  const load = engine.decks.b.loadToken
+  hint({type: "cut", from_ms: 51_000, to_ms: 250})
+  a.at(48)
+  assert.equal(b.plays, 0)
+  a.at(51)
+  await Promise.resolve()
+  assert.equal(engine.decks.b.loadToken, load)
+  assert.equal(b.currentTime, 0.25)
+  assert.equal(advances.length, 1)
+})
+
+test("a marker refresh during decoder startup keeps the entry that the receiving deck accepted", async t => {
+  const {hint, play, attempts, advances, to} = pendingCut(t)
+  hint({type: "cut", from_ms: 51_000, to_ms: 250})
+  play.resolve()
+  await Promise.resolve()
+  assert.deepEqual(attempts, [1.5])
+  assert.equal(to.currentTime, 1.5)
+  assert.equal(advances.length, 1)
+})
+
 for (const [index, type] of ["crossfade", "fade", "bass_swap", "echo", "filter", "lowpass"].entries()) {
   test(`a refused ${type} leaves the outgoing record playing and the set ready to retry`, async t => {
     const fromId = index % 2 ? "b" : "a"
