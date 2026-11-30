@@ -2536,7 +2536,7 @@ defmodule BeatgridWeb.RecSetLive do
               aria-controls={position && "set-position-#{t.id}"}
               aria-label={
                 if position,
-                  do: "Localizar #{recording_label(t, @ambiguous_ids)} na posição #{position} do set",
+                  do: "Ver no set, posição #{position}, #{recording_label(t, @ambiguous_ids)}",
                   else: "Adicionar #{recording_label(t, @ambiguous_ids)}"
               }
               class={[
