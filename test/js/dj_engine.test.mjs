@@ -5544,3 +5544,17 @@ test("a rehearsed bass exchange recalls both manual echoes only at the confirmed
   assert.equal(engine.deckMix("b").echo, .7)
   assert.equal(engine.decks.a.echoSend.gain.value, .4 * .9)
 })
+
+test("a trio's recorded ending owns the last beat and starts the next cue exactly once", async t => {
+  const {engine, a, b, hint, advances} = booth(t)
+  hint({type: "cut", from_ms: 57_000, to_ms: 7_500, finish_at_end: true})
+  assert.equal(engine.firePointMs(), 60_000)
+  for (const seconds of [57, 58.5, 59.99, 60]) a.at(seconds)
+  assert.equal(b.plays, 0)
+  a.end()
+  await Promise.resolve()
+  a.end()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 7.5)
+  assert.equal(advances.length, 1)
+})

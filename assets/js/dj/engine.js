@@ -1323,7 +1323,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // silent) deck must never be the source of an automatic transition. Nor may
     // AUTO fire while a scratch is in the DJ's hands (it steers the crossfader).
     if (!deck.audible() || deck.cueState || jog[deck.id].held || autoScratch.a || autoScratch.b) return
-    if (!hint.transition || deck.waitForTrackEnd) return // sequential entries advance on `ended`
+    if (!hint.transition || hint.transition.finish_at_end || deck.waitForTrackEnd) return // the media ended event owns this handoff
     if (!hintFireable(hint)) return // waits; the ended fallback still covers it
 
     const fromMs = firePoint(hint.transition, deck)
@@ -1341,6 +1341,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function firePoint(transition, deck) {
     const duration = deck.duration
+    if (transition.finish_at_end) return duration > 0 ? duration * 1000 : Infinity
     const mark = transition.breather && Number.isFinite(duration) && duration > 0
       ? (duration - RAMP.breatherMaxTailS) * 1000
       : transition.from_ms
