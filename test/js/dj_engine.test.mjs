@@ -1524,6 +1524,19 @@ test("a pad at a silent lead-in plays the first nearby sound and releases at the
   assert.equal(engine.decks.b.platterTime(), 0)
 })
 
+test("an extended scratch drop keeps the outgoing needle moving through the third count", async t => {
+  const {engine, a, tick} = await grooveBooth(t)
+  engine.setTransitionLength(16)
+  a.at(2.58)
+  assert.equal(engine.fireManual("scratch_cut").ok, true)
+  await Promise.resolve()
+  tick(1300)
+  const first = engine.scratchPosSec("a")
+  tick(90)
+  assert.ok(Math.abs(engine.scratchPosSec("a") - first) > .01,
+    "the incoming deck is still parked and cannot carry a full-beat pad rest")
+})
+
 test("a scratch fired late in a beat lands the incoming record on a recorded attack", async t => {
   const {engine, a, tick, advances} = await grooveBooth(t)
   a.at(2.51)

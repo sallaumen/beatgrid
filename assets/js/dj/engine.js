@@ -1831,7 +1831,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     scratch_cut: {
       beats: 2,
       pos: (p, run) =>
-        run.center + RAMP.rasgoDepthS * sr * strokeOffset("baby", run.beats * p),
+        run.center + RAMP.rasgoDepthS * sr * strokeOffset("baby", (run.beats * p) % 2),
     },
     // reverse spin-back: a steady ~2x rewind the WHOLE run (no silent
     // accelerate-from-zero start, no aliased over-fast blur), capped at the
