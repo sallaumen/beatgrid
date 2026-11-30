@@ -42,6 +42,44 @@ defmodule BeatgridWeb.ImportsLiveTest do
     :ok
   end
 
+  test "retrying a stopped download keeps the batch and never requeues a neighbor", %{conn: conn} do
+    batch = Ecto.UUID.generate()
+    stopped = download_job("Cheiro de terra", "discarded", batch)
+    cancelled = download_job("Frevo da tarde", "cancelled", batch)
+    finished = download_job("Já importada", "completed", batch)
+    outside = download_job("Outro lote", "discarded", Ecto.UUID.generate())
+    {:ok, view, _} = live(conn, ~p"/importados?lote=#{batch}")
+
+    view |> element("button", "Interrompidos 2") |> render_click()
+    retry = "#retry-download-#{stopped.id}"
+    assert has_element?(view, retry, "Tentar novamente")
+    render_click(view, "retry_download", %{"id" => to_string(outside.id), "batch" => batch})
+    render_click(view, "retry_download", %{"id" => to_string(finished.id), "batch" => batch})
+    assert Beatgrid.Repo.get!(Oban.Job, outside.id).state == "discarded"
+    assert Beatgrid.Repo.get!(Oban.Job, finished.id).state == "completed"
+
+    view |> element(retry) |> render_click()
+    assert Beatgrid.Repo.get!(Oban.Job, stopped.id).state == "available"
+    assert has_element?(view, "#download-filter-stopped[aria-pressed=true]", "Interrompidos 1")
+    refute has_element?(view, "#download-job-#{stopped.id}")
+    assert has_element?(view, "#retry-download-#{cancelled.id}")
+    view |> element("#download-filter-pending") |> render_click()
+    assert has_element?(view, "#download-job-#{stopped.id}", "Na fila")
+    refute has_element?(view, retry)
+    assert {:error, %Beatgrid.Error{}} = Beatgrid.Jobs.retry_batch_download(stopped.id, batch)
+    assert {:error, %Beatgrid.Error{}} = Beatgrid.Jobs.retry_batch_download(outside.id, batch)
+
+    job =
+      %{}
+      |> DedupWorker.new(tags: [batch])
+      |> Oban.insert!()
+      |> Ecto.Changeset.change(state: "discarded")
+      |> Beatgrid.Repo.update!()
+
+    assert {:error, %Beatgrid.Error{}} = Beatgrid.Jobs.retry_batch_download(job.id, batch)
+    assert Beatgrid.Repo.get!(Oban.Job, job.id).state == "discarded"
+  end
+
   test "batch attention filters follow job changes and reset with a new batch", %{conn: conn} do
     batch = Ecto.UUID.generate()
     next_batch = Ecto.UUID.generate()

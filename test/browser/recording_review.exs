@@ -51,6 +51,24 @@ BrowserFixture.run(fn url ->
     )
   end
 
+  for {title, dj, titles} <- [
+        {"Baile do Estreito", "DJ Morena", [nil, "Forró no escuro"]},
+        {"Xote no Mercado das Flores", "DJ Raiz", ["Feira de Mangaio", "Vem Morena"]},
+        {"Roda de Domingo", "DJ Cacau", [nil, nil, nil]}
+      ] do
+    recording = Factory.insert(:mix, title: title, dj: dj, status: :ready, duration_ms: 360_000)
+
+    for {name, position} <- Enum.with_index(titles) do
+      Factory.insert(:mix_segment,
+        mix: recording,
+        position: position,
+        start_ms: position * 120_000,
+        end_ms: (position + 1) * 120_000,
+        title: name
+      )
+    end
+  end
+
   {_, status} =
     System.cmd(
       "node",
