@@ -27,7 +27,16 @@ Sandbox.mode(Repo, {:shared, self()})
 {:ok, {_address, port}} = Endpoint.server_info(:http)
 {:ok, set} = Sets.create("Ensaio de montagem")
 {:ok, alternate} = Sets.create("Segundo ensaio")
-recording = Factory.insert(:mix, status: :ready)
+
+for genre <- ["Forró do salão", "Forró instrumental"],
+    do: Factory.insert(:genre_folder, display_name: genre)
+
+recording =
+  Factory.insert(:mix,
+    status: :ready,
+    title: "Ensaio da segunda noite · gravação integral do festival de inverno"
+  )
+
 Factory.insert(:mix_segment, mix: recording, position: 0, start_ms: 0, title: "Faixa do ensaio")
 
 tracks =

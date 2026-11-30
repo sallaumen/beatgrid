@@ -225,12 +225,12 @@ defmodule BeatgridWeb.MixesLive do
               <article
                 :for={mix <- @visible_mixes}
                 id={"recorded-mix-#{mix.id}"}
-                class="grid gap-3 py-3 @min-[48rem]:col-span-full @min-[48rem]:grid-cols-subgrid @min-[48rem]:items-center @min-[48rem]:py-2"
+                class="grid gap-y-3 py-3 @min-[48rem]:col-span-full @min-[48rem]:grid-cols-subgrid @min-[48rem]:items-center @min-[48rem]:py-2"
               >
                 <div class="min-w-0">
                   <.link
                     navigate={~p"/sets-online/#{mix.id}"}
-                    class="group flex min-h-9 min-w-0 items-start justify-between gap-3 rounded-xs text-ink hover:text-primary sm:min-h-0"
+                    class="group flex min-h-9 min-w-0 items-start justify-between gap-3 rounded-xs text-ink hover:text-primary sm:min-h-0 @min-[48rem]:justify-start"
                   >
                     <span class="min-w-0 text-body-lg font-semibold [overflow-wrap:anywhere] group-hover:underline">
                       {mix.title || mix.source_url}

@@ -153,6 +153,15 @@ defmodule Beatgrid.Sets.RecSetQuery do
     end
   end
 
+  @doc "Locks a single set membership while editing its incoming transition."
+  @spec lock_row(Ecto.UUID.t(), Ecto.UUID.t()) :: SetTrack.t() | nil
+  def lock_row(set_id, track_id) do
+    SetTrack
+    |> where([st], st.rec_set_id == ^set_id and st.track_id == ^track_id)
+    |> lock("FOR NO KEY UPDATE")
+    |> Repo.one()
+  end
+
   @doc "Every membership row pointing at `track_id`, across all sets."
   @spec rows_for_track(Ecto.UUID.t()) :: [SetTrack.t()]
   def rows_for_track(track_id),

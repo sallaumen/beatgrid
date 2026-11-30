@@ -496,16 +496,29 @@ defmodule BeatgridWeb.RecSetLive do
      end)}
   end
 
-  def handle_event("set_transition_type", %{"track" => id, "type" => type}, socket) do
-    entry = Enum.find(socket.assigns.entries, &(&1.track.id == id))
-
-    if entry && entry.transition do
-      attrs = entry.transition |> Map.take(["breather"]) |> Map.put("type", type)
-      {:noreply, connected(socket, Sets.connect(socket.assigns.set, entry.track, attrs))}
+  def handle_event(
+        "set_transition_type",
+        %{"set_id" => set_id, "track" => track, "previous_type" => previous, "type" => type},
+        %{assigns: %{set: %{id: set_id} = set}} = socket
+      ) do
+    with {:ok, id} <- Ecto.UUID.cast(track),
+         {:ok, change} <- Sets.change_transition_type(set, id, previous, type) do
+      {:noreply, if(change == :changed, do: reload(socket), else: socket)}
     else
-      {:noreply, reload(socket)}
+      :error ->
+        {:noreply, socket}
+
+      {:error, %{code: :stale_transition}} ->
+        {:noreply,
+         socket |> reload() |> put_flash(:info, "A passagem mudou. Confira a técnica atual.")}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket |> reload() |> put_flash(:error, "Não foi possível salvar a transição.")}
     end
   end
+
+  def handle_event("set_transition_type", _params, socket), do: {:noreply, socket}
 
   def handle_event("toggle_breather", %{"track" => id}, socket) do
     case Enum.find(Sets.entries(socket.assigns.set), &(&1.track.id == id)) do
@@ -931,6 +944,47 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
+  attr :set_id, :string, required: true
+  attr :track, :map, required: true
+  attr :type, :string, required: true
+
+  defp transition_picker(assigns) do
+    ~H"""
+    <form
+      id={"set-transition-#{@track.id}"}
+      phx-change="set_transition_type"
+      phx-auto-recover="ignore"
+      class="inline-flex items-center gap-1.5"
+    >
+      <input type="hidden" name="set_id" value={@set_id} />
+      <input type="hidden" name="previous_type" value={@type} />
+      <input type="hidden" name="track" value={@track.id} />
+      <label
+        for={"set-transition-type-#{@track.id}"}
+        class="text-caption text-ink-muted"
+      >
+        Transição
+      </label>
+      <select
+        id={"set-transition-type-#{@track.id}"}
+        name="type"
+        aria-label={"Transição para #{title(@track)}"}
+        title={transition_title(@type)}
+        class="booth-feedback h-7 rounded-sm border border-white/10 bg-rail px-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink"
+      >
+        <option
+          :for={t <- Sets.transition_types()}
+          value={t}
+          selected={@type == t}
+          title={transition_title(t)}
+        >
+          {transition_name(t)}
+        </option>
+      </select>
+    </form>
+    """
+  end
+
   defp transition_name("crossfade"), do: "Crossfade"
   defp transition_name("bass_swap"), do: "Troca de graves"
   defp transition_name("transform"), do: "Transform"
@@ -987,7 +1041,13 @@ defmodule BeatgridWeb.RecSetLive do
       </h1>
       <div
         id="set-workspace"
-        class="flex min-w-0 flex-col desk:mx-auto desk:w-full desk:max-w-[1600px] desk:min-h-0 desk:flex-1 desk:flex-row desk:overflow-hidden"
+        class={[
+          "flex min-w-0 flex-col desk:mx-auto desk:w-full desk:min-h-0 desk:flex-1 desk:flex-row desk:overflow-hidden",
+          if(MapSet.size(@open_panels) > 0,
+            do: "desk:max-w-[clamp(100rem,75vw,115rem)]",
+            else: "desk:max-w-[1600px]"
+          )
+        ]}
       >
         <aside class={[
           "flex w-full shrink-0 flex-col border-b border-white/6 bg-rail desk:min-h-0 desk:border-r desk:border-b-0",
@@ -1345,36 +1405,12 @@ defmodule BeatgridWeb.RecSetLive do
                         <span class="hero-link size-3" aria-hidden="true" /> conectar
                       </button>
                     </div>
-                    <form
+                    <.transition_picker
                       :if={e.position > 1 && transition_on?(e)}
-                      id={"set-transition-#{e.track.id}"}
-                      phx-change="set_transition_type"
-                      class="inline-flex items-center gap-1.5"
-                    >
-                      <input type="hidden" name="track" value={e.track.id} />
-                      <label
-                        for={"set-transition-type-#{e.track.id}"}
-                        class="text-caption text-ink-muted"
-                      >
-                        Transição
-                      </label>
-                      <select
-                        id={"set-transition-type-#{e.track.id}"}
-                        name="type"
-                        aria-label={"Transição para #{title(e.track)}"}
-                        title={transition_title(e.transition["type"])}
-                        class="booth-feedback h-7 rounded-sm border border-white/10 bg-rail px-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink"
-                      >
-                        <option
-                          :for={t <- Sets.transition_types()}
-                          value={t}
-                          selected={e.transition["type"] == t}
-                          title={transition_title(t)}
-                        >
-                          {transition_name(t)}
-                        </option>
-                      </select>
-                    </form>
+                      set_id={@set.id}
+                      track={e.track}
+                      type={e.transition["type"] || "cut"}
+                    />
                   </div>
                   <div class={[
                     "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg px-2.5 py-2 @min-[40rem]:flex-nowrap",
@@ -1741,7 +1777,7 @@ defmodule BeatgridWeb.RecSetLive do
   defp rail_width(open_panels) do
     if MapSet.size(open_panels) == 0,
       do: "w-full desk:w-56",
-      else: "w-full desk:w-80 2xl:desk:w-[400px]"
+      else: "w-full desk:w-80 2xl:desk:w-[clamp(25rem,18vw,35rem)]"
   end
 
   defp console_subtitle(nil), do: "ajuste o peso de cada critério"

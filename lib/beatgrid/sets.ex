@@ -693,6 +693,48 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  @doc """
+  Changes an existing connection only if its type still matches the editor's
+  selection. Repeating the saved choice preserves its reason and learned timing.
+  """
+  @spec change_transition_type(RecSet.t(), Ecto.UUID.t(), String.t(), String.t()) ::
+          {:ok, :unchanged | :changed} | {:error, Error.t() | Ecto.Changeset.t()}
+  def change_transition_type(%RecSet{id: set_id}, track_id, previous_type, type)
+      when type in @transition_types do
+    result =
+      Repo.transact(fn ->
+        row = RecSetQuery.lock_row(set_id, track_id)
+        update_transition_type(row, previous_type, type)
+      end)
+
+    if result == {:ok, :changed}, do: broadcast_set_changed(set_id)
+    result
+  end
+
+  def change_transition_type(%RecSet{}, _track_id, _previous_type, _type),
+    do: {:error, Error.new(:invalid_transition, "Unknown transition type")}
+
+  defp update_transition_type(%{transition: %{"enabled" => true} = saved} = row, previous, type) do
+    case saved["type"] || "cut" do
+      ^type ->
+        {:ok, :unchanged}
+
+      ^previous ->
+        decision =
+          saved |> Map.take(["breather"]) |> Map.put("type", type) |> normalize_transition()
+
+        with {:ok, _} <- row |> SetTrack.changeset(%{transition: decision}) |> Repo.update(),
+             do: {:ok, :changed}
+
+      _other ->
+        stale_transition()
+    end
+  end
+
+  defp update_transition_type(_row, _previous, _type), do: stale_transition()
+
+  defp stale_transition, do: {:error, Error.new(:stale_transition, "The connection has changed")}
+
   @doc "Clears the incoming transition on an entry (back to plain sequential play)."
   @spec disconnect(RecSet.t(), Library.Track.t()) ::
           {:ok, SetTrack.t()} | {:error, :not_a_member | Ecto.Changeset.t()}

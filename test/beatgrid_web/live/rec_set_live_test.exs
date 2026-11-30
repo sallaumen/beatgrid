@@ -1182,6 +1182,63 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert html =~ "entra 0:04"
   end
 
+  test "replaying the transition picker preserves learned timing and the original decision", %{
+    conn: conn
+  } do
+    {:ok, set} = Sets.create("Ensaio")
+    first = track_with("8A", 120.0, tag_title: "A")
+    next = track_with("8A", 121.0, tag_title: "B")
+
+    decision = %{
+      "enabled" => true,
+      "type" => "echo",
+      "reason" => "Escolha original",
+      "learned_from_ms" => 120_000,
+      "learned_from_track_id" => first.id,
+      "breather" => false
+    }
+
+    {:ok, _} = Sets.append_quiet(set, first)
+    {:ok, _} = Sets.append_quiet(set, next, nil, decision)
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    :ok = Sets.subscribe_set(set.id)
+
+    view |> form("#set-transition-#{next.id}", type: "echo") |> render_change()
+    assert RecSetQuery.row!(set.id, next.id).transition == decision
+    refute_received {:set_changed, _}
+
+    view |> form("#set-transition-#{next.id}", type: "fade") |> render_change()
+    assert_received {:set_changed, _}
+
+    assert RecSetQuery.row!(set.id, next.id).transition ==
+             %{"enabled" => true, "type" => "fade", "reason" => nil, "breather" => false}
+  end
+
+  test "a stale picker cannot overwrite a different decision or reconnect a disconnected pair", %{
+    conn: conn
+  } do
+    {:ok, set} = Sets.create("Ensaio")
+    first = track_with("8A", 120.0, tag_title: "A")
+    next = track_with("8A", 121.0, tag_title: "B")
+    {:ok, _} = Sets.append_quiet(set, first)
+    {:ok, _} = Sets.append_quiet(set, next, nil, %{"enabled" => true, "type" => "echo"})
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    params = %{
+      "set_id" => set.id,
+      "track" => next.id,
+      "previous_type" => "echo",
+      "type" => "fade"
+    }
+
+    {:ok, _} = Sets.connect(set, next, %{"type" => "brake", "breather" => true})
+    render_change(view, "set_transition_type", params)
+    assert %{"type" => "brake", "breather" => true} = RecSetQuery.row!(set.id, next.id).transition
+    {:ok, _} = Sets.disconnect(set, next)
+    render_change(view, "set_transition_type", params)
+    assert is_nil(RecSetQuery.row!(set.id, next.id).transition)
+  end
+
   test "the pause toggle exposes its pressed state and turns a boundary into a breather and back",
        %{conn: conn} do
     {:ok, set} = Sets.create("S")

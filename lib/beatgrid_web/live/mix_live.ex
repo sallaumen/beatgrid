@@ -298,10 +298,13 @@ defmodule BeatgridWeb.MixLive do
         phx-hook=".MixWorkspace"
         class="@container mx-auto max-w-[1100px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:w-full desk:max-w-[1600px] desk:flex-1 desk:flex-col desk:py-2"
       >
-        <div id="mix-study-overview" class="contents desk:block desk:shrink-0">
+        <div
+          id="mix-study-overview"
+          class="contents desk:grid desk:shrink-0 @min-[80rem]:grid-cols-[minmax(0,1fr)_auto] @min-[80rem]:items-center @min-[80rem]:gap-x-6"
+        >
           <.link
             navigate={~p"/sets-online"}
-            class="inline-flex items-center gap-1 text-body-sm text-ink-muted hover:text-ink"
+            class="inline-flex w-fit items-center gap-1 text-body-sm text-ink-muted hover:text-ink @min-[80rem]:col-span-full"
           >
             <.icon name="hero-arrow-left-mini" class="size-4" /> Sets gravados
           </.link>
@@ -332,7 +335,7 @@ defmodule BeatgridWeb.MixLive do
             </div>
           </header>
 
-          <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-white/8 py-3 sm:grid-cols-4 desk:mt-2 desk:py-1.5">
+          <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-white/8 py-3 sm:grid-cols-4 desk:mt-2 desk:py-1.5 @min-[80rem]:mt-0 @min-[80rem]:gap-x-8 @min-[80rem]:border-y-0">
             <div>
               <dt class="text-body-sm text-ink-muted">Duração</dt>
               <dd class="font-mono text-body-lg font-semibold tabular-nums">
@@ -362,7 +365,7 @@ defmodule BeatgridWeb.MixLive do
           <div
             id="mix-study-transport"
             class={[
-              "contents desk:mt-2 desk:grid desk:items-center desk:gap-3",
+              "contents desk:mt-2 desk:grid desk:items-center desk:gap-3 @min-[80rem]:col-span-full",
               if(timeline_available?(@mix) && (playable?(@mix) || @mix.audio_deleted_at),
                 do: "desk:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
                 else: "desk:grid-cols-1"

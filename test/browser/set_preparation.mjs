@@ -125,6 +125,26 @@ async function chooseTransition(page) {
   }
 }
 
+async function compareAtWideDesk(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  await page.locator('#set-panel-toggle-plan').press('Enter');
+  const styles = page.locator('#set-panel-plan fieldset > div > label');
+  await styles.first().waitFor();
+  const [first, second] = await Promise.all([styles.nth(0).boundingBox(), styles.nth(1).boundingBox()]);
+  assert.ok(Math.abs(first.y - second.y) < 2 && second.x > first.x, 'Compare two planning styles side by side');
+  assert.equal(await page.locator('#set-track-scroll').evaluate(el => el.clientHeight > 0), true);
+
+  await page.goto(base + '/sets-online/' + recording);
+  await connected(page);
+  const overview = page.locator('#mix-study-overview');
+  const [heading, stats] = await Promise.all([overview.locator('header').boundingBox(), overview.locator('dl').boundingBox()]);
+  assert.ok(stats.x >= heading.x + heading.width && stats.y < heading.y + heading.height,
+    'The recording identity and its figures share the header on a wide desk');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+    document.documentElement.scrollHeight <= innerHeight));
+}
+
 async function clearRecordingSearch(page) {
   await page.goto(base + '/sets-online');
   await connected(page);
@@ -205,12 +225,13 @@ async function returnToBookmark(page) {
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
   try {
-    for (const [width, height] of [[1280, 720], [1024, 576], [375, 812]]) {
+    for (const [width, height] of [[1280, 720], [3440, 1440], [1024, 576], [375, 812]]) {
       const context = await browser.newContext({ viewport: { width, height } });
       const page = await context.newPage();
       page.setDefaultTimeout(8000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      if (width === 3440) await compareAtWideDesk(page);
       await browseSetList(page);
       await chooseTransition(page);
       await clearRecordingSearch(page);
