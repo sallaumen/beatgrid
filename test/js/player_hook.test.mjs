@@ -151,6 +151,30 @@ test("closing the player restores keyboard focus to the trigger or the current w
   assert.equal(document.activeElement, elsewhere)
 })
 
+test("finishing a pointer adjustment keeps keyboard control on the player slider", t => {
+  const slider = () => Object.assign(new EventTarget(), {
+    focus() { document.activeElement = this },
+  })
+  const seek = slider(), volume = slider()
+  const {hook, document, body} = fixture(t, null, {"player-seek": seek, "player-volume": volume})
+  const release = (target, button = 0) => target.dispatchEvent(Object.assign(new Event("pointerup"), {button, isPrimary: true}))
+
+  for (const control of [volume, seek]) {
+    document.activeElement = body
+    release(control)
+    assert.equal(document.activeElement, control)
+  }
+  document.activeElement = seek
+  release(volume)
+  assert.equal(document.activeElement, seek)
+  document.activeElement = body
+  release(volume, 2)
+  assert.equal(document.activeElement, body)
+  hook.destroyed()
+  release(volume)
+  assert.equal(document.activeElement, body)
+})
+
 test("the booth can take over while the sticky preview is still loading", t => {
   const {select, browser, media, signal} = fixture(t)
   select("one")

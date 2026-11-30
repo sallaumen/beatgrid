@@ -54,7 +54,7 @@ defmodule BeatgridWeb.MaintenanceLive do
     ~H"""
     <.app_shell flash={@flash} active={:manutencao} socket={@socket} viewport>
       <header class="border-b border-white/6 bg-rail desk:shrink-0">
-        <div class="mx-auto flex max-w-[1100px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
+        <div class="mx-auto flex max-w-[1100px] desk:min-[120rem]:max-w-[112rem] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <div>
             <h1 class="text-title font-semibold">Manutenção</h1>
             <p class="text-body-sm text-ink-muted">Ações em toda a biblioteca</p>
@@ -80,11 +80,11 @@ defmodule BeatgridWeb.MaintenanceLive do
       <div
         id="maintenance-workspace"
         phx-hook=".MaintenanceAnchorFocus"
-        class="mx-auto w-full max-w-[1100px] space-y-5 px-3 py-5 sm:px-6 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[12rem_minmax(0,1fr)] desk:grid-rows-[minmax(0,1fr)] desk:gap-4 desk:space-y-0 desk:py-4"
+        class="mx-auto w-full max-w-[1100px] desk:min-[120rem]:max-w-[112rem] space-y-5 px-3 py-5 sm:px-6 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[12rem_minmax(0,1fr)] desk:min-[120rem]:grid-cols-1 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 desk:space-y-0 desk:py-4"
       >
         <nav
           aria-label="Seções de manutenção"
-          class="flex flex-wrap items-center gap-2 text-body-sm desk:min-h-0 desk:flex-col desk:flex-nowrap desk:items-stretch desk:overflow-y-auto desk:p-1"
+          class="flex flex-wrap items-center gap-2 text-body-sm desk:min-h-0 desk:flex-col desk:flex-nowrap desk:min-[120rem]:hidden desk:items-stretch desk:overflow-y-auto desk:p-1"
         >
           <.section_link id="maintenance-audio" title="Preparação de áudio">
             Análise <span class="font-mono tabular-nums">{@analysis.analyzed}/{@analysis.total}</span>
@@ -109,7 +109,7 @@ defmodule BeatgridWeb.MaintenanceLive do
           role="region"
           aria-label="Operações de manutenção"
           tabindex="0"
-          class="min-w-0 space-y-5 desk:min-h-0 desk:overflow-y-auto desk:overscroll-y-contain desk:space-y-0 desk:p-1"
+          class="min-w-0 space-y-5 desk:min-h-0 desk:overflow-y-auto desk:overscroll-y-contain desk:space-y-0 desk:p-1 desk:min-[120rem]:grid desk:min-[120rem]:grid-cols-2 desk:min-[120rem]:content-start desk:min-[120rem]:items-start desk:min-[120rem]:gap-4"
         >
           <.group id="maintenance-audio" title="Preparação de áudio">
             <.operation title="Análise de áudio local (BPM e tom)" id="maintenance-analysis">
@@ -393,7 +393,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       data-maintenance-group
       data-selected={to_string(@id == "maintenance-audio")}
       tabindex="-1"
-      class="scroll-mt-20 rounded-xl border border-white/8 bg-surface px-3 pt-3 sm:px-4 desk:hidden desk:scroll-mt-1 desk:data-[selected=true]:block"
+      class="scroll-mt-20 rounded-xl border border-white/8 bg-surface px-3 pt-3 sm:px-4 desk:hidden desk:min-[120rem]:block desk:scroll-mt-1 desk:data-[selected=true]:block"
     >
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h2 id={"#{@id}-title"} class="text-heading font-semibold">{@title}</h2>
@@ -420,7 +420,7 @@ defmodule BeatgridWeb.MaintenanceLive do
         <h3 class="text-body-lg font-semibold">{@title}</h3>
         {render_slot(@inner_block)}
       </div>
-      <div class="flex min-w-0 flex-wrap items-start gap-2 xl:justify-end">
+      <div class="flex min-w-0 flex-wrap items-start gap-2 xl:justify-end desk:min-[120rem]:justify-start">
         {render_slot(@actions)}
         <.tasks_link section={@id} title={@title} />
       </div>

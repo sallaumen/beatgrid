@@ -446,6 +446,21 @@ defmodule BeatgridWeb.JobsLiveTest do
     assert has_element?(view, "#job-details-#{recovered.id}", "Falha anterior")
   end
 
+  test "an executing retry puts its previous failure behind the history action", %{conn: conn} do
+    retry =
+      insert_failed_job("https://y/retrying", "Tentativa anterior falhou")
+      |> Ecto.Changeset.change(state: "executing", attempt: 2)
+      |> Beatgrid.Repo.update!()
+
+    {:ok, view, _html} = live(conn, ~p"/jobs")
+    assert has_element?(view, "#job-#{retry.id}", "Executando")
+    refute has_element?(view, "#job-#{retry.id}", "Tentativa anterior falhou")
+    toggle = "#job-#{retry.id} button[aria-controls='job-details-#{retry.id}']"
+    assert has_element?(view, toggle, "Erros anteriores")
+    view |> element(toggle) |> render_click()
+    assert has_element?(view, "#job-details-#{retry.id}", "Tentativa anterior falhou")
+  end
+
   test "scheduled jobs show a future time and the phase beside their subject", %{conn: conn} do
     job = insert_job(%{"url" => "https://y/later"}, "scheduled")
 

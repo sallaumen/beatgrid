@@ -83,7 +83,10 @@ defmodule BeatgridWeb.AjustesLive do
         do: groups,
         else: groups ++ [{:other, "Outros ajustes", other_entries}]
 
-    assign(socket, groups: groups)
+    assign(socket,
+      groups: groups,
+      entries_by_param: Map.new(entries, &{Atom.to_string(&1.key), &1})
+    )
   end
 
   @impl true
@@ -104,7 +107,7 @@ defmodule BeatgridWeb.AjustesLive do
   # below mutate Settings.
   def handle_event("draft", %{"key" => key, "value" => value}, socket)
       when is_binary(key) and is_binary(value) do
-    case Registry.by_param(key) do
+    case socket.assigns.entries_by_param[key] do
       nil ->
         {:noreply, socket}
 
@@ -116,7 +119,7 @@ defmodule BeatgridWeb.AjustesLive do
 
   def handle_event("save", %{"key" => key, "value" => value}, socket)
       when is_binary(key) and is_binary(value) do
-    case Registry.by_param(key) do
+    case socket.assigns.entries_by_param[key] do
       nil ->
         {:noreply, socket}
 
@@ -125,12 +128,12 @@ defmodule BeatgridWeb.AjustesLive do
 
         if Map.has_key?(socket.assigns.drafts, entry.key),
           do: {:noreply, save_setting(socket, entry.key, parsed)},
-          else: {:noreply, socket}
+          else: {:noreply, load(socket)}
     end
   end
 
   def handle_event("reset", %{"key" => key}, socket) when is_binary(key) do
-    case Registry.by_param(key) do
+    case socket.assigns.entries_by_param[key] do
       nil ->
         {:noreply, socket}
 
@@ -152,14 +155,14 @@ defmodule BeatgridWeb.AjustesLive do
   end
 
   def handle_event("discard_draft", %{"key" => key}, socket) when is_binary(key) do
-    case Registry.by_param(key) do
+    case socket.assigns.entries_by_param[key] do
       nil -> {:noreply, socket}
       entry -> {:noreply, socket |> clear_draft(entry.key) |> clear_feedback(entry.key)}
     end
   end
 
   def handle_event("dismiss_toast", %{"key" => key}, socket) when is_binary(key) do
-    case Registry.by_param(key) do
+    case socket.assigns.entries_by_param[key] do
       nil -> {:noreply, socket}
       entry -> {:noreply, clear_feedback(socket, entry.key)}
     end
@@ -172,8 +175,10 @@ defmodule BeatgridWeb.AjustesLive do
   defp remember_draft(socket, entry, raw) do
     parsed = Registry.parse(entry.key, raw)
 
+    # Compare against the value the DJ saw. An untouched form may be submitted
+    # after another window has already changed the effective preference.
     socket =
-      if parsed == {:ok, entry.effective.()},
+      if parsed == {:ok, entry.current},
         do: clear_draft(socket, entry.key),
         else: update(socket, :drafts, &Map.put(&1, entry.key, raw))
 
@@ -223,7 +228,7 @@ defmodule BeatgridWeb.AjustesLive do
     ~H"""
     <.app_shell flash={@flash} active={:ajustes} socket={@socket} viewport>
       <header class="border-b border-white/6 bg-rail desk:shrink-0">
-        <div class="mx-auto flex max-w-[1100px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
+        <div class="mx-auto flex max-w-[1100px] desk:min-[120rem]:max-w-[112rem] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <div>
             <h1 class="text-title font-semibold">Ajustes</h1>
             <p class="text-body-sm text-ink-muted">As alterações entram em vigor ao salvar.</p>
@@ -247,10 +252,10 @@ defmodule BeatgridWeb.AjustesLive do
         </div>
       </header>
 
-      <div class="mx-auto w-full max-w-[1100px] px-3 py-5 sm:px-6 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[12rem_minmax(0,1fr)] desk:grid-rows-[minmax(0,1fr)] desk:gap-4 desk:py-4">
+      <div class="mx-auto w-full max-w-[1100px] desk:min-[120rem]:max-w-[112rem] px-3 py-5 sm:px-6 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[12rem_minmax(0,1fr)] desk:min-[120rem]:grid-cols-1 desk:grid-rows-[minmax(0,1fr)] desk:gap-4 desk:py-4">
         <nav
           aria-label="Grupos de ajustes"
-          class="hidden desk:flex desk:min-h-0 desk:flex-col desk:gap-2 desk:overflow-y-auto desk:p-1"
+          class="hidden desk:flex desk:min-[120rem]:hidden desk:min-h-0 desk:flex-col desk:gap-2 desk:overflow-y-auto desk:p-1"
         >
           <button
             :for={{id, title, entries} <- @groups}
@@ -296,13 +301,13 @@ defmodule BeatgridWeb.AjustesLive do
           tabindex="0"
           class="min-w-0 desk:min-h-0 desk:overflow-y-auto desk:overscroll-y-contain desk:p-1"
         >
-          <div class="space-y-5 desk:space-y-0">
+          <div class="space-y-5 desk:space-y-0 desk:min-[120rem]:grid desk:min-[120rem]:grid-cols-3 desk:min-[120rem]:items-start desk:min-[120rem]:gap-5">
             <section
               :for={{id, title, entries} <- @groups}
               :if={entries != []}
               id={"ajustes-group-#{id}"}
               aria-labelledby={"ajustes-group-#{id}-title"}
-              class={[@active_group != id && "desk:hidden"]}
+              class={[@active_group != id && "desk:hidden desk:min-[120rem]:block"]}
             >
               <h2 id={"ajustes-group-#{id}-title"} class="mb-2 text-heading font-semibold">
                 {title}
@@ -317,7 +322,7 @@ defmodule BeatgridWeb.AjustesLive do
                 <section
                   :for={e <- entries}
                   id={"ajuste-card-#{e.key}"}
-                  class="grid gap-3 py-3 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start xl:gap-4"
+                  class="grid gap-3 py-3 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start xl:gap-4 desk:min-[120rem]:grid-cols-1 desk:min-[120rem]:gap-2"
                 >
                   <% draft? = Map.has_key?(@drafts, e.key) %>
                   <% feedback = Map.get(@feedback, e.key) %>

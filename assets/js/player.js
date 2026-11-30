@@ -300,6 +300,16 @@ export default {
     const vol = byId("player-volume")
     if (vol) on(vol, "input", () => { a.volume = Number(vol.value) / 100 })
 
+    // WebKit may leave focus on the document after a pointer drag. Keep the
+    // next arrow key on the slider the DJ just adjusted.
+    for (const control of [seek, vol]) {
+      if (control) on(control, "pointerup", event => {
+        if (event.isPrimary && event.button === 0 && document.activeElement === document.body) {
+          control.focus({preventScroll: true})
+        }
+      })
+    }
+
     on(window, "beatgrid:playing", (e) => {
       if (e.detail.source === "player-audio") return
       cancelAdvance()

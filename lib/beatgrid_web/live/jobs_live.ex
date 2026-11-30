@@ -199,132 +199,137 @@ defmodule BeatgridWeb.JobsLive do
     ~H"""
     <.app_shell flash={@flash} active={:jobs} socket={@socket} viewport>
       <header class="border-b border-white/6 bg-rail desk:shrink-0">
-        <div class="mx-auto max-w-[1600px] px-3 py-3 sm:px-6">
+        <div class="mx-auto max-w-[1600px] desk:min-[120rem]:max-w-[112rem] px-3 py-3 sm:px-6">
           <h1 class="text-title font-semibold">Fila de tarefas</h1>
           <p class="text-body-sm text-ink-muted">
             Histórico local de até 100 tarefas por filtro.
           </p>
         </div>
       </header>
-      <div class="mx-auto w-full max-w-[1600px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:py-4">
-        <div class="grid gap-3 border-b border-white/8 pb-3 lg:grid-cols-[minmax(0,1fr)_14rem] lg:items-start desk:shrink-0">
-          <div class="min-w-0 space-y-1">
-            <p id="job-state-label" class="text-body-sm font-semibold text-ink-secondary">
-              Estado da tarefa
-            </p>
-            <nav
-              id="job-state-groups"
-              aria-labelledby="job-state-label"
-              class="flex flex-wrap items-center gap-1.5"
-            >
-              <.link
-                :for={
-                  {state, label} <-
-                    [
-                      {"active", "Em andamento"},
-                      {"failed", "Falhas"},
-                      {"completed", "Concluídas"},
-                      {nil, "Todas"}
-                    ]
-                }
-                patch={jobs_path(state, @worker)}
-                aria-current={@group == state && "true"}
-                class={[
-                  "booth-feedback booth-press rounded-md border px-2.5 py-1.5 text-body",
-                  chip_class(@group == state)
-                ]}
-              >
-                {label}
-              </.link>
-            </nav>
-            <nav
-              :if={group_phases(@group) != []}
-              id="job-state-phases"
-              aria-label="Filtrar por etapa"
-              class="flex flex-wrap items-center gap-1.5 pt-1"
-            >
-              <span class="text-body-sm text-ink-muted">Etapa:</span>
-              <.link
-                :for={state <- group_phases(@group)}
-                patch={jobs_path(state, @worker)}
-                aria-current={@filter == state && "true"}
-                class={[
-                  "booth-feedback booth-press rounded-md border px-2 py-1 text-body-sm",
-                  chip_class(@filter == state)
-                ]}
-              >
-                {state_label(state)}
-              </.link>
-            </nav>
-          </div>
-
-          <form
-            id="task-type"
-            phx-change="filter_worker"
-            class="min-w-0"
-          >
-            <label
-              for="worker-filter"
-              class="mb-1 block text-body-sm font-semibold text-ink-secondary"
-            >Tipo de tarefa</label>
-            <select
-              id="worker-filter"
-              name="worker"
-              class="h-8 w-full rounded-md border border-white/10 bg-input px-3 py-1.5 text-body"
-            >
-              <option value="">Todos os tipos</option>
-              <option
-                :for={{name, label} <- worker_options(@worker)}
-                value={name}
-                selected={name == @worker}
-              >
-                {label}
-              </option>
-            </select>
-            <.link
-              :if={@context_link}
-              id="jobs-context-link"
-              navigate={elem(@context_link, 0)}
-              class="mt-1.5 inline-flex items-center gap-1 text-body-sm text-primary hover:underline"
-            >
-              Abrir {elem(@context_link, 1)} <.icon name="hero-arrow-right-mini" class="size-4" />
-            </.link>
-          </form>
-        </div>
-
-        <div
-          :if={@filter == "failed" and @jobs != []}
-          class="mt-3 flex flex-wrap items-start justify-between gap-3 border-b border-white/8 pb-3 desk:shrink-0"
+      <div class="mx-auto w-full max-w-[1600px] desk:min-[120rem]:max-w-[112rem] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:py-4 desk:min-[120rem]:grid desk:min-[120rem]:grid-cols-[17rem_minmax(0,1fr)] desk:min-[120rem]:grid-rows-[auto_minmax(0,1fr)] desk:min-[120rem]:gap-x-6">
+        <aside
+          aria-label="Filtros e ações da fila"
+          class="shrink-0 desk:min-[120rem]:row-span-2 desk:min-[120rem]:min-h-0 desk:min-[120rem]:overflow-y-auto desk:min-[120rem]:border-r desk:min-[120rem]:border-white/8 desk:min-[120rem]:pr-4"
         >
-          <div>
-            <p class="text-body font-semibold">
-              Ações em lote · {if @worker, do: worker_label(@worker), else: "Todos os tipos"}
-            </p>
-            <p class="mt-0.5 text-body-sm text-ink-muted">
-              Incluem tarefas descartadas e canceladas, mesmo fora desta lista.
-            </p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button
-              phx-click="retry_all_failed"
-              phx-disable-with="Recolocando…"
-              data-confirm="Recolocar na fila todas as tarefas descartadas e canceladas deste filtro?"
-              class="booth-feedback booth-press rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
-            >
-              Tentar todas novamente
-            </button>
-            <button
-              phx-click="clear_all_failed"
-              phx-disable-with="Limpando…"
-              data-confirm="Limpar do histórico todas as falhas deste filtro, inclusive as que estão fora desta página?"
-              class="booth-feedback booth-press rounded-md border border-coral/25 bg-coral/10 px-3 py-1.5 text-body-sm font-medium text-coral hover:bg-coral/15"
-            >
-              Limpar histórico de falhas
-            </button>
-          </div>
-        </div>
+          <div class="grid gap-3 border-b border-white/8 pb-3 lg:grid-cols-[minmax(0,1fr)_14rem] lg:items-start desk:shrink-0 desk:min-[120rem]:grid-cols-1">
+            <div class="min-w-0 space-y-1">
+              <p id="job-state-label" class="text-body-sm font-semibold text-ink-secondary">
+                Estado da tarefa
+              </p>
+              <nav
+                id="job-state-groups"
+                aria-labelledby="job-state-label"
+                class="flex flex-wrap items-center gap-1.5"
+              >
+                <.link
+                  :for={
+                    {state, label} <-
+                      [
+                        {"active", "Em andamento"},
+                        {"failed", "Falhas"},
+                        {"completed", "Concluídas"},
+                        {nil, "Todas"}
+                      ]
+                  }
+                  patch={jobs_path(state, @worker)}
+                  aria-current={@group == state && "true"}
+                  class={[
+                    "booth-feedback booth-press rounded-md border px-2.5 py-1.5 text-body",
+                    chip_class(@group == state)
+                  ]}
+                >
+                  {label}
+                </.link>
+              </nav>
+              <nav
+                :if={group_phases(@group) != []}
+                id="job-state-phases"
+                aria-label="Filtrar por etapa"
+                class="flex flex-wrap items-center gap-1.5 pt-1"
+              >
+                <span class="text-body-sm text-ink-muted">Etapa:</span>
+                <.link
+                  :for={state <- group_phases(@group)}
+                  patch={jobs_path(state, @worker)}
+                  aria-current={@filter == state && "true"}
+                  class={[
+                    "booth-feedback booth-press rounded-md border px-2 py-1 text-body-sm",
+                    chip_class(@filter == state)
+                  ]}
+                >
+                  {state_label(state)}
+                </.link>
+              </nav>
+            </div>
 
-        <div class="mt-4 flex flex-wrap items-baseline justify-between gap-2 desk:shrink-0">
+            <form
+              id="task-type"
+              phx-change="filter_worker"
+              class="min-w-0"
+            >
+              <label
+                for="worker-filter"
+                class="mb-1 block text-body-sm font-semibold text-ink-secondary"
+              >Tipo de tarefa</label>
+              <select
+                id="worker-filter"
+                name="worker"
+                class="h-8 w-full rounded-md border border-white/10 bg-input px-3 py-1.5 text-body"
+              >
+                <option value="">Todos os tipos</option>
+                <option
+                  :for={{name, label} <- worker_options(@worker)}
+                  value={name}
+                  selected={name == @worker}
+                >
+                  {label}
+                </option>
+              </select>
+              <.link
+                :if={@context_link}
+                id="jobs-context-link"
+                navigate={elem(@context_link, 0)}
+                class="mt-1.5 inline-flex items-center gap-1 text-body-sm text-primary hover:underline"
+              >
+                Abrir {elem(@context_link, 1)} <.icon name="hero-arrow-right-mini" class="size-4" />
+              </.link>
+            </form>
+          </div>
+
+          <div
+            :if={@filter == "failed" and @jobs != []}
+            class="mt-3 flex flex-wrap items-start justify-between gap-3 border-b border-white/8 pb-3 desk:shrink-0"
+          >
+            <div>
+              <p class="text-body font-semibold">
+                Ações em lote · {if @worker, do: worker_label(@worker), else: "Todos os tipos"}
+              </p>
+              <p class="mt-0.5 text-body-sm text-ink-muted">
+                Incluem tarefas descartadas e canceladas, mesmo fora desta lista.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                phx-click="retry_all_failed"
+                phx-disable-with="Recolocando…"
+                data-confirm="Recolocar na fila todas as tarefas descartadas e canceladas deste filtro?"
+                class="booth-feedback booth-press rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/15"
+              >
+                Tentar todas novamente
+              </button>
+              <button
+                phx-click="clear_all_failed"
+                phx-disable-with="Limpando…"
+                data-confirm="Limpar do histórico todas as falhas deste filtro, inclusive as que estão fora desta página?"
+                class="booth-feedback booth-press rounded-md border border-coral/25 bg-coral/10 px-3 py-1.5 text-body-sm font-medium text-coral hover:bg-coral/15"
+              >
+                Limpar histórico de falhas
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <div class="mt-4 flex flex-wrap items-baseline justify-between gap-2 desk:shrink-0 desk:min-[120rem]:mt-0">
           <h2 id="jobs-results-title" class="text-heading font-semibold">
             {results_heading(@filter)}
           </h2>
@@ -350,8 +355,10 @@ defmodule BeatgridWeb.JobsLive do
               class="divide-y divide-white/8 border-y border-white/8"
             >
               <li :for={j <- @jobs} id={"job-#{j.id}"} class="py-2.5">
-                <% current_error = if j.state != "completed", do: last_error(j) %>
-                <% details_label = if j.state == "completed", do: "Erros anteriores", else: "Detalhes" %>
+                <% current_failure? = Jobs.failed_state?(j.state) or j.state == "retryable" %>
+                <% current_error = if current_failure?, do: last_error(j) %>
+                <% summary = job_summary(j, @titles) %>
+                <% details_label = if current_failure?, do: "Detalhes", else: "Erros anteriores" %>
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)] lg:grid-cols-[minmax(0,1fr)_14rem_12rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_14rem_17rem]">
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -359,10 +366,10 @@ defmodule BeatgridWeb.JobsLive do
                         {worker_label(j.worker)}
                       </p>
                       <p
-                        :if={job_summary(j, @titles)}
+                        :if={summary}
                         class="min-w-0 break-words text-body text-ink-secondary"
                       >
-                        {job_summary(j, @titles)}
+                        {summary}
                       </p>
                     </div>
                     <p :if={current_error} class="mt-1 break-words text-body-sm text-coral">
@@ -395,7 +402,7 @@ defmodule BeatgridWeb.JobsLive do
                     :if={
                       j.errors != [] or Jobs.active_state?(j.state) or Jobs.retryable_state?(j.state)
                     }
-                    class="flex flex-wrap items-start gap-1.5 sm:col-span-2 lg:col-span-1 lg:justify-end"
+                    class="flex flex-wrap items-start gap-1.5 sm:col-span-2 lg:col-span-1 lg:justify-end desk:min-[120rem]:justify-start"
                   >
                     <button
                       :if={j.errors != []}
@@ -455,7 +462,7 @@ defmodule BeatgridWeb.JobsLive do
                       phx-no-format
                       class={[
                         "break-words whitespace-pre-wrap font-mono text-body-sm",
-                        if(j.state == "completed", do: "text-ink-secondary", else: "text-coral")
+                        if(current_failure?, do: "text-coral", else: "text-ink-secondary")
                       ]}
                     >{line}</p>
                   </div>

@@ -144,6 +144,18 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(view, "#{save}[aria-disabled=true]")
   end
 
+  test "an untouched form in an older tab preserves a concurrent change", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/ajustes")
+    original = Beatgrid.Backup.keep()
+    {:ok, _} = Settings.put(:backup_keep, 5)
+
+    view |> form("#ajuste-backup_keep", value: to_string(original)) |> render_submit()
+
+    assert Beatgrid.Backup.keep() == 5
+    assert has_element?(view, "#ajuste-value-backup_keep[value='5']")
+    refute has_element?(view, "#ajuste-feedback-backup_keep", "Valor salvo.")
+  end
+
   test "an out-of-range value is rejected and changes nothing", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 
