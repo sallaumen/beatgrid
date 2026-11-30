@@ -1,7 +1,7 @@
 defmodule BeatgridWeb.RecSetLive do
   @moduledoc "REC SET — build a scored set (style + harmony + energy arc), audition tracks, export M3U."
   use BeatgridWeb, :live_view
-  on_mount BeatgridWeb.SetNames
+  on_mount {BeatgridWeb.SetNames, :editor}
 
   import BeatgridWeb.UI
 
@@ -10,6 +10,7 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
   alias Beatgrid.Sets
+  alias BeatgridWeb.SetChoices
   alias BeatgridWeb.SetPassages
   alias BeatgridWeb.{TrackIdentity, TrackNavigation}
   alias Phoenix.LiveView.JS
@@ -65,6 +66,7 @@ defmodule BeatgridWeb.RecSetLive do
        socket
        |> assign_new(:sets, &Sets.list/0)
        |> assign_new(:set_health, &Sets.set_health/0)
+       |> ensure_set_details()
        |> load_selection(set)}
     else
       _ ->
@@ -111,8 +113,12 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
-  defp refresh_sets(socket),
-    do: assign(socket, sets: Sets.list(), set_health: Sets.set_health())
+  defp ensure_set_details(%{assigns: %{set_details: _}} = socket), do: socket
+  defp ensure_set_details(socket), do: SetChoices.refresh(socket)
+
+  defp refresh_sets(socket) do
+    socket |> assign(sets: Sets.list(), set_health: Sets.set_health()) |> SetChoices.refresh()
+  end
 
   defp load_selection(socket, set) do
     socket
@@ -124,14 +130,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp subscribe_selection(socket, nil), do: socket
 
-  defp subscribe_selection(socket, set) do
-    if connected?(socket) and not MapSet.member?(socket.assigns.subscribed_sets, set.id) do
-      Sets.subscribe_set(set.id)
-      update(socket, :subscribed_sets, &MapSet.put(&1, set.id))
-    else
-      socket
-    end
-  end
+  defp subscribe_selection(socket, set), do: SetChoices.subscribe(socket, [set.id])
 
   @impl true
   def handle_info({:now_playing, np}, socket) do
@@ -150,12 +149,20 @@ defmodule BeatgridWeb.RecSetLive do
     case Sets.get(id) do
       nil -> {:noreply, externally_deleted_set(socket)}
       set when event == :set_style_changed -> {:noreply, refresh_style(socket, set)}
-      set -> {:noreply, refresh_order(socket, set)}
+      set -> {:noreply, socket |> refresh_order(set) |> refresh_opening(id)}
     end
   end
 
-  def handle_info({event, _id}, socket) when event in [:set_changed, :set_style_changed],
+  def handle_info({:set_changed, id}, socket), do: {:noreply, refresh_opening(socket, id)}
+
+  def handle_info({:set_style_changed, _id}, socket),
     do: {:noreply, socket}
+
+  defp refresh_opening(%{assigns: %{set_details: details}} = socket, id)
+       when is_map_key(details, id),
+       do: SetChoices.refresh(socket)
+
+  defp refresh_opening(socket, _id), do: socket
 
   defp refresh_style(socket, set), do: socket |> assign(:set, set) |> assign_candidates()
 
@@ -800,7 +807,9 @@ defmodule BeatgridWeb.RecSetLive do
   defp rename_set(socket, set, name) do
     case Sets.rename(set, name) do
       {:ok, updated} ->
-        assign(socket, set: updated, sets: Sets.list(), name_input: nil, name_error: nil)
+        socket
+        |> assign(set: updated, sets: Sets.list(), name_input: nil, name_error: nil)
+        |> SetChoices.refresh()
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         missing_set(socket)
@@ -1050,7 +1059,7 @@ defmodule BeatgridWeb.RecSetLive do
                 <option :if={@sets == []} value="">Nenhum set</option>
                 <option :if={@sets != [] && is_nil(@set)} value="" selected>Escolha um set</option>
                 <option :for={s <- @sets} value={s.id} selected={@set && @set.id == s.id}>
-                  {s.name}
+                  {set_option(s, @set_details)}
                 </option>
               </select>
             </form>
@@ -1095,6 +1104,7 @@ defmodule BeatgridWeb.RecSetLive do
           >
             <.link
               :for={s <- @sets}
+              id={"set-choice-#{s.id}"}
               patch={set_path(s, @proposal_query)}
               aria-current={@set && @set.id == s.id && "page"}
               class={[
@@ -1103,7 +1113,12 @@ defmodule BeatgridWeb.RecSetLive do
                 !(@set && @set.id == s.id) && "text-ink-secondary hover:bg-white/5"
               ]}
             >
-              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.name}</span>
+              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {s.name}
+                <span :if={@set_details[s.id]} class="block text-caption text-ink-muted">{@set_details[
+                  s.id
+                ]}</span>
+              </span>
               <span
                 :if={@set_health[s.id]}
                 class="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber/15 px-1 text-[10px] font-bold text-amber"
@@ -2041,6 +2056,10 @@ defmodule BeatgridWeb.RecSetLive do
       </div>
     </form>
     """
+  end
+
+  defp set_option(set, details) do
+    if detail = details[set.id], do: "#{set.name} · #{detail}", else: set.name
   end
 
   defp plan_input,
