@@ -16,7 +16,11 @@ defmodule BeatgridWeb.RecSetLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Playback.subscribe()
+    if connected?(socket) do
+      Playback.subscribe()
+      Playback.subscribe_markers()
+    end
+
     np = Playback.now_playing()
 
     {:ok,
@@ -131,7 +135,14 @@ defmodule BeatgridWeb.RecSetLive do
 
   @impl true
   def handle_info({:now_playing, np}, socket) do
+    socket = if np.track_id, do: assign(socket, :vocal_preview, nil), else: socket
     {:noreply, assign(socket, playing_track_id: np.track_id, playing_set_id: np.set_id)}
+  end
+
+  def handle_info({:markers_changed, id}, socket) do
+    if Enum.any?(socket.assigns.entries, &(&1.track.id == id)),
+      do: {:noreply, reload(socket)},
+      else: {:noreply, socket}
   end
 
   def handle_info({event, id}, %{assigns: %{set: %{id: id}}} = socket)
@@ -172,6 +183,7 @@ defmodule BeatgridWeb.RecSetLive do
       entries: [],
       loudness_jumps: %{},
       passages: %{},
+      vocal_preview: nil,
       trio_starts: %{},
       candidates: [],
       arc: []
@@ -187,6 +199,7 @@ defmodule BeatgridWeb.RecSetLive do
       entries: entries,
       loudness_jumps: loudness_jumps(entries),
       passages: passages(entries),
+      vocal_preview: nil,
       trio_starts: Map.new(Sets.trios(entries), &{hd(&1.positions), &1}),
       arc: Sets.arc_series(set)
     )
@@ -213,7 +226,7 @@ defmodule BeatgridWeb.RecSetLive do
     entries
     |> Enum.chunk_every(2, 1, :discard)
     |> Map.new(fn [prev, this] ->
-      {this.track.id, %{previous_id: prev.track.id, timing: Sets.pair_timing(prev.track, this)}}
+      {this.track.id, %{previous: prev.track, timing: Sets.pair_timing(prev.track, this)}}
     end)
   end
 
@@ -471,6 +484,32 @@ defmodule BeatgridWeb.RecSetLive do
       do: {:noreply, socket}
 
   # --- connections (transition into a track from its predecessor) ---
+
+  def handle_event(
+        "review_vocal_cue",
+        %{"set_id" => set_id, "previous" => previous, "track" => id, "side" => side},
+        %{assigns: %{set: %{id: set_id}, passages: passages}} = socket
+      )
+      when side in ["out", "in"] do
+    cond do
+      Playback.now_playing().track_id || Playback.quiet_mode_active?() ->
+        {:noreply,
+         put_flash(
+           socket,
+           :info,
+           "Encerre a reprodução na cabine ou feche o player para ouvir o CUE."
+         )}
+
+      match?(%{previous: %{id: ^previous}, timing: %{source: :vocal}}, passages[id]) ->
+        preview = %{track: id, side: side, token: System.unique_integer([:positive])}
+        {:noreply, assign(socket, :vocal_preview, preview)}
+
+      true ->
+        {:noreply, put_flash(socket, :info, "A passagem mudou. Confira os CUEs atuais.")}
+    end
+  end
+
+  def handle_event("review_vocal_cue", _params, socket), do: {:noreply, socket}
 
   def handle_event(
         "connect_pair",
@@ -1288,7 +1327,8 @@ defmodule BeatgridWeb.RecSetLive do
                     :if={e.position > 1}
                     entry={e}
                     timing={@passages[e.track.id].timing}
-                    previous_id={@passages[e.track.id].previous_id}
+                    previous={@passages[e.track.id].previous}
+                    vocal_preview={@vocal_preview}
                     next_trio={@trio_starts[e.position]}
                     loudness_jump={@loudness_jumps[e.position]}
                     set_id={@set.id}

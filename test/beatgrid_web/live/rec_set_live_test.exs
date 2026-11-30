@@ -172,6 +172,42 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "#set-transition-type-#{incoming.id}")
   end
 
+  test "the DJ can review either onset of the resolved vocal cut without taking the player", %{
+    conn: conn
+  } do
+    cue = fn ms ->
+      [%{"ms" => ms, "type" => "vocal", "label" => "Meu xodó", "source" => "manual"}]
+    end
+
+    a = insert(:track, duration_ms: 20_000, cue_points: cue.(17_250))
+    b = insert(:track, duration_ms: 20_000, cue_points: cue.(625))
+    {:ok, set} = Sets.create_filled("Xote", [a, b])
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    pair = "[data-passage-controls='#{b.id}']"
+    assert has_element?(view, pair, "Meu xodó")
+    out = element(view, "#{pair} button", "Saída 0:17,250")
+    into = element(view, "#{pair} button", "Entrada 0:00,625")
+    refute has_element?(view, "#{pair} audio")
+    render_click(out)
+    assert has_element?(view, "#{pair} audio[src='/audio/#{a.id}#t=16.25,20.0']")
+    render_click(into)
+    assert has_element?(view, "#{pair} audio[src='/audio/#{b.id}#t=0.0,4.625']")
+    assert Beatgrid.Playback.now_playing().track_id == nil
+
+    Beatgrid.Playback.set_now_playing(%{track_id: a.id, set_id: set.id})
+    refute has_element?(view, "#{pair} audio")
+    render_click(out)
+    refute has_element?(view, "#{pair} audio")
+    assert has_element?(view, "[role=alert]", "player")
+    assert Beatgrid.Playback.now_playing() == %{track_id: a.id, set_id: set.id}
+
+    Beatgrid.Playback.release_now_playing()
+    {:ok, _} = Tracks.update(b, %{cue_points: []})
+    Beatgrid.Playback.broadcast_markers_changed(b.id)
+    refute has_element?(view, pair, "Meu xodó")
+    refute has_element?(view, "#{pair} button[phx-click=review_vocal_cue]")
+  end
+
   test "the editor displays the booth time for a protected ending with no outro cue", %{
     conn: conn
   } do

@@ -30,7 +30,7 @@ defmodule Beatgrid.Sets.TransitionChooser do
 
   @doc "Describes replacing the marked phrase onset on one recording with the onset on the other."
   @spec vocal_reason(String.t()) :: String.t()
-  def vocal_reason(phrase), do: "Troca no início da frase «#{phrase}», marcada nas duas faixas."
+  def vocal_reason(phrase), do: "Corte em «#{phrase}» na saída e na entrada."
 
   defp choose_by_signal(a, b) do
     delta = bpm_delta(a.bpm, b.bpm)

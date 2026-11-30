@@ -5,6 +5,7 @@ defmodule BeatgridWeb.SetPassages do
   import BeatgridWeb.UI, only: [format_ms: 1, loudness_delta_class: 1, transition_label: 1]
 
   alias Beatgrid.Sets
+  alias BeatgridWeb.UI.Format
 
   attr :entries, :list, required: true
   attr :trio_starts, :map, required: true
@@ -259,7 +260,8 @@ defmodule BeatgridWeb.SetPassages do
 
   attr :entry, :map, required: true
   attr :next_trio, :map, default: nil
-  attr :previous_id, :string, required: true
+  attr :previous, :map, required: true
+  attr :vocal_preview, :map, default: nil
   attr :timing, :map, default: nil
   attr :loudness_jump, :float, default: nil
   attr :set_id, :string, required: true
@@ -279,7 +281,7 @@ defmodule BeatgridWeb.SetPassages do
       <span class="whitespace-nowrap font-mono tabular-nums text-ink-muted">{@entry.position - 1} → {@entry.position}</span>
       <%= if @automatic? do %>
         <.transition_picker
-          previous_id={@previous_id}
+          previous_id={@previous.id}
           set_id={@set_id}
           track={@entry.track}
           type={@entry.transition["type"] || "cut"}
@@ -292,8 +294,16 @@ defmodule BeatgridWeb.SetPassages do
         >
           Na cabine · {transition_name(@timing.effective_type)}
         </span>
+        <.vocal_cues
+          :if={@timing && @timing.source == :vocal}
+          timing={@timing}
+          set_id={@set_id}
+          outgoing={@previous}
+          incoming={@entry.track}
+          preview={@vocal_preview}
+        />
         <span
-          :if={@timing}
+          :if={@timing && @timing.source != :vocal}
           class={[
             "font-mono tabular-nums",
             if(@timing.source == :fallback, do: "text-amber", else: "text-ink-muted")
@@ -325,7 +335,7 @@ defmodule BeatgridWeb.SetPassages do
           type="button"
           phx-click="disconnect_pair"
           phx-value-set_id={@set_id}
-          phx-value-previous={@previous_id}
+          phx-value-previous={@previous.id}
           phx-value-track={@entry.track.id}
           class="booth-feedback inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 text-ink-muted hover:text-ink"
           title="Desconectar (volta a tocar em sequência)"
@@ -346,7 +356,7 @@ defmodule BeatgridWeb.SetPassages do
           data-passage-target
           phx-click="connect_pair"
           phx-value-set_id={@set_id}
-          phx-value-previous={@previous_id}
+          phx-value-previous={@previous.id}
           phx-value-track={@entry.track.id}
           class="booth-feedback inline-flex min-h-6 items-center gap-1 rounded-sm px-1.5 font-medium text-ink-secondary hover:bg-white/5 hover:text-primary-soft"
           title="Conectar à faixa anterior com a transição sugerida"
@@ -362,6 +372,76 @@ defmodule BeatgridWeb.SetPassages do
       </span>
     </div>
     """
+  end
+
+  defp vocal_cues(assigns) do
+    ~H"""
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <span class="break-words text-ink-secondary">Corte em «{@timing.phrase}»</span>
+      <div
+        :for={
+          {side, label, track, ms} <- [
+            {"out", "Saída", @outgoing, @timing.from_ms},
+            {"in", "Entrada", @incoming, @timing.to_ms}
+          ]
+        }
+        class="contents"
+      >
+        <button
+          type="button"
+          phx-click="review_vocal_cue"
+          phx-value-set_id={@set_id}
+          phx-value-previous={@outgoing.id}
+          phx-value-track={@incoming.id}
+          phx-value-side={side}
+          aria-label={"Ouvir #{label} #{Format.timecode(ms)} · #{title(track)}"}
+          title="Ouvir a partir de até 1 s antes do CUE"
+          class="booth-feedback inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-primary-soft hover:bg-white/5"
+        >
+          <span class="hero-play-mini size-3" aria-hidden="true" />
+          {label} <span class="font-mono tabular-nums">{Format.timecode(ms)}</span>
+        </button>
+        <div
+          :if={@preview && @preview.track == @incoming.id && @preview.side == side}
+          class="order-last basis-full"
+        >
+          <audio
+            id={"set-vocal-preview-#{@preview.token}"}
+            phx-hook=".VocalPreview"
+            controls
+            autoplay
+            aria-label={"Trecho de #{String.downcase(label)} · #{title(track)}"}
+            src={cue_excerpt(track, ms)}
+            class="h-8 w-full max-w-xs"
+          />
+          <span hidden role="status" class="text-body-sm text-coral-soft">
+            Não foi possível ouvir o trecho. Confira o arquivo e tente novamente.
+          </span>
+        </div>
+      </div>
+    </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".VocalPreview">
+      export default {
+        mounted() {
+          this.onProgram = () => this.el.pause()
+          window.addEventListener("beatgrid:playing", this.onProgram)
+          this.el.onerror = () => { this.el.nextElementSibling.hidden = false }
+          if (this.el.error) this.el.onerror()
+        },
+        destroyed() {
+          window.removeEventListener("beatgrid:playing", this.onProgram)
+          this.el.onerror = null
+          this.el.pause()
+        }
+      }
+    </script>
+    """
+  end
+
+  defp cue_excerpt(track, ms) do
+    start = max(0, ms - 1_000) / 1_000
+    finish = min(track.duration_ms, ms + 4_000) / 1_000
+    ~p"/audio/#{track.id}" <> "#t=#{start},#{finish}"
   end
 
   defp track_identity(track), do: {title(track), track.tag_artist}
