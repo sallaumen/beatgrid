@@ -22,7 +22,7 @@ Em uma troca por substituição, o deck A chega ao começo da palavra e o B assu
 | --- | --- |
 | AUTO | A próxima passagem usa os pontos resolvidos para aquele par. Uma entrada manual pode passar dos dez segundos. Num par compatível com seções analisadas, o planejador pode deixar quatro, oito ou dezesseis batidas de preparação, conforme a técnica e o espaço em A. |
 | FX de faixa | Ao armar, a faixa mostra até três gestos espaçados. O retorno do grave atenua a banda grave antes da seção e a devolve no ataque. O recorte rítmico reduz brevemente o nível em duas pulsações. O relógio do áudio agenda as curvas. |
-| Régua dos FX | A régua mostra o ponto da faixa e os estados previsto, no ar, tocado e interrompido. Um salto no transporte elimina a execução perdida. Desarmar ou assumir os controles interrompe a automação em curso. |
+| Régua dos FX | A régua mostra o ponto da faixa e os estados previsto, no ar, tocado e interrompido. Um salto no transporte elimina a execução perdida. Desarmar ou assumir os controles interrompe a automação em curso. Abra **Histórico** para ver os gestos e as passagens das faixas anteriores. A lista continua disponível depois de parar e recomeça ao trocar de set. |
 | Scratch | O pad analisa ataques próximos à posição do disco de referência. A divisão escolhe ½, 1, 2 ou 4 ciclos por batida. A reprodução leva em conta o pitch vigente. No toque manual, a cabine informa quando só tem o BPM. No AUTO, um scratch sem pulso confirmado dá lugar ao corte no ponto preparado. |
 | Jog e passagem ensaiada | O jog segue a mão. A passagem preparada no fone permite comparar o ensaio com a pista. Antes de usar um efeito no baile, julgue o ataque do próximo disco e o espaço que sobra para a dança. |
 
