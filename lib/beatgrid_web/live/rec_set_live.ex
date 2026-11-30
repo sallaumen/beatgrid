@@ -10,6 +10,7 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
   alias Beatgrid.Sets
+  alias BeatgridWeb.SetPassages
   alias BeatgridWeb.{TrackIdentity, TrackNavigation}
   alias Phoenix.LiveView.JS
 
@@ -214,18 +215,6 @@ defmodule BeatgridWeb.RecSetLive do
     end)
   end
 
-  defp pair_summary(%{from_ms: from, to_ms: to} = timing) do
-    exit_label =
-      case timing do
-        %{source: :fallback} -> "sai ~fim"
-        %{source: :learned} -> "sai #{format_ms(from)} 📌"
-        %{from_ms: nil} -> "sai no fim"
-        _ -> "sai #{format_ms(from)}"
-      end
-
-    "#{exit_label} · entra #{format_ms(to)}"
-  end
-
   defp reload(socket) do
     case Sets.get(socket.assigns.set.id) do
       nil -> missing_set(socket)
@@ -236,7 +225,7 @@ defmodule BeatgridWeb.RecSetLive do
   defp close_position_editor(socket, track_id) do
     socket
     |> assign(:position_track, nil)
-    |> push_event("set-position-focus", %{id: "set-position-#{track_id}"})
+    |> push_event("set-sequence-focus", %{id: "set-position-#{track_id}"})
   end
 
   defp with_track(socket, track_id, fun) do
@@ -248,8 +237,16 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
-  defp connected(socket, {:ok, _row}), do: reload(socket)
-  defp connected(socket, {:error, :not_a_member}), do: stale_reference(socket)
+  defp connected(socket, result, focus_id \\ nil)
+  defp connected(socket, {:ok, _row}, nil), do: reload(socket)
+
+  defp connected(socket, {:ok, _row}, focus_id),
+    do: socket |> reload() |> push_event("set-sequence-focus", %{id: focus_id})
+
+  defp connected(socket, {:error, :not_a_member}, _focus_id), do: stale_reference(socket)
+
+  defp connected(socket, {:error, _reason}, _focus_id),
+    do: socket |> reload() |> put_flash(:error, "Não foi possível salvar a passagem.")
 
   defp stale_reference(socket) do
     socket
@@ -430,7 +427,7 @@ defmodule BeatgridWeb.RecSetLive do
       {:noreply,
        socket
        |> assign(position_track: track_id, position_error?: false)
-       |> push_event("set-position-focus", %{id: "set-position-input-#{track_id}"})}
+       |> push_event("set-sequence-focus", %{id: "set-position-input-#{track_id}"})}
     else
       {:noreply, socket}
     end
@@ -481,7 +478,8 @@ defmodule BeatgridWeb.RecSetLive do
       {:noreply,
        connected(
          socket,
-         Sets.connect(socket.assigns.set, this, Sets.suggest_transition(prev, this))
+         Sets.connect(socket.assigns.set, this, Sets.suggest_transition(prev, this)),
+         "set-transition-type-#{id}"
        )}
     else
       {:noreply, reload(socket)}
@@ -491,8 +489,7 @@ defmodule BeatgridWeb.RecSetLive do
   def handle_event("disconnect_pair", %{"track" => id}, socket) do
     {:noreply,
      with_track(socket, id, fn track ->
-       _ = Sets.disconnect(socket.assigns.set, track)
-       reload(socket)
+       connected(socket, Sets.disconnect(socket.assigns.set, track), "set-connect-#{id}")
      end)}
   end
 
@@ -897,12 +894,6 @@ defmodule BeatgridWeb.RecSetLive do
     end)
   end
 
-  defp loudness_jump_label(delta) do
-    sign = if delta >= 0, do: "+", else: ""
-    prefix = if abs(delta) >= 3, do: "salto · ", else: ""
-    "#{prefix}#{sign}#{delta} LU"
-  end
-
   defp fader_label(:style), do: "Estilo"
   defp fader_label(:harmony), do: "Tom"
   defp fader_label(:bpm), do: "Tempo"
@@ -915,103 +906,10 @@ defmodule BeatgridWeb.RecSetLive do
   defp role_label(nil), do: nil
   defp role_label(role), do: with(%{label: l} <- Mixing.section(role), do: l)
 
-  defp transition_on?(%{transition: %{"enabled" => true}}), do: true
-  defp transition_on?(_entry), do: false
-
   # What the positional cadence alone would say, ignoring any hand override.
   defp cadence_breather?(%{transition: transition} = entry) do
     Sets.breather?(%{entry | transition: Map.delete(transition || %{}, "breather")})
   end
-
-  defp breather_override(%{transition: %{"breather" => value}}) when is_boolean(value), do: value
-  defp breather_override(_entry), do: nil
-
-  defp breather_title(entry) do
-    gap = Sets.breather_gap_s()
-
-    case {Sets.breather?(entry), breather_override(entry)} do
-      {true, nil} ->
-        "Respiro da cadência (a cada #{Sets.breather_every()} — /ajustes): fim real + eco na voz + #{gap}s de silêncio. Clique para DESLIGAR só esta fronteira."
-
-      {true, true} ->
-        "Respiro FIXADO À MÃO nesta fronteira (fica aqui mesmo reordenando): fim real + eco na voz + #{gap}s de silêncio. Clique para desligar."
-
-      {false, false} ->
-        "Respiro DESLIGADO À MÃO nesta fronteira (a cadência pulará ela). Clique para ligar."
-
-      {false, _} ->
-        "Ligar respiro nesta fronteira: fim real + eco na voz + #{gap}s de silêncio pro abraço."
-    end
-  end
-
-  attr :set_id, :string, required: true
-  attr :track, :map, required: true
-  attr :type, :string, required: true
-
-  defp transition_picker(assigns) do
-    ~H"""
-    <form
-      id={"set-transition-#{@track.id}"}
-      phx-change="set_transition_type"
-      phx-auto-recover="ignore"
-      class="inline-flex items-center gap-1.5"
-    >
-      <input type="hidden" name="set_id" value={@set_id} />
-      <input type="hidden" name="previous_type" value={@type} />
-      <input type="hidden" name="track" value={@track.id} />
-      <label
-        for={"set-transition-type-#{@track.id}"}
-        class="text-caption text-ink-muted"
-      >
-        Transição
-      </label>
-      <select
-        id={"set-transition-type-#{@track.id}"}
-        name="type"
-        aria-label={"Transição para #{title(@track)}"}
-        title={transition_title(@type)}
-        class="booth-feedback h-7 rounded-sm border border-white/10 bg-rail px-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink"
-      >
-        <option
-          :for={t <- Sets.transition_types()}
-          value={t}
-          selected={@type == t}
-          title={transition_title(t)}
-        >
-          {transition_name(t)}
-        </option>
-      </select>
-    </form>
-    """
-  end
-
-  defp transition_name("crossfade"), do: "Crossfade"
-  defp transition_name("bass_swap"), do: "Troca de graves"
-  defp transition_name("transform"), do: "Transform"
-  defp transition_name("scribble"), do: "Riscada"
-  defp transition_name(type), do: String.capitalize(transition_label(type))
-
-  defp transition_title("cut"), do: "Corte seco no marcador"
-  defp transition_title("fade"), do: "Fade (sai A / entra B, sem casar BPM)"
-  defp transition_title("echo"), do: "Echo-out (cauda de delay em A enquanto B entra)"
-  defp transition_title("filter"), do: "Filtro (varredura high-pass tira o corpo de A)"
-
-  defp transition_title("bass_swap"),
-    do: "Troca de grave (B entra sem corpo e os graves trocam de mão)"
-
-  defp transition_title("brake"), do: "Freio de vinil (o prato de A para e B entra no impacto)"
-
-  defp transition_title("lowpass"),
-    do: "Afunda (low-pass leva A para debaixo d'água enquanto B sobe)"
-
-  defp transition_title("crossfade"), do: "Crossfade beat-aware (casa BPM no overlap)"
-  defp transition_title("scratch_cut"), do: "Rasgo no tempo antes de entrar a próxima faixa"
-  defp transition_title("spinback"), do: "Rebobina o prato antes do drop"
-  defp transition_title("chirp"), do: "Chirp nas viradas com cauda de eco"
-  defp transition_title("transform"), do: "Transforma o scratch com cortes em colcheias e eco"
-  defp transition_title("scribble"), do: "Riscada que cresce até o drop"
-
-  defp transition_title(_), do: nil
 
   defp candidate_header(true, _section), do: "Sugestões de abertura"
   defp candidate_header(false, nil), do: "Próxima faixa ideal · Automático"
@@ -1222,14 +1120,39 @@ defmodule BeatgridWeb.RecSetLive do
                     Tocar set
                   </button>
                 </div>
+              </header>
+
+              <div class="mt-2 flex flex-wrap items-center gap-3">
+                <form id="target-style" phx-change="set_target_style" class="min-w-0 max-w-full">
+                  <input type="hidden" name="set_id" value={@set.id} />
+                  <label class="flex min-w-0 items-center gap-2 text-caption text-ink-muted">
+                    <span class="shrink-0">Estilo-alvo</span>
+                    <select
+                      name="style"
+                      class="h-8 min-w-0 max-w-full flex-1 truncate rounded-md border border-white/8 bg-input px-2 py-1 text-body-sm focus:border-primary/50 focus:outline-none"
+                    >
+                      <option value="" selected={is_nil(@set.target_style)}>— qualquer —</option>
+                      <option
+                        :for={f <- @folders}
+                        value={f.key}
+                        selected={f.key == @set.target_style}
+                      >
+                        {f.display_name}
+                      </option>
+                    </select>
+                  </label>
+                </form>
+                <span class="font-mono text-caption text-ink-muted">
+                  {length(@entries)} faixas · {total_time(@entries)}
+                </span>
                 <details
                   id={"set-tools-#{@set.id}"}
-                  class="basis-full border-b border-white/8 pb-2"
+                  class="min-w-0 open:basis-full"
                 >
                   <summary class="booth-feedback w-fit cursor-pointer rounded-sm py-1 text-body-sm font-medium text-ink-secondary hover:text-ink">
                     Ferramentas do set
                   </summary>
-                  <div class="booth-panel mt-1 flex flex-wrap items-center gap-2">
+                  <div class="booth-panel mt-1 flex flex-wrap items-center gap-2 border-t border-white/8 pt-2">
                     <button
                       :if={length(@entries) > 1}
                       phx-click="remix"
@@ -1272,31 +1195,6 @@ defmodule BeatgridWeb.RecSetLive do
                     </button>
                   </div>
                 </details>
-              </header>
-
-              <div class="mt-2 flex flex-wrap items-center gap-3">
-                <form id="target-style" phx-change="set_target_style" class="min-w-0 max-w-full">
-                  <input type="hidden" name="set_id" value={@set.id} />
-                  <label class="flex min-w-0 items-center gap-2 text-caption text-ink-muted">
-                    <span class="shrink-0">Estilo-alvo</span>
-                    <select
-                      name="style"
-                      class="h-8 min-w-0 max-w-full flex-1 truncate rounded-md border border-white/8 bg-input px-2 py-1 text-body-sm focus:border-primary/50 focus:outline-none"
-                    >
-                      <option value="" selected={is_nil(@set.target_style)}>— qualquer —</option>
-                      <option
-                        :for={f <- @folders}
-                        value={f.key}
-                        selected={f.key == @set.target_style}
-                      >
-                        {f.display_name}
-                      </option>
-                    </select>
-                  </label>
-                </form>
-                <span class="font-mono text-caption text-ink-muted">
-                  {length(@entries)} faixas · {total_time(@entries)}
-                </span>
               </div>
 
               <.toast :if={@toast} toast={@toast} />
@@ -1304,7 +1202,7 @@ defmodule BeatgridWeb.RecSetLive do
 
             <div
               id="set-order-toolbar"
-              class="mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-2 desk:mt-3 desk:shrink-0 desk:px-4"
+              class="mt-3 flex flex-wrap items-center justify-between gap-2 pb-2 desk:shrink-0 desk:px-4"
             >
               <h2 class="text-body-lg font-semibold">Ordem das faixas</h2>
               <button
@@ -1322,9 +1220,10 @@ defmodule BeatgridWeb.RecSetLive do
                 <span class="hero-magnifying-glass size-4" aria-hidden="true" /> Buscar para adicionar
               </button>
             </div>
+            <SetPassages.map :if={@entry_count > 1} entries={@entries} />
             <div
               id="set-track-scroll"
-              phx-hook=".SetPositionFocus"
+              phx-hook=".SetSequenceFocus"
               role="region"
               aria-label="Sequência do set"
               tabindex="0"
@@ -1339,81 +1238,17 @@ defmodule BeatgridWeb.RecSetLive do
                   :for={e <- @entries}
                   id={"set-track-#{e.track.id}"}
                   data-position={e.position}
-                  class="space-y-0.5"
+                  class="group/entry space-y-0.5"
                 >
-                  <div
-                    :if={e.position > 1 || @loudness_jumps[e.position]}
-                    class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
-                  >
-                    <div class="flex max-w-full flex-wrap items-center justify-center gap-1.5">
-                      <span
-                        :if={@loudness_jumps[e.position]}
-                        class={[
-                          "font-mono text-[10px]",
-                          loudness_delta_class(@loudness_jumps[e.position])
-                        ]}
-                      >
-                        {loudness_jump_label(@loudness_jumps[e.position])}
-                      </span>
-                      <button
-                        :if={e.position > 1 && transition_on?(e)}
-                        type="button"
-                        phx-click="toggle_breather"
-                        phx-value-track={e.track.id}
-                        class={[
-                          "booth-feedback grid size-6 shrink-0 place-items-center rounded-sm",
-                          (Sets.breather?(e) && "bg-green/15 text-green") ||
-                            "text-ink-faint hover:text-ink",
-                          is_boolean(breather_override(e)) && "ring-1 ring-green/50"
-                        ]}
-                        title={breather_title(e)}
-                        aria-label={breather_title(e)}
-                        aria-pressed={to_string(Sets.breather?(e))}
-                      >
-                        <span class="hero-pause size-4" aria-hidden="true" />
-                      </button>
-                      <span
-                        :if={e.position > 1 && transition_on?(e) && @pair_timings[e.track.id]}
-                        class={[
-                          "whitespace-nowrap font-mono text-[9px]",
-                          (@pair_timings[e.track.id].source == :fallback && "text-amber") ||
-                            "text-ink-faint"
-                        ]}
-                        title="Saída da faixa atual e entrada da próxima. ~fim indica uma saída estimada."
-                      >
-                        {pair_summary(@pair_timings[e.track.id])}
-                      </span>
-                      <button
-                        :if={e.position > 1 && transition_on?(e)}
-                        type="button"
-                        phx-click="disconnect_pair"
-                        phx-value-track={e.track.id}
-                        class="grid size-6 place-items-center rounded-sm text-[11px] text-ink-faint hover:text-coral"
-                        title="Desconectar (volta a tocar em sequência)"
-                        aria-label="Desconectar transição"
-                      >
-                        <span class="hero-link-slash size-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        :if={e.position > 1 && !transition_on?(e)}
-                        type="button"
-                        phx-click="connect_pair"
-                        phx-value-track={e.track.id}
-                        class="inline-flex min-h-6 items-center gap-1 rounded-full border border-white/10 px-2 py-0.5 text-[9px] text-ink-faint hover:border-primary/40 hover:text-ink"
-                        title="Conectar à faixa anterior (transição automática sugerida)"
-                      >
-                        <span class="hero-link size-3" aria-hidden="true" /> conectar
-                      </button>
-                    </div>
-                    <.transition_picker
-                      :if={e.position > 1 && transition_on?(e)}
-                      set_id={@set.id}
-                      track={e.track}
-                      type={e.transition["type"] || "cut"}
-                    />
-                  </div>
+                  <SetPassages.controls
+                    :if={e.position > 1}
+                    entry={e}
+                    timing={@pair_timings[e.track.id]}
+                    loudness_jump={@loudness_jumps[e.position]}
+                    set_id={@set.id}
+                  />
                   <div class={[
-                    "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg px-2.5 py-2 @min-[40rem]:flex-nowrap",
+                    "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2.5 py-2 group-focus-within/entry:bg-surface-2 @min-[40rem]:flex-nowrap",
                     (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
                       "bg-surface"
                   ]}>
@@ -1528,10 +1363,10 @@ defmodule BeatgridWeb.RecSetLive do
                   />
                 </li>
               </ol>
-              <script :type={Phoenix.LiveView.ColocatedHook} name=".SetPositionFocus">
+              <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSequenceFocus">
                 export default {
                   mounted() {
-                    this.handleEvent("set-position-focus", ({id}) => {
+                    this.handleEvent("set-sequence-focus", ({id}) => {
                       const target = document.getElementById(id);
                       if (!target || !this.el.contains(target)) return;
                       target.focus({preventScroll: true});

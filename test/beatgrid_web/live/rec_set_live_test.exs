@@ -45,6 +45,35 @@ defmodule BeatgridWeb.RecSetLiveTest do
     |> render_click()
   end
 
+  test "the passage map distinguishes sequential playback and automatic transitions as the set changes",
+       %{conn: conn} do
+    {:ok, set} = Sets.create("Noite de xote")
+
+    [a, b, c] =
+      for title <- ["Abertura", "Xote miúdo", "Despedida"],
+          do: track_with("8A", 110.0, tag_title: title)
+
+    {:ok, _} = Sets.append(set, a)
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    refute has_element?(view, "#set-passage-map")
+
+    {:ok, _} = Sets.append(set, b)
+    {:ok, _} = Sets.append(set, c)
+    assert has_element?(view, "#set-passage-map", "0 de 2 automáticas")
+
+    assert has_element?(
+             view,
+             "#set-passage-choice option[value='#{c.id}']",
+             "2 → 3 · Xote miúdo → Despedida"
+           )
+
+    view |> element("#set-track-#{c.id} button[phx-click=connect_pair]") |> render_click()
+    assert has_element?(view, "#set-passage-map", "1 de 2 automáticas")
+    assert has_element?(view, "#set-track-#{c.id}", "sai perto do fim")
+    assert has_element?(view, "#set-track-#{c.id} select[data-passage-target]")
+    assert has_element?(view, "#set-track-#{b.id} button[data-passage-target]")
+  end
+
   test "the editor displays the booth time for a protected ending with no outro cue", %{
     conn: conn
   } do
@@ -53,7 +82,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, set} = Sets.create_filled("Fim de baile", [a, b])
     {:ok, _view, html} = live(conn, ~p"/set/#{set.id}")
     assert html =~ "sai 3:18"
-    refute html =~ "sai ~fim"
+    refute html =~ "sai perto do fim"
   end
 
   test "a proposed recording waits for the chosen set, then appends at the end and opens the same set in the booth",
@@ -1301,7 +1330,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute has_element?(view, "[phx-click=toggle_breather][phx-value-track='#{b.id}']")
   end
 
-  test "a pair the DJ taught shows the learned exit with the 📌 badge", %{conn: conn} do
+  test "a pair the DJ taught identifies its learned exit point", %{conn: conn} do
     {:ok, set} = Sets.create("S")
 
     a =
@@ -1318,7 +1347,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, _} = Sets.learn_fire_point(set.id, b.id, a.id, 120_000)
 
     {:ok, _view, html} = live(conn, ~p"/set/#{set.id}")
-    assert html =~ "sai 2:00 📌"
+    assert html =~ "sai 2:00 (ponto aprendido)"
   end
 
   test "adding a search result before the notification of a deleted set keeps the editor usable",
