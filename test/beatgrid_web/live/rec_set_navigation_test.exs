@@ -6,6 +6,59 @@ defmodule BeatgridWeb.RecSetNavigationTest do
   alias Beatgrid.Repo
   alias Beatgrid.Sets
 
+  test "same-name sets stay distinguishable in the list and compact picker", %{conn: conn} do
+    date = ~U[2026-11-29 16:00:00Z]
+    name = "Baile da praça"
+
+    first =
+      Repo.insert!(%Sets.RecSet{
+        id: "01800000-0000-7000-8000-000000001234",
+        name: name,
+        inserted_at: date
+      })
+
+    second =
+      Repo.insert!(%Sets.RecSet{
+        id: "01800000-0000-7000-8000-000000005678",
+        name: name,
+        inserted_at: date
+      })
+
+    {:ok, single} = Sets.create("Passagem de som")
+    {:ok, view, _} = live(conn, ~p"/set/#{single.id}")
+
+    for set <- [first, second] do
+      detail = "29/11/2026 · " <> String.slice(set.id, -4, 4)
+      choice = element(view, "#set-list-scroll a[href='/set/#{set.id}']", detail)
+      assert render(choice) =~ name
+      assert has_element?(view, "#compact-set-id option[value='#{set.id}']", detail)
+      render_click(choice)
+      assert_patch(view, ~p"/set/#{set.id}")
+      assert has_element?(view, "#set-name input[value='#{name}']")
+    end
+
+    assert has_element?(
+             view,
+             "#compact-set-id option[value='#{single.id}']",
+             ~r/^Passagem de som$/
+           )
+  end
+
+  test "an unselected namesake follows its opening track while the current editor stays put", %{
+    conn: conn
+  } do
+    {:ok, first} = Sets.create("Baile")
+    {:ok, second} = Sets.create("Baile")
+    {:ok, view, _} = live(conn, ~p"/set/#{first.id}")
+    opening = Beatgrid.Factory.insert(:track, tag_title: "Sala de Reboco")
+    {:ok, _} = Sets.append(second, opening)
+    assert has_element?(view, "#set-choice-#{second.id}", "Abre com Sala de Reboco")
+    assert has_element?(view, "#set-choice-#{first.id}[aria-current=page]", "Sem faixas")
+    {:ok, _} = Sets.rename(second, "Outro baile")
+    refute has_element?(view, "#set-choice-#{first.id}", "Sem faixas")
+    assert has_element?(view, "#set-choice-#{second.id}", "Outro baile")
+  end
+
   test "the compact picker opens the chosen set at its own URL", %{conn: conn} do
     {:ok, first} = Sets.create("Abertura")
     {:ok, second} = Sets.create("Segundo bloco")

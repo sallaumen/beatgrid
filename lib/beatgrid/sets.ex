@@ -99,6 +99,9 @@ defmodule Beatgrid.Sets do
   @spec list() :: [RecSet.t()]
   defdelegate list, to: RecSetQuery
 
+  @spec opening_titles([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t()}
+  defdelegate opening_titles(ids), to: RecSetQuery
+
   @doc """
   Light health for set LISTS (no file I/O): how many seats of each set point at
   a track that left the library — the silent party-breaker class. The full
