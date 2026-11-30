@@ -176,7 +176,7 @@ mocks — those two files are the ground truth). The current ports:
 | `Beatgrid.AI.Client` | `AI.ClaudeCli` | `claude` CLI headless (Max plan, ToS-compliant — never reuse OAuth tokens in a third-party client) |
 | `Beatgrid.Tagging.Writer` | `Tagging.Ffmpeg` | `ffmpeg -c copy` (ID3 genre write-back) |
 | `Beatgrid.Audio.Analyzer` | `Audio.LibrosaCli` | Python + librosa (offline BPM/key) |
-| `Beatgrid.Audio.LyricTranscriber` | `Audio.WhisperCli` | Local ffmpeg + whisper.cpp, Portuguese pending phrases; a DJ confirmation promotes a phrase to a vocal cue |
+| `Beatgrid.Audio.LyricTranscriber` | `Audio.WhisperCli` | Local ffmpeg + whisper.cpp on the `lyrics` queue (one at a time); timed Portuguese lines persist per file version in `track_lyrics`; a DJ confirmation promotes a line to a vocal cue |
 | `Beatgrid.Audio.MarkerDetector` | `Audio.MarkerDetectorCli` | Python + librosa (cue markers) |
 | `Beatgrid.Audio.Loudness` | `Audio.FfmpegLoudness` | `ffmpeg loudnorm` (LUFS/true peak) |
 | `Beatgrid.Audio.GainApplier` | `Audio.GainApplierCli` | `mp3gain` / `ffmpeg` (gain apply) |

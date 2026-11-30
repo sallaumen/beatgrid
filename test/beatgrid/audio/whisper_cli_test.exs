@@ -40,7 +40,7 @@ defmodule Beatgrid.Audio.WhisperCliTest do
         esac
         shift
       done
-      printf '%s' '{"transcription":[{"offsets":{"from":810,"to":2380},"text":"  Vem dançar!  "}]}' > "$prefix.json"
+      printf '%s' '{"transcription":[{"offsets":{"from":0,"to":29980},"text":"Intro"},{"offsets":{"from":810,"to":2380},"text":"  Vem dançar!  "}]}' > "$prefix.json"
       """)
 
     Application.put_env(:beatgrid, WhisperCli,
@@ -50,7 +50,9 @@ defmodule Beatgrid.Audio.WhisperCliTest do
       tmp_root: ctx.dir
     )
 
-    assert {:ok, [%{"ms" => 810, "label" => "Vem dançar!"}]} = WhisperCli.transcribe(ctx.audio)
+    assert {:ok, [%{"ms" => 810, "end_ms" => 2380, "label" => "Vem dançar!"}]} =
+             WhisperCli.transcribe(ctx.audio)
+
     assert File.read!(ctx.audio) == "original recording"
     assert Path.wildcard(Path.join(ctx.dir, "beatgrid-lyrics-*")) == []
   end

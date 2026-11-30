@@ -1,7 +1,7 @@
 defmodule Beatgrid.Workers.VocalReviewWorker do
-  @moduledoc "Runs explicitly requested local vocal transcription on the analysis queue."
+  @moduledoc "Runs requested local vocal transcription one at a time on its own queue."
   use Oban.Worker,
-    queue: :analysis,
+    queue: :lyrics,
     max_attempts: 2,
     unique: [period: :infinity, keys: [:track_id], states: :incomplete]
 

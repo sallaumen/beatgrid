@@ -50,7 +50,7 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
     first |> element("#track-vocal-review button[phx-click=transcribe_voice]") |> render_click()
     {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
     assert has_element?(view, "#track-vocal-review [role=status]", "Aguardando")
-    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
 
     Phoenix.LiveView.send_update(view.pid, VocalReviewComponent,
       id: "vocal-review-#{track.id}",
@@ -118,7 +118,7 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
     end)
 
     {:ok, _} = Beatgrid.VocalReview.enqueue(track)
-    %{success: 1} = Oban.drain_queue(queue: :analysis)
+    %{success: 1} = Oban.drain_queue(queue: :lyrics)
     {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
 
     confirm = "#track-vocal-lines button[phx-click=confirm_vocal_line]"

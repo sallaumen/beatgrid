@@ -99,21 +99,21 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     File.write!(Path.join(dir, track.rel_path), "fixture")
     line = %{"ms" => 0, "label" => "Na pista"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
-    {:ok, job} = VocalReview.enqueue(track)
+    {:ok, _job} = VocalReview.enqueue(track)
 
     handler = {__MODULE__, make_ref()}
 
     :ok =
       :telemetry.attach(
         handler,
-        [:oban, :engine, :update_job, :stop],
+        [:beatgrid, :repo, :query],
         &__MODULE__.hold_saved_preview/4,
-        {self(), job.id}
+        self()
       )
 
     on_exit(fn -> :telemetry.detach(handler) end)
 
-    worker = Task.async(fn -> Oban.drain_queue(queue: :analysis) end)
+    worker = Task.async(fn -> Oban.drain_queue(queue: :lyrics) end)
     assert_receive {:saved_preview, writer}, 5_000
     :ok = QuietMode.activate()
 
@@ -129,7 +129,12 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     end
   end
 
-  def hold_saved_preview(_event, _measurements, %{job: %{id: id}}, {caller, id}) do
+  def hold_saved_preview(
+        _event,
+        _measurements,
+        %{source: "track_lyrics", query: "INSERT" <> _},
+        caller
+      ) do
     send(caller, {:saved_preview, self()})
 
     receive do

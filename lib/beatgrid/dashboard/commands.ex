@@ -6,7 +6,17 @@ defmodule Beatgrid.Dashboard.Commands do
   `Beatgrid.Dashboard.ReadModel`.
   """
 
-  alias Beatgrid.{Analysis, Integrations, Loudness, Markers, Operations, Repertoire, YouTube}
+  alias Beatgrid.{
+    Analysis,
+    Integrations,
+    Loudness,
+    Markers,
+    Operations,
+    Repertoire,
+    VocalReview,
+    YouTube
+  }
+
   alias Beatgrid.Dashboard.ReadModel
   alias Beatgrid.Workers.{DbBackupWorker, EnrichWorker, RecommendWorker}
 
@@ -35,6 +45,18 @@ defmodule Beatgrid.Dashboard.Commands do
           "Mapeando marcadores de #{count} faixa(s) em segundo plano. Acompanhe na fila de tarefas."
 
     {:ok, Map.put(markers_patch(), :markers_note, note)}
+  end
+
+  def run(:transcribe_lyrics, _opts) do
+    {:ok, count} = VocalReview.enqueue_pending()
+
+    note =
+      if count > 0,
+        do:
+          "#{count} faixa(s) na fila de letras — transcrevendo uma por vez, pausa quando algo toca.",
+        else: "Todas as faixas já têm letra transcrita."
+
+    {:ok, %{lyrics: VocalReview.progress(), lyrics_note: note}}
   end
 
   def run(:db_backup, _opts) do

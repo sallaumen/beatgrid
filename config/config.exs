@@ -33,6 +33,8 @@ config :beatgrid, :library_root, Path.expand("~/Music/DJ")
 #   ai       3 — claude CLI (heavy per call; modest parallelism)
 #   scan     3 — filesystem scan/import (IO-bound)
 #   soundcharts 1 — external API, budget-guarded → must stay serial
+#   lyrics   1 — whisper.cpp uses the whole machine; a batch runs one track at a
+#                time without holding `analysis` slots
 config :beatgrid, Oban,
   repo: Beatgrid.Repo,
   queues: [
@@ -43,7 +45,8 @@ config :beatgrid, Oban,
     analysis: 5,
     loudness: 5,
     youtube: 2,
-    mixes: 2
+    mixes: 2,
+    lyrics: 1
   ],
   plugins: [
     # interval 30min, not hours: this app runs in short desktop sessions — a
