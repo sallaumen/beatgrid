@@ -34,6 +34,34 @@ defmodule BeatgridWeb.SetHandoffTest do
     refute_push_event(booth, "dj_stop", _)
   end
 
+  test "open pickers follow created, imported, copied and deleted sets while keeping their selection",
+       %{conn: conn} do
+    {:ok, current} = Sets.create("Set no ar")
+    {:ok, _} = Sets.append(current, Beatgrid.Factory.insert(:track, status: :quarantined))
+    {:ok, editor, _} = live(conn, ~p"/set/#{current.id}")
+    {:ok, booth, _} = live(conn, ~p"/discotecagem?set=#{current.id}")
+
+    {:ok, added} = Sets.create("Próximo baile")
+    {:ok, imported} = Sets.create_filled("Da playlist", [])
+    {:ok, copy} = Sets.duplicate(current)
+
+    for {view, picker} <- [{editor, "#compact-set-picker"}, {booth, "#dj-set-picker"}] do
+      for set <- [added, imported, copy] do
+        assert has_element?(view, "#{picker} option[value='#{set.id}']", set.name)
+      end
+
+      assert has_element?(view, "#{picker} option[value='#{current.id}'][selected]")
+    end
+
+    assert has_element?(booth, "#dj-set-picker option[value='#{copy.id}']", "⚠")
+
+    {:ok, _} = Sets.delete(copy)
+    refute has_element?(editor, "#compact-set-picker option[value='#{copy.id}']")
+    refute has_element?(booth, "#dj-set-picker option[value='#{copy.id}']")
+    refute_push_event(booth, "dj_load", _)
+    refute_push_event(booth, "dj_stop", _)
+  end
+
   test "an invalid handoff opens the booth with no set selected", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/discotecagem?set=invalid")
     refute has_element?(view, "#dj-set-picker option[selected]")

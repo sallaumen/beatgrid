@@ -23,5 +23,9 @@ defmodule BeatgridWeb.SetNames do
     end
   end
 
+  defp handle_names({:set_list_changed, _id}, socket) do
+    {:halt, socket |> assign(:sets, Sets.list()) |> assign(:set_health, Sets.set_health())}
+  end
+
   defp handle_names(_message, socket), do: {:cont, socket}
 end

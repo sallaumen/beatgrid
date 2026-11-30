@@ -85,7 +85,7 @@ defmodule Beatgrid.Sets do
   @spec subscribe_set(Ecto.UUID.t()) :: :ok | {:error, term()}
   def subscribe_set(set_id), do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "sets:#{set_id}")
 
-  @doc "Subscribes to name changes for all entries in a set picker."
+  @doc "Subscribes to saved set names and changes to the list of sets."
   @spec subscribe_names() :: :ok | {:error, term()}
   def subscribe_names, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "sets:names")
 
@@ -315,24 +315,25 @@ defmodule Beatgrid.Sets do
   end
 
   @spec create(String.t()) :: {:ok, RecSet.t()} | {:error, Ecto.Changeset.t()}
-  def create(name), do: %RecSet{} |> RecSet.changeset(%{name: name}) |> Repo.insert()
+  def create(name), do: name |> insert_set() |> notify_picker()
+
+  defp insert_set(name), do: %RecSet{} |> RecSet.changeset(%{name: name}) |> Repo.insert()
 
   @doc """
   Creates a set already filled with `tracks` in order and every consecutive pair
-  connected — one transaction, one broadcast. The playlist-import flow (and any
-  future "turn this list into a set") gets all-or-nothing semantics for free.
+  connected in one transaction. The queue and set pickers are notified after commit.
   """
   @spec create_filled(String.t() | nil, [Library.Track.t()]) ::
           {:ok, RecSet.t()} | {:error, term()}
   def create_filled(name, tracks) do
     with {:ok, set} <- Repo.transact(fn -> insert_filled(name, tracks) end) do
       broadcast_set_changed(set.id)
-      {:ok, set}
+      notify_picker({:ok, set})
     end
   end
 
   defp insert_filled(name, tracks) do
-    with {:ok, set} <- create(name),
+    with {:ok, set} <- insert_set(name),
          :ok <- append_all_quiet(set, tracks),
          {:ok, _count} <- connect_all_quiet(set) do
       {:ok, set}
@@ -370,7 +371,7 @@ defmodule Beatgrid.Sets do
   def delete(%RecSet{id: id}) do
     with {:ok, set} <- with_locked_set(id, &Repo.delete/1) do
       broadcast_set_changed(id)
-      {:ok, set}
+      notify_picker({:ok, set})
     end
   end
 
@@ -390,7 +391,15 @@ defmodule Beatgrid.Sets do
         {:ok, copy}
       end
     end)
+    |> notify_picker()
   end
+
+  defp notify_picker({:ok, set} = result) do
+    Phoenix.PubSub.broadcast(Beatgrid.PubSub, "sets:names", {:set_list_changed, set.id})
+    result
+  end
+
+  defp notify_picker({:error, _} = error), do: error
 
   defp with_locked_set(id, edit) do
     Repo.transact(fn ->
