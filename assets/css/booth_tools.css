@@ -224,3 +224,9 @@
 @container booth (max-width: 48rem) {
   .dj-bench-label, .dj-tool-shortcuts { display: none; }
 }
+
+@container booth (max-width: 24rem) {
+  #dj-tools { gap: 0; padding-inline: 0; }
+  .dj-tool-trigger { padding-inline: .375rem; gap: .25rem; }
+  .dj-tool-chevron { display: none; }
+}
