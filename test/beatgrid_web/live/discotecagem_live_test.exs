@@ -1507,7 +1507,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     view |> element(library) |> render_click()
     assert has_element?(view, "#dj-console[data-rail-tab=biblioteca]")
-    assert has_element?(view, "#{library}[aria-pressed=true]", "Browse ativo")
+    assert has_element?(view, "#{library}[aria-pressed=true]", "Lista ativa")
     assert has_element?(view, "#{queue}[aria-pressed=false]")
 
     for {rail, deck, track} <- [{"queue", "a", first}, {"library", "b", second}] do
@@ -1531,7 +1531,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     view |> element(queue) |> render_click()
     assert has_element?(view, "#dj-console[data-rail-tab=fila]")
-    assert has_element?(view, "#{queue}[aria-pressed=true]", "Browse ativo")
+    assert has_element?(view, "#{queue}[aria-pressed=true]", "Lista ativa")
     assert has_element?(view, "#{library}[aria-pressed=false]")
     assert has_element?(view, "#dj-queue-track-#{first.id} [data-loaded-deck=a]")
     assert has_element?(view, "#dj-library-track-#{second.id} [data-loaded-deck=b]")
