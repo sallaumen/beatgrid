@@ -39,17 +39,7 @@ defmodule Beatgrid.Sets.TransitionTiming do
 
   @doc "A marked vocal substitution the console can actually play at the two phrase onsets."
   @spec vocal_handoff(Library.Track.t(), Library.Track.t()) :: VocalCue.match_result() | nil
-  def vocal_handoff(outgoing, incoming) do
-    with false <- outgoing.sacred_ending == true,
-         nil <- Marker.manual(outgoing, "outro"),
-         nil <- Marker.manual(incoming, "intro"),
-         %{} = match <- VocalCue.match(outgoing, incoming),
-         true <- match.out_ms <= outgoing.duration_ms - @sacred_tail_ms do
-      match
-    else
-      _ -> nil
-    end
-  end
+  defdelegate vocal_handoff(outgoing, incoming), to: VocalCue, as: :match
 
   @doc "The outgoing-only exit and its source, before considering a matched pair of vocal cues."
   @spec exit_point(Library.Track.t(), map() | nil) ::

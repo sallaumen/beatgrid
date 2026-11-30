@@ -12,7 +12,11 @@ defmodule Beatgrid.Library.TimedLyrics do
 
   @doc "Timestamped lyric lines in milliseconds from recognized text tags."
   @spec lines(map() | nil) :: [{integer(), String.t()}]
-  def lines(tags), do: tags |> contents() |> Enum.flat_map(&parse/1)
+  def lines(tags), do: for({positions, text} <- phrases(tags), ms <- positions, do: {ms, text})
+
+  @doc "Each embedded lyric line with all its source positions, including repeated choruses."
+  @spec phrases(map() | nil) :: [{[integer()], String.t()}]
+  def phrases(tags), do: tags |> contents() |> Enum.flat_map(&parse/1)
 
   @doc "Text from the recognized local lyric fields, including unsynchronized recordings."
   @spec contents(map() | nil) :: [String.t()]
@@ -35,9 +39,13 @@ defmodule Beatgrid.Library.TimedLyrics do
     for line <- String.split(content, ~r/\R/u, trim: true),
         [_, times, text] <- [Regex.run(@line, String.trim(line))],
         phrase = String.trim(text),
-        not String.contains?(phrase, ["[", "]", "<", ">"]),
-        stamp <- Regex.scan(@stamp, times, capture: :all_but_first),
-        do: {milliseconds(stamp) - offset, phrase}
+        not String.contains?(phrase, ["[", "]", "<", ">"]) do
+      positions =
+        for stamp <- Regex.scan(@stamp, times, capture: :all_but_first),
+            do: milliseconds(stamp) - offset
+
+      {positions, phrase}
+    end
   end
 
   defp milliseconds([minutes, seconds]), do: milliseconds([minutes, seconds, ""])

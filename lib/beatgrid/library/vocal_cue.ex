@@ -4,13 +4,14 @@ defmodule Beatgrid.Library.VocalCue do
   single word. Embedded line-synchronized lyrics must match a whole line of
   at least two words. Manual cues take precedence over embedded lyrics.
   """
-  alias Beatgrid.Library.{TimedLyrics, Track}
+  alias Beatgrid.Library.{Marker, TimedLyrics, Track}
 
   @type match_result :: %{out_ms: non_neg_integer(), in_ms: non_neg_integer(), phrase: String.t()}
-  @typep cue ::
-           {key :: String.t(), ms :: non_neg_integer(), phrase :: String.t(), manual :: 0 | 1}
-  @opaque profile :: %{exit: [cue()], entry: [cue()]}
+  @typep occurrence :: {manual :: 0 | 1, source_position :: integer(), phrase :: String.t()}
+  @opaque profile :: %{exit: %{String.t() => occurrence()}, entry: %{String.t() => occurrence()}}
   @window_ms 32_000
+  # The booth's live fire point cannot land inside the last 1.5 seconds.
+  @exit_runway_ms 1_500
 
   @spec match(Track.t() | map(), Track.t() | map()) :: match_result() | nil
   def match(outgoing, incoming), do: match_prepared(prepare(outgoing), prepare(incoming))
@@ -19,44 +20,77 @@ defmodule Beatgrid.Library.VocalCue do
   @spec prepare(map()) :: profile()
   def prepare(%{duration_ms: duration} = track) when is_integer(duration) and duration > 0 do
     window = min(@window_ms, div(duration * 3, 10))
-    cues = manual_cues(Map.get(track, :cue_points) || []) ++ timed_cues(Map.get(track, :raw_tags))
+    markers = %{duration_ms: duration, cue_points: Map.get(track, :cue_points) || []}
+    cues = manual_cues(markers.cue_points) ++ timed_cues(Map.get(track, :raw_tags))
+
+    entry = 0..window
+    exit = (duration - window)..(duration - @exit_runway_ms)//1
 
     %{
-      entry: Enum.filter(cues, fn {_, ms, _, _} -> ms >= 0 and ms <= window end),
-      exit: Enum.filter(cues, fn {_, ms, _, _} -> ms >= duration - window and ms < duration end)
+      entry: index(cues, entry, Marker.manual(markers, "intro"), -1),
+      exit:
+        if Map.get(track, :sacred_ending) do
+          %{}
+        else
+          index(cues, exit, Marker.manual(markers, "outro"), 1)
+        end
     }
   end
 
-  def prepare(_), do: %{entry: [], exit: []}
+  def prepare(_), do: %{entry: %{}, exit: %{}}
 
-  @doc "Selects the best matching timed phrase, preferring explicit marks, then specificity."
+  # Keep one occurrence per normalized phrase on each side. Rank authored marks
+  # first, then later exits or earlier entries, with a stable spelling tie-break.
+  defp index(cues, window, authored, direction) do
+    Enum.reduce(cues, %{}, fn {key, positions, phrase, manual}, acc ->
+      valid =
+        for ms <- positions,
+            ms in window,
+            is_nil(authored) or authored["ms"] == ms,
+            do: direction * ms
+
+      keep_best(acc, key, manual, phrase, Enum.max(valid, fn -> nil end))
+    end)
+  end
+
+  defp keep_best(acc, _key, _manual, _phrase, nil), do: acc
+
+  defp keep_best(acc, key, manual, phrase, position) do
+    candidate = {manual, position, phrase}
+    Map.update(acc, key, candidate, &max(&1, candidate))
+  end
+
+  @doc "Selects the best playable timed phrase, preferring explicit marks, then specificity."
   @spec match_prepared(profile(), profile()) :: match_result() | nil
   def match_prepared(%{exit: exits}, %{entry: entries}) do
     matches =
-      for {key, out_ms, phrase, a} <- exits, {in_key, in_ms, _, b} <- entries, key == in_key do
-        {{a + b, String.length(key), out_ms, -in_ms},
-         %{out_ms: out_ms, in_ms: in_ms, phrase: phrase}}
+      for {key, {a, out_ms, phrase}} <- exits,
+          {b, neg_in_ms, into_phrase} <- [Map.get(entries, key)] do
+        label = if b > a, do: into_phrase, else: phrase
+        {a + b, String.length(key), out_ms, neg_in_ms, label}
       end
 
-    case Enum.max_by(matches, &elem(&1, 0), fn -> nil end) do
+    case Enum.max(matches, fn -> nil end) do
       nil -> nil
-      {_priority, result} -> result
+      {_, _, out_ms, neg_in_ms, phrase} -> %{out_ms: out_ms, in_ms: -neg_in_ms, phrase: phrase}
     end
   end
 
   defp manual_cues(points) do
-    for %{"type" => "vocal", "source" => "manual", "ms" => ms, "label" => label} <- points,
-        is_integer(ms) and is_binary(label),
+    for %{"ms" => ms} = marker <- points,
+        is_integer(ms),
+        label = Marker.vocal_label(marker),
+        is_binary(label),
         key = phrase_key(label),
         key != "",
-        do: {key, ms, label, 1}
+        do: {key, [ms], label, 1}
   end
 
   defp timed_cues(tags) do
-    for {ms, phrase} <- TimedLyrics.lines(tags),
+    for {positions, phrase} <- TimedLyrics.phrases(tags),
         key = phrase_key(phrase),
         String.contains?(key, " "),
-        do: {key, ms, phrase, 0}
+        do: {key, positions, phrase, 0}
   end
 
   @doc "Normalizes text for exact comparison while preserving the stored wording."
