@@ -482,7 +482,7 @@ defmodule BeatgridWeb.BoothTracks do
                 :if={position = @queue_positions[t.id]}
                 type="button"
                 aria-controls={"dj-queue-track-#{t.id}"}
-                aria-label={"Localizar #{t.tag_title || t.filename} na posição #{position} da fila — #{t.rel_path}"}
+                aria-label={"Fila nº #{position} — Localizar #{t.tag_title || t.filename} — #{t.rel_path}"}
                 phx-click={JS.focus(to: "#dj-queue-track-#{t.id} .dj-source-identity a")}
                 class="booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/10 hover:underline"
               >

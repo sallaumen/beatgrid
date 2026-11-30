@@ -1869,7 +1869,11 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
       assert has_element?(view, locate.(studio), "Fila nº 1")
       assert has_element?(view, locate.(live), "Fila nº 2")
-      assert has_element?(view, "#{locate.(live)}[aria-label*='#{live.rel_path}']")
+
+      assert has_element?(
+               view,
+               "#{locate.(live)}[aria-label^='Fila nº 2'][aria-label*='#{live.tag_title}'][aria-label$='#{live.rel_path}']"
+             )
 
       :ok = Sets.move(set, live, :top)
       assert has_element?(view, locate.(live), "Fila nº 1")
