@@ -1,3 +1,6 @@
+Start in the dedicated linked worktree for your task. Follow
+[Agent worktrees](AGENTS.md#agent-worktrees) before editing or running build and test commands.
+
 <!-- elixir-agent-kit:start -->
 ## Elixir Agent Kit
 

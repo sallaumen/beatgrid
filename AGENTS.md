@@ -9,6 +9,75 @@ wins** (it is the tailored, project-level layer).
 Read [`docs/specs/2026-06-25-beatgrid-design.md`](docs/specs/2026-06-25-beatgrid-design.md)
 for *what* we are building and *why*. This file is *how* to build it.
 
+## Agent worktrees
+
+The primary checkout runs the DJ's local application. Give **every agent that
+edits, formats, compiles or tests** its own linked Git worktree outside the
+primary checkout and its watched directories. This includes single-agent
+fixes, parallel contributors and the integration coordinator. A worktree
+already assigned exclusively to you can be reused for the same task.
+
+From any checkout, inspect `git worktree list` for the primary location and
+active branches. To create a worktree for a new task, use a unique branch
+name and an external directory. Replace the sample branch name with your
+task name. To start from published `main`, run
+
+```sh
+git fetch origin refs/heads/main:refs/remotes/origin/main &&
+  task_dir=$(mktemp -d /tmp/beatgrid-task.XXXXXXXX) &&
+  git worktree add --no-track -b agent/track-filters "$task_dir" origin/main &&
+  cd -P "$task_dir" &&
+  export BEATGRID_WORKTREE="$task_dir"
+```
+
+For a task with an assigned integration base, use its exact commit. In a
+local-only repository, resolve the intended local branch to a commit first.
+For every tool call or subprocess, pass the assigned worktree's absolute path
+as its working directory. In each new shell, supply `BEATGRID_WORKTREE` from
+that assignment and run this preflight **in the same shell as the write or
+build**. It also catches linked worktrees nested under the live checkout.
+
+```sh
+set -eu
+assigned=$(cd -P "${BEATGRID_WORKTREE:?missing assigned worktree path}" && pwd -P)
+primary=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+primary=$(cd -P "${primary:?missing primary worktree}" && pwd -P)
+case "$assigned/" in "$primary/"*) echo "Inside the DJ checkout" >&2; exit 1 ;; esac
+[ "$(pwd -P)" = "$assigned" ] &&
+  [ "$(git rev-parse --show-toplevel)" = "$assigned" ] &&
+  [ "$(git rev-parse --absolute-git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" ] ||
+  { echo "Expected the assigned linked worktree at $assigned" >&2; exit 1; }
+```
+
+- Run Mix, asset builds, formatters and tests there. Keep writable `deps/`,
+  `_build/`, `priv/static/assets/` and `priv/plts/` private to the worktree.
+  Clear inherited shared `MIX_DEPS_PATH`, `MIX_BUILD_ROOT` and `MIX_BUILD_PATH`
+  overrides. Local copies or copy-on-write clones preserve isolation.
+- Use `MIX_ENV=test` and a stable `MIX_TEST_PARTITION` per concurrent
+  worktree, for example
+  `export MIX_TEST_PARTITION="_$(pwd -P | git hash-object --stdin | cut -c1-12)"`.
+  If the primary checkout has a `.env.test` port override, pass **only its
+  numeric `BEATGRID_DB_PORT`** to the test commands. For the project's
+  `KEY=value` format, run
+
+  ```sh
+  if [ -z "${BEATGRID_DB_PORT:-}" ] && [ -f "$primary/.env.test" ]; then
+    port=$(sed -nE 's/^[[:space:]]*BEATGRID_DB_PORT[[:space:]]*=[[:space:]]*([0-9]+)[[:space:]]*$/\1/p' "$primary/.env.test")
+    if [ -n "$port" ]; then export BEATGRID_DB_PORT="$port"; fi
+  fi
+  ```
+
+  Keep development `.env` files and credentials in their original checkout.
+  The project's `mix test` alias creates and migrates that test database.
+  For browser checks, build the worktree's assets with `MIX_ENV=test mix assets.build`.
+  Run the task's fixture against the same partition, for example
+  `MIX_ENV=test mix run --no-start test/browser/set_preparation.exs`.
+  It starts a loopback endpoint on an ephemeral port with SQL Sandbox and manual Oban.
+- Integrate, validate and publish from a separate integration worktree or
+  through the approved PR. A remote merge or push can finish while the DJ
+  keeps testing the original revision. Update the primary checkout or restart
+  its server only when the user asks to apply that revision locally.
+
 ## Language rule (hard)
 
 - **Code is English: identifiers, module/function names, commit messages,
@@ -198,12 +267,11 @@ Two traps it exists to prevent, both of which shipped for months:
 
 ## Local ports
 
-Beatgrid owns **4003** — the default in `config/runtime.exs`, so plain
-`mix phx.server` lands there and never fights the other local apps. Postgres is
-on **5434**. Never start a second Beatgrid on another port to dodge a
-collision: attach to the running one (`.claude/launch.json` has a
-`beatgrid-attach` entry) — two servers on one dev database means two Oban
-schedulers working the real library.
+The DJ's development server owns **4003** and Postgres is on **5434**.
+Keep one development endpoint on the real library and database. The
+`beatgrid-attach` entry in `.claude/launch.json` inspects the running revision.
+Use the [isolated worktree](#agent-worktrees) with test fixtures to verify
+candidate changes.
 
 <!-- elixir-agent-kit:start -->
 ## Elixir Agent Kit
