@@ -1,8 +1,7 @@
 defmodule BeatgridWeb.VocalReviewComponent do
   @moduledoc "Track-local review of machine-transcribed lines before saving manual vocal markers."
   use BeatgridWeb, :live_component
-
-  import BeatgridWeb.UI, only: [format_ms: 1]
+  import BeatgridWeb.UI.Format, only: [timecode: 1]
 
   alias Beatgrid.Library.Marker
   alias Beatgrid.VocalReview
@@ -86,11 +85,6 @@ defmodule BeatgridWeb.VocalReviewComponent do
   defp request_label(:idle), do: "Transcrever"
   defp request_label({:error, _}), do: "Tentar novamente"
   defp request_label({:ready, _}), do: "Transcrever novamente"
-
-  defp timecode(ms) do
-    fraction = ms |> rem(1_000) |> Integer.to_string() |> String.pad_leading(3, "0")
-    "#{format_ms(ms)},#{fraction}"
-  end
 
   defp line_status(nil, _label), do: :pending
 

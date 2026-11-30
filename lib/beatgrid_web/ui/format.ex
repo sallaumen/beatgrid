@@ -162,6 +162,13 @@ defmodule BeatgridWeb.UI.Format do
 
   def format_ms(_ms), do: "0:00"
 
+  @doc "Formats an editable position without discarding source milliseconds."
+  @spec timecode(non_neg_integer()) :: String.t()
+  def timecode(ms) do
+    fraction = ms |> rem(1000) |> Integer.to_string() |> String.pad_leading(3, "0")
+    "#{format_ms(ms)},#{fraction}"
+  end
+
   @doc """
   Effective BPM for display — manual override, then Soundcharts, then detected
   (the `Library.effective/1` precedence; requires `:soundcharts_song` preloaded).
