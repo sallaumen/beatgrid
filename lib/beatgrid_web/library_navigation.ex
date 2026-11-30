@@ -3,7 +3,7 @@ defmodule BeatgridWeb.LibraryNavigation do
 
   alias Beatgrid.Soundcharts.Camelot
 
-  @text_filters ~w(search genre_folder tag)a
+  @text_filters ~w(search artist genre_folder tag)a
   @flag_filters ~w(unclassified gold camelot_compatible)a
   @integer_filters ~w(rating_min rating_max)a
   @number_filters ~w(bpm_min bpm_max energy_min energy_max)a

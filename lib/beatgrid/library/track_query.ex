@@ -141,7 +141,7 @@ defmodule Beatgrid.Library.TrackQuery do
   with optional `:limit` + `:offset` (the Biblioteca loads 100 at a time and
   appends on scroll).
 
-  Filters: `genre_folder`, `rating_min`, `rating_max`, `confidence`, `tag`,
+  Filters: `artist` (exact tag value), `genre_folder`, `rating_min`, `rating_max`, `confidence`, `tag`,
   `bpm_min`/`bpm_max` and `energy_min`/`energy_max` (both ranges over the effective
   value — Soundcharts, falling back to detected for bpm; energy is Soundcharts-only
   and the UI sends 0–100), `camelot` (+ `camelot_compatible` to widen to the
@@ -235,6 +235,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> where([t], t.status == :present)
     |> filter(:ids, filters)
     |> filter(:genre_folder, filters)
+    |> filter(:artist, filters)
     |> filter(:rating_min, filters)
     |> filter(:rating_max, filters)
     |> filter(:confidence, filters)
@@ -265,6 +266,7 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   defp apply_filter(q, :ids, ids) when is_list(ids), do: where(q, [t], t.id in ^ids)
+  defp apply_filter(q, :artist, v), do: where(q, [t], t.tag_artist == ^v)
   defp apply_filter(q, :genre_folder, v), do: where(q, [t], t.genre_folder == ^v)
 
   defp apply_filter(q, :rating_min, v) do

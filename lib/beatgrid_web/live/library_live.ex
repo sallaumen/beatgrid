@@ -612,6 +612,7 @@ defmodule BeatgridWeb.LibraryLive do
       end)
 
     for {group, keys, label} <- [
+          {"artist", [:artist], filters[:artist] && "Artista: #{filters[:artist]}"},
           {"genre_folder", [:genre_folder], folder_name && "Pasta: #{folder_name}"},
           {"unclassified", [:unclassified], filters[:unclassified] && "Não classificadas"},
           {"gold", [:gold], filters[:gold] && "Ouro"},

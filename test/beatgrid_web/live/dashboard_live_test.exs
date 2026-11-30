@@ -21,6 +21,36 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert insights < gaps
   end
 
+  test "artist ranks open their exact tracks and the scope can be removed independently", %{
+    conn: conn
+  } do
+    artist = "Marinês & Sua Gente"
+    with_band = insert(:track, tag_artist: artist, rating: 8)
+    other = insert(:track, tag_artist: artist <> " ao vivo", rating: 9)
+    namesake = insert(:track, tag_artist: "Outro trio", tag_title: artist)
+    absent = insert(:track, tag_artist: artist, status: :missing)
+    insert(:track, tag_artist: "   ")
+    {:ok, board, _} = live(conn, ~p"/painel")
+    refute has_element?(board, "#dashboard-artists a[href='/']")
+    board |> form("#dashboard-chart-picker", chart: "artists") |> render_change()
+    assert_patch(board, ~p"/painel?distribuicao=artists")
+    {:ok, reopened, _} = live(conn, ~p"/painel?distribuicao=artists")
+    assert has_element?(reopened, "#dashboard-chart option[value=artists][selected]")
+    path = ~p"/?#{[artist: artist]}"
+    link = element(reopened, "#dashboard-artists a[href='#{path}']")
+    assert {:ok, lib, _} = link |> render_click() |> follow_redirect(conn, path)
+    assert has_element?(lib, "#library-track-#{with_band.id}")
+
+    for excluded <- [other, namesake, absent],
+        do: refute(has_element?(lib, "#library-track-#{excluded.id}"))
+
+    assert has_element?(lib, "#library-remove-artist", artist)
+    {:ok, filtered, _} = live(conn, ~p"/?#{[artist: artist, rating_min: 7]}")
+    filtered |> element("#library-remove-artist") |> render_click()
+    assert_patch(filtered, ~p"/?rating_min=7")
+    assert has_element?(filtered, "#library-track-#{other.id}")
+  end
+
   test "renders the repertoire overview and recommendations", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/painel")
 

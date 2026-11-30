@@ -36,6 +36,14 @@ defmodule Beatgrid.RepertoireTest do
       assert Repertoire.genre_distribution() == %{"mpb" => 2, "forro_roots" => 1}
     end
 
+    test "blank artist tags do not occupy ranking slots and nonblank tags retain their exact spelling" do
+      for artist <- ["", " ", "\t", "\u00A0", "\u2009", "\u3000", " Trio do Norte "],
+          do: insert(:track, tag_artist: artist)
+
+      assert Repertoire.top_artists(1) == [{" Trio do Norte ", 1}]
+      assert Repertoire.top_artists() == [{" Trio do Norte ", 1}]
+    end
+
     test "top_artists/1 ranks by track count" do
       insert(:track, status: :present, tag_artist: "Djavan")
       insert(:track, status: :present, tag_artist: "Djavan")

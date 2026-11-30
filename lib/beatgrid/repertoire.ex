@@ -42,14 +42,18 @@ defmodule Beatgrid.Repertoire do
     |> Map.new()
   end
 
+  # Unicode White_Space beyond ASCII. POSIX space alone varies with the
+  # database locale; unnamed ID3 credits must never take a ranking slot.
+  @named_artist "[^[:space:]\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]"
+
   @doc "Top artists by present-track count."
   @spec top_artists(pos_integer()) :: [{String.t(), non_neg_integer()}]
   def top_artists(limit \\ 20) do
     present()
-    |> where([t], not is_nil(t.tag_artist))
+    |> where([t], fragment("? ~ ?", t.tag_artist, ^@named_artist))
     |> group_by([t], t.tag_artist)
     |> select([t], {t.tag_artist, count(t.id)})
-    |> order_by([t], desc: count(t.id))
+    |> order_by([t], desc: count(t.id), asc: t.tag_artist)
     |> limit(^limit)
     |> Repo.all()
   end
