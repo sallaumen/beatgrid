@@ -20,6 +20,18 @@ try {
     await page.locator("[data-phx-main].phx-connected").waitFor()
     await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
     await page.locator("[data-phx-main].phx-connected").waitFor()
+    const shortcut = page.getByRole("button", {name: /^Fila nº 2 /})
+    const focus = await shortcut.evaluate(async button => {
+      const row = document.getElementById(button.getAttribute("aria-controls"))
+      const title = row.querySelector(".dj-source-identity a")
+      const deckA = row.querySelector("button[phx-value-deck=a]")
+      button.click()
+      const located = document.activeElement === title
+      deckA.focus()
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return {located, kept: document.activeElement === deckA}
+    })
+    assert.deepEqual(focus, {located: true, kept: true}, "Locating a recording leaves the next focus choice intact")
     const control = page.getByRole("button", {name: "FX de faixa", exact: true})
     const timeline = page.locator("#dj-show-timeline")
     const event = state => timeline.locator('[data-show-event][data-state="' + state + '"]:visible')

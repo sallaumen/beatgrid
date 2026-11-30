@@ -68,6 +68,7 @@ export function mountSourceWorkspace(booth) {
     if (inSources()) setSources(false)
   }
 
+  booth.addEventListener("dj:locate-queue-track", event => event.target.focus(), options)
   sources.addEventListener("click", openSources, options)
   desk.addEventListener("click", showDesk, options)
   available.addEventListener("change", event => {

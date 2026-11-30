@@ -1868,8 +1868,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert html =~ "tocada"
     end
 
-    test "the biblioteca tags set members ('no set') and played tracks ('tocada')", %{conn: conn} do
-      {set, _tracks} = set_with_tracks([{"Membro do set", 120.0}, {"Outro membro", 122.0}])
+    test "the library shows the queue position of members and marks played tracks", %{conn: conn} do
+      {set, [member, _]} = set_with_tracks([{"Membro do set", 120.0}, {"Outro membro", 122.0}])
 
       lib =
         insert(:track,
@@ -1884,13 +1884,61 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       render_hook(view, "toggle_rail_tab", %{})
       html = render_change(view, "search_library", %{"q" => ""})
 
-      # a set member shows the "no set" tag; nothing played yet
-      assert html =~ "no set"
+      assert has_element?(
+               view,
+               "#dj-library-track-#{member.id} button[aria-controls]",
+               "Fila nº 1"
+             )
+
+      refute has_element?(view, "#dj-library-track-#{lib.id} button[aria-controls]")
       refute html =~ "tocada"
 
       # playing the library-only track tags it "tocada" in the library
       html = render_hook(view, "deck_started", %{"deck" => "a", "track_id" => lib.id})
       assert html =~ "tocada"
+    end
+
+    test "queue shortcuts follow the exact recording when homonyms move or leave", %{conn: conn} do
+      {:ok, set} = Sets.create("Dois registros")
+
+      [studio, live] =
+        for folder <- ["Estúdio", "Palco"] do
+          track =
+            insert(:track,
+              status: :present,
+              tag_title: "Asa Branca",
+              tag_artist: "Trio",
+              rel_path: "#{folder}/Asa Branca.mp3"
+            )
+
+          {:ok, _} = Sets.append(set, track)
+          track
+        end
+
+      view = open_console(conn, set)
+
+      locate = fn track ->
+        "#dj-library-track-#{track.id} button[aria-controls='dj-queue-track-#{track.id}']"
+      end
+
+      assert has_element?(view, locate.(studio), "Fila nº 1")
+      assert has_element?(view, locate.(live), "Fila nº 2")
+
+      assert has_element?(
+               view,
+               "#{locate.(live)}[aria-label^='Fila nº 2'][aria-label*='#{live.tag_title}'][aria-label$='#{live.rel_path}']"
+             )
+
+      :ok = Sets.move(set, live, :top)
+      assert has_element?(view, locate.(live), "Fila nº 1")
+      assert has_element?(view, locate.(studio), "Fila nº 2")
+
+      :ok = Sets.remove(set, live)
+      refute has_element?(view, locate.(live))
+      assert has_element?(view, locate.(studio), "Fila nº 1")
+
+      :ok = Sets.remove(set, studio)
+      refute has_element?(view, "#dj-lib-list button[aria-controls]")
     end
 
     test "switching sets clears the tocada tracking", %{conn: conn} do
