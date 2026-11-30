@@ -35,6 +35,109 @@ defmodule Beatgrid.MarkersTest do
     refute Marker.auto?(by_ms[40_000])
   end
 
+  test "uses the first shared timed lyric at both launches and leaves unrelated manual cues alone" do
+    lyrics =
+      "[00:17.60]Abre a roda\n[01:01.35]Abre a roda\n[00:20.30]Vem dançar\n[01:04.10]Vem dançar"
+
+    track = insert(:track, duration_ms: 100_000, raw_tags: %{"lyrics" => lyrics})
+    {:ok, track} = Tracks.add_marker(track, 19_000, "Virada da zabumba")
+
+    expect(Beatgrid.Audio.MarkerDetectorMock, :detect, fn _path ->
+      {:ok,
+       %{
+         intro_ms: 200,
+         outro_ms: 90_000,
+         beat_ms: 500,
+         sections: [20_000],
+         repeats: [%{"ms" => 18_000, "repeat_ms" => 61_700}]
+       }}
+    end)
+
+    {:ok, updated} = Markers.detect(track)
+    cue = Enum.find(updated.cue_points, &(&1["source"] == "auto" and &1["type"] == "cue"))
+    assert %{"ms" => 17_600, "repeat_ms" => 61_350, "role" => "repeated_vocal"} = cue
+
+    assert Enum.any?(
+             updated.cue_points,
+             &(&1["ms"] == 19_000 and &1["label"] == "Virada da zabumba")
+           )
+
+    refute Enum.any?(updated.cue_points, &(&1["ms"] == 20_000))
+  end
+
+  test "a confirmed relocation suppresses its old automatic cue while retaining a co-located intro and a reviewed vocal" do
+    corrected = %{
+      "ms" => 12_000,
+      "type" => "cue",
+      "source" => "manual",
+      "role" => "chorus",
+      "detected_ms" => 14_000,
+      "label" => "Refrão"
+    }
+
+    track = insert(:track, cue_points: [corrected, Marker.vocal(16_000, "Continua a voz")])
+
+    expect(Beatgrid.Audio.MarkerDetectorMock, :detect, fn _ ->
+      {:ok,
+       %{intro_ms: 14_000, beat_ms: 500, repeats: [%{"ms" => 14_000, "repeat_ms" => 40_000}]}}
+    end)
+
+    {:ok, updated} = Markers.detect(track)
+    assert [^corrected, intro, vocal] = updated.cue_points
+    assert intro["type"] == "intro"
+    assert Marker.vocal_label(vocal) == "Continua a voz"
+  end
+
+  test "when the acoustic change is inside a sung passage the cue goes back to the first shared line" do
+    lyrics =
+      "[00:12.00]Primeiro verso\n[00:15.00]Chama meu bem\n[00:19.00]A roda girou\n" <>
+        "[01:02.00]Outro verso\n[01:05.30]Chama meu bem\n[01:09.20]A roda girou"
+
+    track = insert(:track, raw_tags: %{"lyrics" => lyrics}, duration_ms: 90_000)
+
+    expect(Beatgrid.Audio.MarkerDetectorMock, :detect, fn _ ->
+      {:ok, %{beat_ms: 500, repeats: [%{"ms" => 19_200, "repeat_ms" => 69_400}]}}
+    end)
+
+    {:ok, updated} = Markers.detect(track)
+
+    assert [%{"ms" => 15_000, "repeat_ms" => 65_300, "role" => "repeated_vocal"}] =
+             updated.cue_points
+  end
+
+  test "one matching timestamp and an untimed lyric cannot turn a structural repeat into a vocal cue" do
+    track =
+      insert(:track,
+        duration_ms: 90_000,
+        cue_points: [Marker.vocal(21_000, "Toca de novo")],
+        raw_tags: %{"lyrics" => "Toca de novo\nToca de novo"}
+      )
+
+    expect(Beatgrid.Audio.MarkerDetectorMock, :detect, fn _ ->
+      {:ok, %{beat_ms: 500, repeats: [%{"ms" => 20_900, "repeat_ms" => 46_120}]}}
+    end)
+
+    {:ok, updated} = Markers.detect(track)
+    assert [%{"ms" => 20_900, "role" => "repeated_section"}, vocal] = updated.cue_points
+    assert Marker.vocal_label(vocal) == "Toca de novo"
+  end
+
+  test "a reviewed word added during analysis supplies both exact onsets" do
+    track = insert(:track, cue_points: [Marker.vocal(15_000, "Balança")])
+
+    expect(Beatgrid.Audio.MarkerDetectorMock, :detect, fn _ ->
+      {:ok, stored} = Tracks.add_marker(track, 35_100, "Balança")
+      {:ok, _} = Tracks.set_marker_type(stored, 35_100, "vocal")
+      {:ok, %{beat_ms: 500, repeats: [%{"ms" => 15_230, "repeat_ms" => 35_210}]}}
+    end)
+
+    {:ok, updated} = Markers.detect(track)
+    assert [matched, preserved] = updated.cue_points
+    assert %{"ms" => 15_000, "repeat_ms" => 35_100, "role" => "repeated_vocal"} = matched
+    assert Marker.vocal_label(matched) == "Balança"
+    assert Marker.vocal_label(preserved) == "Balança"
+  end
+
   test "detect surfaces the port error" do
     track = insert(:track, status: :present, rel_path: "x.mp3")
 

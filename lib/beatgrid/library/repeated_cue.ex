@@ -1,0 +1,88 @@
+defmodule Beatgrid.Library.RepeatedCue do
+  @moduledoc "Refines matched arrangement entrances with source-timed, repeated lyric lines."
+  alias Beatgrid.Library.{Marker, TimedLyrics, VocalCue}
+
+  @doc "Builds playable cues from the detector's two source positions for each repeated passage."
+  @spec from_detection(map(), map()) :: [map()]
+  def from_detection(%{repeats: []}, _track), do: []
+
+  def from_detection(detection, track) do
+    beat = detection[:beat_ms]
+    tolerance = if is_integer(beat) and beat > 0, do: min(2 * beat, 1_500), else: 0
+    lines = vocal_lines(track)
+
+    previous =
+      lines |> Enum.chunk_every(2, 1, :discard) |> Map.new(fn [line, {ms, _}] -> {ms, line} end)
+
+    for %{"ms" => ms, "repeat_ms" => later} <- detection[:repeats] || [],
+        playable_pair?(ms, later, track.duration_ms) do
+      case aligned_lyric(lines, ms, later, tolerance) do
+        nil ->
+          cue(ms, later, "repeated_section", "Entrada de seção repetida")
+
+        {first, second} ->
+          {entry, reprise} = passage_start(first, second, previous)
+          cue(entry, reprise, "repeated_vocal", "Entrada de frase repetida")
+      end
+    end
+  end
+
+  defp playable_pair?(first, second, duration),
+    do: in_recording?(first, duration) and in_recording?(second, duration) and first < second
+
+  defp in_recording?(ms, duration) when is_integer(ms) and ms >= 0,
+    do: is_nil(duration) or ms < duration
+
+  defp in_recording?(_ms, _duration), do: false
+
+  defp cue(ms, later, role, label),
+    do: %{
+      "ms" => ms,
+      "repeat_ms" => later,
+      "role" => role,
+      "type" => "cue",
+      "source" => "auto",
+      "label" => label
+    }
+
+  defp vocal_lines(track) do
+    reviewed =
+      for %{"ms" => ms} = cue <- track.cue_points || [],
+          phrase = Marker.vocal_label(cue),
+          do: {ms, phrase, :reviewed}
+
+    # A reviewed line supersedes an embedded line at the same position.
+    embedded = for {ms, text} <- TimedLyrics.lines(track.raw_tags), do: {ms, text, :embedded}
+    lines = reviewed ++ embedded
+
+    for(
+      {ms, text, source} <- Enum.uniq_by(lines, &elem(&1, 0)),
+      in_recording?(ms, track.duration_ms),
+      key = VocalCue.phrase_key(text),
+      key != "" and (source == :reviewed or String.contains?(key, " ")),
+      do: {ms, key}
+    )
+    |> Enum.sort()
+  end
+
+  defp aligned_lyric(lines, first, second, tolerance) do
+    left = Enum.filter(lines, fn {ms, _} -> abs(ms - first) <= tolerance end)
+    right = Enum.filter(lines, fn {ms, _} -> abs(ms - second) <= tolerance end)
+
+    for({a, key} <- left, {b, ^key} <- right, do: {a, b})
+    |> Enum.min(fn -> nil end)
+  end
+
+  # If both preceding lines also match at a comparable interval, the audio
+  # landmark was inside an already-sung passage. Keep both source clocks.
+  defp passage_start(first, second, previous) do
+    with {a, key} <- previous[first],
+         {b, ^key} <- previous[second],
+         true <- first - a <= 8_000 and second - b <= 8_000,
+         true <- abs(first - a - (second - b)) <= 1_000 do
+      passage_start(a, b, previous)
+    else
+      _ -> {first, second}
+    end
+  end
+end

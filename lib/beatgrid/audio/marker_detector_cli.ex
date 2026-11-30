@@ -1,7 +1,7 @@
 defmodule Beatgrid.Audio.MarkerDetectorCli do
   @moduledoc """
   Marker-detection adapter backed by `priv/scripts/marker_analyze.py` (librosa).
-  Shells out with `System.cmd` and parses the final `{"markers": {...}}` JSON line
+  Runs via `Beatgrid.Cli.command/4` and parses the final `{"markers": {...}}` JSON line
   (progress lines are ignored). Requires `librosa` for the `python3` on `PATH`
   (overridable via `:python`). Thread-pinned like the analyzer (see comment below).
   """
@@ -64,13 +64,18 @@ defmodule Beatgrid.Audio.MarkerDetectorCli do
   end
 
   defp to_detection(m) do
-    %{
+    detection = %{
       intro_ms: m["intro_ms"],
       outro_ms: m["outro_ms"],
       beat_ms: m["beat_ms"],
       bpm: m["bpm"],
       sections: m["sections"] || []
     }
+
+    case m do
+      %{"repeats" => matches} when is_list(matches) -> Map.put(detection, :repeats, matches)
+      _ -> detection
+    end
   end
 
   defp python, do: config()[:python] || "python3"

@@ -10,13 +10,14 @@ defmodule Beatgrid.Audio.MarkerDetectorCliTest do
       output = """
       {"progress": {"stage": "decoding", "done": 1, "total": 1}}
       {"progress": {"stage": "structure", "done": 1, "total": 1}}
-      {"markers": {"intro_ms": 1200, "outro_ms": 150000, "beat_ms": 500, "bpm": 120.0, "sections": [30000]}}
+      {"markers": {"intro_ms": 1200, "outro_ms": 150000, "beat_ms": 500, "bpm": 120.0, "sections": [30000], "repeats": [{"ms": 30000, "repeat_ms": 72000}]}}
       """
 
       assert {:ok, detection} = MarkerDetectorCli.parse(output)
       assert detection.intro_ms == 1200
       assert detection.outro_ms == 150_000
       assert detection.sections == [30_000]
+      assert detection.repeats == [%{"ms" => 30_000, "repeat_ms" => 72_000}]
     end
 
     test "errors when no markers line exists" do
