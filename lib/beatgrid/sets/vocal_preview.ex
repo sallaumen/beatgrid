@@ -2,8 +2,8 @@ defmodule Beatgrid.Sets.VocalPreview do
   @moduledoc "Resolves and renders a short, read-only audition of an enabled vocal transition."
 
   alias Beatgrid.{Library, Playback, Sets}
+  alias Beatgrid.Audio.MixCutter
 
-  @decoder Application.compile_env!(:beatgrid, [Beatgrid.Audio.MixCutter, :adapter])
   @after_ms 4_000
 
   def render(set, previous, incoming, side, mode) do
@@ -16,7 +16,7 @@ defmodule Beatgrid.Sets.VocalPreview do
   # A second studio window can request another clip while the first is still decoding.
   defp render_clip(path, start, length) do
     decode = fn ->
-      if show_active?(), do: {:error, :show}, else: @decoder.preview_pcm(path, start, length)
+      if show_active?(), do: {:error, :show}, else: MixCutter.preview_pcm(path, start, length)
     end
 
     case :global.trans({__MODULE__, self()}, decode, [node()], 0) do

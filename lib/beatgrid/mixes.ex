@@ -9,6 +9,7 @@ defmodule Beatgrid.Mixes do
   import Ecto.Query, only: [from: 2]
   require Logger
 
+  alias Beatgrid.Audio.MixCutter
   alias Beatgrid.Error
   alias Beatgrid.Integrations
   alias Beatgrid.Library
@@ -33,12 +34,6 @@ defmodule Beatgrid.Mixes do
              [Beatgrid.Mixes.Source, :adapter],
              Beatgrid.Mixes.Source.YtDlp
            )
-
-  @cutter Application.compile_env(
-            :beatgrid,
-            [Beatgrid.Audio.MixCutter, :adapter],
-            Beatgrid.Audio.MixCutterCli
-          )
 
   @min_cut_ms 5_000
   @max_cut_ms 15 * 60 * 1000
@@ -446,7 +441,7 @@ defmodule Beatgrid.Mixes do
       opts = [start_ms: cut.start_ms, end_ms: cut.end_ms, artist: "", title: "prévia"]
 
       try do
-        with :ok <- @cutter.cut(mix.audio_path, path, opts), do: File.read(path)
+        with :ok <- MixCutter.cut(mix.audio_path, path, opts), do: File.read(path)
       after
         File.rm(path)
       end
@@ -473,7 +468,7 @@ defmodule Beatgrid.Mixes do
 
       opts = [start_ms: cut.start_ms, end_ms: cut.end_ms, artist: cut.artist, title: cut.title]
 
-      with :ok <- @cutter.cut(mix.audio_path, abs, opts) do
+      with :ok <- MixCutter.cut(mix.audio_path, abs, opts) do
         register_recorte(mix, cut, rel, abs)
       end
     end
