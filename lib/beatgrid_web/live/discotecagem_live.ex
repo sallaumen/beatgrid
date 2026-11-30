@@ -2019,7 +2019,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 ambiguous_ids={@ambiguous_ids}
                 deck_ids={@deck_ids}
                 played={@played}
-                member_ids={@entries |> MapSet.new(& &1.track.id)}
+                queue_positions={Map.new(@entries, &{&1.track.id, &1.position})}
               />
             </div>
           </div>

@@ -305,7 +305,7 @@ defmodule BeatgridWeb.BoothTracks do
   attr :lib_query, :string, default: ""
   attr :lib_tracks, :list, default: []
   attr :played, :any, default: %MapSet{}
-  attr :member_ids, :any, default: %MapSet{}
+  attr :queue_positions, :map, default: %{}
   attr :ambiguous_ids, :any, default: %MapSet{}
   attr :deck_ids, :list, default: []
 
@@ -473,16 +473,22 @@ defmodule BeatgridWeb.BoothTracks do
             </div>
             <div
               :if={
-                MapSet.member?(@member_ids, t.id) || loaded?(@deck_ids, t.id) ||
+                @queue_positions[t.id] || loaded?(@deck_ids, t.id) ||
                   MapSet.member?(@played, t.id)
               }
               class="dj-source-state"
             >
-              <span
-                :if={MapSet.member?(@member_ids, t.id)}
-                class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
-                title="Já está no set atual"
-              >no set</span>
+              <button
+                :if={position = @queue_positions[t.id]}
+                type="button"
+                aria-controls={"dj-queue-track-#{t.id}"}
+                aria-label={"Localizar #{t.tag_title || t.filename} na posição #{position} da fila — #{t.rel_path}"}
+                phx-click={JS.focus(to: "#dj-queue-track-#{t.id} .dj-source-identity a")}
+                class="booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/10 hover:underline"
+              >
+                <.icon name="hero-viewfinder-circle" class="size-3.5" /> Fila nº
+                <span class="font-mono tabular-nums">{position}</span>
+              </button>
               <.loaded_decks track_id={t.id} deck_ids={@deck_ids} />
               <.played_seal :if={MapSet.member?(@played, t.id)} />
             </div>
