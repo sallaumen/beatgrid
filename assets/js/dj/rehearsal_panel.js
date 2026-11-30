@@ -227,7 +227,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
     update()
   }
 
-  function update() {
+  function update(completedEdit = false) {
     const choice = engine.passage()
     if (choice !== lastChoice || choice?.phase !== lastPhase || choice?.review !== lastEdit) {
       lastChoice = choice
@@ -334,8 +334,10 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
 
     const unavailable = !plan || shortBass || !phones
     listen.disabled = unavailable || pending || !!sequence
-    replay.hidden = !finalMix
-    replay.disabled = !finalMix || unavailable || !!sequence
+    const showReplay = !!finalMix || (playing && !sequence)
+    const returnFocus = !showReplay && replay.hidden === false && document.activeElement === replay
+    replay.hidden = !showReplay
+    replay.disabled = !showReplay || unavailable || !!sequence
     both.disabled = unavailable || (!sequence && (pending || playing))
     text(both, sequence ? "Parar comparação" : "Ouvir as duas")
     arm.disabled = !!sequence || shortBass || !plan || !a.audible() || b.audible() || !b.ready() || !!b.el.error ||
@@ -351,6 +353,11 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
       text(arm, (choice ? "Atualizar com " : "Armar ") + name(kind(), true))
     } else text(arm, choice ? "Atualizar passagem" : "Armar esta passagem")
     text(listen, playing && !sequence ? "Parar ensaio" : "Ouvir no fone")
+    if (returnFocus) {
+      if (completedEdit && !arm.disabled) arm.focus()
+      else if (!listen.disabled) listen.focus()
+      else dialog.querySelector("[data-close]").focus()
+    }
     cursor.hidden = !playing
     if (playing) cursor.style.left = Math.min(100, 100 * elapsed / plan.duration) + "%"
   }
@@ -476,10 +483,8 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
       return () => { cancel(); take.cancel(); measured(false) }
     }, keepPhones).then(ended => {
       if (ended && marker && dialog.open && id === request && marker === editedVersion(transition)) {
-        const focused = document.activeElement === replay
         edited.delete(transition)
-        update()
-        if (focused) (arm.disabled ? listen : arm).focus()
+        update(true)
       }
       return ended
     })
