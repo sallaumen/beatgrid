@@ -6,6 +6,39 @@ defmodule BeatgridWeb.SetRunningOrderTest do
 
   alias Beatgrid.Sets
 
+  test "both versions of the running order group incoming passages by their destination trio", %{
+    conn: conn
+  } do
+    {:ok, set} = Sets.create("Dois trios no terreiro")
+
+    [a, b, c, d] =
+      for title <- ["Abertura", "Quentão", "Despedida", "Bis"] do
+        track = insert(:track, tag_title: title)
+        {:ok, _} = Sets.append_quiet(set, track)
+        track
+      end
+
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    for {trio, tracks} <- [{1, [a, b, c]}, {2, [d]}], track <- tracks do
+      assert has_element?(
+               view,
+               "#set-passage-choice optgroup[label='Trio #{trio}'] option[value='#{track.id}']"
+             )
+
+      assert has_element?(
+               view,
+               "#set-running-order [data-route-track='#{track.id}'][data-route-trio='#{trio}']"
+             )
+    end
+
+    assert has_element?(
+             view,
+             "#set-passage-choice optgroup[label='Trio 2'] option",
+             "3 → 4 · Despedida → Bis"
+           )
+  end
+
   test "copies with the same artist and title show their library paths in the index", %{
     conn: conn
   } do

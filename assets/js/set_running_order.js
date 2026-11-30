@@ -78,18 +78,26 @@ export default {
   },
   filter(query) {
     this.search.value = this.query = query
-    const words = fold(query).trim().split(/\s+/).filter(Boolean)
+    const terms = fold(query).trim()
+    const trio = terms.match(/^trio\s+(\d+)(?:\s+|$)/u)
+    const words = (trio ? terms.slice(trio[0].length) : terms).split(/\s+/).filter(Boolean)
     const items = Array.from(this.list.querySelectorAll("[data-route-track]"))
+    let previousTrio
     this.results = items.filter(item => {
       const title = fold(item.title)
-      item.parentElement.hidden = !words.every(word => title.includes(word))
-      return !item.parentElement.hidden
+      const matchesTrio = !trio || item.dataset.routeTrio === trio[1]
+      const visible = matchesTrio && words.every(word => title.includes(word))
+      item.parentElement.hidden = !visible
+      item.parentElement.querySelector("[data-trio-heading]").hidden = previousTrio === item.dataset.routeTrio
+      if (visible) previousTrio = item.dataset.routeTrio
+      return visible
     })
     const count = this.results.length
     let message = ""
-    if (words.length) {
+    if (trio || words.length) {
       message = count ? (count === 1 ? "1 faixa encontrada" : count + " faixas encontradas") : "Nenhuma faixa neste set corresponde à busca."
     }
+    if (trio) message = `Trio ${trio[1]} · ${message}`
     const status = this.el.querySelector("#set-search-result")
     if (status.textContent !== message) status.textContent = message
     this.clear.hidden = !query

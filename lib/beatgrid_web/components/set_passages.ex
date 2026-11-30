@@ -12,11 +12,11 @@ defmodule BeatgridWeb.SetPassages do
 
   def map(assigns) do
     [opening | incoming] = assigns.entries
-    passages = Enum.zip(assigns.entries, incoming)
     names = Enum.frequencies_by(assigns.entries, &track_identity(&1.track))
 
-    {order, _duration} =
-      Enum.map_reduce(assigns.entries, 0, fn entry, elapsed ->
+    {order, _state} =
+      Enum.map_reduce(assigns.entries, {0, nil, nil}, fn entry, {elapsed, previous, trio} ->
+        trio = Map.get(assigns.trio_starts, entry.position, trio)
         duration = entry.track.duration_ms
 
         next =
@@ -24,10 +24,12 @@ defmodule BeatgridWeb.SetPassages do
 
         {%{
            entry: entry,
+           previous: previous,
+           trio: trio.number,
            elapsed: elapsed,
            breather?: Sets.breather?(entry),
            duplicate?: names[track_identity(entry.track)] > 1
-         }, next}
+         }, {next, entry, trio}}
       end)
 
     landmarks =
@@ -40,11 +42,10 @@ defmodule BeatgridWeb.SetPassages do
 
     assigns =
       assign(assigns,
-        opening: opening,
-        passages: passages,
+        trio_groups: Enum.chunk_by(order, & &1.trio),
         order: order,
         landmarks: landmarks,
-        total: length(passages),
+        total: length(incoming),
         automatic: Enum.count(incoming, &transition_on?/1)
       )
 
@@ -112,12 +113,15 @@ defmodule BeatgridWeb.SetPassages do
           name="track"
           class="h-8 min-w-0 flex-1 truncate rounded-sm border border-white/10 bg-input px-2 text-body-sm text-ink-secondary"
         >
-          <option value={@opening.track.id}>{@opening.position} · {title(@opening.track)}</option>
-          <option :for={{outgoing, incoming} <- @passages} value={incoming.track.id}>
-            {outgoing.position} → {incoming.position} · {title(outgoing.track)} → {title(
-              incoming.track
-            )}
-          </option>
+          <optgroup :for={[first | _] = group <- @trio_groups} label={"Trio #{first.trio}"}>
+            <option :for={%{entry: entry, previous: previous} <- group} value={entry.track.id}>
+              <%= if previous do %>
+                {previous.position} → {entry.position} · {title(previous.track)} → {title(entry.track)}
+              <% else %>
+                {entry.position} · {title(entry.track)}
+              <% end %>
+            </option>
+          </optgroup>
         </select>
         <button
           type="submit"
@@ -137,7 +141,7 @@ defmodule BeatgridWeb.SetPassages do
             id="set-running-search"
             type="search"
             autocomplete="off"
-            placeholder="Título ou artista no set"
+            placeholder="Título, artista ou trio (ex. Trio 12)"
             aria-controls="set-running-order"
             class="h-8 min-w-0 flex-1 bg-transparent text-body text-ink focus:outline-none"
           />
@@ -167,21 +171,29 @@ defmodule BeatgridWeb.SetPassages do
         >
           <li
             :for={
-              %{entry: entry, elapsed: elapsed, breather?: breather?, duplicate?: duplicate?} <-
+              %{
+                entry: entry,
+                trio: number,
+                elapsed: elapsed,
+                breather?: breather?,
+                duplicate?: duplicate?
+              } <-
                 @order
             }
             id={"set-index-row-#{entry.track.id}"}
           >
             <span
-              :if={trio = @trio_starts[entry.position]}
+              data-trio-heading
+              hidden={!Map.has_key?(@trio_starts, entry.position)}
               class="block px-1.5 pb-0.5 pt-2 text-body-sm font-semibold text-ink-secondary"
             >
-              Trio {trio.number}
+              Trio {number}
             </span>
             <button
               id={"set-index-track-#{entry.track.id}"}
               type="button"
               data-route-track={entry.track.id}
+              data-route-trio={number}
               tabindex={if entry.position == 1, do: "0", else: "-1"}
               aria-controls="set-track-scroll"
               title={"#{entry.position} · #{title(entry.track)} · #{entry.track.tag_artist} · #{entry.track.rel_path}"}
