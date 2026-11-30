@@ -111,6 +111,40 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "#set-track-#{b.id} button[data-passage-target]")
   end
 
+  test "the running order groups the actual tracks and locates the two links and the trio ending",
+       %{conn: conn} do
+    {:ok, set} = Sets.create("Baile em trios")
+
+    [a, b, c, d] =
+      for {title, bpm} <- [{"Xote", 92.0}, {"Baião", 112.0}, {"Despedida", 96.0}, {"Bis", 99.0}],
+          do: track_with("8A", bpm, tag_title: title)
+
+    {:ok, _} = Sets.append_quiet(set, a)
+    {:ok, _} = Sets.append_quiet(set, b, nil, %{"enabled" => true, "type" => "crossfade"})
+    {:ok, _} = Sets.append_quiet(set, c, nil, %{"enabled" => true, "type" => "cut"})
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    assert has_element?(view, "#set-track-#{a.id} h3", "Trio 1")
+    assert has_element?(view, "#set-trio-1", "Acelera e volta")
+    assert has_element?(view, "#set-track-#{b.id} option[value=crossfade][selected]")
+    assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
+    assert has_element?(view, "#set-track-#{c.id}", "Fim do set")
+
+    {:ok, _} = Sets.append(set, d)
+    refute has_element?(view, "#set-track-#{c.id}", "Fim do set")
+    assert has_element?(view, "#set-track-#{d.id} h3", "Trio 2")
+    assert has_element?(view, "[data-passage-controls='#{d.id}']", "Saída do trio 1")
+    assert has_element?(view, "[data-passage-controls='#{d.id}']", "Em sequência")
+
+    view |> element("#set-connect-#{d.id}") |> render_click()
+    exit = "#set-track-#{d.id} button[aria-label='Tocar até o fim em sequência']"
+    view |> element(exit) |> render_click()
+    view |> element("button[phx-click=connect_all]") |> render_click()
+    assert has_element?(view, "[data-passage-controls='#{d.id}']", "a próxima entra após o fim")
+    assert has_element?(view, "#set-track-#{b.id} option[value=crossfade][selected]")
+    assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
+  end
+
   test "the editor displays the booth time for a protected ending with no outro cue", %{
     conn: conn
   } do
@@ -638,6 +672,9 @@ defmodule BeatgridWeb.RecSetLiveTest do
     [set] = Sets.list()
     entries = Sets.entries(set)
     assert length(entries) == 10
+    assert has_element?(view, "#set-trio-1", "Intenção")
+    assert has_element?(view, "#set-trio-1", "Nas faixas")
+    refute has_element?(view, "#set-trio-4", "Intenção")
     assert [%{role: "abertura"} | _] = entries
     assert %{role: "queda"} = List.last(entries)
     assert Enum.all?(entries, &(&1.role in ~w(abertura pico respiro queda)))
@@ -1312,7 +1349,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     b = track_with("8A", 129.0, tag_title: "B", cue_points: [])
     Sets.append(set, a)
     Sets.append(set, b)
-    {:ok, _} = Sets.connect(set, b, %{"type" => "echo"})
+    {:ok, _} = Sets.connect(set, b, %{"type" => "crossfade"})
 
     {:ok, view, html} = live(conn, ~p"/set/#{set.id}")
     assert html =~ "toggle_breather"
@@ -1320,6 +1357,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     view |> element("button[phx-click=toggle_breather]") |> render_click()
     assert has_element?(view, "button[phx-click=toggle_breather][aria-pressed=true] .hero-pause")
+    assert has_element?(view, "#set-track-#{b.id}", "Na cabine · Eco")
+    assert has_element?(view, "#set-transition-#{b.id} option[value=crossfade][selected]")
     entry_b = Enum.find(Sets.entries(set), &(&1.track.id == b.id))
     assert entry_b.transition["breather"] == true
 

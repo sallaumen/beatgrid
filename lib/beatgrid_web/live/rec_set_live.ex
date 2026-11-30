@@ -171,7 +171,8 @@ defmodule BeatgridWeb.RecSetLive do
       set: nil,
       entries: [],
       loudness_jumps: %{},
-      pair_timings: %{},
+      passages: %{},
+      trio_starts: %{},
       candidates: [],
       arc: []
     )
@@ -185,7 +186,8 @@ defmodule BeatgridWeb.RecSetLive do
       set: set,
       entries: entries,
       loudness_jumps: loudness_jumps(entries),
-      pair_timings: pair_timings(entries),
+      passages: passages(entries),
+      trio_starts: Map.new(Sets.trios(entries), &{hd(&1.positions), &1}),
       arc: Sets.arc_series(set)
     )
     |> reconcile_position_editor(entries)
@@ -207,11 +209,11 @@ defmodule BeatgridWeb.RecSetLive do
 
   # What the console will actually DO at each boundary — current markers, with
   # the DJ-taught point winning when the pair has one (📌).
-  defp pair_timings(entries) do
+  defp passages(entries) do
     entries
     |> Enum.chunk_every(2, 1, :discard)
     |> Map.new(fn [prev, this] ->
-      {this.track.id, Sets.pair_timing(prev.track, this)}
+      {this.track.id, %{previous_id: prev.track.id, timing: Sets.pair_timing(prev.track, this)}}
     end)
   end
 
@@ -467,31 +469,33 @@ defmodule BeatgridWeb.RecSetLive do
 
   # --- connections (transition into a track from its predecessor) ---
 
-  def handle_event("connect_pair", %{"track" => id}, socket) do
-    entries = socket.assigns.entries
-    idx = Enum.find_index(entries, &(&1.track.id == id))
-
-    if idx && idx > 0 do
-      prev = Enum.at(entries, idx - 1).track
-      this = Enum.at(entries, idx).track
-
-      {:noreply,
-       connected(
-         socket,
-         Sets.connect(socket.assigns.set, this, Sets.suggest_transition(prev, this)),
-         "set-transition-type-#{id}"
-       )}
-    else
-      {:noreply, reload(socket)}
-    end
+  def handle_event(
+        "connect_pair",
+        %{"set_id" => set_id, "previous" => previous, "track" => id},
+        %{assigns: %{set: %{id: set_id} = set}} = socket
+      ) do
+    {:noreply,
+     connected(
+       socket,
+       Sets.connect_suggested_pair(set, previous, id),
+       "set-transition-type-#{id}"
+     )}
   end
 
-  def handle_event("disconnect_pair", %{"track" => id}, socket) do
+  def handle_event(
+        "disconnect_pair",
+        %{"set_id" => set_id, "track" => id},
+        %{assigns: %{set: %{id: set_id} = set}} = socket
+      ) do
     {:noreply,
      with_track(socket, id, fn track ->
-       connected(socket, Sets.disconnect(socket.assigns.set, track), "set-connect-#{id}")
+       sequential = %{"type" => "cut", "enabled" => false}
+       connected(socket, Sets.connect(set, track, sequential), "set-connect-#{id}")
      end)}
   end
+
+  def handle_event(event, _params, socket) when event in ~w(connect_pair disconnect_pair),
+    do: {:noreply, socket}
 
   def handle_event(
         "set_transition_type",
@@ -1272,10 +1276,13 @@ defmodule BeatgridWeb.RecSetLive do
                   <SetPassages.controls
                     :if={e.position > 1}
                     entry={e}
-                    timing={@pair_timings[e.track.id]}
+                    timing={@passages[e.track.id].timing}
+                    previous_id={@passages[e.track.id].previous_id}
+                    next_trio={@trio_starts[e.position]}
                     loudness_jump={@loudness_jumps[e.position]}
                     set_id={@set.id}
                   />
+                  <SetPassages.trio :if={trio = @trio_starts[e.position]} trio={trio} />
                   <div class={[
                     "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2.5 py-2 group-focus-within/entry:bg-surface-2 @min-[40rem]:flex-nowrap",
                     (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
@@ -1382,6 +1389,12 @@ defmodule BeatgridWeb.RecSetLive do
                       </div>
                     </div>
                   </div>
+                  <p
+                    :if={e.position == @entry_count && @entry_count >= 3}
+                    class="px-2.5 py-1.5 text-body-sm text-ink-muted"
+                  >
+                    Fim do set · a última faixa toca até o fim.
+                  </p>
                   <.position_form
                     :if={@position_track == e.track.id}
                     track_id={e.track.id}
