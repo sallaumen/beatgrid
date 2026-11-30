@@ -52,6 +52,8 @@ test("a full-track seek commits once on release and never seeks a replacement or
   range.value = "88"
   range.dispatchEvent(new Event("change"))
   assert.deepEqual(seeks, [42610])
+  map.paint(null, 0)
+  assert.equal(range.value, "0")
   deck.ready = () => false
   map.paint(null, 0)
   assert.equal(range.disabled, true)

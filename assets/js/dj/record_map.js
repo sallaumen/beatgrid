@@ -64,6 +64,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
       seekTo(Math.max(0, Math.min(duration, Number(range.value))) * 1000)
     }
     gesture = null
+    lastPosition = undefined
   }, options)
   range.addEventListener("keydown", event => {
     const duration = durationOf(deck)
