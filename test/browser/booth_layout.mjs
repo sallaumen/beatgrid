@@ -51,6 +51,24 @@ try {
     assert.ok(deckA.x < mixer.x && mixer.x < deckB.x, 'The mixer belongs between the two decks');
     if (width === 1280) {
       const transport = () => page.evaluate(() => window.__djEngine.snapshot().xfadePos);
+      const crossfader = page.getByRole('slider', { name: 'Crossfader', exact: true });
+      const center = page.getByRole('button', { name: 'Centralizar o crossfader' });
+      const sendRight = page.getByRole('button', { name: 'Levar o crossfader até B' });
+      await sendRight.press('Enter');
+      assert.equal(await transport(), 1);
+      assert.equal(await sendRight.getAttribute('aria-pressed'), 'true');
+      await center.press('Space');
+      assert.equal(await transport(), .5);
+      await crossfader.press('ArrowRight');
+      assert.equal(await transport(), .51);
+      assert.equal(await crossfader.getAttribute('aria-valuetext'), '2% para B');
+      assert.equal(await center.getAttribute('aria-pressed'), 'false');
+      await center.focus();
+      // A hardware step close to center must not light the center stop.
+      await page.evaluate(() => window.__djEngine.setCrossfader(64 / 127));
+      assert.equal(await center.getAttribute('aria-pressed'), 'false');
+      assert.ok(await center.evaluate(el => document.activeElement === el));
+      await center.press('Enter');
       const before = await transport();
       await page.locator('nav a[href="/jobs"]:visible').first().press('ArrowRight');
       assert.equal(await transport(), before, 'The navigation rail must not move the crossfader');

@@ -380,51 +380,63 @@ defmodule BeatgridWeb.BoothInstruments do
 
         <div data-mixing-only class="dj-mix-bank">
           <.mix_channel deck="a" />
-          <div class="dj-mix-signal" title="Sinal dos decks e da saída master">
-            <span class="text-caption font-semibold text-ink-secondary">Sinal</span>
-            <div class="dj-mix-meters">
-              <div
-                :for={{id, label} <- [{"a", "A"}, {"m", "M"}, {"b", "B"}]}
-                class="dj-mix-meter"
-                title={if id == "m", do: "Master", else: "Deck #{label}"}
-              >
-                <div class="dj-mix-leds">
-                  <div id={"dj-meter-#{id}"} class="dj-mix-meter-level"></div>
-                </div>
-                <span class="font-mono text-caption text-ink-muted">{label}</span>
-              </div>
-            </div>
+          <div class="dj-mix-signal" title="Nível RMS do master antes da saída de áudio">
+            <span class="text-caption font-semibold text-ink-secondary">Master</span>
+            <.signal_meter channel="m" />
+            <span class="dj-mix-rms"><span id="dj-master-rms">—</span> dBFS</span>
           </div>
           <.mix_channel deck="b" />
         </div>
         <div class="dj-mix-cross">
-          <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1">
             <label for="dj-xfader" class="text-body-sm font-semibold text-ink">Crossfader</label>
+            <span
+              id="dj-cross-position"
+              aria-hidden="true"
+              class="dj-mix-position"
+              title="Distância do crossfader ao centro"
+            >Centro</span>
             <button
               id="dj-xfader-curve"
               data-mixing-only
               type="button"
               data-on="false"
               title="Alternar curva do crossfader entre suave (mixagem) e seca (scratch)"
-              class="min-h-6 rounded-sm border border-white/10 bg-input px-1.5 text-caption font-medium text-ink-muted hover:text-ink"
+              class="ml-auto min-h-6 rounded-sm border border-white/10 bg-input px-1.5 text-caption font-medium text-ink-muted hover:text-ink"
             >
-              curva: suave
+              Suave
             </button>
           </div>
-          <div class="flex items-center gap-1.5">
-            <span aria-hidden="true" class="font-mono text-body-sm font-semibold text-primary">A</span>
-            <div class="dj-mix-cross-slot">
-              <input
-                id="dj-xfader"
-                type="range"
-                min="0"
-                max="100"
-                value="50"
-                aria-label="Crossfader"
-                class="dj-mix-fader dj-mix-blend"
-              />
-            </div>
-            <span aria-hidden="true" class="font-mono text-body-sm font-semibold text-info">B</span>
+          <div class="dj-mix-cross-slot">
+            <input
+              id="dj-xfader"
+              title="Posição do crossfader entre A e B"
+              type="range"
+              min="0"
+              max="100"
+              value="50"
+              aria-label="Crossfader"
+              aria-valuetext="Centro"
+              class="dj-mix-fader dj-mix-blend"
+            />
+          </div>
+          <div role="group" aria-label="Posicionar o crossfader" class="dj-mix-stops">
+            <button
+              :for={
+                {pos, label, action} <- [
+                  {0, "A", "Levar o crossfader até A"},
+                  {50, "Centro", "Centralizar o crossfader"},
+                  {100, "B", "Levar o crossfader até B"}
+                ]
+              }
+              type="button"
+              data-cross-target={pos}
+              aria-pressed={to_string(pos == 50)}
+              aria-label={action}
+              title={action}
+            >
+              {label}
+            </button>
           </div>
         </div>
 
@@ -433,7 +445,7 @@ defmodule BeatgridWeb.BoothInstruments do
           class="dj-mix-master flex items-center justify-between gap-2 border-t border-white/8"
         >
           <div class="min-w-0">
-            <span class="text-body-sm font-semibold text-ink-secondary">Compressor master</span>
+            <span class="text-body-sm font-semibold text-ink-secondary" title="Compressor master">Compressor</span>
             <p
               id="dj-master-peak"
               aria-live="off"
@@ -462,24 +474,18 @@ defmodule BeatgridWeb.BoothInstruments do
           title="Ver detalhes da próxima faixa"
         >
           <span class="flex items-center justify-between gap-1">
-            <span class="truncate text-caption font-semibold text-amber">
+            <span class="text-caption font-semibold text-amber">
               Próxima · {if @hint_deck,
                 do: "Deck #{String.upcase(@hint_deck)}",
                 else: "Aguardando deck"}
             </span>
-            <span
-              id="dj-countdown-wrap"
-              phx-update="ignore"
-              class="font-mono text-body-sm font-semibold tabular-nums text-amber"
-            >
-              <span id="dj-countdown">—</span>
-            </span>
-          </span>
-          <span class="flex min-w-0 items-center justify-between gap-1">
-            <span class="truncate text-body-sm font-semibold text-ink">
-              {@hint.track.tag_title || @hint.track.filename}
-            </span>
             <.icon name="hero-chevron-up-micro" class="dj-mix-caret size-3 shrink-0 text-ink-muted" />
+          </span>
+          <span class="block truncate text-body font-semibold text-ink">
+            {@hint.track.tag_title || @hint.track.filename}
+          </span>
+          <span id="dj-countdown-wrap" phx-update="ignore" class="dj-mix-countdown">
+            <span id="dj-countdown">—</span>
           </span>
         </summary>
         <div class="dj-mix-next-detail space-y-1 rounded-md border border-white/10 bg-surface-2 p-2 shadow-elevated">
@@ -512,6 +518,16 @@ defmodule BeatgridWeb.BoothInstruments do
     """
   end
 
+  attr :channel, :string, required: true
+
+  defp signal_meter(assigns) do
+    ~H"""
+    <div class="dj-mix-leds" aria-hidden="true">
+      <div id={"dj-meter-#{@channel}"} class="dj-mix-meter-level"></div>
+    </div>
+    """
+  end
+
   attr :deck, :string, required: true
 
   defp mix_channel(assigns) do
@@ -520,17 +536,22 @@ defmodule BeatgridWeb.BoothInstruments do
       <label for={"dj-level-#{@deck}"} class="text-caption font-semibold">
         Volume {String.upcase(@deck)}
       </label>
-      <div class="dj-mix-level-slot">
-        <input
-          id={"dj-level-#{@deck}"}
-          type="range"
-          min="0"
-          max="100"
-          value="100"
-          aria-label={"Volume do deck #{String.upcase(@deck)}"}
-          aria-orientation="vertical"
-          class="dj-mix-fader dj-mix-level"
-        />
+      <div class="dj-mix-channel-path">
+        <div class="dj-mix-level-slot">
+          <input
+            id={"dj-level-#{@deck}"}
+            type="range"
+            min="0"
+            max="100"
+            value="100"
+            aria-label={"Volume do deck #{String.upcase(@deck)}"}
+            aria-orientation="vertical"
+            class="dj-mix-fader dj-mix-level"
+          />
+        </div>
+        <div title={"Sinal do deck #{String.upcase(@deck)} antes do fader"}>
+          <.signal_meter channel={@deck} />
+        </div>
       </div>
       <button
         id={"dj-pfl-#{@deck}"}
