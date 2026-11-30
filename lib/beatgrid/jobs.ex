@@ -151,15 +151,24 @@ defmodule Beatgrid.Jobs do
   @spec retry(term()) :: :ok | {:error, Error.t()}
   def retry(id), do: control_job(id, @retryable_states, &Oban.retry_all_jobs/1)
 
+  @doc "Re-queue one stopped download only while it belongs to the given import batch."
+  @spec retry_batch_download(term(), String.t()) :: :ok | {:error, Error.t()}
+  def retry_batch_download(id, batch) when is_binary(batch) do
+    downloads = where(Oban.Job, [j], ^batch in j.tags) |> maybe_filter_worker("DownloadWorker")
+    control_job(id, @failed_states, &Oban.retry_all_jobs/1, downloads)
+  end
+
   @doc "Cancel an unfinished job, reporting when it is no longer eligible."
   @spec cancel(term()) :: :ok | {:error, Error.t()}
   def cancel(id), do: control_job(id, @active_states, &Oban.cancel_all_jobs/1)
 
   # Oban's singular operations return :ok even for absent or ineligible jobs.
   # The counted operations preserve Oban's notifications and distinguish no effect.
-  defp control_job(id, states, action)
+  defp control_job(id, states, action, jobs \\ Oban.Job)
+
+  defp control_job(id, states, action, jobs)
        when is_integer(id) and id > 0 and id <= @max_job_id do
-    query = where(Oban.Job, [j], j.id == ^id and j.state in ^states)
+    query = where(jobs, [j], j.id == ^id and j.state in ^states)
 
     case action.(query) do
       {:ok, 1} ->
@@ -173,6 +182,6 @@ defmodule Beatgrid.Jobs do
     end
   end
 
-  defp control_job(_id, _states, _action),
+  defp control_job(_id, _states, _action, _jobs),
     do: {:error, Error.new(:invalid_job_id, "Identificador da tarefa inválido.")}
 end
