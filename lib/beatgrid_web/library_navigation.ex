@@ -64,14 +64,21 @@ defmodule BeatgridWeb.LibraryNavigation do
     end
   end
 
+  @doc "Presentation mode from route params or a canonical return path."
+  def view(%{"view" => "mix"}), do: "mix"
+  def view("/?" <> query), do: view(URI.decode_query(query))
+  def view(_), do: "collection"
+
   @doc "A canonical library path carrying all active filters and non-default sorting."
-  def path(filters, sort, focus \\ nil) do
+  def path(filters, sort, focus \\ nil, view \\ "collection") do
     entries = filters(filters)
 
     entries =
       if sort == @default_sort,
         do: entries,
         else: Map.merge(entries, %{sort: elem(sort, 0), dir: elem(sort, 1)})
+
+    entries = if view == "mix", do: Map.put(entries, :view, "mix"), else: entries
 
     base =
       case Enum.sort(entries) do
@@ -87,7 +94,7 @@ defmodule BeatgridWeb.LibraryNavigation do
     with true <- valid_query?(query),
          params = URI.decode_query(query),
          true <- Enum.all?(params, fn {key, value} -> valid_text?(key) and valid_text?(value) end) do
-      path(filters(params), sort(params), focus(params))
+      path(filters(params), sort(params), focus(params), view(params))
     else
       _ -> "/"
     end

@@ -584,7 +584,7 @@ defmodule BeatgridWeb.TrackLive do
 
   defp rating_order_or_filter?(_origin), do: false
 
-  defp library_neighbors(%{library_filters: filters}, id) when is_map(filters) do
+  defp library_neighbors(%{library_filters: filters, path: path}, id) when is_map(filters) do
     case Tracks.library_neighbors(id, filters) do
       nil ->
         nil
@@ -593,7 +593,7 @@ defmodule BeatgridWeb.TrackLive do
         nil
 
       neighbors ->
-        base = LibraryNavigation.path(filters, filters.sort)
+        base = LibraryNavigation.path(filters, filters.sort, nil, LibraryNavigation.view(path))
 
         %{
           previous: neighbor_path(neighbors.previous, base),

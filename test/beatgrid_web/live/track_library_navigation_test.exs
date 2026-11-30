@@ -22,6 +22,22 @@ defmodule BeatgridWeb.TrackLibraryNavigationTest do
     %{first: first, second: second, last: last, path: "/?dir=desc&genre_folder=mpb&sort=rating"}
   end
 
+  test "adjacent tracks retain the mixing view on return", c do
+    base = c.path <> "&view=mix"
+    {:ok, first, _} = live(c.conn, sheet(c.first.id, base))
+
+    {:ok, second, _} =
+      first
+      |> element("#track-library-next")
+      |> render_click()
+      |> follow_redirect(c.conn, sheet(c.second.id, base))
+
+    assert has_element?(
+             second,
+             "#track-return[href='#{LibraryNavigation.focus_path(base, c.second.id)}']"
+           )
+  end
+
   test "steps within the sorted crate and returns to the newly inspected track", c do
     {:ok, first, _} = live(c.conn, sheet(c.first.id, c.path))
     refute has_element?(first, "#track-library-previous")

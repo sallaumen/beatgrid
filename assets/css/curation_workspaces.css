@@ -38,14 +38,3 @@
   .copy-decision { grid-column: 1 / -1; display: flex; }
   .copy-decision p { margin-block-start: 0; }
 }
-
-.quarantine-files { container: quarantine / inline-size; }
-@container quarantine (min-width: 64rem) {
-  .quarantine-locations {
-    display: grid;
-    grid-template-columns: minmax(0, .8fr) minmax(0, 2fr);
-    gap: .75rem;
-    align-items: start;
-  }
-  .quarantine-locations dl { margin-block-start: 0; }
-}

@@ -42,6 +42,40 @@ defmodule BeatgridWeb.ImportsLiveTest do
     :ok
   end
 
+  test "batch attention filters follow job changes and reset with a new batch", %{conn: conn} do
+    batch = Ecto.UUID.generate()
+    next_batch = Ecto.UUID.generate()
+    done = download_job("Já importada", "completed", batch)
+    waiting = download_job("Ainda na fila", "retryable", batch)
+    failed = download_job("Cancelada pelo DJ", "cancelled", batch)
+    next = download_job("Outro lote", "completed", next_batch)
+    {:ok, view, _} = live(conn, ~p"/importados?lote=#{batch}")
+
+    assert has_element?(
+             view,
+             "#playlist-source-#{batch}:not([open]) summary",
+             "Importar outros links"
+           )
+
+    assert has_element?(view, "#download-activity progress[value='1'][max='3']")
+    view |> element("button", "Pendentes 1") |> render_click()
+    assert has_element?(view, "#download-job-#{waiting.id}")
+    refute has_element?(view, "#download-job-#{done.id}")
+    refute has_element?(view, "#download-job-#{failed.id}")
+
+    waiting |> Ecto.Changeset.change(state: "completed") |> Beatgrid.Repo.update!()
+    send(view.pid, :refresh_downloads)
+    assert has_element?(view, "#download-activity", "Nenhuma pendência neste lote.")
+    assert has_element?(view, "#download-activity progress[value='2'][max='3']")
+    view |> element("button", "Interrompidos 1") |> render_click()
+    assert has_element?(view, "#download-job-#{failed.id}")
+    refute has_element?(view, "#download-job-#{done.id}")
+
+    render_patch(view, ~p"/importados?lote=#{next_batch}")
+    assert has_element?(view, "#download-job-#{next.id}")
+    assert has_element?(view, "#download-activity button[aria-pressed=true]", "Todos 1")
+  end
+
   test "lista só faixas do youtube", %{conn: conn} do
     youtube_track =
       insert(:track,

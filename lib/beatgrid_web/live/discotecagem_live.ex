@@ -2018,6 +2018,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       <script :type={Phoenix.LiveView.ColocatedHook} name=".DjConsole">
         import {createEngine} from "@/js/dj/engine.js"
         import {activateHeadphones, headphoneOutput, separateOutputs, unlockOutputNames, watchRoomOutput} from "@/js/dj/outputs.js"
+        import {mountCrossfader} from "@/js/dj/crossfader.js"
         import {paintDeckStatus, paintLoopRegion, paintPitchWait, syncFeedback} from "@/js/dj/deck_status.js"
         import {paintFilter, paintTransitionEcho} from "@/js/dj/effect_feedback.js"
         import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "@/js/dj/trip_identity.js"
@@ -2080,6 +2081,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.waves = {a: null, b: null}
             this.jogDrags = []
             this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
+            this.paintCrossfader = mountCrossfader(
+              byId("dj-mixer"), pos => this.engine.setCrossfader(pos)
+            )
             this.mediaReadouts = {a: byId("dj-media-status-a"), b: byId("dj-media-status-b")}
             this.pitchWaitLabels = {a: byId("dj-pitch-wait-a"), b: byId("dj-pitch-wait-b")}
             this.hint = null
@@ -2183,8 +2187,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 },
                 xfadePos: ({pos}) => {
                   const v = Math.round(pos * 100)
-                  const x = byId("dj-xfader")
-                  if (x && Number(x.value) !== v) x.value = v
+                  this.paintCrossfader(pos)
                   // The scratch panel mirrors the same crossfader (patterns chop it).
                   const sx = byId("dj-scratch-xfader")
                   if (sx && Number(sx.value) !== v) sx.value = v
@@ -2502,13 +2505,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             byId("dj-punch").addEventListener("input", (e) =>
               this.engine.setPunch(Number(e.target.value) / 100)
             )
-            byId("dj-xfader").addEventListener("input", (e) =>
-              this.engine.setCrossfader(Number(e.target.value) / 100)
-            )
-            // Solta o foco ao largar o knob — o guard de activeElement travava
-            // o espelhamento das transições automáticas depois de um clique.
-            byId("dj-xfader").addEventListener("pointerup", (e) => e.target.blur())
-
             // Curva do crossfader: Suave (equal-power, pra mixar) ↔ Seco (corte
             // pra scratch — o deck cortado silencia rápido ao sair da beira). Só
             // afeta o crossfader manual; as transições disparadas seguem suaves.
@@ -2517,7 +2513,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (curveBtn) {
               const applyCurve = (sharp) => {
                 curveBtn.dataset.on = sharp ? "true" : "false"
-                curveBtn.textContent = sharp ? "curva: seco" : "curva: suave"
+                curveBtn.textContent = sharp ? "Seca" : "Suave"
+                curveBtn.setAttribute("aria-label", sharp ? "Curva do crossfader: seca" : "Curva do crossfader: suave")
                 this.engine.setCrossfaderCurve(sharp ? "sharp" : "smooth")
               }
               applyCurve(localStorage.getItem("dj-xfader-curve") === "sharp")
@@ -2758,12 +2755,22 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.tripDialog.addEventListener("close", this.onTripClose)
 
             // Loop de pintura: SÓ espelha a UI — o áudio nunca depende dele.
-            const tick = () => {
+            const masterRms = byId("dj-master-rms")
+            let nextReading = 0
+            const tick = now => {
               this.raf = requestAnimationFrame(tick)
               const levels = this.engine.levels()
               this.setMeter("dj-meter-a", levels.a)
               this.setMeter("dj-meter-m", levels.master)
               this.setMeter("dj-meter-b", levels.b)
+              if (now >= nextReading) {
+                let db = "—"
+                if (this.engine.ctx.state === "running") {
+                  db = levels.master > 0 ? String(Math.round(20 * Math.log10(levels.master))) : "−∞"
+                }
+                if (masterRms.textContent !== db) masterRms.textContent = db
+                nextReading = now + 250
+              }
               this.paintDeck("a")
               this.paintDeck("b")
               this.paintWaves()
@@ -2848,8 +2855,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (state.breather || state.breatherTail) {
               const seconds = Math.ceil(this.engine.postponeFire(ms) / 1000)
               this.toast(state.breatherTail
-                ? `🤝 respiro de ${seconds}s ao fim da faixa`
-                : `🤝 respiro esticado — próxima em ${seconds}s`)
+                ? `Respiro de ${seconds}s ao fim da faixa`
+                : `Respiro esticado — próxima em ${seconds}s`)
               return
             }
             const fp = this.engine.postponeFire(ms)
@@ -3357,10 +3364,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (snap.waitingForNext || (snap.breather?.remainingMs === 0 && !snap.hintReady)) {
               return {text: "Carregando a próxima faixa…", color: "#ffb020"}
             }
-            if (snap.breatherTail) return {text: "🤝 final da faixa · respiro a seguir", color: "#ffb020"}
+            if (snap.breatherTail) return {text: "Fim da faixa · respiro a seguir", color: "#ffb020"}
             if (snap.breather) {
               const s = Math.ceil(snap.breather.remainingMs / 1000)
-              return {text: `🤝 pista agradece — próxima em ${s}s`, color: "#ffb020"}
+              return {text: `Respiro · próxima em ${s}s`, color: "#ffb020"}
             }
             const active = snap.activeDeck
             if (!hint || !active || !snap[active].playing) return {text: "—", color: ""}
@@ -3370,13 +3377,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (!hint.transition) {
               const left = snap[active].durMs - snap[active].posMs
               return {
-                text: left > 0 ? `fim → corte em ${fmt(left)}` : "fim → corte",
+                text: left > 0 ? `Corte no fim em ${fmt(left)}` : "Corte no fim",
                 color: left <= 10_000 ? "#ffb020" : "",
               }
             }
             // O deck da próxima ainda não está pronto: o AUTO não vai disparar
             // o blend — avisar em vez de prometer um countdown que não vale.
-            if (!snap.hintReady) return {text: "⚠ carregando o outro deck…", color: "#ffb020"}
+            if (!snap.hintReady) return {text: "Carregando o outro deck…", color: "#ffb020"}
             // A verdade do ENGINE (re-clamp + adiamentos), não o número do
             // servidor — os dois divergem em arquivos com duração VBR mentirosa.
             const fireMs = this.engine.firePointMs()
@@ -3385,7 +3392,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // o countdown avisa o caráter da chegada, não só o quando.
             if (hint.transition["breather"]) {
               return {
-                text: remaining > 0 ? `🤝 respiro em ${fmt(remaining)}` : "🤝 respiro",
+                text: remaining > 0 ? `Respiro em ${fmt(remaining)}` : "Respiro",
                 color: "#ffb020",
               }
             }

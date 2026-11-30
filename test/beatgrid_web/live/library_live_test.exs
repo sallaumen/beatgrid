@@ -19,6 +19,68 @@ defmodule BeatgridWeb.LibraryLiveTest do
     :ok
   end
 
+  test "mixing view keeps musical data and similar tracks within reach after hiding filters", %{
+    conn: conn
+  } do
+    song =
+      insert(:track,
+        tag_title: "Sina",
+        genre_folder: "mpb",
+        duration_ms: 182_000,
+        soundcharts_song: build(:soundcharts_song, energy: 0.63, camelot: "8A")
+      )
+
+    silent = insert(:track, tag_title: "Sem análise")
+
+    zero =
+      insert(:track, tag_title: "Calma", soundcharts_song: build(:soundcharts_song, energy: 0.0))
+
+    {:ok, view, _} = live(conn, ~p"/")
+    view |> element("#library-desktop-filter-toggle") |> render_click()
+    view |> element("#library-filter-section-mix") |> render_click()
+    assert_patch(view, "/?view=mix")
+
+    row = "#library-track-#{song.id}"
+    assert has_element?(view, "#{row} [aria-label='Energia 63%']", "63%")
+    assert has_element?(view, "#{row} .lib-length", "3:02")
+    assert has_element?(view, "#library-track-#{silent.id} [aria-label='Energia indisponível']")
+    assert has_element?(view, "#library-track-#{zero.id} [aria-label='Energia 0%']", "0%")
+
+    assert has_element?(
+             view,
+             "#library-track-#{silent.id} button[phx-click=similar_to][disabled]"
+           )
+
+    assert has_element?(view, "#{row} a[data-library-return='/?view=mix&focus=#{song.id}']")
+
+    for id <- [silent.id, "unknown"] do
+      render_click(view, "similar_to", %{"track_id" => id})
+      assert has_element?(view, "#library-track-#{song.id}")
+      refute has_element?(view, "#library-active-filters")
+    end
+
+    view |> element("#{row} button[phx-click=similar_to]") |> render_click()
+    assert has_element?(view, "#library-remove-camelot")
+    assert has_element?(view, "#library-filter-section-mix[aria-pressed=true]")
+    refute has_element?(view, "#library-track-#{silent.id}")
+  end
+
+  test "changing the crate view keeps the loaded page and current selection", %{conn: conn} do
+    for n <- 1..100, do: insert(:track, norm_artist: "a", norm_title: Integer.to_string(n))
+    track = insert(:track, norm_artist: "z")
+    {:ok, view, _} = live(conn, ~p"/")
+    render_hook(view, "load_more", %{})
+    view |> element("button[phx-click=toggle_select_mode]") |> render_click()
+    selected = "#library-track-#{track.id} button[phx-click=toggle_select]"
+    view |> element(selected) |> render_click()
+
+    for mode <- ~w(mix collection) do
+      view |> element("#library-filter-section-#{mode}") |> render_click()
+      assert has_element?(view, selected <> "[aria-pressed=true]")
+      refute has_element?(view, "#library-sentinel")
+    end
+  end
+
   test "release and duration distinguish recordings with the same title", %{conn: conn} do
     live_take = insert(:track, tag_title: "Sina", tag_album: "Ao vivo", duration_ms: 186_000)
     unnamed = insert(:track, tag_title: "Sina", tag_album: nil, duration_ms: nil)

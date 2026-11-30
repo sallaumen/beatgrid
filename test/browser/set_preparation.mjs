@@ -94,6 +94,30 @@ async function browseSetList(page) {
   assert(await close.evaluate(el => el === document.activeElement), 'The reopened list must keep its toggle focused');
 }
 
+async function locatePassage(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  const choice = page.getByRole('combobox', { name: 'Escolher passagem' });
+  const lastRow = page.locator('ol[aria-label="Ordem das faixas"] > li').last();
+  const trackId = (await lastRow.getAttribute('id')).slice('set-track-'.length);
+  await choice.selectOption(trackId);
+  assert.equal(await page.locator('#set-passage-strip [data-selected]').getAttribute('data-track'), trackId);
+  await page.getByRole('button', { name: 'Ir à passagem escolhida' }).press('Enter');
+  const connect = lastRow.getByRole('button', { name: 'Conectar', exact: true });
+  const technique = lastRow.getByRole('combobox', { name: /Transição para/ });
+  const focused = locator => locator.evaluate(el => el === document.activeElement);
+  assert(await focused(connect), 'Jumping must focus the chosen passage');
+  await connect.press('Enter');
+  await technique.waitFor();
+  assert(await focused(technique), 'Connecting must hand the keyboard to the technique');
+  await lastRow.getByRole('button', { name: 'Desconectar transição' }).press('Enter');
+  await connect.waitFor();
+  assert(await focused(connect), 'Disconnecting must restore the sequential passage control');
+  const another = page.locator('ol[aria-label="Ordem das faixas"] > li').nth(1).locator('[data-passage-target]');
+  await another.focus();
+  assert.equal(await choice.inputValue(), await another.evaluate(el => el.closest('[data-passage-controls]').dataset.passageControls));
+}
+
 async function chooseTransition(page) {
   await page.goto(base + '/set/' + set);
   await connected(page);
@@ -234,6 +258,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       if (width === 3440) await compareAtWideDesk(page);
       await browseSetList(page);
       await chooseTransition(page);
+      await locatePassage(page);
       await clearRecordingSearch(page);
       await reorder(page);
       await returnToCrate(page);
@@ -242,7 +267,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert(await page.locator('#player-audio').evaluate(audio => audio.paused));
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(name, width + '×' + height, 'set picker, transition selection, position, return, recording search and title editing passed');
+      console.log(name, width + '×' + height, 'set picker, passage map and focus, transition selection, position, return, recording search and title editing passed');
     }
   } finally {
     await browser.close();

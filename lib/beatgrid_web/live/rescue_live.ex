@@ -1,5 +1,5 @@
 defmodule BeatgridWeb.RescueLive do
-  @moduledoc "Resgate — census de integridade da biblioteca + restauração de backups e quarentena."
+  @moduledoc "Reviews library integrity and restores backups and quarantined tracks."
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
@@ -144,6 +144,90 @@ defmodule BeatgridWeb.RescueLive do
     |> String.contains?(query)
   end
 
+  attr :copy, :map, required: true
+  attr :query, :string, required: true
+  attr :availability, :string, required: true
+
+  defp quarantine_copy(assigns) do
+    %{track: track, restore_rel: destination} = assigns.copy
+
+    assigns =
+      assign(assigns,
+        track: track,
+        destination: destination,
+        basename: Path.basename(track.rel_path),
+        status: quarantine_status(assigns.copy)
+      )
+
+    ~H"""
+    <li
+      id={"arquivo-#{@track.id}"}
+      phx-remove={JS.focus(to: "#quarentena:has(#arquivo-#{@track.id} button:focus)")}
+      class="relative min-w-0 px-3 py-2.5"
+    >
+      <div class="min-w-0 sm:pe-32">
+        <.link
+          navigate={TrackNavigation.from_rescue(@track.id, @query, @availability)}
+          class="break-words text-body-lg font-semibold text-ink hover:text-primary-soft hover:underline"
+        >{title(@track)}</.link>
+        <span
+          :if={@track.tag_artist not in [nil, ""]}
+          class="ms-2 break-words text-body text-ink-secondary"
+        >{@track.tag_artist}</span>
+        <div class="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span class="min-w-0 break-words font-mono text-caption text-ink-muted [overflow-wrap:anywhere]">{@basename}</span>
+          <span :if={@status == "ready"} class="text-caption text-ink-muted">Disponível para restaurar</span>
+          <span :if={@status == "missing"} class="text-body-sm font-medium text-amber">Arquivo ausente na quarentena</span>
+          <span :if={@status == "unknown"} class="text-body-sm text-ink-secondary">Pasta de origem desconhecida</span>
+        </div>
+      </div>
+      <details
+        id={"recovery-paths-#{@track.id}"}
+        name="quarantine-paths"
+        phx-mounted={JS.ignore_attributes("open")}
+        class="group"
+      >
+        <summary
+          aria-label={"Conferir caminhos de #{@basename}"}
+          class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 text-body-sm font-medium text-primary-soft hover:text-ink sm:absolute sm:end-3 sm:top-2"
+        >
+          Conferir caminhos
+          <.icon
+            name="hero-chevron-down"
+            class="size-3.5 shrink-0 group-open:rotate-180 motion-safe:transition-transform"
+          />
+        </summary>
+        <div class="mt-2 border-t border-white/8 pt-2.5">
+          <dl class="grid gap-x-4 gap-y-2 text-body sm:grid-cols-2">
+            <div class="min-w-0">
+              <dt class="text-caption text-ink-muted">Caminho na quarentena</dt>
+              <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+                {@track.rel_path}
+              </dd>
+            </div>
+            <div class="min-w-0">
+              <dt class="text-caption text-ink-muted">Destino original</dt>
+              <dd class="break-words font-mono text-body-sm text-ink [overflow-wrap:anywhere]">
+                {@destination || "Origem desconhecida"}
+              </dd>
+            </div>
+          </dl>
+          <button
+            :if={@status == "ready"}
+            phx-click="unquarantine"
+            phx-value-track={@track.id}
+            data-confirm={"Restaurar “#{title(@track)}” de #{@track.rel_path} para a origem #{@destination}? Se o caminho estiver ocupado, o arquivo restaurado receberá outro nome."}
+            aria-label={"Restaurar #{title(@track)} à origem: #{@destination}"}
+            class="booth-feedback booth-press mt-2 inline-flex min-h-8 items-center rounded-md border border-primary/35 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/15"
+          >
+            Restaurar à origem
+          </button>
+        </div>
+      </details>
+    </li>
+    """
+  end
+
   @impl true
   def render(assigns) do
     assigns =
@@ -156,184 +240,191 @@ defmodule BeatgridWeb.RescueLive do
     ~H"""
     <.app_shell flash={@flash} active={:resgate} socket={@socket} viewport>
       <div class="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 desk:flex desk:min-h-0 curation-workspace rescue-workspace desk:max-w-[1600px] desk:flex-1 desk:flex-col desk:gap-3 desk:px-4 desk:py-3">
-        <header class="flex flex-wrap items-start justify-between gap-3 desk:shrink-0">
-          <div>
-            <h1 class="text-[22px] font-semibold tracking-tight">Recuperação de arquivos</h1>
-            <p class="mt-1 text-body text-ink-muted">
-              Verifique arquivos ausentes ou corrompidos e restaure cópias do backup ou da quarentena.
-            </p>
-          </div>
-          <button
-            phx-click="check_all"
-            class="booth-feedback booth-press inline-flex items-center gap-2 rounded-md bg-primary-deep px-3 py-2.5 text-body font-semibold text-white hover:bg-primary-deep/90 sm:py-2"
+        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 pb-2 desk:shrink-0">
+          <h1 class="text-title font-semibold tracking-tight">Recuperação de arquivos</h1>
+          <nav
+            aria-label="Categorias de recuperação"
+            class="flex flex-wrap items-center gap-x-4 gap-y-1"
           >
-            <.icon name="hero-magnifying-glass" class="size-4" /> Verificar biblioteca
-          </button>
+            <a
+              href="#arquivos-danificados"
+              class="inline-flex min-w-0 items-center gap-1 rounded-sm py-1.5 text-body-sm font-medium text-ink-muted hover:text-ink"
+            >
+              <span>Arquivos com problema</span>
+              <.icon name="hero-arrow-down-mini" class="size-4 shrink-0" />
+            </a>
+            <a
+              href="#quarentena"
+              class="inline-flex min-w-0 items-center gap-1 rounded-sm py-1.5 text-body-sm font-medium text-ink-muted hover:text-ink"
+            >
+              <span>Quarentena</span>
+              <.icon name="hero-arrow-down-mini" class="size-4 shrink-0" />
+            </a>
+          </nav>
         </header>
 
-        <p :if={@note} role="status" class="mt-3 text-body text-ink-secondary desk:mt-0 desk:shrink-0">
-          {@note}
-        </p>
-
-        <section
-          class="mt-4 rounded-xl border border-white/8 bg-surface px-3 py-3 sm:px-4 desk:mt-0 desk:flex desk:shrink-0 desk:items-center desk:gap-4"
-          aria-labelledby="integrity-heading"
-        >
-          <h2 id="integrity-heading" class="mb-3 text-[18px] font-semibold desk:mb-0 desk:shrink-0">
-            Integridade da biblioteca
-          </h2>
-          <dl class="grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4 desk:min-w-0 desk:flex-1">
-            <div class="flex flex-col justify-between gap-1">
-              <dt class="text-body-sm text-ink-muted">Íntegras</dt>
-              <dd class="font-mono text-[18px] font-semibold text-green">
-                {count(@progress, :ok)}
-              </dd>
-            </div>
-            <div class="flex flex-col justify-between gap-1">
-              <dt class="text-body-sm text-ink-muted">Arquivos ausentes</dt>
-              <dd class="font-mono text-[18px] font-semibold text-coral">
-                {count(@progress, :missing_file)}
-              </dd>
-            </div>
-            <div class="flex flex-col justify-between gap-1">
-              <dt class="text-body-sm text-ink-muted">Arquivos corrompidos</dt>
-              <dd class="font-mono text-[18px] font-semibold text-amber">
-                {count(@progress, :corrupt)}
-              </dd>
-            </div>
-            <div class="flex flex-col justify-between gap-1">
-              <dt class="text-body-sm text-ink-muted">Sem verificação</dt>
-              <dd class="font-mono text-[18px] font-semibold text-ink-secondary">
-                {count(@progress, :unchecked)}
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <nav
-          aria-label="Categorias de recuperação"
-          class="mt-4 flex flex-wrap gap-2 desk:mt-0 desk:shrink-0"
-        >
-          <a
-            href="#arquivos-danificados"
-            class="inline-flex min-w-0 items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
-          >
-            <span>Arquivos com problema</span>
-            <.icon name="hero-arrow-down-mini" class="size-4 shrink-0" />
-          </a>
-          <a
-            href="#quarentena"
-            class="inline-flex min-w-0 items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink"
-          >
-            <span>Quarentena</span>
-            <.icon name="hero-arrow-down-mini" class="size-4 shrink-0" />
-          </a>
-        </nav>
-
         <div class="desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)] desk:gap-4">
-          <section
-            id="arquivos-danificados"
-            tabindex="-1"
-            class="mt-6 min-w-0 desk:mt-0 desk:flex desk:min-h-0 desk:flex-col"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-3 desk:shrink-0">
-              <div>
-                <h2 class="text-[18px] font-semibold">
-                  Arquivos ausentes ou corrompidos
+          <div class="min-w-0 desk:flex desk:min-h-0 desk:flex-col desk:gap-3">
+            <section
+              class="mt-4 rounded-xl border border-white/8 bg-surface px-3 py-3 sm:px-4 desk:mt-0 desk:shrink-0"
+              aria-labelledby="integrity-heading"
+            >
+              <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 id="integrity-heading" class="text-heading font-semibold">
+                  Integridade da biblioteca
                 </h2>
-                <p
-                  :if={@damaged != [] && @restorable_count == 0}
-                  class="mt-1 text-body text-ink-muted"
+                <button
+                  phx-click="check_all"
+                  class="booth-feedback booth-press inline-flex items-center gap-2 min-h-8 rounded-md border border-white/10 bg-input px-2.5 py-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
                 >
-                  Nenhum backup disponível para esses arquivos.
-                </p>
+                  <.icon name="hero-magnifying-glass" class="size-4" /> Verificar biblioteca
+                </button>
               </div>
-              <button
-                :if={@restorable_count > 0}
-                phx-click="restore_all"
-                data-confirm={"Restaurar #{@restorable_count} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
-                class="booth-feedback booth-press rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15"
-              >
-                Restaurar todas com backup ({@restorable_count})
-              </button>
-            </div>
+              <dl class="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-white/8 pt-2 tabular-nums sm:grid-cols-4 desk:grid-cols-2 desk:min-[2000px]:grid-cols-4">
+                <div class="flex flex-col justify-between gap-1">
+                  <dt class="text-body-sm text-ink-muted">Íntegras</dt>
+                  <dd class="font-mono text-[18px] font-semibold text-green">
+                    {count(@progress, :ok)}
+                  </dd>
+                </div>
+                <div class="flex flex-col justify-between gap-1">
+                  <dt class="text-body-sm text-ink-muted">Arquivos ausentes</dt>
+                  <dd class={[
+                    "font-mono text-heading font-semibold",
+                    if(count(@progress, :missing_file) > 0, do: "text-coral", else: "text-ink-muted")
+                  ]}>
+                    {count(@progress, :missing_file)}
+                  </dd>
+                </div>
+                <div class="flex flex-col justify-between gap-1">
+                  <dt class="text-body-sm text-ink-muted">Arquivos corrompidos</dt>
+                  <dd class={[
+                    "font-mono text-heading font-semibold",
+                    if(count(@progress, :corrupt) > 0, do: "text-amber", else: "text-ink-muted")
+                  ]}>
+                    {count(@progress, :corrupt)}
+                  </dd>
+                </div>
+                <div class="flex flex-col justify-between gap-1">
+                  <dt class="text-body-sm text-ink-muted">Sem verificação</dt>
+                  <dd class="font-mono text-[18px] font-semibold text-ink-secondary">
+                    {count(@progress, :unchecked)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
 
-            <p :if={@damaged == []} class="mt-2 text-body text-ink-muted">
-              Nenhum arquivo ausente ou corrompido identificado. Verifique a biblioteca para atualizar o diagnóstico.
+            <p
+              :if={@note}
+              role="status"
+              class="mt-3 text-body text-ink-secondary desk:mt-0 desk:shrink-0"
+            >
+              {@note}
             </p>
 
-            <div
-              :if={@damaged != []}
-              role="region"
-              aria-label="Lista de arquivos com problema"
-              tabindex="0"
-              class="mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+            <section
+              id="arquivos-danificados"
+              tabindex="-1"
+              class="mt-6 min-w-0 desk:mt-0 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
             >
-              <ul class="divide-y divide-white/6 rounded-xl border border-white/8 bg-surface">
-                <li
-                  :for={d <- @damaged}
-                  id={"arquivo-#{d.track.id}"}
-                  class="grid min-w-0 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start desk:grid-cols-1 desk:gap-2 desk:px-3"
+              <div class="flex flex-wrap items-center justify-between gap-3 desk:shrink-0">
+                <div>
+                  <h2 class="text-[18px] font-semibold">
+                    Arquivos ausentes ou corrompidos
+                  </h2>
+                  <p
+                    :if={@damaged != [] && @restorable_count == 0}
+                    class="mt-1 text-body text-ink-muted"
+                  >
+                    Nenhum backup disponível para esses arquivos.
+                  </p>
+                </div>
+                <button
+                  :if={@restorable_count > 0}
+                  phx-click="restore_all"
+                  data-confirm={"Restaurar #{@restorable_count} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
+                  class="booth-feedback booth-press rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15"
                 >
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <.link
-                        navigate={TrackNavigation.from_rescue(d.track.id, @query, @availability)}
-                        class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
-                      >
-                        {title(d.track)}
-                      </.link>
-                      <span
-                        :if={d.track.integrity_status == :missing_file}
-                        class="text-body-sm font-medium text-coral"
-                      >
-                        Arquivo ausente
-                      </span>
-                      <span
-                        :if={d.track.integrity_status == :corrupt}
-                        class="text-body-sm font-medium text-amber"
-                      >
-                        Áudio corrompido
-                      </span>
-                    </div>
-                    <dl class="mt-2 text-body">
-                      <dt class="text-caption text-ink-muted">Caminho do arquivo</dt>
-                      <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-                        {d.track.rel_path}
-                      </dd>
-                    </dl>
-                    <details
-                      :if={d.track.integrity_error not in [nil, ""]}
-                      class="mt-2 text-body text-ink-secondary"
-                    >
-                      <summary class="cursor-pointer text-ink-muted">Diagnóstico</summary>
-                      <p class="booth-panel mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                        {d.track.integrity_error}
-                      </p>
-                    </details>
-                  </div>
-                  <button
-                    :if={d.backup_rel}
-                    phx-click="restore"
-                    phx-value-track={d.track.id}
-                    data-confirm={"Restaurar “#{title(d.track)}” do backup pré-ganho no caminho #{d.track.rel_path}?"}
-                    aria-label={"Restaurar do backup: #{title(d.track)}"}
-                    class="booth-feedback booth-press justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end desk:justify-self-start"
-                  >
-                    Restaurar do backup
-                  </button>
-                  <div
-                    :if={is_nil(d.backup_rel)}
-                    class="flex items-center gap-1.5 text-body-sm text-ink-secondary"
-                  >
-                    <.icon name="hero-information-circle" class="size-4 shrink-0 text-ink-muted" />
-                    Sem backup
-                  </div>
-                </li>
-              </ul>
-            </div>
-          </section>
+                  Restaurar todas com backup ({@restorable_count})
+                </button>
+              </div>
 
+              <p :if={@damaged == []} class="mt-2 text-body text-ink-muted">
+                Nenhum arquivo ausente ou corrompido identificado. Verifique a biblioteca para atualizar o diagnóstico.
+              </p>
+
+              <div
+                :if={@damaged != []}
+                role="region"
+                aria-label="Lista de arquivos com problema"
+                tabindex="0"
+                class="mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+              >
+                <ul class="divide-y divide-white/6 rounded-xl border border-white/8 bg-surface">
+                  <li
+                    :for={d <- @damaged}
+                    id={"arquivo-#{d.track.id}"}
+                    class="grid min-w-0 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start desk:grid-cols-1 desk:gap-2 desk:px-3"
+                  >
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        <.link
+                          navigate={TrackNavigation.from_rescue(d.track.id, @query, @availability)}
+                          class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
+                        >
+                          {title(d.track)}
+                        </.link>
+                        <span
+                          :if={d.track.integrity_status == :missing_file}
+                          class="text-body-sm font-medium text-coral"
+                        >
+                          Arquivo ausente
+                        </span>
+                        <span
+                          :if={d.track.integrity_status == :corrupt}
+                          class="text-body-sm font-medium text-amber"
+                        >
+                          Áudio corrompido
+                        </span>
+                      </div>
+                      <dl class="mt-2 text-body">
+                        <dt class="text-caption text-ink-muted">Caminho do arquivo</dt>
+                        <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+                          {d.track.rel_path}
+                        </dd>
+                      </dl>
+                      <details
+                        :if={d.track.integrity_error not in [nil, ""]}
+                        class="mt-2 text-body text-ink-secondary"
+                      >
+                        <summary class="cursor-pointer text-ink-muted">Diagnóstico</summary>
+                        <p class="booth-panel mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          {d.track.integrity_error}
+                        </p>
+                      </details>
+                    </div>
+                    <button
+                      :if={d.backup_rel}
+                      phx-click="restore"
+                      phx-value-track={d.track.id}
+                      data-confirm={"Restaurar “#{title(d.track)}” do backup pré-ganho no caminho #{d.track.rel_path}?"}
+                      aria-label={"Restaurar do backup: #{title(d.track)}"}
+                      class="booth-feedback booth-press justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end desk:justify-self-start"
+                    >
+                      Restaurar do backup
+                    </button>
+                    <div
+                      :if={is_nil(d.backup_rel)}
+                      class="flex items-center gap-1.5 text-body-sm text-ink-secondary"
+                    >
+                      <.icon name="hero-information-circle" class="size-4 shrink-0 text-ink-muted" />
+                      Sem backup
+                    </div>
+                  </li>
+                </ul>
+              </div>
+            </section>
+          </div>
           <section
             id="quarentena"
             tabindex="-1"
@@ -348,9 +439,6 @@ defmodule BeatgridWeb.RescueLive do
                 Revisar duplicatas
               </.link>
             </div>
-            <p class="mt-1 text-body text-ink-muted desk:shrink-0">
-              Confira o arquivo guardado e o destino original antes de restaurar.
-            </p>
 
             <form
               :if={@quarantined != []}
@@ -432,69 +520,17 @@ defmodule BeatgridWeb.RescueLive do
               :if={@visible_quarantined != []}
               role="region"
               aria-label="Arquivos na quarentena"
+              phx-remove={JS.focus(to: "#quarentena:has([phx-click=unquarantine]:focus)")}
               tabindex="0"
-              class="quarantine-files mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+              class="mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
             >
               <ul class="divide-y divide-white/6 rounded-xl border border-white/8 bg-surface">
-                <li
-                  :for={q <- @visible_quarantined}
-                  id={"arquivo-#{q.track.id}"}
-                  class="grid min-w-0 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start"
-                >
-                  <div class="quarantine-locations min-w-0">
-                    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <.link
-                        navigate={TrackNavigation.from_rescue(q.track.id, @query, @availability)}
-                        class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
-                      >{title(q.track)}</.link>
-                      <span
-                        :if={q.track.tag_artist not in [nil, ""]}
-                        class="min-w-0 break-words text-body text-ink-secondary"
-                      >{q.track.tag_artist}</span>
-                    </div>
-                    <dl class="mt-2 grid gap-2 text-body lg:grid-cols-2 lg:gap-3 desk:grid-cols-1 desk:xl:grid-cols-2">
-                      <div class="min-w-0">
-                        <dt class="text-caption text-ink-muted">Caminho na quarentena</dt>
-                        <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-                          {q.track.rel_path}
-                        </dd>
-                      </div>
-                      <div class="min-w-0">
-                        <dt class="flex items-center gap-1 text-caption text-ink-muted">
-                          <.icon name="hero-arrow-right-mini" class="hidden size-3 lg:block" />
-                          Destino original
-                        </dt>
-                        <dd class="break-words font-mono text-body-sm text-ink [overflow-wrap:anywhere]">
-                          {q.restore_rel || "Origem desconhecida"}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-                  <button
-                    :if={quarantine_status(q) == "ready"}
-                    phx-click="unquarantine"
-                    phx-value-track={q.track.id}
-                    data-confirm={"Restaurar “#{title(q.track)}” de #{q.track.rel_path} para a origem #{q.restore_rel}? Se o caminho estiver ocupado, o arquivo restaurado receberá outro nome."}
-                    aria-label={"Restaurar #{title(q.track)} à origem: #{q.restore_rel}"}
-                    class="booth-feedback booth-press justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end"
-                  >
-                    Restaurar à origem
-                  </button>
-                  <span
-                    :if={quarantine_status(q) == "missing"}
-                    class="flex items-center gap-1.5 text-body-sm font-medium text-amber"
-                  >
-                    <.icon name="hero-exclamation-triangle" class="size-4 shrink-0" />
-                    Arquivo ausente na quarentena
-                  </span>
-                  <span
-                    :if={quarantine_status(q) == "unknown"}
-                    class="flex items-center gap-1.5 text-body-sm text-ink-secondary"
-                  >
-                    <.icon name="hero-information-circle" class="size-4 shrink-0 text-ink-muted" />
-                    Pasta de origem desconhecida
-                  </span>
-                </li>
+                <.quarantine_copy
+                  :for={copy <- @visible_quarantined}
+                  copy={copy}
+                  query={@query}
+                  availability={@availability}
+                />
               </ul>
             </div>
           </section>

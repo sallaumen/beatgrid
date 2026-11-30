@@ -31,6 +31,8 @@ defmodule BeatgridWeb.ImportsLive do
        filters: %{},
        sort: :recent,
        expanded: MapSet.new(),
+       batch: nil,
+       download_filter: "all",
        downloads: [],
        video_matches: %{}
      )
@@ -60,7 +62,13 @@ defmodule BeatgridWeb.ImportsLive do
 
     {:noreply,
      socket
-     |> assign(mode: :online, batch: batch, online_route: online_route)
+     |> assign(
+       mode: :online,
+       batch: batch,
+       online_route: online_route,
+       download_filter:
+         if(batch == socket.assigns.batch, do: socket.assigns.download_filter, else: "all")
+     )
      |> review_recommendation(valid_uuid(params["recomendacao"]))
      |> load_activity()}
   end
@@ -206,6 +214,17 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   def handle_event("sort", _params, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "filter_downloads",
+        %{"batch" => batch, "filter" => filter},
+        %{assigns: %{mode: :online, batch: batch}} = socket
+      )
+      when is_binary(batch) and filter in ~w(all pending stopped) do
+    {:noreply, assign(socket, download_filter: filter)}
+  end
+
+  def handle_event("filter_downloads", _params, socket), do: {:noreply, socket}
 
   def handle_event("edit_links", %{"urls" => urls}, socket) do
     {:noreply,
@@ -490,24 +509,24 @@ defmodule BeatgridWeb.ImportsLive do
         "mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3",
         @mode == :online && @downloads != [] && "desk:min-[2000px]:max-w-[2120px]"
       ]}>
-        <header class="desk:mb-3 desk:flex desk:shrink-0 desk:flex-wrap desk:items-center desk:justify-between desk:gap-3 desk:border-b desk:border-white/8 desk:pb-3">
+        <header class="desk:mb-3 desk:flex desk:shrink-0 desk:flex-wrap desk:items-center desk:gap-x-6 desk:gap-y-2 desk:border-b desk:border-white/8 desk:pb-3">
           <h1 class="mb-3 text-[22px] font-semibold desk:mb-0">Importações</h1>
           <nav
             id="import-sources"
             aria-label="Origem da importação"
-            class="mb-4 flex flex-wrap gap-2 border-b border-white/8 pb-3 desk:mb-0 desk:border-b-0 desk:pb-0"
+            class="mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-md border border-white/10 bg-surface p-1 desk:mb-0"
           >
             <.link
               patch={@online_route}
               aria-current={@mode == :online && "page"}
-              class={["inline-flex min-h-11 items-center sm:min-h-0", chip_class(@mode == :online)]}
+              class="booth-feedback inline-flex min-h-8 items-center rounded-sm px-2.5 text-body-sm font-semibold text-ink-muted hover:text-ink aria-[current=page]:bg-pill aria-[current=page]:text-ink"
             >
               <.icon name="hero-link" class="mr-1.5 size-4" /> YouTube e Spotify
             </.link>
             <.link
               patch={@local_route}
               aria-current={@mode == :local && "page"}
-              class={["inline-flex min-h-11 items-center sm:min-h-0", chip_class(@mode == :local)]}
+              class="booth-feedback inline-flex min-h-8 items-center rounded-sm px-2.5 text-body-sm font-semibold text-ink-muted hover:text-ink aria-[current=page]:bg-pill aria-[current=page]:text-ink"
             >
               <.icon name="hero-folder" class="mr-1.5 size-4" /> Pasta ou arquivo
             </.link>
@@ -630,20 +649,180 @@ defmodule BeatgridWeb.ImportsLive do
     """
   end
 
-  defp online_imports(assigns) do
+  defp download_activity(assigns) do
+    total = length(assigns.downloads)
+
+    visible =
+      case assigns.download_filter do
+        "pending" ->
+          Enum.reject(assigns.downloads, &(&1.state in ["completed", "discarded", "cancelled"]))
+
+        "stopped" ->
+          Enum.filter(assigns.downloads, &(&1.state in ["discarded", "cancelled"]))
+
+        "all" ->
+          assigns.downloads
+      end
+
     assigns =
-      assign(assigns, :playlist_title_counts, Enum.frequencies_by(assigns.playlists, & &1.title))
+      assign(assigns,
+        visible_downloads: visible,
+        total: total,
+        pending: if(assigns.batch, do: total - assigns.completed - assigns.failed)
+      )
+
+    ~H"""
+    <section
+      id="download-activity"
+      aria-labelledby={if @batch, do: "batch-title-#{@batch}", else: "recent-downloads-title"}
+      class={[
+        "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:flex-col desk:p-3",
+        if(@batch,
+          do: "desk:max-h-full desk:overflow-y-auto desk:min-[2000px]:self-start",
+          else:
+            "desk:max-h-[36%] desk:shrink-0 desk:min-[2000px]:max-h-full desk:min-[2000px]:self-start"
+        )
+      ]}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          id={if @batch, do: "batch-title-#{@batch}", else: "recent-downloads-title"}
+          tabindex={@batch && "-1"}
+          phx-mounted={@batch && JS.focus()}
+          class="text-heading font-semibold"
+        >
+          {if @batch, do: "Lote de downloads", else: "Downloads recentes"}
+        </h2>
+        <.link
+          :if={@batch}
+          id="download-recent-link"
+          patch={~p"/importados"}
+          class="text-body-sm text-primary-soft underline"
+        >Ver recentes</.link>
+      </div>
+      <div class="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div class="min-w-0 space-y-1">
+          <p
+            :if={@downloads != []}
+            class="flex flex-wrap items-baseline gap-x-1.5 text-body-sm text-ink-muted"
+            role="status"
+          >
+            <span class={["font-mono text-ink tabular-nums", @batch && "text-title font-semibold"]}>{@completed}/{@total}</span>
+            {if @batch, do: "importados", else: "concluídos"}
+          </p>
+          <p :if={@downloads == []} class="text-body-sm text-ink-muted">
+            {if @batch,
+              do: "Nenhum download encontrado neste lote.",
+              else: "Nenhum download recente."}
+          </p>
+          <p
+            :if={@failed > 0}
+            id="download-failures"
+            role="status"
+            class="text-body-sm text-coral-soft"
+          >
+            {if @batch,
+              do: "Falhas e cancelamentos neste lote:",
+              else: "Falhas e cancelamentos no histórico:"}
+            <span class="font-mono font-semibold tabular-nums">{@failed}</span>
+          </p>
+        </div>
+        <.link
+          id="download-queue-link"
+          navigate={download_queue_path(@failed)}
+          class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
+        >{download_queue_label(@batch, @failed)}</.link>
+      </div>
+      <div :if={@batch && @total > 0} class="mt-2 space-y-3">
+        <progress
+          max={@total}
+          value={@completed}
+          aria-label="Downloads importados no lote"
+          class="block h-1 w-full overflow-hidden rounded-full border-0 bg-pill text-primary accent-primary [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-pill [&::-webkit-progress-value]:bg-primary"
+        />
+        <div role="group" aria-label="Mostrar downloads do lote" class="flex flex-wrap gap-1.5">
+          <button
+            :for={
+              {filter, label, count} <- [
+                {"all", "Todos", @total},
+                {"pending", "Pendentes", @pending},
+                {"stopped", "Interrompidos", @failed}
+              ]
+            }
+            type="button"
+            phx-click="filter_downloads"
+            phx-value-batch={@batch}
+            phx-value-filter={filter}
+            aria-pressed={to_string(@download_filter == filter)}
+            aria-controls="download-rows"
+            class={["inline-flex items-center gap-1.5", chip_class(@download_filter == filter)]}
+          >{label} <span class="font-mono tabular-nums">{count}</span></button>
+        </div>
+      </div>
+      <ul
+        :if={@downloads != []}
+        id="download-rows"
+        aria-label="Histórico de downloads"
+        class="mt-2 max-h-72 overflow-y-auto desk:min-h-0 desk:max-h-none desk:flex-1"
+      >
+        <li
+          :for={job <- @visible_downloads}
+          id={"download-job-#{job.id}"}
+          class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-white/6 py-2 text-body-sm"
+        >
+          <span class="min-w-0 break-words">{job.args["title"] || job.args["video_id"] ||
+            job.args["url"]}</span>
+          <span class={["text-right text-caption", download_state_color(job.state)]}>{download_state(
+            job.state
+          )}</span>
+          <span :if={issue = download_issue(job)} class="col-span-2 text-caption text-amber">{issue}</span>
+          <.video_library_match
+            :if={job.state == "completed"}
+            ids={Map.get(@video_matches, job_video_id(job), [])}
+            title={job.args["title"] || job.args["video_id"] || job.args["url"]}
+            batch={@batch}
+            completed?={true}
+          />
+        </li>
+      </ul>
+      <p
+        :if={@total > 0 && @visible_downloads == []}
+        role="status"
+        class="py-3 text-body-sm text-ink-muted"
+      >
+        {if @download_filter == "pending",
+          do: "Nenhuma pendência neste lote.",
+          else: "Nenhum download interrompido neste lote."}
+      </p>
+    </section>
+    """
+  end
+
+  defp online_imports(assigns) do
+    entering_links? =
+      is_nil(assigns.recommendation) and is_nil(assigns.spotify) and assigns.rows == []
+
+    assigns =
+      assign(assigns,
+        entering_links?: entering_links?,
+        next_import?: entering_links? and not is_nil(assigns.batch),
+        playlist_title_counts: Enum.frequencies_by(assigns.playlists, & &1.title)
+      )
 
     ~H"""
     <div class={[
       "desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] desk:gap-3",
       @downloads != [] &&
-        "desk:min-[2000px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,2.2fr)]"
+        if(@batch,
+          do: "desk:min-[2000px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,2fr)]",
+          else: "desk:min-[2000px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,2.2fr)]"
+        )
     ]}>
       <div class={[
         "mb-6 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px] desk:mb-0 desk:flex desk:min-h-0 desk:flex-col desk:items-stretch desk:gap-3",
         @downloads != [] && "desk:min-[2000px]:contents"
       ]}>
+        <.download_activity :if={@batch} {assigns} />
         <section
           class={[
             "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:flex-col desk:overflow-y-auto desk:p-3",
@@ -653,7 +832,7 @@ defmodule BeatgridWeb.ImportsLive do
           aria-labelledby="online-import-title"
         >
           <h2
-            :if={is_nil(@recommendation)}
+            :if={is_nil(@recommendation) && !@next_import?}
             id="online-import-title"
             class="booth-context break-words text-[18px] font-semibold desk:shrink-0"
           >
@@ -680,15 +859,40 @@ defmodule BeatgridWeb.ImportsLive do
             </div>
           </div>
           <details
-            id="playlist-source"
-            open={is_nil(@recommendation) && is_nil(@spotify) && @rows == []}
+            id={
+              cond do
+                @next_import? -> "playlist-source-#{@batch}"
+                @entering_links? -> "playlist-source"
+                true -> "playlist-source-review"
+              end
+            }
+            phx-mounted={JS.ignore_attributes("open")}
+            open={@entering_links? && (!@next_import? || @urls != "")}
             class={["desk:shrink-0", @recommendation && "mt-3 border-t border-white/8 pt-1"]}
           >
             <summary
-              hidden={is_nil(@recommendation) && is_nil(@spotify) && @rows == []}
-              class="w-fit cursor-pointer py-2 text-body-sm text-primary-soft"
+              hidden={@entering_links? && !@next_import?}
+              class={
+                if @next_import?,
+                  do: "group cursor-pointer list-none",
+                  else: "w-fit cursor-pointer py-2 text-body-sm text-primary-soft"
+              }
             >
-              {if @recommendation, do: "Importar de outro link", else: "Alterar links"}
+              <h2
+                :if={@next_import?}
+                id="online-import-title"
+                class="flex min-h-8 items-center gap-2 text-body-lg font-semibold text-ink-secondary group-hover:text-ink"
+              >
+                <.icon name="hero-link" class="size-4 shrink-0 text-ink-muted" />
+                Importar outros links
+                <.icon
+                  name="hero-chevron-down"
+                  class="ms-auto size-4 text-ink-muted [[open]>summary_&]:rotate-180 motion-safe:transition-transform"
+                />
+              </h2>
+              <span :if={!@next_import?}>{if @recommendation,
+                do: "Importar de outro link",
+                else: "Alterar links"}</span>
             </summary>
             <form
               id="link-preview"
@@ -848,76 +1052,7 @@ defmodule BeatgridWeb.ImportsLive do
             Procurar “{@search}” no YouTube
           </a>
         </section>
-        <section
-          id="download-activity"
-          class="min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:max-h-[36%] desk:shrink-0 desk:flex-col desk:p-3 desk:min-[2000px]:max-h-full desk:min-[2000px]:self-start"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-[18px] font-semibold">
-              {if @batch, do: "Lote de downloads", else: "Downloads recentes"}
-            </h2>
-            <.link
-              :if={@batch}
-              id="download-recent-link"
-              patch={~p"/importados"}
-              class="text-body-sm text-primary-soft underline"
-            >Ver recentes</.link>
-          </div>
-          <div class="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <div class="min-w-0 space-y-1">
-              <p :if={@downloads != []} class="text-body-sm text-ink-muted" role="status">
-                <span class="font-mono text-ink tabular-nums">{@completed}/{length(@downloads)}</span>
-                concluídos
-              </p>
-              <p :if={@downloads == []} class="text-body-sm text-ink-muted">
-                {if @batch,
-                  do: "Nenhum download encontrado neste lote.",
-                  else: "Nenhum download recente."}
-              </p>
-              <p
-                :if={@failed > 0}
-                id="download-failures"
-                role="status"
-                class="text-body-sm text-coral-soft"
-              >
-                {if @batch,
-                  do: "Falhas e cancelamentos neste lote:",
-                  else: "Falhas e cancelamentos no histórico:"}
-                <span class="font-mono font-semibold tabular-nums">{@failed}</span>
-              </p>
-            </div>
-            <.link
-              id="download-queue-link"
-              navigate={download_queue_path(@failed)}
-              class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
-            >{download_queue_label(@batch, @failed)}</.link>
-          </div>
-          <ul
-            :if={@downloads != []}
-            aria-label="Histórico de downloads"
-            class="mt-2 max-h-40 overflow-y-auto xl:max-h-52 desk:min-h-0 desk:max-h-none desk:flex-1"
-          >
-            <li
-              :for={job <- @downloads}
-              id={"download-job-#{job.id}"}
-              class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-white/6 py-2 text-body-sm"
-            >
-              <span class="min-w-0 break-words">{job.args["title"] || job.args["video_id"] ||
-                job.args["url"]}</span>
-              <span class={["text-right text-caption", download_state_color(job.state)]}>{download_state(
-                job.state
-              )}</span>
-              <span :if={issue = download_issue(job)} class="col-span-2 text-caption text-amber">{issue}</span>
-              <.video_library_match
-                :if={job.state == "completed"}
-                ids={Map.get(@video_matches, job_video_id(job), [])}
-                title={job.args["title"] || job.args["video_id"] || job.args["url"]}
-                batch={@batch}
-                completed?={true}
-              />
-            </li>
-          </ul>
-        </section>
+        <.download_activity :if={is_nil(@batch)} {assigns} />
       </div>
       <section
         class="min-w-0 desk:flex desk:min-h-0 desk:flex-col"
