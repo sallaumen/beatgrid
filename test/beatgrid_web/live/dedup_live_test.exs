@@ -123,6 +123,24 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert has_element?(view, "#copy-#{dup.id}", "Vai para a quarentena")
   end
 
+  @tag :tmp_dir
+  test "compares only differing measures within the group without changing its keeper", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    %{group: group, keep: keep, dup: dup} = exact_pair(root)
+    {:ok, view, _html} = live(conn, ~p"/dedup")
+    card = "#dedup-group-#{group.id}"
+    assert has_element?(view, "#{card} input[type=checkbox][aria-controls]")
+
+    for track <- [keep, dup] do
+      assert has_element?(view, "#copy-#{track.id} [data-quality=different] dt", "Bitrate")
+      assert has_element?(view, "#copy-#{track.id} [data-quality=equal] dt", "Pasta")
+    end
+
+    assert has_element?(view, "#{card} input[type=radio][checked][id='keeper-#{keep.id}']")
+  end
+
   test "identical filenames are distinguishable and the confirmation names the selected path", %{
     conn: conn
   } do

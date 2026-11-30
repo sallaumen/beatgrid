@@ -117,10 +117,19 @@ async function duplicates(page, engine, width) {
     assert.equal(first.y, second.y, 'Compare both keeper choices on one horizontal track');
     assert.ok(first.x < second.x);
   }
+  const qualityFilter = group.getByRole('checkbox', {name: /Só diferenças/});
+  const quality = group.locator('.copy-quality');
+  assert.equal(await quality.getByText('Pasta', {exact: true}).count(), 2);
+  await qualityFilter.press('Space');
+  assert.ok(await qualityFilter.isChecked());
+  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Pasta$/}).count(), 0);
+  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Bitrate$/}).count(), 2);
   const alternate = group.locator('input[type=radio]:not(:checked)');
   const selectedId = await alternate.getAttribute('id');
   await alternate.press('Space');
   await page.waitForFunction(id => document.getElementById(id).checked, selectedId);
+  assert.ok(await qualityFilter.isChecked(), 'Comparing a different keeper keeps the filter');
+  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Pasta$/}).count(), 0);
   await inspect(page, engine, width, 'duplicates');
   const resolve = group.locator('button[phx-click=resolve]');
   const prompt = page.waitForEvent('dialog').then(async dialog => {
@@ -128,6 +137,8 @@ async function duplicates(page, engine, width) {
     await dialog.dismiss();
   });
   await Promise.all([prompt, resolve.press('Enter')]);
+  await qualityFilter.press('Space');
+  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Pasta$/}).count(), 2);
   assert.ok(await group.isVisible());
   assert.ok(await page.locator('#' + selectedId).isChecked());
 }

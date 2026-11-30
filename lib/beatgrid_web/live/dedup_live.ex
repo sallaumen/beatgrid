@@ -367,13 +367,28 @@ defmodule BeatgridWeb.DedupLive do
     keeper_id = assigns.pick || recommended_id
     keeper = Enum.find(assigns.group.members, &(&1.track_id == keeper_id))
     quarantine_count = non_keeper_count(assigns.group, keeper_id)
+    show_isrc? = Enum.any?(assigns.group.members, &(not is_nil(Dedup.member_isrc(&1))))
+
+    quality =
+      Map.new(assigns.group.members, fn member ->
+        {member.track_id, quality_fields(member.track, member, show_isrc?)}
+      end)
+
+    different_fields =
+      quality
+      |> Map.values()
+      |> List.flatten()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.filter(fn {_label, [value | rest]} -> Enum.any?(rest, &(&1 != value)) end)
+      |> MapSet.new(&elem(&1, 0))
 
     assigns =
       assign(assigns,
         keeper_id: keeper_id,
         recommended_id: recommended_id,
         keeper_path: keeper && keeper.track.rel_path,
-        show_isrc?: Enum.any?(assigns.group.members, &(not is_nil(Dedup.member_isrc(&1)))),
+        quality: quality,
+        different_fields: different_fields,
         keeper_isrc: Dedup.member_isrc(keeper),
         members: assigns.group.members,
         group_label: group_label(assigns.group.members),
@@ -388,7 +403,7 @@ defmodule BeatgridWeb.DedupLive do
     <article
       id={"dedup-group-#{@group.id}"}
       aria-labelledby={"group-#{@group.id}"}
-      class="duplicate-group overflow-hidden rounded-xl border border-white/8 bg-surface"
+      class="group/duplicates duplicate-group overflow-hidden rounded-xl border border-white/8 bg-surface"
     >
       <header class="border-b border-white/6 px-4 py-3">
         <div class="flex flex-wrap items-center gap-2">
@@ -408,12 +423,33 @@ defmodule BeatgridWeb.DedupLive do
             {length(@members)} {copy_label(length(@members))}
           </span>
         </div>
-        <p title={@group.signature} class="mt-1 text-body-sm text-ink-muted">
-          {match_description(@group.match_type)}
-        </p>
+        <div class="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p title={@group.signature} class="text-body-sm text-ink-muted">
+            {match_description(@group.match_type)}
+          </p>
+          <label
+            :if={MapSet.size(@different_fields) > 0}
+            class="inline-flex cursor-pointer items-center gap-2 text-body font-medium text-ink-secondary"
+          >
+            <span id={"comparison-filter-#{@group.id}"} phx-update="ignore" class="contents">
+              <input
+                type="checkbox"
+                id={"compare-differences-#{@group.id}"}
+                aria-controls={"compare-copies-#{@group.id}"}
+                class="quality-diff-toggle size-4 accent-primary"
+              />
+            </span>
+            Só diferenças
+            <span class="font-mono text-caption text-ink-muted">({MapSet.size(@different_fields)})</span>
+          </label>
+          <span :if={MapSet.size(@different_fields) == 0} class="text-body-sm text-ink-muted">
+            Sem diferenças nos dados exibidos
+          </span>
+        </div>
       </header>
 
       <div
+        id={"compare-copies-#{@group.id}"}
         role="radiogroup"
         aria-label={"Cópia a manter — #{@group_label}"}
         class="duplicate-copies divide-y divide-white/6"
@@ -424,7 +460,8 @@ defmodule BeatgridWeb.DedupLive do
           member={member}
           chosen={member.track_id == @keeper_id}
           recommended?={member.track_id == @recommended_id}
-          show_isrc?={@show_isrc?}
+          quality={@quality[member.track_id]}
+          different_fields={@different_fields}
           different?={
             member.track_id != @keeper_id and Dedup.different_recording?(member, @keeper_isrc)
           }
@@ -473,7 +510,8 @@ defmodule BeatgridWeb.DedupLive do
   attr :chosen, :boolean, required: true
   attr :different?, :boolean, default: false
   attr :recommended?, :boolean, default: false
-  attr :show_isrc?, :boolean, default: false
+  attr :quality, :list, required: true
+  attr :different_fields, :any, required: true
 
   defp member_row(assigns) do
     {artist, title} = artist_title(assigns.member.track)
@@ -511,8 +549,9 @@ defmodule BeatgridWeb.DedupLive do
 
       <dl class="copy-quality col-span-2 grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-3 xl:col-span-1">
         <div
-          :for={{label, value} <- quality_fields(@member.track, @member, @show_isrc?)}
-          class="min-w-0"
+          :for={{label, value} <- @quality}
+          data-quality={if MapSet.member?(@different_fields, label), do: "different", else: "equal"}
+          class="min-w-0 group-has-[.quality-diff-toggle:checked]/duplicates:data-[quality=equal]:hidden"
         >
           <dt class="text-caption text-ink-muted">{label}</dt>
           <dd class="break-words font-mono text-body font-medium text-ink-secondary">
