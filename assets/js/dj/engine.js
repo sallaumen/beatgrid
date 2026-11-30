@@ -633,6 +633,7 @@ class Deck {
 export function createEngine({deckElA, deckElB, callbacks = {}}) {
   const ctx = context()
   const master = ctx.createGain()
+  let masterLevel = master.gain.value
   const masterAnalyser = ctx.createAnalyser()
   masterAnalyser.fftSize = 256
   const masterBuf = new Uint8Array(masterAnalyser.fftSize)
@@ -839,7 +840,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const until = state.autoOn && state.hint?.transition && !deck.waitForTrackEnd
       ? firePoint(state.hint.transition, deck) - 4000 : Infinity
     if (!checkAudio) return {deck, until}
-    const ready = roomAvailable && ctx.state !== "suspended" && ctx.state !== "interrupted" &&
+    const ready = roomAvailable && masterLevel > .001 && ctx.state !== "suspended" && ctx.state !== "interrupted" &&
       deck.audible() && (deck.entry || deck.ready()) && !deck.seeking() && !deckHeld(deck.id) &&
       !deck.loop.on && !jog[deck.id].bend && !scratch.a.active && !scratch.b.active &&
       !decks[otherId(deck.id)].audible() && !passage.current() && !state.cancelEntry &&
@@ -2252,7 +2253,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function setMasterLevel(value) {
     if (value > 1 && passage.current()?.plan.blendCurve) passage.mixChanged()
-    takeOver(master.gain, Math.min(Math.max(value, 0), 1.2), RAMP.manualFaderTau)
+    masterLevel = Math.min(Math.max(value, 0), 1.2)
+    if (masterLevel <= .001) show.cancel()
+    takeOver(master.gain, masterLevel, RAMP.manualFaderTau)
   }
 
   // ── jog wheel: top touch = vinyl hold/scratch; edge turn = pitch bend ───────

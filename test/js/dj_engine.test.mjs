@@ -171,6 +171,34 @@ test("live mixer takeover releases the effect and keeps the DJ's settings until 
   assert.deepEqual(score().events.map(e => e.status), ["interrupted"])
 })
 
+test("closing the master before an FX attack cancels it even if the room reopens before the next tick", async t => {
+  const settled = []
+  const {engine, advance, score} = await showBooth(t, "show-master", {showSettled: event => settled.push(event)})
+  engine.setShowArmed(true)
+  advance(0, 28.95)
+  engine.setMasterLevel(0)
+  engine.ctx.currentTime += .075
+  engine.setMasterLevel(1)
+  advance(1150, 30.1)
+  assert.deepEqual(settled, [])
+  assert.deepEqual(score().events, [])
+  assert.equal(score().armed, true)
+})
+
+test("an FX attack cannot be scheduled into a master fader still ramping down to silence", async t => {
+  const settled = []
+  const {engine, advance} = await showBooth(t, "show-muted", {showSettled: event => settled.push(event)})
+  engine.setShowArmed(true)
+  // A real AudioParam keeps its current value when an exponential target is set.
+  t.mock.method(Param.prototype, "setTargetAtTime", function() {})
+  engine.setMasterLevel(0)
+  advance(0, 28.95)
+  engine.ctx.currentTime += .075
+  engine.setMasterLevel(1)
+  advance(1150, 30.1)
+  assert.deepEqual(settled, [])
+})
+
 test("a pending envelope cannot play through a pause, a later seek, or a replacement load", async t => {
   const settled = []
   const {engine, advance, score} = await showBooth(t, "show-pause", {showSettled: e => settled.push(e)})
