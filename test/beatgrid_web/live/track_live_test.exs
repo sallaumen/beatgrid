@@ -352,6 +352,33 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert has_element?(contextual, "a[href='/track/#{version.id}?aba=auditoria&from=review']")
   end
 
+  test "homonymous recordings expose the file in the comparison and in their audition buttons",
+       %{conn: conn} do
+    [take, other] =
+      for path <- ["Ao vivo/Sala de reboco.mp3", "Disco/Sala de reboco.mp3"] do
+        insert(:track,
+          tag_title: "Sala de reboco",
+          norm_title: "sala de reboco",
+          tag_artist: "Trio Nordeste",
+          rel_path: path,
+          filename: "Sala de reboco.mp3",
+          analyzed_at: DateTime.utc_now(:second)
+        )
+      end
+
+    {:ok, view, _} = live(conn, ~p"/track/#{take.id}")
+
+    for recording <- [take, other] do
+      row = "#track-version-#{recording.id}"
+      assert has_element?(view, "#{row} th", recording.rel_path)
+
+      assert has_element?(
+               view,
+               "#{row} button[aria-label='Ouvir esta versão: Sala de reboco · #{recording.rel_path}']"
+             )
+    end
+  end
+
   test "shows a compact comparison cockpit with original-backup playback and playable versions",
        %{conn: conn} do
     track =
@@ -362,6 +389,7 @@ defmodule BeatgridWeb.TrackLiveTest do
         norm_artist: "luiz gonzaga",
         norm_title: "asa branca",
         content_sha256: "original",
+        duration_ms: 192_000,
         loudness_lufs: -14.1,
         true_peak_dbtp: -3.8,
         original_loudness_lufs: -9.8,
@@ -379,6 +407,7 @@ defmodule BeatgridWeb.TrackLiveTest do
         norm_artist: "dominguinhos",
         norm_title: "asa branca ao vivo",
         content_sha256: "version",
+        duration_ms: 241_000,
         loudness_lufs: -13.7,
         bpm_detected: 126.0,
         camelot_detected: "8A"
@@ -405,12 +434,16 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert has_element?(view, "#track-loudness button .hero-play-mini")
     assert has_element?(view, "button", "Restaurar backup original")
     assert html =~ ~p"/audio/#{track.id}/original"
-    assert html =~ "Outras versões desta música"
+    assert has_element?(view, "#track-versions table th[scope=col]", "Duração")
+    assert has_element?(view, "#track-version-#{track.id} th[scope=row]", "Ficha aberta")
+    assert has_element?(view, "#track-version-#{track.id} td", "3:12")
+    assert has_element?(view, "#track-version-#{version.id} td", "4:01")
+    assert has_element?(view, "#track-version-#{version.id} th[scope=row]", "Dominguinhos")
     assert has_element?(view, "a[href='/track/#{version.id}']", "Asa Branca (Ao Vivo)")
 
     assert has_element?(
              view,
-             ~s|#track-versions button[aria-label="Ouvir esta versão: Asa Branca (Ao Vivo)"] .hero-play-mini|
+             ~s|#track-versions button[aria-label="Ouvir esta versão: Asa Branca (Ao Vivo) · Dominguinhos"] .hero-play-mini|
            )
 
     assert html =~ ~p"/audio/#{version.id}"

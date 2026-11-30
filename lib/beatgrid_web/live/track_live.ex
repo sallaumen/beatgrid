@@ -1344,50 +1344,12 @@ defmodule BeatgridWeb.TrackLive do
                       </span>
                     </.section_label>
                   </div>
-                  <ul :if={@versions != []} class="mt-2 divide-y divide-white/4">
-                    <li :for={v <- @versions} class="flex min-w-0 items-center gap-3 py-2">
-                      <button
-                        type="button"
-                        phx-click={
-                          JS.dispatch("beatgrid:play",
-                            to: "#player-audio",
-                            detail: %{src: ~p"/audio/#{v.id}", id: v.id, preview: true}
-                          )
-                        }
-                        class="flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-[12px] text-primary hover:bg-primary/20"
-                        title="Ouvir esta versão"
-                        aria-label={"Ouvir esta versão: #{title(v)}"}
-                      >
-                        <span class="hero-play-mini size-4" aria-hidden="true" />
-                      </button>
-                      <div class="min-w-0 flex-1">
-                        <.link
-                          navigate={~p"/track/#{v.id}?#{@origin.params}"}
-                          class="line-clamp-2 break-words text-body-sm font-medium text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"
-                          title={title(v)}
-                        >
-                          {title(v)}
-                        </.link>
-                        <p class="truncate text-caption text-ink-muted">{v.tag_artist || "—"}</p>
-                      </div>
-                      <span
-                        :if={ver_label(v)}
-                        class="hidden shrink-0 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex"
-                      >
-                        {ver_label(v)}
-                      </span>
-                      <.camelot_seal value={camelot(v)} />
-                      <span class="hidden w-10 shrink-0 text-right font-mono text-[11px] text-primary sm:inline">
-                        {bpm(v)}
-                      </span>
-                      <span
-                        :if={v.loudness_lufs}
-                        class="hidden shrink-0 font-mono text-[11px] text-ink-muted md:inline"
-                      >
-                        {format_lufs(v.loudness_lufs)}
-                      </span>
-                    </li>
-                  </ul>
+                  <.version_comparison
+                    :if={@versions != []}
+                    track={@track}
+                    versions={@versions}
+                    origin_params={@origin.params}
+                  />
                   <p :if={@versions == []} class="mt-3 text-body-sm text-ink-faint">
                     Nenhuma outra versão encontrada.
                   </p>
@@ -1562,6 +1524,90 @@ defmodule BeatgridWeb.TrackLive do
         }
       </script>
     </.app_shell>
+    """
+  end
+
+  attr :track, :map, required: true
+  attr :versions, :list, required: true
+  attr :origin_params, :map, required: true
+
+  defp version_comparison(assigns) do
+    recordings = [assigns.track | assigns.versions]
+    names = Enum.frequencies_by(recordings, &{title(&1), &1.tag_artist})
+    assigns = assign(assigns, recordings: recordings, names: names)
+
+    ~H"""
+    <table class="mt-3 w-full table-fixed text-left text-body-sm">
+      <caption class="sr-only">Comparação da faixa aberta com outras gravações</caption>
+      <thead class="border-b border-white/10 text-caption text-ink-muted">
+        <tr>
+          <th scope="col" class="py-2 pr-2 font-medium">Gravação</th>
+          <th scope="col" class="w-12 text-right font-medium sm:w-16">Duração</th>
+          <th scope="col" class="w-10 text-right font-medium sm:w-16">BPM</th>
+          <th scope="col" class="w-12 text-right font-medium sm:w-16">Tom</th>
+          <th scope="col" class="hidden w-24 pl-2 text-right font-medium sm:table-cell">Volume</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-white/6">
+        <tr
+          :for={v <- @recordings}
+          id={"track-version-#{v.id}"}
+          class={v.id == @track.id && "bg-white/4"}
+        >
+          <th scope="row" class="py-2 pr-2 text-left font-normal">
+            <div class="flex min-w-0 items-center gap-2 sm:gap-3">
+              <button
+                :if={!needs_recovery?(v)}
+                type="button"
+                phx-click={
+                  JS.dispatch("beatgrid:play",
+                    to: "#player-audio",
+                    detail: %{src: ~p"/audio/#{v.id}", id: v.id, preview: true}
+                  )
+                }
+                class="booth-feedback flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20"
+                title="Ouvir esta versão"
+                aria-label={"Ouvir esta versão: #{title(v)} · #{if @names[{title(v), v.tag_artist}] > 1, do: v.rel_path, else: v.tag_artist || v.filename}"}
+              >
+                <span class="hero-play-mini size-4" aria-hidden="true" />
+              </button>
+              <div class="min-w-0">
+                <span
+                  :if={v.id == @track.id}
+                  class="block text-caption font-semibold text-primary-soft"
+                >Ficha aberta</span>
+                <span
+                  :if={v.id == @track.id}
+                  class="block break-words text-body font-semibold text-ink [overflow-wrap:anywhere]"
+                >{title(v)}</span>
+                <.link
+                  :if={v.id != @track.id}
+                  navigate={~p"/track/#{v.id}?#{@origin_params}"}
+                  class="block break-words text-body font-semibold text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"
+                >{title(v)}</.link>
+                <span class="block break-words text-caption text-ink-muted">
+                  {v.tag_artist || "Artista não informado"}<span :if={ver_label(v)}> · {ver_label(v)}</span>
+                </span>
+                <span
+                  :if={@names[{title(v), v.tag_artist}] > 1}
+                  class="block break-words font-mono text-caption text-ink-secondary [overflow-wrap:anywhere]"
+                >{v.rel_path}</span>
+              </div>
+            </div>
+          </th>
+          <td class="text-right font-mono text-ink-secondary tabular-nums">
+            {if is_integer(v.duration_ms) and v.duration_ms > 0,
+              do: format_ms(v.duration_ms),
+              else: "—"}
+          </td>
+          <td class="text-right font-mono text-ink-secondary tabular-nums">{bpm(v)}</td>
+          <td class="text-right"><.camelot_seal value={camelot(v)} /></td>
+          <td class="hidden pl-2 text-right font-mono text-ink-secondary tabular-nums sm:table-cell">
+            {format_lufs(v.loudness_lufs)}
+          </td>
+        </tr>
+      </tbody>
+    </table>
     """
   end
 
