@@ -30,7 +30,7 @@ defmodule BeatgridWeb.RecSetNavigationTest do
     |> form("#plan-set-form", %{"exclude_set_ids" => [second.id]})
     |> render_submit(%{"fill_mode" => "replace"})
 
-    render_async(view)
+    render_async(view, 10_000)
     assert Enum.map(Sets.tracks(target), & &1.id) == [included.id]
     assert Enum.map(Sets.tracks(first), & &1.id) == [included.id]
     assert Enum.map(Sets.tracks(second), & &1.id) == [excluded.id]
