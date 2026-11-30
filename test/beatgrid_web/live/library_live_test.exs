@@ -65,6 +65,22 @@ defmodule BeatgridWeb.LibraryLiveTest do
     refute has_element?(view, "#library-track-#{silent.id}")
   end
 
+  test "changing the crate view keeps the loaded page and current selection", %{conn: conn} do
+    for n <- 1..100, do: insert(:track, norm_artist: "a", norm_title: Integer.to_string(n))
+    track = insert(:track, norm_artist: "z")
+    {:ok, view, _} = live(conn, ~p"/")
+    render_hook(view, "load_more", %{})
+    view |> element("button[phx-click=toggle_select_mode]") |> render_click()
+    selected = "#library-track-#{track.id} button[phx-click=toggle_select]"
+    view |> element(selected) |> render_click()
+
+    for mode <- ~w(mix collection) do
+      view |> element("#library-filter-section-#{mode}") |> render_click()
+      assert has_element?(view, selected <> "[aria-pressed=true]")
+      refute has_element?(view, "#library-sentinel")
+    end
+  end
+
   test "release and duration distinguish recordings with the same title", %{conn: conn} do
     live_take = insert(:track, tag_title: "Sina", tag_album: "Ao vivo", duration_ms: 186_000)
     unnamed = insert(:track, tag_title: "Sina", tag_album: nil, duration_ms: nil)

@@ -74,16 +74,21 @@ defmodule BeatgridWeb.LibraryLive do
     path = LibraryNavigation.path(filters, sort, nil, section)
     location = if focus, do: LibraryNavigation.focus_path(path, focus), else: path
 
-    {:noreply,
-     socket
-     |> assign(
-       filters: filters,
-       sort: sort,
-       filter_section: section,
-       library_path: path,
-       library_location: location
-     )
-     |> load_tracks(focus)}
+    # A presentation-only patch keeps streamed pages, their selection and the scroll position.
+    view_only? =
+      section != socket.assigns.filter_section and
+        match?(%{filters: ^filters, sort: ^sort, return_focus: ^focus}, socket.assigns)
+
+    socket =
+      assign(socket,
+        filters: filters,
+        sort: sort,
+        filter_section: section,
+        library_path: path,
+        library_location: location
+      )
+
+    {:noreply, if(view_only?, do: socket, else: load_tracks(socket, focus))}
   end
 
   @impl true
@@ -169,9 +174,14 @@ defmodule BeatgridWeb.LibraryLive do
   end
 
   def handle_event("switch_filter_section", %{"section" => section}, socket)
-      when section in ["collection", "mix"] do
+      when section in ["collection", "mix"] and section != socket.assigns.filter_section do
+    %{filters: filters, sort: sort, return_focus: focus} = socket.assigns
+    to = LibraryNavigation.path(filters, sort, focus, section)
+
     {:noreply,
-     socket |> assign(filter_section: section, tom_wheel_open: false) |> patch_library()}
+     socket
+     |> assign(tom_wheel_open: false, row_menu: nil, folder_menu: nil)
+     |> push_patch(to: to, replace: true)}
   end
 
   def handle_event("switch_filter_section", _params, socket), do: {:noreply, socket}
