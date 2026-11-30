@@ -14,7 +14,7 @@ defmodule BeatgridWeb.MixLive do
   alias Phoenix.LiveView.JS
 
   @impl true
-  def mount(%{"id" => id}, _session, socket) do
+  def mount(%{"id" => id} = params, _session, socket) do
     case Mixes.get_with_dj_parts(id) do
       nil ->
         {:ok,
@@ -23,8 +23,17 @@ defmodule BeatgridWeb.MixLive do
       mix ->
         if connected?(socket), do: Mixes.subscribe()
 
+        review? = params["revisao"] == "sem_titulo"
+
+        first_untitled =
+          if review?,
+            do: Enum.find(mix.segments, &MixPresentation.untitled?/1)
+
         {:ok,
          assign(socket,
+           review_segment_id: first_untitled && first_untitled.id,
+           recordings_path:
+             if(review?, do: ~p"/sets-online?revisao=sem_titulo", else: ~p"/sets-online"),
            page_title: mix.title || "Set",
            mix: mix,
            progress: nil,
@@ -290,7 +299,8 @@ defmodule BeatgridWeb.MixLive do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :untitled, Enum.reject(assigns.mix.segments, &present?(&1.title)))
+    assigns =
+      assign(assigns, :untitled, Enum.filter(assigns.mix.segments, &MixPresentation.untitled?/1))
 
     ~H"""
     <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
@@ -305,7 +315,8 @@ defmodule BeatgridWeb.MixLive do
           class="contents desk:grid desk:shrink-0 @min-[80rem]:grid-cols-[minmax(0,1fr)_auto] @min-[80rem]:items-center @min-[80rem]:gap-x-6"
         >
           <.link
-            navigate={~p"/sets-online"}
+            id="mix-back-recordings"
+            navigate={@recordings_path}
             class="inline-flex w-fit items-center gap-1 text-body-sm text-ink-muted hover:text-ink @min-[80rem]:col-span-full"
           >
             <.icon name="hero-arrow-left-mini" class="size-4" /> Sets gravados
@@ -998,6 +1009,7 @@ defmodule BeatgridWeb.MixLive do
                   <.transition_row :if={i > 0} t={Transition.between(Enum.at(segs, i - 1), seg)} />
                   <.segment_row
                     seg={seg}
+                    review?={@review_segment_id == seg.id}
                     mix_id={@mix.id}
                     playable={playable?(@mix)}
                     recorte={@recorte}
@@ -1592,6 +1604,7 @@ defmodule BeatgridWeb.MixLive do
   end
 
   attr :seg, :map, required: true
+  attr :review?, :boolean, required: true
   attr :mix_id, :string, required: true
   attr :playable, :boolean, required: true
   attr :recorte, :map, required: true
@@ -1622,7 +1635,8 @@ defmodule BeatgridWeb.MixLive do
       </div>
       <details
         id={"segment-metadata-#{@seg.id}"}
-        data-review-position={unless present?(@seg.title), do: @seg.position}
+        data-review-position={if MixPresentation.untitled?(@seg), do: @seg.position}
+        open={@review?}
         phx-mounted={JS.ignore_attributes("open")}
         class="@container/metadata min-w-0"
       >
@@ -1658,8 +1672,10 @@ defmodule BeatgridWeb.MixLive do
           <label class="grid min-w-0 gap-1 text-body-sm text-ink-muted">
             Título
             <input
+              id={"segment-title-#{@seg.id}"}
               name="title"
               value={@seg.title || ""}
+              phx-mounted={@review? && JS.focus()}
               class="w-full min-w-0 rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
             />
           </label>

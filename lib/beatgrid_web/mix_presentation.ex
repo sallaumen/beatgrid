@@ -34,6 +34,10 @@ defmodule BeatgridWeb.MixPresentation do
     if h > 0, do: "#{h}:#{pad(m)}:#{pad(s)}", else: "#{pad(m)}:#{pad(s)}"
   end
 
+  @doc "Whether the DJ still needs to give this segment a title."
+  @spec untitled?(Segment.t()) :: boolean()
+  def untitled?(%Segment{title: title}), do: is_nil(title) or String.trim(title) == ""
+
   @doc "Rounded percentage of matched segments, or nil when the recording has no segments."
   @spec coverage_percent([Segment.t()]) :: 0..100 | nil
   def coverage_percent([]), do: nil

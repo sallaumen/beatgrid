@@ -10,6 +10,39 @@ assert.ok(route && /^http:\/\/localhost:\d+\/sets-online\//.test(route), 'Expect
 const evidence = process.env.BEATGRID_RECORDING_EVIDENCE;
 const focused = locator => locator.evaluate(el => el === document.activeElement);
 
+async function enterReviewFromIndex(page, name) {
+  const index = new URL('/sets-online', route);
+  await page.goto(index.href);
+  await page.locator('[data-phx-main].phx-connected').waitFor();
+  const complete = page.getByRole('link', {name: /Xote no Mercado das Flores.*Abrir ficha/});
+  await complete.waitFor();
+  assert.equal(await page.locator('#recorded-mixes article').count(), 4);
+  await page.locator('#recordings-review-filter').press('Enter');
+  const mixId = new URL(route).pathname.split('/').at(-1);
+  const review = page.locator('#review-recording-' + mixId);
+  await page.waitForURL('**/sets-online?revisao=sem_titulo');
+  await complete.waitFor({state: 'detached'});
+  assert.equal(await page.locator('#recorded-mixes article').count(), 3);
+  assert.match(await review.innerText(), /Revisar 2 faixas sem título/);
+  if (evidence) await page.screenshot({ path: join(evidence, name + '-queue.png') });
+
+  await review.press('Enter');
+  await page.waitForURL(route + '?revisao=sem_titulo');
+  const title = page.locator('[data-seg]').nth(7).locator('input[name=title]');
+  await page.waitForFunction(() => document.activeElement?.matches('details[open] input[name=title]'));
+  assert.ok(await focused(title));
+  assert.equal(await page.locator('[data-seg] details[open]').count(), 1);
+  assert.ok(await page.locator('#mix-audio').evaluate(el => el.paused));
+  assert.ok(await title.evaluate(el => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight;
+  }));
+  if (evidence) await page.screenshot({ path: join(evidence, name + '-first-title.png') });
+  await page.locator('#mix-back-recordings').press('Enter');
+  await page.waitForURL('**/sets-online?revisao=sem_titulo');
+  await page.locator('#recordings-review-filter[aria-current=true]').waitFor();
+}
+
 async function review(page, name) {
   await page.goto(route);
   await page.locator('[data-phx-main].phx-connected').waitFor();
@@ -75,6 +108,7 @@ for (const engine of [chromium, webkit]) {
     for (const viewport of [{ width: 1280, height: 720 }, { width: 3440, height: 1440 }]) {
       const name = engine.name() + '-' + viewport.width;
       const page = await browser.newPage({ viewport });
+      await enterReviewFromIndex(page, name);
       await review(page, name);
       console.log(name + ' passed');
       await page.close();
