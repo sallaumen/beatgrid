@@ -91,8 +91,12 @@ defmodule BeatgridWeb.ReviewLive do
     {:noreply, update(socket, :selected, &MapSet.union(&1, MapSet.new(ids)))}
   end
 
-  def handle_event("remove_from_batch", %{"id" => id}, socket),
-    do: {:noreply, update(socket, :selected, &MapSet.delete(&1, id))}
+  def handle_event("remove_from_batch", %{"id" => id}, socket) do
+    {:noreply,
+     socket
+     |> update(:selected, &MapSet.delete(&1, id))
+     |> push_event("review-batch-item-removed", %{})}
+  end
 
   def handle_event("clear_selection", _params, socket),
     do: {:noreply, assign(socket, selected: MapSet.new())}
@@ -656,6 +660,13 @@ defmodule BeatgridWeb.ReviewLive do
           </section>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".ReviewQueueFocus">
             export default {
+              mounted() {
+                this.handleEvent("review-batch-item-removed", () => {
+                  if (document.activeElement !== document.body) return
+                  const target = document.getElementById("review-batch-summary") || this.el
+                  target.focus({preventScroll: true})
+                })
+              },
               updated() {
                 if (this.el.dataset.enterQueue !== this.el.dataset.tab) return
                 this.js().removeAttribute(this.el, "data-enter-queue")
@@ -690,12 +701,7 @@ defmodule BeatgridWeb.ReviewLive do
             {s, s.from_rel_path, "Mover para a pasta",
              Map.get(folders, s.to_genre_folder, s.to_genre_folder)}
 
-    focus_after_remove =
-      if MapSet.size(assigns.selected) == 1,
-        do: "#review-decisions",
-        else: "#review-batch-summary"
-
-    assigns = assign(assigns, changes: renames ++ moves, focus_after_remove: focus_after_remove)
+    assigns = assign(assigns, changes: renames ++ moves)
 
     ~H"""
     <details
@@ -730,9 +736,8 @@ defmodule BeatgridWeb.ReviewLive do
           </p>
           <button
             type="button"
-            phx-click={
-              JS.focus(to: @focus_after_remove) |> JS.push("remove_from_batch", value: %{id: s.id})
-            }
+            phx-click="remove_from_batch"
+            phx-value-id={s.id}
             aria-label={"Retirar do lote: #{path} · #{action} #{destination}"}
             class="booth-feedback w-fit rounded-md px-2 py-1.5 text-body font-medium text-ink-secondary hover:bg-input hover:text-ink"
           >

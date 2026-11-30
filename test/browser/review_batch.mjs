@@ -35,11 +35,23 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       await changes.first().getByRole('button').press('Enter');
       await page.getByRole('button', {name: 'Aplicar 1 no disco'}).waitFor();
       assert(await preview.evaluate(el => el.open));
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'review-batch-summary');
+      await page.waitForFunction(() => document.activeElement.id === 'review-batch-summary');
       await changes.first().getByRole('button').press('Enter');
       await preview.waitFor({state: 'detached'});
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'review-decisions');
+      await page.waitForFunction(() => document.activeElement.id === 'review-decisions');
       assert.equal(await page.locator('button[phx-click="apply"]').isDisabled(), true);
+      // A DJ can move to another control while the last removal is being acknowledged.
+      await mark(move).press('Enter');
+      await summary.press('Enter');
+      await changes.first().getByRole('button').evaluate(button => {
+        button.focus();
+        button.click();
+        document.querySelector('nav a[href*="aba=renames"]').focus();
+      });
+      await preview.waitFor({state: 'detached'});
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.ok(await page.locator('nav a[href*="aba=renames"]').evaluate(tab => tab === document.activeElement),
+        'A completed removal should preserve focus if the DJ has moved on');
       await page.close();
       console.log(engine, width, height, 'mixed batch names, removal, empty selection and focus passed');
     }
