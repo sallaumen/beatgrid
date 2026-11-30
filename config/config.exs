@@ -73,6 +73,7 @@ config :beatgrid, Beatgrid.Soundcharts.Client, adapter: Beatgrid.Soundcharts.Htt
 config :beatgrid, Beatgrid.AI.Client, adapter: Beatgrid.AI.ClaudeCli
 config :beatgrid, Beatgrid.Tagging.Writer, adapter: Beatgrid.Tagging.Ffmpeg
 config :beatgrid, Beatgrid.Audio.Analyzer, adapter: Beatgrid.Audio.LibrosaCli
+config :beatgrid, Beatgrid.Audio.LyricTranscriber, adapter: Beatgrid.Audio.WhisperCli
 config :beatgrid, Beatgrid.Audio.MarkerDetector, adapter: Beatgrid.Audio.MarkerDetectorCli
 config :beatgrid, Beatgrid.Audio.Loudness, adapter: Beatgrid.Audio.FfmpegLoudness
 config :beatgrid, Beatgrid.Audio.GainApplier, adapter: Beatgrid.Audio.GainApplierCli
