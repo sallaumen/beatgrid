@@ -5,6 +5,10 @@ defmodule Beatgrid.Audio.MixCutter do
   library track when the original song can't be found anywhere).
   """
 
+  @doc "Decodes up to five seconds of source audio to stereo, 48 kHz signed little-endian PCM16."
+  @callback preview_pcm(Path.t(), non_neg_integer(), pos_integer()) ::
+              {:ok, binary()} | {:error, term()}
+
   @type cut_opts :: [
           start_ms: non_neg_integer(),
           end_ms: pos_integer(),

@@ -20,12 +20,15 @@ defmodule Beatgrid.Events do
   | `mixes`           | `Beatgrid.Mixes`                  | `{:mix_progress, mix_progress()}`                   | Sets gravados (lista + estudo)   |
   | `dedup`           | `Beatgrid.Dedup`                  | `{:dedup_progress, dedup_progress()}`               | Duplicatas                     |
   | `recommendations` | `Beatgrid.Repertoire`             | `{:recommend_progress, recommend_progress()}`       | Repertório, Detalhe da faixa       |
+  | `show:start`        | `Beatgrid.Playback`               | `:show_started`                                     | Studio vocal preview           |
   | `now_playing`     | `Beatgrid.Playback`               | `{:now_playing, now_playing()}`                     | Player + todas as telas        |
   | `track_ratings`   | `Beatgrid.Library.Tracks`         | `{:ratings_changed, rated_track_ids()}`             | Biblioteca, Detalhe da faixa   |
   | `markers`         | `Beatgrid.Playback` (`_markers`)  | `{:markers_changed, track_id}`                      | Player, Detalhe da faixa, Discotecagem |
   | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
   | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits and deletion) |
   """
+
+  @type show_started :: :show_started
 
   @typedoc "A committed set rename. Pickers read the current name from the catalog."
   @type set_renamed :: {:set_renamed, Ecto.UUID.t()}

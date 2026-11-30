@@ -44,7 +44,15 @@ defmodule Beatgrid.Playback do
   defdelegate broadcast_markers_changed(track_id), to: NowPlaying
 
   @doc "Pause background work while a set is actively playing."
-  defdelegate activate_quiet_mode(), to: QuietMode, as: :activate
+  def activate_quiet_mode do
+    result = QuietMode.activate()
+    Phoenix.PubSub.broadcast(Beatgrid.PubSub, "show:start", :show_started)
+    result
+  end
+
+  @doc "Subscribe a studio transport to show starts, including those in other windows."
+  @spec subscribe_show_start() :: :ok | {:error, term()}
+  def subscribe_show_start, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "show:start")
 
   @doc "Resume background work when set playback pauses or stops."
   defdelegate deactivate_quiet_mode(), to: QuietMode, as: :deactivate
