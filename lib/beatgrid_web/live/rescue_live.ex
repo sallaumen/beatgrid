@@ -14,7 +14,13 @@ defmodule BeatgridWeb.RescueLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Recuperação de arquivos", note: nil, query: "", availability: "all")
+     |> assign(
+       page_title: "Recuperação de arquivos",
+       note: nil,
+       query: "",
+       availability: "all",
+       damaged_query: ""
+     )
      |> load()}
   end
 
@@ -58,11 +64,25 @@ defmodule BeatgridWeb.RescueLive do
     %{query: query, availability: availability} = TrackNavigation.rescue_filters(params)
 
     {:noreply,
-     push_patch(socket, to: TrackNavigation.rescue_path(query, availability), replace: true)}
+     push_patch(socket,
+       to: TrackNavigation.rescue_path(query, availability, socket.assigns.damaged_query),
+       replace: true
+     )}
   end
 
   def handle_event("clear_quarantine_filter", _params, socket),
-    do: {:noreply, push_patch(socket, to: TrackNavigation.rescue_path("", "all"), replace: true)}
+    do:
+      {:noreply,
+       push_patch(socket,
+         to: TrackNavigation.rescue_path("", "all", socket.assigns.damaged_query),
+         replace: true
+       )}
+
+  def handle_event("filter_damaged", params, socket) do
+    {:noreply, patch_damaged(socket, params["damaged"])}
+  end
+
+  def handle_event("clear_damaged", _params, socket), do: {:noreply, patch_damaged(socket, "")}
 
   def handle_event("restore", %{"track" => id}, socket) do
     {:noreply,
@@ -81,6 +101,9 @@ defmodule BeatgridWeb.RescueLive do
        end
      end)}
   end
+
+  def handle_event("restore_all", _params, %{assigns: %{damaged_query: query}} = socket)
+      when query != "", do: {:noreply, socket}
 
   def handle_event("restore_all", _params, socket) do
     {:ok, %{restored: restored, failed: failed}} = Rescue.restore_all_from_backup()
@@ -113,6 +136,11 @@ defmodule BeatgridWeb.RescueLive do
      end)}
   end
 
+  defp patch_damaged(socket, query) do
+    path = TrackNavigation.rescue_path(socket.assigns.query, socket.assigns.availability, query)
+    push_patch(socket, to: path, replace: true)
+  end
+
   defp restore_error(:no_backup), do: "Sem backup no disco para esta faixa."
   defp restore_error(_reason), do: "A restauração falhou — o arquivo de backup está íntegro?"
 
@@ -131,19 +159,20 @@ defmodule BeatgridWeb.RescueLive do
 
     Enum.filter(quarantined, fn q ->
       (availability == "all" or quarantine_status(q) == availability) and
-        matches_quarantine?(q, query)
+        matches_track?(q.track, q.restore_rel, query)
     end)
   end
 
-  defp matches_quarantine?(_q, ""), do: true
+  defp matches_track?(_track, _path, ""), do: true
 
-  defp matches_quarantine?(q, query) do
-    [title(q.track), q.track.tag_artist, q.track.rel_path, q.restore_rel]
+  defp matches_track?(track, path, query) do
+    [title(track), track.tag_artist, track.rel_path, path]
     |> Enum.join(" ")
     |> Normalize.normalize()
     |> String.contains?(query)
   end
 
+  attr :damaged_query, :string, required: true
   attr :copy, :map, required: true
   attr :query, :string, required: true
   attr :availability, :string, required: true
@@ -167,7 +196,7 @@ defmodule BeatgridWeb.RescueLive do
     >
       <div class="min-w-0 sm:pe-32">
         <.link
-          navigate={TrackNavigation.from_rescue(@track.id, @query, @availability)}
+          navigate={TrackNavigation.from_rescue(@track.id, @query, @availability, @damaged_query)}
           class="break-words text-body-lg font-semibold text-ink hover:text-primary-soft hover:underline"
         >{title(@track)}</.link>
         <span
@@ -230,9 +259,13 @@ defmodule BeatgridWeb.RescueLive do
 
   @impl true
   def render(assigns) do
+    damaged_term = Normalize.normalize(assigns.damaged_query)
+
     assigns =
       assign(assigns,
         restorable_count: restorable_count(assigns.damaged),
+        visible_damaged:
+          Enum.filter(assigns.damaged, &matches_track?(&1.track, &1.backup_rel, damaged_term)),
         visible_quarantined:
           quarantine_results(assigns.quarantined, assigns.query, assigns.availability)
       )
@@ -340,7 +373,7 @@ defmodule BeatgridWeb.RescueLive do
                   </p>
                 </div>
                 <button
-                  :if={@restorable_count > 0}
+                  :if={@restorable_count > 0 && @damaged_query == ""}
                   phx-click="restore_all"
                   data-confirm={"Restaurar #{@restorable_count} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
                   class="booth-feedback booth-press rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15"
@@ -349,12 +382,58 @@ defmodule BeatgridWeb.RescueLive do
                 </button>
               </div>
 
-              <p :if={@damaged == []} class="mt-2 text-body text-ink-muted">
+              <form
+                :if={@damaged != [] or @damaged_query != ""}
+                id="damaged-search"
+                phx-change="filter_damaged"
+                phx-submit="filter_damaged"
+                role="search"
+                aria-label="Localizar arquivo com problema"
+                class="mt-3 shrink-0"
+              >
+                <label for="damaged-query" class="text-body-sm font-semibold text-ink-secondary">
+                  Buscar nos arquivos com problema
+                </label>
+                <div class="mt-1 flex items-center gap-2 rounded-md border border-white/10 bg-input px-2.5 focus-within:border-primary">
+                  <.icon name="hero-magnifying-glass" class="size-4 shrink-0 text-ink-muted" />
+                  <input
+                    id="damaged-query"
+                    type="search"
+                    name="damaged"
+                    value={@damaged_query}
+                    phx-debounce="200"
+                    placeholder="Título, artista ou caminho"
+                    class="h-9 min-w-0 flex-1 bg-transparent text-body text-ink"
+                  />
+                  <button
+                    :if={@damaged_query != ""}
+                    id="clear-damaged-search"
+                    type="button"
+                    phx-click={JS.focus(to: "#damaged-query") |> JS.push("clear_damaged")}
+                    class="rounded-sm px-1.5 py-1 text-body-sm font-semibold text-primary-soft"
+                  >Limpar</button>
+                </div>
+              </form>
+              <p
+                :if={@damaged_query != ""}
+                id="damaged-result"
+                role="status"
+                class="mt-1.5 text-body-sm text-ink-muted"
+              >
+                <%= if @visible_damaged == [] do %>
+                  Nenhum arquivo corresponde à busca.
+                <% else %>
+                  <span class="font-mono tabular-nums text-ink-secondary">{length(@visible_damaged)}</span>
+                  de {length(@damaged)} arquivos
+                <% end %>
+              </p>
+
+              <p :if={@damaged == [] and @damaged_query == ""} class="mt-2 text-body text-ink-muted">
                 Nenhum arquivo ausente ou corrompido identificado. Verifique a biblioteca para atualizar o diagnóstico.
               </p>
 
               <div
-                :if={@damaged != []}
+                :if={@visible_damaged != []}
                 role="region"
                 aria-label="Lista de arquivos com problema"
                 tabindex="0"
@@ -362,14 +441,21 @@ defmodule BeatgridWeb.RescueLive do
               >
                 <ul class="divide-y divide-white/6 rounded-xl border border-white/8 bg-surface">
                   <li
-                    :for={d <- @damaged}
+                    :for={d <- @visible_damaged}
                     id={"arquivo-#{d.track.id}"}
                     class="grid min-w-0 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start desk:grid-cols-1 desk:gap-2 desk:px-3"
                   >
                     <div class="min-w-0">
                       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                         <.link
-                          navigate={TrackNavigation.from_rescue(d.track.id, @query, @availability)}
+                          navigate={
+                            TrackNavigation.from_rescue(
+                              d.track.id,
+                              @query,
+                              @availability,
+                              @damaged_query
+                            )
+                          }
                           class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
                         >
                           {title(d.track)}
@@ -528,6 +614,7 @@ defmodule BeatgridWeb.RescueLive do
                 <.quarantine_copy
                   :for={copy <- @visible_quarantined}
                   copy={copy}
+                  damaged_query={@damaged_query}
                   query={@query}
                   availability={@availability}
                 />
