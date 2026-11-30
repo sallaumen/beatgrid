@@ -70,7 +70,11 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       side = String.upcase(deck)
 
       for slot <- 1..4 do
-        assert has_element?(view, ~s(#dj-pad-#{deck}-#{slot}.h-7.px-1[title="Hot cue #{slot}"]))
+        assert has_element?(
+                 view,
+                 ~s(button#dj-pad-#{deck}-#{slot}[type=button][title="Hot cue #{slot}"])
+               )
+
         assert has_element?(view, "#dj-padlab-#{deck}-#{slot}.min-w-0.truncate")
 
         assert has_element?(
@@ -269,10 +273,11 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
 
     for deck <- ["a", "b"] do
-      assert has_element?(
-               view,
-               ~s(#dj-play-#{deck}[aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false] > span#dj-playicon-#{deck}.hero-play-solid.size-4.pointer-events-none[aria-hidden=true])
-             )
+      button =
+        ~s|button#dj-play-#{deck}[type=button][aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false]:not([disabled])|
+
+      icon = "span#dj-playicon-#{deck}.hero-play-solid.pointer-events-none[aria-hidden=true]"
+      assert has_element?(view, "#{button} > #{icon}")
     end
   end
 
@@ -1318,7 +1323,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
     refute_push_event(view, "dj_hint", %{})
-    assert has_element?(view, "div:has(> div #dj-countdown) > p", "Escolha do DJ")
+    assert has_element?(view, "#dj-next-card > summary", "Escolha do DJ")
     render_hook(view, "console_idle", %{})
 
     # Updating transition intent for the same boundary must not undo the DJ's load.
@@ -1332,7 +1337,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => manual.id})
     render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
     refute_push_event(view, "dj_hint", %{})
-    assert has_element?(view, "div:has(> div #dj-countdown) > p", "Escolha do DJ")
+    assert has_element?(view, "#dj-next-card > summary", "Escolha do DJ")
 
     # A changed successor wins over the manual override, even if the source is paused.
     render_hook(view, "console_idle", %{})
@@ -1342,7 +1347,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => c.id})
     render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
     refute_push_event(view, "dj_hint", %{})
-    assert has_element?(view, "div:has(> div #dj-countdown) > p", "Três")
+    assert has_element?(view, "#dj-next-card > summary", "Três")
   end
 
   test "paused reconnect preserves an acknowledged manual override only for the unchanged boundary",
@@ -1448,7 +1453,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       "replaced_hint_id" => b.id
     })
 
-    assert has_element?(view, "div:has(> div #dj-countdown) > p", "Avulsa")
+    assert has_element?(view, "#dj-next-card > summary", "Avulsa")
+    assert has_element?(view, "#dj-next-card [data-version-path]", track.rel_path)
   end
 
   test "the biblioteca tab searches the whole library and loads onto a deck", %{conn: conn} do

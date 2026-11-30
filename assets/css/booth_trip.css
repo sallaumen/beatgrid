@@ -1,0 +1,197 @@
+/* Modo Viagem is read from across the booth, unlike the desk-distance console.
+   Keep the transport controls in their own fixed-size grid rows; abnormally
+   long track identities scroll in the main area rather than displacing them. */
+.booth-trip {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: clamp(1.5rem, 3vw, 4rem);
+  border: 0;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.booth-trip[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 1rem;
+}
+
+.booth-trip-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "title feedback utilities";
+  align-items: center;
+  gap: 0.75rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.booth-trip-header h2 { grid-area: title; }
+
+.booth-trip-feedback {
+  grid-area: feedback;
+  align-self: stretch;
+  position: relative;
+  min-width: 0;
+}
+
+/* The empty header slot has no geometry changes when feedback appears. */
+#trip-toast {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.booth-trip-utilities {
+  grid-area: utilities;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.booth-trip-content {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(2rem, 4vw, 5rem);
+  align-items: center;
+  padding-block: 1rem;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.booth-trip-now,
+.booth-trip-upcoming {
+  min-width: 0;
+  align-self: safe center;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+
+.booth-trip-upcoming {
+  padding-left: clamp(2rem, 4vw, 5rem);
+  border-left: 1px solid var(--border-strong);
+}
+
+/* Preserve the two clocks as well as the action row when a version path or
+   unusually long identity exceeds the available display height. */
+#trip-now-live,
+.booth-trip-next {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#trip-now-live:focus-visible,
+.booth-trip-next:focus-visible {
+  outline-offset: -2px;
+}
+
+#trip-pos,
+.booth-trip-clock {
+  flex-shrink: 0;
+}
+
+.booth-trip-clock {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border-strong);
+}
+
+.booth-trip-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* Compact notebook windows retain the same hierarchy and comfortable controls. */
+@media (max-height: 48rem) {
+  .booth-trip {
+    padding: 1.5rem 2rem;
+  }
+
+  .booth-trip[open] {
+    gap: 0.75rem;
+  }
+
+  .booth-trip-content {
+    gap: 1.5rem;
+    padding-block: 0.5rem;
+  }
+
+  .booth-trip-upcoming {
+    padding-left: 1.5rem;
+  }
+
+  #trip-next {
+    margin-top: 0.5rem;
+  }
+
+  #trip-next-artist {
+    margin-top: 0.25rem;
+  }
+
+  #trip-next-version {
+    line-height: 1.25;
+  }
+
+  #trip-next-transition {
+    margin-top: 0.5rem;
+  }
+
+  .booth-trip-clock {
+    margin-top: 1rem;
+    padding-top: 1rem;
+  }
+}
+
+/* The desktop monitor remains the primary composition; zoomed or genuinely
+   narrow windows can scroll the two identities without losing the controls. */
+@media (max-width: 56rem) {
+  .booth-trip-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title utilities" "feedback feedback";
+  }
+
+  .booth-trip-feedback {
+    min-height: 2.75rem;
+  }
+
+  .booth-trip-content {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: start;
+    gap: 1.5rem;
+  }
+
+  .booth-trip-now,
+  .booth-trip-upcoming {
+    max-height: none;
+  }
+
+  .booth-trip-upcoming {
+    padding: 1.5rem 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--border-strong);
+  }
+
+  .booth-trip {
+    padding: 1rem;
+  }
+}

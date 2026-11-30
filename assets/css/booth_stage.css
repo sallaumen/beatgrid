@@ -1,0 +1,133 @@
+/* The track sources surround the instrument bank when there is room for all
+   three stations. Compact notebooks keep the same sources underneath it. */
+.dj-booth {
+  container: booth / inline-size;
+  width: 100%;
+  min-width: 0;
+  padding: .75rem 1rem;
+}
+.dj-session { position: relative; flex: none; z-index: 2; }
+.dj-session-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding-bottom: .5rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+.dj-session-source { flex: 1 1 13rem; max-width: 28rem; }
+.dj-session-transport { margin-left: auto; }
+.dj-stage-layout { position: relative; padding-top: .5rem; }
+.dj-wave-bank {
+  grid-area: waves;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-deep);
+}
+.dj-wave-lane { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr); align-items: stretch; }
+.dj-wave-lane + .dj-wave-lane { border-top: 1px solid var(--border-soft); }
+.dj-wave-key {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding-inline: .5rem;
+  background: var(--surface);
+  border-right: 1px solid var(--border-soft);
+}
+.dj-wave-letter {
+  display: grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: none;
+  border-radius: var(--radius-xs);
+  font: 600 var(--text-body)/1 var(--font-mono);
+  color: var(--primary-soft);
+  background: color-mix(in srgb, var(--primary) 13%, var(--surface));
+}
+.dj-wave-lane[data-deck="b"] .dj-wave-letter {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 13%, var(--surface));
+}
+.dj-wave-canvas { display: block; width: 100%; height: 2.5rem; cursor: crosshair; }
+.dj-wave-lane:has([data-state="empty"]) .dj-wave-canvas {
+  cursor: default;
+  background: linear-gradient(var(--border-soft), var(--border-soft)) center / 100% 1px no-repeat;
+}
+.dj-booth-stage { grid-area: instruments; display: grid; align-items: stretch; gap: .5rem; }
+.dj-source-layout { display: grid; gap: .5rem; grid-template-areas: "tools" "queue" "library"; }
+#dj-tools { grid-area: tools; }
+#dj-queue-panel { grid-area: queue; }
+#dj-library-panel { grid-area: library; }
+@container booth (min-width: 48rem) {
+  .dj-booth-stage { grid-template-columns: minmax(0, 1fr) 12.5rem minmax(0, 1fr); }
+  .dj-source-layout { grid-template: "tools tools" auto "queue library" minmax(0, 1fr) / 1fr 1fr; }
+}
+@media (min-width: 64rem) and (min-height: 36rem) {
+  .dj-booth { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: clip; }
+  .dj-stage-layout {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template: "waves" auto "instruments" auto "dock" minmax(0, 1fr) / minmax(0, 1fr);
+    gap: .5rem;
+  }
+  .dj-booth-stage { grid-template-columns: minmax(0, 1fr) clamp(11.5rem, 15cqi, 14rem) minmax(0, 1fr); }
+  .dj-source-dock { grid-area: dock; display: flex; min-height: 0; flex-direction: column; }
+  .dj-source-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template: "tools tools" auto "queue library" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+  }
+  #dj-audio-rack { position: absolute; }
+  @container booth (min-width: 104rem) {
+    .dj-stage-layout {
+      grid-template:
+        "queue waves library" auto
+        "queue instruments library" auto
+        "queue tools library" minmax(0, 1fr) /
+        minmax(17rem, 1fr) minmax(0, 2.7fr) minmax(17rem, 1fr);
+      column-gap: 1rem;
+      row-gap: .75rem;
+    }
+    .dj-source-dock, .dj-source-layout { display: contents; }
+    .dj-wave-canvas { height: clamp(2.75rem, 7dvh, 5rem); }
+  }
+}
+@media (min-height: 36rem) and (max-height: 40rem) and (min-width: 64rem) {
+  .dj-booth { padding-block: .5rem; }
+  @container booth (max-width: 103.999rem) {
+    .dj-session-header { gap: .375rem .5rem; }
+    .dj-session-source { flex: 1 1 10rem; }
+    .dj-play-full-label, .dj-preflight-icon { display: none; }
+    .dj-play-short-label { display: inline; }
+    #dj-waves { display: grid; grid-template-columns: 1fr 1fr; }
+    .dj-wave-lane + .dj-wave-lane { border-top: 0; border-left: 1px solid var(--border-soft); }
+    #dj-workspace-expand { display: inline-flex; }
+    #dj-workspace-dock { display: none; }
+    #dj-workspace-expand[aria-expanded="true"] .dj-workspace-open-label { display: none; }
+    #dj-workspace-expand[aria-expanded="true"] .dj-workspace-close-label { display: flex; }
+    .dj-booth:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
+      position: absolute;
+      grid-area: auto;
+      inset-inline: 0;
+      bottom: 0;
+      z-index: 3;
+      display: flex;
+      height: min(21rem, 100%);
+      gap: .25rem;
+      padding: .5rem;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-elevated);
+    }
+    .dj-booth:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-collapse { display: inline-flex; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (max-height: 40rem) {
+  .dj-booth:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
+    animation: booth-sheet-in var(--motion-sheet) var(--motion-out);
+  }
+}

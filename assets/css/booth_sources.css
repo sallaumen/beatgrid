@@ -1,0 +1,164 @@
+/* The booth's two sources share a record-crate grammar. The panel itself,
+   not the viewport, decides when musical data can sit beside a title. */
+.dj-source-panel {
+  container-type: inline-size;
+  container-name: booth-source;
+}
+
+.dj-source-heading {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface-2);
+}
+
+.dj-source-search {
+  padding: 8px 12px;
+  background: var(--surface);
+}
+
+.dj-source-list {
+  background: var(--surface-deep);
+  overscroll-behavior: contain;
+}
+
+.dj-source-footer {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.dj-source-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "cover identity load"
+    "cover meta meta";
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-height: 48px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  outline-offset: -1px;
+}
+
+.dj-source-queue .dj-source-row {
+  grid-template-columns: 24px auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "position cover identity load"
+    "position cover meta meta";
+  padding-inline-start: 6px;
+}
+
+.dj-source-position {
+  grid-area: position;
+  text-align: center;
+  align-self: start;
+  padding-top: 6px;
+}
+
+.dj-source-cover {
+  grid-area: cover;
+  align-self: start;
+  padding-top: 2px;
+}
+
+.dj-source-identity { grid-area: identity; }
+.dj-source-load { grid-area: load; }
+.dj-source-meta {
+  grid-area: meta;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
+}
+.dj-source-state,
+.dj-source-version {
+  grid-column: 2 / -1;
+  min-width: 0;
+}
+
+.dj-source-queue :is(.dj-source-state, .dj-source-version) {
+  grid-column: 3 / -1;
+}
+
+.dj-source-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 6px;
+}
+
+@container booth-source (min-width: 500px) {
+  .dj-source-row {
+    grid-template-columns: auto minmax(0, 1fr) minmax(110px, 28%) auto;
+    grid-template-areas: "cover identity meta load";
+  }
+
+  .dj-source-queue .dj-source-row {
+    grid-template-columns: 24px auto minmax(0, 1fr) minmax(130px, 28%) auto;
+    grid-template-areas: "position cover identity meta load";
+  }
+
+  .dj-source-cover,
+  .dj-source-position {
+    align-self: center;
+    padding-top: 0;
+  }
+}
+
+.dj-source-compact-count {
+  display: none;
+}
+
+/* A notebook's desk has less vertical room than an ultrawide crate. Keep the
+   search and the active browse target on one line, and spend reclaimed height
+   on records. No item or button is removed. */
+@media (min-width: 64rem) and (min-height: 36rem) and (max-height: 50rem) {
+  .dj-source-heading {
+    padding-block: 4px;
+  }
+
+  .dj-source-row {
+    min-height: 44px;
+    padding-block: 4px;
+  }
+
+  @container booth-source (min-width: 400px) {
+    .dj-source-library-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      background: var(--surface-2);
+    }
+
+    .dj-source-library-header .dj-source-heading {
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+
+    .dj-source-library-header .dj-source-search {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      background: transparent;
+    }
+
+    .dj-source-library-header input {
+      min-height: 28px;
+      padding-block: 4px;
+    }
+
+    .dj-source-compact-count {
+      display: inline;
+      white-space: nowrap;
+    }
+
+    .dj-source-footer {
+      display: none;
+    }
+  }
+}

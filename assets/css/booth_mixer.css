@@ -1,0 +1,161 @@
+/* Channel faders tap the pre-fader meters on either side of the program meter. */
+.dj-mix-strip {
+  --mix-travel: 4rem;
+  padding: .625rem;
+  border-radius: var(--radius-md);
+}
+
+.dj-mix-bank {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  margin: .375rem 0;
+  padding: .375rem 0;
+  border-block: 1px solid var(--border-strong);
+  background: var(--surface-deep);
+}
+
+.dj-mix-channel,
+.dj-mix-signal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .25rem;
+}
+
+.dj-mix-channel[data-channel="a"] { --channel-color: var(--primary-soft); }
+.dj-mix-channel[data-channel="b"] { --channel-color: var(--blue); }
+.dj-mix-channel label { color: var(--channel-color); }
+
+.dj-mix-level-slot,
+.dj-mix-cross-slot {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.dj-mix-level-slot {
+  width: 2.25rem;
+  height: var(--mix-travel);
+  background:
+    repeating-linear-gradient(to top, var(--text-disabled) 0 1px, transparent 1px .5rem)
+    center / 1.5rem calc(100% - .75rem) no-repeat;
+}
+
+.dj-mix-level-slot::before,
+.dj-mix-cross-slot::before {
+  content: "";
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--bg-base);
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / .6);
+}
+
+.dj-mix-level-slot::before { width: .5rem; height: 100%; }
+.dj-mix-cross-slot::before { width: 100%; height: .5rem; }
+
+.dj-mix-fader {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dj-mix-level {
+  --cap-width: 1.625rem;
+  --cap-height: .75rem;
+  --line-axis: to bottom;
+  --cap-line: var(--channel-color);
+  writing-mode: vertical-lr;
+  direction: rtl;
+}
+
+.dj-mix-blend {
+  --cap-width: 1.25rem;
+  --cap-height: 1.5rem;
+  --line-axis: to right;
+  --cap-line: var(--text-primary);
+}
+
+.dj-mix-fader {
+  --cap-face: linear-gradient(var(--line-axis),
+    var(--surface-pill) 0 calc(50% - 1px), var(--cap-line) calc(50% - 1px) calc(50% + 1px),
+    var(--surface-pill) calc(50% + 1px) 100%);
+}
+
+/* Browsers reject a selector list containing another engine's range pseudo-element. */
+.dj-mix-fader::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--cap-width);
+  height: var(--cap-height);
+  border: 1px solid var(--text-faint);
+  border-radius: var(--radius-xs);
+  background: var(--cap-face);
+}
+
+.dj-mix-fader::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--cap-width);
+  height: var(--cap-height);
+  border: 1px solid var(--text-faint);
+  border-radius: var(--radius-xs);
+  background: var(--cap-face);
+}
+
+.dj-mix-meters { display: flex; justify-content: center; gap: .25rem; }
+.dj-mix-meter { display: grid; justify-items: center; gap: .25rem; }
+.dj-mix-leds {
+  display: flex;
+  align-items: end;
+  width: .375rem;
+  height: var(--mix-travel);
+  background: var(--surface-pill);
+  mask-image: repeating-linear-gradient(to top, black 0 4px, transparent 4px 6px);
+}
+
+.dj-mix-meter:has(#dj-meter-m) .dj-mix-leds { width: .5rem; }
+.dj-mix-meter-level {
+  width: 100%;
+  height: 0;
+  background: linear-gradient(to top, var(--green) 0 64%, var(--amber) 64% 86%, var(--coral) 86%)
+    bottom / 100% var(--mix-travel);
+}
+
+.dj-mix-cross { margin-block: auto .25rem; }
+.dj-mix-cross-slot {
+  flex: 1;
+  height: 2rem;
+  background: repeating-linear-gradient(to right, var(--text-disabled) 0 1px, transparent 1px 12.5%)
+    center / calc(100% - 1.25rem) .875rem no-repeat;
+}
+
+.dj-mix-master { min-height: 2.75rem; }
+.dj-mix-master > div:first-child { line-height: 1.1; }
+.dj-mix-master .dj-knob { flex-direction: row-reverse; }
+.dj-mix-strip .dj-mix-pfl[aria-pressed="true"] { box-shadow: none; }
+
+.dj-mix-next {
+  height: 2.375rem;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border-strong);
+}
+
+.dj-mix-next[open] .dj-mix-caret { rotate: 180deg; }
+
+.dj-mix-next-detail {
+  position: absolute;
+  z-index: 10;
+  bottom: calc(100% + .25rem);
+  inset-inline: 0;
+  max-height: min(13rem, 35vh);
+  overflow-y: auto;
+}
+
+@media (min-width: 80rem) and (min-height: 48rem) {
+  .dj-mix-strip { --mix-travel: 5rem; padding: .75rem; }
+  .dj-mix-bank { margin: .5rem 0; padding: .5rem 0; }
+}

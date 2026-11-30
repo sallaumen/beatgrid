@@ -1,0 +1,68 @@
+// Native details own disclosure, focus order and mutual exclusion. Only the
+// floating workbench needs viewport placement and light dismissal.
+export function mountBoothTools(root) {
+  const events = new AbortController()
+  const capture = {capture: true, signal: events.signal}
+  const transition = root.querySelector("#dj-details-trans")
+  const openTool = () => root.querySelector(":scope > details[open]")
+  let docked
+  let tabbing = false
+
+  const layout = () => {
+    const embedded = getComputedStyle(root).getPropertyValue("--tools-docked").trim() === "1"
+    if (embedded !== docked) {
+      docked = embedded
+      delete root.dataset.side
+      const current = openTool()
+      if (embedded && !current) transition.open = true
+      if (!embedded && current) current.open = false
+    }
+    const open = openTool()
+    if (docked || !open) return
+    const bar = root.getBoundingClientRect()
+    const trigger = open.querySelector("summary").getBoundingClientRect()
+    const body = open.querySelector(".dj-tool-body")
+    const frame = root.closest("#workspace-content")?.getBoundingClientRect()
+    const below = Math.min(innerHeight, frame?.bottom ?? innerHeight) - bar.bottom
+    const above = bar.top - Math.max(0, frame?.top ?? 0)
+    const up = below < Math.min(body.scrollHeight + 12, above)
+    root.dataset.side = up ? "above" : "below"
+    root.style.setProperty("--tool-space", Math.max(0, (up ? above : below) - 8) + "px")
+    root.style.setProperty("--tool-left", Math.max(0, Math.min(trigger.left - bar.left, bar.width - body.offsetWidth)) + "px")
+  }
+
+  const dismissOutside = event => {
+    if (!docked && !root.contains(event.target)) {
+      const open = openTool()
+      if (open) open.open = false
+    }
+  }
+  root.addEventListener("toggle", layout, capture)
+  document.addEventListener("pointerdown", event => {
+    tabbing = false
+    dismissOutside(event)
+  }, capture)
+  // WebKit can focus the outer workspace between pointerdown and click on a
+  // button. Only keyboard traversal should dismiss the tool by moving focus.
+  document.addEventListener("focusin", event => {
+    if (tabbing) dismissOutside(event)
+  }, capture)
+  document.addEventListener("keydown", event => {
+    tabbing = event.key === "Tab"
+    if (event.key !== "Escape" || docked || document.querySelector("dialog[open]")) return
+    const open = openTool()
+    if (!open) return
+    event.preventDefault()
+    event.stopPropagation()
+    open.open = false
+    open.querySelector("summary").focus({preventScroll: true})
+  }, capture)
+  const observer = new ResizeObserver(layout)
+  observer.observe(root)
+  window.addEventListener("resize", layout, {signal: events.signal})
+  layout()
+  return () => {
+    events.abort()
+    observer.disconnect()
+  }
+}
