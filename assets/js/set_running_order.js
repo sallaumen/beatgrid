@@ -82,16 +82,16 @@ export default {
     const trio = terms.match(/^trio\s+(\d+)(?:\s+|$)/u)
     const words = (trio ? terms.slice(trio[0].length) : terms).split(/\s+/).filter(Boolean)
     const items = Array.from(this.list.querySelectorAll("[data-route-track]"))
-    let previousTrio
+    const visibleTrios = new Set()
     this.results = items.filter(item => {
       const title = fold(item.title)
       const matchesTrio = !trio || item.dataset.routeTrio === trio[1]
       const visible = matchesTrio && words.every(word => title.includes(word))
       item.parentElement.hidden = !visible
-      item.parentElement.querySelector("[data-trio-heading]").hidden = previousTrio === item.dataset.routeTrio
-      if (visible) previousTrio = item.dataset.routeTrio
+      if (visible) visibleTrios.add(item.dataset.routeTrio)
       return visible
     })
+    for (const group of this.list.children) group.hidden = !visibleTrios.has(group.dataset.routeGroup)
     const count = this.results.length
     let message = ""
     if (trio || words.length) {

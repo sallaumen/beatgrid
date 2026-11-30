@@ -138,7 +138,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, _} = Sets.append(set, d)
     refute has_element?(view, "#set-track-#{c.id}", "Fim do set")
     assert has_element?(view, "#set-track-#{d.id} h3", "Trio 2")
-    assert has_element?(view, "#set-index-row-#{d.id}", "Trio 2")
+    assert has_element?(view, "[data-route-group='2'] [data-trio-heading]", "Trio 2")
+    assert has_element?(view, "[data-route-group='2'] #set-index-row-#{d.id}")
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Saída do trio 1")
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Em sequência")
 

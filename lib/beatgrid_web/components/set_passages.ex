@@ -171,63 +171,63 @@ defmodule BeatgridWeb.SetPassages do
           class="min-h-0 overflow-y-auto"
         >
           <li
-            :for={
-              %{
-                entry: entry,
-                trio: number,
-                elapsed: elapsed,
-                breather?: breather?,
-                duplicate?: duplicate?
-              } <-
-                @order
-            }
-            id={"set-index-row-#{entry.track.id}"}
+            :for={[%{trio: number, entry: first} | _] = group <- @trio_groups}
+            data-route-group={number}
           >
-            <span
-              data-trio-heading
-              hidden={!Map.has_key?(@trio_starts, entry.position)}
-              class="block px-1.5 pb-0.5 pt-2 text-body-sm font-semibold text-ink-secondary"
-            >
-              Trio {number}
-            </span>
-            <button
-              id={"set-index-track-#{entry.track.id}"}
-              type="button"
-              data-route-track={entry.track.id}
-              data-route-trio={number}
-              tabindex={if entry.position == 1, do: "0", else: "-1"}
-              aria-controls="set-track-scroll"
-              title={"#{entry.position} · #{title(entry.track)} · #{entry.track.tag_artist} · #{entry.track.rel_path}"}
-              class="set-route-track booth-feedback grid w-full min-w-0 items-center gap-x-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-input"
-            >
-              <span class="row-span-2 self-start pt-px font-mono text-body-sm tabular-nums text-ink-muted">{entry.position}</span>
-              <span class="line-clamp-2 break-words text-body font-semibold text-ink">{title(
-                entry.track
-              )}</span>
-              <span
-                data-route-time
-                class="text-right font-mono text-body-sm tabular-nums text-ink-secondary"
+            <.trio_reading trio={@trio_starts[first.position]} />
+            <ol aria-label={"Faixas do trio #{number}"}>
+              <li
+                :for={
+                  %{
+                    entry: entry,
+                    elapsed: elapsed,
+                    breather?: breather?,
+                    duplicate?: duplicate?
+                  } <-
+                    group
+                }
+                id={"set-index-row-#{entry.track.id}"}
               >
-                {if is_integer(elapsed), do: format_ms(elapsed), else: "—"}
-              </span>
-              <span class="truncate text-caption text-ink-muted">
-                {entry.track.tag_artist || entry.track.filename}<span :if={duplicate?}> · {entry.track.rel_path}</span>
-              </span>
-              <span class="flex items-center justify-end gap-1 whitespace-nowrap text-caption text-ink-muted">
-                <%= cond do %>
-                  <% entry.position == 1 -> %>
-                    Início
-                  <% transition_on?(entry) -> %>
-                    <span class="text-primary-soft">{transition_label(
-                      @passages_by_track[entry.track.id].timing[:effective_type] ||
-                        entry.transition["type"] || "cut"
-                    )}</span>
-                    <span :if={breather?} class="text-green">· Respiro</span>
-                  <% true -> %>
-                    Em sequência
-                <% end %>
-              </span>
-            </button>
+                <button
+                  id={"set-index-track-#{entry.track.id}"}
+                  type="button"
+                  data-route-track={entry.track.id}
+                  data-route-trio={number}
+                  tabindex={if entry.position == 1, do: "0", else: "-1"}
+                  aria-controls="set-track-scroll"
+                  title={"#{entry.position} · #{title(entry.track)} · #{entry.track.tag_artist} · #{entry.track.rel_path}"}
+                  class="set-route-track booth-feedback grid w-full min-w-0 items-center gap-x-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-input"
+                >
+                  <span class="row-span-2 self-start pt-px font-mono text-body-sm tabular-nums text-ink-muted">{entry.position}</span>
+                  <span class="line-clamp-2 break-words text-body font-semibold text-ink">{title(
+                    entry.track
+                  )}</span>
+                  <span
+                    data-route-time
+                    class="text-right font-mono text-body-sm tabular-nums text-ink-secondary"
+                  >
+                    {if is_integer(elapsed), do: format_ms(elapsed), else: "—"}
+                  </span>
+                  <span class="truncate text-caption text-ink-muted">
+                    {entry.track.tag_artist || entry.track.filename}<span :if={duplicate?}> · {entry.track.rel_path}</span>
+                  </span>
+                  <span class="flex items-center justify-end gap-1 whitespace-nowrap text-caption text-ink-muted">
+                    <%= cond do %>
+                      <% entry.position == 1 -> %>
+                        Início
+                      <% transition_on?(entry) -> %>
+                        <span class="text-primary-soft">{transition_label(
+                          @passages_by_track[entry.track.id].timing[:effective_type] ||
+                            entry.transition["type"] || "cut"
+                        )}</span>
+                        <span :if={breather?} class="text-green">· Respiro</span>
+                      <% true -> %>
+                        Em sequência
+                    <% end %>
+                  </span>
+                </button>
+              </li>
+            </ol>
           </li>
         </ol>
       </div>
@@ -236,6 +236,26 @@ defmodule BeatgridWeb.SetPassages do
       import runningOrder from "@/js/set_running_order.js"
       export default runningOrder
     </script>
+    """
+  end
+
+  attr :trio, :map, required: true
+
+  defp trio_reading(assigns) do
+    ~H"""
+    <div
+      data-trio-heading
+      class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 px-1.5 pb-1.5 pt-2"
+    >
+      <span class="text-body-sm font-semibold text-ink-secondary">Trio {@trio.number}</span>
+      <div class="min-w-0 text-caption text-ink-muted">
+        <p :if={@trio.intent}>Intenção · {@trio.intent}</p>
+        <p :if={length(@trio.positions) == 3}>
+          <span :if={@trio.intent}>Nas faixas · </span>{@trio.contour}
+        </p>
+        <p :if={length(@trio.positions) < 3}>{length(@trio.positions)} de 3 faixas</p>
+      </div>
+    </div>
     """
   end
 

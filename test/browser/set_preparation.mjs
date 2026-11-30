@@ -103,7 +103,7 @@ async function locatePassage(page) {
   const search = page.getByRole('searchbox', { name: 'Buscar no roteiro' });
   if (await search.isVisible()) {
     await search.fill('ensaio passagem 38');
-    const results = page.locator('#set-running-order li:visible button');
+    const results = page.locator('#set-running-order [data-route-track]:visible');
     assert.equal(await results.count(), 1);
     assert.equal(await results.first().getAttribute('data-route-track'), trackId);
     await search.press('ArrowDown');
