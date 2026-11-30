@@ -13,7 +13,9 @@ try {
     const page = await browser.newPage({viewport: {width, height}, reducedMotion: "reduce"})
     const errors = []
     page.on("pageerror", error => errors.push(error.message))
-    await page.goto(new URL("/discotecagem?set=" + set, base).href)
+    await page.goto(new URL("/set/" + set, base).href)
+    await page.locator("[data-phx-main].phx-connected").waitFor()
+    await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
     await page.locator("[data-phx-main].phx-connected").waitFor()
     const control = page.getByRole("button", {name: "FX de faixa", exact: true})
     const timeline = page.locator("#dj-show-timeline")
@@ -59,6 +61,20 @@ try {
     assert.equal(await event("active").count(), 0)
     assert.match(await event("interrupted").innerText(), /Recorte rítmico/)
     assert.equal(await control.getAttribute("aria-pressed"), "false")
+    // Follow the generated set across both decks. The DJ's chosen echo
+    // follows a vocal cut to 17 seconds on the incoming record.
+    await seek(90)
+    await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("transição CUT → deck B"))
+    const positionB = page.getByRole("slider", {name: "Posição na faixa inteira do deck B"})
+    await page.waitForFunction(() => {
+      const range = document.querySelector('[aria-label="Posição na faixa inteira do deck B"]')
+      return range && Number(range.value) >= 17 && Number(range.value) < 22
+    })
+    await positionB.evaluate(input => {
+      input.value = "86"
+      input.dispatchEvent(new Event("change", {bubbles: true}))
+    })
+    await page.waitForFunction(() => document.querySelector("#dj-log").textContent.includes("transição ECHO → deck A"))
     await page.locator('button[phx-click="stop_all"]').click()
     await timeline.locator("[data-show-clock]").waitFor({state: "hidden"})
     assert.equal(await timeline.locator("[data-show-event]:visible").count(), 0)

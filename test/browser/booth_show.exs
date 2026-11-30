@@ -23,23 +23,44 @@ BrowserFixture.run(fn url ->
       1::little-16, rate::little-32, rate * 2::little-32, 2::little-16, 16::little-16, "data",
       byte_size(pcm)::little-32, pcm::binary>>
 
-  for {filename, points} <- [{"Salão.wav", [18_000, 51_000, 81_000]}, {"Respiro.wav", []}] do
-    File.write!(Path.join(Library.library_root(), filename), wav)
+  section = fn ms -> %{"ms" => ms, "source" => "auto", "type" => "cue"} end
 
-    track =
+  vocal = fn ms ->
+    %{"ms" => ms, "source" => "manual", "type" => "vocal", "label" => "Vem dançar"}
+  end
+
+  tracks =
+    for {name, tags, marks} <- [
+          {"Salão", ["Abertura"],
+           Enum.map([18_000, 51_000, 81_000], section) ++ [vocal.(92_000)]},
+          {"Resposta", [], [vocal.(17_000)]},
+          {"Despedida", [], []}
+        ] do
+      filename = name <> ".wav"
+      File.write!(Path.join(Library.library_root(), filename), wav)
+
       Factory.insert(:track,
         rel_path: filename,
         filename: filename,
         format: :wav,
-        tag_title: Path.rootname(filename),
+        tag_title: name,
         tag_artist: "Trio do ensaio",
         bpm_manual: 120.0,
         duration_ms: 96_000,
-        cue_points: Enum.map(points, &%{"ms" => &1, "source" => "auto", "type" => "cue"})
+        tags: tags,
+        cue_points: marks
       )
+    end
 
-    {:ok, _} = Sets.append_quiet(set, track)
-  end
+  {:ok, _} = Sets.plan(set, %{"track_count" => 3})
+  expected_ids = Enum.map(tracks, & &1.id)
+  ^expected_ids = Enum.map(Sets.entries(set), & &1.track.id)
+  [first, _, last] = tracks
+
+  %{"type" => "cut", "from_ms" => 92_000, "to_ms" => 17_000} =
+    Sets.entry_after(set.id, first.id).transition
+
+  {:ok, _} = Sets.connect(set, last, %{"type" => "echo", "breather" => false})
 
   {_output, status} =
     System.cmd("node", [Path.join(__DIR__, "booth_show.mjs")],
