@@ -49,6 +49,7 @@ defmodule BeatgridWeb.RatingSyncTest do
   test "batch operations recheck filters even when the score notification has not arrived", %{
     conn: conn
   } do
+    insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
     a = track(9)
     b = track(8)
     {:ok, rater, _} = live(conn, ~p"/?rating_min=8")
@@ -62,7 +63,7 @@ defmodule BeatgridWeb.RatingSyncTest do
 
     # Commit the score before either view receives its invalidation.
     {:ok, _} = Tracks.update(a, %{rating: 4})
-    render_change(mover, "move_selected", %{"folder" => "mpb"})
+    mover |> form("#batch-move", %{folder: "mpb"}) |> render_submit()
     assert_enqueued(worker: MoveBatchWorker, args: %{"ids" => [b.id], "folder" => "mpb"})
     render_click(rater, "rate_selected", %{"rating" => "10"})
     assert Tracks.get(a.id).rating == 4
