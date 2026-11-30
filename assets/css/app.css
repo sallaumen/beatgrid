@@ -39,6 +39,7 @@
 @import "./tokens.css";
 @import "./passage_score.css";
 @import "./booth_stage.css";
+@import "./booth_record_map.css";
 @import "./booth_controls.css";
 @import "./booth_decks.css";
 @import "./booth_mixer.css";
