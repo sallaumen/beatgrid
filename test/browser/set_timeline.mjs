@@ -129,8 +129,12 @@ async function findTrio(page, wide) {
     ]) {
       await search.fill(query);
       assert.deepEqual(await visible.evaluateAll(items => items.map(item => item.dataset.routeTrack)), expected, query);
+      if (query === 'Trio 21') assert.match(await page.locator('[data-trio-heading]:visible').innerText(), /1 de 3 faixas/);
     }
-    assert.deepEqual(await page.locator('[data-trio-heading]:visible').allTextContents().then(items => items.map(text => text.trim())), ['Trio 12']);
+    const heading = page.locator('[data-trio-heading]:visible');
+    assert.equal(await heading.count(), 1);
+    assert.match(await heading.innerText(), /Trio 12/);
+    assert.match(await heading.innerText(), /Andamento em subida/);
     await search.press('Enter');
     await waitForFocus(page, row(page, fixture.tracks[35]).locator('[data-passage-target]'));
     await search.fill('');

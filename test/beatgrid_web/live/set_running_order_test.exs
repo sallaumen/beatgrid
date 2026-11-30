@@ -6,6 +6,38 @@ defmodule BeatgridWeb.SetRunningOrderTest do
 
   alias Beatgrid.Sets
 
+  test "the outline distinguishes a measured trio, its saved intention and incomplete evidence",
+       %{
+         conn: conn
+       } do
+    {:ok, set} = Sets.create("Frases da pista")
+    first = insert(:track, bpm_manual: 92.0)
+    second = insert(:track, bpm_manual: 112.0)
+    third = insert(:track, bpm_manual: 96.0)
+    for track <- [first, second], do: Sets.append_quiet(set, track)
+
+    {:ok, _} =
+      Sets.append_quiet(set, third, nil, %{
+        "enabled" => true,
+        "type" => "cut",
+        "trio" => %{"intent" => "fall", "from" => [first.id, second.id]}
+      })
+
+    for _ <- 1..4, do: Sets.append_quiet(set, insert(:track))
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    heading = fn number ->
+      "#set-running-order [data-route-group='#{number}'] [data-trio-heading]"
+    end
+
+    assert has_element?(view, heading.(1), "Intenção · Descida")
+    assert has_element?(view, heading.(1), "Nas faixas · Acelera e volta")
+    assert has_element?(view, heading.(2), "Sem leitura completa de andamento ou energia")
+    refute has_element?(view, heading.(2), "Intenção")
+    assert has_element?(view, heading.(3), "1 de 3 faixas")
+    refute has_element?(view, heading.(3), "Intenção")
+  end
+
   test "both versions of the running order group incoming passages by their destination trio", %{
     conn: conn
   } do
