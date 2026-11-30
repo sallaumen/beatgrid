@@ -1,4 +1,5 @@
-// Optional, read-only browser gate against the already running local application.
+// For both engines in a disposable application: MIX_ENV=test mix run --no-start test/browser/notebook_viewports.exs
+// Optional, read-only inspection of the running local application:
 // Usage: PLAYWRIGHT_MODULE=/path/to/playwright node test/browser/notebook_viewports.mjs
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -16,6 +17,7 @@ const viewports = [
   { width: 1280, height: 800 },
   { width: 1440, height: 900 },
   { width: 2560, height: 1080 },
+  { width: 3440, height: 1440 },
   { width: 375, height: 812 },
 ];
 const destinations = [
@@ -30,6 +32,17 @@ async function visit(page, path) {
   if (response?.status() !== 200) throw new Error(`HTTP ${response?.status()}`);
   await page.locator('[data-phx-main].phx-connected').waitFor({ timeout: 15_000 });
   await page.evaluate(() => document.fonts.ready);
+  const expected = new URL(path, base);
+  if (new URL(page.url()).pathname !== expected.pathname) throw new Error(`Redirected to ${page.url()}`);
+  if (expected.pathname === '/revisao' && expected.searchParams.has('aba')) {
+    const tab = await page.locator('#review-decisions').getAttribute('data-tab');
+    if (tab !== expected.searchParams.get('aba')) throw new Error(`Unexpected review queue: ${tab}`);
+  }
+  if (expected.pathname === '/importados') {
+    const local = expected.searchParams.get('origem') === 'local';
+    const title = page.locator(local ? '#local-import-title' : '#online-import-title');
+    if (!await title.isVisible()) throw new Error(`Missing ${local ? 'local' : 'online'} imports workspace`);
+  }
 }
 
 async function samplePaths(browser) {
@@ -101,6 +114,44 @@ async function checkBoothControls(page) {
   });
 }
 
+// Visible column positions distinguish a useful wide layout from a narrow panel
+// surrounded by empty space. Compact workspaces expose one group at a time.
+const groupedWorkspaces = {
+  '/manutencao': { selector: '#maintenance-sections [data-maintenance-group]', groups: 4, columns: 2 },
+  '/ajustes': { selector: '#ajustes-workspace section[id^="ajustes-group-"]', groups: 3, columns: 3 },
+};
+
+async function checkVisibleGroups(page, layout, wide) {
+  const leftEdges = await page.locator(layout.selector + ':visible').evaluateAll(groups =>
+    groups.map(group => group.getBoundingClientRect())
+      .filter(rect => rect.top < innerHeight && rect.bottom > 0 && rect.left >= 0 && rect.right <= innerWidth + 1)
+      .map(rect => Math.round(rect.left))
+  );
+  const visible = leftEdges.length, columns = new Set(leftEdges).size;
+  const expectedGroups = wide ? layout.groups : 1;
+  const expectedColumns = wide ? layout.columns : 1;
+  return visible === expectedGroups && columns === expectedColumns ? [] :
+    [`Expected ${expectedGroups} visible groups in ${expectedColumns} columns, found ${visible} in ${columns}`];
+}
+
+// The first grid is the table header. When the library is populated, its
+// first recording must offer the same extra metadata as the header.
+async function checkLibraryColumns(page, wide) {
+  return page.locator('#library-rows').evaluate((list, wide) => {
+    const errors = [];
+    for (const row of [...list.querySelectorAll('.lib-grid')].slice(0, 2)) {
+      for (const selector of ['.lib-release', '.lib-length']) {
+        const bounds = row.querySelector(selector)?.getBoundingClientRect();
+        const shown = Boolean(bounds?.width);
+        if (shown !== wide || (shown && bounds.right > list.getBoundingClientRect().right + 1)) {
+          errors.push(`${selector} should be ${wide ? 'visible inside the library' : 'hidden'}`);
+        }
+      }
+    }
+    return errors;
+  }, wide);
+}
+
 async function checkPage(page, path, viewport) {
   const { width, height } = viewport;
   const errors = [];
@@ -114,7 +165,9 @@ async function checkPage(page, path, viewport) {
     if (desk && !measure.bounded) errors.push('Missing bounded desktop workspace');
     if (desk && measure.documentHeight > height + 2) errors.push('Vertical document overflow');
     if (desk && measure.scrollHeight > measure.clientHeight + 2) errors.push('Clipped workspace content');
-    if (path === "/discotecagem") errors.push(...await checkBoothControls(page));
+    if (desk && path === '/') errors.push(...await checkLibraryColumns(page, width >= 1920));
+    if (desk && groupedWorkspaces[path]) errors.push(...await checkVisibleGroups(page, groupedWorkspaces[path], width >= 1920));
+    if (path === '/discotecagem') errors.push(...await checkBoothControls(page));
     if (evidence) {
       const name = path.replace(/[^a-z0-9]+/gi, '_');
       await page.screenshot({ path: join(evidence, `${engine}-${width}x${height}-${name}.png`) });
@@ -152,7 +205,8 @@ async function checkShortBooth(browser, samples) {
         const list = document.getElementById(id);
         return list ? [{ id, height: list.clientHeight, content: list.scrollHeight }] : [];
       }));
-      if (!lists.some(({ id }) => id === 'dj-lib-list') || lists.some(({ height }) => height < 44)) {
+      const requiredLists = setId ? ['dj-lib-list', 'dj-queue-list'] : ['dj-lib-list'];
+      if (!requiredLists.every(id => lists.some(list => list.id === id && list.height >= 44))) {
         errors.push('Expanded short booth does not provide a usable list viewport');
       }
       const expanded = await dimensions(page);
@@ -180,11 +234,12 @@ if (evidence) await mkdir(evidence, { recursive: true });
 const browser = await engines[engine].launch({ headless: true });
 try {
   const { samples, missing } = await samplePaths(browser);
+  const paths = [...destinations, ...samples];
   const checks = [];
   for (const viewport of viewports) {
     const page = await browser.newPage({ viewport });
     try {
-      for (const path of [...destinations, ...samples]) {
+      for (const path of paths) {
         checks.push(await checkPage(page, path, viewport));
       }
     } finally {
@@ -194,7 +249,7 @@ try {
   const shortBooth = await checkShortBooth(browser, samples);
   const failures = checks.filter(({ errors }) => errors.length);
   if (shortBooth.errors.length) failures.push(shortBooth);
-  console.log(JSON.stringify({ engine, checks: checks.length, shortBooth, missingSamples: missing, failures }, null, 2));
+  console.log(JSON.stringify({ engine, checks: checks.length, paths, shortBooth, missingSamples: missing, failures }, null, 2));
   if (failures.length || missing.length) process.exitCode = 1;
 } finally {
   await browser.close();

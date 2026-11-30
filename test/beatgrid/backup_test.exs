@@ -17,7 +17,7 @@ defmodule Beatgrid.BackupTest do
     Backup.subscribe()
 
     expect(Beatgrid.Backup.DumperMock, :dump, fn cfg, tmp ->
-      assert cfg[:database] == "beatgrid_test"
+      assert cfg[:database] == "beatgrid_test#{System.get_env("MIX_TEST_PARTITION")}"
       assert String.ends_with?(tmp, ".dumping")
       File.write!(tmp, "dump-bytes")
       :ok
