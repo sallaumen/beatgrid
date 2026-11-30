@@ -29,6 +29,12 @@ defmodule Beatgrid.BrowserFixture do
     try do
       Logger.configure(level: :warning)
       Application.put_env(:beatgrid, :library_root, root)
+      # Two media decks, waveform requests and LiveView share one checkout.
+      Application.put_env(
+        :beatgrid,
+        Repo,
+        Keyword.merge(repo, queue_target: 5_000, queue_interval: 5_000)
+      )
 
       Application.put_env(
         :beatgrid,
@@ -45,6 +51,7 @@ defmodule Beatgrid.BrowserFixture do
       end
     after
       Logger.configure(level: log_level)
+      Application.put_env(:beatgrid, Repo, repo)
       Application.put_env(:beatgrid, Endpoint, endpoint)
       Application.put_env(:beatgrid, :library_root, library)
       File.rm_rf!(root)
