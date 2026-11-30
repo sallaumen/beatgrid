@@ -16,8 +16,8 @@ defmodule BeatgridWeb.TrackNavigation do
     ~p"/track/#{track_id}?#{Map.put(query, "from", "imports")}"
   end
 
-  def from_rescue(track_id, query, availability) do
-    params = rescue_query(query, availability) |> Map.put("from", "rescue")
+  def from_rescue(track_id, query, availability, damaged \\ "") do
+    params = rescue_query(query, availability, damaged) |> Map.put("from", "rescue")
     ~p"/track/#{track_id}?#{params}"
   end
 
@@ -46,13 +46,13 @@ defmodule BeatgridWeb.TrackNavigation do
   end
 
   def origin(%{"from" => "rescue"} = params) do
-    %{query: query, availability: availability} = rescue_filters(params)
+    %{query: query, availability: availability, damaged_query: damaged} = rescue_filters(params)
 
     context(
-      rescue_path(query, availability),
+      rescue_path(query, availability, damaged),
       "Voltar à recuperação",
       :resgate,
-      Map.put(rescue_query(query, availability), "from", "rescue")
+      Map.put(rescue_query(query, availability, damaged), "from", "rescue")
     )
   end
 
@@ -120,17 +120,26 @@ defmodule BeatgridWeb.TrackNavigation do
   def rescue_filters(params) do
     %{
       query: normalize_query(params["query"]),
-      availability: normalize_availability(params["availability"])
+      availability: normalize_availability(params["availability"]),
+      damaged_query: normalize_query(params["damaged"])
     }
   end
 
-  def rescue_path(query, availability), do: ~p"/resgate?#{rescue_query(query, availability)}"
+  def rescue_path(query, availability, damaged \\ ""),
+    do: ~p"/resgate?#{rescue_query(query, availability, damaged)}"
 
-  defp rescue_query(query, availability) do
+  defp rescue_query(query, availability, damaged) do
     query = normalize_query(query)
     availability = normalize_availability(availability)
     params = if query == "", do: %{}, else: %{"query" => query}
-    if availability == "all", do: params, else: Map.put(params, "availability", availability)
+
+    params =
+      if availability == "all", do: params, else: Map.put(params, "availability", availability)
+
+    case normalize_query(damaged) do
+      "" -> params
+      value -> Map.put(params, "damaged", value)
+    end
   end
 
   defp normalize_query(value) when is_binary(value) do

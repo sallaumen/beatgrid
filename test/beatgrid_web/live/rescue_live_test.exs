@@ -105,6 +105,70 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert html =~ "Arquivo ausente na quarentena"
   end
 
+  test "searching damaged files preserves both lists and excludes the library-wide restore", %{
+    conn: conn
+  } do
+    track =
+      insert(:track,
+        status: :present,
+        tag_title: "Pé de serra",
+        tag_artist: "Marinês",
+        rel_path: "Baile/marines.mp3",
+        integrity_status: :corrupt
+      )
+
+    other =
+      insert(:track,
+        status: :present,
+        rel_path: "Outros/bis.mp3",
+        integrity_status: :missing_file
+      )
+
+    backup = Path.join(["_Backups", "Gain", track.id, "cópia-de-junho", track.rel_path])
+    absolute = Path.join(Library.library_root(), backup)
+    File.mkdir_p!(Path.dirname(absolute))
+    File.write!(absolute, "original")
+
+    {:ok, _} =
+      Operations.record(%{
+        track_id: track.id,
+        kind: :gain,
+        status: :applied,
+        from: "3.5",
+        to: backup,
+        batch_id: Uniq.UUID.uuid7()
+      })
+
+    quarantine = quarantine_copy("Sina", "Djavan", "_Quarantine/sina.mp3", "MPB/sina.mp3")
+    {:ok, view, _} = live(conn, "/resgate?availability=ready&query=Sina")
+    assert has_element?(view, "button[phx-click=restore_all]")
+
+    for term <- ["pe de serra", "marines", "baile/", "copia-de-junho"] do
+      view |> form("#damaged-search", damaged: term) |> render_change()
+      assert has_element?(view, "#arquivo-#{track.id}")
+      refute has_element?(view, "#arquivo-#{other.id}")
+      assert has_element?(view, "#arquivo-#{quarantine.id}")
+      refute has_element?(view, "button[phx-click=restore_all]")
+    end
+
+    path = "/resgate?availability=ready&damaged=copia-de-junho&query=Sina"
+    assert_patch(view, path)
+
+    {:ok, detail, _} =
+      view |> element("#arquivo-#{track.id} a") |> render_click() |> follow_redirect(conn)
+
+    {:ok, back, _} =
+      detail |> element("#track-return") |> render_click() |> follow_redirect(conn, path)
+
+    assert has_element?(back, "#damaged-query[value=copia-de-junho]")
+    back |> form("#damaged-search", damaged: "inexistente") |> render_change()
+    assert has_element?(back, "#damaged-result", "Nenhum arquivo")
+    back |> element("#clear-damaged-search") |> render_click()
+    assert_patch(back, "/resgate?availability=ready&query=Sina")
+    assert has_element?(back, "#arquivo-#{other.id}")
+    assert has_element?(back, "button[phx-click=restore_all][data-confirm]")
+  end
+
   test "a quarantined row WITH its file keeps the Restaurar button", %{conn: conn} do
     track = insert(:track, status: :quarantined, rel_path: "_Quarantine/viva.mp3")
     path = Path.join(Library.library_root(), track.rel_path)

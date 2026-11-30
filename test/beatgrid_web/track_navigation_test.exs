@@ -38,7 +38,7 @@ defmodule BeatgridWeb.TrackNavigationTest do
     assert TrackNavigation.rescue_path("", "bad") == "/resgate"
 
     assert TrackNavigation.rescue_filters(%{"query" => %{}, "availability" => "bad"}) ==
-             %{query: "", availability: "all"}
+             %{query: "", availability: "all", damaged_query: ""}
   end
 
   test "duplicate and recording origins have a fixed local destination" do
