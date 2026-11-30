@@ -30,7 +30,7 @@ Navigation labels are in Brazilian Portuguese.
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Compare duplicate files, manage genre folders and recover damaged or quarantined audio in their respective pages. |
 | Sets e palco | Montagem de sets | Build, reorder and audition sets, adjust planning and export M3U. **Abrir na discotecagem** opens the selected set in the booth. |
 | Sets e palco | Sets gravados | Study long recordings, identify segments and open extracted tracks. Paid AudD recognition requires confirmation. |
-| Sets e palco | Discotecagem | Play live with two decks, vinyl, scratch, effects, transitions, headphones and MIDI. |
+| Sets e palco | Discotecagem | Mix live with two decks, vinyl, scratch, effects, transitions, headphones and MIDI. Use **Faixas** to browse with the transport in reach. Press `/` to focus search. |
 | Sistema | Fila de tarefas | Filter downloads, imports and analyses by type and state. Inspect errors and retry jobs. |
 | Sistema | Manutenção | Run library-wide analysis, measure loudness, apply or undo gain batches, prepare markers, enrich metadata and back up curation data. |
 | Sistema | Ajustes | Change set, booth, audio, backup and curation preferences. |

@@ -40,7 +40,11 @@ defmodule BeatgridWeb.BoothInstruments do
           >
             Deck {String.upcase(@d)}
           </h2>
-          <div :if={@track} class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          <div
+            :if={@track}
+            data-mixing-only
+            class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1"
+          >
             <span class="font-mono text-caption text-ink-secondary" title="BPM original">
               {bpm_text(@bpm)} BPM orig.
             </span>
@@ -66,9 +70,9 @@ defmodule BeatgridWeb.BoothInstruments do
             </button>
           </div>
         </div>
-        <div :if={@track} class="flex min-w-0 items-start gap-2">
+        <div :if={@track} class="booth-deck-record flex min-w-0 items-start gap-2">
           <.cover src={cover_src(@track)} artist={@track.tag_artist} size={40} />
-          <div class="booth-deck-track min-w-0 flex-1">
+          <div class="booth-deck-track min-w-0 flex-1" title={@track.rel_path}>
             <.booth_track_link track={@track} set_id={@set_id} emphasis />
             <p class="break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]">
               {@track.tag_artist || "—"}
@@ -78,9 +82,14 @@ defmodule BeatgridWeb.BoothInstruments do
         </div>
         <div :if={!@track} class="booth-deck-track flex flex-col justify-center gap-1">
           <p class="text-body-lg font-semibold text-ink-secondary">Sem faixa</p>
-          <p class="text-body-sm text-ink-muted">Carregue uma faixa da fila ou biblioteca.</p>
+          <p data-mixing-only class="text-body-sm text-ink-muted">
+            Carregue uma faixa da fila ou biblioteca.
+          </p>
         </div>
-        <div class="booth-deck-meta flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted">
+        <div
+          data-mixing-only
+          class="booth-deck-meta flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted"
+        >
           <span class="shrink-0">
             Duração
             <span class="font-mono text-ink-secondary">
@@ -101,6 +110,7 @@ defmodule BeatgridWeb.BoothInstruments do
         <div class="booth-deck-instrument">
           <div
             id={"dj-jog-#{@d}"}
+            data-mixing-only
             class="booth-deck-jog relative cursor-grab touch-none select-none active:cursor-grabbing"
             title="Arraste o jog para buscar ou fazer scratch"
           >
@@ -141,7 +151,7 @@ defmodule BeatgridWeb.BoothInstruments do
           </div>
           <div class="booth-deck-readout min-w-0">
             <div class="booth-deck-measures">
-              <div class="min-w-0">
+              <div class="booth-deck-bpm min-w-0">
                 <span class="booth-deck-readout-label">BPM ao vivo</span>
                 <span id={"dj-jogbpm-#{@d}"} class="booth-deck-tempo booth-deck-readout-number"></span>
               </div>
@@ -150,7 +160,10 @@ defmodule BeatgridWeb.BoothInstruments do
                 <span id={"dj-rem-#{@d}"} class="booth-deck-readout-number">−0:00</span>
               </div>
             </div>
-            <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-1 font-mono text-caption text-ink-muted">
+            <div
+              data-mixing-only
+              class="flex min-w-0 flex-wrap items-center justify-between gap-x-1 font-mono text-caption text-ink-muted"
+            >
               <span
                 id={"dj-target-#{@d}"}
                 class="shrink-0"
@@ -160,6 +173,7 @@ defmodule BeatgridWeb.BoothInstruments do
             </div>
             <div
               id={"dj-strip-#{@d}"}
+              data-mixing-only
               class="relative h-2.5 w-full cursor-pointer overflow-hidden rounded-full bg-base"
               style="box-shadow:inset 0 1px 2px rgba(0,0,0,.7)"
               title="Clique para buscar"
@@ -181,6 +195,7 @@ defmodule BeatgridWeb.BoothInstruments do
 
             <span
               id={"dj-pitch-wait-#{@d}"}
+              data-mixing-only
               class="font-sans text-caption font-medium text-amber empty:hidden"
             ></span>
           </div>
@@ -210,6 +225,7 @@ defmodule BeatgridWeb.BoothInstruments do
             </button>
             <button
               id={"dj-sync-#{@d}"}
+              data-mixing-only
               type="button"
               aria-label={"Sync do deck #{String.upcase(@d)}"}
               aria-describedby={"dj-pitch-wait-#{@d}"}
@@ -219,7 +235,7 @@ defmodule BeatgridWeb.BoothInstruments do
               Sync
             </button>
           </div>
-          <div class="booth-deck-pitch">
+          <div data-mixing-only class="booth-deck-pitch">
             <span class="text-caption font-semibold uppercase tracking-wider text-ink-muted">Pitch</span>
             <div class="booth-deck-pitch-well">
               <input
@@ -238,7 +254,7 @@ defmodule BeatgridWeb.BoothInstruments do
             <span id={"dj-pitchlab-#{@d}"} class="font-mono text-body-sm text-ink-secondary">0.0%</span>
           </div>
         </div>
-        <div class="booth-deck-performance">
+        <div data-mixing-only class="booth-deck-performance">
           <div class="booth-deck-fx">
             <.knob
               id={"dj-filter-#{@d}"}
@@ -348,7 +364,7 @@ defmodule BeatgridWeb.BoothInstruments do
       class="dj-mix-strip flex min-w-0 flex-col border border-white/10 bg-surface"
     >
       <div id="dj-mixer" phx-update="ignore" class="flex min-w-0 flex-1 flex-col">
-        <div class="flex items-center justify-between gap-2">
+        <div data-mixing-only class="flex items-center justify-between gap-2">
           <h2 id="dj-mixer-label" class="text-body-lg font-bold text-ink">Mixer</h2>
           <div class="flex items-center gap-1.5" title="Retorno do eco">
             <span id="dj-echo-light" data-on="false" class="size-1.5 rounded-full bg-ink-disabled"></span>
@@ -356,7 +372,7 @@ defmodule BeatgridWeb.BoothInstruments do
           </div>
         </div>
 
-        <div class="dj-mix-bank">
+        <div data-mixing-only class="dj-mix-bank">
           <.mix_channel deck="a" />
           <div class="dj-mix-signal" title="Sinal dos decks e da saída master">
             <span class="text-caption font-semibold text-ink-secondary">Sinal</span>
@@ -380,6 +396,7 @@ defmodule BeatgridWeb.BoothInstruments do
             <label for="dj-xfader" class="text-body-sm font-semibold text-ink">Crossfader</label>
             <button
               id="dj-xfader-curve"
+              data-mixing-only
               type="button"
               data-on="false"
               title="Alternar curva do crossfader entre suave (mixagem) e seca (scratch)"
@@ -405,7 +422,10 @@ defmodule BeatgridWeb.BoothInstruments do
           </div>
         </div>
 
-        <div class="dj-mix-master flex items-center justify-between gap-2 border-t border-white/8">
+        <div
+          data-mixing-only
+          class="dj-mix-master flex items-center justify-between gap-2 border-t border-white/8"
+        >
           <div class="min-w-0">
             <span class="text-body-sm font-semibold text-ink-secondary">Compressor master</span>
             <p
@@ -430,7 +450,7 @@ defmodule BeatgridWeb.BoothInstruments do
         </div>
       </div>
 
-      <details :if={@hint} id="dj-next-card" class="dj-mix-next relative">
+      <details :if={@hint} id="dj-next-card" data-mixing-only class="dj-mix-next relative">
         <summary
           class="grid h-full cursor-pointer list-none content-center rounded-sm"
           title="Ver detalhes da próxima faixa"
@@ -477,6 +497,7 @@ defmodule BeatgridWeb.BoothInstruments do
       <div
         :if={!@hint}
         id="dj-next-empty"
+        data-mixing-only
         class="dj-mix-next flex items-center text-body-sm text-ink-muted"
       >
         {@empty_hint_label}

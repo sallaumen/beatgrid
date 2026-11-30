@@ -288,3 +288,95 @@
     .booth-deck-pitch { --deck-pitch-travel: clamp(5rem, 19cqw, 7rem); }
   }
 }
+
+/* Source selection shares these live controls with the full instrument.
+   The right-hand clock and keys keep their slots when the recording changes. */
+#dj-booth[data-source-focus="true"] {
+  & [data-mixing-only],
+  & .booth-deck-track [data-version-path] { display: none; }
+
+  & .booth-deck-face {
+    grid-template: auto / minmax(0, 1fr) auto;
+    align-items: center;
+    gap: .75rem;
+    min-height: 5.5rem;
+    padding: .5rem .75rem;
+    border-radius: var(--radius-md);
+  }
+
+  & .booth-deck-header {
+    grid-template-rows: auto 2.5rem;
+    gap: .25rem;
+    align-items: center;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  & .booth-deck-track {
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  & .booth-deck-track :is(a, p) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & .booth-deck-track p[data-mixing-only] { display: none; }
+  & .booth-deck-track a { font-size: var(--text-body-lg); }
+
+  & .booth-deck-record { align-items: center; }
+
+  & .booth-deck-instrument {
+    grid-template: auto auto / 8rem;
+    gap: .25rem;
+  }
+
+  & .booth-deck-readout {
+    grid-area: auto;
+    border: 0;
+    padding: 0;
+    background: transparent;
+  }
+
+  & .booth-deck-readout-number { font-size: var(--text-heading); }
+  & .booth-deck-bpm { display: none; }
+  & .booth-deck-measures { display: block; }
+
+  & .booth-deck-measures > :last-child {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .375rem;
+    flex-wrap: nowrap;
+  }
+
+  & .booth-deck-transport {
+    grid-area: auto;
+    grid-template-columns: 2.75rem 1fr;
+  }
+
+  & .booth-deck-key { height: 2.5rem; }
+}
+
+@container deck-face (min-width: 35rem) {
+  #dj-booth[data-source-focus="true"] {
+    & .booth-deck-track a { font-size: var(--text-heading); }
+    & .booth-deck-readout-number { font-size: var(--text-title); }
+    & .booth-deck-instrument {
+      grid-template: auto / auto auto;
+      column-gap: 1rem;
+    }
+    & .booth-deck-transport { grid-template-columns: 2.75rem 3.25rem; }
+    & .booth-deck-measures {
+      display: grid;
+      grid-template-columns: 4rem 5.75rem;
+      gap: .75rem;
+    }
+    & .booth-deck-bpm, & .booth-deck-measures > :last-child { display: block; }
+  }
+}

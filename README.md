@@ -27,7 +27,7 @@ os arquivos — a música nunca vive neste repositório.
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Comparar cópias em Duplicatas, administrar as pastas de gênero em Gêneros e recuperar áudio danificado ou em quarentena em Recuperação de arquivos. |
 | Sets e palco | Montagem de sets | Montar e reordenar a sequência, ajustar o planejamento, ouvir o set e exportar M3U. **Abrir na discotecagem** leva o set selecionado para os decks. |
 | Sets e palco | Sets gravados | Estudar uma gravação longa, identificar trechos e abrir a faixa criada por um recorte. O reconhecimento pago com AudD pede confirmação. |
-| Sets e palco | Discotecagem | Tocar ao vivo nos dois decks com vinil, scratch, efeitos, transições, fones e controladora MIDI. |
+| Sets e palco | Discotecagem | Mixar nos dois decks com vinil, scratch, efeitos, transições, fones e MIDI. Na vista **Faixas**, escolha a próxima gravação com o transporte à mão. A tecla `/` abre a busca. |
 | Sistema | Fila de tarefas | Filtrar downloads, importações e análises por tipo e estado, inspecionar erros e repetir uma tentativa. |
 | Sistema | Manutenção | Analisar a biblioteca, medir volume, aplicar ou desfazer ganho em lote, preparar marcadores, enriquecer metadados e gerar backups da curadoria. |
 | Sistema | Ajustes | Alterar preferências de sets, discotecagem, áudio, backup e curadoria. |

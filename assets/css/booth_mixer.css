@@ -159,3 +159,17 @@
   .dj-mix-strip { --mix-travel: 5rem; padding: .75rem; }
   .dj-mix-bank { margin: .5rem 0; padding: .5rem 0; }
 }
+
+/* Between the condensed decks, only the balance of the room stays in reach. */
+#dj-booth[data-source-focus="true"] {
+  & .dj-mix-strip {
+    justify-content: center;
+    padding: .5rem .75rem;
+  }
+
+  & #dj-mixer { flex: none; }
+  & .dj-mix-cross label { font-size: var(--text-body); }
+
+  & .dj-mix-cross { margin: 0; }
+  & .dj-mix-cross-slot { height: 2.25rem; }
+}

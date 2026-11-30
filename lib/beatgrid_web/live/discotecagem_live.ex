@@ -1321,13 +1321,41 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     ~H"""
     <.app_shell flash={@flash} active={:discotecagem} socket={@socket} viewport>
-      <div id="dj-booth" class="dj-booth">
+      <div
+        id="dj-booth"
+        class="dj-booth"
+        data-source-focus="false"
+        phx-mounted={JS.ignore_attributes("data-source-focus")}
+      >
         <div class="dj-session">
           <header
             id="dj-preparation"
             class="dj-session-header"
           >
             <h1 class="text-title font-semibold tracking-tight">Discotecagem</h1>
+            <div class="dj-view-switch" role="group" aria-label="Vista da discotecagem">
+              <button
+                id="dj-mix-focus"
+                type="button"
+                aria-pressed="true"
+                aria-controls="dj-console"
+                phx-mounted={JS.ignore_attributes("aria-pressed")}
+                title="Mesa de mixagem"
+              >
+                <.icon name="hero-adjustments-horizontal" class="size-3.5" /> Mesa
+              </button>
+              <button
+                id="dj-source-focus"
+                type="button"
+                aria-pressed="false"
+                aria-controls="dj-console"
+                aria-keyshortcuts="/"
+                phx-mounted={JS.ignore_attributes("aria-pressed")}
+                title="Escolher faixas da fila e da biblioteca (/)"
+              >
+                <.icon name="hero-queue-list" class="size-3.5" /> Faixas
+              </button>
+            </div>
             <div
               role="group"
               aria-label="Preparação do set"
@@ -1953,6 +1981,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "@/js/dj/trip_identity.js"
         import {hotCues} from "@/js/dj/hot_cues.js"
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
+        import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
         import {wireJogDrag} from "@/js/dj/jog_drag.js"
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
@@ -2636,6 +2665,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             }
             window.addEventListener("beatgrid:playing", this.onForeignPlay)
 
+            this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
             this.releaseKeyboard = mountBoothKeyboard(this, byId("dj-rehearse-dialog"))
 
             // Modo Viagem: mesmo engine, tela limpa — os botões gigantes chamam
@@ -2733,6 +2763,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             window.removeEventListener("dj:pfl-sync", this.onPflSync)
             window.removeEventListener("beatgrid:playing", this.onForeignPlay)
             this.releaseKeyboard()
+            this.sourceWorkspace.destroy()
             document.removeEventListener("click", this.onTripClick)
             this.tripDialog.removeEventListener("close", this.onTripClose)
             clearTimeout(this._toastTimer)
@@ -3644,6 +3675,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           // shelf. Reveal it before controller navigation, without taking
           // the keyboard focus from the DJ or opening it on transport events.
           revealControllerShelf(section) {
+            if (section === "efeitos" || section === "transicoes") this.sourceWorkspace.showDesk()
             if (section !== "lista" && section !== "transicoes") return
             const toggle = byId("dj-workspace-expand")
             if (!toggle?.getClientRects().length) return

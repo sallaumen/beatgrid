@@ -108,7 +108,7 @@
     #dj-workspace-dock { display: none; }
     #dj-workspace-expand[aria-expanded="true"] .dj-workspace-open-label { display: none; }
     #dj-workspace-expand[aria-expanded="true"] .dj-workspace-close-label { display: flex; }
-    .dj-booth:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
+    .dj-booth:not([data-source-focus="true"]):has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
       position: absolute;
       grid-area: auto;
       inset-inline: 0;
@@ -123,11 +123,85 @@
       background: var(--surface);
       box-shadow: var(--shadow-elevated);
     }
-    .dj-booth:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-collapse { display: inline-flex; }
+    .dj-booth:not([data-source-focus="true"]):has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-collapse { display: inline-flex; }
   }
 }
 @media (prefers-reduced-motion: no-preference) and (max-height: 40rem) {
-  .dj-booth:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
+  .dj-booth:not([data-source-focus="true"]):has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
     animation: booth-sheet-in var(--motion-sheet) var(--motion-out);
+  }
+}
+
+/* The view switch reclaims the instrument bay for choosing the next recording.
+   Audio, source scroll containers and transport controls keep their DOM identity. */
+.dj-view-switch { display: none; }
+@media (min-width: 64rem) and (min-height: 36rem) {
+  .dj-view-switch {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: stretch;
+    padding: 2px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-deep);
+  }
+  .dj-view-switch::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 2px auto 2px 2px;
+    width: calc(50% - 2px);
+    background: var(--surface-pill);
+    border-radius: var(--radius-xs);
+  }
+  .dj-booth[data-source-focus="true"] .dj-view-switch::before { transform: translateX(100%); }
+  .dj-view-switch button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .375rem;
+    min-height: 1.875rem;
+    padding-inline: .625rem;
+    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    font-size: var(--text-body);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .dj-view-switch button[aria-pressed="true"] { color: var(--text-primary); }
+  .dj-view-switch button[aria-pressed="true"] > span { color: var(--primary-soft); }
+  .dj-session-source { min-width: 0; flex-basis: 9rem; }
+  .dj-booth[data-source-focus="true"] .dj-stage-layout {
+    grid-template:
+      "instruments" auto
+      "waves" auto
+      "dock" minmax(0, 1fr) / minmax(0, 1fr);
+    gap: .5rem;
+  }
+  .dj-booth[data-source-focus="true"] #dj-waves { display: grid; grid-template-columns: 1fr 1fr; }
+  .dj-booth[data-source-focus="true"] .dj-wave-lane + .dj-wave-lane { border-top: 0; border-left: 1px solid var(--border-soft); }
+  .dj-booth[data-source-focus="true"] .dj-wave-canvas { height: clamp(1.75rem, 4dvh, 3rem); }
+  .dj-booth[data-source-focus="true"] #dj-workspace-dock { display: flex; }
+  .dj-booth[data-source-focus="true"] .dj-source-layout {
+    display: grid;
+    grid-template: "queue library" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.1fr);
+    column-gap: .75rem;
+  }
+  .dj-booth[data-source-focus="true"] :is(#dj-tools, #dj-workspace-expand, #dj-workspace-collapse) { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dj-view-switch::before { transition: transform var(--motion-disclosure) var(--motion-out); }
+}
+@media (min-width: 64rem) and (min-height: 36rem) {
+  @container booth (max-width: 53rem) {
+    .dj-session-header { gap: .375rem .5rem; }
+    .dj-session-header h1 { font-size: var(--text-heading); }
+    .dj-session-source { flex: 1 1 8rem; }
+    .dj-view-switch button { padding-inline: .5rem; }
+    .dj-view-switch button > span { display: none; }
+    .dj-play-full-label, .dj-preflight-icon { display: none; }
+    .dj-play-short-label { display: inline; }
   }
 }
