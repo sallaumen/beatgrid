@@ -1817,6 +1817,16 @@ test("the next recording and both faders are queued at the end of a DROP before 
   assert.equal(engine.sessionDeck(), "a")
 })
 
+test("canceling the scheduled scratch entry cannot mute a later native record at the old landing", async t => {
+  const {engine, toId, commands} = await preparedDrop(t, "chirp", "a", true)
+  const phrase = commands.findLast(c => c.type === "pattern")
+  const mute = engine.decks[toId].mediaGain.gain
+  const cancellation = t.mock.method(mute, "cancelScheduledValues")
+  engine.stopAll()
+  assert.ok(cancellation.mock.calls.some(c => c.arguments[0] <= phrase.end))
+  assert.equal(mute.value, 1)
+})
+
 for (const [side, type] of [["b", "spinback"], ["a", "scribble"], ["b", "scratch_cut"], ["a", "chirp"], ["b", "transform"]]) {
   test(`${type} plays at deck level and the next jog keeps its scratch boost`, async t => {
     const {engine, scratchLevels} = await preparedDrop(t, type, side, true)

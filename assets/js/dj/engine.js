@@ -1454,6 +1454,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           state.cancelEntry = null
           receiver?.discard()
           if (landing != null) {
+            if (receiver) to.mediaGain.gain.cancelScheduledValues(landing)
             xfade.a.gain.cancelScheduledValues(landing)
             xfade.b.gain.cancelScheduledValues(landing)
             to.gain.gain.cancelScheduledValues(landing)
