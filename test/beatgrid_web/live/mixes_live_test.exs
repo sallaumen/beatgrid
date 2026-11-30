@@ -230,10 +230,10 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     assert has_element?(
              view,
-             ~s(button[phx-click=clear_search][aria-label="Limpar busca de gravações"])
+             ~s(#mix-search-clear[aria-label="Limpar busca de gravações"])
            )
 
-    view |> element("button[phx-click=clear_search]") |> render_click()
+    view |> element("#mix-search-clear") |> render_click()
     assert has_element?(view, "#recorded-mixes article", "Outra gravação")
   end
 end

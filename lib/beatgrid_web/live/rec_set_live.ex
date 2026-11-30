@@ -931,6 +931,12 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
+  defp transition_name("crossfade"), do: "Crossfade"
+  defp transition_name("bass_swap"), do: "Troca de graves"
+  defp transition_name("transform"), do: "Transform"
+  defp transition_name("scribble"), do: "Riscada"
+  defp transition_name(type), do: String.capitalize(transition_label(type))
+
   defp transition_title("cut"), do: "Corte seco no marcador"
   defp transition_title("fade"), do: "Fade (sai A / entra B, sem casar BPM)"
   defp transition_title("echo"), do: "Echo-out (cauda de delay em A enquanto B entra)"
@@ -950,6 +956,8 @@ defmodule BeatgridWeb.RecSetLive do
   defp transition_title("chirp"), do: "Chirp nas viradas com cauda de eco"
   defp transition_title("transform"), do: "Transforma o scratch com cortes em colcheias e eco"
   defp transition_title("scribble"), do: "Riscada que cresce até o drop"
+
+  defp transition_title(_), do: nil
 
   defp candidate_header(true, _section), do: "Sugestões de abertura"
   defp candidate_header(false, nil), do: "Próxima faixa ideal · Automático"
@@ -981,13 +989,26 @@ defmodule BeatgridWeb.RecSetLive do
         id="set-workspace"
         class="flex min-w-0 flex-col desk:mx-auto desk:w-full desk:max-w-[1600px] desk:min-h-0 desk:flex-1 desk:flex-row desk:overflow-hidden"
       >
-        <aside
-          :if={@sets_open}
-          class="flex w-full shrink-0 flex-col border-b border-white/6 bg-rail desk:w-48 desk:min-h-0 desk:border-r desk:border-b-0 2xl:desk:w-56"
-        >
-          <div class="flex shrink-0 items-end justify-between gap-2 px-3 py-3 desk:flex-wrap desk:items-center">
-            <h2 class="hidden text-body-lg font-semibold desk:block">Meus sets</h2>
-            <form id="compact-set-picker" phx-change="open_set" class="min-w-0 flex-1 desk:hidden">
+        <aside class={[
+          "flex w-full shrink-0 flex-col border-b border-white/6 bg-rail desk:min-h-0 desk:border-r desk:border-b-0",
+          if(@sets_open, do: "desk:w-48 2xl:desk:w-56", else: "desk:w-9")
+        ]}>
+          <div class={[
+            "grid shrink-0 items-center gap-2 py-2.5",
+            if(@sets_open,
+              do: "grid-cols-[minmax(0,1fr)_auto] px-3",
+              else: "justify-items-center px-1"
+            )
+          ]}>
+            <h2 hidden={!@sets_open} class="hidden text-body-lg font-semibold desk:block">
+              Meus sets
+            </h2>
+            <form
+              hidden={!@sets_open}
+              id="compact-set-picker"
+              phx-change="open_set"
+              class="min-w-0 desk:hidden"
+            >
               <label for="compact-set-id" class="block text-caption text-ink-muted">Meus sets</label>
               <select
                 id="compact-set-id"
@@ -1002,24 +1023,38 @@ defmodule BeatgridWeb.RecSetLive do
                 </option>
               </select>
             </form>
-            <div class="flex items-center gap-1.5">
-              <button
-                phx-click="new_set"
-                class="min-h-9 shrink-0 whitespace-nowrap rounded-md bg-primary-deep px-2.5 py-1 text-[12px] font-semibold text-white desk:min-h-0"
-              >
-                + Novo set
-              </button>
-              <button
-                phx-click="toggle_sets"
-                title="Recolher lista de sets"
-                aria-label="Recolher lista de sets"
-                class="hidden rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink desk:inline-flex"
-              >
-                <span class="hero-chevron-double-left size-4" />
-              </button>
-            </div>
+            <button
+              id="set-list-toggle"
+              type="button"
+              phx-click="toggle_sets"
+              aria-expanded={to_string(@sets_open)}
+              aria-controls="set-list-scroll"
+              aria-label={if @sets_open, do: "Recolher lista de sets", else: "Mostrar lista de sets"}
+              title={if @sets_open, do: "Recolher lista de sets", else: "Mostrar lista de sets"}
+              class={[
+                "booth-feedback min-h-7 items-center justify-center gap-2 rounded-md px-1 text-body-sm text-ink-muted hover:bg-white/5 hover:text-ink desk:size-7",
+                if(@sets_open, do: "hidden desk:inline-flex", else: "inline-flex")
+              ]}
+            >
+              <span
+                class={[
+                  "size-4",
+                  if(@sets_open, do: "hero-chevron-double-left", else: "hero-chevron-double-right")
+                ]}
+                aria-hidden="true"
+              />
+              <span :if={!@sets_open} class="desk:sr-only">Mostrar meus sets</span>
+            </button>
+            <button
+              hidden={!@sets_open}
+              phx-click="new_set"
+              class="min-h-9 justify-self-start whitespace-nowrap rounded-md bg-primary-deep px-2.5 py-1 text-body-sm font-semibold text-white desk:col-span-2 desk:min-h-7"
+            >
+              + Novo set
+            </button>
           </div>
           <div
+            hidden={!@sets_open}
             id="set-list-scroll"
             role="region"
             aria-label="Lista dos meus sets"
@@ -1051,17 +1086,6 @@ defmodule BeatgridWeb.RecSetLive do
           </div>
         </aside>
 
-        <button
-          :if={!@sets_open}
-          phx-click="toggle_sets"
-          title="Mostrar lista de sets"
-          aria-label="Mostrar lista de sets"
-          class="flex shrink-0 items-center justify-center gap-2 border-b border-white/6 bg-rail px-2 py-2 text-body-sm text-ink-muted hover:text-ink desk:items-start desk:border-r desk:border-b-0"
-        >
-          <span class="hero-chevron-double-right size-4" aria-hidden="true" />
-          <span class="desk:sr-only">Mostrar meus sets</span>
-        </button>
-
         <div :if={is_nil(@set)} class="flex-1 desk:min-h-0 desk:overflow-y-auto">
           <div :if={@proposed_track} class="p-4">
             <.proposed_recording track={@proposed_track} set={nil} query={@proposal_query} />
@@ -1090,7 +1114,7 @@ defmodule BeatgridWeb.RecSetLive do
                   id="set-name"
                   phx-change="rename"
                   phx-submit="rename"
-                  class="w-full min-w-0"
+                  class="w-full min-w-0 @min-[36rem]:flex-1"
                 >
                   <input type="hidden" name="set_id" value={@set.id} />
                   <label for="set-title-input" class="block text-caption text-ink-muted">Nome do set</label>
@@ -1321,27 +1345,36 @@ defmodule BeatgridWeb.RecSetLive do
                         <span class="hero-link size-3" aria-hidden="true" /> conectar
                       </button>
                     </div>
-                    <div
+                    <form
                       :if={e.position > 1 && transition_on?(e)}
-                      class="flex max-w-full flex-wrap rounded border border-primary/30"
+                      id={"set-transition-#{e.track.id}"}
+                      phx-change="set_transition_type"
+                      class="inline-flex items-center gap-1.5"
                     >
-                      <button
-                        :for={t <- Sets.transition_types()}
-                        type="button"
-                        phx-click="set_transition_type"
-                        phx-value-track={e.track.id}
-                        phx-value-type={t}
-                        aria-pressed={to_string(e.transition["type"] == t)}
-                        class={[
-                          "booth-feedback min-h-6 px-1.5 py-0.5 text-[9px] font-semibold uppercase",
-                          (e.transition["type"] == t && "bg-primary/20 text-primary-soft") ||
-                            "text-ink-faint hover:text-ink"
-                        ]}
-                        title={transition_title(t)}
+                      <input type="hidden" name="track" value={e.track.id} />
+                      <label
+                        for={"set-transition-type-#{e.track.id}"}
+                        class="text-caption text-ink-muted"
                       >
-                        {String.downcase(transition_label(t))}
-                      </button>
-                    </div>
+                        Transição
+                      </label>
+                      <select
+                        id={"set-transition-type-#{e.track.id}"}
+                        name="type"
+                        aria-label={"Transição para #{title(e.track)}"}
+                        title={transition_title(e.transition["type"])}
+                        class="booth-feedback h-7 rounded-sm border border-white/10 bg-rail px-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink"
+                      >
+                        <option
+                          :for={t <- Sets.transition_types()}
+                          value={t}
+                          selected={e.transition["type"] == t}
+                          title={transition_title(t)}
+                        >
+                          {transition_name(t)}
+                        </option>
+                      </select>
+                    </form>
                   </div>
                   <div class={[
                     "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg px-2.5 py-2 @min-[40rem]:flex-nowrap",

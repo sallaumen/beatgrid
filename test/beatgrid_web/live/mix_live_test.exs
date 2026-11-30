@@ -50,7 +50,7 @@ defmodule BeatgridWeb.MixLiveTest do
     assert has_element?(view, ~s([data-seg] a[href="#{path}"]), "Abrir faixa")
   end
 
-  test "unnamed unmatched segment shows 'sem nome' instead of a broken empty YouTube link", %{
+  test "unnamed unmatched segments retain their track number and omit empty YouTube links", %{
     conn: conn
   } do
     mix = insert(:mix, status: :ready)
@@ -59,10 +59,10 @@ defmodule BeatgridWeb.MixLiveTest do
 
     {:ok, _view, html} = live(conn, ~p"/sets-online/#{mix.id}")
 
-    # named-but-unmatched → real YouTube search; unnamed → "sem nome", no empty search link
+    # Only the named, unmatched segment offers a YouTube search.
     assert html =~ "Buscar no YouTube"
     assert html =~ "search_query=Some"
-    assert html =~ "sem nome"
+    assert html =~ "Faixa 02 sem título"
     refute html =~ ~s|search_query="|
   end
 
@@ -109,7 +109,7 @@ defmodule BeatgridWeb.MixLiveTest do
     {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
 
     editor = "#segment-metadata-#{seg.id}"
-    assert has_element?(view, "#{editor}:not([open]) > summary", "Faixa sem nome")
+    assert has_element?(view, "#{editor}:not([open]) > summary", "Faixa 01 sem título")
     assert has_element?(view, "#{editor} form", "Salvar")
 
     view

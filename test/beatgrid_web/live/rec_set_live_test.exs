@@ -254,7 +254,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     track = track_with("8A", 112.0, tag_title: "Proposta")
     {:ok, view, _html} = live(conn, ~p"/set?track_id=#{track.id}")
     view |> element("button[aria-label='Recolher lista de sets']") |> render_click()
-    refute has_element?(view, "button[phx-click=new_set]")
+    assert has_element?(view, "button[phx-click=new_set][hidden]")
     view |> element("button[aria-label='Mostrar lista de sets']") |> render_click()
     assert has_element?(view, "aside button[phx-click=new_set]", "Novo set")
     assert has_element?(view, "#set-proposed-track", "Proposta")
@@ -1165,7 +1165,19 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     # the pair row shows the DERIVED mix points (a's outro, b's intro)
     html = render(view)
-    assert html =~ "xfade"
+    select = "#set-transition-#{b.id}"
+
+    assert has_element?(
+             view,
+             "#{select} select[aria-label='Transição para B'] option[value=crossfade][selected]"
+           )
+
+    for type <- Sets.transition_types(),
+        do: assert(has_element?(view, "#{select} option[value='#{type}']"))
+
+    view |> form(select, type: "echo") |> render_change()
+    assert has_element?(view, "#{select} option[value=echo][selected]")
+    assert Enum.find(Sets.entries(set), &(&1.track.id == b.id)).transition["type"] == "echo"
     assert html =~ "sai 1:40"
     assert html =~ "entra 0:04"
   end
@@ -1193,7 +1205,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute Map.has_key?(entry_b.transition, "breather")
   end
 
-  test "scratch transitions have distinct controls and changing type keeps the breather override",
+  test "scratch transitions have distinct options and changing type keeps the breather override",
        %{conn: conn} do
     a = track_with("8A", 120.0, tag_title: "A")
     b = track_with("8A", 121.0, tag_title: "B")
@@ -1202,18 +1214,18 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
 
     for {type, label} <- [
-          {"scratch_cut", "rasgo"},
-          {"spinback", "rebobina"},
-          {"chirp", "chirp"},
-          {"transform", "transf"},
-          {"scribble", "risca"}
+          {"scratch_cut", "Rasgo"},
+          {"spinback", "Rebobina"},
+          {"chirp", "Chirp"},
+          {"transform", "Transform"},
+          {"scribble", "Riscada"}
         ] do
-      assert has_element?(view, "button[phx-value-type='#{type}']", label)
+      assert has_element?(view, "#set-transition-#{b.id} option[value='#{type}']", label)
     end
 
-    view |> element("button[phx-value-type=chirp]") |> render_click()
+    view |> form("#set-transition-#{b.id}", type: "chirp") |> render_change()
     assert [%{}, %{transition: %{"type" => "chirp", "breather" => true}}] = Sets.entries(set)
-    assert has_element?(view, "button[phx-value-type=chirp][aria-pressed=true].text-primary-soft")
+    assert has_element?(view, "#set-transition-#{b.id} option[value=chirp][selected]")
   end
 
   test "a breather click from an outdated list recovers if the receiving track was removed", %{

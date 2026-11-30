@@ -181,7 +181,9 @@ defmodule BeatgridWeb.MixesLive do
               <button
                 :if={@query != ""}
                 type="button"
-                phx-click="clear_search"
+                id="mix-search-clear"
+                phx-click={JS.focus() |> JS.push("clear_search")}
+                phx-remove={JS.focus(to: "#mix-search:has(#mix-search-clear:focus) #mix-query")}
                 aria-label="Limpar busca de gravações"
                 class="booth-feedback booth-press inline-flex min-h-8 items-center rounded-sm px-1 text-body-sm text-ink-secondary hover:text-ink"
               >Limpar</button>
@@ -206,13 +208,14 @@ defmodule BeatgridWeb.MixesLive do
             </p>
             <div
               :if={@visible_mixes != []}
-              class="mt-3 divide-y divide-white/8 border-y border-white/8 @min-[48rem]:grid @min-[48rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[48rem]:gap-x-3"
+              class="mt-3 divide-y divide-white/8 border-y border-white/8 @min-[48rem]:grid @min-[48rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[48rem]:gap-x-4 @min-[70rem]:grid-cols-[minmax(0,1fr)_minmax(10rem,0.4fr)_24rem]"
             >
               <div
                 aria-hidden="true"
                 class="sticky top-0 z-10 hidden bg-base py-2 text-caption text-ink-muted @min-[48rem]:col-span-full @min-[48rem]:grid @min-[48rem]:grid-cols-subgrid"
               >
                 <span>Gravação</span>
+                <span class="hidden @min-[70rem]:block">DJ</span>
                 <div class="grid grid-cols-4 gap-x-4">
                   <span :for={label <- ["Duração", "Faixas", "Na biblioteca", "Importado"]}>
                     {label}
@@ -232,8 +235,9 @@ defmodule BeatgridWeb.MixesLive do
                     <span class="min-w-0 text-body-lg font-semibold [overflow-wrap:anywhere] group-hover:underline">
                       {mix.title || mix.source_url}
                     </span>
-                    <span class="inline-flex shrink-0 items-center gap-1 text-body-sm font-semibold text-primary">
-                      Abrir ficha <span class="hero-chevron-right size-3.5" aria-hidden="true" />
+                    <span class="inline-flex shrink-0 items-center gap-1 text-body-sm font-semibold text-ink-muted group-hover:text-primary group-focus-visible:text-primary">
+                      <span class="@min-[48rem]:sr-only">Abrir ficha</span>
+                      <span class="hero-chevron-right size-3.5" aria-hidden="true" />
                     </span>
                   </.link>
                   <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-body text-ink-muted">
@@ -244,7 +248,8 @@ defmodule BeatgridWeb.MixesLive do
                       {MixPresentation.status_label(mix.status)}
                     </span>
                     <span :if={mix.audio_deleted_at} class="text-caption text-ink-muted">Áudio apagado</span>
-                    <span class="min-w-0 [overflow-wrap:anywhere]">{mix.dj || "DJ desconhecido"}</span>
+                    <span class="min-w-0 [overflow-wrap:anywhere] @min-[70rem]:hidden">{mix.dj ||
+                      "DJ desconhecido"}</span>
                     <a
                       href={mix.source_url}
                       target="_blank"
@@ -263,6 +268,10 @@ defmodule BeatgridWeb.MixesLive do
                     {mix.error}
                   </p>
                 </div>
+
+                <p class="hidden min-w-0 text-body text-ink-secondary [overflow-wrap:anywhere] @min-[70rem]:block">
+                  <span class="sr-only">DJ </span>{mix.dj || "DJ desconhecido"}
+                </p>
 
                 <% coverage = MixPresentation.coverage_percent(mix.segments) %>
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 @min-[25rem]:grid-cols-4">

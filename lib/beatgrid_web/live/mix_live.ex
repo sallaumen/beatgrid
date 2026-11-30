@@ -402,7 +402,7 @@ defmodule BeatgridWeb.MixLive do
                     if(seg.matched_track_id, do: "bg-green/70", else: "bg-primary/50")
                   ]}
                   style={timeline_style(seg, @mix.duration_ms)}
-                  title={"#{format_clock(seg.start_ms)} · #{seg.title || "Sem nome"}"}
+                  title={"#{format_clock(seg.start_ms)} · #{segment_title(seg)}"}
                 >
                 </div>
                 <div
@@ -1483,6 +1483,15 @@ defmodule BeatgridWeb.MixLive do
     """
   end
 
+  defp segment_title(segment) do
+    if present?(segment.title) do
+      segment.title
+    else
+      number = Integer.to_string(segment.position + 1) |> String.pad_leading(2, "0")
+      "Faixa #{number} sem título"
+    end
+  end
+
   attr :seg, :map, required: true
   attr :mix_id, :string, required: true
   attr :playable, :boolean, required: true
@@ -1520,7 +1529,7 @@ defmodule BeatgridWeb.MixLive do
         <summary class="group flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-xs text-ink hover:text-primary-soft [&::-webkit-details-marker]:hidden">
           <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class={["block text-body-lg font-semibold", !named?(@seg) && "text-ink-secondary"]}>
-              {if present?(@seg.title), do: @seg.title, else: "Faixa sem nome"}
+              {segment_title(@seg)}
             </span>
             <span :if={present?(@seg.artist)} class="block text-body-sm text-ink-muted">
               {@seg.artist}

@@ -80,6 +80,62 @@ async function reorder(page) {
   await moveAndCheck(page, 1);
 }
 
+async function browseSetList(page) {
+  await page.goto(base + '/set');
+  await connected(page);
+  const close = page.getByRole('button', { name: 'Recolher lista de sets' });
+  if (!await close.isVisible()) return;
+  const open = page.getByRole('button', { name: 'Mostrar lista de sets' });
+  await close.press('Enter');
+  await open.waitFor();
+  assert(await open.evaluate(el => el === document.activeElement), 'The collapsed list must keep keyboard focus on its opener');
+  await open.press('Enter');
+  await close.waitFor();
+  assert(await close.evaluate(el => el === document.activeElement), 'The reopened list must keep its toggle focused');
+}
+
+async function chooseTransition(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  const row = page.locator('ol[aria-label="Ordem das faixas"] > li').nth(1);
+  const connect = row.locator('button[phx-click="connect_pair"]');
+  const newlyConnected = await connect.isVisible();
+  if (newlyConnected) await connect.press('Enter');
+  const technique = row.getByRole('combobox', { name: /Transição para/ });
+  await technique.waitFor();
+  const original = await technique.inputValue();
+  assert.equal(await technique.locator('option').count(), 13);
+  await technique.press('Space');
+  await page.keyboard.press('Escape');
+  assert.equal(await technique.inputValue(), original);
+  assert(await technique.evaluate(el => el === document.activeElement));
+  const alternative = original === 'echo' ? ['f', 'fade'] : ['e', 'echo'];
+  await technique.press(alternative[0]);
+  await row.locator('option[value="' + alternative[1] + '"][selected]').waitFor({ state: 'attached' });
+  assert(await technique.evaluate(el => el === document.activeElement));
+  await page.reload();
+  await connected(page);
+  assert.equal(await technique.inputValue(), alternative[1]);
+  if (newlyConnected) {
+    await row.locator('button[phx-click="disconnect_pair"]').press('Enter');
+    await connect.waitFor();
+  } else {
+    await technique.selectOption(original);
+    await row.locator('option[value="' + original + '"][selected]').waitFor({ state: 'attached' });
+  }
+}
+
+async function clearRecordingSearch(page) {
+  await page.goto(base + '/sets-online');
+  await connected(page);
+  const query = page.getByRole('searchbox', { name: 'Buscar gravações por título ou DJ' });
+  await query.fill('nenhuma-gravacao-de-teste');
+  await page.getByRole('status').filter({ hasText: 'Nenhuma gravação corresponde' }).waitFor();
+  await page.getByRole('button', { name: 'Limpar busca de gravações' }).press('Enter');
+  await page.locator('#recorded-mix-' + recording).waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'mix-query' && document.activeElement.value === '');
+}
+
 async function editRecordingTitle(page, newTitle) {
   await page.goto(base + '/sets-online/' + recording);
   await connected(page);
@@ -155,6 +211,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       page.setDefaultTimeout(8000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      await browseSetList(page);
+      await chooseTransition(page);
+      await clearRecordingSearch(page);
       await reorder(page);
       await returnToCrate(page);
       await returnToBookmark(page);
@@ -162,7 +221,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert(await page.locator('#player-audio').evaluate(audio => audio.paused));
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(name, width + '×' + height, 'position, cancellation, reload, return and recorded title editing passed');
+      console.log(name, width + '×' + height, 'set picker, transition selection, position, return, recording search and title editing passed');
     }
   } finally {
     await browser.close();
