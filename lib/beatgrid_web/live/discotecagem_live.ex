@@ -4294,7 +4294,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
         >
           <span class="flex items-center justify-between gap-1">
             <span class="truncate text-caption font-semibold text-amber">
-              Próxima · {if @hint_deck, do: "Deck #{String.upcase(@hint_deck)}", else: "Aguardando deck"}
+              Próxima · {if @hint_deck,
+                do: "Deck #{String.upcase(@hint_deck)}",
+                else: "Aguardando deck"}
             </span>
             <span
               id="dj-countdown-wrap"
