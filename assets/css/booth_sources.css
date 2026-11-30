@@ -165,6 +165,7 @@
 
 .dj-source-legend,
 .dj-source-queue .dj-source-key { display: none; }
+#dj-booth[data-source-focus="true"] .dj-source-key { display: inline-flex; }
 
 /* In selection the crates become cue sheets. On the set side the sequence
    number identifies a row; the library uses its sleeve in the same column. */
