@@ -52,7 +52,7 @@ BrowserFixture.run(fn url ->
       )
     end
 
-  {:ok, _} = Sets.plan(set, %{"track_count" => 3})
+  {:ok, _} = Sets.plan(set, %{"mode" => "tracks", "track_count" => 3})
   expected_ids = Enum.map(tracks, & &1.id)
   ^expected_ids = Enum.map(Sets.entries(set), & &1.track.id)
   [first, _, last] = tracks
