@@ -282,17 +282,7 @@ defmodule BeatgridWeb.MaintenanceLive do
                 Alterar quantidade de cópias mantidas
                 <.icon name="hero-arrow-right-mini" class="size-4" />
               </.link>
-              <details :if={@backup} class="max-w-full text-body-sm text-ink-muted">
-                <summary class="cursor-pointer text-primary">Comando para restaurar o backup</summary>
-                <div class="booth-panel mt-2 space-y-2">
-                  <p class="text-body-sm text-amber">
-                    Pare o Beatgrid antes de restaurar. O comando substitui os objetos do banco pelos dados do backup.
-                  </p>
-                  <code class="block break-all rounded-md bg-input p-2 font-mono text-ink-secondary">
-                    {Backup.restore_command(@backup)}
-                  </code>
-                </div>
-              </details>
+              <.backup_history :if={@backups != []} copies={@backups} />
               <p :if={@backup_note} role="status" class="text-body-sm text-ink-muted">
                 {@backup_note}
               </p>
@@ -536,12 +526,95 @@ defmodule BeatgridWeb.MaintenanceLive do
     """
   end
 
+  attr :copies, :list, required: true
+
+  defp backup_history(assigns) do
+    ~H"""
+    <details
+      id="backup-history"
+      phx-mounted={JS.ignore_attributes("open")}
+      phx-remove={JS.focus(to: "#maintenance-database:has(#backup-history:focus-within)")}
+      class="mt-2 min-w-0 border-t border-white/8 pt-2"
+    >
+      <summary
+        id="backup-history-toggle"
+        class="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-sm px-1 text-body-sm font-semibold text-primary-soft"
+      >
+        <.icon name="hero-clock" class="size-4 shrink-0" /> Histórico de backups
+        <span class="ms-auto font-mono text-caption tabular-nums text-ink-muted">
+          {length(@copies)} {if length(@copies) == 1, do: "cópia", else: "cópias"}
+        </span>
+      </summary>
+      <ol
+        aria-label="Backups da curadoria, do mais recente ao mais antigo"
+        class="mt-1 divide-y divide-white/8"
+      >
+        <li :for={copy <- @copies} :key={copy.name}>
+          <.backup_copy copy={copy} />
+        </li>
+      </ol>
+    </details>
+    """
+  end
+
+  attr :copy, :map, required: true
+
+  defp backup_copy(assigns) do
+    assigns =
+      assign(assigns, :id, "backup-copy-" <> Base.url_encode64(assigns.copy.name, padding: false))
+
+    ~H"""
+    <details
+      id={@id}
+      name="backup-commands"
+      phx-remove={JS.focus(to: "#backup-history:has(##{@id}:focus-within) > #backup-history-toggle")}
+      phx-mounted={JS.ignore_attributes("open")}
+      class="group"
+    >
+      <summary
+        aria-label={"Comando para restaurar #{@copy.name}"}
+        class="grid min-h-9 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-sm px-1 py-1.5 hover:bg-input"
+      >
+        <span class="break-all font-mono text-body-sm text-ink">{@copy.name}</span>
+        <.icon
+          name="hero-chevron-down"
+          class="row-span-2 size-3.5 text-ink-muted group-open:rotate-180 motion-safe:transition-transform"
+        />
+        <span class="flex flex-wrap items-baseline gap-x-2 font-mono text-caption tabular-nums text-ink-muted">
+          <time datetime={DateTime.to_iso8601(@copy.at)}>{Calendar.strftime(
+            @copy.at,
+            "%d/%m/%Y %H:%M UTC"
+          )}</time>
+          <span>{backup_size(@copy.size)}</span>
+        </span>
+      </summary>
+      <div class="booth-panel space-y-2 px-1 pb-2">
+        <p class="text-body-sm text-amber">
+          Pare o Beatgrid antes de restaurar. O comando substitui os objetos do banco pelos dados desta cópia.
+        </p>
+        <label for={"#{@id}-command"} class="block text-caption font-semibold text-ink-muted">Comando de restauração</label>
+        <textarea
+          id={"#{@id}-command"}
+          readonly
+          spellcheck="false"
+          rows="3"
+          class="block w-full resize-y rounded-md border border-white/8 bg-input p-2 font-mono text-body-sm text-ink-secondary [field-sizing:content]"
+        >{Backup.restore_command(@copy)}</textarea>
+      </div>
+    </details>
+    """
+  end
+
+  defp backup_size(bytes) when bytes < 1024, do: "#{bytes} B"
+  defp backup_size(bytes) when bytes < 1_048_576, do: "#{Float.round(bytes / 1024, 1)} KiB"
+  defp backup_size(bytes), do: "#{Float.round(bytes / 1_048_576, 1)} MiB"
+
   defp backup_label(nil), do: "Nenhum backup criado"
 
   defp backup_label(%{at: at, size: size}) do
     hours = DateTime.diff(DateTime.utc_now(), at, :hour)
     age = if hours < 1, do: "agora há pouco", else: "há #{hours}h"
-    "Último backup #{age} · #{Float.round(size / 1_048_576, 1)} MB"
+    "Último backup #{age} · #{backup_size(size)}"
   end
 
   defp backup_tone(nil), do: "text-amber"

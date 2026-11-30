@@ -52,6 +52,8 @@ defmodule Beatgrid.Dashboard.ReadModel do
   @doc "Returns the library maintenance snapshot."
   @spec maintenance_snapshot() :: map()
   def maintenance_snapshot do
+    backups = Backup.list()
+
     %{
       page_title: "Manutenção",
       analysis: Analysis.progress(),
@@ -65,7 +67,8 @@ defmodule Beatgrid.Dashboard.ReadModel do
       markers_queue: Markers.queued_count(),
       markers_unmapped: Markers.unmapped_count(),
       markers_note: nil,
-      backup: Backup.latest(),
+      backup: List.first(backups),
+      backups: backups,
       backup_keep: Backup.keep(),
       backup_note: nil,
       youtube_pending: YouTube.pending_count(),
@@ -93,7 +96,10 @@ defmodule Beatgrid.Dashboard.ReadModel do
   @spec refresh(term()) :: {:ok, map()} | :ignore
   def refresh(:analysis_tick), do: {:ok, %{analysis: Analysis.progress()}}
 
-  def refresh(:backup_tick), do: {:ok, %{backup: Backup.latest(), backup_note: nil}}
+  def refresh(:backup_tick) do
+    backups = Backup.list()
+    {:ok, %{backup: List.first(backups), backups: backups, backup_note: nil}}
+  end
 
   def refresh(:markers_tick) do
     {:ok,
