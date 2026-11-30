@@ -7,7 +7,8 @@ defmodule Beatgrid.Library.VocalCue do
   alias Beatgrid.Library.{TimedLyrics, Track}
 
   @type match_result :: %{out_ms: non_neg_integer(), in_ms: non_neg_integer(), phrase: String.t()}
-  @typep cue :: {key :: String.t(), ms :: non_neg_integer(), phrase :: String.t(), manual :: 0 | 1}
+  @typep cue ::
+           {key :: String.t(), ms :: non_neg_integer(), phrase :: String.t(), manual :: 0 | 1}
   @opaque profile :: %{exit: [cue()], entry: [cue()]}
   @window_ms 32_000
 
@@ -33,7 +34,8 @@ defmodule Beatgrid.Library.VocalCue do
   def match_prepared(%{exit: exits}, %{entry: entries}) do
     matches =
       for {key, out_ms, phrase, a} <- exits, {in_key, in_ms, _, b} <- entries, key == in_key do
-        {{a + b, String.length(key), out_ms, -in_ms}, %{out_ms: out_ms, in_ms: in_ms, phrase: phrase}}
+        {{a + b, String.length(key), out_ms, -in_ms},
+         %{out_ms: out_ms, in_ms: in_ms, phrase: phrase}}
       end
 
     case Enum.max_by(matches, &elem(&1, 0), fn -> nil end) do

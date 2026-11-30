@@ -315,8 +315,16 @@ defmodule BeatgridWeb.UI do
             type="text"
             name="label"
             value={m["label"]}
-            placeholder="nomear (Enter salva)…"
-            aria-label={"Nome do marcador em #{format_ms(m["ms"])}"}
+            placeholder={
+              if Marker.type(m) == "vocal",
+                do: "Palavra ou frase cantada",
+                else: "nomear (Enter salva)…"
+            }
+            aria-label={
+              if Marker.type(m) == "vocal",
+                do: "Frase cantada em #{format_ms(m["ms"])}",
+                else: "Nome do marcador em #{format_ms(m["ms"])}"
+            }
             class="w-full rounded bg-transparent px-1 py-0.5 text-[12px] text-ink placeholder:text-ink-faint focus:bg-white/5"
           />
         </form>
@@ -344,10 +352,12 @@ defmodule BeatgridWeb.UI do
 
   defp marker_type_abbrev("intro"), do: "in"
   defp marker_type_abbrev("outro"), do: "out"
+  defp marker_type_abbrev("vocal"), do: "voz"
   defp marker_type_abbrev(_cue), do: "cue"
 
   defp marker_type_title("intro"), do: "Entrada (mix-in)"
   defp marker_type_title("outro"), do: "Saída (mix-out)"
+  defp marker_type_title("vocal"), do: "Voz · marque o início da palavra ou frase cantada"
   defp marker_type_title(_cue), do: "Cue genérico"
 
   @doc "App shell: left nav rail + main content + the sticky global player."

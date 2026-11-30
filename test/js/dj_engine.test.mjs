@@ -1367,7 +1367,7 @@ test("a revised set hint keeps a loop set by hand at the prepared entry", t => {
 test("the transport cue recognizes a saved manual marker without a type", t => {
   const {engine} = booth(t)
   engine.loadDeck("b", {id: "old", src: "old", markers: [
-    {type: "outro", ms: 0}, {ms: 2750, label: "Entrada"}, {type: "intro", ms: 7000}
+    {type: "outro", ms: 0}, {type: "vocal", ms: 1400, label: "Lua"}, {ms: 2750, label: "Entrada"}, {type: "intro", ms: 7000}
   ]})
   assert.equal(engine.decks.b.cueMs, 2750)
 })

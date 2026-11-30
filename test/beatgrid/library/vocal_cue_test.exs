@@ -32,13 +32,21 @@ defmodule Beatgrid.Library.VocalCueTest do
 [00:11.05][01:35.20]Lua do sertão"})
     incoming = Map.put(track([]), :raw_tags, %{"lyrics" => "[00:07.025]Lua do sertão"})
     expected = %{out_ms: 95_050, in_ms: 7_025, phrase: "Lua do sertão"}
-    assert VocalCue.match_prepared(VocalCue.prepare(outgoing), VocalCue.prepare(incoming)) == expected
 
-    for text <- ["Lua do sertão", "[00:07.025][Instrumental]", "[00:07.025]<00:07.030>Lua do sertão"] do
+    assert VocalCue.match_prepared(VocalCue.prepare(outgoing), VocalCue.prepare(incoming)) ==
+             expected
+
+    for text <- [
+          "Lua do sertão",
+          "[00:07.025][Instrumental]",
+          "[00:07.025]<00:07.030>Lua do sertão"
+        ] do
       assert VocalCue.match(outgoing, %{incoming | raw_tags: %{"lyrics" => text}}) == nil
     end
   end
 
   defp track(cues), do: %{duration_ms: 100_000, cue_points: cues}
-  defp cue(ms, label), do: %{"type" => "vocal", "source" => "manual", "ms" => ms, "label" => label}
+
+  defp cue(ms, label),
+    do: %{"type" => "vocal", "source" => "manual", "ms" => ms, "label" => label}
 end

@@ -1034,7 +1034,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     html = render(view)
     [set] = Sets.list()
-    assert html =~ "Tocar set"
+    assert has_element?(view, "button", "Ouvir faixas inteiras")
     # the set id flows into the play dispatch (so playback enters set-mode)
     assert html =~ ~s(&quot;set_id&quot;:&quot;#{set.id}&quot;)
   end

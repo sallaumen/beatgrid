@@ -3011,7 +3011,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               const deck = this.engine.decks[d]
               const track = this.tracks[d]
               const markers = track?.markers
-              const intro = markers?.find(m => m.type === "intro") || markers?.find(m => m.type !== "outro")
+              const intro = markers?.find(m => m.type === "intro") || markers?.find(m => m.type !== "outro" && m.type !== "vocal")
               const wave = this.waves[d]
               const failed = wave && wave.failed
               // Follow the scratch read-head so the wave scrolls WITH the scratch
@@ -3083,7 +3083,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const marks = byId(`dj-marks-${d}`)
             const duration = this.engine.decks[d].el.duration
             const dur = Number.isFinite(duration) ? duration * 1000 : 0
-            const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c"}
+            const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c", vocal: "#a594f5"}
             if (marks) {
               marks.innerHTML = ""
               ;(track.markers || []).forEach((m) => {

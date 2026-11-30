@@ -320,7 +320,7 @@ class Deck {
     this.stoppedRecordingState = null
     this.resumeFromRecording = false
     const markers = (track.markers || []).filter(m =>
-      m.type !== "outro" && Number.isFinite(m.ms) && m.ms >= 0)
+      m.type !== "outro" && m.type !== "vocal" && Number.isFinite(m.ms) && m.ms >= 0)
     this.cueMs = markers.length ? Math.min(...markers.map(m => m.ms)) : atMs
     const token = ++this.loadToken
     this.waitForTrackEnd = false

@@ -1217,9 +1217,9 @@ defmodule BeatgridWeb.RecSetLive do
                         }
                       )
                     }
-                    class="text-green rounded-md bg-green/15 px-3 py-1.5 text-body-sm font-semibold hover:bg-green/25"
+                    class="rounded-md px-3 py-1.5 text-body-sm font-medium text-ink-secondary hover:bg-input hover:text-ink"
                   >
-                    Tocar set
+                    Ouvir faixas inteiras
                   </button>
                 </div>
                 <details

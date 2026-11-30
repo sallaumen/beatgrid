@@ -81,7 +81,7 @@ export default {
       lane.innerHTML = ""
       const durMs = (a.duration || 0) * 1000
       if (!durMs || this.loadingAudio) return
-      const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c"}
+      const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c", vocal: "#a594f5"}
       this._markers.forEach((m) => {
         if (m.ms < 0 || m.ms > durMs) return
         const left = (m.ms / durMs) * 100
