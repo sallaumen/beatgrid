@@ -1246,6 +1246,54 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
+  test "a reconnect follows the selected set while preserving the record on air", %{conn: conn} do
+    {old, [playing, old_next]} = set_with_tracks([{"Abertura", 100.0}, {"Bis", 102.0}])
+    new_next = insert(:track, status: :present, tag_title: "Bis", duration_ms: 200_000)
+    {:ok, selected} = Sets.create_filled("Segundo baile", [playing, new_next])
+    view = open_console(conn, old)
+    render_click(view, "play_set")
+    render_change(view, "select_set", %{"set_id" => selected.id})
+    assert_patch(view, ~p"/discotecagem?set=#{selected.id}")
+
+    selected_id = selected.id
+    new_next_id = new_next.id
+    assert_push_event(view, "dj_hint", %{track: %{id: ^new_next_id}, set_id: ^selected_id})
+
+    render_hook(view, "console_resync", %{
+      "set_id" => old.id,
+      "deck" => "a",
+      "playing_track_id" => playing.id,
+      "decks" => %{"a" => playing.id, "b" => old_next.id},
+      "has_hint" => true,
+      "auto" => true
+    })
+
+    assert has_element?(view, "#dj-set-picker option[selected][value='#{selected.id}']")
+    assert has_element?(view, "#dj-queue-track-#{new_next.id}")
+    refute has_element?(view, "#dj-queue-track-#{old_next.id}")
+    assert Playback.now_playing() == %{track_id: playing.id, set_id: selected.id}
+    assert_push_event(view, "dj_hint", %{track: %{id: ^new_next_id}, set_id: ^selected_id})
+    refute_push_event(view, "dj_load", %{autoplay: true})
+  end
+
+  test "a stale reconnect cannot reopen a set the DJ cleared", %{conn: conn} do
+    {set, [playing, _]} = set_with_tracks([{"Abertura", 100.0}, {"Bis", 102.0}])
+    view = open_console(conn, set)
+    render_change(view, "select_set", %{"set_id" => ""})
+    assert_patch(view, ~p"/discotecagem")
+
+    render_hook(view, "console_resync", %{
+      "set_id" => set.id,
+      "deck" => "a",
+      "playing_track_id" => playing.id,
+      "has_hint" => true
+    })
+
+    refute has_element?(view, "#dj-queue-track-#{playing.id}")
+    assert Playback.now_playing() == %{track_id: playing.id, set_id: nil}
+    refute_push_event(view, "dj_hint", %{})
+  end
+
   test "console_resync recovers the set itself after a remount wiped it", %{conn: conn} do
     {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
     # fresh mount: NO set selected — the client still knows it
@@ -1258,6 +1306,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
         "auto" => true,
         "set_id" => set.id
       })
+
+    assert_patch(view, ~p"/discotecagem?set=#{set.id}")
 
     # the set came back from the client and the hint chain resumed
     assert html =~ "Festa"

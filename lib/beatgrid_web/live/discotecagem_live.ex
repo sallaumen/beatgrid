@@ -49,6 +49,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        sets: Sets.list(),
        set_health: Sets.set_health(),
        set: nil,
+       recover_client_set?: true,
        entries: [],
        subscribed: MapSet.new(),
        deck_a: nil,
@@ -290,13 +291,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
-  # Reconexão de socket: o servidor remonta com assigns zerados, então o
-  # CLIENTE é a fonte da verdade — adota set, AUTO e a faixa que segue tocando
-  # (sem isso, o remount forçava AUTO ligado e o reabastecimento de dicas parava).
+  # The browser owns transport on reconnect. The URL owns an explicit queue choice.
   def handle_event("console_resync", params, socket) do
     socket =
       socket
-      |> adopt_resync_set(params["set_id"])
+      |> reconcile_resync_set(params["set_id"])
       |> assign(
         auto?: params["auto"] == true,
         room_available?:
@@ -491,7 +490,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
       do: Playback.update_now_playing_set(socket.assigns.pointer_id, nil)
 
     socket
-    |> assign(set: nil, entries: [], predecessors: nil, played: MapSet.new(), preflight: nil)
+    |> assign(
+      set: nil,
+      recover_client_set?: false,
+      entries: [],
+      predecessors: nil,
+      played: MapSet.new(),
+      preflight: nil
+    )
     |> push_event("dj_set", %{id: nil})
     |> push_hint(nil)
   end
@@ -544,16 +550,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp get_track(_id), do: nil
 
-  defp adopt_resync_set(socket, set_id) when is_binary(set_id) do
-    with {:ok, id} <- Ecto.UUID.cast(set_id),
-         %{} = set <- Sets.get(id) do
-      socket |> subscribe_once(set.id) |> assign(set: set, entries: Sets.entries(set))
+  defp reconcile_resync_set(%{assigns: %{set: nil}} = socket, nil), do: socket
+  defp reconcile_resync_set(%{assigns: %{set: %{id: id}}} = socket, id), do: socket
+
+  defp reconcile_resync_set(%{assigns: %{set: nil, recover_client_set?: true}} = socket, id)
+       when is_binary(id) do
+    with {:ok, uuid} <- Ecto.UUID.cast(id),
+         %{} = set <- Sets.get(uuid) do
+      socket
+      |> subscribe_once(set.id)
+      |> assign(set: set, entries: Sets.entries(set))
+      |> push_patch(to: ~p"/discotecagem?set=#{set.id}", replace: true)
     else
-      _ -> socket
+      _ -> sync_client_queue(socket)
     end
   end
 
-  defp adopt_resync_set(socket, _set_id), do: socket
+  defp reconcile_resync_set(socket, _client_id), do: sync_client_queue(socket)
+
+  defp sync_client_queue(socket) do
+    socket
+    |> push_event("dj_set", %{id: socket.assigns.set && socket.assigns.set.id})
+    |> clear_client_hint()
+  end
 
   defp subscribe_once(socket, set_id) do
     if MapSet.member?(socket.assigns.subscribed, set_id) do
@@ -2808,8 +2827,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           reconnected() {
-            // O servidor remontou zerado: manda a verdade do cliente — set,
-            // AUTO e o que segue tocando.
+            // Report the surviving transport and the last queue acknowledged by this tab.
             const snap = this.engine.snapshot()
             const deck = this.engine.sessionDeck()
             const paused = snap.activeDeck
