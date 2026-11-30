@@ -38,6 +38,8 @@ defmodule BeatgridWeb.GenresLive do
       )
 
   @impl true
+  def handle_event("refresh_folders", _params, socket), do: {:noreply, assign_folders(socket)}
+
   def handle_event("edit_description", %{"key" => key}, socket) do
     case Enum.find(socket.assigns.folders, &(&1.key == key)) do
       nil ->
@@ -235,7 +237,11 @@ defmodule BeatgridWeb.GenresLive do
         </div>
       </header>
 
-      <div class="mx-auto w-full max-w-[1600px] min-[2000px]:max-w-[2120px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3">
+      <div
+        id="genres-workspace"
+        phx-hook=".GenreFolderRefresh"
+        class="mx-auto w-full max-w-[1600px] min-[2000px]:max-w-[2120px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3"
+      >
         <.toast toast={@toast} />
 
         <section class="desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
@@ -512,6 +518,26 @@ defmodule BeatgridWeb.GenresLive do
           </div>
         </section>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".GenreFolderRefresh">
+        export default {
+          mounted() {
+            let wasAway = document.hidden
+            this.listeners = new AbortController()
+            const options = {signal: this.listeners.signal}
+            const refreshOnReturn = (event) => {
+              const isAway = document.hidden || event.type === "blur"
+              if (wasAway && !isAway) this.pushEvent("refresh_folders", {})
+              wasAway = isAway
+            }
+            window.addEventListener("blur", refreshOnReturn, options)
+            window.addEventListener("focus", refreshOnReturn, options)
+            document.addEventListener("visibilitychange", refreshOnReturn, options)
+          },
+          destroyed() {
+            this.listeners.abort()
+          }
+        }
+      </script>
     </.app_shell>
     """
   end

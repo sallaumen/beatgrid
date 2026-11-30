@@ -10,6 +10,7 @@ defmodule BeatgridWeb.GenresLiveTest do
   alias Beatgrid.Library.GenreFolders
 
   setup :set_mox_global
+  setup :isolate_library_root
 
   test "links directly to the classification queue", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/generos")
@@ -107,6 +108,37 @@ defmodule BeatgridWeb.GenresLiveTest do
 
     assert html =~ "em uso"
     assert GenreFolders.get_by_key("samba")
+  end
+
+  @tag :tmp_dir
+  test "returning to the genre workspace refreshes moved tracks while preserving an open draft",
+       %{
+         conn: conn,
+         tmp_dir: root
+       } do
+    insert(:genre_folder, key: "baiao", display_name: "Baião", dir_name: "Baiao")
+    insert(:genre_folder, key: "xote", display_name: "Xote", dir_name: "Xote")
+
+    track =
+      insert(:track, genre_folder: "baiao", filename: "ensaio.mp3", rel_path: "Baiao/ensaio.mp3")
+
+    File.mkdir_p!(Path.join(root, "Baiao"))
+    File.write!(Path.join(root, track.rel_path), "fixture")
+    stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> :ok end)
+    {:ok, genres, _html} = live(conn, ~p"/generos")
+    assert has_element?(genres, "#genre-baiao a[href='/?genre_folder=baiao']", "1 faixa")
+    genres |> element("#genre-baiao button[phx-click=edit_description]") |> render_click()
+    genres |> form("#folder-baiao", %{description: "Meu critério em edição"}) |> render_change()
+
+    {:ok, library, _html} = live(build_conn(), ~p"/")
+    library |> element("#library-folder-trigger-#{track.id}") |> render_click()
+    library |> element("#library-track-#{track.id} button[phx-value-to=xote]") |> render_click()
+    assert File.exists?(Path.join(root, "Xote/ensaio.mp3"))
+    genres |> element("#genres-workspace") |> render_hook("refresh_folders")
+    refute has_element?(genres, "#genre-baiao a[href='/?genre_folder=baiao']")
+    assert has_element?(genres, "#genre-xote a[href='/?genre_folder=xote']", "1 faixa")
+    assert has_element?(genres, "#folder-baiao textarea", "Meu critério em edição")
+    assert is_nil(GenreFolders.get_by_key("baiao").description)
   end
 
   test "a genre referenced only by an unavailable track is still protected", %{conn: conn} do
