@@ -18,6 +18,7 @@ export function mountSourceWorkspace(booth) {
 
   function openSources() {
     if (!available.matches) return
+    booth.querySelector('#dj-preflight-toggle[aria-expanded="true"]')?.click()
     setSources(true)
     search().focus({preventScroll: true})
   }

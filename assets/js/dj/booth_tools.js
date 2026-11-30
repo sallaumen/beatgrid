@@ -45,11 +45,11 @@ export function mountBoothTools(root) {
   // WebKit can focus the outer workspace between pointerdown and click on a
   // button. Only keyboard traversal should dismiss the tool by moving focus.
   document.addEventListener("focusin", event => {
-    if (tabbing) dismissOutside(event)
+    if (tabbing || !root.getClientRects().length) dismissOutside(event)
   }, capture)
   document.addEventListener("keydown", event => {
     tabbing = event.key === "Tab"
-    if (event.key !== "Escape" || docked || document.querySelector("dialog[open]")) return
+    if (event.key !== "Escape" || docked || !root.getClientRects().length || document.querySelector("dialog[open]")) return
     const open = openTool()
     if (!open) return
     event.preventDefault()

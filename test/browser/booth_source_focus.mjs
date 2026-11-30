@@ -42,6 +42,17 @@ try {
     assert.ok(await sources.evaluate(el => el === document.activeElement));
     assert.ok(await audio.evaluate(el => el === document.getElementById('dj-audio-a')));
 
+    if (width === 1280) {
+      const scratch = page.locator('#dj-details-scratch > summary');
+      await scratch.press('Enter');
+      await page.locator('#dj-scratch-pad').waitFor();
+      await page.keyboard.press('/');
+      await selected.waitFor();
+      await page.keyboard.press('Escape');
+      await selected.waitFor({ state: 'hidden' });
+      assert.ok(await sources.evaluate(el => el === document.activeElement));
+    }
+
     await sources.click();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('dj:midi', { detail: { type: 'focus', index: 4, pressed: true } })));
     await selected.waitFor({ state: 'hidden' });
