@@ -744,6 +744,31 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
            )
   end
 
+  test "the current queue locator follows the track through reorder and disappears off-set", %{
+    conn: conn
+  } do
+    {set, [first, current]} = set_with_tracks([{"Abertura", 100.0}, {"Despedida", 105.0}])
+    outside = insert(:track, tag_title: "Outro baile")
+    view = open_console(conn, set)
+    refute has_element?(view, "#dj-queue-locate-current")
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => current.id})
+    control = "#dj-queue-locate-current[aria-controls='dj-queue-track-#{current.id}']"
+    assert has_element?(view, control)
+    assert has_element?(view, "#dj-queue-track-#{current.id}[aria-current='step']")
+    refute has_element?(view, "#dj-queue-track-#{first.id}[aria-current]")
+    :ok = Sets.move(set, current, :up)
+    assert has_element?(view, control)
+
+    assert has_element?(
+             view,
+             "#dj-queue-track-#{current.id}[data-position='1'][aria-current='step']"
+           )
+
+    render_hook(view, "deck_started", %{"deck" => "b", "track_id" => outside.id})
+    refute has_element?(view, "#dj-queue-locate-current")
+    refute has_element?(view, "#dj-queue-list [aria-current]")
+  end
+
   test "queue status and position follow track identity after a live reorder and stop", %{
     conn: conn
   } do
