@@ -22,12 +22,13 @@ defmodule Beatgrid.Workers.AnalyzeWorker do
         {:cancel, :track_not_found}
 
       track ->
-        result = Analysis.analyze_track(track)
-        Analysis.broadcast_tick()
+        case Analysis.analyze_track(track) do
+          {:error, :playback_active} ->
+            {:snooze, 10}
 
-        case result do
-          {:ok, _track} -> :ok
-          {:error, reason} -> {:error, reason}
+          result ->
+            Analysis.broadcast_tick()
+            with {:ok, _track} <- result, do: :ok
         end
     end
   end

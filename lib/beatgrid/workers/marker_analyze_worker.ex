@@ -25,6 +25,7 @@ defmodule Beatgrid.Workers.MarkerAnalyzeWorker do
       track ->
         case Markers.detect(track) do
           {:ok, _track} -> :ok
+          {:error, :playback_active} -> {:snooze, 10}
           {:error, :enoent} -> {:cancel, :file_missing}
           {:error, reason} -> {:error, reason}
         end

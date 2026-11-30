@@ -11,6 +11,7 @@ defmodule Beatgrid.Markers do
   alias Beatgrid.Library
   alias Beatgrid.Library.{Marker, RepeatedCue, Track, Tracks}
   alias Beatgrid.Playback
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repo
   alias Beatgrid.Workers.MarkerAnalyzeWorker
 
@@ -35,7 +36,7 @@ defmodule Beatgrid.Markers do
   @doc "Detects markers for a track and persists them (auto markers), then broadcasts."
   @spec detect(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def detect(track) do
-    with {:ok, detection} <- @adapter.detect(abs_path(track)),
+    with {:ok, detection} <- QuietMode.run_analysis(fn -> @adapter.detect(abs_path(track)) end),
          {:ok, updated} <-
            Tracks.replace_auto_markers(track, fn cues ->
              auto_markers(detection, %{track | cue_points: cues})

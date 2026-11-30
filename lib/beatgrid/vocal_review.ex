@@ -7,6 +7,7 @@ defmodule Beatgrid.VocalReview do
   alias Beatgrid.Audio.LyricTranscriber
   alias Beatgrid.{Error, Jobs, Library, Playback, Repo}
   alias Beatgrid.Library.{FileInfo, Marker, Track, Tracks}
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.VocalReviewWorker
 
   @permanent ~w(file_missing missing_audio missing_executable missing_model track_too_long decode_failed invalid_transcript preview_changed)a
@@ -55,43 +56,43 @@ defmodule Beatgrid.VocalReview do
   end
 
   @doc "Builds a pending preview for one Oban request without changing its track."
-  @spec transcribe(Oban.Job.t()) :: :ok | {:error, atom()} | {:cancel, atom()}
-  def transcribe(%Oban.Job{args: %{"track_id" => id}} = job) do
-    result =
-      with %Track{status: :present} = track <- Tracks.get(id),
-           file when is_map(file) <- signature(track),
-           digest when is_binary(digest) <- FileInfo.sha256(path(track)) do
-        preview(job, track, digest, file)
-      else
-        _ -> missing()
-      end
-
-    case result do
-      :ok -> :ok
+  @spec transcribe(Oban.Job.t()) ::
+          :ok | {:error, atom()} | {:cancel, atom()} | {:snooze, pos_integer()}
+  def transcribe(%Oban.Job{} = job) do
+    with {:ok, meta} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
+         {:ok, _job} <- Oban.update_job(job, %{meta: meta}) do
+      :ok
+    else
+      :cached -> :ok
+      {:error, :playback_active} -> {:snooze, 10}
       {:error, %Error{code: code}} -> fail_job(job, code)
+      {:error, _} -> fail_job(job, :workspace_error)
     end
   end
 
-  defp preview(
-         %{meta: %{"sha256" => digest, "file" => file, "lines" => _}},
-         _track,
-         digest,
-         file
-       ),
-       do: :ok
+  defp prepare_preview(%Oban.Job{args: %{"track_id" => id}, meta: meta}) do
+    with %Track{status: :present} = track <- Tracks.get(id),
+         file when is_map(file) <- signature(track),
+         digest when is_binary(digest) <- FileInfo.sha256(path(track)) do
+      preview(meta, track, digest, file)
+    else
+      _ -> missing()
+    end
+  end
 
-  defp preview(job, track, digest, file) do
+  defp preview(%{"sha256" => digest, "file" => file, "lines" => _}, _track, digest, file),
+    do: :cached
+
+  defp preview(_meta, track, digest, file) do
     with {:ok, lines} <- LyricTranscriber.transcribe(path(track)),
          ^digest <- FileInfo.sha256(path(track)),
          ^file <- signature(track) do
-      clean = reviewable_lines(lines, track.duration_ms)
-
-      case Oban.update_job(job, %{
-             meta: %{"sha256" => digest, "file" => file, "lines" => clean}
-           }) do
-        {:ok, _job} -> :ok
-        {:error, _} -> {:error, Error.new(:workspace_error, "Falha ao guardar a prévia.")}
-      end
+      {:ok,
+       %{
+         "sha256" => digest,
+         "file" => file,
+         "lines" => reviewable_lines(lines, track.duration_ms)
+       }}
     else
       {:error, _} = error -> error
       _ -> changed()
