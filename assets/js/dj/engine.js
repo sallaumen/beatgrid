@@ -38,7 +38,7 @@ import {createPassage} from "./passage.js"
 import {createProgramMeter, observeRoomPassage} from "./passage_meter.js"
 import {scheduleBlend} from "./blend_curve.js"
 import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass} from "./rehearsal.js"
-import {audioDecodeFailed, getDeckAudio, getScratchPcm, getTrackPeak, pendingAudioDecode, retainScratch} from "./waveform.js"
+import {audioDecodeFailed, getDeckAudio, getScratchPcm, getTrackPeak, loadPeaks, pendingAudioDecode, retainScratch} from "./waveform.js"
 import {ensureScratchModule, scratchDivisions, scratchGroove, scratchPhrase, scratchPosition, scratchPulse} from "./scratch.js"
 import {connectEchoDelay, ECHO_FEEDBACK, pendingEchoAttack, releaseEchoTail, setManualEcho} from "./manual_echo.js"
 
@@ -1664,6 +1664,27 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     else deck.play(atMs)
   }
 
+  // A native MP3 seek can report the requested position while playing a different frame.
+  // Keep a positioned start silent until the waveform decoder supplies the same stereo record.
+  function startPlatter(deck, atMs = null) {
+    const cue = atMs ?? deck._pendingSeekMs ?? (deck._cued ? deck.platterTime() * 1000 : 0)
+    if (!(cue > 0)) return resumePlatter(deck, deck.resumeFromRecording, {atMs})
+    if (getDeckAudio(deck.trackId) || typeof ctx.decodeAudioData !== "function") {
+      return resumePlatter(deck, true, {atMs})
+    }
+
+    deck._pendingSeekMs = cue
+    deck.wantsPlayback = true
+    deck.playPending = true
+    const load = deck.loadToken, play = ++deck.playToken
+    const start = decoded => {
+      if (deck.loadToken !== load || deck.playToken !== play) return
+      // A hand move during preparation owns the latest cue. A pause or new load revokes PLAY.
+      resumePlatter(deck, decoded, {atMs: deck.platterTime() * 1000})
+    }
+    loadPeaks(deck.trackId, deck.el.src, ctx).then(() => start(true), () => start(false))
+  }
+
   function cut(from, to, cue, event) {
     const decoded = playCachedCue(to, cue)
     const overlap = decoded || cue == null ? CUT_OVERLAP_S : RAMP.nativeCutS
@@ -3007,7 +3028,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         interruptTransition()
         this.resume()
         setCrossfader(sideOf(deckId))
-        deck.play()
+        startPlatter(deck, atMs)
         state.activeDeck = deckId
         if (state.hint?.deck === deckId) state.hint = null
         state.firedForTrack = null
@@ -3266,7 +3287,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         deck.dry.gain.linearRampToValueAtTime(1, now + 0.2)
         deck.bass.gain.linearRampToValueAtTime(0, now + 0.15)
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
-          resumePlatter(deck, deck.resumeFromRecording)
+          startPlatter(deck)
         }
         state.activeDeck = deckId
         if (state.hint?.deck === deckId) state.hint = null
@@ -3305,7 +3326,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           if (!playCachedCue(deck, deck.clampPosition(deck.cueMs / 1000))) return
           deck.followRecording()
         } else {
-          resumePlatter(deck, deck.resumeFromRecording, {atMs: deck.cueMs})
+          startPlatter(deck, deck.cueMs)
         }
         deck.cueState = "preview"
         deck._cued = true

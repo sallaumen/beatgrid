@@ -10,6 +10,23 @@ defmodule Beatgrid.Sets.RecSetQuery do
   @spec list() :: [RecSet.t()]
   def list, do: Repo.all(from s in RecSet, order_by: [desc: s.inserted_at])
 
+  @doc "Opening recording title by set ID, using the filename when no title is tagged."
+  @spec opening_titles([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t()}
+  def opening_titles([]), do: %{}
+
+  def opening_titles(ids) do
+    from(st in SetTrack,
+      join: track in assoc(st, :track),
+      where: st.rec_set_id in ^ids,
+      distinct: st.rec_set_id,
+      order_by: [asc: st.rec_set_id, asc: st.position],
+      select:
+        {st.rec_set_id, coalesce(fragment("NULLIF(?, '')", track.tag_title), track.filename)}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
   @spec get(Ecto.UUID.t()) :: RecSet.t() | nil
   def get(id), do: Repo.get(RecSet, id)
 
