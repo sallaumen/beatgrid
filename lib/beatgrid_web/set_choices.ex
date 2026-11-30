@@ -55,13 +55,17 @@ defmodule BeatgridWeb.SetChoices do
         [{set.id, "#{detail} · #{date}"}]
 
       {date, tied} ->
-        suffixes = Enum.frequencies_by(tied, fn {set, _} -> String.slice(set.id, -4, 4) end)
-
-        for {set, _} <- tied do
-          suffix = String.slice(set.id, -4, 4)
-          code = if suffixes[suffix] == 1, do: suffix, else: set.id
-          {set.id, "#{detail} · #{date} · #{code}"}
-        end
+        coded_labels(tied, "#{detail} · #{date}")
     end)
+  end
+
+  defp coded_labels(choices, detail) do
+    suffixes = Enum.frequencies_by(choices, fn {set, _} -> String.slice(set.id, -4, 4) end)
+
+    for {set, _} <- choices do
+      suffix = String.slice(set.id, -4, 4)
+      code = if suffixes[suffix] == 1, do: suffix, else: set.id
+      {set.id, "#{detail} · #{code}"}
+    end
   end
 end
