@@ -25,7 +25,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   use BeatgridWeb, :live_view
   on_mount BeatgridWeb.SetNames
 
-  import BeatgridWeb.BoothInstruments, only: [deck_panel: 1, mixer: 1]
+  import BeatgridWeb.BoothInstruments, only: [deck_panel: 1, mixer: 1, show_timeline: 1]
   import BeatgridWeb.BoothTracks, only: [queue_panel: 1, library_panel: 1, version_path: 1]
 
   import BeatgridWeb.UI
@@ -380,7 +380,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # The browser also holds unacknowledged loads and deferred hints. Send the
   # marker delta by track ID so it reaches those as well as either platter.
   def handle_info({:markers_changed, id}, socket) do
-    {:noreply, push_markers(socket, Tracks.get(id))}
+    track = get_track(id)
+    {:noreply, socket |> push_markers(track) |> refresh_marker_hint(track)}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
@@ -660,6 +661,32 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp restore_loaded_decks(socket, _decks), do: socket
+
+  # Retain the boundary already armed, including skipped preloads. A manually
+  # substituted record owns its own entry; editing the planned track cannot reclaim it.
+  defp refresh_marker_hint(
+         %{
+           assigns: %{
+             pointer_id: source,
+             hint:
+               %{source_track_id: source, planned_track_id: target, track: %{id: target}} = hint
+           }
+         } = socket,
+         %{id: changed_id} = changed
+       )
+       when changed_id == source or changed_id == target do
+    with %{} = outgoing <- current_record(source, changed),
+         %{} = incoming <- current_record(target, changed) do
+      push_hint(socket, Sets.retime_hint(hint, outgoing, incoming))
+    else
+      _removed -> socket
+    end
+  end
+
+  defp refresh_marker_hint(socket, _changed), do: socket
+
+  defp current_record(id, %{id: id} = changed), do: changed
+  defp current_record(id, _changed), do: get_track(id)
 
   defp push_markers(socket, nil), do: socket
 
@@ -1738,6 +1765,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 />
               </div>
             </div>
+            <.show_timeline />
           </div>
 
           <div id="dj-instruments" class="dj-booth-stage">
@@ -1908,15 +1936,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
                         <.icon name="hero-cursor-arrow-ripple" class="size-5" /> Segurar para scratch
                       </button>
                       <label class="dj-scratch-range">
-                        <span class="dj-tool-caption">Velocidade</span>
+                        <span class="dj-tool-caption">
+                          Ciclos/batida
+                          <output id="dj-scratch-division" for="dj-scratch-rate">1</output>
+                        </span>
                         <input
                           id="dj-scratch-rate"
                           type="range"
                           min="1"
-                          max="8"
-                          step="0.1"
-                          value="3"
-                          aria-label="Velocidade do scratch"
+                          max="4"
+                          step="1"
+                          value="2"
+                          aria-label="Ciclos de scratch por batida"
+                          aria-valuetext="1 ciclo por batida"
                         />
                       </label>
                       <label class="dj-scratch-range">
@@ -2025,6 +2057,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
         import {scorePassage} from "@/js/dj/passage_score.js"
         import {passageClock} from "@/js/dj/passage_clock.js"
+        import {mountShowTimeline, mountShowHistory} from "@/js/dj/show_timeline.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
 
@@ -2107,6 +2140,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               })
             }
 
+            this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
             const masterPeak = byId("dj-master-peak")
             this.engine = createEngine({
               deckElA: byId("dj-audio-a"),
@@ -2117,7 +2151,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   this.pushEvent("deck_started", {deck, track_id: trackId})
                   window.dispatchEvent(new CustomEvent("beatgrid:playing", {detail: {source: "dj-console"}}))
                 },
-                transitionStarted: ({fromTrackId, toTrackId, type, deck, mode, origin, atMs}) => {
+                showSettled: event => this.showHistory.gesture(event),
+                transitionStarted: event => {
+                  const {fromTrackId, toTrackId, type, deck, mode, origin, atMs} = event
                   this.rehearsal?.stop()
                   this.hint = null
                   this.lastPlayedId = toTrackId
@@ -2127,6 +2163,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   })
                   const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
                   const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : type.toUpperCase()
+                  const button = this.fireBtns?.find(btn => btn.dataset.djFire === type)
+                  this.showHistory.transition(event, origin === "rehearsal" ? name : button?.textContent.trim() || name)
                   this.log(`transição ${name}${tag} → deck ${deck.toUpperCase()}`)
                   if (origin === "rehearsal") {
                     const arrival = `${name} na pista · deck ${deck.toUpperCase()}`
@@ -2159,6 +2197,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 dropUnavailable: () => this.notice("O efeito não ficou pronto. A faixa entrou em corte."),
                 entryRefused: ({deck}) => this.notice(`O deck ${deck.toUpperCase()} não começou a tocar. Tente a passagem de novo.`),
                 transitionCancelled: ({trackId, deck}) => {
+                  this.showHistory.cancelled(trackId)
                   this.lastPlayedId = trackId
                   this.pushEvent("transition_cancelled", {track_id: trackId, deck})
                   this.notice(`✕ transição cancelada — deck ${deck.toUpperCase()} de volta ao ar`)
@@ -2186,6 +2225,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   const sx = byId("dj-scratch-xfader")
                   if (sx && Number(sx.value) !== v) sx.value = v
                 },
+                scratchPulseUnavailable: () => this.log("Scratch sem pulso confirmado · entrada por corte"),
+                scratchReference: ({measured, bpm}) => this.log(measured
+                  ? `Scratch no pulso do áudio · ${Math.round(bpm)} BPM`
+                  : bpm ? `Scratch no toque · ${Math.round(bpm)} BPM da faixa` : "Scratch no toque · andamento de referência"),
                 scratchEnded: ({deck}) => {
                   // The engine tore the scratch down (load/transition took over)
                   // — un-light the pad so it never lies about being held.
@@ -2336,6 +2379,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
             // Depuração no console do navegador (e testes sem controladora).
             const passageGlance = byId("dj-passage-glance")
+            this.showTimeline = mountShowTimeline(byId("dj-show-timeline"), this.engine, fmt)
             this.programScore = mountPassageScore(byId("dj-program-score"), passageGlance)
             this.roomScore = mountPassageScore(byId("dj-room-score"), passageGlance)
             this.rehearsal = mountRehearsal({
@@ -2369,6 +2413,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             })
             this.handleEvent("dj_set", ({id}) => {
               if (id !== this.setId) {
+                this.showHistory.clear()
                 this.engine.disarmPassage()
                 this.engine.clearPassageReadings()
                 this.programScore.clear()
@@ -2380,6 +2425,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               }
             })
             this.handleEvent("dj_markers", ({track_id, markers}) => {
+              this.engine.updateShowMarkers(track_id, markers)
               for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
                 if (request?.track.id === track_id) request.track.markers = markers
               }
@@ -2800,6 +2846,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           destroyed() {
             cancelAnimationFrame(this.raf)
+            this.showTimeline.destroy()
             this.programScore.destroy()
             this.roomScore.destroy()
             this.rehearsal.destroy()
@@ -3013,12 +3060,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // O ponto de disparo do AUTO entra na onda do deck ATIVO — dá pra
             // VER o corte chegando, não só o countdown.
             const snap = this.engine.snapshot()
+            this.showTimeline.paint(snap)
             const fireMs = snap.auto ? this.engine.firePointMs() : null
             for (const d of ["a", "b"]) {
               const deck = this.engine.decks[d]
               const track = this.tracks[d]
               const markers = track?.markers
-              const intro = markers?.find(m => m.type === "intro") || markers?.find(m => m.type !== "outro")
+              const intro = markers?.find(m => m.type === "intro") || markers?.find(m => m.type !== "outro" && m.type !== "vocal")
               const wave = this.waves[d]
               const failed = wave && wave.failed
               // Follow the scratch read-head so the wave scrolls WITH the scratch
@@ -3090,7 +3138,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const marks = byId(`dj-marks-${d}`)
             const duration = this.engine.decks[d].el.duration
             const dur = Number.isFinite(duration) ? duration * 1000 : 0
-            const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c"}
+            const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c", vocal: "#a594f5"}
             if (marks) {
               marks.innerHTML = ""
               ;(track.markers || []).forEach((m) => {
@@ -3623,6 +3671,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (rate) {
               rate.addEventListener("input", (e) => {
                 const r = Number(e.target.value)
+                const cycles = ["½", "1", "2", "4"][r - 1]
+                byId("dj-scratch-division").value = cycles
+                rate.setAttribute("aria-valuetext", `${cycles} ${r <= 2 ? "ciclo" : "ciclos"} por batida`)
                 this.engine.setAutoScratchRate("a", r)
                 this.engine.setAutoScratchRate("b", r)
               })

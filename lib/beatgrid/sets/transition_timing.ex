@@ -1,12 +1,12 @@
 defmodule Beatgrid.Sets.TransitionTiming do
   @moduledoc "Source positions for a mix, derived from the pair's markers, ending and learned decision."
   alias Beatgrid.Library
-  alias Beatgrid.Library.Marker
+  alias Beatgrid.Library.{Marker, VocalCue}
+  alias Beatgrid.Sets.EntryCue
 
   # Console hint clamps (never-again #4: from_ms is never trusted blindly).
   @default_outro_window_ms 8_000
   @min_tail_ms 3_000
-  @max_intro_skip_ms 10_000
 
   # A hand fire is only a CORRECTION when it departs this far from what the
   # console would already do — anything closer is noise, not a lesson.
@@ -18,11 +18,30 @@ defmodule Beatgrid.Sets.TransitionTiming do
   @doc "The effective exit, entry and learned flag for a connected pair."
   @spec resolve(Library.Track.t(), Library.Track.t(), map() | nil) :: map()
   def resolve(outgoing, incoming, transition) do
-    {ms, source} = exit_point(outgoing, transition)
-    %{from_ms: ms, to_ms: derived_to_ms(incoming), learned?: source == :learned, source: source}
+    {ms, source} = exit = exit_point(outgoing, transition)
+
+    with %{"type" => "cut", "vocal_from_track_id" => id} when id == outgoing.id <- transition,
+         true <- source in [:fallback, :marker],
+         %{} = match <- vocal_handoff(outgoing, incoming) do
+      %{
+        from_ms: match.out_ms,
+        to_ms: match.in_ms,
+        learned?: false,
+        source: :vocal,
+        phrase: match.phrase
+      }
+    else
+      _ ->
+        entry = EntryCue.select(outgoing, incoming, exit, transition)
+        %{from_ms: ms, to_ms: entry, learned?: source == :learned, source: source}
+    end
   end
 
-  @doc "The exit position and the decision responsible for it, shared with the set checks."
+  @doc "A marked vocal substitution the console can actually play at the two phrase onsets."
+  @spec vocal_handoff(Library.Track.t(), Library.Track.t()) :: VocalCue.match_result() | nil
+  defdelegate vocal_handoff(outgoing, incoming), to: VocalCue, as: :match
+
+  @doc "The outgoing-only exit and its source, before considering a matched pair of vocal cues."
   @spec exit_point(Library.Track.t(), map() | nil) ::
           {non_neg_integer() | nil, :breather | :learned | :protected | :marker | :fallback}
   def exit_point(outgoing, %{"breather" => true}), do: {breather_from(outgoing), :breather}
@@ -36,30 +55,29 @@ defmodule Beatgrid.Sets.TransitionTiming do
   end
 
   @doc """
-  The fire/entry points the console will derive RIGHT NOW for mixing
-  `outgoing` into `incoming` — current markers, clamped. What the set editor
-  shows with this is exactly what the deck will do.
+  The base marker positions before a pair has a transition decision. The
+  editor and booth use `resolve/3` for a connected pair.
   """
   @spec derived_timing(Library.Track.t(), Library.Track.t()) ::
           %{from_ms: non_neg_integer() | nil, to_ms: non_neg_integer()}
   def derived_timing(outgoing, incoming) do
     {ms, _source} = marker_exit(outgoing)
-    %{from_ms: ms, to_ms: derived_to_ms(incoming)}
+    %{from_ms: ms, to_ms: EntryCue.select(outgoing, incoming, {ms, :marker}, nil)}
   end
 
   # Uma fronteira de respiro não aprende: o ponto dela é o FIM da música por
   # definição — um disparo manual ali é o DJ pulando o respiro, não uma
   # correção de timing.
-  def learnable?(_at_ms, %{"breather" => true}, _outgoing), do: false
+  def learnable?(_at_ms, %{"breather" => true}, _outgoing, _incoming), do: false
 
-  def learnable?(at_ms, transition, %{duration_ms: dur} = outgoing)
+  def learnable?(at_ms, transition, %{duration_ms: dur} = outgoing, incoming)
       when is_integer(dur) and dur > 0 do
-    {current, _source} = exit_point(outgoing, transition)
+    %{from_ms: current} = resolve(outgoing, incoming, transition)
 
     at_ms * 2 >= dur and at_ms < dur and abs(at_ms - current) >= @learn_min_delta_ms
   end
 
-  def learnable?(_at_ms, _transition, _outgoing), do: false
+  def learnable?(_at_ms, _transition, _outgoing, _incoming), do: false
 
   defp breather_from(%{duration_ms: dur}) when is_integer(dur) and dur > 0,
     do: max(dur - @breather_lead_ms, 0)
@@ -98,18 +116,9 @@ defmodule Beatgrid.Sets.TransitionTiming do
   end
 
   defp derived_from_ms(outgoing) do
-    case Marker.outro(outgoing) do
+    case Marker.manual(outgoing, "outro") || Marker.outro(outgoing) do
       %{"ms" => ms} when is_integer(ms) -> ms
       _missing -> nil
-    end
-  end
-
-  # Skip a short breath at the head; a LONG quiet opening is real music (live/
-  # acoustic intros measured only 6-8dB under the chorus), so play it from 0.
-  defp derived_to_ms(incoming) do
-    case Marker.intro(incoming) do
-      %{"ms" => ms} when is_integer(ms) and ms <= @max_intro_skip_ms -> ms
-      _long_or_missing -> 0
     end
   end
 

@@ -58,6 +58,10 @@ if config_env() != :test do
       }
     ]
 
+  config :beatgrid, Beatgrid.Audio.WhisperCli,
+    executable: env!("BEATGRID_WHISPER_EXECUTABLE", :string, "whisper-cli"),
+    model: env!("BEATGRID_WHISPER_MODEL", :string, nil)
+
   config :beatgrid, Beatgrid.Recognition.Audd, api_token: env!("AUDD_API_TOKEN", :string, nil)
 end
 

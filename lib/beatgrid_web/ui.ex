@@ -262,12 +262,23 @@ defmodule BeatgridWeb.UI do
   attr :empty_hint, :string, default: "Nenhum marcador ainda — toque a faixa e use ＋ para marcar."
 
   def marker_list(assigns) do
+    rows =
+      for point <- assigns.markers do
+        phrase = if point["vocal_source"] == "manual", do: Marker.vocal_label(point)
+        {point, phrase}
+      end
+
+    assigns = assign(assigns, :rows, rows)
+
     ~H"""
     <div class="flex flex-col gap-1.5">
       <p :if={@markers == []} class="text-caption text-ink-faint">{@empty_hint}</p>
       <div
-        :for={m <- @markers}
-        class="flex items-center gap-2 rounded-md border border-white/8 bg-white/3 px-2 py-1"
+        :for={{m, phrase} <- @rows}
+        class={[
+          "flex items-center gap-2 rounded-md border border-white/8 bg-white/3 px-2 py-1",
+          phrase && "flex-wrap"
+        ]}
       >
         <button
           type="button"
@@ -315,8 +326,16 @@ defmodule BeatgridWeb.UI do
             type="text"
             name="label"
             value={m["label"]}
-            placeholder="nomear (Enter salva)…"
-            aria-label={"Nome do marcador em #{format_ms(m["ms"])}"}
+            placeholder={
+              if Marker.type(m) == "vocal",
+                do: "Palavra ou frase cantada",
+                else: "nomear (Enter salva)…"
+            }
+            aria-label={
+              if Marker.type(m) == "vocal",
+                do: "Frase cantada em #{format_ms(m["ms"])}",
+                else: "Nome do marcador em #{format_ms(m["ms"])}"
+            }
             class="w-full rounded bg-transparent px-1 py-0.5 text-[12px] text-ink placeholder:text-ink-faint focus:bg-white/5"
           />
         </form>
@@ -332,11 +351,49 @@ defmodule BeatgridWeb.UI do
           phx-click="remove_marker"
           phx-value-ms={m["ms"]}
           class="grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-coral"
-          title="Remover marcador"
-          aria-label="Remover marcador"
+          title={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
+          aria-label={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
         >
           <span class="hero-x-mark size-4" aria-hidden="true" />
         </button>
+        <div
+          :if={phrase}
+          class="flex w-full items-center gap-2 border-t border-white/8 pt-1"
+        >
+          <label
+            for={"#{@id_prefix}-vocal-label-#{m["ms"]}"}
+            class="shrink-0 text-caption font-semibold text-primary-soft"
+          >
+            Voz<span class="sr-only"> em {format_ms(m["ms"])}</span>
+          </label>
+          <form
+            id={"#{@id_prefix}-vocal-#{m["ms"]}"}
+            phx-submit="rename_vocal_marker"
+            class="min-w-0 flex-1"
+          >
+            <input type="hidden" name="track_id" value={@track_id} />
+            <input type="hidden" name="ms" value={m["ms"]} />
+            <input
+              id={"#{@id_prefix}-vocal-label-#{m["ms"]}"}
+              type="text"
+              name="label"
+              value={phrase}
+              title="Editar frase cantada (Enter salva)"
+              class="w-full rounded-sm bg-transparent px-1 py-0.5 text-body text-ink focus:bg-white/5"
+            />
+          </form>
+          <button
+            type="button"
+            phx-click="remove_vocal_marker"
+            phx-value-ms={m["ms"]}
+            phx-value-track_id={@track_id}
+            aria-label={"Remover apenas a frase vocal em #{format_ms(m["ms"])}"}
+            title="Remover apenas a frase vocal"
+            class="grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-coral"
+          >
+            <span class="hero-x-mark size-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
     """
@@ -344,10 +401,12 @@ defmodule BeatgridWeb.UI do
 
   defp marker_type_abbrev("intro"), do: "in"
   defp marker_type_abbrev("outro"), do: "out"
+  defp marker_type_abbrev("vocal"), do: "voz"
   defp marker_type_abbrev(_cue), do: "cue"
 
   defp marker_type_title("intro"), do: "Entrada (mix-in)"
   defp marker_type_title("outro"), do: "Saída (mix-out)"
+  defp marker_type_title("vocal"), do: "Voz · marque o início da palavra ou frase cantada"
   defp marker_type_title(_cue), do: "Cue genérico"
 
   @doc "App shell: left nav rail + main content + the sticky global player."

@@ -111,6 +111,152 @@ defmodule Beatgrid.Sets.PlannerTest do
     refute_receive {:set_changed, ^id}, 100
   end
 
+  test "a DJ's opening tag brings a fitting warm-up forward in the full candidate pool", %{
+    set: set
+  } do
+    opener = track(tags: ["Abertura"], energy: 0.62, genre_folder: "ensaio")
+    for n <- 1..7, do: track(tag_title: "Pista #{n}", energy: 0.7, genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{"mode" => "tracks", "track_count" => "3", "allow_styles" => ["ensaio"]})
+
+    assert [%{track: %{id: id}, role: "abertura"} | _] = Sets.entries(set)
+    assert id == opener.id
+  end
+
+  test "an embedded lyric line can connect two tracks outside the initial shortlist", %{set: set} do
+    seed =
+      track(
+        raw_tags: %{"lyrics-por" => "Abri a janela de manhã\nO jardim respondeu"},
+        genre_folder: "ensaio"
+      )
+
+    {:ok, _} = Sets.append(set, seed)
+
+    answer =
+      track(
+        raw_tags: %{"LYRICS" => "[00:14.50]ABRI a janela de manhã!"},
+        genre_folder: "ensaio",
+        energy: 0.62
+      )
+
+    for n <- 1..7 do
+      track(
+        tag_title: "Abri a janela de manhã #{n}",
+        personal_note: "Abri a janela de manhã",
+        genre_folder: "ensaio",
+        energy: 0.7
+      )
+    end
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "2",
+        "fill_mode" => "append",
+        "allow_styles" => ["ensaio"]
+      })
+
+    assert [_, next, following] = Sets.entries(set)
+    assert next.track.id == answer.id
+    assert next.transition["reason"] =~ "verso em comum nas letras do arquivo"
+    refute following.transition["reason"] =~ "verso em comum"
+  end
+
+  test "a close musical tie can move around the Camelot wheel without forcing every pick to match",
+       %{set: set} do
+    {:ok, _} = Sets.append(set, track(camelot: "12A"))
+    neighbor = track(camelot: "1A", genre_folder: "ensaio")
+    for _ <- 1..7, do: track(camelot: "6B", rating: 1, genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "2",
+        "fill_mode" => "append",
+        "allow_styles" => ["ensaio"]
+      })
+
+    assert Enum.at(Sets.tracks(set), 1).id == neighbor.id
+  end
+
+  test "harmonic planning allows a rated relative major to lead an equally fitting same-key pool",
+       %{set: set} do
+    {:ok, _} = Sets.append(set, track(camelot: "8A"))
+    relative = track(camelot: "8B", rating: 10, genre_folder: "ensaio")
+    for _ <- 1..7, do: track(camelot: "8A", genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "2",
+        "fill_mode" => "append",
+        "allow_styles" => ["ensaio"],
+        "match_keys" => "true"
+      })
+
+    assert Enum.at(Sets.tracks(set), 1).id == relative.id
+  end
+
+  test "a timed vocal answer outranks an untimed verse or a curator's shared theme", %{set: set} do
+    phrase = "A praça acendeu"
+    line = %{"lyrics" => "Hoje a praça se acendeu"}
+    cue = fn ms -> %{"type" => "vocal", "source" => "manual", "label" => phrase, "ms" => ms} end
+
+    seed =
+      track(
+        duration_ms: 150_000,
+        cue_points: [cue.(137_000)],
+        raw_tags: line,
+        tags: ["Tema: Carnaval"]
+      )
+
+    {:ok, _} = Sets.append(set, seed)
+    vocal = track(duration_ms: 180_000, cue_points: [cue.(13_000)], genre_folder: "ensaio")
+    verse = track(raw_tags: line, genre_folder: "ensaio")
+    theme = track(personal_note: "Tema: carnaval", genre_folder: "ensaio")
+    title = track(tag_title: "A praça acendeu", personal_note: phrase, genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "2",
+        "fill_mode" => "append",
+        "allow_styles" => ["ensaio"]
+      })
+
+    assert [_, next, _] = Sets.entries(set)
+    assert next.track.id == vocal.id
+    assert next.transition["reason"] =~ phrase
+
+    assert Sets.suggest_transition(seed, verse)["reason"] =~ "verso em comum"
+
+    assert Sets.suggest_transition(seed, theme)["reason"] =~
+             "Tema marcado nas duas faixas: Carnaval."
+
+    refute Sets.suggest_transition(seed, title)["reason"] =~ ~r/verso|frase|tema/i
+  end
+
+  test "artist spread checks beyond five tracks by the same artist before repeating one", %{
+    set: set
+  } do
+    {:ok, _} = Sets.append(set, track(tag_artist: "Trio da Casa"))
+    for _ <- 1..7, do: track(tag_artist: "Trio da Casa", rating: 10, genre_folder: "ensaio")
+    guest = track(tag_artist: "Convidado", genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "2",
+        "fill_mode" => "append",
+        "allow_styles" => ["ensaio"],
+        "avoid_artist_repeat" => "true"
+      })
+
+    assert [_, next, fallback] = Sets.tracks(set)
+    assert next.id == guest.id and fallback.tag_artist == "Trio da Casa"
+  end
+
   test "plans exactly the requested number of tracks", %{set: set} do
     {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "12"})
     assert length(Sets.tracks(set)) == 12

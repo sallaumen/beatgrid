@@ -594,6 +594,11 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert [marker] = Tracks.get(track.id).cue_points
     assert Marker.type(marker) == "intro"
     assert render(view) =~ "#5ad1a0"
+
+    view |> element("button[phx-value-type=vocal]") |> render_click()
+    assert has_element?(view, "input[aria-label='Frase cantada em 0:30']")
+    view |> form("#track-rename-30000", %{label: "Vem, coração!"}) |> render_submit()
+    assert [%{"type" => "vocal", "label" => "Vem, coração!"}] = Tracks.get(track.id).cue_points
   end
 
   test "redirects to the library when the track is not found", %{conn: conn} do

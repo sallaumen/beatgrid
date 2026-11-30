@@ -130,9 +130,35 @@ defmodule BeatgridWeb.PlayerLive do
     end
   end
 
+  def handle_event(
+        "rename_vocal_marker",
+        %{"track_id" => id, "ms" => ms, "label" => label},
+        %{assigns: %{now_playing: %{id: id}}} = socket
+      )
+      when is_binary(label) do
+    case Marker.parse_position(ms) do
+      {:ok, n} ->
+        {:noreply, mutate_markers(socket, id, &Tracks.rename_vocal_marker(&1, n, label))}
+
+      :error ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event(
+        "remove_vocal_marker",
+        %{"track_id" => id, "ms" => ms},
+        %{assigns: %{now_playing: %{id: id}}} = socket
+      ) do
+    case Marker.parse_position(ms) do
+      {:ok, n} -> {:noreply, mutate_markers(socket, id, &Tracks.remove_vocal_marker(&1, n))}
+      :error -> {:noreply, socket}
+    end
+  end
+
   # Marker events with nothing playing are no-ops (defensive).
   def handle_event(event, _params, socket)
-      when event in ~w(add_marker rename_marker remove_marker set_marker_type),
+      when event in ~w(add_marker rename_marker remove_marker set_marker_type rename_vocal_marker remove_vocal_marker),
       do: {:noreply, socket}
 
   # A track's markers changed (from here or another page) — if it's the one playing,

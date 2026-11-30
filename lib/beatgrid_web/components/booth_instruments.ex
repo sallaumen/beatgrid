@@ -13,6 +13,87 @@ defmodule BeatgridWeb.BoothInstruments do
 
   alias Beatgrid.Library
 
+  @doc "Shows the active record’s automatic FX and the engine-confirmed state of each gesture."
+  def show_timeline(assigns) do
+    ~H"""
+    <section
+      id="dj-show-timeline"
+      class="dj-show-timeline"
+      aria-label="Linha do tempo dos FX de faixa"
+    >
+      <button
+        type="button"
+        id="dj-show-toggle"
+        class="booth-feedback booth-press"
+        aria-label="FX de faixa"
+        aria-pressed="false"
+        aria-controls="dj-show-cues"
+        title="Armar ou desarmar os efeitos automáticos da faixa"
+        disabled
+      >
+        <strong>FX de faixa</strong><span data-show-armed>Desarmados</span>
+      </button>
+      <div id="dj-show-cues" role="status" aria-atomic="true">
+        <span data-show-empty>Arme os FX para tocar os gestos da faixa.</span>
+        <ol aria-label="Gestos em ordem de reprodução">
+          <li :for={_ <- 1..3} data-show-event hidden>
+            <span data-show-state></span>
+            <strong data-show-name></strong>
+            <span data-show-time></span>
+          </li>
+        </ol>
+      </div>
+      <span data-show-clock title="Deck e posição na faixa" hidden></span>
+      <div data-show-axis aria-hidden="true" hidden>
+        <i :for={_ <- 1..3} data-show-mark hidden></i>
+        <i data-show-head></i>
+      </div>
+      <button
+        id="dj-show-history-toggle"
+        type="button"
+        popovertarget="dj-show-history"
+        class="booth-feedback rounded-sm px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+      >
+        Histórico <span id="dj-show-history-count" class="font-mono text-caption">0</span>
+      </button>
+      <section
+        id="dj-show-history"
+        popover
+        aria-labelledby="dj-show-history-heading"
+        class="rounded-md border border-white/10 bg-surface p-3 text-ink"
+      >
+        <header class="mb-2 flex items-center justify-between gap-3">
+          <h3 id="dj-show-history-heading" class="text-body-lg font-semibold">Histórico da sessão</h3>
+          <button
+            type="button"
+            popovertarget="dj-show-history"
+            popovertargetaction="hide"
+            aria-label="Fechar histórico"
+            class="grid size-7 place-items-center rounded-sm text-ink-muted hover:text-ink"
+          >
+            <span class="hero-x-mark size-4" aria-hidden="true"></span>
+          </button>
+        </header>
+        <p data-history-empty class="text-body-sm text-ink-muted">
+          Nenhum efeito ou passagem executado.
+        </p>
+        <ol aria-label="Eventos mais recentes primeiro" tabindex="0"></ol>
+        <template>
+          <li>
+            <time></time>
+            <div class="min-w-0">
+              <strong data-history-name class="text-body font-semibold"></strong>
+              <span data-history-state class="ml-1 text-caption text-ink-muted"></span>
+              <p data-history-record class="break-words text-body-sm text-ink-secondary"></p>
+            </div>
+            <span data-history-position title="Posição na faixa de origem"></span>
+          </li>
+        </template>
+      </section>
+    </section>
+    """
+  end
+
   attr :d, :string, required: true
   attr :track, :map, default: nil
   attr :set_id, :string, default: nil

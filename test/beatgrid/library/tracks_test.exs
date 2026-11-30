@@ -1,7 +1,7 @@
 defmodule Beatgrid.Library.TracksTest do
   use Beatgrid.DataCase, async: true
 
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{Marker, Tracks}
 
   test "single ratings apply to the chosen record and reject stale Library rows" do
     track = insert(:track, rating: 3)
@@ -470,5 +470,31 @@ defmodule Beatgrid.Library.TracksTest do
     {:ok, _} = Tracks.set_marker_type(again, 3000, "outro")
     {:ok, revised} = Tracks.replace_auto_markers(track, [])
     assert [%{"type" => "outro", "source" => "manual"}] = revised.cue_points
+  end
+
+  test "promoting an attached phrase to a standalone vocal keeps one editable label" do
+    marker = %{
+      "ms" => 0,
+      "type" => "intro",
+      "source" => "auto",
+      "label" => "Cabeça",
+      "vocal_source" => "manual",
+      "vocal_label" => "Deixa girar"
+    }
+
+    track = insert(:track, cue_points: [marker])
+
+    {:ok, vocal} = Tracks.set_marker_type(track, 0, "vocal")
+    assert [point] = vocal.cue_points
+
+    assert point == %{
+             "ms" => 0,
+             "type" => "vocal",
+             "source" => "manual",
+             "label" => "Deixa girar"
+           }
+
+    {:ok, renamed} = Tracks.rename_marker(vocal, 0, "Deixa tocar")
+    assert Marker.vocal_label(hd(renamed.cue_points)) == "Deixa tocar"
   end
 end

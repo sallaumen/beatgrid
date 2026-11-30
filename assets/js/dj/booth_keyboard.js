@@ -7,6 +7,7 @@ export function mountBoothKeyboard(booth, rehearsal) {
     pointerPicker = null
     if (rehearsal.open || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
     const t = e.target
+    if (t?.closest?.("#dj-show-history:popover-open")) return
     if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t)) return
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
     const k = e.key.toLowerCase()

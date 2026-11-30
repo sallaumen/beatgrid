@@ -27,6 +27,32 @@ defmodule Beatgrid.SetsBreatherSettingsTest do
     {set, tracks}
   end
 
+  test "an appended track beyond the cadence gap gets no timed vocal handoff bonus" do
+    {:ok, _} = Settings.put(:breather_every, 2)
+
+    cue = fn ms, phrase ->
+      %{"type" => "vocal", "source" => "manual", "ms" => ms, "label" => phrase}
+    end
+
+    lyrics = %{"lyrics" => "Na praça acende a luz"}
+    opts = [duration_ms: 90_000, bpm_manual: 120.0]
+    opener = insert(:track)
+    seed = insert(:track, opts ++ [cue_points: [cue.(84_000, "Uma volta")], raw_tags: lyrics])
+    {:ok, set} = Sets.create_filled("Dois limites", [opener, seed])
+
+    insert(:track, opts ++ [cue_points: [cue.(3000, "Uma volta")], raw_tags: lyrics])
+    favorite = insert(:track, opts ++ [rating: 10, cue_points: [cue.(85_000, "Minha rua")]])
+    answer = insert(:track, opts ++ [cue_points: [cue.(4000, "Minha rua")]])
+    insert(:track, opts ++ [rating: 5])
+
+    {:ok, _} = Sets.plan(set, %{"mode" => "tracks", "track_count" => 2, "fill_mode" => "append"})
+
+    assert [_, _, breather, blend] = Sets.entries(set)
+    assert Sets.breather?(breather) and breather.track.id == favorite.id
+    refute Sets.breather?(blend)
+    assert blend.track.id == answer.id
+  end
+
   test "the /ajustes gap flows into the hint the console fires with" do
     {set, [a | _rest]} = breather_set(5)
     {:ok, _} = Settings.put(:breather_every, 1)
