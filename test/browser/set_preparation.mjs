@@ -168,6 +168,30 @@ async function chooseTransition(page) {
   }
 }
 
+async function locateCatalogRecording(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  const search = page.locator('#track-search-input');
+  if (!await search.isVisible()) await page.locator('#set-panel-toggle-search').press('Enter');
+  await search.fill('Passagem 38');
+  const action = page.locator('#search-results button[aria-controls]');
+  await action.waitFor();
+  const target = await action.getAttribute('aria-controls');
+  // The DJ can choose the search field again before the next paint.
+  // The initial locate must reach its target once and respect that choice.
+  await page.locator('#' + target).evaluate(button => {
+    button.addEventListener('focus', () => {
+      queueMicrotask(() => document.getElementById('track-search-input').focus());
+    }, {once: true});
+  });
+  await action.press('Enter');
+  await page.evaluate(() => new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }));
+  assert.equal(await search.evaluate(input => input === document.activeElement), true);
+  assert.equal(await search.inputValue(), 'Passagem 38');
+}
+
 async function compareAtWideDesk(page) {
   await page.goto(base + '/set/' + set);
   await connected(page);
@@ -278,6 +302,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await browseSetList(page);
       await chooseTransition(page);
       await locatePassage(page);
+      await locateCatalogRecording(page);
       await clearRecordingSearch(page);
       await reorder(page);
       await returnToCrate(page);
