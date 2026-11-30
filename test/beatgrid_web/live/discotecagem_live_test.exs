@@ -1252,11 +1252,14 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {:ok, selected} = Sets.create_filled("Segundo baile", [playing, new_next])
     view = open_console(conn, old)
     render_click(view, "play_set")
+    playing_id = playing.id
+    assert_push_event(view, "dj_load", %{track: %{id: ^playing_id}, autoplay: true})
     render_change(view, "select_set", %{"set_id" => selected.id})
     assert_patch(view, ~p"/discotecagem?set=#{selected.id}")
 
     selected_id = selected.id
     new_next_id = new_next.id
+    assert_push_event(view, "dj_set", %{id: ^selected_id})
     assert_push_event(view, "dj_hint", %{track: %{id: ^new_next_id}, set_id: ^selected_id})
 
     render_hook(view, "console_resync", %{
@@ -1268,6 +1271,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       "auto" => true
     })
 
+    assert_push_event(view, "dj_set", %{id: ^selected_id})
     assert has_element?(view, "#dj-set-picker option[selected][value='#{selected.id}']")
     assert has_element?(view, "#dj-queue-track-#{new_next.id}")
     refute has_element?(view, "#dj-queue-track-#{old_next.id}")
