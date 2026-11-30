@@ -64,7 +64,7 @@ defmodule BeatgridWeb.ChorusReviewComponent do
     assigns = assign(assigns, :ms, parse_time(assigns.position))
 
     ~H"""
-    <details id="chorus-review" class="mt-3 border-t border-white/10 pt-2">
+    <details id="chorus-review" phx-mounted={JS.ignore_attributes("open")} class="mt-3 border-t border-white/10 pt-2">
       <summary class="cursor-pointer text-body font-semibold text-ink-secondary">
         Conferir início do refrão
       </summary>
