@@ -33,6 +33,26 @@ defmodule Beatgrid.Audio.MixCutterCli do
     end
   end
 
+  # Output-side seeking decodes through compressed frame boundaries before the first sample.
+  @impl Beatgrid.Audio.MixCutter
+  def preview_pcm(path, start_ms, length_ms)
+      when is_integer(start_ms) and start_ms >= 0 and length_ms in 1..5_000 do
+    args =
+      ~w(-nostdin -v quiet -protocol_whitelist file,pipe -threads 1 -i) ++
+        [path, "-ss", "#{start_ms}ms", "-t", "#{length_ms}ms"] ++
+        ~w(-map 0:a:0 -ar 48000 -ac 2 -c:a pcm_s16le -f s16le pipe:1)
+
+    with true <- File.regular?(path),
+         {:ok, {pcm, 0}} <- Cli.command("ffmpeg", args, 15_000),
+         true <- byte_size(pcm) in 4..(length_ms * 192) and rem(byte_size(pcm), 4) == 0 do
+      {:ok, pcm}
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  def preview_pcm(_, _, _), do: {:error, :invalid_window}
+
   defp ms_to_s(ms), do: Float.to_string(ms / 1000)
 
   defp seal(tmp, dest) do

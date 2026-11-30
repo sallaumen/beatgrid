@@ -186,32 +186,62 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
     pair = "[data-passage-controls='#{b.id}']"
     assert has_element?(view, pair, "Meu xodó")
-    out = element(view, "#{pair} button", "Saída 0:17,250")
-    into = element(view, "#{pair} button", "Entrada 0:00,625")
-    refute has_element?(view, "#{pair} audio")
-    render_click(out)
-    assert has_element?(view, "#{pair} audio[src='/audio/#{a.id}#t=16.25,20.0']")
-    from_cue = element(view, "#{pair} button", "Ouvir do CUE")
-    render_click(from_cue)
-    assert has_element?(view, "#{pair} audio[src='/audio/#{a.id}#t=17.25,20.0']")
-    render_click(into)
-    assert has_element?(view, "#{pair} audio[src='/audio/#{b.id}#t=0.0,4.625']")
-    render_click(from_cue)
-    assert has_element?(view, "#{pair} audio[src='/audio/#{b.id}#t=0.625,4.625']")
+    assert has_element?(view, "#{pair} button[data-side=out]", "Saída 0:17,250")
+    assert has_element?(view, "#{pair} button[data-side=in]", "Entrada 0:00,625")
+    token = Ecto.UUID.generate()
+
+    request = %{
+      "set_id" => set.id,
+      "previous" => a.id,
+      "track" => b.id,
+      "side" => "out",
+      "start" => "cue",
+      "token" => token
+    }
+
+    render_click(view, "review_vocal_cue", %{request | "previous" => b.id})
+    assert_push_event(view, "vocal-preview", %{token: ^token, state: "unavailable"})
+    Mox.set_mox_global()
+    parent = self()
+    decoder = Beatgrid.Audio.MixCutterMock
+
+    Mox.expect(decoder, :preview_pcm, fn _path, 17_250, 2_750 -> {:ok, <<1, 0, 2, 0>>} end)
+    render_click(view, "review_vocal_cue", request)
+    render_async(view)
+    assert_push_event(view, "vocal-preview", %{token: ^token, state: "ready", pcm: "AQACAA=="})
+
+    pending = Ecto.UUID.generate()
+
+    Mox.expect(decoder, :preview_pcm, fn _path, 625, 4_000 ->
+      send(parent, {:decoding_preview, self()})
+      Process.sleep(:infinity)
+    end)
+
+    render_click(view, "review_vocal_cue", %{request | "token" => pending, "side" => "in"})
+    assert_receive {:decoding_preview, task}, 1_000
+    monitor = Process.monitor(task)
+    Beatgrid.Playback.activate_quiet_mode()
+
+    try do
+      assert_push_event(view, "vocal-preview", %{token: ^pending, state: "show"})
+      assert_receive {:DOWN, ^monitor, :process, ^task, _}, 1_000
+    after
+      Beatgrid.Playback.deactivate_quiet_mode()
+    end
+
+    Mox.verify!()
     assert Beatgrid.Playback.now_playing().track_id == nil
 
     Beatgrid.Playback.set_now_playing(%{track_id: a.id, set_id: set.id})
-    refute has_element?(view, "#{pair} audio")
-    render_click(out)
-    refute has_element?(view, "#{pair} audio")
-    assert has_element?(view, "[role=alert]", "player")
+    render_click(view, "review_vocal_cue", request)
+    assert_push_event(view, "vocal-preview", %{token: ^token, state: "show"})
     assert Beatgrid.Playback.now_playing() == %{track_id: a.id, set_id: set.id}
 
     Beatgrid.Playback.release_now_playing()
     {:ok, _} = Tracks.update(b, %{cue_points: []})
     Beatgrid.Playback.broadcast_markers_changed(b.id)
     refute has_element?(view, pair, "Meu xodó")
-    refute has_element?(view, "#{pair} button[phx-click=review_vocal_cue]")
+    refute has_element?(view, "#{pair} button[data-side]")
   end
 
   test "the editor displays the booth time for a protected ending with no outro cue", %{

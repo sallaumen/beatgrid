@@ -281,7 +281,6 @@ defmodule BeatgridWeb.SetPassages do
   attr :entry, :map, required: true
   attr :next_trio, :map, default: nil
   attr :previous, :map, required: true
-  attr :vocal_preview, :map, default: nil
   attr :timing, :map, default: nil
   attr :loudness_jump, :float, default: nil
   attr :set_id, :string, required: true
@@ -320,7 +319,6 @@ defmodule BeatgridWeb.SetPassages do
           set_id={@set_id}
           outgoing={@previous}
           incoming={@entry.track}
-          preview={@vocal_preview}
         />
         <span
           :if={@timing && @timing.source != :vocal}
@@ -396,84 +394,56 @@ defmodule BeatgridWeb.SetPassages do
 
   defp vocal_cues(assigns) do
     ~H"""
-    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+    <div
+      data-vocal-pair
+      data-set-id={@set_id}
+      data-previous={@outgoing.id}
+      data-track={@incoming.id}
+      class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+    >
       <span class="break-words text-ink-secondary">Corte em «{@timing.phrase}»</span>
-      <div
+      <button
         :for={
           {side, label, track, ms} <- [
             {"out", "Saída", @outgoing, @timing.from_ms},
             {"in", "Entrada", @incoming, @timing.to_ms}
           ]
         }
-        class="contents"
+        type="button"
+        data-audition="context"
+        data-side={side}
+        aria-label={"Ouvir #{label} #{Format.timecode(ms)} · #{title(track)}"}
+        title="Ouvir a partir de até 1 s antes do CUE"
+        class="booth-feedback inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-primary-soft hover:bg-white/5"
       >
-        <button
-          type="button"
-          phx-click="review_vocal_cue"
-          phx-value-set_id={@set_id}
-          phx-value-previous={@outgoing.id}
-          phx-value-track={@incoming.id}
-          phx-value-side={side}
-          aria-label={"Ouvir #{label} #{Format.timecode(ms)} · #{title(track)}"}
-          title="Ouvir a partir de até 1 s antes do CUE"
-          class="booth-feedback inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-primary-soft hover:bg-white/5"
-        >
-          <span class="hero-play-mini size-3" aria-hidden="true" />
-          {label} <span class="font-mono tabular-nums">{Format.timecode(ms)}</span>
-        </button>
-        <div
-          :if={@preview && @preview.track == @incoming.id && @preview.side == side}
-          class="order-last flex basis-full flex-wrap items-center gap-2"
-        >
-          <audio
-            id={"set-vocal-preview-#{@preview.token}"}
-            phx-hook=".VocalPreview"
-            controls
-            autoplay
-            aria-label={"Trecho de #{String.downcase(label)} · #{title(track)}"}
-            src={cue_excerpt(track, ms, @preview.preroll_ms)}
-            class="h-8 w-full max-w-xs"
-          />
-          <span hidden role="status" class="text-body-sm text-coral-soft">
-            Não foi possível ouvir o trecho. Confira o arquivo e tente novamente.
-          </span>
+        <span class="hero-play-mini size-3" aria-hidden="true" />
+        {label} <span class="font-mono tabular-nums">{Format.timecode(ms)}</span>
+      </button>
+      <div
+        id={"vocal-transport-#{@set_id}-#{@outgoing.id}-#{@incoming.id}"}
+        phx-update="ignore"
+        data-vocal-panel
+        hidden
+        class="order-last basis-full"
+      >
+        <div class="flex flex-wrap items-center gap-2">
           <button
+            :for={
+              {action, text} <- [
+                {"cue", "Ouvir do CUE"},
+                {"repeat", "Repetir trecho"},
+                {"stop", "Parar prévia"}
+              ]
+            }
             type="button"
-            phx-click="review_vocal_cue"
-            phx-value-set_id={@set_id}
-            phx-value-previous={@outgoing.id}
-            phx-value-track={@incoming.id}
-            phx-value-side={side}
-            phx-value-start="cue"
+            data-audition={action}
             class="booth-feedback inline-flex min-h-7 items-center rounded-sm px-1 text-primary-soft hover:bg-white/5"
-          >
-            Ouvir do CUE
-          </button>
+          >{text}</button>
+          <span role="status" class="text-body-sm text-ink-muted"></span>
         </div>
       </div>
     </div>
-    <script :type={Phoenix.LiveView.ColocatedHook} name=".VocalPreview">
-      export default {
-        mounted() {
-          this.onProgram = () => this.el.pause()
-          window.addEventListener("beatgrid:playing", this.onProgram)
-          this.el.onerror = () => { this.el.nextElementSibling.hidden = false }
-          if (this.el.error) this.el.onerror()
-        },
-        destroyed() {
-          window.removeEventListener("beatgrid:playing", this.onProgram)
-          this.el.onerror = null
-          this.el.pause()
-        }
-      }
-    </script>
     """
-  end
-
-  defp cue_excerpt(track, ms, preroll_ms) do
-    start = max(0, ms - preroll_ms) / 1_000
-    finish = min(track.duration_ms, ms + 4_000) / 1_000
-    ~p"/audio/#{track.id}" <> "#t=#{start},#{finish}"
   end
 
   defp track_identity(track), do: {title(track), track.tag_artist}

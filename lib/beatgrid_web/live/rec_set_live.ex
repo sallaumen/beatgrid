@@ -10,6 +10,7 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
   alias Beatgrid.Sets
+  alias Beatgrid.Sets.VocalPreview
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.SetPassages
   alias BeatgridWeb.{TrackIdentity, TrackNavigation}
@@ -20,6 +21,7 @@ defmodule BeatgridWeb.RecSetLive do
     if connected?(socket) do
       Playback.subscribe()
       Playback.subscribe_markers()
+      Playback.subscribe_show_start()
     end
 
     np = Playback.now_playing()
@@ -134,9 +136,11 @@ defmodule BeatgridWeb.RecSetLive do
 
   @impl true
   def handle_info({:now_playing, np}, socket) do
-    socket = if np.track_id, do: assign(socket, :vocal_preview, nil), else: socket
+    socket = if np.track_id, do: cancel_vocal_preview(socket, "show"), else: socket
     {:noreply, assign(socket, playing_track_id: np.track_id, playing_set_id: np.set_id)}
   end
+
+  def handle_info(:show_started, socket), do: {:noreply, cancel_vocal_preview(socket, "show")}
 
   def handle_info({:markers_changed, id}, socket) do
     if Enum.any?(socket.assigns.entries, &(&1.track.id == id)),
@@ -185,7 +189,9 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   defp load_set(socket, nil) do
-    assign(socket,
+    socket
+    |> cancel_vocal_preview()
+    |> assign(
       set: nil,
       entries: [],
       loudness_jumps: %{},
@@ -201,6 +207,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp load_set(socket, set, entries) do
     socket
+    |> cancel_vocal_preview()
     |> assign(
       set: set,
       entries: entries,
@@ -243,6 +250,21 @@ defmodule BeatgridWeb.RecSetLive do
       set -> load_set(socket, set)
     end
   end
+
+  defp cancel_vocal_preview(socket, state \\ "stopped")
+
+  defp cancel_vocal_preview(%{assigns: %{vocal_preview: token}} = socket, state)
+       when is_binary(token) do
+    socket
+    |> cancel_async({:vocal_preview, token})
+    |> assign(:vocal_preview, nil)
+    |> preview_event(token, state)
+  end
+
+  defp cancel_vocal_preview(socket, _state), do: socket
+
+  defp preview_event(socket, token, state),
+    do: push_event(socket, "vocal-preview", %{token: token, state: state})
 
   defp close_position_editor(socket, track_id) do
     socket
@@ -494,35 +516,51 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event(
         "review_vocal_cue",
-        %{"set_id" => set_id, "previous" => previous, "track" => id, "side" => side} = params,
-        %{assigns: %{set: %{id: set_id}, passages: passages}} = socket
+        %{
+          "set_id" => set_id,
+          "previous" => previous,
+          "track" => id,
+          "side" => side,
+          "start" => mode,
+          "token" => token
+        },
+        %{assigns: %{set: %{id: set_id} = set, passages: passages}} = socket
       )
-      when side in ["out", "in"] do
+      when side in ["out", "in"] and mode in ["context", "cue"] and is_binary(token) and
+             byte_size(token) == 36 do
+    socket = cancel_vocal_preview(socket)
+
     cond do
-      Playback.now_playing().track_id || Playback.quiet_mode_active?() ->
-        {:noreply,
-         put_flash(
-           socket,
-           :info,
-           "Encerre a reprodução na cabine ou feche o player para ouvir o CUE."
-         )}
+      VocalPreview.show_active?() ->
+        {:noreply, preview_event(socket, token, "show")}
 
       match?(%{previous: %{id: ^previous}, timing: %{source: :vocal}}, passages[id]) ->
-        preview = %{
-          track: id,
-          side: side,
-          preroll_ms: if(params["start"] == "cue", do: 0, else: 1_000),
-          token: System.unique_integer([:positive])
-        }
-
-        {:noreply, assign(socket, :vocal_preview, preview)}
+        {:noreply,
+         socket
+         |> assign(:vocal_preview, token)
+         |> start_async({:vocal_preview, token}, fn ->
+           VocalPreview.render(set, previous, id, side, mode)
+         end)}
 
       true ->
-        {:noreply, put_flash(socket, :info, "A passagem mudou. Confira os CUEs atuais.")}
+        {:noreply, preview_event(socket, token, "unavailable")}
     end
   end
 
+  def handle_event("review_vocal_cue", %{"token" => token}, socket)
+      when is_binary(token) and byte_size(token) == 36,
+      do: {:noreply, preview_event(socket, token, "unavailable")}
+
   def handle_event("review_vocal_cue", _params, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "stop_vocal_preview",
+        %{"token" => token},
+        %{assigns: %{vocal_preview: token}} = socket
+      ),
+      do: {:noreply, cancel_vocal_preview(socket)}
+
+  def handle_event("stop_vocal_preview", _params, socket), do: {:noreply, socket}
 
   def handle_event(
         "connect_pair",
@@ -782,6 +820,30 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   @impl true
+  def handle_async({:vocal_preview, token}, result, %{assigns: %{vocal_preview: token}} = socket) do
+    case result do
+      {:ok, {:ok, pcm}} ->
+        if VocalPreview.show_active?() do
+          {:noreply, cancel_vocal_preview(socket, "show")}
+        else
+          {:noreply,
+           push_event(socket, "vocal-preview", %{
+             token: token,
+             state: "ready",
+             pcm: Base.encode64(pcm)
+           })}
+        end
+
+      {:ok, {:error, :show}} ->
+        {:noreply, cancel_vocal_preview(socket, "show")}
+
+      _ ->
+        {:noreply, socket |> assign(:vocal_preview, nil) |> preview_event(token, "unavailable")}
+    end
+  end
+
+  def handle_async({:vocal_preview, _obsolete}, _result, socket), do: {:noreply, socket}
+
   def handle_async({action, id, verb}, result, socket) when action in [:plan, :remix] do
     socket = update(socket, :planning_sets, &MapSet.delete(&1, id))
 
@@ -1154,6 +1216,7 @@ defmodule BeatgridWeb.RecSetLive do
         <div
           :if={@set}
           id="set-open-editor"
+          phx-hook="StudioVocalPreview"
           class="flex min-w-0 flex-1 flex-col desk:min-h-0 desk:flex-row desk:overflow-hidden"
         >
           <section
@@ -1354,7 +1417,6 @@ defmodule BeatgridWeb.RecSetLive do
                     entry={e}
                     timing={@passages[e.track.id].timing}
                     previous={@passages[e.track.id].previous}
-                    vocal_preview={@vocal_preview}
                     next_trio={@trio_starts[e.position]}
                     loudness_jump={@loudness_jumps[e.position]}
                     set_id={@set.id}
