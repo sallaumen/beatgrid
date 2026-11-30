@@ -82,9 +82,10 @@ defmodule Beatgrid.VocalReview do
 
   defp preview(job, track, digest, file) do
     with {:ok, lines} <- LyricTranscriber.transcribe(path(track)),
-         {:ok, clean} <- reviewable_lines(lines, track.duration_ms),
          ^digest <- FileInfo.sha256(path(track)),
          ^file <- signature(track) do
+      clean = reviewable_lines(lines, track.duration_ms)
+
       case Oban.update_job(job, %{
              meta: %{"sha256" => digest, "file" => file, "lines" => clean}
            }) do
@@ -105,7 +106,7 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
-  defp reviewable_lines(lines, duration) when is_list(lines) do
+  defp reviewable_lines(lines, duration) do
     clean =
       for %{"ms" => ms, "label" => label} <- lines,
           is_integer(ms) and ms >= 0 and (is_nil(duration) or ms < duration),
@@ -114,10 +115,8 @@ defmodule Beatgrid.VocalReview do
           trimmed != "",
           do: %{"ms" => ms, "label" => trimmed}
 
-    {:ok, clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)}
+    clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)
   end
-
-  defp reviewable_lines(_, _), do: {:error, Error.new(:invalid_transcript, "Prévia inválida.")}
 
   @doc "Confirms one exact pending line against the current recording under its track row lock."
   @spec confirm(Track.t(), non_neg_integer(), String.t(), keyword()) ::
