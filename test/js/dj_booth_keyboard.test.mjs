@@ -13,9 +13,10 @@ function fixture() {
     engine: {snapshot: () => ({xfadePos: .5}), setCrossfader: pos => calls.push(pos)}
   }
   const release = mountBoothKeyboard(booth, rehearsal)
-  function dispatch(hub, type, target, key) {
+  function dispatch(hub, type, target, key, repeat = false) {
     const event = new Event(type, {cancelable: true})
     Object.defineProperty(event, "target", {get: () => target})
+    event.repeat = repeat
     event.key = key
     hub.dispatchEvent(event)
     return event.defaultPrevented
@@ -23,7 +24,7 @@ function fixture() {
   const body = {tagName: "BODY"}
   const slider = {tagName: "INPUT", type: "range", focus: () => { doc.activeElement = slider }, blur: () => { doc.activeElement = body }}
   const pointerUp = () => dispatch(doc, "pointerup", slider)
-  const key = k => dispatch(doc.defaultView, "keydown", doc.activeElement, k)
+  const key = (k, repeat) => dispatch(doc.defaultView, "keydown", doc.activeElement, k, repeat)
   return {doc, rehearsal, slider, body, pointerUp, key, calls, release}
 }
 
@@ -56,4 +57,16 @@ test("the booth leaves every rehearsal shortcut alone and resumes its controls a
   assert.equal(doc.activeElement, slider)
   doc.activeElement = body
   assert.equal(key("T"), false)
+})
+
+test("holding a transport shortcut acts once while continuous controls keep repeating", () => {
+  const {rehearsal, key, calls} = fixture()
+  rehearsal.open = false
+  for (const k of ["T", "x", "a", "w", "ArrowRight"]) {
+    key(k, false)
+    key(k, true)
+    key(k, true)
+  }
+  key("a", false)
+  assert.deepEqual(calls, ["fire", "cancel", "auto", 1000, 1000, 1000, .56, .56, .56, "auto"])
 })

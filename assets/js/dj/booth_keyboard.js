@@ -6,6 +6,7 @@ export function mountBoothKeyboard(booth, rehearsal) {
     const t = e.target
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
     const k = e.key.toLowerCase()
+    if (e.repeat && ["t", "x", "a"].includes(k)) return e.preventDefault()
     if (k === "t") {
       booth.actFire()
     } else if (k === "w") {
