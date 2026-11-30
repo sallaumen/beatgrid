@@ -97,6 +97,8 @@ defmodule BeatgridWeb.BoothTracks do
   attr :ambiguous_ids, :any, default: %MapSet{}
   attr :deck_ids, :list, default: []
   attr :hint, :map, default: nil
+  attr :hint_position, :integer, default: nil
+  attr :hint_deck, :string, default: nil
   attr :rail_tab, :string, default: "fila"
   attr :played, :any, default: %MapSet{}
 
@@ -138,6 +140,9 @@ defmodule BeatgridWeb.BoothTracks do
             </span>
           </button>
         </h2>
+        <span :if={@entries == []} class="dj-queue-empty-label text-body-sm text-ink-muted">
+          {if @set, do: "Set vazio", else: "Sem set"}
+        </span>
         <.link
           :if={@set}
           href={~p"/set/#{@set.id}"}
@@ -150,11 +155,11 @@ defmodule BeatgridWeb.BoothTracks do
         </.link>
       </div>
 
-      <p :if={!@set} class="px-3 py-4 text-body text-ink-muted">
+      <p :if={!@set} class="dj-queue-empty px-3 py-4 text-body text-ink-muted">
         Escolha um set para abrir a fila. Use A/B para carregar faixas.
       </p>
 
-      <p :if={@set && @entries == []} class="px-3 py-4 text-body text-ink-muted">
+      <p :if={@set && @entries == []} class="dj-queue-empty px-3 py-4 text-body text-ink-muted">
         Este set não tem faixas.
       </p>
 
@@ -236,6 +241,41 @@ defmodule BeatgridWeb.BoothTracks do
           </div>
         </li>
       </ol>
+      <div
+        :if={@hint}
+        id="dj-queue-cue"
+        class="dj-queue-cue items-center gap-3 border-t border-white/10 bg-surface-2 px-3 py-1.5"
+      >
+        <div class="min-w-0 flex-1">
+          <p class="flex flex-wrap items-baseline gap-x-2 text-body-sm">
+            <span class="font-semibold text-amber">Próxima</span>
+            <span class="text-ink-secondary">
+              {if @hint_position, do: "Nº #{@hint_position}", else: "Fora da fila"} · {if @hint_deck,
+                do: "Deck #{String.upcase(@hint_deck)}",
+                else: "Aguardando deck"}
+            </span>
+          </p>
+          <p
+            class="text-body-lg leading-tight text-ink [overflow-wrap:anywhere]"
+            title={@hint.track.rel_path}
+          >
+            <strong class="font-semibold">{@hint.track.tag_title || @hint.track.filename}</strong>
+            <span :if={@hint.track.tag_artist} class="text-body-sm text-ink-muted">
+              · {@hint.track.tag_artist}
+            </span>
+          </p>
+        </div>
+        <button
+          :if={@hint_position}
+          type="button"
+          aria-controls={"dj-queue-track-#{@hint.track.id}"}
+          aria-label={"Localizar #{@hint.track.tag_title || @hint.track.filename} na fila"}
+          phx-click={JS.focus(to: "#dj-queue-track-#{@hint.track.id} .dj-source-identity a")}
+          class="booth-feedback booth-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-body-sm font-semibold text-ink-secondary hover:bg-white/5 hover:text-ink"
+        >
+          <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar
+        </button>
+      </div>
     </section>
     """
   end
@@ -332,79 +372,89 @@ defmodule BeatgridWeb.BoothTracks do
           faixas<span class="sr-only"> · refine a busca para ver mais</span>
         </span>
       </div>
-      <p
-        id="dj-lib-search-status"
-        role="status"
-        class={if @lib_tracks == [], do: "px-3 py-4 text-body text-ink-muted", else: "sr-only"}
-      >
-        {case @lib_tracks do
-          [] ->
-            if String.trim(@lib_query) == "",
-              do: "Nenhuma faixa disponível na biblioteca.",
-              else: "Nenhuma faixa corresponde à busca."
-
-          [_] ->
-            "1 faixa exibida."
-
-          tracks ->
-            "#{length(tracks)} faixas exibidas."
-        end}
-      </p>
-      <.crate_legend :if={@lib_tracks != []} />
-      <ol id="dj-lib-list" class="dj-source-list min-h-0 flex-1 overflow-auto">
-        <li
-          :for={t <- @lib_tracks}
-          id={"dj-library-track-#{t.id}"}
-          data-dj-entry
-          data-track-id={t.id}
-          class="dj-source-row hover:bg-white/3"
+      <div class="dj-source-catalog flex min-h-0 flex-1 flex-col">
+        <p
+          id="dj-lib-search-status"
+          role="status"
+          class={if @lib_tracks == [], do: "px-3 py-4 text-body text-ink-muted", else: "sr-only"}
         >
-          <div class="dj-source-cover">
-            <.cover src={cover_src(t)} artist={t.tag_artist} size={30} />
-          </div>
-          <div class="dj-source-identity min-w-0">
-            <.booth_track_link track={t} set_id={@set_id} />
-            <p
-              class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
-              data-missing={is_nil(t.tag_artist)}
-            >
-              {t.tag_artist || "—"}
-            </p>
-          </div>
-          <.load_buttons track={t} deck_ids={@deck_ids} />
-          <.version_path
-            :if={MapSet.member?(@ambiguous_ids, t.id)}
-            track={t}
-            class="dj-source-version"
-          />
-          <div class="dj-source-meta">
-            <.musical_data track={t} />
-            <span
-              :if={t.rating}
-              class="dj-source-extra font-mono text-body-sm font-bold"
-              style={"color:#{rating_color(t.rating)}"}
-            ><span class="dj-source-unit">Nota </span>{t.rating}</span>
-          </div>
-          <div
-            :if={
-              MapSet.member?(@member_ids, t.id) || loaded?(@deck_ids, t.id) ||
-                MapSet.member?(@played, t.id)
-            }
-            class="dj-source-state"
+          {case @lib_tracks do
+            [] ->
+              if String.trim(@lib_query) == "",
+                do: "Nenhuma faixa disponível na biblioteca.",
+                else: "Nenhuma faixa corresponde à busca."
+
+            [_] ->
+              "1 faixa exibida."
+
+            tracks ->
+              "#{length(tracks)} faixas exibidas."
+          end}
+        </p>
+        <.crate_legend :if={@lib_tracks != []} />
+        <ol id="dj-lib-list" class="dj-source-list min-h-0 flex-1 overflow-auto">
+          <li
+            :for={t <- @lib_tracks}
+            id={"dj-library-track-#{t.id}"}
+            data-dj-entry
+            data-track-id={t.id}
+            class="dj-source-row hover:bg-white/3"
           >
-            <span
-              :if={MapSet.member?(@member_ids, t.id)}
-              class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
-              title="Já está no set atual"
-            >no set</span>
-            <.loaded_decks track_id={t.id} deck_ids={@deck_ids} />
-            <.played_seal :if={MapSet.member?(@played, t.id)} />
-          </div>
-        </li>
-      </ol>
-      <p :if={length(@lib_tracks) >= 50} class="dj-source-footer text-caption text-ink-muted">
-        <span class="font-mono">50</span> faixas · refine a busca para ver mais
-      </p>
+            <div class="dj-source-cover">
+              <.cover src={cover_src(t)} artist={t.tag_artist} size={30} />
+            </div>
+            <div class="dj-source-identity min-w-0">
+              <.booth_track_link track={t} set_id={@set_id} />
+              <p
+                class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
+                data-missing={is_nil(t.tag_artist)}
+              >
+                {t.tag_artist || "—"}
+              </p>
+            </div>
+            <span class="dj-source-folder text-body-sm text-ink-muted [overflow-wrap:anywhere]">
+              {recording_folder(t.rel_path)}
+            </span>
+            <span class="dj-source-duration font-mono text-body-sm tabular-nums text-ink-secondary">
+              {if is_integer(t.duration_ms) and t.duration_ms > 0,
+                do: format_ms(t.duration_ms),
+                else: "—"}
+            </span>
+            <.load_buttons track={t} deck_ids={@deck_ids} />
+            <.version_path
+              :if={MapSet.member?(@ambiguous_ids, t.id)}
+              track={t}
+              class="dj-source-version"
+            />
+            <div class="dj-source-meta">
+              <.musical_data track={t} />
+              <span
+                :if={t.rating}
+                class="dj-source-extra font-mono text-body-sm font-bold"
+                style={"color:#{rating_color(t.rating)}"}
+              ><span class="dj-source-unit">Nota </span>{t.rating}</span>
+            </div>
+            <div
+              :if={
+                MapSet.member?(@member_ids, t.id) || loaded?(@deck_ids, t.id) ||
+                  MapSet.member?(@played, t.id)
+              }
+              class="dj-source-state"
+            >
+              <span
+                :if={MapSet.member?(@member_ids, t.id)}
+                class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
+                title="Já está no set atual"
+              >no set</span>
+              <.loaded_decks track_id={t.id} deck_ids={@deck_ids} />
+              <.played_seal :if={MapSet.member?(@played, t.id)} />
+            </div>
+          </li>
+        </ol>
+        <p :if={length(@lib_tracks) >= 50} class="dj-source-footer text-caption text-ink-muted">
+          <span class="font-mono">50</span> faixas · refine a busca para ver mais
+        </p>
+      </div>
     </section>
     """
   end
@@ -417,6 +467,8 @@ defmodule BeatgridWeb.BoothTracks do
       <span>{if @queue, do: "Nº"}</span>
       <span>Gravação</span>
       <span class="dj-source-artist-heading">Artista</span>
+      <span :if={!@queue} class="dj-source-folder">Pasta</span>
+      <span :if={!@queue} class="dj-source-duration">Duração</span>
       <span>BPM</span>
       <span>Tom</span>
       <span>{if @queue, do: "Entrada", else: "Nota"}</span>
@@ -448,6 +500,13 @@ defmodule BeatgridWeb.BoothTracks do
       "Fila #{idx + 1}/#{length(entries)}"
     else
       _ -> "Fila do set"
+    end
+  end
+
+  defp recording_folder(path) do
+    case Path.dirname(path) do
+      "." -> "Raiz"
+      folder -> folder
     end
   end
 

@@ -24,7 +24,19 @@ try {
     assert.ok(await query.evaluate(el => el === document.activeElement));
     assert.ok(await page.locator('#dj-play-a').isVisible() && await page.locator('#dj-xfader').isVisible());
     assert.equal(await page.locator('#dj-jog-a').isVisible(), false);
-    assert.ok((await page.locator('#dj-lib-list').boundingBox()).height >= height * .52);
+    const libraryList = await page.locator('#dj-lib-list').boundingBox();
+    assert.ok(libraryList.height >= height * .52);
+    const workspace = await page.locator('.dj-source-layout').boundingBox();
+    assert.ok(libraryList.width >= workspace.width - 4, 'An empty queue leaves the full width to the catalog');
+    const queueTarget = page.locator('#dj-queue-title button');
+    assert.ok(await queueTarget.isVisible(), 'The MIDI target remains available in the compact header');
+    const libraryTarget = page.locator('#dj-library-title button');
+    assert.equal(await libraryTarget.getAttribute('aria-pressed'), 'true', 'Browse starts on the catalog without a set');
+    const header = await queueTarget.boundingBox();
+    const searchBox = await query.boundingBox();
+    assert.ok(header.x + header.width <= searchBox.x && header.y < searchBox.y + searchBox.height);
+    const key = page.locator('#dj-lib-list li .dj-source-key').first();
+    if (await key.count()) assert.ok(await key.isVisible());
     assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [width, height]);
 
     await query.fill('zzz-sem-gravacao');

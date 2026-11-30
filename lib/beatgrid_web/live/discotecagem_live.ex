@@ -65,7 +65,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        hint: nil,
        hint_deck: nil,
        preflight: nil,
-       rail_tab: "fila",
+       rail_tab: nil,
        lib_query: "",
        lib_tracks: [],
        midi: %{connected: false, name: nil}
@@ -197,7 +197,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     do: {:noreply, socket |> assign(rail_tab: tab) |> ensure_library_loaded()}
 
   def handle_event("toggle_rail_tab", _params, socket) do
-    tab = if socket.assigns.rail_tab == "fila", do: "biblioteca", else: "fila"
+    tab = if browse_target(socket.assigns) == "fila", do: "biblioteca", else: "fila"
     {:noreply, socket |> assign(rail_tab: tab) |> ensure_library_loaded()}
   end
 
@@ -1280,6 +1280,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
     """
   end
 
+  # An explicit hardware or screen selection takes precedence over the default.
+  defp browse_target(%{rail_tab: nil, entries: []}), do: "biblioteca"
+  defp browse_target(%{rail_tab: nil}), do: "fila"
+  defp browse_target(%{rail_tab: selected}), do: selected
+
   defp recording_identity(assigns) do
     deck_tracks =
       Enum.reject([assigns.deck_a, assigns.deck_b, assigns.hint && assigns.hint.track], &is_nil/1)
@@ -1310,6 +1315,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def render(assigns) do
     assigns =
       assign(assigns,
+        browse_target: browse_target(assigns),
         ambiguous_ids: recording_identity(assigns),
         deck_ids: [
           {"a", assigns.deck_a && assigns.deck_a.id},
@@ -1513,7 +1519,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           data-set-id={@set && @set.id}
           phx-hook=".DjConsole"
           data-auto={to_string(@auto?)}
-          data-rail-tab={@rail_tab}
+          data-rail-tab={@browse_target}
           class="dj-stage-layout"
         >
           <%!-- Modo Viagem: overlay em tela cheia com o essencial GIGANTE,
@@ -1771,6 +1777,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <div
               id="dj-workspaces"
               class="dj-source-layout"
+              data-empty-queue={to_string(@entries == [])}
             >
               <section id="dj-tools" phx-hook=".BoothTools" aria-label="Ferramentas da cabine">
                 <h2 class="dj-bench-label">Bancada</h2>
@@ -1974,14 +1981,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 pointer_id={@active_deck && @pointer_id}
                 playing={@playing?}
                 hint={@hint}
+                hint_position={@hint_position}
+                hint_deck={@hint_deck}
                 ambiguous_ids={@ambiguous_ids}
                 deck_ids={@deck_ids}
-                rail_tab={@rail_tab}
+                rail_tab={@browse_target}
                 played={@played}
               />
               <.library_panel
                 set_id={@set && @set.id}
-                rail_tab={@rail_tab}
+                rail_tab={@browse_target}
                 lib_query={@lib_query}
                 lib_tracks={@lib_tracks}
                 ambiguous_ids={@ambiguous_ids}

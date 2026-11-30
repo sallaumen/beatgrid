@@ -758,10 +758,19 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert has_element?(view, "#dj-queue-track-#{b.id}[data-position='3']")
     refute has_element?(view, "#dj-queue-track-#{b.id} [data-queue-state=next]")
+    assert has_element?(view, "#dj-queue-cue", "Três")
+
+    assert has_element?(
+             view,
+             "#dj-queue-cue button[aria-controls='dj-queue-track-#{c.id}']",
+             "Localizar"
+           )
+
     assert has_element?(view, "#dj-next-card", "Três")
     assert has_element?(view, "#dj-next-card", "Fila #2")
 
     render_click(view, "stop_all", %{})
+    refute has_element?(view, "#dj-queue-cue")
     refute has_element?(view, "#dj-queue-list [data-queue-state=current]")
     refute has_element?(view, "#dj-queue-list [data-queue-state=next]")
   end
@@ -1453,6 +1462,10 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       "replaced_hint_id" => b.id
     })
 
+    assert has_element?(view, "#dj-queue-cue", "Avulsa")
+    assert has_element?(view, "#dj-queue-cue", "Fora da fila")
+    assert has_element?(view, "#dj-queue-cue", "Deck B")
+    refute has_element?(view, "#dj-queue-cue button")
     assert has_element?(view, "#dj-next-card > summary", "Avulsa")
     assert has_element?(view, "#dj-next-card [data-version-path]", track.rel_path)
   end
@@ -1480,8 +1493,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert html =~ "Fila do set"
     assert html =~ "Biblioteca"
 
-    # the browse-knob press toggles to the library, listing tracks with no set
-    html = render_hook(view, "toggle_rail_tab", %{})
+    assert has_element?(view, "#dj-console[data-rail-tab=biblioteca]")
     assert html =~ "Asa Branca"
     assert html =~ "Qui Nem Jiló"
 
@@ -1494,6 +1506,27 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     track = Beatgrid.Repo.get_by!(Beatgrid.Library.Track, tag_title: "Asa Branca")
     render_click(view, "load_deck", %{"deck" => "b", "track_id" => track.id})
     assert_push_event(view, "dj_load", %{deck: "b", track: %{title: "Asa Branca"}})
+  end
+
+  test "automatic browsing follows the available queue until the DJ chooses a MIDI target", %{
+    conn: conn
+  } do
+    {populated, _} = set_with_tracks([{"Abertura", 98.0}])
+    {empty, _} = set_with_tracks([])
+    {:ok, view, _} = live(conn, ~p"/discotecagem")
+    assert has_element?(view, "#dj-console[data-rail-tab=biblioteca]")
+
+    render_change(view, "select_set", %{"set_id" => populated.id})
+    assert has_element?(view, "#dj-console[data-rail-tab=fila]")
+    render_change(view, "select_set", %{"set_id" => empty.id})
+    assert has_element?(view, "#dj-console[data-rail-tab=biblioteca]")
+    assert has_element?(view, "#dj-queue-panel", "Set vazio")
+
+    render_hook(view, "toggle_rail_tab", %{})
+    assert has_element?(view, "#dj-console[data-rail-tab=fila]")
+    render_click(view, "rail_tab", %{"tab" => "biblioteca"})
+    render_change(view, "select_set", %{"set_id" => populated.id})
+    assert has_element?(view, "#dj-console[data-rail-tab=biblioteca]")
   end
 
   test "both rendered lists retain LiveView browse and paused LOAD commands", %{conn: conn} do

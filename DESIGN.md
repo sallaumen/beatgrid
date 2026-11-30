@@ -481,6 +481,13 @@ opens the library search. Escape clears a focused query first, then returns to
 the desk. A controller request for effects or transitions reveals the corresponding
 surface without changing playback.
 
+In Faixas, an empty queue keeps its browse control beside library search and
+gives the full catalog width to the recordings. On a wide crate, folder and
+running time help distinguish versions. MIDI browse defaults to the queue
+when it contains tracks and to the library otherwise, until the DJ explicitly
+selects a target. With a next track armed, keep its title, position and deck
+visible at the foot of the queue. Locating it focuses the track in the list.
+
 Each deck has two time scales. In Mesa, keep the moving beat window beside a
 fixed overview of the entire recording; in Faixas, use the full lane for the
 overview. The overview shows the playback position, cue marks and active loop.

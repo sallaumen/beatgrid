@@ -6,6 +6,28 @@ defmodule BeatgridWeb.BoothSourcesTest do
   alias Beatgrid.Library.Track
   alias BeatgridWeb.BoothTracks
 
+  test "the wide catalog identifies the on-disk folder and duration of a recording" do
+    track = %Track{
+      id: Ecto.UUID.generate(),
+      filename: "Sina.mp3",
+      rel_path: "Baile/Ao vivo/Sina.mp3",
+      duration_ms: 137_800,
+      soundcharts_song: nil
+    }
+
+    for {recording, folder, duration} <- [
+          {track, "Baile/Ao vivo", "2:17"},
+          {%{track | rel_path: "Sina.mp3", duration_ms: nil}, "Raiz", "—"}
+        ] do
+      html = render_component(&BoothTracks.library_panel/1, lib_tracks: [recording])
+      row = html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-dj-entry]")
+      assert LazyHTML.text(LazyHTML.query(row, ".dj-source-folder")) |> String.trim() == folder
+
+      assert LazyHTML.text(LazyHTML.query(row, ".dj-source-duration")) |> String.trim() ==
+               duration
+    end
+  end
+
   test "both crates display the recording's effective tempo and key" do
     track = %Track{
       id: Ecto.UUID.generate(),

@@ -253,3 +253,63 @@
     .dj-source-load { grid-area: 1 / 7; }
   }
 }
+
+.dj-queue-empty-label,
+.dj-queue-cue,
+.dj-source-folder,
+.dj-source-duration { display: none; }
+
+@media (min-width: 64rem) and (min-height: 36rem) {
+  #dj-booth[data-source-focus="true"] .dj-queue-cue {
+    display: flex;
+    flex: none;
+  }
+
+  /* An empty queue keeps its MIDI target beside the search field. Both
+     headers size the first row; all recordings share the row below it. */
+  #dj-booth[data-source-focus="true"] .dj-source-layout[data-empty-queue="true"] {
+    container: booth-source / inline-size;
+    grid-template: auto minmax(0, 1fr) / max-content minmax(0, 1fr);
+    gap: 0;
+
+    #dj-queue-panel {
+      grid-area: 1 / 1;
+      z-index: 1;
+      container-type: normal;
+      align-self: stretch;
+      justify-content: center;
+      background: var(--surface-2);
+      border-radius: var(--radius-xl) 0 0 0;
+    }
+    #dj-queue-panel .dj-source-heading { border: 0; }
+    .dj-queue-empty-label { display: inline; }
+    :is(.dj-queue-empty, #dj-queue-list) { display: none; }
+
+    #dj-library-panel {
+      grid-area: 1 / 1 / 3 / 3;
+      display: grid;
+      grid-template: subgrid / subgrid;
+      container-type: normal;
+    }
+    .dj-source-library-header { grid-area: 1 / 2; }
+    .dj-source-catalog { grid-area: 2 / 1 / 3 / 3; }
+  }
+}
+
+/* The library can identify versions by folder and running time as soon as its
+   own column has room for them, in either the split or full-width layout. */
+@container booth-source (min-width: 59rem) {
+  #dj-booth[data-source-focus="true"] .dj-source-library {
+    .dj-source-legend,
+    .dj-source-row {
+      grid-template-columns: 1.875rem minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr)
+        3.5rem 2.75rem 2.5rem 2.5rem 3.75rem;
+    }
+    .dj-source-folder { display: block; grid-area: 1 / 4; }
+    .dj-source-duration { display: block; grid-area: 1 / 5; }
+    .dj-source-bpm { grid-area: 1 / 6; }
+    .dj-source-key { grid-area: 1 / 7; }
+    .dj-source-extra { grid-area: 1 / 8; }
+    .dj-source-load { grid-area: 1 / 9; }
+  }
+}
