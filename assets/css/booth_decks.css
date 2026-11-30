@@ -1,0 +1,265 @@
+/* Each deck is one instrument: loaded recording, platter/clock/tempo,
+ * transport and its performance keys. The mixer owns pre-listen and volume. */
+.booth-deck-face {
+  container: deck-face / inline-size;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-color: var(--border-soft);
+}
+
+.booth-deck-face[data-active="true"] {
+  border-color: color-mix(in srgb, var(--deck-accent) 45%, var(--border-soft));
+}
+
+.booth-deck-header {
+  display: grid;
+  grid-template-rows: 24px 52px 21px;
+  align-content: start;
+  gap: 2px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.booth-deck-name {
+  color: var(--deck-accent);
+}
+
+.booth-deck-track {
+  min-height: 40px;
+  max-height: 52px;
+  overflow-y: auto;
+}
+
+.booth-deck-track a {
+  font-size: var(--text-heading);
+}
+
+.booth-deck-meta {
+  align-content: start;
+  overflow-y: auto;
+}
+
+.booth-deck-client {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.booth-deck-instrument {
+  display: grid;
+  grid-template-columns: clamp(80px, 28cqw, 144px) minmax(0, 1fr) 42px;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 6px;
+}
+
+.booth-deck-jog {
+  grid-area: 1 / 1 / 3 / 2;
+  justify-self: stretch;
+  aspect-ratio: 1;
+}
+
+.booth-deck-vinyl {
+  width: 62%;
+  height: 62%;
+}
+
+.booth-deck-readout {
+  grid-area: 1 / 2;
+  display: grid;
+  gap: 3px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--surface-deep);
+}
+
+.booth-deck-measures {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+}
+
+.booth-deck-readout-label {
+  display: block;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+
+.booth-deck-readout-number {
+  display: block;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-title);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.booth-deck-tempo {
+  color: var(--deck-accent);
+}
+
+.booth-deck-tempo:empty::before {
+  content: "—";
+}
+
+.booth-deck-transport {
+  grid-area: 2 / 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 4px;
+}
+
+.booth-deck-key {
+  display: grid;
+  min-width: 0;
+  height: 36px;
+  place-items: center;
+  border-width: 1px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-body-sm);
+  font-weight: 700;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.booth-deck-play {
+  border-color: color-mix(in srgb, var(--deck-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--deck-accent) 12%, var(--surface));
+  color: var(--deck-accent);
+}
+
+.booth-deck-play:hover {
+  background: color-mix(in srgb, var(--deck-accent) 20%, var(--surface));
+}
+
+.booth-deck-play[aria-pressed="true"] {
+  border-color: var(--deck-accent);
+  background: var(--deck-accent);
+  color: var(--bg-base);
+}
+
+.booth-deck-pitch {
+  grid-area: 1 / 3 / 3 / 4;
+  display: grid;
+  justify-items: center;
+  align-self: stretch;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 4px;
+}
+
+.booth-deck-pitch-well {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 78px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+  background: var(--bg-base);
+  box-shadow: inset 0 1px 3px rgba(0,0,0,.6);
+}
+
+.booth-deck-pitch-slider {
+  height: 100%;
+  min-height: 68px;
+}
+
+.booth-deck-performance {
+  display: grid;
+  grid-template-columns: minmax(176px, 1fr) minmax(0, 1.2fr);
+  gap: 8px;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 6px;
+}
+
+.booth-deck-fx {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.booth-deck-fx .dj-knob > span {
+  font-size: var(--text-caption);
+}
+
+.booth-deck-hotcues {
+  display: grid;
+  grid-template-columns: 32px repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.booth-deck-bank-label {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.booth-deck-pads {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* The 1024px short-window arrangement has narrower mixer/deck columns.
+ * Keep text readable rather than forcing three nominally equal readout columns. */
+@container deck-face (max-width: 23rem) {
+  .booth-deck-performance {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .booth-deck-fx {
+    justify-content: space-evenly;
+  }
+
+  .booth-deck-instrument {
+    grid-template-columns: clamp(64px, 22cqw, 84px) minmax(0, 1fr) 38px;
+  }
+}
+
+@container deck-face (max-width: 19rem) {
+  .booth-deck-instrument {
+    grid-template-rows: auto auto;
+  }
+
+  .booth-deck-jog {
+    grid-area: 1 / 1;
+  }
+
+  .booth-deck-pitch {
+    grid-area: 1 / 3;
+  }
+
+  .booth-deck-transport {
+    grid-area: 2 / 1 / 3 / 4;
+  }
+
+  .booth-deck-measures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .booth-deck-measures > :last-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  .booth-deck-readout-number {
+    font-size: var(--text-heading);
+  }
+}

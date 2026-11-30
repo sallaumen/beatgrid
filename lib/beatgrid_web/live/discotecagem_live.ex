@@ -3999,129 +3999,139 @@ defmodule BeatgridWeb.DiscotecagemLive do
     <section
       id={"dj-deck-#{@d}"}
       aria-labelledby={"dj-deck-label-#{@d}"}
-      class="min-w-0 rounded-2xl border p-2 transition-colors @min-[48rem]:row-span-3 @min-[48rem]:grid @min-[48rem]:grid-rows-subgrid desk:row-span-3 desk:grid desk:grid-rows-subgrid"
-      style={"background:linear-gradient(180deg,#11131a,#0e0f15);border-color:#{if @active, do: @accent <> "66", else: "rgba(255,255,255,.08)"}"}
+      class="booth-deck-face min-w-0 rounded-xl border transition-colors"
+      data-active={to_string(@active)}
+      style={"--deck-accent:#{@accent}"}
     >
-      <div class="flex items-start justify-between gap-2">
-        <h2
-          id={"dj-deck-label-#{@d}"}
-          class="shrink-0 rounded-md px-2 py-0.5 text-body-sm font-bold uppercase tracking-wider"
-          style={"background:#{@accent}22;color:#{@accent}"}
-        >
-          Deck {String.upcase(@d)}
-        </h2>
-        <div class="flex flex-wrap items-center justify-end gap-1">
-          <span
-            :if={@bpm}
-            class="rounded-md bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary"
+      <header class="booth-deck-header">
+        <div class="flex min-w-0 items-center justify-between gap-2">
+          <h2
+            id={"dj-deck-label-#{@d}"}
+            class="booth-deck-name shrink-0 text-body font-bold uppercase tracking-wider"
           >
-            {bpm_text(@bpm)} BPM
+            Deck {String.upcase(@d)}
+          </h2>
+          <div :if={@track} class="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            <span class="font-mono text-caption text-ink-secondary" title="BPM original">
+              {bpm_text(@bpm)} BPM orig.
+            </span>
+            <.camelot_seal value={@camelot} />
+            <span
+              :if={@track.rating}
+              class="font-mono text-caption font-bold"
+              style={"color:#{rating_color(@track.rating)}"}
+              title="Nota"
+            >
+              {@track.rating}
+            </span>
+            <button
+              type="button"
+              phx-click="eject_deck"
+              phx-value-deck={@d}
+              disabled={@active}
+              aria-label={"Ejetar deck #{String.upcase(@d)}"}
+              title="Ejetar o deck (só quando parado)"
+              class="booth-feedback flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-white/5 hover:text-coral disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <span class="hero-x-mark pointer-events-none size-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div :if={@track} class="flex min-w-0 items-start gap-2">
+          <.cover src={cover_src(@track)} artist={@track.tag_artist} size={40} />
+          <div class="booth-deck-track min-w-0 flex-1">
+            <.booth_track_link track={@track} set_id={@set_id} emphasis />
+            <p class="break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]">
+              {@track.tag_artist || "—"}
+            </p>
+            <.version_path track={@track} class="mt-0.5" />
+          </div>
+        </div>
+        <div :if={!@track} class="booth-deck-track flex flex-col justify-center gap-1">
+          <p class="text-body-lg font-semibold text-ink-secondary">Sem faixa</p>
+          <p class="text-body-sm text-ink-muted">Carregue uma faixa da fila ou biblioteca.</p>
+        </div>
+        <div class="booth-deck-meta flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted">
+          <span class="shrink-0">
+            Duração
+            <span class="font-mono text-ink-secondary">
+              {if @track && @track.duration_ms, do: format_ms(@track.duration_ms), else: "—"}
+            </span>
           </span>
-          <.camelot_seal value={@camelot} />
           <span
-            :if={@track && @track.rating}
-            class="rounded-md bg-white/5 px-1.5 py-0.5 font-mono text-[10px] font-bold"
-            style={"color:#{rating_color(@track.rating)}"}
-            title="Nota"
+            class="shrink-0 font-mono text-ink-secondary"
+            title="Loudness integrado da faixa"
           >
-            {@track.rating}
+            {if @track && @track.loudness_lufs, do: format_lufs(@track.loudness_lufs), else: "LUFS —"}
           </span>
           <.folder_badge :if={@track && @track.genre_folder} folder={@track.genre_folder} />
         </div>
-      </div>
+      </header>
 
-      <div class="mt-2 flex min-h-9 items-start gap-2 @min-[48rem]:mt-0 desk:mt-0 desk:min-h-0">
-        <.cover :if={@track} src={cover_src(@track)} artist={@track.tag_artist} size={32} />
-        <div :if={@track} class="min-w-0 flex-1 desk:max-h-20 desk:overflow-y-auto">
-          <.booth_track_link track={@track} set_id={@set_id} emphasis />
-          <p class="break-words text-body-sm text-ink-muted [overflow-wrap:anywhere]">
-            {@track.tag_artist || "—"}
-          </p>
-          <.version_path track={@track} class="mt-0.5" />
-        </div>
-        <p :if={!@track} class="text-[11px] text-ink-faint">
-          Vazio · carregue uma faixa da fila ou biblioteca.
-        </p>
-        <button
-          :if={@track}
-          type="button"
-          phx-click="eject_deck"
-          phx-value-deck={@d}
-          disabled={@active}
-          aria-label={"Ejetar deck #{String.upcase(@d)}"}
-          title="Ejetar o deck (só quando parado)"
-          class="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] text-ink-faint transition-colors hover:bg-white/5 hover:text-coral disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <span class="hero-x-mark pointer-events-none size-4" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div id={"dj-client-#{@d}"} phx-update="ignore" class="mt-2 @min-[48rem]:mt-0 desk:mt-0">
-        <div class="flex items-stretch gap-2">
-          <div class="flex min-w-0 flex-1 flex-col items-center gap-2 desk:grid desk:grid-cols-[auto_minmax(0,1fr)] desk:content-start desk:items-center desk:gap-x-2 desk:gap-y-1.5">
+      <div id={"dj-client-#{@d}"} phx-update="ignore" class="booth-deck-client">
+        <div class="booth-deck-instrument">
+          <div
+            id={"dj-jog-#{@d}"}
+            class="booth-deck-jog relative cursor-grab touch-none select-none active:cursor-grabbing"
+            title="Arraste o jog para buscar ou fazer scratch"
+          >
             <div
-              id={"dj-jog-#{@d}"}
-              class="relative size-20 cursor-grab touch-none select-none active:cursor-grabbing desk:col-start-1 desk:row-start-1 desk:row-span-3 desk:self-center"
+              id={"dj-jogring-#{@d}"}
+              class="absolute inset-0 rounded-full"
+              style={"background:conic-gradient(#{@accent} 0deg, rgba(255,255,255,.06) 0deg)"}
             >
+            </div>
+            <div
+              class="absolute inset-[4px] overflow-hidden rounded-full border border-white/10"
+              style="background:repeating-radial-gradient(circle at 50% 50%, #14161d 0px, #14161d 2px, #0e0f15 2px, #0e0f15 5px)"
+            >
+              <%!-- o disquinho: capa (ou iniciais) girando junto com o áudio/scratch --%>
               <div
-                id={"dj-jogring-#{@d}"}
-                class="absolute inset-0 rounded-full"
-                style={"background:conic-gradient(#{@accent} 0deg, rgba(255,255,255,.06) 0deg)"}
+                id={"dj-vinyl-#{@d}"}
+                class="absolute left-1/2 top-1/2 booth-deck-vinyl overflow-hidden rounded-full border border-white/15"
+                style="transform:translate(-50%,-50%);box-shadow:inset 0 0 6px rgba(0,0,0,.6);will-change:transform"
               >
-              </div>
-              <div
-                class="absolute inset-[4px] overflow-hidden rounded-full border border-white/10"
-                style="background:repeating-radial-gradient(circle at 50% 50%, #14161d 0px, #14161d 2px, #0e0f15 2px, #0e0f15 5px)"
-              >
-                <%!-- o disquinho: capa (ou iniciais) girando junto com o áudio/scratch --%>
                 <div
-                  id={"dj-vinyl-#{@d}"}
-                  class="absolute left-1/2 top-1/2 size-12 overflow-hidden rounded-full border border-white/15"
-                  style="transform:translate(-50%,-50%);box-shadow:inset 0 0 6px rgba(0,0,0,.6);will-change:transform"
+                  id={"dj-vinyl-face-#{@d}"}
+                  class="flex size-full items-center justify-center text-[13px] font-bold text-white/90"
+                  style="background:linear-gradient(135deg,#1a1c24,#0e0f15)"
                 >
-                  <div
-                    id={"dj-vinyl-face-#{@d}"}
-                    class="flex size-full items-center justify-center text-[13px] font-bold text-white/90"
-                    style="background:linear-gradient(135deg,#1a1c24,#0e0f15)"
-                  >
-                  </div>
-                  <img
-                    id={"dj-vinyl-img-#{@d}"}
-                    alt=""
-                    class="absolute inset-0 size-full object-cover"
-                    style="display:none"
-                  />
-                  <span class="pointer-events-none absolute left-1/2 top-[3px] size-1 -translate-x-1/2 rounded-full bg-white/70"></span>
                 </div>
-                <%!-- furo central do vinil (estático) --%>
-                <div class="pointer-events-none absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/80 ring-1 ring-white/25">
-                </div>
+                <img
+                  id={"dj-vinyl-img-#{@d}"}
+                  alt=""
+                  class="absolute inset-0 size-full object-cover"
+                  style="display:none"
+                />
+                <span class="pointer-events-none absolute left-1/2 top-[3px] size-1 -translate-x-1/2 rounded-full bg-white/70"></span>
               </div>
+              <%!-- furo central do vinil (estático) --%>
+              <div class="pointer-events-none absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/80 ring-1 ring-white/25">
+              </div>
+            </div>
+          </div>
+          <div class="booth-deck-readout min-w-0">
+            <div class="booth-deck-measures">
+              <div class="min-w-0">
+                <span class="booth-deck-readout-label">BPM ao vivo</span>
+                <span id={"dj-jogbpm-#{@d}"} class="booth-deck-tempo booth-deck-readout-number"></span>
+              </div>
+              <div class="min-w-0 text-right">
+                <span class="booth-deck-readout-label">Restante</span>
+                <span id={"dj-rem-#{@d}"} class="booth-deck-readout-number">−0:00</span>
+              </div>
+            </div>
+            <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-1 font-mono text-caption text-ink-muted">
               <span
-                id={"dj-jogbpm-#{@d}"}
-                class="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded bg-black/60 px-1 font-mono text-[8px] text-ink-secondary"
+                id={"dj-target-#{@d}"}
+                class="shrink-0"
+                title="Andamento escolhido no outro deck para o SYNC"
               ></span>
+              <span class="shrink-0">Decorrido <span id={"dj-el-#{@d}"}>0:00</span></span>
             </div>
-
-            <div class="flex w-full min-w-0 items-center justify-between font-mono text-[10px] text-ink-faint desk:col-start-2 desk:row-start-1">
-              <span id={"dj-el-#{@d}"}>0:00</span>
-              <span class="flex min-w-0 flex-wrap items-center justify-center gap-x-2 text-center">
-                <span
-                  id={"dj-target-#{@d}"}
-                  class="text-[9px] text-ink-muted"
-                  title="Andamento escolhido no outro deck para o SYNC"
-                ></span>
-                <span
-                  id={"dj-pitch-wait-#{@d}"}
-                  class="font-sans text-caption font-medium text-amber empty:hidden"
-                ></span>
-              </span>
-              <span id={"dj-rem-#{@d}"}>−0:00</span>
-            </div>
-
             <div
               id={"dj-strip-#{@d}"}
-              class="relative h-2 w-full cursor-pointer overflow-hidden rounded-full bg-base desk:col-start-2 desk:row-start-2"
+              class="relative h-2.5 w-full cursor-pointer overflow-hidden rounded-full bg-base"
               style="box-shadow:inset 0 1px 2px rgba(0,0,0,.7)"
               title="Clique para buscar"
             >
@@ -4140,120 +4150,128 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <div id={"dj-marks-#{@d}"} class="pointer-events-none absolute inset-0"></div>
             </div>
 
-            <div class="flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5 desk:col-start-2 desk:row-start-3">
-              <button
-                id={"dj-cue-#{@d}"}
-                type="button"
-                aria-label={"Cue do deck #{String.upcase(@d)}"}
-                title="Com a faixa pausada, marque o cue. Segure para ouvir e solte para voltar. Aperte Play enquanto segura para continuar tocando."
-                class="h-8 w-12 rounded-lg border border-white/10 bg-input text-[9px] font-bold uppercase tracking-wider text-ink-muted transition-colors hover:border-amber/50 hover:text-amber"
-              >
-                Cue
-              </button>
-              <button
-                id={"dj-play-#{@d}"}
-                type="button"
-                title="Tocar / pausar"
-                aria-label={"Reprodução do deck #{String.upcase(@d)}"}
-                aria-pressed="false"
-                class="flex h-9 w-14 items-center justify-center rounded-lg border text-[13px] font-semibold transition-colors"
-                style={"border-color:#{@accent}55;background:#{@accent}1a;color:#{@accent}"}
-              >
-                <span
-                  id={"dj-playicon-#{@d}"}
-                  aria-hidden="true"
-                  class="hero-play-solid size-4 pointer-events-none"
-                />
-              </button>
-              <button
-                id={"dj-sync-#{@d}"}
-                type="button"
-                aria-label={"Sync do deck #{String.upcase(@d)}"}
+            <span
+              id={"dj-pitch-wait-#{@d}"}
+              class="font-sans text-caption font-medium text-amber empty:hidden"
+            ></span>
+          </div>
+          <div class="booth-deck-transport">
+            <button
+              id={"dj-cue-#{@d}"}
+              type="button"
+              aria-label={"Cue do deck #{String.upcase(@d)}"}
+              title="Com a faixa pausada, marque o cue. Segure para ouvir e solte para voltar. Aperte Play enquanto segura para continuar tocando."
+              class="booth-feedback booth-deck-key border-white/15 bg-input text-ink-secondary hover:border-amber/50 hover:text-amber"
+            >
+              Cue
+            </button>
+            <button
+              id={"dj-play-#{@d}"}
+              type="button"
+              title="Tocar / pausar"
+              aria-label={"Reprodução do deck #{String.upcase(@d)}"}
+              aria-pressed="false"
+              class="booth-feedback booth-deck-key booth-deck-play"
+            >
+              <span
+                id={"dj-playicon-#{@d}"}
+                aria-hidden="true"
+                class="hero-play-solid size-5 pointer-events-none"
+              />
+            </button>
+            <button
+              id={"dj-sync-#{@d}"}
+              type="button"
+              aria-label={"Sync do deck #{String.upcase(@d)}"}
+              aria-describedby={"dj-pitch-wait-#{@d}"}
+              title="Igualar o BPM ao outro deck (até ±8%). Use a borda do jog para encaixar as batidas."
+              class="booth-feedback booth-deck-key border-white/15 bg-input text-ink-secondary hover:border-green/50 hover:text-green"
+            >
+              Sync
+            </button>
+          </div>
+          <div class="booth-deck-pitch">
+            <span class="text-caption font-semibold uppercase tracking-wider text-ink-muted">Pitch</span>
+            <div class="booth-deck-pitch-well">
+              <input
+                id={"dj-pitch-#{@d}"}
+                type="range"
+                min="0"
+                max="100"
+                step="0.25"
+                value="50"
+                aria-label={"Pitch do deck #{String.upcase(@d)}"}
                 aria-describedby={"dj-pitch-wait-#{@d}"}
-                title="Igualar o BPM ao outro deck (até ±8%). Use a borda do jog para encaixar as batidas."
-                class="h-8 w-12 rounded-lg border border-white/10 bg-input text-[9px] font-bold uppercase tracking-wider text-ink-muted transition-colors hover:border-green/50 hover:text-green"
-              >
-                Sync
-              </button>
-              <button
-                id={"dj-pfl-#{@d}"}
-                type="button"
-                aria-label={"Pré-escuta do deck #{String.upcase(@d)}"}
-                aria-pressed="false"
-                title="Escutar este deck no fone (pré-fader) — botão de fone na controladora"
-                class="grid h-8 w-9 place-items-center rounded-lg border border-white/10 bg-input text-ink-muted transition-colors hover:border-amber/50 hover:text-amber"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.5"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  class="size-4"
-                  aria-hidden="true"
-                >
-                  <path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm18 0h-3a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-5Z" />
-                </svg>
-              </button>
+                class="booth-deck-pitch-slider w-5 cursor-pointer appearance-none bg-transparent"
+                style={"writing-mode:vertical-lr;direction:rtl;accent-color:#{@accent}"}
+              />
             </div>
+            <span id={"dj-pitchlab-#{@d}"} class="font-mono text-body-sm text-ink-secondary">0.0%</span>
+          </div>
+        </div>
+        <div class="booth-deck-performance">
+          <div class="booth-deck-fx">
+            <.knob
+              id={"dj-filter-#{@d}"}
+              label="Filtro"
+              aria_label={"Filtro do deck #{String.upcase(@d)}"}
+              accent={@accent}
+              min={-100}
+              max={100}
+              value={0}
+              size={40}
+              bipolar={true}
+              title="Filtro bipolar: esquerda afoga (low-pass), direita só ar (high-pass) — duplo clique volta ao centro"
+            />
+            <.knob
+              id={"dj-echofx-#{@d}"}
+              label="Eco"
+              aria_label={"Eco do deck #{String.upcase(@d)}"}
+              accent={@accent}
+              min={0}
+              max={100}
+              value={0}
+              size={40}
+              title="Abre o delay sincronizado ao BPM da faixa"
+            />
+            <.knob
+              id={"dj-tom-#{@d}"}
+              label="Tom"
+              aria_label={"Tom do deck #{String.upcase(@d)}"}
+              accent={@accent}
+              min={-100}
+              max={100}
+              value={0}
+              size={40}
+              bipolar={true}
+              title="Tom (EQ): à esquerda realça grave e abafa agudo, à direita o contrário — duplo clique zera"
+            />
+            <button
+              id={"dj-vinil-#{@d}"}
+              type="button"
+              aria-label={"Modo vinil do deck #{String.upcase(@d)}"}
+              data-on="false"
+              title="Modo vinil: o pitch passa a mudar a afinação (tom) junto com o tempo"
+              class="booth-feedback h-8 rounded-md border border-white/10 bg-input px-1.5 text-caption font-bold uppercase tracking-wider text-ink-muted hover:text-ink"
+            >
+              Vinil
+            </button>
+          </div>
 
-            <div class="flex w-full flex-wrap items-center justify-center gap-2 py-0.5 desk:col-span-full">
-              <.knob
-                id={"dj-filter-#{@d}"}
-                label="Filtro"
-                aria_label={"Filtro do deck #{String.upcase(@d)}"}
-                accent={@accent}
-                min={-100}
-                max={100}
-                value={0}
-                size={40}
-                bipolar={true}
-                title="Filtro bipolar: esquerda afoga (low-pass), direita só ar (high-pass) — duplo clique volta ao centro"
-              />
-              <.knob
-                id={"dj-echofx-#{@d}"}
-                label="Eco"
-                aria_label={"Eco do deck #{String.upcase(@d)}"}
-                accent={@accent}
-                min={0}
-                max={100}
-                value={0}
-                size={40}
-                title="Abre o delay sincronizado ao BPM da faixa"
-              />
-              <.knob
-                id={"dj-tom-#{@d}"}
-                label="Tom"
-                aria_label={"Tom do deck #{String.upcase(@d)}"}
-                accent={@accent}
-                min={-100}
-                max={100}
-                value={0}
-                size={40}
-                bipolar={true}
-                title="Tom (EQ): à esquerda realça grave e abafa agudo, à direita o contrário — duplo clique zera"
-              />
-              <button
-                id={"dj-vinil-#{@d}"}
-                type="button"
-                aria-label={"Modo vinil do deck #{String.upcase(@d)}"}
-                data-on="false"
-                title="Modo vinil: o pitch passa a mudar a afinação (tom) junto com o tempo"
-                class="h-8 rounded-md border border-white/10 bg-input px-1.5 text-[8px] font-bold uppercase tracking-wider text-ink-faint transition-colors hover:text-ink"
-              >
-                Vinil
-              </button>
-            </div>
-
-            <div class="grid w-full grid-cols-4 gap-1 desk:col-span-full">
+          <div class="booth-deck-pads">
+            <div
+              class="booth-deck-hotcues"
+              role="group"
+              aria-label={"Hot cues do deck #{String.upcase(@d)}"}
+            >
+              <span class="booth-deck-bank-label">Cues</span>
               <button
                 :for={n <- 1..4}
                 id={"dj-pad-#{@d}-#{n}"}
                 type="button"
                 disabled
                 title={"Hot cue #{n}"}
-                class="flex h-7 min-w-0 items-center justify-center rounded-md border border-white/8 bg-[#101218] px-1 text-[9px] font-semibold text-ink-faint transition-colors disabled:opacity-40"
+                class="booth-feedback flex h-7 min-w-0 items-center justify-center rounded-md border border-white/10 bg-[#101218] text-caption font-semibold text-ink-secondary disabled:opacity-40"
               >
                 <span class="sr-only">Hot cue {n} do deck {String.upcase(@d)} · </span>
                 <span id={"dj-padlab-#{@d}-#{n}"} class="min-w-0 truncate">—</span>
@@ -4264,9 +4282,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
               id={"dj-loops-#{@d}"}
               aria-label={"Loops do deck #{String.upcase(@d)}"}
               disabled
-              class="flex w-full items-center gap-1 desk:col-span-full"
+              class="booth-deck-hotcues"
             >
-              <span class="w-7 text-[8px] font-bold uppercase tracking-wider text-ink-faint">
+              <span class="booth-deck-bank-label">
                 Loop
               </span>
               <button
@@ -4276,33 +4294,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 aria-pressed="false"
                 aria-label={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"} no deck #{String.upcase(@d)}"}
                 title={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"}"}
-                class="h-6 flex-1 rounded-md border border-white/8 bg-[#101218] font-mono text-[9px] font-bold text-ink-faint transition-colors hover:border-green/50 hover:text-green disabled:opacity-40"
+                class="booth-feedback h-6 min-w-0 flex-1 rounded-md border border-white/10 bg-[#101218] font-mono text-caption font-bold text-ink-secondary hover:border-green/50 hover:text-green disabled:opacity-40"
               >
                 {beats}
               </button>
             </fieldset>
-          </div>
-
-          <div class="flex w-9 shrink-0 flex-col items-center gap-1">
-            <span class="text-[8px] font-bold uppercase tracking-wider text-ink-faint">Pitch</span>
-            <div
-              class="flex h-28 items-center justify-center rounded-md border border-white/8 bg-base px-1"
-              style="box-shadow:inset 0 1px 3px rgba(0,0,0,.6)"
-            >
-              <input
-                id={"dj-pitch-#{@d}"}
-                type="range"
-                min="0"
-                max="100"
-                step="0.25"
-                value="50"
-                aria-label={"Pitch do deck #{String.upcase(@d)}"}
-                aria-describedby={"dj-pitch-wait-#{@d}"}
-                class="h-24 w-5 cursor-pointer appearance-none bg-transparent"
-                style={"writing-mode:vertical-lr;direction:rtl;accent-color:#{@accent}"}
-              />
-            </div>
-            <span id={"dj-pitchlab-#{@d}"} class="font-mono text-[8px] text-ink-faint">0.0%</span>
           </div>
         </div>
       </div>
