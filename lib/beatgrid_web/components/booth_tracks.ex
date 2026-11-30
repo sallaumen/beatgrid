@@ -346,11 +346,24 @@ defmodule BeatgridWeb.BoothTracks do
               placeholder="Buscar na biblioteca…"
               aria-label="Buscar na biblioteca"
               aria-controls="dj-lib-list"
+              aria-keyshortcuts="ArrowDown"
+              aria-describedby="dj-lib-browse-help"
               phx-debounce="250"
               autocomplete="off"
-              class="w-full min-w-0 rounded-md border border-white/10 bg-input py-1.5 pl-7 pr-2 text-body text-ink placeholder:text-ink-faint focus:border-primary/60"
+              class="peer w-full min-w-0 rounded-md border border-white/10 bg-input py-1.5 pl-7 pr-2 text-body text-ink placeholder:text-ink-faint focus:border-primary/60 focus:placeholder-shown:pr-14"
             />
+            <span
+              :if={@lib_tracks != []}
+              aria-hidden="true"
+              class="pointer-events-none absolute right-2 hidden items-center gap-1 text-caption text-ink-muted peer-focus:peer-placeholder-shown:inline-flex"
+            >
+              <.icon name="hero-arrow-down" class="size-3" /> Faixas
+            </span>
           </div>
+          <span id="dj-lib-browse-help" class="sr-only">
+            Seta para baixo entra nos resultados. Use as setas para cima e para baixo
+            para percorrer as faixas e Tab para chegar aos botões de carregar nos decks.
+          </span>
           <button
             :if={@lib_query != ""}
             id="dj-lib-clear"
@@ -392,7 +405,11 @@ defmodule BeatgridWeb.BoothTracks do
           end}
         </p>
         <.crate_legend :if={@lib_tracks != []} />
-        <ol id="dj-lib-list" class="dj-source-list min-h-0 flex-1 overflow-auto">
+        <ol
+          id="dj-lib-list"
+          data-query={@lib_query}
+          class="dj-source-list min-h-0 flex-1 overflow-auto"
+        >
           <li
             :for={t <- @lib_tracks}
             id={"dj-library-track-#{t.id}"}

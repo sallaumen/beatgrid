@@ -1,10 +1,14 @@
 // Compare the sound that was heard. The headphone pan and transition kind are
 // intentionally outside the identity. The latter selects one of the two takes.
+function excerpt(pair, plan, bpm) {
+  return [pair.from, pair.to, pair.fromLoad, pair.toLoad, bpm, plan.exit, plan.inStart,
+    plan.lead, plan.blend, plan.duration, plan.mix.out.rate, plan.mix.into.rate]
+}
+
 export function rehearsalKey(pair, plan, bpm, curve = plan?.blendCurve) {
   if (!plan) return null
-  const controls = ({rate, vinyl, filter, tone, level, echo = 0, echoDelay}) => [rate, vinyl, filter, tone, level, echo, echo ? echoDelay : null]
-  return JSON.stringify([pair.from, pair.to, pair.fromLoad, pair.toLoad, bpm, plan.exit, plan.inStart,
-    plan.lead, plan.blend, plan.duration, controls(plan.mix.out), controls(plan.mix.into), plan.mix.punch ?? 0, curve ?? null])
+  const controls = ({vinyl, filter, tone, level, echo = 0, echoDelay}) => [vinyl, filter, tone, level, echo, echo ? echoDelay : null]
+  return JSON.stringify([...excerpt(pair, plan, bpm), controls(plan.mix.out), controls(plan.mix.into), plan.mix.punch ?? 0, curve ?? null])
 }
 
 function scoreLabel(result, unavailable) {
@@ -38,6 +42,8 @@ function comparisonSummary(rows, kinds, name) {
 export function mountPassageComparison(details, labels, selected, name, showDifferences = () => {}) {
   const heard = new Map()
   const unavailable = new Set()
+  const repeats = new Map()
+  let excerptKey = null
   let key = null, settingsKey = null, active = null, pairSummary = ""
   let lastPair, lastPlan, lastBpm, comparedKinds
 
@@ -56,7 +62,11 @@ export function mountPassageComparison(details, labels, selected, name, showDiff
         "Não foi possível medir esta reprodução inteira."
       const retained = {score: current?.score ?? null, metrics: current?.metrics ?? [], summary}
       details.show(retained, {reference, restored: true, announcement: restored ? "" : summary})
-    } else if (current) details.show(current, {reference, restored})
+    } else if (current) {
+      const previous = repeats.get(kind)?.previous
+      if (Number.isFinite(previous)) reference.previousScore = previous
+      details.show(current, {reference, restored})
+    }
     else details.clear()
   }
 
@@ -87,6 +97,9 @@ export function mountPassageComparison(details, labels, selected, name, showDiff
     lastBpm = bpm
     const next = rehearsalKey(pair, plan, bpm)
     if (next === key) return
+    const nextExcerpt = plan ? JSON.stringify(excerpt(pair, plan, bpm)) : null
+    if (nextExcerpt !== excerptKey) repeats.clear()
+    excerptKey = nextExcerpt
     key = next
     settingsKey = plan?.blendCurve ? rehearsalKey(pair, plan, bpm, null) : next
     heard.clear()
@@ -101,6 +114,8 @@ export function mountPassageComparison(details, labels, selected, name, showDiff
         if (active !== take) return
         active = null
         heard.set(kind, result)
+        if (Number.isFinite(result.score)) repeats.set(kind, {latest: result.score, previous: repeats.get(kind)?.latest})
+        else repeats.delete(kind)
         unavailable.delete(kind)
         render(false, kind === selected())
       },
@@ -108,6 +123,7 @@ export function mountPassageComparison(details, labels, selected, name, showDiff
         if (active !== take) return
         active = null
         unavailable.add(kind)
+        repeats.delete(kind)
         render(false, kind === selected())
       },
       cancel() {

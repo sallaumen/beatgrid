@@ -111,6 +111,53 @@
   content: "—";
 }
 
+.booth-filter-response {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.booth-filter-response svg {
+  flex: 0 1 36px;
+  width: 36px;
+  min-width: 19px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+}
+
+.booth-filter-axis {
+  stroke: var(--border-soft);
+  stroke-width: 1;
+}
+
+.booth-filter-response[data-engaged="true"] { color: var(--text-primary); }
+.booth-filter-response[data-engaged="true"] svg { color: var(--deck-accent); }
+.booth-filter-response [data-filter-frequency] {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.booth-filter-response [data-filter-key] { display: none; }
+.booth-deck-client:has(input[aria-keyshortcuts="0"]:focus-visible)
+  .booth-filter-response[data-engaged="true"] [data-filter-key] {
+  display: inline;
+  color: var(--text-muted);
+}
+.booth-filter-response kbd { color: var(--text-primary); }
+
+@container deck-face (max-width: 24rem) {
+  .booth-filter-response [data-filter-frequency] { display: none; }
+}
+
 .booth-deck-transport {
   grid-area: 2 / 2;
   display: grid;

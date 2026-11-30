@@ -39,7 +39,34 @@ try {
     if (await key.count()) assert.ok(await key.isVisible());
     assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [width, height]);
 
+    const rows = page.locator('#dj-lib-list [data-dj-entry]');
+    if (await rows.count() > 1) {
+      const title = rows.nth(0).locator('.dj-source-identity a');
+      const hint = query.locator('~ [aria-hidden=true]');
+      assert.ok(await hint.isVisible(), 'The focused search shows its keyboard entry point');
+      await query.press('Shift+ArrowDown');
+      assert.ok(await query.evaluate(el => el === document.activeElement));
+      await query.press('ArrowDown');
+      assert.ok(await title.evaluate(el => el === document.activeElement), 'Down from search enters the catalog');
+      assert.equal(await hint.isVisible(), false);
+      const deckB = row => rows.nth(row).locator('button[phx-value-deck=b]');
+      await deckB(0).focus();
+      await page.keyboard.press('ArrowDown');
+      assert.ok(await deckB(1).evaluate(el => el === document.activeElement), 'Vertical browse preserves the chosen deck column');
+      assert.equal(await page.locator('#dj-audio-b').evaluate(el => el.currentSrc), '', 'Browsing the B column leaves the deck empty');
+      await page.keyboard.press('ArrowUp');
+      assert.ok(await deckB(0).evaluate(el => el === document.activeElement));
+      await page.keyboard.press('ArrowUp');
+      assert.ok(await query.evaluate(el => el === document.activeElement));
+      const term = (await title.textContent()).trim();
+      await query.fill(term);
+      await query.press('ArrowDown');
+      await page.waitForFunction(term => document.querySelector('#dj-lib-list').dataset.query === term &&
+        document.activeElement === document.querySelector('#dj-lib-list .dj-source-identity a'), term);
+    }
     await query.fill('zzz-sem-gravacao');
+    await query.press('ArrowDown');
+    assert.ok(await query.evaluate(el => el === document.activeElement), 'A pending search cannot enter stale results');
     await page.locator('#dj-lib-clear').waitFor();
     await desk.click();
     await page.keyboard.press('/');

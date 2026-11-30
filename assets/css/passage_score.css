@@ -1,3 +1,43 @@
+.passage-ruler:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin-block: .375rem;
+  color: var(--text-muted);
+  font: var(--text-caption) var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.passage-ruler-track {
+  position: relative;
+  flex: 1;
+  height: .625rem;
+  background:
+    linear-gradient(var(--border-strong), var(--border-strong)) center / 100% 1px no-repeat,
+    repeating-linear-gradient(to right, var(--text-faint) 0 1px, transparent 1px 25%)
+      center / 100% .25rem no-repeat;
+}
+
+.passage-ruler-mark, .passage-ruler-benchmark {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.passage-ruler-mark { inset-block: 0; width: 3px; background: var(--text-primary); }
+.passage-ruler-benchmark {
+  top: 100%;
+  border-inline: 3px solid transparent;
+  border-bottom: 4px solid var(--text-secondary);
+}
+
+.dj-passage-glance {
+  max-width: clamp(5rem, 14vw, 15rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+  font-size: var(--text-body-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The actual result settles on its baseline once. Each digit keeps its own column. */
 @media (prefers-reduced-motion: no-preference) {
   [data-score-digit] {

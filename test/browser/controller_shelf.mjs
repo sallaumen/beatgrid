@@ -57,6 +57,16 @@ try {
   await midi({ type: 'browse', delta: 1 });
   await midi({ type: 'level', deck: 'a', value: 0.3 });
   assert.deepEqual(await filters(), [0.6, -0.4], 'Turning right must still address deck B');
+  for (const [deck, label] of [['a', 'Corta graves'], ['b', 'Corta agudos']]) {
+    assert.equal(await page.locator(`#dj-filter-response-${deck} [data-filter-label]`).textContent(), label);
+    assert.match(await page.locator(`#dj-filter-${deck}`).getAttribute('aria-valuetext'), new RegExp(label));
+  }
+
+  const filterB = page.locator('#dj-filter-b');
+  await filterB.press('0');
+  assert.deepEqual(await filters(), [0.6, 0], 'Zero centers only the focused filter');
+  assert.equal(await filterB.getAttribute('aria-valuetext'), 'Filtro aberto');
+  await toggle.focus();
 
   // Pick the library with a controller focus pad; then resume browse from the
   // same focus section after the DJ explicitly closed the shelf.

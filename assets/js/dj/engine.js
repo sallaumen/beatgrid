@@ -3025,6 +3025,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
     },
     editPassageMix() { passage.mixChanged("draft") },
+    clearPassageReadings() {
+      programMeter?.cancel()
+      cancelRoomReading()
+    },
     disarmPassage() {
       const current = passage.current()
       if (current) decks[current.pair.from]._seekGuard = true

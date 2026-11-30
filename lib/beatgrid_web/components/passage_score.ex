@@ -29,6 +29,15 @@ defmodule BeatgridWeb.PassageScore do
             <span data-score-scale aria-hidden="true" class="text-body text-ink-muted">/100</span>
           </p>
         </div>
+        <div data-score-ruler hidden aria-hidden="true" class="passage-ruler">
+          <span>0</span>
+          <span class="passage-ruler-track">
+            <span data-score-mark class="passage-ruler-mark"></span>
+            <span data-score-benchmark hidden class="passage-ruler-benchmark"></span>
+          </span>
+          <span>100</span>
+        </div>
+        <p data-score-delta hidden class="mt-1 text-body font-medium text-ink"></p>
         <p
           :if={@compare or @identify}
           data-score-pair
@@ -37,6 +46,7 @@ defmodule BeatgridWeb.PassageScore do
         >
         </p>
         <p data-score-summary class="mt-1 text-body text-ink-secondary"></p>
+        <p data-score-practice hidden class="mt-1 text-body text-ink"></p>
         <dl data-score-metrics hidden class="mt-3 grid gap-x-3 gap-y-2 @md:grid-cols-3"></dl>
         <details :if={@compare} data-score-reference hidden class="mt-2">
           <summary

@@ -1,7 +1,9 @@
 // Booth shortcuts and the pointer-to-keyboard handoff for its faders.
 export function mountBoothKeyboard(booth, rehearsal) {
   const doc = rehearsal.ownerDocument
+  let pointerPicker = null
   const keys = e => {
+    pointerPicker = null
     if (rehearsal.open || e.metaKey || e.ctrlKey || e.altKey) return
     const t = e.target
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
@@ -33,6 +35,15 @@ export function mountBoothKeyboard(booth, rehearsal) {
   const events = new AbortController()
   const options = {signal: events.signal}
   doc.defaultView.addEventListener("keydown", keys, options)
+  // The keyboard may still be typing a set name after the first native
+  // change event. Only a pointer choice returns control to the transport.
+  doc.addEventListener("pointerdown", e => {
+    pointerPicker = e.target.closest?.("#dj-set-picker select")
+  }, options)
+  doc.addEventListener("change", e => {
+    if (e.target === pointerPicker) e.target.blur()
+    pointerPicker = null
+  }, options)
   doc.addEventListener("pointerup", finishSlider, options)
   return () => events.abort()
 }

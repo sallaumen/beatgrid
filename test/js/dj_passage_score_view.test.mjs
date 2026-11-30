@@ -4,11 +4,11 @@ import {mountPassageScore} from "../../assets/js/dj/passage_score_view.js"
 
 function fixture() {
   const element = () => ({
-    children: [], dataset: {}, hidden: false, textContent: "",
+    children: [], dataset: {}, hidden: false, textContent: "", style: {},
     replaceChildren(...nodes) { this.children = nodes }
   })
   const nodes = Object.fromEntries(
-    ["panel", "total", "number", "readable", "scale", "summary", "metrics", "announce", "pair", "reference", "reference-label", "reference-metrics"].map(key => [key, element()])
+    ["panel", "total", "number", "readable", "scale", "summary", "metrics", "announce", "pair", "reference", "reference-label", "reference-metrics", "ruler", "mark", "benchmark", "delta", "practice"].map(key => [key, element()])
   )
   nodes.title = {textContent: "Nota da passagem"}
   const metric = () => {
@@ -19,7 +19,8 @@ function fixture() {
   }
   nodes.template = {content: {firstElementChild: {cloneNode: metric}}}
   const root = {ownerDocument: {createElement: element}, querySelector: selector => nodes[selector.slice(12, -1)]}
-  return {view: mountPassageScore(root), nodes}
+  const glance = element()
+  return {view: mountPassageScore(root, glance), nodes, glance}
 }
 
 test("one completed measurement replaces the listening state and publishes the real digits together", () => {
@@ -126,5 +127,66 @@ test("a different room excerpt keeps the private reading available when announce
     view.show({...room}, {reference: {hearing: {score: 90, metrics: [metric]}}})
     assert.equal(nodes["reference-label"].textContent, "No fone · 90/100")
     assert.doesNotMatch(nodes.announce.textContent, /trecho diferente/)
+  }
+})
+
+test("the ruler and the closed workbench report a completed take, including falls and ties against the same excerpt", () => {
+  const {view, nodes, glance} = fixture()
+  const reference = {pair: "Corte · A → B", hearing: {score: 70, metrics: []}}
+  for (const [score, delta] of [[90, "20 pontos acima"], [40, "30 pontos abaixo"], [70, "Mesma nota"]]) {
+    view.show({score, metrics: [], summary: "Pulso medido"}, {reference})
+    assert.equal(nodes.ruler.hidden, false)
+    assert.equal(nodes.mark.style.left, score + "%")
+    assert.equal(nodes.benchmark.hidden, false)
+    assert.equal(nodes.benchmark.style.left, "70%")
+    assert.ok(nodes.delta.textContent.includes(delta))
+    assert.ok(nodes.announce.textContent.includes(delta))
+    assert.equal(glance.textContent, "Última · " + score + "/100")
+  }
+  view.show({score: 85, metrics: [], summary: "Pulso medido"}, {reference: {...reference, differentWindow: true}})
+  assert.ok(nodes.benchmark.hidden && nodes.delta.hidden)
+  view.show({score: null, metrics: [], summary: "Sem sinal."}, {reference})
+  assert.ok(nodes.ruler.hidden && nodes.delta.hidden)
+  assert.equal(glance.textContent, "Última · Sem nota")
+  view.listening()
+  assert.ok(nodes.ruler.hidden && nodes.reference.hidden)
+})
+
+test("an exercise follows the measured cause and an intentional effect gives the workbench its measured observation", () => {
+  const {view, nodes, glance} = fixture()
+  const metric = {id: "pulse", label: "Pulso", value: "Diferença de fase entre saída e entrada", state: "poor", finding: "phase"}
+  view.show({score: 55, summary: metric.value, focus: "pulse", metrics: [{...metric, id: "headroom"}, metric]})
+  assert.equal(nodes.practice.hidden, false)
+  assert.match(nodes.practice.textContent, /batida/)
+  view.show({score: null, descriptive: true, metrics: [], summary: "Entrada 6 dB abaixo"}, {effect: "Eco"})
+  assert.equal(glance.textContent, "Eco · Entrada 6 dB abaixo")
+  assert.ok(nodes.ruler.hidden && nodes.practice.hidden)
+  view.show({score: 100, metrics: [], summary: "Pulso regular"})
+  assert.ok(nodes.practice.hidden && nodes.delta.hidden)
+  view.show({score: 81, metrics: [], summary: "Pulso medido"}, {reference: {previousScore: 80}})
+  assert.equal(nodes.delta.textContent, "1 ponto acima da tentativa anterior (80/100)")
+  view.clear()
+  assert.equal(glance.hidden, true)
+})
+
+test("each practice cue follows the scorer's metric even when two readings have identical copy", () => {
+  const {view, nodes} = fixture()
+  const cases = [
+    ["pulse", ["phase"], /batida da saída/],
+    ["pulse", ["tempo"], /andamentos/],
+    ["pulse", ["missing_pulse"], /mistura mais curta/],
+    ["level", ["quieter_entry", "louder_entry"], /níveis dos decks/],
+    ["level", ["dip", "swell"], /duração de mistura/],
+    ["level", ["gap", "quiet_section"], /antecipar a entrada/],
+    ["level", ["silent_ends", "silent_entry", "silent_tail", "silent_exit"], /sinal nos dois trechos/],
+    ["headroom", ["true_peak", "sample_peak"], /faders dos canais/]
+  ]
+  for (const [focus, findings, exercise] of cases) {
+    for (const finding of findings) {
+      const reading = {id: focus, finding, label: "Métrica", value: "Leitura", state: "poor"}
+      const other = focus === "pulse" ? {id: "headroom", finding: "true_peak"} : {id: "pulse", finding: "phase"}
+      view.show({score: null, summary: "Leitura", focus, metrics: [{...reading, ...other}, reading]})
+      assert.match(nodes.practice.textContent, exercise, finding)
+    }
   }
 })

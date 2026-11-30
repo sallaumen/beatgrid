@@ -96,6 +96,30 @@ test("missing audio clears the last pair before another can be measured", () => 
   assert.ok(labels.every(n => n.hidden))
 })
 
+test("a repeat can compare a mix adjustment only within the same audio window and technique", () => {
+  const {view, events, select} = setup()
+  const adjusted = {...plan, mix: {...plan.mix, into: {...neutralMix, level: 0.5}}}
+  const repeat = (kind, score) => {
+    select(kind)
+    view.begin(kind).finish(result(score))
+    return events.at(-1)[2].reference.previousScore
+  }
+  assert.equal(repeat("cut", 60), undefined)
+  view.bind(pair, adjusted, 120)
+  assert.equal(view.reading(), null)
+  assert.equal(repeat("cut", 85), 60)
+  assert.equal(repeat("cut", 50), 85)
+  assert.equal(repeat("blend", 75), undefined)
+  view.bind(pair, {...adjusted, exit: 33}, 120)
+  assert.equal(repeat("cut", 80), undefined)
+  view.begin("cut").unavailable()
+  assert.equal(repeat("cut", 75), undefined)
+  assert.equal(repeat("cut", null), undefined)
+  assert.equal(repeat("cut", 70), undefined)
+  view.bind(pair, {...adjusted, exit: 33, mix: {...adjusted.mix, out: {...neutralMix, rate: 0.98}}}, 120)
+  assert.equal(repeat("cut", 95), undefined)
+})
+
 test("an unavailable capture stays distinct from an unheard or inconclusive take", () => {
   const {view, labels, events, select} = setup()
   view.begin("cut").unavailable()

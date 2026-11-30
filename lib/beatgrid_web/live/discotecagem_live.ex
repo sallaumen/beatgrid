@@ -1787,7 +1787,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   phx-mounted={JS.ignore_attributes("open")}
                   open
                 >
-                  <.tool_summary icon="hero-arrows-right-left" label="Transições" />
+                  <.tool_summary icon="hero-arrows-right-left" label="Transições">
+                    <span id="dj-passage-glance" phx-update="ignore" class="dj-passage-glance" hidden></span>
+                  </.tool_summary>
                   <div class="booth-panel dj-tool-body">
                     <div class="dj-transition-controls">
                       <span id="dj-tdir-wrap" phx-update="ignore" title="Deck no ar e deck de destino">
@@ -2012,6 +2014,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {createEngine} from "@/js/dj/engine.js"
         import {activateHeadphones, headphoneOutput, separateOutputs, unlockOutputNames, watchRoomOutput} from "@/js/dj/outputs.js"
         import {paintDeckStatus, paintLoopRegion, paintPitchWait, syncFeedback} from "@/js/dj/deck_status.js"
+        import {paintFilter, paintTransitionEcho} from "@/js/dj/effect_feedback.js"
         import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "@/js/dj/trip_identity.js"
         import {hotCues} from "@/js/dj/hot_cues.js"
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
@@ -2145,7 +2148,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   const descriptive = kind !== "cut" && kind !== "blend"
                   const result = data ? scorePassage({...data, descriptive}) :
                     {score: null, descriptive, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}
-                  this.programScore.show(result, {reference: {pair}})
+                  this.programScore.show(result, {reference: {pair}, effect: type})
                 },
                 roomScore: ({data, reference}) => this.roomScore.show(data ? scorePassage(data) :
                   {score: null, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}, {reference}),
@@ -2189,10 +2192,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     this.scratchDeck = null
                   }
                 },
-                echoState: ({on, delayMs}) => {
-                  const light = byId("dj-echo-light")
-                  if (light) light.dataset.on = on ? "true" : "false"
-                  if (on) this.log(`eco ligado — delay ${delayMs}ms`)
+                echoState: event => {
+                  paintTransitionEcho(byId("dj-echo-light"), event)
+                  if (event.on) this.log(`eco ligado — delay ${event.delayMs}ms`)
                 },
                 // Um deck acabou de silenciar: é a hora de armar a dica que estava
                 // esperando (dirigido a evento — funciona com a aba em segundo plano),
@@ -2330,8 +2332,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             }
 
             // Depuração no console do navegador (e testes sem controladora).
-            this.programScore = mountPassageScore(byId("dj-program-score"))
-            this.roomScore = mountPassageScore(byId("dj-room-score"))
+            const passageGlance = byId("dj-passage-glance")
+            this.programScore = mountPassageScore(byId("dj-program-score"), passageGlance)
+            this.roomScore = mountPassageScore(byId("dj-room-score"), passageGlance)
             this.rehearsal = mountRehearsal({
               root: byId("dj-rehearsal"), engine: this.engine, tracks: this.tracks, waves: this.waves,
               hint: () => this.hint,
@@ -2362,7 +2365,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
               }
             })
             this.handleEvent("dj_set", ({id}) => {
-              if (id !== this.setId) this.engine.disarmPassage()
+              if (id !== this.setId) {
+                this.engine.disarmPassage()
+                this.engine.clearPassageReadings()
+                this.programScore.clear()
+                this.roomScore.clear()
+              }
               this.setId = id
               if (this.pendingLoad?.autoplay && this.pendingLoad.set_id !== id) {
                 this.pendingLoad = null
@@ -2410,6 +2418,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             })
             this.handleEvent("dj_stop", () => {
               this.engine.stopAll()
+              this.programScore.clear()
+              this.roomScore.clear()
               this.lastPlayedId = null
               this.hint = null
               this.pendingHint = null
@@ -2735,12 +2745,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.onTripClose = () => this.clearToast("trip-toast")
             this.tripDialog.addEventListener("close", this.onTripClose)
 
-            // Return focus to the booth shortcuts after picking the set.
-            // Delegado no document para sobreviver aos patches do LiveView.
-            this.onSetPicked = (e) => {
-              if (e.target && e.target.name === "set_id") e.target.blur()
-            }
-            document.addEventListener("change", this.onSetPicked)
             // Loop de pintura: SÓ espelha a UI — o áudio nunca depende dele.
             const tick = () => {
               this.raf = requestAnimationFrame(tick)
@@ -2808,7 +2812,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             document.removeEventListener("click", this.onTripClick)
             this.tripDialog.removeEventListener("close", this.onTripClose)
             clearTimeout(this._toastTimer)
-            document.removeEventListener("change", this.onSetPicked)
             // End a scratch drag in flight and drop the pad's global listener so
             // neither leaks across a LiveView reconnect.
             for (const release of this.jogDrags) release()
@@ -3547,6 +3550,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 const bip = knob.dataset.bipolar === "true"
                 commit(bip ? (Number(input.min) + Number(input.max)) / 2 : Number(input.min))
               })
+              if (input.getAttribute("aria-keyshortcuts") === "0") {
+                input.addEventListener("keydown", e => {
+                  if (e.key !== "0" || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  commit(0)
+                })
+              }
               this.renderKnob(knob, input)
             }
           },
@@ -3572,6 +3583,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             }
             if (rotor) rotor.style.transform = `rotate(${-135 + t * sweep}deg)`
             if (num) num.textContent = `${val}${knob.dataset.unit || ""}`
+            const response = input.getAttribute("aria-controls")
+            if (response) paintFilter(input, byId(response))
           },
 
           renderKnobById(id) {

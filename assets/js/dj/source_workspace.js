@@ -9,6 +9,47 @@ export function mountSourceWorkspace(booth) {
   const sources = booth.querySelector("#dj-source-focus")
   const search = () => booth.querySelector("#dj-lib-query")
   const inSources = () => booth.dataset.sourceFocus === "true"
+  const catalog = booth.querySelector("#dj-lib-list")
+  let pendingEntry = null
+
+  function enterResults() {
+    if (pendingEntry === null || catalog.dataset.query !== pendingEntry) return
+    if (doc.activeElement === search() && search().value === pendingEntry) {
+      catalog.querySelector("[data-dj-entry] .dj-source-identity a")?.focus()
+    }
+    pendingEntry = null
+  }
+
+  // Debounced searches may leave the previous rows mounted briefly.
+  const results = new MutationObserver(enterResults)
+  results.observe(catalog, {attributes: true, attributeFilter: ["data-query"]})
+  for (const event of ["input", "blur"]) {
+    search().addEventListener(event, () => { pendingEntry = null }, options)
+  }
+
+  function browseRows(event, target) {
+    if (event.shiftKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return
+    const down = event.key === "ArrowDown"
+    if (target === search() && down) {
+      event.preventDefault()
+      pendingEntry = target.value
+      enterResults()
+      return
+    }
+    const row = target.closest?.("[data-dj-entry]")
+    if (!row || !booth.contains(row)) return
+    const list = row.parentElement
+    const neighbor = down ? row.nextElementSibling : row.previousElementSibling
+    event.preventDefault()
+    if (neighbor) {
+      const deck = target.getAttribute("phx-value-deck")
+      const column = deck ? `button[phx-value-deck="${deck}"]` : ".dj-source-identity a"
+      neighbor.querySelector(column)?.focus()
+    } else if (!down) {
+      const heading = list === catalog ? search() : booth.querySelector("#dj-queue-title button")
+      heading.focus()
+    }
+  }
 
   function setSources(active) {
     booth.dataset.sourceFocus = String(active)
@@ -33,10 +74,12 @@ export function mountSourceWorkspace(booth) {
     if (!event.matches) showDesk()
   }, options)
   win.addEventListener("keydown", event => {
-    if (!available.matches || event.defaultPrevented || event.isComposing ||
+    if (event.defaultPrevented || event.isComposing ||
         event.altKey || event.ctrlKey || event.metaKey || doc.querySelector("dialog[open]")) return
     const target = event.target
     if (target.closest?.("#dj-preflight, [role=dialog]")) return
+    browseRows(event, target)
+    if (!available.matches || event.defaultPrevented) return
     const editing = target.matches?.("input:not([type=range]), textarea, select") || target.isContentEditable
     if (event.key === "/" && !editing) {
       event.preventDefault()
@@ -52,5 +95,5 @@ export function mountSourceWorkspace(booth) {
       }
     }
   }, options)
-  return {showDesk, destroy() { events.abort() }}
+  return {showDesk, destroy() { results.disconnect(); events.abort() }}
 }

@@ -248,18 +248,18 @@ export function scorePassage({frames, frameSeconds: dt, changeAt, overlap, kind,
   const headroom = headroomMetric(gesture ? middle : [...before.slice(-Math.ceil(0.25 / dt)), ...middle, ...after.slice(0, Math.ceil(0.75 / dt))])
   if (gesture) headroom.label = "Pico do efeito"
   const metrics = pulse ? [pulse, level, headroom] : [level, headroom]
-  if (missingEntry) return {score: null, descriptive, metrics, summary: level.value}
+  if (missingEntry) return {score: null, descriptive, metrics, summary: level.value, focus: level.id}
   const issue = metrics.find(m => m.state === "poor") ?? metrics.find(m => m.state === "watch")
   if (descriptive) {
     const reading = gesture ? level.value : pulse.state === "unknown" ? pulse.value : steadyEnds
-    const summary = headroom.state === "poor" ? headroom.value : issue?.value ?? reading
-    return {score: null, descriptive, metrics, summary}
+    const focus = headroom.state === "poor" ? headroom : issue
+    return {score: null, descriptive, metrics, summary: focus?.value ?? reading, focus: focus?.id}
   }
   if (metrics.some(m => m.state === "unknown")) {
-    return {score: null, metrics, summary: issue?.value ?? (level.state === "unknown" ? "Áudio insuficiente para avaliar a troca." : "O pulso não ficou claro neste trecho.")}
+    return {score: null, metrics, focus: issue?.id, summary: issue?.value ?? (level.state === "unknown" ? "Áudio insuficiente para avaliar a troca." : "O pulso não ficou claro neste trecho.")}
   }
   const points = {good: 100, watch: 65, poor: 15}
   let score = 0.5 * points[pulse.state] + 0.35 * points[level.state] + 0.15 * points[headroom.state]
   if (issue?.state === "poor") score = Math.min(score, 65)
-  return {score: Math.round(score / 5) * 5, metrics, summary: issue?.value ?? steadyEnds}
+  return {score: Math.round(score / 5) * 5, metrics, focus: issue?.id, summary: issue?.value ?? steadyEnds}
 }

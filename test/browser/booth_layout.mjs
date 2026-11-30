@@ -15,8 +15,17 @@ try {
     await page.locator('[data-phx-main].phx-connected').waitFor();
     const set = await page.locator('#dj-set-picker option').evaluateAll(options => options.find(o => o.value)?.value);
     if (set) {
-      await page.goto(new URL('?set=' + encodeURIComponent(set), url).href);
-      await page.locator('[data-phx-main].phx-connected').waitFor();
+      const picker = page.locator('#dj-set-picker select');
+      await picker.focus();
+      await picker.selectOption(set);
+      await page.waitForURL(u => u.searchParams.get('set') === set);
+      assert.ok(await picker.evaluate(el => el === document.activeElement), 'Choosing a set from the keyboard keeps focus in the picker');
+      const blend = await page.locator('#dj-xfader').inputValue();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await page.locator('#dj-xfader').inputValue(), blend, 'Browsing set names must not move the crossfader');
+      // Native selects may move to another option with Right. Restore the test set.
+      await picker.selectOption(set);
+      await page.waitForURL(u => u.searchParams.get('set') === set);
     }
 
     const box = selector => page.locator(selector).boundingBox();

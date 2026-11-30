@@ -25,7 +25,7 @@ function fixture() {
   const slider = {tagName: "INPUT", type: "range", focus: () => { doc.activeElement = slider }, blur: () => { doc.activeElement = body }}
   const pointerUp = () => dispatch(doc, "pointerup", slider)
   const key = (k, repeat) => dispatch(doc.defaultView, "keydown", doc.activeElement, k, repeat)
-  return {doc, rehearsal, slider, body, pointerUp, key, calls, release}
+  return {doc, rehearsal, slider, body, dispatch, pointerUp, key, calls, release}
 }
 
 test("a rehearsal slider stays focused after a pointer adjustment so arrows still go to that control", () => {
@@ -79,4 +79,27 @@ test("fine seeking after clicking a record overview keeps arrows away from the c
   assert.equal(doc.activeElement, slider)
   key("ArrowRight")
   assert.deepEqual(calls, [])
+})
+
+test("only a pointer selection of the set hands the shortcuts back to the decks", () => {
+  const {doc, rehearsal, body, dispatch, key, calls, release} = fixture()
+  rehearsal.open = false
+  const picker = {
+    tagName: "SELECT",
+    closest: selector => selector === "#dj-set-picker select" ? picker : null,
+    blur: () => { doc.activeElement = body }
+  }
+  doc.activeElement = picker
+  dispatch(doc, "pointerdown", picker)
+  key("ArrowDown")
+  dispatch(doc, "change", picker)
+  assert.equal(doc.activeElement, picker)
+  assert.equal(key("ArrowRight"), false)
+  assert.deepEqual(calls, [])
+  dispatch(doc, "pointerdown", picker)
+  dispatch(doc, "change", picker)
+  assert.equal(doc.activeElement, body)
+  assert.equal(key("ArrowRight"), true)
+  assert.deepEqual(calls, [.56])
+  release()
 })

@@ -171,6 +171,22 @@ defmodule BeatgridWeb.BoothInstruments do
               ></span>
               <span class="shrink-0">Decorrido <span id={"dj-el-#{@d}"}>0:00</span></span>
             </div>
+            <div
+              id={"dj-filter-response-#{@d}"}
+              data-mixing-only
+              data-engaged="false"
+              class="booth-filter-response"
+              aria-hidden="true"
+              title="Resposta do filtro manual"
+            >
+              <svg viewBox="0 0 48 13" aria-hidden="true" focusable="false">
+                <path class="booth-filter-axis" d="M0 11.5H48" />
+                <path data-filter-curve d="M0 2H48" />
+              </svg>
+              <span data-filter-label>Filtro aberto</span>
+              <span data-filter-frequency></span>
+              <span data-filter-key><kbd>0</kbd> zera</span>
+            </div>
             <span
               id={"dj-pitch-wait-#{@d}"}
               data-mixing-only
@@ -236,6 +252,7 @@ defmodule BeatgridWeb.BoothInstruments do
           <div class="booth-deck-fx">
             <.knob
               id={"dj-filter-#{@d}"}
+              response={"dj-filter-response-#{@d}"}
               label="Filtro"
               aria_label={"Filtro do deck #{String.upcase(@d)}"}
               accent={@accent}
@@ -244,7 +261,7 @@ defmodule BeatgridWeb.BoothInstruments do
               value={0}
               size={40}
               bipolar={true}
-              title="Filtro bipolar: esquerda afoga (low-pass), direita só ar (high-pass) — duplo clique volta ao centro"
+              title="À esquerda corta agudos, à direita corta graves. Duplo clique ou tecla 0 com foco para voltar ao centro."
             />
             <.knob
               id={"dj-echofx-#{@d}"}
@@ -344,9 +361,20 @@ defmodule BeatgridWeb.BoothInstruments do
       <div id="dj-mixer" phx-update="ignore" class="flex min-w-0 flex-1 flex-col">
         <div data-mixing-only class="flex items-center justify-between gap-2">
           <h2 id="dj-mixer-label" class="text-body-lg font-bold text-ink">Mixer</h2>
-          <div class="flex items-center gap-1.5" title="Retorno do eco">
-            <span id="dj-echo-light" data-on="false" class="size-1.5 rounded-full bg-ink-disabled"></span>
-            <span class="text-caption font-medium text-ink-muted">Eco</span>
+          <div
+            id="dj-echo-light"
+            data-on="false"
+            class="booth-echo-return"
+            title="Retorno da transição Eco"
+            role="status"
+          >
+            <svg viewBox="0 0 14 12" aria-hidden="true" focusable="false">
+              <path d="M2 1v10" />
+              <path d="M7 3v6" />
+              <path d="M12 4v4" />
+            </svg>
+            <span>Eco da troca</span>
+            <span data-echo-label>Em repouso</span>
           </div>
         </div>
 
@@ -535,6 +563,7 @@ defmodule BeatgridWeb.BoothInstruments do
   # The cap under the knob has room for one word ("Filtro"); the accessible name
   # spells out which deck it belongs to, since every deck repeats the same three.
   attr :aria_label, :string, default: nil
+  attr :response, :string, default: nil
   attr :accent, :string, required: true
   attr :min, :integer, required: true
   attr :max, :integer, required: true
@@ -579,6 +608,10 @@ defmodule BeatgridWeb.BoothInstruments do
           value={@value}
           step="1"
           aria-label={@aria_label || @label}
+          aria-controls={@response}
+          aria-valuetext={if @response, do: "Filtro aberto"}
+          aria-keyshortcuts={if @response, do: "0"}
+          aria-description={if @response, do: "A tecla 0 volta o filtro ao centro."}
           class="dj-knob-native absolute inset-0 size-full cursor-ns-resize opacity-0"
         />
       </div>
