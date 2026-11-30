@@ -26,6 +26,7 @@ defmodule Beatgrid.Sets do
     RecSetQuery,
     Remixer,
     SetTrack,
+    TrackConnection,
     TransitionChooser,
     TransitionTiming
   }
@@ -678,7 +679,7 @@ defmodule Beatgrid.Sets do
       "type" => type,
       # Por que o console escolheu esta transição — mostrado na UI para tirar o
       # "mistério" da remixagem automática.
-      "reason" => reason
+      "reason" => TrackConnection.explain(reason, prev, this)
     }
   end
 

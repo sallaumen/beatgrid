@@ -14,10 +14,11 @@ defmodule Beatgrid.Sets.Planner do
   consecutive tracks within its existing locked transaction.
   """
 
-  alias Beatgrid.{Error, Gold}
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.{Error, Gold, Library}
+  alias Beatgrid.Library.{Marker, Normalize, Tracks}
   alias Beatgrid.Mixing
-  alias Beatgrid.Sets.{EnergyArc, PlanConfig, Presets, RecSet, RecSetQuery}
+  alias Beatgrid.Sets.{EnergyArc, PlanConfig, Presets, RecSet, RecSetQuery, TrackConnection}
+  alias Beatgrid.Soundcharts.Camelot
 
   @topk 5
 
@@ -54,6 +55,7 @@ defmodule Beatgrid.Sets.Planner do
         preset: preset,
         count: min(plan_count(config, preset, pool), length(pool)),
         pool: pool,
+        profiles: Map.new(pool ++ Enum.take(members, -1), &{&1.id, TrackConnection.profile(&1)}),
         gold_pool: Enum.filter(pool, &Gold.gold?/1)
       }
 
@@ -173,6 +175,43 @@ defmodule Beatgrid.Sets.Planner do
 
   defp ranked_for(ctx, _since_gold, opts), do: Mixing.rank_pool(ctx.pool, opts)
 
+  defp adjustment(_ctx, nil), do: &opening_fit(&1.track)
+
+  defp adjustment(ctx, previous) do
+    outgoing = Map.fetch!(ctx.profiles, previous.id)
+    neighbors = previous |> Library.effective() |> Map.fetch!(:camelot) |> Camelot.neighbors()
+    harmony_weight = weights_for(ctx.config).harmony
+
+    fn suggestion ->
+      incoming = Map.fetch!(ctx.profiles, suggestion.track.id)
+      connection = TrackConnection.bonus(TrackConnection.evidence(outgoing, incoming))
+      connection + harmonic_adjustment(suggestion, neighbors, harmony_weight)
+    end
+  end
+
+  # With harmonic planning enabled, neighbors and relative keys deserve the
+  # same full weight as unisons. Otherwise compatibility only breaks close ties.
+  defp harmonic_adjustment(suggestion, neighbors, weight) do
+    if suggestion.camelot in neighbors do
+      1 + weight * (1 - suggestion.breakdown.harmony)
+    else
+      0
+    end
+  end
+
+  # A DJ's warm-up tag is a stronger signal than a detected first sound.
+  # The slot's ordinary energy/style scores still weigh the whole recording.
+  defp opening_fit(track) do
+    tags = Enum.map(track.tags || [], &Normalize.normalize/1)
+
+    cond do
+      Enum.any?(tags, &(&1 in ["abertura", "aquecimento", "warm up", "warmup"])) -> 10
+      Enum.any?(tags, &(&1 in ["pico", "pico da pista", "encerramento"])) -> -8
+      match?(%{"ms" => ms} when ms <= 8_000, Marker.intro(track)) -> 2
+      true -> 0
+    end
+  end
+
   defp next_gold_gap(%PlanConfig{gold_every: nil}, since_gold, _track), do: since_gold
 
   defp next_gold_gap(_config, since_gold, track) do
@@ -182,10 +221,11 @@ defmodule Beatgrid.Sets.Planner do
   defp rank_opts(ctx, slot, index, exclude, prev) do
     [
       prev: prev,
+      adjustment: adjustment(ctx, prev),
       target_style: Presets.phase_target_style(ctx.preset, index, ctx.count, ctx.target_style),
       target_intensity: slot.target_intensity,
       exclude: MapSet.to_list(exclude),
-      limit: @topk,
+      limit: if(ctx.config.avoid_artist_repeat, do: length(ctx.pool), else: @topk),
       weights: weights_for(ctx.config)
     ] ++ tier_opts(ctx.config)
   end
@@ -250,7 +290,7 @@ defmodule Beatgrid.Sets.Planner do
     if config.match_keys, do: base, else: %{base | harmony: 0}
   end
 
-  # Top-K random pick behind a preference ladder that never stalls: honor the
+  # Select from the highest ranked candidates behind a preference ladder: honor the
   # artist spread first, then steer Selo Ouro toward the highlights — a pico
   # slot takes a gold when one is in reach, any other slot saves the golds for
   # the peaks (the same "distribute the good stuff" philosophy remix applies to
@@ -259,8 +299,15 @@ defmodule Beatgrid.Sets.Planner do
   defp pick(ranked, artists, avoid_artist?, role) do
     ranked
     |> prefer(avoid_artist?, &(not MapSet.member?(artists, artist_key(&1.track))))
+    |> Enum.take(@topk)
     |> prefer(true, gold_preference(role))
-    |> Enum.random()
+    |> pick_close()
+  end
+
+  # Keep variation among musically equivalent options. A tiny or depleted
+  # pool should not give a clearly weaker choice the same odds as its leader.
+  defp pick_close([best | _] = ranked) do
+    ranked |> Enum.take_while(&(&1.score >= best.score - 0.5)) |> Enum.random()
   end
 
   defp prefer(pool, false, _keep?), do: pool

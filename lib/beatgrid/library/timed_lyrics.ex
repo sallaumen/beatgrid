@@ -12,15 +12,18 @@ defmodule Beatgrid.Library.TimedLyrics do
 
   @doc "Timestamped lyric lines in milliseconds from recognized text tags."
   @spec lines(map() | nil) :: [{integer(), String.t()}]
-  def lines(tags) when is_map(tags) do
+  def lines(tags), do: tags |> contents() |> Enum.flat_map(&parse/1)
+
+  @doc "Text from the recognized local lyric fields, including unsynchronized recordings."
+  @spec contents(map() | nil) :: [String.t()]
+  def contents(tags) when is_map(tags) do
     for {tag, content} <- tags,
         is_binary(tag) and is_binary(content) and byte_size(content) <= 262_144,
         Regex.match?(@lyric_tag, tag),
-        line <- parse(content),
-        do: line
+        do: content
   end
 
-  def lines(_), do: []
+  def contents(_), do: []
 
   defp parse(content) do
     offset =

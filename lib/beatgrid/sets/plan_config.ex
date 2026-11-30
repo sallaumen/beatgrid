@@ -22,9 +22,9 @@ defmodule Beatgrid.Sets.PlanConfig do
       aren't viable; this seasons the set instead.
     * `prioritize_rating` — rating leads the scoring (influences, never excludes).
     * `less_vocals` — only instrumental-leaning tracks ("mais musicais").
-    * `match_keys` — harmonic (Camelot) chaining in the scoring. OFF by default:
-      chaining each pick to the previous key locks long playlists into a single
-      key neighborhood ("playlist só de 9A"). The live console keeps harmony.
+    * `match_keys` — harmonic (Camelot) chaining in the scoring. Compatible keys
+      break close ties by default. Enabling this option gives the same full
+      harmonic weight to the current key, its neighbors and its relative.
     * `arc_shape` — `EnergyArc` shape.
     * `avoid_artist_repeat` — spread artists across the set when possible.
     * `exclude_set_ids` — other sets whose tracks must not repeat here.

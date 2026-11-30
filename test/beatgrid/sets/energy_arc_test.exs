@@ -27,6 +27,25 @@ defmodule Beatgrid.Sets.EnergyArcTest do
       end
     end
 
+    test "every shape labels the first track as an opening, including the gentler curves" do
+      for shape <- EnergyArc.shapes() do
+        assert hd(EnergyArc.plan(12, shape)).role == "abertura"
+      end
+    end
+
+    test "the wave builds into its first crest before asking the next track to ease down" do
+      slots = EnergyArc.plan(20, :wave)
+      [opening, ramp, first_peak, second_peak | _] = intensities(slots)
+      assert opening < ramp and ramp < first_peak and first_peak < second_peak
+
+      [crest, breath | _] =
+        slots |> Enum.drop_while(&(&1.role == "abertura")) |> Enum.chunk_by(& &1.role)
+
+      assert hd(crest).target_intensity < List.last(crest).target_intensity
+      assert hd(breath).target_intensity > List.last(breath).target_intensity
+      assert hd(breath).target_intensity >= List.last(crest).target_intensity - 0.22
+    end
+
     test "defaults to :wave" do
       # same shape family — opens on abertura, closes on queda
       plan = EnergyArc.plan(12)

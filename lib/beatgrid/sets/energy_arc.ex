@@ -44,15 +44,28 @@ defmodule Beatgrid.Sets.EnergyArc do
   def plan(count, shape) when shape in @shapes, do: curve(count, shape)
   def plan(count, _unknown), do: wave(count)
 
-  # ── :wave — the block model (moved verbatim from Mixing.block_plan) ──────────
+  # Wave block lengths preserve the pacing of the classic set. Inside each
+  # block, every track moves a little closer to the crest or recovery target.
 
   defp wave(count) do
     {head_n, tail_n} = if count >= 16, do: {2, 2}, else: {1, 1}
     mid_n = count - head_n - tail_n
 
-    List.duplicate(slot("abertura"), head_n) ++
-      middle_waves(mid_n, :pico, []) ++
-      List.duplicate(slot("queda"), tail_n)
+    blocks = [{"abertura", head_n}] ++ middle_waves(mid_n, :pico, []) ++ [{"queda", tail_n}]
+
+    {runs, _last_intensity} =
+      Enum.map_reduce(blocks, 0.50, fn {role, size}, previous ->
+        target = Map.fetch!(@arc_intensity, role)
+
+        slots =
+          for i <- 1..size do
+            %{role: role, target_intensity: Float.round(lerp(previous, target, i / size), 3)}
+          end
+
+        {slots, target}
+      end)
+
+    List.flatten(runs)
   end
 
   defp middle_waves(0, _next, acc), do: acc
@@ -61,17 +74,15 @@ defmodule Beatgrid.Sets.EnergyArc do
   # otherwise this is the closing peak and it absorbs whatever remains.
   defp middle_waves(n, :pico, acc) when n >= 10 do
     p = Enum.random(4..5)
-    middle_waves(n - p, :respiro, acc ++ arc_run("pico", p))
+    middle_waves(n - p, :respiro, acc ++ [{"pico", p}])
   end
 
-  defp middle_waves(n, :pico, acc), do: acc ++ arc_run("pico", n)
+  defp middle_waves(n, :pico, acc), do: acc ++ [{"pico", n}]
 
   defp middle_waves(n, :respiro, acc) do
     v = n |> Kernel.-(3) |> min(Enum.random(3..4)) |> max(3)
-    middle_waves(n - v, :pico, acc ++ arc_run("respiro", v))
+    middle_waves(n - v, :pico, acc ++ [{"respiro", v}])
   end
-
-  defp arc_run(role, size), do: List.duplicate(slot(role), size)
 
   # ── :rise / :fall / :peak / :steady — continuous intensity curves ────────────
 
@@ -80,7 +91,8 @@ defmodule Beatgrid.Sets.EnergyArc do
 
     for i <- 0..last do
       ti = intensity_at(shape, i / last)
-      %{role: role_for_intensity(ti), target_intensity: Float.round(ti, 3)}
+      role = if i == 0, do: "abertura", else: role_for_intensity(ti)
+      %{role: role, target_intensity: Float.round(ti, 3)}
     end
   end
 

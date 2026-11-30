@@ -163,17 +163,22 @@ defmodule Beatgrid.Mixing do
   it fetches the pool once per plan (`candidate_pool/2`) and re-ranks in memory,
   so the hard filters (`:bpm_min`/`:bpm_max`, styles, rating…) belong to the
   fetch and only the scoring options (+ `:exclude`, `:harmonic_only`) act here.
+  A planner can supply a score adjustment before the shortlist is truncated.
   """
   @spec rank_pool([Track.t()], keyword()) :: [suggestion()]
   def rank_pool(pool, opts \\ []) do
     exclude = MapSet.new(Keyword.get(opts, :exclude, []))
     limit = Keyword.get(opts, :limit, @default_limit)
     ctx = scoring_ctx(opts)
+    adjustment = Keyword.get(opts, :adjustment, fn _ -> 0 end)
 
     pool
     |> Enum.reject(&MapSet.member?(exclude, &1.id))
     |> filter_harmonic(ctx.prev_eff, opts[:harmonic_only] == true)
-    |> Enum.map(&score(&1, ctx))
+    |> Enum.map(fn track ->
+      result = score(track, ctx)
+      %{result | score: result.score + adjustment.(result)}
+    end)
     |> Enum.sort_by(& &1.score, :desc)
     |> Enum.take(limit)
   end
