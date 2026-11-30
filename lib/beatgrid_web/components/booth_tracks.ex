@@ -157,7 +157,7 @@ defmodule BeatgridWeb.BoothTracks do
             id="dj-queue-locate-current"
             aria-controls={"dj-queue-track-#{@pointer_id}"}
             aria-label={"Localizar o ponto do set: #{@current_entry.position} · #{@current_entry.track.tag_title || @current_entry.track.filename}"}
-            phx-click={JS.focus(to: "#dj-queue-track-#{@pointer_id} .dj-source-identity a")}
+            phx-click={locate_in_queue(@pointer_id)}
             class="booth-feedback booth-press inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-body-sm font-semibold text-primary-soft hover:bg-input"
           >
             <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar atual
@@ -290,7 +290,7 @@ defmodule BeatgridWeb.BoothTracks do
           type="button"
           aria-controls={"dj-queue-track-#{@hint.track.id}"}
           aria-label={"Localizar #{@hint.track.tag_title || @hint.track.filename} na fila"}
-          phx-click={JS.focus(to: "#dj-queue-track-#{@hint.track.id} .dj-source-identity a")}
+          phx-click={locate_in_queue(@hint.track.id)}
           class="booth-feedback booth-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-body-sm font-semibold text-ink-secondary hover:bg-white/5 hover:text-ink"
         >
           <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar
@@ -483,7 +483,7 @@ defmodule BeatgridWeb.BoothTracks do
                 type="button"
                 aria-controls={"dj-queue-track-#{t.id}"}
                 aria-label={"Fila nº #{position} — Localizar #{t.tag_title || t.filename} — #{t.rel_path}"}
-                phx-click={JS.focus(to: "#dj-queue-track-#{t.id} .dj-source-identity a")}
+                phx-click={locate_in_queue(t.id)}
                 class="booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/10 hover:underline"
               >
                 <.icon name="hero-viewfinder-circle" class="size-3.5" /> Fila nº
@@ -541,6 +541,9 @@ defmodule BeatgridWeb.BoothTracks do
       folder -> folder
     end
   end
+
+  defp locate_in_queue(id),
+    do: JS.dispatch("dj:locate-queue-track", to: "#dj-queue-track-#{id} .dj-source-identity a")
 
   defp loaded?(deck_ids, id), do: Enum.any?(deck_ids, fn {_deck, track_id} -> track_id == id end)
 
