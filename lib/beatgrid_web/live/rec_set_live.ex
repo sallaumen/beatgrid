@@ -1505,7 +1505,7 @@ defmodule BeatgridWeb.RecSetLive do
                     ambiguous_ids={@ambiguous_ids}
                     set_id={@set.id}
                     results={@search_results}
-                    in_set={MapSet.new(@entries, & &1.track.id)}
+                    positions={Map.new(@entries, &{&1.track.id, &1.position})}
                     playing_id={@playing_track_id}
                   />
                 </.collapsible>
@@ -2358,10 +2358,10 @@ defmodule BeatgridWeb.RecSetLive do
     """
   end
 
-  defp add_label(track, ambiguous_ids) do
+  defp recording_label(track, ambiguous_ids) do
     if MapSet.member?(ambiguous_ids, track.id),
-      do: "Adicionar #{title(track)} — #{track.rel_path}",
-      else: "Adicionar #{title(track)}"
+      do: "#{title(track)} — #{track.rel_path}",
+      else: title(track)
   end
 
   attr :candidates, :list, required: true
@@ -2423,7 +2423,7 @@ defmodule BeatgridWeb.RecSetLive do
               phx-click="append"
               phx-value-set_id={@set_id}
               phx-value-track={c.track.id}
-              aria-label={add_label(c.track, @ambiguous_ids)}
+              aria-label={"Adicionar #{recording_label(c.track, @ambiguous_ids)}"}
               class="ml-auto shrink-0 rounded-md bg-primary/15 px-2.5 py-1 text-[12px] font-semibold text-primary hover:bg-primary/25"
             >
               Adicionar
@@ -2446,7 +2446,7 @@ defmodule BeatgridWeb.RecSetLive do
   attr :ambiguous_ids, :any, required: true
   attr :set_id, :string, required: true
   attr :results, :list, required: true
-  attr :in_set, :any, default: %MapSet{}
+  attr :positions, :map, required: true
   attr :playing_id, :string, default: nil
 
   defp search_box(assigns) do
@@ -2526,22 +2526,34 @@ defmodule BeatgridWeb.RecSetLive do
           </div>
           <div class="col-span-3 flex flex-wrap items-center gap-2 border-t border-white/6 pt-1.5">
             <.camelot_seal value={camelot(t)} />
-            <span
-              :if={MapSet.member?(@in_set, t.id)}
-              class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md bg-white/5 px-2.5 py-1 text-[12px] font-medium text-ink-muted"
-              title="Esta faixa já está no set"
-            >
-              <span class="hero-check-mini size-3" aria-hidden="true" /> no set
-            </span>
+            <% position = @positions[t.id] %>
             <button
-              :if={!MapSet.member?(@in_set, t.id)}
-              phx-click="append"
+              id={"set-search-action-#{t.id}"}
+              type="button"
+              phx-click={if position, do: JS.focus(to: "#set-position-#{t.id}"), else: "append"}
               phx-value-set_id={@set_id}
               phx-value-track={t.id}
-              aria-label={add_label(t, @ambiguous_ids)}
-              class="ml-auto shrink-0 rounded-md bg-primary/15 px-2.5 py-1 text-[12px] font-semibold text-primary hover:bg-primary/25"
+              aria-controls={position && "set-position-#{t.id}"}
+              aria-label={
+                if position,
+                  do: "Localizar #{recording_label(t, @ambiguous_ids)} na posição #{position} do set",
+                  else: "Adicionar #{recording_label(t, @ambiguous_ids)}"
+              }
+              class={[
+                "booth-feedback ml-auto inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-body font-semibold",
+                if(position,
+                  do: "bg-white/5 text-ink-secondary hover:bg-white/10",
+                  else: "bg-primary/15 text-primary hover:bg-primary/25"
+                )
+              ]}
             >
-              Adicionar
+              <%= if position do %>
+                <span class="hero-check-mini size-3" aria-hidden="true" />
+                <span class="text-ink-muted">Ver no set</span>
+                <span class="font-mono tabular-nums">{position}</span>
+              <% else %>
+                Adicionar
+              <% end %>
             </button>
           </div>
         </div>
