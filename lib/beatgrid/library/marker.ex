@@ -21,6 +21,33 @@ defmodule Beatgrid.Library.Marker do
   def source_auto?(marker), do: source(marker) == "auto"
   def auto?(marker), do: source(marker) == "auto"
 
+  @doc "The explicitly confirmed vocal phrase, including annotations on a structural point."
+  @spec vocal_label(map()) :: String.t() | nil
+  def vocal_label(%{"vocal_source" => "manual", "vocal_label" => text})
+      when is_binary(text) and text != "", do: text
+
+  def vocal_label(%{"type" => "vocal", "source" => "manual", "label" => text})
+      when is_binary(text) and text != "", do: text
+
+  def vocal_label(_), do: nil
+
+  @doc "Attaches a reviewed phrase while retaining the point's structural role and provenance."
+  @spec with_vocal(map(), String.t()) :: map()
+  def with_vocal(%{"type" => "vocal"} = point, label) do
+    point |> Map.put("label", label) |> Map.put("source", "manual")
+  end
+
+  def with_vocal(point, label),
+    do: Map.merge(point, %{"vocal_label" => label, "vocal_source" => "manual"})
+
+  @doc "A vocal point at a source position with no coincident structural marker."
+  def vocal(ms, label), do: with_vocal(%{"ms" => ms, "type" => "vocal"}, label)
+
+  @doc "Removes the vocal annotation; a point which only carried that annotation disappears."
+  @spec without_vocal(map()) :: map() | nil
+  def without_vocal(%{"type" => "vocal"}), do: nil
+  def without_vocal(point), do: Map.drop(point, ["vocal_label", "vocal_source"])
+
   @doc "Hex color for a marker, by type."
   def color(marker), do: Map.fetch!(@colors, type(marker))
 

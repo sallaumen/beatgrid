@@ -53,6 +53,37 @@ defmodule Beatgrid.VocalReviewTest do
     assert File.read!(path) == "primeira gravação"
   end
 
+  test "a reviewed line on the first downbeat shares the detected intro and survives a new analysis",
+       %{track: track} do
+    intro = %{"ms" => 0, "label" => "Entrada", "type" => "intro", "source" => "auto"}
+    {:ok, _} = Tracks.replace_auto_markers(track, [intro])
+    line = %{"ms" => 0, "label" => "Luz no salão"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+
+    assert {:ok, updated} = VocalReview.confirm(track, 0, "Luz no salão", origin: :user)
+    assert [joined] = updated.cue_points
+    assert Map.take(joined, Map.keys(intro)) == intro
+    assert Beatgrid.Library.Marker.vocal_label(joined) == "Luz no salão"
+
+    assert {:ok, same} = Tracks.replace_auto_markers(updated, [intro])
+    assert same.cue_points == [joined]
+    assert {:ok, edited} = Tracks.rename_vocal_marker(same, 0, "O sol do salão")
+    assert {:ok, shifted} = Tracks.replace_auto_markers(edited, [Map.put(intro, "ms", 4000)])
+
+    assert [
+             %{"type" => "vocal", "source" => "manual", "label" => "O sol do salão", "ms" => 0},
+             %{"type" => "intro", "ms" => 4000}
+           ] = shifted.cue_points
+
+    assert {:ok, reunited} = Tracks.replace_auto_markers(shifted, [intro])
+    assert [again] = reunited.cue_points
+    assert Beatgrid.Library.Marker.vocal_label(again) == "O sol do salão"
+    assert {:ok, removed} = Tracks.remove_vocal_marker(reunited, 0)
+    assert removed.cue_points == [intro]
+  end
+
   test "an occupied position and a replaced recording cannot receive a pending cue", %{
     track: track,
     path: path
@@ -62,7 +93,8 @@ defmodule Beatgrid.VocalReviewTest do
     {:ok, _} = VocalReview.enqueue(track)
     assert %{success: 1} = Oban.drain_queue(queue: :analysis)
 
-    {:ok, occupied} = Tracks.add_marker(track, 9_000, "Virada")
+    {:ok, first} = Tracks.add_marker(track, 9_000, "Virada")
+    {:ok, occupied} = Tracks.set_marker_type(first, 9_000, "vocal")
 
     assert {:error, %{code: :marker_conflict}} =
              VocalReview.confirm(track, 9_000, "Luz no salão", origin: :user)

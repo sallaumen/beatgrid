@@ -6,7 +6,7 @@ defmodule Beatgrid.VocalReview do
   """
   alias Beatgrid.Audio.LyricTranscriber
   alias Beatgrid.{Error, Jobs, Library, Playback, Repo}
-  alias Beatgrid.Library.{FileInfo, Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, Marker, Track, Tracks}
   alias Beatgrid.Workers.VocalReviewWorker
 
   @permanent ~w(file_missing missing_audio missing_executable missing_model track_too_long decode_failed invalid_transcript preview_changed)a
@@ -147,25 +147,32 @@ defmodule Beatgrid.VocalReview do
 
   defp add_reviewed_cue(track, ms, label) do
     cues = track.cue_points || []
-    marker = %{"type" => "vocal", "source" => "manual", "ms" => ms, "label" => label}
 
-    case Enum.find(cues, &(&1["ms"] == ms)) do
+    case Enum.find_index(cues, &(&1["ms"] == ms)) do
       nil ->
-        sorted = Enum.sort_by([marker | cues], & &1["ms"])
+        save_cues(track, Enum.sort_by([Marker.vocal(ms, label) | cues], & &1["ms"]))
 
-        case track |> Track.changeset(%{cue_points: sorted}) |> Repo.update() do
-          {:ok, updated} ->
-            {:ok, updated}
+      index ->
+        case cues |> Enum.at(index) |> Marker.vocal_label() do
+          nil ->
+            save_cues(track, List.update_at(cues, index, &Marker.with_vocal(&1, label)))
 
-          {:error, _} ->
-            {:error, Error.new(:review_failed, "Não foi possível guardar a marca vocal.")}
+          ^label ->
+            {:ok, track}
+
+          _other ->
+            {:error, Error.new(:marker_conflict, "Já existe outra frase vocal nessa posição.")}
         end
+    end
+  end
 
-      ^marker ->
-        {:ok, track}
+  defp save_cues(track, cues) do
+    case track |> Track.changeset(%{cue_points: cues}) |> Repo.update() do
+      {:ok, updated} ->
+        {:ok, updated}
 
-      _ ->
-        {:error, Error.new(:marker_conflict, "Já existe um marcador nessa posição.")}
+      {:error, _} ->
+        {:error, Error.new(:review_failed, "Não foi possível guardar a marca vocal.")}
     end
   end
 
