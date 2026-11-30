@@ -288,6 +288,18 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-scratch-target.text-ink-muted", "—")
   end
 
+  test "the waveform bank exposes the unarmed track FX control before audio starts", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    assert has_element?(
+             view,
+             "#dj-waves #dj-show-toggle[aria-pressed=false]",
+             "FX de faixa"
+           )
+
+    assert has_element?(view, "#dj-show-timeline [role=status]")
+  end
+
   test "booth controls name their deck and keep actions outside disclosure summaries", %{
     conn: conn
   } do

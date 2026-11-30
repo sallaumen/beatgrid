@@ -1,0 +1,68 @@
+/* Both lanes share a record-time ruler for the performing deck. */
+.dj-show-timeline {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template: "arm cues clock" minmax(1.25rem, auto) "arm axis axis" .5rem /
+    5.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: .625rem;
+  padding-inline-end: .625rem;
+  border-top: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: var(--text-body-sm);
+}
+#dj-show-toggle {
+  grid-area: arm;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  align-self: stretch;
+  padding: .25rem .5rem;
+  border-right: 1px solid var(--border-soft);
+  background: var(--surface);
+  line-height: 1.2;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+#dj-show-toggle:enabled:hover { background: var(--surface-input); }
+#dj-show-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+#dj-show-toggle [data-show-armed] { font-size: var(--text-caption); color: var(--text-muted); }
+#dj-show-toggle[aria-pressed="true"] [data-show-armed] { color: var(--primary-soft); }
+#dj-show-cues { grid-area: cues; min-width: 0; }
+#dj-show-cues ol { display: flex; flex-wrap: wrap; gap: .125rem 1rem; }
+#dj-show-cues li { display: inline-flex; align-items: baseline; gap: .375rem; }
+#dj-show-cues li[hidden] { display: none; }
+#dj-show-cues [data-show-name] { font-weight: 600; }
+#dj-show-cues [data-show-state], [data-show-empty] { color: var(--text-muted); }
+#dj-show-cues [data-state="active"] { color: var(--text-primary); }
+#dj-show-cues [data-state="active"] [data-show-state] { color: var(--primary-soft); }
+#dj-show-cues [data-state="interrupted"] [data-show-state] { color: var(--amber); }
+[data-show-time], [data-show-clock] {
+  font: 500 var(--text-caption)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+[data-show-clock] { grid-area: clock; color: var(--text-secondary); }
+[data-show-axis] {
+  grid-area: axis;
+  position: relative;
+  align-self: start;
+  height: 2px;
+  margin-top: 1px;
+  background: var(--border-strong);
+}
+[data-show-mark], [data-show-head] {
+  position: absolute;
+  top: -1px;
+  height: 4px;
+  min-width: 3px;
+  background: var(--text-secondary);
+}
+[data-show-mark][data-state="played"] { background: var(--text-muted); }
+[data-show-mark][data-state="interrupted"] { background: var(--amber); }
+[data-show-mark][data-state="active"] { background: var(--primary-soft); }
+[data-show-head] { top: -2px; height: 6px; min-width: 2px; background: var(--primary-soft); }
+@media (pointer: coarse) {
+  #dj-show-toggle { min-height: 2.75rem; }
+}

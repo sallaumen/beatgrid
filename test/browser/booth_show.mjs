@@ -1,0 +1,71 @@
+// The fixture plays generated audio through the mounted DJ console with a real media clock.
+import assert from "node:assert/strict"
+import {createRequire} from "node:module"
+
+const require = createRequire(import.meta.url)
+const {chromium} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set} = process.env
+assert.ok(base && set, "Start through the SQL sandbox in booth_show.exs")
+const browser = await chromium.launch()
+
+try {
+  for (const [width, height] of [[1280, 720], [3440, 1440]]) {
+    const page = await browser.newPage({viewport: {width, height}, reducedMotion: "reduce"})
+    const errors = []
+    page.on("pageerror", error => errors.push(error.message))
+    await page.goto(new URL("/discotecagem?set=" + set, base).href)
+    await page.locator("[data-phx-main].phx-connected").waitFor()
+    const control = page.getByRole("button", {name: "FX de faixa", exact: true})
+    const timeline = page.locator("#dj-show-timeline")
+    const event = state => timeline.locator('[data-show-event][data-state="' + state + '"]:visible')
+    assert.equal(await control.getAttribute("aria-pressed"), "false")
+    await page.getByRole("button", {name: "Tocar set do início"}).click()
+    await page.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0)
+    await control.press("Space")
+    await event("upcoming").first().waitFor()
+    assert.equal(await control.getAttribute("aria-pressed"), "true")
+    assert.match(await event("upcoming").first().innerText(), /Retorno do grave/)
+    assert.match(await event("upcoming").nth(1).innerText(), /Recorte rítmico/)
+    assert.equal(await event("upcoming").count(), 3)
+    const layout = await timeline.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const toggle = el.querySelector("button")
+      return {
+        top: rect.top, bottom: rect.bottom, height: rect.height,
+        viewport: document.documentElement.clientHeight,
+        overflow: document.documentElement.scrollWidth > innerWidth || el.scrollWidth > el.clientWidth,
+        focus: toggle.matches(":focus-visible"), outline: getComputedStyle(toggle).outlineStyle,
+        clock: getComputedStyle(el.querySelector("[data-show-clock]")).fontFamily
+      }
+    })
+    assert.ok(layout.top >= 0 && layout.bottom <= layout.viewport && layout.height <= 44, JSON.stringify(layout))
+    assert.ok(!layout.overflow && layout.focus && layout.outline !== "none", JSON.stringify(layout))
+    assert.match(layout.clock, /mono/i)
+    // Seek through the visible record control. The engine still schedules each envelope.
+    const range = page.getByRole("slider", {name: "Posição na faixa inteira do deck A"})
+    const seek = seconds => range.evaluate((input, value) => {
+      input.value = String(value)
+      input.dispatchEvent(new Event("change", {bubbles: true}))
+    }, seconds)
+    await seek(15)
+    await event("active").waitFor({timeout: 8000})
+    await event("played").waitFor({timeout: 5000})
+    assert.match(await event("played").innerText(), /Retorno do grave/)
+    await seek(48)
+    await event("active").waitFor({timeout: 8000})
+    await control.press("Enter")
+    await event("interrupted").waitFor()
+    assert.equal(await event("upcoming").count(), 0)
+    assert.equal(await event("active").count(), 0)
+    assert.match(await event("interrupted").innerText(), /Recorte rítmico/)
+    assert.equal(await control.getAttribute("aria-pressed"), "false")
+    await page.locator('button[phx-click="stop_all"]').click()
+    await timeline.locator("[data-show-clock]").waitFor({state: "hidden"})
+    assert.equal(await timeline.locator("[data-show-event]:visible").count(), 0)
+    assert.deepEqual(errors, [])
+    console.log(width + "×" + height, "playing, interruption, stop and keyboard focus", layout)
+    await page.close()
+  }
+} finally {
+  await browser.close()
+}

@@ -25,7 +25,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   use BeatgridWeb, :live_view
   on_mount BeatgridWeb.SetNames
 
-  import BeatgridWeb.BoothInstruments, only: [deck_panel: 1, mixer: 1]
+  import BeatgridWeb.BoothInstruments, only: [deck_panel: 1, mixer: 1, show_timeline: 1]
   import BeatgridWeb.BoothTracks, only: [queue_panel: 1, library_panel: 1, version_path: 1]
 
   import BeatgridWeb.UI
@@ -1738,6 +1738,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 />
               </div>
             </div>
+            <.show_timeline />
           </div>
 
           <div id="dj-instruments" class="dj-booth-stage">
@@ -2024,6 +2025,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
         import {scorePassage} from "@/js/dj/passage_score.js"
         import {passageClock} from "@/js/dj/passage_clock.js"
+        import {mountShowTimeline} from "@/js/dj/show_timeline.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
 
@@ -2333,6 +2335,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
             // Depuração no console do navegador (e testes sem controladora).
             const passageGlance = byId("dj-passage-glance")
+            this.showTimeline = mountShowTimeline(byId("dj-show-timeline"), this.engine, fmt)
             this.programScore = mountPassageScore(byId("dj-program-score"), passageGlance)
             this.roomScore = mountPassageScore(byId("dj-room-score"), passageGlance)
             this.rehearsal = mountRehearsal({
@@ -2377,6 +2380,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               }
             })
             this.handleEvent("dj_markers", ({track_id, markers}) => {
+              this.engine.updateShowMarkers(track_id, markers)
               for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
                 if (request?.track.id === track_id) request.track.markers = markers
               }
@@ -2793,6 +2797,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           destroyed() {
             cancelAnimationFrame(this.raf)
+            this.showTimeline.destroy()
             this.programScore.destroy()
             this.roomScore.destroy()
             this.rehearsal.destroy()
@@ -3006,6 +3011,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // O ponto de disparo do AUTO entra na onda do deck ATIVO — dá pra
             // VER o corte chegando, não só o countdown.
             const snap = this.engine.snapshot()
+            this.showTimeline.paint(snap)
             const fireMs = snap.auto ? this.engine.firePointMs() : null
             for (const d of ["a", "b"]) {
               const deck = this.engine.decks[d]

@@ -13,6 +13,45 @@ defmodule BeatgridWeb.BoothInstruments do
 
   alias Beatgrid.Library
 
+  @doc "Shows the active record’s automatic FX and the engine-confirmed state of each gesture."
+  def show_timeline(assigns) do
+    ~H"""
+    <section
+      id="dj-show-timeline"
+      class="dj-show-timeline"
+      aria-label="Linha do tempo dos FX de faixa"
+    >
+      <button
+        type="button"
+        id="dj-show-toggle"
+        class="booth-feedback booth-press"
+        aria-label="FX de faixa"
+        aria-pressed="false"
+        aria-controls="dj-show-cues"
+        title="Armar ou desarmar os efeitos automáticos da faixa"
+        disabled
+      >
+        <strong>FX de faixa</strong><span data-show-armed>Desarmados</span>
+      </button>
+      <div id="dj-show-cues" role="status" aria-atomic="true">
+        <span data-show-empty>Arme os FX para tocar os gestos da faixa.</span>
+        <ol aria-label="Gestos em ordem de reprodução">
+          <li :for={_ <- 1..3} data-show-event hidden>
+            <span data-show-state></span>
+            <strong data-show-name></strong>
+            <span data-show-time></span>
+          </li>
+        </ol>
+      </div>
+      <span data-show-clock title="Deck e posição na faixa" hidden></span>
+      <div data-show-axis aria-hidden="true" hidden>
+        <i :for={_ <- 1..3} data-show-mark hidden></i>
+        <i data-show-head></i>
+      </div>
+    </section>
+    """
+  end
+
   attr :d, :string, required: true
   attr :track, :map, default: nil
   attr :set_id, :string, default: nil

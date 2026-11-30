@@ -42,6 +42,7 @@
 @import "./track_workspace.css";
 @import "./booth_stage.css";
 @import "./booth_record_map.css";
+@import "./booth_show_timeline.css";
 @import "./booth_controls.css";
 @import "./booth_decks.css";
 @import "./booth_mixer.css";
