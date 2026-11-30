@@ -1536,6 +1536,19 @@ test("a scratch fired late in a beat lands the incoming record on a recorded att
   assert.deepEqual(advances.map(event => event.type), ["scratch_cut"])
 })
 
+test("an unattended scratch without a measured pulse lands a clean cut at the prepared cue", async t => {
+  const warnings = []
+  const {a, b, hint, advances, tick} = await scratchBooth(t, ["one", "silent-cut-next"], 1,
+    {scratchPulseUnavailable: () => warnings.push(true)})
+  hint({type: "chirp", from_ms: 48_000, to_ms: 1800}, "silent-cut-next")
+  a.at(48.01)
+  await Promise.resolve()
+  tick(80)
+  assert.deepEqual(warnings, [true])
+  assert.deepEqual(advances.map(e => [e.type, e.toTrackId]), [["cut", "silent-cut-next"]])
+  assert.equal(b.currentTime, 1.8)
+})
+
 test("releasing the scratch pad starts the waiting AUTO track at its prepared entry", async t => {
   const {engine, a, b, advances, hint} = await scratchBooth(t, "scratch-entry")
   hint({type: "cut", from_ms: 48_000, to_ms: 5000}, "scratch-entry")

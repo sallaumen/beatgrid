@@ -1,4 +1,4 @@
-import {attacks, beatGrid} from "./pulse.js"
+import {attacks, beatGrid, bandPulse} from "./pulse.js"
 
 // Real turntable scratch via an AudioWorklet. The deck's mono PCM is read back
 // and forth at the platter's velocity (negative = reverse) — so it SOUNDS like
@@ -244,7 +244,11 @@ export function scratchPulse(pcm, sampleRate, position, bpm) {
   })
   const peaks = attacks(frames, start, dt)
   const grid = beatGrid(peaks, bpm)
-  return grid && peaks.some(p => Math.abs(p.time - position) < grid.period) ? grid : null
+  const direct = grid && peaks.some(p => Math.abs(p.time - position) < grid.period) ? grid : null
+  if (direct && (!(bpm > 0) || Math.abs(60 / (direct.period * bpm) - 1) < .25)) return direct
+  const bands = bandPulse(pcm, sampleRate, position, bpm)
+  if (bands) return bands
+  return direct && direct.rank >= .94 ? direct : null
 }
 
 // A pad parked in digital silence may have a short pickup before the first

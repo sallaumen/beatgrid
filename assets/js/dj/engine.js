@@ -1395,10 +1395,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (run === cut) return receiveEntry(from, to, toMs, cue => cut(from, to, cue, event))
 
     const audio = delayed && !wasPlaying ? getDeckAudio(to.trackId) : null
-    const fallback = cue => {
+    const fallback = (cue, reason = "dropUnavailable") => {
       if (from.loop.on) clearLoop(from)
       cut(from, to, cue, {...event, type: "cut"})
-      emit("dropUnavailable")
+      emit(reason)
     }
     if (delayed && ((!wasPlaying && (!audio || entryMs >= audio.duration * 1000)) ||
                     (run === scratchDrop && !scratchReady(from.id)))) {
@@ -1407,7 +1407,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (delayed && !wasPlaying) to.primeDrop(to.clampPosition(entryMs / 1000))
     receiveEntry(from, to, toMs, cue => {
       if (delayed && from.ended()) return fallback(cue)
+      let pulse = null
       if (run === scratchDrop) {
+        pulse = scratchPulse(getScratchPcm(from.trackId), sr, from.platterTime(), from.bpm)
+        if (!pulse && mode === "auto") return fallback(cue, "scratchPulseUnavailable")
         // In-phase repeats add send / (1 - feedback) to the dry stroke.
         const echo = SCRATCH_DROPS[type].echoTail ? RAMP.dropEchoSend / (1 - from.feedback.gain.value) : 0
         if (!scratchArm(from.id, {level: 1 / (1 + echo)})) return fallback(cue)
@@ -1438,7 +1441,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       state.fireScale = fitScale(from, mode === "auto" ? state.hint : null, entryMs)
       if (state.fireScale < 0.95) emit("transitionSqueezed", {type, factor: state.fireScale})
-      const overlap = run(from, to, {token, type, wasPlaying, drop})
+      const overlap = run(from, to, {token, type, wasPlaying, drop, pulse})
       state.fireScale = 1
       if (!delayed) land(overlap)
     })
@@ -1867,11 +1870,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   // Falls back to a plain cut when the outgoing has no decoded PCM/worklet.
-  function scratchDrop(from, to, {token, type: kind, wasPlaying, drop}) {
+  function scratchDrop(from, to, {token, type: kind, wasPlaying, drop, pulse: grid}) {
     const spec = SCRATCH_DROPS[kind]
     const s = scratch[from.id]
     const head = from.platterTime()
-    const grid = scratchPulse(getScratchPcm(from.trackId), sr, head, from.bpm)
     const center = head * sr
     from.el.pause()
     s.active = true
@@ -2589,6 +2591,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     s.pos = center
     schedulePad(deckId)
     a.timer = setInterval(() => tickAutoScratch(deckId), 16)
+    emit("scratchReference", {measured: !!grid, bpm: grid ? 60 / grid.period : bed.bpm})
     return {ok: true}
   }
 

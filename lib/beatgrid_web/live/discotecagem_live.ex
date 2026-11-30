@@ -2189,6 +2189,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   const sx = byId("dj-scratch-xfader")
                   if (sx && Number(sx.value) !== v) sx.value = v
                 },
+                scratchPulseUnavailable: () => this.log("Scratch sem pulso confirmado · entrada por corte"),
+                scratchReference: ({measured, bpm}) => this.log(measured
+                  ? `Scratch no pulso do áudio · ${Math.round(bpm)} BPM`
+                  : bpm ? `Scratch no toque · ${Math.round(bpm)} BPM da faixa` : "Scratch no toque · andamento de referência"),
                 scratchEnded: ({deck}) => {
                   // The engine tore the scratch down (load/transition took over)
                   // — un-light the pad so it never lies about being held.
