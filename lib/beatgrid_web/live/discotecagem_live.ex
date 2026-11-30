@@ -23,6 +23,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   por eventos de janela — a mesa na tela espelha cada gesto físico.
   """
   use BeatgridWeb, :live_view
+  on_mount BeatgridWeb.SetNames
 
   import BeatgridWeb.BoothInstruments, only: [deck_panel: 1, mixer: 1]
   import BeatgridWeb.BoothTracks, only: [queue_panel: 1, library_panel: 1, version_path: 1]

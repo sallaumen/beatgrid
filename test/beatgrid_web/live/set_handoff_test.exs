@@ -13,6 +13,27 @@ defmodule BeatgridWeb.SetHandoffTest do
     refute_push_event(booth, "dj_load", _)
   end
 
+  test "a rename updates open set pickers without changing their selection or reloading a deck",
+       %{
+         conn: conn
+       } do
+    {:ok, set} = Sets.create("Set de abertura")
+    {:ok, other} = Sets.create("Segundo set")
+    {:ok, editor, _} = live(conn, ~p"/set/#{set.id}")
+    {:ok, booth, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+    {:ok, other_booth, _} = live(conn, ~p"/discotecagem?set=#{other.id}")
+
+    {:ok, _} = Sets.rename(set, "Baile de sábado")
+
+    assert has_element?(editor, "#set-title-input[value='Baile de sábado']")
+    assert has_element?(booth, "#dj-set-picker select[title='Baile de sábado']")
+    assert has_element?(booth, "option[value='#{set.id}'][selected]", "Baile de sábado")
+    assert has_element?(other_booth, "option[value='#{set.id}']", "Baile de sábado")
+    assert has_element?(other_booth, "option[value='#{other.id}'][selected]", "Segundo set")
+    refute_push_event(booth, "dj_load", _)
+    refute_push_event(booth, "dj_stop", _)
+  end
+
   test "an invalid handoff opens the booth with no set selected", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/discotecagem?set=invalid")
     refute has_element?(view, "#dj-set-picker option[selected]")
