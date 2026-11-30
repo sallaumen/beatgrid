@@ -14,6 +14,8 @@ try {
   await page.locator('#dj-trip-toggle').focus();
   await page.locator('#dj-trip-toggle').press('Enter');
   await page.locator('#dj-trip[open]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => document.getElementById('trip-next').textContent === 'Sem próxima armada');
   const geometry = () => page.evaluate(() => ['trip-title', 'trip-countdown'].map(id => {
     const {x, y, width, height} = document.getElementById(id).getBoundingClientRect();
     return [x, y, width, height];
