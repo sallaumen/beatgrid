@@ -67,7 +67,7 @@ export function scheduleShowGesture(deck, event, when, rate = 1) {
   }
 }
 
-export function createShow(ctx, transport, audioFor) {
+export function createShow(ctx, transport, audioFor, onSettled) {
   let armed = false, timer, track = null, plan = null, run = null
   const history = new Map(), skipped = new Set()
 
@@ -79,14 +79,21 @@ export function createShow(ctx, transport, audioFor) {
     const expected = event.atMs + (now - when) * 1000 * run.rate
     const followsRecord = !deck.seeking() && Math.abs(pos - expected) <= 150
     if (now >= when && pos >= event.atMs && followsRecord) run.heard = true
+    let status
     if (now >= end && pos >= event.endMs && followsRecord) {
-      history.set(event.id, {...event, status: "played"})
+      status = "played"
     } else if (interrupt) {
       release(now)
-      if (run.heard) history.set(event.id, {...event, status: "interrupted"})
+      if (run.heard) status = "interrupted"
       else skipped.add(event.id)
     } else return
+    const {title, trackId} = run
     run = null
+    if (status) {
+      const settled = {...event, status}
+      history.set(event.id, settled)
+      onSettled?.({...settled, deck: deck.id, trackId, title})
+    }
   }
 
   function cancel(deck) {
@@ -126,7 +133,7 @@ export function createShow(ctx, transport, audioFor) {
     if (when < now) return
     const end = when + (event.endMs - event.atMs) / (1000 * rate)
     const release = scheduleShowGesture(deck, event, when, rate)
-    run = {deck, event, rate, when, end, release}
+    run = {deck, event, rate, when, end, release, trackId: track.id, title: deck.title}
   }
 
   return {

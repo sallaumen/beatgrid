@@ -2057,7 +2057,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
         import {scorePassage} from "@/js/dj/passage_score.js"
         import {passageClock} from "@/js/dj/passage_clock.js"
-        import {mountShowTimeline} from "@/js/dj/show_timeline.js"
+        import {mountShowTimeline, mountShowHistory} from "@/js/dj/show_timeline.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
 
@@ -2140,6 +2140,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               })
             }
 
+            this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
             const masterPeak = byId("dj-master-peak")
             this.engine = createEngine({
               deckElA: byId("dj-audio-a"),
@@ -2150,7 +2151,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   this.pushEvent("deck_started", {deck, track_id: trackId})
                   window.dispatchEvent(new CustomEvent("beatgrid:playing", {detail: {source: "dj-console"}}))
                 },
-                transitionStarted: ({fromTrackId, toTrackId, type, deck, mode, origin, atMs}) => {
+                showSettled: event => this.showHistory.gesture(event),
+                transitionStarted: event => {
+                  const {fromTrackId, toTrackId, type, deck, mode, origin, atMs} = event
                   this.rehearsal?.stop()
                   this.hint = null
                   this.lastPlayedId = toTrackId
@@ -2160,6 +2163,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   })
                   const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
                   const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : type.toUpperCase()
+                  const button = this.fireBtns?.find(btn => btn.dataset.djFire === type)
+                  this.showHistory.transition(event, origin === "rehearsal" ? name : button?.textContent.trim() || name)
                   this.log(`transição ${name}${tag} → deck ${deck.toUpperCase()}`)
                   if (origin === "rehearsal") {
                     const arrival = `${name} na pista · deck ${deck.toUpperCase()}`
@@ -2192,6 +2197,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 dropUnavailable: () => this.notice("O efeito não ficou pronto. A faixa entrou em corte."),
                 entryRefused: ({deck}) => this.notice(`O deck ${deck.toUpperCase()} não começou a tocar. Tente a passagem de novo.`),
                 transitionCancelled: ({trackId, deck}) => {
+                  this.showHistory.cancelled(trackId)
                   this.lastPlayedId = trackId
                   this.pushEvent("transition_cancelled", {track_id: trackId, deck})
                   this.notice(`✕ transição cancelada — deck ${deck.toUpperCase()} de volta ao ar`)
@@ -2407,6 +2413,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             })
             this.handleEvent("dj_set", ({id}) => {
               if (id !== this.setId) {
+                this.showHistory.clear()
                 this.engine.disarmPassage()
                 this.engine.clearPassageReadings()
                 this.programScore.clear()

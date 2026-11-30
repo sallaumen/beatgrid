@@ -89,3 +89,50 @@ export function mountShowTimeline(root, engine, formatTime) {
   paint(engine.snapshot())
   return {paint, destroy() { button.onclick = null }}
 }
+
+// Session entries arrive from audio callbacks, including while animation frames are suspended.
+export function mountShowHistory(panel, count, formatTime) {
+  const list = panel.querySelector("ol")
+  const empty = panel.querySelector("[data-history-empty]")
+  const template = panel.querySelector("template").content.firstElementChild
+  const clock = new Intl.DateTimeFormat("pt-BR", {hour: "2-digit", minute: "2-digit", second: "2-digit"})
+  let lastTransition = null
+
+  function add(name, status, record, atMs) {
+    const row = template.cloneNode(true)
+    const stamp = new Date()
+    const time = row.querySelector("time")
+    time.dateTime = stamp.toISOString()
+    time.textContent = clock.format(stamp)
+    row.querySelector("[data-history-name]").textContent = name
+    const state = row.querySelector("[data-history-state]")
+    state.textContent = status
+    row.querySelector("[data-history-record]").textContent = record
+    row.querySelector("[data-history-position]").textContent = Number.isFinite(atMs) ? formatTime(atMs) : ""
+    list.prepend(row)
+    empty.hidden = true
+    count.textContent = String(list.childElementCount)
+    return state
+  }
+
+  return {
+    gesture({kind, status, deck, title, atMs}) {
+      add(names[kind] ?? "Efeito", states[status], title || "Deck " + deck.toUpperCase(), atMs)
+    },
+    transition({fromTrackId, fromTitle, toTitle, deck, mode, atMs}, name) {
+      const from = fromTitle || "Deck " + (deck === "a" ? "B" : "A")
+      const to = toTitle || "Deck " + deck.toUpperCase()
+      const status = mode === "auto" ? "Passagem automática" : "Passagem manual"
+      lastTransition = {fromTrackId, state: add(name, status, from + " → " + to, atMs)}
+    },
+    cancelled(trackId) {
+      if (lastTransition?.fromTrackId === trackId) lastTransition.state.textContent = "Passagem cancelada"
+    },
+    clear() {
+      list.replaceChildren()
+      count.textContent = "0"
+      empty.hidden = false
+      lastTransition = null
+    }
+  }
+}

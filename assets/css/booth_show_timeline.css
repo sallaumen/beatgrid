@@ -2,8 +2,8 @@
 .dj-show-timeline {
   grid-column: 1 / -1;
   display: grid;
-  grid-template: "arm cues clock" minmax(1.25rem, auto) "arm axis axis" .5rem /
-    5.75rem minmax(0, 1fr) auto;
+  grid-template: "arm cues clock history" minmax(1.25rem, auto) "arm axis axis history" .5rem /
+    5.75rem minmax(0, 1fr) auto auto;
   align-items: center;
   column-gap: .625rem;
   padding-inline-end: .625rem;
@@ -65,4 +65,38 @@
 [data-show-head] { top: -2px; height: 6px; min-width: 2px; background: var(--primary-soft); }
 @media (pointer: coarse) {
   #dj-show-toggle { min-height: 2.75rem; }
+}
+
+#dj-show-history-toggle { grid-area: history; align-self: stretch; }
+#dj-show-history {
+  inset: 0;
+  margin: auto;
+  width: min(30rem, calc(100vw - 2rem));
+  height: fit-content;
+  max-height: min(24rem, 60dvh);
+  box-shadow: var(--shadow-elevated);
+}
+#dj-show-history ol { max-height: min(18rem, 46dvh); overflow: auto; }
+#dj-show-history ol:empty { display: none; }
+#dj-show-history li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .625rem;
+  align-items: baseline;
+  padding-block: .375rem;
+  border-top: 1px solid var(--border-soft);
+}
+#dj-show-history time, [data-history-position] {
+  font: 500 var(--text-caption)/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+@supports (position-area: bottom span-left) {
+  #dj-show-history {
+    inset: auto;
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block;
+    justify-self: end;
+    margin: .25rem 0;
+  }
 }

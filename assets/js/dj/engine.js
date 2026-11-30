@@ -846,7 +846,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       xfade[deck.id].gain.value >= .999 && deck.gain.gain.value > .001 && master.gain.value > .001
     const neutral = !deck.controls.echo && !deck.controls.filter && !deck.controls.tone && dryForBlend(deck)
     return {deck, ready, neutral, until}
-  }, getDeckAudio)
+  }, getDeckAudio, event => emit("showSettled", event))
 
   function applyDeckEcho(deck, amount, now) {
     deck.controls.echo = amount
@@ -1126,7 +1126,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       recallControls(to, mix.into)
       rehearsal.stop()
       clearLoop(to)
-      handoff(from, to, {fromTrackId: from.trackId, deck: to.id, type: kind,
+      handoff(from, to, {fromTrackId: from.trackId, fromTitle: from.title, deck: to.id, type: kind,
         mode: "manual", origin: "rehearsal", atMs})
       emit("mixApplied", {deck: from.id, mix: mix.out})
       emit("mixApplied", {deck: to.id, mix: mix.into})
@@ -1394,6 +1394,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
     const event = {
       fromTrackId: from.trackId,
+      fromTitle: from.title,
       toTrackId: to.trackId,
       type,
       deck: to.id,
@@ -1508,7 +1509,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       programMeter.read(kind, overlap, from.bpm * from.playbackRate,
         data => emit("programScore", {data, kind, mode: event.mode, names}), change)
     }
-    emit("transitionStarted", {...event, toTrackId: to.trackId})
+    emit("transitionStarted", {...event, toTrackId: to.trackId, toTitle: to.title})
   }
 
   // How much of the knob's length actually FITS this pair. Two caps, Mixxx

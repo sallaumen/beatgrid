@@ -81,6 +81,36 @@ try {
     await page.locator('button[phx-click="stop_all"]').click()
     await timeline.locator("[data-show-clock]").waitFor({state: "hidden"})
     assert.equal(await timeline.locator("[data-show-event]:visible").count(), 0)
+    const historyButton = page.getByRole("button", {name: "Histórico 4"})
+    await historyButton.press("Enter")
+    const panel = page.locator("#dj-show-history:popover-open")
+    await panel.waitFor()
+    const rows = panel.locator("li")
+    assert.equal(await rows.count(), 4)
+    for (const [i, name, state, record] of [
+      [0, "Eco", "Passagem automática", "Resposta → Despedida"],
+      [1, "Corte", "Passagem automática", "Salão → Resposta"],
+      [2, "Recorte rítmico", "Interrompido", "Salão"],
+      [3, "Retorno do grave", "Tocado", "Salão"]
+    ]) {
+      assert.equal(await rows.nth(i).locator("[data-history-name]").textContent(), name)
+      assert.equal(await rows.nth(i).locator("[data-history-state]").textContent(), state)
+      assert.equal(await rows.nth(i).locator("[data-history-record]").textContent(), record)
+    }
+    const bounds = await panel.boundingBox()
+    assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= height)
+    // The console claims its crossfader shortcut with preventDefault; an echo may
+    // still be settling the visual fader independently of this keyboard event.
+    const [claimed] = await Promise.all([
+      page.evaluate(() => new Promise(resolve =>
+        window.addEventListener("keydown", e => resolve(e.defaultPrevented), {once: true}))),
+      panel.locator("ol").press("ArrowRight")
+    ])
+    assert.equal(claimed, false, "Browsing history must leave the crossfader shortcut alone")
+    await page.keyboard.press("Escape")
+    await panel.waitFor({state: "hidden"})
+    await page.locator("#dj-set-picker select").selectOption("")
+    await page.getByRole("button", {name: "Histórico 0"}).waitFor()
     assert.deepEqual(errors, [])
     console.log(width + "×" + height, "local generated set → FX → 17s vocal cut → echo → stop; focus and layout", layout)
     await page.close()

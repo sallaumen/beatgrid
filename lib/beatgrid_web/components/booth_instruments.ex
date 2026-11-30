@@ -48,6 +48,48 @@ defmodule BeatgridWeb.BoothInstruments do
         <i :for={_ <- 1..3} data-show-mark hidden></i>
         <i data-show-head></i>
       </div>
+      <button
+        id="dj-show-history-toggle"
+        type="button"
+        popovertarget="dj-show-history"
+        class="booth-feedback rounded-sm px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+      >
+        Histórico <span id="dj-show-history-count" class="font-mono text-caption">0</span>
+      </button>
+      <section
+        id="dj-show-history"
+        popover
+        aria-labelledby="dj-show-history-heading"
+        class="rounded-md border border-white/10 bg-surface p-3 text-ink"
+      >
+        <header class="mb-2 flex items-center justify-between gap-3">
+          <h3 id="dj-show-history-heading" class="text-body-lg font-semibold">Histórico da sessão</h3>
+          <button
+            type="button"
+            popovertarget="dj-show-history"
+            popovertargetaction="hide"
+            aria-label="Fechar histórico"
+            class="grid size-7 place-items-center rounded-sm text-ink-muted hover:text-ink"
+          >
+            <span class="hero-x-mark size-4" aria-hidden="true"></span>
+          </button>
+        </header>
+        <p data-history-empty class="text-body-sm text-ink-muted">
+          Nenhum efeito ou passagem executado.
+        </p>
+        <ol aria-label="Eventos mais recentes primeiro" tabindex="0"></ol>
+        <template>
+          <li>
+            <time></time>
+            <div class="min-w-0">
+              <strong data-history-name class="text-body font-semibold"></strong>
+              <span data-history-state class="ml-1 text-caption text-ink-muted"></span>
+              <p data-history-record class="break-words text-body-sm text-ink-secondary"></p>
+            </div>
+            <span data-history-position title="Posição na faixa de origem"></span>
+          </li>
+        </template>
+      </section>
     </section>
     """
   end

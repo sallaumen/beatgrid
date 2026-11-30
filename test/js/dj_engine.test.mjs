@@ -112,8 +112,8 @@ async function scratchBooth(t, ids, channels = 1, callbacks = {}, beforeDecode) 
   return {...rig, commands, scratchLevels}
 }
 
-async function showBooth(t, id) {
-  const rig = booth(t)
+async function showBooth(t, id, callbacks = {}) {
+  const rig = booth(t, callbacks)
   const {engine} = rig
   const level = new Float32Array(60_000).fill(.25)
   t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
@@ -132,7 +132,8 @@ async function showBooth(t, id) {
 }
 
 test("Show is opt-in and reports a performed gesture once, even after the DJ rewinds", async t => {
-  const {engine, advance, score} = await showBooth(t, "show-performance")
+  const settled = []
+  const {engine, advance, score} = await showBooth(t, "show-performance", {showSettled: e => settled.push(e)})
   assert.deepEqual(score(), {armed: false, trackId: "show-performance", positionMs: 0, events: []})
   engine.setShowArmed(true)
   assert.deepEqual(score().events.map(e => e.status), ["upcoming"])
@@ -144,6 +145,8 @@ test("Show is opt-in and reports a performed gesture once, even after the DJ rew
   engine.cueTo("a", 24_000)
   advance(1350, 24.1)
   assert.deepEqual(score().events.map(e => e.status), ["played"])
+  assert.deepEqual(settled.map(e => [e.trackId, e.deck, e.kind, e.atMs, e.status]),
+    [["show-performance", "a", "bass_lift", 29_000, "played"]])
 })
 
 test("live mixer takeover releases the effect and keeps the DJ's settings until Show is rearmed", async t => {
@@ -163,7 +166,8 @@ test("live mixer takeover releases the effect and keeps the DJ's settings until 
 })
 
 test("a pending envelope cannot play through a pause, a later seek, or a replacement load", async t => {
-  const {engine, advance, score} = await showBooth(t, "show-pause")
+  const settled = []
+  const {engine, advance, score} = await showBooth(t, "show-pause", {showSettled: e => settled.push(e)})
   engine.setShowArmed(true)
   advance(0, 28.9)
   engine.playPause("a")
@@ -172,6 +176,7 @@ test("a pending envelope cannot play through a pause, a later seek, or a replace
   advance(2500, 31)
   assert.deepEqual(score().events, [])
   engine.loadDeck("a", {id: "replacement", src: "replacement", bpm: 128}, {autoplay: true})
+  assert.equal(settled.length, 0)
   assert.equal(score().trackId, "replacement")
   assert.deepEqual(score().events, [])
 })
