@@ -4,6 +4,47 @@ defmodule BeatgridWeb.MixesLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
+  test "the review queue opens the first untitled segment in running order and follows edits", %{
+    conn: conn
+  } do
+    mix = insert(:mix, title: "Baile da Aurora", status: :ready)
+    complete = insert(:mix, title: "Baile já revisado", status: :ready)
+    insert(:mix_segment, mix: complete, position: 0, title: "Xote")
+    insert(:mix_segment, mix: mix, position: 4, title: nil)
+    first = insert(:mix_segment, mix: mix, position: 1, title: "  ", artist: "Marinês")
+    insert(:mix, title: "Em análise", status: :analyzing)
+
+    {:ok, view, _} = live(conn, ~p"/sets-online")
+    assert has_element?(view, "#recorded-mix-#{complete.id}")
+    view |> element("#recordings-review-filter") |> render_click()
+    assert_patch(view, ~p"/sets-online?revisao=sem_titulo")
+    assert has_element?(view, "#recordings-review-filter[aria-current=true]")
+    refute has_element?(view, "#recorded-mix-#{complete.id}")
+    refute has_element?(view, "#recorded-mixes article", "Em análise")
+
+    link = "#review-recording-#{mix.id}"
+    assert has_element?(view, link, "Revisar 2 faixas sem título")
+    review_path = ~p"/sets-online/#{mix.id}?revisao=sem_titulo"
+    assert has_element?(view, "#{link}[href='#{review_path}']")
+    {:ok, detail, _} = live(recycle(conn), review_path)
+    assert has_element?(detail, "#segment-metadata-#{first.id}[open] input[name=title]")
+    assert has_element?(detail, "#mix-back-recordings[href='/sets-online?revisao=sem_titulo']")
+    view |> form("#mix-search", query: "Sem correspondência") |> render_change()
+    refute has_element?(view, link)
+    view |> element("#mix-search-clear") |> render_click()
+    assert has_element?(view, link)
+
+    first |> Ecto.Changeset.change(title: "Xote da Aurora") |> Beatgrid.Repo.update!()
+    send(view.pid, {:mix_progress, %{mix_id: mix.id}})
+    assert has_element?(view, link, "Revisar 1 faixa sem título")
+    {:ok, updated_detail, _} = live(recycle(conn), review_path)
+    refute has_element?(updated_detail, "#segment-metadata-#{first.id}[open]")
+    assert has_element?(updated_detail, "[data-seg] details[open] input[name=title]")
+    view |> element("#recordings-all-filter") |> render_click()
+    assert_patch(view, ~p"/sets-online")
+    assert has_element?(view, "#recorded-mix-#{complete.id}")
+  end
+
   test "lists mixes and renders the import box", %{conn: conn} do
     insert(:mix, title: "Awakenings 2024", dj: "DJ X", status: :ready)
 

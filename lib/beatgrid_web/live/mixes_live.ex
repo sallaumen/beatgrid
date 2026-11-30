@@ -22,6 +22,11 @@ defmodule BeatgridWeb.MixesLive do
   end
 
   @impl true
+  def handle_params(params, _uri, socket) do
+    {:noreply, assign(socket, :review_only?, params["revisao"] == "sem_titulo")}
+  end
+
+  @impl true
   def handle_event("import", %{"url" => url}, socket) do
     url = String.trim(url)
 
@@ -83,12 +88,27 @@ defmodule BeatgridWeb.MixesLive do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :visible_mixes, search_mixes(assigns.mixes, assigns.query))
+    pending =
+      Map.new(assigns.mixes, fn mix ->
+        {mix.id, Enum.count(mix.segments, &MixPresentation.untitled?/1)}
+      end)
+
+    matches = search_mixes(assigns.mixes, assigns.query)
+
+    visible =
+      if assigns.review_only?, do: Enum.filter(matches, &(pending[&1.id] > 0)), else: matches
+
+    assigns =
+      assign(assigns,
+        visible_mixes: visible,
+        pending: pending,
+        review_count: Enum.count(matches, &(pending[&1.id] > 0))
+      )
 
     ~H"""
     <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
       <header class="shrink-0 border-b border-white/6 bg-rail">
-        <div class="mx-auto grid max-w-[1600px] gap-3 px-3 py-3 sm:px-6 desk:grid-cols-[minmax(0,1fr)_minmax(0,32rem)] desk:items-center">
+        <div class="mx-auto grid max-w-[1600px] desk:min-[2000px]:max-w-[2120px] gap-3 px-3 py-3 sm:px-6 desk:grid-cols-[minmax(0,1fr)_minmax(0,32rem)] desk:items-center">
           <h1 class="text-title font-semibold">Sets gravados</h1>
           <form
             id="mix-import-form"
@@ -121,7 +141,7 @@ defmodule BeatgridWeb.MixesLive do
           </form>
         </div>
       </header>
-      <div class="@container mx-auto max-w-[1600px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:w-full desk:flex-1 desk:flex-col desk:py-3">
+      <div class="@container mx-auto max-w-[1600px] desk:min-[2000px]:max-w-[2120px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:w-full desk:flex-1 desk:flex-col desk:py-3">
         <div
           :if={@toast}
           id="mix-import-feedback"
@@ -189,6 +209,26 @@ defmodule BeatgridWeb.MixesLive do
               >Limpar</button>
             </form>
           </div>
+          <nav
+            :if={@mixes != []}
+            aria-label="Filtrar gravações por identificação"
+            class="mt-2 flex shrink-0 flex-wrap items-center gap-1 border-b border-white/8 pb-2"
+          >
+            <.link
+              id="recordings-all-filter"
+              patch={~p"/sets-online"}
+              aria-current={unless @review_only?, do: "true"}
+              class="booth-feedback rounded-md px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
+            >Todas</.link>
+            <.link
+              id="recordings-review-filter"
+              patch={~p"/sets-online?revisao=sem_titulo"}
+              aria-current={if @review_only?, do: "true"}
+              class="booth-feedback inline-flex items-center gap-2 rounded-md px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
+            >
+              Com faixas sem título <span class="font-mono tabular-nums">{@review_count}</span>
+            </.link>
+          </nav>
           <div
             id="recordings-scroll"
             role="region"
@@ -204,11 +244,13 @@ defmodule BeatgridWeb.MixesLive do
               role="status"
               class="mt-3 text-body text-ink-muted"
             >
-              Nenhuma gravação corresponde à busca.
+              {if @review_only?,
+                do: "Nenhuma gravação com faixas sem título neste recorte.",
+                else: "Nenhuma gravação corresponde à busca."}
             </p>
             <div
               :if={@visible_mixes != []}
-              class="mt-3 divide-y divide-white/8 border-y border-white/8 @min-[48rem]:grid @min-[48rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[48rem]:gap-x-4 @min-[70rem]:grid-cols-[minmax(0,1fr)_minmax(10rem,0.4fr)_24rem]"
+              class="mt-3 divide-y divide-white/8 border-y border-white/8 @min-[48rem]:grid @min-[48rem]:grid-cols-[minmax(0,1fr)_11rem_24rem] @min-[48rem]:gap-x-4 @min-[70rem]:grid-cols-[minmax(0,1fr)_minmax(10rem,0.45fr)_minmax(10rem,0.35fr)_24rem]"
             >
               <div
                 aria-hidden="true"
@@ -216,6 +258,7 @@ defmodule BeatgridWeb.MixesLive do
               >
                 <span>Gravação</span>
                 <span class="hidden @min-[70rem]:block">DJ</span>
+                <span>Identificação</span>
                 <div class="grid grid-cols-4 gap-x-4">
                   <span :for={label <- ["Duração", "Faixas", "Na biblioteca", "Importado"]}>
                     {label}
@@ -272,6 +315,27 @@ defmodule BeatgridWeb.MixesLive do
                 <p class="hidden min-w-0 text-body text-ink-secondary [overflow-wrap:anywhere] @min-[70rem]:block">
                   <span class="sr-only">DJ </span>{mix.dj || "DJ desconhecido"}
                 </p>
+
+                <div class="min-w-0 text-body-sm">
+                  <.link
+                    :if={@pending[mix.id] > 0}
+                    id={"review-recording-#{mix.id}"}
+                    navigate={~p"/sets-online/#{mix.id}?revisao=sem_titulo"}
+                    aria-label={"Revisar faixas sem título de #{mix.title || mix.source_url}"}
+                    class="booth-feedback inline-flex min-h-7 items-center gap-1 rounded-xs text-body-sm font-semibold text-amber hover:underline"
+                  >
+                    <span class="hero-pencil-square size-3.5" aria-hidden="true" />
+                    Revisar {@pending[mix.id]} {if @pending[mix.id] == 1,
+                      do: "faixa sem título",
+                      else: "faixas sem título"}
+                  </.link>
+                  <span :if={@pending[mix.id] == 0 && mix.segments != []} class="text-ink-muted">Títulos completos</span>
+                  <span
+                    :if={mix.segments == []}
+                    class="hidden text-ink-muted @min-[48rem]:inline"
+                    aria-label="Sem faixas identificadas"
+                  >—</span>
+                </div>
 
                 <% coverage = MixPresentation.coverage_percent(mix.segments) %>
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 @min-[25rem]:grid-cols-4">
