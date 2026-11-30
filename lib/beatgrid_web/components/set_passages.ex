@@ -357,27 +357,21 @@ defmodule BeatgridWeb.SetPassages do
   defp transition_on?(%{transition: %{"enabled" => true}}), do: true
   defp transition_on?(_entry), do: false
 
-  defp pair_summary(%{from_ms: from, to_ms: to} = timing) do
-    exit_label =
-      case timing do
-        %{source: :record_end} -> "toca até o fim"
-        %{source: :breather} -> "fim com respiro"
-        %{source: :fallback} -> "sai perto do fim"
-        %{source: :learned} -> "sai #{format_ms(from)} (ponto aprendido)"
-        %{from_ms: nil} -> "sai no fim"
-        _ -> "sai #{format_ms(from)}"
-      end
-
-    entry_label =
-      case Map.get(timing, :entry_source) do
-        :chorus -> "entra no refrão"
-        :recurring -> "entra no trecho que se repete"
-        :vocal -> "entra na frase marcada"
-        _ -> "entra"
-      end
-
-    "#{exit_label} · #{entry_label} #{format_ms(to)}"
+  defp pair_summary(timing) do
+    "#{exit_label(timing)} · #{entry_label(timing[:entry_source])} #{format_ms(timing.to_ms)}"
   end
+
+  defp exit_label(%{source: :record_end}), do: "toca até o fim"
+  defp exit_label(%{source: :breather}), do: "fim com respiro"
+  defp exit_label(%{source: :fallback}), do: "sai perto do fim"
+  defp exit_label(%{source: :learned, from_ms: ms}), do: "sai #{format_ms(ms)} (ponto aprendido)"
+  defp exit_label(%{from_ms: nil}), do: "sai no fim"
+  defp exit_label(%{from_ms: ms}), do: "sai #{format_ms(ms)}"
+
+  defp entry_label(:chorus), do: "entra no refrão"
+  defp entry_label(:recurring), do: "entra no trecho que se repete"
+  defp entry_label(:vocal), do: "entra na frase marcada"
+  defp entry_label(_source), do: "entra"
 
   defp loudness_jump_label(delta) do
     sign = if delta >= 0, do: "+", else: ""

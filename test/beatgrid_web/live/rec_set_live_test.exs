@@ -117,7 +117,12 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     [a, b, c, d] =
       for {title, bpm} <- [{"Xote", 92.0}, {"Baião", 112.0}, {"Despedida", 96.0}, {"Bis", 99.0}],
-          do: track_with("8A", bpm, tag_title: title)
+          do:
+            track_with("8A", bpm,
+              tag_title: title,
+              duration_ms: 120_000,
+              sacred_ending: title == "Despedida"
+            )
 
     {:ok, _} = Sets.append_quiet(set, a)
     {:ok, _} = Sets.append_quiet(set, b, nil, %{"enabled" => true, "type" => "crossfade"})
@@ -138,6 +143,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Em sequência")
 
     view |> element("#set-connect-#{d.id}") |> render_click()
+    assert has_element?(view, "[data-passage-controls='#{d.id}']", "toca até o fim · entra 0:00")
     exit = "#set-track-#{d.id} button[aria-label='Tocar até o fim em sequência']"
     view |> element(exit) |> render_click()
     view |> element("button[phx-click=connect_all]") |> render_click()
