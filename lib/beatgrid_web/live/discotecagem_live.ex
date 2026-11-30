@@ -1439,8 +1439,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             id="dj-preflight"
             aria-label="Conferência do set"
             phx-mounted={JS.focus_first()}
-            phx-keydown={JS.push("close_preflight") |> JS.focus(to: "#dj-preflight-toggle")}
-            phx-key="Escape"
             class={[
               "mt-3 rounded-xl border p-3 desk:absolute desk:inset-x-0 desk:top-full desk:z-20 desk:mt-1 desk:max-h-[40dvh] desk:overflow-y-auto desk:bg-surface desk:shadow-[var(--shadow-elevated)]",
               @preflight.total == 0 && "border-white/8 bg-surface",
@@ -1459,6 +1457,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button
                 type="button"
                 phx-click={JS.push("close_preflight") |> JS.focus(to: "#dj-preflight-toggle")}
+                phx-keydown={JS.push("close_preflight") |> JS.focus(to: "#dj-preflight-toggle")}
+                phx-key="Escape"
                 aria-label="Fechar checagem"
                 class="booth-feedback booth-press grid size-8 shrink-0 place-items-center rounded-md text-ink-faint hover:bg-white/5 hover:text-ink"
               >
