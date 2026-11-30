@@ -423,7 +423,7 @@ defmodule BeatgridWeb.SetPassages do
         </button>
         <div
           :if={@preview && @preview.track == @incoming.id && @preview.side == side}
-          class="order-last basis-full"
+          class="order-last flex basis-full flex-wrap items-center gap-2"
         >
           <audio
             id={"set-vocal-preview-#{@preview.token}"}
@@ -431,12 +431,24 @@ defmodule BeatgridWeb.SetPassages do
             controls
             autoplay
             aria-label={"Trecho de #{String.downcase(label)} · #{title(track)}"}
-            src={cue_excerpt(track, ms)}
+            src={cue_excerpt(track, ms, @preview.preroll_ms)}
             class="h-8 w-full max-w-xs"
           />
           <span hidden role="status" class="text-body-sm text-coral-soft">
             Não foi possível ouvir o trecho. Confira o arquivo e tente novamente.
           </span>
+          <button
+            type="button"
+            phx-click="review_vocal_cue"
+            phx-value-set_id={@set_id}
+            phx-value-previous={@outgoing.id}
+            phx-value-track={@incoming.id}
+            phx-value-side={side}
+            phx-value-start="cue"
+            class="booth-feedback inline-flex min-h-7 items-center rounded-sm px-1 text-primary-soft hover:bg-white/5"
+          >
+            Ouvir do CUE
+          </button>
         </div>
       </div>
     </div>
@@ -458,8 +470,8 @@ defmodule BeatgridWeb.SetPassages do
     """
   end
 
-  defp cue_excerpt(track, ms) do
-    start = max(0, ms - 1_000) / 1_000
+  defp cue_excerpt(track, ms, preroll_ms) do
+    start = max(0, ms - preroll_ms) / 1_000
     finish = min(track.duration_ms, ms + 4_000) / 1_000
     ~p"/audio/#{track.id}" <> "#t=#{start},#{finish}"
   end

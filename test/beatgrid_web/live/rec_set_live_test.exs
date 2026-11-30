@@ -191,8 +191,13 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute has_element?(view, "#{pair} audio")
     render_click(out)
     assert has_element?(view, "#{pair} audio[src='/audio/#{a.id}#t=16.25,20.0']")
+    from_cue = element(view, "#{pair} button", "Ouvir do CUE")
+    render_click(from_cue)
+    assert has_element?(view, "#{pair} audio[src='/audio/#{a.id}#t=17.25,20.0']")
     render_click(into)
     assert has_element?(view, "#{pair} audio[src='/audio/#{b.id}#t=0.0,4.625']")
+    render_click(from_cue)
+    assert has_element?(view, "#{pair} audio[src='/audio/#{b.id}#t=0.625,4.625']")
     assert Beatgrid.Playback.now_playing().track_id == nil
 
     Beatgrid.Playback.set_now_playing(%{track_id: a.id, set_id: set.id})

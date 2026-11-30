@@ -487,7 +487,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event(
         "review_vocal_cue",
-        %{"set_id" => set_id, "previous" => previous, "track" => id, "side" => side},
+        %{"set_id" => set_id, "previous" => previous, "track" => id, "side" => side} = params,
         %{assigns: %{set: %{id: set_id}, passages: passages}} = socket
       )
       when side in ["out", "in"] do
@@ -501,7 +501,13 @@ defmodule BeatgridWeb.RecSetLive do
          )}
 
       match?(%{previous: %{id: ^previous}, timing: %{source: :vocal}}, passages[id]) ->
-        preview = %{track: id, side: side, token: System.unique_integer([:positive])}
+        preview = %{
+          track: id,
+          side: side,
+          preroll_ms: if(params["start"] == "cue", do: 0, else: 1_000),
+          token: System.unique_integer([:positive])
+        }
+
         {:noreply, assign(socket, :vocal_preview, preview)}
 
       true ->
