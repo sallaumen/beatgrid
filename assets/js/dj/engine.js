@@ -27,6 +27,7 @@
 // the headphones either as channels 3/4 of a 4-channel interface (DJ2GO2
 // Touch main = 1/2, phones = 3/4) or via a routable MediaStream element.
 
+import {createShow} from "./show_score.js"
 import {stageEffectSwitch} from "./effect_switch.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam, syncedRate} from "./deck_mix.js"
@@ -324,6 +325,7 @@ class Deck {
     const token = ++this.loadToken
     this.waitForTrackEnd = false
     this.trackId = track.id
+    this.showTrack = {id: track.id, bpm: track.bpm, markers: track.markers}
     this.title = track.title
     this.bpm = Number.isFinite(track.bpm) && track.bpm > 0 ? track.bpm : null
     this.durationMs = track.duration_ms || null
@@ -830,6 +832,22 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     roomReading = null
   }
 
+  const show = createShow(ctx, checkAudio => {
+    const deck = decks[state.activeDeck]
+    if (!deck?.trackId) return {deck: null}
+    const until = state.autoOn && state.hint?.transition && !deck.waitForTrackEnd
+      ? firePoint(state.hint.transition, deck) - 4000 : Infinity
+    if (!checkAudio) return {deck, until}
+    const ready = roomAvailable && ctx.state !== "suspended" && ctx.state !== "interrupted" &&
+      deck.audible() && (deck.entry || deck.ready()) && !deck.seeking() && !deckHeld(deck.id) &&
+      !deck.loop.on && !jog[deck.id].bend && !scratch.a.active && !scratch.b.active &&
+      !decks[otherId(deck.id)].audible() && !passage.current() && !state.cancelEntry &&
+      !state.breatherGap && !deck.stopBrake && !deck.stopEcho &&
+      xfade[deck.id].gain.value >= .999 && deck.gain.gain.value > .001 && master.gain.value > .001
+    const neutral = !deck.controls.echo && !deck.controls.filter && !deck.controls.tone && dryForBlend(deck)
+    return {deck, ready, neutral, until}
+  }, getDeckAudio)
+
   function applyDeckEcho(deck, amount, now) {
     deck.controls.echo = amount
     setManualEcho(deck, amount, now)
@@ -951,6 +969,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     to.trackId != null && !deckBusy(to.id) && !to.el.error && to.ready() &&
     canRecallPassage(from, to, plan, kind), startPassage, {
       armed(choice) {
+        show.cancel()
         const from = decks[choice.pair.from]
         choice.outRecord = from.entry
         choice.outSeekVersion = from.seekVersion
@@ -1169,13 +1188,17 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function watchOutgoing(deck) {
     const listen = (event, fn) => deck.el.addEventListener(event, fn, {signal: mediaEvents.signal})
-    deck.recordProgress = () => maybeFire(deck)
+    deck.recordProgress = () => {
+      maybeFire(deck)
+      if (deck.id === state.activeDeck) show.tick()
+    }
     listen("playing", () => { if (roomAvailable) programMeter?.start() })
     listen("timeupdate", () => { if (!deck.entry) deck.recordProgress() })
     // A deck going silent is the moment a queued hint can claim it. Event-driven
     // on purpose: rAF loops don't run in background tabs, and re-arming the next
     // track must not depend on the page being visible.
     listen("pause", () => {
+      if (!deck.entry && deck.el.paused) show.cancel(deck)
       if (!sessionDeck()) programMeter?.stop()
       if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     })
@@ -1195,7 +1218,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (deck.ended()) deck.recordEnded()
       if (!sessionDeck()) programMeter?.stop()
     })
-    listen("seeking", () => { if (!deck.entry) passage.seek(deck, deck.positionMs()) })
+    listen("seeking", () => {
+      if (!deck.entry) {
+        show.cancel(deck)
+        passage.seek(deck, deck.positionMs())
+      }
+    })
+    listen("waiting", () => { if (!deck.entry) show.cancel(deck) })
     listen("canplay", () => retryReadyHint(deck))
     listen("durationchange", () => {
       emit("durationChanged", {deck: deck.id})
@@ -2057,6 +2086,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function interruptTransition({keepPassage = false, resumeOutgoing = true, startingPassage = false} = {}) {
+    show.cancel()
     programMeter?.cancel()
     roomEnd = null
     state.cancelEntry?.(resumeOutgoing)
@@ -2216,6 +2246,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const deck = decks[deckId]
     const recalled = passage.arrive()
     if (deck.controls[key] !== value) {
+      if (deckId === state.activeDeck) show.setArmed(false)
       passage.mixChanged()
       if (key !== "level") {
         if (armedEcho?.deck === deck) armedEcho.edited = true
@@ -2437,6 +2468,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (deck.stoppedRecordingState === "ended") deck.stoppedRecordingState = null
     const targetMs = deck.clampPosition(seconds) * 1000
     if (Math.abs(deck.platterTime() * 1000 - targetMs) > 1) {
+      show.cancel(deck)
       if (roomEnd?.deck === deck) roomEnd = null
       if (state.pendingEntry === deck.id) state.cancelEntry?.()
       passage.mixChanged()
@@ -2485,6 +2517,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       return
     }
     if (held) {
+      show.cancel()
       passage.mixChanged()
       cancelBend(deckId)
       applyRate(deck)
@@ -2543,7 +2576,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // Edge nudge while playing: bend the tempo, then decay back to base —
     // never a position jump (that skip was audible).
     const bend = Math.min(Math.max(j.bend + delta * RAMP.bendStep, -RAMP.bendMax), RAMP.bendMax)
-    if (bend !== j.bend) passage.mixChanged()
+    if (bend !== j.bend) {
+      show.cancel(deck)
+      passage.mixChanged()
+    }
     j.bend = bend
     applyRate(deck, "bend")
     if (!j.decay) {
@@ -2764,6 +2800,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       emit("loopTooLong", {deck: deckId, beats})
       return
     }
+    show.cancel(deck)
     passage.mixChanged()
     deck._cued = true
     deck.loop = {on: true, startMs: start, endMs, beats}
@@ -2790,6 +2827,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // O tamanho mudou — não é mais o loop do pad de N tempos.
       deck.loop = {...loop, endMs: loop.startMs + len, beats: null}
     }
+    if (deck.loop.on) show.cancel(deck)
     emit("loopState", {deck: deckId, ...deck.loop})
   }
 
@@ -2881,6 +2919,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function pauseTransport(deck) {
+    show.cancel(deck)
     state.cancelEntry?.()
     passage.mixChanged()
     const other = decks[otherId(deck.id)]
@@ -3018,6 +3057,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
     },
 
+    setShowArmed: show.setArmed,
+    updateShowMarkers(trackId, markers) {
+      for (const deck of Object.values(decks)) {
+        if (deck.trackId !== trackId || !deck.showTrack) continue
+        deck.showTrack.markers = markers
+        show.markersChanged(deck)
+      }
+    },
+
     setAuto(on) {
       if (on && !state.autoOn && state.activeDeck) decks[state.activeDeck].waitForTrackEnd = false
       state.autoOn = on
@@ -3041,6 +3089,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (roomAvailable === available) return
       roomAvailable = available
       if (!available) {
+        show.cancel()
         // Unplugging can leave a running browser rendering into its default device.
         deviceFeed.disconnect(ctx.destination)
         const gap = activeBreatherGap()
@@ -3264,7 +3313,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // Jog físico e de tela: topo segurado = vinil na mão; borda = nudge.
     jogTouch,
     jogTurn,
-    startAutoScratch,
+    startAutoScratch(deckId, pattern) {
+      const result = startAutoScratch(deckId, pattern)
+      if (result.ok) show.cancel()
+      return result
+    },
     stopAutoScratch(deckId) {
       if (!autoScratch[deckId]) return
       stopAutoScratch(deckId)
@@ -3283,6 +3336,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     sync(deckId) {
+      show.cancel(decks[deckId])
       passage.arrive()
       return syncTempo(decks[deckId], decks[otherId(deckId)], true)
     },
@@ -3292,6 +3346,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const deck = decks[deckId]
       const next = Math.min(Math.max(rate, 1 - PITCH_RATE_CLAMP), 1 + PITCH_RATE_CLAMP)
       if (reservedMidiJitter(deck.baseRate, next, midiStep) || keepQueuedTempo(deck, next)) return
+      if (deck.baseRate !== next) show.cancel(deck)
       deck.stopBrake?.()
       deck.baseRate = next
       applyRate(deck, "pitch")
@@ -3321,6 +3376,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const deck = decks[deckId]
       deck.stopBrake?.()
       if (deck.vinylMode !== on) {
+        show.cancel(deck)
         passage.mixChanged()
         deck.entry?.setMode(on, deck.playbackRate)
       }
@@ -3351,12 +3407,18 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setPunch(value) {
       const next = Math.min(1, Math.max(0, value))
       const recalled = passage.arrive()
-      if (punchLevel !== next) passage.mixChanged()
+      if (punchLevel !== next) {
+        show.setArmed(false)
+        passage.mixChanged()
+      }
       punchLevel = punch.set(next)
       if (recalled) emit("punchApplied", {level: punchLevel})
     },
 
-    setCrossfader,
+    setCrossfader(pos, midiStep) {
+      if (Math.abs(pos - xfade.pos) > (midiStep || 0) + Number.EPSILON) show.setArmed(false)
+      setCrossfader(pos, midiStep)
+    },
     setCrossfaderCurve,
     setDeckLevel,
     setMasterLevel,
@@ -3466,6 +3528,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       })
 
       return {
+        score: show.snapshot(),
         activeDeck: state.activeDeck,
         audibleDeck: audibleDeckId(),
         auto: state.autoOn,
@@ -3494,6 +3557,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     destroy() {
+      show.setArmed(false)
       prepareRehearsalEcho()
       programMeter?.stop()
       rehearsal.stop()

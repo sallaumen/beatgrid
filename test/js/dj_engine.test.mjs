@@ -112,6 +112,92 @@ async function scratchBooth(t, ids, channels = 1, callbacks = {}, beforeDecode) 
   return {...rig, commands, scratchLevels}
 }
 
+async function showBooth(t, id) {
+  const rig = booth(t)
+  const {engine} = rig
+  const level = new Float32Array(60_000).fill(.25)
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => ({
+    duration: 60, sampleRate: 1000, length: level.length, numberOfChannels: 1, getChannelData: () => level
+  })})
+  engine.stopAll()
+  engine.loadDeck("a", {id, src: id, bpm: 120, markers: [{type: "cue", source: "auto", ms: 30_000}]}, {autoplay: true})
+  const clock = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = clock })
+  const advance = (ms, position) => {
+    engine.ctx.currentTime = clock + ms / 1000
+    rig.a.at(position)
+  }
+  return {...rig, advance, score: () => engine.snapshot().score}
+}
+
+test("Show is opt-in and reports a performed gesture once, even after the DJ rewinds", async t => {
+  const {engine, advance, score} = await showBooth(t, "show-performance")
+  assert.deepEqual(score(), {armed: false, trackId: "show-performance", positionMs: 0, events: []})
+  engine.setShowArmed(true)
+  assert.deepEqual(score().events.map(e => e.status), ["upcoming"])
+  advance(0, 28.8)
+  advance(350, 29.15)
+  assert.equal(score().events[0].status, "active")
+  advance(1250, 30.05)
+  assert.deepEqual(score().events.map(e => e.status), ["played"])
+  engine.cueTo("a", 24_000)
+  advance(1350, 24.1)
+  assert.deepEqual(score().events.map(e => e.status), ["played"])
+})
+
+test("live mixer takeover releases the effect and keeps the DJ's settings until Show is rearmed", async t => {
+  const {engine, advance, score} = await showBooth(t, "show-takeover")
+  engine.setShowArmed(true)
+  engine.setFilter("b", .2)
+  assert.equal(score().armed, true)
+  advance(0, 28.8)
+  advance(400, 29.2)
+  engine.setFilter("a", .3)
+  assert.equal(score().armed, false)
+  assert.deepEqual(score().events.map(e => e.status), ["interrupted"])
+  assert.equal(engine.deckMix("a").filter, .3)
+  assert.equal(engine.decks.a.bass.gain.value, 0)
+  advance(2000, 30.8)
+  assert.deepEqual(score().events.map(e => e.status), ["interrupted"])
+})
+
+test("a pending envelope cannot play through a pause, a later seek, or a replacement load", async t => {
+  const {engine, advance, score} = await showBooth(t, "show-pause")
+  engine.setShowArmed(true)
+  advance(0, 28.9)
+  engine.playPause("a")
+  assert.deepEqual(score().events, [])
+  engine.cueTo("a", 31_000)
+  advance(2500, 31)
+  assert.deepEqual(score().events, [])
+  engine.loadDeck("a", {id: "replacement", src: "replacement", bpm: 128}, {autoplay: true})
+  assert.equal(score().trackId, "replacement")
+  assert.deepEqual(score().events, [])
+})
+
+test("a stalled clock and a seek across the entire cue cannot manufacture a completed effect", async t => {
+  const {engine, a, advance, score} = await showBooth(t, "show-stall")
+  engine.setShowArmed(true)
+  advance(0, 28.75)
+  engine.ctx.currentTime += 2
+  a.currentTime = 41
+  a.dispatchEvent(new Event("seeking"))
+  assert.deepEqual(score().events, [])
+})
+
+test("an edited section immediately withdraws the previous plan and keeps comparable marker updates idempotent", async t => {
+  const {engine, advance, score} = await showBooth(t, "show-edit")
+  engine.setShowArmed(true)
+  advance(0, 28.8)
+  const cue = {ms: 30_000, type: "cue", source: "auto"}
+  engine.updateShowMarkers("show-edit", [cue])
+  advance(300, 29.1)
+  assert.deepEqual(score().events.map(e => e.status), ["active"])
+  engine.updateShowMarkers("show-edit", [{...cue, ms: 40_000}])
+  assert.deepEqual(score().events.map(e => [e.endMs, e.status]), [[30_000, "interrupted"], [40_000, "upcoming"]])
+})
+
 for (const [fromId, mode] of [["a", "auto"], ["b", "manual"]]) {
   test(`the ${mode} cut from ${fromId} starts the cached stereo recording at its actual cue`, async t => {
     const id = "recorded-cut-" + fromId
