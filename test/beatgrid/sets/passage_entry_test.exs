@@ -1,0 +1,113 @@
+defmodule Beatgrid.Sets.PassageEntryTest do
+  use Beatgrid.DataCase, async: true
+
+  import Beatgrid.Factory
+
+  alias Beatgrid.Sets
+
+  defp marker(type, ms, source \\ "auto"), do: %{"type" => type, "ms" => ms, "source" => source}
+
+  defp record(markers, attrs \\ []) do
+    insert(
+      :track,
+      Keyword.merge([duration_ms: 180_000, bpm_detected: 120.0, cue_points: markers], attrs)
+    )
+  end
+
+  defp connected(outgoing, incoming) do
+    {:ok, set} = Sets.create_filled("Passagem", [outgoing, incoming])
+    {set, Sets.entry_after(set.id, outgoing.id).transition}
+  end
+
+  test "a connected blend reserves a phrase before the first mapped section on the incoming record" do
+    incoming = record([marker("intro", 0), marker("cue", 16_000)])
+    {_set, full} = connected(record([marker("outro", 172_000)]), incoming)
+    {_set, short} = connected(record([marker("outro", 176_000)]), incoming)
+
+    assert {full["type"], full["from_ms"], full["to_ms"]} == {"crossfade", 172_000, 8_000}
+    assert {short["from_ms"], short["to_ms"]} == {176_000, 12_000}
+  end
+
+  test "a DJ's marked intro outranks the automatic onset and section, including beyond ten seconds" do
+    outgoing = record([marker("outro", 172_000)])
+
+    incoming =
+      record([marker("intro", 0), marker("cue", 16_000), marker("intro", 23_200, "manual")])
+
+    {_set, hint} = connected(outgoing, incoming)
+    assert hint["to_ms"] == 23_200
+  end
+
+  test "a marked vocal substitution uses both source positions through the live hint and editor" do
+    word = %{"type" => "vocal", "source" => "manual", "label" => "Vem, coração!"}
+
+    outgoing =
+      record([marker("outro", 76_000), Map.put(word, "ms", 98_000)], duration_ms: 100_000)
+
+    incoming = record([marker("intro", 0), Map.put(word, "ms", 17_000)], duration_ms: 100_000)
+    {set, hint} = connected(outgoing, incoming)
+    assert {hint["type"], hint["from_ms"], hint["to_ms"]} == {"cut", 98_000, 17_000}
+    assert hint["reason"] =~ "Vem, coração!"
+
+    assert %{source: :vocal, from_ms: 98_000, to_ms: 17_000} =
+             Sets.pair_timing(outgoing, List.last(Sets.entries(set)))
+
+    assert :ignored = Sets.learn_fire_point(set.id, incoming.id, outgoing.id, 98_000)
+  end
+
+  test "an octave-ambiguous tempo estimate on a connected pair asks for a cut instead of a pitch stunt" do
+    outgoing = record([marker("outro", 172_000)], bpm_detected: 82.0)
+    incoming = record([marker("intro", 0), marker("cue", 16_000)], bpm_detected: 163.0)
+    {_set, hint} = connected(outgoing, incoming)
+    assert {hint["type"], hint["to_ms"]} == {"cut", 0}
+    assert hint["reason"] =~ "dobro"
+  end
+
+  test "section-based entry requires an early analysis cue, a known pulse and a measured exit" do
+    intro = marker("intro", 250)
+    outro = marker("outro", 172_000)
+
+    for {out, into, bpm} <- [
+          {[outro], [intro, marker("cue", 16_000, "manual")], 120.0},
+          {[outro], [intro, marker("cue", 90_000)], 120.0},
+          {[outro], [intro, marker("cue", 16_000)], nil},
+          {[], [intro, marker("cue", 16_000)], 120.0}
+        ] do
+      {_set, hint} = connected(record(out), record(into, bpm_detected: bpm))
+      assert hint["to_ms"] == 250
+    end
+  end
+
+  test "breathers, learned exits and a hand-set effect take precedence over the marked vocal cut" do
+    word = %{"type" => "vocal", "source" => "manual", "label" => "Saudade"}
+    a = record([marker("outro", 162_000), Map.put(word, "ms", 168_000)])
+    b = record([marker("intro", 750), Map.put(word, "ms", 12_000)])
+    {set, original} = connected(a, b)
+    assert original["to_ms"] == 12_000
+
+    assert {:ok, _} = Sets.set_breather(set, b, true)
+    assert %{"from_ms" => 176_000, "to_ms" => 750} = Sets.entry_after(set.id, a.id).transition
+    assert {:ok, _} = Sets.set_breather(set, b, false)
+    assert {:ok, 153_000} = Sets.learn_fire_point(set.id, b.id, a.id, 153_000)
+    assert %{"from_ms" => 153_000, "to_ms" => 750} = Sets.entry_after(set.id, a.id).transition
+
+    assert {:ok, _} = Sets.connect(set, b, %{"type" => "echo"})
+
+    assert %{"type" => "echo", "from_ms" => 162_000, "to_ms" => 750} =
+             Sets.entry_after(set.id, a.id).transition
+  end
+
+  test "an ending protected by the DJ or a vocal onset inside the deck's final clamp preserves the intro" do
+    word = %{"type" => "vocal", "source" => "manual", "label" => "Cheguei"}
+    b = record([marker("intro", 500), Map.put(word, "ms", 12_000)])
+
+    for a <- [
+          record([Map.put(word, "ms", 164_000)], sacred_ending: true),
+          record([Map.put(word, "ms", 179_700)]),
+          record([marker("outro", 158_000, "manual"), Map.put(word, "ms", 164_000)])
+        ] do
+      {_set, hint} = connected(a, b)
+      assert hint["to_ms"] == 500
+    end
+  end
+end

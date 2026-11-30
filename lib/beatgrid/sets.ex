@@ -222,23 +222,21 @@ defmodule Beatgrid.Sets do
     last = length(entries)
     # The boundary OUT of each track is the NEXT entry's incoming transition —
     # a respiro there means the track plays to its real end (no outro needed).
-    exits = entries |> Enum.map(& &1.transition) |> Enum.drop(1) |> Kernel.++([nil])
+    exits = Enum.drop(entries, 1) ++ [nil]
 
     issues =
       entries
       |> Enum.zip(exits)
       |> Enum.with_index(1)
-      |> Enum.map(fn {{entry, exit_transition}, pos} ->
-        entry_issues(entry.track, pos, last, exit_transition)
+      |> Enum.map(fn {{entry, next}, pos} ->
+        entry_issues(entry.track, pos, last, next)
       end)
       |> Enum.reject(&(&1.problems == []))
 
     %{total: last, issues: issues}
   end
 
-  defp entry_issues(track, pos, last, exit_transition) do
-    next = %{position: pos + 1, transition: exit_transition}
-
+  defp entry_issues(track, pos, last, next) do
     checks = [
       arquivo_sumido: not File.regular?(Path.join(Library.library_root(), track.rel_path)),
       fora_da_biblioteca: track.status != :present,
@@ -254,8 +252,7 @@ defmodule Beatgrid.Sets do
   end
 
   defp missing_exit?(outgoing, next) do
-    {_ms, source} = TransitionTiming.exit_point(outgoing, effective_transition(next))
-    source == :fallback
+    pair_timing(outgoing, next).source == :fallback
   end
 
   defp build_hint(outgoing, %{track: track} = entry) do
@@ -296,12 +293,24 @@ defmodule Beatgrid.Sets do
 
   defp hint_transition(transition, outgoing, incoming) do
     timing = TransitionTiming.resolve(outgoing, incoming, transition)
-    hint = Map.merge(transition, %{"from_ms" => timing.from_ms, "to_ms" => timing.to_ms})
+
+    hint =
+      transition
+      |> Map.merge(%{"from_ms" => timing.from_ms, "to_ms" => timing.to_ms})
+      |> refresh_vocal_reason(timing)
 
     if transition["breather"],
       do: Map.put(hint, "gap_ms", round(breather_gap_s() * 1000)),
       else: hint
   end
+
+  defp refresh_vocal_reason(hint, %{source: :vocal, phrase: phrase}),
+    do: Map.put(hint, "reason", TransitionChooser.vocal_reason(phrase))
+
+  defp refresh_vocal_reason(%{"vocal_from_track_id" => _} = hint, _timing),
+    do: Map.put(hint, "reason", "A passagem segue os pontos atuais deste par.")
+
+  defp refresh_vocal_reason(hint, _timing), do: hint
 
   defdelegate derived_timing(outgoing, incoming), to: TransitionTiming
 
@@ -638,15 +647,25 @@ defmodule Beatgrid.Sets do
   # ── Connections (transition INTO an entry, from the previous track) ──────────
 
   @doc """
-  Suggests a transition for mixing `prev` into `this`: a `crossfade` (beat-aware)
-  when both have outro/intro markers and effective BPMs within ~8%, an `echo`
-  (echo-out — the delay tail masks the tempo jump) when the markers exist but
-  tempos diverge, else a `cut`. A suggestion is a DECISION (type/reason); the
-  fire timing is derived from current markers when the console asks for a hint.
-  `fade` stays selectable manually.
+  Suggests a handoff from `prev` to `this` using marked vocal onsets or the
+  pair's mix markers, tempo, energy and harmony. Only the decision persists.
+  The booth resolves source positions from the current tracks on each hint.
   """
   @spec suggest_transition(Library.Track.t(), Library.Track.t()) :: map()
   def suggest_transition(prev, this) do
+    if match = TransitionTiming.vocal_handoff(prev, this) do
+      %{
+        "enabled" => true,
+        "type" => "cut",
+        "vocal_from_track_id" => prev.id,
+        "reason" => TransitionChooser.vocal_reason(match.phrase)
+      }
+    else
+      suggest_mix(prev, this)
+    end
+  end
+
+  defp suggest_mix(prev, this) do
     out = Marker.outro(prev)
     intro = Marker.intro(this)
     a = Library.effective(prev)
@@ -767,7 +786,7 @@ defmodule Beatgrid.Sets do
          %{track: %{id: ^from_track_id} = outgoing} <- Enum.at(entries, idx - 1),
          %{transition: %{"enabled" => true} = transition} = entry <- Enum.at(entries, idx),
          false <- breather?(entry),
-         true <- TransitionTiming.learnable?(at_ms, transition, outgoing) do
+         true <- TransitionTiming.learnable?(at_ms, transition, outgoing, entry.track) do
       persist_learned(
         set_id,
         receiving_track_id,
@@ -880,6 +899,15 @@ defmodule Beatgrid.Sets do
       # Preserved when the console suggested it; nil for a hand-set transition.
       "reason" => reason
     }
+
+    decision =
+      case attrs do
+        %{"type" => "cut", "vocal_from_track_id" => id} when is_binary(id) ->
+          Map.put(decision, "vocal_from_track_id", id)
+
+        _other ->
+          decision
+      end
 
     # O override de respiro é DECISÃO (true fixa, false desliga, ausente segue
     # a cadência posicional), então sobrevive à normalização.

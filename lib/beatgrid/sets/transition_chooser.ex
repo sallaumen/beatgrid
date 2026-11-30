@@ -28,12 +28,19 @@ defmodule Beatgrid.Sets.TransitionChooser do
 
   def choose(a, b, _out, _intro), do: choose_by_signal(a, b)
 
+  @doc "Describes replacing the marked phrase onset on one recording with the onset on the other."
+  @spec vocal_reason(String.t()) :: String.t()
+  def vocal_reason(phrase), do: "Troca no início da frase «#{phrase}», marcada nas duas faixas."
+
   defp choose_by_signal(a, b) do
     delta = bpm_delta(a.bpm, b.bpm)
 
     cond do
       is_nil(delta) ->
         {"fade", "BPM desconhecido — fade entre as faixas."}
+
+      abs(max(a.bpm, b.bpm) / min(a.bpm, b.bpm) - 2) <= 0.06 ->
+        {"cut", "Um BPM está perto do dobro do outro. Corte sem sincronizar os andamentos."}
 
       delta > 0.13 ->
         {"brake", "Salto forte de BPM (#{pct(delta)}) — o freio de vinil marca a virada."}

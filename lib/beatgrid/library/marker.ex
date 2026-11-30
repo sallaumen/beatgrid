@@ -54,6 +54,22 @@ defmodule Beatgrid.Library.Marker do
   @doc "Latest `outro` marker of a track (nil if none) — the exit/mix-out point."
   def outro(track), do: pick(track, "outro", :max)
 
+  @doc "The first authored intro or last authored outro still inside the source file."
+  @spec manual(map(), String.t()) :: map() | nil
+  def manual(track, type) when type in ["intro", "outro"] do
+    markers =
+      for %{"type" => ^type, "ms" => ms} = cue <- track.cue_points || [],
+          is_integer(ms) and ms >= 0,
+          not is_integer(track.duration_ms) or ms < track.duration_ms,
+          not auto?(cue),
+          do: cue
+
+    case type do
+      "intro" -> Enum.min_by(markers, & &1["ms"], fn -> nil end)
+      "outro" -> Enum.max_by(markers, & &1["ms"], fn -> nil end)
+    end
+  end
+
   defp pick(track, t, dir) do
     case Enum.filter(
            track.cue_points || [],
