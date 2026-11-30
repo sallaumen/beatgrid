@@ -128,6 +128,26 @@ defmodule BeatgridWeb.RescueLiveTest do
     refute html =~ "Arquivo ausente na quarentena"
   end
 
+  test "choosing a quarantine copy reveals its paths before restoration", %{conn: conn} do
+    track = quarantine_copy("Sina", "Djavan", "_Quarantine/sina-2.mp3", "MPB/sina.mp3")
+    {:ok, view, _} = live(conn, ~p"/resgate")
+    row = "#arquivo-#{track.id}"
+
+    assert has_element?(view, "#{row} summary[aria-label*='sina-2.mp3']", "Conferir caminhos")
+
+    assert has_element?(
+             view,
+             "#{row} details:not([open]) button[data-confirm]",
+             "Restaurar à origem"
+           )
+
+    assert has_element?(view, "#{row} details dd", "_Quarantine/sina-2.mp3")
+    assert has_element?(view, "#{row} details dd", "MPB/sina.mp3")
+    assert has_element?(view, row, "Disponível para restaurar")
+    assert File.read!(Path.join(Library.library_root(), track.rel_path)) == "audio"
+    refute File.exists?(Path.join(Library.library_root(), "MPB/sina.mp3"))
+  end
+
   test "identifies the correct quarantine copy by artist, source and destination", %{conn: conn} do
     first =
       quarantine_copy("Águas de Março", "Elis Regina", "_Quarantine/versao-1.mp3", "MPB/elis.mp3")
