@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+# Use the repository's pinned runtime when asdf is installed.
+if command -v asdf >/dev/null 2>&1; then
+  export PATH="${ASDF_DATA_DIR:-$HOME/.asdf}/shims:$PATH"
+fi
+
+# Keep dependencies and compiled modules in this checkout's runtime-specific build.
+unset MIX_DEPS_PATH MIX_BUILD_ROOT MIX_BUILD_PATH
+export MIX_ENV=dev
+mix deps.get --check-locked
+mix ecto.migrate
+exec iex -S mix phx.server

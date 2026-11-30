@@ -56,7 +56,14 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-plt-${{ hashFiles('.tool-versions') }}-${{ hashFiles('mix.lock') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-plt-${{ hashFiles('.tool-versions') }}-
 
-      - run: mix deps.get
+      - run: mix deps.get --check-locked
+      - run: mix hex.audit
+      - name: Compile and exercise the development audio adapter
+        run: |
+          mix compile --warnings-as-errors
+          mix run --no-compile --no-start test/smoke/mix_cutter.exs
+        env:
+          MIX_ENV: dev
       - run: mix deps.compile
       - run: mix compile --warnings-as-errors
       - run: mix lint

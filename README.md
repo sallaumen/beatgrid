@@ -107,6 +107,14 @@ mix phx.server                       # http://localhost:4003
 
 O Mix separa a compilação por versão do Elixir, versão principal do OTP e ambiente. Você também pode iniciar com `iex -S mix phx.server`. Prefira o caminho padrão nos scripts para manter esse isolamento.
 
+**Para atualizar uma instalação existente**, encerre o servidor anterior no IEx com `System.stop()`. Com o PostgreSQL ligado, rode:
+
+```sh
+git pull --ff-only && bin/dev
+```
+
+O comando usa as versões do asdf quando disponível, busca as dependências do `mix.lock`, aplica migrações pendentes e abre o Phoenix com IEx na porta `4003`. Para escolher outra porta livre, use `PORT=4002 bin/dev`. Para conferir os avisos de segurança do lockfile, rode `mix hex.audit`. Se o Hex avisar que sua sessão pessoal expirou, renove-a com `mix hex.user auth`. Os pacotes Hex do Beatgrid são públicos.
+
 Aponte `LIBRARY_ROOT` no `.env` para a sua pasta de músicas (padrão:
 `~/Music/DJ`).
 Se a porta 5434 já estiver ocupada, defina `BEATGRID_DB_PORT` no `.env` antes de iniciar o banco. Use a mesma porta no `.env.test` para os testes.
