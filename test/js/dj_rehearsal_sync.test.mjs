@@ -176,6 +176,45 @@ function interactiveTake(t, fixture) {
   return {plays, finish, select, adjust, listen, replay, message, settle}
 }
 
+test("restarting an unedited headphone take keeps one passage and returns focus after it ends", async t => {
+  const fixture = await privateTake(t)
+  const {listen, replay, plays, finish, settle} = interactiveTake(t, fixture)
+  const original = fixture.saved.plan
+  listen.focus = () => { document.activeElement = listen }
+  assert.equal(replay.hidden, true)
+  await listen.onclick()
+  assert.equal(replay.hidden, false)
+  assert.equal(replay.disabled, false)
+  document.activeElement = replay
+  await replay.onclick()
+  await replay.onclick()
+  assert.deepEqual(plays.map(({kind, skip}) => [kind, skip]), [["cut", 0], ["cut", 0], ["cut", 0]])
+  assert.ok(plays.every(({plan}) => plan === original))
+  assert.equal(fixture.saved.phase, "confirmed")
+  assert.equal(document.activeElement, replay)
+  finish()
+  await settle()
+  assert.equal(replay.hidden, true)
+  assert.equal(document.activeElement, listen)
+
+  await listen.onclick()
+  await replay.onclick()
+  document.activeElement = fixture.strip
+  finish()
+  await settle()
+  assert.equal(document.activeElement, fixture.strip)
+
+  const compare = fixture.dialog.querySelector("[data-listen-both]").onclick()
+  await settle()
+  assert.equal(replay.hidden, true)
+  await replay.onclick()
+  finish()
+  await settle()
+  finish()
+  await compare
+  assert.deepEqual(plays.slice(5).map(({kind}) => kind), ["cut", "blend"])
+})
+
 test("only a complete listen to the final settings of the edited transition dismisses its replay", async t => {
   const fixture = await privateTake(t)
   const {plays, finish, select, adjust, listen, replay, message, settle} = interactiveTake(t, fixture)
