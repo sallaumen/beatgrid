@@ -45,6 +45,20 @@ defmodule Beatgrid.Markers.ChorusReview do
 
   defp merge(rest, expected, ms, at_target) do
     original = expected || %{}
+    chorus = reviewed_point(original, ms)
+    old_phrase = Marker.vocal_label(original)
+    target_phrase = if original["ms"] == ms, do: old_phrase, else: Marker.vocal_label(at_target)
+    chorus = if target_phrase, do: Marker.with_vocal(chorus, target_phrase), else: chorus
+
+    points =
+      if old_phrase && original["ms"] != ms,
+        do: [Marker.vocal(original["ms"], old_phrase) | rest],
+        else: rest
+
+    Enum.sort_by([chorus | points], & &1["ms"])
+  end
+
+  defp reviewed_point(original, ms) do
     label = if Marker.auto?(original), do: nil, else: original["label"]
 
     chorus = %{
@@ -56,17 +70,7 @@ defmodule Beatgrid.Markers.ChorusReview do
     }
 
     detected = if Marker.auto?(original), do: original["ms"], else: original["detected_ms"]
-    chorus = if is_integer(detected), do: Map.put(chorus, "detected_ms", detected), else: chorus
-    old_phrase = Marker.vocal_label(original)
-    target_phrase = if original["ms"] == ms, do: old_phrase, else: Marker.vocal_label(at_target)
-    chorus = if target_phrase, do: Marker.with_vocal(chorus, target_phrase), else: chorus
-
-    points =
-      if old_phrase && original["ms"] != ms,
-        do: [Marker.vocal(original["ms"], old_phrase) | rest],
-        else: rest
-
-    Enum.sort_by([chorus | points], & &1["ms"])
+    if is_integer(detected), do: Map.put(chorus, "detected_ms", detected), else: chorus
   end
 
   defp changed,
