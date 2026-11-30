@@ -277,3 +277,14 @@
     font-size: var(--text-heading);
   }
 }
+
+/* Give a wide console physical controls in proportion to its listening position. */
+@media (min-height: 48rem) {
+  @container booth (min-width: 104rem) {
+    .booth-deck-instrument {
+      grid-template-columns: clamp(7.5rem, 34cqw, 12rem) minmax(0, 1fr) 2.75rem;
+      column-gap: .75rem;
+    }
+    .booth-deck-pitch { --deck-pitch-travel: clamp(5rem, 19cqw, 7rem); }
+  }
+}

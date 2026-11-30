@@ -92,7 +92,7 @@
       row-gap: .75rem;
     }
     .dj-source-dock, .dj-source-layout { display: contents; }
-    .dj-wave-canvas { height: clamp(2.75rem, 5dvh, 4rem); }
+    .dj-wave-canvas { height: clamp(2.75rem, 7dvh, 5rem); }
   }
 }
 @media (min-height: 36rem) and (max-height: 40rem) and (min-width: 64rem) {
@@ -110,6 +110,7 @@
     #dj-workspace-expand[aria-expanded="true"] .dj-workspace-close-label { display: flex; }
     .dj-booth:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
       position: absolute;
+      grid-area: auto;
       inset-inline: 0;
       bottom: 0;
       z-index: 3;

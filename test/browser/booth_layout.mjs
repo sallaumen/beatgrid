@@ -32,6 +32,10 @@ try {
       assert.ok(Math.abs(queue.y - wave.y) <= 2 && Math.abs(library.y - wave.y) <= 2, 'The outer crates should use the full height');
       assert.ok(queue.x - main.x < 40 && main.x + main.width - library.x - library.width < 40, 'The booth should use the full workspace');
     }
+    for (const id of ['#dj-lib-list', '#dj-queue-list']) {
+      const list = page.locator(id);
+      if (await list.count()) assert.ok((await list.boundingBox()).height >= 88, id + ' should expose at least two rows');
+    }
     const toggle = page.locator('[data-nav-toggle]:visible');
     await toggle.click();
     await page.waitForFunction(() => ['a', 'b'].every(d => {

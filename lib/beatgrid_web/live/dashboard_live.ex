@@ -398,7 +398,7 @@ defmodule BeatgridWeb.DashboardLive do
                 <span class={[
                   "shrink-0 rounded-full px-1.5 font-mono text-caption font-bold tabular-nums",
                   cond do
-                    Map.get(@gap_counts, f.key, 0) > 0 -> "bg-primary/15 text-primary"
+                    Map.get(@gap_counts, f.key, 0) > 0 -> "bg-primary/15 text-primary-soft"
                     f.key == @gaps_folder -> "bg-white/8 text-ink-secondary"
                     true -> "bg-white/8 text-ink-muted"
                   end
