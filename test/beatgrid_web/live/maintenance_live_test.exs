@@ -352,16 +352,51 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     write_file(root, "_Backups/DB/beatgrid-fixture.dump", "backup")
     send(view.pid, {:backup_tick})
 
-    assert has_element?(view, "#maintenance-database details summary", "Comando para restaurar")
+    assert has_element?(
+             view,
+             "#backup-history summary[aria-label='Comando para restaurar beatgrid-fixture.dump']"
+           )
 
     assert has_element?(
              view,
-             "#maintenance-database details > .booth-panel code",
+             "#maintenance-database details > .booth-panel textarea[readonly]",
              "pg_restore -W"
            )
 
-    assert has_element?(view, "#maintenance-database details code", "beatgrid-fixture.dump")
-    refute has_element?(view, "#maintenance-database details code", "PGPASSWORD=")
+    assert has_element?(view, "#maintenance-database details textarea", "beatgrid-fixture.dump")
+    refute has_element?(view, "#maintenance-database details textarea", "PGPASSWORD=")
+  end
+
+  @tag :tmp_dir
+  test "retained database copies expose their own manual commands and disappear after pruning", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    older = "_Backups/DB/beatgrid-baile d'água.dump"
+    newest = "_Backups/DB/beatgrid-junho.dump"
+    write_file(root, older, "older")
+    write_file(root, newest, "newest")
+    File.touch!(Path.join(root, older), 1_700_000_000)
+    File.touch!(Path.join(root, newest), 1_700_003_600)
+
+    {:ok, view, _} = live(conn, ~p"/manutencao")
+    assert has_element?(view, "#backup-history-toggle", "2 cópias")
+    assert has_element?(view, "#backup-history li:first-child summary", "beatgrid-junho.dump")
+    old_row = "#backup-history li:last-child"
+    assert has_element?(view, old_row <> " time[datetime='2023-11-14T22:13:20Z']")
+    command = Beatgrid.Backup.restore_command(%{path: Path.join(root, older)})
+    assert has_element?(view, old_row <> " textarea[readonly]", command)
+    refute has_element?(view, old_row <> " textarea[readonly]", newest)
+    refute_enqueued(worker: DbBackupWorker)
+
+    File.rm!(Path.join(root, older))
+    send(view.pid, {:backup_tick})
+    assert has_element?(view, "#backup-history-toggle", "1 cópia")
+    refute has_element?(view, "#backup-history textarea", "água.dump")
+    File.rm!(Path.join(root, newest))
+    send(view.pid, {:backup_tick})
+    refute has_element?(view, "#backup-history")
+    assert has_element?(view, "#maintenance-database", "Nenhum backup criado")
   end
 
   defp write_file(root, rel_path, contents) do
