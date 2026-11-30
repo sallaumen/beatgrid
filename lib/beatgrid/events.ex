@@ -24,7 +24,7 @@ defmodule Beatgrid.Events do
   | `track_ratings`   | `Beatgrid.Library.Tracks`         | `{:ratings_changed, rated_track_ids()}`             | Biblioteca, Detalhe da faixa   |
   | `markers`         | `Beatgrid.Playback` (`_markers`)  | `{:markers_changed, track_id}`                      | Player, Detalhe da faixa, Discotecagem |
   | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
-  | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`                            | Discotecagem (queue edits, hint revalidation, set deletion) |
+  | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits and deletion) |
   """
 
   @typedoc "A committed set rename. Pickers read the current name from the catalog."
@@ -32,6 +32,9 @@ defmodule Beatgrid.Events do
 
   @typedoc "A set entered or left the catalog after a successful save."
   @type set_list_changed :: {:set_list_changed, Ecto.UUID.t()}
+
+  @typedoc "Another process saved the target style used to rank suggestions for this set."
+  @type set_style_changed :: {:set_style_changed, Ecto.UUID.t()}
 
   @typedoc "Tracks affected by one successful rating command. Consumers reload the persisted scores."
   @type rated_track_ids :: [Ecto.UUID.t()]
