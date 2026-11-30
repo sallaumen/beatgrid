@@ -3405,6 +3405,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.engine.jogTurn(a.deck, a.delta, a.inputTime)
                 break
               case "browse":
+                if (a.delta === 0) break
                 this.revealControllerShelf(this.focus.section)
                 if (this.focus.section === "lista") this.moveCursor(a.delta)
                 else this.moveFocus(a.delta)

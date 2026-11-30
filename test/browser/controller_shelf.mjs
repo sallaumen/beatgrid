@@ -46,8 +46,17 @@ try {
   await midi({ type: 'crossfader', value: 0.5 }); // ordinary transport, decks remain empty
   await collapsed();
   await midi({ type: 'focus', index: 3, pressed: true }); // FX live on the deck, no shelf
-  await midi({ type: 'browse', delta: 1 }); // move the FX focus
+  await midi({ type: 'browse', delta: -1 }); // focus the left deck
   await collapsed();
+
+  await midi({ type: 'browse', delta: 0 });
+  await collapsed();
+  await midi({ type: 'level', deck: 'a', value: 0.8 });
+  const filters = () => page.evaluate(() => ['a', 'b'].map(id => window.__djEngine.deckMix(id).filter));
+  assert.deepEqual(await filters(), [0.6, 0], 'A stationary encoder must keep the filter on deck A');
+  await midi({ type: 'browse', delta: 1 });
+  await midi({ type: 'level', deck: 'a', value: 0.3 });
+  assert.deepEqual(await filters(), [0.6, -0.4], 'Turning right must still address deck B');
 
   // Pick the library with a controller focus pad; then resume browse from the
   // same focus section after the DJ explicitly closed the shelf.
@@ -55,6 +64,8 @@ try {
   await rail('biblioteca');
   await openedWithoutFocus('Library focus');
   await close();
+  await midi({ type: 'browse', delta: 0 });
+  await collapsed();
   await midi({ type: 'browse', delta: 1 });
   await openedWithoutFocus('Library browse');
   await close();
