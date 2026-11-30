@@ -26,6 +26,19 @@ Em uma troca por substituição, o deck A chega ao começo da palavra e o B assu
 | Scratch | O pad analisa ataques próximos à posição do disco de referência. A divisão escolhe ½, 1, 2 ou 4 ciclos por batida. A reprodução leva em conta o pitch vigente. No toque manual, a cabine informa quando só tem o BPM. No AUTO, um scratch sem pulso confirmado dá lugar ao corte no ponto preparado. |
 | Jog e passagem ensaiada | O jog segue a mão. A passagem preparada no fone permite comparar o ensaio com a pista. Antes de usar um efeito no baile, julgue o ataque do próximo disco e o espaço que sobra para a dança. |
 
+## Plano de entrega e de avaliação
+
+| Frente | Decisão musical | Prova reproduzível |
+| --- | --- | --- |
+| Curadoria | Dar à abertura um papel, variar energia dentro do bloco e pontuar a compatibilidade da faixa seguinte | Gerar um set com o mesmo repertório, verificar a abertura, a cadência dos respiros e as razões por par. |
+| Letra e tempo | Tratar tema, texto e posição cantada como evidências diferentes | Transcrever localmente, ouvir uma linha, confirmar e conferir se o marcador aponta para o mesmo arquivo. |
+| Passagens | Usar a entrada de B e o espaço disponível em A, preservando decisões do DJ | Conferir no ensaio o par de posições e ouvir no set a substituição vocal seguida de um eco escolhido à mão. |
+| Scratch | Encontrar a fase próximo à agulha e seguir as alterações de velocidade | Comparar um toque antes do ataque, a soltura e uma gravação polifônica com triângulo no contratempo. |
+| Efeitos durante a faixa | Usar seções medidas para escolher gestos espaçados e reversíveis | Conferir em PCM o nível da banda grave e os dois recortes, depois assumir o controle durante o gesto. |
+| Cabine e escuta | Tornar o próximo gesto visível e registrar a execução | O ensaio de navegador cobre o estúdio, a cabine, a interrupção e duas transições em sequência. A escolha de levar cada técnica ao baile é do DJ. |
+
+Para a revisão musical seguinte, registre três pares do seu repertório: um eco que já funciona, um encontro de vozes e uma entrada instrumental cujo primeiro ataque vale preservar. Compare no fone e dançando. Um erro de fase pede ajuste no detector. Uma fase correta que ainda soa excessiva pede ajuste na escolha ou intensidade do gesto.
+
 ## Execução local no Mac
 
 A cabine roda localmente. A transcrição usa `ffmpeg`, `whisper-cli` e o modelo multilíngue do whisper.cpp. A configuração padrão procura `~/.cache/beatgrid/whisper/ggml-large-v3-turbo-q5_0.bin`. A inferência usa português e gera trechos com posição na gravação. O modelo fica disponível offline após a instalação. O operador pode definir um caminho local para o executável e para o modelo em `BEATGRID_WHISPER_EXECUTABLE` e `BEATGRID_WHISPER_MODEL`. O aplicativo guarda como decisão do DJ somente os trechos confirmados.
@@ -34,9 +47,9 @@ A cabine roda localmente. A transcrição usa `ffmpeg`, `whisper-cli` e o modelo
 
 Para estudar uma referência, ouça quatro compassos de cada lado da troca e anote o segundo em que a nova faixa assume o grave, a última palavra inteligível de A, a primeira de B e se a pulsação fica perceptível durante a mudança. Repita em fones e dançando. Identificar uma fronteira por análise de áudio dá um ponto para escutar. Atribuir uma manobra específica ao DJ exige ouvir o trecho.
 
-Para comparar duas versões de uma passagem, toque o mesmo trecho no mesmo volume, cubra a identidade da versão e anote A, B ou empate em três aspectos: continuidade do passo, inteligibilidade da voz e intenção do efeito. Uma virada que funciona numa faixa pode atrapalhar a outra. Guarde a escolha junto do par e do segundo em que percebeu a diferença.
+Para comparar duas versões de uma passagem, toque o mesmo trecho no mesmo volume, cubra a identidade da versão e anote A, B ou empate pela continuidade do passo, pela inteligibilidade da voz e pela intenção do efeito. Uma virada que funciona numa faixa pode atrapalhar a outra. Guarde a escolha junto do par e do segundo em que percebeu a diferença.
 
-Referências para estudo gratuito:
+### Referências para estudo gratuito
 
 - GIRAVINIL, sessão de forró em vinil. [Gravação da sessão 005](https://www.youtube.com/watch?v=7a3v6hk-EDg)
 - Mixxx, alinhamento de introdução, final e modos do Auto DJ. [Manual do Mixxx](https://manual.mixxx.org/2.3/en/chapters/djing_with_mixxx.html)
