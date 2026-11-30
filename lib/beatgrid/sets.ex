@@ -81,7 +81,7 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  @doc "Subscribe to one set's structural changes (membership/order/transitions)."
+  @doc "Subscribes to one set's queue and target style changes."
   @spec subscribe_set(Ecto.UUID.t()) :: :ok | {:error, term()}
   def subscribe_set(set_id), do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "sets:#{set_id}")
 
@@ -361,7 +361,18 @@ defmodule Beatgrid.Sets do
   @doc "Sets the set's target style (genre-folder key) — the anchor for style scoring."
   @spec set_target_style(RecSet.t(), String.t() | nil) ::
           {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}
-  def set_target_style(set, key), do: update_set(set, %{target_style: key})
+  def set_target_style(set, key) do
+    with {:ok, saved} <- update_set(set, %{target_style: key}) do
+      Phoenix.PubSub.broadcast_from(
+        Beatgrid.PubSub,
+        self(),
+        "sets:#{saved.id}",
+        {:set_style_changed, saved.id}
+      )
+
+      {:ok, saved}
+    end
+  end
 
   defp update_set(%RecSet{id: id}, attrs) do
     with_locked_set(id, fn set -> set |> RecSet.changeset(attrs) |> Repo.update() end)

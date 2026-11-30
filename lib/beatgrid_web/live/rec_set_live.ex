@@ -133,14 +133,19 @@ defmodule BeatgridWeb.RecSetLive do
     {:noreply, assign(socket, playing_track_id: np.track_id, playing_set_id: np.set_id)}
   end
 
-  def handle_info({:set_changed, id}, %{assigns: %{set: %{id: id}}} = socket) do
+  def handle_info({event, id}, %{assigns: %{set: %{id: id}}} = socket)
+      when event in [:set_changed, :set_style_changed] do
     case Sets.get(id) do
       nil -> {:noreply, externally_deleted_set(socket)}
+      set when event == :set_style_changed -> {:noreply, refresh_style(socket, set)}
       set -> {:noreply, refresh_order(socket, set)}
     end
   end
 
-  def handle_info({:set_changed, _id}, socket), do: {:noreply, socket}
+  def handle_info({event, _id}, socket) when event in [:set_changed, :set_style_changed],
+    do: {:noreply, socket}
+
+  defp refresh_style(socket, set), do: socket |> assign(:set, set) |> assign_candidates()
 
   defp refresh_order(socket, set) do
     entries = Sets.entries(set)
@@ -322,7 +327,7 @@ defmodule BeatgridWeb.RecSetLive do
       ) do
     case Sets.set_target_style(socket.assigns.set, blank_to_nil(style)) do
       {:ok, set} ->
-        {:noreply, load_set(socket, set)}
+        {:noreply, refresh_style(socket, set)}
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         {:noreply, missing_set(socket)}

@@ -424,6 +424,26 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert set.target_style == "forro_roots"
   end
 
+  test "another editor follows the saved target style and reranks its open suggestions", %{
+    conn: conn
+  } do
+    roots = track_with("8A", 112.0, tag_title: "Raiz", genre_folder: "forro_roots")
+    mpb = track_with("8A", 112.0, tag_title: "Voz", genre_folder: "mpb")
+    {:ok, set} = Sets.create("Baile")
+    {:ok, set} = Sets.set_target_style(set, "mpb")
+    {:ok, first, _} = live(conn, ~p"/set/#{set.id}")
+    {:ok, second, _} = live(conn, ~p"/set/#{set.id}")
+    open_panel(second, "candidates")
+    assert has_element?(second, "#set-candidate-#{mpb.id}:first-child")
+
+    first |> form("#target-style") |> render_change(%{style: "forro_roots"})
+
+    assert has_element?(second, "#target-style option[value='forro_roots'][selected]")
+    assert has_element?(second, "#set-candidate-#{roots.id}:first-child")
+    first |> form("#target-style") |> render_change(%{style: ""})
+    assert has_element?(second, "#target-style option[value=''][selected]")
+  end
+
   test "an invalid rename keeps the editor open and a subsequent valid name saves", %{conn: conn} do
     {:ok, set} = Sets.create("Original")
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
