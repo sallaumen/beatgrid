@@ -612,11 +612,11 @@ defmodule BeatgridWeb.LibraryLive do
       end)
 
     for {group, keys, label} <- [
-          {"artist", [:artist], filters[:artist] && "Artista: #{filters[:artist]}"},
-          {"genre_folder", [:genre_folder], folder_name && "Pasta: #{folder_name}"},
+          {"artist", [:artist], named_filter_label("Artista", filters[:artist])},
+          {"genre_folder", [:genre_folder], named_filter_label("Pasta", folder_name)},
           {"unclassified", [:unclassified], filters[:unclassified] && "Não classificadas"},
           {"gold", [:gold], filters[:gold] && "Ouro"},
-          {"tag", [:tag], filters[:tag] && "Tag: #{filters[:tag]}"},
+          {"tag", [:tag], named_filter_label("Tag", filters[:tag])},
           {"confidence", [:confidence], confidence && "Confiança #{confidence}"},
           {"camelot", [:camelot, :camelot_compatible], camelot_filter_label(filters)},
           {"rating", [:rating_min, :rating_max],
@@ -628,6 +628,9 @@ defmodule BeatgridWeb.LibraryLive do
         is_binary(label),
         do: {group, keys, label}
   end
+
+  defp named_filter_label(_name, nil), do: nil
+  defp named_filter_label(name, value), do: "#{name}: #{value}"
 
   defp camelot_filter_label(%{camelot: key, camelot_compatible: true}),
     do: "Tom #{key} + compatíveis"
