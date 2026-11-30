@@ -34,7 +34,10 @@ defmodule Beatgrid.Library.Marker do
   @doc "Attaches a reviewed phrase while retaining the point's structural role and provenance."
   @spec with_vocal(map(), String.t()) :: map()
   def with_vocal(%{"type" => "vocal"} = point, label) do
-    point |> Map.put("label", label) |> Map.put("source", "manual")
+    point
+    |> Map.drop(["vocal_label", "vocal_source"])
+    |> Map.put("label", label)
+    |> Map.put("source", "manual")
   end
 
   def with_vocal(point, label),

@@ -67,7 +67,8 @@ defmodule Beatgrid.VocalReviewTest do
     assert Map.take(joined, Map.keys(intro)) == intro
     assert Marker.vocal_label(joined) == "Luz no salão"
 
-    assert {:ok, same} = Tracks.replace_auto_markers(updated, [intro])
+    section = Map.put(intro, "type", "cue")
+    assert {:ok, same} = Tracks.replace_auto_markers(updated, [intro, section])
     assert same.cue_points == [joined]
     assert {:ok, edited} = Tracks.rename_vocal_marker(same, 0, "O sol do salão")
     assert {:ok, shifted} = Tracks.replace_auto_markers(edited, [Map.put(intro, "ms", 4000)])

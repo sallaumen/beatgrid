@@ -275,13 +275,20 @@ defmodule Beatgrid.Library.Tracks do
     edit_cues(track, fn cues ->
       Enum.map(cues, fn
         %{"ms" => ^position_ms} = marker ->
-          manual_edit(marker, "type", Marker.normalize_type(type))
+          change_marker_type(marker, Marker.normalize_type(type))
 
         marker ->
           marker
       end)
     end)
   end
+
+  defp change_marker_type(marker, "vocal") do
+    vocal = manual_edit(marker, "type", "vocal")
+    if label = Marker.vocal_label(marker), do: Marker.with_vocal(vocal, label), else: vocal
+  end
+
+  defp change_marker_type(marker, type), do: manual_edit(marker, "type", type)
 
   @doc "Edits only the confirmed phrase at this position. A blank phrase removes it."
   @spec rename_vocal_marker(Track.t(), non_neg_integer(), String.t()) ::
@@ -329,14 +336,21 @@ defmodule Beatgrid.Library.Tracks do
         for cue <- manual, Map.has_key?(vocals, cue["ms"]), into: MapSet.new(), do: cue["ms"]
 
       detected =
-        Enum.reject(
-          auto_markers,
+        auto_markers
+        |> Enum.reject(
           &(MapSet.member?(edited, {&1["ms"], Marker.type(&1)}) or
               MapSet.member?(annotated, &1["ms"]))
         )
+        |> Enum.uniq_by(&detection_key(&1, vocals))
 
       restore_vocals(manual ++ detected, vocals)
     end)
+  end
+
+  # A reviewed instant occupies one position even when the detector calls it
+  # both an entrance and a section boundary.
+  defp detection_key(point, vocals) do
+    if Map.has_key?(vocals, point["ms"]), do: point["ms"], else: point
   end
 
   defp restore_vocals(structure, vocals) do
