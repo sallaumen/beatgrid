@@ -408,7 +408,10 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply, socket |> assign(move_toast: nil) |> load_tracks()}
   end
 
-  def handle_info({:ratings_changed, _ids}, socket), do: {:noreply, refresh_rating_window(socket)}
+  def handle_info({:ratings_changed, _ids}, %{assigns: %{return_focus: nil}} = socket),
+    do: {:noreply, refresh_rating_window(socket)}
+
+  def handle_info({:ratings_changed, _ids}, socket), do: {:noreply, load_tracks(socket)}
 
   def handle_info({:now_playing, np}, socket) do
     {:noreply, assign(socket, playing_track_id: np.track_id)}

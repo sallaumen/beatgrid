@@ -991,6 +991,13 @@ defmodule BeatgridWeb.LibraryLiveTest do
     # If edited metadata changes the return target's rank, load its new page
     # instead of reading every page between the old and new positions.
     assert {:ok, renamed} = Tracks.update(target, %{tag_artist: "ZZZ"})
+    assert {:ok, 7} = Tracks.set_rating(earliest.id, 7, origin: :track_detail)
+
+    assert has_element?(
+             view,
+             "#library-rows[data-return-focus='#{target.id}'][data-first-page='1']"
+           )
+
     send(view.pid, {:import_progress, %{status: :done}})
 
     assert has_element?(
