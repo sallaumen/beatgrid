@@ -499,11 +499,17 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event(
         "set_transition_type",
-        %{"set_id" => set_id, "track" => track, "previous_type" => previous, "type" => type},
+        %{
+          "set_id" => set_id,
+          "previous" => from,
+          "track" => track,
+          "previous_type" => previous,
+          "type" => type
+        },
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
     with {:ok, id} <- Ecto.UUID.cast(track),
-         {:ok, change} <- Sets.change_transition_type(set, id, previous, type) do
+         {:ok, change} <- Sets.change_transition_type(set, from, id, previous, type) do
       {:noreply, if(change == :changed, do: reload(socket), else: socket)}
     else
       :error ->

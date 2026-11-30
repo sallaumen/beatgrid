@@ -808,62 +808,64 @@ defmodule Beatgrid.Sets do
   def play_sequential_pair(%RecSet{} = set, from_id, to_id),
     do: edit_pair(set, from_id, to_id, :sequential)
 
+  @doc """
+  Changes the effect only while both the displayed pair and its saved effect
+  still match. Repeating the saved choice preserves its reason and timing.
+  """
+  @spec change_transition_type(RecSet.t(), Ecto.UUID.t(), Ecto.UUID.t(), String.t(), String.t()) ::
+          {:ok, :unchanged | :changed} | {:error, Error.t() | Ecto.Changeset.t()}
+  def change_transition_type(%RecSet{} = set, from_id, to_id, previous, type)
+      when type in @transition_types,
+      do: edit_pair(set, from_id, to_id, {:type, previous, type})
+
+  def change_transition_type(%RecSet{}, _from_id, _to_id, _previous, _type),
+    do: {:error, Error.new(:invalid_transition, "Unknown transition type")}
+
   defp edit_pair(%RecSet{id: id}, from_id, to_id, mode) do
     result =
       with_locked_set(id, fn set ->
-        pair = set |> entries() |> Enum.drop_while(&(&1.track.id != from_id)) |> Enum.take(2)
+        pair =
+          set.id
+          |> RecSetQuery.lock_rows()
+          |> Enum.with_index(1)
+          |> Enum.drop_while(fn {row, _position} -> row.track_id != from_id end)
+          |> Enum.take(2)
 
-        with [prev, %{track: %{id: ^to_id}} = next] <- pair,
-             %{transition: decision} <- RecSetQuery.lock_row(id, to_id) do
-          edit_pair_decision(set, prev, %{next | transition: decision}, mode)
-        else
-          _ -> stale_transition()
+        case pair do
+          [{prev, _}, {%{track_id: ^to_id} = row, position}] ->
+            edit_pair_decision(prev, row, position, mode)
+
+          _stale ->
+            stale_transition()
         end
       end)
 
-    if match?({:ok, _}, result), do: broadcast_set_changed(id)
+    if match?({:ok, changed} when changed != :unchanged, result), do: broadcast_set_changed(id)
     result
   end
 
-  defp edit_pair_decision(set, _prev, next, :sequential),
-    do: connect_quiet(set, next.track, %{"enabled" => false, "type" => "cut"})
+  defp edit_pair_decision(_prev, row, _position, {:type, previous, type}),
+    do: update_transition_type(row, previous, type)
 
-  defp edit_pair_decision(set, _prev, %{transition: %{"enabled" => true}} = next, :suggest),
-    do: RecSetQuery.fetch_row(set.id, next.track.id)
+  defp edit_pair_decision(_prev, row, _position, :sequential),
+    do: save_connection(row, %{"enabled" => false, "type" => "cut"})
 
-  defp edit_pair_decision(set, prev, next, :suggest),
-    do: connect_quiet(set, next.track, suggest_transition(prev.track, next.track, next.position))
+  defp edit_pair_decision(_prev, %{transition: %{"enabled" => true}} = row, _position, :suggest),
+    do: {:ok, row}
+
+  defp edit_pair_decision(prev, row, position, :suggest) do
+    [from, to] = Repo.preload([prev, row], track: :soundcharts_song)
+    save_connection(row, suggest_transition(from.track, to.track, position))
+  end
 
   defp connect_quiet(%RecSet{id: set_id}, %{id: track_id}, attrs) do
-    with {:ok, row} <- RecSetQuery.fetch_row(set_id, track_id) do
-      decision = Map.merge(Map.take(row.transition || %{}, ["trio"]), normalize_transition(attrs))
-
-      row
-      |> SetTrack.changeset(%{transition: decision})
-      |> Repo.update()
-    end
+    with {:ok, row} <- RecSetQuery.fetch_row(set_id, track_id), do: save_connection(row, attrs)
   end
 
-  @doc """
-  Changes an existing connection only if its type still matches the editor's
-  selection. Repeating the saved choice preserves its reason and learned timing.
-  """
-  @spec change_transition_type(RecSet.t(), Ecto.UUID.t(), String.t(), String.t()) ::
-          {:ok, :unchanged | :changed} | {:error, Error.t() | Ecto.Changeset.t()}
-  def change_transition_type(%RecSet{id: set_id}, track_id, previous_type, type)
-      when type in @transition_types do
-    result =
-      Repo.transact(fn ->
-        row = RecSetQuery.lock_row(set_id, track_id)
-        update_transition_type(row, previous_type, type)
-      end)
-
-    if result == {:ok, :changed}, do: broadcast_set_changed(set_id)
-    result
+  defp save_connection(row, attrs) do
+    decision = Map.merge(Map.take(row.transition || %{}, ["trio"]), normalize_transition(attrs))
+    row |> SetTrack.changeset(%{transition: decision}) |> Repo.update()
   end
-
-  def change_transition_type(%RecSet{}, _track_id, _previous_type, _type),
-    do: {:error, Error.new(:invalid_transition, "Unknown transition type")}
 
   defp update_transition_type(%{transition: %{"enabled" => true} = saved} = row, previous, type) do
     case saved["type"] || "cut" do

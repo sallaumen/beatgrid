@@ -1344,6 +1344,33 @@ defmodule BeatgridWeb.RecSetLiveTest do
              %{"enabled" => true, "type" => "fade", "reason" => nil, "breather" => false}
   end
 
+  test "a picker submitted after a reorder cannot change the effect on a different pair", %{
+    conn: conn
+  } do
+    first = track_with("8A", 120.0, tag_title: "First")
+    receiver = track_with("8A", 121.0, tag_title: "Receiver")
+    replacement = track_with("8A", 122.0, tag_title: "Replacement")
+    {:ok, set} = Sets.create_filled("Troca de ordem", [first, receiver, replacement])
+    {:ok, _} = Sets.connect(set, receiver, %{"type" => "echo"})
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    old_selection = %{
+      "set_id" => set.id,
+      "previous" => first.id,
+      "track" => receiver.id,
+      "previous_type" => "echo",
+      "type" => "fade"
+    }
+
+    :ok = Sets.move(set, replacement, :up)
+    html = render_change(view, "set_transition_type", old_selection)
+    assert Sets.entry_after(set.id, replacement.id).transition["type"] == "echo"
+    assert html =~ "A passagem mudou."
+
+    view |> form("#set-transition-#{receiver.id}", type: "fade") |> render_change()
+    assert Sets.entry_after(set.id, replacement.id).transition["type"] == "fade"
+  end
+
   test "a stale picker cannot overwrite a different decision or reconnect a disconnected pair", %{
     conn: conn
   } do
@@ -1356,6 +1383,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     params = %{
       "set_id" => set.id,
+      "previous" => first.id,
       "track" => next.id,
       "previous_type" => "echo",
       "type" => "fade"
