@@ -3007,7 +3007,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         interruptTransition()
         this.resume()
         setCrossfader(sideOf(deckId))
-        deck.play()
+        // A native MP3 seek can land between index points while reporting the requested time.
+        resumePlatter(deck, atMs > 0, {atMs})
         state.activeDeck = deckId
         if (state.hint?.deck === deckId) state.hint = null
         state.firedForTrack = null

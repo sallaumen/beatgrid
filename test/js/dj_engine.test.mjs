@@ -237,6 +237,17 @@ test("an edited section immediately withdraws the previous plan and keeps compar
   assert.deepEqual(score().events.map(e => [e.endMs, e.status]), [[30_000, "interrupted"], [40_000, "upcoming"]])
 })
 
+test("autoplay from a saved position follows the cached recording when the media clock stalls", async t => {
+  const id = "recorded-show-start"
+  const {engine, b} = await scratchBooth(t, id, 2)
+  const now = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = now })
+  assert.ok(engine.loadDeck("b", {id, src: id}, {autoplay: true, atMs: 2750}))
+  engine.ctx.currentTime = now + 0.125
+  assert.equal(engine.snapshot().b.posMs, 2875)
+  assert.equal(b.plays, 1)
+})
+
 for (const [fromId, mode] of [["a", "auto"], ["b", "manual"]]) {
   test(`the ${mode} cut from ${fromId} starts the cached stereo recording at its actual cue`, async t => {
     const id = "recorded-cut-" + fromId
