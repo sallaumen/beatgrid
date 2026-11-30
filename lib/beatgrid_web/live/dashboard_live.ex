@@ -16,7 +16,7 @@ defmodule BeatgridWeb.DashboardLive do
   ]
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     if connected?(socket) do
       Dashboard.subscribe()
     end
@@ -24,7 +24,7 @@ defmodule BeatgridWeb.DashboardLive do
     {:ok,
      socket
      |> assign(Dashboard.snapshot())
-     |> assign(:chart, "genres")}
+     |> assign(:chart, if(tempo_floor(params["andamento"]), do: "tempo", else: "genres"))}
   end
 
   defp assign_gaps(socket, folder) do
@@ -33,6 +33,7 @@ defmodule BeatgridWeb.DashboardLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
+    socket = assign(socket, :tempo_floor, tempo_floor(params["andamento"]))
     key = params["genero"]
     folders = socket.assigns.folders
 
@@ -46,7 +47,23 @@ defmodule BeatgridWeb.DashboardLive do
       else: {:noreply, assign_gaps(socket, folder)}
   end
 
-  defp folder_path(key), do: ~p"/painel?genero=#{key}" <> "#dashboard-gaps"
+  defp panel_path(folder, floor) do
+    params =
+      Enum.reject([genero: folder, andamento: floor], fn {_key, value} -> is_nil(value) end)
+
+    ~p"/painel?#{params}"
+  end
+
+  defp folder_path(key, floor), do: panel_path(key, floor) <> "#dashboard-gaps"
+
+  defp tempo_floor(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {bpm, ""} when bpm > 0 and rem(bpm, 5) == 0 -> bpm
+      _ -> nil
+    end
+  end
+
+  defp tempo_floor(_value), do: nil
 
   @impl true
   def handle_event("select_chart", %{"chart" => chart}, socket) do
@@ -57,9 +74,20 @@ defmodule BeatgridWeb.DashboardLive do
     end
   end
 
+  def handle_event("set_tempo_floor", %{"andamento" => value}, socket) do
+    case tempo_floor(value) do
+      nil ->
+        {:noreply, socket}
+
+      bpm ->
+        {:noreply,
+         push_patch(socket, to: panel_path(socket.assigns.gaps_folder, bpm), replace: true)}
+    end
+  end
+
   def handle_event("select_folder", %{"folder" => key}, socket) do
     if Enum.any?(socket.assigns.folders, &(&1.key == key)) do
-      {:noreply, push_patch(socket, to: folder_path(key))}
+      {:noreply, push_patch(socket, to: folder_path(key, socket.assigns.tempo_floor))}
     else
       {:noreply, socket}
     end
@@ -129,7 +157,7 @@ defmodule BeatgridWeb.DashboardLive do
 
   defp max_count(list), do: list |> Enum.map(fn {_k, v} -> v end) |> Enum.max(fn -> 0 end)
 
-  defp decade_label(d), do: "#{d}s"
+  defp decade_label(d), do: "#{d}–#{d + 9}"
 
   defp conf(by_confidence, level), do: Map.get(by_confidence, level, 0)
 
@@ -288,7 +316,7 @@ defmodule BeatgridWeb.DashboardLive do
                       <td class="py-0.5 text-right desk:py-0">
                         <.link
                           :if={folder}
-                          patch={folder_path(key)}
+                          patch={folder_path(key, @tempo_floor)}
                           aria-label={"Lacunas de #{folder.display_name}: #{saved_label(Map.get(@gap_counts, key, 0))}"}
                           class="booth-feedback inline-flex min-h-8 min-w-10 items-center justify-end gap-1 rounded-md px-1 text-body-sm font-medium text-primary-soft hover:bg-input hover:underline"
                         >
@@ -300,6 +328,15 @@ defmodule BeatgridWeb.DashboardLive do
                   </tbody>
                 </table>
                 <.empty :if={@genres == []} />
+              </.panel>
+
+              <.panel
+                id="dashboard-tempo"
+                title="Andamento (BPM)"
+                class={@chart != "tempo" && "desk:max-xl:hidden"}
+              >
+                <.tempo_histogram :if={@bpm != []} buckets={@bpm} floor={@tempo_floor} />
+                <.empty :if={@bpm == []} />
               </.panel>
 
               <.panel
@@ -317,15 +354,6 @@ defmodule BeatgridWeb.DashboardLive do
                   />
                 </div>
                 <.empty :if={@artists == []} />
-              </.panel>
-
-              <.panel
-                id="dashboard-tempo"
-                title="Andamento (BPM)"
-                class={@chart != "tempo" && "desk:max-xl:hidden"}
-              >
-                <.tempo_histogram :if={@bpm != []} buckets={@bpm} />
-                <.empty :if={@bpm == []} />
               </.panel>
 
               <.panel title="Décadas" class={@chart != "decades" && "desk:max-xl:hidden"}>
@@ -540,12 +568,21 @@ defmodule BeatgridWeb.DashboardLive do
   end
 
   attr :buckets, :list, required: true
+  attr :floor, :integer, default: nil
 
   defp tempo_histogram(assigns) do
     [{first, _} | _] = assigns.buckets
     {last, _} = List.last(assigns.buckets)
     count = max_count(assigns.buckets)
     peaks = for {bucket, n} <- assigns.buckets, n == count, do: bucket
+
+    # The histogram intentionally excludes zero and negative BPM. The library
+    # filter is inclusive, so only offer positive bucket edges as cutoffs.
+    minimum = max(first, 5)
+    floor = min(max(assigns.floor || hd(peaks), minimum), last)
+
+    matches =
+      for {bucket, n} <- assigns.buckets, bucket >= floor, reduce: 0, do: (total -> total + n)
 
     {label, quantity} =
       case peaks do
@@ -557,6 +594,12 @@ defmodule BeatgridWeb.DashboardLive do
       assign(assigns,
         first: first,
         upper: last + 5,
+        last: last,
+        minimum: minimum,
+        floor: floor,
+        matches: matches,
+        excluded_width:
+          if(last > minimum, do: 100 * (floor - minimum) / (last - minimum), else: 0),
         peak_label: label,
         peak_quantity: quantity,
         count: count
@@ -572,7 +615,7 @@ defmodule BeatgridWeb.DashboardLive do
       <svg
         viewBox={"#{@first} 0 #{@upper - @first} #{@count}"}
         preserveAspectRatio="none"
-        class="block h-12 w-full border-b border-white/10 text-primary"
+        class="block h-16 w-full border-b border-white/10 text-primary"
         aria-hidden="true"
       >
         <rect
@@ -582,7 +625,7 @@ defmodule BeatgridWeb.DashboardLive do
           width="4.5"
           height={n}
           fill="currentColor"
-          class={if n == @count, do: "text-primary-soft", else: "text-ink-muted"}
+          class={if bucket >= @floor, do: "text-primary-soft", else: "text-ink-faint/55"}
         >
           <title>{tempo_range_label(bucket, n)}</title>
         </rect>
@@ -591,6 +634,47 @@ defmodule BeatgridWeb.DashboardLive do
         <span>{@first}</span><span>{@upper} BPM</span>
       </div>
     </figure>
+    <form
+      :if={@last >= @minimum}
+      id="dashboard-tempo-filter"
+      phx-change="set_tempo_floor"
+      class="mt-3 border-t border-white/8 pt-2"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <label for="dashboard-tempo-min" class="text-body font-semibold text-ink-secondary">
+          A partir de <span class="font-mono tabular-nums text-ink">{@floor} BPM</span>
+        </label>
+        <.link
+          id="dashboard-tempo-library"
+          navigate={library_path(%{bpm_min: @floor})}
+          aria-label={"Abrir #{track_count(@matches)} na Biblioteca a partir de #{@floor} BPM"}
+          class="booth-press inline-flex min-h-8 items-center gap-1 rounded-sm text-body font-semibold text-primary-soft hover:underline"
+        >
+          Abrir {track_count(@matches)} <.icon name="hero-arrow-right-mini" class="size-4" />
+        </.link>
+      </div>
+      <div class="relative">
+        <div
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-x-1.5 top-1/2 flex h-1 -translate-y-1/2 overflow-hidden rounded-full bg-primary/65"
+        >
+          <span class="h-full bg-pill" style={"width:#{@excluded_width}%"}></span>
+        </div>
+        <input
+          id="dashboard-tempo-min"
+          type="range"
+          name="andamento"
+          min={@minimum}
+          max={@last}
+          step="5"
+          value={@floor}
+          disabled={@last == @minimum}
+          aria-label="Andamento mínimo"
+          aria-valuetext={"#{@floor} BPM"}
+          class="relative block h-6 w-full cursor-pointer appearance-none rounded-sm bg-transparent focus-visible:outline-2 focus-visible:outline-focus-ring disabled:cursor-default [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-primary-soft [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-primary-soft"
+        />
+      </div>
+    </form>
     <details id="dashboard-tempo-counts" class="mt-2 border-t border-white/8">
       <summary class="booth-feedback cursor-pointer rounded-sm py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink">
         Ver contagens por intervalo

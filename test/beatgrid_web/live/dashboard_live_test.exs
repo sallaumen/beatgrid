@@ -49,7 +49,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert html =~ "Resolvidas"
     assert html =~ "MPB"
     assert html =~ "Jobim"
-    assert html =~ "1970s"
+    assert html =~ "1970–1979"
   end
 
   test "genre distribution opens the exact present library folder and retains the gaps link", %{
@@ -259,6 +259,55 @@ defmodule BeatgridWeb.DashboardLiveTest do
              "#dashboard-tempo li[aria-label^='De 90 a menos de 95 BPM']",
              "Pico"
            )
+  end
+
+  test "a selected tempo floor opens exactly the matching present tracks and survives a return link",
+       %{conn: conn} do
+    below = insert(:track, bpm_detected: 104.99)
+    threshold = insert(:track, bpm_manual: 105.0, bpm_detected: 87.0)
+    upper = insert(:track, bpm_detected: 111.2)
+    slow = insert(:track, bpm_manual: 95.0, bpm_detected: 120.0)
+
+    from_song =
+      insert(:track,
+        bpm_detected: 120.0,
+        soundcharts_song: build(:soundcharts_song, tempo_bpm: 102.3)
+      )
+
+    unknown = insert(:track)
+    missing = insert(:track, status: :missing, bpm_detected: 125.0)
+    {:ok, view, _} = live(conn, ~p"/painel?andamento=105")
+
+    assert has_element?(view, "#dashboard-tempo-min[value='105']")
+    assert has_element?(view, "#dashboard-tempo-library", "Abrir 2 faixas")
+    assert has_element?(view, "#dashboard-chart option[value=tempo][selected]")
+
+    path = ~p"/?bpm_min=105"
+
+    assert {:ok, library, _} =
+             view
+             |> element("#dashboard-tempo-library")
+             |> render_click()
+             |> follow_redirect(conn, path)
+
+    for track <- [threshold, upper],
+        do: assert(has_element?(library, "#library-track-#{track.id}"))
+
+    for track <- [below, slow, from_song, unknown, missing],
+        do: refute(has_element?(library, "#library-track-#{track.id}"))
+  end
+
+  test "the tempo floor uses the final positive bucket without a ceiling", %{conn: conn} do
+    insert(:track, bpm_detected: 110.4)
+    insert(:track, bpm_detected: 248.76)
+    {:ok, view, _} = live(conn, ~p"/painel")
+
+    view |> form("#dashboard-tempo-filter", andamento: "245") |> render_change()
+
+    assert_patch(view, ~p"/painel?andamento=245")
+    assert has_element?(view, "#dashboard-tempo-min[max='245'][value='245']")
+    assert has_element?(view, "#dashboard-tempo-library[href='/?bpm_min=245']", "Abrir 1 faixa")
+    assert has_element?(view, "#dashboard-tempo figcaption", "2 intervalos")
   end
 
   test "equally populated tempo intervals share the peak", %{conn: conn} do
