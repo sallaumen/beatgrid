@@ -679,7 +679,7 @@ defmodule BeatgridWeb.LibraryLive do
       the shell already reserves the real player height, so fill its available pane. --%>
       <div
         id="library-workspace"
-        class="flex h-[calc(100dvh_-_var(--workspace-player-reserve,0px)_-_3.25rem_-_1px)] w-full max-w-[1840px] flex-col md:h-[calc(100dvh_-_var(--workspace-player-reserve,0px))] desk:h-auto desk:min-h-0 desk:flex-1"
+        class="flex h-[calc(100dvh_-_var(--workspace-player-reserve,0px)_-_3.25rem_-_1px)] mx-auto w-full max-w-[2160px] flex-col md:h-[calc(100dvh_-_var(--workspace-player-reserve,0px))] desk:h-auto desk:min-h-0 desk:flex-1"
       >
         <header class="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 border-b border-white/6 bg-rail px-3 py-3 lg:flex lg:flex-wrap lg:gap-3 lg:px-5">
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 sm:gap-x-3">
@@ -1405,6 +1405,8 @@ defmodule BeatgridWeb.LibraryLive do
         <span :if={@selecting?}></span>
         <span></span>
         <.sort_header field={:artist} label="Faixa" sort={@sort} />
+        <span class="lib-release">Álbum</span>
+        <span class="lib-length text-right">Duração</span>
         <div class="hidden lg:block">
           <.sort_header field={:folder} label="Pasta" sort={@sort} />
         </div>
@@ -1502,6 +1504,17 @@ defmodule BeatgridWeb.LibraryLive do
             {track.tag_artist}
           </p>
         </div>
+        <span
+          class="lib-release min-w-0 truncate text-body text-ink-secondary"
+          title={track.tag_album}
+        >
+          {if track.tag_album in [nil, ""], do: "—", else: track.tag_album}
+        </span>
+        <span class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary">
+          {if is_integer(track.duration_ms) && track.duration_ms > 0,
+            do: format_ms(track.duration_ms),
+            else: "—"}
+        </span>
         <.folder_cell track={track} open?={@folder_menu == track.id} folders={@folders} />
         <span class="text-right font-mono text-body text-primary">{bpm(track)}</span>
         <.camelot_seal value={camelot(track)} />
@@ -1774,7 +1787,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp empty_state(assigns) do
     ~H"""
     <div
-      id="library-empty"
+      id={if @filtered?, do: "library-empty-filtered", else: "library-empty"}
       phx-remove={
         JS.focus(to: "#library-workspace:has(#library-empty-clear:focus) #library-search-input")
       }

@@ -39,6 +39,7 @@
 @import "./tokens.css";
 @import "./passage_score.css";
 @import "./curation_workspaces.css";
+@import "./track_workspace.css";
 @import "./booth_stage.css";
 @import "./booth_record_map.css";
 @import "./booth_controls.css";
@@ -293,6 +294,17 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
      filters. Shorten the energy meter and gain hint, not the title. */
   .lib-grid { grid-template-columns: 38px minmax(200px, 1fr) 130px 52px 56px 64px 52px 56px 100px 28px; }
   .lib-grid.is-selecting { grid-template-columns: 24px 38px minmax(200px, 1fr) 130px 52px 56px 64px 52px 56px 100px 28px; }
+}
+
+/* Even with navigation, filters and selection open, these columns fit at 1920px. */
+.lib-release, .lib-length { display: none; }
+@media (min-width: 1920px) {
+  .lib-grid {
+    --record-columns: 38px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 56px 130px 52px 56px 64px 52px 56px 100px 28px;
+    grid-template-columns: var(--record-columns);
+  }
+  .lib-grid.is-selecting { grid-template-columns: 24px var(--record-columns); }
+  .lib-release, .lib-length { display: block; }
 }
 
 /* Now-playing disc: uses Tailwind's `animate-spin`, but only actually spins while

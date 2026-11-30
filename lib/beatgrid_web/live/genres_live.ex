@@ -219,7 +219,7 @@ defmodule BeatgridWeb.GenresLive do
     ~H"""
     <.app_shell flash={@flash} active={:generos} socket={@socket} viewport>
       <header class="border-b border-white/6 bg-rail desk:shrink-0">
-        <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
+        <div class="mx-auto flex max-w-[1600px] min-[2000px]:max-w-[2120px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
           <div class="min-w-0">
             <h1 class="text-[22px] font-semibold">Gêneros</h1>
             <p class="text-body-sm text-ink-muted">
@@ -235,7 +235,7 @@ defmodule BeatgridWeb.GenresLive do
         </div>
       </header>
 
-      <div class="mx-auto w-full max-w-[1600px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3">
+      <div class="mx-auto w-full max-w-[1600px] min-[2000px]:max-w-[2120px] px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3">
         <.toast toast={@toast} />
 
         <section class="desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
@@ -350,7 +350,7 @@ defmodule BeatgridWeb.GenresLive do
               aria-label="Descrições e edição de gêneros"
               tabindex="0"
               class={[
-                "mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3 desk:relative desk:mt-0 desk:min-h-0 desk:grid-cols-1 desk:content-start desk:overflow-y-auto desk:px-1 desk:xl:grid-cols-2 desk:2xl:grid-cols-3",
+                "mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3 desk:relative desk:mt-0 desk:min-h-0 desk:content-start desk:overflow-y-auto desk:px-1 desk:grid-cols-[repeat(auto-fill,minmax(min(100%,23rem),1fr))]",
                 if(map_size(@editing) == 0, do: "items-stretch", else: "items-start")
               ]}
             >

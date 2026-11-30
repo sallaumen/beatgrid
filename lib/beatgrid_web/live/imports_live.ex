@@ -12,18 +12,12 @@ defmodule BeatgridWeb.ImportsLive do
   alias BeatgridWeb.{LocalImportComponent, TrackNavigation}
 
   @impl true
-  def mount(params, _session, socket) do
+  def mount(_params, _session, socket) do
     if connected?(socket) do
       Library.subscribe_import()
       YouTube.subscribe()
       schedule_refresh()
     end
-
-    recommendation =
-      case Ecto.UUID.cast(params["recomendacao"]) do
-        {:ok, id} -> Repertoire.get_recommendation(id)
-        :error -> nil
-      end
 
     {:ok,
      socket
@@ -37,25 +31,16 @@ defmodule BeatgridWeb.ImportsLive do
        filters: %{},
        sort: :recent,
        expanded: MapSet.new(),
-       urls: "",
-       rows: [],
        downloads: [],
-       video_matches: %{},
-       spotify: nil,
-       spotify_filter: "all",
-       spotify_index: nil,
-       loading: false,
-       error: nil,
-       search: nil,
-       recommendation: recommendation,
-       selected: MapSet.new()
+       video_matches: %{}
      )
+     |> reset_preview(nil)
      |> load()}
   end
 
   @impl true
   def handle_params(%{"origem" => "local"} = params, _uri, socket) do
-    batch = valid_batch(params["lote"])
+    batch = valid_uuid(params["lote"])
 
     route =
       if batch, do: ~p"/importados?origem=local&lote=#{batch}", else: ~p"/importados?origem=local"
@@ -65,7 +50,7 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   def handle_params(params, _uri, socket) do
-    batch = valid_batch(params["lote"])
+    batch = valid_uuid(params["lote"])
 
     online_route =
       case Map.take(params, ["lote", "recomendacao"]) do
@@ -74,10 +59,40 @@ defmodule BeatgridWeb.ImportsLive do
       end
 
     {:noreply,
-     socket |> assign(mode: :online, batch: batch, online_route: online_route) |> load_activity()}
+     socket
+     |> assign(mode: :online, batch: batch, online_route: online_route)
+     |> review_recommendation(valid_uuid(params["recomendacao"]))
+     |> load_activity()}
   end
 
-  defp valid_batch(value) do
+  defp review_recommendation(socket, requested_id) do
+    current = socket.assigns.recommendation
+
+    if (current && current.id) == requested_id do
+      socket
+    else
+      socket
+      |> cancel_async(:preview)
+      |> reset_preview(requested_id && Repertoire.get_recommendation(requested_id))
+    end
+  end
+
+  defp reset_preview(socket, recommendation) do
+    assign(socket,
+      recommendation: recommendation,
+      urls: "",
+      rows: [],
+      selected: MapSet.new(),
+      spotify: nil,
+      spotify_filter: "all",
+      spotify_index: nil,
+      loading: false,
+      search: nil,
+      error: nil
+    )
+  end
+
+  defp valid_uuid(value) do
     case Ecto.UUID.cast(value) do
       {:ok, id} -> id
       :error -> nil
@@ -211,7 +226,9 @@ defmodule BeatgridWeb.ImportsLive do
     urls = String.trim(input)
 
     socket =
-      assign(socket,
+      socket
+      |> leave_recommendation()
+      |> assign(
         urls: urls,
         search: nil,
         spotify: nil,
@@ -262,6 +279,8 @@ defmodule BeatgridWeb.ImportsLive do
       when not is_nil(rec) do
     {:noreply, search_versions(socket, rec.youtube_query || "#{rec.artist} #{rec.song}")}
   end
+
+  def handle_event("find_recommendation", _params, socket), do: {:noreply, socket}
 
   def handle_event(
         "toggle_playlist_selection",
@@ -362,6 +381,13 @@ defmodule BeatgridWeb.ImportsLive do
     {:noreply, load(socket)}
   end
 
+  defp leave_recommendation(%{assigns: %{recommendation: nil}} = socket), do: socket
+
+  defp leave_recommendation(socket) do
+    batch = socket.assigns.batch
+    push_patch(socket, to: if(batch, do: ~p"/importados?lote=#{batch}", else: ~p"/importados"))
+  end
+
   defp search_versions(socket, query) do
     start_review(assign(socket, search: query), :search, fn -> Preview.search(query) end)
   end
@@ -460,7 +486,10 @@ defmodule BeatgridWeb.ImportsLive do
   def render(assigns) do
     ~H"""
     <.app_shell flash={@flash} active={:importados} socket={@socket} viewport>
-      <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3">
+      <div class={[
+        "mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 sm:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-4 desk:py-3",
+        @mode == :online && @downloads != [] && "desk:min-[2000px]:max-w-[2120px]"
+      ]}>
         <header class="desk:mb-3 desk:flex desk:shrink-0 desk:flex-wrap desk:items-center desk:justify-between desk:gap-3 desk:border-b desk:border-white/8 desk:pb-3">
           <h1 class="mb-3 text-[22px] font-semibold desk:mb-0">Importações</h1>
           <nav
@@ -606,12 +635,20 @@ defmodule BeatgridWeb.ImportsLive do
       assign(assigns, :playlist_title_counts, Enum.frequencies_by(assigns.playlists, & &1.title))
 
     ~H"""
-    <div class="desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] desk:gap-3">
-      <div class="mb-6 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px] desk:mb-0 desk:flex desk:min-h-0 desk:flex-col desk:items-stretch desk:gap-3">
+    <div class={[
+      "desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] desk:gap-3",
+      @downloads != [] &&
+        "desk:min-[2000px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,2.2fr)]"
+    ]}>
+      <div class={[
+        "mb-6 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px] desk:mb-0 desk:flex desk:min-h-0 desk:flex-col desk:items-stretch desk:gap-3",
+        @downloads != [] && "desk:min-[2000px]:contents"
+      ]}>
         <section
           class={[
             "min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:flex-col desk:overflow-y-auto desk:p-3",
-            (@spotify || @rows != []) && "desk:flex-1"
+            (@spotify || @rows != []) && "desk:flex-1",
+            @downloads != [] && is_nil(@spotify) && @rows == [] && "desk:min-[2000px]:self-start"
           ]}
           aria-labelledby="online-import-title"
         >
@@ -813,7 +850,7 @@ defmodule BeatgridWeb.ImportsLive do
         </section>
         <section
           id="download-activity"
-          class="min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:max-h-[36%] desk:shrink-0 desk:flex-col desk:p-3"
+          class="min-w-0 rounded-lg border border-white/8 bg-surface p-4 desk:flex desk:min-h-0 desk:max-h-[36%] desk:shrink-0 desk:flex-col desk:p-3 desk:min-[2000px]:max-h-full desk:min-[2000px]:self-start"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-[18px] font-semibold">

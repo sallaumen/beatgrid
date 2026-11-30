@@ -33,6 +33,12 @@ async function review(page, engine, width) {
     assert.equal(await next.innerText(), 'Voltar à biblioteca');
     await next.press('Enter');
     await page.waitForURL(u => u.pathname === '/');
+    const search = page.locator('#library-search-input');
+    await search.fill('Gravação ausente');
+    await page.locator('#library-empty-clear').press('Enter');
+    await page.locator('#library-empty-clear').waitFor({state: 'detached'});
+    await page.waitForFunction(() => document.activeElement.id === 'library-search-input');
+    assert.equal(await search.inputValue(), '');
     await page.goBack();
     await empty.waitFor();
     return;

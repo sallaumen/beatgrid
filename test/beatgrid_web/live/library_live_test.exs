@@ -19,6 +19,17 @@ defmodule BeatgridWeb.LibraryLiveTest do
     :ok
   end
 
+  test "release and duration distinguish recordings with the same title", %{conn: conn} do
+    live_take = insert(:track, tag_title: "Sina", tag_album: "Ao vivo", duration_ms: 186_000)
+    unnamed = insert(:track, tag_title: "Sina", tag_album: nil, duration_ms: nil)
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "#library-track-#{live_take.id} .lib-release", "Ao vivo")
+    assert has_element?(view, "#library-track-#{live_take.id} .lib-length", "3:06")
+    assert has_element?(view, "#library-track-#{unnamed.id} .lib-release", "—")
+    assert has_element?(view, "#library-track-#{unnamed.id} .lib-length", "—")
+  end
+
   test "the row rates just its track, distinguishes zero from unrated and ignores batch mode", %{
     conn: conn
   } do

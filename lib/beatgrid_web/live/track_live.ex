@@ -639,7 +639,10 @@ defmodule BeatgridWeb.TrackLive do
         phx-hook=".TrackPanelNavigation"
         class="mx-auto w-full max-w-[1280px] px-3 py-4 sm:px-5 lg:px-6 lg:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:overflow-hidden desk:px-4 desk:py-3"
       >
-        <div class="flex min-w-0 items-center justify-between gap-3 desk:shrink-0">
+        <div
+          id="track-navigation"
+          class="flex min-w-0 items-center justify-between gap-3 desk:shrink-0"
+        >
           <.link
             id="track-return"
             navigate={@origin.path}
@@ -678,7 +681,7 @@ defmodule BeatgridWeb.TrackLive do
         <.enrich_toast :if={@toast} toast={@toast} />
 
         <header class="mt-3 min-w-0 rounded-xl border border-white/6 bg-surface p-4 desk:mt-2 desk:shrink-0 desk:p-3">
-          <div class="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-4">
+          <div class="track-identity grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-4">
             <div class={[
               "shrink-0 rounded-xl",
               @track.id == @playing_track_id && "ring-2 ring-primary"
@@ -734,7 +737,7 @@ defmodule BeatgridWeb.TrackLive do
 
             <div
               :if={not needs_recovery?(@track)}
-              class="col-span-2 flex flex-wrap items-center gap-3 md:col-span-1 md:col-start-3 md:row-span-2 md:row-start-1 md:flex-col md:items-end md:justify-self-end"
+              class="track-transport col-span-2 flex flex-wrap items-center gap-3 md:col-span-1 md:col-start-3 md:row-span-2 md:row-start-1 md:flex-col md:items-end md:justify-self-end"
             >
               <button
                 id="play-track"
@@ -782,7 +785,10 @@ defmodule BeatgridWeb.TrackLive do
           </.link>
         </header>
 
-        <div class="mt-3 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[10.5rem_minmax(0,1fr)] desk:gap-3">
+        <div
+          id="track-sections"
+          class="mt-3 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[10.5rem_minmax(0,1fr)] desk:gap-3"
+        >
           <nav
             id="track-sections-nav"
             aria-label="Seções da ficha"
@@ -1787,13 +1793,16 @@ defmodule BeatgridWeb.TrackLive do
 
   defp enrich_toast(assigns) do
     ~H"""
-    <div class={[
-      "mb-4 flex items-center justify-between gap-4 rounded-lg border px-4 py-2.5",
-      if(match?({:error, _}, @toast),
-        do: "border-coral/30 bg-coral/10",
-        else: "border-green/30 bg-green/10"
-      )
-    ]}>
+    <div
+      id="track-notice"
+      class={[
+        "mb-4 flex items-center justify-between gap-4 rounded-lg border px-4 py-2.5",
+        if(match?({:error, _}, @toast),
+          do: "border-coral/30 bg-coral/10",
+          else: "border-green/30 bg-green/10"
+        )
+      ]}
+    >
       <p class="text-body-sm text-ink">{enrich_toast_message(@toast)}</p>
       <button
         phx-click="dismiss_toast"

@@ -582,6 +582,75 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert_enqueued(worker: Beatgrid.Workers.DownloadWorker, args: %{video_id: "aaaaaaaaaaa"})
   end
 
+  test "patching between recommendations, normal imports and browser history follows the URL", %{
+    conn: conn
+  } do
+    first = insert(:recommendation, song: "Primeira música", youtube_query: "primeira")
+    second = insert(:recommendation, song: "Segunda música")
+    {:ok, view, _} = live(conn, ~p"/importados?recomendacao=#{first.id}")
+    assert has_element?(view, "#recommendation-review h2", first.song)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:primeira" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Gravação da primeira música"}]}
+    end)
+
+    view |> element("button[phx-click=find_recommendation]") |> render_click()
+    assert render_async(view) =~ "Gravação da primeira música"
+
+    render_patch(view, ~p"/importados?recomendacao=#{second.id}")
+    refute has_element?(view, "#confirm-downloads")
+    assert has_element?(view, "#recommendation-review h2", second.song)
+    render_patch(view, ~p"/importados")
+    refute has_element?(view, "#recommendation-review")
+    render_click(view, "find_recommendation")
+    render_patch(view, ~p"/importados?recomendacao=#{first.id}")
+    assert has_element?(view, "#recommendation-review h2", first.song)
+  end
+
+  test "changing recommendations cancels the previous version lookup", %{conn: conn} do
+    first = insert(:recommendation, youtube_query: "primeira")
+    second = insert(:recommendation, youtube_query: "segunda")
+    owner = self()
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:primeira" ->
+      send(owner, {:lookup_started, self()})
+
+      receive do
+        :finish -> {:ok, [%{id: "aaaaaaaaaaa", title: "Resultado antigo"}]}
+      end
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/importados?recomendacao=#{first.id}")
+    view |> element("button[phx-click=find_recommendation]") |> render_click()
+    assert_receive {:lookup_started, lookup}
+    monitor = Process.monitor(lookup)
+    render_patch(view, ~p"/importados?recomendacao=#{second.id}")
+    assert_receive {:DOWN, ^monitor, :process, ^lookup, _}
+    assert has_element?(view, "#recommendation-review h2", second.song)
+    refute has_element?(view, "#confirm-downloads")
+  end
+
+  test "previewing another link leaves the recommendation and keeps its download independent", %{
+    conn: conn
+  } do
+    recommendation = insert(:recommendation)
+    url = "https://www.youtube.com/watch?v=ZvODpklNB2c"
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn ^url ->
+      {:ok, [%{id: "ZvODpklNB2c", title: "Faixa avulsa"}]}
+    end)
+
+    {:ok, view, _html} = live(conn, ~p"/importados?recomendacao=#{recommendation.id}")
+
+    view |> form("#link-preview", %{urls: url}) |> render_submit()
+    assert_patch(view, ~p"/importados")
+    assert render_async(view) =~ "Faixa avulsa"
+    refute has_element?(view, "#recommendation-review")
+    view |> form("#confirm-downloads") |> render_submit()
+    assert [job] = all_enqueued(worker: DownloadWorker)
+    assert is_nil(job.args["recommendation_id"])
+  end
+
   test "clearing an empty import search restores tracks and keeps the chosen order", %{conn: conn} do
     {:ok, view, _} = live(conn, ~p"/importados")
     assert has_element?(view, "[role=status]", "Nenhuma faixa importada do YouTube.")
