@@ -130,6 +130,7 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
     view |> form("#track-vocal-0", label: "No meu salão") |> render_submit()
     assert has_element?(view, "#track-vocal-0 input[value='No meu salão']")
     assert has_element?(view, "#track-vocal-lines li", "Outra frase marcada")
+    refute has_element?(view, "#track-vocal-review [role=status]", "Marcador vocal confirmado.")
     view |> element("#track-markers button[phx-click=remove_vocal_marker]") |> render_click()
     assert Tracks.get(track.id).cue_points == [intro]
     assert has_element?(view, confirm)

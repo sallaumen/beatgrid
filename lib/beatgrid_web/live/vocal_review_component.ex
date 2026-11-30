@@ -18,7 +18,8 @@ defmodule BeatgridWeb.VocalReviewComponent do
 
   def update(%{track: track} = assigns, socket) do
     markers = Map.new(track.cue_points || [], &{&1["ms"], &1})
-    {:ok, socket |> assign(assigns) |> assign(markers: markers) |> refresh()}
+    feedback = if socket.assigns[:markers] == markers, do: socket.assigns.feedback
+    {:ok, socket |> assign(assigns) |> assign(markers: markers, feedback: feedback) |> refresh()}
   end
 
   defp refresh(socket) do
