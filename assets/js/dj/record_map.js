@@ -16,10 +16,13 @@ function drawEnvelope(canvas, peaks, accent) {
   }
 }
 
-function durationOf(deck) {
+function durationOf(deck, wasReady) {
   if (deck.trackId == null) return 0
   const decoded = deck.entry || deck.stoppedRecordingState
-  if (!decoded && (deck.el.error || !deck.ready())) return 0
+  // During a seek the element can briefly keep only metadata. Disabling a
+  // focused range here drops keyboard focus in Chromium.
+  const rebuffering = wasReady && deck.el.readyState >= 1
+  if (!decoded && (deck.el.error || (!deck.ready() && !rebuffering))) return 0
   const seconds = decoded && deck.durationMs > 0 ? deck.durationMs / 1000 : deck.el.duration
   return Number.isFinite(seconds) && seconds > 0 ? seconds : 0
 }
@@ -44,6 +47,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
   let lastSecond
   let lastDuration
 
+  const durationOfLoad = () => durationOf(deck, displayedLoad === deck.loadToken && lastDuration > 0)
   const invalidate = () => { painted = undefined }
   canvas.addEventListener("contextrestored", invalidate, options)
   range.addEventListener("pointerdown", () => {
@@ -59,7 +63,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
   }, options)
   range.addEventListener("pointercancel", () => { gesture = null }, options)
   range.addEventListener("change", () => {
-    const duration = durationOf(deck)
+    const duration = durationOfLoad()
     if ((gesture ?? displayedLoad) === deck.loadToken && duration) {
       seekTo(Math.max(0, Math.min(duration, Number(range.value))) * 1000)
     }
@@ -67,7 +71,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
     lastPosition = undefined
   }, options)
   range.addEventListener("keydown", event => {
-    const duration = durationOf(deck)
+    const duration = durationOfLoad()
     if (!duration || displayedLoad !== deck.loadToken || event.altKey || event.metaKey || event.ctrlKey) return
     const current = Number(range.value)
     const targets = {
@@ -98,7 +102,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
       drawEnvelope(canvas, peaks, accent)
       painted = peaks
     }
-    const duration = durationOf(deck)
+    const duration = durationOfLoad()
     displayedLoad = deck.loadToken
     const resized = duration !== lastDuration
     if (resized) {

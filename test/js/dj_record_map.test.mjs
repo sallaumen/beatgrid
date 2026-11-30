@@ -79,3 +79,24 @@ test("the focused position slider seeks by seconds, supports boundaries and rese
   assert.deepEqual(seeks, [6000, 16000, 100000, 100000, 0])
   map.destroy()
 })
+
+test("a seek can rebuffer metadata without disabling the focused slider on the same track", () => {
+  const {map, range, deck, wave} = fixture()
+  deck.el.readyState = 1
+  deck.ready = () => false
+  map.paint(wave, 0)
+  assert.equal(range.disabled, true)
+  deck.ready = () => true
+  map.paint(wave, 10)
+  deck.ready = () => false
+  map.paint(wave, 80)
+  assert.equal(range.disabled, false)
+  deck.el.error = {code: 3}
+  map.paint(wave, 80)
+  assert.equal(range.disabled, true)
+  deck.el.error = null
+  deck.loadToken++
+  map.paint(null, 0)
+  assert.equal(range.disabled, true)
+  map.destroy()
+})
