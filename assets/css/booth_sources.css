@@ -106,3 +106,59 @@
     padding-top: 0;
   }
 }
+
+.dj-source-compact-count {
+  display: none;
+}
+
+/* A notebook's desk has less vertical room than an ultrawide crate. Keep the
+   search and the active browse target on one line, and spend reclaimed height
+   on records. No item or button is removed. */
+@media (min-width: 64rem) and (min-height: 36rem) and (max-height: 50rem) {
+  .dj-source-heading {
+    padding-block: 4px;
+  }
+
+  .dj-source-row {
+    min-height: 44px;
+    padding-block: 4px;
+  }
+
+  @container booth-source (min-width: 400px) {
+    .dj-source-library-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      background: var(--surface-2);
+    }
+
+    .dj-source-library-header .dj-source-heading {
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+
+    .dj-source-library-header .dj-source-search {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      background: transparent;
+    }
+
+    .dj-source-library-header input {
+      min-height: 28px;
+      padding-block: 4px;
+    }
+
+    .dj-source-compact-count {
+      display: inline;
+      white-space: nowrap;
+    }
+
+    .dj-source-footer {
+      display: none;
+    }
+  }
+}

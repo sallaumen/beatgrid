@@ -266,63 +266,73 @@ defmodule BeatgridWeb.BoothTracks do
         @rail_tab != "biblioteca" && "border-white/8"
       ]}
     >
-      <h2 id="dj-library-title" class="dj-source-heading flex shrink-0">
-        <button
-          type="button"
-          phx-click="rail_tab"
-          phx-value-tab="biblioteca"
-          aria-pressed={to_string(@rail_tab == "biblioteca")}
-          title="Marcar a biblioteca como a lista que o browse navega"
-          class="flex min-h-7 w-full flex-wrap items-center gap-2"
-        >
-          <span class="text-body-lg font-semibold text-ink">
-            Biblioteca
-          </span>
-          <span
-            :if={@rail_tab == "biblioteca"}
-            class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
+      <div class="dj-source-library-header shrink-0">
+        <h2 id="dj-library-title" class="dj-source-heading flex shrink-0">
+          <button
+            type="button"
+            phx-click="rail_tab"
+            phx-value-tab="biblioteca"
+            aria-pressed={to_string(@rail_tab == "biblioteca")}
+            title="Marcar a biblioteca como a lista que o browse navega"
+            class="flex min-h-7 w-full flex-wrap items-center gap-2"
           >
-            Browse ativo
-          </span>
-        </button>
-      </h2>
+            <span class="text-body-lg font-semibold text-ink">
+              Biblioteca
+            </span>
+            <span
+              :if={@rail_tab == "biblioteca"}
+              class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
+            >
+              Browse ativo
+            </span>
+          </button>
+        </h2>
 
-      <form
-        id="dj-lib-search"
-        phx-change="search_library"
-        phx-submit="search_library"
-        class="dj-source-search flex shrink-0 items-center gap-1.5"
-      >
-        <div class="relative flex min-w-0 flex-1 items-center">
-          <.icon
-            name="hero-magnifying-glass"
-            class="pointer-events-none absolute left-2 size-4 text-ink-muted"
-          />
-          <input
-            id="dj-lib-query"
-            type="search"
-            name="q"
-            value={@lib_query}
-            placeholder="Buscar na biblioteca…"
-            aria-label="Buscar na biblioteca"
-            aria-controls="dj-lib-list"
-            phx-debounce="250"
-            autocomplete="off"
-            class="w-full min-w-0 rounded-md border border-white/10 bg-input py-1.5 pl-7 pr-2 text-body text-ink placeholder:text-ink-faint focus:border-primary/60"
-          />
-        </div>
-        <button
-          :if={@lib_query != ""}
-          id="dj-lib-clear"
-          type="button"
-          aria-label="Limpar busca da biblioteca"
-          phx-click={JS.focus() |> JS.push("search_library", value: %{q: ""})}
-          phx-remove={JS.focus(to: "#dj-lib-search:has(#dj-lib-clear:focus) #dj-lib-query")}
-          class="booth-feedback shrink-0 rounded-md px-2 py-1.5 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+        <form
+          id="dj-lib-search"
+          phx-change="search_library"
+          phx-submit="search_library"
+          class="dj-source-search flex shrink-0 items-center gap-1.5"
         >
-          Limpar
-        </button>
-      </form>
+          <div class="relative flex min-w-0 flex-1 items-center">
+            <.icon
+              name="hero-magnifying-glass"
+              class="pointer-events-none absolute left-2 size-4 text-ink-muted"
+            />
+            <input
+              id="dj-lib-query"
+              type="search"
+              name="q"
+              value={@lib_query}
+              placeholder="Buscar na biblioteca…"
+              aria-label="Buscar na biblioteca"
+              aria-controls="dj-lib-list"
+              phx-debounce="250"
+              autocomplete="off"
+              class="w-full min-w-0 rounded-md border border-white/10 bg-input py-1.5 pl-7 pr-2 text-body text-ink placeholder:text-ink-faint focus:border-primary/60"
+            />
+          </div>
+          <button
+            :if={@lib_query != ""}
+            id="dj-lib-clear"
+            type="button"
+            aria-label="Limpar busca da biblioteca"
+            phx-click={JS.focus() |> JS.push("search_library", value: %{q: ""})}
+            phx-remove={JS.focus(to: "#dj-lib-search:has(#dj-lib-clear:focus) #dj-lib-query")}
+            class="booth-feedback shrink-0 rounded-md px-2 py-1.5 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+          >
+            Limpar
+          </button>
+        </form>
+        <span
+          :if={length(@lib_tracks) >= 50}
+          class="dj-source-compact-count text-caption text-ink-muted"
+          title="50 faixas · refine a busca para ver mais"
+        >
+          <span class="font-mono">50</span>
+          faixas<span class="sr-only"> · refine a busca para ver mais</span>
+        </span>
+      </div>
       <p
         id="dj-lib-search-status"
         role="status"
