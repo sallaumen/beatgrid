@@ -343,6 +343,7 @@
     background: transparent;
   }
 
+  & .booth-deck-readout-number { font-size: var(--text-heading); }
   & .booth-deck-bpm { display: none; }
   & .booth-deck-measures { display: block; }
 
@@ -365,6 +366,7 @@
 @container deck-face (min-width: 35rem) {
   #dj-booth[data-source-focus="true"] {
     & .booth-deck-track a { font-size: var(--text-heading); }
+    & .booth-deck-readout-number { font-size: var(--text-title); }
     & .booth-deck-instrument {
       grid-template: auto / auto auto;
       column-gap: 1rem;
