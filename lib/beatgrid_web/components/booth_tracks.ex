@@ -124,7 +124,7 @@ defmodule BeatgridWeb.BoothTracks do
             phx-click="rail_tab"
             phx-value-tab="fila"
             aria-pressed={to_string(@rail_tab == "fila")}
-            title="Marcar a fila como a lista que o browse navega"
+            title="Navegar pela fila com a controladora"
             class="flex min-h-7 flex-wrap items-center gap-2"
           >
             <span class="text-body-lg font-semibold text-ink">
@@ -134,7 +134,7 @@ defmodule BeatgridWeb.BoothTracks do
               :if={@rail_tab == "fila"}
               class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
             >
-              Browse ativo
+              Lista ativa
             </span>
           </button>
         </h2>
@@ -158,6 +158,7 @@ defmodule BeatgridWeb.BoothTracks do
         Este set não tem faixas.
       </p>
 
+      <.crate_legend :if={@entries != []} queue />
       <ol
         :if={@set}
         id="dj-queue-list"
@@ -198,13 +199,11 @@ defmodule BeatgridWeb.BoothTracks do
             class="dj-source-version"
           />
           <div class="dj-source-meta">
-            <span class="whitespace-nowrap font-mono text-body-sm tabular-nums text-ink-secondary">{bpm_text(
-              Library.effective(e.track).bpm
-            )} BPM</span>
+            <.musical_data track={e.track} />
             <span
               :if={e.transition}
               class={[
-                "rounded-xs px-1.5 py-px text-caption font-semibold uppercase",
+                "dj-source-extra rounded-xs px-1.5 py-px text-caption font-semibold uppercase",
                 e.transition["type"] == "echo" && "bg-amber/15 text-amber",
                 e.transition["type"] != "echo" && "bg-white/6 text-ink-muted"
               ]}
@@ -273,7 +272,7 @@ defmodule BeatgridWeb.BoothTracks do
             phx-click="rail_tab"
             phx-value-tab="biblioteca"
             aria-pressed={to_string(@rail_tab == "biblioteca")}
-            title="Marcar a biblioteca como a lista que o browse navega"
+            title="Navegar pela biblioteca com a controladora"
             class="flex min-h-7 w-full flex-wrap items-center gap-2"
           >
             <span class="text-body-lg font-semibold text-ink">
@@ -283,7 +282,7 @@ defmodule BeatgridWeb.BoothTracks do
               :if={@rail_tab == "biblioteca"}
               class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
             >
-              Browse ativo
+              Lista ativa
             </span>
           </button>
         </h2>
@@ -351,6 +350,7 @@ defmodule BeatgridWeb.BoothTracks do
             "#{length(tracks)} faixas exibidas."
         end}
       </p>
+      <.crate_legend :if={@lib_tracks != []} />
       <ol id="dj-lib-list" class="dj-source-list min-h-0 flex-1 overflow-auto">
         <li
           :for={t <- @lib_tracks}
@@ -378,15 +378,12 @@ defmodule BeatgridWeb.BoothTracks do
             class="dj-source-version"
           />
           <div class="dj-source-meta">
-            <span class="whitespace-nowrap font-mono text-body-sm tabular-nums text-ink-secondary">{bpm_text(
-              Library.effective(t).bpm
-            )} BPM</span>
-            <.camelot_seal value={Library.effective(t).camelot} />
+            <.musical_data track={t} />
             <span
               :if={t.rating}
-              class="font-mono text-body-sm font-bold"
+              class="dj-source-extra font-mono text-body-sm font-bold"
               style={"color:#{rating_color(t.rating)}"}
-            >Nota {t.rating}</span>
+            ><span class="dj-source-unit">Nota </span>{t.rating}</span>
           </div>
           <div
             :if={
@@ -409,6 +406,36 @@ defmodule BeatgridWeb.BoothTracks do
         <span class="font-mono">50</span> faixas · refine a busca para ver mais
       </p>
     </section>
+    """
+  end
+
+  attr :queue, :boolean, default: false
+
+  defp crate_legend(assigns) do
+    ~H"""
+    <div class="dj-source-legend" aria-hidden="true">
+      <span>{if @queue, do: "Nº"}</span>
+      <span>Gravação</span>
+      <span>BPM</span>
+      <span>Tom</span>
+      <span>{if @queue, do: "Entrada", else: "Nota"}</span>
+      <span>Deck</span>
+    </div>
+    """
+  end
+
+  attr :track, :map, required: true
+
+  defp musical_data(assigns) do
+    assigns = assign(assigns, :effective, Library.effective(assigns.track))
+
+    ~H"""
+    <span class="dj-source-bpm whitespace-nowrap font-mono text-body-sm tabular-nums text-ink-secondary">
+      {bpm_text(@effective.bpm)}<span class="dj-source-unit"> BPM</span>
+    </span>
+    <span class="dj-source-key" title="Tom na roda de Camelot">
+      <.camelot_seal value={@effective.camelot} />
+    </span>
     """
   end
 
