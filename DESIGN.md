@@ -481,6 +481,13 @@ opens the library search. Escape clears a focused query first, then returns to
 the desk. A controller request for effects or transitions reveals the corresponding
 surface without changing playback.
 
+Each deck has two time scales. In Mesa, keep the moving beat window beside a
+fixed overview of the entire recording; in Faixas, use the full lane for the
+overview. The overview shows the playback position, cue marks and active loop.
+Click or drag to a passage. A focused overview takes the arrow keys for
+one-second adjustments and Page Up or Page Down for ten seconds. Both views
+read the same deck position and decoded peaks.
+
 The most physical surface in the app keeps these materials inside the console:
 - **Fader:** recessed channel (`deep` bg + console recess + hairline), fill as a
   vertical `color-mix` gradient (70% → 22%) in the dimension color, mono value
