@@ -640,13 +640,18 @@ defmodule BeatgridWeb.RecSetLive do
   # O plano roda fora do processo da página: a UI segue viva ("Planejando…"),
   # e um plano que falhe volta como flash — a transação em Sets.plan garante
   # que o set fica exatamente como estava.
-  def handle_event("plan_set", params, socket) do
-    set = socket.assigns.set
+  def handle_event(
+        "plan_set",
+        %{"set_id" => id} = params,
+        %{assigns: %{set: %{id: id} = set}} = socket
+      ) do
     verb = if params["fill_mode"] == "append", do: "estendido", else: "planejado"
 
     {:noreply,
      start_set_operation(socket, {:plan, set.id, verb}, fn -> Sets.plan(set, params) end)}
   end
+
+  def handle_event("plan_set", _params, socket), do: {:noreply, socket}
 
   # --- mixing console (weights + hard filters) ---
 
@@ -1520,11 +1525,13 @@ defmodule BeatgridWeb.RecSetLive do
               <div id="set-planning-tools" class="space-y-2">
                 <.collapsible id="plan" title="Planejar set" open_panels={@open_panels}>
                   <.plan_form
+                    set_id={@set.id}
                     presets={@plan_presets}
                     preset={@plan_preset}
                     prefill={@plan_prefill}
                     max_tracks={@max_plan_tracks}
                     folders={@folders}
+                    set_details={@set_details}
                     other_sets={Enum.reject(@sets, &(@set && &1.id == @set.id))}
                     planning?={MapSet.member?(@planning_sets, @set.id)}
                   />
@@ -1822,12 +1829,14 @@ defmodule BeatgridWeb.RecSetLive do
     """
   end
 
+  attr :set_id, :string, required: true
   attr :presets, :list, required: true
   attr :preset, :string, required: true
   attr :prefill, :map, required: true
   attr :max_tracks, :integer, required: true
   attr :folders, :list, required: true
   attr :other_sets, :list, required: true
+  attr :set_details, :map, required: true
   attr :planning?, :boolean, default: false
 
   @arc_shapes [
@@ -1843,6 +1852,7 @@ defmodule BeatgridWeb.RecSetLive do
 
     ~H"""
     <form id="plan-set-form" phx-submit="plan_set" class="space-y-3 p-4">
+      <input type="hidden" name="set_id" value={@set_id} />
       <label class="block space-y-1">
         <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">Preset</span>
         <select name="preset" phx-change="preset_changed" class={plan_input()}>
@@ -1889,7 +1899,7 @@ defmodule BeatgridWeb.RecSetLive do
         </span>
         <select name="reference_set_id" class={plan_input()}>
           <option value="">— biblioteca toda</option>
-          <option :for={s <- @other_sets} value={s.id}>{s.name}</option>
+          <option :for={s <- @other_sets} value={s.id}>{set_option(s, @set_details)}</option>
         </select>
         <span class="block text-[10px] text-ink-faint/70">
           Usa só as músicas desse set como base — sets menores e refinados.
@@ -2023,6 +2033,7 @@ defmodule BeatgridWeb.RecSetLive do
         <div class="max-h-24 space-y-1 overflow-y-auto rounded-md border border-white/8 bg-input px-2 py-1.5">
           <label
             :for={s <- @other_sets}
+            id={"plan-exclude-#{s.id}"}
             class="flex items-start gap-1.5 text-caption text-ink-secondary"
           >
             <input
@@ -2031,7 +2042,9 @@ defmodule BeatgridWeb.RecSetLive do
               value={s.id}
               class="shrink-0 accent-primary"
             />
-            <span class="min-w-0 [overflow-wrap:anywhere]">{s.name}</span>
+            <span class="min-w-0 [overflow-wrap:anywhere]">
+              {s.name}<span :if={detail = @set_details[s.id]} class="block text-ink-muted">{detail}</span>
+            </span>
           </label>
         </div>
       </fieldset>

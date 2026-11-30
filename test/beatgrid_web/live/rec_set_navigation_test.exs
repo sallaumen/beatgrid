@@ -6,6 +6,48 @@ defmodule BeatgridWeb.RecSetNavigationTest do
   alias Beatgrid.Repo
   alias Beatgrid.Sets
 
+  test "planning excludes the chosen namesake's recordings and preserves both source sets", %{
+    conn: conn
+  } do
+    {:ok, target} = Sets.create("Roteiro")
+    {:ok, first} = Sets.create("Baile")
+    {:ok, second} = Sets.create("Baile")
+    included = Beatgrid.Factory.insert(:track, tag_title: "Feira de Mangaio", bpm_manual: 102.0)
+    excluded = Beatgrid.Factory.insert(:track, tag_title: "Sala de Reboco", bpm_manual: 100.0)
+    {:ok, _} = Sets.append(first, included)
+    {:ok, _} = Sets.append(second, excluded)
+    {:ok, view, _} = live(conn, ~p"/set/#{target.id}")
+    view |> element("#set-panel-toggle-plan") |> render_click()
+    assert has_element?(view, "label:has(input[value='#{second.id}'])", "Abre com Sala de Reboco")
+
+    assert has_element?(
+             view,
+             "select[name=reference_set_id] option[value='#{first.id}']",
+             "Abre com Feira de Mangaio"
+           )
+
+    view
+    |> form("#plan-set-form", %{"exclude_set_ids" => [second.id]})
+    |> render_submit(%{"fill_mode" => "replace"})
+
+    render_async(view)
+    assert Enum.map(Sets.tracks(target), & &1.id) == [included.id]
+    assert Enum.map(Sets.tracks(first), & &1.id) == [included.id]
+    assert Enum.map(Sets.tracks(second), & &1.id) == [excluded.id]
+  end
+
+  test "a delayed plan from a namesake cannot rewrite the newly opened set", %{conn: conn} do
+    {:ok, first} = Sets.create("Baile")
+    {:ok, second} = Sets.create("Baile")
+    Beatgrid.Factory.insert(:track, tag_title: "Feira de Mangaio", bpm_manual: 102.0)
+    {:ok, view, _} = live(conn, ~p"/set/#{first.id}")
+    render_patch(view, ~p"/set/#{second.id}")
+    render_submit(view, "plan_set", %{"set_id" => first.id, "fill_mode" => "replace"})
+    render_async(view)
+    assert Sets.tracks(second) == []
+    assert Sets.tracks(first) == []
+  end
+
   test "same-name sets stay distinguishable in the list and compact picker", %{conn: conn} do
     date = ~U[2026-11-29 16:00:00Z]
     name = "Baile da praça"
