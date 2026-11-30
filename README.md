@@ -16,6 +16,8 @@ O **sistema de arquivos é a fonte da verdade**: mover uma faixa no app move o
 arquivo no disco (com desfazer). O banco é só uma camada de conhecimento sobre
 os arquivos — a música nunca vive neste repositório.
 
+O [guia do set à pista](docs/performance.md) acompanha a montagem da playlist, a revisão de palavras cantadas e a execução dos efeitos na cabine do Mac.
+
 ## Onde fazer cada tarefa
 
 | Área do menu | Página | O que você faz ali |
