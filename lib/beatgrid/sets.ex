@@ -186,15 +186,11 @@ defmodule Beatgrid.Sets do
 
   # A skipped preload never went on air. Bind any legacy learning to its
   # original predecessor before timing this transition from the real source.
-  defp following_hint(
-         [current, %{transition: %{"learned_from_ms" => _} = decision} = next | _],
-         outgoing
-       ) do
-    bound = Map.put_new(decision, "learned_from_track_id", current.track.id)
-    build_hint(outgoing, %{next | transition: bound})
+  defp following_hint([current, next | _], outgoing) do
+    decision = bind_legacy_learning(next.transition, current.track.id)
+    build_hint(outgoing, %{next | transition: decision})
   end
 
-  defp following_hint([_current, next | _], outgoing), do: build_hint(outgoing, next)
   defp following_hint(_no_successor, _outgoing), do: nil
 
   @doc """
@@ -656,28 +652,34 @@ defmodule Beatgrid.Sets do
     if ordered == rows do
       {:ok, :unchanged}
     else
-      persist_order(rows, ordered)
+      persist_order(rows, Enum.map(ordered, &{&1.track_id, &1.role}))
       {:ok, :changed}
     end
   end
 
-  defp persist_order(before, ordered) do
-    # Older sets stored the fire time without the outgoing track's identity.
-    # Bind it while the original order is still known, even if the set has holes.
-    legacy =
-      for {prev, %{transition: %{"learned_from_ms" => _} = t} = entry} <-
-            Enum.zip([nil | before], before),
-          not is_map_key(t, "learned_from_track_id"),
-          into: %{},
-          do: {entry.id, Map.put(t, "learned_from_track_id", prev && prev.track_id)}
+  defp persist_order(before, track_roles) do
+    # Bind older fire times while the outgoing record can still be identified.
+    originals =
+      before
+      |> Enum.zip([nil | before])
+      |> Map.new(fn {row, prev} -> {row.track_id, {row, prev && prev.track_id}} end)
 
-    ordered
+    track_roles
     |> Enum.with_index(1)
-    |> Enum.each(fn {row, pos} ->
-      attrs = %{position: pos, transition: Map.get(legacy, row.id, row.transition)}
-      row |> SetTrack.changeset(attrs) |> Repo.update!()
+    |> Enum.each(fn {{track_id, role}, pos} ->
+      {row, from_id} = Map.fetch!(originals, track_id)
+      decision = bind_legacy_learning(row.transition, from_id)
+
+      row
+      |> SetTrack.changeset(%{position: pos, role: role, transition: decision})
+      |> Repo.update!()
     end)
   end
+
+  defp bind_legacy_learning(%{"learned_from_ms" => _} = decision, from_id),
+    do: Map.put_new(decision, "learned_from_track_id", from_id)
+
+  defp bind_legacy_learning(decision, _from_id), do: decision
 
   defp move_index(:top, _index, _last), do: 0
   defp move_index(:bottom, _index, last), do: last
@@ -1202,18 +1204,18 @@ defmodule Beatgrid.Sets do
   end
 
   defp remix_tracks(set) do
-    set
-    |> tracks()
-    |> Enum.map(&%{track: &1, intensity: Mixing.intensity(&1), gold: Beatgrid.Gold.gold?(&1)})
-    |> Remixer.order()
-    |> Enum.with_index(1)
-    |> Enum.each(fn {{track, role}, pos} ->
-      set.id
-      |> RecSetQuery.row!(track.id)
-      |> SetTrack.changeset(%{position: pos, role: role})
-      |> Repo.update!()
-    end)
+    rows = RecSetQuery.lock_rows(set.id)
 
+    track_roles =
+      rows
+      |> Repo.preload(track: :soundcharts_song)
+      |> Enum.map(fn %{track: track} ->
+        %{track: track, intensity: Mixing.intensity(track), gold: Beatgrid.Gold.gold?(track)}
+      end)
+      |> Remixer.order()
+      |> Enum.map(fn {track, role} -> {track.id, role} end)
+
+    persist_order(rows, track_roles)
     connect_pairs_quiet(set)
     {:ok, set}
   end

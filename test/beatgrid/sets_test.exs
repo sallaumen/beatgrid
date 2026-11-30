@@ -97,6 +97,34 @@ defmodule Beatgrid.SetsTest do
     assert Enum.all?(tl(entries), &(&1.transition && &1.transition["enabled"]))
   end
 
+  test "remix keeps a legacy learned fire with its original outgoing record" do
+    track = fn energy ->
+      insert(:track,
+        duration_ms: 200_000,
+        soundcharts_song: build(:soundcharts_song, energy: energy)
+      )
+    end
+
+    peak = track.(0.98)
+    opening = track.(0.48)
+    closing = track.(0.10)
+    {:ok, set} = Sets.create("Virada antiga")
+    {:ok, _} = Sets.append(set, peak)
+    {:ok, _} = Sets.append(set, opening)
+    legacy = %{"enabled" => true, "type" => "echo", "learned_from_ms" => 120_000}
+    {:ok, _} = Sets.append_quiet(set, closing, nil, legacy)
+    assert Sets.entry_after(set.id, opening.id).transition["from_ms"] == 120_000
+
+    {:ok, _} = Sets.remix(set)
+    assert Enum.map(Sets.tracks(set), & &1.id) == [opening.id, peak.id, closing.id]
+
+    assert %{"type" => "echo", "from_ms" => 192_000} =
+             Sets.entry_after(set.id, peak.id).transition
+
+    :ok = Sets.move(set, opening, :down)
+    assert Sets.entry_after(set.id, opening.id).transition["from_ms"] == 120_000
+  end
+
   test "remix varies the order across clicks" do
     {:ok, set} = Sets.create("Vary")
     for i <- 0..9, do: Sets.append(set, track_with("8A", 118.0 + i))
