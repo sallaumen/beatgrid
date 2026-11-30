@@ -124,7 +124,7 @@ defmodule BeatgridWeb.BoothTracks do
             phx-click="rail_tab"
             phx-value-tab="fila"
             aria-pressed={to_string(@rail_tab == "fila")}
-            title="Navegar pela fila com a controladora"
+            title="Usar o seletor da controladora para percorrer a fila"
             class="flex min-h-7 flex-wrap items-center gap-2"
           >
             <span class="text-body-lg font-semibold text-ink">
@@ -134,7 +134,7 @@ defmodule BeatgridWeb.BoothTracks do
               :if={@rail_tab == "fila"}
               class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
             >
-              Lista ativa
+              Alvo MIDI
             </span>
           </button>
         </h2>
@@ -186,10 +186,10 @@ defmodule BeatgridWeb.BoothTracks do
           <div class="dj-source-identity min-w-0">
             <.booth_track_link track={e.track} set_id={@set.id} />
             <p
-              :if={e.track.tag_artist}
-              class="break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
+              class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
+              data-missing={is_nil(e.track.tag_artist)}
             >
-              {e.track.tag_artist}
+              {e.track.tag_artist || "—"}
             </p>
           </div>
           <.load_buttons track={e.track} deck_ids={@deck_ids} />
@@ -272,7 +272,7 @@ defmodule BeatgridWeb.BoothTracks do
             phx-click="rail_tab"
             phx-value-tab="biblioteca"
             aria-pressed={to_string(@rail_tab == "biblioteca")}
-            title="Navegar pela biblioteca com a controladora"
+            title="Usar o seletor da controladora para percorrer a biblioteca"
             class="flex min-h-7 w-full flex-wrap items-center gap-2"
           >
             <span class="text-body-lg font-semibold text-ink">
@@ -282,7 +282,7 @@ defmodule BeatgridWeb.BoothTracks do
               :if={@rail_tab == "biblioteca"}
               class="rounded-xs bg-primary/15 px-1.5 py-px text-caption font-semibold text-primary-soft"
             >
-              Lista ativa
+              Alvo MIDI
             </span>
           </button>
         </h2>
@@ -365,10 +365,10 @@ defmodule BeatgridWeb.BoothTracks do
           <div class="dj-source-identity min-w-0">
             <.booth_track_link track={t} set_id={@set_id} />
             <p
-              :if={t.tag_artist}
-              class="break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
+              class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
+              data-missing={is_nil(t.tag_artist)}
             >
-              {t.tag_artist}
+              {t.tag_artist || "—"}
             </p>
           </div>
           <.load_buttons track={t} deck_ids={@deck_ids} />
@@ -416,6 +416,7 @@ defmodule BeatgridWeb.BoothTracks do
     <div class="dj-source-legend" aria-hidden="true">
       <span>{if @queue, do: "Nº"}</span>
       <span>Gravação</span>
+      <span class="dj-source-artist-heading">Artista</span>
       <span>BPM</span>
       <span>Tom</span>
       <span>{if @queue, do: "Entrada", else: "Nota"}</span>
