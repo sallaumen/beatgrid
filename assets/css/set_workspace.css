@@ -72,3 +72,30 @@
   }
   #set-catalog-tools { border-inline-start: 1px solid var(--border-subtle); }
 }
+
+/* On panoramic displays, keep the editing sequence near the player and give
+   the running order, planning controls and catalog their own reading space. */
+@media (min-width: 240rem) and (min-aspect-ratio: 3/1) and (min-height: 36rem) {
+  h1:has(+ #set-workspace[data-selected-set]),
+  #set-workspace[data-selected-set] {
+    width: 100%;
+    max-width: 180rem;
+    margin-inline: auto;
+  }
+
+  h1:has(+ #set-workspace[data-running-order]),
+  #set-workspace[data-running-order] {
+    max-width: 246rem;
+  }
+
+  #set-workspace[data-running-order] {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 8fr) minmax(0, 10fr);
+  }
+
+  .set-route-landmarks .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  #set-running-order .line-clamp-2 { -webkit-line-clamp: unset; }
+}

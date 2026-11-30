@@ -125,7 +125,40 @@ async function locate(page, id, wide) {
   return target;
 }
 
-async function exercise(page, set, wide) {
+async function checkSuperUltrawide(page, referenceEditor) {
+  const content = await page.locator('#workspace-content').boundingBox();
+  const outline = await page.locator('#set-passage-map').boundingBox();
+  const catalog = await page.locator('#set-catalog-tools').boundingBox();
+  const editor = await page.locator('#set-track-scroll').boundingBox();
+  const left = outline.x - content.x;
+  const right = content.x + content.width - catalog.x - catalog.width;
+  assert.ok(Math.min(left, right) >= (left + right) / 4 - 2,
+    `Unused space should frame the running order and catalog on both sides (left ${left}px, right ${right}px)`);
+  assert.ok(left + right <= content.width / 4,
+    'At least three quarters of the usable width should serve the running order, editor and tools');
+  assert.ok(Math.abs(editor.width - referenceEditor) <= referenceEditor * 0.2,
+    'The editor should remain within 20% of its readable 21:9 width');
+
+  const player = page.getByRole('region', { name: 'Reprodutor', exact: true });
+  assert.equal(await player.count(), 1);
+  const position = player.getByRole('slider', { name: 'Posição na faixa' });
+  const toggle = player.getByRole('button', { name: 'Tocar ou pausar' });
+  await hit(toggle);
+  await hit(position);
+  const seek = await position.boundingBox();
+  assert.ok(seek.x >= outline.x && seek.x + seek.width <= catalog.x + catalog.width,
+    'The playhead should remain within the horizontal reach of the work surface');
+  await toggle.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#player-audio').paused);
+  await position.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('#player-audio').currentTime >= 1);
+  await position.press('Home');
+  await page.waitForFunction(() => document.querySelector('#player-audio').currentTime < 0.2);
+  await toggle.press('Enter');
+  await page.waitForFunction(() => !document.querySelector('#player-audio').paused);
+}
+
+async function exercise(page, set, wide, referenceEditor) {
   await openSet(page, set);
   const rows = page.locator('ol[aria-label="Ordem das faixas"] > li');
   assert.match(await page.locator('#set-length').innerText(), /118 min de áudio conhecido/i);
@@ -145,6 +178,8 @@ async function exercise(page, set, wide) {
   await technique.selectOption('fade');
   await technique.locator('option[value="fade"][selected]').waitFor({ state: 'attached' });
   await screenshot(page, 'edicao');
+  const sequence = page.locator('#set-track-scroll');
+  const beforeTools = await sequence.boundingBox();
 
   const plan = page.locator('#set-panel-toggle-plan');
   if (await plan.getAttribute('aria-expanded') !== 'true') await plan.press('Enter');
@@ -155,6 +190,9 @@ async function exercise(page, set, wide) {
   const add = page.locator('#set-search-' + fixture.spare).getByRole('button', { name: /Adicionar/ });
   await add.waitFor();
   if (wide) {
+    const withTools = await sequence.boundingBox();
+    assert.ok(Math.abs(withTools.x - beforeTools.x) <= 2 && Math.abs(withTools.width - beforeTools.width) <= 2,
+      'Opening the catalog and planner should keep the passage at the same horizontal position and width');
     await hit(add);
     await hit(plan);
     if (page.viewportSize().width >= 2560) {
@@ -173,6 +211,7 @@ async function exercise(page, set, wide) {
   });
   assert(await page.locator('#player-audio').evaluate(el => !el.paused && el.currentTime > 0),
     'Navigating and editing should preserve playback');
+  if (page.viewportSize().width === 5120) await checkSuperUltrawide(page, referenceEditor);
 
   await openSet(page, set);
   assert.deepEqual(await rows.evaluateAll(list => list.map(item => item.id.slice('set-track-'.length))),
@@ -183,22 +222,15 @@ async function exercise(page, set, wide) {
 for (const [engine, type] of Object.entries({ chromium, webkit })) {
   const browser = await type.launch();
   try {
-    let wideReach;
+    let referenceEditor;
     for (const [width, height] of [[1280, 720], [1919, 900], [2560, 1080], [3440, 1440], [5120, 1440]]) {
       const page = await browser.newPage({ viewport: { width, height } });
       page.setDefaultTimeout(8000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await shortSets(page);
-      await exercise(page, fixture.copies[engine + '-' + width], width >= 1920);
-      if (width >= 3440) {
-        const route = await page.locator('#set-running-order').boundingBox();
-        const catalog = await page.locator('#set-catalog-tools').boundingBox();
-        const reach = catalog.x + catalog.width - route.x;
-        if (wideReach) assert.ok(Math.abs(reach - wideReach) <= 2,
-          'At 32:9 the extra width belongs outside the work surface, keeping controls within the same reach');
-        wideReach = reach;
-      }
+      await exercise(page, fixture.copies[engine + '-' + width], width >= 1920, referenceEditor);
+      if (width === 3440) referenceEditor = (await page.locator('#set-track-scroll').boundingBox()).width;
       assert.deepEqual(errors, []);
       await page.close();
       console.log(engine, width + '×' + height, 'short sets, playback, navigation, editing, lookup and reload passed');
