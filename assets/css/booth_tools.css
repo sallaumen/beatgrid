@@ -1,0 +1,226 @@
+/* The utility strip sits between the instrument and the crates. A wide
+   booth has room to keep the selected tool on the centre work surface. */
+#dj-tools {
+  --tools-docked: 0;
+  --tool-header: 2.25rem;
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: var(--tool-header);
+  gap: .25rem;
+  padding-inline: .5rem;
+  border-block: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+#dj-tools:has(> details[open]) { z-index: 6; }
+.dj-bench-label, .dj-tool-caption {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.dj-bench-label, .dj-tool-trigger, .dj-tool-shortcuts {
+  display: flex;
+  align-items: center;
+  min-height: var(--tool-header);
+}
+.dj-bench-label { margin-inline: .25rem .75rem; }
+.dj-tool-trigger {
+  list-style: none;
+  gap: .375rem;
+  padding-inline: .625rem;
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-size: var(--text-body);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dj-tool-trigger::-webkit-details-marker { display: none; }
+.dj-tool-trigger:focus-visible { outline-offset: -2px; }
+#dj-tools details[open] > .dj-tool-trigger {
+  color: var(--primary-soft);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.dj-tool-chevron { color: var(--text-muted); }
+#dj-tools details[open] > .dj-tool-trigger .dj-tool-chevron { rotate: 180deg; }
+.dj-midi-lamp { width: .375rem; height: .375rem; border-radius: 50%; }
+.dj-tool-shortcuts {
+  margin-inline-start: auto;
+  gap: 1rem;
+  padding-inline: .5rem;
+  font-size: var(--text-body-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.dj-tool-shortcuts span { display: flex; align-items: center; gap: .375rem; }
+.dj-tool-shortcuts kbd {
+  min-width: 1.125rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  text-align: center;
+}
+#dj-tools > details:not([open]) > .dj-tool-body { display: none; }
+.dj-tool-body {
+  position: absolute;
+  inset-inline-start: var(--tool-left, 0px);
+  top: calc(100% + .25rem);
+  width: min(25rem, 100%);
+  max-height: var(--tool-space, 40dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .875rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-elevated);
+}
+#dj-tools[data-side="above"] .dj-tool-body { top: auto; bottom: calc(100% + .25rem); }
+.dj-transition-controls, .dj-length, #dj-tdir-wrap, .dj-scratch-heading {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.dj-transition-controls {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-bottom: .625rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+.dj-tool-body input[type="range"] {
+  height: 1.5rem;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.dj-length input[type="range"] { width: 5rem; }
+.dj-length-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .25rem;
+  padding: .125rem .375rem;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  background: var(--surface-deep);
+  font: 500 var(--text-body-sm) var(--font-mono);
+  color: var(--text-muted);
+}
+#dj-tlen-num {
+  width: 4ch;
+  appearance: textfield;
+  color: var(--text-primary);
+  text-align: right;
+}
+#dj-tlen-num::-webkit-inner-spin-button { appearance: none; }
+.dj-fire-banks {
+  display: grid;
+  align-content: start;
+  gap: .875rem;
+  margin-block: .875rem;
+}
+.dj-fire-banks legend, .dj-scratch-patterns legend { margin-bottom: .375rem; }
+.dj-fire-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .25rem;
+}
+.dj-fire-scratch { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dj-fire-key, .dj-scratch-pat {
+  min-height: 2rem;
+  padding-inline: .25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-deep);
+  color: var(--text-secondary);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.dj-fire-key:not(:disabled) { color: var(--tc); }
+.dj-fire-key:disabled { color: var(--text-faint); border-color: var(--border-subtle); }
+#dj-tools #dj-transitions button:not(:disabled):hover { box-shadow: none; }
+.dj-rehearsal-slot {
+  padding-top: .75rem;
+  border-top: 1px solid var(--border-strong);
+}
+.dj-program-report:not(:has([data-score-panel]:not([hidden]))) { height: 0; }
+.dj-scratch-heading {
+  padding-bottom: .625rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+.dj-scratch-bench {
+  display: grid;
+  gap: .75rem;
+  margin-top: .75rem;
+}
+#dj-scratch-pad {
+  display: flex;
+  gap: .5rem;
+  justify-content: center;
+  align-items: center;
+  min-height: 3rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface-deep));
+  color: var(--primary-soft);
+  font-size: var(--text-body);
+  font-weight: 600;
+  user-select: none;
+}
+.dj-scratch-range {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  align-items: center;
+  gap: .75rem;
+}
+.dj-scratch-range input { width: 100%; min-width: 0; }
+.dj-event-log { margin-top: .75rem; border-top: 1px solid var(--border-strong); padding-top: .75rem; }
+
+@container booth (min-width: 104rem) {
+  #dj-tools { --tools-docked: 1; min-height: 0; }
+  #dj-tools .dj-tool-body {
+    inset: var(--tool-header) 0 0;
+    width: auto;
+    max-height: none;
+    border: 0;
+    border-top: 1px solid var(--border-strong);
+    border-radius: 0;
+    background: var(--surface-deep);
+    box-shadow: none;
+  }
+  #dj-details-trans > .dj-tool-body {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(12rem, 4fr);
+    align-content: start;
+    align-items: start;
+    gap: 0 1.25rem;
+    padding: 1rem;
+  }
+  .dj-transition-controls { grid-column: 1 / -1; }
+  .dj-fire-banks { grid-column: 1; grid-row: 2; }
+  .dj-rehearsal-slot {
+    grid-column: 2;
+    grid-row: 2 / 4;
+    margin-block: .875rem;
+    padding: 0 0 0 1rem;
+    border: 0;
+    border-left: 1px solid var(--border-soft);
+  }
+  .dj-program-report { grid-column: 1; }
+  .dj-scratch-bench {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem 1.5rem;
+  }
+  #dj-details-midi > .dj-tool-body {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-content: start;
+    gap: 1.5rem;
+  }
+  .dj-event-log { margin: 0; border: 0; padding: 0; }
+}
+@container booth (max-width: 48rem) {
+  .dj-bench-label, .dj-tool-shortcuts { display: none; }
+}
