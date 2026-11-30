@@ -1186,6 +1186,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     fn()
   }
 
+  let autoCueTimer
   const mediaEvents = new AbortController()
 
   function watchOutgoing(deck) {
@@ -1196,6 +1197,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     listen("playing", () => { if (roomAvailable) programMeter?.start() })
     listen("timeupdate", () => { if (!deck.entry) deck.recordProgress() })
+    listen("ratechange", () => { if (!deck.entry) maybeFire(deck) })
     // A deck going silent is the moment a queued hint can claim it. Event-driven
     // on purpose: rAF loops don't run in background tabs, and re-arming the next
     // track must not depend on the page being visible.
@@ -1317,6 +1319,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function maybeFire(deck) {
+    if (deck.id === state.activeDeck) clearTimeout(autoCueTimer)
     if (passage.current()?.pair.from === deck.id) return passage.check()
     const hint = state.hint
     if (!roomAvailable || !state.autoOn || !hint || deck.id !== state.activeDeck) return
@@ -1336,7 +1339,19 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     // Inside the window only: toggling AUTO on far past the mark must not slam
     // an instant transition — the ended fallback covers the overshoot.
-    if (deck.loop.on || pos < fromMs || pos > fromMs + RAMP.autoFireSlackMs) return
+    if (deck.loop.on || pos > fromMs + RAMP.autoFireSlackMs) return
+    if (pos < fromMs) {
+      // Media progress events are coarse. Wake at the marked beat, then check
+      // the playing head again because buffering can stop the record mid-phrase.
+      const cueClock = deck.cueClock(fromMs / 1000)
+      const wait = cueClock == null ? (fromMs - pos) / deck.playbackRate : (cueClock - ctx.currentTime) * 1000
+      if (wait <= 1000) {
+        autoCueTimer = setTimeout(() => {
+          if (deck.positionMs() > pos) maybeFire(deck)
+        }, Math.max(1, Math.ceil(wait)))
+      }
+      return
+    }
 
     boundaryOnce(deck.trackId, () => fireTransition(deck, decks[hint.deck], hint.transition, "auto", "window"))
   }
@@ -3567,6 +3582,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       prepareRehearsalEcho()
       programMeter?.stop()
       rehearsal.stop()
+      clearTimeout(autoCueTimer)
       mediaEvents.abort()
       interruptTransition({resumeOutgoing: false})
       state.activeDeck = null
