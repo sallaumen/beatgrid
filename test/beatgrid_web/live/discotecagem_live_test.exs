@@ -910,6 +910,33 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute Map.has_key?(entry_c.transition, "learned_from_ms")
   end
 
+  test "an audible transition reacquires quiet mode for both a library record and a rescued deck",
+       %{
+         conn: conn
+       } do
+    {set, [first, _]} = set_with_tracks([{"Começo", 100.0}, {"Segue", 104.0}])
+    guest = insert(:track, status: :present)
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "console_idle", %{})
+    refute Playback.quiet_mode_active?()
+
+    render_hook(view, "transition_started", %{
+      "deck" => "b",
+      "from_track_id" => first.id,
+      "to_track_id" => guest.id,
+      "type" => "cut"
+    })
+
+    assert Playback.quiet_mode_active?()
+    assert Playback.now_playing() == %{track_id: guest.id, set_id: nil}
+
+    render_hook(view, "console_idle", %{})
+    render_hook(view, "transition_cancelled", %{"track_id" => first.id, "deck" => "a"})
+    assert Playback.quiet_mode_active?()
+    assert Playback.now_playing() == %{track_id: first.id, set_id: set.id}
+  end
+
   test "transition_cancelled rewinds the pointer and re-arms the original hint", %{conn: conn} do
     {set, [a, b, _c]} =
       set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
@@ -1307,6 +1334,68 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id})
     assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 150_000}})
     assert id == c.id
+  end
+
+  test "a broken manual replacement recovers the armed record with its current musical entry", %{
+    conn: conn
+  } do
+    {set, [playing, broken, receiver]} =
+      set_with_tracks([{"Origem", 100.0}, {"Pular", 102.0}, {"Entrada", 104.0}])
+
+    manual = insert(:track, tag_title: "Avulsa", duration_ms: 100_000)
+    receiver_id = receiver.id
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{})
+
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => broken.id})
+    assert_push_event(view, "dj_hint", %{track: %{id: ^receiver_id}})
+
+    render_hook(view, "deck_loaded", %{
+      "deck" => "b",
+      "track_id" => manual.id,
+      "replaced_hint_id" => receiver_id
+    })
+
+    {:ok, updated} = Tracks.add_marker(receiver, 6_700, "Entrada")
+    {:ok, _} = Tracks.set_marker_type(updated, 6_700, "intro")
+    Playback.broadcast_markers_changed(receiver_id)
+    assert_push_event(view, "dj_markers", %{})
+    refute_push_event(view, "dj_hint", %{})
+
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => manual.id})
+
+    assert_push_event(view, "dj_hint", %{
+      track: %{id: ^receiver_id},
+      transition: %{"from_ms" => 150_000, "to_ms" => 6_700}
+    })
+
+    # A late error for the replacement cannot skip the recovered record.
+    render_hook(view, "deck_error", %{"deck" => "b", "track_id" => manual.id})
+    refute_push_event(view, "dj_hint_clear", %{})
+    refute_push_event(view, "dj_hint", %{})
+    assert Playback.now_playing() == %{track_id: playing.id, set_id: set.id}
+  end
+
+  test "loading the planned record again restores its prepared entrance", %{conn: conn} do
+    {set, [_, receiver]} = set_with_tracks([{"Origem", 100.0}, {"Entrada", 104.0}])
+    {:ok, updated} = Tracks.add_marker(receiver, 4_500, "Entrada")
+    {:ok, _} = Tracks.set_marker_type(updated, 4_500, "intro")
+    manual = insert(:track)
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{transition: %{"to_ms" => 4_500}})
+
+    for {previous, next} <- [{receiver, manual}, {manual, receiver}] do
+      render_hook(view, "deck_loaded", %{
+        "deck" => "b",
+        "track_id" => next.id,
+        "replaced_hint_id" => previous.id
+      })
+    end
+
+    id = receiver.id
+    assert_push_event(view, "dj_hint", %{track: %{id: ^id}, transition: %{"to_ms" => 4_500}})
   end
 
   test "a deck error on the idle deck skips the failed entry in the hint", %{conn: conn} do
