@@ -127,6 +127,14 @@ function otherId(deckId) {
   return deckId === "a" ? "b" : "a"
 }
 
+// A freely loaded record opens its CUE memory on the first saved mark or credible entrance.
+function transportCue(track) {
+  const points = (track.markers || []).filter(m => m && Number.isInteger(m.ms) && m.ms >= 0 &&
+    (!track.duration_ms || m.ms < track.duration_ms) && m.type !== "outro" && m.type !== "vocal" &&
+    (m.source !== "auto" || m.type === "intro" || isSectionCue(m, track.duration_ms)))
+  return points.length ? Math.min(...points.map(m => m.ms)) : 0
+}
+
 class Deck {
   constructor(id, el, ctx) {
     this.id = id
@@ -305,7 +313,7 @@ class Deck {
   }
 
   // Loading is REFUSED while audible — the incoming track belongs on the idle deck.
-  load(track, atMs = 0) {
+  load(track, atMs = 0, cueMs = atMs || transportCue(track)) {
     if (this.audible()) return false
     this.useMedia(false)
     this.playPending = false
@@ -313,9 +321,7 @@ class Deck {
     this.cueState = null
     this.stoppedRecordingState = null
     this.resumeFromRecording = false
-    const markers = (track.markers || []).filter(m =>
-      m.type !== "outro" && m.type !== "vocal" && Number.isFinite(m.ms) && m.ms >= 0)
-    this.cueMs = markers.length ? Math.min(...markers.map(m => m.ms)) : atMs
+    this.cueMs = cueMs
     const token = ++this.loadToken
     this.waitForTrackEnd = false
     this.trackId = track.id
@@ -3013,11 +3019,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // scratch visuals. The hint parks as pending and re-arms after the drop.
       if (deckBusy(idle)) return false
       const atMs = hint.transition?.to_ms ?? 0
+      const cueMs = hint.transition?.to_ms ?? transportCue(hint.track)
       if (deck.trackId !== hint.track.id || deck.el.error || deck.el.ended) {
         resetDeck(deck)
-        deck.load(hint.track, atMs)
+        deck.load(hint.track, atMs, cueMs)
       } else if (!deck._cued) {
         deck._pendingSeekMs = atMs
+        deck.cueMs = cueMs
       }
       state.hint = {...hint, deck: idle}
       retryReadyHint(deck)

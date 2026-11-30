@@ -1493,6 +1493,31 @@ test("the transport cue recognizes a saved manual marker without a type", t => {
   assert.equal(engine.decks.b.cueMs, 2750)
 })
 
+test("the transport CUE previews the current set entry and preserves a DJ takeover", t => {
+  const {engine, b} = booth(t)
+  const track = {id: "cue-entry", src: "cue-entry", duration_ms: 60_000, markers: [
+    {ms: 1000, type: "cue", source: "auto"}, {ms: 3000, type: "intro", source: "auto"}
+  ]}
+  const prepare = to_ms => engine.armHint({track, transition: {type: "cut", from_ms: 48_000, to_ms}})
+  prepare(7000)
+  prepare(9000)
+  engine.cueButton("b", true)
+  assert.equal(b.currentTime, 9)
+  engine.cueButton("b", false)
+  prepare(11_000)
+  engine.cueButton("b", true)
+  assert.equal(b.currentTime, 9)
+})
+
+test("a free deck ignores an old automatic novelty point when auditioning its saved cue", t => {
+  const {engine, b} = booth(t)
+  engine.loadDeck("b", {id: "novelty", src: "novelty", duration_ms: 60_000, markers: [
+    {ms: 1000, type: "cue", source: "auto"}, {ms: 3000, type: "intro", source: "manual"}
+  ]})
+  engine.cueButton("b", true)
+  assert.equal(b.currentTime, 3)
+})
+
 test("a saved hot cue in the last 300 ms lands on the marker and remains paused", t => {
   const {engine, b, hint, ends} = booth(t)
   hint(null)
