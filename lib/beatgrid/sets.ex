@@ -264,7 +264,10 @@ defmodule Beatgrid.Sets do
   @doc "Refreshes the already armed pair after a marker edit, including a receiver reached after skipping a broken preload."
   @spec retime_hint(map(), Library.Track.t(), Library.Track.t()) :: map()
   def retime_hint(%{track: %{id: id}} = hint, outgoing, %{id: id} = incoming) do
-    build_hint(outgoing, %{hint | track: incoming})
+    # Recompute from the saved decision. The last deck command only contains
+    # the effective pause and ending for the markers present at that moment.
+    decision = Map.get(hint, :decision, hint.transition)
+    build_hint(outgoing, %{hint | track: incoming, transition: decision})
   end
 
   defp build_hint(outgoing, %{track: track} = entry) do
@@ -272,6 +275,7 @@ defmodule Beatgrid.Sets do
       track: track,
       position: entry.position,
       role: entry.role,
+      decision: entry.transition,
       transition: entry |> effective_transition(outgoing) |> hint_transition(outgoing, track),
       bpm: Library.effective(track).bpm,
       outgoing_bpm: Library.effective(outgoing).bpm,

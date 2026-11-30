@@ -3,6 +3,7 @@ defmodule Beatgrid.SetsConnectionsTest do
 
   import Beatgrid.Factory
 
+  alias Beatgrid.Library.Tracks
   alias Beatgrid.Repo
   alias Beatgrid.Sets
   alias Beatgrid.Sets.RecSetQuery
@@ -100,6 +101,30 @@ defmodule Beatgrid.SetsConnectionsTest do
       learned = Sets.entry_after(set.id, closing.id).transition
       assert learned["from_ms"] == 155_000
       refute learned["finish_at_end"]
+    end
+
+    test "removing a temporary exit restores the natural trio ending on the armed decks" do
+      closing = mixable(120.0, tags: ["Encerramento"])
+      incoming = mixable(120.0)
+
+      {:ok, set} =
+        Sets.create_filled("Encerramento", [mixable(120.0), mixable(120.0), closing, incoming])
+
+      armed = Sets.entry_after(set.id, closing.id)
+      assert armed.transition["finish_at_end"]
+
+      {:ok, edited} = Tracks.add_marker(closing, 155_000)
+      {:ok, edited} = Tracks.set_marker_type(edited, 155_000, "outro")
+      overridden = Sets.retime_hint(armed, edited, incoming)
+      assert %{"type" => "crossfade", "from_ms" => 155_000} = overridden.transition
+
+      {:ok, restored} = Tracks.remove_marker(edited, 155_000)
+      refreshed = Sets.retime_hint(overridden, restored, incoming)
+
+      assert %{"type" => "cut", "finish_at_end" => true, "from_ms" => 200_000} =
+               refreshed.transition
+
+      assert refreshed.transition == Sets.entry_after(set.id, closing.id).transition
     end
 
     test "a marked chorus can open the next group, and loses that invitation on reorder" do
@@ -471,6 +496,22 @@ defmodule Beatgrid.SetsConnectionsTest do
       {:ok, _} = Sets.set_breather(set, tracks[5], nil)
       refute Sets.breather?(Enum.at(Sets.entries(set), 1))
       assert Sets.breather?(Enum.at(Sets.entries(set), 4))
+    end
+
+    test "editing a cue on an armed boundary preserves the DJ's explicit pause override" do
+      {set, tracks} = eight_track_set()
+      {:ok, _} = Sets.connect_all(set)
+      {:ok, _} = Sets.set_breather(set, tracks[5], false)
+      armed = Sets.entry_after(set.id, tracks[4].id)
+      refute armed.transition["breather"]
+
+      {:ok, incoming} = Tracks.add_marker(tracks[5], 2_500)
+      {:ok, incoming} = Tracks.set_marker_type(incoming, 2_500, "intro")
+      refreshed = Sets.retime_hint(armed, with_song(tracks[4]), with_song(incoming))
+
+      assert refreshed.transition["to_ms"] == 2_500
+      refute refreshed.transition["breather"]
+      assert refreshed.transition == Sets.entry_after(set.id, tracks[4].id).transition
     end
 
     test "a breather boundary never learns a fire point" do
