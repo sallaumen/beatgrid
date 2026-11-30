@@ -176,13 +176,14 @@ defmodule Beatgrid.Sets.Planner do
     prev = List.last(recent)
     position = ctx.existing_count + index + 1
     opts = rank_opts(ctx, slot, index, exclude, prev)
+    continuity = trio_continuity(ctx, slot, position, exclude, prev)
 
     case ranked_for(ctx, since_gold, opts) do
       [] ->
         {[], {rest, acc, nil}}
 
       ranked ->
-        chosen = pick(ranked, artists, ctx.config.avoid_artist_repeat, slot.role)
+        chosen = pick(ranked, artists, ctx.config.avoid_artist_repeat, slot.role, continuity)
         trio = Trio.decision(slot.intent, recent, position)
         {[{prev, chosen.track, slot.role, position, trio}], {rest, acc, chosen.track}}
     end
@@ -255,35 +256,40 @@ defmodule Beatgrid.Sets.Planner do
   end
 
   defp rank_opts(ctx, slot, index, exclude, prev) do
-    position = ctx.existing_count + index + 1
-
-    viable =
-      if Trio.boundary?(position) and slot.intent,
-        do: Trio.viable_starts(ctx.tempos, exclude),
-        else: MapSet.new()
-
     [
       prev: prev,
-      adjustment: favor_viable_starts(adjustment(ctx, prev, index, slot), viable),
+      adjustment: adjustment(ctx, prev, index, slot),
       target_style: Presets.phase_target_style(ctx.preset, index, ctx.count, ctx.target_style),
       target_intensity: slot.target_intensity,
       exclude: MapSet.to_list(exclude),
-      limit: if(ctx.config.avoid_artist_repeat, do: length(ctx.pool), else: @topk),
+      limit: length(ctx.pool),
       weights: weights_for(ctx.config)
     ] ++ tier_opts(ctx.config)
   end
 
-  defp favor_viable_starts(pair_fit, viable) do
-    if MapSet.size(viable) == 0 do
-      pair_fit
-    else
-      fn candidate ->
-        # Soft preference: artist spread and an explicit gold quota still win.
-        penalty = if MapSet.member?(viable, candidate.track.id), do: 0, else: 26
-        pair_fit.(candidate) - penalty
-      end
+  # Check continuity across the available pool before gold/top-five preferences.
+  # A chosen artist spread or scheduled gold quota has already narrowed the field.
+  defp trio_continuity(_ctx, _slot, _position, _exclude, nil), do: fn _ -> true end
+
+  defp trio_continuity(ctx, slot, position, exclude, prev) do
+    cond do
+      Trio.boundary?(position) and not is_nil(slot.intent) ->
+        viable = Trio.viable_starts(ctx.tempos, exclude)
+        fn candidate -> MapSet.member?(viable, candidate.track.id) end
+
+      not Trio.boundary?(position) ->
+        previous = Library.effective(prev).bpm
+        fn candidate -> close_tempo?(previous, candidate.bpm) end
+
+      true ->
+        fn _ -> true end
     end
   end
+
+  defp close_tempo?(a, b) when is_number(a) and a > 0 and is_number(b) and b > 0,
+    do: max(a, b) <= min(a, b) * 1.12
+
+  defp close_tempo?(_, _), do: false
 
   # pool_opts/3 may also carry :style_tiers — a scoring knob candidate_pool/2
   # just ignores.
@@ -351,19 +357,14 @@ defmodule Beatgrid.Sets.Planner do
   # the peaks (the same "distribute the good stuff" philosophy remix applies to
   # manual sets). Each preference falls back to the full pool when it can't be
   # satisfied, so shaping never beats filling.
-  defp pick(ranked, artists, avoid_artist?, role) do
+  defp pick(ranked, artists, avoid_artist?, role, continuity) do
     ranked
     |> prefer(avoid_artist?, &(not MapSet.member?(artists, artist_key(&1.track))))
+    |> prefer(true, continuity)
     |> Enum.take(@topk)
-    |> viable_highlights()
     |> prefer(true, gold_preference(role))
     |> pick_close()
   end
-
-  # Saving an exceptional record for later should never force a poor handoff now.
-  # An explicitly scheduled gold quota has already restricted the pool.
-  defp viable_highlights([best | _] = ranked),
-    do: Enum.take_while(ranked, &(&1.score >= best.score - 6))
 
   # Keep variation among musically equivalent options. A tiny or depleted
   # pool should not give a clearly weaker choice the same odds as its leader.
