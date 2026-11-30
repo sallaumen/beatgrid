@@ -473,6 +473,14 @@ and library flank the instruments at full height. The active tool occupies
 the space below the mixer. Lists scroll within their own area. Modo Viagem
 keeps the current title, countdown and transport visible during long sets.
 
+On desktop, **Mesa** puts the full instruments first. **Faixas** gives the
+queue and library the rest of the window below a compact transport. Both views
+share the same mounted audio, controls and source lists. Keep Play, Cue, the
+remaining time and the crossfader reachable while browsing. The slash shortcut
+opens the library search. Escape clears a focused query first, then returns to
+the desk. A controller request for effects or transitions reveals the corresponding
+surface without changing playback.
+
 The most physical surface in the app keeps these materials inside the console:
 - **Fader:** recessed channel (`deep` bg + console recess + hairline), fill as a
   vertical `color-mix` gradient (70% → 22%) in the dimension color, mono value
