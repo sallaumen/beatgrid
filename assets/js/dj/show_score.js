@@ -1,4 +1,5 @@
-// Section cues produced by marker_analyze.py are beat-snapped structural boundaries.
+import {isSectionCue} from "./section_cue.js"
+
 // Read a bounded sample of both channels around each cue, even for long records.
 function sectionLevel(audio, startMs, lengthMs) {
   const start = Math.floor(startMs * audio.sampleRate / 1000)
@@ -28,10 +29,14 @@ export function planShow(track, audio) {
   const outro = markers.filter(m => m.type === "outro").reduce((max, m) => Math.max(max, m.ms), 0)
   const start = (Number.isFinite(intro) ? intro : 0) + Math.max(12_000, 16 * beat)
   const stop = Math.min(duration - 12_000, outro > 0 ? outro - 8 * beat : duration)
-  const sections = markers.filter(m => m.type === "cue" && m.source === "auto").sort((a, b) => a.ms - b.ms)
+  const spacing = Math.max(24_000, 48 * beat)
+  // Choose the DJ's confirmed entrances first when nearby candidates compete for a gesture.
+  const sections = markers.filter(m => isSectionCue(m, duration)).sort((a, b) =>
+    Number(b.source === "manual") - Number(a.source === "manual") || a.ms - b.ms)
   for (const {ms} of sections) {
     const atMs = Math.round(ms - 2 * beat)
-    if (atMs < start || ms > stop || atMs < (events.at(-1)?.endMs ?? -Infinity) + Math.max(24_000, 48 * beat)) continue
+    if (atMs < start || ms > stop) continue
+    if (events.some(e => atMs < e.endMs + spacing && ms > e.atMs - spacing)) continue
     const before = sectionLevel(audio, ms - 4 * beat, 4 * beat)
     const after = sectionLevel(audio, ms, 4 * beat)
     // Protect the space around a deliberate rest or an inaudible passage.
@@ -40,7 +45,7 @@ export function planShow(track, audio) {
     events.push({id: track.id + "/" + ms, kind, atMs, endMs: ms})
     if (events.length === 3) break
   }
-  return events
+  return events.sort((a, b) => a.atMs - b.atMs)
 }
 
 // The existing shelf and dry path begin neutral. Neither gesture adds gain or delay.

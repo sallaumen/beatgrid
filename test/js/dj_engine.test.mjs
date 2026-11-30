@@ -121,7 +121,7 @@ async function showBooth(t, id, callbacks = {}) {
     duration: 60, sampleRate: 1000, length: level.length, numberOfChannels: 1, getChannelData: () => level
   })})
   engine.stopAll()
-  engine.loadDeck("a", {id, src: id, bpm: 120, markers: [{type: "cue", source: "auto", ms: 30_000}]}, {autoplay: true})
+  engine.loadDeck("a", {id, src: id, bpm: 120, markers: [{type: "cue", source: "auto", ms: 30_000, role: "repeated_section", repeat_ms: 51_000}]}, {autoplay: true})
   const clock = engine.ctx.currentTime
   t.after(() => { engine.ctx.currentTime = clock })
   const advance = (ms, position) => {
@@ -195,7 +195,7 @@ test("an edited section immediately withdraws the previous plan and keeps compar
   const {engine, advance, score} = await showBooth(t, "show-edit")
   engine.setShowArmed(true)
   advance(0, 28.8)
-  const cue = {ms: 30_000, type: "cue", source: "auto"}
+  const cue = {ms: 30_000, type: "cue", source: "auto", role: "repeated_section", repeat_ms: 51_000}
   engine.updateShowMarkers("show-edit", [cue])
   advance(300, 29.1)
   assert.deepEqual(score().events.map(e => e.status), ["active"])
@@ -2347,7 +2347,7 @@ for (const type of ["fade", "filter", "lowpass", "echo", "bass_swap", "brake"]) 
 test("AUTO fits its crossfade to the section remaining after a prepared hot cue", async t => {
   const {engine, a, b, tick} = booth(t)
   engine.armHint({
-    track: {id: "next", src: "next", markers: [{type: "cue", ms: 6000}]},
+    track: {id: "next", src: "next", duration_ms: 60_000, markers: [{type: "cue", source: "manual", role: "chorus", ms: 6000}]},
     transition: {type: "crossfade", from_ms: 48_000, to_ms: 0},
   })
   engine.cueTo("b", 4000)
@@ -2359,6 +2359,23 @@ test("AUTO fits its crossfade to the section remaining after a prepared hot cue"
   tick(400)
   assert.equal(a.paused, true)
   assert.equal(b.paused, false)
+})
+
+test("an old novelty cue or ordinary hot cue leaves the full automatic crossfade available", async t => {
+  const {engine, a, tick} = booth(t)
+  engine.armHint({
+    track: {id: "next", src: "next", duration_ms: 60_000, markers: [
+      {type: "cue", source: "auto", ms: 6000},
+      {type: "cue", source: "manual", ms: 8000},
+    ]},
+    transition: {type: "crossfade", from_ms: 48_000, to_ms: 4000},
+  })
+  a.at(48)
+  await Promise.resolve()
+  tick(7000)
+  assert.equal(a.paused, false)
+  tick(1400)
+  assert.equal(a.paused, true)
 })
 
 for (const playing of [false, true]) {

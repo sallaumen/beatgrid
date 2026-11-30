@@ -28,6 +28,7 @@
 // Touch main = 1/2, phones = 3/4) or via a routable MediaStream element.
 
 import {createShow} from "./show_score.js"
+import {isSectionCue} from "./section_cue.js"
 import {stageEffectSwitch} from "./effect_switch.js"
 import {createPunch} from "./punch.js"
 import {applyFilter, applyTone, createEq, neutralMix, setMixParam, syncedRate} from "./deck_mix.js"
@@ -1531,13 +1532,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return Math.min(1, Math.min(...caps) / (REF_LEN_S * state.transitionScale))
   }
 
-  // Seconds from the incoming track's entry point to its first section cue —
-  // the v2 detector's structural boundaries double as "the music changes here".
+  // Seconds from the actual entry to the next marked chorus or evidenced recurrence.
   function introWindowS(hint, toMs) {
     if (!hint || !hint.track || !Array.isArray(hint.track.markers)) return null
     const startMs = toMs ?? 0
     const next = hint.track.markers
-      .filter((m) => m.type === "cue" && m.ms > startMs + 1000)
+      .filter((m) => isSectionCue(m, hint.track.duration_ms) && m.ms > startMs + 1000)
       .map((m) => m.ms)
       .sort((a, b) => a - b)[0]
     return next == null ? null : (next - startMs) / 1000
