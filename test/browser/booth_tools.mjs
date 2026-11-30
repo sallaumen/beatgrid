@@ -33,6 +33,15 @@ try {
   await page.locator('#dj-deck-a').click({ position: { x: 5, y: 5 } });
   await open.waitFor({ state: 'hidden' });
 
+  const rehearsal = page.locator('#dj-rehearsal > button');
+  const dialog = page.locator('#dj-rehearse-dialog');
+  await transitions.click();
+  await rehearsal.click();
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.ok(await rehearsal.evaluate(el => el === document.activeElement));
+
   await page.setViewportSize({ width: 2560, height: 1080 });
   await duration.waitFor();
   await scratch.click();
@@ -43,8 +52,8 @@ try {
     return content.top >= bar.top && content.bottom <= bar.bottom + 1;
   }), 'The active tool must fit inside the wide workbench');
   await transitions.click();
-  const rehearsal = page.locator('#dj-rehearsal > button');
   await rehearsal.click();
+  await dialog.waitFor();
   await page.keyboard.press('Escape');
   await page.locator('#dj-rehearse-dialog').waitFor({ state: 'hidden' });
   assert.ok(await rehearsal.evaluate(el => el === document.activeElement));

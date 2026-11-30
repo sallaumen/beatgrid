@@ -6,6 +6,7 @@ export function mountBoothTools(root) {
   const transition = root.querySelector("#dj-details-trans")
   const openTool = () => root.querySelector(":scope > details[open]")
   let docked
+  let tabbing = false
 
   const layout = () => {
     const embedded = getComputedStyle(root).getPropertyValue("--tools-docked").trim() === "1"
@@ -37,9 +38,17 @@ export function mountBoothTools(root) {
     }
   }
   root.addEventListener("toggle", layout, capture)
-  document.addEventListener("pointerdown", dismissOutside, capture)
-  document.addEventListener("focusin", dismissOutside, capture)
+  document.addEventListener("pointerdown", event => {
+    tabbing = false
+    dismissOutside(event)
+  }, capture)
+  // WebKit can focus the outer workspace between pointerdown and click on a
+  // button. Only keyboard traversal should dismiss the tool by moving focus.
+  document.addEventListener("focusin", event => {
+    if (tabbing) dismissOutside(event)
+  }, capture)
   document.addEventListener("keydown", event => {
+    tabbing = event.key === "Tab"
     if (event.key !== "Escape" || docked || document.querySelector("dialog[open]")) return
     const open = openTool()
     if (!open) return
