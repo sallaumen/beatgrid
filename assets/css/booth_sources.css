@@ -169,10 +169,14 @@
 .dj-source-queue .dj-source-key { display: none; }
 #dj-booth[data-source-focus="true"] .dj-source-key { display: inline-flex; }
 
-/* In selection the crates become cue sheets. On the set side the sequence
-   number identifies a row; the library uses its sleeve in the same column. */
-@container booth-source (min-width: 26rem) {
-  #dj-booth[data-source-focus="true"] {
+/* Both side crates on a wide mixing desk and the Faixas view compare the
+   same fields. A named container lets them share the row/heading template. */
+#dj-booth[data-source-focus="true"] .dj-source-panel { container-name: booth-source cue-sheet; }
+@container booth (min-width: 104rem) {
+  .dj-source-panel { container-name: booth-source cue-sheet; }
+}
+@container cue-sheet (min-width: 26rem) {
+  #dj-booth {
     .dj-source-legend,
     .dj-source-row {
       display: grid;
@@ -268,7 +272,7 @@
   /* An empty queue keeps its MIDI target beside the search field. Both
      headers size the first row; all recordings share the row below it. */
   #dj-booth[data-source-focus="true"] .dj-source-layout[data-empty-queue="true"] {
-    container: booth-source / inline-size;
+    container: booth-source cue-sheet / inline-size;
     grid-template: auto minmax(0, 1fr) / max-content minmax(0, 1fr);
     gap: 0;
 

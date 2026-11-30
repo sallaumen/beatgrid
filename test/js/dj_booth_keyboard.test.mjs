@@ -5,7 +5,8 @@ import {mountBoothKeyboard} from "../../assets/js/dj/booth_keyboard.js"
 function fixture() {
   const doc = new EventTarget()
   doc.defaultView = new EventTarget()
-  const rehearsal = {ownerDocument: doc, open: true}
+  const surface = {contains: el => !el.outside}
+  const rehearsal = {ownerDocument: doc, open: true, closest: () => surface}
   const calls = []
   const booth = {
     actFire: () => calls.push("fire"), actPostpone: ms => calls.push(ms),
@@ -21,7 +22,7 @@ function fixture() {
     hub.dispatchEvent(event)
     return event.defaultPrevented
   }
-  const body = {tagName: "BODY"}
+  const body = doc.body = {tagName: "BODY"}
   const slider = {tagName: "INPUT", type: "range", focus: () => { doc.activeElement = slider }, blur: () => { doc.activeElement = body }}
   const pointerUp = () => dispatch(doc, "pointerup", slider)
   const key = (k, repeat) => dispatch(doc.defaultView, "keydown", doc.activeElement, k, repeat)
@@ -102,4 +103,17 @@ test("only a pointer selection of the set hands the shortcuts back to the decks"
   assert.equal(key("ArrowRight"), true)
   assert.deepEqual(calls, [.56])
   release()
+})
+
+test("adjusting the global player keeps its keyboard focus and leaves the DJ transport alone", () => {
+  const {doc, rehearsal, slider, dispatch, calls, key} = fixture()
+  rehearsal.open = false
+  slider.outside = true
+  doc.activeElement = slider
+  dispatch(doc, "pointerup", slider)
+  assert.equal(doc.activeElement, slider)
+  assert.equal(key("ArrowRight"), false)
+  doc.activeElement = {tagName: "BUTTON", outside: true}
+  assert.equal(key("a"), false)
+  assert.deepEqual(calls, [])
 })

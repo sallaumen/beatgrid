@@ -9,7 +9,7 @@ const url = new URL('/discotecagem', process.env.BEATGRID_URL || 'http://127.0.0
 const browser = await engines[engine].launch();
 
 try {
-  for (const [width, height] of [[1280, 720], [1920, 1080], [2560, 1080]]) {
+  for (const [width, height] of [[1280, 720], [1920, 1080], [2560, 1080], [3440, 1440]]) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
     await page.goto(url.href);
     await page.locator('[data-phx-main].phx-connected').waitFor();
@@ -33,8 +33,27 @@ try {
       ['#dj-queue-panel', '#dj-deck-a', '#dj-mixer', '#dj-deck-b', '#dj-library-panel', '#dj-waves', 'main'].map(box)
     );
     assert.ok(library, 'The library must have its own visible workspace');
+    if (width === 3440) {
+      for (const panel of ['#dj-queue-panel', '#dj-library-panel']) {
+        const first = page.locator(panel + ' [data-dj-entry]').first();
+        if (await first.count()) {
+          const header = page.locator(panel + ' .dj-source-legend');
+          assert.ok(await header.isVisible(), 'A wide crate needs musical column headings during mixing');
+          for (const [text, column] of [['BPM', '.dj-source-bpm'], ['Tom', '.dj-source-key'], ['Deck', '.dj-source-load']]) {
+            const heading = await header.getByText(text, {exact: true}).boundingBox();
+            const cell = await first.locator(column).boundingBox();
+            assert.ok(heading && cell && Math.abs(heading.x - cell.x) < 1, text + ' must line up with its data');
+          }
+        }
+      }
+    }
+
     assert.ok(deckA.x < mixer.x && mixer.x < deckB.x, 'The mixer belongs between the two decks');
     if (width === 1280) {
+      const transport = () => page.evaluate(() => window.__djEngine.snapshot().xfadePos);
+      const before = await transport();
+      await page.locator('nav a[href="/jobs"]:visible').first().press('ArrowRight');
+      assert.equal(await transport(), before, 'The navigation rail must not move the crossfader');
       assert.ok(queue.y >= deckA.y + deckA.height - 1 && library.y === queue.y, 'Both sources should be below the transport');
     } else {
       assert.ok(queue.x + queue.width <= deckA.x + 1 && library.x >= deckB.x + deckB.width - 1, 'The two crates should flank the instruments');

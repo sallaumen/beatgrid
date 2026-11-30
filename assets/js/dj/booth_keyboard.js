@@ -1,11 +1,13 @@
 // Booth shortcuts and the pointer-to-keyboard handoff for its faders.
 export function mountBoothKeyboard(booth, rehearsal) {
   const doc = rehearsal.ownerDocument
+  const surface = rehearsal.closest("#dj-booth")
   let pointerPicker = null
   const keys = e => {
     pointerPicker = null
-    if (rehearsal.open || e.metaKey || e.ctrlKey || e.altKey) return
+    if (rehearsal.open || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
     const t = e.target
+    if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t)) return
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
     const k = e.key.toLowerCase()
     if (e.repeat && ["t", "x", "a"].includes(k)) return e.preventDefault()
@@ -28,7 +30,7 @@ export function mountBoothKeyboard(booth, rehearsal) {
   }
   const finishSlider = e => {
     const t = e.target
-    if (t?.tagName !== "INPUT" || t.type !== "range") return
+    if (t?.tagName !== "INPUT" || t.type !== "range" || !surface.contains(t)) return
     if (rehearsal.open || t.closest?.(".dj-record-map")) t.focus({preventScroll: true})
     else t.blur()
   }

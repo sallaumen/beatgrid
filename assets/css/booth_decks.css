@@ -140,7 +140,6 @@
 .booth-filter-response[data-engaged="true"] { color: var(--text-primary); }
 .booth-filter-response[data-engaged="true"] svg { color: var(--deck-accent); }
 .booth-filter-response [data-filter-frequency] {
-  margin-left: auto;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
