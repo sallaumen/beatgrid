@@ -100,9 +100,19 @@ async function locatePassage(page) {
   const choice = page.getByRole('combobox', { name: 'Escolher passagem' });
   const lastRow = page.locator('ol[aria-label="Ordem das faixas"] > li').last();
   const trackId = (await lastRow.getAttribute('id')).slice('set-track-'.length);
-  await choice.selectOption(trackId);
+  const search = page.getByRole('searchbox', { name: 'Buscar no roteiro' });
+  if (await search.isVisible()) {
+    await search.fill('ensaio passagem 38');
+    const results = page.locator('#set-running-order li:visible button');
+    assert.equal(await results.count(), 1);
+    assert.equal(await results.first().getAttribute('data-route-track'), trackId);
+    await search.press('ArrowDown');
+    await results.first().press('Enter');
+  } else {
+    await choice.selectOption(trackId);
+    await page.getByRole('button', { name: 'Ir à passagem escolhida' }).press('Enter');
+  }
   assert.equal(await page.locator('#set-passage-strip [data-selected]').getAttribute('data-track'), trackId);
-  await page.getByRole('button', { name: 'Ir à passagem escolhida' }).press('Enter');
   const connect = lastRow.getByRole('button', { name: 'Conectar', exact: true });
   const technique = lastRow.getByRole('combobox', { name: /Transição para/ });
   const focused = locator => locator.evaluate(el => el === document.activeElement);
@@ -115,7 +125,16 @@ async function locatePassage(page) {
   assert(await focused(connect), 'Disconnecting must restore the sequential passage control');
   const another = page.locator('ol[aria-label="Ordem das faixas"] > li').nth(1).locator('[data-passage-target]');
   await another.focus();
-  assert.equal(await choice.inputValue(), await another.evaluate(el => el.closest('[data-passage-controls]').dataset.passageControls));
+  const focusedTrack = await another.evaluate(el => el.closest('[data-passage-controls]').dataset.passageControls);
+  if (await search.isVisible()) {
+    await search.focus();
+    await search.press('Escape');
+    const current = page.locator('#set-running-order [aria-current="true"]');
+    assert.equal(await current.getAttribute('data-route-track'), focusedTrack);
+    assert(await focused(current), 'Clearing the search must return to the last edited track');
+  } else {
+    assert.equal(await choice.inputValue(), focusedTrack);
+  }
 }
 
 async function chooseTransition(page) {

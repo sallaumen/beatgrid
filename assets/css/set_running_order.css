@@ -1,0 +1,47 @@
+.set-route-wide { display: none; }
+
+@media (min-width: 120rem) and (min-height: 36rem) {
+  #set-passage-map {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .75rem;
+    min-height: 0;
+    overflow: hidden;
+    padding: .875rem .75rem 0;
+  }
+
+  .set-route-compact-label,
+  .set-route-picker { display: none; }
+  .set-route-search { display: block; }
+  #set-running-search::-webkit-search-cancel-button { appearance: none; }
+  .set-route-heading { color: var(--color-ink); font-size: var(--text-heading); }
+  .set-route-heading .set-route-wide { display: inline; }
+
+  .set-route-landmarks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .25rem;
+    border-block: 1px solid var(--border-soft);
+    padding-block: .25rem;
+  }
+
+  .set-route-index {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .set-route-track {
+    grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .set-route-track[aria-current="true"] {
+    background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  }
+
+  .set-route-track[aria-current="true"] > :first-child { color: var(--color-primary-soft); }
+  .set-route-track:focus-visible { outline-offset: -2px; }
+}

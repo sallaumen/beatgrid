@@ -9,13 +9,41 @@ defmodule BeatgridWeb.SetPassages do
   attr :entries, :list, required: true
 
   def map(assigns) do
-    passages = Enum.zip(assigns.entries, Enum.drop(assigns.entries, 1))
+    [opening | incoming] = assigns.entries
+    passages = Enum.zip(assigns.entries, incoming)
+    names = Enum.frequencies_by(assigns.entries, &track_identity(&1.track))
+
+    {order, _duration} =
+      Enum.map_reduce(assigns.entries, 0, fn entry, elapsed ->
+        duration = entry.track.duration_ms
+
+        next =
+          if is_integer(elapsed) && is_integer(duration) && duration > 0, do: elapsed + duration
+
+        {%{
+           entry: entry,
+           elapsed: elapsed,
+           breather?: Sets.breather?(entry),
+           duplicate?: names[track_identity(entry.track)] > 1
+         }, next}
+      end)
+
+    landmarks =
+      [
+        {"Abertura", opening},
+        {"Meio", Enum.at(assigns.entries, div(length(order), 2))},
+        {"Encerramento", List.last(assigns.entries)}
+      ]
+      |> Enum.reject(fn {label, _} -> label == "Meio" and length(order) < 3 end)
 
     assigns =
       assign(assigns,
+        opening: opening,
         passages: passages,
+        order: order,
+        landmarks: landmarks,
         total: length(passages),
-        automatic: Enum.count(passages, fn {_outgoing, incoming} -> transition_on?(incoming) end)
+        automatic: Enum.count(incoming, &transition_on?/1)
       )
 
     ~H"""
@@ -23,11 +51,16 @@ defmodule BeatgridWeb.SetPassages do
       id="set-passage-map"
       aria-labelledby="set-passage-map-title"
       phx-hook=".LocatePassage"
-      class="grid min-w-0 shrink-0 items-center gap-x-4 gap-y-2 border-y border-white/8 bg-rail px-3 py-2 @min-[28rem]:grid-cols-[minmax(7rem,0.65fr)_minmax(12rem,1.35fr)] @min-[56rem]:grid-cols-[minmax(14rem,1fr)_minmax(18rem,26rem)] desk:px-4"
+      class="relative grid min-w-0 shrink-0 items-center gap-x-4 gap-y-2 border-y border-white/8 bg-rail px-3 py-2 @min-[28rem]:grid-cols-[minmax(7rem,0.65fr)_minmax(12rem,1.35fr)] @min-[56rem]:grid-cols-[minmax(14rem,1fr)_minmax(18rem,26rem)] desk:px-4"
     >
       <div class="grid min-w-0 gap-1.5">
         <div class="flex flex-wrap items-baseline gap-x-2">
-          <span id="set-passage-map-title" class="text-body-sm font-semibold text-ink-secondary">Passagens</span>
+          <span
+            id="set-passage-map-title"
+            class="set-route-heading text-body-sm font-semibold text-ink-secondary"
+          >
+            <span class="set-route-compact-label">Passagens</span><span class="set-route-wide">Roteiro do set</span>
+          </span>
           <span class="text-caption text-ink-muted">
             <span class="font-mono tabular-nums">{@automatic}</span>
             de <span class="font-mono tabular-nums">{@total}</span>
@@ -40,22 +73,44 @@ defmodule BeatgridWeb.SetPassages do
           class={["flex h-2 items-end overflow-hidden rounded-sm", @total <= 64 && "gap-px"]}
         >
           <span
-            :for={{_, entry} <- @passages}
+            :for={%{entry: entry, breather?: breather?} <- @order}
+            id={"set-index-tick-#{entry.track.id}"}
             data-track={entry.track.id}
             class={[
               "h-1 min-w-0 flex-1 data-selected:h-2 data-selected:border-t-2 data-selected:border-ink",
-              if(transition_on?(entry), do: "bg-primary", else: "bg-ink-disabled")
+              cond do
+                entry.position == 1 -> "bg-ink-muted"
+                breather? -> "bg-green"
+                transition_on?(entry) -> "bg-primary"
+                true -> "bg-ink-disabled"
+              end
             ]}
           />
         </div>
       </div>
-      <div class="flex min-w-0 items-center gap-1.5">
+      <nav aria-label="Pontos do roteiro" class="set-route-wide set-route-landmarks">
+        <button
+          :for={{label, entry} <- @landmarks}
+          type="button"
+          data-landmark={entry.track.id}
+          title={"#{label} · #{entry.position} · #{title(entry.track)}"}
+          class="booth-feedback group grid min-w-0 gap-1 rounded-sm px-1.5 py-1.5 text-left hover:bg-surface-2"
+        >
+          <span class="text-caption font-semibold text-ink-muted">{label}</span>
+          <span class="flex min-w-0 items-baseline gap-1.5 text-body-sm text-ink-secondary group-hover:text-primary-soft">
+            <span class="shrink-0 font-mono text-caption tabular-nums">{entry.position}</span>
+            <span class="truncate font-semibold">{title(entry.track)}</span>
+          </span>
+        </button>
+      </nav>
+      <div class="set-route-picker flex min-w-0 items-center gap-1.5">
         <label for="set-passage-choice" class="sr-only">Escolher passagem</label>
         <select
           id="set-passage-choice"
           name="track"
           class="h-8 min-w-0 flex-1 truncate rounded-sm border border-white/10 bg-input px-2 text-body-sm text-ink-secondary"
         >
+          <option value={@opening.track.id}>{@opening.position} · {title(@opening.track)}</option>
           <option :for={{outgoing, incoming} <- @passages} value={incoming.track.id}>
             {outgoing.position} → {incoming.position} · {title(outgoing.track)} → {title(
               incoming.track
@@ -72,45 +127,92 @@ defmodule BeatgridWeb.SetPassages do
           Localizar <span class="hero-arrow-turn-down-right size-4" aria-hidden="true" />
         </button>
       </div>
+      <div class="set-route-wide set-route-search">
+        <label class="sr-only" for="set-running-search">Buscar no roteiro</label>
+        <div class="flex min-w-0 items-center gap-2 rounded-md border border-white/10 bg-input px-2.5 focus-within:border-primary">
+          <span aria-hidden="true" class="hero-magnifying-glass size-4 shrink-0 text-ink-muted" />
+          <input
+            id="set-running-search"
+            type="search"
+            autocomplete="off"
+            placeholder="Título ou artista no set"
+            aria-controls="set-running-order"
+            class="h-8 min-w-0 flex-1 bg-transparent text-body text-ink focus:outline-none"
+          />
+          <button
+            id="set-route-clear"
+            type="button"
+            hidden
+            class="text-body-sm font-semibold text-primary-soft"
+          >
+            Limpar
+          </button>
+        </div>
+        <p id="set-search-result" role="status" class="mt-1 empty:hidden text-caption text-ink-muted">
+        </p>
+      </div>
+      <div class="set-route-wide set-route-index">
+        <div class="flex items-baseline justify-between gap-3 border-b border-white/8 pb-1.5 text-caption text-ink-muted">
+          <span>Faixa e entrada</span>
+          <span title="Soma das durações de arquivo anteriores. Sobreposições e pausas da execução alteram o horário na pista.">
+            Áudio acumulado
+          </span>
+        </div>
+        <ol
+          id="set-running-order"
+          aria-label="Roteiro musical em ordem de execução"
+          class="min-h-0 overflow-y-auto"
+        >
+          <li
+            :for={
+              %{entry: entry, elapsed: elapsed, breather?: breather?, duplicate?: duplicate?} <-
+                @order
+            }
+            id={"set-index-row-#{entry.track.id}"}
+          >
+            <button
+              id={"set-index-track-#{entry.track.id}"}
+              type="button"
+              data-route-track={entry.track.id}
+              tabindex={if entry.position == 1, do: "0", else: "-1"}
+              aria-controls="set-track-scroll"
+              title={"#{entry.position} · #{title(entry.track)} · #{entry.track.tag_artist} · #{entry.track.rel_path}"}
+              class="set-route-track booth-feedback grid w-full min-w-0 items-center gap-x-2.5 rounded-sm px-1.5 py-1.5 text-left hover:bg-input"
+            >
+              <span class="row-span-2 self-start pt-px font-mono text-body-sm tabular-nums text-ink-muted">{entry.position}</span>
+              <span class="line-clamp-2 break-words text-body font-semibold text-ink">{title(
+                entry.track
+              )}</span>
+              <span
+                data-route-time
+                class="text-right font-mono text-body-sm tabular-nums text-ink-secondary"
+              >
+                {if is_integer(elapsed), do: format_ms(elapsed), else: "—"}
+              </span>
+              <span class="truncate text-caption text-ink-muted">
+                {entry.track.tag_artist || entry.track.filename}<span :if={duplicate?}> · {entry.track.rel_path}</span>
+              </span>
+              <span class="flex items-center justify-end gap-1 whitespace-nowrap text-caption text-ink-muted">
+                <%= cond do %>
+                  <% entry.position == 1 -> %>
+                    Início
+                  <% transition_on?(entry) -> %>
+                    <span class="text-primary-soft">{transition_label(
+                      entry.transition["type"] || "cut"
+                    )}</span>
+                    <span :if={breather?} class="text-green">· Respiro</span>
+                  <% true -> %>
+                    Em sequência
+                <% end %>
+              </span>
+            </button>
+          </li>
+        </ol>
+      </div>
     </form>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".LocatePassage">
-      export default {
-        mounted() {
-          this.markChoice = () => {
-            const strip = this.el.querySelector("#set-passage-strip");
-            strip.querySelector("[data-selected]")?.removeAttribute("data-selected");
-            strip.children[this.el.elements.track.selectedIndex]?.setAttribute("data-selected", "");
-          };
-          this.sequence = document.getElementById("set-track-scroll");
-          this.followFocus = event => {
-            const passage = event.target.closest("[data-passage-controls]");
-            if (passage) {
-              this.el.elements.track.value = passage.dataset.passageControls;
-              this.markChoice();
-            }
-          };
-          this.locate = event => {
-            event.preventDefault();
-            const row = document.getElementById("set-track-" + this.el.elements.track.value);
-            const control = row?.querySelector("[data-passage-target]");
-            if (!control) return;
-            control.focus({preventScroll: true});
-            row.scrollIntoView({block: "nearest", inline: "nearest"});
-          };
-          this.el.addEventListener("change", this.markChoice);
-          this.el.addEventListener("submit", this.locate);
-          this.sequence.addEventListener("focusin", this.followFocus);
-          this.markChoice();
-        },
-        updated() {
-          this.markChoice();
-        },
-        destroyed() {
-          this.el.removeEventListener("submit", this.locate);
-          this.el.removeEventListener("change", this.markChoice);
-          this.sequence.removeEventListener("focusin", this.followFocus);
-        }
-      }
+      import runningOrder from "@/js/set_running_order.js"
+      export default runningOrder
     </script>
     """
   end
@@ -198,6 +300,8 @@ defmodule BeatgridWeb.SetPassages do
     </div>
     """
   end
+
+  defp track_identity(track), do: {title(track), track.tag_artist}
 
   defp title(track), do: track.tag_title || track.filename
 

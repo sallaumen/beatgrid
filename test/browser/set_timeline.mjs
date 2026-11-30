@@ -1,0 +1,209 @@
+// Run through set_timeline.exs so playback and edits stay in the disposable library.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+const { chromium, webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const fixture = JSON.parse(process.argv[2]);
+const output = process.env.BEATGRID_EVIDENCE_DIR;
+if (output) await mkdir(output, { recursive: true });
+
+async function openSet(page, id) {
+  await page.goto(new URL('/set/' + id, fixture.url).href);
+  await page.locator('[data-phx-main].phx-connected').waitFor();
+}
+
+function row(page, id) {
+  return page.locator('#set-track-' + id);
+}
+
+async function hit(element) {
+  // Playwright's click/press can scroll a hidden action into view and mask a broken layout.
+  assert(await element.evaluate(el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return width > 0 && height > 0 && el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  }), 'Expected control to be visible and unobstructed');
+}
+
+async function waitForFocus(page, element) {
+  const id = await element.getAttribute('id');
+  assert(id, 'Keyboard target should expose a stable ID');
+  await page.waitForFunction(id => document.activeElement?.id === id, id);
+  await hit(element);
+}
+
+async function screenshot(page, suffix) {
+  if (output && page.context().browser().browserType().name() === 'chromium') {
+    await page.screenshot({ path: join(output, 'roteiro-' + page.viewportSize().width + '-' + suffix + '.png') });
+  }
+}
+
+async function shortSets(page) {
+  await openSet(page, fixture.empty);
+  assert.equal(await page.locator('#set-track-scroll li').count(), 0);
+  assert.equal(await page.locator('#set-passage-map:visible').count(), 0);
+  await page.locator('#set-find-track').press('Enter');
+  await waitForFocus(page, page.locator('#track-search-input'));
+
+  await openSet(page, fixture.single);
+  await hit(row(page, fixture.tracks[0]).getByRole('link').first());
+  assert.equal(await page.locator('#set-passage-map:visible').count(), 0);
+}
+
+async function visitLandmarks(page) {
+  const ids = [fixture.tracks[0], fixture.tracks[30], fixture.tracks.at(-1)];
+  const timeline = page.locator('#set-running-order');
+  const stops = timeline.locator('[data-route-track]');
+  assert.deepEqual(await stops.evaluateAll(items => items.map(item => item.dataset.routeTrack)), fixture.tracks);
+  const inOrder = n => stops.nth(n - 1);
+  assert.equal(await inOrder(1).locator('[data-route-time]').innerText(), '0:00');
+  assert.equal(await inOrder(31).locator('[data-route-time]').innerText(), '58:45');
+  assert.match(await inOrder(31).innerText(), /Respiro/);
+  assert.match(await inOrder(30).innerText(), /Em sequência/);
+  assert.equal(await inOrder(33).locator('[data-route-time]').innerText(), '—');
+  assert.equal(await stops.evaluateAll(items => items.filter(item => item.tabIndex === 0).length), 1);
+
+  for (const [index, id] of ids.entries()) {
+    const landmark = page.locator('[data-landmark="' + id + '"]');
+    await hit(landmark);
+    await landmark.press('Enter');
+    const target = index === 0 ? page.locator('#set-position-' + id) : row(page, id).locator('[data-passage-target]');
+    await waitForFocus(page, target);
+    const current = timeline.locator('[aria-current="true"]');
+    assert.equal(await current.getAttribute('data-route-track'), id);
+    assert.equal(await current.getAttribute('tabindex'), '0');
+    await hit(current);
+    await screenshot(page, ['abertura', 'meio', 'fim'][index]);
+  }
+
+  const lastStop = timeline.locator('[data-route-track="' + ids[2] + '"]');
+  await lastStop.focus();
+  await lastStop.press('Home');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.routeTrack), ids[0]);
+  await page.keyboard.press('End');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.routeTrack), ids[2]);
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.routeTrack), fixture.tracks.at(-2));
+  await page.keyboard.press('Enter');
+  await waitForFocus(page, row(page, fixture.tracks.at(-2)).locator('[data-passage-target]'));
+}
+
+async function findInTimeline(page) {
+  const search = page.locator('#set-running-search');
+  const results = page.locator('#set-running-order [data-route-track]:visible');
+  await search.fill('joao marines');
+  await page.waitForFunction(() => [...document.querySelectorAll('#set-running-order [data-route-track]')]
+    .filter(item => item.getClientRects().length).length === 1);
+  assert.equal(await results.getAttribute('data-route-track'), fixture.tracks[30]);
+  await screenshot(page, 'busca-no-roteiro');
+  await search.press('Enter');
+  await waitForFocus(page, row(page, fixture.tracks[30]).locator('[data-passage-target]'));
+  await search.fill('ausente no roteiro');
+  await page.locator('#set-search-result').filter({ hasText: 'Nenhuma faixa' }).waitFor();
+  assert.equal(await results.count(), 0);
+  await search.press('Enter');
+  await waitForFocus(page, search);
+  await search.press('Escape');
+  assert.equal(await search.inputValue(), '');
+  await page.waitForFunction(count => [...document.querySelectorAll('#set-running-order [data-route-track]')]
+    .filter(item => item.getClientRects().length).length === count, fixture.tracks.length);
+  assert.deepEqual(await results.evaluateAll(items => items.map(item => item.dataset.routeTrack)), fixture.tracks);
+  await waitForFocus(page, page.locator('#set-running-order [aria-current="true"]'));
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.routeTrack), fixture.tracks[30]);
+}
+
+async function locate(page, id, wide) {
+  if (wide) {
+    await page.locator('[data-route-track="' + id + '"]').press('Enter');
+  } else {
+    await page.locator('#set-passage-choice').selectOption(id);
+    await page.getByRole('button', { name: 'Ir à passagem escolhida' }).press('Enter');
+  }
+  const target = row(page, id).locator('[data-passage-target]');
+  await waitForFocus(page, target);
+  return target;
+}
+
+async function exercise(page, set, wide) {
+  await openSet(page, set);
+  const rows = page.locator('ol[aria-label="Ordem das faixas"] > li');
+  assert.match(await page.locator('#set-length').innerText(), /118 min de áudio conhecido/i);
+  await row(page, fixture.tracks[0]).getByRole('button', { name: 'Tocar', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('#player-audio').currentTime > 0);
+
+  if (wide) {
+    await visitLandmarks(page);
+    await findInTimeline(page);
+  } else {
+    assert.equal(await page.locator('#set-running-order:visible').count(), 0);
+  }
+
+  const mid = fixture.tracks[30];
+  const technique = await locate(page, mid, wide);
+  assert.equal(await technique.inputValue(), 'echo');
+  await technique.selectOption('fade');
+  await technique.locator('option[value="fade"][selected]').waitFor({ state: 'attached' });
+  await screenshot(page, 'edicao');
+
+  const plan = page.locator('#set-panel-toggle-plan');
+  if (await plan.getAttribute('aria-expanded') !== 'true') await plan.press('Enter');
+  await page.locator('#set-find-track').press('Enter');
+  const search = page.locator('#track-search-input');
+  await waitForFocus(page, search);
+  await search.fill(fixture.search);
+  const add = page.locator('#set-search-' + fixture.spare).getByRole('button', { name: /Adicionar/ });
+  await add.waitFor();
+  if (wide) {
+    await hit(add);
+    await hit(plan);
+    if (page.viewportSize().width >= 2560) {
+      const left = await page.locator('#set-planning-tools').boundingBox();
+      const right = await page.locator('#set-catalog-tools').boundingBox();
+      assert(left && right && right.x >= left.x + left.width - 1, 'The open catalog and planner should share a row');
+    }
+  }
+  await screenshot(page, 'ferramentas');
+  await add.press('Enter');
+  await row(page, fixture.spare).waitFor({ state: 'attached' });
+  await locate(page, fixture.spare, wide);
+  await page.waitForFunction(() => {
+    const root = document.documentElement;
+    return root.scrollWidth <= innerWidth + 1 && root.scrollHeight <= innerHeight + 1;
+  });
+  assert(await page.locator('#player-audio').evaluate(el => !el.paused && el.currentTime > 0),
+    'Navigating and editing should preserve playback');
+
+  await openSet(page, set);
+  assert.deepEqual(await rows.evaluateAll(list => list.map(item => item.id.slice('set-track-'.length))),
+    [...fixture.tracks, fixture.spare]);
+  assert.equal(await row(page, mid).locator('[data-passage-target]').inputValue(), 'fade');
+}
+
+for (const [engine, type] of Object.entries({ chromium, webkit })) {
+  const browser = await type.launch();
+  try {
+    let wideReach;
+    for (const [width, height] of [[1280, 720], [1919, 900], [2560, 1080], [3440, 1440], [5120, 1440]]) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      page.setDefaultTimeout(8000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await shortSets(page);
+      await exercise(page, fixture.copies[engine + '-' + width], width >= 1920);
+      if (width >= 3440) {
+        const route = await page.locator('#set-running-order').boundingBox();
+        const catalog = await page.locator('#set-catalog-tools').boundingBox();
+        const reach = catalog.x + catalog.width - route.x;
+        if (wideReach) assert.ok(Math.abs(reach - wideReach) <= 2,
+          'At 32:9 the extra width belongs outside the work surface, keeping controls within the same reach');
+        wideReach = reach;
+      }
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log(engine, width + '×' + height, 'short sets, playback, navigation, editing, lookup and reload passed');
+    }
+  } finally {
+    await browser.close();
+  }
+}

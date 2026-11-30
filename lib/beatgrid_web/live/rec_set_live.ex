@@ -614,6 +614,11 @@ defmodule BeatgridWeb.RecSetLive do
      |> assign_candidates()}
   end
 
+  def handle_event("open_wide_catalog", %{"panels" => panels}, socket) when is_list(panels) do
+    requested = MapSet.new(Enum.filter(~w(search candidates), &(&1 in panels)))
+    {:noreply, update(socket, :open_panels, &MapSet.union(&1, requested))}
+  end
+
   def handle_event("toggle_panel", %{"panel" => key}, socket) do
     open = socket.assigns.open_panels
 
@@ -861,9 +866,22 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
-  defp total_time(entries) do
-    secs = entries |> Enum.map(&(&1.track.duration_ms || 0)) |> Enum.sum() |> div(1000)
-    "#{div(secs, 60)} min"
+  defp set_length([]), do: "0 faixas"
+
+  defp set_length(entries) do
+    count = length(entries)
+    lengths = for %{track: %{duration_ms: ms}} <- entries, is_integer(ms) and ms > 0, do: ms
+    total = Enum.sum(lengths)
+    time = if total >= 60_000, do: "#{div(total, 60_000)} min", else: "#{div(total, 1000)} s"
+
+    duration =
+      cond do
+        lengths == [] -> "duração do áudio desconhecida"
+        length(lengths) < count -> "#{time} de áudio conhecido"
+        true -> "#{time} de áudio"
+      end
+
+    "#{count} #{if count == 1, do: "faixa", else: "faixas"} · #{duration}"
   end
 
   defp bpm(track), do: effective_bpm(track)
@@ -939,6 +957,9 @@ defmodule BeatgridWeb.RecSetLive do
       </h1>
       <div
         id="set-workspace"
+        phx-hook=".SetWorkbench"
+        data-selected-set={@set && @set.id}
+        data-running-order={@entry_count > 1 && "true"}
         class={[
           "flex min-w-0 flex-col desk:mx-auto desk:w-full desk:min-h-0 desk:flex-1 desk:flex-row desk:overflow-hidden",
           if(MapSet.size(@open_panels) > 0,
@@ -947,10 +968,13 @@ defmodule BeatgridWeb.RecSetLive do
           )
         ]}
       >
-        <aside class={[
-          "flex w-full shrink-0 flex-col border-b border-white/6 bg-rail desk:min-h-0 desk:border-r desk:border-b-0",
-          if(@sets_open, do: "desk:w-48 2xl:desk:w-56", else: "desk:w-9")
-        ]}>
+        <aside
+          id="set-browser"
+          class={[
+            "flex w-full shrink-0 flex-col border-b border-white/6 bg-rail desk:min-h-0 desk:border-r desk:border-b-0",
+            if(@sets_open, do: "desk:w-48 2xl:desk:w-56", else: "desk:w-9")
+          ]}
+        >
           <div class={[
             "grid shrink-0 items-center gap-2 py-2.5",
             if(@sets_open,
@@ -986,7 +1010,7 @@ defmodule BeatgridWeb.RecSetLive do
               type="button"
               phx-click="toggle_sets"
               aria-expanded={to_string(@sets_open)}
-              aria-controls="set-list-scroll"
+              aria-controls="set-list-scroll compact-set-picker"
               aria-label={if @sets_open, do: "Recolher lista de sets", else: "Mostrar lista de sets"}
               title={if @sets_open, do: "Recolher lista de sets", else: "Mostrar lista de sets"}
               class={[
@@ -1004,6 +1028,7 @@ defmodule BeatgridWeb.RecSetLive do
               <span :if={!@sets_open} class="desk:sr-only">Mostrar meus sets</span>
             </button>
             <button
+              id="set-create"
               hidden={!@sets_open}
               phx-click="new_set"
               class="min-h-9 justify-self-start whitespace-nowrap rounded-md bg-primary-deep px-2.5 py-1 text-body-sm font-semibold text-white desk:col-span-2 desk:min-h-7"
@@ -1053,9 +1078,13 @@ defmodule BeatgridWeb.RecSetLive do
 
         <div
           :if={@set}
+          id="set-open-editor"
           class="flex min-w-0 flex-1 flex-col desk:min-h-0 desk:flex-row desk:overflow-hidden"
         >
-          <section class="@container min-w-0 px-4 py-4 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-0 desk:py-0">
+          <section
+            id="set-sequence"
+            class="@container min-w-0 px-4 py-4 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:px-0 desk:py-0"
+          >
             <div id="set-editor-controls" class="desk:shrink-0 desk:px-4 desk:pt-3">
               <.proposed_recording
                 :if={@proposed_track}
@@ -1142,8 +1171,8 @@ defmodule BeatgridWeb.RecSetLive do
                     </select>
                   </label>
                 </form>
-                <span class="font-mono text-caption text-ink-muted">
-                  {length(@entries)} faixas · {total_time(@entries)}
+                <span id="set-length" class="font-mono text-caption text-ink-muted">
+                  {set_length(@entries)}
                 </span>
                 <details
                   id={"set-tools-#{@set.id}"}
@@ -1389,10 +1418,13 @@ defmodule BeatgridWeb.RecSetLive do
             </div>
           </section>
 
-          <aside class={[
-            "@container flex shrink-0 flex-col border-t border-white/6 bg-rail desk:min-h-0 desk:border-l desk:border-t-0",
-            rail_width(@open_panels)
-          ]}>
+          <aside
+            id="set-workbench"
+            class={[
+              "@container flex shrink-0 flex-col border-t border-white/6 bg-rail desk:min-h-0 desk:border-l desk:border-t-0",
+              rail_width(@open_panels)
+            ]}
+          >
             <h2 class="shrink-0 px-3 pt-3 text-body-lg font-semibold text-ink-secondary">Montagem</h2>
             <div
               id="set-tools-scroll"
@@ -1401,73 +1433,109 @@ defmodule BeatgridWeb.RecSetLive do
               tabindex="0"
               class="space-y-2 p-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain"
             >
-              <.collapsible id="plan" title="Planejar set" open_panels={@open_panels}>
-                <.plan_form
-                  presets={@plan_presets}
-                  preset={@plan_preset}
-                  prefill={@plan_prefill}
-                  max_tracks={@max_plan_tracks}
-                  folders={@folders}
-                  other_sets={Enum.reject(@sets, &(@set && &1.id == @set.id))}
-                  planning?={MapSet.member?(@planning_sets, @set.id)}
-                />
-              </.collapsible>
+              <div id="set-planning-tools" class="space-y-2">
+                <.collapsible id="plan" title="Planejar set" open_panels={@open_panels}>
+                  <.plan_form
+                    presets={@plan_presets}
+                    preset={@plan_preset}
+                    prefill={@plan_prefill}
+                    max_tracks={@max_plan_tracks}
+                    folders={@folders}
+                    other_sets={Enum.reject(@sets, &(@set && &1.id == @set.id))}
+                    planning?={MapSet.member?(@planning_sets, @set.id)}
+                  />
+                </.collapsible>
 
-              <.collapsible id="fill" title="Preencher seção" open_panels={@open_panels}>
-                <.section_fill active={@active_section} />
-              </.collapsible>
+                <.collapsible id="fill" title="Preencher seção" open_panels={@open_panels}>
+                  <.section_fill active={@active_section} />
+                </.collapsible>
 
-              <.collapsible
-                id="console"
-                title="Mesa de mixagem"
-                subtitle={console_subtitle(last_track_title(@entries))}
-                open_panels={@open_panels}
-              >
-                <:action>
-                  <button
-                    phx-click="reset_console"
-                    class="inline-flex items-center gap-1 rounded-md border border-white/8 px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-ink"
-                  >
-                    <span class="hero-arrow-path size-3.5" aria-hidden="true" /> Resetar
-                  </button>
-                </:action>
-                <div class="px-4 pt-3"><.criteria_button /></div>
-                <.console_body
-                  weights={@weights}
-                  filters={@filters}
-                  folders={@folders}
-                  nonce={@console_nonce}
-                />
-              </.collapsible>
-
-              <.collapsible id="candidates" title="Próximas faixas" open_panels={@open_panels}>
-                <.candidate_list
-                  candidates={@candidates}
-                  ambiguous_ids={@ambiguous_ids}
-                  set_id={@set.id}
-                  weights={@weights}
-                  empty?={@entries == []}
-                  section={role_label(@active_section)}
-                  playing_id={@playing_track_id}
-                />
-              </.collapsible>
-
-              <.collapsible id="search" title="Buscar faixa" open_panels={@open_panels}>
-                <.search_box
-                  focus?={@focus_search?}
-                  query={@search_query}
-                  ambiguous_ids={@ambiguous_ids}
-                  set_id={@set.id}
-                  results={@search_results}
-                  in_set={MapSet.new(@entries, & &1.track.id)}
-                  playing_id={@playing_track_id}
-                />
-              </.collapsible>
+                <.collapsible
+                  id="console"
+                  title="Mesa de mixagem"
+                  subtitle={console_subtitle(last_track_title(@entries))}
+                  open_panels={@open_panels}
+                >
+                  <:action>
+                    <button
+                      phx-click="reset_console"
+                      class="inline-flex items-center gap-1 rounded-md border border-white/8 px-2.5 py-1 text-[11px] font-semibold text-ink-muted hover:text-ink"
+                    >
+                      <span class="hero-arrow-path size-3.5" aria-hidden="true" /> Resetar
+                    </button>
+                  </:action>
+                  <div class="px-4 pt-3"><.criteria_button /></div>
+                  <.console_body
+                    weights={@weights}
+                    filters={@filters}
+                    folders={@folders}
+                    nonce={@console_nonce}
+                  />
+                </.collapsible>
+              </div>
+              <div id="set-catalog-tools" class="space-y-2">
+                <.collapsible id="search" title="Buscar faixa" open_panels={@open_panels}>
+                  <.search_box
+                    focus?={@focus_search?}
+                    query={@search_query}
+                    ambiguous_ids={@ambiguous_ids}
+                    set_id={@set.id}
+                    results={@search_results}
+                    in_set={MapSet.new(@entries, & &1.track.id)}
+                    playing_id={@playing_track_id}
+                  />
+                </.collapsible>
+                <.collapsible id="candidates" title="Próximas faixas" open_panels={@open_panels}>
+                  <.candidate_list
+                    candidates={@candidates}
+                    ambiguous_ids={@ambiguous_ids}
+                    set_id={@set.id}
+                    weights={@weights}
+                    empty?={@entries == []}
+                    section={role_label(@active_section)}
+                    playing_id={@playing_track_id}
+                  />
+                </.collapsible>
+              </div>
             </div>
           </aside>
         </div>
       </div>
 
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".SetWorkbench">
+        export default {
+          mounted() {
+            this.wide = window.matchMedia("(min-width: 120rem) and (min-height: 36rem)");
+            this.catalog = ["search", "candidates"];
+            this.openCatalog = () => {
+              if (!this.wide.matches) return;
+              const panels = this.catalog.filter(key => {
+                try { return sessionStorage.getItem("beatgrid:set-panel:" + key) !== "closed"; }
+                catch { return true; }
+              });
+              if (panels.length) this.pushEvent("open_wide_catalog", {panels});
+            };
+            this.remember = event => {
+              const button = event.target.closest("button");
+              if (!button) return;
+              const openSearch = button.id === "set-find-track";
+              const key = openSearch ? "search" : button.getAttribute("phx-value-panel");
+              if (!this.catalog.includes(key)) return;
+              const open = openSearch || button.getAttribute("aria-expanded") === "false";
+              try { sessionStorage.setItem("beatgrid:set-panel:" + key, open ? "open" : "closed"); }
+              catch { /* A restricted storage context still has functional panels. */ }
+            };
+            this.el.addEventListener("click", this.remember, true);
+            this.wide.addEventListener("change", this.openCatalog);
+            this.openCatalog();
+          },
+          reconnected() { this.openCatalog(); },
+          destroyed() {
+            this.el.removeEventListener("click", this.remember, true);
+            this.wide.removeEventListener("change", this.openCatalog);
+          }
+        }
+      </script>
       <.criteria_modal :if={@show_criteria} folders={@folders} />
     </.app_shell>
     """

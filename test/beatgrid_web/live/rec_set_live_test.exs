@@ -45,6 +45,43 @@ defmodule BeatgridWeb.RecSetLiveTest do
     |> render_click()
   end
 
+  test "the set duration distinguishes measured and unknown track lengths", %{conn: conn} do
+    {:ok, set} = Sets.create("Durações")
+    {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
+    assert has_element?(view, "#set-length", "0 faixas")
+
+    unknown = insert(:track, duration_ms: nil)
+    {:ok, _} = Sets.append(set, unknown)
+    assert has_element?(view, "#set-length", "1 faixa · duração do áudio desconhecida")
+
+    measured = insert(:track, duration_ms: 125_000)
+    {:ok, _} = Sets.append(set, measured)
+    assert has_element?(view, "#set-length", "2 faixas · 2 min de áudio conhecido")
+
+    :ok = Sets.remove(set, unknown)
+    assert has_element?(view, "#set-length", "1 faixa · 2 min de áudio")
+  end
+
+  test "the wide catalog opens its requested tools without disturbing an open planner", %{
+    conn: conn
+  } do
+    {:ok, set} = Sets.create("Bancada do salão")
+    {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
+
+    open_panel(view, "plan")
+    render_hook(view, "open_wide_catalog", %{"panels" => ["search", "candidates"]})
+
+    assert has_element?(view, "#set-planning-tools #set-panel-toggle-plan[aria-expanded=true]")
+    assert has_element?(view, "#set-catalog-tools #track-search-input")
+
+    assert has_element?(
+             view,
+             "#set-catalog-tools #set-panel-toggle-candidates[aria-expanded=true]"
+           )
+
+    refute has_element?(view, "#track-search-input[phx-mounted]")
+  end
+
   test "the passage map distinguishes sequential playback and automatic transitions as the set changes",
        %{conn: conn} do
     {:ok, set} = Sets.create("Noite de xote")

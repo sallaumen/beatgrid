@@ -1,0 +1,74 @@
+/* Keep the running order, sequence and tools in place when opening a tool. */
+@media (min-width: 120rem) and (min-height: 36rem) {
+  #set-workspace[data-selected-set] {
+    display: grid;
+    width: 100%;
+    max-width: 180rem;
+    margin-inline: 0 auto;
+    grid-template-columns: minmax(0, 1fr) clamp(25rem, 28vw, 38rem);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "picker tools"
+      "controls tools"
+      "toolbar tools"
+      "tracks tools";
+  }
+  #set-workspace[data-running-order] {
+    grid-template-columns: clamp(19rem, 16vw, 32rem) minmax(0, 1fr) clamp(25rem, 28vw, 38rem);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "picker controls tools"
+      "map toolbar tools"
+      "map tracks tools";
+  }
+  #set-open-editor, #set-sequence { display: contents; }
+  #set-workspace[data-selected-set] #set-browser {
+    grid-area: picker;
+    width: auto;
+    min-width: 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  #set-workspace[data-selected-set] #set-list-scroll,
+  #set-workspace[data-selected-set] #set-browser h2 { display: none; }
+  #set-workspace[data-selected-set] #set-browser #compact-set-picker:not([hidden]) { display: block; }
+  #set-workspace[data-selected-set] #set-browser #set-create { grid-column: auto; grid-row: 2; }
+  #set-workspace[data-selected-set] #set-browser #set-list-toggle { align-self: end; }
+  #set-editor-controls { grid-area: controls; container-type: inline-size; }
+  #set-order-toolbar { grid-area: toolbar; }
+  #set-workspace #set-passage-map {
+    grid-area: map;
+    align-self: stretch;
+    min-height: 0;
+    min-width: 0;
+    border-right: 1px solid var(--border-subtle);
+  }
+  #set-track-scroll { grid-area: tracks; container-type: inline-size; }
+  #set-workbench { grid-area: tools; width: auto; min-width: 0; }
+}
+
+/* At 2560px the preparation and catalog can be operated at the same time. */
+@media (min-width: 150rem) and (min-height: 36rem) {
+  #set-workspace[data-selected-set] {
+    grid-template-columns: minmax(0, 1.15fr) minmax(44rem, 1fr);
+  }
+  #set-workspace[data-running-order] {
+    grid-template-columns: clamp(20rem, 16vw, 32rem) minmax(0, 1.15fr) minmax(44rem, 1fr);
+  }
+  #set-tools-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    padding: 0;
+    overflow: hidden;
+  }
+  #set-tools-scroll > div {
+    margin: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    padding: .75rem;
+    container-type: inline-size;
+  }
+  #set-catalog-tools { border-inline-start: 1px solid var(--border-subtle); }
+}
