@@ -70,7 +70,10 @@ defmodule BeatgridWeb.VocalReviewComponent do
   defp message(%{code: :track_too_long}), do: "A transcrição aceita faixas de até 30 minutos."
   defp message(%{code: :decode_failed}), do: "Não foi possível ler o áudio desta faixa."
   defp message(%{code: :timeout}), do: "A transcrição excedeu o tempo de processamento."
-  defp message(%{code: :preview_changed}), do: "A transcrição mudou. Atualize e revise o trecho novamente."
+
+  defp message(%{code: :preview_changed}),
+    do: "A transcrição mudou. Atualize e revise o trecho novamente."
+
   defp message(%{code: :marker_conflict}), do: "Já existe um marcador nessa posição."
 
   defp message(%{code: :preview_unavailable}),
@@ -82,6 +85,11 @@ defmodule BeatgridWeb.VocalReviewComponent do
   defp request_label(:idle), do: "Transcrever"
   defp request_label({:error, _}), do: "Tentar novamente"
   defp request_label({:ready, _}), do: "Transcrever novamente"
+
+  defp timecode(ms) do
+    fraction = ms |> rem(1_000) |> Integer.to_string() |> String.pad_leading(3, "0")
+    "#{format_ms(ms)},#{fraction}"
+  end
 
   defp line_status(nil, _label), do: :pending
 
@@ -149,12 +157,12 @@ defmodule BeatgridWeb.VocalReviewComponent do
                       detail: %{id: @track.id, src: ~p"/audio/#{@track.id}", at_ms: line["ms"]}
                     )
                   }
-                  aria-label={"Ouvir a partir de #{format_ms(line["ms"])}: #{line["label"]}"}
+                  aria-label={"Ouvir a partir de #{timecode(line["ms"])}: #{line["label"]}"}
                   title="Ouvir a partir deste ponto"
-                  class="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-sm px-1 font-mono text-primary-soft hover:underline"
+                  class="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-sm px-1 font-mono text-primary-soft hover:underline focus-visible:-outline-offset-2"
                 >
                   <span class="hero-play-mini size-3" aria-hidden="true"></span>
-                  {format_ms(line["ms"])}
+                  {timecode(line["ms"])}
                 </button>
                 <span class="min-w-0 flex-1 break-words text-ink">{line["label"]}</span>
                 <%= case line_status(@markers[line["ms"]], line["label"]) do %>
@@ -165,9 +173,9 @@ defmodule BeatgridWeb.VocalReviewComponent do
                       phx-click="confirm_vocal_line"
                       phx-value-ms={line["ms"]}
                       phx-value-label={line["label"]}
-                      aria-label={"Confirmar marcador vocal em #{format_ms(line["ms"])}: #{line["label"]}"}
+                      aria-label={"Confirmar marcador vocal em #{timecode(line["ms"])}: #{line["label"]}"}
                       phx-disable-with="Confirmando…"
-                      class="min-h-7 shrink-0 rounded-md border border-white/10 px-2 font-medium text-ink-secondary hover:text-ink"
+                      class="min-h-7 shrink-0 rounded-md border border-white/10 px-2 font-medium text-ink-secondary hover:text-ink focus-visible:-outline-offset-2"
                     >
                       Confirmar
                     </button>

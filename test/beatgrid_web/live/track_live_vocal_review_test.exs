@@ -59,6 +59,7 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
 
     html = render(view)
     assert has_element?(view, "#track-vocal-lines li", "Luz no salão")
+    assert has_element?(view, "#track-vocal-lines button", "0:14,850")
     assert Tracks.get(track.id).cue_points == []
 
     [command] =
