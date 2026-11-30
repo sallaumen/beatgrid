@@ -107,6 +107,11 @@ defmodule BeatgridWeb.BoothTracks do
   # seção da controladora fazem o mesmo via `rail_tab`.
   @doc "Renders the selected set queue, its pointer and browse/load affordances."
   def queue_panel(assigns) do
+    current =
+      assigns.pointer_id && Enum.find(assigns.entries, &(&1.track.id == assigns.pointer_id))
+
+    assigns = assign(assigns, :current_entry, current)
+
     ~H"""
     <section
       id="dj-queue-panel"
@@ -130,7 +135,9 @@ defmodule BeatgridWeb.BoothTracks do
             class="flex min-h-7 flex-wrap items-center gap-2"
           >
             <span class="text-body-lg font-semibold text-ink">
-              {fila_tab_label(@entries, @pointer_id)}
+              {if @current_entry,
+                do: "Fila #{@current_entry.position}/#{length(@entries)}",
+                else: "Fila do set"}
             </span>
             <span
               :if={@rail_tab == "fila"}
@@ -143,16 +150,28 @@ defmodule BeatgridWeb.BoothTracks do
         <span :if={@entries == []} class="dj-queue-empty-label text-body-sm text-ink-muted">
           {if @set, do: "Set vazio", else: "Sem set"}
         </span>
-        <.link
-          :if={@set}
-          href={~p"/set/#{@set.id}"}
-          target="_blank"
-          rel="noopener"
-          aria-label={"Editar set #{@set.name} em outra aba"}
-          class="inline-flex shrink-0 items-center gap-1 text-body-sm font-semibold text-primary hover:underline"
-        >
-          Editar set <.icon name="hero-arrow-top-right-on-square" class="size-3" />
-        </.link>
+        <div :if={@set} class="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          <button
+            :if={@current_entry}
+            type="button"
+            id="dj-queue-locate-current"
+            aria-controls={"dj-queue-track-#{@pointer_id}"}
+            aria-label={"Localizar o ponto do set: #{@current_entry.position} · #{@current_entry.track.tag_title || @current_entry.track.filename}"}
+            phx-click={JS.focus(to: "#dj-queue-track-#{@pointer_id} .dj-source-identity a")}
+            class="booth-feedback booth-press inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-body-sm font-semibold text-primary-soft hover:bg-input"
+          >
+            <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar atual
+          </button>
+          <.link
+            href={~p"/set/#{@set.id}"}
+            target="_blank"
+            rel="noopener"
+            aria-label={"Editar set #{@set.name} em outra aba"}
+            class="inline-flex shrink-0 items-center gap-1 text-body-sm font-semibold text-primary hover:underline"
+          >
+            Editar set <.icon name="hero-arrow-top-right-on-square" class="size-3" />
+          </.link>
+        </div>
       </div>
 
       <p :if={!@set} class="dj-queue-empty px-3 py-4 text-body text-ink-muted">
@@ -175,6 +194,7 @@ defmodule BeatgridWeb.BoothTracks do
           data-dj-entry
           data-track-id={e.track.id}
           data-position={e.position}
+          aria-current={@pointer_id == e.track.id && "step"}
           class={[
             "dj-source-row",
             @pointer_id == e.track.id && "bg-primary/10",
@@ -507,17 +527,6 @@ defmodule BeatgridWeb.BoothTracks do
       <.camelot_seal value={@effective.camelot} />
     </span>
     """
-  end
-
-  # Com o set tocando, a própria aba mostra o progresso (visível mesmo com a
-  # Biblioteca aberta): "Fila 7/20".
-  defp fila_tab_label(entries, pointer_id) do
-    with true <- is_binary(pointer_id),
-         idx when is_integer(idx) <- Enum.find_index(entries, &(&1.track.id == pointer_id)) do
-      "Fila #{idx + 1}/#{length(entries)}"
-    else
-      _ -> "Fila do set"
-    end
   end
 
   defp recording_folder(path) do
