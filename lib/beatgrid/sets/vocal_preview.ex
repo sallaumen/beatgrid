@@ -1,8 +1,8 @@
 defmodule Beatgrid.Sets.VocalPreview do
   @moduledoc "Resolves and renders a short, read-only audition of an enabled vocal transition."
 
-  alias Beatgrid.{Library, Playback, Sets}
   alias Beatgrid.Audio.MixCutter
+  alias Beatgrid.{Library, Playback, Sets}
 
   @after_ms 4_000
 
