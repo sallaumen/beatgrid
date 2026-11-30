@@ -147,21 +147,21 @@ defmodule Beatgrid.VocalReview do
   defp add_reviewed_cue(track, ms, label) do
     cues = track.cue_points || []
 
-    case Enum.find_index(cues, &(&1["ms"] == ms)) do
-      nil ->
-        save_cues(track, Enum.sort_by([Marker.vocal(ms, label) | cues], & &1["ms"]))
+    case Map.get(Marker.vocal_labels(cues), ms, []) do
+      [] ->
+        points =
+          case Enum.find_index(cues, &(&1["ms"] == ms)) do
+            nil -> Enum.sort_by([Marker.vocal(ms, label) | cues], & &1["ms"])
+            index -> List.update_at(cues, index, &Marker.with_vocal(&1, label))
+          end
 
-      index ->
-        case cues |> Enum.at(index) |> Marker.vocal_label() do
-          nil ->
-            save_cues(track, List.update_at(cues, index, &Marker.with_vocal(&1, label)))
+        save_cues(track, points)
 
-          ^label ->
-            {:ok, track}
-
-          _other ->
+      labels ->
+        if label in labels,
+          do: {:ok, track},
+          else:
             {:error, Error.new(:marker_conflict, "Já existe outra frase vocal nessa posição.")}
-        end
     end
   end
 

@@ -496,5 +496,10 @@ defmodule Beatgrid.Library.TracksTest do
 
     {:ok, renamed} = Tracks.rename_marker(vocal, 0, "Deixa tocar")
     assert Marker.vocal_label(hd(renamed.cue_points)) == "Deixa tocar"
+
+    {:ok, intro} = Tracks.set_marker_type(renamed, 0, "intro")
+    assert [point] = intro.cue_points
+    assert Marker.type(point) == "intro"
+    assert Marker.vocal_label(point) == "Deixa tocar"
   end
 end

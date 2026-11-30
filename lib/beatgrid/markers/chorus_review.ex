@@ -29,25 +29,37 @@ defmodule Beatgrid.Markers.ChorusReview do
   end
 
   defp replace(cues, expected, ms) do
-    if is_nil(expected) or (expected in cues and Marker.type(expected) == "cue") do
-      others = List.delete(cues, expected)
-      {at_target, rest} = Enum.split_with(others, &(&1["ms"] == ms))
+    others = List.delete(cues, expected)
 
-      case at_target do
-        [] -> {:ok, merge(rest, expected, ms, nil)}
-        [%{"type" => "vocal"} = point] -> {:ok, merge(rest, expected, ms, point)}
-        _ -> {:error, Error.new(:marker_conflict, "Já existe outro marcador nessa posição.")}
-      end
-    else
-      changed()
+    cond do
+      not is_nil(expected) and (expected not in cues or Marker.type(expected) != "cue") ->
+        changed()
+
+      Enum.any?(others, &(&1["ms"] == ms and Marker.type(&1) == "cue")) ->
+        {:error, Error.new(:marker_conflict, "Já existe outro marcador nessa posição.")}
+
+      true ->
+        {:ok, merge(others, expected || %{}, ms)}
     end
   end
 
-  defp merge(rest, expected, ms, at_target) do
-    original = expected || %{}
-    chorus = reviewed_point(original, ms)
+  defp merge(others, original, ms) do
     old_phrase = Marker.vocal_label(original)
-    target_phrase = if original["ms"] == ms, do: old_phrase, else: Marker.vocal_label(at_target)
+
+    {target_phrase, rest} =
+      if original["ms"] == ms and is_binary(old_phrase) do
+        {old_phrase, others}
+      else
+        vocal =
+          Enum.find(others, fn point ->
+            point["ms"] == ms and Marker.type(point) == "vocal" and
+              is_binary(Marker.vocal_label(point))
+          end)
+
+        {Marker.vocal_label(vocal), List.delete(others, vocal)}
+      end
+
+    chorus = reviewed_point(original, ms)
     chorus = if target_phrase, do: Marker.with_vocal(chorus, target_phrase), else: chorus
 
     points =

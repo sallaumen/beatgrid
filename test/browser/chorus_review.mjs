@@ -16,7 +16,8 @@ try {
     await page.locator('[href="#track-markers"],[data-track-panel-target="track-markers"],button[aria-controls="track-markers"]').first().press("Enter")
   }
   await page.locator("#chorus-review summary").click()
-  await page.locator("#chorus-candidate").selectOption(old)
+  const candidate = await page.locator(`#chorus-candidate option[data-ms="${old}"]`).getAttribute("value")
+  await page.locator("#chorus-candidate").selectOption(candidate)
   await page.getByRole("button", {name: "Ouvir 4 s antes"}).click()
   await page.waitForFunction(ms => {
     const audio = document.getElementById("player-audio")
@@ -42,6 +43,12 @@ try {
   }
   await page.locator("#chorus-review summary").click()
   assert.ok(await page.locator("#chorus-candidate option").allTextContents().then(xs => xs.some(s => s.includes(text))))
+  const markerLabel = page.locator("#track-markers form[phx-submit=rename_marker] input[name=label]")
+  assert.deepEqual((await markerLabel.evaluateAll(xs => xs.map(x => x.value))).sort(), ["Entrada da sanfona", "Início do refrão"])
+  const chorusLabel = page.locator('#track-markers input[name=label][value="Início do refrão"]')
+  await chorusLabel.fill("Volta do refrão")
+  await chorusLabel.press("Enter")
+  await page.locator("#chorus-candidate option").filter({hasText: "Volta do refrão"}).waitFor({state: "attached"})
   assert.deepEqual(errors, [])
-  console.log("Real local recording: opened previous CUE with pre-roll, captured", text, "and persisted reviewed chorus.")
+  console.log("Track fixture: opened previous CUE with pre-roll, captured", text, "and persisted reviewed chorus.")
 } finally { await browser.close() }

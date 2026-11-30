@@ -16,10 +16,25 @@ defmodule BeatgridWeb.ChorusReviewComponent do
   end
 
   @impl true
-  def handle_event("choose", %{"candidate" => ms}, socket) do
-    point = Enum.find(socket.assigns.cues, &(Integer.to_string(&1["ms"]) == ms))
-    time = if point, do: timecode(point["ms"]), else: ""
-    {:noreply, assign(socket, expected: point, position: time, feedback: nil)}
+  def handle_event("choose", %{"candidate" => ""}, socket),
+    do: {:noreply, assign(socket, expected: nil, position: "", feedback: nil)}
+
+  def handle_event("choose", %{"candidate" => key}, socket) do
+    matches =
+      Enum.filter(
+        socket.assigns.cues,
+        &(Marker.edit_key(&1) == key or to_string(&1["ms"]) == key)
+      )
+
+    case matches do
+      [point] ->
+        {:noreply,
+         assign(socket, expected: point, position: timecode(point["ms"]), feedback: nil)}
+
+      _ ->
+        {:noreply,
+         assign(socket, position: "", feedback: "O marcador mudou. Escolha o ponto novamente.")}
+    end
   end
 
   def handle_event("edit", %{"position" => text}, socket),
@@ -81,7 +96,12 @@ defmodule BeatgridWeb.ChorusReviewComponent do
             class="w-full rounded-sm bg-input px-2 py-1 text-body text-ink"
           >
             <option value="" selected={is_nil(@expected)}>Marcar um novo início</option>
-            <option :for={cue <- @cues} value={cue["ms"]} selected={cue == @expected}>
+            <option
+              :for={cue <- @cues}
+              value={Marker.edit_key(cue)}
+              data-ms={cue["ms"]}
+              selected={cue == @expected}
+            >
               {timecode(cue["ms"])} · {cue["label"] || "CUE"}
             </option>
           </select>

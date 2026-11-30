@@ -31,6 +31,22 @@ defmodule Beatgrid.Library.Marker do
 
   def vocal_label(_), do: nil
 
+  @doc "Reviewed phrases by source millisecond, including phrases attached to a boundary."
+  @spec vocal_labels([map()]) :: %{optional(non_neg_integer()) => [String.t()]}
+  def vocal_labels(points) do
+    for(point <- points, label = vocal_label(point), uniq: true, do: {point["ms"], label})
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  @type target :: non_neg_integer() | {non_neg_integer(), String.t()}
+
+  @doc "Identifies the exact version of a marker shown to the DJ, including its annotations."
+  @spec edit_key(map()) :: String.t()
+  def edit_key(point) do
+    :crypto.hash(:sha256, :erlang.term_to_binary(point, [:deterministic]))
+    |> Base.url_encode64(padding: false)
+  end
+
   @doc "Attaches a reviewed phrase while retaining the point's structural role and provenance."
   @spec with_vocal(map(), String.t()) :: map()
   def with_vocal(%{"type" => "vocal"} = point, label) do

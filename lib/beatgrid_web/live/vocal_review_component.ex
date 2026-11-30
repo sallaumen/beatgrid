@@ -16,7 +16,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
   end
 
   def update(%{track: track} = assigns, socket) do
-    markers = Map.new(track.cue_points || [], &{&1["ms"], &1})
+    markers = Marker.vocal_labels(track.cue_points || [])
     feedback = if socket.assigns[:markers] == markers, do: socket.assigns.feedback
     {:ok, socket |> assign(assigns) |> assign(markers: markers, feedback: feedback) |> refresh()}
   end
@@ -44,7 +44,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
     with {:ok, ms} <- Marker.parse_position(params["ms"]),
          label when is_binary(label) <- params["label"],
          {:ok, track} <- VocalReview.confirm(socket.assigns.track, ms, label, origin: :user) do
-      markers = Map.new(track.cue_points || [], &{&1["ms"], &1})
+      markers = Marker.vocal_labels(track.cue_points || [])
 
       {:noreply,
        assign(socket, track: track, markers: markers, feedback: "Marcador vocal confirmado.")}
@@ -88,13 +88,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
 
   defp line_status(nil, _label), do: :pending
 
-  defp line_status(marker, label) do
-    case Marker.vocal_label(marker) do
-      nil -> :pending
-      ^label -> :confirmed
-      _other_phrase -> :occupied
-    end
-  end
+  defp line_status(labels, label), do: if(label in labels, do: :confirmed, else: :occupied)
 
   @impl true
   def render(assigns) do

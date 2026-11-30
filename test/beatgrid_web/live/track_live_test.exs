@@ -610,6 +610,40 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert html =~ "refrão"
   end
 
+  test "same-time rows can be edited independently and a stale control cannot remove the edited cue",
+       %{conn: conn} do
+    intro = %{"ms" => 1000, "type" => "intro", "source" => "auto", "label" => "Entrada"}
+
+    chorus = %{
+      "ms" => 1000,
+      "type" => "cue",
+      "role" => "chorus",
+      "source" => "manual",
+      "label" => "Refrão"
+    }
+
+    track = insert(:track, cue_points: [intro, chorus])
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+
+    marker_form = "#track-markers form:has(input[value='Refrão'])"
+
+    stale_key =
+      render(view)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{marker_form} input[name=marker_key]")
+      |> LazyHTML.attribute("value")
+      |> List.first()
+
+    assert is_binary(stale_key)
+    view |> form(marker_form, label: "Cantado") |> render_submit()
+    edited = Map.put(chorus, "label", "Cantado")
+    assert [^intro, ^edited] = Tracks.get(track.id).cue_points
+
+    render_hook(view, "remove_marker", %{"ms" => "1000", "marker_key" => stale_key})
+    render_hook(view, "remove_marker", %{"ms" => "1000"})
+    assert [^intro, ^edited] = Tracks.get(track.id).cue_points
+  end
+
   test "marker list colors by type and can change a marker's type", %{conn: conn} do
     track =
       insert(:track,
