@@ -3405,13 +3405,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.engine.jogTurn(a.deck, a.delta, a.inputTime)
                 break
               case "browse":
+                this.revealControllerShelf(this.focus.section)
                 if (this.focus.section === "lista") this.moveCursor(a.delta)
                 else this.moveFocus(a.delta)
                 break
               case "browse_press":
                 // Ação do foco: na lista alterna Fila ↔ Biblioteca; nos efeitos
                 // alterna/zera o item; nas transições DISPARA a focada.
-                if (a.pressed) this.focusAction()
+                if (a.pressed) {
+                  if (this.focus.section === "lista") this.revealControllerShelf("lista")
+                  this.focusAction()
+                }
                 break
               case "load_a":
                 if (a.pressed) this.loadCursor("a")
@@ -3634,7 +3638,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
             return []
           },
 
+          // On a short desktop the sources and tools move to a collapsed
+          // shelf. Reveal it before controller navigation, without taking
+          // the keyboard focus from the DJ or opening it on transport events.
+          revealControllerShelf(section) {
+            if (section !== "lista" && section !== "transicoes") return
+            const toggle = byId("dj-workspace-expand")
+            if (!toggle?.getClientRects().length) return
+            toggle.setAttribute("aria-expanded", "true")
+            if (section === "transicoes") byId("dj-details-trans").open = true
+          },
+
           setFocusSection(name, railTab) {
+            this.revealControllerShelf(name)
             this.clearFocusOutline()
             // Saindo da lista para efeitos/transições não há rail_tab nem patch do
             // servidor para limpar o cursor — apaga a marca das linhas na mão.
