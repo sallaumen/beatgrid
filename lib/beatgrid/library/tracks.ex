@@ -300,13 +300,15 @@ defmodule Beatgrid.Library.Tracks do
 
   defp edit_vocal(track, ms, change) do
     edit_cues(track, fn points ->
-      for point <- points,
-          updated =
-            if(point["ms"] == ms && Marker.vocal_label(point), do: change.(point), else: point),
-          updated != nil,
-          do: updated
+      points |> Enum.map(&edit_vocal_point(&1, ms, change)) |> Enum.reject(&is_nil/1)
     end)
   end
+
+  defp edit_vocal_point(%{"ms" => ms} = point, ms, change) do
+    if Marker.vocal_label(point), do: change.(point), else: point
+  end
+
+  defp edit_vocal_point(point, _ms, _change), do: point
 
   @doc "Refreshes detected structure while retaining manual structure and confirmed lyric positions."
   @spec replace_auto_markers(Track.t(), [map()]) ::

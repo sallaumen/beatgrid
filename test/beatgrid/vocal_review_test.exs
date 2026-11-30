@@ -3,7 +3,7 @@ defmodule Beatgrid.VocalReviewTest do
 
   alias Beatgrid.Audio.LyricTranscriberMock
   alias Beatgrid.{Error, Repo}
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{Marker, Tracks}
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.VocalReview
   alias Beatgrid.Workers.VocalReviewWorker
@@ -65,7 +65,7 @@ defmodule Beatgrid.VocalReviewTest do
     assert {:ok, updated} = VocalReview.confirm(track, 0, "Luz no salão", origin: :user)
     assert [joined] = updated.cue_points
     assert Map.take(joined, Map.keys(intro)) == intro
-    assert Beatgrid.Library.Marker.vocal_label(joined) == "Luz no salão"
+    assert Marker.vocal_label(joined) == "Luz no salão"
 
     assert {:ok, same} = Tracks.replace_auto_markers(updated, [intro])
     assert same.cue_points == [joined]
@@ -79,7 +79,7 @@ defmodule Beatgrid.VocalReviewTest do
 
     assert {:ok, reunited} = Tracks.replace_auto_markers(shifted, [intro])
     assert [again] = reunited.cue_points
-    assert Beatgrid.Library.Marker.vocal_label(again) == "O sol do salão"
+    assert Marker.vocal_label(again) == "O sol do salão"
     assert {:ok, removed} = Tracks.remove_vocal_marker(reunited, 0)
     assert removed.cue_points == [intro]
   end
