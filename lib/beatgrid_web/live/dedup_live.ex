@@ -278,9 +278,9 @@ defmodule BeatgridWeb.DedupLive do
   def render(assigns) do
     ~H"""
     <.app_shell flash={@flash} active={:dedup} socket={@socket} viewport>
-      <div class="flex min-w-0 flex-col desk:min-h-0 desk:flex-1">
+      <div class="dedup-page flex min-w-0 flex-col desk:min-h-0 desk:flex-1">
         <header class="border-b border-white/6 bg-rail desk:shrink-0">
-          <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
+          <div class="dedup-workspace mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-6">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h1 class="text-[22px] font-semibold">Duplicatas</h1>
               <span class="font-mono text-body-sm text-ink-muted">{group_count(@groups)}</span>
@@ -301,7 +301,7 @@ defmodule BeatgridWeb.DedupLive do
           </div>
         </header>
 
-        <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
+        <div class="dedup-workspace mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
           <.undo_toast :if={@undo} undo={@undo} />
           <div
             :if={@groups != []}
@@ -472,7 +472,11 @@ defmodule BeatgridWeb.DedupLive do
         <p :if={!@keeper_id} class="mr-auto text-body text-coral">
           Nenhuma cópia disponível para manter. Confira os arquivos antes de procurar duplicatas novamente.
         </p>
-        <p :if={@keeper_id} class="mr-auto text-body text-ink-secondary">
+        <p :if={@keeper_id} class="mr-auto min-w-0 text-body text-ink-secondary">
+          <span :if={length(@members) > 2} class="mb-1 block">
+            Manter
+            <b class="font-mono font-medium text-ink [overflow-wrap:anywhere]">{@keeper_path}</b>
+          </span>
           <span class="font-mono text-green">{@kept_count}</span>
           {if @kept_count == 1, do: "cópia será mantida", else: "cópias serão mantidas"}
           <span class="mx-1.5 text-ink-muted">·</span>

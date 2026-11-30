@@ -47,4 +47,22 @@ BrowserFixture.run(fn url ->
   walk.("populated")
   [%{id: group_id}] = Dedup.list_pending()
   true = group.id == group_id
+
+  for {title, size} <- [{"Flor do sertão", 4}, {"Luar do terreiro", 6}], i <- 1..size do
+    filename = "#{title} · gravação #{i}.mp3"
+
+    Factory.insert(:track,
+      filename: filename,
+      rel_path: "Acervo/Gravações ao vivo/Festivais de sanfona/Volume #{i}/#{filename}",
+      tag_artist: "Trio do Vale",
+      tag_title: title,
+      norm_artist: "trio do vale",
+      norm_title: String.downcase(title),
+      duration_ms: 185_000 + i * 1_000,
+      bitrate_kbps: 96 + 32 * i
+    )
+  end
+
+  {:ok, %{fuzzy: 2}} = Dedup.detect()
+  walk.("comparison")
 end)

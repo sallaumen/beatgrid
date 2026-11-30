@@ -18,23 +18,37 @@
   }
 }
 
-/* Align the same facts across both copies even when one file path wraps. */
+/* A pair fits the usual reading width. Larger groups can use the rest of a wide desk. */
+@media (min-width: 132rem) and (min-height: 36rem) {
+  .dedup-page:has(.duplicate-copy:nth-child(3)) .dedup-workspace { max-width: 156rem; }
+  .duplicate-group:not(:has(.duplicate-copy:nth-child(3))) { max-width: 97.5rem; }
+}
+
+/* Subgrid keeps paths, technical measures and keeper choices aligned across each row. */
 .duplicate-group { container: duplicate-group / inline-size; }
-@container duplicate-group (min-width: 75rem) {
-  .duplicate-copies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container duplicate-group (min-width: 58rem) {
+  .duplicate-copies {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(34rem, 49%), 1fr));
+  }
   .duplicate-copy {
     grid-row: span 3;
     grid-template: subgrid / auto minmax(0, 1fr);
-    border-block-end-width: 0;
-    border-color: var(--border-subtle);
+    border: 0;
+    outline: 1px solid var(--border-subtle);
     padding-block: .5rem;
   }
-  .duplicate-copy:nth-child(even) { border-inline-start-width: 1px; }
-  .duplicate-copy:nth-child(n+3) { border-block-start-width: 1px; }
   .copy-quality {
     grid-column: 1 / -1;
     grid-template-columns: repeat(auto-fit, minmax(5.75rem, 1fr));
   }
   .copy-decision { grid-column: 1 / -1; display: flex; }
   .copy-decision p { margin-block-start: 0; }
+}
+
+@container duplicate-group (min-width: 110rem) {
+  /* Five or six candidates fit in two balanced rows, with room for longer paths. */
+  .duplicate-copies:has(> :is(:nth-child(5), :nth-child(6)):last-child) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
