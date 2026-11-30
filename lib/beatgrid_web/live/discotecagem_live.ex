@@ -1309,19 +1309,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     ~H"""
     <.app_shell flash={@flash} active={:discotecagem} socket={@socket} viewport>
-      <div class="@container mx-auto max-w-[1600px] px-4 py-3 desk:flex desk:min-h-0 desk:w-full desk:flex-1 desk:flex-col desk:overflow-hidden desk:py-2">
-        <div class="relative shrink-0">
+      <div id="dj-booth" class="dj-booth">
+        <div class="dj-session">
           <header
             id="dj-preparation"
-            class="grid items-center gap-x-4 gap-y-2 border-b border-white/8 pb-3 desk:pb-2 @min-[44rem]:grid-cols-[auto_minmax(0,1fr)] @min-[60rem]:grid-cols-[auto_minmax(0,1fr)_auto]"
+            class="dj-session-header"
           >
             <h1 class="text-[22px] font-semibold tracking-tight">Discotecagem</h1>
             <div
               role="group"
               aria-label="Preparação do set"
-              class="flex min-w-0 items-center gap-1.5"
+              class="dj-session-source flex min-w-0 items-center gap-1.5"
             >
-              <form id="dj-set-picker" phx-change="select_set" class="min-w-0 flex-1 sm:max-w-64">
+              <form id="dj-set-picker" phx-change="select_set" class="min-w-0 flex-1">
                 <select
                   name="set_id"
                   aria-label="Escolher set"
@@ -1337,6 +1337,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button
                 :if={@set}
                 type="button"
+                id="dj-preflight-toggle"
                 phx-click={if @preflight, do: "close_preflight", else: "preflight"}
                 aria-expanded={to_string(!is_nil(@preflight))}
                 aria-controls={@preflight && "dj-preflight"}
@@ -1350,7 +1351,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <div
               role="group"
               aria-label="Transporte"
-              class="flex flex-wrap items-center gap-1.5 @min-[44rem]:col-span-full @min-[60rem]:col-span-1 @min-[60rem]:justify-end"
+              class="dj-session-transport flex flex-wrap items-center gap-1.5"
             >
               <button
                 :if={@set}
@@ -1360,7 +1361,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 title="Tocar set do início"
                 disabled={@entries == [] or !@room_available?}
                 aria-describedby={!@room_available? && "dj-out-recovery"}
-                class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary-deep px-3 text-body font-semibold text-white hover:bg-primary-deep/90 disabled:cursor-not-allowed disabled:opacity-40"
+                class="booth-press booth-feedback inline-flex h-9 items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 text-body font-semibold text-ink hover:border-primary/50 hover:text-primary-soft disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <.icon name="hero-play-solid" class="size-3.5" />
                 <span class="dj-play-full-label">Tocar set do início</span>
@@ -1426,6 +1427,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             :if={@preflight}
             id="dj-preflight"
             aria-label="Conferência do set"
+            phx-mounted={JS.focus_first()}
+            phx-keydown={JS.push("close_preflight") |> JS.focus(to: "#dj-preflight-toggle")}
+            phx-key="Escape"
             class={[
               "mt-3 rounded-xl border p-3 desk:absolute desk:inset-x-0 desk:top-full desk:z-20 desk:mt-1 desk:max-h-[40dvh] desk:overflow-y-auto desk:bg-surface desk:shadow-[var(--shadow-elevated)]",
               @preflight.total == 0 && "border-white/8 bg-surface",
@@ -1443,7 +1447,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               </p>
               <button
                 type="button"
-                phx-click="close_preflight"
+                phx-click={JS.push("close_preflight") |> JS.focus(to: "#dj-preflight-toggle")}
                 aria-label="Fechar checagem"
                 class="booth-feedback booth-press grid size-8 shrink-0 place-items-center rounded-md text-ink-faint hover:bg-white/5 hover:text-ink"
               >
@@ -1470,7 +1474,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           phx-hook=".DjConsole"
           data-auto={to_string(@auto?)}
           data-rail-tab={@rail_tab}
-          class="mt-3 desk:relative desk:mt-2 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
+          class="dj-stage-layout"
         >
           <%!-- Modo Viagem: overlay em tela cheia com o essencial GIGANTE,
           dirigido pelo mesmo engine (o hook pinta; o servidor nunca toca). --%>
@@ -1602,15 +1606,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <div
             id="dj-waves"
             phx-update="ignore"
-            class="mb-2 divide-y divide-white/8 overflow-hidden rounded-xl border border-white/8 bg-deep desk:shrink-0"
+            class="dj-wave-bank"
           >
-            <div :for={d <- ["a", "b"]} class="grid grid-cols-[5rem_minmax(0,1fr)] items-stretch">
-              <div class="flex min-w-0 flex-col justify-center border-r border-white/8 bg-surface px-2">
-                <span class={[
-                  "text-[9px] font-bold uppercase tracking-wider",
-                  if(d == "a", do: "text-primary", else: "text-info")
-                ]}>
-                  Deck {String.upcase(d)}
+            <div :for={d <- ["a", "b"]} class="dj-wave-lane" data-deck={d}>
+              <div class="dj-wave-key">
+                <span class="dj-wave-letter">
+                  <span class="sr-only">Deck </span>{String.upcase(d)}
                 </span>
                 <span
                   id={"dj-media-status-#{d}"}
@@ -1625,12 +1626,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <canvas
                 id={"dj-wave-#{d}"}
                 aria-label={"Forma de onda do deck #{String.upcase(d)}"}
-                class="block h-11 w-full cursor-crosshair desk:h-8"
+                class="dj-wave-canvas"
               ></canvas>
             </div>
           </div>
 
-          <div class="grid gap-x-3 gap-y-2 @min-[48rem]:grid-cols-[minmax(0,1fr)_200px_minmax(0,1fr)] desk:shrink-0 desk:grid-cols-[minmax(0,1fr)_200px_minmax(0,1fr)]">
+          <div id="dj-instruments" class="dj-booth-stage">
             <.deck_panel
               d="a"
               track={@deck_a}
@@ -1652,7 +1653,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               accent="#2d9cff"
             />
           </div>
-          <div id="dj-workspace-dock" class="desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
+          <div id="dj-workspace-dock" class="dj-source-dock">
             <button
               id="dj-workspace-collapse"
               type="button"
@@ -1666,7 +1667,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             </button>
             <div
               id="dj-workspaces"
-              class="mt-3 grid items-start gap-3 @min-[44rem]:grid-cols-2 desk:mt-2 desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(13rem,1fr)_minmax(0,1.5fr)_minmax(0,1.5fr)] desk:grid-rows-[minmax(0,1fr)] desk:items-stretch"
+              class="dj-source-layout"
             >
               <section
                 id="dj-tools"
@@ -1936,76 +1937,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
         #dj-tools > details:not([open]) > .dj-tool-body {
           display: none;
         }
-        /* Shorter desktop windows keep the same transport and waveform targets:
-           split the waveform lanes horizontally and use one preparation row. */
-        @media (min-width: 64rem) and (min-height: 36rem) and (max-height: 40rem) {
-          #dj-preparation {
-            grid-template-columns: auto minmax(0, 1fr) auto;
-          }
-          #dj-preparation [aria-label="Transporte"] {
-            grid-column: auto;
-            justify-content: flex-end;
-          }
-          #dj-waves {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-          }
-          #dj-waves > div {
-            border-block-end-width: 0;
-            border-block-start-width: 0;
-          }
-          #dj-waves > div + div {
-            border-left: 1px solid rgba(255, 255, 255, 0.08);
-          }
-          /* Long loaded metadata or the sticky player can consume the list
-             viewport at this height. Keep the booth visible and expose its
-             mounted dock explicitly, consistently in every short window. */
-          #dj-preparation .dj-play-full-label,
-          #dj-preparation .dj-preflight-icon {
-            display: none;
-          }
-          #dj-preparation .dj-play-short-label {
-            display: inline;
-          }
-          #dj-workspace-expand {
-            display: inline-flex;
-          }
-          #dj-workspace-dock {
-            display: none;
-          }
-          #dj-workspace-expand[aria-expanded="true"] .dj-workspace-open-label {
-            display: none;
-          }
-          #dj-workspace-expand[aria-expanded="true"] .dj-workspace-close-label {
-            display: flex;
-          }
-          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
-            position: absolute;
-            inset-inline: 0;
-            bottom: 0;
-            z-index: 10;
-            display: flex;
-            height: min(18rem, 100%);
-            flex-direction: column;
-            gap: 0.25rem;
-            padding: 0.5rem;
-            border: 1px solid var(--border-strong);
-            border-radius: var(--radius-xl);
-            background: var(--surface);
-            box-shadow: var(--shadow-elevated);
-          }
-          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-collapse {
-            display: inline-flex;
-          }
-          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspaces {
-            margin-top: 0;
-          }
-        }
-        @media (min-width: 64rem) and (min-height: 36rem) and (max-height: 40rem) and (prefers-reduced-motion: no-preference) {
-          #workspace-content:has(#dj-workspace-expand[aria-expanded="true"]) #dj-workspace-dock {
-            animation: booth-sheet-in var(--motion-sheet) var(--motion-out) both;
-          }
-        }
         @media (prefers-reduced-motion: no-preference) {
           #dj-preflight {
             animation: booth-sheet-in var(--motion-disclosure) var(--motion-out) both;
@@ -2044,7 +1975,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           background: color-mix(in srgb, var(--tc) 10%, #101218);
           box-shadow: 0 0 14px color-mix(in srgb, var(--tc) 25%, transparent);
         }
-        summary::-webkit-details-marker {
+        #dj-console summary::-webkit-details-marker {
           display: none;
         }
         #dj-console details > summary:hover {
@@ -2199,6 +2130,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
               this.waveViews.b.resize(dpr)
             }
             this.sizeWaves()
+            this.waveResize = new ResizeObserver(this.sizeWaves)
+            this.waveResize.observe(byId("dj-wave-a"))
+            this.waveResize.observe(byId("dj-wave-b"))
             window.addEventListener("resize", this.sizeWaves)
             for (const d of ["a", "b"]) {
               byId(`dj-wave-${d}`).addEventListener("click", (e) => {
@@ -2883,6 +2817,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.rehearsal.destroy()
             this.outputEvents.abort()
             this.disconnectHeadphones()
+            this.waveResize.disconnect()
             window.removeEventListener("resize", this.sizeWaves)
             this.waveViews.a.destroy()
             this.waveViews.b.destroy()
