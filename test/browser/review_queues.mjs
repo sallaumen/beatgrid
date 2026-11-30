@@ -41,8 +41,9 @@ async function review(page, engine, width) {
   assert.equal(await next.innerText(), 'Revisar 2 classificações');
   await next.press('Enter');
   await page.waitForURL(u => u.searchParams.get('aba') === 'classifications');
-  await page.waitForFunction(() => document.activeElement.id === 'review-decisions');
   const suggestion = page.locator('#review-decisions button[phx-click=toggle_select]').first();
+  await suggestion.waitFor();
+  await page.waitForFunction(() => document.activeElement.id === 'review-decisions');
   await suggestion.press('Enter');
   const selection = page.locator('#review-selection');
   await page.waitForFunction(() => /1\s+selecionada nesta fila/.test(document.getElementById('review-selection').innerText));
@@ -55,6 +56,10 @@ async function review(page, engine, width) {
   await inspect(page, engine, width, 'classifications');
   await page.goBack();
   await empty.waitFor();
+  const headerTab = page.locator('nav a[href*="aba=classifications"]');
+  await headerTab.press('Enter');
+  await suggestion.waitFor();
+  assert.ok(await headerTab.evaluate(el => el === document.activeElement), 'Normal tab navigation keeps its own focus');
 }
 
 async function duplicates(page, engine, width) {

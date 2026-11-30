@@ -487,6 +487,8 @@ defmodule BeatgridWeb.ReviewLive do
 
           <section
             id="review-decisions"
+            phx-hook=".ReviewQueueFocus"
+            data-tab={@tab}
             role="region"
             aria-label="Sugestões para revisar"
             tabindex="0"
@@ -610,6 +612,16 @@ defmodule BeatgridWeb.ReviewLive do
 
             <.empty_queue :if={@items == []} tab={@tab} counts={@counts} />
           </section>
+          <script :type={Phoenix.LiveView.ColocatedHook} name=".ReviewQueueFocus">
+            export default {
+              updated() {
+                if (this.el.dataset.enterQueue !== this.el.dataset.tab) return
+                this.js().removeAttribute(this.el, "data-enter-queue")
+                const active = document.activeElement
+                if (active === document.body || this.el.contains(active)) this.el.focus()
+              }
+            }
+          </script>
         </div>
       </div>
     </.app_shell>
@@ -635,7 +647,7 @@ defmodule BeatgridWeb.ReviewLive do
       <.link
         :if={@next}
         patch={~p"/revisao?aba=#{@next}"}
-        phx-click={JS.focus(to: "#review-decisions")}
+        phx-click={JS.set_attribute({"data-enter-queue", to_string(@next)}, to: "#review-decisions")}
         class="booth-context mt-1 inline-flex items-center gap-1.5 py-1 text-body font-medium text-primary-soft hover:underline"
       >
         {review_queue_action(@next, @counts[@next])}
