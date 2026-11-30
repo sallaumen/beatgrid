@@ -122,7 +122,10 @@ defmodule BeatgridWeb.AjustesLive do
 
       entry ->
         {socket, parsed} = remember_draft(socket, entry, value)
-        {:noreply, save_setting(socket, entry.key, parsed)}
+
+        if Map.has_key?(socket.assigns.drafts, entry.key),
+          do: {:noreply, save_setting(socket, entry.key, parsed)},
+          else: {:noreply, socket}
     end
   end
 
@@ -371,7 +374,16 @@ defmodule BeatgridWeb.AjustesLive do
                           type="submit"
                           phx-disable-with="Salvando…"
                           aria-label={"Salvar #{e.label}"}
-                          class="booth-feedback booth-press shrink-0 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-body-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-40"
+                          aria-disabled={to_string(!draft?)}
+                          tabindex={if !draft?, do: "-1"}
+                          class={[
+                            "shrink-0 rounded-md border px-3 py-2 text-body-sm font-semibold disabled:opacity-40",
+                            if(draft?,
+                              do:
+                                "booth-feedback booth-press border-primary/30 bg-primary/10 text-primary hover:bg-primary/15",
+                              else: "cursor-default border-white/8 text-ink-muted"
+                            )
+                          ]}
                         >
                           Salvar
                         </button>

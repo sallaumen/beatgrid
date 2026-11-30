@@ -128,6 +128,22 @@ defmodule BeatgridWeb.AjustesLiveTest do
     refute render(view) =~ "personalizado"
   end
 
+  test "saving an unchanged value leaves the default in effect", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/ajustes")
+    save = "#ajuste-backup_keep button[type=submit]"
+    value = to_string(Beatgrid.Backup.keep())
+
+    view |> form("#ajuste-backup_keep", value: value) |> render_submit()
+    assert Settings.get(:backup_keep, :default) == :default
+    assert has_element?(view, "#{save}[aria-disabled=true][tabindex='-1']")
+    refute has_element?(view, "#ajuste-feedback-backup_keep", "Valor salvo.")
+
+    view |> form("#ajuste-backup_keep", value: "5") |> render_change()
+    assert has_element?(view, "#{save}[aria-disabled=false]:not([tabindex])")
+    view |> form("#ajuste-backup_keep", value: value) |> render_change()
+    assert has_element?(view, "#{save}[aria-disabled=true]")
+  end
+
   test "an out-of-range value is rejected and changes nothing", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 

@@ -22,6 +22,7 @@ export default {
     this.loadingAudio = false
     let autoplayOnLoad = false
     let selection = null
+    let playbackTrigger = null
 
     // The pointer broadcast by the server can belong to another tab. Only
     // this audio element knows whether a marker can be placed at its position.
@@ -200,7 +201,8 @@ export default {
     }
     on(a, "beatgrid:toggle", toggle)
 
-    on(a, "beatgrid:play", ({detail: track}) => {
+    on(a, "beatgrid:play", ({detail: {dispatcher, ...track}}) => {
+      playbackTrigger = dispatcher
       // A cover can be highlighted by another tab. Toggle only this tab's matching audio.
       if (track.toggle_if_current && selection?.id === track.id && selection.src === track.src &&
           (!track.set_id || track.set_id === selection.set_id)) {
@@ -214,6 +216,7 @@ export default {
     const stop = () => {
       this.playToken++
       selection = null
+      playbackTrigger = null
       setIcon(false)
       setPlaying(false)
       this.loadingAudio = false
@@ -223,7 +226,14 @@ export default {
       a.load()
       syncMarkerControl()
     }
-    on(a, "beatgrid:stop", stop)
+    on(a, "beatgrid:stop", ({detail}) => {
+      const close = detail?.dispatcher
+      if (close && close === document.activeElement && byId("player-bar")?.contains(close)) {
+        if (playbackTrigger?.isConnected) playbackTrigger.focus()
+        if (document.activeElement === close) byId("workspace-content")?.focus({preventScroll: true})
+      }
+      stop()
+    })
 
     const requestAdvance = () => {
       if (!selection?.set_id || this.lastAdvanceToken === this.playToken) return

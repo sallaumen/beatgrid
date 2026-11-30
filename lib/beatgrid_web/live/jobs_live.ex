@@ -350,6 +350,8 @@ defmodule BeatgridWeb.JobsLive do
               class="divide-y divide-white/8 border-y border-white/8"
             >
               <li :for={j <- @jobs} id={"job-#{j.id}"} class="py-2.5">
+                <% current_error = if j.state != "completed", do: last_error(j) %>
+                <% details_label = if j.state == "completed", do: "Erros anteriores", else: "Detalhes" %>
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)] lg:grid-cols-[minmax(0,1fr)_14rem_12rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_14rem_17rem]">
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -363,8 +365,8 @@ defmodule BeatgridWeb.JobsLive do
                         {job_summary(j, @titles)}
                       </p>
                     </div>
-                    <p :if={last_error(j)} class="mt-1 break-words text-body-sm text-coral">
-                      {last_error(j)}
+                    <p :if={current_error} class="mt-1 break-words text-body-sm text-coral">
+                      {current_error}
                     </p>
                     <p class="mt-1 break-words text-caption text-ink-muted">
                       <span class="font-mono">{worker_name(j.worker)}</span>
@@ -405,11 +407,11 @@ defmodule BeatgridWeb.JobsLive do
                       aria-label={
                         if MapSet.member?(@expanded, j.id),
                           do: "Ocultar detalhes da tarefa #{j.id}",
-                          else: "Detalhes da tarefa #{j.id}"
+                          else: "#{details_label} da tarefa #{j.id}"
                       }
                       class="booth-feedback booth-press rounded-md border border-white/10 px-2.5 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
                     >
-                      {if MapSet.member?(@expanded, j.id), do: "Ocultar", else: "Detalhes"}
+                      {if MapSet.member?(@expanded, j.id), do: "Ocultar", else: details_label}
                     </button>
                     <button
                       :if={Jobs.retryable_state?(j.state)}
@@ -451,7 +453,10 @@ defmodule BeatgridWeb.JobsLive do
                     <p
                       :for={line <- all_errors(j)}
                       phx-no-format
-                      class="break-words whitespace-pre-wrap font-mono text-body-sm text-coral"
+                      class={[
+                        "break-words whitespace-pre-wrap font-mono text-body-sm",
+                        if(j.state == "completed", do: "text-ink-secondary", else: "text-coral")
+                      ]}
                     >{line}</p>
                   </div>
                 </div>

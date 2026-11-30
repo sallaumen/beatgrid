@@ -425,6 +425,27 @@ defmodule BeatgridWeb.JobsLiveTest do
     refute render(view) =~ "ERRO_FIM_TOKEN"
   end
 
+  test "completed retries keep earlier errors in history while failures show them immediately", %{
+    conn: conn
+  } do
+    failed = insert_failed_job("https://y/failed", "Falha atual")
+
+    recovered =
+      insert_failed_job("https://y/recovered", "Falha anterior")
+      |> Ecto.Changeset.change(state: "completed", attempt: 2)
+      |> Beatgrid.Repo.update!()
+
+    {:ok, view, _html} = live(conn, ~p"/jobs")
+    assert has_element?(view, "#job-#{failed.id}", "Falha atual")
+    assert has_element?(view, "#job-#{recovered.id}", "Concluída")
+    refute has_element?(view, "#job-#{recovered.id}", "Falha anterior")
+
+    toggle = "#job-#{recovered.id} button[aria-controls='job-details-#{recovered.id}']"
+    assert has_element?(view, toggle, "Erros anteriores")
+    view |> element(toggle) |> render_click()
+    assert has_element?(view, "#job-details-#{recovered.id}", "Falha anterior")
+  end
+
   test "scheduled jobs show a future time and the phase beside their subject", %{conn: conn} do
     job = insert_job(%{"url" => "https://y/later"}, "scheduled")
 

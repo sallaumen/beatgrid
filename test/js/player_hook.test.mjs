@@ -116,6 +116,41 @@ test("closing a preview before metadata arrives never starts the hidden player",
   assert.equal(pushes.some(([name]) => name === "playback_playing"), false)
 })
 
+test("closing the player restores keyboard focus to the trigger or the current workspace", t => {
+  const close = {}
+  const workspace = {focus() { document.activeElement = this }}
+  const trigger = {isConnected: true, focus() { document.activeElement = this }}
+  const {select, media, document, signal} = fixture(t, null, {
+    "player-bar": {contains: node => node === close},
+    "workspace-content": workspace,
+  })
+  const closePlayer = () => media.dispatchEvent(new CustomEvent("beatgrid:stop", {
+    detail: {dispatcher: close},
+  }))
+
+  select("one", {dispatcher: trigger})
+  document.activeElement = close
+  closePlayer()
+  assert.equal(document.activeElement, trigger)
+
+  select("two", {dispatcher: trigger})
+  trigger.isConnected = false
+  document.activeElement = close
+  closePlayer()
+  assert.equal(document.activeElement, workspace)
+
+  select("three", {dispatcher: trigger})
+  document.activeElement = close
+  signal("stop")
+  assert.equal(document.activeElement, close)
+
+  select("four", {dispatcher: trigger})
+  const elsewhere = {}
+  document.activeElement = elsewhere
+  closePlayer()
+  assert.equal(document.activeElement, elsewhere)
+})
+
 test("the booth can take over while the sticky preview is still loading", t => {
   const {select, browser, media, signal} = fixture(t)
   select("one")
