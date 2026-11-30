@@ -4319,125 +4319,86 @@ defmodule BeatgridWeb.DiscotecagemLive do
     ~H"""
     <section
       aria-labelledby="dj-mixer-label"
-      class="flex min-w-0 flex-col rounded-2xl border border-white/8 p-3 @min-[48rem]:row-span-3 desk:row-span-3 desk:p-2"
-      style="background:linear-gradient(180deg,#11131a,#0e0f15)"
+      class="dj-mix-strip flex min-w-0 flex-col border border-white/10 bg-surface"
     >
-      <div
-        id="dj-mixer"
-        phx-update="ignore"
-        class="flex flex-1 flex-col items-center gap-2 desk:grid desk:grid-cols-2 desk:content-start desk:items-start desk:gap-1.5"
-      >
-        <h2
-          id="dj-mixer-label"
-          class="text-body-sm font-bold uppercase tracking-wider text-ink-secondary desk:col-span-full desk:text-center"
-        >
-          Mixer
-        </h2>
-        <div class="flex flex-col items-center">
-          <p class="hidden text-caption font-medium text-ink-muted desk:mb-1 desk:block">Medidores</p>
-          <div class="flex items-end justify-center gap-3 desk:gap-2">
-            <div
-              :for={{id, lab} <- [{"dj-meter-a", "A"}, {"dj-meter-m", "Master"}, {"dj-meter-b", "B"}]}
-              class="flex flex-col items-center gap-0.5"
-            >
-              <div class={[
-                "flex h-14 items-end overflow-hidden rounded-sm bg-base",
-                if(lab == "Master", do: "w-3", else: "w-2.5")
-              ]}>
-                <div
-                  id={id}
-                  class="w-full"
-                  style="height:0%;background:linear-gradient(180deg,#ff5d6c,#ffb020 30%,#5ad1a0 60%)"
-                >
-                </div>
-              </div>
-              <span class="text-[8px] font-bold uppercase tracking-wider text-ink-faint">{lab}</span>
-            </div>
+      <div id="dj-mixer" phx-update="ignore" class="flex min-w-0 flex-1 flex-col">
+        <div class="flex items-center justify-between gap-2">
+          <h2 id="dj-mixer-label" class="text-body-lg font-bold text-ink">Mixer</h2>
+          <div class="flex items-center gap-1.5" title="Retorno do eco">
+            <span id="dj-echo-light" data-on="false" class="size-1.5 rounded-full bg-ink-disabled"></span>
+            <span class="text-caption font-medium text-ink-muted">Eco</span>
           </div>
-          <p
-            id="dj-master-peak"
-            aria-live="off"
-            title="Maior pico estimado da pista nos últimos 4 segundos"
-            class="min-h-4 text-center font-mono text-body-sm leading-4 font-semibold tabular-nums text-coral-soft"
-          >
-          </p>
         </div>
 
-        <div class="flex flex-col items-center gap-2 desk:gap-1">
-          <p class="text-caption font-medium text-ink-muted">
-            <span class="desk:hidden">Volume dos decks</span><span class="hidden desk:inline">Volume</span>
-          </p>
-          <div class="flex justify-center gap-6 desk:gap-2">
-            <div
-              :for={{d, accent} <- [{"a", "#8b7bf0"}, {"b", "#2d9cff"}]}
-              class="flex flex-col items-center gap-0.5"
-            >
+        <div class="dj-mix-bank">
+          <.mix_channel deck="a" />
+          <div class="dj-mix-signal" title="Sinal dos decks e da saída master">
+            <span class="text-caption font-semibold text-ink-secondary">Sinal</span>
+            <div class="dj-mix-meters">
               <div
-                class="flex h-14 items-center justify-center rounded-md border border-white/8 bg-base px-1"
-                style="box-shadow:inset 0 1px 3px rgba(0,0,0,.6)"
+                :for={{id, label} <- [{"a", "A"}, {"m", "M"}, {"b", "B"}]}
+                class="dj-mix-meter"
+                title={if id == "m", do: "Master", else: "Deck #{label}"}
               >
-                <input
-                  id={"dj-level-#{d}"}
-                  type="range"
-                  min="0"
-                  max="100"
-                  value="100"
-                  aria-label={"Volume do deck #{String.upcase(d)}"}
-                  class="h-11 w-5 cursor-pointer appearance-none bg-transparent"
-                  style={"writing-mode:vertical-lr;direction:rtl;accent-color:#{accent}"}
-                />
+                <div class="dj-mix-leds">
+                  <div id={"dj-meter-#{id}"} class="dj-mix-meter-level"></div>
+                </div>
+                <span class="font-mono text-caption text-ink-muted">{label}</span>
               </div>
-              <span class="text-[8px] font-bold uppercase tracking-wider text-ink-faint">
-                {String.upcase(d)}
-              </span>
             </div>
           </div>
+          <.mix_channel deck="b" />
         </div>
-        <div class="flex items-center gap-4 desk:col-span-full desk:justify-center">
-          <div class="flex items-center gap-1.5">
-            <span
-              id="dj-echo-light"
-              data-on="false"
-              class="size-2 rounded-full bg-white/10"
-            ></span>
-            <span class="text-[8px] font-bold uppercase tracking-[0.18em] text-ink-faint">Eco</span>
-          </div>
-          <.knob
-            id="dj-punch"
-            label="Punch"
-            aria_label="Punch do master"
-            accent="#ff5d6c"
-            min={0}
-            max={100}
-            value={0}
-            size={40}
-            title="Estoura o master (compressor) — duplo clique zera"
-          />
-        </div>
+        <p
+          id="dj-master-peak"
+          aria-live="off"
+          title="Maior pico estimado da pista nos últimos 4 segundos"
+          class="text-center font-mono text-caption font-semibold tabular-nums text-coral-soft empty:hidden"
+        >
+        </p>
 
-        <div class="w-full desk:col-span-full">
-          <div class="flex items-center justify-between text-[9px] font-bold">
-            <span style="color:#8b7bf0">A</span>
+        <div class="dj-mix-cross">
+          <div class="flex items-center justify-between gap-1">
+            <label for="dj-xfader" class="text-body-sm font-semibold text-ink">Crossfader</label>
             <button
               id="dj-xfader-curve"
               type="button"
               data-on="false"
-              title="Curva do crossfader — clique pra alternar: Suave (mixagem) ↔ Seco (corte pra scratch)"
-              class="min-h-6 rounded border border-white/10 bg-input px-1.5 py-px text-[8px] font-bold uppercase tracking-[0.12em] text-ink-faint transition-colors hover:text-ink"
+              title="Alternar curva do crossfader entre suave (mixagem) e seca (scratch)"
+              class="min-h-6 rounded-sm border border-white/10 bg-input px-1.5 text-caption font-medium text-ink-muted hover:text-ink"
             >
               curva: suave
             </button>
-            <span style="color:#2d9cff">B</span>
           </div>
-          <input
-            id="dj-xfader"
-            type="range"
-            min="0"
-            max="100"
-            value="50"
-            aria-label="Crossfader"
-            class="mt-0.5 w-full"
-            style="accent-color:#e6e9f2"
+          <div class="flex items-center gap-1.5">
+            <span aria-hidden="true" class="font-mono text-body-sm font-semibold text-primary">A</span>
+            <div class="dj-mix-cross-slot">
+              <input
+                id="dj-xfader"
+                type="range"
+                min="0"
+                max="100"
+                value="50"
+                aria-label="Crossfader"
+                class="dj-mix-fader dj-mix-blend"
+              />
+            </div>
+            <span aria-hidden="true" class="font-mono text-body-sm font-semibold text-info">B</span>
+          </div>
+        </div>
+
+        <div class="dj-mix-master flex items-center justify-between gap-2 border-t border-white/8">
+          <span class="text-body-sm font-semibold text-ink-secondary">Compressor master</span>
+          <.knob
+            id="dj-punch"
+            label="Punch"
+            aria_label="Punch do master"
+            accent="var(--coral)"
+            min={0}
+            max={100}
+            value={0}
+            size={32}
+            title="Compressor da saída master · duplo clique zera"
           />
         </div>
       </div>
@@ -4445,7 +4406,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       <div
         :if={@hint}
         id="dj-next-card"
-        class="mt-2 rounded-lg border border-amber/25 bg-amber/8 p-2 desk:max-h-24 desk:overflow-y-auto"
+        class="mt-2 border-t border-amber/25 pt-2 desk:max-h-24 desk:overflow-y-auto"
       >
         <div class="flex items-center justify-between gap-2">
           <span class="text-[9px] font-bold uppercase tracking-[0.16em] text-amber">
@@ -4486,11 +4447,57 @@ defmodule BeatgridWeb.DiscotecagemLive do
       <div
         :if={!@hint}
         id="dj-next-empty"
-        class="mt-2 border-t border-white/8 pt-2 text-center text-body-sm text-ink-muted"
+        class="mt-1.5 border-t border-white/8 pt-1.5 text-caption text-ink-muted"
       >
         {@empty_hint_label}
       </div>
     </section>
+    """
+  end
+
+  attr :deck, :string, required: true
+
+  defp mix_channel(assigns) do
+    ~H"""
+    <div class="dj-mix-channel" data-channel={@deck}>
+      <label for={"dj-level-#{@deck}"} class="text-caption font-semibold">
+        Volume {String.upcase(@deck)}
+      </label>
+      <div class="dj-mix-level-slot">
+        <input
+          id={"dj-level-#{@deck}"}
+          type="range"
+          min="0"
+          max="100"
+          value="100"
+          aria-label={"Volume do deck #{String.upcase(@deck)}"}
+          aria-orientation="vertical"
+          class="dj-mix-fader dj-mix-level"
+        />
+      </div>
+      <button
+        id={"dj-pfl-#{@deck}"}
+        type="button"
+        aria-label={"Pré-escuta do deck #{String.upcase(@deck)}"}
+        aria-pressed="false"
+        title="Escutar este deck no fone (pré-fader)"
+        class="dj-mix-pfl inline-flex min-h-6 items-center justify-center gap-1 rounded-sm border border-white/10 bg-input px-1.5 text-caption font-medium text-ink-muted hover:text-ink"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="size-3"
+          aria-hidden="true"
+        >
+          <path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm18 0h-3a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-5Z" />
+        </svg>
+        Fone
+      </button>
+    </div>
     """
   end
 
