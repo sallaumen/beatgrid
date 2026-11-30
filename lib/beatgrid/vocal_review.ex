@@ -77,7 +77,8 @@ defmodule Beatgrid.VocalReview do
          _track,
          digest,
          file
-       ), do: :ok
+       ),
+       do: :ok
 
   defp preview(job, track, digest, file) do
     with {:ok, lines} <- LyricTranscriber.transcribe(path(track)),
