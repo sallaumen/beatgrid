@@ -11,6 +11,79 @@ defmodule Beatgrid.Library.VocalCueTest do
              %{out_ms: 98_000, in_ms: 17_000, phrase: "Vem, coração!"}
   end
 
+  test "a word marked by the DJ catches the start of a longer sung line on either deck" do
+    word = cue(95_000, "Saudade!")
+    lyric = "SAUDADE bate no terreiro"
+    entry = Map.put(track([]), :raw_tags, %{"lyrics" => "[00:07.00]" <> lyric})
+    exit = Map.put(track([]), :raw_tags, %{"lyrics" => "[01:35.00]" <> lyric})
+
+    assert VocalCue.match(track([word]), entry) ==
+             %{out_ms: 95_000, in_ms: 7_000, phrase: "Saudade!"}
+
+    assert VocalCue.match(exit, track([%{word | "ms" => 7_000}])) ==
+             %{out_ms: 95_000, in_ms: 7_000, phrase: "Saudade!"}
+  end
+
+  test "the DJ can mark the two-word call in two lines that continue in different directions" do
+    # Simulated DJ review on the durations of Adeus Adeus and Jerimum de Gogó.
+    exit = %{duration_ms: 160_276, cue_points: [cue(143_730, "Eu vou")]}
+    entry = %{duration_ms: 129_347, cue_points: [cue(31_206, "Eu vou voltar")]}
+
+    assert VocalCue.match(exit, entry) ==
+             %{out_ms: 143_730, in_ms: 31_206, phrase: "Eu vou"}
+
+    automatic_exit =
+      Map.merge(exit, %{cue_points: [], raw_tags: %{"lyrics" => "[02:23.730]Eu vou embora"}})
+
+    automatic_entry =
+      Map.merge(entry, %{cue_points: [], raw_tags: %{"lyrics" => "[00:31.206]Eu vou voltar"}})
+
+    assert VocalCue.match(automatic_exit, automatic_entry) == nil
+
+    assert VocalCue.match(%{exit | cue_points: [cue(143_730, "Eu vou embora")]}, entry) == nil
+
+    assert VocalCue.match(exit, %{entry | cue_points: [cue(31_206, "Eu volto pra dançar")]}) ==
+             nil
+  end
+
+  test "a whole marked word needs an onset and two full verses cannot invent a hook" do
+    saudade = track([cue(95_000, "Saudade")])
+
+    for lyric <- [
+          "[00:07.00]Bate saudade no terreiro",
+          "[00:07.00]Saudades do meu sertão",
+          "Saudade bate no terreiro"
+        ] do
+      assert VocalCue.match(saudade, Map.put(track([]), :raw_tags, %{"lyrics" => lyric})) == nil
+    end
+
+    # Two reviewed lines may both start with a common word without the DJ
+    # ever having marked that word as the hook.
+    assert VocalCue.match(
+             track([cue(95_000, "Eu voltei pro sertão")]),
+             track([cue(7_000, "Eu danço até de manhã")])
+           ) == nil
+  end
+
+  test "word hooks keep the playable repeats and yield to a fully marked phrase" do
+    exits = [cue(92_000, "Sanfona"), cue(97_000, "Sanfona"), cue(99_800, "Sanfona")]
+    entries = [cue(12_000, "Sanfona chama"), cue(4_000, "Sanfona respondeu")]
+
+    assert VocalCue.match(track(exits), track(entries)) ==
+             %{out_ms: 97_000, in_ms: 4_000, phrase: "Sanfona"}
+
+    assert VocalCue.match(
+             track([cue(94_000, "Pé de serra") | exits]),
+             track([cue(8_000, "Pé de serra") | entries])
+           ) ==
+             %{out_ms: 94_000, in_ms: 8_000, phrase: "Pé de serra"}
+
+    assert VocalCue.match(Map.put(track(exits), :sacred_ending, true), track(entries)) == nil
+
+    intro = %{"type" => "intro", "source" => "manual", "ms" => 12_000}
+    assert %{in_ms: 12_000} = VocalCue.match(track(exits), track([intro | entries]))
+  end
+
   test "a similar title, untyped label, auto marker or misplaced phrase cannot trigger a switch" do
     for invalid <- [
           cue(50_000, "saudade"),
