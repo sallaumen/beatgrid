@@ -267,7 +267,10 @@ defmodule BeatgridWeb.UI do
       <p :if={@markers == []} class="text-caption text-ink-faint">{@empty_hint}</p>
       <div
         :for={m <- @markers}
-        class="flex items-center gap-2 rounded-md border border-white/8 bg-white/3 px-2 py-1"
+        class={[
+          "flex items-center gap-2 rounded-md border border-white/8 bg-white/3 px-2 py-1",
+          m["vocal_label"] && "flex-wrap"
+        ]}
       >
         <button
           type="button"
@@ -340,11 +343,51 @@ defmodule BeatgridWeb.UI do
           phx-click="remove_marker"
           phx-value-ms={m["ms"]}
           class="grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-coral"
-          title="Remover marcador"
-          aria-label="Remover marcador"
+          title={if m["vocal_label"], do: "Remover marcador e frase vocal", else: "Remover marcador"}
+          aria-label={
+            if m["vocal_label"], do: "Remover marcador e frase vocal", else: "Remover marcador"
+          }
         >
           <span class="hero-x-mark size-4" aria-hidden="true" />
         </button>
+        <div
+          :if={m["vocal_label"]}
+          class="flex w-full items-center gap-2 border-t border-white/8 pt-1"
+        >
+          <label
+            for={"#{@id_prefix}-vocal-label-#{m["ms"]}"}
+            class="shrink-0 text-caption font-semibold text-primary-soft"
+          >
+            Voz<span class="sr-only"> em {format_ms(m["ms"])}</span>
+          </label>
+          <form
+            id={"#{@id_prefix}-vocal-#{m["ms"]}"}
+            phx-submit="rename_vocal_marker"
+            class="min-w-0 flex-1"
+          >
+            <input type="hidden" name="track_id" value={@track_id} />
+            <input type="hidden" name="ms" value={m["ms"]} />
+            <input
+              id={"#{@id_prefix}-vocal-label-#{m["ms"]}"}
+              type="text"
+              name="label"
+              value={m["vocal_label"]}
+              title="Editar frase cantada (Enter salva)"
+              class="w-full rounded-sm bg-transparent px-1 py-0.5 text-body text-ink focus:bg-white/5"
+            />
+          </form>
+          <button
+            type="button"
+            phx-click="remove_vocal_marker"
+            phx-value-ms={m["ms"]}
+            phx-value-track_id={@track_id}
+            aria-label={"Remover apenas a frase vocal em #{format_ms(m["ms"])}"}
+            title="Remover apenas a frase vocal"
+            class="grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-coral"
+          >
+            <span class="hero-x-mark size-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
     """

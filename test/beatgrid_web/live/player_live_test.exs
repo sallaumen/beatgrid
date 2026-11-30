@@ -298,6 +298,32 @@ defmodule BeatgridWeb.PlayerLiveTest do
       assert_push_event(view, "player_markers", %{markers: [%{"ms" => 12_345}]})
     end
 
+    test "reviewed vocal edits stay on their recording and preserve its structural marker", %{
+      conn: conn
+    } do
+      cue = %{
+        "ms" => 0,
+        "type" => "intro",
+        "source" => "auto",
+        "label" => "Entrada",
+        "vocal_label" => "No salão"
+      }
+
+      target = insert(:track, cue_points: [cue])
+      other = insert(:track, cue_points: [cue])
+      {:ok, view, _} = live_isolated(conn, BeatgridWeb.PlayerLive)
+      render_hook(view, "now_playing", %{"id" => target.id})
+      render_click(view, "toggle_markers")
+      view |> form("#player-vocal-0", label: "Meu salão") |> render_submit()
+
+      assert [%{"vocal_label" => "Meu salão", "label" => "Entrada"}] =
+               Tracks.get(target.id).cue_points
+
+      render_hook(view, "now_playing", %{"id" => other.id})
+      render_hook(view, "remove_vocal_marker", %{"track_id" => target.id, "ms" => "0"})
+      assert Tracks.get(other.id).cue_points == [cue]
+    end
+
     test "rename_marker and remove_marker manage cues on the now-playing track", %{conn: conn} do
       track = insert(:track, tag_title: "M", cue_points: [%{"ms" => 7000, "label" => nil}])
       {:ok, view, _html} = live_isolated(conn, BeatgridWeb.PlayerLive)

@@ -96,4 +96,42 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
     assert [%{"type" => "vocal", "source" => "manual", "label" => "Luz no salão", "ms" => 14_850}] =
              Tracks.get(id).cue_points
   end
+
+  test "a confirmed vocal line shares the intro timestamp and edits independently", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    path = Path.join(root, "intro.wav")
+    File.write!(path, "fixture audio")
+    intro = %{"ms" => 0, "type" => "intro", "source" => "auto", "label" => "Entrada da sanfona"}
+
+    track =
+      insert(:track,
+        rel_path: "intro.wav",
+        duration_ms: 60_000,
+        analyzed_at: ~U[2026-01-01 00:00:00Z],
+        cue_points: [intro]
+      )
+
+    expect(LyricTranscriberMock, :transcribe, fn ^path ->
+      {:ok, [%{"ms" => 0, "label" => "No salão"}]}
+    end)
+
+    {:ok, _} = Beatgrid.VocalReview.enqueue(track)
+    %{success: 1} = Oban.drain_queue(queue: :analysis)
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+
+    confirm = "#track-vocal-lines button[phx-click=confirm_vocal_line]"
+    view |> element(confirm) |> render_click()
+    assert has_element?(view, "#track-vocal-lines li", "Confirmado")
+    assert has_element?(view, "#track-rename-0 input[value='Entrada da sanfona']")
+    assert has_element?(view, "#track-vocal-0 input[value='No salão']")
+
+    view |> form("#track-vocal-0", label: "No meu salão") |> render_submit()
+    assert has_element?(view, "#track-vocal-0 input[value='No meu salão']")
+    assert has_element?(view, "#track-vocal-lines li", "Outra frase marcada")
+    view |> element("#track-markers button[phx-click=remove_vocal_marker]") |> render_click()
+    assert Tracks.get(track.id).cue_points == [intro]
+    assert has_element?(view, confirm)
+  end
 end

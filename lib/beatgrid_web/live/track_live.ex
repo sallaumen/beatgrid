@@ -258,6 +258,24 @@ defmodule BeatgridWeb.TrackLive do
   def handle_event("set_marker_type", %{"ms" => ms, "type" => type}, socket),
     do: {:noreply, mutate_markers(socket, ms, &Tracks.set_marker_type(&1, &2, type))}
 
+  def handle_event(
+        "rename_vocal_marker",
+        %{"track_id" => id, "ms" => ms, "label" => label},
+        %{assigns: %{track: %{id: id}}} = socket
+      ),
+      do: {:noreply, mutate_markers(socket, ms, &Tracks.rename_vocal_marker(&1, &2, label))}
+
+  def handle_event(
+        "remove_vocal_marker",
+        %{"track_id" => id, "ms" => ms},
+        %{assigns: %{track: %{id: id}}} = socket
+      ),
+      do: {:noreply, mutate_markers(socket, ms, &Tracks.remove_vocal_marker/2)}
+
+  def handle_event(event, _params, socket)
+      when event in ~w(rename_vocal_marker remove_vocal_marker),
+      do: {:noreply, socket}
+
   def handle_event("detect_markers", _params, socket) do
     {:ok, _job} = MarkerAnalyzeWorker.enqueue(socket.assigns.track.id)
 

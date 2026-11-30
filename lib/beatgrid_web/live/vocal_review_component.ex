@@ -94,10 +94,11 @@ defmodule BeatgridWeb.VocalReviewComponent do
   defp line_status(nil, _label), do: :pending
 
   defp line_status(marker, label) do
-    if Marker.type(marker) == "vocal" and Marker.source(marker) == "manual" and
-         marker["label"] == label,
-       do: :confirmed,
-       else: :occupied
+    case Marker.vocal_label(marker) do
+      nil -> :pending
+      ^label -> :confirmed
+      _other_phrase -> :occupied
+    end
   end
 
   @impl true
@@ -182,7 +183,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
                   <% :confirmed -> %>
                     <span class="text-caption text-green">Confirmado</span>
                   <% :occupied -> %>
-                    <span class="text-caption text-ink-muted">Posição ocupada</span>
+                    <span class="text-caption text-ink-muted">Outra frase marcada</span>
                 <% end %>
               </li>
             </ol>
