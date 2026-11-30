@@ -173,7 +173,7 @@
     .dj-source-legend,
     .dj-source-row {
       display: grid;
-      grid-template-columns: 1.875rem minmax(0, 1fr) 3ch 2.25rem minmax(3.25rem, 11%) 3.75rem;
+      grid-template-columns: 1.875rem minmax(0, 1fr) 2rem 2.25rem minmax(3.25rem, 11%) 3.75rem;
       grid-template-areas: none;
       align-items: center;
       column-gap: .5rem;
