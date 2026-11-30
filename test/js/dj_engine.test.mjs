@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {paintDeckStatus} from "../../assets/js/dj/deck_status.js"
 import {createEngine} from "../../assets/js/dj/engine.js"
-import {getDeckAudio, loadPeaks} from "../../assets/js/dj/waveform.js"
+import {getDeckAudio, loadPeaks, pendingAudioDecode} from "../../assets/js/dj/waveform.js"
 import {watchRoomOutput} from "../../assets/js/dj/outputs.js"
 
 // Media events and the clock are controlled independently: decoding can stall
@@ -245,6 +245,72 @@ test("autoplay from a saved position follows the cached recording when the media
   assert.ok(engine.loadDeck("b", {id, src: id}, {autoplay: true, atMs: 2750}))
   engine.ctx.currentTime = now + 0.125
   assert.equal(engine.snapshot().b.posMs, 2875)
+  assert.equal(b.plays, 1)
+})
+
+function coldStart(t, id) {
+  const {engine, b} = booth(t)
+  const response = Promise.withResolvers()
+  const clip = new Float32Array(8 * engine.ctx.sampleRate)
+  t.mock.method(globalThis, "fetch", () => response.promise)
+  engine.ctx.decodeAudioData = async () => ({
+    length: clip.length, duration: 8, sampleRate: engine.ctx.sampleRate,
+    numberOfChannels: 1, getChannelData: () => clip,
+  })
+  t.after(() => { delete engine.ctx.decodeAudioData })
+  async function finish(ok = true) {
+    const ready = pendingAudioDecode(id)
+    assert.ok(ready, "the gesture requested the shared waveform decode")
+    response.resolve(new Response(new ArrayBuffer(1), {status: ok ? 200 : 404}))
+    if (ok) await ready
+    else await assert.rejects(ready)
+  }
+  return {engine, b, track: {id, src: id}, finish}
+}
+
+for (const gesture of ["autoplay", "preloaded PLAY", "held CUE", "armed PLAY"]) {
+  test(`a cold ${gesture} starts the first audible frame from the selected recording offset`, async t => {
+    const {engine, b, track, finish} = coldStart(t, "cold-start-" + gesture)
+    if (gesture === "armed PLAY") engine.armHint({track, transition: {to_ms: 2750}})
+    else engine.loadDeck("b", track, {atMs: 2750, autoplay: gesture === "autoplay"})
+    if (gesture === "held CUE") engine.cueButton("b", true)
+    else if (gesture !== "autoplay") engine.playPause("b")
+    assert.equal(b.plays, 0, "the imprecise native seek must stay silent")
+    assert.equal(engine.decks.b.playPending, true)
+    await finish()
+    assert.ok(engine.decks.b.entry)
+    assert.equal(engine.snapshot().b.posMs, 2750)
+    assert.equal(b.plays, 1, "the native backup follows the recording")
+  })
+}
+
+test("releasing a cold CUE prevents its late decode from playing a replacement", async t => {
+  const {engine, b, track, finish} = coldStart(t, "release-cold-cue")
+  engine.loadDeck("b", track, {atMs: 2750})
+  engine.cueButton("b", true)
+  const decoding = finish()
+  engine.cueButton("b", false)
+  assert.ok(engine.loadDeck("b", {id: "replacement", src: "replacement"}))
+  await assert.rejects(decoding)
+  assert.equal(b.plays, 0)
+  assert.equal(engine.decks.b.playPending, false)
+})
+
+test("a hand move while the first PLAY decodes replaces the original offset", async t => {
+  const {engine, track, finish} = coldStart(t, "move-cold-cue")
+  engine.loadDeck("b", track, {atMs: 2750, autoplay: true})
+  engine.cueTo("b", 3500)
+  await finish()
+  assert.ok(engine.decks.b.entry)
+  assert.equal(engine.snapshot().b.posMs, 3500)
+})
+
+test("a failed waveform decode preserves native playback for a playable record", async t => {
+  const {engine, b, track, finish} = coldStart(t, "native-backup-on-decode-error")
+  engine.loadDeck("b", track, {atMs: 2750, autoplay: true})
+  await finish(false)
+  assert.equal(engine.decks.b.playPending, false)
+  assert.equal(b.currentTime, 2.75)
   assert.equal(b.plays, 1)
 })
 
