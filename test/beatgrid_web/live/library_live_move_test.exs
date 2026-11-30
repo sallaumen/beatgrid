@@ -212,13 +212,18 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
       |> element("button[phx-click='toggle_select'][phx-value-id='#{b.id}']")
       |> render_click()
 
-      # The click only enqueues — the disk work runs in the background worker.
+      assert has_element?(view, "#batch-move button[type=submit]", "Mover 2 faixas")
+      refute has_element?(view, "#batch-move[phx-change=move_selected]")
+      refute_enqueued(worker: MoveBatchWorker)
+
       html =
         view
         |> form("#batch-move", %{folder: "forro"})
-        |> render_change()
+        |> render_submit()
 
-      assert html =~ "Movendo 2 faixa(s)"
+      assert html =~ "Movimentação solicitada · 2 faixas"
+      refute has_element?(view, "#batch-move")
+      render_submit(view, "move_selected", %{"folder" => "forro"})
       assert [job] = all_enqueued(worker: MoveBatchWorker)
       assert :ok = perform_job(MoveBatchWorker, job.args)
 

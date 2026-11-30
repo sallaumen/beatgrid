@@ -779,6 +779,7 @@ defmodule BeatgridWeb.LibraryLive do
                   Marcar todas
                 </button>
                 <button
+                  id="library-selection-done"
                   phx-click="toggle_select_mode"
                   class="booth-press rounded-md bg-primary/20 px-2.5 py-1.5 text-body-sm font-semibold text-primary"
                 >
@@ -1867,7 +1868,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp move_toast(assigns) do
     {label, undoable} =
       case assigns.toast do
-        {:moving, n} -> {"Movendo #{n} faixa(s) em segundo plano…", false}
+        {:moving, n} -> {"Movimentação solicitada · #{total_label(n)}", false}
         :undoing -> {"Desfazendo o último lote…", false}
         {:moved, n, _batch_id} -> {move_toast_label(n), n > 0}
       end
@@ -1921,18 +1922,26 @@ defmodule BeatgridWeb.LibraryLive do
 
         <form
           id="batch-move"
-          phx-change="move_selected"
+          phx-submit={JS.push("move_selected") |> JS.focus(to: "#library-selection-done")}
           class="flex min-w-0 flex-wrap items-center gap-2"
         >
-          <label class="text-body-sm text-ink-muted">Mover para</label>
+          <label for="batch-folder" class="text-body-sm text-ink-secondary">Pasta de destino</label>
           <select
+            id="batch-folder"
             name="folder"
-            aria-label="Mover para a pasta"
+            required
             class="h-8 max-w-full rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm focus:border-primary/50"
           >
-            <option value="">escolher…</option>
+            <option value="">Escolher pasta…</option>
             <option :for={folder <- @folders} value={folder.key}>{folder.display_name}</option>
           </select>
+          <button
+            type="submit"
+            phx-disable-with="Enfileirando…"
+            class="booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md bg-primary-deep px-2.5 text-body-sm font-semibold text-white"
+          >
+            <.icon name="hero-folder-arrow-down" class="size-4" /> Mover {total_label(@count)}
+          </button>
         </form>
 
         <div class="flex min-w-0 flex-wrap items-center gap-2">
