@@ -226,6 +226,28 @@ defmodule BeatgridWeb.ImportsLive do
 
   def handle_event("filter_downloads", _params, socket), do: {:noreply, socket}
 
+  def handle_event(
+        "retry_download",
+        %{"id" => id, "batch" => batch},
+        %{assigns: %{mode: :online, batch: batch}} = socket
+      )
+      when is_binary(id) and is_binary(batch) do
+    job = Enum.find(socket.assigns.downloads, &(Integer.to_string(&1.id) == id))
+
+    socket =
+      with %{state: state} <- job,
+           true <- Jobs.failed_state?(state),
+           :ok <- Jobs.retry_batch_download(job.id, batch) do
+        put_flash(socket, :info, "Nova tentativa solicitada para #{download_title(job)}.")
+      else
+        _ -> put_flash(socket, :error, "Este download já não pode ser retomado neste lote.")
+      end
+
+    {:noreply, load_activity(socket)}
+  end
+
+  def handle_event("retry_download", _params, socket), do: {:noreply, socket}
+
   def handle_event("edit_links", %{"urls" => urls}, socket) do
     {:noreply,
      socket
@@ -481,6 +503,8 @@ defmodule BeatgridWeb.ImportsLive do
   defp download_queue_label(_batch, 0), do: "Ver fila e tentativas"
   defp download_queue_label(nil, _failed), do: "Ver falhas na fila"
   defp download_queue_label(_batch, _failed), do: "Ver falhas de todos os downloads"
+
+  defp download_title(job), do: job.args["title"] || job.args["video_id"] || job.args["url"]
 
   defp download_state("available"), do: "Na fila"
   defp download_state("executing"), do: "Baixando"
@@ -750,6 +774,7 @@ defmodule BeatgridWeb.ImportsLive do
               ]
             }
             type="button"
+            id={"download-filter-#{filter}"}
             phx-click="filter_downloads"
             phx-value-batch={@batch}
             phx-value-filter={filter}
@@ -770,16 +795,37 @@ defmodule BeatgridWeb.ImportsLive do
           id={"download-job-#{job.id}"}
           class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b border-white/6 py-2 text-body-sm"
         >
-          <span class="min-w-0 break-words">{job.args["title"] || job.args["video_id"] ||
-            job.args["url"]}</span>
+          <span class="min-w-0 break-words">{download_title(job)}</span>
           <span class={["text-right text-caption", download_state_color(job.state)]}>{download_state(
             job.state
           )}</span>
-          <span :if={issue = download_issue(job)} class="col-span-2 text-caption text-amber">{issue}</span>
+          <div
+            :if={download_issue(job) || (@batch && Jobs.failed_state?(job.state))}
+            class="col-span-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
+          >
+            <span
+              :if={issue = download_issue(job)}
+              class="min-w-0 flex-1 basis-44 break-words text-caption text-amber"
+            >{issue}</span>
+            <button
+              :if={@batch && Jobs.failed_state?(job.state)}
+              id={"retry-download-#{job.id}"}
+              type="button"
+              aria-label={"Tentar novamente o download de #{download_title(job)}"}
+              phx-click={
+                JS.focus(to: "#download-filter-#{@download_filter}") |> JS.push("retry_download")
+              }
+              phx-value-id={job.id}
+              phx-value-batch={@batch}
+              class="booth-feedback inline-flex min-h-7 items-center gap-1.5 rounded-sm text-body-sm font-semibold text-primary-soft hover:underline"
+            >
+              <.icon name="hero-arrow-path" class="size-3.5" /> Tentar novamente
+            </button>
+          </div>
           <.video_library_match
             :if={job.state == "completed"}
             ids={Map.get(@video_matches, job_video_id(job), [])}
-            title={job.args["title"] || job.args["video_id"] || job.args["url"]}
+            title={download_title(job)}
             batch={@batch}
             completed?={true}
           />
