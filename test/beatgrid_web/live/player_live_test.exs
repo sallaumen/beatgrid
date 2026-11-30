@@ -306,6 +306,7 @@ defmodule BeatgridWeb.PlayerLiveTest do
         "type" => "intro",
         "source" => "auto",
         "label" => "Entrada",
+        "vocal_source" => "manual",
         "vocal_label" => "No salão"
       }
 

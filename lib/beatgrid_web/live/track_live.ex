@@ -262,7 +262,8 @@ defmodule BeatgridWeb.TrackLive do
         "rename_vocal_marker",
         %{"track_id" => id, "ms" => ms, "label" => label},
         %{assigns: %{track: %{id: id}}} = socket
-      ),
+      )
+      when is_binary(label),
       do: {:noreply, mutate_markers(socket, ms, &Tracks.rename_vocal_marker(&1, &2, label))}
 
   def handle_event(

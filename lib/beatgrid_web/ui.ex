@@ -262,14 +262,22 @@ defmodule BeatgridWeb.UI do
   attr :empty_hint, :string, default: "Nenhum marcador ainda — toque a faixa e use ＋ para marcar."
 
   def marker_list(assigns) do
+    rows =
+      for point <- assigns.markers do
+        phrase = if point["vocal_source"] == "manual", do: Marker.vocal_label(point)
+        {point, phrase}
+      end
+
+    assigns = assign(assigns, :rows, rows)
+
     ~H"""
     <div class="flex flex-col gap-1.5">
       <p :if={@markers == []} class="text-caption text-ink-faint">{@empty_hint}</p>
       <div
-        :for={m <- @markers}
+        :for={{m, phrase} <- @rows}
         class={[
           "flex items-center gap-2 rounded-md border border-white/8 bg-white/3 px-2 py-1",
-          m["vocal_label"] && "flex-wrap"
+          phrase && "flex-wrap"
         ]}
       >
         <button
@@ -343,15 +351,13 @@ defmodule BeatgridWeb.UI do
           phx-click="remove_marker"
           phx-value-ms={m["ms"]}
           class="grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-coral"
-          title={if m["vocal_label"], do: "Remover marcador e frase vocal", else: "Remover marcador"}
-          aria-label={
-            if m["vocal_label"], do: "Remover marcador e frase vocal", else: "Remover marcador"
-          }
+          title={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
+          aria-label={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
         >
           <span class="hero-x-mark size-4" aria-hidden="true" />
         </button>
         <div
-          :if={m["vocal_label"]}
+          :if={phrase}
           class="flex w-full items-center gap-2 border-t border-white/8 pt-1"
         >
           <label
@@ -371,7 +377,7 @@ defmodule BeatgridWeb.UI do
               id={"#{@id_prefix}-vocal-label-#{m["ms"]}"}
               type="text"
               name="label"
-              value={m["vocal_label"]}
+              value={phrase}
               title="Editar frase cantada (Enter salva)"
               class="w-full rounded-sm bg-transparent px-1 py-0.5 text-body text-ink focus:bg-white/5"
             />

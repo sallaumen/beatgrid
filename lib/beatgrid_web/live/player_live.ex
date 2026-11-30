@@ -134,7 +134,8 @@ defmodule BeatgridWeb.PlayerLive do
         "rename_vocal_marker",
         %{"track_id" => id, "ms" => ms, "label" => label},
         %{assigns: %{now_playing: %{id: id}}} = socket
-      ) do
+      )
+      when is_binary(label) do
     case Marker.parse_position(ms) do
       {:ok, n} ->
         {:noreply, mutate_markers(socket, id, &Tracks.rename_vocal_marker(&1, n, label))}
