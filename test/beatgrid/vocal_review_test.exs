@@ -1,0 +1,163 @@
+defmodule Beatgrid.VocalReviewTest do
+  use Beatgrid.DataCase, async: false, oban: true
+
+  alias Beatgrid.Audio.LyricTranscriberMock
+  alias Beatgrid.{Error, Repo}
+  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Playback.QuietMode
+  alias Beatgrid.VocalReview
+  alias Beatgrid.Workers.VocalReviewWorker
+
+  @moduletag :tmp_dir
+  setup :isolate_library_root
+
+  setup %{tmp_dir: root} do
+    track = insert(:track, rel_path: "ensaio.wav", duration_ms: 90_000)
+    path = Path.join(root, track.rel_path)
+    File.write!(path, "primeira gravação")
+    %{track: track, path: path}
+  end
+
+  test "a review begins only on request and two requests share one unfinished job", %{
+    track: track
+  } do
+    assert :idle = VocalReview.status(track)
+    assert {:ok, job} = VocalReview.enqueue(track)
+    assert {:ok, again} = VocalReview.enqueue(track)
+    assert again.id == job.id
+    assert :running = VocalReview.status(track)
+  end
+
+  test "completed recognition stays pending until the DJ confirms the exact timed line", %{
+    track: track,
+    path: path
+  } do
+    line = %{"ms" => 9_000, "label" => "Luz no salão"}
+    expect(LyricTranscriberMock, :transcribe, fn ^path -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+
+    assert {:ready, [^line]} = VocalReview.status(Tracks.get(track.id))
+    assert Tracks.get(track.id).cue_points == []
+
+    assert {:error, %{code: :preview_changed}} =
+             VocalReview.confirm(track, 9_000, "Outra frase", origin: :user)
+
+    assert {:ok, updated} = VocalReview.confirm(track, 9_000, "Luz no salão", origin: :user)
+
+    assert [%{"type" => "vocal", "ms" => 9_000, "label" => "Luz no salão", "source" => "manual"}] =
+             updated.cue_points
+
+    assert {:ok, repeated} = VocalReview.confirm(track, 9_000, "Luz no salão", origin: :user)
+    assert repeated.cue_points == updated.cue_points
+    assert File.read!(path) == "primeira gravação"
+  end
+
+  test "an occupied position and a replaced recording cannot receive a pending cue", %{
+    track: track,
+    path: path
+  } do
+    line = %{"ms" => 9_000, "label" => "Luz no salão"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+
+    {:ok, occupied} = Tracks.add_marker(track, 9_000, "Virada")
+
+    assert {:error, %{code: :marker_conflict}} =
+             VocalReview.confirm(track, 9_000, "Luz no salão", origin: :user)
+
+    assert Tracks.get(track.id).cue_points == occupied.cue_points
+
+    {:ok, _} = Tracks.remove_marker(track, 9_000)
+    timestamp = File.stat!(path, time: :posix).mtime
+    old_size = File.stat!(path).size
+    File.write!(path, String.duplicate("x", old_size))
+    File.touch!(path, timestamp)
+
+    assert {:error, %{code: :preview_changed}} =
+             VocalReview.confirm(track, 9_000, "Luz no salão", origin: :user)
+
+    assert Tracks.get(track.id).cue_points == []
+  end
+
+  test "a replacement during recognition invalidates every pending line", %{
+    track: track,
+    path: path
+  } do
+    expect(LyricTranscriberMock, :transcribe, fn _ ->
+      File.write!(path, "outra gravação")
+      {:ok, [%{"ms" => 9_000, "label" => "Luz no salão"}]}
+    end)
+
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{cancelled: 1} = Oban.drain_queue(queue: :analysis)
+    assert {:error, %{code: :preview_changed}} = VocalReview.status(track)
+  end
+
+  test "missing setup cancels without storing adapter output in job errors", %{track: track} do
+    expect(LyricTranscriberMock, :transcribe, fn _ ->
+      {:error, Error.new(:missing_model, "texto reservado", %{stderr: "texto reservado"})}
+    end)
+
+    {:ok, job} = VocalReview.enqueue(track)
+    assert %{cancelled: 1} = Oban.drain_queue(queue: :analysis)
+    assert {:error, %{code: :missing_model}} = VocalReview.status(track)
+    refute inspect(Repo.reload!(job).errors) =~ "texto reservado"
+  end
+
+  test "oversize, out-of-track and duplicate candidates do not leak into the pending preview", %{
+    track: track
+  } do
+    valid = %{"ms" => 4000, "label" => "De manhã"}
+
+    expect(LyricTranscriberMock, :transcribe, fn _ ->
+      {:ok,
+       [
+         %{"ms" => -10, "label" => "Antes"},
+         valid,
+         %{"ms" => 4000, "label" => "Ambíguo"},
+         %{"ms" => 10, "label" => String.duplicate("x", 1000)},
+         %{"ms" => 20, "label" => "  "},
+         %{"ms" => 90_000, "label" => "Depois"}
+       ]}
+    end)
+
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+    assert {:ready, [^valid]} = VocalReview.status(track)
+  end
+
+  test "an in-flight transcription yields to playback and another track waits for the recognizer",
+       %{track: track, path: path} do
+    caller = self()
+
+    expect(LyricTranscriberMock, :transcribe, fn _ ->
+      send(caller, {:transcribing, self()})
+
+      receive do
+        :finish -> {:ok, []}
+      end
+    end)
+
+    {:ok, job} = VocalReview.enqueue(track)
+    other = insert(:track, rel_path: "outro-ensaio.wav")
+    File.cp!(path, Path.join(Path.dirname(path), other.rel_path))
+    {:ok, next_job} = VocalReview.enqueue(other)
+    next_job = Repo.reload!(next_job)
+    persisted = Repo.reload!(job)
+    executing = Task.async(fn -> VocalReviewWorker.perform(persisted) end)
+    assert_receive {:transcribing, pid}, 2_000
+    ref = Process.monitor(pid)
+    assert {:snooze, _} = VocalReviewWorker.perform(next_job)
+    :ok = QuietMode.activate()
+
+    try do
+      assert {:snooze, _} = Task.await(executing, 2_000)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}
+      assert {:snooze, _} = VocalReviewWorker.perform(next_job)
+    after
+      QuietMode.deactivate()
+    end
+  end
+end

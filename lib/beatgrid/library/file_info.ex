@@ -189,7 +189,9 @@ defmodule Beatgrid.Library.FileInfo do
     end
   end
 
-  defp sha256(abs) do
+  @doc "Streams the file content digest, returning nil when the audio cannot be read."
+  @spec sha256(Path.t()) :: String.t() | nil
+  def sha256(abs) do
     abs
     |> File.stream!(65_536)
     |> Enum.reduce(:crypto.hash_init(:sha256), &:crypto.hash_update(&2, &1))

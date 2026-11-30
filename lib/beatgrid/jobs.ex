@@ -71,6 +71,15 @@ defmodule Beatgrid.Jobs do
     |> Repo.one()
   end
 
+  @doc "Newest explicit vocal analysis, including its bounded pending preview when complete."
+  @spec vocal_review(Ecto.UUID.t()) :: Oban.Job.t() | nil
+  def vocal_review(track_id) do
+    Oban.Job.query(worker: Beatgrid.Workers.VocalReviewWorker, args: %{track_id: track_id})
+    |> order_by([j], desc: j.id)
+    |> limit(1)
+    |> Repo.one()
+  end
+
   @doc "Attach a second review batch to an in-flight download without changing its state."
   @spec follow_download(Oban.Job.t(), String.t() | nil) :: {:ok, Oban.Job.t()}
   def follow_download(%Oban.Job{conflict?: true} = job, batch) when is_binary(batch) do
