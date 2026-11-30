@@ -1420,12 +1420,10 @@ defmodule BeatgridWeb.RecSetLive do
                 export default {
                   mounted() {
                     this.handleEvent("set-sequence-focus", ({id}) => {
-                      const target = document.getElementById(id);
-                      if (!target || !this.el.contains(target)) return;
-                      target.focus({preventScroll: true});
-                      (target.form || target).scrollIntoView({block: "nearest", inline: "nearest"});
-                      if (target instanceof HTMLInputElement) target.select();
+                      this.focusControl(document.getElementById(id));
                     });
+                    this.locate = event => this.focusControl(event.target);
+                    this.el.addEventListener("beatgrid:locate-set-position", this.locate);
                     this.cancelOnEscape = event => {
                       const form = event.target.closest("#set-position-form");
                       if (event.key !== "Escape" || !form) return;
@@ -1434,7 +1432,14 @@ defmodule BeatgridWeb.RecSetLive do
                     };
                     this.el.addEventListener("keydown", this.cancelOnEscape);
                   },
+                  focusControl(target) {
+                    if (!target || !this.el.contains(target)) return;
+                    target.focus({preventScroll: true});
+                    (target.form || target).scrollIntoView({block: "nearest", inline: "nearest"});
+                    if (target instanceof HTMLInputElement) target.select();
+                  },
                   destroyed() {
+                    this.el.removeEventListener("beatgrid:locate-set-position", this.locate);
                     this.el.removeEventListener("keydown", this.cancelOnEscape);
                   }
                 }
@@ -2530,7 +2535,11 @@ defmodule BeatgridWeb.RecSetLive do
             <button
               id={"set-search-action-#{t.id}"}
               type="button"
-              phx-click={if position, do: JS.focus(to: "#set-position-#{t.id}"), else: "append"}
+              phx-click={
+                if position,
+                  do: JS.dispatch("beatgrid:locate-set-position", to: "#set-position-#{t.id}"),
+                  else: "append"
+              }
               phx-value-set_id={@set_id}
               phx-value-track={t.id}
               aria-controls={position && "set-position-#{t.id}"}
