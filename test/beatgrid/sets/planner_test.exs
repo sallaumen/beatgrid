@@ -257,6 +257,48 @@ defmodule Beatgrid.Sets.PlannerTest do
     assert next.id == guest.id and fallback.tag_artist == "Trio da Casa"
   end
 
+  test "extending a rising set builds tempo inside the unfinished trio and records its intention",
+       %{set: set} do
+    opener = track(tempo_bpm: 120.0)
+    {:ok, _} = Sets.append(set, opener)
+    for _ <- 1..5, do: track(tempo_bpm: 120.0, genre_folder: "ensaio")
+    second = track(tempo_bpm: 124.0, genre_folder: "ensaio")
+    third = track(tempo_bpm: 128.0, genre_folder: "ensaio")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "5",
+        "fill_mode" => "append",
+        "arc_shape" => "rise",
+        "allow_styles" => ["ensaio"]
+      })
+
+    entries = Sets.entries(set)
+    assert Enum.map(Enum.take(entries, 3), & &1.track.id) == [opener.id, second.id, third.id]
+
+    assert [%{intent: "Subida", contour: "Andamento em subida", positions: [1, 2, 3]}, _] =
+             Sets.trios(entries)
+  end
+
+  test "summaries distinguish high and low runs, a return in tempo and a partial trio", %{
+    set: set
+  } do
+    bpms = [110, 110, 110, 115, 115, 115, 100, 109, 99, 108]
+    energies = [0.86, 0.91, 0.88, 0.32, 0.34, 0.31, 0.5, 0.5, 0.5, 0.5]
+
+    for {bpm, energy} <- Enum.zip(bpms, energies) do
+      {:ok, _} = Sets.append(set, track(tempo_bpm: bpm * 1.0, energy: energy))
+    end
+
+    assert [
+             %{intent: nil, contour: "Três faixas de energia alta"},
+             %{intent: nil, contour: "Três faixas de energia baixa"},
+             %{intent: nil, contour: "Acelera e volta"},
+             %{positions: [10], intent: nil, contour: "Trio incompleto"}
+           ] = Sets.trios(Sets.entries(set))
+  end
+
   test "plans exactly the requested number of tracks", %{set: set} do
     {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "12"})
     assert length(Sets.tracks(set)) == 12
