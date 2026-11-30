@@ -1493,116 +1493,140 @@ defmodule BeatgridWeb.DiscotecagemLive do
             id="dj-trip"
             aria-label="Modo viagem"
             phx-update="ignore"
-            class="booth-sheet fixed inset-0 m-0 hidden h-dvh max-h-none w-screen max-w-none flex-col items-center justify-start gap-4 overflow-y-auto border-0 bg-base p-4 text-ink open:flex sm:justify-center-safe sm:gap-6 sm:p-8"
+            class="booth-sheet booth-trip"
           >
-            <div class="w-full min-w-0 max-w-4xl shrink-0 text-center">
-              <div
-                id="trip-now-live"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                aria-label="Faixa atual"
-              >
-                <p
-                  id="trip-transport-label"
-                  class="text-caption uppercase tracking-[0.2em] text-ink-faint"
+            <header class="booth-trip-header">
+              <h2 class="text-heading font-semibold text-ink-secondary">Modo viagem</h2>
+              <div class="booth-trip-utilities">
+                <button
+                  type="button"
+                  data-trip="auto"
+                  id="trip-auto"
+                  class="booth-feedback booth-press min-h-11 rounded-lg border border-white/10 px-4 py-2 text-lg font-semibold text-ink-secondary hover:bg-white/5 hover:text-ink"
                 >
-                  Sem reprodução
-                </p>
-                <p
-                  id="trip-title"
-                  class="mt-2 break-words text-3xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-5xl"
+                  AUTO
+                </button>
+                <button
+                  type="button"
+                  data-trip="off"
+                  autofocus
+                  class="booth-feedback booth-press min-h-11 rounded-lg border border-white/10 px-4 py-2 text-lg font-semibold text-ink-secondary hover:bg-white/5 hover:text-ink"
                 >
-                  —
-                </p>
-                <p
-                  id="trip-artist"
-                  class="mt-1 break-words text-xl text-ink-muted [overflow-wrap:anywhere] empty:hidden sm:text-2xl"
-                >
-                </p>
-                <p
-                  id="trip-version"
-                  class="mt-1 break-words font-mono text-body-lg text-ink-secondary [overflow-wrap:anywhere] empty:hidden sm:text-lg"
-                >
-                </p>
+                  Sair do modo viagem
+                </button>
               </div>
-              <p id="trip-pos" class="mt-2 font-mono text-lg tabular-nums text-ink-faint empty:hidden">
-              </p>
+            </header>
+
+            <div class="booth-trip-content">
+              <section class="booth-trip-now">
+                <div
+                  id="trip-now-live"
+                  tabindex="0"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  aria-label="Faixa atual"
+                >
+                  <p id="trip-transport-label" class="text-lg font-semibold text-ink-muted">
+                    Sem reprodução
+                  </p>
+                  <p
+                    id="trip-title"
+                    class="mt-3 text-5xl leading-tight font-bold tracking-tight [overflow-wrap:anywhere] 2xl:text-6xl"
+                  >
+                    —
+                  </p>
+                  <p
+                    id="trip-artist"
+                    class="mt-2 text-2xl text-ink-secondary [overflow-wrap:anywhere] empty:hidden 2xl:text-3xl"
+                  >
+                  </p>
+                  <p
+                    id="trip-version"
+                    class="mt-2 font-mono text-base text-ink-muted [overflow-wrap:anywhere] empty:hidden"
+                  >
+                  </p>
+                </div>
+                <p
+                  id="trip-pos"
+                  class="mt-4 font-mono text-2xl tabular-nums text-ink-secondary empty:hidden"
+                >
+                </p>
+              </section>
+
+              <section class="booth-trip-upcoming">
+                <div
+                  class="booth-trip-next"
+                  role="region"
+                  aria-label="Identidade da próxima faixa"
+                  tabindex="0"
+                >
+                  <p class="text-lg font-semibold text-ink-muted">Próxima faixa</p>
+                  <div
+                    id="trip-next-live"
+                    role="status"
+                    aria-live="polite"
+                    aria-atomic="true"
+                    aria-label="Próxima faixa"
+                  >
+                    <p
+                      id="trip-next"
+                      class="mt-3 text-3xl leading-tight font-semibold text-ink [overflow-wrap:anywhere] 2xl:text-4xl"
+                    >
+                      —
+                    </p>
+                    <p
+                      id="trip-next-artist"
+                      class="mt-2 text-xl text-ink-secondary [overflow-wrap:anywhere] empty:hidden"
+                    >
+                    </p>
+                    <p
+                      id="trip-next-version"
+                      class="mt-2 font-mono text-base text-ink-muted [overflow-wrap:anywhere] empty:hidden"
+                    >
+                    </p>
+                    <p
+                      id="trip-next-transition"
+                      class="mt-4 text-lg font-semibold text-ink-secondary empty:hidden"
+                    >
+                    </p>
+                  </div>
+                </div>
+                <div class="booth-trip-clock">
+                  <p class="text-lg font-semibold text-ink-muted">Passagem</p>
+                  <p
+                    id="trip-countdown"
+                    class="mt-2 font-mono text-4xl leading-tight font-semibold tabular-nums text-ink [overflow-wrap:anywhere] 2xl:text-5xl"
+                  >
+                    —
+                  </p>
+                </div>
+              </section>
             </div>
-            <div class="w-full min-w-0 max-w-3xl shrink-0 text-center">
-              <p class="text-caption uppercase tracking-[0.2em] text-ink-faint">próxima</p>
-              <div
-                id="trip-next-live"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-                aria-label="Próxima faixa"
-              >
-                <p
-                  id="trip-next"
-                  class="mt-1 break-words text-xl font-semibold text-ink-secondary [overflow-wrap:anywhere] sm:text-2xl"
-                >
-                  —
-                </p>
-                <p
-                  id="trip-next-artist"
-                  class="mt-1 break-words text-body-lg text-ink-muted [overflow-wrap:anywhere] empty:hidden sm:text-lg"
-                >
-                </p>
-                <p
-                  id="trip-next-version"
-                  class="mt-1 break-words font-mono text-body-lg text-ink-secondary [overflow-wrap:anywhere] empty:hidden sm:text-lg"
-                >
-                </p>
-                <p
-                  id="trip-next-transition"
-                  class="mt-1 text-body-sm text-ink-muted empty:hidden sm:text-base"
-                >
-                </p>
-              </div>
-              <p id="trip-countdown" class="mt-1 font-mono text-3xl tabular-nums text-amber">—</p>
-            </div>
-            <div class="flex w-full max-w-3xl shrink-0 flex-col gap-3 sm:flex-row">
+
+            <footer class="booth-trip-actions">
               <button
                 type="button"
                 data-trip="postpone"
-                class="h-16 shrink-0 rounded-xl border border-white/15 text-lg font-bold text-ink hover:border-primary/50 sm:flex-1"
+                class="booth-feedback booth-press min-h-16 rounded-xl border border-white/10 px-4 py-3 text-lg font-bold text-ink hover:bg-white/5"
               >
                 Adiar 15 s
               </button>
               <button
                 type="button"
                 data-trip="fire"
-                class="h-16 shrink-0 rounded-xl bg-primary-deep text-lg font-bold text-white hover:bg-primary-deep/90 sm:flex-1"
+                class="booth-feedback booth-press min-h-16 rounded-xl bg-primary-deep px-4 py-3 text-lg font-bold text-white hover:bg-primary-deep/90"
               >
-                Disparar <kbd class="font-mono text-body">(T)</kbd>
+                Disparar <kbd class="font-mono text-lg">(T)</kbd>
               </button>
               <button
                 type="button"
                 data-trip="cancel"
-                class="h-16 shrink-0 rounded-xl border border-coral/40 text-lg font-bold text-coral hover:bg-coral/10 sm:flex-1"
+                class="booth-feedback booth-press min-h-16 rounded-xl border border-coral/40 px-4 py-3 text-lg font-bold text-coral hover:bg-coral/10"
               >
-                Cancelar <kbd class="font-mono text-body">(X)</kbd>
+                Cancelar <kbd class="font-mono text-lg">(X)</kbd>
               </button>
-            </div>
-            <div class="flex shrink-0 flex-wrap items-center justify-center gap-4">
-              <button
-                type="button"
-                data-trip="auto"
-                id="trip-auto"
-                class="min-h-11 rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-              >
-                AUTO
-              </button>
-              <button
-                type="button"
-                data-trip="off"
-                autofocus
-                class="booth-feedback booth-press min-h-11 rounded-lg border border-white/15 px-4 py-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-              >
-                Sair do modo viagem
-              </button>
-            </div>
+            </footer>
           </dialog>
 
           <%!-- Resposta visual dos atalhos: pílula temporária sobre o console
