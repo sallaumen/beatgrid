@@ -1648,6 +1648,37 @@ test("changing the subdivision queues the new speed on a beat and a seek reancho
   assert.ok(Math.abs(reanchored.start - engine.ctx.currentTime - .18) < .012)
 })
 
+test("changing the backing record after the pad attack cannot replay the held phrase", async t => {
+  const {engine, a, commands, tick} = await grooveBooth(t)
+  a.at(2.2)
+  assert.ok(engine.startAutoScratch("b", "transform").ok)
+  const original = commands.findLast(command => command.type === "pattern")
+  engine.ctx.currentTime = original.start + .2
+  a.at(2.78)
+  tick(16)
+  engine.cueTo("a", 4200)
+  tick(16)
+  assert.equal(commands.filter(command => command.type === "pattern").length, 1)
+  engine.ctx.currentTime = original.end + .01
+  tick(16)
+  assert.equal(engine.scratchPosSec("b"), null)
+  assert.equal(engine.snapshot().xfadePos, 0)
+})
+
+test("PLAY cannot open a second voice on a parked record under the scratch pad", async t => {
+  const {engine, b} = await grooveBooth(t)
+  engine.cueTo("b", 1200)
+  assert.ok(engine.startAutoScratch("b", "baby").ok)
+  engine.playPause("b")
+  assert.equal(b.paused, true)
+  assert.equal(engine.sessionDeck(), "a")
+  engine.stopAutoScratch("b")
+  assert.equal(engine.snapshot().b.playing, false)
+  assert.equal(engine.decks.b.platterTime(), 1.2)
+  engine.playPause("b")
+  assert.equal(engine.snapshot().b.playing, true)
+})
+
 test("without attacks the pad starts on the press at the tagged tempo or a neutral 120 BPM", async t => {
   const {engine, commands} = await scratchBooth(t, "quiet-pad")
   for (const bpm of [90, null]) {
@@ -4937,6 +4968,27 @@ for (const expired of [false, true]) {
     }
   })
 }
+
+test("taking the incoming scratch pad before a rehearsed cut withdraws its scheduled handoff", async t => {
+  const rig = await scratchBooth(t, "two", 2)
+  const {engine, tick, advances} = rig
+  reserveDecoded(rig)
+  assert.ok(engine.confirmPassage().ok)
+  engine.ctx.currentTime += .16
+  tick(160)
+  await Promise.resolve()
+  assert.equal(engine.passage().phase, "starting")
+  assert.ok(engine.startAutoScratch("b", "baby").ok)
+  assert.equal(engine.passage().phase, "armed")
+  engine.ctx.currentTime += .09
+  tick(90)
+  assert.deepEqual(advances, [])
+  assert.equal(engine.sessionDeck(), "a")
+  assert.equal(engine.passage().phase, "missed")
+  assert.equal(engine.decks.b.audible(), false)
+  engine.stopAutoScratch("b")
+  assert.equal(engine.decks.b.platterTime(), 7)
+})
 
 for (const id of ["a", "b"]) {
   test(`a loop pad on deck ${id} withdraws a queued rehearsal until the DJ confirms again`, async t => {
