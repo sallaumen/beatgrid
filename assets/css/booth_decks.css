@@ -16,7 +16,7 @@
 
 .booth-deck-header {
   display: grid;
-  grid-template-rows: 23px 48px 20px;
+  grid-template-rows: 24px 52px 21px;
   align-content: start;
   gap: 2px;
   padding-bottom: 3px;
@@ -29,7 +29,7 @@
 
 .booth-deck-track {
   min-height: 40px;
-  max-height: 48px;
+  max-height: 52px;
   overflow-y: auto;
 }
 
