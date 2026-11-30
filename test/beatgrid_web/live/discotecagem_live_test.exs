@@ -70,7 +70,11 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       side = String.upcase(deck)
 
       for slot <- 1..4 do
-        assert has_element?(view, ~s(button#dj-pad-#{deck}-#{slot}[type=button][title="Hot cue #{slot}"]))
+        assert has_element?(
+                 view,
+                 ~s(button#dj-pad-#{deck}-#{slot}[type=button][title="Hot cue #{slot}"])
+               )
+
         assert has_element?(view, "#dj-padlab-#{deck}-#{slot}.min-w-0.truncate")
 
         assert has_element?(
@@ -269,10 +273,11 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
 
     for deck <- ["a", "b"] do
-      assert has_element?(
-               view,
-               ~s(button#dj-play-#{deck}[type=button][aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false]:not([disabled]) > span#dj-playicon-#{deck}.hero-play-solid.pointer-events-none[aria-hidden=true])
-             )
+      button =
+        ~s|button#dj-play-#{deck}[type=button][aria-label="Reprodução do deck #{String.upcase(deck)}"][aria-pressed=false]:not([disabled])|
+
+      icon = "span#dj-playicon-#{deck}.hero-play-solid.pointer-events-none[aria-hidden=true]"
+      assert has_element?(view, "#{button} > #{icon}")
     end
   end
 
