@@ -36,6 +36,16 @@ try {
       const list = page.locator(id);
       if (await list.count()) assert.ok((await list.boundingBox()).height >= 88, id + ' should expose at least two rows');
     }
+    if (set) {
+      const checkSet = page.locator('#dj-preflight-toggle');
+      await checkSet.press('Enter');
+      const close = page.locator('#dj-preflight button');
+      await close.waitFor();
+      await page.waitForFunction(() => document.querySelector('#dj-preflight')?.contains(document.activeElement));
+      await page.keyboard.press('Escape');
+      await close.waitFor({ state: 'hidden' });
+      assert.ok(await checkSet.evaluate(el => el === document.activeElement), 'Return focus to the set check');
+    }
     const toggle = page.locator('[data-nav-toggle]:visible');
     await toggle.click();
     await page.waitForFunction(() => ['a', 'b'].every(d => {

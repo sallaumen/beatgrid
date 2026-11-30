@@ -1,4 +1,13 @@
 @media (prefers-reduced-motion: no-preference) {
+  .dj-wave-status[data-state="ready"] {
+    animation: booth-panel-in var(--motion-disclosure) var(--motion-out);
+  }
+  .dj-mix-next[open] .dj-mix-next-detail {
+    animation: booth-disclosure-in var(--motion-disclosure) var(--motion-out);
+  }
+  .dj-mix-caret, .dj-tool-chevron {
+    transition: rotate var(--motion-feedback) var(--motion-standard);
+  }
   #dj-preflight {
     animation: booth-sheet-in var(--motion-disclosure) var(--motion-out) both;
   }

@@ -1326,7 +1326,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             id="dj-preparation"
             class="dj-session-header"
           >
-            <h1 class="text-[22px] font-semibold tracking-tight">Discotecagem</h1>
+            <h1 class="text-title font-semibold tracking-tight">Discotecagem</h1>
             <div
               role="group"
               aria-label="Preparação do set"
