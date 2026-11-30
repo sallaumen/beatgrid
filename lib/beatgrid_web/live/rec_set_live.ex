@@ -247,6 +247,9 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp connected(socket, {:error, :not_a_member}, _focus_id), do: stale_reference(socket)
 
+  defp connected(socket, {:error, %{code: :stale_transition}}, _focus_id),
+    do: socket |> reload() |> put_flash(:info, "A ordem mudou. Confira as faixas desta passagem.")
+
   defp connected(socket, {:error, _reason}, _focus_id),
     do: socket |> reload() |> put_flash(:error, "Não foi possível salvar a passagem.")
 
@@ -484,14 +487,11 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event(
         "disconnect_pair",
-        %{"set_id" => set_id, "track" => id},
+        %{"set_id" => set_id, "previous" => previous, "track" => id},
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
     {:noreply,
-     with_track(socket, id, fn track ->
-       sequential = %{"type" => "cut", "enabled" => false}
-       connected(socket, Sets.connect(set, track, sequential), "set-connect-#{id}")
-     end)}
+     connected(socket, Sets.play_sequential_pair(set, previous, id), "set-connect-#{id}")}
   end
 
   def handle_event(event, _params, socket) when event in ~w(connect_pair disconnect_pair),

@@ -152,6 +152,26 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
   end
 
+  test "a delayed play-through choice cannot disconnect a different predecessor", %{conn: conn} do
+    tracks = for i <- 1..4, do: track_with("8A", 110.0, tag_title: "Faixa #{i}")
+    [_, _, outgoing, incoming] = tracks
+    {:ok, set} = Sets.create_filled("Ensaio", tracks)
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    button = "#set-track-#{incoming.id} button[phx-click=disconnect_pair]"
+    assert has_element?(view, "#{button}[phx-value-previous='#{outgoing.id}']")
+
+    {:ok, _} = Sets.move_to_position(set, outgoing.id, 1)
+
+    render_click(view, "disconnect_pair", %{
+      "set_id" => set.id,
+      "track" => incoming.id,
+      "previous" => outgoing.id
+    })
+
+    assert render(view) =~ "A ordem mudou"
+    assert has_element?(view, "#set-transition-type-#{incoming.id}")
+  end
+
   test "the editor displays the booth time for a protected ending with no outro cue", %{
     conn: conn
   } do

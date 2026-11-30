@@ -312,6 +312,7 @@ defmodule BeatgridWeb.SetPassages do
           type="button"
           phx-click="disconnect_pair"
           phx-value-set_id={@set_id}
+          phx-value-previous={@previous_id}
           phx-value-track={@entry.track.id}
           class="booth-feedback inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 text-ink-muted hover:text-ink"
           title="Desconectar (volta a tocar em sequência)"
