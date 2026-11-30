@@ -11,8 +11,10 @@ export function mountBoothTools(root) {
     const embedded = getComputedStyle(root).getPropertyValue("--tools-docked").trim() === "1"
     if (embedded !== docked) {
       docked = embedded
-      if (embedded && !openTool()) transition.open = true
-      else if (!embedded && openTool()) openTool().open = false
+      delete root.dataset.side
+      const current = openTool()
+      if (embedded && !current) transition.open = true
+      if (!embedded && current) current.open = false
     }
     const open = openTool()
     if (docked || !open) return
