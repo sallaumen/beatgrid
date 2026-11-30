@@ -16,15 +16,12 @@ defmodule BeatgridWeb.DashboardLive do
   ]
 
   @impl true
-  def mount(params, _session, socket) do
+  def mount(_params, _session, socket) do
     if connected?(socket) do
       Dashboard.subscribe()
     end
 
-    {:ok,
-     socket
-     |> assign(Dashboard.snapshot())
-     |> assign(:chart, if(tempo_floor(params["andamento"]), do: "tempo", else: "genres"))}
+    {:ok, assign(socket, Dashboard.snapshot())}
   end
 
   defp assign_gaps(socket, folder) do
@@ -33,7 +30,13 @@ defmodule BeatgridWeb.DashboardLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    socket = assign(socket, :tempo_floor, tempo_floor(params["andamento"]))
+    floor = tempo_floor(params["andamento"])
+
+    chart_param =
+      if List.keymember?(@charts, params["distribuicao"], 0), do: params["distribuicao"]
+
+    chart = chart_param || if(floor, do: "tempo", else: "genres")
+    socket = assign(socket, tempo_floor: floor, chart: chart, chart_param: chart_param)
     key = params["genero"]
     folders = socket.assigns.folders
 
@@ -47,14 +50,16 @@ defmodule BeatgridWeb.DashboardLive do
       else: {:noreply, assign_gaps(socket, folder)}
   end
 
-  defp panel_path(folder, floor) do
+  defp panel_path(folder, floor, chart) do
     params =
-      Enum.reject([genero: folder, andamento: floor], fn {_key, value} -> is_nil(value) end)
+      Enum.reject([genero: folder, andamento: floor, distribuicao: chart], fn {_key, value} ->
+        is_nil(value)
+      end)
 
     ~p"/painel?#{params}"
   end
 
-  defp folder_path(key, floor), do: panel_path(key, floor) <> "#dashboard-gaps"
+  defp folder_path(key, floor, chart), do: panel_path(key, floor, chart) <> "#dashboard-gaps"
 
   defp tempo_floor(value) when is_binary(value) do
     case Integer.parse(value) do
@@ -68,7 +73,11 @@ defmodule BeatgridWeb.DashboardLive do
   @impl true
   def handle_event("select_chart", %{"chart" => chart}, socket) do
     if List.keymember?(@charts, chart, 0) do
-      {:noreply, assign(socket, :chart, chart)}
+      {:noreply,
+       push_patch(socket,
+         to: panel_path(socket.assigns.gaps_folder, socket.assigns.tempo_floor, chart),
+         replace: true
+       )}
     else
       {:noreply, socket}
     end
@@ -81,13 +90,19 @@ defmodule BeatgridWeb.DashboardLive do
 
       bpm ->
         {:noreply,
-         push_patch(socket, to: panel_path(socket.assigns.gaps_folder, bpm), replace: true)}
+         push_patch(socket,
+           to: panel_path(socket.assigns.gaps_folder, bpm, socket.assigns.chart_param),
+           replace: true
+         )}
     end
   end
 
   def handle_event("select_folder", %{"folder" => key}, socket) do
     if Enum.any?(socket.assigns.folders, &(&1.key == key)) do
-      {:noreply, push_patch(socket, to: folder_path(key, socket.assigns.tempo_floor))}
+      {:noreply,
+       push_patch(socket,
+         to: folder_path(key, socket.assigns.tempo_floor, socket.assigns.chart_param)
+       )}
     else
       {:noreply, socket}
     end
@@ -316,7 +331,7 @@ defmodule BeatgridWeb.DashboardLive do
                       <td class="py-0.5 text-right desk:py-0">
                         <.link
                           :if={folder}
-                          patch={folder_path(key, @tempo_floor)}
+                          patch={folder_path(key, @tempo_floor, @chart_param)}
                           aria-label={"Lacunas de #{folder.display_name}: #{saved_label(Map.get(@gap_counts, key, 0))}"}
                           class="booth-feedback inline-flex min-h-8 min-w-10 items-center justify-end gap-1 rounded-md px-1 text-body-sm font-medium text-primary-soft hover:bg-input hover:underline"
                         >
@@ -340,19 +355,28 @@ defmodule BeatgridWeb.DashboardLive do
               </.panel>
 
               <.panel
+                id="dashboard-artists"
                 title="Artistas mais presentes"
                 class={@chart != "artists" && "desk:max-xl:hidden"}
               >
-                <div :if={@artists != []} class="space-y-2">
-                  <.bar_row
-                    :for={{artist, n} <- @artists}
-                    label={artist}
-                    value={n}
-                    max={max_count(@artists)}
-                    color="var(--color-primary)"
-                    wide_label
-                  />
-                </div>
+                <ol :if={@artists != []} class="divide-y divide-white/6">
+                  <li :for={{artist, n} <- @artists}>
+                    <.link
+                      navigate={library_path(%{artist: artist})}
+                      aria-label={library_drilldown_label(artist, n)}
+                      class="booth-feedback booth-press group grid min-h-8 min-w-0 content-center rounded-sm hover:bg-input/50"
+                    >
+                      <.bar_row
+                        label={artist}
+                        value={n}
+                        max={max_count(@artists)}
+                        color="var(--color-primary)"
+                        wide_label
+                        linked
+                      />
+                    </.link>
+                  </li>
+                </ol>
                 <.empty :if={@artists == []} />
               </.panel>
 
