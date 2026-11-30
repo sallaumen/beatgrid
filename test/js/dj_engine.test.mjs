@@ -5757,3 +5757,20 @@ test("a trio's recorded ending owns the last beat and starts the next cue exactl
   assert.equal(b.currentTime, 7.5)
   assert.equal(advances.length, 1)
 })
+
+test("AUTO starts the next phrase between media updates at the playing record's rate", async t => {
+  const {engine, a, b, hint, advances, tick} = booth(t)
+  hint({type: "cut", from_ms: 48_000, to_ms: 7500})
+  a.playbackRate = 1.25
+  a.at(47.75)
+  tick(200) // buffering kept the head at 47.75
+  assert.equal(b.plays, 0)
+  a.at(47.875)
+  a.currentTime = 48 // playback continues without another timeupdate
+  tick(100)
+  await Promise.resolve()
+  assert.deepEqual(advances.map(event => [event.origin, event.atMs]), [["window", 48_000]])
+  assert.equal(b.currentTime, 7.5)
+  a.at(48.25)
+  assert.equal(b.plays, 1)
+})
