@@ -1,13 +1,14 @@
 defmodule Beatgrid.Library.TimedLyrics do
   @moduledoc """
-  Reads line-synchronized LRC inside local audio tags. Each time is a source
-  position for the start of a complete lyric line, including repeated choruses.
-  Untimed text, section headings and enhanced word-timing markup are skipped.
+  Reads plain and word-timed LRC inside local audio tags. A line is anchored
+  at its first sung segment when explicit word times are present. Repeated
+  plain lines retain every timestamp. Untimed text and headings are skipped.
   """
 
   @lyric_tag ~r/^(?:lyrics?|syncedlyrics|unsyncedlyrics|uslt|sylt)(?:$|[-_:])/i
   @stamp ~r/\[(\d{1,3}):([0-5]\d)(?:[.](\d{1,3}))?\]/
-  @line ~r/^((?:\[\d{1,3}:[0-5]\d(?:[.]\d{1,3})?\])+)[ \t]*([^\[<>].*)$/u
+  @word_stamp ~r/<(\d{1,3}):([0-5]\d)(?:[.](\d{1,3}))?>/
+  @line ~r/^((?:\[\d{1,3}:[0-5]\d(?:[.]\d{1,3})?\])+)[ \t]*(.+)$/u
   @offset ~r/^\s*\[offset:\s*([+-]?\d{1,8})\s*\]\s*$/mi
 
   @doc "Timestamped lyric lines in milliseconds from recognized text tags."
@@ -38,15 +39,43 @@ defmodule Beatgrid.Library.TimedLyrics do
 
     for line <- String.split(content, ~r/\R/u, trim: true),
         [_, times, text] <- [Regex.run(@line, String.trim(line))],
-        phrase = String.trim(text),
-        not String.contains?(phrase, ["[", "]", "<", ">"]) do
-      positions =
-        for stamp <- Regex.scan(@stamp, times, capture: :all_but_first),
-            do: milliseconds(stamp) - offset
-
-      {positions, phrase}
+        positions = timestamps(@stamp, times),
+        {onsets, phrase} <- lyric(positions, String.trim(text)) do
+      {Enum.map(onsets, &(&1 - offset)), phrase}
     end
   end
+
+  defp timestamps(pattern, text) do
+    for stamp <- Regex.scan(pattern, text, capture: :all_but_first), do: milliseconds(stamp)
+  end
+
+  defp lyric(positions, text) do
+    cond do
+      text == "" or String.contains?(text, ["[", "]"]) -> []
+      String.contains?(text, ["<", ">"]) -> word_timed_line(positions, text)
+      true -> [{positions, text}]
+    end
+  end
+
+  # Inline clocks refer to a single performance. A second header on the same
+  # line does not tell us when its individual syllables were sung.
+  defp word_timed_line([line_ms], text) do
+    clocks = [line_ms | timestamps(@word_stamp, text)]
+    parts = Regex.split(@word_stamp, text)
+    phrase = parts |> Enum.join() |> String.trim()
+
+    with false <- String.contains?(phrase, ["<", ">"]),
+         true <- Enum.all?(Enum.zip(clocks, tl(clocks)), fn {a, b} -> a <= b end),
+         {onset, _} <- Enum.find(Enum.zip(clocks, parts), fn {_, part} -> sung?(part) end) do
+      [{[onset], phrase}]
+    else
+      _ -> []
+    end
+  end
+
+  defp word_timed_line(_ambiguous_repeats, _text), do: []
+
+  defp sung?(segment), do: Regex.match?(~r/[\p{L}\p{N}]/u, segment)
 
   defp milliseconds([minutes, seconds]), do: milliseconds([minutes, seconds, ""])
 

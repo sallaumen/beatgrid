@@ -37,10 +37,13 @@ defmodule Beatgrid.Library.VocalCueTest do
     assert VocalCue.match_prepared(VocalCue.prepare(outgoing), VocalCue.prepare(incoming)) ==
              expected
 
+    word_timed = %{incoming | raw_tags: %{"lyrics" => "[00:06]<00:07.030>Lua do sertão"}}
+    assert VocalCue.match(outgoing, word_timed) == %{expected | in_ms: 7_030}
+
     for text <- [
           "Lua do sertão",
           "[00:07.025][Instrumental]",
-          "[00:07.025]<00:07.030>Lua do sertão"
+          "[00:07.025]<00:77.030>Lua do sertão"
         ] do
       assert VocalCue.match(outgoing, %{incoming | raw_tags: %{"lyrics" => text}}) == nil
     end
