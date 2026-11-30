@@ -238,6 +238,41 @@ defmodule BeatgridWeb.ReviewLiveTest do
     refute has_element?(view, select_btn(rename.id))
   end
 
+  test "an empty tab leads to its next pending queue and keeps existing selections", %{conn: conn} do
+    track = insert(:track)
+
+    {:ok, suggestion} =
+      Organization.create_suggestion(%{
+        track_id: track.id,
+        from_rel_path: track.rel_path,
+        to_genre_folder: "mpb",
+        source: :claude
+      })
+
+    {:ok, view, _} = live(conn, ~p"/revisao?aba=classifications")
+    view |> element(select_btn(suggestion.id)) |> render_click()
+
+    for {tab, heading} <- [
+          {"renames", "Nenhuma renomeação pendente"},
+          {"auditoria", "Nenhum alerta de auditoria"}
+        ] do
+      render_patch(view, ~p"/revisao?aba=#{tab}")
+      assert has_element?(view, "#review-empty h2", heading)
+
+      view |> element("#review-empty a", "Revisar 1 classificação") |> render_click()
+      assert_patch(view, ~p"/revisao?aba=classifications")
+      assert has_element?(view, "#review-selection", "1 selecionada nesta fila")
+    end
+  end
+
+  test "an empty classification queue leads back to the library when no other queue has work", %{
+    conn: conn
+  } do
+    {:ok, view, _} = live(conn, ~p"/revisao?aba=classifications")
+    assert has_element?(view, "#review-empty h2", "Nenhuma classificação pendente")
+    assert has_element?(view, "#review-empty a[href='/']", "Voltar à biblioteca")
+  end
+
   test "a queue with only rejected classifications stays reachable from the menu", %{conn: conn} do
     track = insert(:track)
 

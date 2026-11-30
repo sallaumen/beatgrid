@@ -9,6 +9,8 @@ defmodule BeatgridWeb.ReviewLive do
   alias Beatgrid.Workers.{ReevaluateWorker, ReResolveWorker, ReviewApplyWorker, UndoBatchWorker}
   alias BeatgridWeb.TrackNavigation
 
+  @queue_order [:renames, :classifications, :auditoria]
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -232,7 +234,7 @@ defmodule BeatgridWeb.ReviewLive do
         do: :classifications,
         else: :renames
 
-    Enum.find([:renames, :classifications, :auditoria], fallback, &(assigns.counts[&1] > 0))
+    Enum.find(@queue_order, fallback, &(assigns.counts[&1] > 0))
   end
 
   defp actionable?(suggestion), do: suggestion.status != :rejected
@@ -606,19 +608,56 @@ defmodule BeatgridWeb.ReviewLive do
               <% end %>
             </div>
 
-            <div
-              :if={@items == []}
-              class="flex items-start gap-3 rounded-xl border border-white/8 bg-surface px-4 py-5"
-            >
-              <.icon name="hero-check-circle" class="size-6 shrink-0 text-ink-muted" />
-              <p class="text-body-lg font-medium text-ink-secondary">Nada pendente nesta aba.</p>
-            </div>
+            <.empty_queue :if={@items == []} tab={@tab} counts={@counts} />
           </section>
         </div>
       </div>
     </.app_shell>
     """
   end
+
+  attr :tab, :atom, required: true
+  attr :counts, :map, required: true
+
+  defp empty_queue(assigns) do
+    next = Enum.find(@queue_order, &(assigns.counts[&1] > 0))
+    assigns = assign(assigns, :next, next)
+
+    ~H"""
+    <div id="review-empty" class="rounded-xl border border-white/8 bg-surface px-4 py-4">
+      <h2 class="text-body-lg font-semibold text-ink">
+        {case @tab do
+          :renames -> "Nenhuma renomeação pendente"
+          :classifications -> "Nenhuma classificação pendente"
+          :auditoria -> "Nenhum alerta de auditoria"
+        end}
+      </h2>
+      <.link
+        :if={@next}
+        patch={~p"/revisao?aba=#{@next}"}
+        phx-click={JS.focus(to: "#review-decisions")}
+        class="booth-context mt-1 inline-flex items-center gap-1.5 py-1 text-body font-medium text-primary-soft hover:underline"
+      >
+        {review_queue_action(@next, @counts[@next])}
+        <.icon name="hero-arrow-right-mini" class="size-4" />
+      </.link>
+      <.link
+        :if={!@next}
+        navigate={~p"/"}
+        class="booth-context mt-1 inline-flex items-center gap-1.5 py-1 text-body font-medium text-primary-soft hover:underline"
+      >
+        Voltar à biblioteca <.icon name="hero-arrow-right-mini" class="size-4" />
+      </.link>
+    </div>
+    """
+  end
+
+  defp review_queue_action(:renames, 1), do: "Revisar 1 renomeação"
+  defp review_queue_action(:renames, count), do: "Revisar #{count} renomeações"
+  defp review_queue_action(:classifications, 1), do: "Revisar 1 classificação"
+  defp review_queue_action(:classifications, count), do: "Revisar #{count} classificações"
+  defp review_queue_action(:auditoria, 1), do: "Revisar 1 alerta de auditoria"
+  defp review_queue_action(:auditoria, count), do: "Revisar #{count} alertas de auditoria"
 
   attr :path, :string, required: true
   attr :label, :string, required: true

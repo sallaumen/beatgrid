@@ -303,13 +303,14 @@ defmodule BeatgridWeb.DedupLive do
 
         <div class="mx-auto w-full max-w-[1600px] px-3 py-4 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-2 desk:px-4 desk:py-3">
           <.undo_toast :if={@undo} undo={@undo} />
-          <div class="mb-4 flex flex-wrap items-center justify-between gap-2 text-body desk:mb-0 desk:shrink-0">
-            <p :if={@groups != []} class="text-ink-muted">
+          <div
+            :if={@groups != []}
+            class="mb-4 flex flex-wrap items-center justify-between gap-2 text-body desk:mb-0 desk:shrink-0"
+          >
+            <p class="text-ink-muted">
               Compare os arquivos, artista e título de cada gravação antes de escolher qual cópia manter.
             </p>
-            <.link navigate={~p"/resgate" <> "#quarentena"} class="text-primary hover:underline">
-              Recuperar cópias da quarentena
-            </.link>
+            <.recovery_link />
           </div>
 
           <section
@@ -325,26 +326,36 @@ defmodule BeatgridWeb.DedupLive do
 
             <div
               :if={@groups == []}
-              class="flex items-start gap-3 rounded-xl border border-white/8 bg-surface px-4 py-5"
-              role="status"
+              id="dedup-empty"
+              class="rounded-xl border border-white/8 bg-surface px-4 py-4"
             >
-              <.icon
-                name={if @scanning?, do: "hero-magnifying-glass", else: "hero-check-circle"}
-                class="size-6 shrink-0 text-ink-muted"
-              />
-              <div>
-                <p class="text-body-lg font-semibold text-ink">
+              <div role="status">
+                <h2 class="text-body-lg font-semibold text-ink">
                   {if @scanning?, do: "Busca em andamento", else: "Nenhuma duplicata pendente."}
-                </p>
+                </h2>
                 <p :if={@scanning?} class="mt-1 text-body text-ink-muted">
                   Os grupos aparecem ao concluir a busca.
                 </p>
+              </div>
+              <div class="mt-1">
+                <.recovery_link />
               </div>
             </div>
           </section>
         </div>
       </div>
     </.app_shell>
+    """
+  end
+
+  defp recovery_link(assigns) do
+    ~H"""
+    <.link
+      navigate={~p"/resgate" <> "#quarentena"}
+      class="booth-context inline-flex items-center gap-1.5 py-1 text-body font-medium text-primary-soft hover:underline"
+    >
+      Recuperar cópias da quarentena <.icon name="hero-arrow-right-mini" class="size-4" />
+    </.link>
     """
   end
 

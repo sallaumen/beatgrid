@@ -1,0 +1,114 @@
+// Started by review_queues.exs against isolated, rollback-only fixtures.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const browsers = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const base = process.env.BEATGRID_FIXTURE_URL;
+const phase = process.argv[2];
+assert(base && ['empty', 'populated'].includes(phase), 'Start with the review queue fixture');
+
+async function visit(page, path) {
+  await page.goto(base + path);
+  await page.locator('[data-phx-main].phx-connected').waitFor();
+}
+
+async function inspect(page, engine, width, name) {
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.BEATGRID_SCREENSHOTS) {
+    await page.screenshot({path: join(process.env.BEATGRID_SCREENSHOTS, `${name}-${phase}-${engine}-${width}.png`)});
+  }
+}
+
+async function review(page, engine, width) {
+  await visit(page, '/revisao?aba=auditoria');
+  const empty = page.locator('#review-empty');
+  assert.equal(await empty.locator('h2').innerText(), 'Nenhum alerta de auditoria');
+  const next = empty.getByRole('link');
+  await next.focus();
+  assert.equal(await next.evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+  await inspect(page, engine, width, 'review');
+  if (phase === 'empty') {
+    assert.equal(await next.innerText(), 'Voltar à biblioteca');
+    await next.press('Enter');
+    await page.waitForURL(u => u.pathname === '/');
+    await page.goBack();
+    await empty.waitFor();
+    return;
+  }
+
+  assert.equal(await next.innerText(), 'Revisar 2 classificações');
+  await next.press('Enter');
+  await page.waitForURL(u => u.searchParams.get('aba') === 'classifications');
+  await page.waitForFunction(() => document.activeElement.id === 'review-decisions');
+  const suggestion = page.locator('#review-decisions button[phx-click=toggle_select]').first();
+  await suggestion.press('Enter');
+  const selection = page.locator('#review-selection');
+  await page.waitForFunction(() => /1\s+selecionada nesta fila/.test(document.getElementById('review-selection').innerText));
+  await page.locator('nav a[href*="aba=renames"]').press('Enter');
+  await empty.waitFor();
+  assert.equal(await empty.locator('h2').innerText(), 'Nenhuma renomeação pendente');
+  await next.press('Enter');
+  await page.waitForURL(u => u.searchParams.get('aba') === 'classifications');
+  assert.match(await selection.innerText(), /1\s+selecionada nesta fila/);
+  await inspect(page, engine, width, 'classifications');
+  await page.goBack();
+  await empty.waitFor();
+}
+
+async function duplicates(page, engine, width) {
+  await visit(page, '/dedup');
+  const region = page.locator('#duplicate-decisions');
+  if (phase === 'empty') {
+    const empty = region.locator('#dedup-empty');
+    const recovery = empty.getByRole('link');
+    const title = await empty.locator('h2').boundingBox();
+    const link = await recovery.boundingBox();
+    assert.ok(link.y >= title.y && link.y - title.y - title.height <= 12);
+    assert.equal(await page.locator('button[phx-click=scan]').count(), 1);
+    await recovery.focus();
+    await inspect(page, engine, width, 'duplicates');
+    await recovery.press('Enter');
+    await page.waitForURL(u => u.pathname === '/resgate' && u.hash === '#quarentena');
+    await page.goBack();
+    await empty.waitFor();
+    return;
+  }
+
+  const group = region.getByRole('article');
+  const copies = group.getByRole('radio');
+  assert.equal(await copies.count(), 2);
+  const alternate = group.locator('input[type=radio]:not(:checked)');
+  const selectedId = await alternate.getAttribute('id');
+  await alternate.press('Space');
+  await page.waitForFunction(id => document.getElementById(id).checked, selectedId);
+  await inspect(page, engine, width, 'duplicates');
+  const resolve = group.locator('button[phx-click=resolve]');
+  const prompt = page.waitForEvent('dialog').then(async dialog => {
+    assert.match(dialog.message(), /mover 1 cópia para a quarentena/);
+    await dialog.dismiss();
+  });
+  await Promise.all([prompt, resolve.press('Enter')]);
+  assert.ok(await group.isVisible());
+  assert.ok(await page.locator('#' + selectedId).isChecked());
+}
+
+for (const engine of ['chromium', 'webkit']) {
+  const browser = await browsers[engine].launch();
+  try {
+    for (const [width, height] of [[390, 844], [1280, 720], [3440, 1440]]) {
+      const page = await browser.newPage({viewport: {width, height}, reducedMotion: 'reduce'});
+      page.setDefaultTimeout(5000);
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      await review(page, engine, width);
+      await duplicates(page, engine, width);
+      assert.deepEqual(errors, []);
+      console.log(engine, width, height, phase, 'review and duplicate queues passed');
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}

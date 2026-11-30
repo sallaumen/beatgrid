@@ -69,7 +69,14 @@ defmodule BeatgridWeb.DedupLiveTest do
   test "the empty queue offers one scan control and links to quarantine recovery", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/dedup")
     assert length(:binary.matches(html, ~s(phx-click="scan"))) == 1
-    assert has_element?(view, "a[href='/resgate#quarentena']", "Recuperar cópias da quarentena")
+
+    assert has_element?(
+             view,
+             "#dedup-empty a[href='/resgate#quarentena']",
+             "Recuperar cópias da quarentena"
+           )
+
+    refute has_element?(view, "#dedup-empty [role=status] a")
   end
 
   @tag :tmp_dir
@@ -81,6 +88,8 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert html =~ "Duplicatas"
     assert html =~ "· 1 grupo"
     assert html =~ "Compare os arquivos, artista e título"
+    assert has_element?(view, "a[href='/resgate#quarentena']", "Recuperar cópias da quarentena")
+    refute has_element?(view, "#dedup-empty")
     # the exact-hash match reads as "exata"
     assert html =~ "exata"
     # both members shown (artist — title)
