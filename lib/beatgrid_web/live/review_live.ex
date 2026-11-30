@@ -42,6 +42,8 @@ defmodule BeatgridWeb.ReviewLive do
     assign(socket,
       renames: renames,
       classifications: classifications,
+      selected:
+        MapSet.intersection(socket.assigns.selected, selectable_ids(renames, classifications)),
       counts: %{
         renames: Enum.count(renames, &actionable?/1),
         classifications: Enum.count(classifications, &actionable?/1),
@@ -67,7 +69,9 @@ defmodule BeatgridWeb.ReviewLive do
 
   @impl true
   def handle_event("toggle_select", %{"id" => id}, socket) do
-    {:noreply, update(socket, :selected, &toggle(&1, id))}
+    if Enum.any?(tab_items(socket.assigns), &(&1.id == id)),
+      do: {:noreply, update(socket, :selected, &toggle(&1, id))},
+      else: {:noreply, socket}
   end
 
   def handle_event("select_all", _params, socket) do
@@ -85,6 +89,13 @@ defmodule BeatgridWeb.ReviewLive do
   def handle_event("select_medium", _params, socket) do
     ids = socket.assigns |> tab_items() |> Enum.filter(&medium_confidence?/1) |> Enum.map(& &1.id)
     {:noreply, update(socket, :selected, &MapSet.union(&1, MapSet.new(ids)))}
+  end
+
+  def handle_event("remove_from_batch", %{"id" => id}, socket) do
+    {:noreply,
+     socket
+     |> update(:selected, &MapSet.delete(&1, id))
+     |> push_event("review-batch-item-removed", %{})}
   end
 
   def handle_event("clear_selection", _params, socket),
@@ -268,6 +279,14 @@ defmodule BeatgridWeb.ReviewLive do
     assigns.tab
     |> current_items(assigns.renames, assigns.classifications)
     |> Enum.filter(&actionable?/1)
+  end
+
+  defp selectable_ids(renames, classifications) do
+    for queue <- [renames, classifications],
+        item <- queue,
+        actionable?(item),
+        into: MapSet.new(),
+        do: item.id
   end
 
   defp toggle(set, id) do
@@ -485,6 +504,14 @@ defmodule BeatgridWeb.ReviewLive do
                 </button>
               </div>
             </div>
+
+            <.batch_preview
+              :if={MapSet.size(@selected) > 0}
+              selected={@selected}
+              renames={@renames}
+              classifications={@classifications}
+              folders={@folders}
+            />
           </div>
 
           <div
@@ -633,6 +660,13 @@ defmodule BeatgridWeb.ReviewLive do
           </section>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".ReviewQueueFocus">
             export default {
+              mounted() {
+                this.handleEvent("review-batch-item-removed", () => {
+                  if (document.activeElement !== document.body) return
+                  const target = document.getElementById("review-batch-summary") || this.el
+                  target.focus({preventScroll: true})
+                })
+              },
               updated() {
                 if (this.el.dataset.enterQueue !== this.el.dataset.tab) return
                 this.js().removeAttribute(this.el, "data-enter-queue")
@@ -644,6 +678,74 @@ defmodule BeatgridWeb.ReviewLive do
         </div>
       </div>
     </.app_shell>
+    """
+  end
+
+  attr :selected, :any, required: true
+  attr :renames, :list, required: true
+  attr :classifications, :list, required: true
+  attr :folders, :list, required: true
+
+  defp batch_preview(assigns) do
+    folders = Map.new(assigns.folders, &{&1.key, &1.display_name})
+
+    renames =
+      for s <- assigns.renames,
+          MapSet.member?(assigns.selected, s.id),
+          do: {s, s.track.rel_path, "Renomear para", s.to_filename}
+
+    moves =
+      for s <- assigns.classifications,
+          MapSet.member?(assigns.selected, s.id),
+          do:
+            {s, s.from_rel_path, "Mover para a pasta",
+             Map.get(folders, s.to_genre_folder, s.to_genre_folder)}
+
+    assigns = assign(assigns, changes: renames ++ moves)
+
+    ~H"""
+    <details
+      id="review-batch-preview"
+      phx-mounted={JS.ignore_attributes("open")}
+      class="mt-2 border-t border-white/8 pt-2"
+    >
+      <summary
+        id="review-batch-summary"
+        class="w-fit cursor-pointer rounded-sm text-body font-semibold text-primary-soft"
+      >
+        Conferir lote
+      </summary>
+      <ul
+        aria-label="Alterações selecionadas para aplicar no disco"
+        class="mt-2 max-h-40 divide-y divide-white/8 overflow-y-auto overscroll-contain"
+      >
+        <li
+          :for={{s, path, action, destination} <- @changes}
+          id={"batch-item-#{s.id}"}
+          class="grid items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+        >
+          <div class="min-w-0">
+            <p class="text-body font-semibold text-ink [overflow-wrap:anywhere]">
+              {card_title(s.track)}
+            </p>
+            <p class="font-mono text-body-sm text-ink-muted [overflow-wrap:anywhere]">{path}</p>
+          </div>
+          <p class="min-w-0 text-body text-ink-secondary">
+            <span class="block text-caption text-ink-muted">{action}</span>
+            <span class="font-mono [overflow-wrap:anywhere]">{destination}</span>
+          </p>
+          <button
+            type="button"
+            phx-click="remove_from_batch"
+            phx-value-id={s.id}
+            aria-label={"Retirar do lote: #{path} · #{action} #{destination}"}
+            class="booth-feedback w-fit rounded-md px-2 py-1.5 text-body font-medium text-ink-secondary hover:bg-input hover:text-ink"
+          >
+            Retirar do lote
+          </button>
+        </li>
+      </ul>
+    </details>
     """
   end
 

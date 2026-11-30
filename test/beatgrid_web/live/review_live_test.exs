@@ -119,6 +119,36 @@ defmodule BeatgridWeb.ReviewLiveTest do
     refute render(view) =~ "Aplicar 1 no disco"
   end
 
+  test "inspect a mixed batch and remove a rename from the classification queue", %{conn: conn} do
+    rename = pending_rename()
+    t = insert(:track, tag_title: "Outra faixa", rel_path: "_Inbox/Outra faixa.mp3")
+
+    {:ok, move} =
+      Organization.create_suggestion(%{
+        track_id: t.id,
+        from_rel_path: t.rel_path,
+        to_genre_folder: "mpb",
+        source: :claude
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/revisao?aba=renames")
+    refute has_element?(view, "#review-batch-preview")
+    view |> element(select_btn(rename.id)) |> render_click()
+    render_patch(view, ~p"/revisao?aba=classifications")
+    view |> element(select_btn(move.id)) |> render_click()
+
+    assert has_element?(view, "#review-batch-preview summary", "Conferir lote")
+    assert has_element?(view, "#batch-item-#{rename.id}", rename.to_filename)
+    assert has_element?(view, "#batch-item-#{rename.id}", "MPB/old.mp3")
+    assert has_element?(view, "#batch-item-#{move.id}", t.rel_path)
+    assert has_element?(view, "#batch-item-#{move.id}", "MPB")
+    view |> element("#batch-item-#{rename.id} button") |> render_click()
+    refute has_element?(view, "#batch-item-#{rename.id}")
+    assert has_element?(view, "#batch-item-#{move.id}")
+    assert has_element?(view, "button[phx-click=apply]", "Aplicar 1 no disco")
+    assert NameSync.get(rename.id).status == :pending
+  end
+
   test "Selecionar todas marks every card in the tab", %{conn: conn} do
     pending_rename()
     pending_low_rename()
