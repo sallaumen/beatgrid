@@ -294,7 +294,22 @@ function drawThrows(g, shapes, {startS, pxPerS, w, waveH}) {
     g.globalAlpha = 1
     g.setLineDash([])
     g.fillStyle = g.strokeStyle = shape.colour
-    if (shape.role === "word" || shape.role === "repeat") {
+    if (shape.role === "effected") {
+      // The record with the effect, mirrored like the wave it is drawn over.
+      const mid = waveH / 2
+      g.globalAlpha = .9
+      g.lineWidth = 1.5
+      if (shape.dashed) g.setLineDash([4, 3])
+      for (const side of [-1, 1]) {
+        g.beginPath()
+        shape.values.forEach((amp, i) => {
+          const px = x(shape.fromMs + i * shape.binMs), py = mid + side * Math.max(amp * (mid - 2), 1)
+          if (i === 0) g.moveTo(px, py)
+          else g.lineTo(px, py)
+        })
+        g.stroke()
+      }
+    } else if (shape.role === "word" || shape.role === "repeat") {
       const x1 = x(shape.fromMs), x2 = x(shape.toMs)
       if (!visible(x1, x2)) continue
       const y1 = shape.top * waveH, y2 = shape.bottom * waveH

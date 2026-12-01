@@ -83,7 +83,7 @@ function rig(t) {
     positionMs() { return this.position },
   }
   const events = []
-  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => 3.8)
+  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 3.8, peaks: [0.2, 0.3]}))
   // The recording and the audio clock move together.
   const at = ms => { deck.position += ms; ctx.currentTime += ms / 1000; t.mock.timers.tick(ms) }
   return {ctx, deck, events, fx, at}
