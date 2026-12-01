@@ -15,6 +15,9 @@ defmodule Beatgrid.Library.TrackLyrics do
 
   @max_lines 500
   @max_label_bytes 240
+  # A re-decode of the same song moves a line start by tens of ms; a second is still
+  # well inside one sung line and short of the next.
+  @carry_window_ms 1_000
 
   @typedoc """
   One sung line, string-keyed because it is stored as JSON and pushed to the booth as is.
@@ -25,10 +28,12 @@ defmodule Beatgrid.Library.TrackLyrics do
     * `"voice_end_ms"` (optional): where the singer really stops, at or after `"ms"`
     * `"gap_ms"` (optional, only beside `"voice_end_ms"`): how long the voice rests
       after that end, zero or more
+    * `"edited"` (optional, only ever `true`): the DJ rewrote the words; a new
+      transcription must not take them back (`carry_edits/2`)
 
   A recording keeps at most #{@max_lines} lines, one per start, in start order.
   """
-  @type line :: %{required(String.t()) => non_neg_integer() | String.t()}
+  @type line :: %{required(String.t()) => non_neg_integer() | String.t() | true}
 
   @primary_key {:id, Uniq.UUID, autogenerate: true, version: 7, type: :uuid}
   @foreign_key_type Uniq.UUID
@@ -72,9 +77,52 @@ defmodule Beatgrid.Library.TrackLyrics do
             |> keep(line, "end_ms", &(&1 > ms))
             |> keep(line, "voice_end_ms", &(&1 >= ms))
             |> keep_gap(line)
+            |> keep_edited(line)
 
     clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)
   end
+
+  @doc """
+  `heard`, a fresh transcript, with the DJ's corrections in `stored` put back.
+
+  Each edited line gives its words to the nearest heard line starting within
+  #{@carry_window_ms} ms, which keeps its own, newly measured timing. Nearer pairs
+  go first and a heard line takes one correction. A correction with no heard line
+  in reach stays as stored: the recognizer missing a phrase never deletes it.
+  """
+  @spec carry_edits([line()], [line()]) :: [line()]
+  def carry_edits(heard, stored) do
+    edits = for %{"edited" => true} = line <- stored, do: line
+
+    pairs =
+      for edit <- edits,
+          line <- heard,
+          gap = abs(edit["ms"] - line["ms"]),
+          gap <= @carry_window_ms,
+          do: {gap, edit["ms"], line["ms"]}
+
+    # heard start => the start of the correction it takes
+    taken =
+      pairs
+      |> Enum.sort()
+      |> Enum.reduce(%{}, fn {_gap, from, to}, acc ->
+        if Map.has_key?(acc, to) or from in Map.values(acc), do: acc, else: Map.put(acc, to, from)
+      end)
+
+    words = Map.new(edits, &{&1["ms"], &1["label"]})
+
+    corrected =
+      for line <- heard, do: with_words(line, words[taken[line["ms"]]])
+
+    unplaced = Enum.reject(edits, &(&1["ms"] in Map.values(taken)))
+    normalize_lines(corrected ++ unplaced, nil)
+  end
+
+  defp with_words(line, nil), do: line
+  defp with_words(line, label), do: Map.merge(line, %{"label" => label, "edited" => true})
+
+  defp keep_edited(line, %{"edited" => true}), do: Map.put(line, "edited", true)
+  defp keep_edited(line, _source), do: line
 
   # The rest is measured from the voice end, so it only means something beside one.
   defp keep_gap(%{"voice_end_ms" => _} = line, source),

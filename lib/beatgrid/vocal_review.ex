@@ -7,7 +7,17 @@ defmodule Beatgrid.VocalReview do
   """
   alias Beatgrid.Audio.LyricTranscriber
   alias Beatgrid.{Error, Jobs, Library, Playback, Repo}
-  alias Beatgrid.Library.{FileInfo, Marker, Track, TrackLyrics, TrackLyricsQuery, Tracks}
+
+  alias Beatgrid.Library.{
+    FileInfo,
+    Marker,
+    Track,
+    TrackLyrics,
+    TrackLyricsQuery,
+    TrackQuery,
+    Tracks
+  }
+
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.VocalReviewWorker
 
@@ -128,8 +138,9 @@ defmodule Beatgrid.VocalReview do
       else: describe_job(Jobs.vocal_review(track.id), lyrics)
   end
 
-  # An empty row can be a settled unusable recording; its cancelled job still says why.
-  defp ready([], %{state: "cancelled", meta: %{"failure" => code}} = job)
+  # A row can be settled for bytes the recognizer refused (`settled/2`), with or
+  # without older lines; its cancelled job still says why.
+  defp ready(_lines, %{state: "cancelled", meta: %{"failure" => code}} = job)
        when code in unquote(Enum.map(@unusable, &Atom.to_string/1)),
        do: describe_job(job, nil)
 
@@ -185,7 +196,7 @@ defmodule Beatgrid.VocalReview do
   # A recording settled without lyrics under this very stat is skipped by every
   # batch, so the job is the DJ asking again: the recognizer gets another go.
   defp preview(%TrackLyrics{sha256: digest, file: file, lines: []}, track, digest, file),
-    do: recognize(track, digest, file, _settle? = true)
+    do: recognize(track, digest, file, nil)
 
   # Same bytes under a new stat (touch, copy-on-write): the heard lines still hold.
   defp preview(%TrackLyrics{sha256: digest} = lyrics, _track, digest, file),
@@ -199,11 +210,9 @@ defmodule Beatgrid.VocalReview do
          lines: TrackLyrics.normalize_lines(lyrics.lines, nil)
        }}
 
-  # A failure may be passing (a full disk, an ffmpeg hiccup): it never costs lines already heard.
-  defp preview(lyrics, track, digest, file),
-    do: recognize(track, digest, file, not match?(%TrackLyrics{lines: [_ | _]}, lyrics))
+  defp preview(lyrics, track, digest, file), do: recognize(track, digest, file, lyrics)
 
-  defp recognize(track, digest, file, settle?) do
+  defp recognize(track, digest, file, stored) do
     attrs = %{track_id: track.id, sha256: digest, file: file}
 
     with {:ok, lines} <- LyricTranscriber.transcribe(path(track)),
@@ -211,8 +220,8 @@ defmodule Beatgrid.VocalReview do
          ^file <- signature(track) do
       {:ok, Map.put(attrs, :lines, TrackLyrics.normalize_lines(lines, track.duration_ms))}
     else
-      {:error, %Error{code: code}} when code in @unusable and settle? ->
-        {:settle, Map.put(attrs, :lines, []), code}
+      {:error, %Error{code: code}} when code in @unusable ->
+        {:settle, settled(attrs, stored), code}
 
       {:error, _} = error ->
         error
@@ -222,22 +231,43 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
-  # Every save is announced, including an unusable recording settled as `[]`.
-  defp save_lyrics(attrs) do
-    %TrackLyrics{}
-    |> TrackLyrics.changeset(attrs)
-    |> Repo.insert(
-      on_conflict: {:replace, [:sha256, :file, :lines, :updated_at]},
-      conflict_target: :track_id
-    )
-    |> tap(fn
-      {:ok, lyrics} ->
-        Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, lyrics.track_id})
+  # Bytes the recognizer refuses never cost lines already heard. The row takes the
+  # new stat, so no batch decodes this file again, and keeps the digest the lines
+  # were heard in: `confirm/4` refuses them for these bytes and a DJ's retry, seeing
+  # another digest, runs the recognizer for real.
+  # shortcut: once Oban prunes the cancelled job, `status/1` shows such lines as
+  # ready; stamp the refusal on the row (new column) if that ever misleads.
+  defp settled(attrs, %TrackLyrics{lines: [_ | _] = lines, sha256: heard_in}),
+    do: %{attrs | sha256: heard_in} |> Map.put(:lines, TrackLyrics.normalize_lines(lines, nil))
 
-      {:error, _} ->
-        :ok
+  defp settled(attrs, _stored), do: Map.put(attrs, :lines, [])
+
+  # Every save is announced, including an unusable recording settled as `[]`.
+  # The track row lock is the one `correct_line/4` takes, and the stored row is read
+  # under it: a correction made while the recognizer ran is carried, not overwritten.
+  defp save_lyrics(attrs) do
+    Repo.transact(fn ->
+      _ = TrackQuery.locked_cues(attrs.track_id)
+      stored = TrackLyricsQuery.for_track(attrs.track_id) || %TrackLyrics{}
+
+      %TrackLyrics{}
+      |> TrackLyrics.changeset(%{
+        attrs
+        | lines: TrackLyrics.carry_edits(attrs.lines, stored.lines)
+      })
+      |> Repo.insert(
+        on_conflict: {:replace, [:sha256, :file, :lines, :updated_at]},
+        conflict_target: :track_id
+      )
+    end)
+    |> tap(fn
+      {:ok, lyrics} -> broadcast_lyrics_changed(lyrics.track_id)
+      {:error, _} -> :ok
     end)
   end
+
+  defp broadcast_lyrics_changed(track_id),
+    do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, track_id})
 
   defp fail_job(job, code) do
     case Oban.update_job(job, %{meta: %{"failure" => Atom.to_string(code)}}) do
@@ -301,6 +331,84 @@ defmodule Beatgrid.VocalReview do
       {:error, _} ->
         {:error, Error.new(:review_failed, "Não foi possível guardar a marca vocal.")}
     end
+  end
+
+  @doc """
+  Replaces the words of the stored line starting at `ms` with the DJ's, under the
+  track row lock. The line keeps its timing and is marked `"edited"`, which every
+  later transcription honors (`TrackLyrics.carry_edits/2`).
+
+  Only the words change: a line's start is its identity (the confirmed cue, the
+  booth's current row and the search hit all point at it) and its ends are measured.
+
+  A vocal cue confirmed from the old words is rewritten in the same transaction, so
+  the booth never shows a cue and a line that disagree. A cue the DJ reworded on
+  its own already differs from the line and is left alone.
+  """
+  @spec correct_line(Track.t(), non_neg_integer(), String.t(), keyword()) ::
+          {:ok, TrackLyrics.t()} | {:error, Error.t()}
+  def correct_line(%Track{} = track, ms, label, origin: :user)
+      when is_integer(ms) and is_binary(label) do
+    with {:ok, {lyrics, changed}} <- Repo.transact(fn -> correct_locked(track, ms, label) end) do
+      if :lyrics in changed, do: broadcast_lyrics_changed(track.id)
+      if :markers in changed, do: Playback.broadcast_markers_changed(track.id)
+      {:ok, lyrics}
+    end
+  end
+
+  def correct_line(%Track{}, _ms, _label, _opts), do: changed()
+
+  defp correct_locked(track, ms, label) do
+    with %Track{} = current <- Tracks.lock_at_path(track.id, track.rel_path),
+         %TrackLyrics{} = lyrics <- TrackLyricsQuery.for_track(track.id),
+         %{"label" => heard} = line <- Enum.find(lyrics.lines, &(&1["ms"] == ms)) do
+      case TrackLyrics.normalize_lines(
+             [Map.merge(line, %{"label" => label, "edited" => true})],
+             nil
+           ) do
+        [%{"label" => ^heard}] -> {:ok, {lyrics, []}}
+        [corrected] -> save_correction(current, lyrics, heard, corrected)
+        [] -> invalid_line(label)
+      end
+    else
+      _ -> changed()
+    end
+  end
+
+  defp save_correction(track, lyrics, heard, %{"ms" => ms, "label" => label} = corrected) do
+    lines = Enum.map(lyrics.lines, &if(&1["ms"] == ms, do: corrected, else: &1))
+
+    with {:ok, saved} <- lyrics |> TrackLyrics.changeset(%{lines: lines}) |> Repo.update(),
+         {:ok, markers} <- follow_cue(track, ms, heard, label) do
+      {:ok, {saved, [:lyrics | markers]}}
+    else
+      {:error, %Error{}} = error -> error
+      {:error, _} -> {:error, Error.new(:review_failed, "Não foi possível guardar a correção.")}
+    end
+  end
+
+  defp follow_cue(track, ms, heard, label) do
+    cues = track.cue_points || []
+
+    case Enum.find_index(cues, &(&1["ms"] == ms and Marker.vocal_label(&1) == heard)) do
+      nil ->
+        {:ok, []}
+
+      index ->
+        with {:ok, _} <-
+               save_cues(track, List.update_at(cues, index, &Marker.with_vocal(&1, label))),
+             do: {:ok, [:markers]}
+    end
+  end
+
+  # `TrackLyrics` decides what a storable line is; this only words the refusal.
+  defp invalid_line(label) do
+    message =
+      if String.trim(label) == "",
+        do: "A frase não pode ficar vazia.",
+        else: "A frase ficou longa demais. Encurte o trecho."
+
+    {:error, Error.new(:invalid_line, message)}
   end
 
   defp signature(track) do

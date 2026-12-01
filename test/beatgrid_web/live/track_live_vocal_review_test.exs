@@ -135,4 +135,125 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
     assert Tracks.get(track.id).cue_points == [intro]
     assert has_element?(view, confirm)
   end
+
+  describe "correcting a transcribed line" do
+    setup %{tmp_dir: root} do
+      path = Path.join(root, "voz.wav")
+      File.write!(path, "fixture audio")
+      track = insert(:track, rel_path: "voz.wav", duration_ms: 65_000)
+
+      expect(LyricTranscriberMock, :transcribe, fn ^path ->
+        {:ok,
+         [%{"ms" => 4_000, "label" => "Vem dançar"}, %{"ms" => 14_850, "label" => "Lua no salão"}]}
+      end)
+
+      {:ok, _} = Beatgrid.VocalReview.enqueue(track)
+      %{success: 1} = Oban.drain_queue(queue: :lyrics)
+      %{track: track}
+    end
+
+    test "the DJ rewrites the words in place and the line says it was edited", %{
+      conn: conn,
+      track: track
+    } do
+      {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+      row = "#track-vocal-line-14850"
+      open = "#{row} button[phx-click=edit_vocal_line]"
+      refute has_element?(view, "#track-vocal-lines", "editado")
+
+      assert has_element?(
+               view,
+               "#{open}[aria-label='Corrigir a frase em 0:14,850: Lua no salão']"
+             )
+
+      view |> element(open) |> render_click()
+      input = "#{row} input[name=label][aria-label='Frase cantada em 0:14,850']"
+      assert has_element?(view, "#{input}[value='Lua no salão']")
+      refute has_element?(view, "#{row} [phx-click=confirm_vocal_line]")
+      assert has_element?(view, "#track-vocal-line-4000 [phx-click=confirm_vocal_line]")
+
+      # Escape leaves the stored words alone.
+      view |> element(input) |> render_keydown(%{"key" => "Escape"})
+      refute has_element?(view, input)
+      assert has_element?(view, row, "Lua no salão")
+
+      view |> element(open) |> render_click()
+      view |> form("#track-vocal-edit-14850", label: "Luz no salão") |> render_submit()
+
+      refute has_element?(view, input)
+      assert has_element?(view, row, "Luz no salão")
+      assert has_element?(view, "#{row} span[title^='Corrigida por você']", "editado")
+      refute has_element?(view, "#track-vocal-line-4000", "editado")
+      assert has_element?(view, "#track-vocal-review [role=status]", "Frase corrigida.")
+
+      assert [_, %{"label" => "Luz no salão", "edited" => true}] =
+               Beatgrid.VocalReview.lyrics(track)
+
+      # The corrected words are what a confirmation now marks.
+      view |> element("#{row} [phx-click=confirm_vocal_line]") |> render_click()
+      assert [%{"label" => "Luz no salão", "ms" => 14_850}] = Tracks.get(track.id).cue_points
+    end
+
+    test "a refused phrase keeps the editor open and says why", %{conn: conn, track: track} do
+      {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+      row = "#track-vocal-line-14850"
+      view |> element("#{row} button[phx-click=edit_vocal_line]") |> render_click()
+
+      view |> form("#track-vocal-edit-14850", label: "   ") |> render_submit()
+      assert has_element?(view, "#{row} [role=alert]", "A frase não pode ficar vazia.")
+
+      assert has_element?(
+               view,
+               "#{row} input[aria-invalid=true][aria-describedby=track-vocal-edit-error-14850]"
+             )
+
+      # 121 accented letters fit the field's 240 characters but not the stored 240 bytes.
+      view
+      |> form("#track-vocal-edit-14850", label: String.duplicate("ã", 121))
+      |> render_submit()
+
+      assert has_element?(view, "#{row} [role=alert]", "A frase ficou longa demais.")
+      assert has_element?(view, "#{row} input[name=label][value^='ããã']")
+      assert [_, %{"label" => "Lua no salão"}] = Beatgrid.VocalReview.lyrics(track)
+    end
+
+    test "a line that left the transcript closes the editor with the reason", %{
+      conn: conn,
+      track: track
+    } do
+      {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+
+      view
+      |> element("#track-vocal-line-14850 button[phx-click=edit_vocal_line]")
+      |> render_click()
+
+      Beatgrid.Repo.update_all(Beatgrid.Library.TrackLyrics, set: [lines: []])
+
+      html = render_submit(element(view, "#track-vocal-edit-14850"), %{label: "Luz no salão"})
+      refute html =~ "track-vocal-edit-14850"
+      assert has_element?(view, "#track-vocal-review [role=status]", "A transcrição mudou")
+    end
+
+    test "a confirmed marker follows the correction and the page says so", %{
+      conn: conn,
+      track: track
+    } do
+      {:ok, _} = Beatgrid.VocalReview.confirm(track, 14_850, "Lua no salão", origin: :user)
+      {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+      row = "#track-vocal-line-14850"
+      assert has_element?(view, row, "Confirmado")
+
+      view |> element("#{row} button[phx-click=edit_vocal_line]") |> render_click()
+      view |> form("#track-vocal-edit-14850", label: "Luz no salão") |> render_submit()
+
+      assert has_element?(view, row, "Confirmado")
+      assert has_element?(view, "#track-rename-14850 input[value='Luz no salão']")
+
+      assert has_element?(
+               view,
+               "#track-vocal-review [role=status]",
+               "O marcador vocal desta posição acompanhou."
+             )
+    end
+  end
 end
