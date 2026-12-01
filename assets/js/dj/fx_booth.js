@@ -88,11 +88,12 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     if (pilot.finale || !snap.breatherNext || snap.activeDeck !== d) return false
     const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), durationMs: deck.durationMs})
     if (!spot) return false
-    pilot.finale = true
-    pilot.armed = "eco"
     const result = engine.oneClickFx(d, "eco", {lyrics: [spot.line], gridPhaseMs: gridPhase(loaded)})
-    if (!result.ok) pilot.armed = null
-    else log(`respiro: eco na voz do fim · “${spot.line.label}”`)
+    // A refused finale stays available; Auto keeps its turn meanwhile.
+    if (!result.ok) return false
+    // Choreography, not one of Auto's three: marked as automatic, never billed.
+    Object.assign(pilot, {finale: true, finaleArmed: true})
+    log(`respiro: eco na voz do fim · “${spot.line.label}”`)
     return true
   }
 
@@ -102,13 +103,13 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       // A new load — even of the same record — gives the song its budget back.
       if (pilot.load !== deck.loadToken) {
-        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null, spent: false, finale: false})
+        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null, spent: false, finale: false, finaleArmed: false})
         paintPilot(d)
       }
       if (!loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
       if (runFinale(d, pilot, deck, loaded, snap) || !pilot.on) continue
       const next = nextAutoSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(),
-        used: pilot.used, lastIndex: pilot.lastIndex})
+        used: pilot.used, lastIndex: pilot.lastIndex, durationMs: deck.durationMs})
       if (!next) continue
       pilot.armed = next.kind
       pilot.lastIndex = next.index
@@ -158,7 +159,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
         : live[deck][kind]?.fromMs}
       const pilot = pilots[deck]
-      const auto = state !== "off" && pilot.armed === kind
+      const auto = state !== "off" && (pilot.armed === kind || (kind === "eco" && pilot.finaleArmed))
       // The budget pays for what sounded: a throw cancelled while armed costs nothing.
       if (state === "on" && pilot.armed === kind && !pilot.spent) {
         pilot.used++
@@ -166,6 +167,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         paintPilot(deck)
       }
       if (state === "off" && pilot.armed === kind) Object.assign(pilot, {armed: null, spent: false})
+      if (state === "off" && kind === "eco") pilot.finaleArmed = false
       if (!button) return
       // Restart the button's animations when a seek re-arms the same effect.
       button.dataset.state = "off"
@@ -208,7 +210,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     wave(d, positionMs = null) {
       const loaded = track(d), bpm = engine.decks[d].bpm
       if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm) {
-        marks[d] = {lyrics: loaded?.lyrics, bpm, list: loaded ? suggestions(loaded.lyrics, bpm) : null}
+        marks[d] = {lyrics: loaded?.lyrics, bpm, list: loaded ? suggestions(loaded.lyrics, bpm, engine.decks[d].durationMs) : null}
       }
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs), suggestions: marks[d].list}
     },

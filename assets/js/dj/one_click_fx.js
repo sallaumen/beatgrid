@@ -57,7 +57,7 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
       voiceAtMs: gapMs == null ? null : endMs + gapMs}
     : null
   // A throw hangs on a line's own stop (lyrics_lane.js lineSpans), never on a stand-in.
-  const lines = lineSpans(lyrics).filter(span => span.stopMs != null)
+  const lines = lineSpans(lyrics, durationMs).filter(span => span.stopMs != null)
 
   if (kind === "radio") {
     const voice = lines.find(span => span.fromMs >= start + RADIO_MIN_BEATS * beat)
