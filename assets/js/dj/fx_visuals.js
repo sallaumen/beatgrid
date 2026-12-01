@@ -21,12 +21,19 @@ function located(span) {
   return span.voiceEndMs != null && span.gapMs != null
 }
 
-// Line ends whose rest holds at least one repeat: faint marks on the wave.
+// Line ends whose rest holds at least one repeat: faint marks on the wave. `auto`
+// marks the ones Auto may take (its static rules: a rest of two beats or more,
+// past the first 16 bars), so with Auto on the DJ sees where it can act.
 export function suggestions(lines, bpm, durationMs = Infinity) {
   if (!(bpm > 0)) return []
   const beat = beatMs(bpm)
   return lineSpans(lines, durationMs).filter(span => located(span) && span.gapMs >= beat)
-    .map(span => ({atMs: span.voiceEndMs, beats: Math.round((span.gapMs / beat) * 10) / 10}))
+    .map(span => ({atMs: span.voiceEndMs, beats: Math.round((span.gapMs / beat) * 10) / 10,
+      auto: autoEligible(span, beat)}))
+}
+
+function autoEligible(span, beat) {
+  return located(span) && span.gapMs >= AUTO.minGapBeats * beat && span.voiceEndMs >= AUTO.introBeats * beat
 }
 
 // The next line the automatic copilot arms, or null. Salão rules from the studies:

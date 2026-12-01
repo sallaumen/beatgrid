@@ -74,6 +74,8 @@ jobs:
   booth:
     name: booth (JS + WebKit)
     runs-on: ubuntu-latest
+    # `playwright install --with-deps` runs apt; a stuck mirror must not hold the runner for hours.
+    timeout-minutes: 45
 
     services:
       db:
