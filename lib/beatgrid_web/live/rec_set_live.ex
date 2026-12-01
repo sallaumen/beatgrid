@@ -217,7 +217,7 @@ defmodule BeatgridWeb.RecSetLive do
       passages: passages(entries),
       vocal_preview: nil,
       trio_starts: Map.new(Sets.trios(entries), &{hd(&1.positions), &1}),
-      arc: Sets.arc_series(set)
+      arc: Sets.arc_series(entries)
     )
     |> reconcile_position_editor(entries)
     |> assign_candidates()

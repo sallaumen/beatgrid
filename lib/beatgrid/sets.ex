@@ -141,13 +141,13 @@ defmodule Beatgrid.Sets do
   `%{role, energy, bpm}` — `energy` (0–1) from `Mixing.intensity/1`, `bpm` the
   effective BPM (or nil). Feeds the `/set/:id` visualization (auto or manual sets).
   """
-  @spec arc_series(RecSet.t()) :: [
+  @spec arc_series(RecSet.t() | [entry()]) :: [
           %{role: String.t() | nil, energy: float(), bpm: float() | nil}
         ]
-  def arc_series(%RecSet{} = set) do
-    set
-    |> entries()
-    |> Enum.map(fn e ->
+  def arc_series(%RecSet{} = set), do: set |> entries() |> arc_series()
+
+  def arc_series(entries) when is_list(entries) do
+    Enum.map(entries, fn e ->
       %{role: e.role, energy: Mixing.intensity(e.track), bpm: Library.effective(e.track).bpm}
     end)
   end
