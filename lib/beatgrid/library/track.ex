@@ -100,6 +100,7 @@ defmodule Beatgrid.Library.Track do
 
     # Sung lines that matched a library search by phrase (`TrackLyricsQuery.matching_lines/1`).
     field :lyric_hits, {:array, :map}, virtual: true, default: []
+    field :lyric_only, :boolean, virtual: true, default: false
 
     timestamps()
   end

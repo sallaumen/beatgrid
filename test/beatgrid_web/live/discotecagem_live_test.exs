@@ -224,6 +224,20 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, ".dj-tool-shortcuts", "Letra")
   end
 
+  test "a song found by its title loads from the start even when it also sings the phrase",
+       %{conn: conn} do
+    titled = insert(:track, status: :present, tag_title: "Olha pro Céu", duration_ms: 180_000)
+    lines = [%{"ms" => 62_000, "label" => "Olha pro céu, meu amor"}]
+    Repo.insert!(%TrackLyrics{track_id: titled.id, sha256: "a", file: %{}, lines: lines})
+
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    render_change(form(view, "#dj-lib-search", %{"q" => "olha pro"}))
+
+    row = "#dj-library-track-#{titled.id}"
+    assert has_element?(view, "#{row} .dj-source-lyric", "1:02")
+    refute has_element?(view, "#{row}[data-lyric-ms]")
+  end
+
   test "lyrics finished while a deck is loaded reach that deck without a reload",
        %{conn: conn} do
     track = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)

@@ -3975,7 +3975,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           loadCursor(deck) {
             const row = this.entryRows().find(r => r.dataset.trackId === this.cursorTrackId)
-            // A lyric hit loads parked on the verse its row shows, like its "No verso" buttons.
+            // A track found only by its lyrics loads parked on the verse its row shows;
+            // one found by its title loads at the start, as the DJ asked for the song.
             if (row) this.pushEvent("load_deck", {deck, track_id: row.dataset.trackId, at_ms: row.dataset.lyricMs})
             else this.notice("Gire o browse para escolher uma faixa antes do LOAD.")
           },

@@ -436,9 +436,7 @@ defmodule BeatgridWeb.BoothTracks do
             id={"dj-library-track-#{t.id}"}
             data-dj-entry
             data-track-id={t.id}
-            data-lyric-ms={
-              t.lyric_hits != [] && Enum.at(t.lyric_hits, lyric_index(t, @lyric_pick)).ms
-            }
+            data-lyric-ms={t.lyric_only && Enum.at(t.lyric_hits, lyric_index(t, @lyric_pick)).ms}
             class="dj-source-row hover:bg-white/3"
           >
             <div class="dj-source-cover">
