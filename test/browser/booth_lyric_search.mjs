@@ -1,0 +1,62 @@
+// A sung phrase finds the recording and loads it cued on that line, without playing audio.
+import assert from "node:assert/strict"
+import {createRequire} from "node:module"
+
+const require = createRequire(import.meta.url)
+const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_DIR: shots} = process.env
+assert.ok(base && track, "Start through the SQL sandbox in booth_lyric_search.exs")
+const browser = await webkit.launch()
+
+try {
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}, reducedMotion: "reduce"})
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.goto(new URL("/discotecagem", base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+
+  await page.locator("#dj-lib-query").fill("olha pro ceu")
+  const line = page.locator(`#dj-library-track-${track} .dj-source-lyric`)
+  await line.waitFor()
+  assert.equal(await page.locator("#dj-lib-list > li").count(), 2, "Title hit and lyric hit")
+  assert.equal(await page.locator("#dj-lib-list .dj-source-lyric").count(), 1, "Only the sung hit shows a line")
+  assert.match(await line.innerText(), /0:09/)
+  const mark = line.locator("mark")
+  assert.equal(await mark.innerText(), "Olha, pro céu")
+  // The matched words differ by weight and underline, not by colour alone.
+  const style = await mark.evaluate(el => {
+    const own = getComputedStyle(el), around = getComputedStyle(el.parentElement)
+    return {weight: own.fontWeight, around: around.fontWeight, line: own.textDecorationLine, size: own.fontSize}
+  })
+  assert.ok(Number(style.weight) > Number(style.around) && style.line === "underline", JSON.stringify(style))
+  assert.ok(parseFloat(style.size) <= 13, "The line stays in the cockpit type band")
+
+  for (const width of [1440, 1024, 800]) {
+    await page.setViewportSize({width, height: 900})
+    const row = await page.locator(`#dj-library-track-${track}`).boundingBox()
+    const box = await line.boundingBox()
+    assert.ok(box.x >= row.x && box.x + box.width <= row.x + row.width + 1, `The line stays inside its row at ${width}px`)
+    if (shots) await page.locator("#dj-library-panel").screenshot({path: `${shots}/lyric-search-${width}.png`})
+  }
+  await page.setViewportSize({width: 1440, height: 900})
+
+  // Keyboard: the load is a real button with a name that says where the deck will stop.
+  const load = line.getByRole("button", {name: /no deck B, parado no verso de 0:09/})
+  await load.focus()
+  assert.notEqual(await load.evaluate(el => getComputedStyle(el).outlineStyle), "none")
+  await page.keyboard.press("Enter")
+
+  await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+  await page.waitForFunction(() =>
+    Math.abs(Number(document.querySelector("#dj-strip-b input[type=range]").value) - 9) < 0.3)
+  assert.equal(await page.evaluate(() => document.querySelector("#dj-audio-b").paused), true)
+  assert.equal(await page.evaluate(() => document.querySelector("#dj-audio-a").paused), true)
+
+  if (shots) await page.screenshot({path: `${shots}/lyric-search-loaded.png`})
+  assert.deepEqual(errors, [])
+  console.log("booth lyric search: phrase hit, emphasis and stopped cue on the line verified")
+} finally {
+  await browser.close()
+}

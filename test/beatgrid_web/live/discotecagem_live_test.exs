@@ -89,6 +89,46 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-deck-a [title='Sem letra transcrita']", "Letra")
   end
 
+  test "a sung phrase finds the track and loads it cued at that line, stopped", %{conn: conn} do
+    sung = insert(:track, status: :present, tag_title: "Sem pista", duration_ms: 180_000)
+    insert(:track, status: :present, tag_title: "Instrumental", duration_ms: 180_000)
+
+    lines = [
+      %{"ms" => 4_000, "label" => "Vem dançar comigo"},
+      %{"ms" => 62_000, "label" => "Olha pro céu, meu amor"}
+    ]
+
+    Repo.insert!(%TrackLyrics{track_id: sung.id, sha256: "a", file: %{}, lines: lines})
+
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    render_change(form(view, "#dj-lib-search", %{"q" => "olha pro ceu"}))
+
+    row = "#dj-library-track-#{sung.id}"
+    assert has_element?(view, "#dj-lib-list li", "Sem pista")
+    refute has_element?(view, "#dj-lib-list li", "Instrumental")
+    assert has_element?(view, "#{row} .dj-source-lyric", "1:02")
+    assert has_element?(view, "#{row} .dj-source-lyric mark", "Olha pro céu")
+
+    view
+    |> element("#{row} .dj-source-lyric button[phx-value-deck=b]")
+    |> render_click()
+
+    id = sung.id
+
+    assert_push_event(view, "dj_load", %{
+      deck: "b",
+      track: %{id: ^id},
+      autoplay: false,
+      at_ms: 62_000
+    })
+
+    # A position from the client is a number inside the recording, or the start.
+    for bad <- ["abc", "-5", "999999999"] do
+      render_click(view, "load_deck", %{"deck" => "a", "track_id" => id, "at_ms" => bad})
+      assert_push_event(view, "dj_load", %{deck: "a", autoplay: false, at_ms: 0})
+    end
+  end
+
   test "lyrics finished while a deck is loaded reach that deck without a reload",
        %{conn: conn} do
     track = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)

@@ -73,10 +73,20 @@
   min-width: 0;
 }
 .dj-source-state,
-.dj-source-version {
+.dj-source-version,
+.dj-source-lyric {
   grid-column: 2 / -1;
   min-width: 0;
 }
+
+.dj-source-lyric,
+.dj-source-lyric-load {
+  display: flex;
+  align-items: center;
+  gap: 3px 6px;
+}
+.dj-source-lyric { flex-wrap: wrap; }
+.dj-source-lyric-load { margin-inline-start: auto; }
 
 .dj-source-queue :is(.dj-source-state, .dj-source-version) {
   grid-column: 3 / -1;
@@ -225,7 +235,7 @@
     .dj-source-key { display: block; grid-area: 1 / 4; }
     .dj-source-extra { grid-area: 1 / 5; justify-self: start; }
     .dj-source-load { grid-area: 1 / 6; }
-    :is(.dj-source-state, .dj-source-version) {
+    :is(.dj-source-state, .dj-source-version, .dj-source-lyric) {
       grid-column: 2 / -1;
     }
     .dj-source-unit {

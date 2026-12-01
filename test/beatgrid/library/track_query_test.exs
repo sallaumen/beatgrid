@@ -1,7 +1,8 @@
 defmodule Beatgrid.Library.TrackQueryTest do
   use Beatgrid.DataCase, async: true
 
-  alias Beatgrid.Library.TrackQuery
+  alias Beatgrid.Library.{TrackLyrics, TrackQuery}
+  alias Beatgrid.Repo
 
   test "library positions and adjacent IDs follow the same filtered ordering and ties as library pages" do
     tracks = [
@@ -487,6 +488,67 @@ defmodule Beatgrid.Library.TrackQueryTest do
       # No window: everyone with a mixing signal stays in.
       all_ids = TrackQuery.mixing_candidates([]) |> Enum.map(& &1.id)
       for t <- [inside, detected, overridden, outside, no_bpm], do: assert(t.id in all_ids)
+    end
+  end
+
+  describe "library/1 searching sung phrases" do
+    defp sung(title, lines) do
+      track =
+        insert(:track, status: :present, tag_title: title, norm_title: String.downcase(title))
+
+      Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "a", file: %{}, lines: lines})
+      track
+    end
+
+    test "a lyric hit carries its lines; a title hit carries none" do
+      by_lyric =
+        sung("Sem pista", [
+          %{"ms" => 4_000, "label" => "Vem dançar comigo"},
+          %{"ms" => 62_000, "label" => "Olha, pro CÉU meu amor"},
+          %{"ms" => 9_000, "label" => "olha pro ceu"}
+        ])
+
+      by_title =
+        insert(:track, status: :present, tag_title: "Olha pro céu", norm_title: "olha pro ceu")
+
+      sung("Outra letra", [%{"ms" => 1_000, "label" => "Luz no salão"}])
+
+      found = TrackQuery.library(%{search: " olha pro ceu ", lyrics: true})
+      assert Enum.sort(Enum.map(found, & &1.id)) == Enum.sort([by_lyric.id, by_title.id])
+
+      assert %{lyric_hits: [first, second]} = Enum.find(found, &(&1.id == by_lyric.id))
+      assert first == %{ms: 9_000, label: "olha pro ceu", split: {"", "olha pro ceu", ""}}
+      assert second.ms == 62_000
+      assert second.split == {"", "Olha, pro CÉU", " meu amor"}
+      assert %{lyric_hits: []} = Enum.find(found, &(&1.id == by_title.id))
+    end
+
+    test "an accented query finds an unaccented line" do
+      track = sung("Baião", [%{"ms" => 500, "label" => "No salao da festa"}])
+
+      assert [%{id: id, lyric_hits: [%{ms: 500}]}] =
+               TrackQuery.library(%{search: "salão", lyrics: true})
+
+      assert id == track.id
+    end
+
+    test "lyrics stay out of the search unless asked, and out of very short queries" do
+      sung("Xote", [%{"ms" => 0, "label" => "Olha pro céu"}])
+      assert TrackQuery.library(%{search: "olha pro"}) == []
+      assert TrackQuery.library(%{search: "ol", lyrics: true}) == []
+    end
+
+    test "a track that left the library is not found by its lyrics" do
+      gone = insert(:track, status: :missing)
+
+      Repo.insert!(%TrackLyrics{
+        track_id: gone.id,
+        sha256: "a",
+        file: %{},
+        lines: [%{"ms" => 0, "label" => "Olha pro céu"}]
+      })
+
+      assert TrackQuery.library(%{search: "olha pro", lyrics: true}) == []
     end
   end
 end

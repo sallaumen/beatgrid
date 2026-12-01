@@ -98,6 +98,9 @@ defmodule Beatgrid.Library.Track do
 
     belongs_to :soundcharts_song, Beatgrid.Soundcharts.Song, foreign_key: :soundcharts_song_id
 
+    # Sung lines that matched a library search by phrase (`TrackLyricsQuery.matching_lines/1`).
+    field :lyric_hits, {:array, :map}, virtual: true, default: []
+
     timestamps()
   end
 
