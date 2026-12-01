@@ -498,6 +498,19 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert Sets.breather?(Enum.at(Sets.entries(set), 4))
     end
 
+    test "a pair played sequentially and reconnected keeps the DJ's pause override" do
+      {set, tracks} = eight_track_set()
+      {:ok, 7} = Sets.connect_all(set)
+      {:ok, _} = Sets.set_breather(set, tracks[5], false)
+
+      {:ok, _} = Sets.play_sequential_pair(set, tracks[4].id, tracks[5].id)
+      {:ok, _} = Sets.connect_suggested_pair(set, tracks[4].id, tracks[5].id)
+
+      entry = Enum.at(Sets.entries(set), 4)
+      assert entry.transition["enabled"]
+      refute Sets.breather?(entry)
+    end
+
     test "editing a cue on an armed boundary preserves the DJ's explicit pause override" do
       {set, tracks} = eight_track_set()
       {:ok, _} = Sets.connect_all(set)
