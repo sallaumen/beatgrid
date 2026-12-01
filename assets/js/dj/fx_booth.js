@@ -1,0 +1,150 @@
+// The booth side of the one-click effects: the FX row on each deck, the jog
+// ring, what the wave draws, and the copilot (Auto). The engine owns timing
+// and sound (one_click_fx.js); this module only asks it to arm, listens to
+// what it reports, and paints from the same plan. Nothing here schedules audio.
+
+import {nextAutoSpot, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
+
+const DECKS = ["a", "b"]
+const BUDGET = 3
+const REFUSED_MS = 600
+const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
+
+const REASONS = {
+  parado: "toque o deck para armar",
+  "sem-bpm": "faixa sem BPM",
+  "sem-ponto": "sem ponto até o fim",
+  "sem-vao": "nenhuma linha com respiro para o efeito nos próximos 32 tempos",
+}
+
+// The phase of the beat ruler the wave draws: the intro marker, else the first non-outro mark.
+export function gridPhase(track) {
+  const intro = track?.markers?.find(m => m.type === "intro") ||
+    track?.markers?.find(m => m.type !== "outro" && m.type !== "vocal")
+  return intro ? intro.ms : 0
+}
+
+// track(d) returns the deck's loaded track payload; accents maps deck → colour.
+export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis}) {
+  const byId = id => doc.getElementById(id)
+  const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
+  const pilots = Object.fromEntries(DECKS.map(d => [d, {on: false, load: null, used: 0, lastIndex: -1, armed: null}]))
+  const marks = {a: null, b: null} // cached suggestion marks per deck
+  const rings = Object.fromEntries(DECKS.map(d => {
+    const ring = byId(`dj-fxring-${d}`)
+    return [d, ring && {ring, marks: [...ring.querySelectorAll("[data-mark]")], tail: ring.querySelector("[data-tail]")}]
+  }))
+  const aborts = new AbortController()
+
+  function fire(d, button) {
+    const loaded = track(d)
+    const result = engine.oneClickFx(d, button.dataset.throw, {lyrics: loaded?.lyrics || [], gridPhaseMs: gridPhase(loaded)})
+    if (result.ok) return
+    notice(`${button.getAttribute("aria-label")}: ${REASONS[result.reason] || result.reason}`)
+    button.dataset.state = "refused"
+    timers.clearTimeout(button._refused)
+    button._refused = timers.setTimeout(() => {
+      if (button.dataset.state === "refused") button.dataset.state = "off"
+    }, REFUSED_MS)
+  }
+
+  function paintPilot(d) {
+    const label = byId(`dj-copilot-count-${d}`)
+    if (label) label.textContent = pilots[d].on ? `${pilots[d].used}/${BUDGET}` : ""
+  }
+
+  function togglePilot(d, button) {
+    const pilot = pilots[d]
+    pilot.on = !pilot.on
+    button.setAttribute("aria-pressed", String(pilot.on))
+    paintPilot(d)
+    log(`copiloto ${pilot.on ? "ligado" : "desligado"} no deck ${d.toUpperCase()}`)
+  }
+
+  function runPilots() {
+    for (const d of DECKS) {
+      const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
+      // A new load — even of the same record — gives the song its budget back.
+      if (pilot.load !== deck.loadToken) {
+        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null})
+        paintPilot(d)
+      }
+      if (!pilot.on || !loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
+      const next = nextAutoSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(),
+        used: pilot.used, lastIndex: pilot.lastIndex})
+      if (!next) continue
+      pilot.armed = next.kind
+      pilot.lastIndex = next.index
+      const result = engine.oneClickFx(d, next.kind, {lyrics: [next.line], gridPhaseMs: gridPhase(loaded)})
+      if (!result.ok) {
+        pilot.armed = null
+        continue
+      }
+      pilot.used++
+      paintPilot(d)
+    }
+  }
+
+  for (const d of DECKS) {
+    for (const button of byId(`dj-throws-${d}`)?.querySelectorAll("[data-throw]") || []) {
+      button.addEventListener("click", () => fire(d, button), {signal: aborts.signal})
+    }
+    byId(`dj-copilot-${d}`)?.addEventListener("click", e => togglePilot(d, e.currentTarget), {signal: aborts.signal})
+  }
+  const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
+
+  return {
+    // The engine's "oneClickFx" report: armed, on or off, with the spot and its plan.
+    event(report) {
+      const {deck, kind, state, waitMs, durationMs, label} = report
+      const button = byId(`dj-throw-${deck}-${kind}`)
+      if (state === "off") delete live[deck][kind]
+      else live[deck][kind] = report
+      const pilot = pilots[deck]
+      const auto = state !== "off" && pilot.armed === kind
+      if (state === "off" && pilot.armed === kind) pilot.armed = null
+      if (!button) return
+      // Restart the button's animations when a seek re-arms the same effect.
+      button.dataset.state = "off"
+      void button.offsetWidth
+      button.style.setProperty("--throw-wait", `${waitMs || 0}ms`)
+      button.style.setProperty("--throw-ring", `${durationMs || 0}ms`)
+      button.dataset.state = state
+      button.dataset.origin = auto ? "auto" : "hand"
+      button.setAttribute("aria-pressed", String(state !== "off"))
+      if (state === "armed") log(`${button.getAttribute("aria-label")} armado${label ? ` · “${label}”` : " na batida"}`)
+    },
+
+    // The jog as the effect's clock: four marks charge up to the word, then the ring drains.
+    paint(d, positionMs) {
+      const parts = rings[d]
+      if (!parts) return
+      const reading = ringReading(Object.values(live[d]), positionMs)
+      if (parts.ring.dataset.mode !== reading.mode) parts.ring.dataset.mode = reading.mode
+      if (reading.mode === "count") {
+        const charged = 5 - Math.max(1, reading.beatsLeft)
+        for (const mark of parts.marks) {
+          const on = String(Number(mark.dataset.mark) <= charged)
+          if (mark.dataset.on !== on) mark.dataset.on = on
+        }
+      } else if (reading.mode === "tail") {
+        parts.tail.style.strokeDashoffset = String(100 * (1 - reading.left))
+      }
+    },
+
+    // What the deck's wave draws for the effects. Marks are one array per track and
+    // tempo so a parked wave keeps its drawing.
+    wave(d) {
+      const loaded = track(d), bpm = engine.decks[d].bpm
+      if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm) {
+        marks[d] = {lyrics: loaded?.lyrics, bpm, list: loaded ? suggestions(loaded.lyrics, bpm) : null}
+      }
+      return {throwShapes: throwShapes(Object.values(live[d]), accents[d]), suggestions: marks[d].list}
+    },
+
+    destroy() {
+      timers.clearInterval(pilotTimer)
+      aborts.abort()
+    },
+  }
+}

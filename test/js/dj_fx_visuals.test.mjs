@@ -28,6 +28,9 @@ test("the automatic copilot spends a budget of three, skips neighbours and waits
   assert.deepEqual(nextAutoSpot({lines, bpm: 120, positionMs: 31_000, used: 1, lastIndex: 2}),
     {index: 4, kind: "salao", line: lines[4]})
   assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 31_000, used: 3, lastIndex: 2}), null)
+  // The first line of a song is a candidate too: before any throw there is no neighbour.
+  const first = [{ms: 15_000, end_ms: 17_000, voice_end_ms: 17_000, gap_ms: 1_500, label: "abre"}]
+  assert.equal(nextAutoSpot({lines: first, bpm: 120, positionMs: 14_000, used: 0, lastIndex: -1})?.index, 0)
 })
 
 test("the jog ring counts the last four beats, then drains with the tail", () => {

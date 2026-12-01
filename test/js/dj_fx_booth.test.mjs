@@ -1,0 +1,140 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
+
+class El extends EventTarget {
+  constructor(attrs = {}, children = []) {
+    super()
+    this.dataset = {}
+    this.attrs = {...attrs}
+    this.children = children
+    this.textContent = ""
+    this.offsetWidth = 1
+    const props = {}
+    this.style = {setProperty: (k, v) => { props[k] = v }, get: k => props[k]}
+  }
+  getAttribute(name) { return this.attrs[name] }
+  setAttribute(name, value) { this.attrs[name] = value }
+  click() { this.dispatchEvent(Object.assign(new Event("click"), {})) }
+  querySelectorAll(selector) {
+    const key = selector.slice(1, -1) // "[data-x]" → "data-x"
+    return this.children.filter(child => child.attrs[key] !== undefined)
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null }
+}
+
+function booth(t, {lyrics = [], bpm = 120} = {}) {
+  t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
+  const ids = {}
+  for (const d of ["a", "b"]) {
+    const buttons = ["eco", "salao", "radio"].map(kind => {
+      const button = new El({"data-throw": "", "aria-label": `${kind} no deck ${d.toUpperCase()}`})
+      button.dataset.throw = kind
+      return (ids[`dj-throw-${d}-${kind}`] = button)
+    })
+    ids[`dj-throws-${d}`] = new El({}, buttons)
+    ids[`dj-copilot-${d}`] = new El()
+    ids[`dj-copilot-count-${d}`] = new El()
+    const marks = [1, 2, 3, 4].map(n => Object.assign(new El({"data-mark": ""}), {dataset: {mark: String(n), on: "false"}}))
+    ids[`dj-fxring-${d}`] = new El({}, [...marks, new El({"data-tail": ""})])
+  }
+  const calls = [], notices = []
+  const decks = {
+    a: {bpm, loadToken: 1, playing: true, position: 0, audible() { return this.playing }, positionMs() { return this.position }},
+    b: {bpm, loadToken: 1, playing: false, position: 0, audible() { return this.playing }, positionMs() { return this.position }},
+  }
+  let answer = {ok: true, state: "armed"}
+  const engine = {decks, oneClickFx: (d, kind, context) => { calls.push({d, kind, context}); return answer }}
+  const tracks = {a: {id: "t1", lyrics, markers: [{type: "intro", ms: 250}]}, b: null}
+  const fx = mountFxBooth({engine, doc: {getElementById: id => ids[id] || null}, track: d => tracks[d],
+    accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, notice: text => notices.push(text)})
+  t.after(() => fx.destroy())
+  return {fx, ids, calls, notices, decks, tracks, refuse: reason => { answer = {ok: false, reason} },
+    tick: ms => t.mock.timers.tick(ms)}
+}
+
+test("the grid phase is the intro marker, else the first non-outro mark", () => {
+  assert.equal(gridPhase({markers: [{type: "cue", ms: 900}, {type: "intro", ms: 400}]}), 400)
+  assert.equal(gridPhase({markers: [{type: "outro", ms: 50}, {type: "cue", ms: 900}]}), 900)
+  assert.equal(gridPhase(null), 0)
+})
+
+test("a throw button asks the engine with the deck's lyrics and grid; a refusal flashes and explains", t => {
+  const lyrics = [{ms: 1000, end_ms: 2000, label: "vem"}]
+  const {ids, calls, notices, refuse, tick} = booth(t, {lyrics})
+  ids["dj-throw-a-eco"].click()
+  assert.deepEqual(calls, [{d: "a", kind: "eco", context: {lyrics, gridPhaseMs: 250}}])
+  refuse("sem-vao")
+  const room = ids["dj-throw-a-salao"]
+  room.click()
+  assert.equal(room.dataset.state, "refused")
+  assert.match(notices[0], /^salao no deck A: nenhuma linha com respiro/)
+  tick(600)
+  assert.equal(room.dataset.state, "off")
+})
+
+test("the engine's reports drive the button and what the wave draws", t => {
+  const {fx, ids} = booth(t)
+  const plan = {beatMs: 500, feedback: 0.4, repeats: [{atMs: 2500, endMs: 2750, level: 1}], duckAtMs: null, tailEndMs: 2750}
+  fx.event({deck: "a", kind: "eco", state: "armed", waitMs: 1200, startMs: 2000, endMs: 2250, plan})
+  const echo = ids["dj-throw-a-eco"]
+  assert.equal(echo.dataset.state, "armed")
+  assert.equal(echo.getAttribute("aria-pressed"), "true")
+  assert.equal(echo.style.get("--throw-wait"), "1200ms")
+  assert.ok(fx.wave("a").throwShapes.some(s => s.role === "repeat" && s.outline))
+  fx.event({deck: "a", kind: "eco", state: "on", durationMs: 900, startMs: 2000, endMs: 2250, plan})
+  assert.ok(fx.wave("a").throwShapes.some(s => s.role === "repeat" && !s.outline))
+  fx.event({deck: "a", kind: "eco", state: "off"})
+  assert.equal(echo.getAttribute("aria-pressed"), "false")
+  assert.deepEqual(fx.wave("a").throwShapes, [])
+})
+
+test("suggestion marks follow the deck's tempo and are rebuilt only when lyrics or tempo change", t => {
+  const lyrics = [{ms: 0, end_ms: 900, voice_end_ms: 1000, gap_ms: 1200, label: "x"}]
+  const {fx, decks, tracks} = booth(t, {lyrics})
+  const first = fx.wave("a").suggestions
+  assert.deepEqual(first, [{atMs: 1000, beats: 2.4}])
+  assert.equal(fx.wave("a").suggestions, first, "the same array while nothing changed")
+  decks.a.bpm = 60
+  assert.deepEqual(fx.wave("a").suggestions, [{atMs: 1000, beats: 1.2}])
+  tracks.a = {...tracks.a, lyrics: []}
+  assert.deepEqual(fx.wave("a").suggestions, [])
+})
+
+test("the jog ring charges toward the word, then drains with the tail", t => {
+  const {fx, ids} = booth(t)
+  const plan = {beatMs: 500, repeats: [], tailEndMs: 4000}
+  fx.event({deck: "a", kind: "eco", state: "armed", startMs: 2000, endMs: 2250, plan})
+  fx.paint("a", 600) // 2.8 beats left: two marks charged
+  const ring = ids["dj-fxring-a"]
+  assert.equal(ring.dataset.mode, "count")
+  assert.deepEqual(ring.children.slice(0, 4).map(m => m.dataset.on), ["true", "true", "false", "false"])
+  fx.event({deck: "a", kind: "eco", state: "on", startMs: 2000, endMs: 2250, plan})
+  fx.paint("a", 3000)
+  assert.equal(ring.dataset.mode, "tail")
+  assert.equal(ring.children[4].style.strokeDashoffset, "50")
+})
+
+test("Auto spends three per load on fitting rests, marks its own throws, and a reload refills it", t => {
+  const lyrics = [17_000, 21_000, 25_000, 29_000, 33_000].map((end, i) =>
+    ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
+  const {fx, ids, calls, decks, tick} = booth(t, {lyrics})
+  ids["dj-copilot-a"].click()
+  assert.equal(ids["dj-copilot-a"].getAttribute("aria-pressed"), "true")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
+  decks.a.position = 14_000
+  tick(400)
+  assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
+  assert.equal(ids["dj-copilot-count-a"].textContent, "1/3")
+  fx.event({deck: "a", kind: "eco", state: "armed", startMs: 16_750, endMs: 17_000, plan: {beatMs: 500, repeats: [], tailEndMs: 17_000}})
+  assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")
+  tick(400)
+  assert.equal(calls.length, 1, "nothing new while one is live")
+  fx.event({deck: "a", kind: "eco", state: "off"})
+  decks.a.loadToken++
+  tick(400)
+  assert.equal(ids["dj-copilot-count-a"].textContent, "1/3", "a new load refills the budget before arming again")
+  assert.equal(calls.at(-1).context.lyrics[0].label, "linha 0")
+  assert.equal(decks.b.audible(), false)
+  assert.ok(calls.every(c => c.d === "a"), "a stopped deck is never armed")
+})
