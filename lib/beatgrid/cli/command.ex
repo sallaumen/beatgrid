@@ -185,15 +185,28 @@ defmodule Beatgrid.Cli.Command do
   end
 
   # Verify again before signaling; never target the BEAM's or an unrelated
-  # process group. If the leader disappeared, report that cleanup was not proven.
+  # process group. The group id stays reserved while any member lives, so a
+  # descendant that outlived the exited leader is still ours to stop.
   defp stop_group(port, pid, reason) do
-    if Port.info(port, :os_pid) == {:os_pid, pid} and group_leader?(pid) do
-      case System.cmd("/bin/kill", ["-s", "KILL", "--", "-#{pid}"], stderr_to_stdout: true) do
-        {_output, 0} -> {:error, reason}
-        {output, code} -> {:error, {:exit, {:command_cleanup_failed, code, output}}}
-      end
-    else
-      {:error, {:exit, :command_group_unavailable}}
+    cond do
+      Port.info(port, :os_pid) not in [{:os_pid, pid}, nil] ->
+        {:error, {:exit, :command_group_unavailable}}
+
+      group_leader?(pid) or group_members?(pid) ->
+        case System.cmd("/bin/kill", ["-s", "KILL", "--", "-#{pid}"], stderr_to_stdout: true) do
+          {_output, 0} -> {:error, reason}
+          {output, code} -> {:error, {:exit, {:command_cleanup_failed, code, output}}}
+        end
+
+      true ->
+        {:error, reason}
+    end
+  end
+
+  defp group_members?(pgid) do
+    case System.cmd("/bin/ps", ["-A", "-o", "pgid="], stderr_to_stdout: true) do
+      {out, 0} -> out |> String.split() |> Enum.member?(Integer.to_string(pgid))
+      _ -> false
     end
   end
 

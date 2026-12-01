@@ -47,6 +47,30 @@ defmodule Beatgrid.CliCommandTest do
     refute File.exists?(late)
   end
 
+  test "timeout stops a child that outlives the exited command", %{tmp_dir: dir} do
+    ready = Path.join(dir, "ready")
+    late = Path.join(dir, "late")
+
+    assert {:error, :timeout} = Cli.command("/bin/sh", orphaned_child(ready, late), 500)
+    assert File.exists?(ready)
+    Process.sleep(1_100)
+    refute File.exists?(late)
+  end
+
+  test "caller disappearance stops a child that outlives the exited command", %{tmp_dir: dir} do
+    ready = Path.join(dir, "ready")
+    late = Path.join(dir, "late")
+
+    {owner, monitor} =
+      spawn_monitor(fn -> Cli.command("/bin/sh", orphaned_child(ready, late), 5_000) end)
+
+    await_file(ready, 200)
+    Process.exit(owner, :shutdown)
+    assert_receive {:DOWN, ^monitor, :process, ^owner, :shutdown}, 1_000
+    Process.sleep(1_100)
+    refute File.exists?(late)
+  end
+
   test "reducer runs in the caller and collects all bytes even at immediate exit" do
     caller = self()
 
@@ -87,6 +111,17 @@ defmodule Beatgrid.CliCommandTest do
 
   defp delayed_child(ready, late) do
     ["-c", ~s|(/bin/sleep 1; printf late > "$2") & printf ready > "$1"; wait|, "sh", ready, late]
+  end
+
+  # The command exits at once; its child keeps the output pipe open.
+  defp orphaned_child(ready, late) do
+    [
+      "-c",
+      ~s|(/bin/sleep 1; printf late > "$2") & printf ready > "$1"; exit 0|,
+      "sh",
+      ready,
+      late
+    ]
   end
 
   defp await_file(path, attempts) when attempts > 0 do
