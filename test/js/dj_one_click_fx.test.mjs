@@ -216,3 +216,34 @@ test("the AM band loses what the recording keeps outside 500 Hz-2.8 kHz", () => 
   assert.ok(loss > 5 && loss <= 9, `white noise loses most of its energy (${loss.toFixed(1)} dB)`)
   assert.equal(bandGainDb(new Float32Array(100), rate), 0)
 })
+
+test("in refined lyrics a line the voice step could not locate is not a spot", () => {
+  // The first line has no located stop (the singer carries on); the throw waits for the located one.
+  const mixed = [{ms: 10_000, end_ms: 12_700, label: "sem pausa"}, located[1]]
+  assert.equal(findSpot("eco", {positionMs: 9_000, bpm: 120, lyrics: mixed}).label, "que a lua já vem")
+})
+
+test("a jump while sounding stops the effect; an armed one still re-arms on the next line", t => {
+  const {deck, events, fx, at} = rig(t)
+  fx.fire("eco", {lyrics: located})
+  at(7_050)
+  assert.equal(fx.state("eco"), "on")
+  fx.moved()
+  assert.equal(fx.state("eco"), "off")
+  assert.equal(events.at(-1).state, "off")
+
+  deck.position = 9_000
+  fx.fire("salao", {lyrics: located})
+  fx.moved()
+  assert.equal(fx.state("salao"), "armed", "the armed throw finds its next spot when it lands")
+})
+
+test("moving the filter knob hands the band back to the DJ and drops the radio's makeup", t => {
+  const {deck, fx, at} = rig(t)
+  fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
+  at(350)
+  assert.equal(fx.state("radio"), "on")
+  fx.filterMoved()
+  assert.equal(fx.state("radio"), "off")
+  assert.deepEqual(deck.input.gain.events.at(-1).slice(0, 2), ["target", 1])
+})

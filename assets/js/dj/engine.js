@@ -499,6 +499,7 @@ class Deck {
     }
     this.el.currentTime = seconds
     if (recording && this.wantsPlayback && this.el.paused && !this.el.error) this.el.play().catch(() => {})
+    this.fx?.moved()
   }
 
   pause() {
@@ -3404,6 +3405,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // Filtro bipolar: -1 = afogado no low-pass, 0 = neutro, +1 = só ar (high-pass).
     setFilter(deckId, value) {
       setLiveDeckControl(deckId, "filter", Math.min(Math.max(value, -1), 1), applyFilter)
+      decks[deckId].fx.filterMoved()
     },
 
     // Eco manual: abre o send do delay (já sincronizado ao BPM no load).

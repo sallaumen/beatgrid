@@ -13,6 +13,7 @@ defmodule Beatgrid.Audio.WhisperCli do
   """
   @behaviour Beatgrid.Audio.LyricTranscriber
 
+  alias Beatgrid.Audio.PythonEnv
   alias Beatgrid.{Cli, Error}
 
   require Logger
@@ -176,7 +177,8 @@ defmodule Beatgrid.Audio.WhisperCli do
     with true <- remaining > 0,
          {:ok, python} <- executable(opts[:python] || "python3"),
          :ok <- File.write(json, Jason.encode!(lines)),
-         {:ok, {output, 0}} <- Cli.command(python, [script, wav, json], remaining),
+         {:ok, {output, 0}} <-
+           Cli.command(python, [script, wav, json], remaining, env: PythonEnv.single_thread()),
          {:ok, located} when length(located) == length(lines) <- located_lines(output) do
       Enum.zip_with(lines, located, &trusted_voice/2)
     else

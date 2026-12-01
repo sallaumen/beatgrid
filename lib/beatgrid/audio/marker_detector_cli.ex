@@ -7,22 +7,11 @@ defmodule Beatgrid.Audio.MarkerDetectorCli do
   """
   @behaviour Beatgrid.Audio.MarkerDetector
 
+  alias Beatgrid.Audio.PythonEnv
   alias Beatgrid.Cli
 
   # Librosa loads + analyzes the whole file; a few minutes covers even long tracks.
   @default_timeout_ms 300_000
-
-  # One thread per process: numpy/numba/BLAS otherwise spawn a thread per core per
-  # process, so concurrent analyses oversubscribe the CPU. Oban queue concurrency
-  # then provides clean parallelism. VECLIB covers macOS Accelerate.
-  @thread_env [
-    {"OMP_NUM_THREADS", "1"},
-    {"OPENBLAS_NUM_THREADS", "1"},
-    {"MKL_NUM_THREADS", "1"},
-    {"NUMEXPR_NUM_THREADS", "1"},
-    {"NUMBA_NUM_THREADS", "1"},
-    {"VECLIB_MAXIMUM_THREADS", "1"}
-  ]
 
   @impl Beatgrid.Audio.MarkerDetector
   def detect(path) do
@@ -38,7 +27,7 @@ defmodule Beatgrid.Audio.MarkerDetectorCli do
   defp run_script(path) do
     case Cli.command(python(), [script(), path], timeout(),
            stderr_to_stdout: false,
-           env: @thread_env
+           env: PythonEnv.single_thread()
          ) do
       {:ok, {output, 0}} -> parse(output)
       {:ok, {output, code}} -> {:error, {:marker_detect_exit, code, String.slice(output, 0, 500)}}

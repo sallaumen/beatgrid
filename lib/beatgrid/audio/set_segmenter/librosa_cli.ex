@@ -7,18 +7,10 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
   """
   @behaviour Beatgrid.Audio.SetSegmenter
 
+  alias Beatgrid.Audio.PythonEnv
   alias Beatgrid.Cli
 
   @default_timeout_ms 2_700_000
-
-  @thread_env [
-    {"OMP_NUM_THREADS", "1"},
-    {"OPENBLAS_NUM_THREADS", "1"},
-    {"MKL_NUM_THREADS", "1"},
-    {"NUMEXPR_NUM_THREADS", "1"},
-    {"NUMBA_NUM_THREADS", "1"},
-    {"VECLIB_MAXIMUM_THREADS", "1"}
-  ]
 
   @impl Beatgrid.Audio.SetSegmenter
   def analyze(audio_path, boundaries_ms, opts \\ []) do
@@ -34,7 +26,9 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCli do
   defp run(args, final_key, on_progress) do
     reducer = fn chunk, acc -> consume(chunk, acc, final_key, on_progress) end
 
-    case Cli.reduce_command(python(), args, timeout_ms(), {"", nil}, reducer, env: @thread_env) do
+    case Cli.reduce_command(python(), args, timeout_ms(), {"", nil}, reducer,
+           env: PythonEnv.single_thread()
+         ) do
       {:ok, {{_pending, nil}, 0}} -> {:error, :no_final_line}
       {:ok, {{_pending, result}, 0}} -> {:ok, result}
       {:ok, {_acc, code}} -> {:error, {:segment_exit, code}}

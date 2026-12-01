@@ -77,8 +77,9 @@ try {
   await page.evaluate(() => window.__djEngine.decks.b.seek(19.4))
   await page.waitForFunction(() => document.getElementById("dj-throw-b-salao").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-salao").getAttribute("data-origin"), "auto")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/3")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/3", "Armed costs nothing yet")
   await until("dj-throw-b-salao", "on")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/3", "The budget pays for what sounded")
   await page.waitForTimeout(500)
   await shot("room")
 

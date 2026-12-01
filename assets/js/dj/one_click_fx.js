@@ -69,6 +69,8 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   const refined = lines.some(span => span.gapMs != null)
   const window = (refined ? FIT_WINDOW_BEATS : VOICE_WINDOW_BEATS) * beat
   for (const {line, fromMs, stopMs: end, voiceEndMs, gapMs} of lines) {
+    // Refined lyrics without a located stop mean the singer carries on: not a rest.
+    if (refined && voiceEndMs == null) continue
     // A located end is the last syllable; Whisper's own end gets a whole beat of slack.
     const from = Math.max(fromMs, end - (voiceEndMs == null ? beat : beat / 2))
     if (from < earliest) continue
@@ -322,6 +324,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     // A load, an eject or a transition takes the deck: every effect stops (tails still ring).
     reset() {
       for (const kind of Object.keys(live)) cancel(kind)
+    },
+    // A seek, cue or loop wrap moved the record: a sounding effect was planned on the
+    // old audio clock, so it stops; an armed one re-reads the position when it lands.
+    moved() {
+      for (const [kind, armed] of Object.entries(live)) if (armed.sounding) cancel(kind)
+    },
+    // The DJ took the filter knob: the band is theirs again, makeup gain included.
+    filterMoved() {
+      if (live.radio) cancel("radio")
     },
     rack() {
       return rack

@@ -39,7 +39,7 @@ export function gridPhase(track) {
 export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis, storage = safeStorage()}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
-  const pilots = Object.fromEntries(DECKS.map(d => [d, {on: false, load: null, used: 0, lastIndex: -1, armed: null}]))
+  const pilots = Object.fromEntries(DECKS.map(d => [d, {on: false, load: null, used: 0, lastIndex: -1, armed: null, spent: false}]))
   const marks = {a: null, b: null} // cached suggestion marks per deck
   const rings = Object.fromEntries(DECKS.map(d => {
     const ring = byId(`dj-fxring-${d}`)
@@ -87,7 +87,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       // A new load — even of the same record — gives the song its budget back.
       if (pilot.load !== deck.loadToken) {
-        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null})
+        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null, spent: false})
         paintPilot(d)
       }
       if (!pilot.on || !loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
@@ -101,7 +101,6 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         pilot.armed = null
         continue
       }
-      pilot.used++
       paintPilot(d)
     }
   }
@@ -144,7 +143,13 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         : live[deck][kind]?.fromMs}
       const pilot = pilots[deck]
       const auto = state !== "off" && pilot.armed === kind
-      if (state === "off" && pilot.armed === kind) pilot.armed = null
+      // The budget pays for what sounded: a throw cancelled while armed costs nothing.
+      if (state === "on" && pilot.armed === kind && !pilot.spent) {
+        pilot.used++
+        pilot.spent = true
+        paintPilot(deck)
+      }
+      if (state === "off" && pilot.armed === kind) Object.assign(pilot, {armed: null, spent: false})
       if (!button) return
       // Restart the button's animations when a seek re-arms the same effect.
       button.dataset.state = "off"
