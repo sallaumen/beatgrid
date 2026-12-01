@@ -98,10 +98,6 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
-  # Kept for callers written before `Beatgrid.Lyrics` existed; remove once none is left.
-  @doc "Use `Beatgrid.Lyrics.lines/1`."
-  defdelegate lyrics(track_or_id), to: Lyrics, as: :lines
-
   @spec status(Track.t()) :: :idle | :running | {:ready, [map()]} | {:error, Error.t()}
   def status(%Track{} = track) do
     lyrics = Lyrics.for_track(track.id)
