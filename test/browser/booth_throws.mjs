@@ -2,17 +2,25 @@
 // line, sounding, then back to rest; a second press cancels. The master stays at zero.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && track, "Start through the SQL sandbox in booth_throws.exs")
 const browser = await webkit.launch()
+let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}})
-  await page.route(/^https?:/, route =>
-    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  diagnose = watchPage(page)
+  // The app's own origin, plus its web fonts: the FX row is measured in the real typeface
+  // (a wider fallback font on Linux clips labels the booth never clips).
+  const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
+  await page.route(/^https?:/, route => {
+    const origin = new URL(route.request().url()).origin
+    return origin === new URL(base).origin || fonts.includes(origin) ? route.continue() : route.abort()
+  })
   const errors = []
   page.on("pageerror", error => errors.push(error.message))
   await page.goto(new URL("/discotecagem", base).href)
@@ -84,6 +92,9 @@ try {
   await shot("room")
 
   // The FX row keeps every label whole on a notebook and on a desktop.
+  await page.evaluate(() => document.fonts.ready)
+  const typeface = await page.evaluate(() => document.fonts.check("700 10px 'Space Grotesk'"))
+  assert.ok(typeface, "Space Grotesk loaded before measuring the FX row")
   for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({width, height: 800})
     const clipped = await page.$$eval("#dj-throws-a button, #dj-throws-b button",
@@ -94,6 +105,9 @@ try {
 
   assert.deepEqual(errors, [])
   console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, copilot armed the room")
+} catch (error) {
+  console.error(diagnose())
+  throw error
 } finally {
   await browser.close()
 }

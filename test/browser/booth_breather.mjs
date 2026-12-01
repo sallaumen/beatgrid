@@ -2,15 +2,18 @@
 // still plays to its real end, and the next one comes in after the silence. Master at zero.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set} = process.env
 assert.ok(base && set, "Start through the SQL sandbox in booth_breather.exs")
 const browser = await webkit.launch()
+let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+  diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const errors = []
@@ -47,6 +50,9 @@ try {
 
   assert.deepEqual(errors, [])
   console.log("booth breather: last sung line echoed by itself, song played to the end, next after the silence")
+} catch (error) {
+  console.error(diagnose())
+  throw error
 } finally {
   await browser.close()
 }

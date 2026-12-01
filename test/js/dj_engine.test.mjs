@@ -5860,3 +5860,24 @@ test("the snapshot tells the booth when the next boundary is a breather", t => {
   hint({type: "crossfade", from_ms: 50_000, to_ms: 0})
   assert.equal(engine.snapshot().breatherNext, false)
 })
+
+test("a machine with no audio output (0 channels) still mounts the booth", async t => {
+  // A fresh module: the shared AudioContext of the other tests must not leak in.
+  const {createEngine: freshEngine} = await import("../../assets/js/dj/engine.js?no-output")
+  class Destination {
+    maxChannelCount = 0
+    channelCountMode = "max"
+    channelInterpretation = "speakers"
+    get channelCount() { return 2 }
+    set channelCount(value) { throw new DOMException(`Channel count exceeds maximum limit (${value})`, "IndexSizeError") }
+    connect() {}
+    disconnect() {}
+  }
+  const previous = globalThis.window
+  t.after(() => { globalThis.window = previous })
+  globalThis.window = {AudioContext: class extends Context { destination = new Destination() }}
+  globalThis.requestAnimationFrame ??= () => 1
+  globalThis.cancelAnimationFrame ??= () => {}
+  const engine = freshEngine({deckElA: new Media(), deckElB: new Media()})
+  engine.destroy()
+})
