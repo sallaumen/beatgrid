@@ -1,0 +1,52 @@
+// A breather boundary in a real set: the last sung line gets Eco voz by itself, the song
+// still plays to its real end, and the next one comes in after the silence. Master at zero.
+import assert from "node:assert/strict"
+import {createRequire} from "node:module"
+
+const require = createRequire(import.meta.url)
+const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set} = process.env
+assert.ok(base && set, "Start through the SQL sandbox in booth_breather.exs")
+const browser = await webkit.launch()
+
+try {
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.goto(new URL("/set/" + set, base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.waitForFunction(() => window.__djEngine)
+  await page.evaluate(() => window.__djEngine.setMasterLevel(0))
+
+  await page.getByRole("button", {name: "Tocar set do início"}).click()
+  await page.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0)
+  await page.waitForFunction(() => window.__djEngine.snapshot().breatherNext === true, null, {timeout: 10_000})
+
+  // Skip to just before the last sung line (voice stops at 20 s).
+  await page.evaluate(() => window.__djEngine.decks.a.seek(14.5))
+  const echo = page.locator("#dj-throw-a-eco")
+  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "armed", null, {timeout: 8_000})
+  assert.equal(await echo.getAttribute("data-origin"), "auto", "the breather armed it, not a hand")
+  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "on", null, {timeout: 8_000})
+  const thrownAt = await page.evaluate(() => window.__djEngine.decks.a.positionMs())
+  assert.ok(thrownAt > 18_500 && thrownAt < 20_100, `thrown on the last sung syllable (${thrownAt} ms)`)
+  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "off", null, {timeout: 10_000})
+
+  // The song is not cut: B only starts after A reached its real end and the silence.
+  const handoff = await page.waitForFunction(() => {
+    const b = document.querySelector("#dj-audio-b")
+    if (!(b.currentTime > 0) || b.paused) return null
+    return {aAt: window.__djEngine.decks.a.el.currentTime, aEnded: window.__djEngine.decks.a.el.ended}
+  }, null, {timeout: 30_000, polling: 100})
+  const {aAt, aEnded} = await handoff.jsonValue()
+  assert.ok(aEnded || aAt >= 29.5, `the outgoing song played to its end (${aAt} s)`)
+
+  assert.deepEqual(errors, [])
+  console.log("booth breather: last sung line echoed by itself, song played to the end, next after the silence")
+} finally {
+  await browser.close()
+}
