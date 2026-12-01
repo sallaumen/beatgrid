@@ -22,20 +22,20 @@ function located(span) {
 }
 
 // Line ends whose rest holds at least one repeat: faint marks on the wave.
-export function suggestions(lines, bpm) {
+export function suggestions(lines, bpm, durationMs = Infinity) {
   if (!(bpm > 0)) return []
   const beat = beatMs(bpm)
-  return lineSpans(lines).filter(span => located(span) && span.gapMs >= beat)
+  return lineSpans(lines, durationMs).filter(span => located(span) && span.gapMs >= beat)
     .map(span => ({atMs: span.voiceEndMs, beats: Math.round((span.gapMs / beat) * 10) / 10}))
 }
 
 // The next line the automatic copilot arms, or null. Salão rules from the studies:
 // three per song, never on neighbouring lines, only rests of two beats or more,
 // nothing during the first 16 bars, armed 2-8 beats ahead so the count is readable.
-export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex}) {
+export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex, durationMs = Infinity}) {
   if (!(bpm > 0) || used >= AUTO.budget) return null
   const beat = beatMs(bpm)
-  const spans = lineSpans(lines)
+  const spans = lineSpans(lines, durationMs)
   const lastSung = spans.findLastIndex(located)
   for (const span of spans) {
     const {index, line, fromMs, voiceEndMs, gapMs} = span

@@ -220,3 +220,30 @@ test("on a breather boundary the deck on air throws Eco voz on its last sung lin
   tick(400)
   assert.equal(calls.length, 1, "once per load")
 })
+
+test("the breather's echo is choreography, not one of Auto's three", t => {
+  const lyrics = [{ms: 24_000, end_ms: 27_000, voice_end_ms: 27_200, label: "luz no salão"}]
+  const {fx, ids, calls, decks, engine, tick} = booth(t, {lyrics})
+  ids["dj-copilot-a"].click()
+  decks.a.durationMs = 60_000
+  decks.a.position = 23_500
+  engine.snapshot = () => ({activeDeck: "a", breatherNext: true})
+  tick(400)
+  assert.equal(calls.at(-1).kind, "eco")
+  const plan = {beatMs: 500, repeats: [], tailEndMs: 27_500}
+  fx.event({deck: "a", kind: "eco", state: "armed", startMs: 26_950, endMs: 27_200, plan})
+  fx.event({deck: "a", kind: "eco", state: "on", startMs: 26_950, endMs: 27_200, plan})
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
+  assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto", "still marked as not the DJ's hand")
+})
+
+test("Auto and the wave marks read the deck's real length for the last line", t => {
+  const lyrics = [{ms: 40_000, end_ms: 42_000, voice_end_ms: 42_000, label: "fim"}]
+  const {fx, ids, calls, decks, tick} = booth(t, {lyrics})
+  decks.a.durationMs = 42_200
+  assert.deepEqual(fx.wave("a").suggestions, [], "no mark on a line the file ends right after")
+  ids["dj-copilot-a"].click()
+  decks.a.position = 38_000
+  tick(400)
+  assert.deepEqual(calls, [], "Auto does not ring the room on 200 ms of tail")
+})

@@ -135,3 +135,11 @@ test("the breather's echo goes on the last sung line when the end itself has no 
   assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 30_000}), null)
   assert.equal(finaleSpot({lines: [{ms: 1_000, end_ms: 2_000, label: "sem refino"}], bpm: 120, positionMs: 0, durationMs: 60_000}), null)
 })
+
+test("the last line's rest is measured against the recording's real end", () => {
+  const lines = [{ms: 40_000, end_ms: 42_000, voice_end_ms: 42_000, label: "fim"}]
+  // 200 ms before the end of the file is no rest; 8 s of outro is.
+  assert.deepEqual(suggestions(lines, 120, 42_200), [])
+  assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 38_000, used: 0, lastIndex: -1, durationMs: 42_200}), null)
+  assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 38_000, used: 0, lastIndex: -1, durationMs: 50_000}).kind, "salao")
+})
