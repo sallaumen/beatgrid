@@ -3212,7 +3212,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const result = this.engine.oneClickFx(d, button.dataset.throw,
               {lyrics: track?.lyrics || [], gridPhaseMs: intro ? intro.ms : 0})
             if (result.ok) return
-            const why = {parado: "toque o deck para armar", "sem-bpm": "faixa sem BPM", "sem-ponto": "sem ponto até o fim"}
+            const why = {parado: "toque o deck para armar", "sem-bpm": "faixa sem BPM", "sem-ponto": "sem ponto até o fim",
+              "sem-vao": "nenhuma linha com respiro para o efeito nos próximos 32 tempos"}
             this.notice(`${button.getAttribute("aria-label")}: ${why[result.reason] || result.reason}`)
             button.dataset.state = "refused"
             clearTimeout(button._refused)
