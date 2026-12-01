@@ -445,7 +445,10 @@ defmodule Beatgrid.VocalReviewTest do
     {:ok, _} = VocalReview.enqueue(track)
     assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
     {:ok, _} = Lyrics.correct_line(track, 2_000, "Vem dançar forró", origin: :user)
-    kept = [%{"ms" => 2_000, "label" => "Vem dançar forró", "edited" => true}]
+
+    kept = [
+      %{"ms" => 2_000, "label" => "Vem dançar forró", "edited" => true, "heard" => "Vem dançar"}
+    ]
 
     for code <- ~w(decode_failed invalid_transcript)a do
       # A gain write changes the bytes; the recognizer then refuses them.

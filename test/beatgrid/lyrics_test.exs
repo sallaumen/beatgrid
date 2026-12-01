@@ -46,7 +46,13 @@ defmodule Beatgrid.LyricsTest do
       assert {:ok, lyrics} =
                Lyrics.correct_line(track, 9_000, "  Luz no salão ", origin: :user)
 
-      corrected = Map.merge(second, %{"label" => "Luz no salão", "edited" => true})
+      corrected =
+        Map.merge(second, %{
+          "label" => "Luz no salão",
+          "edited" => true,
+          "heard" => "Lua no salão"
+        })
+
       assert lyrics.lines == [first, corrected]
       assert Lyrics.lines(track) == [first, corrected]
       assert {:ready, [^first, ^corrected]} = VocalReview.status(track)
@@ -129,6 +135,56 @@ defmodule Beatgrid.LyricsTest do
       assert {"outro", "Vem dançar forró"} = {point["type"], Marker.vocal_label(point)}
     end
 
+    # Pinned, not wanted: the cue is matched by start and words, so one the DJ moved
+    # off the line keeps the misheard words, and confirming the line adds a second cue.
+    test "a cue moved off its line does not follow the correction", %{track: track} do
+      moved = Marker.vocal(9_100, "Lua no salão")
+      track |> Ecto.Changeset.change(cue_points: [moved]) |> Repo.update!()
+
+      assert {:ok, _} = Lyrics.correct_line(track, 9_000, "Luz no salão", origin: :user)
+
+      assert Tracks.get(track.id).cue_points == [moved]
+      refute_received {:markers_changed, _}
+    end
+
+    test "a row stored under older line rules does not block a correction", %{track: track} do
+      old = [
+        %{"ms" => 4_000, "end_ms" => 4_000, "label" => " Vem dançar "},
+        %{"ms" => 9_000, "label" => "Lua no salão"},
+        %{"ms" => 9_000, "label" => "Lua"}
+      ]
+
+      Repo.update_all(Beatgrid.Library.TrackLyrics, set: [lines: old])
+
+      assert {:ok, %{lines: lines}} =
+               Lyrics.correct_line(track, 9_000, "Luz no salão", origin: :user)
+
+      assert lines == [
+               %{"ms" => 4_000, "label" => "Vem dançar"},
+               %{
+                 "ms" => 9_000,
+                 "label" => "Luz no salão",
+                 "edited" => true,
+                 "heard" => "Lua no salão"
+               }
+             ]
+    end
+
+    test "a correction past the end of a shorter recording is not carried into it", %{
+      track: track,
+      path: path
+    } do
+      {:ok, _} = Lyrics.correct_line(track, 9_000, "Luz no salão", origin: :user)
+
+      track |> Ecto.Changeset.change(duration_ms: 8_000) |> Repo.update!()
+      File.write!(path, "versão curta")
+      expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, []} end)
+      {:ok, _} = VocalReview.enqueue(track)
+      assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+      assert Lyrics.lines(track) == []
+    end
+
     test "a correction survives a new transcription of a changed file", %{
       track: track,
       path: path
@@ -187,6 +243,57 @@ defmodule Beatgrid.LyricsTest do
 
       assert [_, %{"ms" => 9_000, "label" => "Luz no salão", "edited" => true}] =
                Lyrics.lines(track)
+    end
+  end
+
+  describe "revert_line/3" do
+    setup %{track: track} do
+      lines = [%{"ms" => 9_000, "end_ms" => 12_000, "label" => "Lua no salão"}]
+      expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, lines} end)
+      {:ok, _} = VocalReview.enqueue(track)
+      assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+      {:ok, _} = VocalReview.confirm(track, 9_000, "Lua no salão", origin: :user)
+      {:ok, _} = Lyrics.correct_line(track, 9_000, "Luz no salão", origin: :user)
+      {:ok, _} = Lyrics.correct_line(track, 9_000, "Luz no salão azul", origin: :user)
+      :ok = Lyrics.subscribe()
+      :ok = Playback.subscribe_markers()
+      %{lines: lines}
+    end
+
+    test "the line and its cue go back to what the recognizer first heard", %{
+      track: track,
+      lines: lines
+    } do
+      track_id = track.id
+
+      assert {:ok, %{lines: ^lines}} = Lyrics.revert_line(track, 9_000, origin: :user)
+
+      assert Lyrics.lines(track) == lines
+      assert [%{"ms" => 9_000, "label" => "Lua no salão"}] = Tracks.get(track_id).cue_points
+      assert_receive {:lyrics_changed, ^track_id}
+      assert_receive {:markers_changed, ^track_id}
+
+      # Nothing is left to revert.
+      assert {:ok, %{lines: ^lines}} = Lyrics.revert_line(track, 9_000, origin: :user)
+      refute_received {:lyrics_changed, _}
+    end
+
+    test "an unknown line, a missing origin and a correction with no heard words are refused",
+         %{track: track} do
+      assert {:error, %Error{code: :preview_changed}} =
+               Lyrics.revert_line(track, 9_001, origin: :user)
+
+      assert {:error, %Error{code: :preview_changed}} = Lyrics.revert_line(track, 9_000, [])
+
+      # A correction saved before the heard words were kept.
+      legacy = [%{"ms" => 9_000, "label" => "Luz no salão", "edited" => true}]
+      Repo.update_all(Beatgrid.Library.TrackLyrics, set: [lines: legacy])
+
+      assert {:error, %Error{code: :original_unknown}} =
+               Lyrics.revert_line(track, 9_000, origin: :user)
+
+      assert Lyrics.lines(track) == legacy
+      refute_received {:lyrics_changed, _}
     end
   end
 end
