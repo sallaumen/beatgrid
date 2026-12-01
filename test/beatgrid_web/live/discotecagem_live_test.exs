@@ -38,6 +38,35 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     view
   end
 
+  test "same-name sets stay distinguishable in the booth picker and open by id", %{conn: conn} do
+    {:ok, first} = Sets.create_filled("Baile", [insert(:track, tag_title: "Feira de Mangaio")])
+    {:ok, second} = Sets.create_filled("Baile", [insert(:track, tag_title: "Sala de Reboco")])
+    {:ok, single} = Sets.create("Passagem de som")
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    for {set, opening} <- [{first, "Feira de Mangaio"}, {second, "Sala de Reboco"}] do
+      option = "#dj-set-picker option[value='#{set.id}']"
+      assert has_element?(view, option, "Baile · Abre com #{opening}")
+      view |> form("#dj-set-picker", %{set_id: set.id}) |> render_change()
+      assert_patch(view, ~p"/discotecagem?set=#{set.id}")
+      assert has_element?(view, "#dj-set-picker option[selected][value='#{set.id}']")
+    end
+
+    assert has_element?(
+             view,
+             "#dj-set-picker option[value='#{single.id}']",
+             ~r/^\s*Passagem de som\s*$/
+           )
+
+    opener = insert(:track, tag_title: "Asa Branca")
+    {:ok, _} = Sets.append(first, opener)
+    :ok = Sets.move(first, opener, :top)
+    assert has_element?(view, "#dj-set-picker option[value='#{first.id}']", "Abre com Asa Branca")
+    {:ok, _} = Sets.rename(second, "Outro baile")
+    assert has_element?(view, "#dj-set-picker option[value='#{second.id}']", "Outro baile")
+    refute has_element?(view, "#dj-set-picker option[value='#{first.id}']", "Abre com")
+  end
+
   test "a loaded deck carries its stored lyrics to the wave and lists each timed line",
        %{conn: conn} do
     sung = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)

@@ -35,6 +35,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   alias Beatgrid.Playback
   alias Beatgrid.Sets
   alias Beatgrid.VocalReview
+  alias BeatgridWeb.SetChoices
   alias BeatgridWeb.TrackIdentity
 
   @library_page 50
@@ -52,7 +53,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        set: nil,
        recover_client_set?: true,
        entries: [],
-       subscribed: MapSet.new(),
+       subscribed_sets: MapSet.new(),
        deck_a: nil,
        deck_b: nil,
        lyrics_a: [],
@@ -74,6 +75,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        lib_tracks: [],
        midi: %{connected: false, name: nil}
      )
+     |> SetChoices.refresh()
      |> ensure_library_loaded()}
   end
 
@@ -333,11 +335,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
     if entries == [] and is_nil(Sets.get(set_id)) do
       {:noreply,
-       socket |> assign(sets: Sets.list()) |> push_patch(to: ~p"/discotecagem", replace: true)}
+       socket
+       |> assign(sets: Sets.list())
+       |> SetChoices.refresh()
+       |> push_patch(to: ~p"/discotecagem", replace: true)}
     else
-      {:noreply, refresh_queue(socket, entries)}
+      {:noreply, socket |> refresh_queue(entries) |> refresh_opening(set_id)}
     end
   end
+
+  def handle_info({:set_changed, id}, socket), do: {:noreply, refresh_opening(socket, id)}
 
   # The browser also holds unacknowledged loads and deferred hints. Send the
   # marker delta by track ID so it reaches those as well as either platter.
@@ -578,14 +585,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
     |> clear_client_hint()
   end
 
-  defp subscribe_once(socket, set_id) do
-    if MapSet.member?(socket.assigns.subscribed, set_id) do
-      socket
-    else
-      if connected?(socket), do: Sets.subscribe_set(set_id)
-      assign(socket, subscribed: MapSet.put(socket.assigns.subscribed, set_id))
-    end
-  end
+  defp subscribe_once(socket, set_id), do: SetChoices.subscribe(socket, [set_id])
+
+  # A namesake's label names its opening track, so an edit to it relabels the picker.
+  defp refresh_opening(%{assigns: %{set_details: details}} = socket, id)
+       when is_map_key(details, id),
+       do: SetChoices.refresh(socket)
+
+  defp refresh_opening(socket, _id), do: socket
 
   defp in_set_entry(%{assigns: %{set: nil}}, _id), do: nil
 
@@ -1419,7 +1426,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 >
                   <option value="">Escolher set…</option>
                   <option :for={s <- @sets} value={s.id} selected={@set && @set.id == s.id}>
-                    {s.name}{if @set_health[s.id], do: " ⚠"}
+                    {SetChoices.label(s, @set_details)}{if @set_health[s.id], do: " ⚠"}
                   </option>
                 </select>
               </form>

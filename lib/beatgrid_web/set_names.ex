@@ -6,12 +6,12 @@ defmodule BeatgridWeb.SetNames do
 
   alias Beatgrid.Sets
 
-  def on_mount(mode, _params, _session, socket) do
+  def on_mount(_mode, _params, _session, socket) do
     if connected?(socket), do: Sets.subscribe_names()
 
     hook = fn message, socket ->
       case handle_names(message, socket) do
-        {:halt, socket} when mode == :editor -> {:halt, BeatgridWeb.SetChoices.refresh(socket)}
+        {:halt, socket} -> {:halt, BeatgridWeb.SetChoices.refresh(socket)}
         result -> result
       end
     end
