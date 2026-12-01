@@ -7,30 +7,17 @@ defmodule Beatgrid.Audio.LibrosaCli do
   """
   @behaviour Beatgrid.Audio.Analyzer
 
+  alias Beatgrid.Audio.PythonEnv
   alias Beatgrid.Cli
 
   # Librosa loads + analyzes the whole file; a few minutes covers even long tracks.
   @default_timeout_ms 300_000
 
-  # Pin each librosa process to a single thread. numpy/numba/BLAS otherwise spawn a
-  # thread per core PER process, so running several analyses at once oversubscribes
-  # the CPU (12 cores × N processes) and throughput stutters. One thread per process
-  # lets Oban's queue concurrency provide clean, steady parallelism instead.
-  # `VECLIB_MAXIMUM_THREADS` covers macOS's Accelerate/vecLib backend.
-  @thread_env [
-    {"OMP_NUM_THREADS", "1"},
-    {"OPENBLAS_NUM_THREADS", "1"},
-    {"MKL_NUM_THREADS", "1"},
-    {"NUMEXPR_NUM_THREADS", "1"},
-    {"NUMBA_NUM_THREADS", "1"},
-    {"VECLIB_MAXIMUM_THREADS", "1"}
-  ]
-
   @impl Beatgrid.Audio.Analyzer
   def analyze(path) do
     case Cli.command(python(), [script(), path], timeout(),
            stderr_to_stdout: false,
-           env: @thread_env
+           env: PythonEnv.single_thread()
          ) do
       {:ok, {output, 0}} -> parse(output)
       {:ok, {output, code}} -> {:error, {:analyze_exit, code, String.slice(output, 0, 500)}}

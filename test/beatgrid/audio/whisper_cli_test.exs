@@ -93,6 +93,7 @@ defmodule Beatgrid.Audio.WhisperCliTest do
       ctx.put.(
         executable(ctx.dir, "python", ~S"""
         case "$1" in */voice_gaps.py) ;; *) exit 30 ;; esac
+        [ "$OMP_NUM_THREADS" = 1 ] && [ "$NUMBA_NUM_THREADS" = 1 ] || exit 33
         [ -s "$2" ] || exit 31
         grep -q '"end_ms":3900' "$3" || exit 32
         echo "librosa warning on stderr" >&2

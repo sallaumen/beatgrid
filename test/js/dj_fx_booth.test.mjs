@@ -125,15 +125,18 @@ test("Auto spends three per load on fitting rests, marks its own throws, and a r
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
-  assert.equal(ids["dj-copilot-count-a"].textContent, "1/3")
-  fx.event({deck: "a", kind: "eco", state: "armed", startMs: 16_750, endMs: 17_000, plan: {beatMs: 500, repeats: [], tailEndMs: 17_000}})
+  const plan = {beatMs: 500, repeats: [], tailEndMs: 17_000}
+  fx.event({deck: "a", kind: "eco", state: "armed", startMs: 16_750, endMs: 17_000, plan})
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3", "an armed throw costs nothing until it sounds")
   tick(400)
   assert.equal(calls.length, 1, "nothing new while one is live")
+  fx.event({deck: "a", kind: "eco", state: "on", startMs: 16_750, endMs: 17_000, plan})
+  assert.equal(ids["dj-copilot-count-a"].textContent, "1/3")
   fx.event({deck: "a", kind: "eco", state: "off"})
   decks.a.loadToken++
   tick(400)
-  assert.equal(ids["dj-copilot-count-a"].textContent, "1/3", "a new load refills the budget before arming again")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3", "a new load refills the budget before arming again")
   assert.equal(calls.at(-1).context.lyrics[0].label, "linha 0")
   assert.equal(decks.b.audible(), false)
   assert.ok(calls.every(c => c.d === "a"), "a stopped deck is never armed")
@@ -151,4 +154,16 @@ test("the wait bar follows the deck's position, so a bend or a sync never makes 
   assert.equal(echo.style.get("--throw-progress"), "0.75")
   fx.paint("a", 3_400)
   assert.equal(echo.style.get("--throw-progress"), "1")
+})
+
+test("Auto gets its budget back for a throw cancelled before it sounded", t => {
+  const lyrics = [17_000, 21_000, 25_000].map((end, i) =>
+    ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
+  const {fx, ids, decks, tick} = booth(t, {lyrics})
+  ids["dj-copilot-a"].click()
+  decks.a.position = 14_000
+  tick(400)
+  fx.event({deck: "a", kind: "eco", state: "armed", startMs: 16_750, endMs: 17_000, plan: {beatMs: 500, repeats: [], tailEndMs: 17_000}})
+  fx.event({deck: "a", kind: "eco", state: "off"})
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
 })
