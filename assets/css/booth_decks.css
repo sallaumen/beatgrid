@@ -260,7 +260,72 @@
  * bar that fills until the spot it waits for; on is the commitment fill in the
  * deck colour, fading back to the cap while the repeats or the room ring out. */
 .booth-deck-throws {
+  position: relative;
   grid-template-columns: 32px repeat(4, minmax(0, 1fr));
+}
+
+/* How long a throw lasts: held open over the row, digits because a beat count is data.
+ * Amber marks the block the spot suggests, the same lamp the armed throw lights. */
+.booth-blocks {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  grid-template-columns: auto repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-elevated);
+}
+
+.booth-blocks[hidden] {
+  display: none;
+}
+
+.booth-blocks-title {
+  align-self: center;
+  padding: 0 6px;
+  font-size: var(--text-caption);
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.booth-blocks-cell {
+  position: relative;
+  height: 1.5rem;
+  min-width: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: #101218;
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.booth-blocks-cell:hover,
+.booth-blocks-cell:focus-visible {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.booth-blocks-cell[data-recommended="true"] {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, #101218);
+  color: var(--amber);
+}
+
+.booth-blocks-cell[data-recommended="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 3px 2px;
+  height: 2px;
+  background: var(--amber);
 }
 
 .booth-throw {

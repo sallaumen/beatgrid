@@ -39,6 +39,8 @@ function booth(t, {lyrics = [], bpm = 120, storage = new Map()} = {}) {
     ids[`dj-copilot-count-${d}`] = new El()
     const marks = [1, 2, 3, 4].map(n => Object.assign(new El({"data-mark": ""}), {dataset: {mark: String(n), on: "false"}}))
     ids[`dj-fxring-${d}`] = new El({}, [...marks, new El({"data-tail": ""})])
+    const cells = [1, 2, 4, 8, 16].map(n => Object.assign(new El({"data-beats": ""}), {dataset: {beats: String(n)}}))
+    ids[`dj-blocks-${d}`] = Object.assign(new El({}, [new El({"data-blocks-title": ""}), ...cells]), {hidden: true})
   }
   const calls = [], notices = []
   const decks = {
@@ -279,4 +281,63 @@ test("the breather's echo is marked automatic even though the engine reports 'ar
   tick(400)
   assert.equal(ids["dj-throw-a-eco"].dataset.state, "armed")
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")
+})
+
+const press = (el, type, extra = {}) => el.dispatchEvent(Object.assign(new Event(type), {button: 0, pointerId: 1, ...extra}))
+
+test("holding a throw opens the blocks with the recommended one; lifting over a block arms that many beats", t => {
+  const lyrics = [{ms: 1000, end_ms: 2000, label: "vem"}]
+  const {ids, calls, tick} = booth(t, {lyrics})
+  const eco = Object.assign(ids["dj-throw-a-eco"], {textContent: "Eco voz"})
+  const picker = ids["dj-blocks-a"]
+  const cell = n => picker.children.find(c => c.dataset.beats === String(n))
+  press(eco, "pointerdown")
+  tick(279)
+  assert.equal(picker.hidden, true, "a short press is still a tap")
+  tick(1)
+  assert.equal(picker.hidden, false)
+  assert.equal(eco.getAttribute("aria-expanded"), "true")
+  assert.equal(picker.children[0].textContent, "Eco voz")
+  // No located rest: two beats, the word and the beat after it.
+  assert.equal(cell(2).dataset.recommended, "true")
+  assert.equal(cell(2).getAttribute("aria-label"), "2 tempos, sugerido")
+  assert.equal(cell(8).dataset.recommended, "false")
+  press(cell(8), "pointerup")
+  assert.deepEqual(calls, [{d: "a", kind: "eco", context: {lyrics, gridPhaseMs: 250, beats: 8}}])
+  assert.equal(picker.hidden, true)
+  assert.equal(eco.getAttribute("aria-expanded"), "false")
+})
+
+test("the click that ends a hold is not a tap, and a quick tap arms the recommended block", t => {
+  const {ids, calls, tick} = booth(t, {lyrics: [{ms: 1000, end_ms: 2000, label: "vem"}]})
+  const eco = ids["dj-throw-a-eco"], picker = ids["dj-blocks-a"]
+  press(eco, "pointerdown")
+  tick(300)
+  press(eco, "pointerup")
+  eco.click()
+  assert.equal(calls.length, 0)
+  assert.equal(picker.hidden, false, "released on the button, the blocks stay open to be clicked")
+  picker.children.find(c => c.dataset.beats === "4").click()
+  assert.equal(calls.at(-1).context.beats, 4)
+  press(eco, "pointerdown")
+  tick(100)
+  press(eco, "pointerup")
+  eco.click()
+  assert.equal(calls.at(-1).context.beats, undefined)
+  assert.equal(picker.hidden, true)
+})
+
+test("ArrowUp opens the blocks from the keyboard; an armed throw is cancelled by a press, never held", t => {
+  const {ids, calls, tick} = booth(t, {lyrics: [{ms: 1000, end_ms: 2000, label: "vem"}]})
+  const eco = ids["dj-throw-a-eco"], picker = ids["dj-blocks-a"]
+  eco.dispatchEvent(Object.assign(new Event("keydown"), {key: "ArrowUp", preventDefault() {}}))
+  assert.equal(picker.hidden, false)
+  const sixteen = picker.children.find(c => c.dataset.beats === "16")
+  sixteen.dispatchEvent(Object.assign(new Event("keydown"), {key: "Escape", preventDefault() {}}))
+  assert.equal(picker.hidden, true)
+  assert.equal(calls.length, 0)
+  eco.dataset.state = "armed"
+  press(eco, "pointerdown")
+  tick(400)
+  assert.equal(picker.hidden, true)
 })

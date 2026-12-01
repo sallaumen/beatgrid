@@ -4,11 +4,13 @@
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
 import {finaleSpot, nextAutoSpot, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
+import {FX_BLOCKS, findSpot, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 const BUDGET = 3
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
+const HOLD_MS = 280 // a press this long opens the block picker instead of arming
 
 const REASONS = {
   parado: "toque o deck para armar",
@@ -51,9 +53,12 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
   }))
   const aborts = new AbortController()
 
-  function fire(d, button) {
+  // beats: the block the DJ picked; without it the engine takes the recommended one.
+  function fire(d, button, beats = null) {
     const loaded = track(d)
-    const result = engine.oneClickFx(d, button.dataset.throw, {lyrics: loaded?.lyrics || [], gridPhaseMs: gridPhase(loaded)})
+    const context = {lyrics: loaded?.lyrics || [], gridPhaseMs: gridPhase(loaded)}
+    if (beats) context.beats = beats
+    const result = engine.oneClickFx(d, button.dataset.throw, context)
     if (result.ok) return
     notice(`${button.getAttribute("aria-label")}: ${REASONS[result.reason] || result.reason}`)
     button.dataset.state = "refused"
@@ -131,10 +136,114 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     }
   }
 
-  for (const d of DECKS) {
-    for (const button of byId(`dj-throws-${d}`)?.querySelectorAll("[data-throw]") || []) {
-      button.addEventListener("click", () => fire(d, button), {signal: aborts.signal})
+  // The block picker: hold a throw (or ArrowUp on it) to choose how many beats it lasts.
+  // The recommended block is the one the engine would take for the spot it would pick now.
+  const pickers = Object.fromEntries(DECKS.map(d => [d, {el: byId(`dj-blocks-${d}`), button: null, hold: null, held: false}]))
+
+  function recommended(d, kind) {
+    const deck = engine.decks[d], loaded = track(d)
+    if (!(deck.bpm > 0)) return null
+    const durationMs = lengthMs(deck)
+    const spot = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs,
+      gridPhaseMs: gridPhase(loaded), lyrics: loaded?.lyrics || []})
+    return spot && sizeSpot(spot, {bpm: deck.bpm, durationMs}).recommendedBeats
+  }
+
+  function openPicker(d, button, focus = false) {
+    const picker = pickers[d]
+    if (!picker.el) return
+    const best = recommended(d, button.dataset.throw)
+    picker.button = button
+    picker.el.dataset.kind = button.dataset.throw
+    const title = picker.el.querySelector("[data-blocks-title]")
+    if (title) title.textContent = button.textContent.trim()
+    const cells = [...picker.el.querySelectorAll("[data-beats]")]
+    for (const cell of cells) {
+      const isBest = Number(cell.dataset.beats) === best
+      cell.dataset.recommended = String(isBest)
+      cell.setAttribute("aria-label", `${cell.dataset.beats} ${cell.dataset.beats === "1" ? "tempo" : "tempos"}${isBest ? ", sugerido" : ""}`)
     }
+    picker.el.hidden = false
+    button.setAttribute("aria-expanded", "true")
+    if (focus) (cells.find(cell => cell.dataset.recommended === "true") || cells[0])?.focus?.()
+  }
+
+  function closePicker(d, refocus = false) {
+    const picker = pickers[d]
+    if (!picker.el || picker.el.hidden) return
+    picker.el.hidden = true
+    picker.held = false
+    picker.button?.setAttribute("aria-expanded", "false")
+    if (refocus) picker.button?.focus?.()
+    picker.button = null
+  }
+
+  function pick(d, beats) {
+    const button = pickers[d].button
+    closePicker(d, true)
+    if (button && FX_BLOCKS.includes(beats)) fire(d, button, beats)
+  }
+
+  for (const d of DECKS) {
+    const picker = pickers[d]
+    for (const button of byId(`dj-throws-${d}`)?.querySelectorAll("[data-throw]") || []) {
+      const opts = {signal: aborts.signal}
+      button.addEventListener("pointerdown", e => {
+        // Only a press on a resting throw picks a block; armed or sounding, a press cancels.
+        if (e.button !== 0 || button.dataset.state === "armed" || button.dataset.state === "on") return
+        // Touch captures the pointer to the button; release it so lifting over a block picks that block.
+        if (button.hasPointerCapture?.(e.pointerId)) button.releasePointerCapture(e.pointerId)
+        picker.held = false
+        timers.clearTimeout(picker.hold)
+        picker.hold = timers.setTimeout(() => {
+          picker.held = true
+          openPicker(d, button)
+        }, HOLD_MS)
+      }, opts)
+      for (const name of ["pointerup", "pointercancel", "pointerleave"]) {
+        button.addEventListener(name, () => timers.clearTimeout(picker.hold), opts)
+      }
+      button.addEventListener("click", () => {
+        // The click that ends a hold already opened the picker: it is not a tap.
+        if (picker.held) {
+          picker.held = false
+          return
+        }
+        closePicker(d)
+        fire(d, button)
+      }, opts)
+      button.addEventListener("keydown", e => {
+        if (e.key !== "ArrowUp" || button.dataset.state === "armed" || button.dataset.state === "on") return
+        e.preventDefault()
+        openPicker(d, button, true)
+      }, opts)
+    }
+    const cells = [...(picker.el?.querySelectorAll("[data-beats]") || [])]
+    cells.forEach((cell, i) => {
+      const beats = Number(cell.dataset.beats)
+      // Lifting a held press over a block picks it; a click (or Enter) on an open picker does too.
+      cell.addEventListener("pointerup", () => !picker.el.hidden && pick(d, beats), {signal: aborts.signal})
+      cell.addEventListener("click", () => !picker.el.hidden && pick(d, beats), {signal: aborts.signal})
+      cell.addEventListener("keydown", e => {
+        const step = {ArrowLeft: -1, ArrowRight: 1}[e.key]
+        if (step) {
+          e.preventDefault()
+          cells[(i + step + cells.length) % cells.length].focus?.()
+        } else if (e.key === "Escape" || e.key === "ArrowDown") {
+          e.preventDefault()
+          closePicker(d, true)
+        }
+      }, {signal: aborts.signal})
+    })
+    // A press anywhere else closes an open picker without arming anything.
+    doc.addEventListener?.("pointerdown", e => {
+      if (!picker.el || picker.el.hidden) return
+      if (picker.el.contains?.(e.target) || picker.button?.contains?.(e.target)) return
+      closePicker(d)
+    }, {signal: aborts.signal})
+    picker.el?.addEventListener("focusout", e => {
+      if (e.relatedTarget && !picker.el.contains?.(e.relatedTarget) && e.relatedTarget !== picker.button) closePicker(d)
+    }, {signal: aborts.signal})
     const autoButton = byId(`dj-copilot-${d}`)
     autoButton?.addEventListener("click", e => togglePilot(d, e.currentTarget), {signal: aborts.signal})
     let remembered = null
@@ -226,6 +335,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
 
     destroy() {
       timers.clearInterval(pilotTimer)
+      for (const picker of Object.values(pickers)) timers.clearTimeout(picker.hold)
       aborts.abort()
     },
   }

@@ -90,7 +90,9 @@ export function throwShapes(live, accent, positionMs = null) {
   for (const fx of live) {
     const armed = fx.state === "armed"
     const colour = armed ? AMBER : accent
-    shapes.push({role: "word", fromMs: fx.startMs, toMs: fx.endMs, colour, alpha: armed ? 0.16 : 0.34, top: 0, bottom: 1})
+    // A throw's send eases out like a knob from fadeFromMs; the radio's band has its own shutters.
+    shapes.push({role: "word", fromMs: fx.startMs, toMs: fx.endMs, fadeFromMs: fx.plan.fadeFromMs ?? null, colour,
+      alpha: armed ? 0.16 : 0.34, top: 0, bottom: 1})
     if (fx.kind === "eco") {
       for (const repeat of fx.plan.repeats) {
         const height = 0.2 + 0.7 * repeat.level

@@ -298,6 +298,20 @@ function drawThrows(g, shapes, {startS, pxPerS, w, waveH}) {
       const x1 = x(shape.fromMs), x2 = x(shape.toMs)
       if (!visible(x1, x2)) continue
       const y1 = shape.top * waveH, y2 = shape.bottom * waveH
+      if (shape.role === "word" && shape.fadeFromMs != null) {
+        // The send's own envelope: held, then the same equal-power fall the engine schedules.
+        const xf = Math.min(Math.max(x(shape.fadeFromMs), x1), x2)
+        g.globalAlpha = shape.alpha
+        g.beginPath()
+        g.moveTo(x1, y2)
+        g.lineTo(x1, y1)
+        for (let i = 0; i <= 8; i++) g.lineTo(xf + (x2 - xf) * i / 8, y2 - (y2 - y1) * Math.cos(i / 8 * Math.PI / 2))
+        g.closePath()
+        g.fill()
+        g.globalAlpha = .85
+        g.fillRect(x1, 0, Math.max(xf - x1, 1), 2)
+        continue
+      }
       if (shape.outline) {
         g.globalAlpha = shape.alpha
         if (shape.dashed) g.setLineDash([3, 3])

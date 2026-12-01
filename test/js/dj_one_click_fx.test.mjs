@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {bandGainDb, createOneClickFx, findSpot, planFor} from "../../assets/js/dj/one_click_fx.js"
+import {bandGainDb, createOneClickFx, findSpot, planFor, recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording.
 const lyrics = [
@@ -58,6 +58,7 @@ class Param {
   setValueAtTime(value, time) { this.events.push(["set", value, time]) }
   linearRampToValueAtTime(value, time) { this.events.push(["ramp", value, time]) }
   setTargetAtTime(value, time) { this.events.push(["target", value, time]) }
+  exponentialRampToValueAtTime(value, time) { this.events.push(["exp", value, time]) }
 }
 
 class Node {
@@ -88,22 +89,63 @@ function rig(t) {
   return {ctx, deck, events, fx, at}
 }
 
-test("an armed echo waits for the word, opens its send on the audio clock and rings out", t => {
+test("an armed echo waits for the word, opens its send like a knob and rings out", t => {
   const {ctx, events, fx, at} = rig(t)
-  assert.deepEqual(fx.fire("eco", {lyrics}), {ok: true, state: "armed", spot: findSpot("eco", {positionMs: 9_000, bpm: 120, lyrics})})
+  const found = findSpot("eco", {positionMs: 9_000, bpm: 120, lyrics})
+  assert.deepEqual(fx.fire("eco", {lyrics}), {ok: true, state: "armed", spot: sizeSpot(found, {bpm: 120})})
   const {plan, ...armed} = events.at(-1)
-  assert.deepEqual(armed, {deck: "a", kind: "eco", state: "armed", waitMs: 3_500, startMs: 12_500, endMs: 13_000,
-    anchor: "voz", label: "Clareia o terreiro", gapMs: null})
+  // Two beats from the last syllable: the recommended block when the rest is unknown.
+  assert.deepEqual(armed, {deck: "a", kind: "eco", state: "armed", waitMs: 3_500, startMs: 12_500, endMs: 13_500,
+    anchor: "voz", label: "Clareia o terreiro", gapMs: null, beats: 2, recommendedBeats: 2})
   assert.equal(plan.feedback, 0.45) // no located rest: a middle feedback
   at(3_400) // the timer lands 150 ms ahead of the spot
   const send = fx.rack().echo.send.gain.events
-  assert.deepEqual(send.slice(-4), [["set", 0, ctx.currentTime + 0.1], ["ramp", 1, ctx.currentTime + 0.11],
-    ["set", 1, ctx.currentTime + 0.6], ["ramp", 0, ctx.currentTime + 0.63]])
+  const t0 = ctx.currentTime + 0.1
+  const near = (a, b) => Math.abs(a - b) < 1e-9
+  const opened = send.findIndex(e => e[0] === "set" && e[1] === 0)
+  // Fast onto the word (an eighth of a beat), held, then eased out over the block's second half.
+  assert.ok(near(send[opened][2], t0))
+  assert.deepEqual(send[opened + 1].slice(0, 2), ["ramp", 1])
+  assert.ok(near(send[opened + 1][2], t0 + 0.0625))
+  assert.deepEqual(send[opened + 2].slice(0, 2), ["set", 1])
+  assert.ok(near(send[opened + 2][2], t0 + 0.5))
+  const release = send.slice(opened + 3)
+  assert.equal(release.length, 8)
+  assert.ok(release.every(([op], i) => op === "ramp" && (i === 0 || release[i - 1][1] > release[i][1])), "a falling knob")
+  assert.deepEqual(release.at(-1).slice(0, 2), ["ramp", 0])
+  assert.ok(near(release.at(-1)[2], t0 + 1))
+  assert.ok(release[3][1] > 0.6, "equal-power: still loud halfway down")
   assert.equal(fx.rack().echo.delay.delayTime.events.at(-1)[1], 0.5)
   assert.equal(events.at(-1).state, "on")
   at(10_000)
   assert.equal(events.at(-1).state, "off")
   assert.equal(fx.state("eco"), "off")
+})
+
+test("holding a button picks the block: the throw lasts that many beats", t => {
+  const {events, fx} = rig(t)
+  fx.fire("eco", {lyrics, beats: 8})
+  assert.equal(events.at(-1).endMs, 12_500 + 8 * 500)
+  assert.equal(events.at(-1).beats, 8)
+  assert.equal(events.at(-1).recommendedBeats, 2)
+  assert.equal(events.at(-1).plan.fadeFromMs, 16_500 - 1_000, "a long block lets go over two beats")
+})
+
+test("the recommended block follows the rest, and the radio runs to the voice", () => {
+  const spot = (kind, gapMs, startMs = 12_500, endMs = 13_000) => ({kind, startMs, endMs, gapMs})
+  assert.equal(recommendedBeats(spot("eco", null), 120), 2)
+  assert.equal(recommendedBeats(spot("eco", 1_000), 120), 1)
+  assert.equal(recommendedBeats(spot("eco", 1_600), 120), 2)
+  assert.equal(recommendedBeats(spot("salao", null), 120), 4)
+  assert.equal(recommendedBeats(spot("salao", 1_600), 120), 2)
+  // Five beats to the voice: the nearest block is four, but left alone the radio still opens on the voice.
+  const radio = spot("radio", null, 9_500, 12_000)
+  assert.equal(recommendedBeats(radio, 120), 4)
+  assert.deepEqual(sizeSpot(radio, {bpm: 120}), {...radio, beats: 5, recommendedBeats: 4})
+  assert.equal(sizeSpot(radio, {bpm: 120, beats: 8}).endMs, 13_500)
+  // No block past the end of the recording, and an unknown block is not a block.
+  assert.equal(sizeSpot(spot("salao", null), {bpm: 120, beats: 16, durationMs: 14_000}).endMs, 14_000)
+  assert.equal(sizeSpot(spot("eco", null), {bpm: 120, beats: 3}).beats, 2)
 })
 
 test("loading another record or stopping the deck cancels an armed effect", t => {
@@ -196,17 +238,27 @@ test("a sounding throw schedules the duck on its return and resets it for the ne
   assert.equal(events.at(-1).plan.duckAtMs, 18_000)
 })
 
-test("the radio closes over one beat with the measured level back, and opens on the beat", t => {
+test("the radio closes over one beat with the measured level back, and sweeps open onto the voice", t => {
   const {ctx, deck, events, fx, at} = rig(t)
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   assert.equal(events.at(-1).plan.makeupDb, 3.8)
   assert.equal(events.at(-1).plan.closeEndMs, 10_000)
+  assert.equal(events.at(-1).plan.openFromMs, 11_500)
   at(350)
-  const gain = deck.input.gain.events.filter(e => e[0] === "target")
-  assert.ok(Math.abs(gain[0][1] - 10 ** (3.8 / 20)) < 1e-9, "level-matched while thin")
-  assert.ok(Math.abs(gain[0][2] - (ctx.currentTime + 0.15)) < 1e-9)
-  assert.deepEqual(gain[1].slice(0, 2), ["target", 1])
-  assert.ok(Math.abs(gain[1][2] - (ctx.currentTime + 2.65)) < 1e-9, "back to unity on the voice's beat")
+  const near = (a, b) => Math.abs(a - b) < 1e-9
+  const gain = deck.input.gain.events
+  const thin = gain.find(e => e[0] === "target")
+  assert.ok(near(thin[1], 10 ** (3.8 / 20)), "level-matched while thin")
+  assert.ok(near(thin[2], ctx.currentTime + 0.15))
+  // The door swings open across the last beat and lands, at unity, on the voice.
+  const [hold, back] = gain.slice(-2)
+  assert.deepEqual(hold.slice(0, 2), ["set", 10 ** (3.8 / 20)])
+  assert.ok(near(hold[2], ctx.currentTime + 2.15))
+  assert.deepEqual(back.slice(0, 2), ["ramp", 1])
+  assert.ok(near(back[2], ctx.currentTime + 2.65))
+  const [, sweep] = deck.lpf.frequency.events.slice(-2)
+  assert.deepEqual(sweep.slice(0, 2), ["exp", 20_000])
+  assert.ok(near(sweep[2], ctx.currentTime + 2.65))
 })
 
 test("the AM band loses what the recording keeps outside 500 Hz-2.8 kHz", () => {
