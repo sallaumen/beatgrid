@@ -2312,6 +2312,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     this.renderKnobById(id)
                   }
                 },
+                oneClickFx: (event) => this.paintThrow(event),
                 fxReset: ({deck}) => {
                   // Filtro/Eco/Tom voltam ao centro (0) e redesenham.
                   for (const id of [`dj-filter-${deck}`, `dj-echofx-${deck}`, `dj-tom-${deck}`]) {
@@ -2569,6 +2570,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.engine.setVinylMode(d, on)
                 this.log(on ? `vinil ligado no deck ${d.toUpperCase()}` : `vinil desligado no deck ${d.toUpperCase()}`)
               })
+              for (const button of byId(`dj-throws-${d}`).querySelectorAll("[data-throw]")) {
+                button.addEventListener("click", () => this.fireThrow(d, button))
+              }
               this.jogDrags.push(wireJogDrag(byId(`dj-jog-${d}`), this.engine, d))
             }
             byId("dj-punch").addEventListener("input", (e) =>
@@ -3118,6 +3122,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 gridPhaseMs: intro ? intro.ms : 0,
                 markers,
                 lyrics: track?.lyrics,
+                throwSpots: Object.values(this.throwSpots?.[d] || {}),
                 loop: this.engine.loopState(d),
                 fireMs: d === snap.activeDeck ? fireMs : null,
                 label:
@@ -3132,6 +3137,40 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           // The spinning vinyl label: album art if present, else initials on the
           // track's stable gradient (matching every other cover in the app).
+          // Eco na voz / Salão / Rádio: the spot comes from the lyrics and the same
+          // grid phase the wave draws; the engine owns the timing and reports back.
+          fireThrow(d, button) {
+            const track = this.tracks[d]
+            const intro = track?.markers?.find(m => m.type === "intro") ||
+              track?.markers?.find(m => m.type !== "outro" && m.type !== "vocal")
+            const result = this.engine.oneClickFx(d, button.dataset.throw,
+              {lyrics: track?.lyrics || [], gridPhaseMs: intro ? intro.ms : 0})
+            if (result.ok) return
+            const why = {parado: "toque o deck para armar", "sem-bpm": "faixa sem BPM", "sem-ponto": "sem ponto até o fim"}
+            this.log(`${button.getAttribute("aria-label")}: ${why[result.reason] || result.reason}`)
+            button.dataset.state = "refused"
+            clearTimeout(button._refused)
+            button._refused = setTimeout(() => {
+              if (button.dataset.state === "refused") button.dataset.state = "off"
+            }, 600)
+          },
+
+          paintThrow({deck, kind, state, waitMs, durationMs, startMs, endMs, label}) {
+            const button = byId(`dj-throw-${deck}-${kind}`)
+            if (!button) return
+            this.throwSpots ||= {a: {}, b: {}}
+            if (state === "off") delete this.throwSpots[deck][kind]
+            else this.throwSpots[deck][kind] = {startMs, endMs}
+            // Restart the wait bar when a seek re-arms the same effect.
+            button.dataset.state = "off"
+            void button.offsetWidth
+            button.style.setProperty("--throw-wait", `${waitMs || 0}ms`)
+            button.style.setProperty("--throw-ring", `${durationMs || 0}ms`)
+            button.dataset.state = state
+            button.setAttribute("aria-pressed", String(state !== "off"))
+            if (state === "armed") this.log(`${button.getAttribute("aria-label")} armado${label ? ` · “${label}”` : " na batida"}`)
+          },
+
           setVinyl(d, track) {
             const face = byId(`dj-vinyl-face-${d}`)
             const img = byId(`dj-vinyl-img-${d}`)

@@ -147,6 +147,7 @@ export function mountDeckWave(canvas) {
     const loop = state.loop?.on ? state.loop : null
     const picture = state.playing ? null : [state.entry, state.posS, state.windowS, state.bpm,
       state.gridPhaseMs, state.markers, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label,
+      JSON.stringify(state.throwSpots || []),
       state.lyrics]
     if (picture && parked && picture.every((value, i) => value === parked[i])) return
     drawWave(canvas, state)
@@ -237,6 +238,17 @@ export function drawWave(canvas, state) {
         g.stroke()
       }
     }
+  }
+
+  // spots an armed or sounding one-click effect acts on (Eco na voz, Salão, Rádio)
+  for (const spot of state.throwSpots || []) {
+    const x1 = (spot.startMs / 1000 - startS) * pxPerS
+    const x2 = (spot.endMs / 1000 - startS) * pxPerS
+    if (x2 < 0 || x1 > w) continue
+    g.fillStyle = "rgba(255,176,32,.16)"
+    g.fillRect(Math.max(x1, 0), 0, Math.min(x2, w) - Math.max(x1, 0), h)
+    g.fillStyle = "rgba(255,176,32,.85)"
+    g.fillRect(Math.max(x1, 0), 0, Math.min(x2, w) - Math.max(x1, 0), 2)
   }
 
   // cue markers
