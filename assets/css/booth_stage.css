@@ -205,3 +205,111 @@
     .dj-play-short-label { display: inline; }
   }
 }
+
+/* D: each deck stands over its own pads; the mixer stands over the Passagem,
+   everything that happens between the two. The crates (Fila, Biblioteca) are not
+   instruments: on a notebook they live behind Faixas, on a wide screen beside the bank. */
+.booth-pads {
+  container: pads / inline-size;
+  min-width: 0;
+  padding: .625rem .75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.booth-pads-client { display: grid; height: 100%; }
+/* The Passagem is a cell of the instrument grid, not the old dock's "tools" area. */
+.dj-booth-stage #dj-tools { grid-area: auto; }
+.booth-pads .booth-deck-pads { align-content: start; gap: .375rem; }
+.booth-pads .booth-deck-hotcues { grid-template-columns: 2.25rem repeat(4, minmax(0, 1fr)); }
+.booth-pads :is(.booth-deck-hotcues button, .booth-throw) { height: 2.25rem; }
+.dj-mix-knobs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem;
+  min-width: 0;
+}
+.dj-mix-knobs .dj-knob > span { font-size: var(--text-caption); }
+.dj-mix-bank:has(.dj-mix-knobs) { grid-template-columns: auto repeat(3, minmax(0, 1fr)) auto; column-gap: .25rem; }
+@media (min-width: 64rem) and (min-height: 36rem) {
+  .dj-booth-stage {
+    grid-template-columns: minmax(0, 1fr) clamp(19.5rem, 26cqi, 24rem) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .dj-stage-layout { grid-template: "waves" auto "instruments" minmax(0, 1fr) / minmax(0, 1fr); }
+  @container booth (max-width: 103.999rem) {
+    .dj-booth:not([data-source-focus="true"]) .dj-source-dock { display: none; }
+  }
+  .dj-booth-stage #dj-tools {
+    --tools-docked: 1;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    min-height: 0;
+    padding: 0 .25rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+  }
+  .dj-booth-stage #dj-tools .dj-tool-body {
+    inset: var(--tool-header) 0 0;
+    width: auto;
+    max-height: none;
+    padding: .75rem;
+    border: 0;
+    border-top: 1px solid var(--border-strong);
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+    background: var(--surface-deep);
+    box-shadow: none;
+  }
+  .dj-booth-stage #dj-tools { flex-wrap: nowrap; }
+  .dj-booth-stage #dj-tools :is(.dj-tool-shortcuts, .dj-tool-chevron) { display: none; }
+  /* The tabs name the Passagem's tools; its heading stays for screen readers. */
+  .dj-booth-stage #dj-tools .dj-bench-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .dj-booth-stage #dj-tools { overflow-x: clip; }
+  .dj-booth-stage #dj-tools .dj-tool-trigger { gap: .25rem; padding-inline: .5rem; }
+  /* One column: the Passagem is narrower than the wide-screen bench was. */
+  .dj-booth-stage #dj-details-trans > .dj-tool-body { display: block; }
+  .dj-booth-stage .dj-rehearsal-slot { margin-block: 0; padding: .75rem 0 0; border: 0; border-top: 1px solid var(--border-strong); }
+  .dj-booth-stage .dj-scratch-bench { grid-template-columns: minmax(0, 1fr); }
+  .dj-booth-stage #dj-details-midi > .dj-tool-body { display: block; }
+  .dj-booth[data-source-focus="true"] .dj-booth-stage { grid-template-rows: auto; }
+  .dj-booth[data-source-focus="true"] .booth-pads { display: none; }
+  .dj-booth[data-source-focus="true"] .dj-stage-layout {
+    grid-template: "instruments" auto "waves" auto "dock" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  /* A short notebook window: the pads keep their labels, the Passagem tabs keep their icons. */
+  @container booth (max-width: 63.999rem) {
+    .dj-booth-stage { grid-template-columns: minmax(0, 1fr) 12.5rem minmax(0, 1fr); }
+    .dj-booth-stage #dj-tools .dj-tool-trigger > span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .booth-pads { padding-inline: .5rem; }
+    .booth-pads .booth-deck-hotcues { grid-template-columns: 1.75rem repeat(4, minmax(0, 1fr)); gap: 3px; }
+  }
+  @container booth (min-width: 104rem) {
+    .dj-stage-layout {
+      grid-template:
+        "waves queue library" auto
+        "instruments queue library" minmax(0, 1fr) /
+        minmax(0, 2.7fr) minmax(17rem, 1fr) minmax(20rem, 1.4fr);
+    }
+    /* The wide screen gives the pads the height the notebook cannot. */
+    .booth-pads .booth-deck-pads { height: 100%; grid-auto-rows: minmax(3rem, 5rem); align-content: start; }
+    .booth-pads :is(.booth-deck-hotcues, .booth-deck-hotcues button, .booth-throw) { height: 100%; }
+    .booth-pads :is(.booth-deck-hotcues button, .booth-throw) { font-size: var(--text-body); }
+  }
+}

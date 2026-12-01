@@ -1,7 +1,7 @@
 // A stopped deck shows its stored lyrics and a clicked line cues it, without playing audio.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
-import {watchPage} from "./diagnostics.mjs"
+import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -48,7 +48,7 @@ async function motionPass(page, errors) {
   await page.locator("[data-phx-main].phx-connected").waitFor()
   const playY = async () => (await page.locator("#dj-play-b").boundingBox()).y
   const emptyY = await playY()
-  await page.locator(`#dj-library-track-${track} button[phx-value-deck=b]`).click()
+  await loadFromLibrary(page, track, "b")
   const lyrics = page.locator("#dj-lyrics-b")
   await lyrics.waitFor()
   await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
@@ -116,7 +116,7 @@ try {
   // A Mesa: loading a sung track or opening its lyrics never moves the transport.
   const playY = async () => (await page.locator("#dj-play-b").boundingBox()).y
   const emptyY = await playY()
-  await page.locator(`#dj-library-track-${track} button[phx-value-deck=b]`).click()
+  await loadFromLibrary(page, track, "b")
 
   const lyrics = page.locator("#dj-lyrics-b")
   await lyrics.waitFor()
@@ -128,7 +128,7 @@ try {
   assert.match(await voice.locator(".font-mono").evaluate(el => getComputedStyle(el).fontFamily), /Mono/)
   // What the hover title says is also what a screen reader hears in place.
   assert.match(await voice.locator(".sr-only").textContent(), /entra em 0:04 e para em 0:24, 0:06 de final sem voz/)
-  await page.locator(`#dj-library-track-${plain} button[phx-value-deck=a]`).click()
+  await loadFromLibrary(page, plain, "a")
   const noLyrics = page.locator("#dj-deck-a .booth-deck-meta > span", {hasText: "Letra"})
   await noLyrics.waitFor()
 

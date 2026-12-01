@@ -12,3 +12,13 @@ export function watchPage(page) {
   })
   return () => `--- browser diagnostics (${seen.length}) ---\n${seen.slice(-40).join("\n")}`
 }
+
+// Loads a library track onto a deck. In the booth's Mesa view the crates live
+// behind Faixas, so the load goes through Faixas and comes back to Mesa.
+export async function loadFromLibrary(page, trackId, deck) {
+  const button = page.locator(`#dj-library-track-${trackId} button[phx-value-deck=${deck}]`)
+  const hidden = !(await button.isVisible())
+  if (hidden) await page.locator("#dj-source-focus").click()
+  await button.click()
+  if (hidden) await page.locator("#dj-mix-focus").click()
+}
