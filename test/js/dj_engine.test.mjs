@@ -1491,6 +1491,30 @@ test("late loop checks keep beat phase, even if a background timer misses severa
   assert.equal(engine.loopState("a").on, true)
 })
 
+test("the loop pads: half a beat, halve, double within the record, and reloop back to the start", t => {
+  const {engine, a} = booth(t)
+  a.at(10)
+  engine.beatLoop("a", 0.5)
+  assert.deepEqual(engine.loopState("a"), {on: true, startMs: 10_000, endMs: 10_250, beats: 0.5})
+  engine.loopControl("a", "double")
+  assert.equal(engine.loopState("a").endMs, 10_500)
+  assert.equal(engine.loopState("a").beats, null, "a resized loop is no longer the pad's")
+  engine.loopControl("a", "half")
+  assert.equal(engine.loopState("a").endMs, 10_250)
+  // Off, the record runs on; Reloop turns the last loop back on from its start.
+  engine.loopControl("a", "toggle")
+  a.currentTime = 30
+  engine.loopControl("a", "reloop")
+  assert.equal(engine.loopState("a").on, true)
+  assert.equal(a.currentTime, 10)
+  // A loop that would run past the end of the record does not double.
+  a.duration = 14
+  engine.beatLoop("a", 8)
+  assert.equal(engine.loopState("a").endMs, 14_000)
+  engine.loopControl("a", "double")
+  assert.equal(engine.loopState("a").endMs, 14_000)
+})
+
 test("a hot cue inside the loop keeps it, and an earlier hot cue exits it immediately", t => {
   const {engine, a} = booth(t)
   a.at(10)

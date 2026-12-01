@@ -62,8 +62,36 @@ try {
     }
   }
 
+  // The pads: three banks behind tabs, FX first; arrows move between them; Marcar
+  // keeps a cue at the needle and the Cues bank shows it.
+  await page.setViewportSize({width: 1512, height: 860})
+  const tab = (d, mode) => page.locator(`#dj-padmode-${d}-${mode}`)
+  assert.equal(await tab("a", "fx").getAttribute("aria-selected"), "true")
+  assert.ok(await page.locator("#dj-throw-a-eco").isVisible())
+  await tab("a", "fx").focus()
+  await page.keyboard.press("ArrowRight")
+  assert.equal(await tab("a", "cues").getAttribute("aria-selected"), "true", "ArrowRight wraps to Cues")
+  assert.ok(await page.locator("#dj-pad-a-8").isVisible(), "eight cue pads")
+  assert.equal(await page.locator("#dj-throw-a-eco").isVisible(), false)
+  await page.locator("#dj-markcue-a").click()
+  await page.waitForFunction(() => !document.getElementById("dj-pad-a-1").disabled)
+  assert.match(await page.locator("#dj-padlab-a-1").innerText(), /0:00/)
+  if (shots) await page.locator("#dj-padbank-a").screenshot({path: `${shots}/booth-columns-pads-cues.png`})
+  await tab("a", "cues").focus()
+  await page.keyboard.press("ArrowRight")
+  assert.equal(await tab("a", "loop").getAttribute("aria-selected"), "true")
+  for (const id of ["#dj-loop-a-0\\.5", "#dj-loop-a-8", "#dj-loopctl-a-half", "#dj-loopctl-a-double", "#dj-loopctl-a-reloop"]) {
+    assert.ok(await page.locator(id).isVisible(), `${id} on the Loop bank`)
+  }
+  if (shots) await page.locator("#dj-padbank-a").screenshot({path: `${shots}/booth-columns-pads-loop.png`})
+  // The choice survives a reload; the other deck keeps its own.
+  await page.reload()
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  assert.equal(await tab("a", "loop").getAttribute("aria-selected"), "true")
+  assert.equal(await tab("b", "fx").getAttribute("aria-selected"), "true")
+
   assert.deepEqual(errors, [])
-  console.log("booth columns: decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide")
+  console.log("booth columns: pad banks with tabs and Marcar; decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide")
 } catch (error) {
   console.error(diagnose())
   throw error

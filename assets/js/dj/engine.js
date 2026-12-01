@@ -2875,6 +2875,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const len = Math.max((loop.endMs - loop.startMs) / 2, 30)
       // O tamanho mudou — não é mais o loop do pad de N tempos.
       deck.loop = {...loop, endMs: loop.startMs + len, beats: null}
+    } else if (action === "double" && loop.endMs != null) {
+      const endMs = loop.startMs + 2 * (loop.endMs - loop.startMs)
+      if (!loopFits(deck, endMs)) return
+      deck.loop = {...loop, endMs, beats: null}
+    } else if (action === "reloop" && loop.endMs != null) {
+      // Reloop: the last loop back on, from its start, like a hardware reloop.
+      deck.loop = {...loop, on: true}
+      armLoopChecker(deck)
+      deck.seek(loop.startMs / 1000)
     }
     if (deck.loop.on) show.cancel(deck)
     emit("loopState", {deck: deckId, ...deck.loop})
