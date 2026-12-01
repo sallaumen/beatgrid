@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {finaleSpot, nextAutoSpot, ringReading, suggestions, throwShapes} from "../../assets/js/dj/fx_visuals.js"
-import {findSpot, planFor} from "../../assets/js/dj/one_click_fx.js"
+import {effectedTrace, finaleSpot, nextAutoSpot, ringReading, suggestions, throwShapes} from "../../assets/js/dj/fx_visuals.js"
+import {findSpot, planFor, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms. Lines as the server refines them.
 const lines = [
@@ -142,4 +142,47 @@ test("the last line's rest is measured against the recording's real end", () => 
   assert.deepEqual(suggestions(lines, 120, 42_200), [])
   assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 38_000, used: 0, lastIndex: -1, durationMs: 42_200}), null)
   assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 38_000, used: 0, lastIndex: -1, durationMs: 50_000}).kind, "salao")
+})
+
+// 50 bins a second, a voice at 0.5 from 10 s to 11 s and silence around it; 120 BPM.
+const wave = () => {
+  const peaks = new Float32Array(50 * 30)
+  for (let i = 500; i < 550; i++) peaks[i] = 0.5
+  return {peaks, bps: 50}
+}
+
+test("the echo's trace rises in the rest a beat after the word, at each repeat's level", () => {
+  const spot = sizeSpot({kind: "eco", startMs: 10_500, endMs: 11_000, gapMs: null, voiceAtMs: null}, {bpm: 120, beats: 1})
+  const fx = {kind: "eco", state: "on", ...spot, plan: planFor(spot, {bpm: 120})}
+  const trace = effectedTrace(fx, wave())
+  assert.equal(trace.fromMs, 10_500)
+  const at = ms => trace.values[Math.round((ms - trace.fromMs) / trace.binMs)]
+  // The word itself plays dry: the trace sits on the wave.
+  assert.equal(at(10_520), 0.5)
+  // Silence a beat later carries the first repeat: the held send at the return level.
+  assert.ok(Math.abs(at(11_060) - 0.5 * 0.8) < 0.02, `first repeat ${at(11_060)}`)
+  assert.ok(at(11_560) < at(11_060) && at(11_560) > 0, "the next repeat is quieter")
+  assert.equal(at(11_000), 0, "the knob is down between the word and its first repeat")
+})
+
+test("the room's trace keeps ringing after the block and falls toward silence", () => {
+  const spot = sizeSpot({kind: "salao", startMs: 10_500, endMs: 11_000, gapMs: null, voiceAtMs: null}, {bpm: 120, beats: 1})
+  const fx = {kind: "salao", state: "on", ...spot, plan: planFor(spot, {bpm: 120})}
+  const trace = effectedTrace(fx, wave())
+  const at = ms => trace.values[Math.round((ms - trace.fromMs) / trace.binMs)]
+  assert.ok(at(11_400) > 0.05, `the room is audible after the voice (${at(11_400)})`)
+  assert.ok(at(12_500) < at(11_400) && at(13_400) < at(12_500), "and falls")
+  assert.ok(at(13_400) < at(11_400) / 10, "about 20 dB down two seconds on")
+})
+
+test("the radio's trace is the measured band, brought back up by its makeup", () => {
+  const fx = {kind: "radio", state: "armed", startMs: 10_000, endMs: 10_060,
+    plan: {makeupDb: 6, bandPeaks: [0.1, 0.2, 0.3], tailEndMs: 10_060}}
+  const trace = effectedTrace(fx, wave())
+  assert.deepEqual(trace.values, [0.2, 0.399, 0.599, 0.5].slice(0, trace.values.length))
+  const [shape] = throwShapes([fx], "#2d9cff", null, wave())
+  assert.equal(shape.role, "effected")
+  assert.equal(shape.dashed, true, "armed: a promise, dashed")
+  assert.equal(effectedTrace(fx, null), null)
+  assert.equal(throwShapes([fx], "#2d9cff").some(s => s.role === "effected"), false, "no peaks, no trace")
 })

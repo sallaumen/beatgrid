@@ -323,14 +323,15 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       }
     },
 
-    // What the deck's wave draws for the effects. Marks are one array per track and
-    // tempo so a parked wave keeps its drawing.
-    wave(d, positionMs = null) {
+    // What the deck's wave draws for the effects (entry: the wave's peaks, for the
+    // "with the effect" trace). Marks are one array per track and tempo so a parked
+    // wave keeps its drawing.
+    wave(d, positionMs = null, entry = null) {
       const loaded = track(d), bpm = engine.decks[d].bpm, durationMs = lengthMs(engine.decks[d])
       if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm || marks[d]?.durationMs !== durationMs) {
         marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, list: loaded ? suggestions(loaded.lyrics, bpm, durationMs) : null}
       }
-      return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs), suggestions: marks[d].list}
+      return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry), suggestions: marks[d].list}
     },
 
     destroy() {

@@ -81,15 +81,70 @@ export function ringReading(live, positionMs) {
   return {mode: "count", kind: waiting.fx.kind, beatsLeft: Math.max(0, Math.ceil(waiting.beats))}
 }
 
+// Where the send stands at `ms`: up over the attack, held, then the engine's equal-power fall.
+function sendAt(fx, ms) {
+  const {attackMs, fadeFromMs} = fx.plan
+  if (ms < fx.startMs || ms > fx.endMs) return 0
+  if (ms < fx.startMs + attackMs) return (ms - fx.startMs) / attackMs
+  if (ms < fadeFromMs) return 1
+  return Math.cos((ms - fadeFromMs) / Math.max(1, fx.endMs - fadeFromMs) * Math.PI / 2)
+}
+
+// The record WITH the effect, on the wave's own bins (entry = {peaks, bps}): dry plus
+// what the send returns, summed by energy. Eco: the block, delayed a beat per repeat
+// at that repeat's level (ducked under the voice). Salão: the block poured into a room
+// that falls 60 dB over rt60 after its pre-delay. Rádio: the AM band the engine
+// measured, brought back up by its makeup. Drawn over the original, it shows what
+// the effect adds and where, from the same plan the engine schedules.
+export function effectedTrace(fx, entry) {
+  const peaks = entry?.peaks, bps = entry?.bps
+  if (!peaks?.length || !(bps > 0) || !fx?.plan) return null
+  const bin = ms => Math.floor(ms / 1000 * bps)
+  const from = Math.max(0, bin(fx.startMs)), to = Math.min(bin(fx.plan.tailEndMs), peaks.length - 1)
+  if (to <= from) return null
+  const dry = i => peaks[i] || 0
+  const values = []
+  if (fx.kind === "radio") {
+    const band = fx.plan.bandPeaks
+    if (!band?.length) return null
+    const gain = 10 ** ((fx.plan.makeupDb ?? 0) / 20)
+    for (let i = from; i <= to; i++) values.push(band[i - from] == null ? dry(i) : Math.min(1, band[i - from] * gain))
+  } else {
+    const sent = i => sendAt(fx, i / bps * 1000) * dry(i)
+    const ret = fx.plan.returnLevel ?? 1
+    // Salão: a leaky energy integrator; a2 is one bin's share of a 60 dB fall over rt60.
+    const a2 = fx.kind === "salao" ? 10 ** (-6 / ((fx.plan.rt60Ms / 1000) * bps)) : 0
+    const pre = Math.round((fx.plan.preDelayMs ?? 0) / 1000 * bps)
+    let room = 0
+    for (let i = from; i <= to; i++) {
+      let wet = 0
+      if (fx.kind === "eco") {
+        for (const repeat of fx.plan.repeats) {
+          const k = Math.round((repeat.atMs - fx.startMs) / 1000 * bps)
+          wet += repeat.level * ret * sent(i - k)
+        }
+      } else {
+        room = room * a2 + sent(i - pre) ** 2 * (1 - a2)
+        wet = ret * Math.sqrt(room)
+      }
+      values.push(Math.min(1, Math.hypot(dry(i), wet)))
+    }
+  }
+  return {fromMs: from / bps * 1000, binMs: 1000 / bps, values: values.map(v => Math.round(v * 1000) / 1000)}
+}
+
 // Shapes in recording milliseconds; drawWave maps them onto the moving lane.
 // Heights and tops are fractions of the wave's height. With the playhead's
 // position, a sounding echo's repeats light up as they are reached: outlined
 // ahead, filled once heard.
-export function throwShapes(live, accent, positionMs = null) {
+export function throwShapes(live, accent, positionMs = null, entry = null) {
   const shapes = []
   for (const fx of live) {
     const armed = fx.state === "armed"
     const colour = armed ? AMBER : accent
+    const trace = effectedTrace(fx, entry)
+    // Armed, the trace is a promise (dashed amber); sounding, it is what the room hears.
+    if (trace) shapes.push({role: "effected", ...trace, colour: armed ? AMBER : "#eef0f5", dashed: armed})
     // A throw's send eases out like a knob from fadeFromMs; the radio's band has its own shutters.
     shapes.push({role: "word", fromMs: fx.startMs, toMs: fx.endMs, fadeFromMs: fx.plan.fadeFromMs ?? null, colour,
       alpha: armed ? 0.16 : 0.34, top: 0, bottom: 1})

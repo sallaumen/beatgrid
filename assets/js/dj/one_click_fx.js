@@ -128,20 +128,22 @@ export function planFor(spot, {bpm, rate = 1}) {
       const atMs = spot.startMs + k * beat
       repeats.push({atMs, endMs: spot.endMs + k * beat, level: ducked(atMs) ? level * ECHO.duck : level})
     }
-    return {beatMs: beat, ...knob, feedback, repeats, duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
+    return {beatMs: beat, ...knob, returnLevel: ECHO.returnLevel, feedback, repeats, duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
   }
   if (spot.kind === "salao") {
     const preDelayMs = beat / 4
-    return {beatMs: beat, ...knob, preDelayMs, duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
+    return {beatMs: beat, ...knob, returnLevel: ROOM.returnLevel, rt60Ms: ROOM_TAIL_MS, preDelayMs, duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
   }
   // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
   const sweep = Math.min(beat, length / 4)
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
 }
 
-// How much quieter the AM band leaves this stretch, in dB (0..max), from the decoded samples.
-export function bandGainDb(samples, sampleRate, lowHz = RADIO.lowHz, highHz = RADIO.highHz) {
-  if (!samples?.length || !(sampleRate > 0)) return 0
+// The AM band over a stretch of the decoded record: how much quieter it is in dB
+// (0..max, the makeup that level-matches it) and its envelope at `bps` bins per
+// second, for the screen's "with the effect" trace.
+export function bandLevel(samples, sampleRate, {lowHz = RADIO.lowHz, highHz = RADIO.highHz, bps = 50} = {}) {
+  if (!samples?.length || !(sampleRate > 0)) return {db: 0, peaks: []}
   const biquad = (type, hz) => {
     const w = 2 * Math.PI * hz / sampleRate, alpha = Math.sin(w) / (2 * Math.SQRT1_2), cos = Math.cos(w)
     const [b0, b1, b2] = type === "lowpass" ? [(1 - cos) / 2, 1 - cos, (1 - cos) / 2] : [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2]
@@ -154,21 +156,30 @@ export function bandGainDb(samples, sampleRate, lowHz = RADIO.lowHz, highHz = RA
     }
   }
   const high = biquad("highpass", lowHz), low = biquad("lowpass", highHz)
+  const binSize = sampleRate / bps
+  const peaks = new Array(Math.ceil(samples.length / binSize)).fill(0)
   let full = 0, band = 0
-  for (const x of samples) {
-    const y = low(high(x))
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i], y = low(high(x))
     full += x * x
     band += y * y
+    const bin = Math.floor(i / binSize)
+    if (Math.abs(y) > peaks[bin]) peaks[bin] = Math.abs(y)
   }
-  if (band < 1e-12) return 0
-  return Math.min(RADIO.maxMakeupDb, Math.max(0, 10 * Math.log10(full / band)))
+  const db = band < 1e-12 ? 0 : Math.min(RADIO.maxMakeupDb, Math.max(0, 10 * Math.log10(full / band)))
+  return {db, peaks: peaks.map(v => Math.round(v * 1000) / 1000)}
+}
+
+// How much quieter the AM band leaves this stretch, in dB (0..max), from the decoded samples.
+export function bandGainDb(samples, sampleRate, lowHz = RADIO.lowHz, highHz = RADIO.highHz) {
+  return bandLevel(samples, sampleRate, {lowHz, highHz}).db
 }
 
 function measureDeck(deck, startMs, endMs) {
   const audio = getDeckAudio(deck.trackId), pcm = getScratchPcm(deck.trackId)
-  if (!audio || !pcm) return 0
+  if (!audio || !pcm) return {db: 0, peaks: []}
   const at = ms => Math.max(0, Math.min(pcm.length, Math.round(ms / 1000 * audio.sampleRate)))
-  return bandGainDb(pcm.subarray(at(startMs), at(endMs)), audio.sampleRate)
+  return bandLevel(pcm.subarray(at(startMs), at(endMs)), audio.sampleRate)
 }
 
 // A small seeded generator: the same room on every load, a different one per ear.
@@ -312,7 +323,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     // milliseconds, which on the landing path would push the first throw off the word.
     if (kind !== "radio") rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
-    if (kind === "radio") plan.makeupDb = Math.round(measure(deck, spot.startMs, spot.endMs) * 10) / 10
+    if (kind === "radio") {
+      const band = measure(deck, spot.startMs, spot.endMs)
+      plan.makeupDb = Math.round(band.db * 10) / 10
+      plan.bandPeaks = band.peaks
+    }
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
     live[kind] = {token: deck.loadToken, context, spot, plan,
       timer: setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))}
