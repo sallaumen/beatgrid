@@ -136,7 +136,8 @@ test("an abandoned decode cannot touch its audio buffer or evict a newly loaded 
 
 test("a parked platter keeps its drawing until a visible input or the canvas changes", () => {
   let paints = 0
-  const ctx = {clearRect() { paints++ }, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() {}, fill() {}, closePath() {}, fillText() {}}
+  const ctx = {clearRect() { paints++ }, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() {}, fill() {}, closePath() {}, fillText() {},
+    save() {}, restore() {}, rect() {}, clip() {}}
   const canvas = Object.assign(new EventTarget(), {clientWidth: 80, clientHeight: 16, getContext: () => ctx})
   const wave = mountDeckWave(canvas)
   wave.resize(2)
@@ -153,7 +154,8 @@ test("a parked platter keeps its drawing until a visible input or the canvas cha
     {posS: 2.004}, {bpm: 107}, {windowS: 17}, {markers: [{ms: 1000, type: "cue"}]},
     {gridPhaseMs: 20}, {fireMs: 3500}, {loop: {on: true, startMs: 2000, endMs: 2400}},
     {loop: {on: true, startMs: 2010, endMs: 2400}}, {loop: {on: true, startMs: 2010, endMs: 2800}},
-    {loop: {on: false}}, {entry: {...state.entry}}, {accent: "#5ad1a0"}
+    {loop: {on: false}}, {entry: {...state.entry}}, {accent: "#5ad1a0"},
+    {lyrics: [{ms: 1500, end_ms: 2500, label: "Vem dançar"}]}
   ]) {
     const before = paints
     state = {...state, ...change}

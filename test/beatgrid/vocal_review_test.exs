@@ -247,6 +247,23 @@ defmodule Beatgrid.VocalReviewTest do
     assert {:ready, [^line]} = VocalReview.status(track)
   end
 
+  test "the booth reads stored lyrics even after the recording is touched", %{
+    track: track,
+    path: path
+  } do
+    assert VocalReview.lyrics(track) == []
+    assert VocalReview.lyrics(nil) == []
+
+    line = %{"ms" => 2_000, "end_ms" => 4_000, "label" => "Vem dançar"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+    # A gain write changes the stat signature but not where the words fall.
+    File.touch!(path, File.stat!(path, time: :posix).mtime + 60)
+    assert VocalReview.lyrics(track) == [line]
+  end
+
   test "a batch queues only present recordings that still need lyrics", %{
     track: done,
     tmp_dir: root
