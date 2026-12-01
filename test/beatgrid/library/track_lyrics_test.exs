@@ -5,7 +5,7 @@ defmodule Beatgrid.Library.TrackLyricsTest do
 
   alias Beatgrid.Library.{TrackLyrics, TrackLyricsQuery}
 
-  describe "carry_edits/2" do
+  describe "carry_edits/3" do
     @edited %{"ms" => 9_000, "end_ms" => 12_000, "label" => "Luz no salão", "edited" => true}
 
     test "a corrected line lands on the nearest new line and keeps the new timing" do
@@ -17,14 +17,16 @@ defmodule Beatgrid.Library.TrackLyricsTest do
 
       old = [%{"ms" => 2_000, "label" => "Sem correção"}, @edited]
 
-      assert TrackLyrics.carry_edits(heard, old) == [
+      assert TrackLyrics.carry_edits(heard, old, nil) == [
                %{"ms" => 8_200, "end_ms" => 8_700, "label" => "Ai"},
                %{
                  "ms" => 9_300,
                  "end_ms" => 12_400,
                  "voice_end_ms" => 12_000,
                  "label" => "Luz no salão",
-                 "edited" => true
+                 "edited" => true,
+                 # What the recognizer says now, for a later revert.
+                 "heard" => "Lua no salão"
                },
                %{"ms" => 20_000, "label" => "Fim"}
              ]
@@ -33,27 +35,64 @@ defmodule Beatgrid.Library.TrackLyricsTest do
     test "a correction with no new line within a second stays where the DJ left it" do
       heard = [%{"ms" => 7_999, "label" => "Antes"}, %{"ms" => 10_001, "label" => "Depois"}]
 
-      assert TrackLyrics.carry_edits(heard, [@edited]) == [
+      assert TrackLyrics.carry_edits(heard, [@edited], nil) == [
                %{"ms" => 7_999, "label" => "Antes"},
                @edited,
                %{"ms" => 10_001, "label" => "Depois"}
              ]
 
-      assert TrackLyrics.carry_edits([], [@edited]) == [@edited]
+      assert TrackLyrics.carry_edits([], [@edited], nil) == [@edited]
     end
 
     test "two corrections never share one new line: the nearer takes it, the other stays" do
       other = %{"ms" => 9_800, "label" => "Vem pra cá", "edited" => true}
       heard = [%{"ms" => 9_700, "label" => "Bem pra lá"}]
 
-      assert TrackLyrics.carry_edits(heard, [@edited, other]) == [
+      assert TrackLyrics.carry_edits(heard, [@edited, other], nil) == [
                @edited,
-               %{"ms" => 9_700, "label" => "Vem pra cá", "edited" => true}
+               %{
+                 "ms" => 9_700,
+                 "label" => "Vem pra cá",
+                 "edited" => true,
+                 "heard" => "Bem pra lá"
+               }
              ]
+    end
+
+    test "a missed correction does not take the words of a neighbour that kept its own line" do
+      short = %{"ms" => 10_000, "label" => "Ê, saudade", "edited" => true}
+      stored = [short, %{"ms" => 10_600, "label" => "Vem dançar"}]
+      heard = [%{"ms" => 10_650, "end_ms" => 13_000, "label" => "Vem dançar"}]
+
+      assert TrackLyrics.carry_edits(heard, stored, nil) == [short | heard]
+    end
+
+    test "a correction with no new line is dropped once it lies past the end of the recording" do
+      assert TrackLyrics.carry_edits([], [@edited], 9_001) == [@edited]
+      assert TrackLyrics.carry_edits([], [@edited], 9_000) == []
     end
   end
 
   describe "normalize_lines/2" do
+    test "a label is measured in characters, as the DJ's input is" do
+      fits = String.duplicate("ã", 240)
+
+      assert [%{"label" => ^fits}] =
+               TrackLyrics.normalize_lines(
+                 [%{"ms" => 0, "label" => fits}, %{"ms" => 1, "label" => fits <> "ã"}],
+                 nil
+               )
+    end
+
+    test "the heard words are kept only beside a correction" do
+      edited = %{"ms" => 0, "label" => "Luz", "edited" => true, "heard" => " Lua "}
+
+      assert TrackLyrics.normalize_lines(
+               [edited, %{"ms" => 1, "label" => "Fim", "heard" => "Sim"}],
+               nil
+             ) == [%{edited | "heard" => "Lua"}, %{"ms" => 1, "label" => "Fim"}]
+    end
+
     test "keeps only well-formed lines, trimmed, one per start, in order" do
       lines = [
         %{

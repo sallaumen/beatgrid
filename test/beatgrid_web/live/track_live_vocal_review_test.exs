@@ -187,7 +187,7 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
       assert has_element?(view, "#track-vocal-review [role=status]", "Frase corrigida.")
 
       assert [_, %{"label" => "Luz no salão", "edited" => true}] =
-               Beatgrid.VocalReview.lyrics(track)
+               Beatgrid.Lyrics.lines(track)
 
       # The corrected words are what a confirmation now marks.
       view |> element("#{row} [phx-click=confirm_vocal_line]") |> render_click()
@@ -207,14 +207,14 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
                "#{row} input[aria-invalid=true][aria-describedby=track-vocal-edit-error-14850]"
              )
 
-      # 121 accented letters fit the field's 240 characters but not the stored 240 bytes.
+      # The field stops at 240 characters; a request that skips it gets the same rule.
       view
-      |> form("#track-vocal-edit-14850", label: String.duplicate("ã", 121))
+      |> form("#track-vocal-edit-14850", label: String.duplicate("ã", 241))
       |> render_submit()
 
       assert has_element?(view, "#{row} [role=alert]", "A frase ficou longa demais.")
       assert has_element?(view, "#{row} input[name=label][value^='ããã']")
-      assert [_, %{"label" => "Lua no salão"}] = Beatgrid.VocalReview.lyrics(track)
+      assert [_, %{"label" => "Lua no salão"}] = Beatgrid.Lyrics.lines(track)
     end
 
     test "a line that left the transcript closes the editor with the reason", %{

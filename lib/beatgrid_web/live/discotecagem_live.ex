@@ -32,9 +32,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   alias Beatgrid.Library
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Lyrics
   alias Beatgrid.Playback
   alias Beatgrid.Sets
-  alias Beatgrid.VocalReview
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.TrackIdentity
 
@@ -44,7 +44,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Playback.subscribe_markers()
-      VocalReview.subscribe()
+      Lyrics.subscribe()
     end
 
     {:ok,
@@ -123,7 +123,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
          |> assign(
            entries: entries,
            deck_a: first.track,
-           lyrics_a: VocalReview.lyrics(first.track),
+           lyrics_a: Lyrics.lines(first.track),
            active_deck: "a",
            playing?: true,
            pointer_id: first.track.id,
@@ -380,7 +380,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # A transcription that ends while a deck holds the track: the band, ticks and list
   # appear without a reload. Sent by track ID so pending loads and hints pick it up too.
   def handle_info({:lyrics_changed, id}, socket) do
-    lines = VocalReview.lyrics(id)
+    lines = Lyrics.lines(id)
 
     socket =
       Enum.reduce([deck_a: :lyrics_a, deck_b: :lyrics_b], socket, fn {deck, key}, acc ->
@@ -693,10 +693,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp maybe_learn_fire_point(socket, _params), do: socket
 
   defp assign_deck(socket, "a", track),
-    do: assign(socket, deck_a: track, lyrics_a: VocalReview.lyrics(track))
+    do: assign(socket, deck_a: track, lyrics_a: Lyrics.lines(track))
 
   defp assign_deck(socket, "b", track),
-    do: assign(socket, deck_b: track, lyrics_b: VocalReview.lyrics(track))
+    do: assign(socket, deck_b: track, lyrics_b: Lyrics.lines(track))
 
   defp follow_started_deck(socket, deck, id) do
     {socket, hint} = adopt_started_deck(socket, deck, id)
@@ -826,7 +826,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       bpm: Library.effective(track).bpm,
       duration_ms: track.duration_ms,
       markers: track.cue_points || [],
-      lyrics: VocalReview.lyrics(track),
+      lyrics: Lyrics.lines(track),
       # The spinning vinyl label: album art if trusted, else initials on a stable
       # gradient — matching the covers used everywhere else in the app.
       cover: cover_src(track),

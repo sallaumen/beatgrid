@@ -14,7 +14,7 @@ defmodule Beatgrid.Library.TrackLyrics do
   @type t :: %__MODULE__{}
 
   @max_lines 500
-  @max_label_bytes 240
+  @max_label_chars 240
   # A re-decode of the same song moves a line start by tens of ms; a second is still
   # well inside one sung line and short of the next.
   @carry_window_ms 1_000
@@ -23,13 +23,15 @@ defmodule Beatgrid.Library.TrackLyrics do
   One sung line, string-keyed because it is stored as JSON and pushed to the booth as is.
 
     * `"ms"`: where the line starts, a non-negative integer inside the recording
-    * `"label"`: the trimmed, non-blank words, at most #{@max_label_bytes} bytes
+    * `"label"`: the trimmed, non-blank words, at most #{@max_label_chars} characters
     * `"end_ms"` (optional): the recognizer's end, always after `"ms"`
     * `"voice_end_ms"` (optional): where the singer really stops, at or after `"ms"`
     * `"gap_ms"` (optional, only beside `"voice_end_ms"`): how long the voice rests
       after that end, zero or more
     * `"edited"` (optional, only ever `true`): the DJ rewrote the words; a new
-      transcription must not take them back (`carry_edits/2`)
+      transcription must not take them back (`carry_edits/3`)
+    * `"heard"` (optional, only beside `"edited"`): the recognizer's words for the
+      line, a label like any other, which a revert puts back
 
   A recording keeps at most #{@max_lines} lines, one per start, in start order.
   """
@@ -69,9 +71,7 @@ defmodule Beatgrid.Library.TrackLyrics do
     clean =
       for %{"ms" => ms, "label" => label} = line <- lines,
           is_integer(ms) and ms >= 0 and (is_nil(duration_ms) or ms < duration_ms),
-          is_binary(label) and byte_size(label) <= @max_label_bytes,
-          trimmed = String.trim(label),
-          trimmed != "",
+          trimmed = words(label),
           do:
             %{"ms" => ms, "label" => trimmed}
             |> keep(line, "end_ms", &(&1 > ms))
@@ -87,18 +87,24 @@ defmodule Beatgrid.Library.TrackLyrics do
 
   Each edited line gives its words to the nearest heard line starting within
   #{@carry_window_ms} ms, which keeps its own, newly measured timing. Nearer pairs
-  go first and a heard line takes one correction. A correction with no heard line
-  in reach stays as stored: the recognizer missing a phrase never deletes it.
+  go first and a heard line takes one correction. A heard line is out of reach when
+  an uncorrected stored line starts nearer to it than the correction does: it is that
+  line heard again, not the corrected one.
+
+  A correction with no heard line in reach stays as stored, since the recognizer
+  missing a phrase never deletes it, unless it starts past `duration_ms`: the
+  recording it was written for is gone.
   """
-  @spec carry_edits([line()], [line()]) :: [line()]
-  def carry_edits(heard, stored) do
-    edits = for %{"edited" => true} = line <- stored, do: line
+  @spec carry_edits([line()], [line()], non_neg_integer() | nil) :: [line()]
+  def carry_edits(heard, stored, duration_ms) do
+    {edits, kept} = Enum.split_with(stored, &match?(%{"edited" => true}, &1))
 
     pairs =
       for edit <- edits,
           line <- heard,
           gap = abs(edit["ms"] - line["ms"]),
           gap <= @carry_window_ms,
+          not Enum.any?(kept, &(abs(&1["ms"] - line["ms"]) < gap)),
           do: {gap, edit["ms"], line["ms"]}
 
     # heard start => the start of the correction it takes
@@ -115,14 +121,31 @@ defmodule Beatgrid.Library.TrackLyrics do
       for line <- heard, do: with_words(line, words[taken[line["ms"]]])
 
     unplaced = Enum.reject(edits, &(&1["ms"] in Map.values(taken)))
-    normalize_lines(corrected ++ unplaced, nil)
+    normalize_lines(corrected ++ unplaced, duration_ms)
   end
 
   defp with_words(line, nil), do: line
-  defp with_words(line, label), do: Map.merge(line, %{"label" => label, "edited" => true})
 
-  defp keep_edited(line, %{"edited" => true}), do: Map.put(line, "edited", true)
+  # Stored lines saved again (same bytes, a refused file) already carry their correction.
+  defp with_words(%{"edited" => true} = line, label), do: Map.put(line, "label", label)
+
+  defp with_words(line, label),
+    do: Map.merge(line, %{"label" => label, "edited" => true, "heard" => line["label"]})
+
+  defp keep_edited(line, %{"edited" => true} = source) do
+    line = Map.put(line, "edited", true)
+    if heard = words(source["heard"]), do: Map.put(line, "heard", heard), else: line
+  end
+
   defp keep_edited(line, _source), do: line
+
+  # The storable form of a label, or nil. Counted in characters, as a text input counts.
+  defp words(label) when is_binary(label) do
+    trimmed = String.trim(label)
+    if trimmed != "" and String.length(label) <= @max_label_chars, do: trimmed
+  end
+
+  defp words(_label), do: nil
 
   # The rest is measured from the voice end, so it only means something beside one.
   defp keep_gap(%{"voice_end_ms" => _} = line, source),

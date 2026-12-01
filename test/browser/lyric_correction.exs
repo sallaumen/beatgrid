@@ -1,5 +1,5 @@
 # MIX_ENV=test PLAYWRIGHT_MODULE=/path/to/playwright mix run --no-start test/browser/lyric_correction.exs
-alias Beatgrid.{BrowserFixture, Factory, Library, Repo, VocalReview}
+alias Beatgrid.{BrowserFixture, Factory, Library, Repo}
 alias Beatgrid.Library.{FileInfo, TrackLyrics}
 
 BrowserFixture.run(fn url ->
@@ -60,5 +60,5 @@ BrowserFixture.run(fn url ->
   if status != 0, do: raise("lyric correction browser check failed")
 
   [_, %{"ms" => 9_000, "end_ms" => 12_000, "label" => "Luz no salão", "edited" => true}, _] =
-    VocalReview.lyrics(track)
+    Beatgrid.Lyrics.lines(track)
 end)

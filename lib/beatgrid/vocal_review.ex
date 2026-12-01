@@ -1,22 +1,14 @@
 defmodule Beatgrid.VocalReview do
   @moduledoc """
   Runs local speech recognition on request, one recording or a whole batch at
-  a time. Transcribed lines are kept per file version in `track_lyrics`, so a
-  booth can show them long after the job is gone. Only a DJ's reviewed line is
-  added to the track's manual vocal cues.
+  a time, and decides whether a recording's stored lyrics still match its file.
+  The lines themselves are kept by `Beatgrid.Lyrics`, so a booth can show them
+  long after the job is gone. Only a DJ's reviewed line is added to the track's
+  manual vocal cues (`confirm/4`).
   """
   alias Beatgrid.Audio.LyricTranscriber
-  alias Beatgrid.{Error, Jobs, Library, Playback, Repo}
-
-  alias Beatgrid.Library.{
-    FileInfo,
-    Marker,
-    Track,
-    TrackLyrics,
-    TrackLyricsQuery,
-    TrackQuery,
-    Tracks
-  }
+  alias Beatgrid.{Error, Jobs, Library, Lyrics, Playback, Repo}
+  alias Beatgrid.Library.{FileInfo, Marker, Track, TrackLyrics, Tracks}
 
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.VocalReviewWorker
@@ -28,12 +20,6 @@ defmodule Beatgrid.VocalReview do
                  @permanent ++ ~w(timeout transcription_failed workspace_error)a,
                  &{Atom.to_string(&1), &1}
                )
-  @topic "lyrics"
-
-  @doc "Subscribe the caller to `{:lyrics_changed, track_id}` after lyrics are saved."
-  @spec subscribe() :: :ok | {:error, term()}
-  def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @topic)
-
   @spec enqueue(Track.t()) :: {:ok, Oban.Job.t()} | {:error, Error.t()}
   def enqueue(%Track{status: :present} = track) do
     if File.regular?(path(track)) do
@@ -58,7 +44,7 @@ defmodule Beatgrid.VocalReview do
   @spec enqueue_tracks([Track.t()]) :: {:ok, non_neg_integer()} | {:error, Error.t()}
   def enqueue_tracks(tracks) do
     present = Enum.filter(tracks, &(&1.status == :present))
-    files = TrackLyricsQuery.files_for(Enum.map(present, & &1.id))
+    files = Lyrics.files_for(Enum.map(present, & &1.id))
 
     present
     |> Enum.filter(&pending?(%{rel_path: &1.rel_path, file: Map.get(files, &1.id)}))
@@ -72,7 +58,7 @@ defmodule Beatgrid.VocalReview do
   """
   @spec enqueue_pending() :: {:ok, non_neg_integer()} | {:error, Error.t()}
   def enqueue_pending do
-    TrackLyricsQuery.present_with_lyrics_file()
+    Lyrics.present_with_lyrics_file()
     |> Enum.filter(&pending?/1)
     |> enqueue_all()
   end
@@ -80,7 +66,7 @@ defmodule Beatgrid.VocalReview do
   @doc "Present recordings, and how many have lyrics made from their current file."
   @spec progress() :: %{transcribed: non_neg_integer(), total: non_neg_integer()}
   def progress do
-    rows = TrackLyricsQuery.present_with_lyrics_file()
+    rows = Lyrics.present_with_lyrics_file()
     %{transcribed: Enum.count(rows, &current?/1), total: length(rows)}
   end
 
@@ -112,26 +98,13 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
-  @doc """
-  Stored lyric lines for the booth, `[]` when the track was never transcribed.
-
-  shortcut: unlike `status/1` this ignores the stat signature — a gain write moves
-  no words — so a recording replaced in place shows its old lines until re-transcribed.
-  """
-  @spec lyrics(Track.t() | Ecto.UUID.t() | nil) :: [map()]
-  def lyrics(nil), do: []
-  def lyrics(%Track{id: id}), do: lyrics(id)
-
-  def lyrics(id) when is_binary(id) do
-    case TrackLyricsQuery.for_track(id) do
-      %{lines: lines} -> lines
-      nil -> []
-    end
-  end
+  # Kept for callers written before `Beatgrid.Lyrics` existed; remove once none is left.
+  @doc "Use `Beatgrid.Lyrics.lines/1`."
+  defdelegate lyrics(track_or_id), to: Lyrics, as: :lines
 
   @spec status(Track.t()) :: :idle | :running | {:ready, [map()]} | {:error, Error.t()}
   def status(%Track{} = track) do
-    lyrics = TrackLyricsQuery.for_track(track.id)
+    lyrics = Lyrics.for_track(track.id)
 
     if lyrics && lyrics.file == signature(track),
       do: ready(lyrics.lines, Jobs.vocal_review(track.id)),
@@ -164,12 +137,12 @@ defmodule Beatgrid.VocalReview do
           :ok | {:error, atom()} | {:cancel, atom()} | {:snooze, pos_integer()}
   def transcribe(%Oban.Job{} = job) do
     with {:ok, attrs} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
-         {:ok, _lyrics} <- save_lyrics(attrs) do
+         {:ok, _lyrics} <- Lyrics.save_transcript(attrs, origin: :transcription) do
       :ok
     else
       {:settle, attrs, code} ->
         # Settled as "no lyrics" for these bytes, so a batch does not decode them again.
-        _ = save_lyrics(attrs)
+        _ = Lyrics.save_transcript(attrs, origin: :transcription)
         fail_job(job, code)
 
       {:error, :playback_active} ->
@@ -187,7 +160,7 @@ defmodule Beatgrid.VocalReview do
     with %Track{status: :present} = track <- Tracks.get(id),
          file when is_map(file) <- signature(track),
          digest when is_binary(digest) <- FileInfo.sha256(path(track)) do
-      preview(TrackLyricsQuery.for_track(id), track, digest, file)
+      preview(Lyrics.for_track(id), track, digest, file)
     else
       _ -> missing()
     end
@@ -242,33 +215,6 @@ defmodule Beatgrid.VocalReview do
 
   defp settled(attrs, _stored), do: Map.put(attrs, :lines, [])
 
-  # Every save is announced, including an unusable recording settled as `[]`.
-  # The track row lock is the one `correct_line/4` takes, and the stored row is read
-  # under it: a correction made while the recognizer ran is carried, not overwritten.
-  defp save_lyrics(attrs) do
-    Repo.transact(fn ->
-      _ = TrackQuery.locked_cues(attrs.track_id)
-      stored = TrackLyricsQuery.for_track(attrs.track_id) || %TrackLyrics{}
-
-      %TrackLyrics{}
-      |> TrackLyrics.changeset(%{
-        attrs
-        | lines: TrackLyrics.carry_edits(attrs.lines, stored.lines)
-      })
-      |> Repo.insert(
-        on_conflict: {:replace, [:sha256, :file, :lines, :updated_at]},
-        conflict_target: :track_id
-      )
-    end)
-    |> tap(fn
-      {:ok, lyrics} -> broadcast_lyrics_changed(lyrics.track_id)
-      {:error, _} -> :ok
-    end)
-  end
-
-  defp broadcast_lyrics_changed(track_id),
-    do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, track_id})
-
   defp fail_job(job, code) do
     case Oban.update_job(job, %{meta: %{"failure" => Atom.to_string(code)}}) do
       {:ok, _} when code in @permanent -> {:cancel, code}
@@ -292,7 +238,7 @@ defmodule Beatgrid.VocalReview do
 
   defp confirm_locked(track, ms, label) do
     with %Track{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
-         %TrackLyrics{lines: lines, sha256: digest} <- TrackLyricsQuery.for_track(track.id),
+         %TrackLyrics{lines: lines, sha256: digest} <- Lyrics.for_track(track.id),
          true <- Enum.any?(lines, &(&1["ms"] == ms and &1["label"] == label)),
          true <- File.regular?(path(current)),
          ^digest <- FileInfo.sha256(path(current)) do
@@ -331,84 +277,6 @@ defmodule Beatgrid.VocalReview do
       {:error, _} ->
         {:error, Error.new(:review_failed, "Não foi possível guardar a marca vocal.")}
     end
-  end
-
-  @doc """
-  Replaces the words of the stored line starting at `ms` with the DJ's, under the
-  track row lock. The line keeps its timing and is marked `"edited"`, which every
-  later transcription honors (`TrackLyrics.carry_edits/2`).
-
-  Only the words change: a line's start is its identity (the confirmed cue, the
-  booth's current row and the search hit all point at it) and its ends are measured.
-
-  A vocal cue confirmed from the old words is rewritten in the same transaction, so
-  the booth never shows a cue and a line that disagree. A cue the DJ reworded on
-  its own already differs from the line and is left alone.
-  """
-  @spec correct_line(Track.t(), non_neg_integer(), String.t(), keyword()) ::
-          {:ok, TrackLyrics.t()} | {:error, Error.t()}
-  def correct_line(%Track{} = track, ms, label, origin: :user)
-      when is_integer(ms) and is_binary(label) do
-    with {:ok, {lyrics, changed}} <- Repo.transact(fn -> correct_locked(track, ms, label) end) do
-      if :lyrics in changed, do: broadcast_lyrics_changed(track.id)
-      if :markers in changed, do: Playback.broadcast_markers_changed(track.id)
-      {:ok, lyrics}
-    end
-  end
-
-  def correct_line(%Track{}, _ms, _label, _opts), do: changed()
-
-  defp correct_locked(track, ms, label) do
-    with %Track{} = current <- Tracks.lock_at_path(track.id, track.rel_path),
-         %TrackLyrics{} = lyrics <- TrackLyricsQuery.for_track(track.id),
-         %{"label" => heard} = line <- Enum.find(lyrics.lines, &(&1["ms"] == ms)) do
-      case TrackLyrics.normalize_lines(
-             [Map.merge(line, %{"label" => label, "edited" => true})],
-             nil
-           ) do
-        [%{"label" => ^heard}] -> {:ok, {lyrics, []}}
-        [corrected] -> save_correction(current, lyrics, heard, corrected)
-        [] -> invalid_line(label)
-      end
-    else
-      _ -> changed()
-    end
-  end
-
-  defp save_correction(track, lyrics, heard, %{"ms" => ms, "label" => label} = corrected) do
-    lines = Enum.map(lyrics.lines, &if(&1["ms"] == ms, do: corrected, else: &1))
-
-    with {:ok, saved} <- lyrics |> TrackLyrics.changeset(%{lines: lines}) |> Repo.update(),
-         {:ok, markers} <- follow_cue(track, ms, heard, label) do
-      {:ok, {saved, [:lyrics | markers]}}
-    else
-      {:error, %Error{}} = error -> error
-      {:error, _} -> {:error, Error.new(:review_failed, "Não foi possível guardar a correção.")}
-    end
-  end
-
-  defp follow_cue(track, ms, heard, label) do
-    cues = track.cue_points || []
-
-    case Enum.find_index(cues, &(&1["ms"] == ms and Marker.vocal_label(&1) == heard)) do
-      nil ->
-        {:ok, []}
-
-      index ->
-        with {:ok, _} <-
-               save_cues(track, List.update_at(cues, index, &Marker.with_vocal(&1, label))),
-             do: {:ok, [:markers]}
-    end
-  end
-
-  # `TrackLyrics` decides what a storable line is; this only words the refusal.
-  defp invalid_line(label) do
-    message =
-      if String.trim(label) == "",
-        do: "A frase não pode ficar vazia.",
-        else: "A frase ficou longa demais. Encurte o trecho."
-
-    {:error, Error.new(:invalid_line, message)}
   end
 
   defp signature(track) do
