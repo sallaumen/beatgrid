@@ -44,15 +44,35 @@ defmodule Beatgrid.VocalReview do
     |> enqueue_all()
   end
 
-  @doc "Queues every present recording that has never been transcribed."
+  @doc """
+  Queues every present recording whose lyrics are missing or were made from an
+  older file (a gain write, a replacement). Same bytes under a new stat reuse the
+  stored lines without running the recognizer.
+  """
   @spec enqueue_pending() :: {:ok, non_neg_integer()}
   def enqueue_pending do
-    TrackLyricsQuery.untranscribed_present()
-    |> Enum.filter(&File.regular?(path(&1)))
+    TrackLyricsQuery.present_with_lyrics_file()
+    |> Enum.filter(&pending?/1)
     |> enqueue_all()
   end
 
-  defdelegate progress, to: TrackLyricsQuery
+  @doc "Present recordings, and how many have lyrics made from their current file."
+  @spec progress() :: %{transcribed: non_neg_integer(), total: non_neg_integer()}
+  def progress do
+    rows = TrackLyricsQuery.present_with_lyrics_file()
+    %{transcribed: Enum.count(rows, &current?/1), total: length(rows)}
+  end
+
+  # A recording without a readable file cannot be transcribed, so it is never pending.
+  defp pending?(row) do
+    case signature(row) do
+      nil -> false
+      file -> file != row.file
+    end
+  end
+
+  defp current?(%{file: nil}), do: false
+  defp current?(row), do: row.file == signature(row)
 
   defp enqueue_all(tracks) do
     {:ok, Enum.count(tracks, &match?({:ok, _}, VocalReviewWorker.enqueue(&1.id)))}

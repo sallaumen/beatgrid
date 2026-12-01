@@ -282,4 +282,27 @@ defmodule Beatgrid.VocalReviewTest do
     assert {:ok, 1} = VocalReview.enqueue_pending()
     assert %{transcribed: 1, total: 3} = VocalReview.progress()
   end
+
+  test "the library batch also queues lyrics made from an older file", %{
+    track: track,
+    path: path
+  } do
+    old = %{"ms" => 1_000, "label" => "Antes do ganho"}
+    new = %{"ms" => 1_000, "label" => "Depois do ganho"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [old]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert {:ok, 0} = VocalReview.enqueue_pending()
+    assert %{transcribed: 1, total: 1} = VocalReview.progress()
+
+    # A gain write rewrites the bytes: the stored lines can no longer be confirmed.
+    File.write!(path, "primeira gravação com ganho")
+    assert %{transcribed: 0, total: 1} = VocalReview.progress()
+    assert {:ok, 1} = VocalReview.enqueue_pending()
+
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [new]} end)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert {:ready, [^new]} = VocalReview.status(track)
+    assert %{transcribed: 1, total: 1} = VocalReview.progress()
+  end
 end
