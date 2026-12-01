@@ -187,7 +187,7 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
       assert has_element?(view, "#track-vocal-review [role=status]", "Frase corrigida.")
 
       assert [_, %{"label" => "Luz no salão", "edited" => true}] =
-               Beatgrid.VocalReview.lyrics(track)
+               Beatgrid.Lyrics.lines(track)
 
       # The corrected words are what a confirmation now marks.
       view |> element("#{row} [phx-click=confirm_vocal_line]") |> render_click()
@@ -214,7 +214,7 @@ defmodule BeatgridWeb.TrackLiveVocalReviewTest do
 
       assert has_element?(view, "#{row} [role=alert]", "A frase ficou longa demais.")
       assert has_element?(view, "#{row} input[name=label][value^='ããã']")
-      assert [_, %{"label" => "Lua no salão"}] = Beatgrid.VocalReview.lyrics(track)
+      assert [_, %{"label" => "Lua no salão"}] = Beatgrid.Lyrics.lines(track)
     end
 
     test "a line that left the transcript closes the editor with the reason", %{

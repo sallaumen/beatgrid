@@ -44,7 +44,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Playback.subscribe_markers()
-      VocalReview.subscribe()
+      Beatgrid.Lyrics.subscribe()
     end
 
     {:ok,

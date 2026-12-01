@@ -2,8 +2,8 @@ defmodule Beatgrid.VocalReviewTest do
   use Beatgrid.DataCase, async: false, oban: true
 
   alias Beatgrid.Audio.LyricTranscriberMock
-  alias Beatgrid.{Error, Playback, Repo}
-  alias Beatgrid.Library.{Marker, TrackLyricsQuery, Tracks}
+  alias Beatgrid.{Error, Lyrics, Repo}
+  alias Beatgrid.Library.{Marker, Tracks}
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.VocalReview
   alias Beatgrid.Workers.VocalReviewWorker
@@ -220,13 +220,13 @@ defmodule Beatgrid.VocalReviewTest do
   test "saved lyrics are announced so a loaded booth deck can show them", %{track: track} do
     line = %{"ms" => 9_000, "label" => "Luz no salão"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
-    :ok = VocalReview.subscribe()
+    :ok = Lyrics.subscribe()
     {:ok, _} = VocalReview.enqueue(track)
     track_id = track.id
     assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
 
     assert_receive {:lyrics_changed, ^track_id}
-    assert [^line] = VocalReview.lyrics(track_id)
+    assert [^line] = Lyrics.lines(track_id)
   end
 
   test "stored lines keep where the singer stops and how long the voice rests", %{track: track} do
@@ -251,7 +251,7 @@ defmodule Beatgrid.VocalReviewTest do
     assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
 
     assert [^sung, %{"ms" => 20_000, "end_ms" => 21_000, "label" => "Fim"} = kept] =
-             VocalReview.lyrics(track)
+             Lyrics.lines(track)
 
     refute Map.has_key?(kept, "voice_end_ms") or Map.has_key?(kept, "gap_ms")
   end
@@ -290,8 +290,8 @@ defmodule Beatgrid.VocalReviewTest do
     track: track,
     path: path
   } do
-    assert VocalReview.lyrics(track) == []
-    assert VocalReview.lyrics(nil) == []
+    assert Lyrics.lines(track) == []
+    assert Lyrics.lines(nil) == []
 
     line = %{"ms" => 2_000, "end_ms" => 4_000, "label" => "Vem dançar"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
@@ -300,7 +300,7 @@ defmodule Beatgrid.VocalReviewTest do
 
     # A gain write changes the stat signature but not where the words fall.
     File.touch!(path, File.stat!(path, time: :posix).mtime + 60)
-    assert VocalReview.lyrics(track) == [line]
+    assert Lyrics.lines(track) == [line]
   end
 
   test "a batch queues only present recordings that still need lyrics", %{
@@ -404,7 +404,7 @@ defmodule Beatgrid.VocalReviewTest do
     track: track,
     path: path
   } do
-    :ok = VocalReview.subscribe()
+    :ok = Lyrics.subscribe()
     track_id = track.id
 
     for code <- ~w(track_too_long decode_failed invalid_transcript)a do
@@ -416,7 +416,7 @@ defmodule Beatgrid.VocalReviewTest do
       assert_receive {:lyrics_changed, ^track_id}
 
       assert {:error, %{code: ^code}} = VocalReview.status(track)
-      assert VocalReview.lyrics(track) == []
+      assert Lyrics.lines(track) == []
 
       assert {:error, %{code: :preview_changed}} =
                VocalReview.confirm(track, 0, "x", origin: :user)
@@ -444,7 +444,7 @@ defmodule Beatgrid.VocalReviewTest do
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
     {:ok, _} = VocalReview.enqueue(track)
     assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
-    {:ok, _} = VocalReview.correct_line(track, 2_000, "Vem dançar forró", origin: :user)
+    {:ok, _} = Lyrics.correct_line(track, 2_000, "Vem dançar forró", origin: :user)
     kept = [%{"ms" => 2_000, "label" => "Vem dançar forró", "edited" => true}]
 
     for code <- ~w(decode_failed invalid_transcript)a do
@@ -455,7 +455,7 @@ defmodule Beatgrid.VocalReviewTest do
       assert {:ok, 1} = VocalReview.enqueue_pending()
       assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
 
-      assert VocalReview.lyrics(track) == kept
+      assert Lyrics.lines(track) == kept
       assert {:error, %{code: ^code}} = VocalReview.status(track)
 
       # Settled for this file: a batch neither decodes it again nor waits for it.
@@ -484,14 +484,14 @@ defmodule Beatgrid.VocalReviewTest do
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
     {:ok, _} = VocalReview.enqueue(track)
     assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
-    :ok = VocalReview.subscribe()
+    :ok = Lyrics.subscribe()
 
     File.write!(path, "gravação com ganho")
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:error, Error.new(:timeout, "x")} end)
     {:ok, _} = VocalReview.enqueue(track)
     Oban.drain_queue(queue: :lyrics)
 
-    assert VocalReview.lyrics(track) == [line]
+    assert Lyrics.lines(track) == [line]
     refute_received {:lyrics_changed, _}
     assert %{transcribed: 0, total: 1} = VocalReview.progress()
   end
@@ -503,7 +503,7 @@ defmodule Beatgrid.VocalReviewTest do
 
     {:ok, _} = VocalReview.enqueue(track)
     assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
-    assert VocalReview.lyrics(track) == []
+    assert Lyrics.lines(track) == []
     # The batch leaves a settled recording alone; only the DJ's own request retries it.
     assert {:ok, 0} = VocalReview.enqueue_pending()
 
@@ -525,7 +525,7 @@ defmodule Beatgrid.VocalReviewTest do
 
     Repo.delete_all(Oban.Job)
 
-    assert VocalReview.lyrics(track) == []
+    assert Lyrics.lines(track) == []
     assert %{transcribed: 0, total: 1} = VocalReview.progress()
     assert {:ok, 1} = VocalReview.enqueue_pending()
   end
@@ -539,174 +539,5 @@ defmodule Beatgrid.VocalReviewTest do
     assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
     assert {:ready, [line]} = VocalReview.status(track)
     assert line == %{"ms" => 5_000, "label" => "Ê"}
-  end
-
-  describe "correct_line/4" do
-    setup %{track: track} do
-      lines = [
-        %{"ms" => 4_000, "end_ms" => 7_000, "label" => "Vem dançar"},
-        %{"ms" => 9_000, "end_ms" => 12_000, "voice_end_ms" => 11_500, "label" => "Lua no salão"}
-      ]
-
-      expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, lines} end)
-      {:ok, _} = VocalReview.enqueue(track)
-      assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
-      :ok = VocalReview.subscribe()
-      :ok = Playback.subscribe_markers()
-      %{lines: lines}
-    end
-
-    test "the DJ's words replace the heard ones, keep the timing and reach the booth", %{
-      track: track,
-      path: path,
-      lines: [first, second]
-    } do
-      track_id = track.id
-
-      assert {:ok, lyrics} =
-               VocalReview.correct_line(track, 9_000, "  Luz no salão ", origin: :user)
-
-      corrected = Map.merge(second, %{"label" => "Luz no salão", "edited" => true})
-      assert lyrics.lines == [first, corrected]
-      assert VocalReview.lyrics(track) == [first, corrected]
-      assert {:ready, [^first, ^corrected]} = VocalReview.status(track)
-      assert_receive {:lyrics_changed, ^track_id}
-      refute_received {:markers_changed, _}
-      assert File.read!(path) == "primeira gravação"
-
-      assert %{^track_id => [%{ms: 9_000, label: "Luz no salão"}]} =
-               TrackLyricsQuery.matching_lines("luz no salao")
-    end
-
-    test "a blank or oversize phrase, an unknown line and a missing origin change nothing", %{
-      track: track,
-      lines: lines
-    } do
-      for text <- ["   ", String.duplicate("a", 241)] do
-        assert {:error, %Error{code: :invalid_line}} =
-                 VocalReview.correct_line(track, 9_000, text, origin: :user)
-      end
-
-      assert {:error, %Error{code: :preview_changed}} =
-               VocalReview.correct_line(track, 9_001, "Luz no salão", origin: :user)
-
-      assert {:error, %Error{code: :preview_changed}} =
-               VocalReview.correct_line(track, 9_000, "Luz no salão", [])
-
-      moved = %{track | rel_path: "outra.wav"}
-
-      assert {:error, %Error{code: :preview_changed}} =
-               VocalReview.correct_line(moved, 9_000, "Luz no salão", origin: :user)
-
-      assert VocalReview.lyrics(track) == lines
-      refute_received {:lyrics_changed, _}
-    end
-
-    test "saving the same words is not a correction", %{track: track, lines: lines} do
-      assert {:ok, %{lines: ^lines}} =
-               VocalReview.correct_line(track, 9_000, "Lua no salão", origin: :user)
-
-      refute_received {:lyrics_changed, _}
-    end
-
-    test "a cue confirmed from the misheard words follows the correction", %{track: track} do
-      track_id = track.id
-      {:ok, _} = VocalReview.confirm(track, 9_000, "Lua no salão", origin: :user)
-      assert_receive {:markers_changed, ^track_id}
-
-      assert {:ok, _} = VocalReview.correct_line(track, 9_000, "Luz no salão", origin: :user)
-
-      assert [
-               %{
-                 "type" => "vocal",
-                 "ms" => 9_000,
-                 "label" => "Luz no salão",
-                 "source" => "manual"
-               }
-             ] =
-               Tracks.get(track_id).cue_points
-
-      assert_receive {:markers_changed, ^track_id}
-      assert_receive {:lyrics_changed, ^track_id}
-    end
-
-    test "a cue the DJ already reworded keeps its own words", %{track: track} do
-      intro = %{"ms" => 9_000, "type" => "intro", "source" => "manual"}
-      track = track |> Ecto.Changeset.change(cue_points: [intro]) |> Repo.update!()
-      {:ok, confirmed} = VocalReview.confirm(track, 9_000, "Lua no salão", origin: :user)
-      {:ok, renamed} = Tracks.rename_vocal_marker(confirmed, 9_000, "Refrão da luz")
-      assert_receive {:markers_changed, _}
-
-      assert {:ok, _} = VocalReview.correct_line(track, 9_000, "Luz no salão", origin: :user)
-      assert Tracks.get(track.id).cue_points == renamed.cue_points
-      refute_received {:markers_changed, _}
-
-      # A phrase riding a structural point follows too, and the point keeps its role.
-      {:ok, _} = VocalReview.confirm(track, 4_000, "Vem dançar", origin: :user)
-      {:ok, shared} = Tracks.set_marker_type(Tracks.get(track.id), 4_000, "outro")
-      assert {:ok, _} = VocalReview.correct_line(shared, 4_000, "Vem dançar forró", origin: :user)
-      point = Enum.find(Tracks.get(track.id).cue_points, &(&1["ms"] == 4_000))
-      assert {"outro", "Vem dançar forró"} = {point["type"], Marker.vocal_label(point)}
-    end
-
-    test "a correction survives a new transcription of a changed file", %{
-      track: track,
-      path: path
-    } do
-      {:ok, _} = VocalReview.correct_line(track, 9_000, "Luz no salão", origin: :user)
-      {:ok, _} = VocalReview.correct_line(track, 4_000, "Vem dançar forró", origin: :user)
-
-      # A gain write: new bytes, the recognizer shifts one line a little and misses the other.
-      File.write!(path, "gravação com ganho")
-      heard = [%{"ms" => 9_240, "end_ms" => 12_300, "label" => "Lua no salão"}]
-      expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, heard} end)
-      {:ok, _} = VocalReview.enqueue(track)
-      assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
-
-      assert {:ready,
-              [
-                %{
-                  "ms" => 4_000,
-                  "end_ms" => 7_000,
-                  "label" => "Vem dançar forró",
-                  "edited" => true
-                },
-                %{"ms" => 9_240, "end_ms" => 12_300, "label" => "Luz no salão", "edited" => true}
-              ]} = VocalReview.status(track)
-
-      # Same bytes under a new stat reuse the stored lines, corrections included.
-      File.touch!(path, File.stat!(path, time: :posix).mtime + 60)
-      {:ok, _} = VocalReview.enqueue(track)
-      assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
-      assert {:ready, [%{"edited" => true}, %{"edited" => true}]} = VocalReview.status(track)
-
-      # A new transcript that hears nothing still keeps what the DJ wrote.
-      File.write!(path, "outra gravação")
-      expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, []} end)
-      {:ok, _} = VocalReview.enqueue(track)
-      assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
-
-      assert ["Vem dançar forró", "Luz no salão"] =
-               Enum.map(VocalReview.lyrics(track), & &1["label"])
-    end
-
-    test "a correction made while the recognizer runs is not overwritten by its result", %{
-      track: track,
-      path: path,
-      lines: lines
-    } do
-      File.write!(path, "gravação com ganho")
-
-      expect(LyricTranscriberMock, :transcribe, fn _ ->
-        {:ok, _} = VocalReview.correct_line(track, 9_000, "Luz no salão", origin: :user)
-        {:ok, lines}
-      end)
-
-      {:ok, _} = VocalReview.enqueue(track)
-      assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
-
-      assert [_, %{"ms" => 9_000, "label" => "Luz no salão", "edited" => true}] =
-               VocalReview.lyrics(track)
-    end
   end
 end

@@ -4,7 +4,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
   import BeatgridWeb.UI.Format, only: [timecode: 1]
 
   alias Beatgrid.Library.{Marker, Tracks}
-  alias Beatgrid.VocalReview
+  alias Beatgrid.{Lyrics, VocalReview}
   alias Phoenix.LiveView.JS
 
   @impl true
@@ -83,7 +83,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
   def handle_event("correct_vocal_line", params, socket) do
     with {:ok, ms} <- Marker.parse_position(params["ms"]),
          label when is_binary(label) <- params["label"],
-         {:ok, _} <- VocalReview.correct_line(socket.assigns.track, ms, label, origin: :user) do
+         {:ok, _} <- Lyrics.correct_line(socket.assigns.track, ms, label, origin: :user) do
       # The parent reloads the track on its own; reading the cues here keeps this
       # message from being cleared as "markers changed under the DJ".
       markers = current_markers(socket.assigns.track)
