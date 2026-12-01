@@ -41,6 +41,10 @@ const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeup
 export const ROOM_TAIL_MS = ROOM.rt60 * 1000
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio"])
+// How long an effect lasts, in beats: what the DJ can pick by holding its button.
+export const FX_BLOCKS = Object.freeze([1, 2, 4, 8, 16])
+// A knob turned by hand: the send catches the word fast, then lets go over up to two beats.
+const KNOB = Object.freeze({attackBeats: 1 / 8, maxReleaseBeats: 2, releaseSteps: 8})
 
 function nextBeat(ms, beatMs, phaseMs) {
   return phaseMs + Math.ceil((ms - phaseMs) / beatMs) * beatMs
@@ -85,9 +89,34 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   return refined ? null : spot(start, start + beat, "batida")
 }
 
+// The block that suits a spot: a short rest takes a short throw, and the radio
+// runs to the voice it opens on.
+export function recommendedBeats(spot, bpm) {
+  const beat = 60_000 / bpm
+  const rest = spot.gapMs == null ? null : spot.gapMs / beat
+  if (spot.kind === "eco") return rest == null || rest >= 3 ? 2 : 1
+  if (spot.kind === "salao") return rest == null || rest >= 6 ? 4 : 2
+  const span = (spot.endMs - spot.startMs) / beat
+  return FX_BLOCKS.reduce((best, b) => Math.abs(b - span) < Math.abs(best - span) ? b : best)
+}
+
+// How long a spot sounds. A throw opens on the last syllable and stays open for its
+// block; the radio, left alone, still opens where the voice comes in.
+export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity}) {
+  const beat = 60_000 / bpm
+  const recommended = recommendedBeats(spot, bpm)
+  const chosen = FX_BLOCKS.includes(beats) ? beats : spot.kind === "radio" ? null : recommended
+  if (chosen == null) return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
+  return {...spot, endMs: Math.min(spot.startMs + chosen * beat, durationMs), beats: chosen, recommendedBeats: recommended}
+}
+
 // The numbers one spot will sound like, in recording milliseconds.
 export function planFor(spot, {bpm, rate = 1}) {
   const beat = 60_000 / bpm
+  const length = spot.endMs - spot.startMs
+  // The send lets go inside the block, never past it: half the block, at most two beats.
+  const knob = {attackMs: Math.min(beat * KNOB.attackBeats, length / 4),
+    fadeFromMs: spot.endMs - Math.min(length / 2, beat * KNOB.maxReleaseBeats)}
   const ducked = atMs => spot.voiceAtMs != null && atMs >= spot.voiceAtMs
   if (spot.kind === "eco") {
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / beat)
@@ -99,13 +128,15 @@ export function planFor(spot, {bpm, rate = 1}) {
       const atMs = spot.startMs + k * beat
       repeats.push({atMs, endMs: spot.endMs + k * beat, level: ducked(atMs) ? level * ECHO.duck : level})
     }
-    return {beatMs: beat, feedback, repeats, duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
+    return {beatMs: beat, ...knob, feedback, repeats, duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
   }
   if (spot.kind === "salao") {
     const preDelayMs = beat / 4
-    return {beatMs: beat, preDelayMs, duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
+    return {beatMs: beat, ...knob, preDelayMs, duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
   }
-  return {beatMs: beat, closeEndMs: Math.min(spot.startMs + beat, spot.endMs), tailEndMs: spot.endMs}
+  // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
+  const sweep = Math.min(beat, length / 4)
+  return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
 }
 
 // How much quieter the AM band leaves this stretch, in dB (0..max), from the decoded samples.
@@ -229,12 +260,18 @@ function createRack(ctx, from, to) {
   return {echo, room}
 }
 
-function openSend(param, startS, endS, rampS) {
+// An equal-power fall from 1 to 0, the way a hand eases a send knob down. Linear
+// segments, not setValueCurveAtTime: a curve still running when the DJ cancels
+// cannot be overlapped by the close and throws.
+function openSend(param, startS, attackS, fadeS, endS) {
   param.cancelScheduledValues(startS)
   param.setValueAtTime(0, startS)
-  param.linearRampToValueAtTime(1, startS + rampS)
-  param.setValueAtTime(1, endS)
-  param.linearRampToValueAtTime(0, endS + 0.03)
+  param.linearRampToValueAtTime(1, startS + attackS)
+  param.setValueAtTime(1, fadeS)
+  for (let i = 1; i <= KNOB.releaseSteps; i++) {
+    const t = i / KNOB.releaseSteps
+    param.linearRampToValueAtTime(i === KNOB.releaseSteps ? 0 : Math.cos(t * Math.PI / 2), fadeS + t * (endS - fadeS))
+  }
 }
 
 function closeSend(param, now) {
@@ -260,11 +297,13 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
   const rate = () => deck.playbackRate || 1
   const describe = ({spot, plan}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
-    label: spot.label, gapMs: spot.gapMs, plan})
+    label: spot.label, gapMs: spot.gapMs, beats: spot.beats, recommendedBeats: spot.recommendedBeats, plan})
 
   function arm(kind, context) {
-    const spot = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs: deck.durationMs ?? Infinity,
+    const durationMs = deck.durationMs ?? Infinity
+    const found = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs,
       gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics})
+    const spot = found && sizeSpot(found, {bpm: deck.bpm, beats: context.beats, durationMs})
     if (!spot) {
       report(kind, "off")
       return {ok: false, reason: !(deck.bpm > 0) ? "sem-bpm" : kind === "radio" ? "sem-ponto" : "sem-vao"}
@@ -297,29 +336,34 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs)
     const beatS = plan.beatMs / rate() / 1000
+    const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
     if (kind === "eco") {
       settle(rack.echo.delay.delayTime, beatS, now)
       settle(rack.echo.feedback.gain, plan.feedback, now)
       settle(rack.echo.ret.gain, ECHO.returnLevel, now)
-      openSend(rack.echo.send.gain, startS, endS, 0.01)
+      send(rack.echo.send.gain)
       if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
         rack.echo.ret.gain.setTargetAtTime(ECHO.returnLevel * ECHO.duck, at(plan.duckAtMs), 0.02)
       }
     } else if (kind === "salao") {
       settle(rack.room.preDelay.delayTime, plan.preDelayMs / rate() / 1000, now)
       settle(rack.room.ret.gain, ROOM.returnLevel, now)
-      openSend(rack.room.send.gain, startS, endS, 0.02)
+      send(rack.room.send.gain)
       if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
         rack.room.ret.gain.setTargetAtTime(ROOM.returnLevel * ROOM.duck, at(plan.duckAtMs), 0.03)
       }
     } else {
-      const open = openFilterHz(deck), close = beatS / 3 // ~95% closed after one beat
+      const open = openFilterHz(deck), close = (plan.closeEndMs - spot.startMs) / rate() / 1000 / 5 // ~99% closed
+      const openS = at(plan.openFromMs)
       const makeup = 10 ** ((plan.makeupDb ?? 0) / 20)
-      for (const [param, hz, back] of [[deck.hpf.frequency, RADIO.lowHz, open.hpf],
-        [deck.lpf.frequency, RADIO.highHz, open.lpf], [deck.input.gain, makeup, 1]]) {
+      for (const [param, hz, back, ramp] of [[deck.hpf.frequency, RADIO.lowHz, open.hpf, "exponentialRampToValueAtTime"],
+        [deck.lpf.frequency, RADIO.highHz, open.lpf, "exponentialRampToValueAtTime"],
+        [deck.input.gain, makeup, 1, "linearRampToValueAtTime"]]) {
         param.cancelScheduledValues(startS)
         param.setTargetAtTime(hz, startS, close)
-        param.setTargetAtTime(back, endS, RADIO.openTau)
+        // The door swings open over the last beat (a frequency sweep, not a snap) and lands on the voice.
+        param.setValueAtTime(hz, openS)
+        param[ramp](back, endS)
       }
     }
     armed.sounding = true

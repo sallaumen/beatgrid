@@ -529,11 +529,11 @@ defmodule BeatgridWeb.BoothInstruments do
                 :for={
                   {kind, key, label, name, title} <- [
                     {"eco", "E", "Eco voz", "Eco na voz",
-                     "Eco de um tempo só na última palavra da próxima linha da letra. Sem letra por perto, entra na próxima batida. Toque de novo para cancelar."},
+                     "Eco na última palavra da próxima linha da letra. Sem letra por perto, entra na próxima batida. Segure para escolher quantos tempos; toque de novo para cancelar."},
                     {"salao", "S", "Salão", "Salão",
-                     "Cauda de reverb na última palavra da próxima linha. A zabumba segue seca. Toque de novo para cancelar."},
+                     "Cauda de reverb na última palavra da próxima linha. A zabumba segue seca. Segure para escolher quantos tempos; toque de novo para cancelar."},
                     {"radio", "R", "Rádio", "Rádio",
-                     "Som de rádio até a voz entrar ou a frase virar, e abre no tempo. Toque de novo para cancelar."}
+                     "Som de rádio até a voz entrar ou a frase virar, e abre devagar no último tempo. Segure para escolher quantos tempos; toque de novo para cancelar."}
                   ]
                 }
                 id={"dj-throw-#{@d}-#{kind}"}
@@ -543,6 +543,9 @@ defmodule BeatgridWeb.BoothInstruments do
                 aria-pressed="false"
                 aria-label={"#{name} no deck #{String.upcase(@d)}"}
                 aria-keyshortcuts={"#{key} Shift+#{key}"}
+                aria-haspopup="true"
+                aria-expanded="false"
+                aria-controls={"dj-blocks-#{@d}"}
                 title={"#{title} Tecla #{key} no deck no ar; Shift+#{key} no outro."}
                 class="booth-feedback booth-throw"
               >
@@ -558,6 +561,24 @@ defmodule BeatgridWeb.BoothInstruments do
               >
                 Auto
               </button>
+              <div
+                id={"dj-blocks-#{@d}"}
+                role="group"
+                aria-label={"Quantos tempos o efeito dura no deck #{String.upcase(@d)}"}
+                class="booth-blocks booth-disclosure"
+                hidden
+              >
+                <span class="booth-blocks-title" data-blocks-title></span>
+                <button
+                  :for={beats <- [1, 2, 4, 8, 16]}
+                  type="button"
+                  data-beats={beats}
+                  data-recommended="false"
+                  class="booth-feedback booth-blocks-cell"
+                >
+                  {beats}
+                </button>
+              </div>
             </div>
           </div>
         </div>

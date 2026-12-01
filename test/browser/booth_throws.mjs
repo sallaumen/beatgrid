@@ -79,6 +79,31 @@ try {
   await page.waitForFunction(() => window.__djEngine.decks.b.hpf.frequency.value < 100)
   await page.waitForFunction(() => window.__djEngine.decks.b.input.gain.value > 0.99)
 
+  // Holding a throw opens its blocks with the suggested one lit; lifting over 8 arms eight beats.
+  const blocks = page.locator("#dj-blocks-b")
+  const centre = async locator => {
+    const box = await locator.boundingBox()
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  await page.mouse.move(...await centre(radio))
+  await page.mouse.down()
+  await blocks.waitFor({state: "visible", timeout: 1_000})
+  assert.equal(await radio.getAttribute("aria-expanded"), "true")
+  assert.equal(await blocks.locator("[data-recommended=true]").count(), 1, "one block is suggested")
+  if (shots) await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-throws-blocks.png`})
+  await page.mouse.move(...await centre(blocks.locator('[data-beats="8"]')), {steps: 4})
+  await page.mouse.up()
+  assert.ok(await blocks.isHidden(), "lifting over a block closes the picker")
+  await until("dj-throw-b-radio", "on")
+  const beatMs = await page.evaluate(() => 60_000 / window.__djEngine.decks.b.bpm)
+  const ringMs = await radio.evaluate(el => parseFloat(el.style.getPropertyValue("--throw-ring")))
+  // "on" is reported when the effect is scheduled, 150 ms ahead of the spot and up to 450 ms
+  // on a slow clock (the engine re-arms past that), so the ring includes that lead.
+  assert.ok(ringMs > 8 * beatMs && ringMs <= 8 * beatMs + 450, `eight beats of radio (${ringMs} ms, beat ${beatMs} ms)`)
+  await radio.click()
+  assert.equal(await state(radio), "off")
+  await page.waitForFunction(() => window.__djEngine.decks.b.input.gain.value > 0.99)
+
   // Copiloto: past the first 16 bars it arms the last sung line's rest in the room by itself.
   await page.locator("#dj-copilot-b").click()
   assert.equal(await page.locator("#dj-copilot-b").getAttribute("aria-pressed"), "true")
@@ -104,7 +129,7 @@ try {
   }
 
   assert.deepEqual(errors, [])
-  console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, copilot armed the room")
+  console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, eight beats picked by holding, copilot armed the room")
 } catch (error) {
   console.error(diagnose())
   throw error
