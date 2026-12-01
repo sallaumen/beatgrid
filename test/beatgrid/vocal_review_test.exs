@@ -229,6 +229,33 @@ defmodule Beatgrid.VocalReviewTest do
     assert [^line] = VocalReview.lyrics(track_id)
   end
 
+  test "stored lines keep where the singer stops and how long the voice rests", %{track: track} do
+    sung = %{
+      "ms" => 9_000,
+      "end_ms" => 11_500,
+      "voice_end_ms" => 11_200,
+      "gap_ms" => 1_400,
+      "label" => "Luz no salão"
+    }
+
+    odd = %{
+      "ms" => 20_000,
+      "end_ms" => 21_000,
+      "voice_end_ms" => 19_000,
+      "gap_ms" => -3,
+      "label" => "Fim"
+    }
+
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [sung, odd]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+    assert [^sung, %{"ms" => 20_000, "end_ms" => 21_000, "label" => "Fim"} = kept] =
+             VocalReview.lyrics(track)
+
+    refute Map.has_key?(kept, "voice_end_ms") or Map.has_key?(kept, "gap_ms")
+  end
+
   test "transcribed lyrics outlive the job history and keep each line's end", %{track: track} do
     line = %{"ms" => 9_000, "end_ms" => 11_500, "label" => "Luz no salão"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)

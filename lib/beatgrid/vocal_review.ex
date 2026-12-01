@@ -221,7 +221,7 @@ defmodule Beatgrid.VocalReview do
           is_binary(label) and byte_size(label) <= @max_label_bytes,
           trimmed = String.trim(label),
           trimmed != "",
-          do: with_end(%{"ms" => ms, "label" => trimmed}, line["end_ms"])
+          do: %{"ms" => ms, "label" => trimmed} |> with_end(line["end_ms"]) |> with_voice(line)
 
     clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)
   end
@@ -230,6 +230,19 @@ defmodule Beatgrid.VocalReview do
     do: Map.put(line, "end_ms", end_ms)
 
   defp with_end(line, _end_ms), do: line
+
+  # Where the singer stops and how long the voice rests (WhisperCli's voice step).
+  defp with_voice(%{"ms" => ms} = line, source) do
+    line
+    |> keep_voice("voice_end_ms", source["voice_end_ms"], &(&1 >= ms))
+    |> keep_voice("gap_ms", source["gap_ms"], &(&1 >= 0))
+  end
+
+  defp keep_voice(line, key, value, valid?) when is_integer(value) do
+    if valid?.(value), do: Map.put(line, key, value), else: line
+  end
+
+  defp keep_voice(line, _key, _value, _valid?), do: line
 
   @doc "Confirms one exact pending line against the current recording under its track row lock."
   @spec confirm(Track.t(), non_neg_integer(), String.t(), keyword()) ::
