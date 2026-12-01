@@ -42,7 +42,10 @@ defmodule Beatgrid.Library.TrackLyricsTest do
           "voice_end_ms" => 2_000,
           "gap_ms" => 0
         },
-        %{"ms" => 4_000, "label" => "C", "end_ms" => "5", "voice_end_ms" => 4.5, "gap_ms" => nil}
+        %{"ms" => 4_000, "label" => "C", "end_ms" => "5", "voice_end_ms" => 4.5, "gap_ms" => nil},
+        # A rest is measured from the voice end, so it goes when that end does.
+        %{"ms" => 6_000, "label" => "D", "end_ms" => 7_000, "gap_ms" => 400},
+        %{"ms" => 8_000, "label" => "E", "voice_end_ms" => 7_000, "gap_ms" => 400}
       ]
 
       assert TrackLyrics.normalize_lines(lines, nil) == [
@@ -54,7 +57,9 @@ defmodule Beatgrid.Library.TrackLyricsTest do
                  "voice_end_ms" => 2_000,
                  "gap_ms" => 0
                },
-               %{"ms" => 4_000, "label" => "C"}
+               %{"ms" => 4_000, "label" => "C"},
+               %{"ms" => 6_000, "label" => "D", "end_ms" => 7_000},
+               %{"ms" => 8_000, "label" => "E"}
              ]
     end
 
@@ -74,7 +79,7 @@ defmodule Beatgrid.Library.TrackLyricsTest do
     end
 
     test "stores normalized lines", %{attrs: attrs} do
-      lines = [%{"ms" => 1_000, "label" => "Vem", "end_ms" => 2_000, "gap_ms" => 300}]
+      lines = [%{"ms" => 1_000, "label" => "Vem", "voice_end_ms" => 1_900, "gap_ms" => 300}]
       changeset = TrackLyrics.changeset(%TrackLyrics{}, Map.put(attrs, :lines, lines))
 
       assert changeset.valid?
@@ -86,6 +91,7 @@ defmodule Beatgrid.Library.TrackLyricsTest do
             [%{"ms" => 1_000}],
             [%{"ms" => 1_000, "label" => " Vem "}],
             [%{"ms" => 1_000, "label" => "Vem", "end_ms" => 500}],
+            [%{"ms" => 1_000, "label" => "Vem", "end_ms" => 2_000, "gap_ms" => 300}],
             [%{"ms" => 1_000, "label" => "Vem", "note" => "x"}],
             [%{ms: 1_000, label: "Vem"}],
             [%{"ms" => 2_000, "label" => "B"}, %{"ms" => 1_000, "label" => "A"}],

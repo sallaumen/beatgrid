@@ -125,7 +125,8 @@ defmodule Beatgrid.Audio.WhisperCliTest do
       )
 
       assert {:ok, [first, second]} = WhisperCli.transcribe(ctx.audio)
-      assert first == %{"ms" => 810, "end_ms" => 2380, "label" => "Vem dançar", "gap_ms" => 200}
+      # The rest is measured from the voice end: without that end it means nothing.
+      assert first == %{"ms" => 810, "end_ms" => 2380, "label" => "Vem dançar"}
 
       assert second == %{
                "ms" => 2380,

@@ -199,9 +199,16 @@ defmodule Beatgrid.Audio.WhisperCli do
   end
 
   defp trusted_voice(%{"end_ms" => stop} = line, located) when is_map(located) do
-    line
-    |> keep(located, "voice_end_ms", &(&1 >= line["ms"] and abs(&1 - stop) <= @voice_search_ms))
-    |> keep(located, "gap_ms", &(&1 >= 0))
+    case keep(
+           line,
+           located,
+           "voice_end_ms",
+           &(&1 >= line["ms"] and abs(&1 - stop) <= @voice_search_ms)
+         ) do
+      # The rest is measured from the voice end: no trusted end, no rest.
+      %{"voice_end_ms" => _} = voiced -> keep(voiced, located, "gap_ms", &(&1 >= 0))
+      unvoiced -> unvoiced
+    end
   end
 
   defp trusted_voice(line, _located), do: line

@@ -23,7 +23,8 @@ defmodule Beatgrid.Library.TrackLyrics do
     * `"label"`: the trimmed, non-blank words, at most #{@max_label_bytes} bytes
     * `"end_ms"` (optional): the recognizer's end, always after `"ms"`
     * `"voice_end_ms"` (optional): where the singer really stops, at or after `"ms"`
-    * `"gap_ms"` (optional): how long the voice rests after the line, zero or more
+    * `"gap_ms"` (optional, only beside `"voice_end_ms"`): how long the voice rests
+      after that end, zero or more
 
   A recording keeps at most #{@max_lines} lines, one per start, in start order.
   """
@@ -70,10 +71,16 @@ defmodule Beatgrid.Library.TrackLyrics do
             %{"ms" => ms, "label" => trimmed}
             |> keep(line, "end_ms", &(&1 > ms))
             |> keep(line, "voice_end_ms", &(&1 >= ms))
-            |> keep(line, "gap_ms", &(&1 >= 0))
+            |> keep_gap(line)
 
     clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)
   end
+
+  # The rest is measured from the voice end, so it only means something beside one.
+  defp keep_gap(%{"voice_end_ms" => _} = line, source),
+    do: keep(line, source, "gap_ms", &(&1 >= 0))
+
+  defp keep_gap(line, _source), do: line
 
   defp keep(line, source, key, valid?) do
     case source do

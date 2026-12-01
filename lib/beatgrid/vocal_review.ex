@@ -156,9 +156,19 @@ defmodule Beatgrid.VocalReview do
          {:ok, _lyrics} <- save_lyrics(attrs) do
       :ok
     else
-      {:error, :playback_active} -> {:snooze, 10}
-      {:error, %Error{code: code}} -> fail_job(job, code)
-      {:error, _} -> fail_job(job, :workspace_error)
+      {:settle, attrs, code} ->
+        # Settled as "no lyrics" for these bytes, so a batch does not decode them again.
+        _ = save_lyrics(attrs)
+        fail_job(job, code)
+
+      {:error, :playback_active} ->
+        {:snooze, 10}
+
+      {:error, %Error{code: code}} ->
+        fail_job(job, code)
+
+      {:error, _} ->
+        fail_job(job, :workspace_error)
     end
   end
 
@@ -172,6 +182,11 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
+  # A recording settled without lyrics under this very stat is skipped by every
+  # batch, so the job is the DJ asking again: the recognizer gets another go.
+  defp preview(%TrackLyrics{sha256: digest, file: file, lines: []}, track, digest, file),
+    do: recognize(track, digest, file, _settle? = true)
+
   # Same bytes under a new stat (touch, copy-on-write): the heard lines still hold.
   defp preview(%TrackLyrics{sha256: digest} = lyrics, _track, digest, file),
     do:
@@ -184,22 +199,20 @@ defmodule Beatgrid.VocalReview do
          lines: TrackLyrics.normalize_lines(lyrics.lines, nil)
        }}
 
-  defp preview(_lyrics, track, digest, file) do
+  # A failure may be passing (a full disk, an ffmpeg hiccup): it never costs lines already heard.
+  defp preview(lyrics, track, digest, file),
+    do: recognize(track, digest, file, not match?(%TrackLyrics{lines: [_ | _]}, lyrics))
+
+  defp recognize(track, digest, file, settle?) do
+    attrs = %{track_id: track.id, sha256: digest, file: file}
+
     with {:ok, lines} <- LyricTranscriber.transcribe(path(track)),
          ^digest <- FileInfo.sha256(path(track)),
          ^file <- signature(track) do
-      {:ok,
-       %{
-         track_id: track.id,
-         sha256: digest,
-         file: file,
-         lines: TrackLyrics.normalize_lines(lines, track.duration_ms)
-       }}
+      {:ok, Map.put(attrs, :lines, TrackLyrics.normalize_lines(lines, track.duration_ms))}
     else
-      {:error, %Error{code: code}} = error when code in @unusable ->
-        # Settled as "no lyrics" for these bytes, so a batch does not decode them again.
-        save_lyrics(%{track_id: track.id, sha256: digest, file: file, lines: []})
-        error
+      {:error, %Error{code: code}} when code in @unusable and settle? ->
+        {:settle, Map.put(attrs, :lines, []), code}
 
       {:error, _} = error ->
         error
