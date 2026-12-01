@@ -51,6 +51,12 @@ test("a DJ walking the lines from the keyboard takes focus and the list along", 
   assert.equal(walked.focused, true)
   assert.deepEqual(scrolls, [912])
 
+  // A LiveView patch dropped the mark (no previous row): focus on a line still travels.
+  const patched = row(list({focused: {dataset: {lyricMs: "4000"}}}))
+  followLyricRow(patched, null)
+  assert.equal(patched.focused, true)
+  scrolls.length = 1
+
   // Focus anywhere else in the list means the DJ is reading it: hold still.
   const reading = row(list({focused: {}}))
   followLyricRow(reading, previous)

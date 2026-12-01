@@ -40,7 +40,9 @@ export function followScroll({rowTop, rowHeight, scrollTop, boxHeight}) {
 export function followLyricRow(row, previous) {
   const box = row.closest("ol")
   const focused = box.querySelector(":focus-visible")
-  if (focused && focused === previous) row.focus({preventScroll: true})
+  // After a patch dropped the mark (`previous` null), focus on a line is still the walk.
+  const walking = focused && (focused === previous || (!previous && focused.dataset?.lyricMs != null))
+  if (walking) row.focus({preventScroll: true})
   else if (focused || box.matches(":hover")) return
   const to = followScroll({rowTop: row.offsetTop, rowHeight: row.offsetHeight,
     scrollTop: box.scrollTop, boxHeight: box.clientHeight})

@@ -77,6 +77,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        lib_query: "",
        lib_tracks: [],
        lyric_pick: %{},
+       lyric_announce: "",
        midi: %{connected: false, name: nil}
      )
      |> SetChoices.refresh()
@@ -219,7 +220,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   def handle_event("search_library", %{"q" => q}, socket),
-    do: {:noreply, assign(socket, lib_query: q, lib_tracks: search_library(q), lyric_pick: %{})}
+    do:
+      {:noreply,
+       assign(socket,
+         lib_query: q,
+         lib_tracks: search_library(q),
+         lyric_pick: %{},
+         lyric_announce: ""
+       )}
 
   # Which of a track's matching verses its library row shows and loads.
   def handle_event("step_lyric_hit", %{"track_id" => id, "dir" => dir}, socket)
@@ -232,7 +240,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
             length(hits)
           )
 
-        {:noreply, assign(socket, lyric_pick: Map.put(socket.assigns.lyric_pick, id, index))}
+        hit = Enum.at(hits, index)
+
+        {:noreply,
+         assign(socket,
+           lyric_pick: Map.put(socket.assigns.lyric_pick, id, index),
+           lyric_announce: "Verso #{index + 1} de #{length(hits)}, em #{format_ms(hit.ms)}"
+         )}
 
       _ ->
         {:noreply, socket}
@@ -2139,6 +2153,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 lib_query={@lib_query}
                 lib_tracks={@lib_tracks}
                 lyric_pick={@lyric_pick}
+                lyric_announce={@lyric_announce}
                 ambiguous_ids={@ambiguous_ids}
                 deck_ids={@deck_ids}
                 played={@played}
