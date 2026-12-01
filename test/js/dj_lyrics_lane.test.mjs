@@ -34,18 +34,22 @@ test("text may run on through the silence until the next line starts", () => {
 test("one definition of where each line is sung", () => {
   const spans = lineSpans([
     {ms: 2_000, end_ms: 4_000, voice_end_ms: 3_200, gap_ms: 300, label: "Vem dançar"},
-    {ms: 3_500, end_ms: 9_000, label: "Olha pro céu"},
+    {ms: 3_500, end_ms: 9_000, gap_ms: 800, label: "Olha pro céu"},
     {ms: 20_000, end_ms: 20_000, voice_end_ms: 19_000, gap_ms: -1, label: "Fim igual ao começo"},
+    {ms: 30_000, end_ms: 30_000, voice_end_ms: 31_500, gap_ms: 900, label: "Só a voz localizada"},
     {ms: 58_000, label: "Sem fim marcado"},
   ], 60_000)
   assert.deepEqual(spans.map(({line, ...span}) => span), [
     // Cut where the next line starts; the located voice end and rest are kept apart.
-    {index: 0, fromMs: 2_000, toMs: 3_500, nextMs: 3_500, endMs: 4_000, voiceEndMs: 3_200, gapMs: 300},
-    {index: 1, fromMs: 3_500, toMs: 9_000, nextMs: 20_000, endMs: 9_000, voiceEndMs: null, gapMs: null},
-    // An end that is not after the start is no end: five seconds stand in.
-    {index: 2, fromMs: 20_000, toMs: 25_000, nextMs: 58_000, endMs: null, voiceEndMs: null, gapMs: null},
+    {index: 0, fromMs: 2_000, toMs: 3_500, nextMs: 3_500, endMs: 4_000, voiceEndMs: 3_200, stopMs: 3_200, gapMs: 300},
+    // A rest is measured from the voice end: without that end it is dropped.
+    {index: 1, fromMs: 3_500, toMs: 9_000, nextMs: 20_000, endMs: 9_000, voiceEndMs: null, stopMs: 9_000, gapMs: null},
+    // An end that is not after the start is no end: five seconds stand in and nothing can hang on it.
+    {index: 2, fromMs: 20_000, toMs: 25_000, nextMs: 30_000, endMs: null, voiceEndMs: null, stopMs: null, gapMs: null},
+    // A located voice end alone makes the line usable.
+    {index: 3, fromMs: 30_000, toMs: 31_500, nextMs: 58_000, endMs: null, voiceEndMs: 31_500, stopMs: 31_500, gapMs: 900},
     // The last line stops with the recording.
-    {index: 3, fromMs: 58_000, toMs: 60_000, nextMs: Infinity, endMs: null, voiceEndMs: null, gapMs: null},
+    {index: 4, fromMs: 58_000, toMs: 60_000, nextMs: Infinity, endMs: null, voiceEndMs: null, stopMs: null, gapMs: null},
   ])
   assert.equal(spans[0].line.label, "Vem dançar")
 })

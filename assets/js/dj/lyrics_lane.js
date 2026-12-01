@@ -4,11 +4,13 @@
 const LAST_LINE_MS = 5_000
 
 // Where each line is sung, in recording milliseconds: the one reading shared by
-// this band, the record map and the one-click throws. `toMs` is the drawn span:
-// the recognizer's end (only when it is after the start; five seconds stand in
-// otherwise), cut where the next line starts and where the recording ends.
-// `endMs`, `voiceEndMs` (where the singer really stops) and `gapMs` (the rest
-// after it) are the line's own values, null when missing or unusable.
+// this band, the record map, the one-click throws and their copilot.
+//   endMs      the recognizer's end, only when it is after the start
+//   voiceEndMs where the singer really stops, only at or after the start
+//   gapMs      the rest after voiceEndMs, so only when that end is known
+//   stopMs     voiceEndMs, else endMs: a line with neither cannot carry an effect
+//   toMs       the drawn span: the end (or the voice end, or five seconds), cut
+//              where the next line starts and where the recording ends
 export function lineSpans(lines, durationMs = Infinity) {
   const timed = (lines || []).filter(line => Number.isFinite(line?.ms))
   return timed.map((line, index) => {
@@ -16,8 +18,10 @@ export function lineSpans(lines, durationMs = Infinity) {
     const nextMs = timed[index + 1]?.ms ?? Infinity
     const endMs = Number.isFinite(line.end_ms) && line.end_ms > fromMs ? line.end_ms : null
     const voiceEndMs = Number.isFinite(line.voice_end_ms) && line.voice_end_ms >= fromMs ? line.voice_end_ms : null
-    const gapMs = Number.isFinite(line.gap_ms) && line.gap_ms >= 0 ? line.gap_ms : null
-    return {line, index, fromMs, toMs: Math.min(endMs ?? fromMs + LAST_LINE_MS, nextMs, durationMs), nextMs, endMs, voiceEndMs, gapMs}
+    const gapMs = voiceEndMs != null && Number.isFinite(line.gap_ms) && line.gap_ms >= 0 ? line.gap_ms : null
+    const drawnEnd = endMs ?? (voiceEndMs > fromMs ? voiceEndMs : fromMs + LAST_LINE_MS)
+    return {line, index, fromMs, toMs: Math.min(drawnEnd, nextMs, durationMs), nextMs, endMs, voiceEndMs,
+      stopMs: voiceEndMs ?? endMs, gapMs}
   })
 }
 

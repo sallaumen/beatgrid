@@ -56,8 +56,8 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     ? {kind, startMs, endMs: Math.min(endMs, durationMs), anchor, label, gapMs,
       voiceAtMs: gapMs == null ? null : endMs + gapMs}
     : null
-  // A throw hangs on a line's own end (lyrics_lane.js lineSpans), never on a stand-in.
-  const lines = lineSpans(lyrics).filter(span => span.endMs != null)
+  // A throw hangs on a line's own stop (lyrics_lane.js lineSpans), never on a stand-in.
+  const lines = lineSpans(lyrics).filter(span => span.stopMs != null)
 
   if (kind === "radio") {
     const voice = lines.find(span => span.fromMs >= start + RADIO_MIN_BEATS * beat)
@@ -68,8 +68,7 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
 
   const refined = lines.some(span => span.gapMs != null)
   const window = (refined ? FIT_WINDOW_BEATS : VOICE_WINDOW_BEATS) * beat
-  for (const {line, fromMs, endMs, voiceEndMs, gapMs} of lines) {
-    const end = voiceEndMs ?? endMs
+  for (const {line, fromMs, stopMs: end, voiceEndMs, gapMs} of lines) {
     // A located end is the last syllable; Whisper's own end gets a whole beat of slack.
     const from = Math.max(fromMs, end - (voiceEndMs == null ? beat : beat / 2))
     if (from < earliest) continue
