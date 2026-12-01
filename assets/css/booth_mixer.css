@@ -5,9 +5,11 @@
   border-radius: var(--radius-md);
 }
 
+/* Each channel's knobs (Filtro, Eco, Tom) stand outside its fader. */
 .dj-mix-bank {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: auto repeat(3, minmax(0, 1fr)) auto;
+  column-gap: .25rem;
   align-items: start;
   margin: .375rem 0;
   padding: .375rem 0;

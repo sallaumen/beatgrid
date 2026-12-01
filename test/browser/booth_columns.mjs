@@ -1,5 +1,5 @@
-// The booth at the DJ's two real screens: a 14" MacBook browser (1512×860) and the
-// 3440 ultrawide (3440×1300). Both decks loaded; nothing plays.
+// The booth at the DJ's two real screens, a 14" MacBook browser (1512×860) and the
+// 3440 ultrawide (3440×1300), plus a 1024×768 window. Both decks loaded; nothing plays.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
@@ -30,7 +30,7 @@ try {
   }
   await page.evaluate(() => document.fonts.ready)
 
-  for (const [name, width, height] of [["mbp14", 1512, 860], ["ultrawide", 3440, 1300]]) {
+  for (const [name, width, height] of [["mbp14", 1512, 860], ["ultrawide", 3440, 1300], ["narrow", 1024, 768]]) {
     await page.setViewportSize({width, height})
     await page.waitForTimeout(300)
     // Nothing of the booth scrolls sideways, and the page itself does not scroll at the MacBook.
@@ -49,9 +49,22 @@ try {
     const clipped = await page.$$eval(".booth-pads button", buttons =>
       buttons.filter(b => b.offsetParent && b.scrollWidth > b.clientWidth + 1).map(b => b.id))
     assert.deepEqual(clipped, [], `no clipped pad at ${name}`)
+    // The mixer: captions side by side, and the channel knobs no taller than the fader.
+    const mixer = await page.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect()
+      const [a, master, b] = ["label[for=dj-level-a]", ".dj-mix-signal > span", "label[for=dj-level-b]"].map(box)
+      return {apart: a.right <= master.left && master.right <= b.left,
+        knobs: box(".dj-mix-knobs").height, fader: box(".dj-mix-channel").height}
+    })
+    assert.ok(mixer.apart, `the mixer captions do not overlap at ${name}`)
+    assert.ok(mixer.knobs <= mixer.fader + 1, `the channel knobs do not set the mixer height at ${name}`)
+    // Every Passagem tab shows its icon, even where the names give way.
+    const icons = await page.$$eval("#dj-tools .dj-tool-trigger > [class*=hero-]:first-child",
+      icons => icons.map(icon => icon.getBoundingClientRect().width))
+    assert.ok(icons.length === 3 && icons.every(w => w >= 12), `the Passagem tabs keep their icons at ${name}`)
     // The crates: behind Faixas on the notebook, beside the bank on the wide screen.
     const library = page.locator("#dj-lib-query")
-    if (name === "mbp14") {
+    if (name !== "ultrawide") {
       assert.equal(await library.isVisible(), false, "Mesa keeps the crates out of the instrument bay")
       await page.locator("#dj-source-focus").click()
       await library.waitFor()
@@ -90,8 +103,14 @@ try {
   assert.equal(await tab("a", "loop").getAttribute("aria-selected"), "true")
   assert.equal(await tab("b", "fx").getAttribute("aria-selected"), "true")
 
+  // Docked, the Passagem's tools are tabs: clicking the open one keeps it open.
+  const transitions = page.locator("#dj-details-trans")
+  await transitions.locator("> summary").click()
+  await page.waitForTimeout(100)
+  assert.equal(await transitions.evaluate(el => el.open), true, "The open Passagem tab stays open")
+
   assert.deepEqual(errors, [])
-  console.log("booth columns: pad banks with tabs and Marcar; decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide")
+  console.log("booth columns: pad banks with tabs and Marcar; decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide, mixer and Passagem tabs whole at 1024")
 } catch (error) {
   console.error(diagnose())
   throw error

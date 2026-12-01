@@ -1,4 +1,6 @@
-// Read-only layout gate. Use PLAYWRIGHT_MODULE to select the local browser install.
+// Read-only layout gate for the three columns: each deck over its pads, the mixer over
+// the Passagem; the crates behind Faixas on a notebook and beside the bank on a wide screen.
+// Use PLAYWRIGHT_MODULE to select the local browser install.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -9,7 +11,7 @@ const url = new URL('/discotecagem', process.env.BEATGRID_URL || 'http://127.0.0
 const browser = await engines[engine].launch();
 
 try {
-  for (const [width, height] of [[1280, 720], [1920, 1080], [2560, 1080], [3440, 1440]]) {
+  for (const [width, height] of [[1280, 800], [1512, 860], [2560, 1080], [3440, 1300]]) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
     await page.goto(url.href);
     await page.locator('[data-phx-main].phx-connected').waitFor();
@@ -32,7 +34,12 @@ try {
     const [queue, deckA, mixer, deckB, library, wave, main] = await Promise.all(
       ['#dj-queue-panel', '#dj-deck-a', '#dj-mixer', '#dj-deck-b', '#dj-library-panel', '#dj-waves', 'main'].map(box)
     );
-    assert.ok(library, 'The library must have its own visible workspace');
+    for (const [top, bottom] of [['#dj-deck-a', '#dj-padbank-a'], ['#dj-mixer', '#dj-tools'], ['#dj-deck-b', '#dj-padbank-b']]) {
+      const [upper, lower] = [await box(top), await box(bottom)];
+      assert.ok(Math.abs(upper.x - lower.x) < 24 && lower.y >= upper.y + upper.height - 1, bottom + ' stands under ' + top);
+    }
+    const wide = width >= 2560;
+    assert.equal(Boolean(library), wide, wide ? 'A wide booth keeps the crates open' : 'A notebook keeps the crates behind Faixas');
     if (width === 3440) {
       for (const panel of ['#dj-queue-panel', '#dj-library-panel']) {
         const first = page.locator(panel + ' [data-dj-entry]').first();
@@ -72,16 +79,20 @@ try {
       const before = await transport();
       await page.locator('nav a[href="/jobs"]:visible').first().press('ArrowRight');
       assert.equal(await transport(), before, 'The navigation rail must not move the crossfader');
-      assert.ok(queue.y >= deckA.y + deckA.height - 1 && library.y === queue.y, 'Both sources should be below the transport');
+    }
+    if (wide) {
+      assert.ok(queue.x >= deckB.x + deckB.width - 1 && library.x >= queue.x + queue.width - 1, 'Fila and Biblioteca sit to the right of the bank');
+      assert.ok(Math.abs(queue.y - wave.y) <= 2 && Math.abs(library.y - wave.y) <= 2, 'The crates use the full height');
+      assert.ok(main.x + main.width - library.x - library.width < 40, 'The booth should use the full workspace');
     } else {
-      assert.ok(queue.x + queue.width <= deckA.x + 1 && library.x >= deckB.x + deckB.width - 1, 'The two crates should flank the instruments');
-      assert.ok(Math.abs(queue.y - wave.y) <= 2 && Math.abs(library.y - wave.y) <= 2, 'The outer crates should use the full height');
-      assert.ok(queue.x - main.x < 40 && main.x + main.width - library.x - library.width < 40, 'The booth should use the full workspace');
+      await page.locator('#dj-source-focus').click();
+      await page.locator('#dj-lib-query').waitFor();
     }
     for (const id of ['#dj-lib-list', '#dj-queue-list']) {
       const list = page.locator(id);
       if (await list.count()) assert.ok((await list.boundingBox()).height >= 88, id + ' should expose at least two rows');
     }
+    if (!wide) await page.locator('#dj-mix-focus').click();
     if (set) {
       const checkSet = page.locator('#dj-preflight-toggle');
       await checkSet.press('Enter');
