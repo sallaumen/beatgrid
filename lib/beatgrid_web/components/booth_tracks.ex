@@ -305,6 +305,7 @@ defmodule BeatgridWeb.BoothTracks do
   attr :lib_query, :string, default: ""
   attr :lib_tracks, :list, default: []
   attr :lyric_pick, :map, default: %{}
+  attr :lyric_announce, :string, default: ""
   attr :played, :any, default: %MapSet{}
   attr :queue_positions, :map, default: %{}
   attr :ambiguous_ids, :any, default: %MapSet{}
@@ -426,6 +427,9 @@ defmodule BeatgridWeb.BoothTracks do
           end}
         </p>
         <.crate_legend :if={@lib_tracks != []} />
+        <%!-- One announcement for the list, written only when the DJ steps a verse:
+             a live region per row would speak every row's count on each keystroke. --%>
+        <p id="dj-lib-announce" class="sr-only" aria-live="polite">{@lyric_announce}</p>
         <ol
           id="dj-lib-list"
           data-query={@lib_query}
@@ -652,9 +656,6 @@ defmodule BeatgridWeb.BoothTracks do
         </button>
         <span class="px-0.5 font-mono tabular-nums text-ink-secondary" aria-hidden="true">
           {@index + 1}/{@count}
-        </span>
-        <span class="sr-only" aria-live="polite">
-          Verso {@index + 1} de {@count}, em {format_ms(@hit.ms)}
         </span>
       </span>
       <span class="dj-source-lyric-load" role="group" aria-label="Carregar neste verso">

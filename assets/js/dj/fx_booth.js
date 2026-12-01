@@ -34,6 +34,10 @@ export function gridPhase(track) {
   return intro ? intro.ms : 0
 }
 
+// A deck's length is null until decode when the track has no stored duration; a
+// default parameter only covers undefined, so say "unknown" explicitly.
+const lengthMs = deck => deck.durationMs ?? Infinity
+
 // track(d) returns the deck's loaded track payload; accents maps deck → colour.
 // storage remembers Auto per deck between sessions (localStorage in the booth).
 export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis, storage = safeStorage()}) {
@@ -86,13 +90,18 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
   // the end. Once per load, on the deck on air, when the next boundary is a breather.
   function runFinale(d, pilot, deck, loaded, snap) {
     if (pilot.finale || !snap.breatherNext || snap.activeDeck !== d) return false
-    const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), durationMs: deck.durationMs})
+    const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), durationMs: lengthMs(deck)})
     if (!spot) return false
+    // Choreography, not one of Auto's three: marked as automatic, never billed. Set before
+    // asking, because the engine reports "armed" from inside oneClickFx.
+    pilot.finaleArmed = true
     const result = engine.oneClickFx(d, "eco", {lyrics: [spot.line], gridPhaseMs: gridPhase(loaded)})
     // A refused finale stays available; Auto keeps its turn meanwhile.
-    if (!result.ok) return false
-    // Choreography, not one of Auto's three: marked as automatic, never billed.
-    Object.assign(pilot, {finale: true, finaleArmed: true})
+    if (!result.ok) {
+      pilot.finaleArmed = false
+      return false
+    }
+    pilot.finale = true
     log(`respiro: eco na voz do fim · “${spot.line.label}”`)
     return true
   }
@@ -109,7 +118,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       if (!loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
       if (runFinale(d, pilot, deck, loaded, snap) || !pilot.on) continue
       const next = nextAutoSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(),
-        used: pilot.used, lastIndex: pilot.lastIndex, durationMs: deck.durationMs})
+        used: pilot.used, lastIndex: pilot.lastIndex, durationMs: lengthMs(deck)})
       if (!next) continue
       pilot.armed = next.kind
       pilot.lastIndex = next.index
@@ -208,9 +217,9 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     // What the deck's wave draws for the effects. Marks are one array per track and
     // tempo so a parked wave keeps its drawing.
     wave(d, positionMs = null) {
-      const loaded = track(d), bpm = engine.decks[d].bpm
-      if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm) {
-        marks[d] = {lyrics: loaded?.lyrics, bpm, list: loaded ? suggestions(loaded.lyrics, bpm, engine.decks[d].durationMs) : null}
+      const loaded = track(d), bpm = engine.decks[d].bpm, durationMs = lengthMs(engine.decks[d])
+      if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm || marks[d]?.durationMs !== durationMs) {
+        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, list: loaded ? suggestions(loaded.lyrics, bpm, durationMs) : null}
       }
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs), suggestions: marks[d].list}
     },

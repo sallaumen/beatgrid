@@ -224,17 +224,33 @@ test("on a breather boundary the deck on air throws Eco voz on its last sung lin
 test("the breather's echo is choreography, not one of Auto's three", t => {
   const lyrics = [{ms: 24_000, end_ms: 27_000, voice_end_ms: 27_200, label: "luz no salão"}]
   const {fx, ids, calls, decks, engine, tick} = booth(t, {lyrics})
+  const plan = {beatMs: 500, repeats: [], tailEndMs: 27_500}
+  // The real engine reports "armed" inside oneClickFx, before it returns.
+  const ask = engine.oneClickFx
+  engine.oneClickFx = (d, kind, context) => {
+    const answer = ask(d, kind, context)
+    fx.event({deck: d, kind, state: "armed", startMs: 26_950, endMs: 27_200, plan})
+    return answer
+  }
   ids["dj-copilot-a"].click()
   decks.a.durationMs = 60_000
   decks.a.position = 23_500
   engine.snapshot = () => ({activeDeck: "a", breatherNext: true})
   tick(400)
   assert.equal(calls.at(-1).kind, "eco")
-  const plan = {beatMs: 500, repeats: [], tailEndMs: 27_500}
-  fx.event({deck: "a", kind: "eco", state: "armed", startMs: 26_950, endMs: 27_200, plan})
+  assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto", "marked automatic from the first armed report")
   fx.event({deck: "a", kind: "eco", state: "on", startMs: 26_950, endMs: 27_200, plan})
   assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto", "still marked as not the DJ's hand")
+})
+
+test("a deck whose length is not known yet keeps the last line's rest open", t => {
+  const lyrics = [{ms: 40_000, end_ms: 42_000, voice_end_ms: 42_000, label: "fim"}]
+  const {fx, decks} = booth(t, {lyrics})
+  decks.a.durationMs = null // before decode, without a stored duration
+  assert.equal(fx.wave("a").suggestions.length, 1)
+  decks.a.durationMs = 42_200 // decoded: 200 ms of tail is no rest
+  assert.deepEqual(fx.wave("a").suggestions, [], "the marks follow the real length")
 })
 
 test("Auto and the wave marks read the deck's real length for the last line", t => {

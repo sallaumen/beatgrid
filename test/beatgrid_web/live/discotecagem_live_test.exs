@@ -177,6 +177,9 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     step.(1)
     assert has_element?(view, "#{row}[data-lyric-ms='90000'] .dj-source-lyric", "2/3")
+    # One polite announcement for the list, written only by the step (not per row).
+    assert has_element?(view, "#dj-lib-announce[aria-live=polite]", "Verso 2 de 3, em 1:30")
+    refute has_element?(view, "#dj-lib-list [aria-live]")
     assert has_element?(view, "#{row} .dj-source-lyric", "de novo")
     assert has_element?(view, "#{row} .dj-source-lyric button[phx-value-at_ms='90000']")
 
