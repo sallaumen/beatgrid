@@ -108,11 +108,14 @@ test("an armed echo waits for the word, opens its send on the audio clock and ri
 
 test("loading another record or stopping the deck cancels an armed effect", t => {
   const {deck, events, fx, at} = rig(t)
+  assert.equal(fx.rack(), null, "no buses before any throw")
   fx.fire("salao", {lyrics})
+  // Built when armed, a beat or more ahead, never on the landing path where the room's
+  // generation would push the first throw off the word.
+  assert.ok(fx.rack())
   deck.loadToken++
   at(3_400)
   assert.equal(events.at(-1).state, "off")
-  assert.equal(fx.rack(), null) // the buses are built only when an effect first sounds
   fx.fire("eco", {lyrics})
   deck.playing = false
   at(4_200)

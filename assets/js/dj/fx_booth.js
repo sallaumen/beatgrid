@@ -92,8 +92,8 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     if (pilot.finale || !snap.breatherNext || snap.activeDeck !== d) return false
     const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), durationMs: lengthMs(deck)})
     if (!spot) return false
-    // Choreography, not one of Auto's three: marked as automatic, never billed. Set before
-    // asking, because the engine reports "armed" from inside oneClickFx.
+    // Choreography, not one of Auto's three: marked as automatic, never billed. Marked
+    // before the call, because the engine reports "armed" synchronously inside it.
     pilot.finaleArmed = true
     const result = engine.oneClickFx(d, "eco", {lyrics: [spot.line], gridPhaseMs: gridPhase(loaded)})
     // A refused finale stays available; Auto keeps its turn meanwhile.

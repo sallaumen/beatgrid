@@ -263,3 +263,20 @@ test("Auto and the wave marks read the deck's real length for the last line", t 
   tick(400)
   assert.deepEqual(calls, [], "Auto does not ring the room on 200 ms of tail")
 })
+
+test("the breather's echo is marked automatic even though the engine reports 'armed' inside the call", t => {
+  const lyrics = [{ms: 24_000, end_ms: 27_000, voice_end_ms: 27_200, label: "luz no salão"}]
+  const {fx, ids, decks, engine, tick} = booth(t, {lyrics})
+  decks.a.durationMs = 60_000
+  decks.a.position = 23_500
+  engine.snapshot = () => ({activeDeck: "a", breatherNext: true})
+  // Like the real engine: the report arrives synchronously, before oneClickFx returns.
+  engine.oneClickFx = (d, kind) => {
+    fx.event({deck: d, kind, state: "armed", waitMs: 3_000, startMs: 26_950, endMs: 27_200,
+      plan: {beatMs: 500, repeats: [], tailEndMs: 27_200}})
+    return {ok: true, state: "armed"}
+  }
+  tick(400)
+  assert.equal(ids["dj-throw-a-eco"].dataset.state, "armed")
+  assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")
+})
