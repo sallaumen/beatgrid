@@ -63,6 +63,22 @@ defmodule Beatgrid.VocalReview do
     not is_nil(file) and not match?(%{file: ^file}, TrackLyricsQuery.for_track(track.id))
   end
 
+  @doc """
+  Stored lyric lines for the booth, `[]` when the track was never transcribed.
+
+  shortcut: unlike `status/1` this ignores the stat signature — a gain write moves
+  no words — so a recording replaced in place shows its old lines until re-transcribed.
+  """
+  @spec lyrics(Track.t() | nil) :: [map()]
+  def lyrics(nil), do: []
+
+  def lyrics(%Track{id: id}) do
+    case TrackLyricsQuery.for_track(id) do
+      %{lines: lines} -> lines
+      nil -> []
+    end
+  end
+
   @spec status(Track.t()) :: :idle | :running | {:ready, [map()]} | {:error, Error.t()}
   def status(%Track{} = track) do
     lyrics = TrackLyricsQuery.for_track(track.id)

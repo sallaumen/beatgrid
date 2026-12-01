@@ -5,8 +5,9 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{TrackLyrics, Tracks}
   alias Beatgrid.Playback
+  alias Beatgrid.Repo
   alias Beatgrid.Sets
 
   defp set_with_tracks(names_bpms) do
@@ -35,6 +36,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
     render_change(view, "select_set", %{"set_id" => set.id})
     view
+  end
+
+  test "a loaded deck carries its stored lyrics to the wave and lists each timed line",
+       %{conn: conn} do
+    sung = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)
+    plain = insert(:track, status: :present, tag_title: "Instrumental", duration_ms: 180_000)
+    lines = [%{"ms" => 12_000, "end_ms" => 15_000, "label" => "Olha pro céu"}]
+    Repo.insert!(%TrackLyrics{track_id: sung.id, sha256: "a", file: %{}, lines: lines})
+
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    render_click(view, "load_deck", %{"deck" => "b", "track_id" => sung.id})
+    assert_push_event(view, "dj_load", %{deck: "b", track: %{lyrics: ^lines}})
+
+    render_hook(view, "deck_loaded", %{"deck" => "b", "track_id" => sung.id})
+    assert has_element?(view, "#dj-lyrics-b button[data-lyric-ms='12000']", "Olha pro céu")
+    assert has_element?(view, "#dj-lyrics-b button[data-lyric-ms='12000']", "0:12")
+
+    render_hook(view, "deck_loaded", %{"deck" => "a", "track_id" => plain.id})
+    refute has_element?(view, "#dj-lyrics-a")
   end
 
   test "renders the console: decks, mixer, and the set picker", %{conn: conn} do

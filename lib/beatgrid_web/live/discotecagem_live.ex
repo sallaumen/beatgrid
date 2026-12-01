@@ -34,6 +34,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Playback
   alias Beatgrid.Sets
+  alias Beatgrid.VocalReview
   alias BeatgridWeb.TrackIdentity
 
   @library_page 50
@@ -54,6 +55,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
        subscribed: MapSet.new(),
        deck_a: nil,
        deck_b: nil,
+       lyrics_a: [],
+       lyrics_b: [],
        active_deck: nil,
        playing?: false,
        auto?: true,
@@ -114,6 +117,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
          |> assign(
            entries: entries,
            deck_a: first.track,
+           lyrics_a: VocalReview.lyrics(first.track),
            active_deck: "a",
            playing?: true,
            pointer_id: first.track.id,
@@ -614,8 +618,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp maybe_learn_fire_point(socket, _params), do: socket
 
-  defp assign_deck(socket, "a", track), do: assign(socket, deck_a: track)
-  defp assign_deck(socket, "b", track), do: assign(socket, deck_b: track)
+  defp assign_deck(socket, "a", track),
+    do: assign(socket, deck_a: track, lyrics_a: VocalReview.lyrics(track))
+
+  defp assign_deck(socket, "b", track),
+    do: assign(socket, deck_b: track, lyrics_b: VocalReview.lyrics(track))
 
   defp follow_started_deck(socket, deck, id) do
     {socket, hint} = adopt_started_deck(socket, deck, id)
@@ -745,6 +752,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       bpm: Library.effective(track).bpm,
       duration_ms: track.duration_ms,
       markers: track.cue_points || [],
+      lyrics: VocalReview.lyrics(track),
       # The spinning vinyl label: album art if trusted, else initials on a stable
       # gradient — matching the covers used everywhere else in the app.
       cover: cover_src(track),
@@ -1780,6 +1788,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <.deck_panel
               d="a"
               track={@deck_a}
+              lyrics={@lyrics_a}
               set_id={@set && @set.id}
               active={@playing? and @active_deck == "a"}
               accent="#8b7bf0"
@@ -1793,6 +1802,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <.deck_panel
               d="b"
               track={@deck_b}
+              lyrics={@lyrics_b}
               set_id={@set && @set.id}
               active={@playing? and @active_deck == "b"}
               accent="#2d9cff"
@@ -2514,6 +2524,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
               byId(`dj-level-${d}`).addEventListener("input", (e) =>
                 this.engine.setDeckLevel(d, Number(e.target.value) / 100)
               )
+              // Lyric lines are server-rendered inside the deck face; a click cues a stopped deck.
+              byId(`dj-deck-${d}`).addEventListener("click", (e) => {
+                const line = e.target.closest("[data-lyric-ms]")
+                if (!line) return
+                if (this.engine.decks[d].audible()) {
+                  this.log(`Deck ${d.toUpperCase()} no ar: a letra só posiciona um deck parado.`)
+                  return
+                }
+                this.engine.cueTo(d, Number(line.dataset.lyricMs))
+              })
               for (let n = 1; n <= 4; n++) {
                 byId(`dj-pad-${d}-${n}`).addEventListener("click", (e) => {
                   const ms = e.currentTarget.dataset.ms
@@ -3090,6 +3110,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 bpm: deck.bpm,
                 gridPhaseMs: intro ? intro.ms : 0,
                 markers,
+                lyrics: track?.lyrics,
                 loop: this.engine.loopState(d),
                 fireMs: d === snap.activeDeck ? fireMs : null,
                 label:
@@ -3154,6 +3175,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 tick.style.cssText =
                   `position:absolute;top:0;bottom:0;left:${(m.ms / dur) * 100}%;` +
                   `width:2px;background:${COLORS[m.type] || COLORS.cue}`
+                marks.appendChild(tick)
+              })
+              // Where each sung line starts: short, faint, under the cue ticks.
+              ;(track.lyrics || []).forEach((line) => {
+                if (!dur || line.ms < 0 || line.ms >= dur) return
+                const tick = document.createElement("div")
+                tick.style.cssText =
+                  `position:absolute;bottom:0;height:40%;left:${(line.ms / dur) * 100}%;` +
+                  "width:1px;background:rgba(255,255,255,.45)"
                 marks.appendChild(tick)
               })
             }

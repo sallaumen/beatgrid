@@ -1,4 +1,5 @@
 import {prepareHeadphoneFold} from "./headphone_fold.js"
+import {drawLyrics} from "./lyrics_lane.js"
 
 // Serato-style scrolling waveforms for the Discotecagem console.
 //
@@ -145,7 +146,8 @@ export function mountDeckWave(canvas) {
   function draw(state) {
     const loop = state.loop?.on ? state.loop : null
     const picture = state.playing ? null : [state.entry, state.posS, state.windowS, state.bpm,
-      state.gridPhaseMs, state.markers, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label]
+      state.gridPhaseMs, state.markers, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label,
+      state.lyrics]
     if (picture && parked && picture.every((value, i) => value === parked[i])) return
     drawWave(canvas, state)
     parked = picture
@@ -157,7 +159,8 @@ export function mountDeckWave(canvas) {
 // Draw one deck's lane. `state`:
 //   posS, playing, accent, entry (from loadPeaks) | null,
 //   windowS (visible seconds), bpm (beat grid), gridPhaseMs,
-//   markers [{ms,type}], loop {on,startMs,endMs}, label
+//   markers [{ms,type}], loop {on,startMs,endMs}, label,
+//   lyrics [{ms,end_ms,label}] — a non-empty list reserves a text band at the bottom
 export function drawWave(canvas, state) {
   const w = canvas.width
   const h = canvas.height
@@ -178,7 +181,10 @@ export function drawWave(canvas, state) {
   const windowS = state.windowS || 16
   const pxPerS = w / windowS
   const startS = state.posS - windowS / 2
-  const mid = h / 2
+  const ratio = globalThis.devicePixelRatio || 1
+  const band = state.lyrics?.length ? Math.min(13 * ratio, h / 3) : 0
+  const waveH = h - band
+  const mid = waveH / 2
 
   // beat grid from the effective tempo — a ruler, not a true beatgrid
   if (state.bpm) {
@@ -255,12 +261,16 @@ export function drawWave(canvas, state) {
       g.fillStyle = "#ff9f2e"
       g.fillRect(x - 1, 0, 2, h)
       g.beginPath()
-      g.moveTo(x - 5, h)
-      g.lineTo(x + 5, h)
-      g.lineTo(x, h - 7)
+      g.moveTo(x - 5, waveH)
+      g.lineTo(x + 5, waveH)
+      g.lineTo(x, waveH - 7)
       g.closePath()
       g.fill()
     }
+  }
+
+  if (band) {
+    drawLyrics(g, state.lyrics, {startS, windowS, posS: state.posS, pxPerS, top: waveH, width: w, height: band, ratio})
   }
 
   // fixed playhead at center

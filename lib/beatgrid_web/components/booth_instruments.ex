@@ -96,6 +96,7 @@ defmodule BeatgridWeb.BoothInstruments do
 
   attr :d, :string, required: true
   attr :track, :map, default: nil
+  attr :lyrics, :list, default: []
   attr :set_id, :string, default: nil
   attr :active, :boolean, default: false
   attr :accent, :string, required: true
@@ -185,6 +186,35 @@ defmodule BeatgridWeb.BoothInstruments do
           </span>
           <.folder_badge :if={@track && @track.genre_folder} folder={@track.genre_folder} />
         </div>
+        <details
+          :if={@track && @lyrics != []}
+          id={"dj-lyrics-#{@d}"}
+          data-mixing-only
+          phx-mounted={JS.ignore_attributes("open")}
+          class="booth-deck-lyrics"
+        >
+          <summary class="cursor-pointer text-caption font-semibold uppercase tracking-wider text-ink-muted hover:text-ink">
+            Letra <span class="font-mono font-normal normal-case">{length(@lyrics)} linhas</span>
+          </summary>
+          <ol
+            class="mt-1 max-h-36 overflow-y-auto"
+            aria-label={"Letra do deck #{String.upcase(@d)}: clique para posicionar o deck parado"}
+          >
+            <li :for={line <- @lyrics}>
+              <button
+                type="button"
+                data-lyric-ms={line["ms"]}
+                title="Posiciona o deck parado no início desta linha"
+                class="flex w-full min-w-0 items-baseline gap-2 rounded px-1 py-0.5 text-left hover:bg-white/5"
+              >
+                <span class="shrink-0 font-mono text-caption tabular-nums text-ink-muted">
+                  {format_ms(line["ms"])}
+                </span>
+                <span class="min-w-0 text-body-sm text-ink-secondary">{line["label"]}</span>
+              </button>
+            </li>
+          </ol>
+        </details>
       </header>
 
       <div id={"dj-client-#{@d}"} phx-update="ignore" class="booth-deck-client">
