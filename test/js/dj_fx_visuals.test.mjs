@@ -45,7 +45,7 @@ test("the jog ring counts the last four beats, then drains with the tail", () =>
   assert.equal(reading.mode, "tail")
   assert.ok(Math.abs(reading.left - 0.5) < 1e-9)
   // A sounding effect wins over one still waiting.
-  assert.equal(ringReading([live, on], 20_350).mode, "tail")
+  assert.equal(ringReading([live, on], 21_000).mode, "tail")
 })
 
 test("each repeat is drawn where it will sound, as tall as it is loud, and the duck is marked", () => {
@@ -77,4 +77,24 @@ test("the room fades over its measured tail in the upper half only", () => {
   const room = throwShapes([{kind: "salao", state: "on", startMs: spot.startMs, endMs: spot.endMs, plan}], "#8b7bf0")
     .find(s => s.role === "room")
   assert.deepEqual([room.fromMs, room.toMs, room.top, room.bottom], [spot.endMs, plan.tailEndMs, 0, 0.5])
+})
+
+test("the hit is the word, not the moment the engine schedules it", () => {
+  const plan = {beatMs: 500, repeats: [], tailEndMs: 3_000}
+  // Reported "on" 150 ms early: the ring stays fully charged until the playhead reaches the word.
+  assert.deepEqual(ringReading([{kind: "eco", state: "on", startMs: 2_000, endMs: 2_250, plan}], 1_880),
+    {mode: "count", kind: "eco", beatsLeft: 0})
+  assert.equal(ringReading([{kind: "eco", state: "on", startMs: 2_000, endMs: 2_250, plan}], 2_000).mode, "tail")
+})
+
+test("repeats light up as the playhead reaches them: outlined ahead, filled once heard", () => {
+  const plan = {beatMs: 500, duckAtMs: null, tailEndMs: 3_250,
+    repeats: [{atMs: 2_500, endMs: 2_750, level: 1}, {atMs: 3_000, endMs: 3_250, level: .5}]}
+  const live = [{kind: "eco", state: "on", startMs: 2_000, endMs: 2_250, plan}]
+  const at = pos => throwShapes(live, "#2d9cff", pos).filter(s => s.role === "repeat").map(s => [s.outline, s.dashed])
+  assert.deepEqual(at(2_100), [[true, false], [true, false]])
+  assert.deepEqual(at(2_600), [[false, false], [true, false]])
+  // Armed repeats are a dashed amber promise whatever the position.
+  const armed = throwShapes([{...live[0], state: "armed"}], "#2d9cff", 2_600).filter(s => s.role === "repeat")
+  assert.ok(armed.every(s => s.outline && s.dashed && s.colour === "#ffb020"))
 })

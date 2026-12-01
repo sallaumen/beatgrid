@@ -3155,7 +3155,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 markers,
                 lyrics: track?.lyrics,
                 lyricsBand,
-                ...this.fxBooth?.wave(d),
+                ...this.fxBooth?.wave(d, position * 1000),
                 loop: this.engine.loopState(d),
                 fireMs: d === snap.activeDeck ? fireMs : null,
                 label:

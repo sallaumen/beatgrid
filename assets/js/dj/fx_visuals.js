@@ -49,6 +49,8 @@ export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex}) {
 // What the jog ring shows: the last four beats before a spot, then the tail draining.
 export function ringReading(live, positionMs) {
   const sounding = live.filter(fx => fx.state === "on").at(-1)
+  // The engine reports "on" when it schedules, a little before the word: the hit is the word.
+  if (sounding && positionMs < sounding.startMs) return {mode: "count", kind: sounding.kind, beatsLeft: 0}
   if (sounding) {
     const span = sounding.plan.tailEndMs - sounding.startMs
     const left = span > 0 ? (sounding.plan.tailEndMs - positionMs) / span : 0
@@ -62,8 +64,10 @@ export function ringReading(live, positionMs) {
 }
 
 // Shapes in recording milliseconds; drawWave maps them onto the moving lane.
-// Heights and tops are fractions of the wave's height.
-export function throwShapes(live, accent) {
+// Heights and tops are fractions of the wave's height. With the playhead's
+// position, a sounding echo's repeats light up as they are reached: outlined
+// ahead, filled once heard.
+export function throwShapes(live, accent, positionMs = null) {
   const shapes = []
   for (const fx of live) {
     const armed = fx.state === "armed"
@@ -72,7 +76,8 @@ export function throwShapes(live, accent) {
     if (fx.kind === "eco") {
       for (const repeat of fx.plan.repeats) {
         const height = 0.2 + 0.7 * repeat.level
-        shapes.push({role: "repeat", fromMs: repeat.atMs, toMs: repeat.endMs, colour, outline: armed,
+        const ahead = armed || (positionMs != null && repeat.atMs > positionMs)
+        shapes.push({role: "repeat", fromMs: repeat.atMs, toMs: repeat.endMs, colour, outline: ahead, dashed: armed,
           alpha: armed ? 0.45 : 0.12 + 0.4 * repeat.level, height, top: (1 - height) / 2, bottom: (1 + height) / 2})
       }
       if (fx.plan.duckAtMs != null && fx.plan.duckAtMs < fx.plan.tailEndMs) {

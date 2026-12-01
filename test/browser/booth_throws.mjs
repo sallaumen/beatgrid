@@ -36,11 +36,17 @@ try {
   await page.keyboard.press("Space")
   assert.equal(await state(eco), "armed", "The keyboard arms it on the next sung line")
   assert.equal(await eco.getAttribute("aria-pressed"), "true")
-  const wait = await eco.evaluate(el => parseInt(el.style.getPropertyValue("--throw-wait")))
-  assert.ok(wait > 4_000 && wait < 7_500, `waits for the end of "Vem dançar comigo" (${wait} ms)`)
+  // "Vem dançar comigo" ends ~6.9 s in: just armed, the wait bar has barely started.
+  const start = await eco.evaluate(el => Number(el.style.getPropertyValue("--throw-progress") || 0))
+  assert.ok(start < 0.2, `the wait bar starts empty (${start})`)
   const ring = () => page.locator("#dj-fxring-b").getAttribute("data-mode")
   await page.waitForFunction(() => document.getElementById("dj-fxring-b").dataset.mode === "count", null, {timeout: 15_000})
   assert.ok(await page.locator("#dj-fxring-b [data-mark][data-on=true]").count() >= 1, "the jog charges toward the word")
+  const progress = () => eco.evaluate(el => Number(el.style.getPropertyValue("--throw-progress")))
+  const early = await progress()
+  await page.waitForTimeout(300)
+  const later = await progress()
+  assert.ok(early > 0 && later > early && later < 1, `the wait bar fills with the record (${early} → ${later})`)
   const shot = async name => {
     if (!shots) return
     await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-throws-${name}.png`})
@@ -48,7 +54,8 @@ try {
   }
   await shot("count")
   await until("dj-throw-b-eco", "on")
-  assert.equal(await ring(), "tail")
+  // The engine reports "on" when it schedules, ~150 ms early; the ring hits on the word itself.
+  await page.waitForFunction(() => document.getElementById("dj-fxring-b").dataset.mode === "tail", null, {timeout: 1_000})
   await page.waitForTimeout(700)
   await shot("echo")
   await until("dj-throw-b-eco", "off")
