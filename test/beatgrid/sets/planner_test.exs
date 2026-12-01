@@ -382,6 +382,27 @@ defmodule Beatgrid.Sets.PlannerTest do
     end
   end
 
+  test "remixing an entire tempo ladder saves its only bridge tracks for when the set crosses them" do
+    pool =
+      for bpm <- [90, 99, 109, 120, 132, 145] do
+        track(tempo_bpm: bpm * 1.0, tags: if(bpm == 109, do: ["Abertura"], else: []))
+      end
+
+    for seed <- [9, 27] do
+      :rand.seed(:exsss, {seed, 2, 5})
+
+      bpms =
+        Planner.remix_selections(pool, nil)
+        |> Enum.map(fn {_, track, _, _, _} -> Beatgrid.Library.effective(track).bpm end)
+
+      assert Enum.sort(bpms) == [90, 99, 109, 120, 132, 145]
+
+      for [a, b] <- Enum.chunk_every(bpms, 2, 1, :discard) do
+        assert max(a, b) <= min(a, b) * 1.12, "stranded records in #{inspect(bpms)}"
+      end
+    end
+  end
+
   test "section fill respects its energy role, harmonic filter and the audible trio boundary" do
     members = [track(tempo_bpm: 98.0, camelot: "8A")]
     close = for bpm <- [100, 102], do: track(tempo_bpm: bpm * 1.0, camelot: "8A")

@@ -89,7 +89,10 @@ defmodule Beatgrid.Sets.Planner do
       |> Trio.slots(config.arc_shape)
       |> Remixer.targets(tracks)
 
-    select([], tracks, slots, config, MapSet.new(), target_style: target_style)
+    select([], tracks, slots, config, MapSet.new(),
+      target_style: target_style,
+      complete_pool: true
+    )
   end
 
   @doc "Extends the audible order from a prefiltered console pool, honoring the DJ's section and scoring controls."
@@ -186,6 +189,7 @@ defmodule Beatgrid.Sets.Planner do
   defp select(members, pool, all_slots, config, exclude, opts) do
     ctx = %{
       target_style: opts[:target_style],
+      complete_pool: opts[:complete_pool] == true,
       existing_count: length(members),
       breather_every: Breather.every(),
       config: config,
@@ -376,8 +380,13 @@ defmodule Beatgrid.Sets.Planner do
   defp prefer_viable(ranked, viable),
     do: prefer(ranked, true, &MapSet.member?(viable, &1.track.id))
 
+  defp preserve_route(ranked, %{complete_pool: true, tempos: tempos}, used),
+    do: prefer_viable(ranked, Trio.reachable_starts(tempos, used))
+
+  defp preserve_route(ranked, _ctx, _used), do: ranked
+
   defp prefer_near_tempo(ranked, previous) when is_number(previous) and previous > 0 do
-    within_reach(ranked, 1.12, fn candidate ->
+    within_reach(ranked, Trio.tempo_limit(), fn candidate ->
       bpm = candidate.bpm
       if is_number(bpm) and bpm > 0, do: max(previous, bpm) / min(previous, bpm)
     end)
@@ -481,6 +490,7 @@ defmodule Beatgrid.Sets.Planner do
 
     ranked
     |> prefer_near_tempo(previous_bpm)
+    |> preserve_route(ctx, state.used)
     |> prefer_viable(viable_starts(ctx, slot, position, state.used))
     |> prefer(
       ctx.config.avoid_artist_repeat,

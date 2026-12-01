@@ -80,6 +80,46 @@ defmodule Beatgrid.Sets.Trio do
     end)
   end
 
+  @tempo_limit 1.12
+  @doc "Largest adjacent BPM ratio considered a smooth tempo change during planning."
+  def tempo_limit, do: @tempo_limit
+
+  @doc """
+  Possible next records when the entire remaining repertoire must play. Within
+  each connected BPM band, leave a route from the chosen record to one end and
+  onward to the other. A recording that is the only bridge between two tempos
+  must wait until the route reaches it.
+  """
+  def reachable_starts(tempos, used) do
+    tempos
+    |> Enum.reject(fn {_bpm, id} -> MapSet.member?(used, id) end)
+    |> Enum.reduce([], &group_by_reach/2)
+    |> Enum.reduce(MapSet.new(), &add_reachable_starts/2)
+  end
+
+  # Tempos arrive sorted low to high; each band is accumulated high to low.
+  defp group_by_reach({bpm, _} = record, [[{previous, _} | _] = band | rest])
+       when bpm <= previous * @tempo_limit, do: [[record | band] | rest]
+
+  defp group_by_reach(record, bands), do: [[record] | bands]
+
+  defp add_reachable_starts([{high, first_id} | _] = band, ids) do
+    {low, last_id} = List.last(band)
+    ends = ids |> MapSet.put(first_id) |> MapSet.put(last_id)
+
+    band
+    |> Enum.chunk_every(3, 1, :discard)
+    |> Enum.reduce(ends, fn
+      [{higher, _}, {bpm, id}, {lower, _}], acc
+      when higher <= lower * @tempo_limit and
+             (bpm <= low * @tempo_limit or high <= bpm * @tempo_limit) ->
+        MapSet.put(acc, id)
+
+      _, acc ->
+        acc
+    end)
+  end
+
   @doc "BPM score for the requested pace change within the group."
   def tempo_adjustment(%{step: step}, previous, candidate, weight)
       when step != 0 and is_number(previous) and previous > 0 and is_number(candidate.bpm) do
