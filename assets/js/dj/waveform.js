@@ -148,7 +148,7 @@ export function mountDeckWave(canvas) {
     const picture = state.playing ? null : [state.entry, state.posS, state.windowS, state.bpm,
       state.gridPhaseMs, state.markers, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label,
       JSON.stringify(state.throwSpots || []),
-      state.lyrics]
+      state.lyrics, state.lyricsBand]
     if (picture && parked && picture.every((value, i) => value === parked[i])) return
     drawWave(canvas, state)
     parked = picture
@@ -161,7 +161,8 @@ export function mountDeckWave(canvas) {
 //   posS, playing, accent, entry (from loadPeaks) | null,
 //   windowS (visible seconds), bpm (beat grid), gridPhaseMs,
 //   markers [{ms,type}], loop {on,startMs,endMs}, label,
-//   lyrics [{ms,end_ms,label}] — a non-empty list reserves a text band at the bottom
+//   lyrics [{ms,end_ms,label}], lyricsBand — when either deck has lyrics both lanes
+//   reserve the text band, so the two waves keep one amplitude scale
 export function drawWave(canvas, state) {
   const w = canvas.width
   const h = canvas.height
@@ -183,7 +184,7 @@ export function drawWave(canvas, state) {
   const pxPerS = w / windowS
   const startS = state.posS - windowS / 2
   const ratio = globalThis.devicePixelRatio || 1
-  const band = state.lyrics?.length ? Math.min(13 * ratio, h / 3) : 0
+  const band = (state.lyricsBand ?? state.lyrics?.length) ? Math.min(13 * ratio, h / 3) : 0
   const waveH = h - band
   const mid = waveH / 2
 
@@ -245,7 +246,7 @@ export function drawWave(canvas, state) {
     const x1 = (spot.startMs / 1000 - startS) * pxPerS
     const x2 = (spot.endMs / 1000 - startS) * pxPerS
     if (x2 < 0 || x1 > w) continue
-    g.fillStyle = "rgba(255,176,32,.16)"
+    g.fillStyle = "rgba(255,176,32,.15)"
     g.fillRect(Math.max(x1, 0), 0, Math.min(x2, w) - Math.max(x1, 0), h)
     g.fillStyle = "rgba(255,176,32,.85)"
     g.fillRect(Math.max(x1, 0), 0, Math.min(x2, w) - Math.max(x1, 0), 2)

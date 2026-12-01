@@ -23,6 +23,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
     Markers.subscribe()
     YouTube.subscribe()
     YouTube.subscribe_enrich()
+    VocalReview.subscribe()
     :ok
   end
 
@@ -120,6 +121,8 @@ defmodule Beatgrid.Dashboard.ReadModel do
        gain_undo_batch: Loudness.latest_gain_batch()
      }}
   end
+
+  def refresh({:lyrics_changed, _track_id}), do: {:ok, %{lyrics: VocalReview.progress()}}
 
   def refresh(:youtube_tick), do: {:ok, %{youtube_pending: YouTube.pending_count()}}
 

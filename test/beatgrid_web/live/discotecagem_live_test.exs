@@ -82,8 +82,11 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-lyrics-b button[data-lyric-ms='12000']", "Olha pro céu")
     assert has_element?(view, "#dj-lyrics-b button[data-lyric-ms='12000']", "0:12")
 
+    assert has_element?(view, "#dj-lyrics-b summary", "1 linha")
+
     render_hook(view, "deck_loaded", %{"deck" => "a", "track_id" => plain.id})
     refute has_element?(view, "#dj-lyrics-a")
+    assert has_element?(view, "#dj-deck-a [title='Sem letra transcrita']", "Letra")
   end
 
   test "lyrics finished while a deck is loaded reach that deck without a reload",

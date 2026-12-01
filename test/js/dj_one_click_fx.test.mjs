@@ -63,7 +63,7 @@ function rig(t) {
   }
   const deck = {
     id: "a", loadToken: 1, bpm: 120, durationMs: 60_000, playing: true, position: 9_000,
-    el: {playbackRate: 1}, controls: {filter: 0}, hpf: new Node(), lpf: new Node(),
+    playbackRate: 1, el: {playbackRate: 1}, controls: {filter: 0}, hpf: new Node(), lpf: new Node(),
     toneTreble: new Node(), analyser: new Node(),
     audible() { return this.playing },
     positionMs() { return this.position },
@@ -124,4 +124,13 @@ test("a second press cancels, and the radio restores the filter the DJ had", t =
   assert.equal(events.at(-1).state, "off")
   assert.deepEqual(deck.hpf.frequency.events.at(-1).slice(0, 2), ["target", 10])
   assert.deepEqual(deck.lpf.frequency.events.at(-1).slice(0, 2), ["target", 20_000])
+})
+
+test("the wait follows the deck's real rate, not the media element's", t => {
+  const {deck, events, fx} = rig(t)
+  // A jog bend plays from the cached record while the element keeps its base rate.
+  deck.playbackRate = 2
+  const spot = findSpot("eco", {positionMs: 9_000, bpm: 120, lyrics})
+  fx.fire("eco", {lyrics})
+  assert.equal(events.at(-1).waitMs, (spot.startMs - 9_000) / 2)
 })
