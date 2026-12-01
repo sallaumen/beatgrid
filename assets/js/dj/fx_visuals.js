@@ -4,6 +4,8 @@
 // the voice returns and ducks it, how long the room rings, when the radio
 // opens — never a decoration on top of the sound.
 
+import {lineSpans} from "./lyrics_lane.js"
+
 const AMBER = "#ffb020"
 const COUNT_BEATS = 4
 const AUTO = Object.freeze({budget: 3, introBeats: 32, minGapBeats: 2, leadBeats: 2, reachBeats: 8, roomMinGapMs: 1500})
@@ -12,16 +14,17 @@ function beatMs(bpm) {
   return 60_000 / bpm
 }
 
-function located(line) {
-  return Number.isFinite(line?.voice_end_ms) && Number.isFinite(line?.gap_ms)
+// A line the voice step located: where the singer stops and how long the rest is.
+function located(span) {
+  return span.voiceEndMs != null && span.gapMs != null
 }
 
 // Line ends whose rest holds at least one repeat: faint marks on the wave.
 export function suggestions(lines, bpm) {
   if (!(bpm > 0)) return []
   const beat = beatMs(bpm)
-  return (lines || []).filter(line => located(line) && line.gap_ms >= beat)
-    .map(line => ({atMs: line.voice_end_ms, beats: Math.round((line.gap_ms / beat) * 10) / 10}))
+  return lineSpans(lines).filter(span => located(span) && span.gapMs >= beat)
+    .map(span => ({atMs: span.voiceEndMs, beats: Math.round((span.gapMs / beat) * 10) / 10}))
 }
 
 // The next line the automatic copilot arms, or null. Salão rules from the studies:
@@ -30,17 +33,17 @@ export function suggestions(lines, bpm) {
 export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex}) {
   if (!(bpm > 0) || used >= AUTO.budget) return null
   const beat = beatMs(bpm)
-  const list = lines || []
-  const lastSung = list.findLastIndex(located)
-  for (let index = 0; index < list.length; index++) {
-    const line = list[index]
-    if (!located(line) || line.gap_ms < AUTO.minGapBeats * beat) continue
+  const spans = lineSpans(lines)
+  const lastSung = spans.findLastIndex(located)
+  for (const span of spans) {
+    const {index, line, fromMs, voiceEndMs, gapMs} = span
+    if (!located(span) || gapMs < AUTO.minGapBeats * beat) continue
     // Never a line already passed, nor the neighbour of the last throw (there is none yet at -1).
-    if (line.voice_end_ms < AUTO.introBeats * beat || index <= lastIndex + (lastIndex >= 0 ? 1 : 0)) continue
-    const startMs = Math.max(line.ms, line.voice_end_ms - beat / 2)
+    if (voiceEndMs < AUTO.introBeats * beat || index <= lastIndex + (lastIndex >= 0 ? 1 : 0)) continue
+    const startMs = Math.max(fromMs, voiceEndMs - beat / 2)
     if (startMs < positionMs + AUTO.leadBeats * beat) continue
     if (startMs > positionMs + AUTO.reachBeats * beat) return null
-    const kind = index === lastSung && line.gap_ms >= AUTO.roomMinGapMs ? "salao" : "eco"
+    const kind = index === lastSung && gapMs >= AUTO.roomMinGapMs ? "salao" : "eco"
     return {index, kind, line}
   }
   return null

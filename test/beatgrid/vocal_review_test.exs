@@ -322,6 +322,61 @@ defmodule Beatgrid.VocalReviewTest do
     assert %{transcribed: 1, total: 3} = VocalReview.progress()
   end
 
+  test "a set batch reads the stored files in one query, however many recordings", %{
+    track: first,
+    tmp_dir: root
+  } do
+    others =
+      for n <- 1..3 do
+        track = insert(:track, rel_path: "lote-#{n}.wav")
+        File.write!(Path.join(root, track.rel_path), "gravação #{n}")
+        track
+      end
+
+    test_pid = self()
+    handler_id = "lyrics-batch-query-count-#{System.unique_integer([:positive])}"
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:beatgrid, :repo, :query],
+        fn _event, _measurements, meta, _config ->
+          if self() == test_pid and meta.source == "track_lyrics",
+            do: send(test_pid, :lyrics_query)
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    assert {:ok, 4} = VocalReview.enqueue_tracks([first | others])
+    assert_received :lyrics_query
+    refute_received :lyrics_query
+  end
+
+  test "a batch that could not queue every recording says how many stayed out", %{
+    track: first,
+    tmp_dir: root
+  } do
+    second = insert(:track, rel_path: "recusada.wav")
+    File.write!(Path.join(root, second.rel_path), "outra gravação")
+    refused = second.id
+
+    Mimic.stub(VocalReviewWorker, :enqueue, fn
+      ^refused -> {:error, :refused}
+      id -> Mimic.call_original(VocalReviewWorker, :enqueue, [id])
+    end)
+
+    for result <- [VocalReview.enqueue_tracks([first, second]), VocalReview.enqueue_pending()] do
+      assert {:error, %Error{code: :enqueue_failed, details: %{queued: 1, failed: 1}} = error} =
+               result
+
+      assert error.message =~ "1 faixa(s) não entraram na fila de letras"
+    end
+
+    assert :running = VocalReview.status(first)
+  end
+
   test "the library batch also queues lyrics made from an older file", %{
     track: track,
     path: path
@@ -379,6 +434,54 @@ defmodule Beatgrid.VocalReviewTest do
 
     File.write!(path, "gravação consertada")
     assert {:ok, 1} = VocalReview.enqueue_pending()
+  end
+
+  test "a failed retranscription keeps the lines the recording already had", %{
+    track: track,
+    path: path
+  } do
+    line = %{"ms" => 2_000, "label" => "Vem dançar"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    :ok = VocalReview.subscribe()
+
+    for code <- ~w(decode_failed invalid_transcript)a do
+      # A gain write changes the bytes; the decode then fails once (full disk, ffmpeg hiccup).
+      File.write!(path, "gravação com ganho #{code}")
+      expect(LyricTranscriberMock, :transcribe, fn _ -> {:error, Error.new(code, "x")} end)
+      {:ok, _} = VocalReview.enqueue(track)
+      assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
+
+      assert VocalReview.lyrics(track) == [line]
+      refute_received {:lyrics_changed, _}
+      assert {:error, %{code: ^code}} = VocalReview.status(track)
+      # Still made from an older file, so the next batch tries again.
+      assert %{transcribed: 0, total: 1} = VocalReview.progress()
+    end
+
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    assert {:ok, 1} = VocalReview.enqueue_pending()
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert {:ready, [^line]} = VocalReview.status(track)
+  end
+
+  test "asking again for a recording settled without lyrics runs the recognizer again", %{
+    track: track
+  } do
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:error, Error.new(:decode_failed, "x")} end)
+
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
+    assert VocalReview.lyrics(track) == []
+    # The batch leaves a settled recording alone; only the DJ's own request retries it.
+    assert {:ok, 0} = VocalReview.enqueue_pending()
+
+    line = %{"ms" => 2_000, "label" => "Vem dançar"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert {:ready, [^line]} = VocalReview.status(track)
   end
 
   test "a setup or timing failure leaves the recording pending", %{track: track} do

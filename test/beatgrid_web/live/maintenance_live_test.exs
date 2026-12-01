@@ -125,6 +125,24 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
   end
 
   @tag :tmp_dir
+  test "Transcrever letras says when a recording could not be queued", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    track = insert(:track, status: :present, rel_path: "voz.mp3")
+    File.write!(Path.join(root, track.rel_path), "fixture")
+    {:ok, view, _html} = live(conn, ~p"/manutencao")
+
+    Mimic.stub(VocalReviewWorker, :enqueue, fn _ -> {:error, :refused} end)
+    Mimic.allow(VocalReviewWorker, self(), view.pid)
+
+    html = view |> element("button[phx-click=transcribe_lyrics]") |> render_click()
+
+    assert html =~ "1 faixa(s) não entraram na fila de letras"
+    refute html =~ "já têm letra transcrita"
+  end
+
+  @tag :tmp_dir
   test "the lyrics counter moves as each transcription is saved", %{conn: conn, tmp_dir: root} do
     track = insert(:track, status: :present, rel_path: "voz.mp3")
     File.write!(Path.join(root, track.rel_path), "fixture")

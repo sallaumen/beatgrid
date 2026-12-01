@@ -170,6 +170,26 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert :running = Beatgrid.VocalReview.status(track)
   end
 
+  @tag :tmp_dir
+  test "the set tools say when a recording could not be queued for lyrics", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    {:ok, set} = Sets.create("Baile sem fila")
+    track = track_with("8A", 100.0, rel_path: "cantada.mp3", tag_title: "Cantada")
+    File.write!(Path.join(root, track.rel_path), "fixture")
+    {:ok, _} = Sets.append_quiet(set, track)
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    Mimic.stub(Beatgrid.Workers.VocalReviewWorker, :enqueue, fn _ -> {:error, :refused} end)
+    Mimic.allow(Beatgrid.Workers.VocalReviewWorker, self(), view.pid)
+
+    html = view |> element("button[phx-click=transcribe_lyrics]") |> render_click()
+
+    assert html =~ "1 faixa(s) não entraram na fila de letras"
+    refute html =~ "já têm letra transcrita"
+  end
+
   test "a delayed play-through choice cannot disconnect a different predecessor", %{conn: conn} do
     tracks = for i <- 1..4, do: track_with("8A", 110.0, tag_title: "Faixa #{i}")
     [_, _, outgoing, incoming] = tracks

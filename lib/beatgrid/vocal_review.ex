@@ -18,8 +18,6 @@ defmodule Beatgrid.VocalReview do
                  @permanent ++ ~w(timeout transcription_failed workspace_error)a,
                  &{Atom.to_string(&1), &1}
                )
-  @max_lines 500
-  @max_label_bytes 240
   @topic "lyrics"
 
   @doc "Subscribe the caller to `{:lyrics_changed, track_id}` after lyrics are saved."
@@ -43,20 +41,26 @@ defmodule Beatgrid.VocalReview do
 
   def enqueue(%Track{}), do: missing()
 
-  @doc "Queues every present recording in `tracks` whose lyrics are missing or stale."
-  @spec enqueue_tracks([Track.t()]) :: {:ok, non_neg_integer()}
+  @doc """
+  Queues every present recording in `tracks` whose lyrics are missing or stale.
+  An `:enqueue_failed` error carries `%{queued: n, failed: n}` in its details.
+  """
+  @spec enqueue_tracks([Track.t()]) :: {:ok, non_neg_integer()} | {:error, Error.t()}
   def enqueue_tracks(tracks) do
-    tracks
-    |> Enum.filter(&(&1.status == :present and needs_lyrics?(&1)))
+    present = Enum.filter(tracks, &(&1.status == :present))
+    files = TrackLyricsQuery.files_for(Enum.map(present, & &1.id))
+
+    present
+    |> Enum.filter(&pending?(%{rel_path: &1.rel_path, file: Map.get(files, &1.id)}))
     |> enqueue_all()
   end
 
   @doc """
   Queues every present recording whose lyrics are missing or were made from an
   older file (a gain write, a replacement). Same bytes under a new stat reuse the
-  stored lines without running the recognizer.
+  stored lines without running the recognizer. Fails like `enqueue_tracks/1`.
   """
-  @spec enqueue_pending() :: {:ok, non_neg_integer()}
+  @spec enqueue_pending() :: {:ok, non_neg_integer()} | {:error, Error.t()}
   def enqueue_pending do
     TrackLyricsQuery.present_with_lyrics_file()
     |> Enum.filter(&pending?/1)
@@ -82,12 +86,20 @@ defmodule Beatgrid.VocalReview do
   defp current?(row), do: row.file == signature(row)
 
   defp enqueue_all(tracks) do
-    {:ok, Enum.count(tracks, &match?({:ok, _}, VocalReviewWorker.enqueue(&1.id)))}
-  end
+    results = Enum.map(tracks, &VocalReviewWorker.enqueue(&1.id))
+    queued = Enum.count(results, &match?({:ok, _}, &1))
 
-  defp needs_lyrics?(track) do
-    file = signature(track)
-    not is_nil(file) and not match?(%{file: ^file}, TrackLyricsQuery.for_track(track.id))
+    case length(results) - queued do
+      0 ->
+        {:ok, queued}
+
+      failed ->
+        message =
+          "#{failed} faixa(s) não entraram na fila de letras (#{queued} entraram). " <>
+            "Tente de novo ou consulte a fila de tarefas."
+
+        {:error, Error.new(:enqueue_failed, message, %{queued: queued, failed: failed})}
+    end
   end
 
   @doc """
@@ -144,9 +156,19 @@ defmodule Beatgrid.VocalReview do
          {:ok, _lyrics} <- save_lyrics(attrs) do
       :ok
     else
-      {:error, :playback_active} -> {:snooze, 10}
-      {:error, %Error{code: code}} -> fail_job(job, code)
-      {:error, _} -> fail_job(job, :workspace_error)
+      {:settle, attrs, code} ->
+        # Settled as "no lyrics" for these bytes, so a batch does not decode them again.
+        _ = save_lyrics(attrs)
+        fail_job(job, code)
+
+      {:error, :playback_active} ->
+        {:snooze, 10}
+
+      {:error, %Error{code: code}} ->
+        fail_job(job, code)
+
+      {:error, _} ->
+        fail_job(job, :workspace_error)
     end
   end
 
@@ -160,26 +182,37 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
+  # A recording settled without lyrics under this very stat is skipped by every
+  # batch, so the job is the DJ asking again: the recognizer gets another go.
+  defp preview(%TrackLyrics{sha256: digest, file: file, lines: []}, track, digest, file),
+    do: recognize(track, digest, file, _settle? = true)
+
   # Same bytes under a new stat (touch, copy-on-write): the heard lines still hold.
   defp preview(%TrackLyrics{sha256: digest} = lyrics, _track, digest, file),
-    do: {:ok, %{track_id: lyrics.track_id, sha256: digest, file: file, lines: lyrics.lines}}
+    do:
+      {:ok,
+       %{
+         track_id: lyrics.track_id,
+         sha256: digest,
+         file: file,
+         # A row stored before the line rules tightened is settled into today's shape.
+         lines: TrackLyrics.normalize_lines(lyrics.lines, nil)
+       }}
 
-  defp preview(_lyrics, track, digest, file) do
+  # A failure may be passing (a full disk, an ffmpeg hiccup): it never costs lines already heard.
+  defp preview(lyrics, track, digest, file),
+    do: recognize(track, digest, file, not match?(%TrackLyrics{lines: [_ | _]}, lyrics))
+
+  defp recognize(track, digest, file, settle?) do
+    attrs = %{track_id: track.id, sha256: digest, file: file}
+
     with {:ok, lines} <- LyricTranscriber.transcribe(path(track)),
          ^digest <- FileInfo.sha256(path(track)),
          ^file <- signature(track) do
-      {:ok,
-       %{
-         track_id: track.id,
-         sha256: digest,
-         file: file,
-         lines: reviewable_lines(lines, track.duration_ms)
-       }}
+      {:ok, Map.put(attrs, :lines, TrackLyrics.normalize_lines(lines, track.duration_ms))}
     else
-      {:error, %Error{code: code}} = error when code in @unusable ->
-        # Settled as "no lyrics" for these bytes, so a batch does not decode them again.
-        save_lyrics(%{track_id: track.id, sha256: digest, file: file, lines: []})
-        error
+      {:error, %Error{code: code}} when code in @unusable and settle? ->
+        {:settle, Map.put(attrs, :lines, []), code}
 
       {:error, _} = error ->
         error
@@ -213,36 +246,6 @@ defmodule Beatgrid.VocalReview do
       {:error, _} -> {:error, :workspace_error}
     end
   end
-
-  defp reviewable_lines(lines, duration) do
-    clean =
-      for %{"ms" => ms, "label" => label} = line <- lines,
-          is_integer(ms) and ms >= 0 and (is_nil(duration) or ms < duration),
-          is_binary(label) and byte_size(label) <= @max_label_bytes,
-          trimmed = String.trim(label),
-          trimmed != "",
-          do: %{"ms" => ms, "label" => trimmed} |> with_end(line["end_ms"]) |> with_voice(line)
-
-    clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)
-  end
-
-  defp with_end(%{"ms" => ms} = line, end_ms) when is_integer(end_ms) and end_ms > ms,
-    do: Map.put(line, "end_ms", end_ms)
-
-  defp with_end(line, _end_ms), do: line
-
-  # Where the singer stops and how long the voice rests (WhisperCli's voice step).
-  defp with_voice(%{"ms" => ms} = line, source) do
-    line
-    |> keep_voice("voice_end_ms", source["voice_end_ms"], &(&1 >= ms))
-    |> keep_voice("gap_ms", source["gap_ms"], &(&1 >= 0))
-  end
-
-  defp keep_voice(line, key, value, valid?) when is_integer(value) do
-    if valid?.(value), do: Map.put(line, key, value), else: line
-  end
-
-  defp keep_voice(line, _key, _value, _valid?), do: line
 
   @doc "Confirms one exact pending line against the current recording under its track row lock."
   @spec confirm(Track.t(), non_neg_integer(), String.t(), keyword()) ::

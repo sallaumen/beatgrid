@@ -19,6 +19,7 @@
 // armed never fires on the wrong word.
 
 import {filterCutoffHz} from "./deck_mix.js"
+import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio, getScratchPcm} from "./waveform.js"
 
 const LEAD_MS = 150 // how far ahead of the spot the automation is scheduled
@@ -55,27 +56,25 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     ? {kind, startMs, endMs: Math.min(endMs, durationMs), anchor, label, gapMs,
       voiceAtMs: gapMs == null ? null : endMs + gapMs}
     : null
-  const lines = (lyrics || []).filter(line => Number.isFinite(line?.ms) && Number.isFinite(line?.end_ms))
+  // A throw hangs on a line's own stop (lyrics_lane.js lineSpans), never on a stand-in.
+  const lines = lineSpans(lyrics).filter(span => span.stopMs != null)
 
   if (kind === "radio") {
-    const voice = lines.find(line => line.ms >= start + RADIO_MIN_BEATS * beat)
-    if (voice && voice.ms <= start + VOICE_WINDOW_BEATS * beat) return spot(start, voice.ms, "voz", voice.label)
+    const voice = lines.find(span => span.fromMs >= start + RADIO_MIN_BEATS * beat)
+    if (voice && voice.fromMs <= start + VOICE_WINDOW_BEATS * beat) return spot(start, voice.fromMs, "voz", voice.line.label)
     const phrase = PHRASE_BEATS * beat
     return spot(start, nextBeat(start + RADIO_MIN_BEATS * beat, phrase, gridPhaseMs), "frase")
   }
 
-  const refined = lines.some(line => Number.isFinite(line.gap_ms))
+  const refined = lines.some(span => span.gapMs != null)
   const window = (refined ? FIT_WINDOW_BEATS : VOICE_WINDOW_BEATS) * beat
-  for (const line of lines) {
-    const voiceEnd = Number.isFinite(line.voice_end_ms) ? line.voice_end_ms : null
-    const end = voiceEnd ?? line.end_ms
+  for (const {line, fromMs, stopMs: end, voiceEndMs, gapMs} of lines) {
     // A located end is the last syllable; Whisper's own end gets a whole beat of slack.
-    const from = Math.max(line.ms, end - (voiceEnd == null ? beat : beat / 2))
+    const from = Math.max(fromMs, end - (voiceEndMs == null ? beat : beat / 2))
     if (from < earliest) continue
     if (end - positionMs > window) break
-    const gap = Number.isFinite(line.gap_ms) ? line.gap_ms : null
-    if (gap != null && gap < minGapMs(kind, beat)) continue
-    return spot(from, end, "voz", line.label, gap)
+    if (gapMs != null && gapMs < minGapMs(kind, beat)) continue
+    return spot(from, end, "voz", line.label, gapMs)
   }
   return refined ? null : spot(start, start + beat, "batida")
 }

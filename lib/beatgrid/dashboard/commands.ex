@@ -48,13 +48,17 @@ defmodule Beatgrid.Dashboard.Commands do
   end
 
   def run(:transcribe_lyrics, _opts) do
-    {:ok, count} = VocalReview.enqueue_pending()
-
     note =
-      if count > 0,
-        do:
-          "#{count} faixa(s) na fila de letras — transcrevendo uma por vez, pausa quando algo toca.",
-        else: "Todas as faixas já têm letra transcrita."
+      case VocalReview.enqueue_pending() do
+        {:ok, 0} ->
+          "Todas as faixas já têm letra transcrita."
+
+        {:ok, count} ->
+          "#{count} faixa(s) na fila de letras — transcrevendo uma por vez, pausa quando algo toca."
+
+        {:error, error} ->
+          error.message
+      end
 
     {:ok, %{lyrics: VocalReview.progress(), lyrics_note: note}}
   end

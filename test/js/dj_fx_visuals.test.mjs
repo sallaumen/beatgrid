@@ -33,6 +33,20 @@ test("the automatic copilot spends a budget of three, skips neighbours and waits
   assert.equal(nextAutoSpot({lines: first, bpm: 120, positionMs: 14_000, used: 0, lastIndex: -1})?.index, 0)
 })
 
+test("the copilot and the engine agree on which line can carry a throw", () => {
+  // Located by the voice step, no length from Whisper (it ended where it started).
+  const voiceOnly = [{ms: 2_000, end_ms: 4_000, label: "abre"},
+    {ms: 20_000, end_ms: 20_000, voice_end_ms: 21_000, gap_ms: 2_000, label: "ê"}]
+  const next = nextAutoSpot({lines: voiceOnly, bpm: 120, positionMs: 18_500, used: 0, lastIndex: -1})
+  assert.equal(next.line, voiceOnly[1])
+  assert.equal(findSpot(next.kind, {positionMs: 18_500, bpm: 120, lyrics: [next.line]}).anchor, "voz")
+  assert.deepEqual(suggestions(voiceOnly, 120).map(s => s.atMs), [21_000])
+  // A voice end before the line starts is no voice end, for the marks as for the throw.
+  const broken = [voiceOnly[0], {ms: 20_000, end_ms: 22_000, voice_end_ms: 19_000, gap_ms: 2_000, label: "x"}]
+  assert.deepEqual(suggestions(broken, 120), [])
+  assert.equal(nextAutoSpot({lines: broken, bpm: 120, positionMs: 18_500, used: 0, lastIndex: -1}), null)
+})
+
 test("the jog ring counts the last four beats, then drains with the tail", () => {
   const spot = findSpot("eco", {positionMs: 20_000, bpm: 120, lyrics: lines})
   const live = {kind: "eco", state: "armed", startMs: spot.startMs, endMs: spot.endMs, plan: planFor(spot, {bpm: 120})}
