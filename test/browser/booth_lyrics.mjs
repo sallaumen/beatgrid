@@ -1,6 +1,7 @@
 // A stopped deck shows its stored lyrics and a clicked line cues it, without playing audio.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -8,6 +9,7 @@ const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_FIXTU
   BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && track, "Start through the SQL sandbox in booth_lyrics.exs")
 const browser = await webkit.launch()
+let diagnose = () => ""
 
 const sheetAnimations = page =>
   page.evaluate(() => document.querySelector("#dj-lyrics-b .booth-lyrics-sheet").getAnimations().length)
@@ -104,6 +106,7 @@ async function motionPass(page, errors) {
 
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, reducedMotion: "reduce"})
+  diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const errors = []
@@ -259,6 +262,9 @@ try {
   await motionPass(await browser.newPage({viewport: {width: 1440, height: 900}}), errors)
   assert.deepEqual(errors, [])
   console.log("booth lyrics: list, map ticks, stopped-deck cue and motion (reduced and full) verified")
+} catch (error) {
+  console.error(diagnose())
+  throw error
 } finally {
   await browser.close()
 }

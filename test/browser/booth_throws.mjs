@@ -2,15 +2,18 @@
 // line, sounding, then back to rest; a second press cancels. The master stays at zero.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && track, "Start through the SQL sandbox in booth_throws.exs")
 const browser = await webkit.launch()
+let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+  diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const errors = []
@@ -94,6 +97,9 @@ try {
 
   assert.deepEqual(errors, [])
   console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, copilot armed the room")
+} catch (error) {
+  console.error(diagnose())
+  throw error
 } finally {
   await browser.close()
 }
