@@ -1,5 +1,5 @@
 defmodule BeatgridWeb.SetChoices do
-  @moduledoc "Recognizable labels for same-name sets in the editor's pickers."
+  @moduledoc "Recognizable labels for same-name sets in the editor and booth pickers."
   import Phoenix.Component, only: [assign: 3]
   import Phoenix.LiveView, only: [connected?: 1]
   alias Beatgrid.Sets
@@ -15,6 +15,11 @@ defmodule BeatgridWeb.SetChoices do
     openings = Sets.opening_titles(ids)
     details = Map.new(Enum.flat_map(groups, &labels(&1, openings)))
     socket |> subscribe(ids) |> assign(:set_details, details)
+  end
+
+  @doc "A picker label: the set name, plus its distinguishing detail when it has a namesake."
+  def label(set, details) do
+    if detail = details[set.id], do: "#{set.name} · #{detail}", else: set.name
   end
 
   def subscribe(socket, ids) do

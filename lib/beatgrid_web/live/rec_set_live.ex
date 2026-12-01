@@ -1,7 +1,7 @@
 defmodule BeatgridWeb.RecSetLive do
   @moduledoc "REC SET — build a scored set (style + harmony + energy arc), audition tracks, export M3U."
   use BeatgridWeb, :live_view
-  on_mount {BeatgridWeb.SetNames, :editor}
+  on_mount BeatgridWeb.SetNames
 
   import BeatgridWeb.UI
 
@@ -1144,7 +1144,7 @@ defmodule BeatgridWeb.RecSetLive do
                 <option :if={@sets == []} value="">Nenhum set</option>
                 <option :if={@sets != [] && is_nil(@set)} value="" selected>Escolha um set</option>
                 <option :for={s <- @sets} value={s.id} selected={@set && @set.id == s.id}>
-                  {set_option(s, @set_details)}
+                  {SetChoices.label(s, @set_details)}
                 </option>
               </select>
             </form>
@@ -1987,7 +1987,7 @@ defmodule BeatgridWeb.RecSetLive do
         </span>
         <select name="reference_set_id" class={plan_input()}>
           <option value="">— biblioteca toda</option>
-          <option :for={s <- @other_sets} value={s.id}>{set_option(s, @set_details)}</option>
+          <option :for={s <- @other_sets} value={s.id}>{SetChoices.label(s, @set_details)}</option>
         </select>
         <span class="block text-[10px] text-ink-faint/70">
           Usa só as músicas desse set como base — sets menores e refinados.
@@ -2157,10 +2157,6 @@ defmodule BeatgridWeb.RecSetLive do
       </div>
     </form>
     """
-  end
-
-  defp set_option(set, details) do
-    if detail = details[set.id], do: "#{set.name} · #{detail}", else: set.name
   end
 
   defp plan_input,
