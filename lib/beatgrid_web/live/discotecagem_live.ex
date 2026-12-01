@@ -194,7 +194,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             {:noreply, restore_planned_hint(socket, hint, track)}
 
           %{track: %{id: ^previous}} = hint ->
-            {:noreply, assign(socket, hint: replace_hint_track(hint, track), hint_deck: deck)}
+            hint = hint |> replace_hint_track(track) |> read_voices()
+            {:noreply, assign(socket, hint: hint, hint_deck: deck)}
 
           _ ->
             {:noreply, socket}
@@ -390,6 +391,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         end
       end)
 
+    socket = if socket.assigns.hint, do: update(socket, :hint, &read_voices/1), else: socket
     {:noreply, push_event(socket, "dj_lyrics", %{track_id: id, lyrics: lines})}
   end
 
@@ -853,6 +855,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp push_effective_hint(socket, hint) do
+    hint = read_voices(hint)
+
     if same_hint?(socket.assigns.hint, hint) do
       assign(socket, hint: hint)
     else
@@ -869,6 +873,18 @@ defmodule BeatgridWeb.DiscotecagemLive do
         set_id: hint.set_id
       })
     end
+  end
+
+  # Read on the server at arming time and when either record's lyrics change:
+  # the card warns before the fire, at the reference length of the transition.
+  defp read_voices(hint) do
+    clash =
+      case get_track(hint.source_track_id) do
+        nil -> nil
+        outgoing -> Sets.voice_clash(outgoing, hint)
+      end
+
+    Map.put(hint, :voice_clash, clash)
   end
 
   defp clear_client_hint(socket),

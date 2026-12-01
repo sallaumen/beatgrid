@@ -12,6 +12,7 @@ defmodule BeatgridWeb.BoothInstruments do
   import BeatgridWeb.UI
 
   alias Beatgrid.Library
+  alias BeatgridWeb.SetPassages
 
   @doc "Shows the active record’s automatic FX and the engine-confirmed state of each gesture."
   def show_timeline(assigns) do
@@ -703,8 +704,11 @@ defmodule BeatgridWeb.BoothInstruments do
           <span class="block truncate text-body font-semibold text-ink">
             {@hint.track.tag_title || @hint.track.filename}
           </span>
-          <span id="dj-countdown-wrap" phx-update="ignore" class="dj-mix-countdown">
-            <span id="dj-countdown">—</span>
+          <span class="flex items-baseline justify-between gap-1">
+            <span id="dj-countdown-wrap" phx-update="ignore" class="dj-mix-countdown min-w-0 truncate">
+              <span id="dj-countdown">—</span>
+            </span>
+            <.hint_voices clash={@hint[:voice_clash]} />
           </span>
         </summary>
         <div class="dj-mix-next-detail space-y-1 rounded-md border border-white/10 bg-surface-2 p-2 shadow-elevated">
@@ -723,6 +727,12 @@ defmodule BeatgridWeb.BoothInstruments do
           <p :if={@hint.transition && @hint.transition["reason"]} class="text-body-sm text-ink-muted">
             {@hint.transition["reason"]}
           </p>
+          <SetPassages.voice_clash
+            :if={@hint[:voice_clash]}
+            clash={@hint.voice_clash}
+            id="dj-next-voices"
+            expanded
+          />
         </div>
       </details>
       <div
@@ -736,6 +746,37 @@ defmodule BeatgridWeb.BoothInstruments do
     </section>
     """
   end
+
+  attr :clash, :map, default: nil
+
+  # One short reading beside the countdown: the card keeps its height.
+  defp hint_voices(%{clash: %{status: :clash}} = assigns) do
+    ~H"""
+    <span
+      id="dj-next-voices-glance"
+      class="shrink-0 font-mono text-caption font-medium tabular-nums text-amber"
+      title="As duas letras cantam ao mesmo tempo nesta transição. Abra a próxima para ver os versos."
+    >
+      <span class="sr-only">As vozes se cruzam por</span>
+      <span aria-hidden="true">vozes</span> {format_ms(@clash.ms)}
+    </span>
+    """
+  end
+
+  defp hint_voices(%{clash: %{status: :unknown}} = assigns) do
+    ~H"""
+    <span
+      id="dj-next-voices-glance"
+      class="shrink-0 font-mono text-caption font-medium text-ink-muted"
+      title="Falta a letra de uma das faixas ou o ponto da transição. Não dá para saber se as vozes se cruzam."
+    >
+      <span class="sr-only">Sem leitura das vozes</span>
+      <span aria-hidden="true">vozes ?</span>
+    </span>
+    """
+  end
+
+  defp hint_voices(assigns), do: ~H""
 
   attr :channel, :string, required: true
 

@@ -13,6 +13,7 @@ defmodule Beatgrid.Sets do
   alias Beatgrid.Error
   alias Beatgrid.Library
   alias Beatgrid.Library.Marker
+  alias Beatgrid.Lyrics
   alias Beatgrid.Mixing
   alias Beatgrid.Repo
   alias Beatgrid.Settings
@@ -30,7 +31,8 @@ defmodule Beatgrid.Sets do
     TrackConnection,
     TransitionChooser,
     TransitionTiming,
-    Trio
+    Trio,
+    VoiceClash
   }
 
   @transition_types ~w(cut fade crossfade echo filter bass_swap brake lowpass scratch_cut spinback chirp transform scribble)
@@ -395,6 +397,49 @@ defmodule Beatgrid.Sets do
     else
       timing
     end
+  end
+
+  @doc """
+  Whether the voices cross at each boundary of `entries`, keyed by the incoming
+  track, for the transition the booth would run today.
+  """
+  @spec voice_clashes([entry()]) :: %{Ecto.UUID.t() => VoiceClash.t()}
+  def voice_clashes(entries) do
+    lines = Lyrics.lines_for(Enum.map(entries, & &1.track.id))
+
+    entries
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Map.new(fn [%{track: outgoing}, %{track: incoming} = entry] ->
+      transition = entry |> effective_transition(outgoing) |> hint_transition(outgoing, incoming)
+      {incoming.id, clash(outgoing, incoming, transition, lines)}
+    end)
+  end
+
+  @doc "Whether the voices cross when `outgoing` hands over to an armed booth hint."
+  @spec voice_clash(Library.Track.t(), %{
+          required(:track) => Library.Track.t(),
+          required(:transition) => map() | nil,
+          optional(any()) => any()
+        }) :: VoiceClash.t()
+  def voice_clash(outgoing, %{track: incoming, transition: transition}) do
+    lines = Lyrics.lines_for([outgoing.id, incoming.id])
+    clash(outgoing, incoming, transition, lines)
+  end
+
+  # The rulebook: never a voice over a voice for more than two beats.
+  defp clash(outgoing, incoming, transition, lines) do
+    tolerance =
+      case Library.effective(outgoing).bpm do
+        bpm when is_number(bpm) and bpm > 0 -> round(120_000 / bpm)
+        _unknown -> 1_000
+      end
+
+    VoiceClash.check(
+      Map.get(lines, outgoing.id, []),
+      Map.get(lines, incoming.id, []),
+      VoiceClash.window(transition),
+      tolerance
+    )
   end
 
   @spec create(String.t()) :: {:ok, RecSet.t()} | {:error, Ecto.Changeset.t()}

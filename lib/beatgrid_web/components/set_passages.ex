@@ -282,6 +282,7 @@ defmodule BeatgridWeb.SetPassages do
   attr :next_trio, :map, default: nil
   attr :previous, :map, required: true
   attr :timing, :map, default: nil
+  attr :clash, :map, default: nil
   attr :loudness_jump, :float, default: nil
   attr :set_id, :string, required: true
 
@@ -364,6 +365,7 @@ defmodule BeatgridWeb.SetPassages do
           <span class="hero-link-slash size-3.5" aria-hidden="true" />
           <span :if={@next_trio}>Tocar até o fim</span>
         </button>
+        <.voice_clash :if={@clash} clash={@clash} id={"set-voices-#{@entry.track.id}"} />
       <% else %>
         <span class="text-ink-muted">
           Em sequência<span :if={@next_trio}> · a próxima entra após o fim</span>
@@ -389,6 +391,68 @@ defmodule BeatgridWeb.SetPassages do
         {loudness_jump_label(@loudness_jump)}
       </span>
     </div>
+    """
+  end
+
+  attr :clash, :map, required: true
+  attr :id, :string, required: true
+
+  attr :expanded, :boolean,
+    default: false,
+    doc: "lines always shown, inside a surface already opened"
+
+  @doc """
+  Where the stored lyrics of a pair sing over each other in its transition.
+  Renders nothing for a pair that is clear or never plays together.
+  """
+  def voice_clash(%{clash: %{status: :clash}, expanded: true} = assigns) do
+    ~H"""
+    <div id={@id} data-voice-clash="clash" class="text-body-sm">
+      <p class="font-mono tabular-nums text-amber">vozes se cruzam {format_ms(@clash.ms)}</p>
+      <.clash_lines spans={@clash.spans} />
+    </div>
+    """
+  end
+
+  def voice_clash(%{clash: %{status: :clash}} = assigns) do
+    ~H"""
+    <details id={@id} data-voice-clash="clash" class="min-w-0 open:basis-full">
+      <summary
+        class="booth-feedback w-fit cursor-pointer rounded-sm font-mono tabular-nums text-amber"
+        title="As duas letras cantam ao mesmo tempo nesta transição. Abra para ver os versos."
+      >
+        vozes se cruzam {format_ms(@clash.ms)}
+      </summary>
+      <.clash_lines spans={@clash.spans} />
+    </details>
+    """
+  end
+
+  def voice_clash(%{clash: %{status: :unknown}} = assigns) do
+    ~H"""
+    <span
+      id={@id}
+      data-voice-clash="unknown"
+      class="whitespace-nowrap text-ink-muted"
+      title="Falta a letra de uma das faixas ou o ponto da transição. Não dá para saber se as vozes se cruzam."
+    >
+      vozes sem letra
+    </span>
+    """
+  end
+
+  def voice_clash(assigns), do: ~H""
+
+  defp clash_lines(assigns) do
+    ~H"""
+    <ul class="mt-1 space-y-0.5 pb-1 text-ink-secondary">
+      <li :for={span <- @spans} class="[overflow-wrap:anywhere]">
+        <span class="font-mono tabular-nums text-ink-muted">{format_ms(span.out_ms)}</span>
+        «{span.out_label}» <span class="text-ink-muted">sobre</span>
+        <span class="font-mono tabular-nums text-ink-muted">{format_ms(span.in_ms)}</span>
+        «{span.in_label}»
+      </li>
+    </ul>
     """
   end
 

@@ -281,6 +281,50 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute has_element?(view, "#{pair} button[data-side]")
   end
 
+  test "a blend over two sung stretches warns on its transition, with the lines on demand", %{
+    conn: conn
+  } do
+    outro = [%{"ms" => 150_000, "type" => "outro", "source" => "auto"}]
+
+    [a, b, c] =
+      for title <- ~w(Sai Entra Muda),
+          do: track_with("8A", 120.0, tag_title: title, duration_ms: 200_000, cue_points: outro)
+
+    lyrics = fn track, lines ->
+      Repo.insert!(%Beatgrid.Library.TrackLyrics{
+        track_id: track.id,
+        sha256: "x",
+        file: %{},
+        lines: lines
+      })
+    end
+
+    lyrics.(a, [%{"ms" => 151_000, "end_ms" => 157_000, "label" => "Adeus, meu bem"}])
+
+    lyrics.(b, [
+      %{"ms" => 1_000, "end_ms" => 9_000, "label" => "Cheguei agora"},
+      %{"ms" => 150_500, "end_ms" => 156_000, "label" => "Até mais"}
+    ])
+
+    {:ok, set} = Sets.create_filled("Vozes", [a, b, c])
+    {:ok, _} = Sets.connect(set, b, %{"type" => "crossfade", "breather" => false})
+    {:ok, _} = Sets.connect(set, c, %{"type" => "fade", "breather" => false})
+    {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
+
+    clash = "#set-voices-#{b.id}[data-voice-clash=clash]"
+    assert has_element?(view, "#{clash} summary", "vozes se cruzam 0:06")
+    assert has_element?(view, "#{clash} li", "2:31")
+    assert has_element?(view, "#{clash} li", "«Adeus, meu bem»")
+    assert has_element?(view, "#{clash} li", "«Cheguei agora»")
+
+    # The third record was never transcribed and the second sings into its fade.
+    assert has_element?(view, "#set-voices-#{c.id}[data-voice-clash=unknown]", "vozes sem letra")
+
+    # A cut plays one record at a time: nothing to warn about.
+    {:ok, _} = Sets.connect(set, b, %{"type" => "cut", "breather" => false})
+    refute has_element?(view, "#set-voices-#{b.id}")
+  end
+
   test "the editor displays the booth time for a protected ending with no outro cue", %{
     conn: conn
   } do

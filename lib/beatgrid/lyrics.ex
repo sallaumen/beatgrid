@@ -23,6 +23,9 @@ defmodule Beatgrid.Lyrics do
 
   defdelegate for_track(track_id), to: TrackLyricsQuery
   defdelegate files_for(track_ids), to: TrackLyricsQuery
+
+  @doc "Stored lines per track id, for several tracks in one read."
+  defdelegate lines_for(track_ids), to: TrackLyricsQuery
   defdelegate present_with_lyrics_file(), to: TrackLyricsQuery
 
   @doc """
