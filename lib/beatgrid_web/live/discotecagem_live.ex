@@ -3164,7 +3164,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                       ? `decodificando ${track.title}…`
                       : "",
               })
-              this.followLyrics(d, position, deck.audible())
+              // Holding Cue to audition a line is not going on air: keep the list open.
+              this.followLyrics(d, position, deck.audible() && deck.cueState !== "preview")
             }
           },
 
@@ -3177,7 +3178,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const started = audible && !this.wasAudible[d]
             this.wasAudible[d] = audible
             if (!list) return
-            if (started) list.open = false
+            if (started && list.open) {
+              if (list.contains(document.activeElement)) list.querySelector("summary").focus({preventScroll: true})
+              list.open = false
+            }
             if (!list.open) return
             const ms = posS * 1000
             let current = null

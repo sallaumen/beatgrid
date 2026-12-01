@@ -45,6 +45,23 @@ try {
   const deck = await page.locator("#dj-deck-b").boundingBox()
   assert.ok(sheet.width > deck.width * 0.8, "The list spans the deck instead of squeezing into the meta row")
 
+  // Keyboard focus inside the scrolling list keeps its ring inside the row.
+  // (WebKit's plain Tab skips buttons, like Safari; Option-Tab reaches them.)
+  await lyrics.locator("summary").focus()
+  await page.keyboard.press("Alt+Tab")
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.lyricMs), "4000")
+  assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineOffset), "-2px")
+
+  // On a narrow deck the toggle stays inside the meta row instead of wrapping out of sight.
+  for (const width of [1440, 1024, 800]) {
+    await page.setViewportSize({width, height: 900})
+    const meta = await page.locator("#dj-deck-b .booth-deck-meta").boundingBox()
+    const toggle = await lyrics.locator("summary").boundingBox()
+    assert.ok(toggle.y >= meta.y - 1 && toggle.y + toggle.height <= meta.y + meta.height + 1,
+      `The lyrics toggle stays in the meta row at ${width}px`)
+  }
+  await page.setViewportSize({width: 1440, height: 900})
+
   if (shots) {
     await page.locator("#dj-waves").screenshot({path: `${shots}/booth-lyrics-waves.png`})
     await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-lyrics-deck.png`})

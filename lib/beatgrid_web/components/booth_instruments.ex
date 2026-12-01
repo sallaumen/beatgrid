@@ -206,12 +206,15 @@ defmodule BeatgridWeb.BoothInstruments do
               <p class="px-1 pb-1 text-caption text-ink-faint">
                 Clique numa linha para posicionar o deck parado.
               </p>
-              <ol class="max-h-36 overflow-y-auto" aria-label={"Letra do deck #{String.upcase(@d)}"}>
+              <ol
+                class="relative max-h-36 overflow-y-auto"
+                aria-label={"Letra do deck #{String.upcase(@d)}"}
+              >
                 <li :for={line <- @lyrics}>
                   <button
                     type="button"
                     data-lyric-ms={line["ms"]}
-                    class="flex min-h-6 w-full min-w-0 items-baseline gap-2 rounded-xs px-1 py-1 text-left hover:bg-white/5 focus-visible:-outline-offset-2"
+                    class="flex min-h-6 w-full min-w-0 items-baseline gap-2 rounded-xs px-1 py-1 text-left hover:bg-white/5"
                   >
                     <span class="shrink-0 font-mono text-caption tabular-nums text-ink-muted">
                       {format_ms(line["ms"])}

@@ -521,3 +521,10 @@
 .booth-deck-lyrics [data-lyric-ms][aria-current="true"] span:first-child { color: var(--color-ink-secondary); }
 .booth-deck-lyrics > summary { list-style: none; }
 .booth-deck-lyrics > summary::-webkit-details-marker { display: none; }
+/* The global ring sits 2px outside; these live in scrolling or clipped boxes. */
+.booth-deck-lyrics :is(summary, [data-lyric-ms]):focus-visible { outline-offset: -2px; }
+
+/* A narrow deck keeps "Letra" and the chevron in the 21px meta row. */
+@container deck-face (max-width: 24rem) {
+  .booth-deck-lyrics > summary > span { display: none; }
+}
