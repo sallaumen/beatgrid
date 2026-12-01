@@ -686,6 +686,40 @@ defmodule Beatgrid.Sets do
     with :ok <- edit_order(id, track_id, {:position, position}), do: {:ok, position}
   end
 
+  @doc """
+  Makes `track` the set's Próxima: right after `after_track_id` (the record on air),
+  joining the set first when it is not a member. With nothing of the set on air the
+  Próxima is the first record. One locked transaction and one broadcast; returns the
+  one-based position the track now holds.
+  """
+  @spec play_next(RecSet.t(), Library.Track.t(), Ecto.UUID.t() | nil) ::
+          {:ok, pos_integer()} | {:error, Error.t()}
+  def play_next(%RecSet{id: id}, track, after_track_id) do
+    result =
+      with_locked_set(id, fn _set ->
+        rows = RecSetQuery.lock_rows(id)
+
+        rows =
+          if Enum.any?(rows, &(&1.track_id == track.id)) do
+            rows
+          else
+            {:ok, _row} = append_locked(id, track, nil, nil)
+            RecSetQuery.lock_rows(id)
+          end
+
+        index = Enum.find_index(rows, &(&1.track_id == track.id))
+        on_air = Enum.find_index(rows, &(&1.track_id == after_track_id))
+        # The on-air record's place once the moving track has left the list.
+        position = if on_air, do: if(index > on_air, do: on_air, else: on_air - 1) + 2, else: 1
+
+        with {:ok, _change} <- apply_order_edit(rows, index, {:position, position}),
+             do: {:ok, position}
+      end)
+
+    with {:ok, _position} <- result, do: broadcast_set_changed(id)
+    result
+  end
+
   defp edit_order(set_id, track_id, action) do
     case edit_order_quiet(set_id, track_id, action) do
       {:ok, :changed} ->

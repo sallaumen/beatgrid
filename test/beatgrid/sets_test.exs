@@ -56,6 +56,34 @@ defmodule Beatgrid.SetsTest do
     assert length(Sets.tracks(copy)) == 1
   end
 
+  test "play_next makes a track the Próxima right after the record on air, adding it when new" do
+    {:ok, set} = Sets.create("Fila")
+    [a, b, c, d] = for bpm <- [120.0, 121.0, 122.0, 123.0], do: track_with("8A", bpm)
+    Enum.each([a, b, c], &Sets.append(set, &1))
+    ids = fn -> Sets.tracks(set) |> Enum.map(& &1.id) end
+    Sets.subscribe_set(set.id)
+
+    # A member further down moves up to play right after the one on air (a).
+    assert {:ok, 2} = Sets.play_next(set, c, a.id)
+    assert ids.() == [a.id, c.id, b.id]
+    assert_receive {:set_changed, _}
+
+    # A record from the library joins the set as the Próxima.
+    assert {:ok, 3} = Sets.play_next(set, d, c.id)
+    assert ids.() == [a.id, c.id, d.id, b.id]
+
+    # Moving an earlier member down still lands it right after the record on air.
+    assert {:ok, 4} = Sets.play_next(set, a, b.id)
+    assert ids.() == [c.id, d.id, b.id, a.id]
+
+    # Nothing of the set on air: the Próxima is the first record.
+    assert {:ok, 1} = Sets.play_next(set, b, nil)
+    assert ids.() == [b.id, c.id, d.id, a.id]
+    # Already the Próxima: nothing to do, the order stands.
+    assert {:ok, 2} = Sets.play_next(set, c, b.id)
+    assert ids.() == [b.id, c.id, d.id, a.id]
+  end
+
   test "move :top and :bottom jump a track to the ends" do
     {:ok, set} = Sets.create("Reorder")
     a = track_with("8A", 120.0)

@@ -63,7 +63,14 @@
 }
 
 .dj-source-identity { grid-area: identity; }
-.dj-source-load { grid-area: load; }
+.dj-source-load { grid-area: load; justify-content: flex-end; }
+
+/* The Fila is the set's running order: records drag into place. The insert
+   line sits on the hairline between two rows, so nothing reflows mid-drag. */
+.dj-source-list [draggable="true"] { cursor: grab; }
+.dj-source-list [draggable="true"] :is(a, button) { cursor: pointer; }
+#dj-queue-list [data-drop="before"] { box-shadow: inset 0 2px 0 var(--color-primary); }
+#dj-queue-list [data-drop="after"] { box-shadow: inset 0 -2px 0 var(--color-primary); }
 .dj-source-meta {
   grid-area: meta;
   display: flex;
@@ -190,7 +197,7 @@
     .dj-source-legend,
     .dj-source-row {
       display: grid;
-      grid-template-columns: 1.875rem minmax(0, 1fr) 2rem 2.25rem minmax(3.25rem, 11%) 3.75rem;
+      grid-template-columns: 1.875rem minmax(0, 1fr) 2rem 2.25rem minmax(3.25rem, 11%) 5.75rem;
       grid-template-areas: none;
       align-items: center;
       column-gap: .5rem;
@@ -253,7 +260,7 @@
   #dj-booth[data-source-focus="true"] {
     .dj-source-legend,
     .dj-source-row {
-      grid-template-columns: 1.875rem minmax(0, 1.5fr) minmax(0, 1fr) 2.75rem 2.5rem minmax(4rem, 10%) 3.75rem;
+      grid-template-columns: 1.875rem minmax(0, 1.5fr) minmax(0, 1fr) 2.75rem 2.5rem minmax(4rem, 10%) 5.75rem;
       column-gap: .75rem;
     }
     .dj-source-artist-heading { display: block; }
@@ -317,7 +324,7 @@
     .dj-source-legend,
     .dj-source-row {
       grid-template-columns: 1.875rem minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr)
-        3.5rem 2.75rem 2.5rem 2.5rem 3.75rem;
+        3.5rem 2.75rem 2.5rem 2.5rem 5.75rem;
     }
     .dj-source-folder { display: block; grid-area: 1 / 4; }
     .dj-source-duration { display: block; grid-area: 1 / 5; }

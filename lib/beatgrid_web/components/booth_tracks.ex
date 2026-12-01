@@ -101,6 +101,7 @@ defmodule BeatgridWeb.BoothTracks do
   attr :hint_deck, :string, default: nil
   attr :rail_tab, :string, default: "fila"
   attr :played, :any, default: %MapSet{}
+  attr :announce, :string, default: ""
 
   # O botão do título da fila marca esta
   # lista como a ativa do browse (a controladora anda por ela); as teclas de
@@ -182,16 +183,23 @@ defmodule BeatgridWeb.BoothTracks do
         Este set não tem faixas.
       </p>
 
+      <p id="dj-queue-announce" class="sr-only" aria-live="polite">{@announce}</p>
+      <p id="dj-queue-help" class="sr-only">
+        Arraste para mudar a ordem. Alt com seta para cima ou para baixo move a faixa; Delete tira da fila.
+      </p>
       <.crate_legend :if={@entries != []} queue />
       <ol
         :if={@set}
         id="dj-queue-list"
+        data-set-id={@set.id}
+        aria-describedby="dj-queue-help"
         class="dj-source-list min-h-0 flex-1 overflow-auto"
       >
         <li
           :for={e <- @entries}
           id={"dj-queue-track-#{e.track.id}"}
           data-dj-entry
+          draggable="true"
           data-track-id={e.track.id}
           data-position={e.position}
           aria-current={@pointer_id == e.track.id && "step"}
@@ -217,7 +225,13 @@ defmodule BeatgridWeb.BoothTracks do
               {e.track.tag_artist || "—"}
             </p>
           </div>
-          <.load_buttons track={e.track} deck_ids={@deck_ids} />
+          <.load_buttons
+            track={e.track}
+            deck_ids={@deck_ids}
+            queue={:remove}
+            on_air={@pointer_id == e.track.id}
+            set_id={@set.id}
+          />
           <.version_path
             :if={MapSet.member?(@ambiguous_ids, e.track.id)}
             track={e.track}
@@ -439,6 +453,7 @@ defmodule BeatgridWeb.BoothTracks do
             :for={t <- @lib_tracks}
             id={"dj-library-track-#{t.id}"}
             data-dj-entry
+            draggable={to_string(!is_nil(@set_id))}
             data-track-id={t.id}
             data-lyric-ms={t.lyric_only && Enum.at(t.lyric_hits, lyric_index(t, @lyric_pick)).ms}
             class="dj-source-row hover:bg-white/3"
@@ -463,7 +478,12 @@ defmodule BeatgridWeb.BoothTracks do
                 do: format_ms(t.duration_ms),
                 else: "—"}
             </span>
-            <.load_buttons track={t} deck_ids={@deck_ids} />
+            <.load_buttons
+              track={t}
+              deck_ids={@deck_ids}
+              queue={@set_id && !@queue_positions[t.id] && :add}
+              set_id={@set_id}
+            />
             <.version_path
               :if={MapSet.member?(@ambiguous_ids, t.id)}
               track={t}
@@ -561,10 +581,40 @@ defmodule BeatgridWeb.BoothTracks do
 
   attr :track, :map, required: true
   attr :deck_ids, :list, default: []
+  attr :queue, :any, default: nil, doc: ":add (library), :remove (queue) or nil"
+  attr :set_id, :string, default: nil
+  attr :on_air, :boolean, default: false
 
   defp load_buttons(assigns) do
     ~H"""
-    <div class="dj-source-load flex gap-1" role="group" aria-label="Carregar no deck">
+    <div class="dj-source-load flex gap-1" role="group" aria-label="Fila e decks">
+      <button
+        :if={@queue == :add}
+        type="button"
+        data-queue-add
+        data-set-id={@set_id}
+        data-track-id={@track.id}
+        aria-keyshortcuts="Shift+Enter"
+        aria-label={"Pôr #{@track.tag_title || @track.filename} no fim da fila — Shift faz dela a Próxima"}
+        title="Pôr no fim da fila · ⇧ faz dela a Próxima"
+        class="booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border border-white/10 bg-input text-ink-secondary hover:border-primary hover:bg-primary/15 hover:text-ink"
+      >
+        <.icon name="hero-plus" class="size-4" />
+      </button>
+      <button
+        :if={@queue == :remove}
+        type="button"
+        phx-click="queue_remove"
+        phx-value-set_id={@set_id}
+        phx-value-track_id={@track.id}
+        disabled={@on_air}
+        aria-keyshortcuts="Delete"
+        aria-label={"Tirar #{@track.tag_title || @track.filename} da fila — continua na biblioteca"}
+        title={if @on_air, do: "A faixa no ar não sai da fila", else: "Tirar da fila · Del"}
+        class="booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border border-white/10 bg-input text-ink-muted hover:border-coral hover:bg-coral/15 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-white/10 disabled:hover:bg-input"
+      >
+        <.icon name="hero-x-mark" class="size-4" />
+      </button>
       <button
         type="button"
         phx-click="load_deck"
