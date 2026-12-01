@@ -1,11 +1,11 @@
 defmodule Beatgrid.Sets.Remixer do
   @moduledoc """
-  Pure arc reassignment for a remix: given the set's cards (`%{track, intensity,
-  gold}`), lays the energy arc over the same tracks and hands each slot the
-  best-fitting remaining card. No DB, no side effects — `Beatgrid.Sets.remix/1`
-  owns persistence and broadcasting.
+  Allocates the available energy levels and gold highlights to an existing set's
+  arc. The planner then ranks the actual recordings in audible order, matching
+  each allocated target against the preceding recording and the trio contour.
   """
 
+  alias Beatgrid.{Gold, Mixing}
   alias Beatgrid.Sets.EnergyArc
 
   @jitter 0.08
@@ -21,6 +21,19 @@ defmodule Beatgrid.Sets.Remixer do
     |> length()
     |> EnergyArc.plan()
     |> assign_arc(cards)
+    |> Enum.map(fn {slot, card} -> {card.track, slot.role} end)
+  end
+
+  @doc "Fitting energy and gold targets for the available records, in running order."
+  @spec targets([map()], [Beatgrid.Library.Track.t()]) :: [map()]
+  def targets(slots, tracks) do
+    cards = Enum.map(tracks, &%{track: &1, intensity: Mixing.intensity(&1), gold: Gold.gold?(&1)})
+
+    slots
+    |> assign_arc(cards)
+    |> Enum.map(fn {slot, example} ->
+      Map.merge(slot, %{target_intensity: example.intensity, prefer_gold: example.gold})
+    end)
   end
 
   # Assigns a track to each arc slot, but visits the CENTER slots first so the best /
@@ -36,7 +49,7 @@ defmodule Beatgrid.Sets.Remixer do
       |> Enum.sort_by(fn {_slot, i} -> -centrality(i, n) end)
       |> Enum.reduce({%{}, cards}, fn {slot, i}, {acc, remaining} ->
         chosen = pick_card(slot, centrality(i, n), remaining)
-        {Map.put(acc, i, {chosen.track, slot.role}), List.delete(remaining, chosen)}
+        {Map.put(acc, i, {slot, chosen}), List.delete(remaining, chosen)}
       end)
 
     Enum.map(0..(n - 1)//1, &Map.fetch!(assigned, &1))

@@ -299,6 +299,28 @@ defmodule Beatgrid.Sets.PlannerTest do
            ] = Sets.trios(Sets.entries(set))
   end
 
+  test "a new trio stays within reach of the outgoing tempo when both starts have partners", %{
+    set: set
+  } do
+    for _ <- 1..3, do: Sets.append(set, track(tempo_bpm: 92.0))
+    for bpm <- [92, 94, 96], do: track(tempo_bpm: bpm * 1.0, energy: 0.05, genre_folder: "ponte")
+
+    for bpm <- [145, 147, 149],
+        do: track(tempo_bpm: bpm * 1.0, energy: 0.93, genre_folder: "ponte")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => "3",
+        "fill_mode" => "append",
+        "arc_shape" => "rise",
+        "allow_styles" => ["ponte"]
+      })
+
+    assert Enum.map(Enum.drop(Sets.tracks(set), 3), &Beatgrid.Library.effective(&1).bpm)
+           |> Enum.sort() == [92.0, 94.0, 96.0]
+  end
+
   test "a depleted reference changes tempo between groups when three nearby records remain", %{
     set: set
   } do
@@ -318,6 +340,46 @@ defmodule Beatgrid.Sets.PlannerTest do
     added = Enum.drop(Sets.tracks(set), 3)
     assert List.last(added).id == isolated.id
     assert Enum.all?(Enum.take(added, 3), &(Beatgrid.Library.effective(&1).bpm >= 121))
+  end
+
+  test "remix ranks only its records, links the tagged opening to a matching verse and phrases its trios" do
+    lyrics = %{"lyrics" => "A lua rodou no terreiro"}
+    opener = track(tempo_bpm: 100.0, tags: ["Abertura"], raw_tags: lyrics)
+    answer = track(tempo_bpm: 103.0, raw_tags: lyrics)
+    slow = [opener, answer, track(tempo_bpm: 105.0)]
+    fast = for bpm <- [148, 149, 151], do: track(tempo_bpm: bpm * 1.0)
+    pool = slow ++ fast
+
+    for seed <- [9, 27] do
+      :rand.seed(:exsss, {seed, 2, 5})
+      picks = Planner.remix_selections(pool, nil) |> Enum.to_list()
+      assert [{nil, ^opener, _, 1, nil}, {^opener, ^answer, _, 2, nil} | _] = picks
+      assert MapSet.new(picks, fn {_, t, _, _, _} -> t.id end) == MapSet.new(pool, & &1.id)
+
+      for group <- Enum.chunk_every(picks, 3) do
+        [{_, a, _, _, _}, {_, b, _, _, _}, {_, _, _, _, trio}] = group
+        assert trio["from"] == [a.id, b.id]
+      end
+    end
+  end
+
+  test "section fill respects its energy role, harmonic filter and the audible trio boundary" do
+    members = [track(tempo_bpm: 98.0, camelot: "8A")]
+    close = for bpm <- [100, 102], do: track(tempo_bpm: bpm * 1.0, camelot: "8A")
+    far = track(tempo_bpm: 145.0, camelot: "8A")
+    incompatible = track(tempo_bpm: 101.0, camelot: "3B")
+    pool = [far, incompatible | close]
+
+    picks =
+      Planner.section_selections(members, pool, 2, "pico", nil,
+        harmonic_only: true,
+        target_intensity: 0.95
+      )
+      |> Enum.to_list()
+
+    assert [{_, first, "pico", 2, nil}, {_, second, "pico", 3, trio}] = picks
+    assert MapSet.new([first.id, second.id]) == MapSet.new(close, & &1.id)
+    assert trio["from"] == [hd(members).id, first.id]
   end
 
   test "saving gold for a later peak cannot force a large tempo jump inside a trio", %{set: set} do
@@ -626,6 +688,52 @@ defmodule Beatgrid.Sets.PlannerTest do
     planned = set |> Sets.tracks() |> MapSet.new(& &1.id)
     assert MapSet.size(planned) == 5
     assert MapSet.subset?(planned, rated)
+  end
+
+  test "an hour, three hours and five hours give the same repertoire different wave pacing", %{
+    set: set
+  } do
+    for n <- 1..78 do
+      track(
+        tag_title: "Faixa #{n}",
+        duration_ms: 240_000,
+        genre_folder: "maratona",
+        tempo_bpm: 116.0 + rem(n, 9)
+      )
+    end
+
+    for {minutes, expected_count, peaks} <- [{60, 15, 1}, {180, 45, 3}, {300, 75, 5}] do
+      params = %{
+        "mode" => "duration",
+        "duration_minutes" => minutes,
+        "allow_styles" => ["maratona"]
+      }
+
+      orders =
+        for seed <- [9, 27] do
+          :rand.seed(:exsss, {seed, 2, 5})
+          {:ok, _} = plan(set, params)
+          entries = Sets.entries(set)
+          assert length(entries) == expected_count
+          assert Enum.sum(Enum.map(entries, & &1.track.duration_ms)) == minutes * 60_000
+          runs = Enum.chunk_by(entries, & &1.role)
+          assert Enum.count(runs, &(hd(&1).role == "pico")) == peaks
+          assert Enum.all?(Sets.trios(entries), & &1.intent)
+
+          assert Enum.all?(Enum.chunk_every(entries, 2, 1, :discard), fn [a, b] ->
+                   abs(
+                     Beatgrid.Library.effective(a.track).bpm -
+                       Beatgrid.Library.effective(b.track).bpm
+                   ) <= 8
+                 end)
+
+          ids = Enum.map(entries, & &1.track.id)
+          assert Enum.uniq(ids) == ids
+          ids
+        end
+
+      assert Enum.uniq(orders) == orders
+    end
   end
 
   test "duration mode fills roughly the requested minutes", %{set: set} do

@@ -44,6 +44,27 @@ defmodule Beatgrid.Sets.EnergyArc do
   def plan(count, shape) when shape in @shapes, do: curve(count, shape)
   def plan(count, _unknown), do: wave(count)
 
+  @doc "Paces a wave in roughly hour-long cycles across the available playing time."
+  @spec plan(integer(), atom(), number()) :: [slot()]
+  def plan(count, :wave, minutes) when count >= 9 and is_number(minutes) and minutes > 0 do
+    # Leave the opening and the descent space of their own. Each crest and
+    # recovery needs enough records to carry at least one musical phrase.
+    edge = count |> div(6) |> max(2) |> min(6)
+    middle = count - 2 * edge
+    crests = minutes |> Kernel./(60) |> round() |> max(1) |> min(div(middle + 3, 6))
+    sections = crests * 2 - 1
+
+    waves =
+      for index <- 1..sections do
+        role = if rem(index, 2) == 1, do: "pico", else: "respiro"
+        {role, div(index * middle, sections) - div((index - 1) * middle, sections)}
+      end
+
+    interpolate([{"abertura", edge}] ++ waves ++ [{"queda", edge}])
+  end
+
+  def plan(count, shape, _minutes), do: plan(count, shape)
+
   # Wave block lengths preserve the pacing of the classic set. Inside each
   # block, every track moves a little closer to the crest or recovery target.
 
@@ -53,6 +74,10 @@ defmodule Beatgrid.Sets.EnergyArc do
 
     blocks = [{"abertura", head_n}] ++ middle_waves(mid_n, :pico, []) ++ [{"queda", tail_n}]
 
+    interpolate(blocks)
+  end
+
+  defp interpolate(blocks) do
     {runs, _last_intensity} =
       Enum.map_reduce(blocks, 0.50, fn {role, size}, previous ->
         target = Map.fetch!(@arc_intensity, role)

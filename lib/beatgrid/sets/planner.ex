@@ -25,6 +25,7 @@ defmodule Beatgrid.Sets.Planner do
     Presets,
     RecSet,
     RecSetQuery,
+    Remixer,
     TrackConnection,
     Trio
   }
@@ -69,21 +70,57 @@ defmodule Beatgrid.Sets.Planner do
     if pool == [] do
       {:error, Error.new(:no_candidates, "No tracks match the planning criteria")}
     else
-      ctx = %{
-        target_style: set.target_style,
-        existing_count: length(members),
-        breather_every: Breather.every(),
-        config: config,
-        preset: preset,
-        count: min(plan_count(config, preset, pool), length(pool)),
-        pool: pool,
-        tempos: Trio.tempos(pool),
-        profiles: Map.new(pool ++ Enum.take(members, -1), &{&1.id, TrackConnection.profile(&1)}),
-        gold_pool: Enum.filter(pool, &Gold.gold?/1)
-      }
-
-      {:ok, selection_stream(ctx, members, exclude)}
+      count = min(plan_count(config, preset, pool), length(pool))
+      slots = members |> energy_arc(pool, count, config) |> Trio.slots(config.arc_shape)
+      {:ok, select(members, pool, slots, config, exclude, target_style: set.target_style)}
     end
+  end
+
+  @doc "Orders exactly the supplied, preloaded recordings, with their musical connections and trio intentions."
+  @spec remix_selections([Library.Track.t()], String.t() | nil) :: Enumerable.t()
+  def remix_selections([], _target_style), do: []
+
+  def remix_selections(tracks, target_style) do
+    config = %PlanConfig{mode: :tracks}
+
+    slots =
+      []
+      |> energy_arc(tracks, length(tracks), config)
+      |> Trio.slots(config.arc_shape)
+      |> Remixer.targets(tracks)
+
+    select([], tracks, slots, config, MapSet.new(), target_style: target_style)
+  end
+
+  @doc "Extends the audible order from a prefiltered console pool, honoring the DJ's section and scoring controls."
+  @spec section_selections(
+          [Library.Track.t()],
+          [Library.Track.t()],
+          integer(),
+          String.t() | nil,
+          String.t() | nil,
+          keyword()
+        ) :: Enumerable.t()
+  def section_selections(members, pool, count, role, target_style, opts) do
+    excluded = MapSet.new(members, & &1.id)
+    config = %PlanConfig{mode: :tracks}
+    count = count |> min(length(pool)) |> max(0)
+    {prefix, tail} = members |> energy_arc(pool, count, config) |> Enum.split(length(members))
+
+    tail =
+      Enum.map(tail, fn slot ->
+        %{slot | role: role, target_intensity: opts[:target_intensity] || slot.target_intensity}
+      end)
+
+    slots = Trio.slots(prefix ++ tail, config.arc_shape)
+
+    opts =
+      Keyword.merge(opts,
+        target_style: target_style,
+        weights: Mixing.clamp_weights(opts[:weights])
+      )
+
+    select(members, pool, slots, config, excluded, opts)
   end
 
   @doc """
@@ -122,20 +159,57 @@ defmodule Beatgrid.Sets.Planner do
     |> Mixing.candidate_pool(candidate_opts(config, preset, reference))
   end
 
-  defp selection_stream(ctx, members, exclude) do
+  defp energy_arc(members, pool, count, config) do
+    average_ms = mean_duration(pool)
+    prefix_ms = Enum.sum(Enum.map(members, &known_duration(&1, average_ms)))
+    available_ms = count * average_ms
+
+    added_ms =
+      if config.mode == :duration,
+        do: min(config.duration_minutes * 60_000, available_ms),
+        else: available_ms
+
+    (length(members) + count)
+    |> EnergyArc.plan(config.arc_shape, (prefix_ms + added_ms) / 60_000)
+  end
+
+  defp mean_duration(tracks) do
+    case for(%{duration_ms: ms} <- tracks, is_integer(ms) and ms > 0, do: ms) do
+      [] -> 210_000
+      durations -> Enum.sum(durations) / length(durations)
+    end
+  end
+
+  defp known_duration(%{duration_ms: ms}, _) when is_integer(ms) and ms > 0, do: ms
+  defp known_duration(_track, fallback), do: fallback
+
+  defp select(members, pool, all_slots, config, exclude, opts) do
+    ctx = %{
+      target_style: opts[:target_style],
+      existing_count: length(members),
+      breather_every: Breather.every(),
+      config: config,
+      preset: Presets.get(config.preset),
+      count: length(all_slots),
+      weights: opts[:weights] || weights_for(config),
+      harmonic_only: opts[:harmonic_only] == true,
+      pool: pool,
+      tempos: Trio.tempos(pool),
+      profiles: Map.new(pool ++ Enum.take(members, -1), &{&1.id, TrackConnection.profile(&1)}),
+      gold_pool: Enum.filter(pool, &Gold.gold?/1)
+    }
+
+    slots = all_slots |> Enum.drop(ctx.existing_count) |> Enum.with_index()
+    selection_stream(ctx, slots, members, exclude)
+  end
+
+  defp selection_stream(ctx, slots, members, exclude) do
     Stream.resource(
       fn ->
         artists = MapSet.new(members, &artist_key/1)
 
         since_gold =
           members |> Enum.reverse() |> Enum.take_while(&(not Gold.gold?(&1))) |> length()
-
-        slots =
-          (ctx.count + ctx.existing_count)
-          |> EnergyArc.plan(ctx.config.arc_shape)
-          |> Trio.slots(ctx.config.arc_shape)
-          |> Enum.drop(ctx.existing_count)
-          |> Enum.with_index()
 
         {slots, {exclude, artists, Enum.take(members, -2), since_gold}, nil}
       end,
@@ -176,14 +250,15 @@ defmodule Beatgrid.Sets.Planner do
     prev = List.last(recent)
     position = ctx.existing_count + index + 1
     opts = rank_opts(ctx, slot, index, exclude, prev)
-    continuity = trio_continuity(ctx, slot, position, exclude, prev)
+    viable = viable_starts(ctx, slot, position, exclude)
+    previous_bpm = prev && Library.effective(prev).bpm
 
     case ranked_for(ctx, since_gold, opts) do
       [] ->
         {[], {rest, acc, nil}}
 
       ranked ->
-        chosen = pick(ranked, artists, ctx.config.avoid_artist_repeat, slot.role, continuity)
+        chosen = pick(ranked, artists, ctx.config.avoid_artist_repeat, slot, viable, previous_bpm)
         trio = Trio.decision(slot.intent, recent, position)
         {[{prev, chosen.track, slot.role, position, trio}], {rest, acc, chosen.track}}
     end
@@ -215,7 +290,7 @@ defmodule Beatgrid.Sets.Planner do
     outgoing = Map.fetch!(ctx.profiles, previous.id)
     signals = Library.effective(previous)
     neighbors = Camelot.neighbors(signals.camelot)
-    weights = weights_for(ctx.config)
+    weights = ctx.weights
 
     fn suggestion ->
       incoming = Map.fetch!(ctx.profiles, suggestion.track.id)
@@ -259,37 +334,40 @@ defmodule Beatgrid.Sets.Planner do
     [
       prev: prev,
       adjustment: adjustment(ctx, prev, index, slot),
-      target_style: Presets.phase_target_style(ctx.preset, index, ctx.count, ctx.target_style),
+      target_style:
+        Presets.phase_target_style(
+          ctx.preset,
+          ctx.existing_count + index,
+          ctx.count,
+          ctx.target_style
+        ),
       target_intensity: slot.target_intensity,
       exclude: MapSet.to_list(exclude),
       limit: length(ctx.pool),
-      weights: weights_for(ctx.config)
+      weights: ctx.weights,
+      harmonic_only: ctx.harmonic_only
     ] ++ tier_opts(ctx.config)
   end
 
   # Check continuity across the available pool before gold/top-five preferences.
   # A chosen artist spread or scheduled gold quota has already narrowed the field.
-  defp trio_continuity(_ctx, _slot, _position, _exclude, nil), do: fn _ -> true end
-
-  defp trio_continuity(ctx, slot, position, exclude, prev) do
-    cond do
-      Trio.boundary?(position) and not is_nil(slot.intent) ->
-        viable = Trio.viable_starts(ctx.tempos, exclude)
-        fn candidate -> MapSet.member?(viable, candidate.track.id) end
-
-      not Trio.boundary?(position) ->
-        previous = Library.effective(prev).bpm
-        fn candidate -> close_tempo?(previous, candidate.bpm) end
-
-      true ->
-        fn _ -> true end
-    end
+  defp viable_starts(ctx, slot, position, exclude) do
+    if Trio.boundary?(position) and slot.intent, do: Trio.viable_starts(ctx.tempos, exclude)
   end
 
-  defp close_tempo?(a, b) when is_number(a) and a > 0 and is_number(b) and b > 0,
-    do: max(a, b) <= min(a, b) * 1.12
+  defp prefer_viable(ranked, nil), do: ranked
 
-  defp close_tempo?(_, _), do: false
+  defp prefer_viable(ranked, viable),
+    do: prefer(ranked, true, &MapSet.member?(viable, &1.track.id))
+
+  defp prefer_near_tempo(ranked, previous) when is_number(previous) and previous > 0 do
+    prefer(ranked, true, fn candidate ->
+      bpm = candidate.bpm
+      is_number(bpm) and bpm > 0 and max(previous, bpm) <= min(previous, bpm) * 1.12
+    end)
+  end
+
+  defp prefer_near_tempo(ranked, _previous), do: ranked
 
   # pool_opts/3 may also carry :style_tiers — a scoring knob candidate_pool/2
   # just ignores.
@@ -357,12 +435,13 @@ defmodule Beatgrid.Sets.Planner do
   # the peaks (the same "distribute the good stuff" philosophy remix applies to
   # manual sets). Each preference falls back to the full pool when it can't be
   # satisfied, so shaping never beats filling.
-  defp pick(ranked, artists, avoid_artist?, role, continuity) do
+  defp pick(ranked, artists, avoid_artist?, slot, viable, previous_bpm) do
     ranked
     |> prefer(avoid_artist?, &(not MapSet.member?(artists, artist_key(&1.track))))
-    |> prefer(true, continuity)
+    |> prefer_viable(viable)
+    |> prefer_near_tempo(previous_bpm)
     |> Enum.take(@topk)
-    |> prefer(true, gold_preference(role))
+    |> prefer(true, gold_preference(slot))
     |> pick_close()
   end
 
@@ -381,10 +460,10 @@ defmodule Beatgrid.Sets.Planner do
     end
   end
 
-  defp gold_preference("pico"), do: &gold?(&1.track)
-  defp gold_preference(_role), do: &(not gold?(&1.track))
-
-  defp gold?(track), do: Beatgrid.Gold.gold?(track)
+  defp gold_preference(slot) do
+    prefer_gold = Map.get(slot, :prefer_gold, slot.role == "pico")
+    &(Gold.gold?(&1.track) == prefer_gold)
+  end
 
   defp artist_key(track), do: track.norm_artist || track.tag_artist
 end
