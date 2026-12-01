@@ -269,6 +269,35 @@ defmodule Beatgrid.Audio.WhisperCliTest do
            ]
   end
 
+  test "subtitle credits and stock phrases Whisper writes over an instrumental are not lyrics",
+       ctx do
+    decode =
+      executable(ctx.dir, "ffmpeg", ~S"""
+      for last do :; done
+      dd if=/dev/zero of="$last" bs=32000 count=40 2>/dev/null
+      """)
+
+    infer =
+      executable(ctx.dir, "whisper", ~S"""
+      while [ "$#" -gt 0 ]; do
+        case "$1" in -of) prefix="$2"; shift ;; esac
+        shift
+      done
+      printf '%s' '{"transcription":[{"offsets":{"from":0,"to":2000},"text":" A CIDADE NO BRASIL"},{"offsets":{"from":2000,"to":4000},"text":" Legenda por Sônia Ruberti"},{"offsets":{"from":4000,"to":6000},"text":" Transcrição e Legendas Pedro Negri"},{"offsets":{"from":6000,"to":7000},"text":" Música"},{"offsets":{"from":8000,"to":10000},"text":" Música boa no salão"},{"offsets":{"from":10000,"to":12000},"text":" Vem pra cidade, morena"}]}' > "$prefix.json"
+      """)
+
+    Application.put_env(:beatgrid, WhisperCli,
+      model: ctx.model,
+      executable: infer,
+      ffmpeg: decode,
+      python: "beatgrid-test-without-python",
+      tmp_root: ctx.dir
+    )
+
+    assert {:ok, lines} = WhisperCli.transcribe(ctx.audio)
+    assert Enum.map(lines, & &1["label"]) == ["Música boa no salão", "Vem pra cidade, morena"]
+  end
+
   test "a malformed row is skipped without discarding the rest of the transcript", ctx do
     decode =
       executable(ctx.dir, "ffmpeg", ~S"""
