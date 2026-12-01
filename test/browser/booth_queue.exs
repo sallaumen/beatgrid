@@ -4,7 +4,10 @@
 alias Beatgrid.{BrowserFixture, Factory, Sets}
 
 BrowserFixture.run(fn url ->
-  track = fn title -> Factory.insert(:track, status: :present, tag_title: title, bpm_manual: 120.0) end
+  track = fn title ->
+    Factory.insert(:track, status: :present, tag_title: title, bpm_manual: 120.0)
+  end
+
   {:ok, set} = Sets.create_filled("Baile de teste", Enum.map(["Um", "Dois", "Três"], track))
   extra = track.("Logo")
 
