@@ -145,6 +145,50 @@ defmodule Beatgrid.Audio.WhisperCliTest do
     end
   end
 
+  test "a malformed row is skipped without discarding the rest of the transcript", ctx do
+    decode =
+      executable(ctx.dir, "ffmpeg", ~S"""
+      for last do :; done
+      dd if=/dev/zero of="$last" bs=32000 count=4 2>/dev/null
+      """)
+
+    rows =
+      ~s({"offsets":{"from":900000000,"to":900000100},"text":"Fora"},) <>
+        ~s({"offsets":{"from":500,"to":100},"text":"Invertido"},) <>
+        ~s({"offsets":{"from":600,"to":700}},"solto",) <>
+        ~s({"offsets":{"from":810,"to":2380},"text":"Vem"})
+
+    for {json, expected} <- [
+          {~s({"transcription":[#{rows}]}),
+           {:ok, [%{"ms" => 810, "end_ms" => 2380, "label" => "Vem"}]}},
+          {~s({"transcription":{}}), :invalid_transcript}
+        ] do
+      File.write!(Path.join(ctx.dir, "result.json"), json)
+
+      infer =
+        executable(ctx.dir, "whisper", ~s"""
+        while [ "$#" -gt 0 ]; do
+          case "$1" in -of) prefix="$2"; shift ;; esac
+          shift
+        done
+        cp "#{Path.join(ctx.dir, "result.json")}" "$prefix.json"
+        """)
+
+      Application.put_env(:beatgrid, WhisperCli,
+        model: ctx.model,
+        executable: infer,
+        ffmpeg: decode,
+        python: executable(ctx.dir, "python", "exit 1\n"),
+        tmp_root: ctx.dir
+      )
+
+      case expected do
+        {:ok, lines} -> assert {:ok, ^lines} = WhisperCli.transcribe(ctx.audio)
+        code -> assert {:error, %Error{code: ^code}} = WhisperCli.transcribe(ctx.audio)
+      end
+    end
+  end
+
   test "the application port dispatches to its configured adapter", %{audio: audio} do
     Mox.expect(LyricTranscriberMock, :transcribe, fn ^audio -> {:ok, []} end)
     assert {:ok, []} = LyricTranscriber.transcribe(audio)

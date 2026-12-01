@@ -12,6 +12,8 @@ defmodule Beatgrid.VocalReview do
   alias Beatgrid.Workers.VocalReviewWorker
 
   @permanent ~w(file_missing missing_audio missing_executable missing_model track_too_long decode_failed invalid_transcript preview_changed)a
+  # The recording itself is the problem: retrying the same bytes cannot help.
+  @unusable ~w(track_too_long decode_failed invalid_transcript)a
   @error_codes Map.new(
                  @permanent ++ ~w(timeout transcription_failed workspace_error)a,
                  &{Atom.to_string(&1), &1}
@@ -110,9 +112,16 @@ defmodule Beatgrid.VocalReview do
     lyrics = TrackLyricsQuery.for_track(track.id)
 
     if lyrics && lyrics.file == signature(track),
-      do: {:ready, lyrics.lines},
+      do: ready(lyrics.lines, Jobs.vocal_review(track.id)),
       else: describe_job(Jobs.vocal_review(track.id), lyrics)
   end
+
+  # An empty row can be a settled unusable recording; its cancelled job still says why.
+  defp ready([], %{state: "cancelled", meta: %{"failure" => code}} = job)
+       when code in unquote(Enum.map(@unusable, &Atom.to_string/1)),
+       do: describe_job(job, nil)
+
+  defp ready(lines, _job), do: {:ready, lines}
 
   defp describe_job(nil, nil), do: :idle
   defp describe_job(nil, _stale), do: changed()
@@ -132,8 +141,7 @@ defmodule Beatgrid.VocalReview do
           :ok | {:error, atom()} | {:cancel, atom()} | {:snooze, pos_integer()}
   def transcribe(%Oban.Job{} = job) do
     with {:ok, attrs} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
-         {:ok, lyrics} <- save_lyrics(attrs) do
-      Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, lyrics.track_id})
+         {:ok, _lyrics} <- save_lyrics(attrs) do
       :ok
     else
       {:error, :playback_active} -> {:snooze, 10}
@@ -168,11 +176,20 @@ defmodule Beatgrid.VocalReview do
          lines: reviewable_lines(lines, track.duration_ms)
        }}
     else
-      {:error, _} = error -> error
-      _ -> changed()
+      {:error, %Error{code: code}} = error when code in @unusable ->
+        # Settled as "no lyrics" for these bytes, so a batch does not decode them again.
+        save_lyrics(%{track_id: track.id, sha256: digest, file: file, lines: []})
+        error
+
+      {:error, _} = error ->
+        error
+
+      _ ->
+        changed()
     end
   end
 
+  # Every save is announced, including an unusable recording settled as `[]`.
   defp save_lyrics(attrs) do
     %TrackLyrics{}
     |> TrackLyrics.changeset(attrs)
@@ -180,6 +197,13 @@ defmodule Beatgrid.VocalReview do
       on_conflict: {:replace, [:sha256, :file, :lines, :updated_at]},
       conflict_target: :track_id
     )
+    |> tap(fn
+      {:ok, lyrics} ->
+        Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, lyrics.track_id})
+
+      {:error, _} ->
+        :ok
+    end)
   end
 
   defp fail_job(job, code) do
@@ -197,15 +221,28 @@ defmodule Beatgrid.VocalReview do
           is_binary(label) and byte_size(label) <= @max_label_bytes,
           trimmed = String.trim(label),
           trimmed != "",
-          do: with_end(%{"ms" => ms, "label" => trimmed}, line["end_ms"])
+          do: %{"ms" => ms, "label" => trimmed} |> with_end(line["end_ms"]) |> with_voice(line)
 
     clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)
   end
 
-  defp with_end(%{"ms" => ms} = line, end_ms) when is_integer(end_ms) and end_ms >= ms,
+  defp with_end(%{"ms" => ms} = line, end_ms) when is_integer(end_ms) and end_ms > ms,
     do: Map.put(line, "end_ms", end_ms)
 
   defp with_end(line, _end_ms), do: line
+
+  # Where the singer stops and how long the voice rests (WhisperCli's voice step).
+  defp with_voice(%{"ms" => ms} = line, source) do
+    line
+    |> keep_voice("voice_end_ms", source["voice_end_ms"], &(&1 >= ms))
+    |> keep_voice("gap_ms", source["gap_ms"], &(&1 >= 0))
+  end
+
+  defp keep_voice(line, key, value, valid?) when is_integer(value) do
+    if valid?.(value), do: Map.put(line, key, value), else: line
+  end
+
+  defp keep_voice(line, _key, _value, _valid?), do: line
 
   @doc "Confirms one exact pending line against the current recording under its track row lock."
   @spec confirm(Track.t(), non_neg_integer(), String.t(), keyword()) ::

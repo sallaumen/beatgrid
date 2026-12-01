@@ -229,6 +229,33 @@ defmodule Beatgrid.VocalReviewTest do
     assert [^line] = VocalReview.lyrics(track_id)
   end
 
+  test "stored lines keep where the singer stops and how long the voice rests", %{track: track} do
+    sung = %{
+      "ms" => 9_000,
+      "end_ms" => 11_500,
+      "voice_end_ms" => 11_200,
+      "gap_ms" => 1_400,
+      "label" => "Luz no salão"
+    }
+
+    odd = %{
+      "ms" => 20_000,
+      "end_ms" => 21_000,
+      "voice_end_ms" => 19_000,
+      "gap_ms" => -3,
+      "label" => "Fim"
+    }
+
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [sung, odd]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+    assert [^sung, %{"ms" => 20_000, "end_ms" => 21_000, "label" => "Fim"} = kept] =
+             VocalReview.lyrics(track)
+
+    refute Map.has_key?(kept, "voice_end_ms") or Map.has_key?(kept, "gap_ms")
+  end
+
   test "transcribed lyrics outlive the job history and keep each line's end", %{track: track} do
     line = %{"ms" => 9_000, "end_ms" => 11_500, "label" => "Luz no salão"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
@@ -316,5 +343,68 @@ defmodule Beatgrid.VocalReviewTest do
     assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
     assert {:ready, [^new]} = VocalReview.status(track)
     assert %{transcribed: 1, total: 1} = VocalReview.progress()
+  end
+
+  test "a recording the recognizer cannot use is settled until its file changes", %{
+    track: track,
+    path: path
+  } do
+    :ok = VocalReview.subscribe()
+    track_id = track.id
+
+    for code <- ~w(track_too_long decode_failed invalid_transcript)a do
+      File.write!(path, "gravação #{code}")
+      expect(LyricTranscriberMock, :transcribe, fn _ -> {:error, Error.new(code, "x")} end)
+      {:ok, _} = VocalReview.enqueue(track)
+      assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
+      # A deck holding stale lines drops them; Manutenção counts the track as settled.
+      assert_receive {:lyrics_changed, ^track_id}
+
+      assert {:error, %{code: ^code}} = VocalReview.status(track)
+      assert VocalReview.lyrics(track) == []
+
+      assert {:error, %{code: :preview_changed}} =
+               VocalReview.confirm(track, 0, "x", origin: :user)
+
+      assert {:ok, 0} = VocalReview.enqueue_pending()
+      assert {:ok, 0} = VocalReview.enqueue_tracks([track])
+      assert %{transcribed: 1, total: 1} = VocalReview.progress()
+    end
+
+    # Same bytes under a new stat: the retry settles again without the recognizer.
+    File.touch!(path, File.stat!(path, time: :posix).mtime + 60)
+    assert {:ok, 1} = VocalReview.enqueue_pending()
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert {:ready, []} = VocalReview.status(track)
+
+    File.write!(path, "gravação consertada")
+    assert {:ok, 1} = VocalReview.enqueue_pending()
+  end
+
+  test "a setup or timing failure leaves the recording pending", %{track: track} do
+    {:ok, job} = VocalReview.enqueue(track)
+    job = Repo.reload!(job)
+
+    for code <- ~w(missing_executable missing_model timeout workspace_error)a do
+      expect(LyricTranscriberMock, :transcribe, fn _ -> {:error, Error.new(code, "x")} end)
+      assert {_, ^code} = VocalReview.transcribe(job)
+    end
+
+    Repo.delete_all(Oban.Job)
+
+    assert VocalReview.lyrics(track) == []
+    assert %{transcribed: 0, total: 1} = VocalReview.progress()
+    assert {:ok, 1} = VocalReview.enqueue_pending()
+  end
+
+  test "a line that ends where it starts keeps no end", %{track: track} do
+    expect(LyricTranscriberMock, :transcribe, fn _ ->
+      {:ok, [%{"ms" => 5_000, "end_ms" => 5_000, "label" => "Ê"}]}
+    end)
+
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert {:ready, [line]} = VocalReview.status(track)
+    assert line == %{"ms" => 5_000, "label" => "Ê"}
   end
 end
