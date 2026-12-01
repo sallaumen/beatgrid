@@ -23,6 +23,18 @@ defmodule Beatgrid.Workers.MixDjAudioWorkerTest do
     assert Enum.all?(parts, &(&1.source == :audio))
   end
 
+  test "no audio candidates keep the prior division" do
+    mix = insert(:mix, duration_ms: 600_000, audio_path: "/tmp/_Mixes/empty.mp3")
+    previous = insert(:dj_part, mix: mix, source: :image, dj_name: "Keep")
+    expect(Beatgrid.Audio.SetSegmenterMock, :dj_candidates, fn _path -> {:ok, []} end)
+
+    assert {:error, %Beatgrid.Error{code: :invalid_dj_parts}} =
+             perform_job(MixDjAudioWorker, %{mix_id: mix.id})
+
+    assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
+    assert retained.id == previous.id
+  end
+
   test "invalid audio boundaries are errors without a completion broadcast or replacement" do
     mix = insert(:mix, duration_ms: 600_000, audio_path: "/tmp/_Mixes/invalid.mp3")
     insert(:mix_segment, mix: mix, position: 0, start_ms: 0)

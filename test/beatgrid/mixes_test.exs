@@ -255,6 +255,17 @@ defmodule Beatgrid.MixesTest do
       assert retained.id == previous.id and retained.dj_name == "Keep"
     end
 
+    test "manual text without timestamps keeps the prior division" do
+      mix = insert(:mix, duration_ms: 600_000)
+      previous = insert(:dj_part, mix: mix, source: :image, dj_name: "Keep")
+
+      assert {:error, %Beatgrid.Error{code: :invalid_dj_parts}} =
+               Mixes.set_dj_parts_manual(mix, "texto sem horário")
+
+      assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
+      assert retained.id == previous.id and retained.dj_name == "Keep"
+    end
+
     test "invalid automatic boundaries fail before snapping and retain prior parts" do
       mix = insert(:mix, duration_ms: 600_000)
       insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
