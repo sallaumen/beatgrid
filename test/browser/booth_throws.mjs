@@ -97,8 +97,9 @@ try {
   await until("dj-throw-b-radio", "on")
   const beatMs = await page.evaluate(() => 60_000 / window.__djEngine.decks.b.bpm)
   const ringMs = await radio.evaluate(el => parseFloat(el.style.getPropertyValue("--throw-ring")))
-  // "on" is reported ~150 ms ahead of the spot, so the ring includes that lead.
-  assert.ok(ringMs > 8 * beatMs && ringMs <= 8 * beatMs + 200, `eight beats of radio (${ringMs} ms, beat ${beatMs} ms)`)
+  // "on" is reported when the effect is scheduled, 150 ms ahead of the spot and up to 450 ms
+  // on a slow clock (the engine re-arms past that), so the ring includes that lead.
+  assert.ok(ringMs > 8 * beatMs && ringMs <= 8 * beatMs + 450, `eight beats of radio (${ringMs} ms, beat ${beatMs} ms)`)
   await radio.click()
   assert.equal(await state(radio), "off")
   await page.waitForFunction(() => window.__djEngine.decks.b.input.gain.value > 0.99)
