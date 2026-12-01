@@ -215,6 +215,8 @@ try {
 
   // Reduced motion: the same states arrive as cuts and nothing is lost.
   await page.mouse.move(5, 5)
+  // Escape above handed focus to the toggle; put it back inside the list.
+  await lyrics.locator("button[data-lyric-ms]").first().focus()
   assert.equal(await handoff(page, 20), null, "Keyboard focus inside the list holds it still")
   await page.evaluate(() => document.activeElement.blur())
   assert.equal(await handoff(page, 9), "auto", "Reduced motion places the list instead of gliding")
