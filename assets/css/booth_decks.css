@@ -222,25 +222,6 @@
   height: var(--deck-pitch-travel);
 }
 
-.booth-deck-performance {
-  display: grid;
-  grid-template-columns: minmax(176px, 1fr) minmax(0, 1.2fr);
-  gap: 8px;
-  border-top: 1px solid var(--border-soft);
-  padding-top: 6px;
-}
-
-.booth-deck-fx {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.booth-deck-fx .dj-knob > span {
-  font-size: var(--text-caption);
-}
-
 .booth-deck-hotcues {
   display: grid;
   grid-template-columns: 32px repeat(4, minmax(0, 1fr));
@@ -470,17 +451,15 @@
   min-width: 0;
 }
 
+/* Vinil rides with the pitch it changes. */
+.booth-deck-vinil {
+  width: 100%;
+  font-size: var(--text-caption);
+}
+
 /* The 1024px short-window arrangement has narrower mixer/deck columns.
  * Keep text readable rather than forcing three nominally equal readout columns. */
 @container deck-face (max-width: 23rem) {
-  .booth-deck-performance {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .booth-deck-fx {
-    justify-content: space-evenly;
-  }
-
   .booth-deck-instrument {
     grid-template-columns: clamp(64px, 22cqw, 84px) minmax(0, 1fr) 38px;
   }

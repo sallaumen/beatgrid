@@ -74,6 +74,8 @@ jobs:
   booth:
     name: booth (JS + WebKit)
     runs-on: ubuntu-latest
+    # `playwright install --with-deps` runs apt; a stuck mirror must not hold the runner for hours.
+    timeout-minutes: 45
 
     services:
       db:
@@ -142,3 +144,5 @@ jobs:
         run: mix run --no-start test/browser/booth_breather.exs
       - name: Booth lyrics in WebKit
         run: mix run --no-start test/browser/booth_lyrics.exs
+      - name: Booth layout at the DJ's two screens in WebKit
+        run: mix run --no-start test/browser/booth_columns.exs

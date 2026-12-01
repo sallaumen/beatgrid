@@ -298,8 +298,15 @@ defmodule Beatgrid.Audio.WhisperCli do
 
   defp lyric_line?(%{"ms" => ms, "end_ms" => stop, "label" => label}) do
     stop >= ms and stop - ms <= @max_line_ms and Regex.match?(~r/\p{L}/u, label) and
-      not Regex.match?(~r/^\[.*\]$/u, label)
+      not Regex.match?(~r/^\[.*\]$/u, label) and not hallucination?(label)
   end
+
+  # What Whisper writes over an instrumental, learned from subtitled video: credit
+  # lines and a few stock phrases (measured: 80 of 2406 stored lines, 54 of them
+  # "A CIDADE NO BRASIL"). Nobody sings these in a forró.
+  @hallucinations ~r/\b(legenda(s|do|da)?|transcri[cç][aã]o|amara\.org|inscreva-se|obrigad[oa] por assistir)\b|^(a )?cidade no brasil\.?$|^m[uú]sica\.?$/iu
+
+  defp hallucination?(label), do: Regex.match?(@hallucinations, label)
 
   defp invalid_output,
     do: error(:invalid_transcript, "O Whisper não retornou trechos com horários válidos.")

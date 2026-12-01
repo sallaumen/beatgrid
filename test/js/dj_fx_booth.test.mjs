@@ -99,10 +99,10 @@ test("suggestion marks follow the deck's tempo and are rebuilt only when lyrics 
   const lyrics = [{ms: 0, end_ms: 900, voice_end_ms: 1000, gap_ms: 1200, label: "x"}]
   const {fx, decks, tracks} = booth(t, {lyrics})
   const first = fx.wave("a").suggestions
-  assert.deepEqual(first, [{atMs: 1000, beats: 2.4}])
+  assert.deepEqual(first, [{atMs: 1000, beats: 2.4, auto: false}])
   assert.equal(fx.wave("a").suggestions, first, "the same array while nothing changed")
   decks.a.bpm = 60
-  assert.deepEqual(fx.wave("a").suggestions, [{atMs: 1000, beats: 1.2}])
+  assert.deepEqual(fx.wave("a").suggestions, [{atMs: 1000, beats: 1.2, auto: false}])
   tracks.a = {...tracks.a, lyrics: []}
   assert.deepEqual(fx.wave("a").suggestions, [])
 })
@@ -340,4 +340,26 @@ test("ArrowUp opens the blocks from the keyboard; an armed throw is cancelled by
   press(eco, "pointerdown")
   tick(400)
   assert.equal(picker.hidden, true)
+})
+
+test("with Auto on, the rests it may take light up and a record it cannot work says why", t => {
+  // 120 BPM: Auto waits 32 beats (16 s) and needs two beats (1 s) of rest.
+  const lyrics = [
+    {ms: 2_000, end_ms: 3_000, voice_end_ms: 3_000, gap_ms: 1_500, label: "cedo demais"},
+    {ms: 20_000, end_ms: 21_000, voice_end_ms: 21_000, gap_ms: 600, label: "curta"},
+    {ms: 22_000, end_ms: 23_000, voice_end_ms: 23_000, gap_ms: 1_500, label: "essa"},
+  ]
+  const {fx, ids, notices, tracks} = booth(t, {lyrics})
+  assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [false, false, false], "Auto off: no lamps")
+  ids["dj-copilot-a"].click()
+  assert.deepEqual(fx.wave("a").suggestions.map(m => [m.atMs, m.auto]), [[3_000, false], [21_000, false], [23_000, true]])
+  assert.deepEqual(notices, [], "a record with a rest for Auto needs no warning")
+  ids["dj-copilot-a"].click()
+  tracks.a = {...tracks.a, lyrics: lyrics.slice(0, 2)}
+  ids["dj-copilot-a"].click()
+  assert.match(notices.at(-1), /^Auto do deck A: nenhuma linha desta letra deixa 2 tempos de respiro/)
+  ids["dj-copilot-a"].click()
+  tracks.a = {...tracks.a, lyrics: []}
+  ids["dj-copilot-a"].click()
+  assert.match(notices.at(-1), /faixa sem letra transcrita/)
 })

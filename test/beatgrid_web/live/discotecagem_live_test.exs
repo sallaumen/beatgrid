@@ -566,14 +566,13 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
-  test "keeps booth utility disclosures and both browse lists mounted in the workspace", %{
-    conn: conn
-  } do
+  test "stands each deck over its pads and the Passagem between them; the crates stay in the workspace",
+       %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
 
     assert has_element?(
              view,
-             "#dj-console #dj-workspaces #dj-tools > #dj-details-trans[name=dj-tools][open][phx-mounted]"
+             "#dj-console #dj-instruments > #dj-tools > #dj-details-trans[name=dj-tools][open][phx-mounted]"
            )
 
     assert has_element?(
@@ -586,9 +585,29 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
              "#dj-tools > #dj-details-midi[name=dj-tools][phx-mounted]:not([open])"
            )
 
-    for selector <-
-          ~w(#dj-transitions #dj-rehearsal #dj-scratch #dj-midi #dj-queue-panel #dj-lib-list) do
+    for selector <- ~w(#dj-transitions #dj-rehearsal #dj-scratch #dj-midi) do
+      assert has_element?(view, "#dj-instruments #dj-tools #{selector}")
+    end
+
+    for selector <- ~w(#dj-queue-panel #dj-lib-list) do
       assert has_element?(view, "#dj-workspaces #{selector}")
+    end
+
+    # Pads under their deck, client-owned; the channel knobs sit in the mixer.
+    for d <- ~w(a b) do
+      assert has_element?(
+               view,
+               "#dj-instruments > #dj-padbank-#{d} #dj-pads-client-#{d}[phx-update=ignore] #dj-throws-#{d}"
+             )
+
+      assert has_element?(view, "#dj-padbank-#{d} #dj-pad-#{d}-1")
+      assert has_element?(view, "#dj-padbank-#{d} #dj-loops-#{d}")
+
+      for knob <- ~w(filter echofx tom) do
+        assert has_element?(view, "#dj-mixer .dj-mix-knobs[data-channel=#{d}] #dj-#{knob}-#{d}")
+      end
+
+      assert has_element?(view, "#dj-deck-#{d} .booth-deck-pitch #dj-vinil-#{d}")
     end
 
     assert has_element?(

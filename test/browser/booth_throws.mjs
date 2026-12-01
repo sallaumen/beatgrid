@@ -2,7 +2,7 @@
 // line, sounding, then back to rest; a second press cancels. The master stays at zero.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
-import {watchPage} from "./diagnostics.mjs"
+import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -25,7 +25,7 @@ try {
   page.on("pageerror", error => errors.push(error.message))
   await page.goto(new URL("/discotecagem", base).href)
   await page.locator("[data-phx-main].phx-connected").waitFor()
-  await page.locator(`#dj-library-track-${track} button[phx-value-deck=b]`).click()
+  await loadFromLibrary(page, track, "b")
   await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
 
   const eco = page.locator("#dj-throw-b-eco"), radio = page.locator("#dj-throw-b-radio")

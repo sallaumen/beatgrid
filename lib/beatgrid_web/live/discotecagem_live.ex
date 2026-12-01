@@ -25,7 +25,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
   use BeatgridWeb, :live_view
   on_mount BeatgridWeb.SetNames
 
-  import BeatgridWeb.BoothInstruments, only: [deck_panel: 1, mixer: 1, show_timeline: 1]
+  import BeatgridWeb.BoothInstruments,
+    only: [deck_panel: 1, deck_pads: 1, mixer: 1, show_timeline: 1]
+
   import BeatgridWeb.BoothTracks, only: [queue_panel: 1, library_panel: 1, version_path: 1]
 
   import BeatgridWeb.UI
@@ -1911,6 +1913,218 @@ defmodule BeatgridWeb.DiscotecagemLive do
               active={@playing? and @active_deck == "b"}
               accent="#2d9cff"
             />
+            <.deck_pads d="a" accent="#8b7bf0" />
+            <section
+              id="dj-tools"
+              phx-hook=".BoothTools"
+              class="dj-passage"
+              aria-label="Passagem: transições entre os decks"
+            >
+              <h2 class="dj-bench-label">Passagem</h2>
+              <details
+                id="dj-details-trans"
+                name="dj-tools"
+                phx-mounted={JS.ignore_attributes("open")}
+                open
+              >
+                <.tool_summary icon="hero-arrows-right-left" label="Transições">
+                  <span id="dj-passage-glance" phx-update="ignore" class="dj-passage-glance" hidden></span>
+                </.tool_summary>
+                <div class="booth-panel dj-tool-body">
+                  <div class="dj-transition-controls">
+                    <span id="dj-tdir-wrap" phx-update="ignore" title="Deck no ar e deck de destino">
+                      <span class="dj-tool-caption">Direção</span>
+                      <strong id="dj-tdir" class="font-mono text-body text-ink-muted">—</strong>
+                    </span>
+                    <div id="dj-tlen-wrap" phx-update="ignore" class="dj-length">
+                      <label for="dj-tlen" class="dj-tool-caption">Duração</label>
+                      <input
+                        id="dj-tlen"
+                        type="range"
+                        min="1.5"
+                        max="20"
+                        step="0.1"
+                        value="8"
+                        aria-label="Comprimento das transições"
+                      />
+                      <span class="dj-length-value">
+                        <input
+                          id="dj-tlen-num"
+                          type="number"
+                          min="1.5"
+                          max="20"
+                          step="0.1"
+                          value="8"
+                          aria-label="Comprimento em segundos"
+                        /> s
+                      </span>
+                    </div>
+                  </div>
+                  <div id="dj-transitions" phx-update="ignore" class="dj-fire-banks">
+                    <fieldset>
+                      <legend class="dj-tool-caption">Troca de faixa</legend>
+                      <div class="dj-fire-keys">
+                        <.fire_chip
+                          :for={{key, label, desc, color} <- transition_buttons(:classicas)}
+                          key={key}
+                          label={label}
+                          desc={desc}
+                          color={color}
+                        />
+                      </div>
+                    </fieldset>
+                    <fieldset>
+                      <legend class="dj-tool-caption">Troca com scratch</legend>
+                      <div class="dj-fire-keys dj-fire-scratch">
+                        <.fire_chip
+                          :for={{key, label, desc, color} <- transition_buttons(:scratch)}
+                          key={key}
+                          label={label}
+                          desc={desc}
+                          color={color}
+                        />
+                      </div>
+                    </fieldset>
+                  </div>
+                  <div class="dj-program-report">
+                    <BeatgridWeb.PassageScore.result
+                      id="dj-program-score"
+                      title="Última troca medida na pista"
+                      identify
+                    />
+                  </div>
+                  <div class="dj-rehearsal-slot">
+                    <.rehearsal_panel />
+                    <p class="mt-2 text-body-sm text-ink-muted">
+                      {if @auto?,
+                        do: "Com AUTO ligado, o disparo manual antecipa a próxima troca.",
+                        else: "Cada clique dispara a troca entre os decks."}
+                    </p>
+                  </div>
+                </div>
+              </details>
+              <details
+                id="dj-details-scratch"
+                name="dj-tools"
+                phx-mounted={JS.ignore_attributes("open")}
+              >
+                <.tool_summary icon="hero-cursor-arrow-ripple" label="Scratch" />
+                <div class="booth-panel dj-tool-body">
+                  <div class="dj-scratch-heading">
+                    <span class="dj-tool-caption">Deck alvo</span>
+                    <strong
+                      id="dj-scratch-target"
+                      phx-update="ignore"
+                      class="font-mono text-body text-ink-muted"
+                      title="Disco fora do ar que recebe o scratch"
+                    >—</strong>
+                  </div>
+                  <div id="dj-scratch" phx-update="ignore" class="dj-scratch-bench">
+                    <fieldset class="dj-scratch-patterns">
+                      <legend class="dj-tool-caption">Padrão</legend>
+                      <div class="grid grid-cols-3 gap-1">
+                        <button
+                          :for={
+                            {key, label} <- [
+                              {"baby", "Baby"},
+                              {"transform", "Transform"},
+                              {"chop", "Chop"}
+                            ]
+                          }
+                          type="button"
+                          data-dj-scratch-pat={key}
+                          data-on={to_string(key == "baby")}
+                          class="dj-scratch-pat booth-feedback"
+                        >{label}</button>
+                      </div>
+                    </fieldset>
+                    <button
+                      id="dj-scratch-pad"
+                      type="button"
+                      data-on="false"
+                      title="Segure para arranhar o disco e solte para voltar"
+                      class="booth-feedback"
+                    >
+                      <.icon name="hero-cursor-arrow-ripple" class="size-5" /> Segurar para scratch
+                    </button>
+                    <label class="dj-scratch-range">
+                      <span class="dj-tool-caption">
+                        Ciclos/batida
+                        <output id="dj-scratch-division" for="dj-scratch-rate">1</output>
+                      </span>
+                      <input
+                        id="dj-scratch-rate"
+                        type="range"
+                        min="1"
+                        max="4"
+                        step="1"
+                        value="2"
+                        aria-label="Ciclos de scratch por batida"
+                        aria-valuetext="1 ciclo por batida"
+                      />
+                    </label>
+                    <label class="dj-scratch-range">
+                      <span class="dj-tool-caption">Crossfader</span>
+                      <span class="flex items-center gap-2 font-mono text-body-sm">
+                        <span class="text-primary">A</span>
+                        <input
+                          id="dj-scratch-xfader"
+                          type="range"
+                          min="0"
+                          max="100"
+                          value="50"
+                          aria-label="Crossfader do scratch"
+                        />
+                        <span class="text-info">B</span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              </details>
+              <details
+                id="dj-details-midi"
+                name="dj-tools"
+                phx-mounted={JS.ignore_attributes("open")}
+              >
+                <.tool_summary icon="hero-adjustments-horizontal" label="MIDI e fone">
+                  <span
+                    class={["dj-midi-lamp", (@midi.connected && "bg-green") || "bg-ink-faint"]}
+                    aria-label={
+                      if @midi.connected,
+                        do: "Controladora conectada",
+                        else: "Controladora desconectada"
+                    }
+                  ></span>
+                </.tool_summary>
+                <div class="booth-panel dj-tool-body">
+                  <.midi_panel midi={@midi} />
+                  <div class="dj-event-log">
+                    <h3 class="dj-tool-caption">Eventos da cabine</h3>
+                    <div
+                      id="dj-log"
+                      phx-update="ignore"
+                      class="mt-1 flex max-h-28 flex-col gap-0.5 overflow-auto font-mono text-body-sm text-ink-muted"
+                    >
+                      <p>Mesa pronta</p>
+                    </div>
+                  </div>
+                </div>
+              </details>
+              <div class="dj-tool-shortcuts" aria-label="Atalhos da cabine">
+                <span><kbd>T</kbd> Próxima</span><span><kbd>X</kbd> Cancelar</span>
+                <span title="Linha cantada anterior e seguinte no deck parado">
+                  <kbd>,</kbd><kbd>.</kbd> Letra
+                </span>
+              </div>
+              <script :type={Phoenix.LiveView.ColocatedHook} name=".BoothTools">
+                import {mountBoothTools} from "@/js/dj/booth_tools.js"
+                export default {
+                  mounted() { this.releaseTools = mountBoothTools(this.el) },
+                  destroyed() { this.releaseTools() }
+                }
+              </script>
+            </section>
+            <.deck_pads d="b" accent="#2d9cff" />
           </div>
           <div id="dj-workspace-dock" class="dj-source-dock">
             <button
@@ -1929,211 +2143,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
               class="dj-source-layout"
               data-empty-queue={to_string(@entries == [])}
             >
-              <section id="dj-tools" phx-hook=".BoothTools" aria-label="Ferramentas da cabine">
-                <h2 class="dj-bench-label">Bancada</h2>
-                <details
-                  id="dj-details-trans"
-                  name="dj-tools"
-                  phx-mounted={JS.ignore_attributes("open")}
-                  open
-                >
-                  <.tool_summary icon="hero-arrows-right-left" label="Transições">
-                    <span id="dj-passage-glance" phx-update="ignore" class="dj-passage-glance" hidden></span>
-                  </.tool_summary>
-                  <div class="booth-panel dj-tool-body">
-                    <div class="dj-transition-controls">
-                      <span id="dj-tdir-wrap" phx-update="ignore" title="Deck no ar e deck de destino">
-                        <span class="dj-tool-caption">Direção</span>
-                        <strong id="dj-tdir" class="font-mono text-body text-ink-muted">—</strong>
-                      </span>
-                      <div id="dj-tlen-wrap" phx-update="ignore" class="dj-length">
-                        <label for="dj-tlen" class="dj-tool-caption">Duração</label>
-                        <input
-                          id="dj-tlen"
-                          type="range"
-                          min="1.5"
-                          max="20"
-                          step="0.1"
-                          value="8"
-                          aria-label="Comprimento das transições"
-                        />
-                        <span class="dj-length-value">
-                          <input
-                            id="dj-tlen-num"
-                            type="number"
-                            min="1.5"
-                            max="20"
-                            step="0.1"
-                            value="8"
-                            aria-label="Comprimento em segundos"
-                          /> s
-                        </span>
-                      </div>
-                    </div>
-                    <div id="dj-transitions" phx-update="ignore" class="dj-fire-banks">
-                      <fieldset>
-                        <legend class="dj-tool-caption">Troca de faixa</legend>
-                        <div class="dj-fire-keys">
-                          <.fire_chip
-                            :for={{key, label, desc, color} <- transition_buttons(:classicas)}
-                            key={key}
-                            label={label}
-                            desc={desc}
-                            color={color}
-                          />
-                        </div>
-                      </fieldset>
-                      <fieldset>
-                        <legend class="dj-tool-caption">Troca com scratch</legend>
-                        <div class="dj-fire-keys dj-fire-scratch">
-                          <.fire_chip
-                            :for={{key, label, desc, color} <- transition_buttons(:scratch)}
-                            key={key}
-                            label={label}
-                            desc={desc}
-                            color={color}
-                          />
-                        </div>
-                      </fieldset>
-                    </div>
-                    <div class="dj-program-report">
-                      <BeatgridWeb.PassageScore.result
-                        id="dj-program-score"
-                        title="Última troca medida na pista"
-                        identify
-                      />
-                    </div>
-                    <div class="dj-rehearsal-slot">
-                      <.rehearsal_panel />
-                      <p class="mt-2 text-body-sm text-ink-muted">
-                        {if @auto?,
-                          do: "Com AUTO ligado, o disparo manual antecipa a próxima troca.",
-                          else: "Cada clique dispara a troca entre os decks."}
-                      </p>
-                    </div>
-                  </div>
-                </details>
-                <details
-                  id="dj-details-scratch"
-                  name="dj-tools"
-                  phx-mounted={JS.ignore_attributes("open")}
-                >
-                  <.tool_summary icon="hero-cursor-arrow-ripple" label="Scratch" />
-                  <div class="booth-panel dj-tool-body">
-                    <div class="dj-scratch-heading">
-                      <span class="dj-tool-caption">Deck alvo</span>
-                      <strong
-                        id="dj-scratch-target"
-                        phx-update="ignore"
-                        class="font-mono text-body text-ink-muted"
-                        title="Disco fora do ar que recebe o scratch"
-                      >—</strong>
-                    </div>
-                    <div id="dj-scratch" phx-update="ignore" class="dj-scratch-bench">
-                      <fieldset class="dj-scratch-patterns">
-                        <legend class="dj-tool-caption">Padrão</legend>
-                        <div class="grid grid-cols-3 gap-1">
-                          <button
-                            :for={
-                              {key, label} <- [
-                                {"baby", "Baby"},
-                                {"transform", "Transform"},
-                                {"chop", "Chop"}
-                              ]
-                            }
-                            type="button"
-                            data-dj-scratch-pat={key}
-                            data-on={to_string(key == "baby")}
-                            class="dj-scratch-pat booth-feedback"
-                          >{label}</button>
-                        </div>
-                      </fieldset>
-                      <button
-                        id="dj-scratch-pad"
-                        type="button"
-                        data-on="false"
-                        title="Segure para arranhar o disco e solte para voltar"
-                        class="booth-feedback"
-                      >
-                        <.icon name="hero-cursor-arrow-ripple" class="size-5" /> Segurar para scratch
-                      </button>
-                      <label class="dj-scratch-range">
-                        <span class="dj-tool-caption">
-                          Ciclos/batida
-                          <output id="dj-scratch-division" for="dj-scratch-rate">1</output>
-                        </span>
-                        <input
-                          id="dj-scratch-rate"
-                          type="range"
-                          min="1"
-                          max="4"
-                          step="1"
-                          value="2"
-                          aria-label="Ciclos de scratch por batida"
-                          aria-valuetext="1 ciclo por batida"
-                        />
-                      </label>
-                      <label class="dj-scratch-range">
-                        <span class="dj-tool-caption">Crossfader</span>
-                        <span class="flex items-center gap-2 font-mono text-body-sm">
-                          <span class="text-primary">A</span>
-                          <input
-                            id="dj-scratch-xfader"
-                            type="range"
-                            min="0"
-                            max="100"
-                            value="50"
-                            aria-label="Crossfader do scratch"
-                          />
-                          <span class="text-info">B</span>
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-                </details>
-                <details
-                  id="dj-details-midi"
-                  name="dj-tools"
-                  phx-mounted={JS.ignore_attributes("open")}
-                >
-                  <.tool_summary icon="hero-adjustments-horizontal" label="MIDI e fone">
-                    <span
-                      class={["dj-midi-lamp", (@midi.connected && "bg-green") || "bg-ink-faint"]}
-                      aria-label={
-                        if @midi.connected,
-                          do: "Controladora conectada",
-                          else: "Controladora desconectada"
-                      }
-                    ></span>
-                  </.tool_summary>
-                  <div class="booth-panel dj-tool-body">
-                    <.midi_panel midi={@midi} />
-                    <div class="dj-event-log">
-                      <h3 class="dj-tool-caption">Eventos da cabine</h3>
-                      <div
-                        id="dj-log"
-                        phx-update="ignore"
-                        class="mt-1 flex max-h-28 flex-col gap-0.5 overflow-auto font-mono text-body-sm text-ink-muted"
-                      >
-                        <p>Mesa pronta</p>
-                      </div>
-                    </div>
-                  </div>
-                </details>
-                <div class="dj-tool-shortcuts" aria-label="Atalhos da cabine">
-                  <span><kbd>T</kbd> Próxima</span><span><kbd>X</kbd> Cancelar</span>
-                  <span title="Linha cantada anterior e seguinte no deck parado">
-                    <kbd>,</kbd><kbd>.</kbd> Letra
-                  </span>
-                </div>
-                <script :type={Phoenix.LiveView.ColocatedHook} name=".BoothTools">
-                  import {mountBoothTools} from "@/js/dj/booth_tools.js"
-                  export default {
-                    mounted() { this.releaseTools = mountBoothTools(this.el) },
-                    destroyed() { this.releaseTools() }
-                  }
-                </script>
-              </section>
               <.queue_panel
                 set={@set}
                 entries={@entries}

@@ -420,170 +420,203 @@ defmodule BeatgridWeb.BoothInstruments do
               />
             </div>
             <span id={"dj-pitchlab-#{@d}"} class="font-mono text-body-sm text-ink-secondary">0.0%</span>
-          </div>
-        </div>
-        <div data-mixing-only class="booth-deck-performance">
-          <div class="booth-deck-fx">
-            <.knob
-              id={"dj-filter-#{@d}"}
-              response={"dj-filter-response-#{@d}"}
-              label="Filtro"
-              aria_label={"Filtro do deck #{String.upcase(@d)}"}
-              accent={@accent}
-              min={-100}
-              max={100}
-              value={0}
-              size={40}
-              bipolar={true}
-              title="À esquerda corta agudos, à direita corta graves. Duplo clique ou tecla 0 com foco para voltar ao centro."
-            />
-            <.knob
-              id={"dj-echofx-#{@d}"}
-              label="Eco"
-              aria_label={"Eco do deck #{String.upcase(@d)}"}
-              accent={@accent}
-              min={0}
-              max={100}
-              value={0}
-              size={40}
-              title="Abre o delay sincronizado ao BPM da faixa"
-            />
-            <.knob
-              id={"dj-tom-#{@d}"}
-              label="Tom"
-              aria_label={"Tom do deck #{String.upcase(@d)}"}
-              accent={@accent}
-              min={-100}
-              max={100}
-              value={0}
-              size={40}
-              bipolar={true}
-              title="Tom (EQ): à esquerda realça grave e abafa agudo, à direita o contrário — duplo clique zera"
-            />
             <button
               id={"dj-vinil-#{@d}"}
               type="button"
               aria-label={"Modo vinil do deck #{String.upcase(@d)}"}
               data-on="false"
               title="Modo vinil: o pitch passa a mudar a afinação (tom) junto com o tempo"
-              class="booth-feedback h-8 rounded-md border border-white/10 bg-input px-1.5 text-caption font-bold uppercase tracking-wider text-ink-muted hover:text-ink"
+              class="booth-feedback booth-deck-vinil h-6 rounded-md border border-white/10 bg-input px-1.5 text-caption font-bold uppercase tracking-wider text-ink-muted hover:text-ink"
             >
               Vinil
             </button>
           </div>
+        </div>
+      </div>
+    </section>
+    """
+  end
 
-          <div class="booth-deck-pads">
-            <div
-              class="booth-deck-hotcues"
-              role="group"
-              aria-label={"Hot cues do deck #{String.upcase(@d)}"}
-            >
-              <span class="booth-deck-bank-label">Cues</span>
-              <button
-                :for={n <- 1..4}
-                id={"dj-pad-#{@d}-#{n}"}
-                type="button"
-                disabled
-                title={"Hot cue #{n}"}
-                class="booth-feedback flex h-7 min-w-0 items-center justify-center rounded-md border border-white/10 bg-[#101218] text-caption font-semibold text-ink-secondary disabled:opacity-40"
-              >
-                <span class="sr-only">Hot cue {n} do deck {String.upcase(@d)} · </span>
-                <span id={"dj-padlab-#{@d}-#{n}"} class="min-w-0 truncate">—</span>
-              </button>
-            </div>
+  attr :d, :string, required: true
+  attr :accent, :string, required: true
 
-            <fieldset
-              id={"dj-loops-#{@d}"}
-              aria-label={"Loops do deck #{String.upcase(@d)}"}
+  @doc """
+  The deck's pads, under the deck they play: hot cues, loops and the one-click
+  effects. Owned by the client like the deck face (ids are the hooks' contract).
+  """
+  def deck_pads(assigns) do
+    ~H"""
+    <section
+      id={"dj-padbank-#{@d}"}
+      class="booth-pads"
+      data-deck={@d}
+      style={"--deck-accent:#{@accent}"}
+      aria-label={"Pads do deck #{String.upcase(@d)}"}
+    >
+      <div id={"dj-pads-client-#{@d}"} phx-update="ignore" class="booth-pads-client">
+        <div class="booth-deck-pads">
+          <div
+            class="booth-deck-hotcues"
+            role="group"
+            aria-label={"Hot cues do deck #{String.upcase(@d)}"}
+          >
+            <span class="booth-deck-bank-label">Cues</span>
+            <button
+              :for={n <- 1..4}
+              id={"dj-pad-#{@d}-#{n}"}
+              type="button"
               disabled
-              class="booth-deck-hotcues"
+              title={"Hot cue #{n}"}
+              class="booth-feedback flex h-7 min-w-0 items-center justify-center rounded-md border border-white/10 bg-[#101218] text-caption font-semibold text-ink-secondary disabled:opacity-40"
             >
-              <span class="booth-deck-bank-label">
-                Loop
-              </span>
+              <span class="sr-only">Hot cue {n} do deck {String.upcase(@d)} · </span>
+              <span id={"dj-padlab-#{@d}-#{n}"} class="min-w-0 truncate">—</span>
+            </button>
+          </div>
+
+          <fieldset
+            id={"dj-loops-#{@d}"}
+            aria-label={"Loops do deck #{String.upcase(@d)}"}
+            disabled
+            class="booth-deck-hotcues"
+          >
+            <span class="booth-deck-bank-label">
+              Loop
+            </span>
+            <button
+              :for={beats <- [1, 2, 4, 8]}
+              id={"dj-loop-#{@d}-#{beats}"}
+              type="button"
+              aria-pressed="false"
+              aria-label={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"} no deck #{String.upcase(@d)}"}
+              title={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"}"}
+              class="booth-feedback h-6 min-w-0 flex-1 rounded-md border border-white/10 bg-[#101218] font-mono text-caption font-bold text-ink-secondary hover:border-green/50 hover:text-green disabled:opacity-40"
+            >
+              {beats}
+            </button>
+          </fieldset>
+
+          <div
+            id={"dj-throws-#{@d}"}
+            role="group"
+            aria-label={"Efeitos de um clique do deck #{String.upcase(@d)}"}
+            class="booth-deck-hotcues booth-deck-throws"
+          >
+            <span
+              id={"dj-copilot-count-#{@d}"}
+              class="booth-deck-bank-label booth-copilot-count"
+              data-on="false"
+            >FX</span>
+            <button
+              :for={
+                {kind, key, label, name, title} <- [
+                  {"eco", "E", "Eco voz", "Eco na voz",
+                   "Eco na última palavra da próxima linha da letra. Sem letra por perto, entra na próxima batida. Segure para escolher quantos tempos; toque de novo para cancelar."},
+                  {"salao", "S", "Salão", "Salão",
+                   "Cauda de reverb na última palavra da próxima linha. A zabumba segue seca. Segure para escolher quantos tempos; toque de novo para cancelar."},
+                  {"radio", "R", "Rádio", "Rádio",
+                   "Som de rádio até a voz entrar ou a frase virar, e abre devagar no último tempo. Segure para escolher quantos tempos; toque de novo para cancelar."}
+                ]
+              }
+              id={"dj-throw-#{@d}-#{kind}"}
+              type="button"
+              data-throw={kind}
+              data-state="off"
+              aria-pressed="false"
+              aria-label={"#{name} no deck #{String.upcase(@d)}"}
+              aria-keyshortcuts={"#{key} Shift+#{key}"}
+              aria-haspopup="true"
+              aria-expanded="false"
+              aria-controls={"dj-blocks-#{@d}"}
+              title={"#{title} Tecla #{key} no deck no ar; Shift+#{key} no outro."}
+              class="booth-feedback booth-throw"
+            >
+              {label}
+            </button>
+            <button
+              id={"dj-copilot-#{@d}"}
+              type="button"
+              aria-pressed="false"
+              aria-label={"Copiloto de efeitos do deck #{String.upcase(@d)}"}
+              title="Arma sozinho Eco voz (ou Salão na última linha) onde a voz respira 2 tempos ou mais: até 3 por música, nunca em linhas vizinhas, nada nos primeiros 16 compassos."
+              class="booth-feedback booth-throw booth-copilot"
+            >
+              Auto
+            </button>
+            <div
+              id={"dj-blocks-#{@d}"}
+              role="group"
+              aria-label={"Quantos tempos o efeito dura no deck #{String.upcase(@d)}"}
+              class="booth-blocks booth-disclosure"
+              hidden
+            >
+              <span class="booth-blocks-title" data-blocks-title></span>
               <button
-                :for={beats <- [1, 2, 4, 8]}
-                id={"dj-loop-#{@d}-#{beats}"}
+                :for={beats <- [1, 2, 4, 8, 16]}
                 type="button"
-                aria-pressed="false"
-                aria-label={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"} no deck #{String.upcase(@d)}"}
-                title={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"}"}
-                class="booth-feedback h-6 min-w-0 flex-1 rounded-md border border-white/10 bg-[#101218] font-mono text-caption font-bold text-ink-secondary hover:border-green/50 hover:text-green disabled:opacity-40"
+                data-beats={beats}
+                data-recommended="false"
+                class="booth-feedback booth-blocks-cell"
               >
                 {beats}
               </button>
-            </fieldset>
-
-            <div
-              id={"dj-throws-#{@d}"}
-              role="group"
-              aria-label={"Efeitos de um clique do deck #{String.upcase(@d)}"}
-              class="booth-deck-hotcues booth-deck-throws"
-            >
-              <span
-                id={"dj-copilot-count-#{@d}"}
-                class="booth-deck-bank-label booth-copilot-count"
-                data-on="false"
-              >FX</span>
-              <button
-                :for={
-                  {kind, key, label, name, title} <- [
-                    {"eco", "E", "Eco voz", "Eco na voz",
-                     "Eco na última palavra da próxima linha da letra. Sem letra por perto, entra na próxima batida. Segure para escolher quantos tempos; toque de novo para cancelar."},
-                    {"salao", "S", "Salão", "Salão",
-                     "Cauda de reverb na última palavra da próxima linha. A zabumba segue seca. Segure para escolher quantos tempos; toque de novo para cancelar."},
-                    {"radio", "R", "Rádio", "Rádio",
-                     "Som de rádio até a voz entrar ou a frase virar, e abre devagar no último tempo. Segure para escolher quantos tempos; toque de novo para cancelar."}
-                  ]
-                }
-                id={"dj-throw-#{@d}-#{kind}"}
-                type="button"
-                data-throw={kind}
-                data-state="off"
-                aria-pressed="false"
-                aria-label={"#{name} no deck #{String.upcase(@d)}"}
-                aria-keyshortcuts={"#{key} Shift+#{key}"}
-                aria-haspopup="true"
-                aria-expanded="false"
-                aria-controls={"dj-blocks-#{@d}"}
-                title={"#{title} Tecla #{key} no deck no ar; Shift+#{key} no outro."}
-                class="booth-feedback booth-throw"
-              >
-                {label}
-              </button>
-              <button
-                id={"dj-copilot-#{@d}"}
-                type="button"
-                aria-pressed="false"
-                aria-label={"Copiloto de efeitos do deck #{String.upcase(@d)}"}
-                title="Arma sozinho Eco voz (ou Salão na última linha) onde a voz respira 2 tempos ou mais: até 3 por música, nunca em linhas vizinhas, nada nos primeiros 16 compassos."
-                class="booth-feedback booth-throw booth-copilot"
-              >
-                Auto
-              </button>
-              <div
-                id={"dj-blocks-#{@d}"}
-                role="group"
-                aria-label={"Quantos tempos o efeito dura no deck #{String.upcase(@d)}"}
-                class="booth-blocks booth-disclosure"
-                hidden
-              >
-                <span class="booth-blocks-title" data-blocks-title></span>
-                <button
-                  :for={beats <- [1, 2, 4, 8, 16]}
-                  type="button"
-                  data-beats={beats}
-                  data-recommended="false"
-                  class="booth-feedback booth-blocks-cell"
-                >
-                  {beats}
-                </button>
-              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
+    """
+  end
+
+  attr :deck, :string, required: true
+  attr :accent, :string, required: true
+
+  # The channel's own processing, beside its fader as on a hardware mixer.
+  defp mix_knobs(assigns) do
+    ~H"""
+    <div
+      class="dj-mix-knobs"
+      data-channel={@deck}
+      role="group"
+      aria-label={"Efeitos de canal do deck #{String.upcase(@deck)}"}
+    >
+      <.knob
+        id={"dj-filter-#{@deck}"}
+        response={"dj-filter-response-#{@deck}"}
+        label="Filtro"
+        aria_label={"Filtro do deck #{String.upcase(@deck)}"}
+        accent={@accent}
+        min={-100}
+        max={100}
+        value={0}
+        size={34}
+        bipolar={true}
+        title="À esquerda corta agudos, à direita corta graves. Duplo clique ou tecla 0 com foco para voltar ao centro."
+      />
+      <.knob
+        id={"dj-echofx-#{@deck}"}
+        label="Eco"
+        aria_label={"Eco do deck #{String.upcase(@deck)}"}
+        accent={@accent}
+        min={0}
+        max={100}
+        value={0}
+        size={34}
+        title="Abre o delay sincronizado ao BPM da faixa"
+      />
+      <.knob
+        id={"dj-tom-#{@deck}"}
+        label="Tom"
+        aria_label={"Tom do deck #{String.upcase(@deck)}"}
+        accent={@accent}
+        min={-100}
+        max={100}
+        value={0}
+        size={34}
+        bipolar={true}
+        title="Tom (EQ): à esquerda realça grave e abafa agudo, à direita o contrário — duplo clique zera"
+      />
+    </div>
     """
   end
 
@@ -620,6 +653,7 @@ defmodule BeatgridWeb.BoothInstruments do
         </div>
 
         <div data-mixing-only class="dj-mix-bank">
+          <.mix_knobs deck="a" accent="#8b7bf0" />
           <.mix_channel deck="a" />
           <div class="dj-mix-signal" title="Nível RMS do master antes da saída de áudio">
             <span class="text-caption font-semibold text-ink-secondary">Master</span>
@@ -627,6 +661,7 @@ defmodule BeatgridWeb.BoothInstruments do
             <span class="dj-mix-rms"><span id="dj-master-rms">—</span> dBFS</span>
           </div>
           <.mix_channel deck="b" />
+          <.mix_knobs deck="b" accent="#2d9cff" />
         </div>
         <div class="dj-mix-cross">
           <div class="flex items-center gap-1">

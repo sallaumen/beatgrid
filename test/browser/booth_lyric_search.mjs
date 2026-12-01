@@ -17,6 +17,11 @@ try {
   await page.goto(new URL("/discotecagem", base).href)
   await page.locator("[data-phx-main].phx-connected").waitFor()
 
+  // The crates live behind Faixas in the booth's Mesa view.
+  if (!(await page.locator("#dj-lib-query").isVisible())) {
+    await page.locator("#dj-source-focus").focus()
+    await page.keyboard.press("Enter")
+  }
   await page.locator("#dj-lib-query").fill("olha pro ceu")
   const line = page.locator(`#dj-library-track-${track} .dj-source-lyric`)
   await line.waitFor()
@@ -51,6 +56,10 @@ try {
     if (shots) await page.locator("#dj-library-panel").screenshot({path: `${shots}/lyric-search-${width}.png`})
   }
   await page.setViewportSize({width: 1440, height: 900})
+  if (!(await page.locator("#dj-lib-query").isVisible())) {
+    await page.locator("#dj-source-focus").focus()
+    await page.keyboard.press("Enter")
+  }
 
   // Keyboard: the load is a real button with a name that says where the deck will stop.
   const load = line.getByRole("button", {name: /no deck B, parado no verso de 0:09/})
