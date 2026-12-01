@@ -123,10 +123,70 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     })
 
     # A position from the client is a number inside the recording, or the start.
-    for bad <- ["abc", "-5", "999999999"] do
+    for bad <- ["abc", "-5"] do
       render_click(view, "load_deck", %{"deck" => "a", "track_id" => id, "at_ms" => bad})
       assert_push_event(view, "dj_load", %{deck: "a", autoplay: false, at_ms: 0})
     end
+  end
+
+  test "a verse past the end of the recording loads at the start and says so", %{conn: conn} do
+    short = insert(:track, status: :present, tag_title: "Regravada", duration_ms: 60_000)
+    unmeasured = insert(:track, status: :present, tag_title: "Sem duração", duration_ms: nil)
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    # Without a measured duration the engine clamps against the decoded file.
+    html =
+      render_click(view, "load_deck", %{
+        "deck" => "b",
+        "track_id" => unmeasured.id,
+        "at_ms" => "62000"
+      })
+
+    assert_push_event(view, "dj_load", %{deck: "b", autoplay: false, at_ms: 62_000})
+    refute html =~ "fica depois do fim"
+
+    html =
+      render_click(view, "load_deck", %{"deck" => "a", "track_id" => short.id, "at_ms" => "62000"})
+
+    assert_push_event(view, "dj_load", %{deck: "a", autoplay: false, at_ms: 0})
+    assert html =~ "O verso de 1:02 fica depois do fim da faixa (1:00)"
+  end
+
+  test "a phrase sung more than once steps through its verses and loads the chosen one",
+       %{conn: conn} do
+    sung = insert(:track, status: :present, tag_title: "Refrão", duration_ms: 180_000)
+
+    lines = [
+      %{"ms" => 62_000, "label" => "Olha pro céu, meu amor"},
+      %{"ms" => 90_000, "label" => "Olha pro céu de novo"},
+      %{"ms" => 150_000, "label" => "olha pro ceu"}
+    ]
+
+    Repo.insert!(%TrackLyrics{track_id: sung.id, sha256: "a", file: %{}, lines: lines})
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    render_change(form(view, "#dj-lib-search", %{"q" => "olha pro ceu"}))
+
+    row = "#dj-library-track-#{sung.id}"
+
+    step = fn dir ->
+      view |> element("#{row} button[phx-value-dir='#{dir}']") |> render_click()
+    end
+
+    # The row itself carries the line, so the controller's LOAD lands on it too.
+    assert has_element?(view, "#{row}[data-lyric-ms='62000'] .dj-source-lyric", "1/3")
+
+    step.(1)
+    assert has_element?(view, "#{row}[data-lyric-ms='90000'] .dj-source-lyric", "2/3")
+    assert has_element?(view, "#{row} .dj-source-lyric", "de novo")
+    assert has_element?(view, "#{row} .dj-source-lyric button[phx-value-at_ms='90000']")
+
+    # Back from the first verse is the last one: the final chorus is one press away.
+    step.(-1)
+    step.(-1)
+    assert has_element?(view, "#{row}[data-lyric-ms='150000'] .dj-source-lyric", "3/3")
+
+    render_change(form(view, "#dj-lib-search", %{"q" => "olha pro"}))
+    assert has_element?(view, "#{row}[data-lyric-ms='62000'] .dj-source-lyric", "1/3")
   end
 
   test "a sung deck reads where the voice comes in and where it stops", %{conn: conn} do
@@ -154,6 +214,10 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     # The entry floors and the exit rounds up: the reading never promises silence early.
     assert has_element?(view, "#dj-voice-b .font-mono", "0:12–2:35")
     assert has_element?(view, "#dj-voice-b[title*='0:25 de final sem voz']")
+    # The same sentence without a mouse: read aloud in place, and written in the opened list.
+    assert has_element?(view, "#dj-voice-b .sr-only", "0:25 de final sem voz")
+    assert has_element?(view, "#dj-voice-b [aria-hidden=true] .font-mono", "0:12–2:35")
+    assert has_element?(view, "#dj-lyrics-b .booth-lyrics-sheet", "0:25 de final sem voz")
 
     render_hook(view, "deck_loaded", %{"deck" => "a", "track_id" => open_end.id})
     assert view |> element("#dj-voice-a .font-mono") |> render() =~ ~r/>\s*0:08\s*</

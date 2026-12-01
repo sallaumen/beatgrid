@@ -30,6 +30,9 @@ defmodule Beatgrid.Library.Tracks do
   @spec library(map()) :: [Track.t()]
   defdelegate library(filters \\ %{}), to: TrackQuery
 
+  @doc "One `lyric_hits` line cut around the searched words, as `{before, match, rest}`."
+  defdelegate lyric_split(label, phrase), to: Beatgrid.Library.TrackLyricsQuery, as: :split
+
   @doc "Zero-based position in the complete filtered, sorted library, or nil if not a result."
   @spec library_position(Ecto.UUID.t(), map()) :: non_neg_integer() | nil
   defdelegate library_position(id, filters), to: TrackQuery

@@ -33,11 +33,21 @@ try {
   assert.ok(Number(style.weight) > Number(style.around) && style.line === "underline", JSON.stringify(style))
   assert.ok(parseFloat(style.size) <= 13, "The line stays in the cockpit type band")
 
+  // The time leads its verse on one line, also when the verse wraps.
+  const stamp = await line.locator(".font-mono").first().boundingBox()
+  const verse = await line.locator("mark").boundingBox()
+  assert.ok(Math.abs(stamp.y - verse.y) < 6, "The time and the verse share a line")
+
   for (const width of [1440, 1024, 800]) {
     await page.setViewportSize({width, height: 900})
     const row = await page.locator(`#dj-library-track-${track}`).boundingBox()
     const box = await line.boundingBox()
     assert.ok(box.x >= row.x && box.x + box.width <= row.x + row.width + 1, `The line stays inside its row at ${width}px`)
+    for (const step of await line.locator("button[phx-value-dir]").all()) {
+      const target = await step.boundingBox()
+      assert.ok(target.width >= 24 && target.height >= 24 && target.x + target.width <= row.x + row.width,
+        `The verse steps are 24px targets inside the row at ${width}px`)
+    }
     if (shots) await page.locator("#dj-library-panel").screenshot({path: `${shots}/lyric-search-${width}.png`})
   }
   await page.setViewportSize({width: 1440, height: 900})
@@ -54,9 +64,30 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector("#dj-audio-b").paused), true)
   assert.equal(await page.evaluate(() => document.querySelector("#dj-audio-a").paused), true)
 
+  // The phrase is sung twice: the row steps to the other verse and loads there.
+  assert.match(await line.innerText(), /1\/2/)
+  const next = line.getByRole("button", {name: "Próximo verso com a frase"})
+  await next.focus()
+  await page.keyboard.press("Enter")
+  await line.getByRole("button", {name: /no deck A, parado no verso de 0:20/}).waitFor()
+  assert.match(await line.innerText(), /0:20[\s\S]*2\/2/)
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Próximo verso com a frase",
+    "Stepping keeps keyboard focus on the step")
+  // The controller's LOAD on that row lands on the verse it shows.
+  await page.evaluate(id => {
+    const booth = Object.values(liveSocket.main.viewHooks).find(hook => hook.loadCursor)
+    booth.railTab = "biblioteca"
+    booth.cursorTrackId = id
+    booth.loadCursor("a")
+  }, track)
+  await page.waitForFunction(() => document.querySelector("#dj-media-status-a").dataset.state === "ready")
+  await page.waitForFunction(() =>
+    Math.abs(Number(document.querySelector("#dj-strip-a input[type=range]").value) - 20) < 0.3)
+  assert.equal(await page.evaluate(() => document.querySelector("#dj-audio-a").paused), true)
+
   if (shots) await page.screenshot({path: `${shots}/lyric-search-loaded.png`})
   assert.deepEqual(errors, [])
-  console.log("booth lyric search: phrase hit, emphasis and stopped cue on the line verified")
+  console.log("booth lyric search: phrase hit, emphasis, verse steps and stopped cue on the line verified")
 } finally {
   await browser.close()
 }

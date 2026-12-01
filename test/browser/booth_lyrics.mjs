@@ -4,7 +4,8 @@ import {createRequire} from "node:module"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
-const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_DIR: shots} = process.env
+const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_FIXTURE_PLAIN: plain,
+  BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && track, "Start through the SQL sandbox in booth_lyrics.exs")
 const browser = await webkit.launch()
 
@@ -120,8 +121,13 @@ try {
   assert.equal(await playY(), emptyY, "Loading a sung track keeps Play in place")
   // Where the voice is: first entry to the last sung instant, as mono data beside Duração.
   const voice = page.locator("#dj-voice-b")
-  assert.match((await voice.innerText()).replace(/\s+/g, " "), /^Voz 0:04–0:24$/)
-  assert.match(await voice.locator("span").evaluate(el => getComputedStyle(el).fontFamily), /Mono/)
+  assert.match((await voice.locator("[aria-hidden]").innerText()).replace(/\s+/g, " "), /^Voz 0:04–0:24$/)
+  assert.match(await voice.locator(".font-mono").evaluate(el => getComputedStyle(el).fontFamily), /Mono/)
+  // What the hover title says is also what a screen reader hears in place.
+  assert.match(await voice.locator(".sr-only").textContent(), /entra em 0:04 e para em 0:24, 0:06 de final sem voz/)
+  await page.locator(`#dj-library-track-${plain} button[phx-value-deck=a]`).click()
+  const noLyrics = page.locator("#dj-deck-a .booth-deck-meta > span", {hasText: "Letra"})
+  await noLyrics.waitFor()
 
   // , and . walk the stopped deck through its sung lines with the list closed.
   const needle = () => page.evaluate(() => Number(document.querySelector("#dj-strip-b input[type=range]").value))
@@ -147,6 +153,8 @@ try {
   assert.equal(await lyrics.locator("button[data-lyric-ms]").count(), 3)
   assert.equal(await sheetAnimations(page), 0, "Reduced motion reveals the sheet as a cut")
   assert.equal(await playY(), emptyY, "Opening the lyrics keeps Play in place")
+  // The voice sentence is written where the keyboard reaches it: in the opened list.
+  assert.match(await lyrics.locator(".booth-lyrics-sheet").innerText(), /A voz entra em 0:04 e para em 0:24/)
 
   const map = page.locator("#dj-marks-b > div")
   assert.ok(await map.count() >= 3, "Each sung span leaves a bar on the whole-track map")
@@ -171,6 +179,13 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.dataset.lyricMs), "4000")
   assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineOffset), "-2px")
 
+  // Walking the lines from a focused row takes focus and the list along.
+  await lyrics.locator("[aria-current=true]").focus()
+  await page.keyboard.press(".")
+  await page.waitForFunction(() => document.activeElement.dataset.lyricMs === "20000")
+  await page.keyboard.press(",")
+  await page.waitForFunction(() => document.activeElement.dataset.lyricMs === "9000")
+
   // Escape folds the list and returns focus to its toggle; the toggle reopens it.
   await page.keyboard.press("Escape")
   assert.equal(await lyrics.evaluate(el => el.open), false)
@@ -183,8 +198,19 @@ try {
     await page.setViewportSize({width, height: 900})
     const meta = await page.locator("#dj-deck-b .booth-deck-meta").boundingBox()
     const toggle = await lyrics.locator("summary").boundingBox()
-    assert.ok(toggle.y >= meta.y - 1 && toggle.y + toggle.height <= meta.y + meta.height + 1,
+    // A 24px target centred on a 21px row: it overhangs by 1.5px and the row does not grow.
+    assert.ok(toggle.height >= 24, `The lyrics toggle is a 24px target at ${width}px`)
+    assert.equal(meta.height, 21, `The meta row keeps its height at ${width}px`)
+    assert.ok(toggle.y >= meta.y - 2 && toggle.y + toggle.height <= meta.y + meta.height + 2,
       `The lyrics toggle stays in the meta row at ${width}px`)
+    const drop = async d =>
+      (await page.locator(`#dj-play-${d}`).boundingBox()).y - (await page.locator(`#dj-deck-${d}`).boundingBox()).y
+    assert.equal(await drop("b"), await drop("a"), `Play sits as deep in a sung deck as in a plain one at ${width}px`)
+    const metaA = await page.locator("#dj-deck-a .booth-deck-meta").boundingBox()
+    const none = await noLyrics.boundingBox()
+    assert.ok(none.y >= metaA.y - 1 && none.y + none.height <= metaA.y + metaA.height + 1 &&
+      none.x + none.width <= metaA.x + metaA.width + 1, `A deck without lyrics says so in the meta row at ${width}px`)
+    if (shots) await page.locator("#dj-deck-a").screenshot({path: `${shots}/booth-no-lyrics-deck-${width}.png`})
     const span = await voice.boundingBox()
     const chevron = await lyrics.locator(".booth-lyrics-chevron").boundingBox()
     assert.ok(chevron && chevron.x + chevron.width <= meta.x + meta.width + 1, `The toggle keeps its chevron at ${width}px`)

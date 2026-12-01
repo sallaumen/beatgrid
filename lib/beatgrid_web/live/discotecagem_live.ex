@@ -76,6 +76,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        rail_tab: nil,
        lib_query: "",
        lib_tracks: [],
+       lyric_pick: %{},
        midi: %{connected: false, name: nil}
      )
      |> SetChoices.refresh()
@@ -155,12 +156,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
         {:noreply, put_flash(socket, :error, "Faixa não encontrada — atualize a lista.")}
 
       track ->
+        {at_ms, socket} = load_position(socket, params["at_ms"], track)
+
         {:noreply,
          push_event(socket, "dj_load", %{
            deck: deck,
            track: track_payload(track),
            autoplay: false,
-           at_ms: load_position(params["at_ms"], track)
+           at_ms: at_ms
          })}
     end
   end
@@ -215,7 +218,25 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   def handle_event("search_library", %{"q" => q}, socket),
-    do: {:noreply, assign(socket, lib_query: q, lib_tracks: search_library(q))}
+    do: {:noreply, assign(socket, lib_query: q, lib_tracks: search_library(q), lyric_pick: %{})}
+
+  # Which of a track's matching verses its library row shows and loads.
+  def handle_event("step_lyric_hit", %{"track_id" => id, "dir" => dir}, socket)
+      when dir in ["1", "-1"] do
+    case Enum.find(socket.assigns.lib_tracks, &(&1.id == id)) do
+      %{lyric_hits: [_ | _] = hits} ->
+        index =
+          Integer.mod(
+            Map.get(socket.assigns.lyric_pick, id, 0) + String.to_integer(dir),
+            length(hits)
+          )
+
+        {:noreply, assign(socket, lyric_pick: Map.put(socket.assigns.lyric_pick, id, index))}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
 
   # O cliente avisa quando os DOIS decks silenciaram (pausa manual, fim sem
   # próxima, player global assumiu): o quiet mode não pode ficar preso ligado
@@ -572,15 +593,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   # A sung line found by the library search: the deck is cued there, stopped.
-  # The position comes from the client, so anything else loads at the start.
-  defp load_position(at_ms, %{duration_ms: duration}) when is_binary(at_ms) do
+  # The position comes from the client, so anything unreadable loads at the start.
+  # Lyrics from another version of the file can point past the end: say so. With
+  # no measured duration the engine clamps against the decoded file.
+  defp load_position(socket, at_ms, %{duration_ms: duration}) when is_binary(at_ms) do
     case Integer.parse(at_ms) do
-      {ms, ""} when ms >= 0 and (not is_integer(duration) or ms < duration) -> ms
-      _ -> 0
+      {ms, ""} when is_integer(duration) and ms >= duration ->
+        {0,
+         put_flash(
+           socket,
+           :error,
+           "O verso de #{format_ms(ms)} fica depois do fim da faixa (#{format_ms(duration)}). " <>
+             "Carregada do início; a letra pode ser de outra versão do arquivo."
+         )}
+
+      {ms, ""} when ms >= 0 ->
+        {ms, socket}
+
+      _ ->
+        {0, socket}
     end
   end
 
-  defp load_position(_at_ms, _track), do: 0
+  defp load_position(socket, _at_ms, _track), do: {0, socket}
 
   # Ids vêm do cliente: um id malformado não pode derrubar a LiveView (o
   # remount destruiria o áudio), e um id sumido vira nil, não crash.
@@ -2087,6 +2122,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 rail_tab={@browse_target}
                 lib_query={@lib_query}
                 lib_tracks={@lib_tracks}
+                lyric_pick={@lyric_pick}
                 ambiguous_ids={@ambiguous_ids}
                 deck_ids={@deck_ids}
                 played={@played}
@@ -2113,7 +2149,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
         import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
-        import {lyricStepDeck, stepLine} from "@/js/dj/lyric_step.js"
+        import {lyricStepDeck, needleMs, stepLine} from "@/js/dj/lyric_step.js"
         import {wireJogDrag} from "@/js/dj/jog_drag.js"
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
         import {scorePassage} from "@/js/dj/passage_score.js"
@@ -3036,7 +3072,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (target.refusal === "on_air")
               return this.notice(`Deck ${d.toUpperCase()} no ar: a letra só posiciona um deck parado.`)
             if (target.refusal) return this.notice("Dois decks parados: abra a letra do deck que quer posicionar.")
-            const line = stepLine(this.tracks[d].lyrics, this.engine.decks[d].positionMs(), dir)
+            const line = stepLine(this.tracks[d].lyrics, needleMs(this.engine.decks[d]), dir)
             if (!line)
               return this.notice(`Deck ${d.toUpperCase()}: não há linha cantada ${dir > 0 ? "depois" : "antes"} da agulha.`)
             this.engine.cueTo(d, line.ms)
@@ -3250,7 +3286,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             marked?.removeAttribute("aria-current")
             if (!current) return
             current.setAttribute("aria-current", "true")
-            followLyricRow(current, Boolean(marked))
+            followLyricRow(current, marked)
           },
 
           // Keyboard E / S / R (booth_keyboard.js): one-click effects, Shift for the other deck.
@@ -3939,7 +3975,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           loadCursor(deck) {
             const row = this.entryRows().find(r => r.dataset.trackId === this.cursorTrackId)
-            if (row) this.pushEvent("load_deck", {deck, track_id: row.dataset.trackId})
+            // A lyric hit loads parked on the verse its row shows, like its "No verso" buttons.
+            if (row) this.pushEvent("load_deck", {deck, track_id: row.dataset.trackId, at_ms: row.dataset.lyricMs})
             else this.notice("Gire o browse para escolher uma faixa antes do LOAD.")
           },
 

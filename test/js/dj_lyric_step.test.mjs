@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {lyricStepDeck, stepLine} from "../../assets/js/dj/lyric_step.js"
+import {lyricStepDeck, needleMs, stepLine} from "../../assets/js/dj/lyric_step.js"
 
 const lines = [{ms: 4_000}, {ms: 9_000}, {ms: 20_000}]
 
@@ -23,4 +23,10 @@ test("the keys pick the stopped deck that has lyrics, or say why they cannot", (
   assert.deepEqual(lyricStepDeck([deck("a", {open: true}), deck("b", {open: true})]), {refusal: "both"})
   assert.deepEqual(lyricStepDeck([deck("a", {audible: true}), deck("b", {lines: []})]), {refusal: "on_air", deck: "a"})
   assert.deepEqual(lyricStepDeck([deck("a", {lines: []}), deck("b", {lines: []})]), {refusal: "none"})
+})
+
+test("the step starts from where the platter is parked, not from the media element", () => {
+  // A decoded-only deck (its <audio> errored) keeps a cue as a pending seek.
+  const deck = {positionMs: () => 0, platterTime: () => 9}
+  assert.equal(stepLine(lines, needleMs(deck), 1).ms, 20_000)
 })
