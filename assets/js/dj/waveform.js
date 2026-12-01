@@ -413,6 +413,11 @@ function drawSuggestions(g, marks, {startS, pxPerS, w, waveH}) {
     g.lineTo(at, y + 4)
     g.lineTo(at - 4, y)
     g.closePath()
+    // A rest Auto may take, with Auto on: a solid lamp, not just an outline.
+    if (mark.auto) {
+      g.fillStyle = "#ffb020"
+      g.fill()
+    }
     g.stroke()
   }
   g.restore()

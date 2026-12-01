@@ -80,6 +80,17 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     button?.setAttribute("aria-label", `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${BUDGET} usados` : ""}`)
   }
 
+  // Why Auto will (or cannot) act on this record: said once when it is switched on
+  // and on every load while on, so a silent Auto is never a mystery.
+  function explainPilot(d) {
+    const loaded = track(d), deck = engine.decks[d], name = `Auto do deck ${d.toUpperCase()}`
+    if (!loaded) return
+    if (!loaded.lyrics?.length) return notice(`${name}: faixa sem letra transcrita, nada para o Auto seguir`)
+    const spots = suggestions(loaded.lyrics, deck.bpm, lengthMs(deck)).filter(mark => mark.auto).length
+    if (spots === 0) notice(`${name}: nenhuma linha desta letra deixa 2 tempos de respiro para efeito`)
+    else log(`${name}: ${spots} ${spots === 1 ? "respiro" : "respiros"} de 2 tempos ou mais nesta faixa`)
+  }
+
   function togglePilot(d, button) {
     const pilot = pilots[d]
     pilot.on = !pilot.on
@@ -89,6 +100,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     } catch { /* storage full or refused: the choice still holds for this session */ }
     paintPilot(d)
     log(`copiloto ${pilot.on ? "ligado" : "desligado"} no deck ${d.toUpperCase()}`)
+    if (pilot.on) explainPilot(d)
   }
 
   // The breather's classic, part of its choreography (Auto or not): echo on the voice of
@@ -119,6 +131,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       if (pilot.load !== deck.loadToken) {
         Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null, spent: false, finale: false, finaleArmed: false})
         paintPilot(d)
+        if (pilot.on) explainPilot(d)
       }
       if (!loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
       if (runFinale(d, pilot, deck, loaded, snap) || !pilot.on) continue
@@ -329,9 +342,12 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     wave(d, positionMs = null, entry = null) {
       const loaded = track(d), bpm = engine.decks[d].bpm, durationMs = lengthMs(engine.decks[d])
       if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm || marks[d]?.durationMs !== durationMs) {
-        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, list: loaded ? suggestions(loaded.lyrics, bpm, durationMs) : null}
+        const list = loaded ? suggestions(loaded.lyrics, bpm, durationMs) : null
+        // Auto's lamps light only while Auto is on; both arrays are built once per track and tempo.
+        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, list, plain: list?.map(mark => ({...mark, auto: false}))}
       }
-      return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry), suggestions: marks[d].list}
+      return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry),
+        suggestions: pilots[d].on ? marks[d].list : marks[d].plain}
     },
 
     destroy() {
