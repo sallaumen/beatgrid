@@ -9,6 +9,8 @@ import {lineSpans} from "./lyrics_lane.js"
 const AMBER = "#ffb020"
 const COUNT_BEATS = 4
 const AUTO = Object.freeze({budget: 3, introBeats: 32, minGapBeats: 2, leadBeats: 2, reachBeats: 8, roomMinGapMs: 1500})
+// The breather washes the record's last seconds in echo (engine RAMP.breatherMaxTailS, server @breather_lead_ms).
+const BREATHER_TAIL_MS = 4_000
 
 function beatMs(bpm) {
   return 60_000 / bpm
@@ -47,6 +49,19 @@ export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex}) {
     return {index, kind, line}
   }
   return null
+}
+
+// On a breather boundary, the classic: echo on the voice of the end. The song's last
+// sung line gets Eco voz, armed 2-8 beats ahead — unless the voice reaches into the
+// record's last seconds, where the breather's own echo already catches it.
+export function finaleSpot({lines, bpm, positionMs, durationMs}) {
+  if (!(bpm > 0) || !(durationMs > 0)) return null
+  const beat = beatMs(bpm)
+  const span = lineSpans(lines, durationMs).findLast(s => s.voiceEndMs != null)
+  if (!span || span.voiceEndMs >= durationMs - BREATHER_TAIL_MS) return null
+  const startMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2)
+  if (startMs < positionMs + AUTO.leadBeats * beat || startMs > positionMs + AUTO.reachBeats * beat) return null
+  return {index: span.index, line: span.line}
 }
 
 // What the jog ring shows: the last four beats before a spot, then the tail draining.

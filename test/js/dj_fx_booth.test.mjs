@@ -202,3 +202,21 @@ test("Auto is remembered per deck between sessions", t => {
   second.ids["dj-copilot-b"].click()
   assert.equal(storage.get("beatgrid:fx-auto:b"), "off")
 })
+
+test("on a breather boundary the deck on air throws Eco voz on its last sung line, once, even with Auto off", t => {
+  const lyrics = [
+    {ms: 17_000, end_ms: 20_000, voice_end_ms: 20_100, gap_ms: 2_400, label: "vem dançar"},
+    {ms: 24_000, end_ms: 27_000, voice_end_ms: 27_200, label: "luz no salão"},
+  ]
+  const {fx, calls, decks, engine, tick} = booth(t, {lyrics})
+  decks.a.durationMs = 60_000
+  decks.a.position = 23_500
+  tick(400)
+  assert.deepEqual(calls, [], "not a breather boundary: nothing")
+  engine.snapshot = () => ({activeDeck: "a", breatherNext: true})
+  tick(400)
+  assert.deepEqual(calls.map(c => [c.d, c.kind, c.context.lyrics[0].label]), [["a", "eco", "luz no salão"]])
+  fx.event({deck: "a", kind: "eco", state: "off"})
+  tick(400)
+  assert.equal(calls.length, 1, "once per load")
+})

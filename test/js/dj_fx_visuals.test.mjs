@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {nextAutoSpot, ringReading, suggestions, throwShapes} from "../../assets/js/dj/fx_visuals.js"
+import {finaleSpot, nextAutoSpot, ringReading, suggestions, throwShapes} from "../../assets/js/dj/fx_visuals.js"
 import {findSpot, planFor} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms. Lines as the server refines them.
@@ -111,4 +111,27 @@ test("repeats light up as the playhead reaches them: outlined ahead, filled once
   // Armed repeats are a dashed amber promise whatever the position.
   const armed = throwShapes([{...live[0], state: "armed"}], "#2d9cff", 2_600).filter(s => s.role === "repeat")
   assert.ok(armed.every(s => s.outline && s.dashed && s.colour === "#ffb020"))
+})
+
+// The last sung line has no gap_ms: the voice never comes back. It rests until the end.
+const song = [
+  {ms: 17_000, end_ms: 20_000, voice_end_ms: 20_100, gap_ms: 2_400, label: "vem dançar"},
+  {ms: 24_000, end_ms: 27_000, voice_end_ms: 27_200, label: "luz no salão"},
+]
+
+test("the song's last sung line counts as resting until the end", () => {
+  assert.deepEqual(suggestions(song, 120).map(s => s.atMs), [20_100, 27_200])
+  // Auto rings the true last line in the room.
+  assert.deepEqual(nextAutoSpot({lines: song, bpm: 120, positionMs: 23_000, used: 1, lastIndex: -1}),
+    {index: 1, kind: "salao", line: song[1]})
+})
+
+test("the breather's echo goes on the last sung line when the end itself has no voice", () => {
+  // 60 s song: the breather washes the last 4 s; the voice stopped at 27.2 s.
+  assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 20_000, durationMs: 60_000}), null, "too far: arm within 8 beats")
+  assert.deepEqual(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 60_000}), {index: 1, line: song[1]})
+  assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 26_000, durationMs: 60_000}), null, "too late to count in")
+  // Singing into the last 4 s: the breather's own echo already catches the voice.
+  assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 30_000}), null)
+  assert.equal(finaleSpot({lines: [{ms: 1_000, end_ms: 2_000, label: "sem refino"}], bpm: 120, positionMs: 0, durationMs: 60_000}), null)
 })
