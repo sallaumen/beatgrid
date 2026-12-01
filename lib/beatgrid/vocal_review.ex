@@ -141,8 +141,7 @@ defmodule Beatgrid.VocalReview do
           :ok | {:error, atom()} | {:cancel, atom()} | {:snooze, pos_integer()}
   def transcribe(%Oban.Job{} = job) do
     with {:ok, attrs} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
-         {:ok, lyrics} <- save_lyrics(attrs) do
-      Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, lyrics.track_id})
+         {:ok, _lyrics} <- save_lyrics(attrs) do
       :ok
     else
       {:error, :playback_active} -> {:snooze, 10}
@@ -190,6 +189,7 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
+  # Every save is announced, including an unusable recording settled as `[]`.
   defp save_lyrics(attrs) do
     %TrackLyrics{}
     |> TrackLyrics.changeset(attrs)
@@ -197,6 +197,13 @@ defmodule Beatgrid.VocalReview do
       on_conflict: {:replace, [:sha256, :file, :lines, :updated_at]},
       conflict_target: :track_id
     )
+    |> tap(fn
+      {:ok, lyrics} ->
+        Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, lyrics.track_id})
+
+      {:error, _} ->
+        :ok
+    end)
   end
 
   defp fail_job(job, code) do

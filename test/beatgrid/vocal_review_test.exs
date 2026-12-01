@@ -322,11 +322,16 @@ defmodule Beatgrid.VocalReviewTest do
     track: track,
     path: path
   } do
+    :ok = VocalReview.subscribe()
+    track_id = track.id
+
     for code <- ~w(track_too_long decode_failed invalid_transcript)a do
       File.write!(path, "gravação #{code}")
       expect(LyricTranscriberMock, :transcribe, fn _ -> {:error, Error.new(code, "x")} end)
       {:ok, _} = VocalReview.enqueue(track)
       assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
+      # A deck holding stale lines drops them; Manutenção counts the track as settled.
+      assert_receive {:lyrics_changed, ^track_id}
 
       assert {:error, %{code: ^code}} = VocalReview.status(track)
       assert VocalReview.lyrics(track) == []
