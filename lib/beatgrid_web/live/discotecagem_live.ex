@@ -2118,6 +2118,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
         import {gridPhase, mountFxBooth} from "@/js/dj/fx_booth.js"
+        import {lineSpans} from "@/js/dj/lyrics_lane.js"
 
         const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
         const WAVE_WINDOW_S = 16
@@ -3270,17 +3271,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 marks.appendChild(tick)
               })
               // Where the voice is: each sung span as a faint bar under the cue ticks.
-              const lyrics = track.lyrics || []
-              lyrics.forEach((line, i) => {
-                if (!dur || line.ms < 0 || line.ms >= dur) return
-                const next = lyrics[i + 1]?.ms ?? Infinity
-                const end = Math.min(line.end_ms > line.ms ? line.end_ms : line.ms + 5_000, next, dur)
+              for (const {fromMs, toMs} of lineSpans(track.lyrics, dur)) {
+                if (!dur || fromMs < 0 || fromMs >= dur) continue
                 const tick = document.createElement("div")
                 tick.style.cssText =
-                  `position:absolute;bottom:0;height:3px;left:${(line.ms / dur) * 100}%;` +
-                  `width:max(1px, ${((end - line.ms) / dur) * 100}%);background:var(--color-ink-faint)`
+                  `position:absolute;bottom:0;height:3px;left:${(fromMs / dur) * 100}%;` +
+                  `width:max(1px, ${((toMs - fromMs) / dur) * 100}%);background:var(--color-ink-faint)`
                 marks.appendChild(tick)
-              })
+              }
             }
             const pads = hotCues(track.markers, dur)
             for (let n = 1; n <= 4; n++) {

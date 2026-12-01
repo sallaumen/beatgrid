@@ -33,6 +33,15 @@ test("the radio opens where the voice comes in, or on the next eight-beat phrase
     {kind: "radio", startMs: 9_500, endMs: 12_000, anchor: "frase", label: null, gapMs: null, voiceAtMs: null})
 })
 
+test("a throw only reads lines whose end the recognizer gave, after their start", () => {
+  // No end, or an end that is not after the start: nothing to hang the last syllable on.
+  const loose = [{ms: 10_000, label: "sem fim"}, {ms: 11_000, end_ms: 11_000, label: "fim no começo"}]
+  assert.equal(findSpot("eco", {positionMs: 9_000, bpm: 120, lyrics: loose}).anchor, "batida")
+  // A long line is not cut where the next one starts: the throw rides its real last beat.
+  const overlap = [{ms: 10_000, end_ms: 13_000, label: "longa"}, {ms: 12_000, end_ms: 20_000, label: "por cima"}]
+  assert.equal(findSpot("eco", {positionMs: 9_000, bpm: 120, lyrics: overlap}).endMs, 13_000)
+})
+
 test("no spot past the end of the recording or without a tempo", () => {
   assert.equal(findSpot("eco", {positionMs: 59_900, bpm: 120, durationMs: 60_000}), null)
   assert.equal(findSpot("eco", {positionMs: 0, bpm: null}), null)
