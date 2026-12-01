@@ -1,7 +1,7 @@
 defmodule Beatgrid.Audio.LibrosaCli do
   @moduledoc """
   Audio-analysis adapter backed by a small `librosa` Python script
-  (`priv/scripts/analyze.py`). Shells out with `System.cmd` and parses the JSON
+  (`priv/scripts/analyze.py`). Runs it through `Beatgrid.Cli` and parses the JSON
   `{bpm, key, mode}` it prints. Requires `librosa` installed for the `python3` on
   `PATH` (configurable via `:python`).
   """

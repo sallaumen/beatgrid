@@ -49,11 +49,48 @@ defmodule Beatgrid.AI.ClaudeCliTest do
       assert {:error, :timeout} = ClaudeCli.complete("p", %{})
     end
 
+    test "a timeout stops the CLI and the processes it started", %{dir: dir} do
+      late = Path.join(dir, "late")
+      fake(dir, ~s|(/bin/sleep 1; printf late > "#{late}") & wait\n|, timeout_ms: 300)
+
+      assert {:error, :timeout} = ClaudeCli.complete("p", %{})
+      Process.sleep(1_100)
+      refute File.exists?(late)
+    end
+
+    test "a cancelled caller stops the CLI and the processes it started", %{dir: dir} do
+      ready = Path.join(dir, "ready")
+      late = Path.join(dir, "late")
+
+      fake(
+        dir,
+        ~s|(/bin/sleep 1; printf late > "#{late}") & printf ready > "#{ready}"; wait\n|
+      )
+
+      {caller, monitor} = spawn_monitor(fn -> ClaudeCli.complete("p", %{}) end)
+      await_file(ready, 200)
+      Process.exit(caller, :shutdown)
+      assert_receive {:DOWN, ^monitor, :process, ^caller, :shutdown}, 1_000
+      Process.sleep(1_100)
+      refute File.exists?(late)
+    end
+
     test "a per-call :timeout_ms overrides the configured budget", %{dir: dir} do
       fake(dir, "sleep 5\n", timeout_ms: 60_000)
       assert {:error, :timeout} = ClaudeCli.complete("p", %{}, timeout_ms: 200)
     end
   end
+
+  defp await_file(path, attempts) when attempts > 0 do
+    if File.exists?(path) do
+      :ok
+    else
+      Process.sleep(10)
+      await_file(path, attempts - 1)
+    end
+  end
+
+  defp await_file(path, 0), do: flunk("fake CLI did not start: #{path}")
 
   describe "build_args/3" do
     test "build_args includes prompt, schema, model and add-dir" do

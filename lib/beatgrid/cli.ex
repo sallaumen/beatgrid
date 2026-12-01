@@ -1,14 +1,10 @@
 defmodule Beatgrid.Cli do
   @moduledoc """
-  Bounded execution for CLI adapters: runs the command function in a task and
-  stops that BEAM task after `timeout_ms`, so the caller (an Oban queue slot or
-  a LiveView async) does not wait indefinitely. Command exceptions and exits
-  are returned as data. The task stays linked to the caller so abandoning the
-  operation also stops the task; this does not guarantee reaping OS descendants.
-  Prefer `command/4` or `reduce_command/6` for explicit argv: a one-shot
-  port owner verifies and controls its own Unix process group, including
-  foreground descendants, on an absolute deadline or caller cancellation.
-  `run/2` is retained for legacy opaque callbacks.
+  The only way Beatgrid starts an external program. `command/4` and
+  `reduce_command/6` take an explicit executable and argv, close stdin, and hand
+  the program to a one-shot port owner that verifies its own Unix process group.
+  On the absolute deadline or when the caller goes away, the whole group is
+  killed, so no descendant outlives the Oban job or LiveView that asked for it.
   """
 
   @type cmd_result :: {binary(), non_neg_integer()}
@@ -53,29 +49,5 @@ defmodule Beatgrid.Cli do
       Path.join([:filename.basedir(:user_data, "beatgrid"), "yt-dlp", "bin", "yt-dlp"])
 
     System.find_executable(private_bin) || "yt-dlp"
-  end
-
-  @spec run((-> cmd_result), pos_integer()) ::
-          {:ok, cmd_result} | {:error, :timeout} | {:error, {:exit, term()}}
-  def run(fun, timeout_ms) do
-    task = Task.async(fn -> execute(fun) end)
-
-    case Task.yield(task, timeout_ms) || Task.shutdown(task, :brutal_kill) do
-      {:ok, result} -> result
-      {:exit, reason} -> {:error, {:exit, reason}}
-      nil -> {:error, :timeout}
-    end
-  end
-
-  # Keep the link for caller cancellation, but contain recoverable failures inside
-  # the task. A naked Task.async would propagate the exception before yield can
-  # turn the task's result into an error.
-  defp execute(fun) do
-    {:ok, fun.()}
-  rescue
-    error -> {:error, {:exit, {error, __STACKTRACE__}}}
-  catch
-    :exit, reason -> {:error, {:exit, reason}}
-    :throw, reason -> {:error, {:exit, {{:nocatch, reason}, __STACKTRACE__}}}
   end
 end
