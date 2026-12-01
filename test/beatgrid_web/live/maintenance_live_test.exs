@@ -14,7 +14,8 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     EnrichWorker,
     GainApplyWorker,
     LoudnessWorker,
-    MarkerAnalyzeWorker
+    MarkerAnalyzeWorker,
+    VocalReviewWorker
   }
 
   setup :set_mox_global
@@ -104,6 +105,23 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     # both queued → the remap button flips to its busy state
     assert html =~ "Mapeamento em andamento…"
     assert_enqueued(worker: MarkerAnalyzeWorker)
+  end
+
+  @tag :tmp_dir
+  test "Transcrever letras queues every present recording that has no lyrics yet", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    track = insert(:track, status: :present, rel_path: "voz.mp3")
+    File.write!(Path.join(root, track.rel_path), "fixture")
+
+    {:ok, view, html} = live(conn, ~p"/manutencao")
+    assert html =~ "Transcrever faltantes (1)"
+
+    html = view |> element("button[phx-click=transcribe_lyrics]") |> render_click()
+
+    assert html =~ "1 faixa(s) na fila de letras"
+    assert_enqueued(worker: VocalReviewWorker, args: %{track_id: track.id})
   end
 
   test "the maintenance workspace enqueues a library analysis", %{conn: conn} do

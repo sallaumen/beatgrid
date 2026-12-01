@@ -13,6 +13,9 @@ defmodule Beatgrid.Audio.WhisperCli do
   @pcm_bytes_per_second 16_000 * 2
   @timeout_ms :timer.minutes(15)
   @max_json_bytes 4 * 1024 * 1024
+  # A segment spanning most of a 30 s decoding window is an instrumental stretch
+  # whose start Whisper cannot place; its text belongs to the window's last seconds.
+  @max_line_ms 20_000
 
   @impl true
   def transcribe(path) do
@@ -136,8 +139,9 @@ defmodule Beatgrid.Audio.WhisperCli do
               is_binary(text) do
     label = String.trim(text)
 
-    if Regex.match?(~r/\p{L}/u, label) and not Regex.match?(~r/^\[.*\]$/u, label) do
-      collect_lines(rest, limit, [%{"ms" => ms, "label" => label} | lines])
+    if stop - ms <= @max_line_ms and Regex.match?(~r/\p{L}/u, label) and
+         not Regex.match?(~r/^\[.*\]$/u, label) do
+      collect_lines(rest, limit, [%{"ms" => ms, "end_ms" => stop, "label" => label} | lines])
     else
       collect_lines(rest, limit, lines)
     end

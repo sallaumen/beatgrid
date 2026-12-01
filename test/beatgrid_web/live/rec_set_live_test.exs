@@ -153,6 +153,23 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
   end
 
+  @tag :tmp_dir
+  test "the set tools queue lyric transcription for the set's recordings", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    {:ok, set} = Sets.create("Baile com letra")
+    track = track_with("8A", 100.0, rel_path: "cantada.mp3", tag_title: "Cantada")
+    File.write!(Path.join(root, track.rel_path), "fixture")
+    {:ok, _} = Sets.append_quiet(set, track)
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+
+    html = view |> element("button[phx-click=transcribe_lyrics]") |> render_click()
+
+    assert html =~ "1 faixa(s) do set na fila de letras"
+    assert :running = Beatgrid.VocalReview.status(track)
+  end
+
   test "a delayed play-through choice cannot disconnect a different predecessor", %{conn: conn} do
     tracks = for i <- 1..4, do: track_with("8A", 110.0, tag_title: "Faixa #{i}")
     [_, _, outgoing, incoming] = tracks

@@ -4,7 +4,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
   from PubSub progress events.
   """
 
-  alias Beatgrid.{Analysis, Backup, Jobs, Loudness, Markers, Repertoire, YouTube}
+  alias Beatgrid.{Analysis, Backup, Jobs, Loudness, Markers, Repertoire, VocalReview, YouTube}
   alias Beatgrid.Library.GenreFolders
 
   @doc "Subscribes the repertoire overview to tempo and recommendation updates."
@@ -67,6 +67,8 @@ defmodule Beatgrid.Dashboard.ReadModel do
       markers_queue: Markers.queued_count(),
       markers_unmapped: Markers.unmapped_count(),
       markers_note: nil,
+      lyrics: VocalReview.progress(),
+      lyrics_note: nil,
       backup: List.first(backups),
       backups: backups,
       backup_keep: Backup.keep(),

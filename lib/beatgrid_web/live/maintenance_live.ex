@@ -13,6 +13,7 @@ defmodule BeatgridWeb.MaintenanceLive do
     "apply_gain" => :apply_gain,
     "map_markers" => :map_markers,
     "remap_markers" => :remap_markers,
+    "transcribe_lyrics" => :transcribe_lyrics,
     "db_backup" => :db_backup,
     "enrich_youtube" => :enrich_youtube,
     "enrich_rare" => :enrich_rare
@@ -90,6 +91,7 @@ defmodule BeatgridWeb.MaintenanceLive do
             Análise <span class="font-mono tabular-nums">{@analysis.analyzed}/{@analysis.total}</span>
             · Marcadores
             <span class="font-mono tabular-nums">{@markers.mapped}/{@markers.total}</span>
+            · Letras <span class="font-mono tabular-nums">{@lyrics.transcribed}/{@lyrics.total}</span>
           </.section_link>
           <.section_link id="maintenance-volume" title="Volume">
             <span class="font-mono tabular-nums">{@gain_pending}</span> faixas elegíveis para ganho
@@ -153,6 +155,28 @@ defmodule BeatgridWeb.MaintenanceLive do
                   data-confirm="Remapear todas as faixas? Os marcadores manuais serão preservados e os automáticos serão recalculados."
                 >
                   {if @markers_queue > 0, do: "Mapeamento em andamento…", else: "Remapear tudo"}
+                </.action>
+              </:actions>
+            </.operation>
+
+            <.operation title="Letras (transcrição local)" id="maintenance-lyrics">
+              <.coverage_progress
+                value={@lyrics.transcribed}
+                total={@lyrics.total}
+                label="com letra"
+              />
+              <p class="max-w-prose text-body-sm text-ink-muted">
+                O Whisper roda no computador, uma faixa por vez, e pausa enquanto algo toca. A letra fica pronta para a cabine.
+              </p>
+              <p :if={@lyrics_note} role="status" class="text-body-sm text-ink-muted">
+                {@lyrics_note}
+              </p>
+              <:actions>
+                <.action
+                  event="transcribe_lyrics"
+                  disabled={@lyrics.transcribed >= @lyrics.total}
+                >
+                  Transcrever faltantes ({max(@lyrics.total - @lyrics.transcribed, 0)})
                 </.action>
               </:actions>
             </.operation>

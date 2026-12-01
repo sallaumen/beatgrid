@@ -11,6 +11,7 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Playback
   alias Beatgrid.Sets
   alias Beatgrid.Sets.VocalPreview
+  alias Beatgrid.VocalReview
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.SetPassages
   alias BeatgridWeb.{TrackIdentity, TrackNavigation}
@@ -633,6 +634,17 @@ defmodule BeatgridWeb.RecSetLive do
   def handle_event("connect_all", _params, socket) do
     {:ok, n} = Sets.connect_all(socket.assigns.set)
     {:noreply, socket |> reload() |> put_flash(:info, "#{n} transições conectadas.")}
+  end
+
+  def handle_event("transcribe_lyrics", _params, socket) do
+    {:ok, n} = VocalReview.enqueue_tracks(Enum.map(socket.assigns.entries, & &1.track))
+
+    message =
+      if n > 0,
+        do: "#{n} faixa(s) do set na fila de letras.",
+        else: "Todas as faixas do set já têm letra transcrita."
+
+    {:noreply, put_flash(socket, :info, message)}
   end
 
   def handle_event("remix", _params, socket) do
@@ -1336,6 +1348,14 @@ defmodule BeatgridWeb.RecSetLive do
                       title="Conectar todas as faixas com transições sugeridas (BPM/marcadores)"
                     >
                       Conectar todas
+                    </button>
+                    <button
+                      phx-click="transcribe_lyrics"
+                      disabled={@entries == []}
+                      class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+                      title="Transcreve com o Whisper local as letras das faixas sem letra, para aparecerem na cabine"
+                    >
+                      Transcrever letras
                     </button>
                     <button
                       phx-click="export"

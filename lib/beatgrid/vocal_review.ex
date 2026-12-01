@@ -1,12 +1,13 @@
 defmodule Beatgrid.VocalReview do
   @moduledoc """
-  Runs local speech recognition on explicit request. Pending lines belong to
-  the analysis job and expire with its history. Only a DJ's reviewed line is
+  Runs local speech recognition on request, one recording or a whole batch at
+  a time. Transcribed lines are kept per file version in `track_lyrics`, so a
+  booth can show them long after the job is gone. Only a DJ's reviewed line is
   added to the track's manual vocal cues.
   """
   alias Beatgrid.Audio.LyricTranscriber
   alias Beatgrid.{Error, Jobs, Library, Playback, Repo}
-  alias Beatgrid.Library.{FileInfo, Marker, Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, Marker, Track, TrackLyrics, TrackLyricsQuery, Tracks}
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.VocalReviewWorker
 
@@ -35,18 +36,47 @@ defmodule Beatgrid.VocalReview do
 
   def enqueue(%Track{}), do: missing()
 
+  @doc "Queues every present recording in `tracks` whose lyrics are missing or stale."
+  @spec enqueue_tracks([Track.t()]) :: {:ok, non_neg_integer()}
+  def enqueue_tracks(tracks) do
+    tracks
+    |> Enum.filter(&(&1.status == :present and needs_lyrics?(&1)))
+    |> enqueue_all()
+  end
+
+  @doc "Queues every present recording that has never been transcribed."
+  @spec enqueue_pending() :: {:ok, non_neg_integer()}
+  def enqueue_pending do
+    TrackLyricsQuery.untranscribed_present()
+    |> Enum.filter(&File.regular?(path(&1)))
+    |> enqueue_all()
+  end
+
+  defdelegate progress, to: TrackLyricsQuery
+
+  defp enqueue_all(tracks) do
+    {:ok, Enum.count(tracks, &match?({:ok, _}, VocalReviewWorker.enqueue(&1.id)))}
+  end
+
+  defp needs_lyrics?(track) do
+    file = signature(track)
+    not is_nil(file) and not match?(%{file: ^file}, TrackLyricsQuery.for_track(track.id))
+  end
+
   @spec status(Track.t()) :: :idle | :running | {:ready, [map()]} | {:error, Error.t()}
   def status(%Track{} = track) do
-    describe_job(Jobs.vocal_review(track.id), track)
+    lyrics = TrackLyricsQuery.for_track(track.id)
+
+    if lyrics && lyrics.file == signature(track),
+      do: {:ready, lyrics.lines},
+      else: describe_job(Jobs.vocal_review(track.id), lyrics)
   end
 
-  defp describe_job(nil, _track), do: :idle
+  defp describe_job(nil, nil), do: :idle
+  defp describe_job(nil, _stale), do: changed()
+  defp describe_job(%{state: "completed"}, _lyrics), do: changed()
 
-  defp describe_job(%{state: "completed", meta: %{"lines" => lines, "file" => file}}, track) do
-    if signature(track) == file, do: {:ready, lines}, else: changed()
-  end
-
-  defp describe_job(job, _track) do
+  defp describe_job(job, _lyrics) do
     if Jobs.active_state?(job.state) do
       :running
     else
@@ -55,48 +85,58 @@ defmodule Beatgrid.VocalReview do
     end
   end
 
-  @doc "Builds a pending preview for one Oban request without changing its track."
+  @doc "Transcribes one Oban request into the track's stored lyrics without changing its cues."
   @spec transcribe(Oban.Job.t()) ::
           :ok | {:error, atom()} | {:cancel, atom()} | {:snooze, pos_integer()}
   def transcribe(%Oban.Job{} = job) do
-    with {:ok, meta} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
-         {:ok, _job} <- Oban.update_job(job, %{meta: meta}) do
+    with {:ok, attrs} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
+         {:ok, _lyrics} <- save_lyrics(attrs) do
       :ok
     else
-      :cached -> :ok
       {:error, :playback_active} -> {:snooze, 10}
       {:error, %Error{code: code}} -> fail_job(job, code)
       {:error, _} -> fail_job(job, :workspace_error)
     end
   end
 
-  defp prepare_preview(%Oban.Job{args: %{"track_id" => id}, meta: meta}) do
+  defp prepare_preview(%Oban.Job{args: %{"track_id" => id}}) do
     with %Track{status: :present} = track <- Tracks.get(id),
          file when is_map(file) <- signature(track),
          digest when is_binary(digest) <- FileInfo.sha256(path(track)) do
-      preview(meta, track, digest, file)
+      preview(TrackLyricsQuery.for_track(id), track, digest, file)
     else
       _ -> missing()
     end
   end
 
-  defp preview(%{"sha256" => digest, "file" => file, "lines" => _}, _track, digest, file),
-    do: :cached
+  # Same bytes under a new stat (touch, copy-on-write): the heard lines still hold.
+  defp preview(%TrackLyrics{sha256: digest} = lyrics, _track, digest, file),
+    do: {:ok, %{track_id: lyrics.track_id, sha256: digest, file: file, lines: lyrics.lines}}
 
-  defp preview(_meta, track, digest, file) do
+  defp preview(_lyrics, track, digest, file) do
     with {:ok, lines} <- LyricTranscriber.transcribe(path(track)),
          ^digest <- FileInfo.sha256(path(track)),
          ^file <- signature(track) do
       {:ok,
        %{
-         "sha256" => digest,
-         "file" => file,
-         "lines" => reviewable_lines(lines, track.duration_ms)
+         track_id: track.id,
+         sha256: digest,
+         file: file,
+         lines: reviewable_lines(lines, track.duration_ms)
        }}
     else
       {:error, _} = error -> error
       _ -> changed()
     end
+  end
+
+  defp save_lyrics(attrs) do
+    %TrackLyrics{}
+    |> TrackLyrics.changeset(attrs)
+    |> Repo.insert(
+      on_conflict: {:replace, [:sha256, :file, :lines, :updated_at]},
+      conflict_target: :track_id
+    )
   end
 
   defp fail_job(job, code) do
@@ -109,15 +149,20 @@ defmodule Beatgrid.VocalReview do
 
   defp reviewable_lines(lines, duration) do
     clean =
-      for %{"ms" => ms, "label" => label} <- lines,
+      for %{"ms" => ms, "label" => label} = line <- lines,
           is_integer(ms) and ms >= 0 and (is_nil(duration) or ms < duration),
           is_binary(label) and byte_size(label) <= @max_label_bytes,
           trimmed = String.trim(label),
           trimmed != "",
-          do: %{"ms" => ms, "label" => trimmed}
+          do: with_end(%{"ms" => ms, "label" => trimmed}, line["end_ms"])
 
     clean |> Enum.uniq_by(& &1["ms"]) |> Enum.sort_by(& &1["ms"]) |> Enum.take(@max_lines)
   end
+
+  defp with_end(%{"ms" => ms} = line, end_ms) when is_integer(end_ms) and end_ms >= ms,
+    do: Map.put(line, "end_ms", end_ms)
+
+  defp with_end(line, _end_ms), do: line
 
   @doc "Confirms one exact pending line against the current recording under its track row lock."
   @spec confirm(Track.t(), non_neg_integer(), String.t(), keyword()) ::
@@ -134,9 +179,8 @@ defmodule Beatgrid.VocalReview do
 
   defp confirm_locked(track, ms, label) do
     with %Track{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
-         %{state: "completed", meta: %{"lines" => lines, "sha256" => digest}} <-
-           Jobs.vocal_review(track.id),
-         true <- %{"ms" => ms, "label" => label} in lines,
+         %TrackLyrics{lines: lines, sha256: digest} <- TrackLyricsQuery.for_track(track.id),
+         true <- Enum.any?(lines, &(&1["ms"] == ms and &1["label"] == label)),
          true <- File.regular?(path(current)),
          ^digest <- FileInfo.sha256(path(current)) do
       add_reviewed_cue(current, ms, label)

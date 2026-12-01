@@ -35,7 +35,7 @@ defmodule Beatgrid.VocalReviewTest do
     line = %{"ms" => 9_000, "label" => "Luz no salão"}
     expect(LyricTranscriberMock, :transcribe, fn ^path -> {:ok, [line]} end)
     {:ok, _} = VocalReview.enqueue(track)
-    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
 
     assert {:ready, [^line]} = VocalReview.status(Tracks.get(track.id))
     assert Tracks.get(track.id).cue_points == []
@@ -60,7 +60,7 @@ defmodule Beatgrid.VocalReviewTest do
     line = %{"ms" => 0, "label" => "Luz no salão"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
     {:ok, _} = VocalReview.enqueue(track)
-    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
 
     assert {:ok, updated} = VocalReview.confirm(track, 0, "Luz no salão", origin: :user)
     assert [joined] = updated.cue_points
@@ -100,7 +100,7 @@ defmodule Beatgrid.VocalReviewTest do
     line = %{"ms" => 9000, "label" => "Outra frase"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
     {:ok, _} = VocalReview.enqueue(track)
-    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
 
     assert {:error, %{code: :marker_conflict}} =
              VocalReview.confirm(track, 9000, "Outra frase", origin: :user)
@@ -115,7 +115,7 @@ defmodule Beatgrid.VocalReviewTest do
     line = %{"ms" => 9_000, "label" => "Luz no salão"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
     {:ok, _} = VocalReview.enqueue(track)
-    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
 
     {:ok, first} = Tracks.add_marker(track, 9_000, "Virada")
     {:ok, occupied} = Tracks.set_marker_type(first, 9_000, "vocal")
@@ -147,7 +147,7 @@ defmodule Beatgrid.VocalReviewTest do
     end)
 
     {:ok, _} = VocalReview.enqueue(track)
-    assert %{cancelled: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
     assert {:error, %{code: :preview_changed}} = VocalReview.status(track)
   end
 
@@ -157,7 +157,7 @@ defmodule Beatgrid.VocalReviewTest do
     end)
 
     {:ok, job} = VocalReview.enqueue(track)
-    assert %{cancelled: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{cancelled: 1} = Oban.drain_queue(queue: :lyrics)
     assert {:error, %{code: :missing_model}} = VocalReview.status(track)
     refute inspect(Repo.reload!(job).errors) =~ "texto reservado"
   end
@@ -180,7 +180,7 @@ defmodule Beatgrid.VocalReviewTest do
     end)
 
     {:ok, _} = VocalReview.enqueue(track)
-    assert %{success: 1} = Oban.drain_queue(queue: :analysis)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
     assert {:ready, [^valid]} = VocalReview.status(track)
   end
 
@@ -215,5 +215,54 @@ defmodule Beatgrid.VocalReviewTest do
     after
       QuietMode.deactivate()
     end
+  end
+
+  test "transcribed lyrics outlive the job history and keep each line's end", %{track: track} do
+    line = %{"ms" => 9_000, "end_ms" => 11_500, "label" => "Luz no salão"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+    Repo.delete_all(Oban.Job)
+
+    assert {:ready, [^line]} = VocalReview.status(track)
+    assert {:ok, updated} = VocalReview.confirm(track, 9_000, "Luz no salão", origin: :user)
+    assert [%{"type" => "vocal", "ms" => 9_000}] = updated.cue_points
+  end
+
+  test "a retry over the same recording reuses its lyrics without running the recognizer", %{
+    track: track,
+    path: path
+  } do
+    line = %{"ms" => 4_000, "label" => "De manhã"}
+    expect(LyricTranscriberMock, :transcribe, 1, fn _ -> {:ok, [line]} end)
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+    File.touch!(path, File.stat!(path, time: :posix).mtime + 60)
+    assert {:error, %{code: :preview_changed}} = VocalReview.status(track)
+
+    {:ok, _} = VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert {:ready, [^line]} = VocalReview.status(track)
+  end
+
+  test "a batch queues only present recordings that still need lyrics", %{
+    track: done,
+    tmp_dir: root
+  } do
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, []} end)
+    {:ok, _} = VocalReview.enqueue(done)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+    waiting = insert(:track, rel_path: "espera.wav")
+    File.write!(Path.join(root, waiting.rel_path), "outra gravação")
+    missing = insert(:track, rel_path: "sumiu.wav", status: :missing)
+    absent = insert(:track, rel_path: "sem-arquivo.wav")
+
+    assert {:ok, 1} = VocalReview.enqueue_tracks([done, waiting, missing, absent])
+    assert :running = VocalReview.status(waiting)
+    assert {:ok, 1} = VocalReview.enqueue_pending()
+    assert %{transcribed: 1, total: 3} = VocalReview.progress()
   end
 end
