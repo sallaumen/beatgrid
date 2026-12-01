@@ -3,7 +3,7 @@
 // and sound (one_click_fx.js); this module only asks it to arm, listens to
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
-import {nextAutoSpot, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
+import {finaleSpot, nextAutoSpot, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
 
 const DECKS = ["a", "b"]
 const BUDGET = 3
@@ -39,7 +39,7 @@ export function gridPhase(track) {
 export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis, storage = safeStorage()}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
-  const pilots = Object.fromEntries(DECKS.map(d => [d, {on: false, load: null, used: 0, lastIndex: -1, armed: null, spent: false}]))
+  const pilots = Object.fromEntries(DECKS.map(d => [d, {on: false, load: null, used: 0, lastIndex: -1, armed: null, spent: false, finale: false}]))
   const marks = {a: null, b: null} // cached suggestion marks per deck
   const rings = Object.fromEntries(DECKS.map(d => {
     const ring = byId(`dj-fxring-${d}`)
@@ -82,15 +82,31 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     log(`copiloto ${pilot.on ? "ligado" : "desligado"} no deck ${d.toUpperCase()}`)
   }
 
+  // The breather's classic, part of its choreography (Auto or not): echo on the voice of
+  // the end. Once per load, on the deck on air, when the next boundary is a breather.
+  function runFinale(d, pilot, deck, loaded, snap) {
+    if (pilot.finale || !snap.breatherNext || snap.activeDeck !== d) return false
+    const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), durationMs: deck.durationMs})
+    if (!spot) return false
+    pilot.finale = true
+    pilot.armed = "eco"
+    const result = engine.oneClickFx(d, "eco", {lyrics: [spot.line], gridPhaseMs: gridPhase(loaded)})
+    if (!result.ok) pilot.armed = null
+    else log(`respiro: eco na voz do fim · “${spot.line.label}”`)
+    return true
+  }
+
   function runPilots() {
+    const snap = engine.snapshot()
     for (const d of DECKS) {
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       // A new load — even of the same record — gives the song its budget back.
       if (pilot.load !== deck.loadToken) {
-        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null, spent: false})
+        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null, spent: false, finale: false})
         paintPilot(d)
       }
-      if (!pilot.on || !loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
+      if (!loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
+      if (runFinale(d, pilot, deck, loaded, snap) || !pilot.on) continue
       const next = nextAutoSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(),
         used: pilot.used, lastIndex: pilot.lastIndex})
       if (!next) continue

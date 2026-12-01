@@ -3590,6 +3590,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         xfadePos: xfade.pos,
         postponeMs: state.postponeMs,
         hintReady: hintFireable(state.hint),
+        // The next boundary is a breather: the outgoing song ends for real (fx_booth echoes its last line).
+        breatherNext: state.hint?.transition?.breather === true,
         waitingForNext: state.waitingForNext,
         breatherTail: Boolean(state.breatherGap && state.breatherGap.deadline === null),
         breather: (() => {

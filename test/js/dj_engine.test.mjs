@@ -5851,3 +5851,12 @@ test("AUTO starts the next phrase between media updates at the playing record's 
   a.at(48.25)
   assert.equal(b.plays, 1)
 })
+
+test("the snapshot tells the booth when the next boundary is a breather", t => {
+  const {engine, hint, breath} = booth(t)
+  assert.equal(engine.snapshot().breatherNext, false)
+  hint(breath)
+  assert.equal(engine.snapshot().breatherNext, true)
+  hint({type: "crossfade", from_ms: 50_000, to_ms: 0})
+  assert.equal(engine.snapshot().breatherNext, false)
+})

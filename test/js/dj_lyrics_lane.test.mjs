@@ -59,3 +59,15 @@ test("rows without a start are ignored and an unknown length does not cut", () =
   const spans = lineSpans([null, {label: "sem tempo"}, {ms: 1_000, label: "só esta"}])
   assert.deepEqual(spans.map(span => [span.index, span.fromMs, span.toMs]), [[0, 1_000, 6_000]])
 })
+
+test("the last located line rests until the recording ends; an unmeasured middle line does not", () => {
+  const lines = [
+    {ms: 1_000, end_ms: 2_000, voice_end_ms: 2_100, label: "meio sem medida"},
+    {ms: 5_000, end_ms: 7_000, voice_end_ms: 7_200, label: "fim"},
+  ]
+  const [middle, last] = lineSpans(lines, 30_000)
+  assert.equal(middle.gapMs, null)
+  assert.equal(last.gapMs, 22_800)
+  assert.equal(lineSpans(lines).at(-1).gapMs, Infinity, "without a duration: until the end, whenever it is")
+  assert.equal(lineSpans([{ms: 5_000, end_ms: 7_000, label: "sem voz"}], 30_000)[0].gapMs, null)
+})
