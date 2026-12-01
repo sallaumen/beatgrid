@@ -9,6 +9,14 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
   @spec for_track(Ecto.UUID.t()) :: TrackLyrics.t() | nil
   def for_track(track_id), do: Repo.get_by(TrackLyrics, track_id: track_id)
 
+  @doc "The file signature each of `track_ids` was transcribed from; never-transcribed ids are absent."
+  @spec files_for([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => map()}
+  def files_for(track_ids) do
+    from(l in TrackLyrics, where: l.track_id in ^track_ids, select: {l.track_id, l.file})
+    |> Repo.all()
+    |> Map.new()
+  end
+
   @doc """
   Every present track with the file signature its stored lyrics were made from
   (`nil` when it was never transcribed). The caller compares it with the disk.

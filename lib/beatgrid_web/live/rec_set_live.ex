@@ -637,14 +637,14 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   def handle_event("transcribe_lyrics", _params, socket) do
-    {:ok, n} = VocalReview.enqueue_tracks(Enum.map(socket.assigns.entries, & &1.track))
+    socket =
+      case VocalReview.enqueue_tracks(Enum.map(socket.assigns.entries, & &1.track)) do
+        {:ok, 0} -> put_flash(socket, :info, "Todas as faixas do set já têm letra transcrita.")
+        {:ok, n} -> put_flash(socket, :info, "#{n} faixa(s) do set na fila de letras.")
+        {:error, error} -> put_flash(socket, :error, error.message)
+      end
 
-    message =
-      if n > 0,
-        do: "#{n} faixa(s) do set na fila de letras.",
-        else: "Todas as faixas do set já têm letra transcrita."
-
-    {:noreply, put_flash(socket, :info, message)}
+    {:noreply, socket}
   end
 
   def handle_event("remix", _params, socket) do
