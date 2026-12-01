@@ -1,6 +1,8 @@
 // The lyric band under a deck's zoomed wave: what is sung where the needle drops.
 // Lines come from the stored transcription; nothing is transcribed in the browser.
 
+import {lineLevel, lyricInk} from "./lyrics_motion.js"
+
 const LAST_LINE_MS = 5_000
 
 // Where each line is sung, in recording milliseconds: the one reading shared by
@@ -51,7 +53,7 @@ export function drawLyrics(g, lines, {startS, windowS, posS, pxPerS, top, width,
     const x0 = (line.fromS - startS) * pxPerS
     const x1 = Math.min((line.textToS - startS) * pxPerS, width)
     // DESIGN.md ink ramp: ink for the line being sung, ink-muted for the rest.
-    g.fillStyle = line.current ? "#eef0f5" : "#9498a6"
+    g.fillStyle = lyricInk(lineLevel(posS, line.fromS, line.toS))
     if (x0 >= 0) g.fillRect(x0, top, ratio, height)
     g.save()
     g.beginPath()

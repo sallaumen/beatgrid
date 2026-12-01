@@ -575,6 +575,17 @@
 
 .booth-deck-lyrics [data-lyric-ms][aria-current="true"] span:last-child { color: var(--color-ink); }
 .booth-deck-lyrics [data-lyric-ms][aria-current="true"] span:first-child { color: var(--color-ink-secondary); }
+/* The sheet reveals without travel; the needle hands the ink from row to row.
+   The fold and the toggle's hold are driven from lyrics_motion.js. */
+@media (prefers-reduced-motion: no-preference) {
+  .booth-deck-lyrics[open] > .booth-lyrics-sheet {
+    animation: booth-panel-in var(--motion-disclosure) var(--motion-out);
+  }
+  .booth-lyrics-chevron { transition: rotate var(--motion-feedback) var(--motion-standard); }
+  .booth-deck-lyrics [data-lyric-ms] span {
+    transition: color var(--motion-feedback) var(--motion-standard);
+  }
+}
 .booth-deck-lyrics > summary { list-style: none; }
 .booth-deck-lyrics > summary::-webkit-details-marker { display: none; }
 /* The global ring sits 2px outside; these live in scrolling or clipped boxes. */

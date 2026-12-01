@@ -8,6 +8,99 @@ const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_
 assert.ok(base && track, "Start through the SQL sandbox in booth_lyrics.exs")
 const browser = await webkit.launch()
 
+const sheetAnimations = page =>
+  page.evaluate(() => document.querySelector("#dj-lyrics-b .booth-lyrics-sheet").getAnimations().length)
+const toggleInk = page => page.evaluate(() => {
+  const summary = document.querySelector("#dj-lyrics-b summary")
+  const ink = getComputedStyle(document.documentElement).getPropertyValue("--color-ink").trim()
+  const probe = document.body.appendChild(document.createElement("i"))
+  probe.style.color = ink
+  const same = getComputedStyle(summary).color === getComputedStyle(probe).color
+  probe.remove()
+  return same && summary.getAnimations().length === 1
+})
+const hook = "Object.values(liveSocket.main.viewHooks).find(h => h.followLyrics)"
+// Nothing plays: the paint loop is told the deck became audible for one call.
+const goOnAir = page => page.evaluate(`${hook}.followLyrics("b", 9, true)`)
+// Squeeze the list so the next row is out of view, move the needle and report how the list followed.
+const handoff = (page, seconds) => page.evaluate(async seconds => {
+  const box = document.querySelector("#dj-lyrics-b ol")
+  box.style.maxHeight = "30px"
+  box.scrollTop = 0
+  const calls = []
+  const scrollTo = box.scrollTo.bind(box)
+  box.scrollTo = options => { calls.push(options.behavior); scrollTo(options) }
+  window.__djEngine.cueTo("b", seconds * 1000)
+  for (let i = 0; i < 60 && !calls.length; i++) await new Promise(requestAnimationFrame)
+  delete box.scrollTo
+  box.style.maxHeight = ""
+  return calls[0] ?? null
+}, seconds)
+
+async function motionPass(page, errors) {
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  page.on("pageerror", error => errors.push(error.message))
+  await page.goto(new URL("/discotecagem", base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  const playY = async () => (await page.locator("#dj-play-b").boundingBox()).y
+  const emptyY = await playY()
+  await page.locator(`#dj-library-track-${track} button[phx-value-deck=b]`).click()
+  const lyrics = page.locator("#dj-lyrics-b")
+  await lyrics.waitFor()
+  await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+  const open = () => lyrics.evaluate(el => el.open)
+  const sheet = () => page.evaluate(() => document.querySelector("#dj-lyrics-b .booth-lyrics-sheet")
+    .getAnimations().map(a => [a.animationName ?? "fold", a.effect.getTiming().duration, a.effect.getTiming().easing ?? ""]))
+
+  await lyrics.locator("summary").click()
+  assert.deepEqual((await sheet()).map(a => a.slice(0, 2)), [["booth-panel-in", 160]], "The sheet reveals over the disclosure time")
+  assert.equal(await playY(), emptyY)
+  await page.waitForFunction(() => !document.querySelector("#dj-lyrics-b .booth-lyrics-sheet").getAnimations().length)
+
+  // The DJ's own close runs the short exit and then really closes.
+  await lyrics.locator("summary").click()
+  assert.deepEqual(await sheet(), [["fold", 100, "cubic-bezier(0.3, 0, 1, 1)"]])
+  if (shots) await page.locator("#dj-deck-b").screenshot({path: `${shots}/motion-fold-mid.png`})
+  await page.waitForFunction(() => !document.querySelector("#dj-lyrics-b").open)
+  assert.equal(await toggleInk(page), false, "A close the DJ made needs no pointer back to the toggle")
+
+  // The needle hands the list on with a glide; a far seek and a hovered list do not travel.
+  await lyrics.locator("summary").click()
+  await lyrics.getByRole("button", {name: /Vem dançar/}).click()
+  await page.waitForFunction(() => document.querySelector("#dj-lyrics-b [aria-current=true]"))
+  assert.equal(await handoff(page, 20), null, "A list under the pointer is left alone")
+  await page.mouse.move(5, 5)
+  assert.equal(await handoff(page, 9), "smooth", "The next row glides into view")
+  assert.equal(await lyrics.locator("[aria-current=true] span").last().evaluate(el => getComputedStyle(el).transitionDuration), "0.11s")
+
+  // The band lights a line just ahead of the needle: parked pictures for the judge.
+  if (shots) {
+    for (const ms of [8900, 8950, 9000]) {
+      await page.evaluate(ms => window.__djEngine.cueTo("b", ms), ms)
+      await page.waitForTimeout(120)
+      await page.locator("#dj-waves").screenshot({path: `${shots}/motion-band-${ms}.png`})
+    }
+  }
+
+  // On air the sheet folds, the toggle holds ink to say where it went, and the log says why.
+  await goOnAir(page)
+  assert.equal(await open(), true, "The fold is visible before the sheet closes")
+  assert.equal(await toggleInk(page), true)
+  if (shots) await page.locator("#dj-deck-b").screenshot({path: `${shots}/motion-on-air-fold.png`})
+  await page.waitForFunction(() => !document.querySelector("#dj-lyrics-b").open)
+  assert.match(await page.locator("#dj-log p").first().textContent(), /Deck B no ar: letra recolhida/)
+  assert.equal(await playY(), emptyY, "Going on air keeps Play in place")
+  await page.waitForFunction(() => !document.querySelector("#dj-lyrics-b summary").getAnimations().length)
+
+  // Lyrics arriving for a loaded deck mark the toggle once.
+  await page.evaluate(track_id => window.dispatchEvent(new CustomEvent("phx:dj_lyrics", {detail: {track_id,
+    lyrics: [{ms: 4000, end_ms: 7000, label: "Vem dançar comigo"}]}})), track)
+  assert.equal(await toggleInk(page), true, "Arriving lyrics hold the toggle in ink")
+  if (shots) await page.locator("#dj-deck-b .booth-deck-meta").screenshot({path: `${shots}/motion-arrival-toggle.png`})
+  await page.close()
+}
+
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, reducedMotion: "reduce"})
   await page.route(/^https?:/, route =>
@@ -52,6 +145,7 @@ try {
 
   await lyrics.locator("summary").click()
   assert.equal(await lyrics.locator("button[data-lyric-ms]").count(), 3)
+  assert.equal(await sheetAnimations(page), 0, "Reduced motion reveals the sheet as a cut")
   assert.equal(await playY(), emptyY, "Opening the lyrics keeps Play in place")
 
   const map = page.locator("#dj-marks-b > div")
@@ -118,8 +212,25 @@ try {
     await page.locator("#dj-waves").screenshot({path: `${shots}/booth-lyrics-waves.png`})
     await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-lyrics-deck.png`})
   }
+
+  // Reduced motion: the same states arrive as cuts and nothing is lost.
+  await page.mouse.move(5, 5)
+  assert.equal(await handoff(page, 20), null, "Keyboard focus inside the list holds it still")
+  await page.evaluate(() => document.activeElement.blur())
+  assert.equal(await handoff(page, 9), "auto", "Reduced motion places the list instead of gliding")
+  await goOnAir(page)
+  assert.equal(await lyrics.evaluate(el => el.open), false, "On air the sheet closes at once")
+  assert.equal(await toggleInk(page), true, "The toggle still holds full ink after the fold")
+  assert.match(await page.locator("#dj-log p").first().textContent(), /Deck B no ar: letra recolhida/)
+  assert.equal(await playY(), emptyY, "Going on air keeps Play in place")
+  await lyrics.locator("summary").click()
+  await lyrics.locator("summary").click()
+  assert.equal(await lyrics.evaluate(el => el.open), false, "A reduced-motion close is immediate")
+  await page.close()
+
+  await motionPass(await browser.newPage({viewport: {width: 1440, height: 900}}), errors)
   assert.deepEqual(errors, [])
-  console.log("booth lyrics: list, map ticks and stopped-deck cue verified")
+  console.log("booth lyrics: list, map ticks, stopped-deck cue and motion (reduced and full) verified")
 } finally {
   await browser.close()
 }

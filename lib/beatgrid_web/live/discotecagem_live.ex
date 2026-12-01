@@ -2123,6 +2123,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
         import {gridPhase, mountFxBooth} from "@/js/dj/fx_booth.js"
         import {lineSpans} from "@/js/dj/lyrics_lane.js"
+        import {foldLyrics, followLyricRow, markLyricsToggle} from "@/js/dj/lyrics_motion.js"
 
         const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
         const WAVE_WINDOW_S = 16
@@ -2509,6 +2510,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 if (track?.id !== track_id) continue
                 track.lyrics = lyrics
                 this.renderMarkers(d, track)
+                markLyricsToggle(byId(`dj-lyrics-${d}`))
               }
             })
             this.handleEvent("dj_eject", ({deck}) => {
@@ -2583,6 +2585,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
               )
               // Lyric lines are server-rendered inside the deck face; a click cues a stopped deck.
               byId(`dj-deck-${d}`).addEventListener("click", (e) => {
+                const toggle = e.target.closest(".booth-deck-lyrics > summary")
+                if (toggle?.parentElement.open) {
+                  e.preventDefault()
+                  foldLyrics(toggle.parentElement)
+                }
                 const line = e.target.closest("[data-lyric-ms]")
                 if (!line) return
                 if (this.engine.decks[d].audible()) {
@@ -3227,7 +3234,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (!list) return
             if (started && list.open) {
               if (list.contains(document.activeElement)) list.querySelector("summary").focus({preventScroll: true})
-              list.open = false
+              foldLyrics(list)
+              markLyricsToggle(list)
+              this.log(`Deck ${d.toUpperCase()} no ar: letra recolhida.`)
             }
             if (!list.open) return
             const ms = posS * 1000
@@ -3241,11 +3250,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             marked?.removeAttribute("aria-current")
             if (!current) return
             current.setAttribute("aria-current", "true")
-            const box = current.closest("ol")
-            if (box.matches(":hover")) return
-            const top = current.offsetTop
-            if (top < box.scrollTop || top + current.offsetHeight > box.scrollTop + box.clientHeight)
-              box.scrollTop = top - box.clientHeight / 3
+            followLyricRow(current, Boolean(marked))
           },
 
           // Keyboard E / S / R (booth_keyboard.js): one-click effects, Shift for the other deck.
