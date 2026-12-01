@@ -1,6 +1,7 @@
 // The DJ rewrites a misheard line on the track page by keyboard and the booth shows it. Nothing plays.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {loadFromLibrary} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -87,7 +88,7 @@ try {
   // The booth reads the same stored lines: the deck's list says the DJ's words.
   await page.goto(new URL("/discotecagem", base).href)
   await page.locator("[data-phx-main].phx-connected").waitFor()
-  await page.locator(`#dj-library-track-${track} button[phx-value-deck=b]`).click()
+  await loadFromLibrary(page, track, "b")
   const lyrics = page.locator("#dj-lyrics-b")
   await lyrics.waitFor()
   await lyrics.locator("summary").click()
