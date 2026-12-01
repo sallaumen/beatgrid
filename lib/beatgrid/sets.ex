@@ -12,7 +12,8 @@ defmodule Beatgrid.Sets do
 
   alias Beatgrid.Error
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Marker, TrackLyricsQuery}
+  alias Beatgrid.Library.Marker
+  alias Beatgrid.Lyrics
   alias Beatgrid.Mixing
   alias Beatgrid.Repo
   alias Beatgrid.Settings
@@ -404,7 +405,7 @@ defmodule Beatgrid.Sets do
   """
   @spec voice_clashes([entry()]) :: %{Ecto.UUID.t() => VoiceClash.t()}
   def voice_clashes(entries) do
-    lines = TrackLyricsQuery.lines_for(Enum.map(entries, & &1.track.id))
+    lines = Lyrics.lines_for(Enum.map(entries, & &1.track.id))
 
     entries
     |> Enum.chunk_every(2, 1, :discard)
@@ -421,7 +422,7 @@ defmodule Beatgrid.Sets do
           optional(any()) => any()
         }) :: VoiceClash.t()
   def voice_clash(outgoing, %{track: incoming, transition: transition}) do
-    lines = TrackLyricsQuery.lines_for([outgoing.id, incoming.id])
+    lines = Lyrics.lines_for([outgoing.id, incoming.id])
     clash(outgoing, incoming, transition, lines)
   end
 
