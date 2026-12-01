@@ -321,9 +321,10 @@ defmodule Beatgrid.Sets.PlannerTest do
            |> Enum.sort() == [92.0, 94.0, 96.0]
   end
 
-  test "a depleted reference changes tempo between groups when three nearby records remain", %{
-    set: set
-  } do
+  test "a depleted reference uses its last nearby record before the single unavoidable tempo change",
+       %{
+         set: set
+       } do
     for bpm <- [91.0, 90.0, 89.0], do: Sets.append(set, track(tempo_bpm: bpm))
     isolated = track(tempo_bpm: 86.0, genre_folder: "ensaio")
     for bpm <- [121.0, 123.0, 125.0], do: track(tempo_bpm: bpm, genre_folder: "ensaio")
@@ -338,8 +339,26 @@ defmodule Beatgrid.Sets.PlannerTest do
       })
 
     added = Enum.drop(Sets.tracks(set), 3)
-    assert List.last(added).id == isolated.id
-    assert Enum.all?(Enum.take(added, 3), &(Beatgrid.Library.effective(&1).bpm >= 121))
+    assert hd(added).id == isolated.id
+    assert Enum.all?(tl(added), &(Beatgrid.Library.effective(&1).bpm >= 121))
+  end
+
+  test "an unavoidable tempo change uses the smallest measured jump even when a distant track scores better",
+       %{set: set} do
+    {:ok, _} = Sets.append(set, track(tempo_bpm: 95.0))
+    nearest = track(tempo_bpm: 112.0, energy: 0.1, genre_folder: "lacuna")
+    track(tempo_bpm: 155.0, energy: 0.9, rating: 10, genre_folder: "lacuna")
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "tracks",
+        "track_count" => 2,
+        "fill_mode" => "append",
+        "prioritize_rating" => true,
+        "allow_styles" => ["lacuna"]
+      })
+
+    assert Enum.at(Sets.tracks(set), 1).id == nearest.id
   end
 
   test "remix ranks only its records, links the tagged opening to a matching verse and phrases its trios" do
@@ -734,6 +753,30 @@ defmodule Beatgrid.Sets.PlannerTest do
 
       assert Enum.uniq(orders) == orders
     end
+  end
+
+  test "duration planning balances actual chosen lengths when the best rated tracks are all long",
+       %{set: set} do
+    for length <- [120_000, 480_000], n <- 1..16 do
+      track(
+        tag_title: "Duração #{length} #{n}",
+        duration_ms: length,
+        genre_folder: "relogio",
+        rating: if(length == 480_000, do: 10, else: 4)
+      )
+    end
+
+    {:ok, _} =
+      plan(set, %{
+        "mode" => "duration",
+        "duration_minutes" => 60,
+        "allow_styles" => ["relogio"],
+        "prioritize_rating" => true
+      })
+
+    durations = Enum.map(Sets.tracks(set), & &1.duration_ms)
+    assert length(durations) == 12
+    assert Enum.sum(durations) == 3_600_000
   end
 
   test "duration mode fills roughly the requested minutes", %{set: set} do

@@ -194,6 +194,11 @@ defmodule Beatgrid.Sets.Planner do
       weights: opts[:weights] || weights_for(config),
       harmonic_only: opts[:harmonic_only] == true,
       pool: pool,
+      expected_ms:
+        if(config.mode == :duration,
+          do: config.duration_minutes * 60_000 / (length(all_slots) - length(members))
+        ),
+      average_ms: mean_duration(pool),
       tempos: Trio.tempos(pool),
       profiles: Map.new(pool ++ Enum.take(members, -1), &{&1.id, TrackConnection.profile(&1)}),
       gold_pool: Enum.filter(pool, &Gold.gold?/1)
@@ -211,12 +216,20 @@ defmodule Beatgrid.Sets.Planner do
         since_gold =
           members |> Enum.reverse() |> Enum.take_while(&(not Gold.gold?(&1))) |> length()
 
-        {slots, {exclude, artists, Enum.take(members, -2), since_gold}, nil}
+        state = %{
+          used: exclude,
+          artists: artists,
+          recent: Enum.take(members, -2),
+          since_gold: since_gold,
+          elapsed_ms: 0
+        }
+
+        {slots, state, nil}
       end,
       fn {slots, acc, previous_pick} ->
         # Advance only when the caller has consumed the previous choice, keeping
         # gold-gap settings reads and random picks interleaved with row writes.
-        acc = if previous_pick, do: advance_slot(ctx.config, acc, previous_pick), else: acc
+        acc = if previous_pick, do: advance_slot(ctx, acc, previous_pick), else: acc
         next_selection(ctx, slots, acc)
       end,
       fn _state -> :ok end
@@ -246,27 +259,31 @@ defmodule Beatgrid.Sets.Planner do
 
   defp next_selection(_ctx, [], acc), do: {:halt, {[], acc, nil}}
 
-  defp next_selection(ctx, [{slot, index} | rest], {exclude, artists, recent, since_gold} = acc) do
-    prev = List.last(recent)
+  defp next_selection(ctx, [{slot, index} | rest], state) do
+    prev = List.last(state.recent)
     position = ctx.existing_count + index + 1
-    opts = rank_opts(ctx, slot, index, exclude, prev)
-    viable = viable_starts(ctx, slot, position, exclude)
-    previous_bpm = prev && Library.effective(prev).bpm
+    opts = rank_opts(ctx, slot, index, state.used, prev)
 
-    case ranked_for(ctx, since_gold, opts) do
+    case ranked_for(ctx, state.since_gold, opts) do
       [] ->
-        {[], {rest, acc, nil}}
+        {:halt, {[], state, nil}}
 
       ranked ->
-        chosen = pick(ranked, artists, ctx.config.avoid_artist_repeat, slot, viable, previous_bpm)
-        trio = Trio.decision(slot.intent, recent, position)
-        {[{prev, chosen.track, slot.role, position, trio}], {rest, acc, chosen.track}}
+        chosen = pick(ranked, ctx, slot, position, state, prev)
+        trio = Trio.decision(slot.intent, state.recent, position)
+        {[{prev, chosen.track, slot.role, position, trio}], {rest, state, chosen.track}}
     end
   end
 
-  defp advance_slot(config, {exclude, artists, recent, since_gold}, track) do
-    {MapSet.put(exclude, track.id), MapSet.put(artists, artist_key(track)),
-     Enum.take(recent ++ [track], -2), next_gold_gap(config, since_gold, track)}
+  defp advance_slot(ctx, state, track) do
+    %{
+      state
+      | used: MapSet.put(state.used, track.id),
+        artists: MapSet.put(state.artists, artist_key(track)),
+        recent: Enum.take(state.recent ++ [track], -2),
+        since_gold: next_gold_gap(ctx.config, state.since_gold, track),
+        elapsed_ms: state.elapsed_ms + known_duration(track, ctx.average_ms)
+    }
   end
 
   # The gold quota ("garantir 1 ouro a cada N"): when the last N-1 picks had no
@@ -350,7 +367,6 @@ defmodule Beatgrid.Sets.Planner do
   end
 
   # Check continuity across the available pool before gold/top-five preferences.
-  # A chosen artist spread or scheduled gold quota has already narrowed the field.
   defp viable_starts(ctx, slot, position, exclude) do
     if Trio.boundary?(position) and slot.intent, do: Trio.viable_starts(ctx.tempos, exclude)
   end
@@ -361,13 +377,41 @@ defmodule Beatgrid.Sets.Planner do
     do: prefer(ranked, true, &MapSet.member?(viable, &1.track.id))
 
   defp prefer_near_tempo(ranked, previous) when is_number(previous) and previous > 0 do
-    prefer(ranked, true, fn candidate ->
+    within_reach(ranked, 1.12, fn candidate ->
       bpm = candidate.bpm
-      is_number(bpm) and bpm > 0 and max(previous, bpm) <= min(previous, bpm) * 1.12
+      if is_number(bpm) and bpm > 0, do: max(previous, bpm) / min(previous, bpm)
     end)
   end
 
   defp prefer_near_tempo(ranked, _previous), do: ranked
+
+  # A duration plan has an approximate clock. Keep musical freedom within one
+  # average slot of schedule, and choose the nearest finish on the final pick.
+  defp prefer_duration(ranked, %{expected_ms: nil}, _position, _elapsed_ms), do: ranked
+
+  defp prefer_duration(ranked, ctx, position, elapsed_ms) do
+    target = ctx.expected_ms * (position - ctx.existing_count) - elapsed_ms
+    tolerance = if position == ctx.count, do: 0, else: ctx.expected_ms
+    within_reach(ranked, tolerance, &abs(known_duration(&1.track, ctx.average_ms) - target))
+  end
+
+  defp within_reach(ranked, tolerance, distance) do
+    measured =
+      for candidate <- ranked,
+          value = distance.(candidate),
+          is_number(value),
+          do: {candidate, value}
+
+    case measured do
+      [] ->
+        ranked
+
+      _ ->
+        {_, closest} = Enum.min_by(measured, &elem(&1, 1))
+        limit = max(tolerance, closest)
+        for {candidate, value} <- measured, value <= limit, do: candidate
+    end
+  end
 
   # pool_opts/3 may also carry :style_tiers — a scoring knob candidate_pool/2
   # just ignores.
@@ -429,17 +473,20 @@ defmodule Beatgrid.Sets.Planner do
     if config.match_keys, do: base, else: %{base | harmony: 0}
   end
 
-  # Select from the highest ranked candidates behind a preference ladder: honor the
-  # artist spread first, then steer Selo Ouro toward the highlights — a pico
-  # slot takes a gold when one is in reach, any other slot saves the golds for
-  # the peaks (the same "distribute the good stuff" philosophy remix applies to
-  # manual sets). Each preference falls back to the full pool when it can't be
-  # satisfied, so shaping never beats filling.
-  defp pick(ranked, artists, avoid_artist?, slot, viable, previous_bpm) do
+  # The hard pool and scheduled gold quota have already been applied. Keep the
+  # outgoing tempo within reach before favoring an artist, a complete trio or
+  # a highlight. Missing tempo on both sides leaves the other signals in charge.
+  defp pick(ranked, ctx, slot, position, state, prev) do
+    previous_bpm = prev && Library.effective(prev).bpm
+
     ranked
-    |> prefer(avoid_artist?, &(not MapSet.member?(artists, artist_key(&1.track))))
-    |> prefer_viable(viable)
     |> prefer_near_tempo(previous_bpm)
+    |> prefer_viable(viable_starts(ctx, slot, position, state.used))
+    |> prefer(
+      ctx.config.avoid_artist_repeat,
+      &(not MapSet.member?(state.artists, artist_key(&1.track)))
+    )
+    |> prefer_duration(ctx, position, state.elapsed_ms)
     |> Enum.take(@topk)
     |> prefer(true, gold_preference(slot))
     |> pick_close()
