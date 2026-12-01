@@ -30,10 +30,29 @@ BrowserFixture.run(fn url ->
       duration_ms: seconds * 1_000
     )
 
+  # Refined like the server does: where the voice stops and how long it rests.
   lines = [
-    %{"ms" => 4_000, "end_ms" => 7_000, "label" => "Vem dançar comigo"},
-    %{"ms" => 9_000, "end_ms" => 12_000, "label" => "Olha pro céu"},
-    %{"ms" => 20_000, "end_ms" => 24_000, "label" => "Luz no salão"}
+    %{
+      "ms" => 4_000,
+      "end_ms" => 7_000,
+      "voice_end_ms" => 6_900,
+      "gap_ms" => 2_000,
+      "label" => "Vem dançar comigo"
+    },
+    %{
+      "ms" => 9_000,
+      "end_ms" => 12_000,
+      "voice_end_ms" => 11_800,
+      "gap_ms" => 8_200,
+      "label" => "Olha pro céu"
+    },
+    %{
+      "ms" => 20_000,
+      "end_ms" => 24_000,
+      "voice_end_ms" => 23_800,
+      "gap_ms" => 4_000,
+      "label" => "Luz no salão"
+    }
   ]
 
   Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "fixture", file: %{}, lines: lines})

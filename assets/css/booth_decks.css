@@ -259,7 +259,7 @@
  * bar that fills until the spot it waits for; on is the commitment fill in the
  * deck colour, fading back to the cap while the repeats or the room ring out. */
 .booth-deck-throws {
-  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
+  grid-template-columns: 32px repeat(4, minmax(0, 1fr));
 }
 
 .booth-throw {
@@ -307,6 +307,55 @@
   color: var(--bg-base);
 }
 
+.booth-throw[data-origin="auto"][data-state="armed"] {
+  border-style: dashed;
+}
+
+.booth-copilot[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  background: color-mix(in srgb, var(--primary) 14%, #101218);
+  color: var(--primary-soft);
+}
+
+.booth-copilot-count {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+/* The jog as the effect's clock (concept 07): drawn over the track-progress band. */
+.booth-fx-ring {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.booth-fx-ring[data-mode="idle"] {
+  display: none;
+}
+
+.booth-fx-ring [data-mark] {
+  stroke: var(--surface-pill);
+}
+
+.booth-fx-ring [data-mark][data-on="true"] {
+  stroke: var(--amber);
+}
+
+.booth-fx-ring [data-tail] {
+  stroke: var(--deck-accent);
+  stroke-dasharray: 100;
+  stroke-linecap: butt;
+}
+
+.booth-fx-ring[data-mode="count"] [data-tail],
+.booth-fx-ring[data-mode="tail"] [data-mark] {
+  display: none;
+}
+
 .booth-throw[data-state="refused"] {
   border-color: color-mix(in srgb, var(--coral) 50%, transparent);
   color: var(--coral-soft);
@@ -321,6 +370,22 @@
   .booth-throw[data-state="on"] {
     animation: booth-throw-ring var(--throw-ring, 0ms) var(--motion-in) both;
   }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .booth-fx-ring [data-mark] {
+    transition: stroke var(--motion-feedback) var(--motion-standard);
+  }
+
+  /* the hit: the ring lands thick on the word and settles to its band */
+  .booth-fx-ring[data-mode="tail"] [data-tail] {
+    animation: booth-fx-hit 180ms var(--motion-out);
+  }
+}
+
+@keyframes booth-fx-hit {
+  from { stroke-width: 7; }
+  to { stroke-width: 4; }
 }
 
 @keyframes booth-throw-wait {

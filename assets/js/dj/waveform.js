@@ -147,7 +147,7 @@ export function mountDeckWave(canvas) {
     const loop = state.loop?.on ? state.loop : null
     const picture = state.playing ? null : [state.entry, state.posS, state.windowS, state.bpm,
       state.gridPhaseMs, state.markers, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label,
-      JSON.stringify(state.throwSpots || []),
+      JSON.stringify(state.throwShapes || []), state.suggestions,
       state.lyrics]
     if (picture && parked && picture.every((value, i) => value === parked[i])) return
     drawWave(canvas, state)
@@ -240,16 +240,8 @@ export function drawWave(canvas, state) {
     }
   }
 
-  // spots an armed or sounding one-click effect acts on (Eco na voz, Salão, Rádio)
-  for (const spot of state.throwSpots || []) {
-    const x1 = (spot.startMs / 1000 - startS) * pxPerS
-    const x2 = (spot.endMs / 1000 - startS) * pxPerS
-    if (x2 < 0 || x1 > w) continue
-    g.fillStyle = "rgba(255,176,32,.16)"
-    g.fillRect(Math.max(x1, 0), 0, Math.min(x2, w) - Math.max(x1, 0), h)
-    g.fillStyle = "rgba(255,176,32,.85)"
-    g.fillRect(Math.max(x1, 0), 0, Math.min(x2, w) - Math.max(x1, 0), 2)
-  }
+  drawThrows(g, state.throwShapes, {startS, pxPerS, w, waveH})
+  drawSuggestions(g, state.suggestions, {startS, pxPerS, w, waveH})
 
   // cue markers
   for (const m of state.markers || []) {
@@ -288,4 +280,110 @@ export function drawWave(canvas, state) {
   // fixed playhead at center
   g.fillStyle = state.playing ? "#ffffff" : "rgba(255,255,255,.6)"
   g.fillRect(w / 2 - 1, 0, 2, h)
+}
+
+// One-click effects drawn from the engine's plan (fx_visuals.js throwShapes):
+// the word, each echo repeat as tall as it is loud, the duck, the room's fade,
+// the radio's shutters and the beat it opens on.
+function drawThrows(g, shapes, {startS, pxPerS, w, waveH}) {
+  const x = ms => (ms / 1000 - startS) * pxPerS
+  const visible = (a, b) => b >= 0 && a <= w
+  g.save()
+  for (const shape of shapes || []) {
+    g.globalAlpha = 1
+    g.setLineDash([])
+    g.fillStyle = g.strokeStyle = shape.colour
+    if (shape.role === "word" || shape.role === "repeat") {
+      const x1 = x(shape.fromMs), x2 = x(shape.toMs)
+      if (!visible(x1, x2)) continue
+      const y1 = shape.top * waveH, y2 = shape.bottom * waveH
+      if (shape.outline) {
+        g.globalAlpha = shape.alpha
+        g.setLineDash([3, 3])
+        g.strokeRect(x1 + .5, y1 + .5, Math.max(x2 - x1 - 1, 1), y2 - y1 - 1)
+      } else {
+        g.globalAlpha = shape.alpha
+        g.fillRect(x1, y1, Math.max(x2 - x1, 1), y2 - y1)
+      }
+      if (shape.role === "word") {
+        g.globalAlpha = .85
+        g.fillRect(x1, 0, Math.max(x2 - x1, 1), 2)
+      }
+    } else if (shape.role === "duck" || shape.role === "open") {
+      const at = x(shape.atMs)
+      if (at < 0 || at > w) continue
+      g.globalAlpha = shape.role === "duck" ? .55 : .9
+      if (shape.role === "duck") g.setLineDash([2, 3])
+      g.lineWidth = shape.role === "duck" ? 1 : 2
+      g.beginPath()
+      g.moveTo(at, 0)
+      g.lineTo(at, waveH)
+      g.stroke()
+    } else if (shape.role === "room") {
+      const x1 = x(shape.fromMs), x2 = x(shape.toMs)
+      if (!visible(x1, x2)) continue
+      const y2 = shape.bottom * waveH
+      if (shape.outline) {
+        g.globalAlpha = .45
+        g.setLineDash([3, 3])
+        g.strokeRect(x1 + .5, .5, Math.max(x2 - x1 - 1, 1), y2 - 1)
+      } else {
+        const fade = g.createLinearGradient(x1, 0, x2, 0)
+        fade.addColorStop(0, shape.colour)
+        fade.addColorStop(1, "transparent")
+        g.globalAlpha = .34
+        g.fillStyle = fade
+        g.fillRect(x1, 0, x2 - x1, y2)
+      }
+    } else if (shape.role === "shutter") {
+      const x1 = x(shape.fromMs), xc = x(shape.closedMs), x2 = x(shape.toMs)
+      if (!visible(x1, x2)) continue
+      const depth = waveH * .3
+      for (const [edge, sign] of [[0, 1], [waveH, -1]]) {
+        const inner = edge + sign * depth
+        if (!shape.armed) {
+          g.globalAlpha = .82
+          g.fillStyle = "#0d0e14"
+          g.beginPath()
+          g.moveTo(x1, edge)
+          g.lineTo(xc, inner)
+          g.lineTo(x2, inner)
+          g.lineTo(x2, edge)
+          g.closePath()
+          g.fill()
+        }
+        g.globalAlpha = .7
+        g.strokeStyle = "#ffb020"
+        if (shape.armed) g.setLineDash([3, 3])
+        g.lineWidth = 1
+        g.beginPath()
+        g.moveTo(x1, edge)
+        g.lineTo(xc, inner)
+        g.lineTo(x2, inner)
+        g.stroke()
+      }
+    }
+  }
+  g.restore()
+}
+
+// Line ends whose rest holds a repeat: small open diamonds above the lyric band.
+function drawSuggestions(g, marks, {startS, pxPerS, w, waveH}) {
+  if (!marks?.length) return
+  g.save()
+  g.strokeStyle = "rgba(255,176,32,.55)"
+  g.lineWidth = 1
+  for (const mark of marks) {
+    const at = (mark.atMs / 1000 - startS) * pxPerS
+    if (at < -4 || at > w + 4) continue
+    const y = waveH - 7
+    g.beginPath()
+    g.moveTo(at, y - 4)
+    g.lineTo(at + 4, y)
+    g.lineTo(at, y + 4)
+    g.lineTo(at - 4, y)
+    g.closePath()
+    g.stroke()
+  }
+  g.restore()
 }

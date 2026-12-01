@@ -1,0 +1,90 @@
+// What the booth draws for the one-click effects, and the copilot's rules.
+// Everything here is computed from the engine's own plan (one_click_fx.js
+// planFor): the screen shows where each repeat will sound and how loud, when
+// the voice returns and ducks it, how long the room rings, when the radio
+// opens — never a decoration on top of the sound.
+
+const AMBER = "#ffb020"
+const COUNT_BEATS = 4
+const AUTO = Object.freeze({budget: 3, introBeats: 32, minGapBeats: 2, leadBeats: 2, reachBeats: 8, roomMinGapMs: 1500})
+
+function beatMs(bpm) {
+  return 60_000 / bpm
+}
+
+function located(line) {
+  return Number.isFinite(line?.voice_end_ms) && Number.isFinite(line?.gap_ms)
+}
+
+// Line ends whose rest holds at least one repeat: faint marks on the wave.
+export function suggestions(lines, bpm) {
+  if (!(bpm > 0)) return []
+  const beat = beatMs(bpm)
+  return (lines || []).filter(line => located(line) && line.gap_ms >= beat)
+    .map(line => ({atMs: line.voice_end_ms, beats: Math.round((line.gap_ms / beat) * 10) / 10}))
+}
+
+// The next line the automatic copilot arms, or null. Salão rules from the studies:
+// three per song, never on neighbouring lines, only rests of two beats or more,
+// nothing during the first 16 bars, armed 2-8 beats ahead so the count is readable.
+export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex}) {
+  if (!(bpm > 0) || used >= AUTO.budget) return null
+  const beat = beatMs(bpm)
+  const list = lines || []
+  const lastSung = list.findLastIndex(located)
+  for (let index = 0; index < list.length; index++) {
+    const line = list[index]
+    if (!located(line) || line.gap_ms < AUTO.minGapBeats * beat) continue
+    if (line.voice_end_ms < AUTO.introBeats * beat || index <= lastIndex + 1) continue
+    const startMs = Math.max(line.ms, line.voice_end_ms - beat / 2)
+    if (startMs < positionMs + AUTO.leadBeats * beat) continue
+    if (startMs > positionMs + AUTO.reachBeats * beat) return null
+    const kind = index === lastSung && line.gap_ms >= AUTO.roomMinGapMs ? "salao" : "eco"
+    return {index, kind, line}
+  }
+  return null
+}
+
+// What the jog ring shows: the last four beats before a spot, then the tail draining.
+export function ringReading(live, positionMs) {
+  const sounding = live.filter(fx => fx.state === "on").at(-1)
+  if (sounding) {
+    const span = sounding.plan.tailEndMs - sounding.startMs
+    const left = span > 0 ? (sounding.plan.tailEndMs - positionMs) / span : 0
+    return {mode: "tail", kind: sounding.kind, left: Math.min(1, Math.max(0, left))}
+  }
+  const waiting = live.filter(fx => fx.state === "armed")
+    .map(fx => ({fx, beats: (fx.startMs - positionMs) / fx.plan.beatMs}))
+    .sort((a, b) => a.beats - b.beats)[0]
+  if (!waiting || waiting.beats > COUNT_BEATS) return {mode: "idle"}
+  return {mode: "count", kind: waiting.fx.kind, beatsLeft: Math.max(0, Math.ceil(waiting.beats))}
+}
+
+// Shapes in recording milliseconds; drawWave maps them onto the moving lane.
+// Heights and tops are fractions of the wave's height.
+export function throwShapes(live, accent) {
+  const shapes = []
+  for (const fx of live) {
+    const armed = fx.state === "armed"
+    const colour = armed ? AMBER : accent
+    shapes.push({role: "word", fromMs: fx.startMs, toMs: fx.endMs, colour, alpha: armed ? 0.16 : 0.34, top: 0, bottom: 1})
+    if (fx.kind === "eco") {
+      for (const repeat of fx.plan.repeats) {
+        const height = 0.2 + 0.7 * repeat.level
+        shapes.push({role: "repeat", fromMs: repeat.atMs, toMs: repeat.endMs, colour, outline: armed,
+          alpha: armed ? 0.45 : 0.12 + 0.4 * repeat.level, height, top: (1 - height) / 2, bottom: (1 + height) / 2})
+      }
+      if (fx.plan.duckAtMs != null && fx.plan.duckAtMs < fx.plan.tailEndMs) {
+        shapes.push({role: "duck", atMs: fx.plan.duckAtMs, colour: "#eef0f5"})
+      }
+    } else if (fx.kind === "salao") {
+      // The room is a layer over the wave, not more wave: ink, not the deck colour.
+      shapes.push({role: "room", fromMs: fx.endMs, toMs: fx.plan.tailEndMs, colour: armed ? AMBER : "#eef0f5",
+        outline: armed, top: 0, bottom: 0.5})
+    } else {
+      shapes.push({role: "shutter", fromMs: fx.startMs, closedMs: fx.plan.closeEndMs, toMs: fx.endMs, colour, armed})
+      shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
+    }
+  }
+  return shapes
+}
