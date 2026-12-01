@@ -1,6 +1,7 @@
 /* The utility strip sits between the instrument and the crates. A wide
    booth has room to keep the selected tool on the centre work surface. */
 #dj-tools {
+  container: passage / inline-size;
   --tools-docked: 0;
   --tool-header: 2.25rem;
   position: relative;
@@ -96,7 +97,7 @@
   accent-color: var(--primary);
   cursor: pointer;
 }
-.dj-length input[type="range"] { width: 5rem; }
+.dj-length input[type="range"] { width: 5rem; min-width: 2.5rem; flex-shrink: 1; }
 .dj-length-value {
   display: inline-flex;
   align-items: baseline;
@@ -178,48 +179,16 @@
 .dj-scratch-range input { width: 100%; min-width: 0; }
 .dj-event-log { margin-top: .75rem; border-top: 1px solid var(--border-strong); padding-top: .75rem; }
 
-@container booth (min-width: 104rem) {
-  #dj-tools { --tools-docked: 1; min-height: 0; }
-  #dj-tools .dj-tool-body {
-    inset: var(--tool-header) 0 0;
-    width: auto;
-    max-height: none;
-    border: 0;
-    border-top: 1px solid var(--border-strong);
-    border-radius: 0;
-    background: var(--surface-deep);
-    box-shadow: none;
+/* Narrower than its tab names, the Passagem keeps the icons; screen readers keep the names. */
+@container passage (max-width: 18rem) {
+  .dj-tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
-  #dj-details-trans > .dj-tool-body {
-    display: grid;
-    grid-template-columns: minmax(0, 7fr) minmax(12rem, 4fr);
-    align-content: start;
-    align-items: start;
-    gap: 0 1.25rem;
-    padding: 1rem;
-  }
-  .dj-transition-controls { grid-column: 1 / -1; }
-  .dj-fire-banks { grid-column: 1; grid-row: 2; }
-  .dj-rehearsal-slot {
-    grid-column: 2;
-    grid-row: 2 / 4;
-    margin-block: .875rem;
-    padding: 0 0 0 1rem;
-    border: 0;
-    border-left: 1px solid var(--border-soft);
-  }
-  .dj-program-report { grid-column: 1; }
-  .dj-scratch-bench {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem 1.5rem;
-  }
-  #dj-details-midi > .dj-tool-body {
-    display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-content: start;
-    gap: 1.5rem;
-  }
-  .dj-event-log { margin: 0; border: 0; padding: 0; }
 }
 @container booth (max-width: 48rem) {
   .dj-bench-label, .dj-tool-shortcuts { display: none; }

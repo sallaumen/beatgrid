@@ -9,7 +9,7 @@ const url = new URL('/discotecagem', process.env.BEATGRID_URL || 'http://127.0.0
 const browser = await browsers[engine].launch();
 
 try {
-  for (const [width, height] of [[1024, 576], [1280, 720], [2560, 1080]]) {
+  for (const [width, height] of [[1024, 768], [1512, 860], [3440, 1300]]) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(5000);
     await page.goto(url.href);
@@ -25,8 +25,9 @@ try {
     assert.ok(await page.locator('#dj-play-a').isVisible() && await page.locator('#dj-xfader').isVisible());
     assert.equal(await page.locator('#dj-jog-a').isVisible(), false);
     const libraryList = await page.locator('#dj-lib-list').boundingBox();
-    assert.ok(libraryList.height >= height * .52);
     const workspace = await page.locator('.dj-source-layout').boundingBox();
+    assert.ok(libraryList.y + libraryList.height >= workspace.y + workspace.height - 2, 'The catalog takes the room under the condensed decks');
+    assert.equal(await page.locator('#dj-padbank-a').isVisible(), false, 'Faixas puts the pads away');
     assert.ok(libraryList.width >= workspace.width - 4, 'An empty queue leaves the full width to the catalog');
     const queueTarget = page.locator('#dj-queue-title button');
     assert.ok(await queueTarget.isVisible(), 'The MIDI target remains available in the compact header');
@@ -81,7 +82,7 @@ try {
     assert.ok(await sources.evaluate(el => el === document.activeElement));
     assert.ok(await audio.evaluate(el => el === document.getElementById('dj-audio-a')));
 
-    if (width === 1280) {
+    if (width === 1512) {
       const scratch = page.locator('#dj-details-scratch > summary');
       await scratch.press('Enter');
       await page.locator('#dj-scratch-pad').waitFor();

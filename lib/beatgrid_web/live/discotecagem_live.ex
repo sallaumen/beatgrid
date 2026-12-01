@@ -1035,7 +1035,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     ~H"""
     <summary class="dj-tool-trigger booth-feedback">
       <.icon name={@icon} class="size-4" />
-      <span>{@label}</span>
+      <span class="dj-tool-label">{@label}</span>
       {render_slot(@inner_block)}
       <.icon name="hero-chevron-down" class="dj-tool-chevron size-3" />
     </summary>
@@ -1621,7 +1621,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 type="button"
                 aria-expanded="false"
                 aria-controls="dj-workspace-dock"
-                title="Abrir fila, biblioteca e ferramentas"
+                title="Abrir fila e biblioteca"
                 phx-mounted={JS.ignore_attributes("aria-expanded")}
                 phx-click={
                   JS.toggle_attribute({"aria-expanded", "true", "false"})

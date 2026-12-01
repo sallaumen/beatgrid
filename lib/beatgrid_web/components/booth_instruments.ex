@@ -650,7 +650,7 @@ defmodule BeatgridWeb.BoothInstruments do
         min={-100}
         max={100}
         value={0}
-        size={34}
+        size={30}
         bipolar={true}
         title="À esquerda corta agudos, à direita corta graves. Duplo clique ou tecla 0 com foco para voltar ao centro."
       />
@@ -662,7 +662,7 @@ defmodule BeatgridWeb.BoothInstruments do
         min={0}
         max={100}
         value={0}
-        size={34}
+        size={30}
         title="Abre o delay sincronizado ao BPM da faixa"
       />
       <.knob
@@ -673,7 +673,7 @@ defmodule BeatgridWeb.BoothInstruments do
         min={-100}
         max={100}
         value={0}
-        size={34}
+        size={30}
         bipolar={true}
         title="Tom (EQ): à esquerda realça grave e abafa agudo, à direita o contrário — duplo clique zera"
       />
@@ -984,7 +984,11 @@ defmodule BeatgridWeb.BoothInstruments do
       data-bipolar={to_string(@bipolar)}
       data-unit={@unit}
     >
-      <div class="dj-knob-dial relative" style={"width:#{@size}px;height:#{@size}px"} title={@title}>
+      <div
+        class="dj-knob-dial relative"
+        style={"width:var(--knob-size, #{@size}px);height:var(--knob-size, #{@size}px)"}
+        title={@title}
+      >
         <div class="dj-knob-face absolute inset-0 rounded-full"></div>
         <div
           class="dj-knob-hub absolute rounded-full border border-white/12 bg-input"

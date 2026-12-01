@@ -38,6 +38,10 @@ export function mountBoothTools(root) {
     }
   }
   root.addEventListener("toggle", layout, capture)
+  // Docked, the tools are tabs: clicking the open one keeps it open.
+  root.addEventListener("toggle", event => {
+    if (docked && event.target.parentElement === root && !openTool()) event.target.open = true
+  }, capture)
   document.addEventListener("pointerdown", event => {
     tabbing = false
     dismissOutside(event)
