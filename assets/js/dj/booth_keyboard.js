@@ -13,8 +13,8 @@ export function mountBoothKeyboard(booth, rehearsal) {
     if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t) && !t.contains?.(surface)) return
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
     const k = e.key.toLowerCase()
-    if (e.repeat && ["t", "x", "a", "e", "s", "r"].includes(k)) return e.preventDefault()
-    const throwKind = {e: "eco", s: "salao", r: "radio"}[k]
+    if (e.repeat && ["t", "x", "a", "e", "s", "r", "p", "u", "g"].includes(k)) return e.preventDefault()
+    const throwKind = {e: "eco", s: "salao", r: "radio", p: "plateia", u: "subida", g: "pingpong"}[k]
     if (k === "t") {
       booth.actFire()
     } else if (k === "w") {
@@ -25,7 +25,7 @@ export function mountBoothKeyboard(booth, rehearsal) {
     } else if (k === "a") {
       booth.actAuto()
     } else if (throwKind) {
-      // Eco voz / Salão / Rádio on the deck on air; Shift sends it to the other deck.
+      // The one-click effects on the deck on air (E S R P U G); Shift sends it to the other deck.
       booth.actThrow(throwKind, e.shiftKey)
     } else if (k === "," || k === ".") {
       // The < > pair, unshifted on every layout: previous / next sung line.

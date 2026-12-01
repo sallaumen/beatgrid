@@ -62,7 +62,7 @@ class Param {
 }
 
 class Node {
-  constructor() { for (const name of ["gain", "frequency", "delayTime", "threshold", "ratio", "Q"]) this[name] = new Param() }
+  constructor() { for (const name of ["gain", "frequency", "delayTime", "threshold", "ratio", "Q", "pan"]) this[name] = new Param() }
   connect() {}
   disconnect() {}
 }
@@ -72,13 +72,13 @@ function rig(t) {
   const ctx = {
     currentTime: 100, sampleRate: 8000,
     createGain: () => new Node(), createBiquadFilter: () => new Node(), createDelay: () => new Node(),
-    createDynamicsCompressor: () => new Node(), createConvolver: () => new Node(),
+    createDynamicsCompressor: () => new Node(), createConvolver: () => new Node(), createStereoPanner: () => new Node(),
     createBuffer: (channels, length) => ({getChannelData: () => new Float32Array(length)}),
   }
   const deck = {
     id: "a", loadToken: 1, bpm: 120, durationMs: 60_000, playing: true, position: 9_000,
     playbackRate: 1, el: {playbackRate: 1}, controls: {filter: 0}, hpf: new Node(), lpf: new Node(),
-    toneTreble: new Node(), analyser: new Node(), input: new Node(),
+    toneTreble: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
     audible() { return this.playing },
     positionMs() { return this.position },
   }
@@ -332,4 +332,89 @@ test("a cancel during the radio's opening sweep eases on from where the band is"
 test("the room's decay is measured on the record, so it stretches with the deck's rate", () => {
   const spot = {kind: "salao", startMs: 10_000, endMs: 11_000, gapMs: null, voiceAtMs: null}
   assert.equal(planFor(spot, {bpm: 120, rate: 1.1}).rt60Ms, planFor(spot, {bpm: 120}).rt60Ms * 1.1)
+})
+
+// 120 BPM: a phrase is 8 beats = 4 s.
+const chorus = [
+  {ms: 10_000, end_ms: 12_000, label: "Olha a lua"},
+  {ms: 13_000, end_ms: 15_000, label: "Vem dançar, morena!"},
+  {ms: 20_000, end_ms: 22_000, label: "Olha a lua"},
+  {ms: 24_000, end_ms: 26_000, label: "vem dançar morena"},
+]
+
+test("plateia picks the next line the song sings twice, a hair before the voice", () => {
+  // From 12.5 s the next line (13 s) is a chorus line: "Vem dançar, morena!" comes back at 24 s.
+  assert.deepEqual(findSpot("plateia", {positionMs: 12_500, bpm: 120, lyrics: chorus}),
+    {kind: "plateia", startMs: 12_937.5, endMs: 15_000, anchor: "voz", label: "Vem dançar, morena!", gapMs: null, voiceAtMs: null})
+  // A one-off line is still taken when no chorus line is near.
+  const once = [{ms: 10_000, end_ms: 12_000, label: "Só uma vez"}]
+  assert.equal(findSpot("plateia", {positionMs: 9_000, bpm: 120, lyrics: once}).label, "Só uma vez")
+  assert.equal(findSpot("plateia", {positionMs: 0, bpm: 120, lyrics: [{ms: 20_000, end_ms: 22_000, label: "longe"}]}), null)
+  // Left alone it covers its whole line; a picked block overrides.
+  const spot = findSpot("plateia", {positionMs: 12_500, bpm: 120, lyrics: chorus})
+  assert.equal(sizeSpot(spot, {bpm: 120}).endMs, 15_000)
+  assert.equal(sizeSpot(spot, {bpm: 120, beats: 8}).endMs, 12_937.5 + 4_000)
+})
+
+test("plateia dips the voice band through the line and lets it back over half a beat", t => {
+  const {ctx, deck, events, fx, at} = rig(t)
+  deck.position = 12_500
+  assert.equal(fx.fire("plateia", {lyrics: chorus}).ok, true)
+  assert.deepEqual(fx.fire("plateia", {lyrics: []}).state, "off", "a second press cancels")
+  assert.equal(fx.fire("plateia", {lyrics: [{ms: 40_000, end_ms: 42_000, label: "longe"}]}).reason, "sem-linha")
+  fx.fire("plateia", {lyrics: chorus})
+  at(300) // lands 150 ms ahead of 12 937.5
+  const near = (a, b) => Math.abs(a - b) < 1e-6
+  const dip = deck.voice.gain.events.filter(e => e[0] !== "cancel")
+  const t0 = ctx.currentTime + (12_937.5 - deck.position) / 1000
+  assert.deepEqual(dip.map(e => e.slice(0, 2)), [["set", 0], ["ramp", -15], ["set", -15], ["ramp", 0]])
+  assert.ok(near(dip[0][2], t0) && near(dip[1][2], t0 + 0.0625) && near(dip[2][2], t0 + 2.0625) && near(dip[3][2], t0 + 2.3125))
+  assert.equal(events.at(-1).state, "on")
+  fx.fire("plateia", {lyrics: chorus})
+  assert.deepEqual(deck.voice.gain.events.at(-1).slice(0, 2), ["target", 0], "a cancel lets the voice back")
+})
+
+test("subida ends its climb on the next phrase downbeat with room for the whole block", () => {
+  // From 9 s with 4 beats: the first phrase downbeat at least 2 s ahead is 12 s.
+  assert.deepEqual(findSpot("subida", {positionMs: 9_000, bpm: 120}),
+    {kind: "subida", startMs: 10_000, endMs: 12_000, anchor: "frase", label: null, gapMs: null, voiceAtMs: null})
+  // Eight beats need 4 s: the downbeat after 13.12 s is 16 s.
+  assert.deepEqual([12_000, 16_000], (({startMs, endMs}) => [startMs, endMs])(findSpot("subida", {positionMs: 9_000, bpm: 120, beats: 8})))
+  const spot = findSpot("subida", {positionMs: 9_000, bpm: 120, beats: 8})
+  assert.deepEqual(sizeSpot(spot, {bpm: 120, beats: 8}), {...spot, beats: 8, recommendedBeats: 4})
+})
+
+test("subida climbs the high-pass and snaps open on the one; it takes the filter from the radio", t => {
+  const {ctx, deck, events, fx, at} = rig(t)
+  fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
+  fx.fire("subida", {})
+  assert.equal(fx.state("radio"), "off", "one filter effect at a time")
+  assert.equal(events.at(-1).kind, "subida")
+  assert.equal(events.at(-1).plan.topHz, 1200)
+  at(850) // lands 150 ms ahead of 10 s
+  const cut = deck.hpf.frequency.events.filter(e => e[0] !== "cancel").slice(-3)
+  const t0 = ctx.currentTime + 0.15
+  assert.deepEqual(cut.map(e => e.slice(0, 2)), [["set", 10], ["exp", 1200], ["target", 10]])
+  assert.ok(Math.abs(cut[1][2] - (t0 + 2)) < 1e-6 && Math.abs(cut[2][2] - (t0 + 2)) < 1e-6)
+  fx.filterMoved()
+  assert.equal(fx.state("subida"), "off", "the DJ's filter knob takes the band back")
+})
+
+test("ping-pong throws like the echo, its repeats crossing between two delays a beat apart", t => {
+  const {events, fx, at} = rig(t)
+  fx.fire("pingpong", {lyrics})
+  const {plan} = events.at(-1)
+  assert.equal(plan.feedback, 0.45)
+  assert.equal(plan.repeats[0].atMs, 13_000)
+  at(3_400)
+  const pp = fx.rack().pingpong
+  assert.equal(pp.left.delayTime.events.at(-1)[1], 0.5)
+  assert.equal(pp.right.delayTime.events.at(-1)[1], 0.5)
+  assert.equal(pp.toRight.gain.events.at(-1)[1], 0.45)
+  assert.equal(pp.panLeft.pan.value, -0.85)
+  assert.equal(pp.panRight.pan.value, 0.85)
+  assert.ok(pp.send.gain.events.some(e => e[0] === "ramp" && e[1] === 1), "the send opens on the word")
+  assert.equal(events.at(-1).state, "on")
+  fx.fire("pingpong", {lyrics})
+  assert.equal(fx.state("pingpong"), "off")
 })

@@ -1,4 +1,5 @@
-// One-click effects for a deck: "Eco na voz", "Salão" and "Rádio".
+// One-click effects for a deck: "Eco na voz", "Salão", "Rádio", "Plateia", "Subida"
+// and "Ping-pong".
 //
 // Studies behind it (docs/superpowers/specs/2026-12-01-one-click-fx*.md): forró
 // DJs leave the body of a song untouched — the couples step to the zabumba. So
@@ -7,6 +8,11 @@
 //     sung line; only the repeats (or the room) ring into the singer's rest.
 //   - radio thins the deck to an AM band until the voice comes in (or the
 //     phrase turns), level-matched, then snaps open on the beat.
+//   - pingpong is the echo throw with its repeats bouncing left and right.
+//   - plateia dips the voice band through one sung line (a chorus line first)
+//     so the floor sings it; the zabumba and the sanfona carry on.
+//   - subida climbs the high-pass to the next phrase's downbeat and lets the
+//     whole record back in on the "one".
 //
 // Timing: findSpot() picks WHERE. Lines refined on the server carry
 // voice_end_ms (where the singer really stops) and gap_ms (how long the voice
@@ -37,10 +43,18 @@ const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 90
   duck: 0.5, minGapMs: 1500,
   reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
 const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9})
+const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
+  lineWindowBeats: 16, releaseBeats: 1 / 2})
+const SUBIDA = Object.freeze({topHz: 1200, snapTau: 0.004, beats: 4, thinLowHz: 600})
+const PINGPONG = Object.freeze({spread: 0.85})
 // How long the room rings, for the plan and the screen.
 export const ROOM_TAIL_MS = ROOM.rt60 * 1000
 
-export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio"])
+export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong"])
+// Effects that hang on a line's last syllable and ring into the rest.
+const THROWS = Object.freeze(["eco", "salao", "pingpong"])
+// Effects that drive the deck's own high-pass: one at a time.
+const FILTER_FX = Object.freeze(["radio", "subida"])
 // How long an effect lasts, in beats: what the DJ can pick by holding its button.
 export const FX_BLOCKS = Object.freeze([1, 2, 4, 8, 16])
 // A knob turned by hand: the send catches the word fast, then lets go over up to two beats.
@@ -51,11 +65,13 @@ function nextBeat(ms, beatMs, phaseMs) {
 }
 
 function minGapMs(kind, beat) {
-  return kind === "eco" ? beat : Math.max(ROOM.minGapMs, beat)
+  return kind === "salao" ? Math.max(ROOM.minGapMs, beat) : beat
 }
 
+const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
+
 // Where an effect should act, in recording milliseconds, or null.
-export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], durationMs = Infinity}) {
+export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], durationMs = Infinity, beats = null}) {
   if (!(bpm > 0)) return null
   const beat = 60_000 / bpm
   const earliest = positionMs + MIN_AHEAD_MS
@@ -66,6 +82,25 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     : null
   // A throw hangs on a line's own stop (lyrics_lane.js lineSpans), never on a stand-in.
   const lines = lineSpans(lyrics, durationMs).filter(span => span.stopMs != null)
+
+  if (kind === "subida") {
+    // The climb ends on the next phrase's downbeat that leaves room for the whole block.
+    const block = FX_BLOCKS.includes(beats) ? beats : SUBIDA.beats
+    const drop = nextBeat(earliest + block * beat, PHRASE_BEATS * beat, gridPhaseMs)
+    return spot(drop - block * beat, drop, "frase")
+  }
+
+  if (kind === "plateia") {
+    // A line the song sings more than once (a chorus) is the one the floor knows.
+    const counts = new Map()
+    for (const span of lines) counts.set(lineKey(span.line.label), (counts.get(lineKey(span.line.label)) || 0) + 1)
+    const lead = beat / 8
+    const ahead = lines.filter(span => span.fromMs - lead >= earliest)
+    const chorus = ahead.find(span => counts.get(lineKey(span.line.label)) > 1 &&
+      span.fromMs <= start + PLATEIA.refrainWindowBeats * beat)
+    const next = chorus || ahead.find(span => span.fromMs <= start + PLATEIA.lineWindowBeats * beat)
+    return next ? spot(next.fromMs - lead, next.stopMs, "voz", next.line.label) : null
+  }
 
   if (kind === "radio") {
     const voice = lines.find(span => span.fromMs >= start + RADIO_MIN_BEATS * beat)
@@ -94,7 +129,8 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
 export function recommendedBeats(spot, bpm) {
   const beat = 60_000 / bpm
   const rest = spot.gapMs == null ? null : spot.gapMs / beat
-  if (spot.kind === "eco") return rest == null || rest >= 3 ? 2 : 1
+  if (spot.kind === "eco" || spot.kind === "pingpong") return rest == null || rest >= 3 ? 2 : 1
+  if (spot.kind === "subida") return SUBIDA.beats
   if (spot.kind === "salao") return rest == null || rest >= 6 ? 4 : 2
   const span = (spot.endMs - spot.startMs) / beat
   return FX_BLOCKS.reduce((best, b) => Math.abs(b - span) < Math.abs(best - span) ? b : best)
@@ -105,7 +141,10 @@ export function recommendedBeats(spot, bpm) {
 export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity}) {
   const beat = 60_000 / bpm
   const recommended = recommendedBeats(spot, bpm)
-  const chosen = FX_BLOCKS.includes(beats) ? beats : spot.kind === "radio" ? null : recommended
+  // The climb was already sized to end on its downbeat (findSpot).
+  if (spot.kind === "subida") return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
+  // Left alone, the radio opens on the voice and the plateia covers its whole line.
+  const chosen = FX_BLOCKS.includes(beats) ? beats : ["radio", "plateia"].includes(spot.kind) ? null : recommended
   if (chosen == null) return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
   return {...spot, endMs: Math.min(spot.startMs + chosen * beat, durationMs), beats: chosen, recommendedBeats: recommended}
 }
@@ -118,7 +157,7 @@ export function planFor(spot, {bpm, rate = 1}) {
   const knob = {attackMs: Math.min(beat * KNOB.attackBeats, length / 4),
     fadeFromMs: spot.endMs - Math.min(length / 2, beat * KNOB.maxReleaseBeats)}
   const ducked = atMs => spot.voiceAtMs != null && atMs >= spot.voiceAtMs
-  if (spot.kind === "eco") {
+  if (spot.kind === "eco" || spot.kind === "pingpong") {
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / beat)
     const feedback = rests == null
       ? ECHO.unknownFeedback
@@ -135,6 +174,11 @@ export function planFor(spot, {bpm, rate = 1}) {
     return {beatMs: beat, ...knob, returnLevel: ROOM.returnLevel, duckLevel: ROOM.duck, rt60Ms: ROOM_TAIL_MS * rate, preDelayMs,
       duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
   }
+  if (spot.kind === "plateia") {
+    const releaseMs = beat * PLATEIA.releaseBeats
+    return {beatMs: beat, attackMs: beat / 8, releaseMs, dipDb: PLATEIA.dipDb, tailEndMs: spot.endMs + releaseMs}
+  }
+  if (spot.kind === "subida") return {beatMs: beat, topHz: SUBIDA.topHz, tailEndMs: spot.endMs}
   // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
   const sweep = Math.min(beat, length / 4)
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
@@ -171,11 +215,18 @@ export function bandLevel(samples, sampleRate, {lowHz = RADIO.lowHz, highHz = RA
   return {db, peaks: peaks.map(v => Math.round(v * 1000) / 1000)}
 }
 
-function measureDeck(deck, startMs, endMs) {
+function measureDeck(deck, startMs, endMs, band = {}) {
   const audio = getDeckAudio(deck.trackId), pcm = getScratchPcm(deck.trackId)
   if (!audio || !pcm) return {db: 0, peaks: []}
   const at = ms => Math.max(0, Math.min(pcm.length, Math.round(ms / 1000 * audio.sampleRate)))
-  return bandLevel(pcm.subarray(at(startMs), at(endMs)), audio.sampleRate)
+  return bandLevel(pcm.subarray(at(startMs), at(endMs)), audio.sampleRate, band)
+}
+
+// What each band effect takes out, for the screen's trace (the radio also gets its makeup).
+const MEASURED_BAND = {
+  radio: {},
+  plateia: {lowHz: PLATEIA.bandLowHz, highHz: PLATEIA.bandHighHz},
+  subida: {lowHz: SUBIDA.thinLowHz, highHz: 20_000},
 }
 
 // A small seeded generator: the same room on every load, a different one per ear.
@@ -264,7 +315,30 @@ function createRack(ctx, from, to) {
   room.preDelay.connect(room.convolver)
   room.convolver.connect(room.ret)
   room.ret.connect(to)
-  return {echo, room}
+
+  // Ping-pong: two crossed delays, one per side; each repeat hops to the other ear.
+  const pingpong = {send: ctx.createGain(), low: filter(ctx, "highpass", ECHO.lowHz), high: filter(ctx, "lowpass", ECHO.highHz),
+    left: ctx.createDelay(2), right: ctx.createDelay(2), toRight: ctx.createGain(), toLeft: ctx.createGain(),
+    panLeft: ctx.createStereoPanner(), panRight: ctx.createStereoPanner(), ret: ctx.createGain()}
+  pingpong.send.gain.value = 0
+  pingpong.toRight.gain.value = pingpong.toLeft.gain.value = ECHO.unknownFeedback
+  pingpong.panLeft.pan.value = -PINGPONG.spread
+  pingpong.panRight.pan.value = PINGPONG.spread
+  pingpong.ret.gain.value = ECHO.returnLevel
+  from.connect(pingpong.send)
+  pingpong.send.connect(pingpong.low)
+  pingpong.low.connect(pingpong.high)
+  pingpong.high.connect(pingpong.left)
+  pingpong.left.connect(pingpong.panLeft)
+  pingpong.left.connect(pingpong.toRight)
+  pingpong.toRight.connect(pingpong.right)
+  pingpong.right.connect(pingpong.panRight)
+  pingpong.right.connect(pingpong.toLeft)
+  pingpong.toLeft.connect(pingpong.left)
+  pingpong.panLeft.connect(pingpong.ret)
+  pingpong.panRight.connect(pingpong.ret)
+  pingpong.ret.connect(to)
+  return {echo, room, pingpong}
 }
 
 // An equal-power fall from 1 to 0, the way a hand eases a send knob down. Linear
@@ -311,19 +385,21 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
   function arm(kind, context) {
     const durationMs = deck.durationMs ?? Infinity
     const found = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs,
-      gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics})
+      gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics, beats: context.beats})
     const spot = found && sizeSpot(found, {bpm: deck.bpm, beats: context.beats, durationMs})
     if (!spot) {
       report(kind, "off")
-      return {ok: false, reason: !(deck.bpm > 0) ? "sem-bpm" : kind === "radio" ? "sem-ponto" : "sem-vao"}
+      const reason = !(deck.bpm > 0) ? "sem-bpm"
+        : FILTER_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
+      return {ok: false, reason}
     }
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
-    if (kind !== "radio") rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
+    if (THROWS.includes(kind)) rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
-    if (kind === "radio") {
-      const band = measure(deck, spot.startMs, spot.endMs)
-      plan.makeupDb = Math.round(band.db * 10) / 10
+    if (MEASURED_BAND[kind]) {
+      const band = measure(deck, spot.startMs, spot.endMs, MEASURED_BAND[kind])
+      if (kind === "radio") plan.makeupDb = Math.round(band.db * 10) / 10
       plan.bandPeaks = band.peaks
     }
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
@@ -350,7 +426,30 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     const startS = at(spot.startMs), endS = at(spot.endMs)
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
-    if (kind === "eco") {
+    if (kind === "pingpong") {
+      const pp = rack.pingpong
+      for (const delay of [pp.left, pp.right]) settle(delay.delayTime, beatS, now)
+      for (const hop of [pp.toRight, pp.toLeft]) settle(hop.gain, plan.feedback, now)
+      settle(pp.ret.gain, ECHO.returnLevel, now)
+      send(pp.send.gain)
+      if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
+        pp.ret.gain.setTargetAtTime(ECHO.returnLevel * ECHO.duck, at(plan.duckAtMs), 0.02)
+      }
+    } else if (kind === "plateia") {
+      const dip = deck.voice.gain
+      dip.cancelScheduledValues(startS)
+      dip.setValueAtTime(0, startS)
+      dip.linearRampToValueAtTime(plan.dipDb, startS + plan.attackMs / rate() / 1000)
+      dip.setValueAtTime(plan.dipDb, endS)
+      dip.linearRampToValueAtTime(0, at(plan.tailEndMs))
+    } else if (kind === "subida") {
+      // An exponential climb (equal steps per octave) and a snap back on the downbeat.
+      const open = openFilterHz(deck).hpf, cut = deck.hpf.frequency
+      cut.cancelScheduledValues(startS)
+      cut.setValueAtTime(open, startS)
+      cut.exponentialRampToValueAtTime(Math.max(plan.topHz, open), endS)
+      cut.setTargetAtTime(open, endS, SUBIDA.snapTau)
+    } else if (kind === "eco") {
       settle(rack.echo.delay.delayTime, beatS, now)
       settle(rack.echo.feedback.gain, plan.feedback, now)
       settle(rack.echo.ret.gain, ECHO.returnLevel, now)
@@ -394,7 +493,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     clearTimeout(armed.timer)
     delete live[kind]
     const now = ctx.currentTime
-    if (armed.sounding && rack && kind !== "radio") release((kind === "eco" ? rack.echo : rack.room).send.gain, 0, now, 0.01)
+    if (armed.sounding && rack && THROWS.includes(kind)) {
+      release({eco: rack.echo, salao: rack.room, pingpong: rack.pingpong}[kind].send.gain, 0, now, 0.01)
+    }
+    if (armed.sounding && kind === "plateia") release(deck.voice.gain, 0, now, 0.03)
+    if (armed.sounding && kind === "subida") release(deck.hpf.frequency, openFilterHz(deck).hpf, now, 0.03)
     if (armed.sounding && kind === "radio") {
       const open = openFilterHz(deck)
       for (const [param, hz] of [[deck.hpf.frequency, open.hpf], [deck.lpf.frequency, open.lpf], [deck.input.gain, 1]]) {
@@ -413,6 +516,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
         return {ok: true, state: "off"}
       }
       if (!deck.audible()) return {ok: false, reason: "parado"}
+      // The radio and the climb both drive the high-pass: the new one takes it.
+      if (FILTER_FX.includes(kind)) for (const other of FILTER_FX) if (live[other]) cancel(other)
       return arm(kind, context)
     },
     state(kind) {
@@ -429,14 +534,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     },
     // The DJ took the filter knob: the band is theirs again, makeup gain included.
     filterMoved() {
-      if (live.radio) cancel("radio")
+      for (const kind of FILTER_FX) if (live[kind]) cancel(kind)
     },
     rack() {
       return rack
     },
     destroy() {
       for (const armed of Object.values(live)) clearTimeout(armed.timer)
-      for (const bus of rack ? [rack.echo, rack.room] : []) {
+      for (const bus of rack ? [rack.echo, rack.room, rack.pingpong] : []) {
         for (const node of Object.values(bus)) node.disconnect()
       }
     },

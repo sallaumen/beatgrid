@@ -569,7 +569,7 @@ defmodule BeatgridWeb.BoothInstruments do
               class="booth-deck-bank-label booth-copilot-count"
               data-on="false"
             >FX</span>
-            <button
+            <.throw_button
               :for={
                 {kind, key, label, name, title} <- [
                   {"eco", "E", "Eco voz", "Eco na voz",
@@ -580,20 +580,13 @@ defmodule BeatgridWeb.BoothInstruments do
                    "Som de rádio até a voz entrar ou a frase virar, e abre devagar no último tempo. Segure para escolher quantos tempos; toque de novo para cancelar."}
                 ]
               }
-              id={"dj-throw-#{@d}-#{kind}"}
-              type="button"
-              data-throw={kind}
-              data-state="off"
-              aria-pressed="false"
-              aria-label={"#{name} no deck #{String.upcase(@d)}"}
-              aria-keyshortcuts={"#{key} Shift+#{key}"}
-              aria-expanded="false"
-              aria-controls={"dj-blocks-#{@d}"}
-              title={"#{title} Tecla #{key} no deck no ar; Shift+#{key} no outro."}
-              class="booth-feedback booth-throw"
-            >
-              {label}
-            </button>
+              d={@d}
+              kind={kind}
+              key={key}
+              label={label}
+              name={name}
+              title={title}
+            />
             <button
               id={"dj-copilot-#{@d}"}
               type="button"
@@ -604,6 +597,25 @@ defmodule BeatgridWeb.BoothInstruments do
             >
               Auto
             </button>
+            <span aria-hidden="true"></span>
+            <.throw_button
+              :for={
+                {kind, key, label, name, title} <- [
+                  {"plateia", "P", "Plateia", "Plateia",
+                   "Abaixa a voz na próxima linha cantada (de preferência o refrão) para o salão cantar junto. A zabumba e a sanfona seguem. Segure para escolher quantos tempos; toque de novo para cancelar."},
+                  {"subida", "U", "Subida", "Subida",
+                   "Corta os graves aos poucos até a virada da próxima frase e solta tudo no um. Segure para escolher quantos tempos de subida; toque de novo para cancelar."},
+                  {"pingpong", "G", "Ping-pong", "Ping-pong",
+                   "Eco que alterna esquerda e direita na última palavra da próxima linha. Segure para escolher quantos tempos; toque de novo para cancelar."}
+                ]
+              }
+              d={@d}
+              kind={kind}
+              key={key}
+              label={label}
+              name={name}
+              title={title}
+            />
             <div
               id={"dj-blocks-#{@d}"}
               role="group"
@@ -626,6 +638,34 @@ defmodule BeatgridWeb.BoothInstruments do
         </div>
       </div>
     </section>
+    """
+  end
+
+  attr :d, :string, required: true
+  attr :kind, :string, required: true
+  attr :key, :string, required: true
+  attr :label, :string, required: true
+  attr :name, :string, required: true
+  attr :title, :string, required: true
+
+  # One one-click effect: tap arms its suggested block, hold opens the blocks.
+  defp throw_button(assigns) do
+    ~H"""
+    <button
+      id={"dj-throw-#{@d}-#{@kind}"}
+      type="button"
+      data-throw={@kind}
+      data-state="off"
+      aria-pressed="false"
+      aria-label={"#{@name} no deck #{String.upcase(@d)}"}
+      aria-keyshortcuts={"#{@key} Shift+#{@key}"}
+      aria-expanded="false"
+      aria-controls={"dj-blocks-#{@d}"}
+      title={"#{@title} Tecla #{@key} no deck no ar; Shift+#{@key} no outro."}
+      class="booth-feedback booth-throw"
+    >
+      {@label}
+    </button>
     """
   end
 

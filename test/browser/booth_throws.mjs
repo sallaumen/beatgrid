@@ -104,6 +104,26 @@ try {
   assert.equal(await state(radio), "off")
   await page.waitForFunction(() => window.__djEngine.decks.b.input.gain.value > 0.99)
 
+  // The second row: Plateia dips the next sung line's voice band, Subida climbs the
+  // high-pass to the next phrase downbeat, Ping-pong throws across the ears.
+  await page.locator("body").focus()
+  await page.evaluate(() => window.__djEngine.decks.b.seek(7.5))
+  await page.keyboard.press("p")
+  await until("dj-throw-b-plateia", "on")
+  await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value < -10, null, {timeout: 3_000})
+  await page.locator("#dj-throw-b-plateia").click()
+  await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value > -1)
+  await page.keyboard.press("u")
+  await until("dj-throw-b-subida", "on")
+  await page.waitForFunction(() => window.__djEngine.decks.b.hpf.frequency.value > 200, null, {timeout: 6_000})
+  if (shots) await shot("subida")
+  await until("dj-throw-b-subida", "off")
+  await page.waitForFunction(() => window.__djEngine.decks.b.hpf.frequency.value < 100)
+  await page.keyboard.press("g")
+  assert.equal(await state(page.locator("#dj-throw-b-pingpong")), "armed")
+  await page.locator("#dj-throw-b-pingpong").click()
+  assert.equal(await state(page.locator("#dj-throw-b-pingpong")), "off")
+
   // Copiloto: past the first 16 bars it arms the last sung line's rest in the room by itself.
   await page.locator("#dj-copilot-b").click()
   assert.equal(await page.locator("#dj-copilot-b").getAttribute("aria-pressed"), "true")
@@ -129,7 +149,7 @@ try {
   }
 
   assert.deepEqual(errors, [])
-  console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, eight beats picked by holding, copilot armed the room")
+  console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, eight beats picked by holding, plateia dipped the voice, subida climbed and snapped open, ping-pong armed, copilot armed the room")
 } catch (error) {
   console.error(diagnose())
   throw error

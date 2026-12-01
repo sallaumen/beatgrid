@@ -43,7 +43,7 @@ function rehearsalFixture() {
     connections: [],
     connect(next, output = 0) { this.connections.push({next, output}) },
     disconnect(target) { this.connections = target ? this.connections.filter(edge => edge.next !== target) : [] },
-    frequency: param(), gain: param()
+    frequency: param(), gain: param(), Q: param()
   })
   const ctx = {
     createBuffer(channels, frames, sampleRate) {

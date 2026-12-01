@@ -116,6 +116,22 @@ export function effectedTrace(fx, entry) {
     if (!band?.length) return null
     const gain = 10 ** ((fx.plan.makeupDb ?? 0) / 20)
     for (let i = from; i <= to; i++) values.push(band[i - from] == null ? dry(i) : Math.min(1, band[i - from] * gain))
+  } else if (fx.kind === "plateia" || fx.kind === "subida") {
+    // Both take a measured band out of the record: the voice band dipped by the plateia,
+    // the lows the climbing high-pass removes (more of them as it climbs).
+    const band = fx.plan.bandPeaks
+    if (!band?.length) return null
+    const kept = 10 ** ((fx.plan.dipDb ?? 0) / 20)
+    const endBin = bin(fx.endMs)
+    for (let i = from; i <= to; i++) {
+      const b = band[i - from]
+      if (b == null || i > endBin) values.push(dry(i))
+      else if (fx.kind === "plateia") values.push(Math.sqrt(Math.max(0, dry(i) ** 2 - (1 - kept ** 2) * b ** 2)))
+      else {
+        const climbed = (i - from) / Math.max(1, endBin - from)
+        values.push(dry(i) + (Math.min(b, dry(i)) - dry(i)) * climbed)
+      }
+    }
   } else {
     const sent = i => sendAt(fx, i / bps * 1000) * dry(i)
     const ret = fx.plan.returnLevel ?? 1
@@ -127,7 +143,7 @@ export function effectedTrace(fx, entry) {
     let room = 0
     for (let i = from; i <= to; i++) {
       let wet = 0
-      if (fx.kind === "eco") {
+      if (fx.kind === "eco" || fx.kind === "pingpong") {
         for (const repeat of fx.plan.repeats) {
           const k = Math.round((repeat.atMs - fx.startMs) / 1000 * bps)
           wet += repeat.level * ret * sent(i - k)
@@ -157,7 +173,7 @@ export function throwShapes(live, accent, positionMs = null, entry = null) {
     // A throw's send eases out like a knob from fadeFromMs; the radio's band has its own shutters.
     shapes.push({role: "word", fromMs: fx.startMs, toMs: fx.endMs, fadeFromMs: fx.plan.fadeFromMs ?? null, colour,
       alpha: armed ? 0.16 : 0.34, top: 0, bottom: 1})
-    if (fx.kind === "eco") {
+    if (fx.kind === "eco" || fx.kind === "pingpong") {
       for (const repeat of fx.plan.repeats) {
         const height = 0.2 + 0.7 * repeat.level
         const ahead = armed || (positionMs != null && repeat.atMs > positionMs)
@@ -171,8 +187,11 @@ export function throwShapes(live, accent, positionMs = null, entry = null) {
       // The room is a layer over the wave, not more wave: ink, not the deck colour.
       shapes.push({role: "room", fromMs: fx.endMs, toMs: fx.plan.tailEndMs, colour: armed ? AMBER : "#eef0f5",
         outline: armed, top: 0, bottom: 0.5})
-    } else {
+    } else if (fx.kind === "radio") {
       shapes.push({role: "shutter", fromMs: fx.startMs, closedMs: fx.plan.closeEndMs, toMs: fx.endMs, colour, armed})
+      shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
+    } else if (fx.kind === "subida") {
+      // The climb lands on a downbeat: the line where everything comes back in.
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
     }
   }

@@ -605,6 +605,7 @@ class Deck {
       this.input,
       this.hpf,
       this.lpf,
+      this.voice,
       this.bass,
       this.toneTrim,
       this.toneBass,

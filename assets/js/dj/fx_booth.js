@@ -17,6 +17,7 @@ const REASONS = {
   "sem-bpm": "faixa sem BPM",
   "sem-ponto": "sem ponto até o fim",
   "sem-vao": "nenhuma linha com respiro para o efeito nos próximos 32 tempos",
+  "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
 }
 
 function safeStorage() {

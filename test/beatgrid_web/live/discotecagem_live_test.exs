@@ -650,6 +650,20 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
       assert has_element?(view, "#dj-padmode-#{d}-cues ~ #dj-markcue-#{d}[disabled]")
 
+      for {kind, key} <- [
+            {"eco", "E"},
+            {"salao", "S"},
+            {"radio", "R"},
+            {"plateia", "P"},
+            {"subida", "U"},
+            {"pingpong", "G"}
+          ] do
+        assert has_element?(
+                 view,
+                 "#dj-padpanel-#{d}-fx #dj-throws-#{d} #dj-throw-#{d}-#{kind}[data-throw=#{kind}][aria-keyshortcuts='#{key} Shift+#{key}']"
+               )
+      end
+
       for knob <- ~w(filter echofx tom) do
         assert has_element?(view, "#dj-mixer .dj-mix-knobs[data-channel=#{d}] #dj-#{knob}-#{d}")
       end

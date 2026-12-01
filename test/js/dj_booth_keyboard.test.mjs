@@ -135,7 +135,11 @@ test("E, S and R throw an effect; Shift aims at the other deck; a held key throw
   assert.equal(press("S", true), true)
   assert.equal(press("r"), true)
   assert.equal(press("e", false, true), true)
-  assert.deepEqual(calls, ["eco", "salao+shift", "radio"])
+  assert.equal(press("p"), true)
+  assert.equal(press("U", true), true)
+  assert.equal(press("g"), true)
+  assert.equal(press("g", false, true), true, "a held key does not re-fire")
+  assert.deepEqual(calls, ["eco", "salao+shift", "radio", "plateia", "subida+shift", "pingpong"])
 })
 
 test("comma and period step the stopped deck through its sung lines", () => {

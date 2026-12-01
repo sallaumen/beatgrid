@@ -276,6 +276,11 @@
     .dj-mix-knobs { --knob-size: 1.5rem; }
     .booth-pads { padding-inline: .5rem; }
     .booth-pads .booth-deck-hotcues { grid-template-columns: 1.75rem repeat(4, minmax(0, 1fr)); gap: 3px; }
+    /* Six effects in two rows need every pixel: the FX tab names the bank, and Auto's
+       own name carries its count, so the label column goes. */
+    .booth-pad-fx .booth-deck-hotcues { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .booth-pad-fx :is(.booth-deck-bank-label, .booth-deck-throws > span[aria-hidden]) { display: none; }
+    .booth-pad-fx .booth-throw { padding-inline: 2px; }
   }
   @container booth (min-width: 104rem) {
     /* The wide screen gives the pads the height the notebook cannot. */
