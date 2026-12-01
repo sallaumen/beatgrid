@@ -41,6 +41,7 @@ import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass}
 import {audioDecodeFailed, getDeckAudio, getScratchPcm, getTrackPeak, loadPeaks, pendingAudioDecode, retainScratch} from "./waveform.js"
 import {ensureScratchModule, scratchDivisions, scratchGroove, scratchPhrase, scratchPosition, scratchPulse} from "./scratch.js"
 import {connectEchoDelay, ECHO_FEEDBACK, pendingEchoAttack, releaseEchoTail, setManualEcho} from "./manual_echo.js"
+import {createOneClickFx} from "./one_click_fx.js"
 
 const RAMP = Object.freeze({
   manualFaderTau: 0.01, // s — smoothing for hand moves (kills zipper noise)
@@ -642,6 +643,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     a: new Deck("a", deckElA, ctx),
     b: new Deck("b", deckElB, ctx),
   }
+  for (const deck of Object.values(decks)) deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload))
   const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, curve: "smooth"}
   // The crossfader gain map: smooth equal-power for mixing, sharp cut for
   // scratching (the DJ toggles it). Transitions IGNORE this and always ramp
@@ -1406,6 +1408,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // in progress WITHOUT restoring the fader (the transition steers it).
     resetScratch(from.id, false)
     resetScratch(to.id, false)
+    from.fx.reset()
+    to.fx.reset()
     // null → the incoming deck starts wherever it is cued (manual fire); armed
     // hints resolved their to_ms into the pending seek at load time.
     const toMs = transition["to_ms"] ?? null
@@ -2167,6 +2171,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     deck.stopBrake?.()
     cancelBend(deck.id)
     deck.resetRate()
+    deck.fx.reset()
     emit("fxReset", {deck: deck.id})
   }
 
@@ -3412,6 +3417,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       setLiveDeckControl(deckId, "tone", Math.min(Math.max(value, -1), 1), applyTone)
     },
 
+    // Efeito de um clique (eco na voz, salão, rádio): arma no próximo ponto da
+    // letra ou da grade; um segundo toque cancela. context = {lyrics, gridPhaseMs}.
+    oneClickFx(deckId, kind, context) {
+      return decks[deckId].fx.fire(kind, context)
+    },
+
     // Modo VINIL: o pitch passa a mudar a afinação junto com o tempo.
     // O flag persiste por SYNC/freio — só o reset da cadeia (novo load) desliga.
     setVinylMode(deckId, on) {
@@ -3611,6 +3622,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       xfadeGlide++
       cancelAnimationFrame(xfadeAnim)
       for (const d of ["a", "b"]) {
+        decks[d].fx.destroy()
         retainScratch(decks[d], null)
         if (loopTimers[d]) clearInterval(loopTimers[d])
         if (jog[d].decay) clearInterval(jog[d].decay)

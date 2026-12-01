@@ -112,6 +112,13 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
                  ~s(#dj-loops-#{deck}[disabled] #dj-loop-#{deck}-#{beats}[aria-label="Loop de #{beats} #{unit} no deck #{side}"][aria-pressed="false"])
                )
       end
+
+      for {kind, name} <- [{"eco", "Eco na voz"}, {"salao", "Salão"}, {"radio", "Rádio"}] do
+        assert has_element?(
+                 view,
+                 ~s(#dj-throws-#{deck} button#dj-throw-#{deck}-#{kind}[type=button][data-throw=#{kind}][data-state=off][aria-pressed="false"][aria-label="#{name} no deck #{side}"])
+               )
+      end
     end
   end
 

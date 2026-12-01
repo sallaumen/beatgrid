@@ -255,6 +255,92 @@
   color: var(--text-muted);
 }
 
+/* One-click throws. Rest is a quiet key cap; armed is attention (amber) with a
+ * bar that fills until the spot it waits for; on is the commitment fill in the
+ * deck colour, fading back to the cap while the repeats or the room ring out. */
+.booth-deck-throws {
+  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
+}
+
+.booth-throw {
+  position: relative;
+  overflow: hidden;
+  height: 1.5rem;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: #101218;
+  font-size: var(--text-caption);
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.booth-throw:hover {
+  color: var(--text-primary);
+}
+
+.booth-throw::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--amber);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.booth-throw[data-state="armed"] {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: color-mix(in srgb, var(--amber) 10%, #101218);
+  color: var(--amber);
+}
+
+.booth-throw[data-state="armed"]::after {
+  transform: scaleX(1);
+  opacity: .5;
+}
+
+.booth-throw[data-state="on"] {
+  border-color: var(--deck-accent);
+  background: var(--deck-accent);
+  color: var(--bg-base);
+}
+
+.booth-throw[data-state="refused"] {
+  border-color: color-mix(in srgb, var(--coral) 50%, transparent);
+  color: var(--coral-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .booth-throw[data-state="armed"]::after {
+    opacity: 1;
+    animation: booth-throw-wait var(--throw-wait, 0ms) linear both;
+  }
+
+  .booth-throw[data-state="on"] {
+    animation: booth-throw-ring var(--throw-ring, 0ms) var(--motion-in) both;
+  }
+}
+
+@keyframes booth-throw-wait {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes booth-throw-ring {
+  0%, 25% {
+    border-color: var(--deck-accent);
+    background: var(--deck-accent);
+    color: var(--bg-base);
+  }
+  to {
+    border-color: color-mix(in srgb, var(--deck-accent) 30%, transparent);
+    background: color-mix(in srgb, var(--deck-accent) 10%, #101218);
+    color: var(--deck-accent);
+  }
+}
+
 .booth-deck-pads {
   display: grid;
   align-content: center;

@@ -450,6 +450,37 @@ defmodule BeatgridWeb.BoothInstruments do
                 {beats}
               </button>
             </fieldset>
+
+            <div
+              id={"dj-throws-#{@d}"}
+              role="group"
+              aria-label={"Efeitos de um clique do deck #{String.upcase(@d)}"}
+              class="booth-deck-hotcues booth-deck-throws"
+            >
+              <span class="booth-deck-bank-label">FX</span>
+              <button
+                :for={
+                  {kind, label, name, title} <- [
+                    {"eco", "Eco voz", "Eco na voz",
+                     "Eco de um tempo só na última palavra da próxima linha da letra. Sem letra por perto, entra na próxima batida. Toque de novo para cancelar."},
+                    {"salao", "Salão", "Salão",
+                     "Cauda de reverb na última palavra da próxima linha. A zabumba segue seca. Toque de novo para cancelar."},
+                    {"radio", "Rádio", "Rádio",
+                     "Som de rádio até a voz entrar ou a frase virar, e abre no tempo. Toque de novo para cancelar."}
+                  ]
+                }
+                id={"dj-throw-#{@d}-#{kind}"}
+                type="button"
+                data-throw={kind}
+                data-state="off"
+                aria-pressed="false"
+                aria-label={"#{name} no deck #{String.upcase(@d)}"}
+                title={title}
+                class="booth-feedback booth-throw"
+              >
+                {label}
+              </button>
+            </div>
           </div>
         </div>
       </div>
