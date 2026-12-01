@@ -1,36 +1,48 @@
 // One-click effects for a deck: "Eco na voz", "Salão" and "Rádio".
 //
-// Study behind it (docs/superpowers/specs/2026-12-01-one-click-fx.md): forró
+// Studies behind it (docs/superpowers/specs/2026-12-01-one-click-fx*.md): forró
 // DJs leave the body of a song untouched — the couples step to the zabumba. So
 // these effects never replace the dry signal for long:
-//   - eco / salao are THROWS: a parallel send opens for one beat on the last
-//     word of a lyric line and closes; only the repeats (or the room) ring into
-//     the gap. The dry track and its pulse are never touched.
+//   - eco / salao are THROWS: a parallel send opens on the last syllable of a
+//     sung line; only the repeats (or the room) ring into the singer's rest.
 //   - radio thins the deck to an AM band until the voice comes in (or the
-//     phrase turns), then snaps open on the beat.
+//     phrase turns), level-matched, then snaps open on the beat.
 //
-// Timing: findSpot() picks WHERE (lyric line ends from Whisper, else the beat
-// grid). Another front may replace it with smarter timing; its output shape
-// {kind, startMs, endMs, anchor, label} is the contract. The effect is armed on
-// a timer and lands on the audio clock only LEAD_MS ahead, after re-reading the
-// deck, so a reload, stop, seek or loop while armed never fires on the wrong word.
+// Timing: findSpot() picks WHERE. Lines refined on the server carry
+// voice_end_ms (where the singer really stops) and gap_ms (how long the voice
+// rests); a throw only goes where its repeats fit. Without them it falls back
+// to Whisper's end and the beat grid. planFor() turns a spot into the numbers
+// the engine schedules AND the screen draws (repeat times and levels, the duck,
+// the tail), so the picture never decorates — it shows the sound.
+// The effect is armed on a timer and lands on the audio clock only LEAD_MS
+// ahead, after re-reading the deck, so a reload, stop, seek or loop while
+// armed never fires on the wrong word.
 
 import {filterCutoffHz} from "./deck_mix.js"
+import {getDeckAudio, getScratchPcm} from "./waveform.js"
 
 const LEAD_MS = 150 // how far ahead of the spot the automation is scheduled
 const MIN_AHEAD_MS = 120 // the earliest spot findSpot offers (scheduling room)
-const VOICE_WINDOW_BEATS = 16 // farther than this, the throw takes the next beat
+const VOICE_WINDOW_BEATS = 16 // farther than this, an unrefined throw takes the next beat
+const FIT_WINDOW_BEATS = 32 // with refined lyrics, wait this far for a line whose repeats fit
 const RADIO_MIN_BEATS = 4
 const PHRASE_BEATS = 8
 
-const ECHO = Object.freeze({feedback: 0.5, lowHz: 550, highHz: 2200, returnLevel: 0.8, tailBeats: 7})
-const ROOM = Object.freeze({seconds: 2.6, decay: 3, lowHz: 300, returnLevel: 0.7})
-const RADIO = Object.freeze({lowHz: 500, highHz: 2800, tau: 0.04, openTau: 0.008})
+const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 0.8, tailFloorDb: -24, minFeedback: 0.2,
+  maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.35, audibleDb: -30, maxRepeats: 8})
+const ROOM = Object.freeze({seconds: 2.6, decay: 3, lowHz: 300, returnLevel: 0.7, duck: 0.5, minGapMs: 1500})
+const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9})
+// The generated room falls 60 dB where (1 - t)^decay = 10^-3.
+const ROOM_TAIL_MS = ROOM.seconds * (1 - 10 ** (-3 / ROOM.decay)) * 1000
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio"])
 
 function nextBeat(ms, beatMs, phaseMs) {
   return phaseMs + Math.ceil((ms - phaseMs) / beatMs) * beatMs
+}
+
+function minGapMs(kind, beat) {
+  return kind === "eco" ? beat : Math.max(ROOM.minGapMs, beat)
 }
 
 // Where an effect should act, in recording milliseconds, or null.
@@ -39,8 +51,10 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   const beat = 60_000 / bpm
   const earliest = positionMs + MIN_AHEAD_MS
   const start = nextBeat(earliest, beat, gridPhaseMs)
-  const spot = (startMs, endMs, anchor, label = null) =>
-    startMs < durationMs ? {kind, startMs, endMs: Math.min(endMs, durationMs), anchor, label} : null
+  const spot = (startMs, endMs, anchor, label = null, gapMs = null) => startMs < durationMs
+    ? {kind, startMs, endMs: Math.min(endMs, durationMs), anchor, label, gapMs,
+      voiceAtMs: gapMs == null ? null : endMs + gapMs}
+    : null
   const lines = (lyrics || []).filter(line => Number.isFinite(line?.ms) && Number.isFinite(line?.end_ms))
 
   if (kind === "radio") {
@@ -50,11 +64,75 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     return spot(start, nextBeat(start + RADIO_MIN_BEATS * beat, phrase, gridPhaseMs), "frase")
   }
 
-  const line = lines.find(l => Math.max(l.ms, l.end_ms - beat) >= earliest)
-  if (line && line.end_ms - positionMs <= VOICE_WINDOW_BEATS * beat) {
-    return spot(Math.max(line.ms, line.end_ms - beat), line.end_ms, "voz", line.label)
+  const refined = lines.some(line => Number.isFinite(line.gap_ms))
+  const window = (refined ? FIT_WINDOW_BEATS : VOICE_WINDOW_BEATS) * beat
+  for (const line of lines) {
+    const voiceEnd = Number.isFinite(line.voice_end_ms) ? line.voice_end_ms : null
+    const end = voiceEnd ?? line.end_ms
+    // A located end is the last syllable; Whisper's own end gets a whole beat of slack.
+    const from = Math.max(line.ms, end - (voiceEnd == null ? beat : beat / 2))
+    if (from < earliest) continue
+    if (end - positionMs > window) break
+    const gap = Number.isFinite(line.gap_ms) ? line.gap_ms : null
+    if (gap != null && gap < minGapMs(kind, beat)) continue
+    return spot(from, end, "voz", line.label, gap)
   }
-  return spot(start, start + beat, "batida")
+  return refined ? null : spot(start, start + beat, "batida")
+}
+
+// The numbers one spot will sound like, in recording milliseconds.
+export function planFor(spot, {bpm, rate = 1}) {
+  const beat = 60_000 / bpm
+  const ducked = atMs => spot.voiceAtMs != null && atMs >= spot.voiceAtMs
+  if (spot.kind === "eco") {
+    const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / beat)
+    const feedback = rests == null
+      ? ECHO.unknownFeedback
+      : Math.min(ECHO.maxFeedback, Math.max(ECHO.minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
+    const repeats = []
+    for (let k = 1, level = 1; k <= ECHO.maxRepeats && 20 * Math.log10(level) > ECHO.audibleDb; k++, level *= feedback) {
+      const atMs = spot.startMs + k * beat
+      repeats.push({atMs, endMs: spot.endMs + k * beat, level: ducked(atMs) ? level * ECHO.duck : level})
+    }
+    return {beatMs: beat, feedback, repeats, duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
+  }
+  if (spot.kind === "salao") {
+    const preDelayMs = beat / 4
+    return {beatMs: beat, preDelayMs, duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
+  }
+  return {beatMs: beat, closeEndMs: Math.min(spot.startMs + beat, spot.endMs), tailEndMs: spot.endMs}
+}
+
+// How much quieter the AM band leaves this stretch, in dB (0..max), from the decoded samples.
+export function bandGainDb(samples, sampleRate, lowHz = RADIO.lowHz, highHz = RADIO.highHz) {
+  if (!samples?.length || !(sampleRate > 0)) return 0
+  const biquad = (type, hz) => {
+    const w = 2 * Math.PI * hz / sampleRate, alpha = Math.sin(w) / (2 * Math.SQRT1_2), cos = Math.cos(w)
+    const [b0, b1, b2] = type === "lowpass" ? [(1 - cos) / 2, 1 - cos, (1 - cos) / 2] : [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2]
+    const a0 = 1 + alpha, a1 = -2 * cos, a2 = 1 - alpha
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0
+    return x => {
+      const y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / a0
+      x2 = x1; x1 = x; y2 = y1; y1 = y
+      return y
+    }
+  }
+  const high = biquad("highpass", lowHz), low = biquad("lowpass", highHz)
+  let full = 0, band = 0
+  for (const x of samples) {
+    const y = low(high(x))
+    full += x * x
+    band += y * y
+  }
+  if (band < 1e-12) return 0
+  return Math.min(RADIO.maxMakeupDb, Math.max(0, 10 * Math.log10(full / band)))
+}
+
+function measureDeck(deck, startMs, endMs) {
+  const audio = getDeckAudio(deck.trackId), pcm = getScratchPcm(deck.trackId)
+  if (!audio || !pcm) return 0
+  const at = ms => Math.max(0, Math.min(pcm.length, Math.round(ms / 1000 * audio.sampleRate)))
+  return bandGainDb(pcm.subarray(at(startMs), at(endMs)), audio.sampleRate)
 }
 
 function impulse(ctx) {
@@ -74,44 +152,47 @@ function filter(ctx, type, hz) {
   return node
 }
 
-// Two parallel buses from the deck's EQ to its meter tap (both nodes live as long
-// as the deck): a voice-band echo with a limited return, and a generated room.
+// Two parallel buses from the deck's EQ to its meter tap (both live as long as
+// the deck). The echo's voice-band filters sit INSIDE the feedback loop, so every
+// repeat comes back darker than the last; the room is high-passed and pre-delayed
+// so the word and the zabumba stay dry.
 function createRack(ctx, from, to) {
-  const echo = {send: ctx.createGain(), low: filter(ctx, "highpass", ECHO.lowHz),
-    high: filter(ctx, "lowpass", ECHO.highHz), delay: ctx.createDelay(2), feedback: ctx.createGain(),
+  const echo = {send: ctx.createGain(), delay: ctx.createDelay(2), low: filter(ctx, "highpass", ECHO.lowHz),
+    high: filter(ctx, "lowpass", ECHO.highHz), feedback: ctx.createGain(),
     limiter: ctx.createDynamicsCompressor(), ret: ctx.createGain()}
   echo.send.gain.value = 0
-  echo.feedback.gain.value = ECHO.feedback
+  echo.feedback.gain.value = ECHO.unknownFeedback
   echo.limiter.threshold.value = -12
   echo.limiter.ratio.value = 12
   echo.ret.gain.value = ECHO.returnLevel
   from.connect(echo.send)
-  echo.send.connect(echo.low)
+  echo.send.connect(echo.delay)
+  echo.delay.connect(echo.low)
   echo.low.connect(echo.high)
-  echo.high.connect(echo.delay)
-  echo.delay.connect(echo.feedback)
+  echo.high.connect(echo.feedback)
   echo.feedback.connect(echo.delay)
-  echo.delay.connect(echo.limiter)
+  echo.high.connect(echo.limiter)
   echo.limiter.connect(echo.ret)
   echo.ret.connect(to)
 
-  const room = {send: ctx.createGain(), low: filter(ctx, "highpass", ROOM.lowHz), convolver: ctx.createConvolver(),
-    ret: ctx.createGain()}
+  const room = {send: ctx.createGain(), low: filter(ctx, "highpass", ROOM.lowHz), preDelay: ctx.createDelay(1),
+    convolver: ctx.createConvolver(), ret: ctx.createGain()}
   room.send.gain.value = 0
   room.convolver.buffer = impulse(ctx)
   room.ret.gain.value = ROOM.returnLevel
   from.connect(room.send)
   room.send.connect(room.low)
-  room.low.connect(room.convolver)
+  room.low.connect(room.preDelay)
+  room.preDelay.connect(room.convolver)
   room.convolver.connect(room.ret)
   room.ret.connect(to)
   return {echo, room}
 }
 
-function openSend(param, startS, endS) {
+function openSend(param, startS, endS, rampS) {
   param.cancelScheduledValues(startS)
   param.setValueAtTime(0, startS)
-  param.linearRampToValueAtTime(1, startS + 0.01)
+  param.linearRampToValueAtTime(1, startS + rampS)
   param.setValueAtTime(1, endS)
   param.linearRampToValueAtTime(0, endS + 0.03)
 }
@@ -121,31 +202,39 @@ function closeSend(param, now) {
   param.setTargetAtTime(0, now, 0.01)
 }
 
+function settle(param, value, now) {
+  param.cancelScheduledValues(now)
+  param.setValueAtTime(value, now)
+}
+
 function openFilterHz(deck) {
   const value = deck.controls?.filter ?? 0
   return {hpf: value > 0 ? filterCutoffHz(value) : 10, lpf: value < 0 ? filterCutoffHz(value) : 20_000}
 }
 
-// emit(name, payload) reports {deck, kind, state: armed|on|off, ...} for the UI.
-export function createOneClickFx(ctx, deck, emit) {
+// emit(name, payload) reports {deck, kind, state: armed|on|off, ...spot, plan} for the UI.
+export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
   let rack = null
-  const live = {} // kind -> {token, context, spot, timer, sounding}
+  const live = {} // kind -> {token, context, spot, plan, timer, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
   const rate = () => deck.el?.playbackRate || 1
+  const describe = ({spot, plan}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
+    label: spot.label, gapMs: spot.gapMs, plan})
 
   function arm(kind, context) {
     const spot = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs: deck.durationMs ?? Infinity,
       gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics})
     if (!spot) {
       report(kind, "off")
-      return {ok: false, reason: deck.bpm > 0 ? "sem-ponto" : "sem-bpm"}
+      return {ok: false, reason: !(deck.bpm > 0) ? "sem-bpm" : kind === "radio" ? "sem-ponto" : "sem-vao"}
     }
+    const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
+    if (kind === "radio") plan.makeupDb = Math.round(measure(deck, spot.startMs, spot.endMs) * 10) / 10
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
-    live[kind] = {token: deck.loadToken, context, spot,
+    live[kind] = {token: deck.loadToken, context, spot, plan,
       timer: setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))}
-    report(kind, "armed", {waitMs: Math.round(waitMs), startMs: spot.startMs, endMs: spot.endMs,
-      anchor: spot.anchor, label: spot.label})
+    report(kind, "armed", {waitMs: Math.round(waitMs), ...describe(live[kind])})
     return {ok: true, state: "armed", spot}
   }
 
@@ -153,40 +242,51 @@ export function createOneClickFx(ctx, deck, emit) {
     const armed = live[kind]
     if (!armed) return
     if (deck.loadToken !== armed.token || !deck.audible()) return cancel(kind)
-    const aheadMs = (armed.spot.startMs - deck.positionMs()) / rate()
+    const position = deck.positionMs()
+    const aheadMs = (armed.spot.startMs - position) / rate()
     // A seek, loop or stall moved the record: look for the next spot instead.
     if (aheadMs < 0 || aheadMs > LEAD_MS * 3) {
       delete live[kind]
       return arm(kind, armed.context)
     }
     rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
-    const startS = ctx.currentTime + aheadMs / 1000
-    const endS = startS + (armed.spot.endMs - armed.spot.startMs) / rate() / 1000
-    const beatS = 60 / deck.bpm / rate()
-    let tailS = 0
+    const now = ctx.currentTime
+    const at = ms => now + (ms - position) / rate() / 1000
+    const {spot, plan} = armed
+    const startS = at(spot.startMs), endS = at(spot.endMs)
+    const beatS = plan.beatMs / rate() / 1000
     if (kind === "eco") {
-      rack.echo.delay.delayTime.setValueAtTime(beatS, ctx.currentTime)
-      openSend(rack.echo.send.gain, startS, endS)
-      tailS = beatS * ECHO.tailBeats
+      settle(rack.echo.delay.delayTime, beatS, now)
+      settle(rack.echo.feedback.gain, plan.feedback, now)
+      settle(rack.echo.ret.gain, ECHO.returnLevel, now)
+      openSend(rack.echo.send.gain, startS, endS, 0.01)
+      if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
+        rack.echo.ret.gain.setTargetAtTime(ECHO.returnLevel * ECHO.duck, at(plan.duckAtMs), 0.02)
+      }
     } else if (kind === "salao") {
-      openSend(rack.room.send.gain, startS, endS)
-      tailS = ROOM.seconds
+      settle(rack.room.preDelay.delayTime, plan.preDelayMs / rate() / 1000, now)
+      settle(rack.room.ret.gain, ROOM.returnLevel, now)
+      openSend(rack.room.send.gain, startS, endS, 0.02)
+      if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
+        rack.room.ret.gain.setTargetAtTime(ROOM.returnLevel * ROOM.duck, at(plan.duckAtMs), 0.03)
+      }
     } else {
-      const open = openFilterHz(deck)
-      for (const [param, hz, back] of [[deck.hpf.frequency, RADIO.lowHz, open.hpf], [deck.lpf.frequency, RADIO.highHz, open.lpf]]) {
+      const open = openFilterHz(deck), close = beatS / 3 // ~95% closed after one beat
+      const makeup = 10 ** ((plan.makeupDb ?? 0) / 20)
+      for (const [param, hz, back] of [[deck.hpf.frequency, RADIO.lowHz, open.hpf],
+        [deck.lpf.frequency, RADIO.highHz, open.lpf], [deck.input.gain, makeup, 1]]) {
         param.cancelScheduledValues(startS)
-        param.setTargetAtTime(hz, startS, RADIO.tau)
+        param.setTargetAtTime(hz, startS, close)
         param.setTargetAtTime(back, endS, RADIO.openTau)
       }
     }
     armed.sounding = true
-    report(kind, "on", {startMs: armed.spot.startMs, endMs: armed.spot.endMs,
-      anchor: armed.spot.anchor, label: armed.spot.label,
-      durationMs: Math.round((endS - ctx.currentTime + tailS) * 1000)})
+    const tailS = at(plan.tailEndMs) - now
+    report(kind, "on", {durationMs: Math.round(tailS * 1000), ...describe(armed)})
     armed.timer = setTimeout(() => {
       delete live[kind]
       report(kind, "off")
-    }, (endS - ctx.currentTime + tailS) * 1000)
+    }, tailS * 1000)
   }
 
   function cancel(kind) {
@@ -198,9 +298,9 @@ export function createOneClickFx(ctx, deck, emit) {
     if (armed.sounding && rack && kind !== "radio") closeSend((kind === "eco" ? rack.echo : rack.room).send.gain, now)
     if (armed.sounding && kind === "radio") {
       const open = openFilterHz(deck)
-      for (const [param, hz] of [[deck.hpf.frequency, open.hpf], [deck.lpf.frequency, open.lpf]]) {
+      for (const [param, hz] of [[deck.hpf.frequency, open.hpf], [deck.lpf.frequency, open.lpf], [deck.input.gain, 1]]) {
         param.cancelScheduledValues(now)
-        param.setTargetAtTime(hz, now, RADIO.tau)
+        param.setTargetAtTime(hz, now, RADIO.openTau * 4)
       }
     }
     report(kind, "off")
