@@ -196,3 +196,29 @@ test("the room's trace drops with its return when the voice comes back", () => {
   assert.equal(at(ducked, 11_900), at(free, 11_900), "before the voice, the same room")
   assert.ok(Math.abs(at(ducked, 12_500) / at(free, 12_500) - 0.5) < 0.02, "under the voice, the engine's duck")
 })
+
+test("plateia's trace keeps the record but takes most of the voice band out; subida thins as it climbs", () => {
+  const level = new Float32Array(50 * 30).fill(0.5)
+  const entry = {peaks: level, bps: 50}
+  const plateia = {kind: "plateia", state: "on", startMs: 10_000, endMs: 12_000,
+    plan: {dipDb: -15, tailEndMs: 12_250, bandPeaks: Array(100).fill(0.4)}}
+  const dipped = effectedTrace(plateia, entry)
+  const kept = 10 ** (-15 / 20)
+  assert.ok(Math.abs(dipped.values[50] - Math.sqrt(0.25 - (1 - kept ** 2) * 0.16)) < 0.002, `${dipped.values[50]}`)
+  assert.equal(dipped.values.at(-1), 0.5, "after the line the voice is back")
+  const subida = {kind: "subida", state: "armed", startMs: 10_000, endMs: 12_000,
+    plan: {topHz: 1200, tailEndMs: 12_000, bandPeaks: Array(100).fill(0.1)}}
+  const climb = effectedTrace(subida, entry).values
+  assert.ok(climb[1] > 0.45 && climb[90] < 0.15 && climb[1] > climb[50] && climb[50] > climb[90], "the lows drain toward the drop")
+  const [shape] = throwShapes([subida], "#2d9cff", null, entry)
+  assert.equal(shape.dashed, true)
+  assert.ok(throwShapes([subida], "#2d9cff").some(s => s.role === "open" && s.atMs === 12_000), "the drop is marked")
+})
+
+test("ping-pong's trace and repeats read like the echo's", () => {
+  const spot = sizeSpot({kind: "pingpong", startMs: 10_500, endMs: 11_000, gapMs: null, voiceAtMs: null}, {bpm: 120, beats: 1})
+  const fx = {kind: "pingpong", state: "on", ...spot, plan: planFor(spot, {bpm: 120})}
+  const echo = {...fx, kind: "eco"}
+  assert.deepEqual(effectedTrace(fx, wave()), effectedTrace(echo, wave()))
+  assert.equal(throwShapes([fx], "#2d9cff").filter(s => s.role === "repeat").length, fx.plan.repeats.length)
+})

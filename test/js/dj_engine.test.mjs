@@ -39,7 +39,7 @@ class Param {
 
 class AudioNodeStub {
   constructor() {
-    for (const name of ["gain", "frequency", "delayTime", "threshold", "ratio", "knee", "attack", "release"]) {
+    for (const name of ["gain", "frequency", "Q", "delayTime", "threshold", "ratio", "knee", "attack", "release"]) {
       this[name] = new Param()
     }
   }

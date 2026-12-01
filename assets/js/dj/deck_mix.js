@@ -29,14 +29,18 @@ export function createEq(ctx) {
   }
   const hpf = filter("highpass", 10), lpf = filter("lowpass", 20_000)
   const bass = filter("lowshelf", 200), toneBass = filter("lowshelf", 250), toneTreble = filter("highshelf", 3000)
-  for (const node of [bass, toneBass, toneTreble]) node.gain.value = 0
+  // The voice band, flat until the Plateia effect dips it so the floor sings the line.
+  const voice = filter("peaking", 1800)
+  voice.Q.value = 0.9
+  for (const node of [bass, toneBass, toneTreble, voice]) node.gain.value = 0
   hpf.connect(lpf)
-  lpf.connect(bass)
+  lpf.connect(voice)
+  voice.connect(bass)
   bass.connect(toneBass)
   const toneTrim = ctx.createGain()
   toneBass.connect(toneTrim)
   toneTrim.connect(toneTreble)
-  return {hpf, lpf, bass, toneBass, toneTreble, toneTrim}
+  return {hpf, lpf, voice, bass, toneBass, toneTreble, toneTrim}
 }
 
 export function setMixParam(param, value, time, smooth = true, tau = 0.01) {
