@@ -300,7 +300,7 @@ function drawThrows(g, shapes, {startS, pxPerS, w, waveH}) {
       const y1 = shape.top * waveH, y2 = shape.bottom * waveH
       if (shape.outline) {
         g.globalAlpha = shape.alpha
-        g.setLineDash([3, 3])
+        if (shape.dashed) g.setLineDash([3, 3])
         g.strokeRect(x1 + .5, y1 + .5, Math.max(x2 - x1 - 1, 1), y2 - y1 - 1)
       } else {
         g.globalAlpha = shape.alpha

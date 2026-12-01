@@ -99,7 +99,10 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       const {deck, kind, state, waitMs, durationMs, label} = report
       const button = byId(`dj-throw-${deck}-${kind}`)
       if (state === "off") delete live[deck][kind]
-      else live[deck][kind] = report
+      // Where the record was when it armed: the wait bar measures from there.
+      else live[deck][kind] = {...report, fromMs: state === "armed"
+        ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
+        : live[deck][kind]?.fromMs}
       const pilot = pilots[deck]
       const auto = state !== "off" && pilot.armed === kind
       if (state === "off" && pilot.armed === kind) pilot.armed = null
@@ -107,7 +110,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       // Restart the button's animations when a seek re-arms the same effect.
       button.dataset.state = "off"
       void button.offsetWidth
-      button.style.setProperty("--throw-wait", `${waitMs || 0}ms`)
+      button.style.setProperty("--throw-progress", "0")
       button.style.setProperty("--throw-ring", `${durationMs || 0}ms`)
       button.dataset.state = state
       button.dataset.origin = auto ? "auto" : "hand"
@@ -117,6 +120,14 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
 
     // The jog as the effect's clock: four marks charge up to the word, then the ring drains.
     paint(d, positionMs) {
+      for (const fx of Object.values(live[d])) {
+        if (fx.state !== "armed") continue
+        const button = byId(`dj-throw-${d}-${fx.kind}`)
+        const span = fx.startMs - fx.fromMs
+        const progress = span > 0 ? Math.min(1, Math.max(0, (positionMs - fx.fromMs) / span)) : 1
+        const value = String(Math.round(progress * 100) / 100)
+        if (button && button.style.getPropertyValue?.("--throw-progress") !== value) button.style.setProperty("--throw-progress", value)
+      }
       const parts = rings[d]
       if (!parts) return
       const reading = ringReading(Object.values(live[d]), positionMs)
@@ -134,12 +145,12 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
 
     // What the deck's wave draws for the effects. Marks are one array per track and
     // tempo so a parked wave keeps its drawing.
-    wave(d) {
+    wave(d, positionMs = null) {
       const loaded = track(d), bpm = engine.decks[d].bpm
       if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm) {
         marks[d] = {lyrics: loaded?.lyrics, bpm, list: loaded ? suggestions(loaded.lyrics, bpm) : null}
       }
-      return {throwShapes: throwShapes(Object.values(live[d]), accents[d]), suggestions: marks[d].list}
+      return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs), suggestions: marks[d].list}
     },
 
     destroy() {

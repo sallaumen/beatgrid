@@ -80,7 +80,7 @@ test("the engine's reports drive the button and what the wave draws", t => {
   const echo = ids["dj-throw-a-eco"]
   assert.equal(echo.dataset.state, "armed")
   assert.equal(echo.getAttribute("aria-pressed"), "true")
-  assert.equal(echo.style.get("--throw-wait"), "1200ms")
+  assert.equal(echo.style.get("--throw-progress"), "0")
   assert.ok(fx.wave("a").throwShapes.some(s => s.role === "repeat" && s.outline))
   fx.event({deck: "a", kind: "eco", state: "on", durationMs: 900, startMs: 2000, endMs: 2250, plan})
   assert.ok(fx.wave("a").throwShapes.some(s => s.role === "repeat" && !s.outline))
@@ -137,4 +137,18 @@ test("Auto spends three per load on fitting rests, marks its own throws, and a r
   assert.equal(calls.at(-1).context.lyrics[0].label, "linha 0")
   assert.equal(decks.b.audible(), false)
   assert.ok(calls.every(c => c.d === "a"), "a stopped deck is never armed")
+})
+
+test("the wait bar follows the deck's position, so a bend or a sync never makes it lie", t => {
+  const {fx, ids, decks} = booth(t)
+  decks.a.playbackRate = 1
+  fx.event({deck: "a", kind: "eco", state: "armed", waitMs: 2_000, startMs: 3_000, endMs: 3_250,
+    plan: {beatMs: 500, repeats: [], tailEndMs: 3_250}})
+  const echo = ids["dj-throw-a-eco"]
+  fx.paint("a", 1_000)
+  assert.equal(echo.style.get("--throw-progress"), "0")
+  fx.paint("a", 2_500) // however fast the record got here
+  assert.equal(echo.style.get("--throw-progress"), "0.75")
+  fx.paint("a", 3_400)
+  assert.equal(echo.style.get("--throw-progress"), "1")
 })

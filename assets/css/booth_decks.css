@@ -297,9 +297,9 @@
   color: var(--amber);
 }
 
+/* Filled from the deck's position each frame (fx_booth.js), so pitch, sync or a jog nudge never make it lie. */
 .booth-throw[data-state="armed"]::after {
-  transform: scaleX(1);
-  opacity: .5;
+  transform: scaleX(var(--throw-progress, 0));
 }
 
 .booth-throw[data-state="on"] {
@@ -363,11 +363,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .booth-throw[data-state="armed"]::after {
-    opacity: 1;
-    animation: booth-throw-wait var(--throw-wait, 0ms) linear both;
-  }
-
   .booth-throw[data-state="on"] {
     animation: booth-throw-ring var(--throw-ring, 0ms) var(--motion-in) both;
   }
@@ -387,11 +382,6 @@
 @keyframes booth-fx-hit {
   from { stroke-width: 7; }
   to { stroke-width: 4; }
-}
-
-@keyframes booth-throw-wait {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
 }
 
 @keyframes booth-throw-ring {
