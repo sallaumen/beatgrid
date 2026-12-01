@@ -1,0 +1,118 @@
+// The Fila is the selected set's running order. Drag a record (from the queue
+// or the library) to a place in the queue, Alt+↑/↓ or Delete on a queue row,
+// or + in the library (⇧ makes it the Próxima). Nothing here arms a deck.
+const QUEUE = "#dj-queue-list"
+
+// The ordinal a record takes when dropped before/after `row`. A queue record
+// moving down leaves a hole above the drop line, so it lands one place higher.
+export function dropOrdinal({rowPosition, after, fromPosition = null}) {
+  const to = after ? rowPosition + 1 : rowPosition
+  return fromPosition !== null && fromPosition < to ? to - 1 : to
+}
+
+export function mountQueueEdit(booth, push) {
+  const events = new AbortController()
+  const options = {signal: events.signal}
+  const queue = () => booth.querySelector(QUEUE)
+  let dragged = null
+  let marked = null
+
+  const unmark = () => {
+    if (marked) delete marked.dataset.drop
+    marked = null
+  }
+
+  const editable = target =>
+    target.matches?.("input:not([type=range]), textarea, select") || target.isContentEditable
+
+  function place(event) {
+    const list = queue()
+    if (!list || !list.contains(event.target)) return null
+    const row = event.target.closest("[data-dj-entry]")
+    if (!row) return {row: null, after: true}
+    const box = row.getBoundingClientRect()
+    return {row, after: event.clientY > box.top + box.height / 2}
+  }
+
+  function refocus(id) {
+    booth.querySelector(`#dj-queue-track-${CSS.escape(id)} .dj-source-identity a`)?.focus()
+  }
+
+  booth.addEventListener("dragstart", event => {
+    const row = event.target
+    if (!row.matches?.('[data-dj-entry][draggable="true"]') || !queue()) return
+    const inQueue = row.parentElement === queue()
+    dragged = {id: row.dataset.trackId, from: inQueue ? Number(row.dataset.position) : null}
+    event.dataTransfer.effectAllowed = "move"
+    event.dataTransfer.setData("text/plain", row.querySelector(".dj-source-identity a")?.textContent.trim() ?? "")
+  }, options)
+
+  booth.addEventListener("dragover", event => {
+    const spot = dragged && place(event)
+    if (!spot) return unmark()
+    event.preventDefault()
+    event.dataTransfer.dropEffect = "move"
+    const target = spot.row ?? queue().lastElementChild
+    if (!target) return unmark()
+    const side = spot.row && !spot.after ? "before" : "after"
+    if (marked !== target) unmark()
+    marked = target
+    target.dataset.drop = side
+  }, options)
+
+  booth.addEventListener("drop", event => {
+    const spot = dragged && place(event)
+    const record = dragged
+    unmark()
+    dragged = null
+    if (!spot) return
+    event.preventDefault()
+    const list = queue()
+    const last = list.lastElementChild
+    const row = spot.row ?? last
+    const set_id = list.dataset.setId
+    if (!row) return push("queue_add", {set_id, track_id: record.id, at: "end"})
+    const to = dropOrdinal({rowPosition: Number(row.dataset.position), after: spot.after, fromPosition: record.from})
+    if (record.from === null) push("queue_add", {set_id, track_id: record.id, to: String(to)})
+    else if (to !== record.from) push("queue_move", {set_id, track_id: record.id, to: String(to)})
+  }, options)
+
+  booth.addEventListener("dragend", () => { unmark(); dragged = null }, options)
+
+  booth.addEventListener("click", event => {
+    const add = event.target.closest?.("[data-queue-add]")
+    if (!add) return
+    const {setId: set_id, trackId: track_id} = add.dataset
+    push("queue_add", {set_id, track_id, at: event.shiftKey ? "next" : "end"})
+  }, options)
+
+  booth.addEventListener("keydown", event => {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || editable(event.target)) return
+    const add = event.target.closest?.("[data-queue-add]")
+    if (add && event.key === "Enter" && event.shiftKey) {
+      event.preventDefault()
+      push("queue_add", {set_id: add.dataset.setId, track_id: add.dataset.trackId, at: "next"})
+      return
+    }
+    const list = queue()
+    const row = event.target.closest?.("[data-dj-entry]")
+    if (!list || !row || row.parentElement !== list) return
+    const id = row.dataset.trackId
+    const set_id = list.dataset.setId
+    const position = Number(row.dataset.position)
+    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      event.preventDefault()
+      const to = position + (event.key === "ArrowUp" ? -1 : 1)
+      if (to < 1 || to > list.children.length) return
+      push("queue_move", {set_id, track_id: id, to: String(to)}, () => refocus(id))
+    } else if (!event.altKey && (event.key === "Delete" || event.key === "Backspace")) {
+      const remove = row.querySelector('[phx-click="queue_remove"]')
+      if (!remove || remove.disabled) return
+      event.preventDefault()
+      const neighbor = (row.nextElementSibling ?? row.previousElementSibling)?.dataset.trackId
+      push("queue_remove", {set_id, track_id: id}, () => neighbor && refocus(neighbor))
+    }
+  }, options)
+
+  return {destroy() { events.abort() }}
+}

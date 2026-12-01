@@ -80,6 +80,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        lib_tracks: [],
        lyric_pick: %{},
        lyric_announce: "",
+       queue_announce: "",
        midi: %{connected: false, name: nil}
      )
      |> SetChoices.refresh()
@@ -149,6 +150,62 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   def handle_event("play_set", _params, socket), do: {:noreply, socket}
+
+  # A Fila é a ordem do set escolhido: editar aqui edita o set. Cada edição leva o
+  # id do set, para um clique de página velha nunca editar outro set. Nada arma deck.
+  def handle_event(
+        "queue_add",
+        %{"set_id" => set_id, "track_id" => id} = params,
+        %{assigns: %{set: %{id: set_id} = set}} = socket
+      ) do
+    with {:ok, place} <- queue_place(params),
+         %{} = track <- get_track(id),
+         {:ok, _} <- queue_add(set, track, place, socket.assigns.pointer_id) do
+      {:noreply, announce_queue(socket, track, if(place == :next, do: :next, else: :added))}
+    else
+      :invalid ->
+        {:noreply, socket}
+
+      _missing ->
+        {:noreply, put_flash(socket, :error, "Faixa não encontrada — atualize a lista.")}
+    end
+  end
+
+  def handle_event(
+        "queue_move",
+        %{"set_id" => set_id, "track_id" => id, "to" => to},
+        %{assigns: %{set: %{id: set_id} = set}} = socket
+      ) do
+    with %{track: track} <- in_set_entry(socket, id),
+         {position, ""} <- Integer.parse(to_string(to)),
+         {:ok, _ordinal} <- Sets.move_to_position(set, track.id, position) do
+      {:noreply, announce_queue(socket, track, :moved)}
+    else
+      _stale -> {:noreply, refresh_queue(socket, Sets.entries(set))}
+    end
+  end
+
+  def handle_event(
+        "queue_remove",
+        %{"set_id" => set_id, "track_id" => id},
+        %{assigns: %{set: %{id: set_id} = set, pointer_id: pointer}} = socket
+      ) do
+    case in_set_entry(socket, id) do
+      %{track: %{id: ^pointer}} ->
+        {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
+
+      %{track: track} ->
+        :ok = Sets.remove(set, track)
+        {:noreply, announce_queue(socket, track, :removed)}
+
+      nil ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event(event, _params, socket)
+      when event in ["queue_add", "queue_move", "queue_remove"],
+      do: {:noreply, socket}
 
   def handle_event("load_deck", %{"deck" => deck, "track_id" => id} = params, socket)
       when deck in ["a", "b"] do
@@ -699,6 +756,44 @@ defmodule BeatgridWeb.DiscotecagemLive do
        do: SetChoices.refresh(socket)
 
   defp refresh_opening(socket, _id), do: socket
+
+  defp queue_place(%{"at" => "end"}), do: {:ok, :end}
+  defp queue_place(%{"at" => "next"}), do: {:ok, :next}
+
+  defp queue_place(%{"to" => to}) do
+    case Integer.parse(to_string(to)) do
+      {position, ""} when position > 0 -> {:ok, position}
+      _other -> :invalid
+    end
+  end
+
+  defp queue_place(_params), do: :invalid
+
+  defp queue_add(set, track, :end, _on_air), do: Sets.append(set, track)
+  defp queue_add(set, track, :next, on_air), do: Sets.play_next(set, track, on_air)
+
+  # A record dropped at a place in the Fila joins the set, then takes that place.
+  defp queue_add(set, track, position, _on_air) do
+    with {:ok, _row} <- Sets.append(set, track),
+         do: Sets.move_to_position(set, track.id, position)
+  end
+
+  # Reloads now (the set_changed broadcast arrives after this reply) so the
+  # announcement names the ordinal the DJ will see.
+  defp announce_queue(socket, track, change) do
+    entries = Sets.entries(socket.assigns.set)
+    title = track.tag_title || track.filename
+    position = Enum.find_value(entries, &(&1.track.id == track.id && &1.position))
+
+    text =
+      case change do
+        :removed -> "#{title} saiu da fila"
+        :next -> "#{title} é a Próxima, nº #{position}"
+        _added_or_moved -> "#{title} na fila, nº #{position}"
+      end
+
+    socket |> refresh_queue(entries) |> assign(queue_announce: text)
+  end
 
   defp in_set_entry(%{assigns: %{set: nil}}, _id), do: nil
 
@@ -2177,6 +2272,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 hint_deck={@hint_deck}
                 ambiguous_ids={@ambiguous_ids}
                 deck_ids={@deck_ids}
+                announce={@queue_announce}
                 rail_tab={@browse_target}
                 played={@played}
               />
@@ -2213,6 +2309,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountPadModes} from "@/js/dj/pad_modes.js"
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
         import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
+        import {mountQueueEdit} from "@/js/dj/queue_edit.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
         import {lyricStepDeck, needleMs, stepLine} from "@/js/dj/lyric_step.js"
         import {wireJogDrag} from "@/js/dj/jog_drag.js"
@@ -2979,6 +3076,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             window.addEventListener("beatgrid:playing", this.onForeignPlay)
 
             this.sourceWorkspace = mountSourceWorkspace(this.el.closest("#dj-booth"))
+            this.queueEdit = mountQueueEdit(this.el.closest("#dj-booth"), (event, payload, reply) =>
+              this.pushEvent(event, payload, reply)
+            )
             this.releaseKeyboard = mountBoothKeyboard(this, byId("dj-rehearse-dialog"))
 
             // Modo Viagem: mesmo engine, tela limpa — os botões gigantes chamam
@@ -3085,6 +3185,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             window.removeEventListener("beatgrid:playing", this.onForeignPlay)
             this.releaseKeyboard()
             this.sourceWorkspace.destroy()
+            this.queueEdit.destroy()
             document.removeEventListener("click", this.onTripClick)
             this.tripDialog.removeEventListener("close", this.onTripClose)
             clearTimeout(this._toastTimer)

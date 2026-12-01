@@ -1,0 +1,82 @@
+// The Fila is the selected set's running order, edited from the booth at the
+// ultrawide (both crates visible) and checked whole at the 14" MacBook.
+import assert from "node:assert/strict"
+import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
+
+const require = createRequire(import.meta.url)
+const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set, BEATGRID_FIXTURE_EXTRA: extra,
+  BEATGRID_SHOT_DIR: shots} = process.env
+assert.ok(base && set && extra, "Start through the SQL sandbox in booth_queue.exs")
+const browser = await webkit.launch()
+let diagnose = () => ""
+
+try {
+  const page = await browser.newPage({viewport: {width: 3440, height: 1300}})
+  diagnose = watchPage(page)
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.goto(new URL(`/discotecagem?set=${set}`, base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.locator("#dj-queue-list [data-dj-entry]").first().waitFor()
+
+  const order = () => page.$$eval("#dj-queue-list [data-dj-entry] .dj-source-identity a",
+    links => links.map(a => a.textContent.trim()))
+  const until = async expected => {
+    await page.waitForFunction(names => {
+      const now = [...document.querySelectorAll("#dj-queue-list [data-dj-entry] .dj-source-identity a")]
+        .map(a => a.textContent.trim())
+      return JSON.stringify(now) === JSON.stringify(names)
+    }, expected)
+    assert.deepEqual(await order(), expected)
+  }
+  const row = title => page.locator("#dj-queue-list [data-dj-entry]", {hasText: title})
+  await until(["Um", "Dois", "Três"])
+
+  // ⇧ + in the library makes the record the Próxima; no deck is armed.
+  await page.locator(`#dj-library-track-${extra} [data-queue-add]`).click({modifiers: ["Shift"]})
+  await until(["Logo", "Um", "Dois", "Três"])
+  assert.match(await page.locator("#dj-queue-announce").textContent(), /Logo é a Próxima, nº 1/)
+  assert.equal(await page.locator(`#dj-library-track-${extra} [data-queue-add]`).count(), 0)
+  for (const deck of ["a", "b"]) {
+    assert.notEqual(await page.locator(`#dj-media-status-${deck}`).getAttribute("data-state"), "ready",
+      `deck ${deck} stays empty`)
+  }
+
+  // Alt+↓ moves the focused record one place and keeps the focus on it.
+  await row("Logo").locator(".dj-source-identity a").focus()
+  await page.keyboard.press("Alt+ArrowDown")
+  await until(["Um", "Logo", "Dois", "Três"])
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Logo")
+
+  // Dragging a record onto the upper half of another puts it there.
+  await row("Três").dragTo(row("Um"), {sourcePosition: {x: 8, y: 8}, targetPosition: {x: 8, y: 4}})
+  await until(["Três", "Um", "Logo", "Dois"])
+
+  // Delete takes the focused record out of the Fila (it stays in the library).
+  await row("Dois").locator(".dj-source-identity a").focus()
+  await page.keyboard.press("Delete")
+  await until(["Três", "Um", "Logo"])
+
+  // At the MacBook the crates live behind Faixas; the row actions stay whole.
+  await page.setViewportSize({width: 1512, height: 860})
+  await page.locator("#dj-source-focus").click()
+  await page.waitForTimeout(300)
+  const spill = await page.$$eval(".dj-source-load", groups => groups.filter(g => g.offsetParent).map(g => {
+    const row = g.closest("[data-dj-entry]").getBoundingClientRect()
+    return g.getBoundingClientRect().right - row.right
+  }).filter(over => over > 0.5))
+  assert.deepEqual(spill, [], "the row actions stay inside their rows at 1512×860")
+  if (shots) await page.screenshot({path: `${shots}/booth-queue-mbp14.png`})
+
+  assert.deepEqual(errors, [])
+  console.log("booth queue: ok")
+} catch (error) {
+  console.error(diagnose())
+  throw error
+} finally {
+  await browser.close()
+}

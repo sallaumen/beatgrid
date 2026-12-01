@@ -2308,4 +2308,82 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       refute html =~ "tocada"
     end
   end
+
+  describe "Fila edits the selected set" do
+    defp queue_titles(set), do: Enum.map(Sets.entries(set), & &1.track.tag_title)
+
+    test "the library adds a record to the end or as the Próxima without arming a deck",
+         %{conn: conn} do
+      {set, [_a, _b, _c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
+      fim = insert(:track, status: :present, tag_title: "Fim")
+      proxima = insert(:track, status: :present, tag_title: "Logo")
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{deck: "a"})
+
+      assert has_element?(view, "#dj-library-track-#{fim.id} [data-queue-add]")
+      refute has_element?(view, "#dj-library-track-#{fim.id}[draggable='false']")
+
+      render_hook(view, "queue_add", %{"set_id" => set.id, "track_id" => fim.id, "at" => "end"})
+      assert queue_titles(set) == ["Um", "Dois", "Três", "Fim"]
+      assert has_element?(view, "#dj-queue-announce", "Fim na fila, nº 4")
+      refute has_element?(view, "#dj-library-track-#{fim.id} [data-queue-add]")
+
+      render_hook(view, "queue_add", %{
+        "set_id" => set.id,
+        "track_id" => proxima.id,
+        "at" => "next"
+      })
+
+      assert queue_titles(set) == ["Um", "Logo", "Dois", "Três", "Fim"]
+      assert has_element?(view, "#dj-queue-announce", "Logo é a Próxima, nº 2")
+      assert has_element?(view, "#dj-queue-track-#{proxima.id}")
+      refute_push_event(view, "dj_load", %{})
+    end
+
+    test "a record dropped at a place in the Fila takes that place", %{conn: conn} do
+      {set, _tracks} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      novo = insert(:track, status: :present, tag_title: "Novo")
+      view = open_console(conn, set)
+
+      render_hook(view, "queue_add", %{"set_id" => set.id, "track_id" => novo.id, "to" => "2"})
+      assert queue_titles(set) == ["Um", "Novo", "Dois"]
+    end
+
+    test "moving and removing reorder the set; the record on air stays", %{conn: conn} do
+      {set, [a, b, c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+
+      render_hook(view, "queue_move", %{"set_id" => set.id, "track_id" => c.id, "to" => "2"})
+      assert queue_titles(set) == ["Um", "Três", "Dois"]
+      assert has_element?(view, "#dj-queue-announce", "Três na fila, nº 2")
+      assert has_element?(view, "#dj-queue-track-#{c.id}[data-position='2']")
+
+      view |> element("#dj-queue-track-#{b.id} button[phx-click=queue_remove]") |> render_click()
+      assert queue_titles(set) == ["Um", "Três"]
+      assert Repo.get(Beatgrid.Library.Track, b.id)
+      assert has_element?(view, "#dj-queue-announce", "Dois saiu da fila")
+
+      assert has_element?(
+               view,
+               "#dj-queue-track-#{a.id} button[phx-click=queue_remove][disabled]"
+             )
+
+      render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => a.id})
+      assert queue_titles(set) == ["Um", "Três"]
+    end
+
+    test "an edit from a page showing another set changes nothing", %{conn: conn} do
+      {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      {:ok, other} = Sets.create("Outro")
+      view = open_console(conn, set)
+
+      render_hook(view, "queue_move", %{"set_id" => other.id, "track_id" => b.id, "to" => "1"})
+      render_hook(view, "queue_remove", %{"set_id" => other.id, "track_id" => a.id})
+      render_hook(view, "queue_move", %{"set_id" => set.id, "track_id" => b.id, "to" => "x"})
+      render_hook(view, "queue_add", %{"set_id" => set.id, "track_id" => a.id, "to" => "0"})
+      assert queue_titles(set) == ["Um", "Dois"]
+    end
+  end
 end
