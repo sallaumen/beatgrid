@@ -32,6 +32,13 @@ class VoiceGapTest(unittest.TestCase):
         self.assertAlmostEqual(line["gap_ms"], 1800, delta=200)
         self.assertEqual(line["label"], "vem")
 
+    def test_the_last_word_onset_finds_the_stop_far_before_whispers_end(self):
+        on = voiced(voice_db(performance()))
+        # Whisper ran the line to the next one (4.4 s); the last word starts at 2.2 s.
+        line = refine([{"ms": 1000, "end_ms": 4400, "last_word_ms": 2200, "label": "vem"}], on)[0]
+        self.assertAlmostEqual(line["voice_end_ms"], 2600, delta=120)
+        self.assertAlmostEqual(line["gap_ms"], 1800, delta=200)
+
     def test_a_line_with_no_voice_nearby_is_left_as_whisper_wrote_it(self):
         on = voiced(voice_db(performance()))
         line = refine([{"ms": 8000, "end_ms": 9500, "label": "eco"}], on)[0]

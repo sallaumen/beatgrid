@@ -147,6 +147,128 @@ defmodule Beatgrid.Audio.WhisperCliTest do
     end
   end
 
+  test "a line starts on its first aligned word and its last word guides the voice step", ctx do
+    decode =
+      executable(ctx.dir, "ffmpeg", ~S"""
+      for last do :; done
+      dd if=/dev/zero of="$last" bs=32000 count=40 2>/dev/null
+      """)
+
+    # The segment opens on Whisper's 30 s window (0 ms); DTW anchors "Te" in the intro
+    # (13.4 s) but its own second half "u" at 21.3 s, where the singer enters;
+    # flash attention must be off for DTW, and its heads named.
+    infer =
+      executable(ctx.dir, "whisper", ~S"""
+      case " $* " in *" -nfa -dtw large.v3.turbo "*) ;; *) exit 40 ;; esac
+      case " $* " in *" -ojf "*) ;; *) exit 41 ;; esac
+      case " $* " in *" -mc 0 "*) ;; *) exit 43 ;; esac
+      while [ "$#" -gt 0 ]; do
+        case "$1" in -of) prefix="$2"; shift ;; esac
+        shift
+      done
+      printf '%s' '{"transcription":[{"offsets":{"from":0,"to":30000},"text":" Teu amor foi uma chama","tokens":[{"text":"[_BEG_]","t_dtw":-1},{"text":" Te","t_dtw":1342},{"text":"u","t_dtw":2130},{"text":" amor","t_dtw":2160},{"text":" foi","t_dtw":2186},{"text":" uma","t_dtw":2218},{"text":" chama","t_dtw":2326},{"text":"[_TT_1164]","t_dtw":-1}]},{"offsets":{"from":30000,"to":36000},"text":" Sem DTW","tokens":[{"text":" Sem","t_dtw":-1}]}]}' > "$prefix.json"
+      """)
+
+    python =
+      executable(ctx.dir, "python", ~S"""
+      grep -q '"last_word_ms":23260' "$3" || exit 42
+      printf '%s
+      ' '{"lines":[{"voice_end_ms":24100,"gap_ms":5000},{"voice_end_ms":30100}]}'
+      """)
+
+    Application.put_env(:beatgrid, WhisperCli,
+      model: ctx.model,
+      executable: infer,
+      ffmpeg: decode,
+      python: python,
+      tmp_root: ctx.dir
+    )
+
+    assert {:ok, [first, second]} = WhisperCli.transcribe(ctx.audio)
+
+    # Whisper ran the line to the next window; the voice stops 0.8 s after the last word's
+    # onset, 5.9 s before that end: trusted only because the word is aligned. A line
+    # without one keeps the ±600 ms rule. The private onset never reaches the stored line.
+    assert first == %{
+             "ms" => 21_300,
+             "end_ms" => 30_000,
+             "label" => "Teu amor foi uma chama",
+             "voice_end_ms" => 24_100,
+             "gap_ms" => 5_000
+           }
+
+    assert second == %{"ms" => 30_000, "end_ms" => 36_000, "label" => "Sem DTW"}
+  end
+
+  test "words far apart become two lines, and a repetition pointing back at earlier audio keeps its own start",
+       ctx do
+    decode =
+      executable(ctx.dir, "ffmpeg", ~S"""
+      for last do :; done
+      dd if=/dev/zero of="$last" bs=32000 count=40 2>/dev/null
+      """)
+
+    # "Ai, ai" then twelve seconds of sanfona then "Lá vem": one segment, two lines.
+    infer =
+      executable(ctx.dir, "whisper", ~S"""
+      while [ "$#" -gt 0 ]; do
+        case "$1" in -of) prefix="$2"; shift ;; esac
+        shift
+      done
+      printf '%s' '{"transcription":[{"offsets":{"from":1000,"to":20000},"text":" Ai, ai Lá vem","tokens":[{"text":" Ai","t_dtw":150},{"text":",","t_dtw":160},{"text":" ai","t_dtw":210},{"text":" Lá","t_dtw":1450},{"text":" vem","t_dtw":1480}]},{"offsets":{"from":20000,"to":22000},"text":" Lá vem","tokens":[{"text":" Lá","t_dtw":1450},{"text":" vem","t_dtw":1480}]}]}' > "$prefix.json"
+      """)
+
+    Application.put_env(:beatgrid, WhisperCli,
+      model: ctx.model,
+      executable: infer,
+      ffmpeg: decode,
+      python: "beatgrid-test-without-python",
+      tmp_root: ctx.dir
+    )
+
+    assert {:ok, lines} = WhisperCli.transcribe(ctx.audio)
+
+    assert lines == [
+             %{"ms" => 1_500, "end_ms" => 14_500, "label" => "Ai, ai"},
+             %{"ms" => 14_500, "end_ms" => 20_000, "label" => "Lá vem"},
+             %{"ms" => 20_000, "end_ms" => 22_000, "label" => "Lá vem"}
+           ]
+  end
+
+  test "a verse written as one segment becomes one line per sung phrase", ctx do
+    decode =
+      executable(ctx.dir, "ffmpeg", ~S"""
+      for last do :; done
+      dd if=/dev/zero of="$last" bs=32000 count=60 2>/dev/null
+      """)
+
+    # Three phrases of ~3 s, one comma too early to cut ("bem," after 1 s).
+    infer =
+      executable(ctx.dir, "whisper", ~S"""
+      while [ "$#" -gt 0 ]; do
+        case "$1" in -of) prefix="$2"; shift ;; esac
+        shift
+      done
+      printf '%s' '{"transcription":[{"offsets":{"from":30000,"to":49000},"text":" Meu bem, por você muito sofri, por você muito chorei, amar foi minha ruína.","tokens":[{"text":" Meu","t_dtw":3010},{"text":" bem","t_dtw":3060},{"text":",","t_dtw":3080},{"text":" por","t_dtw":3110},{"text":" você","t_dtw":3150},{"text":" muito","t_dtw":3200},{"text":" sofri","t_dtw":3250},{"text":",","t_dtw":3290},{"text":" por","t_dtw":3340},{"text":" você","t_dtw":3380},{"text":" muito","t_dtw":3430},{"text":" chorei","t_dtw":3480},{"text":",","t_dtw":3530},{"text":" amar","t_dtw":3640},{"text":" foi","t_dtw":3690},{"text":" minha","t_dtw":3730},{"text":" ruína","t_dtw":3780},{"text":".","t_dtw":3840}]}]}' > "$prefix.json"
+      """)
+
+    Application.put_env(:beatgrid, WhisperCli,
+      model: ctx.model,
+      executable: infer,
+      ffmpeg: decode,
+      python: "beatgrid-test-without-python",
+      tmp_root: ctx.dir
+    )
+
+    assert {:ok, lines} = WhisperCli.transcribe(ctx.audio)
+
+    assert Enum.map(lines, &{&1["ms"], &1["end_ms"], &1["label"]}) == [
+             {30_100, 33_400, "Meu bem, por você muito sofri"},
+             {33_400, 36_400, "Por você muito chorei"},
+             {36_400, 49_000, "Amar foi minha ruína."}
+           ]
+  end
+
   test "a malformed row is skipped without discarding the rest of the transcript", ctx do
     decode =
       executable(ctx.dir, "ffmpeg", ~S"""

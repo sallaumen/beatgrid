@@ -1,8 +1,10 @@
 """Refine Whisper line ends against the sung voice.
 
 Usage: voice_gaps.py AUDIO LINES_JSON  ->  prints one JSON line {"lines": [...]}
-Each input line {"ms", "end_ms", ...} gains, when the voice can be located:
-  "voice_end_ms" - where the voice actually stops near Whisper's end (+-600 ms)
+Each input line {"ms", "end_ms", ["last_word_ms"], ...} gains, when the voice can be located:
+  "voice_end_ms" - where the voice actually stops: with the last word's onset (Whisper DTW),
+                   the first stop after it (up to 600 ms past Whisper's end); else the stop
+                   nearest Whisper's end (+-600 ms)
   "gap_ms"       - how long the voice stays silent after that (until it sings again)
 The voice is a REPET-SIM foreground (librosa nn_filter + soft mask), band 200 Hz-4 kHz:
 repeating accompaniment (zabumba, triangle, sanfona riffs) is subtracted, the singer is not.
@@ -45,10 +47,14 @@ def refine(lines, on):
         end = line.get("end_ms")
         if isinstance(end, int):
             e = int(end / 1000 * FPS)
-            lo, hi = max(0, e - int(SEARCH_S * FPS)), min(n - 1, e + int(SEARCH_S * FPS))
+            last = line.get("last_word_ms")
+            word = int(last / 1000 * FPS) if isinstance(last, int) and last <= end else None
+            lo = max(0, e - int(SEARCH_S * FPS)) if word is None else word
+            hi = min(n - 1, e + int(SEARCH_S * FPS))
             stops = [j for j in range(lo, hi) if on[j] and not on[j + 1:j + 1 + hold].any()]
             if stops:
-                stop = min(stops, key=lambda j: abs(j - e))
+                # The last word is sung once: the voice stops at the first silence after it.
+                stop = min(stops, key=lambda j: abs(j - e)) if word is None else stops[0]
                 line["voice_end_ms"] = int(round((stop + 1) / FPS * 1000))
                 again = np.where(on[stop + 1:])[0]
                 if len(again):

@@ -4,12 +4,20 @@ defmodule Beatgrid.Audio.WhisperCli do
   temporary directory holds one mono 16 kHz PCM file and the recognizer's JSON.
   A track longer than 30 minutes is rejected before inference.
 
-  Whisper's lines touch each other, so their ends cannot say where the singer
-  stops. After inference `priv/scripts/voice_gaps.py` separates the voice from the
+  Whisper's segments start on its 30 s decoding windows and touch each other, so
+  neither edge says where the singer is. Inference therefore runs with DTW token
+  alignment (`-dtw`, which needs flash attention off) and without text carried
+  between windows (`-mc 0`; with it a long outro repeats the last line). From the
+  aligned words each segment becomes lines: split where the words are more than
+  4 s apart (an instrumental), cut at punctuation once 2.5 s of a verse has been
+  sung, each starting on its first word.
+
+  After inference `priv/scripts/voice_gaps.py` separates the voice from the
   repeating accompaniment (librosa REPET-SIM) on the same PCM and adds to each line
-  `"voice_end_ms"` (within 600 ms of Whisper's end) and `"gap_ms"` (how long the
-  voice stays silent after it). That step is best effort: when Python, librosa or
-  the script fails, Whisper's lines are returned as they are.
+  `"voice_end_ms"` (the first stop after its last word's onset, or within 600 ms
+  of Whisper's end without one) and `"gap_ms"` (how long the voice stays silent
+  after it). That step is best effort: when Python, librosa or the script fails,
+  the lines are returned without them.
   """
   @behaviour Beatgrid.Audio.LyricTranscriber
 
@@ -29,6 +37,13 @@ defmodule Beatgrid.Audio.WhisperCli do
   # The script searches this far around Whisper's end; anything farther is not its answer.
   @voice_search_ms 600
   @voice_timeout_ms :timer.minutes(3)
+  # The DTW heads of the default model; another model needs its own preset (`:dtw`).
+  @dtw_preset "large.v3.turbo"
+  # Words this far apart are two lines with an instrumental between them, not one.
+  @split_gap_ms 4_000
+  # Without context Whisper writes a whole verse as one segment; it is cut at its
+  # punctuation once a phrase this long has been sung.
+  @min_phrase_ms 2_500
 
   @impl true
   def transcribe(path) do
@@ -54,7 +69,9 @@ defmodule Beatgrid.Audio.WhisperCli do
          {:ok, duration_limit} <- decoded_duration_limit(wav),
          :ok <- infer(whisper, model, wav, prefix, deadline),
          {:ok, lines} <- read_lines(prefix <> ".json", duration_limit) do
-      {:ok, locate_voice(lines, dir, wav, deadline)}
+      # The last word's onset only guides the voice step; it is not part of a stored line.
+      {:ok,
+       lines |> locate_voice(dir, wav, deadline) |> Enum.map(&Map.delete(&1, "last_word_ms"))}
     end
   end
 
@@ -89,17 +106,23 @@ defmodule Beatgrid.Audio.WhisperCli do
   end
 
   defp infer(whisper, model, wav, prefix, deadline) do
+    dtw = Application.get_env(:beatgrid, __MODULE__, [])[:dtw] || @dtw_preset
+
     args = [
       "-np",
       "-sns",
+      "-nfa",
+      "-dtw",
+      dtw,
+      # No text carried between 30 s windows: over a long outro Whisper otherwise
+      # repeats the last line (measured: one line stored 17 times).
+      "-mc",
+      "0",
       "-m",
       model,
       "-l",
       "pt",
-      "-ml",
-      "80",
-      "-sow",
-      "-oj",
+      "-ojf",
       "-of",
       prefix,
       "-f",
@@ -145,23 +168,138 @@ defmodule Beatgrid.Audio.WhisperCli do
   defp collect_lines([], _duration_limit, lines), do: {:ok, Enum.reverse(lines)}
 
   defp collect_lines(
-         [%{"offsets" => %{"from" => ms, "to" => stop}, "text" => text} | rest],
+         [%{"offsets" => %{"from" => from, "to" => stop}, "text" => text} = row | rest],
          limit,
          lines
        )
-       when is_integer(ms) and ms >= 0 and ms < limit and is_integer(stop) and stop >= ms and
-              is_binary(text) do
-    label = String.trim(text)
+       when is_integer(from) and from >= 0 and from < limit and is_integer(stop) and
+              stop >= from and is_binary(text) do
+    pieces =
+      row["tokens"]
+      |> words(from, stop)
+      |> split_at_gaps()
+      |> Enum.flat_map(&split_at_phrases/1)
+      |> to_lines(from, stop, text)
+      |> Enum.filter(&lyric_line?/1)
 
-    if stop - ms <= @max_line_ms and Regex.match?(~r/\p{L}/u, label) and
-         not Regex.match?(~r/^\[.*\]$/u, label) do
-      collect_lines(rest, limit, [%{"ms" => ms, "end_ms" => stop, "label" => label} | lines])
-    else
-      collect_lines(rest, limit, lines)
-    end
+    collect_lines(rest, limit, Enum.reverse(pieces, lines))
   end
 
   defp collect_lines([_malformed | rest], limit, lines), do: collect_lines(rest, limit, lines)
+
+  # DTW places each token on the audio in 10 ms steps; a token with a leading
+  # space starts a word, the rest of a word's tokens follow it. An onset outside
+  # the segment is not trusted (a repetition points back at earlier audio).
+  defp words(tokens, from, stop) when is_list(tokens) do
+    tokens
+    |> Enum.reduce([], fn
+      %{"text" => "[" <> _}, acc ->
+        acc
+
+      %{"text" => " " <> _ = piece} = token, acc ->
+        [{onset(token, from, stop), piece} | acc]
+
+      %{"text" => piece} = token, [{at, word} | acc] when is_binary(piece) ->
+        [{later_part(at, onset(token, from, stop)), word <> piece} | acc]
+
+      %{"text" => piece} = token, [] when is_binary(piece) ->
+        [{onset(token, from, stop), piece}]
+
+      _malformed, acc ->
+        acc
+    end)
+    |> Enum.reverse()
+  end
+
+  defp words(_tokens, _from, _stop), do: []
+
+  defp onset(%{"t_dtw" => t}, from, stop)
+       when is_integer(t) and t * 10 >= from and t * 10 <= stop,
+       do: t * 10
+
+  defp onset(_token, _from, _stop), do: nil
+
+  # One word is not sung over a second apart: a first token anchored that early sat
+  # in the instrumental before the voice (measured "Te|u" 13.4 s / 21.3 s).
+  defp later_part(at, next) when is_integer(at) and is_integer(next) and next - at > 1_000,
+    do: next
+
+  defp later_part(nil, next), do: next
+  defp later_part(at, _next), do: at
+
+  defp split_at_gaps(words) do
+    words
+    |> Enum.chunk_while(
+      {[], nil},
+      fn {at, _} = word, {piece, last} ->
+        if (piece != [] and at) && last && at - last > @split_gap_ms,
+          do: {:cont, Enum.reverse(piece), {[word], at}},
+          else: {:cont, {[word | piece], at || last}}
+      end,
+      fn
+        {[], _} -> {:cont, {[], nil}}
+        {piece, _} -> {:cont, Enum.reverse(piece), {[], nil}}
+      end
+    )
+  end
+
+  # A phrase ends on a word with punctuation; the time it took is measured to the next
+  # word's onset, so a held last note counts.
+  defp split_at_phrases(piece) do
+    {phrases, current, _start} =
+      piece
+      |> Enum.zip(Enum.drop(piece, 1) ++ [nil])
+      |> Enum.reduce({[], [], nil}, fn {{at, text} = word, next}, {done, current, start} ->
+        start = start || at
+        current = [word | current]
+        next_at = next && elem(next, 0)
+
+        if is_integer(next_at) and is_integer(start) and next_at - start >= @min_phrase_ms and
+             Regex.match?(~r/[,.;!?]$/u, text),
+           do: {[Enum.reverse(current) | done], [], nil},
+           else: {done, current, start}
+      end)
+
+    Enum.reverse(if current == [], do: phrases, else: [Enum.reverse(current) | phrases])
+  end
+
+  defp to_lines(pieces, from, stop, text) do
+    if Enum.any?(pieces, fn piece -> Enum.any?(piece, &elem(&1, 0)) end),
+      do: aligned_lines(pieces, from, stop),
+      # Without aligned words a segment is one line, as Whisper wrote it.
+      else: [%{"ms" => from, "end_ms" => stop, "label" => String.trim(text)}]
+  end
+
+  defp aligned_lines(pieces, from, stop) do
+    starts = Enum.map(pieces, &Enum.find_value(&1, fn {at, _} -> at end))
+    ends = Enum.drop(starts, 1) ++ [stop]
+
+    [pieces, starts, ends]
+    |> Enum.zip()
+    |> Enum.map(fn {piece, start, finish} ->
+      # Only the first piece can lack an aligned word: a split always starts on one.
+      ms = start || from
+      last = piece |> Enum.map(&elem(&1, 0)) |> Enum.reject(&is_nil/1) |> List.last()
+      label = piece |> Enum.map_join(&elem(&1, 1)) |> String.trim() |> phrase_label()
+      line = %{"ms" => ms, "end_ms" => finish || stop, "label" => label}
+      if last, do: Map.put(line, "last_word_ms", last), else: line
+    end)
+  end
+
+  # A phrase cut from a verse drops the comma it was cut at and starts like a line.
+  defp phrase_label(label) do
+    label = String.trim_trailing(label, ",") |> String.trim_trailing(";")
+
+    case String.next_grapheme(label) do
+      {first, rest} -> String.upcase(first) <> rest
+      nil -> label
+    end
+  end
+
+  defp lyric_line?(%{"ms" => ms, "end_ms" => stop, "label" => label}) do
+    stop >= ms and stop - ms <= @max_line_ms and Regex.match?(~r/\p{L}/u, label) and
+      not Regex.match?(~r/^\[.*\]$/u, label)
+  end
 
   defp invalid_output,
     do: error(:invalid_transcript, "O Whisper não retornou trechos com horários válidos.")
@@ -201,12 +339,7 @@ defmodule Beatgrid.Audio.WhisperCli do
   end
 
   defp trusted_voice(%{"end_ms" => stop} = line, located) when is_map(located) do
-    case keep(
-           line,
-           located,
-           "voice_end_ms",
-           &(&1 >= line["ms"] and abs(&1 - stop) <= @voice_search_ms)
-         ) do
+    case keep(line, located, "voice_end_ms", &voice_end?(line, stop, &1)) do
       # The rest is measured from the voice end: no trusted end, no rest.
       %{"voice_end_ms" => _} = voiced -> keep(voiced, located, "gap_ms", &(&1 >= 0))
       unvoiced -> unvoiced
@@ -214,6 +347,14 @@ defmodule Beatgrid.Audio.WhisperCli do
   end
 
   defp trusted_voice(line, _located), do: line
+
+  # Near Whisper's end, or (with the last word aligned) after that word's onset and
+  # not past the end's search range.
+  defp voice_end?(%{"last_word_ms" => last} = line, stop, value),
+    do: value >= max(line["ms"], last) and value <= stop + @voice_search_ms
+
+  defp voice_end?(line, stop, value),
+    do: value >= line["ms"] and abs(value - stop) <= @voice_search_ms
 
   defp keep(line, located, key, valid?) do
     case located[key] do
