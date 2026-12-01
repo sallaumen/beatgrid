@@ -80,6 +80,33 @@ defmodule Beatgrid.Sets.Trio do
     end)
   end
 
+  @tempo_limit 1.12
+  @doc "Largest adjacent BPM ratio considered a smooth tempo change during planning."
+  def tempo_limit, do: @tempo_limit
+
+  @doc """
+  Starts that leave a route through all remaining measured tempos. A record
+  whose two neighbors cannot connect must stay between them. Outside the first
+  and last such bridge, every second record is within reach: the DJ can turn
+  toward the end of that range and return along the records left in between.
+  When the catalogue is dense, every opening remains eligible.
+  """
+  def reachable_starts(tempos, used) do
+    remaining = Enum.reject(tempos, fn {_bpm, id} -> MapSet.member?(used, id) end)
+    windows = remaining |> Enum.chunk_every(3, 1, :discard) |> Enum.with_index(1)
+
+    bridges =
+      for {[{low, _}, _, {high, _}], index} <- windows, high > low * @tempo_limit, do: index
+
+    starts =
+      case bridges do
+        [] -> remaining
+        [first | _] -> Enum.take(remaining, first) ++ Enum.drop(remaining, List.last(bridges) + 1)
+      end
+
+    MapSet.new(starts, &elem(&1, 1))
+  end
+
   @doc "BPM score for the requested pace change within the group."
   def tempo_adjustment(%{step: step}, previous, candidate, weight)
       when step != 0 and is_number(previous) and previous > 0 and is_number(candidate.bpm) do

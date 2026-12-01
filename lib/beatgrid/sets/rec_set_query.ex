@@ -53,6 +53,28 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> Repo.one()
   end
 
+  @doc "Locks both source sets in the same order even when two merges start from opposite sides."
+  @spec lock_sources([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => RecSet.t()}
+  def lock_sources(ids) do
+    from(s in RecSet, where: s.id in ^ids, order_by: s.id, lock: "FOR UPDATE")
+    |> Repo.all()
+    |> Map.new(&{&1.id, &1})
+  end
+
+  @doc "The union of both sources, including unavailable recordings still in a set."
+  @spec merge_tracks([Ecto.UUID.t()]) :: [Track.t()]
+  def merge_tracks(ids) do
+    members = from(st in SetTrack, where: st.rec_set_id in ^ids, select: st.track_id)
+
+    from(t in Track,
+      where: t.id in subquery(members),
+      order_by: t.id,
+      lock: "FOR KEY SHARE",
+      preload: [:soundcharts_song]
+    )
+    |> Repo.all()
+  end
+
   @doc "The set's tracks, in position order, with the soundcharts song preloaded."
   @spec ordered_tracks(Ecto.UUID.t()) :: [Beatgrid.Library.Track.t()]
   def ordered_tracks(set_id) do

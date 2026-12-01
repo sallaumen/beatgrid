@@ -26,7 +26,6 @@ defmodule Beatgrid.Sets do
     Presets,
     RecSet,
     RecSetQuery,
-    Remixer,
     SetTrack,
     TrackConnection,
     TransitionChooser,
@@ -142,13 +141,13 @@ defmodule Beatgrid.Sets do
   `%{role, energy, bpm}` — `energy` (0–1) from `Mixing.intensity/1`, `bpm` the
   effective BPM (or nil). Feeds the `/set/:id` visualization (auto or manual sets).
   """
-  @spec arc_series(RecSet.t()) :: [
+  @spec arc_series(RecSet.t() | [entry()]) :: [
           %{role: String.t() | nil, energy: float(), bpm: float() | nil}
         ]
-  def arc_series(%RecSet{} = set) do
-    set
-    |> entries()
-    |> Enum.map(fn e ->
+  def arc_series(%RecSet{} = set), do: set |> entries() |> arc_series()
+
+  def arc_series(entries) when is_list(entries) do
+    Enum.map(entries, fn e ->
       %{role: e.role, energy: Mixing.intensity(e.track), bpm: Library.effective(e.track).bpm}
     end)
   end
@@ -533,6 +532,40 @@ defmodule Beatgrid.Sets do
     |> notify_picker()
   end
 
+  @doc "Creates a third set by musically reordering the distinct recordings of two saved sets."
+  @spec merge(RecSet.t(), String.t()) ::
+          {:ok, RecSet.t()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def merge(%RecSet{id: first}, other_id) do
+    case Ecto.UUID.cast(other_id) do
+      {:ok, second} when not is_nil(second) and second != first ->
+        Repo.transact(fn -> merge_sources(first, second) end)
+        |> notify_picker()
+
+      _ ->
+        {:error, Error.new(:invalid_source, "Choose two different sets")}
+    end
+  end
+
+  defp merge_sources(first, second) do
+    ids = [first, second]
+
+    case RecSetQuery.lock_sources(ids) do
+      %{^first => left, ^second => right} ->
+        attrs = %{
+          name: RecSet.merged_name(left.name, right.name),
+          target_style: if(left.target_style == right.target_style, do: left.target_style)
+        }
+
+        with {:ok, set} <- %RecSet{} |> RecSet.changeset(attrs) |> Repo.insert() do
+          tracks = RecSetQuery.merge_tracks(ids)
+          save_selections(set, Planner.remix_selections(tracks, set.target_style))
+        end
+
+      _ ->
+        {:error, Error.new(:set_not_found, "A source set no longer exists")}
+    end
+  end
+
   defp notify_picker({:ok, set} = result) do
     Phoenix.PubSub.broadcast(Beatgrid.PubSub, "sets:names", {:set_list_changed, set.id})
     result
@@ -596,11 +629,15 @@ defmodule Beatgrid.Sets do
   end
 
   defp append_locked(id, track, role, transition) do
+    insert_entry(id, track, RecSetQuery.max_position(id) + 1, role, transition)
+  end
+
+  defp insert_entry(id, track, position, role, transition) do
     %SetTrack{}
     |> SetTrack.changeset(%{
       rec_set_id: id,
       track_id: track.id,
-      position: RecSetQuery.max_position(id) + 1,
+      position: position,
       role: role,
       transition: transition
     })
@@ -705,7 +742,7 @@ defmodule Beatgrid.Sets do
     end
   end
 
-  defp persist_order(before, track_roles) do
+  defp persist_order(before, track_roles, trios \\ nil) do
     # Bind older fire times while the outgoing record can still be identified.
     originals =
       before
@@ -716,12 +753,25 @@ defmodule Beatgrid.Sets do
     |> Enum.with_index(1)
     |> Enum.each(fn {{track_id, role}, pos} ->
       {row, from_id} = Map.fetch!(originals, track_id)
-      decision = bind_legacy_learning(row.transition, from_id)
+
+      decision =
+        row.transition
+        |> bind_legacy_learning(from_id)
+        |> update_trio(trios, track_id)
 
       row
       |> SetTrack.changeset(%{position: pos, role: role, transition: decision})
       |> Repo.update!()
     end)
+  end
+
+  defp update_trio(decision, nil, _track_id), do: decision
+
+  defp update_trio(decision, trios, track_id) do
+    case trios[track_id] do
+      nil -> decision && Map.delete(decision, "trio")
+      intent -> Map.put(decision || %{}, "trio", intent)
+    end
   end
 
   defp bind_legacy_learning(%{"learned_from_ms" => _} = decision, from_id),
@@ -1153,7 +1203,7 @@ defmodule Beatgrid.Sets do
     |> Mixing.rank()
   end
 
-  @doc "Greedily appends up to `:count` (default 8) compatible tracks (style + harmony)."
+  @doc "Extends the set with up to `:count` tracks using the console filters, weights and trio planner."
   @spec auto_fill(RecSet.t(), keyword()) ::
           {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}
   def auto_fill(%RecSet{id: id}, opts \\ []) do
@@ -1178,7 +1228,7 @@ defmodule Beatgrid.Sets do
   end
 
   defp fill_batch(id, count, role, opts) do
-    with {:ok, filled} <- with_locked_set(id, &greedy_fill(&1, count, role, opts)) do
+    with {:ok, filled} <- with_locked_set(id, &append_section(&1, count, role, opts)) do
       broadcast_set_changed(id)
       {:ok, filled}
     end
@@ -1220,15 +1270,28 @@ defmodule Beatgrid.Sets do
     with {:ok, selections} <- Planner.planned_selections(set, config) do
       prepare_plan_membership(set, config.fill_mode)
 
-      Enum.each(selections, &append_selection(set, &1))
-      {:ok, set}
+      save_selections(set, selections)
     end
   end
 
-  defp append_selection(set, {prev, track, role, position, trio}) do
-    transition = prev && suggest_transition(prev, track, position)
-    transition = if trio, do: Map.put(transition, "trio", trio), else: transition
-    {:ok, _} = append_quiet(set, track, role, transition)
+  # The audible ordinal decides the handoff; the stored tail may have holes.
+  # All callers own the set lock or have just inserted the new set.
+  defp save_selections(set, selections) do
+    tail = RecSetQuery.max_position(set.id)
+
+    result =
+      Enum.reduce_while(selections, {:ok, tail}, fn {prev, track, role, ordinal, trio},
+                                                    {:ok, last} ->
+        transition = prev && suggest_transition(prev, track, ordinal)
+        decision = if trio, do: Map.put(transition, "trio", trio), else: transition
+
+        case insert_entry(set.id, track, last + 1, role, decision) do
+          {:ok, _row} -> {:cont, {:ok, last + 1}}
+          {:error, _} = error -> {:halt, error}
+        end
+      end)
+
+    with {:ok, _tail} <- result, do: {:ok, set}
   end
 
   defp prepare_plan_membership(set, :replace), do: clear_quiet(set)
@@ -1242,10 +1305,8 @@ defmodule Beatgrid.Sets do
   defdelegate estimate_count_for_duration(minutes, opts \\ []), to: Planner
 
   @doc """
-  Remixes an EXISTING set: keeps the same tracks but reorders them along the energy
-  arc (`Remixer.order/1`), giving each slot the remaining track whose intensity
-  best fits and nudging "ouro" (gold) tracks toward the peaks so they spread across
-  the highlights. Re-tags the arc roles and re-connects every pair. `{:ok, set}`.
+  Rephrases the same recordings using the planner's tempo continuity, energy arc
+  and trio intentions, then reconnects the resulting sequence.
   """
   @spec remix(RecSet.t()) :: {:ok, RecSet.t()} | {:error, Error.t()}
   def remix(%RecSet{id: id}) do
@@ -1258,32 +1319,28 @@ defmodule Beatgrid.Sets do
   defp remix_tracks(set) do
     rows = RecSetQuery.lock_rows(set.id)
 
-    track_roles =
+    selections =
       rows
       |> Repo.preload(track: :soundcharts_song)
-      |> Enum.map(fn %{track: track} ->
-        %{track: track, intensity: Mixing.intensity(track), gold: Beatgrid.Gold.gold?(track)}
-      end)
-      |> Remixer.order()
-      |> Enum.map(fn {track, role} -> {track.id, role} end)
+      |> Enum.map(& &1.track)
+      |> Planner.remix_selections(set.target_style)
+      |> Enum.to_list()
 
-    persist_order(rows, track_roles)
+    roles = Enum.map(selections, fn {_, track, role, _, _} -> {track.id, role} end)
+    trios = Map.new(selections, fn {_, track, _, _, trio} -> {track.id, trio} end)
+    persist_order(rows, roles, trios)
     connect_pairs_quiet(set)
     {:ok, set}
   end
 
-  defp greedy_fill(set, count, _role, _opts) when count <= 0, do: {:ok, set}
+  defp append_section(set, count, _role, _opts) when count <= 0, do: {:ok, set}
 
-  defp greedy_fill(set, count, role, opts) do
-    case next_candidates(set, Keyword.put(opts, :limit, 1)) do
-      [%{track: next} | _] ->
-        with {:ok, _} <- append_locked(set.id, next, role, nil) do
-          greedy_fill(set, count - 1, role, opts)
-        end
-
-      [] ->
-        {:ok, set}
-    end
+  defp append_section(set, count, role, opts) do
+    members = tracks(set)
+    pool = Mixing.candidate_pool(Enum.map(members, & &1.id), opts)
+    style = Keyword.get(opts, :target_style, set.target_style)
+    selections = Planner.section_selections(members, pool, count, role, style, opts)
+    save_selections(set, selections)
   end
 
   @passthrough [

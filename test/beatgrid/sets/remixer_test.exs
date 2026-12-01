@@ -1,37 +1,43 @@
 defmodule Beatgrid.Sets.RemixerTest do
-  use ExUnit.Case, async: true
+  use Beatgrid.DataCase, async: true
 
-  alias Beatgrid.Sets.Remixer
+  alias Beatgrid.Library.Track
+  alias Beatgrid.Sets.{EnergyArc, Planner, Remixer}
+  alias Beatgrid.Soundcharts.Song
 
-  defp card(id, intensity, gold \\ false),
-    do: %{track: %{id: id}, intensity: intensity, gold: gold}
+  defp track(id, energy, gold \\ false),
+    do: %Track{
+      id: id,
+      soundcharts_song_id: id,
+      soundcharts_song: %Song{id: id, energy: energy},
+      gold_manual: gold
+    }
 
-  test "places every card exactly once, in arc length and position order" do
-    cards = for i <- 1..8, do: card(i, i / 10)
+  test "the remix places each recording exactly once and gives each position its arc role" do
+    tracks = for i <- 1..8, do: track(Integer.to_string(i), i / 10)
 
-    placed = Remixer.order(cards)
+    placed = Planner.remix_selections(tracks, nil) |> Enum.to_list()
 
-    assert length(placed) == 8
+    assert Enum.map(placed, fn {_, _, _, position, _} -> position end) == Enum.to_list(1..8)
 
-    assert placed |> Enum.map(fn {track, _role} -> track.id end) |> Enum.sort() ==
-             Enum.to_list(1..8)
+    assert Enum.sort(Enum.map(placed, fn {_, t, _, _, _} -> t.id end)) ==
+             Enum.map(tracks, & &1.id)
 
-    assert Enum.all?(placed, fn {_track, role} -> is_binary(role) end)
+    assert Enum.all?(placed, fn {_, _, role, _, _} -> is_binary(role) end)
   end
 
-  test "with equal intensities the gold card lands on the pico" do
-    # 3-slot wave arc = abertura / pico / queda. Identical intensities leave the
-    # gold nudge (0.35 at full centrality, >> the 0.08 jitter) as the only
-    # differentiator — the center pico must claim the gold.
-    cards = [card(1, 0.6), card(2, 0.6, true), card(3, 0.6)]
+  test "with equal intensities the gold highlight is reserved for the pico and plays there" do
+    tracks = [track("1", 0.6), track("2", 0.6, true), track("3", 0.6)]
 
-    {gold_track, "pico"} =
-      cards |> Remixer.order() |> Enum.find(fn {_track, role} -> role == "pico" end)
+    assert [%{prefer_gold: false}, %{role: "pico", prefer_gold: true}, %{prefer_gold: false}] =
+             Remixer.targets(EnergyArc.plan(3), tracks)
 
-    assert gold_track.id == 2
+    assert Enum.any?(Planner.remix_selections(tracks, nil), fn {_, t, role, _, _} ->
+             t.id == "2" and role == "pico"
+           end)
   end
 
   test "an empty set remixes to an empty order" do
-    assert Remixer.order([]) == []
+    assert Enum.to_list(Planner.remix_selections([], nil)) == []
   end
 end

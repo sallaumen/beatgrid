@@ -80,6 +80,28 @@ async function reorder(page) {
   await moveAndCheck(page, 1);
 }
 
+async function mergeSets(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  const tools = page.locator('#set-tools-' + set);
+  const edit = tools.locator('summary');
+  assert.equal((await edit.innerText()).trim(), 'Editar set');
+  await edit.press('Enter');
+  await tools.getByRole('button', { name: 'Ajustar ordem' }).press('Enter');
+  await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);
+
+  await tools.getByLabel('Agrupar com outro set').selectOption(other);
+  const action = tools.getByRole('button', { name: 'Mesclar em novo set' });
+  await action.press('Enter');
+  await page.waitForURL(url => url.pathname.startsWith('/set/') && url.pathname !== '/set/' + set);
+  await page.getByText('Sets agrupados. Você está editando a mescla.').waitFor();
+  const entries = page.locator('ol[aria-label="Ordem das faixas"] > li');
+  assert.equal(await entries.count(), 39);
+  assert.equal(await entries.getByText('Fecho da segunda noite', { exact: true }).count(), 1);
+  assert.equal(await entries.getByText('Passagem 2', { exact: true }).count(), 1);
+  assert.equal(await page.locator('#set-title-input').inputValue(), 'Ensaio de montagem + Segundo ensaio');
+}
+
 async function browseSetList(page) {
   await page.goto(base + '/set');
   await connected(page);
@@ -299,6 +321,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       if (width === 3440) await compareAtWideDesk(page);
+      if (width === 1280 || width === 3440) await mergeSets(page);
       await browseSetList(page);
       await chooseTransition(page);
       await locatePassage(page);

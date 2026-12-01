@@ -280,6 +280,11 @@ defmodule Beatgrid.SetsTest do
     appended = Enum.filter(entries, &(&1.track.id != seed.id))
     assert [_, _] = appended
     assert Enum.all?(appended, &(&1.role == "pico"))
+
+    for [a, b] <- Enum.chunk_every(entries, 2, 1, :discard) do
+      expected = Sets.suggest_transition(a.track, b.track, b.position)
+      assert Map.take(b.transition || %{}, Map.keys(expected)) == expected
+    end
   end
 
   test "auto_fill greedily extends the set harmonically" do
@@ -407,6 +412,11 @@ defmodule Beatgrid.SetsTest do
 
     assert_in_delta e_1, 0.9, 0.001
     assert_in_delta e_2, 0.3, 0.001
+
+    displayed = Sets.entries(set)
+    :ok = Sets.remove(set, t_2)
+    assert Enum.map(Sets.arc_series(displayed), & &1.bpm) == [120.0, 100.0]
+    assert Enum.map(Sets.arc_series(set), & &1.bpm) == [120.0]
   end
 
   @tag :tmp_dir
