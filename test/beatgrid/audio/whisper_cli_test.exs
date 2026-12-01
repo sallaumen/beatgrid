@@ -5,6 +5,7 @@ defmodule Beatgrid.Audio.WhisperCliTest do
   alias Beatgrid.Error
 
   @moduletag :tmp_dir
+  @moduletag :capture_log
 
   setup %{tmp_dir: dir} do
     original = Application.get_env(:beatgrid, WhisperCli)
@@ -47,7 +48,8 @@ defmodule Beatgrid.Audio.WhisperCliTest do
       model: ctx.model,
       executable: infer,
       ffmpeg: decode,
-      tmp_root: ctx.dir
+      tmp_root: ctx.dir,
+      python: "beatgrid-test-without-python"
     )
 
     assert {:ok, [%{"ms" => 810, "end_ms" => 2380, "label" => "Vem dançar!"}]} =
@@ -55,6 +57,92 @@ defmodule Beatgrid.Audio.WhisperCliTest do
 
     assert File.read!(ctx.audio) == "original recording"
     assert Path.wildcard(Path.join(ctx.dir, "beatgrid-lyrics-*")) == []
+  end
+
+  describe "locating the voice" do
+    setup ctx do
+      decode =
+        executable(ctx.dir, "ffmpeg", ~S"""
+        for last do :; done
+        dd if=/dev/zero of="$last" bs=32000 count=4 2>/dev/null
+        """)
+
+      infer =
+        executable(ctx.dir, "whisper", ~S"""
+        while [ "$#" -gt 0 ]; do
+          case "$1" in -of) prefix="$2"; shift ;; esac
+          shift
+        done
+        printf '%s' '{"transcription":[{"offsets":{"from":810,"to":2380},"text":"Vem dançar"},{"offsets":{"from":2380,"to":3900},"text":"comigo"}]}' > "$prefix.json"
+        """)
+
+      put = fn python ->
+        Application.put_env(:beatgrid, WhisperCli,
+          model: ctx.model,
+          executable: infer,
+          ffmpeg: decode,
+          python: python,
+          tmp_root: ctx.dir
+        )
+      end
+
+      {:ok, put: put}
+    end
+
+    test "each line learns where the voice stops and how long it stays silent", ctx do
+      ctx.put.(
+        executable(ctx.dir, "python", ~S"""
+        case "$1" in */voice_gaps.py) ;; *) exit 30 ;; esac
+        [ -s "$2" ] || exit 31
+        grep -q '"end_ms":3900' "$3" || exit 32
+        echo "librosa warning on stderr" >&2
+        printf '%s\n' '{"lines":[{"ms":810,"end_ms":2380,"label":"Vem dançar","voice_end_ms":2290,"gap_ms":0},{"ms":2380,"end_ms":3900,"label":"comigo","voice_end_ms":3640,"gap_ms":1450}]}'
+        """)
+      )
+
+      assert {:ok,
+              [
+                %{"ms" => 810, "end_ms" => 2380, "voice_end_ms" => 2290, "gap_ms" => 0},
+                %{"ms" => 2380, "end_ms" => 3900, "voice_end_ms" => 3640, "gap_ms" => 1450}
+              ]} = WhisperCli.transcribe(ctx.audio)
+    end
+
+    test "Whisper's lines stand when the voice cannot be separated", ctx do
+      ctx.put.(executable(ctx.dir, "python", "echo 'No module named librosa' >&2; exit 1\n"))
+
+      assert {:ok, [%{"end_ms" => 2380} = first, %{"end_ms" => 3900} = second]} =
+               WhisperCli.transcribe(ctx.audio)
+
+      refute Map.has_key?(first, "voice_end_ms")
+      refute Map.has_key?(second, "gap_ms")
+    end
+
+    test "a voice end far from its line, a negative gap or a reshaped list is not trusted", ctx do
+      ctx.put.(
+        executable(ctx.dir, "python", ~S"""
+        printf '%s\n' '{"lines":[{"voice_end_ms":9000,"gap_ms":200},{"voice_end_ms":3700,"gap_ms":-5}]}'
+        """)
+      )
+
+      assert {:ok, [first, second]} = WhisperCli.transcribe(ctx.audio)
+      assert first == %{"ms" => 810, "end_ms" => 2380, "label" => "Vem dançar", "gap_ms" => 200}
+
+      assert second == %{
+               "ms" => 2380,
+               "end_ms" => 3900,
+               "label" => "comigo",
+               "voice_end_ms" => 3700
+             }
+
+      ctx.put.(
+        executable(ctx.dir, "python", ~S"""
+        printf '%s\n' '{"lines":[{"voice_end_ms":2300}]}'
+        """)
+      )
+
+      assert {:ok, [%{"end_ms" => 2380} = only, _]} = WhisperCli.transcribe(ctx.audio)
+      refute Map.has_key?(only, "voice_end_ms")
+    end
   end
 
   test "the application port dispatches to its configured adapter", %{audio: audio} do
@@ -94,7 +182,8 @@ defmodule Beatgrid.Audio.WhisperCliTest do
         executable: engine,
         ffmpeg: decoder,
         timeout_ms: timeout,
-        tmp_root: ctx.dir
+        tmp_root: ctx.dir,
+        python: "beatgrid-test-without-python"
       )
 
       assert {:error, %Error{code: ^code}} = WhisperCli.transcribe(ctx.audio)
@@ -113,7 +202,8 @@ defmodule Beatgrid.Audio.WhisperCliTest do
       model: ctx.model,
       executable: oversized,
       ffmpeg: oversized,
-      tmp_root: ctx.dir
+      tmp_root: ctx.dir,
+      python: "beatgrid-test-without-python"
     )
 
     assert {:error, %Error{code: :track_too_long}} = WhisperCli.transcribe(ctx.audio)
@@ -132,7 +222,8 @@ defmodule Beatgrid.Audio.WhisperCliTest do
       model: ctx.model,
       executable: waiting,
       ffmpeg: waiting,
-      tmp_root: ctx.dir
+      tmp_root: ctx.dir,
+      python: "beatgrid-test-without-python"
     )
 
     {pid, ref} = spawn_monitor(fn -> WhisperCli.transcribe(ctx.audio) end)
