@@ -35,7 +35,8 @@ export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex}) {
   for (let index = 0; index < list.length; index++) {
     const line = list[index]
     if (!located(line) || line.gap_ms < AUTO.minGapBeats * beat) continue
-    if (line.voice_end_ms < AUTO.introBeats * beat || index <= lastIndex + 1) continue
+    // Never a line already passed, nor the neighbour of the last throw (there is none yet at -1).
+    if (line.voice_end_ms < AUTO.introBeats * beat || index <= lastIndex + (lastIndex >= 0 ? 1 : 0)) continue
     const startMs = Math.max(line.ms, line.voice_end_ms - beat / 2)
     if (startMs < positionMs + AUTO.leadBeats * beat) continue
     if (startMs > positionMs + AUTO.reachBeats * beat) return null

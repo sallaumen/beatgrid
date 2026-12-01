@@ -2104,7 +2104,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountShowTimeline, mountShowHistory} from "@/js/dj/show_timeline.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
-        import {nextAutoSpot, ringReading, suggestions, throwShapes} from "@/js/dj/fx_visuals.js"
+        import {gridPhase, mountFxBooth} from "@/js/dj/fx_booth.js"
 
         const ACCENTS = {a: "#8b7bf0", b: "#2d9cff"}
         const WAVE_WINDOW_S = 16
@@ -2152,13 +2152,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.tracks = {a: null, b: null}
             this.waves = {a: null, b: null}
             this.jogDrags = []
-            this.throwLive = {a: {}, b: {}}
-            this.copilot = {
-              a: {on: false, trackId: null, used: 0, lastIndex: -1, armed: null},
-              b: {on: false, trackId: null, used: 0, lastIndex: -1, armed: null},
-            }
-            // Timer, not rAF: the copilot keeps its rules while the booth tab is in the background.
-            this.copilotTimer = setInterval(() => this.runCopilot(), 400)
             this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
             this.paintCrossfader = mountCrossfader(
               byId("dj-mixer"), pos => this.engine.setCrossfader(pos)
@@ -2339,7 +2332,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     this.renderKnobById(id)
                   }
                 },
-                oneClickFx: (event) => this.paintThrow(event),
+                oneClickFx: (event) => this.fxBooth?.event(event),
                 fxReset: ({deck}) => {
                   // Filtro/Eco/Tom voltam ao centro (0) e redesenham.
                   for (const id of [`dj-filter-${deck}`, `dj-echofx-${deck}`, `dj-tom-${deck}`]) {
@@ -2608,12 +2601,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.engine.setVinylMode(d, on)
                 this.log(on ? `vinil ligado no deck ${d.toUpperCase()}` : `vinil desligado no deck ${d.toUpperCase()}`)
               })
-              for (const button of byId(`dj-throws-${d}`).querySelectorAll("[data-throw]")) {
-                button.addEventListener("click", () => this.fireThrow(d, button))
-              }
-              byId(`dj-copilot-${d}`).addEventListener("click", (e) => this.toggleCopilot(d, e.currentTarget))
               this.jogDrags.push(wireJogDrag(byId(`dj-jog-${d}`), this.engine, d))
             }
+            // Eco voz / Salão / Rádio, the jog ring and Auto: fx_booth.js.
+            this.fxBooth = mountFxBooth({engine: this.engine, doc: document, track: d => this.tracks[d],
+              accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg)})
             byId("dj-punch").addEventListener("input", (e) =>
               this.engine.setPunch(Number(e.target.value) / 100)
             )
@@ -2923,7 +2915,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           destroyed() {
             cancelAnimationFrame(this.raf)
-            clearInterval(this.copilotTimer)
+            this.fxBooth?.destroy()
             this.showTimeline.destroy()
             this.programScore.destroy()
             this.roomScore.destroy()
@@ -3145,7 +3137,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
               const deck = this.engine.decks[d]
               const track = this.tracks[d]
               const markers = track?.markers
-              const intro = markers?.find(m => m.type === "intro") || markers?.find(m => m.type !== "outro" && m.type !== "vocal")
               const wave = this.waves[d]
               const failed = wave && wave.failed
               // Follow the scratch read-head so the wave scrolls WITH the scratch
@@ -3160,12 +3151,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 accent: ACCENTS[d],
                 windowS: waveWindow(deck),
                 bpm: deck.bpm,
-                gridPhaseMs: intro ? intro.ms : 0,
+                gridPhaseMs: gridPhase(track),
                 markers,
                 lyrics: track?.lyrics,
                 lyricsBand,
-                throwShapes: throwShapes(Object.values(this.throwLive[d]), ACCENTS[d]),
-                suggestions: this.suggestionsFor(track),
+                ...this.fxBooth?.wave(d),
                 loop: this.engine.loopState(d),
                 fireMs: d === snap.activeDeck ? fireMs : null,
                 label:
@@ -3214,115 +3204,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           // The spinning vinyl label: album art if present, else initials on the
           // track's stable gradient (matching every other cover in the app).
-          // Eco na voz / Salão / Rádio: the spot comes from the lyrics (refined on the
-          // server with where the singer stops) and the grid phase the wave draws;
-          // the engine owns the timing and reports back with its plan.
-          gridPhase(track) {
-            const intro = track?.markers?.find(m => m.type === "intro") ||
-              track?.markers?.find(m => m.type !== "outro" && m.type !== "vocal")
-            return intro ? intro.ms : 0
-          },
-
-          fireThrow(d, button) {
-            const track = this.tracks[d]
-            const result = this.engine.oneClickFx(d, button.dataset.throw,
-              {lyrics: track?.lyrics || [], gridPhaseMs: this.gridPhase(track)})
-            if (result.ok) return
-            const why = {parado: "toque o deck para armar", "sem-bpm": "faixa sem BPM", "sem-ponto": "sem ponto até o fim",
-              "sem-vao": "nenhuma linha com respiro para o efeito nos próximos 32 tempos"}
-            this.notice(`${button.getAttribute("aria-label")}: ${why[result.reason] || result.reason}`)
-            button.dataset.state = "refused"
-            clearTimeout(button._refused)
-            button._refused = setTimeout(() => {
-              if (button.dataset.state === "refused") button.dataset.state = "off"
-            }, 600)
-          },
-
-          paintThrow(event) {
-            const {deck, kind, state, waitMs, durationMs, label} = event
-            const button = byId(`dj-throw-${deck}-${kind}`)
-            if (!button) return
-            if (state === "off") delete this.throwLive[deck][kind]
-            else this.throwLive[deck][kind] = event
-            // Restart the wait bar when a seek re-arms the same effect.
-            button.dataset.state = "off"
-            void button.offsetWidth
-            button.style.setProperty("--throw-wait", `${waitMs || 0}ms`)
-            button.style.setProperty("--throw-ring", `${durationMs || 0}ms`)
-            button.dataset.state = state
-            button.dataset.origin = state !== "off" && this.copilot[deck].armed === kind ? "auto" : "hand"
-            if (state === "off" && this.copilot[deck].armed === kind) this.copilot[deck].armed = null
-            button.setAttribute("aria-pressed", String(state !== "off"))
-            if (state === "armed") this.log(`${button.getAttribute("aria-label")} armado${label ? ` · “${label}”` : " na batida"}`)
-          },
-
-          // Faint marks where a line's rest holds a repeat — one array per track so a
-          // parked wave keeps its drawing.
-          suggestionsFor(track) {
-            if (!track) return null
-            const fresh = track._fxMarks?.bpm === track.bpm && track._fxMarks.lyrics === track.lyrics
-            if (!fresh) track._fxMarks = {bpm: track.bpm, lyrics: track.lyrics, marks: suggestions(track.lyrics, track.bpm)}
-            return track._fxMarks.marks
-          },
-
-          // The jog becomes the effect's clock: four marks charge up to the word,
-          // then the ring drains in the real time of the tail (or until the radio opens).
-          paintFxRing(d, positionMs) {
-            const ring = byId(`dj-fxring-${d}`)
-            if (!ring) return
-            const reading = ringReading(Object.values(this.throwLive[d]), positionMs)
-            if (ring.dataset.mode !== reading.mode) ring.dataset.mode = reading.mode
-            ring.dataset.kind = reading.kind || ""
-            if (reading.mode === "count") {
-              const charged = 5 - Math.max(1, reading.beatsLeft)
-              ring.querySelectorAll("[data-mark]").forEach(mark => {
-                const on = Number(mark.dataset.mark) <= charged
-                if (mark.dataset.on !== String(on)) mark.dataset.on = String(on)
-              })
-            } else if (reading.mode === "tail") {
-              ring.querySelector("[data-tail]").style.strokeDashoffset = String(100 * (1 - reading.left))
-            }
-          },
-
-          // Copiloto: Auto arms the next line whose rest fits, within the salão's budget.
-          toggleCopilot(d, button) {
-            const pilot = this.copilot[d]
-            pilot.on = !pilot.on
-            button.setAttribute("aria-pressed", String(pilot.on))
-            this.paintCopilot(d)
-            this.log(pilot.on ? `copiloto ligado no deck ${d.toUpperCase()}` : `copiloto desligado no deck ${d.toUpperCase()}`)
-          },
-
-          paintCopilot(d) {
-            const pilot = this.copilot[d]
-            const label = byId(`dj-copilot-count-${d}`)
-            if (label) label.textContent = pilot.on ? `${pilot.used}/3` : ""
-          },
-
-          runCopilot() {
-            for (const d of ["a", "b"]) {
-              const pilot = this.copilot[d], track = this.tracks[d], deck = this.engine.decks[d]
-              if (pilot.trackId !== (track?.id ?? null)) {
-                Object.assign(pilot, {trackId: track?.id ?? null, used: 0, lastIndex: -1, armed: null})
-                this.paintCopilot(d)
-              }
-              if (!pilot.on || !track?.lyrics?.length || !deck.audible() || Object.keys(this.throwLive[d]).length) continue
-              const next = nextAutoSpot({lines: track.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(),
-                used: pilot.used, lastIndex: pilot.lastIndex})
-              if (!next) continue
-              pilot.armed = next.kind
-              const result = this.engine.oneClickFx(d, next.kind, {lyrics: [next.line], gridPhaseMs: this.gridPhase(track)})
-              if (!result.ok) {
-                pilot.armed = null
-                pilot.lastIndex = next.index
-                continue
-              }
-              pilot.used++
-              pilot.lastIndex = next.index
-              this.paintCopilot(d)
-            }
-          },
-
           setVinyl(d, track) {
             const face = byId(`dj-vinyl-face-${d}`)
             const img = byId(`dj-vinyl-img-${d}`)
@@ -3552,7 +3433,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   ? `alvo ${(other.bpm * this.engine.decks[o].baseRate).toFixed(1)}`
                   : ""
             }
-            this.paintFxRing(d, pos)
+            this.fxBooth?.paint(d, pos)
             const ring = byId(`dj-jogring-${d}`)
             if (ring) {
               const deg = dur ? (pos / dur) * 360 : 0
