@@ -31,10 +31,14 @@ const PHRASE_BEATS = 8
 
 const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 0.8, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.35, audibleDb: -30, maxRepeats: 8})
-const ROOM = Object.freeze({seconds: 2.6, decay: 3, lowHz: 300, returnLevel: 0.7, duck: 0.5, minGapMs: 1500})
+// A salão, not a noise burst: discrete early reflections, then a diffuse tail that falls
+// 60 dB over rt60 while it darkens (air and walls eat the highs first).
+const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 900, lowHz: 300, returnLevel: 0.7,
+  duck: 0.5, minGapMs: 1500,
+  reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
 const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9})
-// The generated room falls 60 dB where (1 - t)^decay = 10^-3.
-const ROOM_TAIL_MS = ROOM.seconds * (1 - 10 ** (-3 / ROOM.decay)) * 1000
+// How long the room rings, for the plan and the screen.
+export const ROOM_TAIL_MS = ROOM.rt60 * 1000
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio"])
 
@@ -136,13 +140,48 @@ function measureDeck(deck, startMs, endMs) {
   return bandGainDb(pcm.subarray(at(startMs), at(endMs)), audio.sampleRate)
 }
 
-function impulse(ctx) {
-  const length = Math.round(ROOM.seconds * ctx.sampleRate)
-  const buffer = ctx.createBuffer(2, length, ctx.sampleRate)
-  for (const channel of [0, 1]) {
-    const data = buffer.getChannelData(channel)
-    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** ROOM.decay
+// A small seeded generator: the same room on every load, a different one per ear.
+function seeded(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296 * 2 - 1
   }
+}
+
+// The salão's impulse response, one Float32Array per ear. The ConvolverNode
+// normalizes it, so only its shape matters here.
+export function roomImpulse(sampleRate) {
+  const length = Math.round(ROOM.seconds * sampleRate)
+  return [ROOM.reflections.left, ROOM.reflections.right].map((taps, ear) => {
+    const data = new Float32Array(length), noise = seeded(ear + 1)
+    let warm = 0, dark = 0, pole = 0
+    for (let i = 0; i < length; i++) {
+      const t = i / sampleRate
+      // Two poles (12 dB per octave): one alone darkens too gently to sound like a room.
+      // The cutoff glides slowly; recomputing it every 32 samples is inaudible and cheap.
+      if (i % 32 === 0) {
+        const cutoff = ROOM.brightHz * (ROOM.darkHz / ROOM.brightHz) ** Math.min(t / ROOM.rt60, 1)
+        pole = 1 - Math.exp(-2 * Math.PI * cutoff / sampleRate)
+      }
+      warm += pole * (noise() - warm)
+      dark += pole * (warm - dark)
+      const onset = Math.min(1, Math.max(0, (t - 0.01) / 0.05)) // the tail grows in under the reflections
+      data[i] = dark * onset * 10 ** (-3 * t / ROOM.rt60)
+    }
+    taps.forEach((ms, k) => {
+      data[Math.round(ms / 1000 * sampleRate)] += (k % 2 ? -1 : 1) * 0.9 * 0.82 ** k
+    })
+    return data
+  })
+}
+
+function impulse(ctx) {
+  const ears = roomImpulse(ctx.sampleRate)
+  const buffer = ctx.createBuffer(2, ears[0].length, ctx.sampleRate)
+  ears.forEach((data, channel) => buffer.getChannelData(channel).set(data))
   return buffer
 }
 
@@ -230,6 +269,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
       report(kind, "off")
       return {ok: false, reason: !(deck.bpm > 0) ? "sem-bpm" : kind === "radio" ? "sem-ponto" : "sem-vao"}
     }
+    // Build the buses now, a beat or more ahead: generating the room takes tens of
+    // milliseconds, which on the landing path would push the first throw off the word.
+    if (kind !== "radio") rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
     if (kind === "radio") plan.makeupDb = Math.round(measure(deck, spot.startMs, spot.endMs) * 10) / 10
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
@@ -250,7 +292,6 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
       delete live[kind]
       return arm(kind, armed.context)
     }
-    rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
     const now = ctx.currentTime
     const at = ms => now + (ms - position) / rate() / 1000
     const {spot, plan} = armed
