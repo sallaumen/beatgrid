@@ -762,10 +762,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       outputNodes = [merger, masterSplit, cueSplit]
       cue.mode = "quad"
     } else {
-      // Undo any leftover quad destination config from a device switch.
-      ctx.destination.channelCountMode = "explicit"
-      ctx.destination.channelCount = Math.min(2, Math.max(maxCh, 1))
-      ctx.destination.channelInterpretation = "speakers"
+      // Undo any leftover quad destination config from a device switch. A machine
+      // with no output device reports 0 channels and refuses any count: keep its default.
+      if (ctx.destination.maxChannelCount > 0) {
+        ctx.destination.channelCountMode = "explicit"
+        ctx.destination.channelCount = Math.min(2, maxCh)
+        ctx.destination.channelInterpretation = "speakers"
+      }
       deviceFeed = master
       // The routable fallback only exists in stereo mode — in quad the cue
       // rides channels 3/4 and must not double anywhere else.
