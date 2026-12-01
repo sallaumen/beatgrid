@@ -154,7 +154,10 @@ defmodule BeatgridWeb.LibraryLiveTest do
     assert Tracks.get(other.id).rating == 7
 
     {:ok, _} = Tracks.update(first, %{status: :missing})
-    view |> element("#library-row-actions-#{first.id} button[phx-value-n='8']") |> render_click()
+    # The click the stale row's button sends. Selecting the button itself raced: a
+    # rating broadcast from a concurrent async test reloads the list and the
+    # now-missing row disappears before the click.
+    render_click(view, "rate_track", %{"track_id" => first.id, "n" => "8"})
     assert Tracks.get(first.id).rating == 5
     refute has_element?(view, "#library-track-#{first.id}")
     assert render(view) =~ "Faixa indisponível"
