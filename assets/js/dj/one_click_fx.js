@@ -132,7 +132,7 @@ export function createOneClickFx(ctx, deck, emit) {
   const live = {} // kind -> {token, context, spot, timer, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
-  const rate = () => deck.el?.playbackRate || 1
+  const rate = () => deck.playbackRate || 1
 
   function arm(kind, context) {
     const spot = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs: deck.durationMs ?? Infinity,

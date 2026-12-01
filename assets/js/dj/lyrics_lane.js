@@ -3,7 +3,8 @@
 
 const LAST_LINE_S = 5
 
-// Lines inside the visible window, each cut where the next line starts.
+// Lines inside the visible window, each cut where the next line starts. `toS` is
+// the sung span (what the playhead highlights); the text may run on to `textToS`.
 export function visibleLyrics(lines, startS, windowS, posS) {
   const shown = []
   const all = lines || []
@@ -14,7 +15,7 @@ export function visibleLyrics(lines, startS, windowS, posS) {
     const endS = line.end_ms != null ? line.end_ms / 1000 : Math.min(nextS, fromS + LAST_LINE_S)
     const toS = Math.min(endS, nextS)
     if (toS <= startS || fromS >= startS + windowS) continue
-    shown.push({label: line.label, fromS, toS, current: posS >= fromS && posS < toS})
+    shown.push({label: line.label, fromS, toS, textToS: nextS, current: posS >= fromS && posS < toS})
   }
   return shown
 }
@@ -31,8 +32,9 @@ export function drawLyrics(g, lines, {startS, windowS, posS, pxPerS, top, width,
   const pad = 3 * ratio
   for (const line of visibleLyrics(lines, startS, windowS, posS)) {
     const x0 = (line.fromS - startS) * pxPerS
-    const x1 = Math.min((line.toS - startS) * pxPerS, width)
-    g.fillStyle = line.current ? "#ffffff" : "rgba(255,255,255,.55)"
+    const x1 = Math.min((line.textToS - startS) * pxPerS, width)
+    // DESIGN.md ink ramp: ink for the line being sung, ink-muted for the rest.
+    g.fillStyle = line.current ? "#eef0f5" : "#9498a6"
     if (x0 >= 0) g.fillRect(x0, top, ratio, height)
     g.save()
     g.beginPath()
