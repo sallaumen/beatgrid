@@ -6,23 +6,8 @@ defmodule Beatgrid.Sets.Remixer do
   """
 
   alias Beatgrid.{Gold, Mixing}
-  alias Beatgrid.Sets.EnergyArc
 
   @jitter 0.08
-
-  @type card :: %{track: struct() | map(), intensity: float(), gold: boolean()}
-
-  @doc "Orders the cards along the arc. Returns `[{track, role}]` in position order."
-  @spec order([card()]) :: [{struct() | map(), String.t()}]
-  def order([]), do: []
-
-  def order(cards) do
-    cards
-    |> length()
-    |> EnergyArc.plan()
-    |> assign_arc(cards)
-    |> Enum.map(fn {slot, card} -> {card.track, slot.role} end)
-  end
 
   @doc "Fitting energy and gold targets for the available records, in running order."
   @spec targets([map()], [Beatgrid.Library.Track.t()]) :: [map()]

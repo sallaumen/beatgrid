@@ -85,39 +85,26 @@ defmodule Beatgrid.Sets.Trio do
   def tempo_limit, do: @tempo_limit
 
   @doc """
-  Possible next records when the entire remaining repertoire must play. Within
-  each connected BPM band, leave a route from the chosen record to one end and
-  onward to the other. A recording that is the only bridge between two tempos
-  must wait until the route reaches it.
+  Starts that leave a route through all remaining measured tempos. A record
+  whose two neighbors cannot connect must stay between them. Outside the first
+  and last such bridge, every second record is within reach: the DJ can turn
+  toward the end of that range and return along the records left in between.
+  When the catalogue is dense, every opening remains eligible.
   """
   def reachable_starts(tempos, used) do
-    tempos
-    |> Enum.reject(fn {_bpm, id} -> MapSet.member?(used, id) end)
-    |> Enum.reduce([], &group_by_reach/2)
-    |> Enum.reduce(MapSet.new(), &add_reachable_starts/2)
-  end
+    remaining = Enum.reject(tempos, fn {_bpm, id} -> MapSet.member?(used, id) end)
+    windows = remaining |> Enum.chunk_every(3, 1, :discard) |> Enum.with_index(1)
 
-  # Tempos arrive sorted low to high; each band is accumulated high to low.
-  defp group_by_reach({bpm, _} = record, [[{previous, _} | _] = band | rest])
-       when bpm <= previous * @tempo_limit, do: [[record | band] | rest]
+    bridges =
+      for {[{low, _}, _, {high, _}], index} <- windows, high > low * @tempo_limit, do: index
 
-  defp group_by_reach(record, bands), do: [[record] | bands]
+    starts =
+      case bridges do
+        [] -> remaining
+        [first | _] -> Enum.take(remaining, first) ++ Enum.drop(remaining, List.last(bridges) + 1)
+      end
 
-  defp add_reachable_starts([{high, first_id} | _] = band, ids) do
-    {low, last_id} = List.last(band)
-    ends = ids |> MapSet.put(first_id) |> MapSet.put(last_id)
-
-    band
-    |> Enum.chunk_every(3, 1, :discard)
-    |> Enum.reduce(ends, fn
-      [{higher, _}, {bpm, id}, {lower, _}], acc
-      when higher <= lower * @tempo_limit and
-             (bpm <= low * @tempo_limit or high <= bpm * @tempo_limit) ->
-        MapSet.put(acc, id)
-
-      _, acc ->
-        acc
-    end)
+    MapSet.new(starts, &elem(&1, 1))
   end
 
   @doc "BPM score for the requested pace change within the group."

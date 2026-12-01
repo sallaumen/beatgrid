@@ -403,6 +403,49 @@ defmodule Beatgrid.Sets.PlannerTest do
     end
   end
 
+  test "a remix crosses a disconnected tempo band only at the two nearest records" do
+    pool =
+      for bpm <- [89.0, 97.0, 105.0, 114.0, 124.0, 134.0, 143.6, 161.9, 166.0, 174.0] do
+        track(tempo_bpm: bpm, tags: if(bpm == 143.6, do: ["Abertura"], else: []))
+      end
+
+    for seed <- [9, 27, 42] do
+      :rand.seed(:exsss, {seed, 2, 5})
+
+      bpms =
+        Planner.remix_selections(pool, nil)
+        |> Enum.map(fn {_, track, _, _, _} -> Beatgrid.Library.effective(track).bpm end)
+
+      gaps =
+        for [a, b] <- Enum.chunk_every(bpms, 2, 1, :discard),
+            max(a, b) > min(a, b) * 1.12,
+            do: Enum.sort([a, b])
+
+      assert gaps == [[143.6, 161.9]]
+    end
+  end
+
+  test "a dense repertoire can open in the middle and still leave a smooth route across every recording" do
+    pool =
+      for bpm <- 90..150//2 do
+        track(tempo_bpm: bpm * 1.0, tags: if(bpm == 120, do: ["Abertura"], else: []))
+      end
+
+    for seed <- [9, 27, 42] do
+      :rand.seed(:exsss, {seed, 2, 5})
+
+      bpms =
+        Planner.remix_selections(pool, nil)
+        |> Enum.map(fn {_, track, _, _, _} -> Beatgrid.Library.effective(track).bpm end)
+
+      assert hd(bpms) == 120.0
+      assert Enum.sort(bpms) == Enum.to_list(90..150//2)
+
+      for [a, b] <- Enum.chunk_every(bpms, 2, 1, :discard),
+          do: assert(max(a, b) <= min(a, b) * 1.12)
+    end
+  end
+
   test "section fill respects its energy role, harmonic filter and the audible trio boundary" do
     members = [track(tempo_bpm: 98.0, camelot: "8A")]
     close = for bpm <- [100, 102], do: track(tempo_bpm: bpm * 1.0, camelot: "8A")
