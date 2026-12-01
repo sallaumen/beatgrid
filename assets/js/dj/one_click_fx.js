@@ -218,7 +218,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
   const live = {} // kind -> {token, context, spot, plan, timer, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
-  const rate = () => deck.el?.playbackRate || 1
+  const rate = () => deck.playbackRate || 1
   const describe = ({spot, plan}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
     label: spot.label, gapMs: spot.gapMs, plan})
 

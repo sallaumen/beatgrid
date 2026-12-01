@@ -23,3 +23,10 @@ test("the playhead marks the line being sung and a last line without an end stil
   ])
   assert.deepEqual(visibleLyrics(undefined, 0, 10, 0), [])
 })
+
+test("text may run on through the silence until the next line starts", () => {
+  const [first, second] = visibleLyrics(lines, 0, 30, 0)
+  assert.equal(first.textToS, 3.5)
+  assert.equal(second.toS, 9)
+  assert.equal(second.textToS, 20)
+})

@@ -42,6 +42,10 @@ defmodule BeatgridWeb.MaintenanceLive do
     {:noreply, apply_result(socket, Dashboard.refresh(tick))}
   end
 
+  def handle_info({:lyrics_changed, _track_id} = event, socket) do
+    {:noreply, apply_result(socket, Dashboard.refresh(event))}
+  end
+
   def handle_info({:enrich_progress, _payload} = event, socket) do
     {:noreply, apply_result(socket, Dashboard.refresh(event))}
   end
