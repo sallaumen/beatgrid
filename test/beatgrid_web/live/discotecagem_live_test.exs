@@ -168,6 +168,18 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
                  ~s(#dj-throws-#{deck} button#dj-throw-#{deck}-#{kind}[type=button][data-throw=#{kind}][data-state=off][aria-pressed="false"][aria-label="#{name} no deck #{side}"])
                )
       end
+
+      assert has_element?(
+               view,
+               ~s(#dj-throws-#{deck} button#dj-copilot-#{deck}[aria-pressed="false"][aria-label="Copiloto de efeitos do deck #{side}"])
+             )
+
+      assert has_element?(
+               view,
+               ~s(#dj-jog-#{deck} svg#dj-fxring-#{deck}[data-mode=idle][aria-hidden=true])
+             )
+
+      assert has_element?(view, ~s(#dj-fxring-#{deck} path[data-mark="4"]))
     end
   end
 

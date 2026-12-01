@@ -38,19 +38,44 @@ try {
   assert.equal(await eco.getAttribute("aria-pressed"), "true")
   const wait = await eco.evaluate(el => parseInt(el.style.getPropertyValue("--throw-wait")))
   assert.ok(wait > 4_000 && wait < 7_500, `waits for the end of "Vem dançar comigo" (${wait} ms)`)
-  if (shots) await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-throws-armed.png`})
+  const ring = () => page.locator("#dj-fxring-b").getAttribute("data-mode")
+  await page.waitForFunction(() => document.getElementById("dj-fxring-b").dataset.mode === "count", null, {timeout: 15_000})
+  assert.ok(await page.locator("#dj-fxring-b [data-mark][data-on=true]").count() >= 1, "the jog charges toward the word")
+  const shot = async name => {
+    if (!shots) return
+    await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-throws-${name}.png`})
+    await page.locator("#dj-waves").screenshot({path: `${shots}/booth-throws-${name}-wave.png`})
+  }
+  await shot("count")
   await until("dj-throw-b-eco", "on")
-  if (shots) await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-throws-on.png`})
+  assert.equal(await ring(), "tail")
+  await page.waitForTimeout(700)
+  await shot("echo")
   await until("dj-throw-b-eco", "off")
+  assert.equal(await ring(), "idle")
 
   await radio.click()
   await until("dj-throw-b-radio", "on")
+  await page.waitForTimeout(900)
+  await shot("radio")
   await radio.click()
   assert.equal(await state(radio), "off", "A second press cancels and opens the filter")
   await page.waitForFunction(() => window.__djEngine.decks.b.hpf.frequency.value < 100)
+  await page.waitForFunction(() => window.__djEngine.decks.b.input.gain.value > 0.99)
+
+  // Copiloto: past the first 16 bars it arms the last sung line's rest in the room by itself.
+  await page.locator("#dj-copilot-b").click()
+  assert.equal(await page.locator("#dj-copilot-b").getAttribute("aria-pressed"), "true")
+  await page.evaluate(() => window.__djEngine.decks.b.seek(19.4))
+  await page.waitForFunction(() => document.getElementById("dj-throw-b-salao").dataset.state === "armed", null, {timeout: 6_000})
+  assert.equal(await page.locator("#dj-throw-b-salao").getAttribute("data-origin"), "auto")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/3")
+  await until("dj-throw-b-salao", "on")
+  await page.waitForTimeout(500)
+  await shot("room")
 
   assert.deepEqual(errors, [])
-  console.log("booth throws: refused, armed by keyboard, sounding, released and cancelled")
+  console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, copilot armed the room")
 } finally {
   await browser.close()
 }

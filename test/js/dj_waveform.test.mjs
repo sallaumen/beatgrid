@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {audioDecodeFailed, loadPeaks, getScratchPcm, mountDeckWave, retainScratch} from "../../assets/js/dj/waveform.js"
+import {audioDecodeFailed, drawWave, loadPeaks, getScratchPcm, mountDeckWave, retainScratch} from "../../assets/js/dj/waveform.js"
 
 function audioFixture(t, left, right, sampleRate) {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
@@ -185,4 +185,29 @@ test("a parked platter keeps its drawing until a visible input or the canvas cha
   paint()
   assert.equal(paints, before + 9)
   wave.destroy()
+})
+
+test("a sounding echo draws each repeat where it will sound and the radio its closing shutters", () => {
+  const rects = [], paths = []
+  let alpha = 1
+  const saved = []
+  const ctx = {clearRect() {}, beginPath() { paths.push([]) }, moveTo(x, y) { paths.at(-1).push([x, y]) },
+    lineTo(x, y) { paths.at(-1).push([x, y]) }, stroke() {}, fill() {}, closePath() {}, fillText() {},
+    fillRect(x, y, w, h) { rects.push({x, y, w, h, alpha}) }, strokeRect() {}, setLineDash() {},
+    save() { saved.push(alpha) }, restore() { alpha = saved.pop() }, rect() {}, clip() {}, createLinearGradient: () => ({addColorStop() {}}),
+    set globalAlpha(value) { alpha = value }, get globalAlpha() { return alpha }}
+  const canvas = {width: 1000, height: 100, getContext: () => ctx}
+  // 10 s window centred on 10 s: x = (ms / 1000 - 5) * 100.
+  const base = {entry: {peaks: new Float32Array(1000), bps: 50, durationS: 20}, posS: 10, windowS: 10, accent: "#2d9cff"}
+  drawWave(canvas, {...base, throwShapes: [
+    {role: "repeat", fromMs: 11_000, toMs: 11_250, colour: "#2d9cff", alpha: .52, top: .05, bottom: .95},
+    {role: "repeat", fromMs: 11_500, toMs: 11_750, colour: "#2d9cff", alpha: .3, top: .3, bottom: .7},
+  ]})
+  const repeats = rects.filter(r => r.alpha === .52 || r.alpha === .3)
+  assert.deepEqual(repeats.map(r => [r.x, r.w, Math.round(r.y), Math.round(r.h)]), [[600, 25, 5, 90], [650, 25, 30, 40]])
+
+  paths.length = 0
+  drawWave(canvas, {...base, throwShapes: [{role: "shutter", fromMs: 9_500, closedMs: 10_000, toMs: 12_000, colour: "#2d9cff", armed: false}]})
+  const top = paths.find(p => p.length === 4)
+  assert.deepEqual(top, [[450, 0], [500, 30], [700, 30], [700, 0]], "closes over its first beat and holds to the open")
 })

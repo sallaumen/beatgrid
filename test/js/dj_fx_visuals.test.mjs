@@ -1,0 +1,77 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {nextAutoSpot, ringReading, suggestions, throwShapes} from "../../assets/js/dj/fx_visuals.js"
+import {findSpot, planFor} from "../../assets/js/dj/one_click_fx.js"
+
+// 120 BPM: one beat = 500 ms. Lines as the server refines them.
+const lines = [
+  {ms: 2_000, end_ms: 5_000, voice_end_ms: 5_100, gap_ms: 300, label: "intro cantada"},
+  {ms: 18_000, end_ms: 21_000, voice_end_ms: 21_200, gap_ms: 1_200, label: "vem dançar"},
+  {ms: 22_400, end_ms: 25_000, voice_end_ms: 24_900, gap_ms: 2_100, label: "olha pro céu"},
+  {ms: 27_000, end_ms: 30_000, voice_end_ms: 30_100, gap_ms: 2_600, label: "luz no salão"},
+  {ms: 32_700, end_ms: 35_000, voice_end_ms: 35_000, gap_ms: 4_000, label: "ai, ai"},
+]
+
+test("suggestions mark only the line ends whose rest holds a repeat", () => {
+  assert.deepEqual(suggestions(lines, 120).map(s => [s.atMs, s.beats]), [[21_200, 2.4], [24_900, 4.2], [30_100, 5.2], [35_000, 8]])
+  assert.deepEqual(suggestions([{ms: 0, end_ms: 900, label: "sem refino"}], 120), [])
+})
+
+test("the automatic copilot spends a budget of three, skips neighbours and waits past the intro", () => {
+  // Before 16 bars (32 beats = 16 s) nothing; the first rest of 2+ beats after it, armed within 8 beats.
+  assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 1_000, used: 0, lastIndex: -1}), null)
+  assert.deepEqual(nextAutoSpot({lines, bpm: 120, positionMs: 21_500, used: 0, lastIndex: -1}),
+    {index: 2, kind: "eco", line: lines[2]})
+  // The very next line is a neighbour of the last throw: wait for the one after.
+  assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 25_200, used: 1, lastIndex: 2}), null)
+  // The last sung line rings in the room.
+  assert.deepEqual(nextAutoSpot({lines, bpm: 120, positionMs: 31_000, used: 1, lastIndex: 2}),
+    {index: 4, kind: "salao", line: lines[4]})
+  assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 31_000, used: 3, lastIndex: 2}), null)
+})
+
+test("the jog ring counts the last four beats, then drains with the tail", () => {
+  const spot = findSpot("eco", {positionMs: 20_000, bpm: 120, lyrics: lines})
+  const live = {kind: "eco", state: "armed", startMs: spot.startMs, endMs: spot.endMs, plan: planFor(spot, {bpm: 120})}
+  assert.deepEqual(ringReading([live], 18_000), {mode: "idle"})
+  assert.deepEqual(ringReading([live], 19_000), {mode: "count", kind: "eco", beatsLeft: 4})
+  assert.deepEqual(ringReading([live], 20_350), {mode: "count", kind: "eco", beatsLeft: 2})
+  const on = {...live, state: "on"}
+  assert.deepEqual(ringReading([on], spot.startMs), {mode: "tail", kind: "eco", left: 1})
+  const reading = ringReading([on], (spot.startMs + on.plan.tailEndMs) / 2)
+  assert.equal(reading.mode, "tail")
+  assert.ok(Math.abs(reading.left - 0.5) < 1e-9)
+  // A sounding effect wins over one still waiting.
+  assert.equal(ringReading([live, on], 20_350).mode, "tail")
+})
+
+test("each repeat is drawn where it will sound, as tall as it is loud, and the duck is marked", () => {
+  const spot = findSpot("eco", {positionMs: 20_000, bpm: 120, lyrics: lines})
+  const plan = planFor(spot, {bpm: 120})
+  const shapes = throwShapes([{kind: "eco", state: "on", startMs: spot.startMs, endMs: spot.endMs, plan}], "#2d9cff")
+  const ghosts = shapes.filter(s => s.role === "repeat")
+  assert.equal(ghosts.length, plan.repeats.length)
+  assert.deepEqual([ghosts[0].fromMs, ghosts[0].toMs], [plan.repeats[0].atMs, plan.repeats[0].endMs])
+  assert.ok(ghosts[1].height < ghosts[0].height && ghosts[1].alpha < ghosts[0].alpha)
+  assert.deepEqual(shapes.filter(s => s.role === "duck").map(s => s.atMs), [plan.duckAtMs])
+  // Armed, the repeats are only outlined: a promise, not a sound.
+  const armed = throwShapes([{kind: "eco", state: "armed", startMs: spot.startMs, endMs: spot.endMs, plan}], "#2d9cff")
+  assert.ok(armed.filter(s => s.role === "repeat").every(s => s.outline))
+})
+
+test("the radio shutters close over its first beat and open on the voice", () => {
+  const spot = findSpot("radio", {positionMs: 9_000, bpm: 120, lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
+  const plan = {...planFor(spot, {bpm: 120}), makeupDb: 3.8}
+  const shapes = throwShapes([{kind: "radio", state: "on", startMs: spot.startMs, endMs: spot.endMs, plan}], "#2d9cff")
+  const shutter = shapes.find(s => s.role === "shutter")
+  assert.deepEqual([shutter.fromMs, shutter.closedMs, shutter.toMs], [9_500, 10_000, 12_000])
+  assert.deepEqual(shapes.filter(s => s.role === "open").map(s => s.atMs), [12_000])
+})
+
+test("the room fades over its measured tail in the upper half only", () => {
+  const spot = findSpot("salao", {positionMs: 20_000, bpm: 120, lyrics: lines})
+  const plan = planFor(spot, {bpm: 120})
+  const room = throwShapes([{kind: "salao", state: "on", startMs: spot.startMs, endMs: spot.endMs, plan}], "#8b7bf0")
+    .find(s => s.role === "room")
+  assert.deepEqual([room.fromMs, room.toMs, room.top, room.bottom], [spot.endMs, plan.tailEndMs, 0, 0.5])
+})

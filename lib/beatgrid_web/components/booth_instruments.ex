@@ -242,6 +242,29 @@ defmodule BeatgridWeb.BoothInstruments do
               style={"background:conic-gradient(#{@accent} 0deg, rgba(255,255,255,.06) 0deg)"}
             >
             </div>
+            <%!-- the effect's clock: four marks charge up to the word, then the tail drains --%>
+            <svg
+              id={"dj-fxring-#{@d}"}
+              class="booth-fx-ring"
+              viewBox="0 0 100 100"
+              data-mode="idle"
+              aria-hidden="true"
+            >
+              <path
+                :for={
+                  {n, arc} <- [
+                    {1, "M13.23 19.15A48 48 0 0 1 28.21 7.23"},
+                    {2, "M31.24 5.82A48 48 0 0 1 48.32 2.03"},
+                    {3, "M51.68 2.03A48 48 0 0 1 68.76 5.82"},
+                    {4, "M71.79 7.23A48 48 0 0 1 86.77 19.15"}
+                  ]
+                }
+                data-mark={n}
+                data-on="false"
+                d={arc}
+              />
+              <circle data-tail cx="50" cy="50" r="48" pathLength="100" transform="rotate(-90 50 50)" />
+            </svg>
             <div
               class="absolute inset-[4px] overflow-hidden rounded-full border border-white/10"
               style="background:repeating-radial-gradient(circle at 50% 50%, #14161d 0px, #14161d 2px, #0e0f15 2px, #0e0f15 5px)"
@@ -490,6 +513,16 @@ defmodule BeatgridWeb.BoothInstruments do
                 class="booth-feedback booth-throw"
               >
                 {label}
+              </button>
+              <button
+                id={"dj-copilot-#{@d}"}
+                type="button"
+                aria-pressed="false"
+                aria-label={"Copiloto de efeitos do deck #{String.upcase(@d)}"}
+                title="Arma sozinho Eco voz (ou Salão na última linha) onde a voz respira 2 tempos ou mais: até 3 por música, nunca em linhas vizinhas, nada nos primeiros 16 compassos."
+                class="booth-feedback booth-throw booth-copilot"
+              >
+                Auto <span id={"dj-copilot-count-#{@d}"} class="booth-copilot-count"></span>
               </button>
             </div>
           </div>
