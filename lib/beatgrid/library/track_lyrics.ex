@@ -142,7 +142,7 @@ defmodule Beatgrid.Library.TrackLyrics do
   # The storable form of a label, or nil. Counted in characters, as a text input counts.
   defp words(label) when is_binary(label) do
     trimmed = String.trim(label)
-    if trimmed != "" and String.length(label) <= @max_label_chars, do: trimmed
+    if trimmed != "" and String.length(trimmed) <= @max_label_chars, do: trimmed
   end
 
   defp words(_label), do: nil

@@ -298,6 +298,41 @@ defmodule Beatgrid.Audio.WhisperCliTest do
     assert Enum.map(lines, & &1["label"]) == ["Música boa no salão", "Vem pra cidade, morena"]
   end
 
+  test "a capital Whisper wrote without punctuation starts a new phrase, a name does not",
+       ctx do
+    decode =
+      executable(ctx.dir, "ffmpeg", ~S"""
+      for last do :; done
+      dd if=/dev/zero of="$last" bs=32000 count=60 2>/dev/null
+      """)
+
+    # Measured on a -3 dB copy: the commas of the first take were gone, the capitals stayed.
+    infer =
+      executable(ctx.dir, "whisper", ~S"""
+      while [ "$#" -gt 0 ]; do
+        case "$1" in -of) prefix="$2"; shift ;; esac
+        shift
+      done
+      printf '%s' '{"transcription":[{"offsets":{"from":30000,"to":39000},"text":" Vê o horizonte deitar no chão Pra acalmar o coração no Piauí Maria canta Lá o mundo","tokens":[{"text":" Vê","t_dtw":3000},{"text":" o","t_dtw":3040},{"text":" horizonte","t_dtw":3080},{"text":" deitar","t_dtw":3200},{"text":" no","t_dtw":3260},{"text":" chão","t_dtw":3290},{"text":" Pra","t_dtw":3300},{"text":" acalmar","t_dtw":3340},{"text":" o","t_dtw":3400},{"text":" coração","t_dtw":3430},{"text":" no","t_dtw":3520},{"text":" Piauí","t_dtw":3560},{"text":" Maria","t_dtw":3620},{"text":" canta","t_dtw":3660},{"text":" Lá","t_dtw":3700},{"text":" o","t_dtw":3740},{"text":" mundo","t_dtw":3780}]}]}' > "$prefix.json"
+      """)
+
+    Application.put_env(:beatgrid, WhisperCli,
+      model: ctx.model,
+      executable: infer,
+      ffmpeg: decode,
+      python: "beatgrid-test-without-python",
+      tmp_root: ctx.dir
+    )
+
+    assert {:ok, lines} = WhisperCli.transcribe(ctx.audio)
+
+    assert Enum.map(lines, &{&1["ms"], &1["end_ms"], &1["label"]}) == [
+             {30_000, 33_000, "Vê o horizonte deitar no chão"},
+             {33_000, 37_000, "Pra acalmar o coração no Piauí Maria canta"},
+             {37_000, 39_000, "Lá o mundo"}
+           ]
+  end
+
   test "a malformed row is skipped without discarding the rest of the transcript", ctx do
     decode =
       executable(ctx.dir, "ffmpeg", ~S"""

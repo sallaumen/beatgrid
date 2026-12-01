@@ -9,8 +9,8 @@ defmodule Beatgrid.Audio.WhisperCli do
   alignment (`-dtw`, which needs flash attention off) and without text carried
   between windows (`-mc 0`; with it a long outro repeats the last line). From the
   aligned words each segment becomes lines: split where the words are more than
-  4 s apart (an instrumental), cut at punctuation once 2.5 s of a verse has been
-  sung, each starting on its first word.
+  4 s apart (an instrumental), cut at punctuation or before a capital starting a
+  line once 2.5 s of a verse has been sung, each starting on its first word.
 
   After inference `priv/scripts/voice_gaps.py` separates the voice from the
   repeating accompaniment (librosa REPET-SIM) on the same PCM and adds to each line
@@ -232,7 +232,8 @@ defmodule Beatgrid.Audio.WhisperCli do
     |> Enum.chunk_while(
       {[], nil},
       fn {at, _} = word, {piece, last} ->
-        if (piece != [] and at) && last && at - last > @split_gap_ms,
+        # `last` is set only once the piece holds an aligned word.
+        if at && last && at - last > @split_gap_ms,
           do: {:cont, Enum.reverse(piece), {[word], at}},
           else: {:cont, {[word | piece], at || last}}
       end,
@@ -243,8 +244,10 @@ defmodule Beatgrid.Audio.WhisperCli do
     )
   end
 
-  # A phrase ends on a word with punctuation; the time it took is measured to the next
-  # word's onset, so a held last note counts.
+  # A phrase ends on a word with punctuation, or before a capital Whisper wrote to start
+  # a line without one (its punctuation varies between takes of the same audio, the
+  # capitals hold); the time it took is measured to the next word's onset, so a held
+  # last note counts.
   defp split_at_phrases(piece) do
     {phrases, current, _start} =
       piece
@@ -252,15 +255,35 @@ defmodule Beatgrid.Audio.WhisperCli do
       |> Enum.reduce({[], [], nil}, fn {{at, text} = word, next}, {done, current, start} ->
         start = start || at
         current = [word | current]
-        next_at = next && elem(next, 0)
+        {next_at, next_text} = next || {nil, nil}
 
         if is_integer(next_at) and is_integer(start) and next_at - start >= @min_phrase_ms and
-             Regex.match?(~r/[,.;!?]$/u, text),
+             phrase_end?(text, next_text),
            do: {[Enum.reverse(current) | done], [], nil},
            else: {done, current, start}
       end)
 
     Enum.reverse(if current == [], do: phrases, else: [Enum.reverse(current) | phrases])
+  end
+
+  # A capital after these, or after another capital, is a name ("do Piauí", "meu Deus",
+  # "a Rainha Elizabeth"), not a new line.
+  @before_names ~w(a à o as os ao de da do das dos em na no nas nos pra pro para por pela pelo
+                   com um uma e meu minha teu tua seu sua nosso nossa)
+
+  defp phrase_end?(text, next_text) do
+    word = String.trim(text)
+
+    Regex.match?(~r/[,.;!?]$/u, word) or
+      (capitalized?(next_text) and not capitalized?(word) and
+         String.downcase(word) not in @before_names)
+  end
+
+  defp capitalized?(text) do
+    case String.next_grapheme(String.trim_leading(text)) do
+      {first, _rest} -> first != String.downcase(first)
+      nil -> false
+    end
   end
 
   defp to_lines(pieces, from, stop, text) do

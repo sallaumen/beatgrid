@@ -84,6 +84,13 @@ defmodule Beatgrid.Library.TrackLyricsTest do
                )
     end
 
+    test "the limit counts the trimmed words, not the spaces around them" do
+      fits = String.duplicate("ã", 240)
+
+      assert TrackLyrics.normalize_lines([%{"ms" => 0, "label" => "  " <> fits <> "\n"}], nil) ==
+               [%{"ms" => 0, "label" => fits}]
+    end
+
     test "the heard words are kept only beside a correction" do
       edited = %{"ms" => 0, "label" => "Luz", "edited" => true, "heard" => " Lua "}
 
