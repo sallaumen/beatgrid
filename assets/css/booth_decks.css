@@ -318,9 +318,10 @@
   color: var(--primary-soft);
 }
 
-.booth-copilot-count {
+/* The bank label doubles as Auto's readout: "FX" at rest, "1/3" while Auto rides the song. */
+.booth-copilot-count[data-on="true"] {
   font-family: var(--font-mono);
-  font-weight: 600;
+  color: var(--primary-soft);
 }
 
 /* The jog as the effect's clock (concept 07): drawn over the track-progress band. */

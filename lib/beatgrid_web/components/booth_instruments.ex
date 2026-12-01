@@ -491,15 +491,19 @@ defmodule BeatgridWeb.BoothInstruments do
               aria-label={"Efeitos de um clique do deck #{String.upcase(@d)}"}
               class="booth-deck-hotcues booth-deck-throws"
             >
-              <span class="booth-deck-bank-label">FX</span>
+              <span
+                id={"dj-copilot-count-#{@d}"}
+                class="booth-deck-bank-label booth-copilot-count"
+                data-on="false"
+              >FX</span>
               <button
                 :for={
-                  {kind, label, name, title} <- [
-                    {"eco", "Eco voz", "Eco na voz",
+                  {kind, key, label, name, title} <- [
+                    {"eco", "E", "Eco voz", "Eco na voz",
                      "Eco de um tempo só na última palavra da próxima linha da letra. Sem letra por perto, entra na próxima batida. Toque de novo para cancelar."},
-                    {"salao", "Salão", "Salão",
+                    {"salao", "S", "Salão", "Salão",
                      "Cauda de reverb na última palavra da próxima linha. A zabumba segue seca. Toque de novo para cancelar."},
-                    {"radio", "Rádio", "Rádio",
+                    {"radio", "R", "Rádio", "Rádio",
                      "Som de rádio até a voz entrar ou a frase virar, e abre no tempo. Toque de novo para cancelar."}
                   ]
                 }
@@ -509,7 +513,8 @@ defmodule BeatgridWeb.BoothInstruments do
                 data-state="off"
                 aria-pressed="false"
                 aria-label={"#{name} no deck #{String.upcase(@d)}"}
-                title={title}
+                aria-keyshortcuts={"#{key} Shift+#{key}"}
+                title={"#{title} Tecla #{key} no deck no ar; Shift+#{key} no outro."}
                 class="booth-feedback booth-throw"
               >
                 {label}
@@ -522,7 +527,7 @@ defmodule BeatgridWeb.BoothInstruments do
                 title="Arma sozinho Eco voz (ou Salão na última linha) onde a voz respira 2 tempos ou mais: até 3 por música, nunca em linhas vizinhas, nada nos primeiros 16 compassos."
                 class="booth-feedback booth-throw booth-copilot"
               >
-                Auto <span id={"dj-copilot-count-#{@d}"} class="booth-copilot-count"></span>
+                Auto
               </button>
             </div>
           </div>
