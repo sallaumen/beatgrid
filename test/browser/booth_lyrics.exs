@@ -32,6 +32,22 @@ BrowserFixture.run(fn url ->
       duration_ms: seconds * 1_000
     )
 
+  # A deck without lyrics says so in the same row, at every width.
+  File.write!(Path.join(Library.library_root(), "instrumental.wav"), wav)
+
+  plain =
+    Factory.insert(:track,
+      rel_path: "instrumental.wav",
+      filename: "instrumental.wav",
+      format: :wav,
+      tag_title: "Instrumental",
+      tag_artist: "Trio do ensaio",
+      bpm_manual: 120.0,
+      loudness_lufs: -11.2,
+      genre_folder: "Forró Roots",
+      duration_ms: seconds * 1_000
+    )
+
   lines = [
     %{"ms" => 4_000, "end_ms" => 7_000, "label" => "Vem dançar comigo"},
     %{"ms" => 9_000, "end_ms" => 12_000, "label" => "Olha pro céu"},
@@ -44,7 +60,11 @@ BrowserFixture.run(fn url ->
     System.cmd("node", [Path.join(__DIR__, "booth_lyrics.mjs")],
       into: IO.stream(),
       stderr_to_stdout: true,
-      env: [{"BEATGRID_FIXTURE_URL", url}, {"BEATGRID_FIXTURE_TRACK", track.id}]
+      env: [
+        {"BEATGRID_FIXTURE_URL", url},
+        {"BEATGRID_FIXTURE_TRACK", track.id},
+        {"BEATGRID_FIXTURE_PLAIN", plain.id}
+      ]
     )
 
   if status != 0, do: raise("booth lyrics browser check failed")

@@ -304,6 +304,7 @@ defmodule BeatgridWeb.BoothTracks do
   attr :rail_tab, :string, default: "fila"
   attr :lib_query, :string, default: ""
   attr :lib_tracks, :list, default: []
+  attr :lyric_pick, :map, default: %{}
   attr :played, :any, default: %MapSet{}
   attr :queue_positions, :map, default: %{}
   attr :ambiguous_ids, :any, default: %MapSet{}
@@ -435,6 +436,7 @@ defmodule BeatgridWeb.BoothTracks do
             id={"dj-library-track-#{t.id}"}
             data-dj-entry
             data-track-id={t.id}
+            data-lyric-ms={t.lyric_only && Enum.at(t.lyric_hits, lyric_index(t, @lyric_pick)).ms}
             class="dj-source-row hover:bg-white/3"
           >
             <div class="dj-source-cover">
@@ -463,7 +465,12 @@ defmodule BeatgridWeb.BoothTracks do
               track={t}
               class="dj-source-version"
             />
-            <.lyric_hit :if={t.lyric_hits != []} track={t} />
+            <.lyric_hit
+              :if={t.lyric_hits != []}
+              track={t}
+              index={lyric_index(t, @lyric_pick)}
+              phrase={@lib_query}
+            />
             <div class="dj-source-meta">
               <.musical_data track={t} />
               <span
@@ -592,25 +599,63 @@ defmodule BeatgridWeb.BoothTracks do
     """
   end
 
+  defp lyric_index(track, pick),
+    do: min(Map.get(pick, track.id, 0), length(track.lyric_hits) - 1)
+
   attr :track, :map, required: true
+  attr :index, :integer, required: true
+  attr :phrase, :string, required: true
 
   # The sung line a phrase search found, with a load that cues the deck on it.
+  # A phrase sung more than once steps through its verses in place.
   defp lyric_hit(assigns) do
-    [hit | more] = assigns.track.lyric_hits
-    {before, match, rest} = hit.split
+    hit = Enum.at(assigns.track.lyric_hits, assigns.index)
+    {before, match, rest} = Library.Tracks.lyric_split(hit.label, assigns.phrase)
 
     assigns =
-      assign(assigns, hit: hit, more: length(more), before: before, match: match, rest: rest)
+      assign(assigns,
+        hit: hit,
+        count: length(assigns.track.lyric_hits),
+        before: before,
+        match: match,
+        rest: rest
+      )
 
     ~H"""
     <div class="dj-source-lyric text-body-sm leading-tight">
-      <span class="font-mono tabular-nums text-ink-secondary">{format_ms(@hit.ms)}</span>
-      <span class="min-w-0 text-ink-secondary [overflow-wrap:anywhere]">
-        <span class="sr-only">Verso: </span>{@before}<mark class="bg-transparent font-semibold text-ink underline underline-offset-2">{@match}</mark>{@rest}
+      <span class="flex min-w-0 flex-[1_1_16rem] items-baseline gap-1.5">
+        <span class="shrink-0 font-mono tabular-nums text-ink-secondary">{format_ms(@hit.ms)}</span>
+        <span class="min-w-0 text-ink-secondary [overflow-wrap:anywhere]">
+          <span class="sr-only">Verso: </span>{@before}<mark class="bg-transparent font-semibold text-ink underline underline-offset-2">{@match}</mark>{@rest}
+        </span>
       </span>
-      <span :if={@more > 0} class="whitespace-nowrap text-ink-muted">
-        e mais <span class="font-mono tabular-nums">{@more}</span>
-        {if @more == 1, do: "verso", else: "versos"}
+      <span :if={@count > 1} class="flex items-center" role="group" aria-label="Versos com a frase">
+        <button
+          :for={
+            {dir, label, icon} <- [
+              {"-1", "Verso anterior com a frase", "hero-chevron-left-mini"},
+              {"1", "Próximo verso com a frase", "hero-chevron-right-mini"}
+            ]
+          }
+          type="button"
+          phx-click="step_lyric_hit"
+          phx-value-track_id={@track.id}
+          phx-value-dir={dir}
+          aria-label={label}
+          title={label}
+          class={[
+            "booth-feedback flex size-6 items-center justify-center rounded-xs text-ink-muted hover:bg-white/5 hover:text-ink",
+            dir == "1" && "order-last"
+          ]}
+        >
+          <.icon name={icon} class="size-4" />
+        </button>
+        <span class="px-0.5 font-mono tabular-nums text-ink-secondary" aria-hidden="true">
+          {@index + 1}/{@count}
+        </span>
+        <span class="sr-only" aria-live="polite">
+          Verso {@index + 1} de {@count}, em {format_ms(@hit.ms)}
+        </span>
       </span>
       <span class="dj-source-lyric-load" role="group" aria-label="Carregar neste verso">
         <span aria-hidden="true" class="text-caption text-ink-muted">No verso</span>

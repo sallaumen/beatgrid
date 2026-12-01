@@ -174,43 +174,53 @@ defmodule BeatgridWeb.BoothInstruments do
             Carregue uma faixa da fila ou biblioteca.
           </p>
         </div>
+        <%!-- The readings wrap and scroll in their own box; the lyrics toggle keeps the row's end. --%>
         <div
           data-mixing-only
-          class="booth-deck-meta flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted"
+          class="booth-deck-meta flex min-w-0 items-center gap-x-3 text-caption text-ink-muted"
         >
-          <span class="shrink-0" data-meta-wide>
-            Duração
-            <span class="font-mono text-ink-secondary">
-              {if @track && @track.duration_ms, do: format_ms(@track.duration_ms), else: "—"}
+          <div class="booth-deck-readings flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <span class="shrink-0" data-meta-wide>
+              Duração
+              <span class="font-mono text-ink-secondary">
+                {if @track && @track.duration_ms, do: format_ms(@track.duration_ms), else: "—"}
+              </span>
             </span>
-          </span>
-          <span
-            class="shrink-0 font-mono text-ink-secondary"
-            title="Loudness integrado da faixa"
-          >
-            {if @track && @track.loudness_lufs, do: format_lufs(@track.loudness_lufs), else: "LUFS —"}
-          </span>
-          <%!-- Where transitions breathe: everything outside this span has no voice. --%>
-          <span
-            :if={@voice}
-            id={"dj-voice-#{@d}"}
-            class="booth-deck-voice shrink-0"
-            title={@voice.title}
-          >
-            Voz <span class="font-mono text-ink-secondary">{@voice.text}</span>
-          </span>
-          <.folder_badge :if={@track && @track.genre_folder} folder={@track.genre_folder} />
-          <span :if={@track && @lyrics == []} class="ml-auto shrink-0" title="Sem letra transcrita">
-            Letra <span class="font-mono text-ink-secondary">—</span>
+            <span
+              class="shrink-0 font-mono text-ink-secondary"
+              title="Loudness integrado da faixa"
+            >
+              {if @track && @track.loudness_lufs,
+                do: format_lufs(@track.loudness_lufs),
+                else: "LUFS —"}
+            </span>
+            <%!-- Where transitions breathe: everything outside this span has no voice. --%>
+            <span
+              :if={@voice}
+              id={"dj-voice-#{@d}"}
+              class="booth-deck-voice shrink-0"
+              title={@voice.title}
+            >
+              <span aria-hidden="true">
+                Voz <span class="font-mono text-ink-secondary">{@voice.text}</span>
+              </span>
+              <span class="sr-only">{@voice.title}</span>
+            </span>
+            <.folder_badge :if={@track && @track.genre_folder} folder={@track.genre_folder} />
+          </div>
+          <span :if={@track && @lyrics == []} class="shrink-0" title="Sem letra transcrita">
+            Letra <span class="font-mono text-ink-secondary" aria-hidden="true">—</span>
+            <span class="sr-only">não transcrita</span>
           </span>
           <%!-- The list floats over the deck so loading or opening it never moves Play/Cue (A Mesa). --%>
           <details
             :if={@track && @lyrics != []}
             id={"dj-lyrics-#{@d}"}
             phx-mounted={JS.ignore_attributes("open")}
-            class="booth-deck-lyrics ml-auto shrink-0"
+            class="booth-deck-lyrics shrink-0"
           >
-            <summary class="flex cursor-pointer items-center gap-1 rounded-xs px-1 hover:text-ink">
+            <%!-- 24px to press inside a 21px row: the negative margin keeps the row's height. --%>
+            <summary class="-my-0.5 flex h-6 cursor-pointer items-center gap-1 rounded-xs px-1 hover:text-ink">
               Letra
               <span class="font-mono text-ink-secondary">
                 {length(@lyrics)} {if length(@lyrics) == 1, do: "linha", else: "linhas"}
@@ -218,6 +228,8 @@ defmodule BeatgridWeb.BoothInstruments do
               <.icon name="hero-chevron-down" class="booth-lyrics-chevron size-3" />
             </summary>
             <div class="booth-lyrics-sheet absolute inset-x-0 top-full z-20 mt-1 rounded-md border border-white/10 bg-surface p-1 shadow-[var(--shadow-elevated)]">
+              <%!-- The voice reading's hover text, where a keyboard reaches it. --%>
+              <p class="px-1 text-caption text-ink-muted">{@voice.title}</p>
               <p class="booth-lyrics-hint px-1 pb-1 text-caption text-ink-faint">
                 Clique numa linha para posicionar o deck parado. <kbd>,</kbd>
                 <kbd>.</kbd> andam pela letra.

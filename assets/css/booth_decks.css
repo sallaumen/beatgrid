@@ -38,8 +38,8 @@
   font-size: var(--text-heading);
 }
 
-.booth-deck-meta {
-  align-content: start;
+.booth-deck-readings {
+  max-height: 100%;
   overflow-y: auto;
 }
 
@@ -594,7 +594,8 @@
 /* A narrow deck keeps "Letra" and the chevron in the 21px meta row. */
 @container deck-face (max-width: 24rem) {
   .booth-deck-lyrics > summary > .font-mono { display: none; }
-  /* The voice reading pays for its place: the overview already states the total
-     and the path line the folder. */
-  .booth-deck-meta:has(.booth-deck-voice) :is([data-meta-wide], .bg-folder-badge) { display: none; }
+  /* The overview already states the total; beside a voice reading the path line
+     states the folder. */
+  .booth-deck-meta [data-meta-wide],
+  .booth-deck-meta:has(.booth-deck-voice) .bg-folder-badge { display: none; }
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {followScroll, lineLevel, lyricInk} from "../../assets/js/dj/lyrics_motion.js"
+import {followLyricRow, followScroll, lineLevel, lyricInk} from "../../assets/js/dj/lyrics_motion.js"
 
 test("a band line is fully lit on its first syllable and out by its last", () => {
   assert.equal(lineLevel(3.8, 4, 7), 0)
@@ -35,4 +35,25 @@ test("the list glides to a neighbouring row, cuts on a seek and rests when the r
   assert.deepEqual(followScroll({rowTop: 144, rowHeight: 24, ...box}), {top: 96, smooth: true})
   assert.deepEqual(followScroll({rowTop: 960, rowHeight: 24, ...box}), {top: 912, smooth: false})
   assert.deepEqual(followScroll({rowTop: 0, rowHeight: 24, scrollTop: 30, boxHeight: 144}), {top: 0, smooth: true})
+})
+
+test("a DJ walking the lines from the keyboard takes focus and the list along", () => {
+  const scrolls = []
+  const list = ({hover = false, focused = null}) => ({scrollTop: 0, clientHeight: 144,
+    matches: () => hover, querySelector: () => focused, scrollTo: to => scrolls.push(to.top)})
+  const row = box => ({offsetTop: 960, offsetHeight: 24, focused: false, closest: () => box,
+    focus() { this.focused = true }})
+
+  // Focus rests on the line that was current: it travels to the new one, even under the pointer.
+  const previous = {}
+  const walked = row(list({hover: true, focused: previous}))
+  followLyricRow(walked, previous)
+  assert.equal(walked.focused, true)
+  assert.deepEqual(scrolls, [912])
+
+  // Focus anywhere else in the list means the DJ is reading it: hold still.
+  const reading = row(list({focused: {}}))
+  followLyricRow(reading, previous)
+  assert.equal(reading.focused, false)
+  assert.equal(scrolls.length, 1)
 })

@@ -517,10 +517,21 @@ defmodule Beatgrid.Library.TrackQueryTest do
       assert Enum.sort(Enum.map(found, & &1.id)) == Enum.sort([by_lyric.id, by_title.id])
 
       assert %{lyric_hits: [first, second]} = Enum.find(found, &(&1.id == by_lyric.id))
-      assert first == %{ms: 9_000, label: "olha pro ceu", split: {"", "olha pro ceu", ""}}
-      assert second.ms == 62_000
-      assert second.split == {"", "Olha, pro CÉU", " meu amor"}
+      assert first == %{ms: 9_000, label: "olha pro ceu"}
+      assert second == %{ms: 62_000, label: "Olha, pro CÉU meu amor"}
       assert %{lyric_hits: []} = Enum.find(found, &(&1.id == by_title.id))
+    end
+
+    test "the matched words are cut out of one line as it was sung, on demand" do
+      alias Beatgrid.Library.TrackLyricsQuery
+
+      assert TrackLyricsQuery.split("Olha, pro CÉU meu amor", " olha pro ceu ") ==
+               {"", "Olha, pro CÉU", " meu amor"}
+
+      assert TrackLyricsQuery.split("Vem, olha pro céu", "olha pro ceu") ==
+               {"Vem, ", "olha pro céu", ""}
+
+      assert TrackLyricsQuery.split("Luz no salão", "olha") == {"Luz no salão", "", ""}
     end
 
     test "an accented query finds an unaccented line" do

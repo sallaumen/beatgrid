@@ -149,7 +149,8 @@ defmodule Beatgrid.Library.TrackQuery do
   Biblioteca screen.
 
   With `lyrics: true` the search also finds a track by a sung phrase, and each
-  track found that way carries the matching lines in `lyric_hits`.
+  track found that way carries the matching lines in `lyric_hits`; `lyric_only`
+  says the phrase is not in its title, artist or file name.
   """
   @spec library(map()) :: [Track.t()]
   def library(filters \\ %{}) do
@@ -162,7 +163,26 @@ defmodule Beatgrid.Library.TrackQuery do
     |> paginate(filters)
     |> preload([song: s], soundcharts_song: s)
     |> Repo.all()
-    |> Enum.map(&%{&1 | lyric_hits: Map.get(hits, &1.id, [])})
+    |> with_lyric_hits(hits, filters)
+  end
+
+  defp with_lyric_hits(tracks, hits, _filters) when map_size(hits) == 0, do: tracks
+
+  defp with_lyric_hits(tracks, hits, %{search: phrase}) do
+    sung = for t <- tracks, Map.has_key?(hits, t.id), do: t.id
+
+    by_text =
+      Track
+      |> where([t], t.id in ^sung)
+      |> where(^text_match(String.trim(phrase)))
+      |> select([t], t.id)
+      |> Repo.all()
+      |> MapSet.new()
+
+    Enum.map(tracks, fn t ->
+      lines = Map.get(hits, t.id, [])
+      %{t | lyric_hits: lines, lyric_only: lines != [] and not MapSet.member?(by_text, t.id)}
+    end)
   end
 
   defp lyric_hits(%{lyrics: true, search: phrase}) when is_binary(phrase),

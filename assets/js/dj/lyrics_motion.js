@@ -33,14 +33,18 @@ export function followScroll({rowTop, rowHeight, scrollTop, boxHeight}) {
 }
 
 // Keep the current row in view unless the DJ is reading the list (pointer over it,
-// which covers the wheel, or keyboard focus inside). `handoff` is false for the
-// first mark after opening or a LiveView patch: that one is placed, not travelled.
-export function followLyricRow(row, handoff) {
+// which covers the wheel, or keyboard focus inside). Focus resting on the row that was
+// current is the DJ walking the lines: it travels with the needle instead of pinning
+// the list. `previous` is null for the first mark after opening or a LiveView patch:
+// that one is placed, not travelled.
+export function followLyricRow(row, previous) {
   const box = row.closest("ol")
-  if (box.matches(":hover") || box.querySelector(":focus-visible")) return
+  const focused = box.querySelector(":focus-visible")
+  if (focused && focused === previous) row.focus({preventScroll: true})
+  else if (focused || box.matches(":hover")) return
   const to = followScroll({rowTop: row.offsetTop, rowHeight: row.offsetHeight,
     scrollTop: box.scrollTop, boxHeight: box.clientHeight})
-  if (to) box.scrollTo({top: to.top, behavior: to.smooth && handoff && !still() ? "smooth" : "auto"})
+  if (to) box.scrollTo({top: to.top, behavior: to.smooth && previous && !still() ? "smooth" : "auto"})
 }
 
 // Close the sheet through the short exit; a reduced-motion close is the native cut.

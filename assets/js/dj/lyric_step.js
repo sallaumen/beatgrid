@@ -3,6 +3,10 @@
 // A cue reads back a few ms off the line it was placed on; inside this it is "here".
 const HERE_MS = 150
 
+// Where the needle is parked. A decoded-only deck holds a cue as a pending seek that
+// the media element never sees, so read the platter, like the wave does.
+export const needleMs = deck => deck.platterTime() * 1000
+
 // The neighbouring line from the needle. Mid-line, back returns to that line's start.
 export function stepLine(lines, posMs, dir) {
   const all = lines || []
