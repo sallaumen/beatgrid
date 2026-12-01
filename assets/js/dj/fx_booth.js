@@ -18,6 +18,16 @@ const REASONS = {
 }
 
 // The phase of the beat ruler the wave draws: the intro marker, else the first non-outro mark.
+function safeStorage() {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null // a private window may refuse storage: Auto then starts off every time
+  }
+}
+
+const autoKey = d => `beatgrid:fx-auto:${d}`
+
 export function gridPhase(track) {
   const intro = track?.markers?.find(m => m.type === "intro") ||
     track?.markers?.find(m => m.type !== "outro" && m.type !== "vocal")
@@ -25,7 +35,8 @@ export function gridPhase(track) {
 }
 
 // track(d) returns the deck's loaded track payload; accents maps deck → colour.
-export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis}) {
+// storage remembers Auto per deck between sessions (localStorage in the booth).
+export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis, storage = safeStorage()}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
   const pilots = Object.fromEntries(DECKS.map(d => [d, {on: false, load: null, used: 0, lastIndex: -1, armed: null}]))
@@ -48,15 +59,25 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     }, REFUSED_MS)
   }
 
+  // The FX bank label reads Auto's budget while it rides the song; the button's name says it too.
   function paintPilot(d) {
+    const {on, used} = pilots[d]
     const label = byId(`dj-copilot-count-${d}`)
-    if (label) label.textContent = pilots[d].on ? `${pilots[d].used}/${BUDGET}` : ""
+    if (label) {
+      label.textContent = on ? `${used}/${BUDGET}` : "FX"
+      label.dataset.on = String(on)
+    }
+    const button = byId(`dj-copilot-${d}`)
+    button?.setAttribute("aria-label", `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${BUDGET} usados` : ""}`)
   }
 
   function togglePilot(d, button) {
     const pilot = pilots[d]
     pilot.on = !pilot.on
     button.setAttribute("aria-pressed", String(pilot.on))
+    try {
+      storage?.setItem(autoKey(d), pilot.on ? "on" : "off")
+    } catch { /* storage full or refused: the choice still holds for this session */ }
     paintPilot(d)
     log(`copiloto ${pilot.on ? "ligado" : "desligado"} no deck ${d.toUpperCase()}`)
   }
@@ -89,11 +110,29 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     for (const button of byId(`dj-throws-${d}`)?.querySelectorAll("[data-throw]") || []) {
       button.addEventListener("click", () => fire(d, button), {signal: aborts.signal})
     }
-    byId(`dj-copilot-${d}`)?.addEventListener("click", e => togglePilot(d, e.currentTarget), {signal: aborts.signal})
+    const autoButton = byId(`dj-copilot-${d}`)
+    autoButton?.addEventListener("click", e => togglePilot(d, e.currentTarget), {signal: aborts.signal})
+    let remembered = null
+    try {
+      remembered = storage?.getItem(autoKey(d))
+    } catch { /* refused storage: start off */ }
+    if (remembered === "on" && autoButton) {
+      pilots[d].on = true
+      autoButton.setAttribute("aria-pressed", "true")
+      paintPilot(d)
+    }
   }
   const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
 
   return {
+    // Keyboard E / S / R: the deck on air (else the one playing); Shift sends it to the other deck.
+    key(kind, other = false) {
+      const onAir = engine.snapshot().activeDeck || DECKS.find(d => engine.decks[d].audible()) || "a"
+      const d = other ? (onAir === "a" ? "b" : "a") : onAir
+      const button = byId(`dj-throw-${d}-${kind}`)
+      if (button) fire(d, button)
+    },
+
     // The engine's "oneClickFx" report: armed, on or off, with the spot and its plan.
     event(report) {
       const {deck, kind, state, waitMs, durationMs, label} = report

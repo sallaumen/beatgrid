@@ -61,7 +61,8 @@ try {
   await until("dj-throw-b-eco", "off")
   assert.equal(await ring(), "idle")
 
-  await radio.click()
+  await page.locator("body").focus()
+  await page.keyboard.press("r") // the deck playing gets it: nothing is on air in a free load
   await until("dj-throw-b-radio", "on")
   await page.waitForTimeout(900)
   await shot("radio")
@@ -80,6 +81,15 @@ try {
   await until("dj-throw-b-salao", "on")
   await page.waitForTimeout(500)
   await shot("room")
+
+  // The FX row keeps every label whole on a notebook and on a desktop.
+  for (const width of [1024, 1280, 1440]) {
+    await page.setViewportSize({width, height: 800})
+    const clipped = await page.$$eval("#dj-throws-a button, #dj-throws-b button",
+      buttons => buttons.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id))
+    assert.deepEqual(clipped, [], `no clipped FX label at ${width}px`)
+    if (shots) await page.locator("#dj-throws-b").screenshot({path: `${shots}/booth-throws-row-${width}.png`})
+  }
 
   assert.deepEqual(errors, [])
   console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, copilot armed the room")

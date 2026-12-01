@@ -11,6 +11,7 @@ function fixture() {
   const booth = {
     actFire: () => calls.push("fire"), actPostpone: ms => calls.push(ms),
     actCancel: () => calls.push("cancel"), actAuto: () => calls.push("auto"),
+    actThrow: (kind, other) => calls.push(`${kind}${other ? "+shift" : ""}`),
     engine: {snapshot: () => ({xfadePos: .5}), setCrossfader: pos => calls.push(pos)}
   }
   const release = mountBoothKeyboard(booth, rehearsal)
@@ -116,4 +117,22 @@ test("adjusting the global player keeps its keyboard focus and leaves the DJ tra
   doc.activeElement = {tagName: "BUTTON", outside: true}
   assert.equal(key("a"), false)
   assert.deepEqual(calls, [])
+})
+
+test("E, S and R throw an effect; Shift aims at the other deck; a held key throws once", () => {
+  const {doc, body, calls, rehearsal} = fixture()
+  rehearsal.open = false
+  doc.activeElement = body
+  const press = (key, shift = false, repeat = false) => {
+    const event = new Event("keydown", {cancelable: true})
+    Object.defineProperty(event, "target", {get: () => body})
+    Object.assign(event, {key, shiftKey: shift, repeat})
+    doc.defaultView.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  assert.equal(press("e"), true)
+  assert.equal(press("S", true), true)
+  assert.equal(press("r"), true)
+  assert.equal(press("e", false, true), true)
+  assert.deepEqual(calls, ["eco", "salao+shift", "radio"])
 })
