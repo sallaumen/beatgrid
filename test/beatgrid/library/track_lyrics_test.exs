@@ -5,11 +5,65 @@ defmodule Beatgrid.Library.TrackLyricsTest do
 
   alias Beatgrid.Library.{TrackLyrics, TrackLyricsQuery}
 
+  describe "carry_edits/2" do
+    @edited %{"ms" => 9_000, "end_ms" => 12_000, "label" => "Luz no salão", "edited" => true}
+
+    test "a corrected line lands on the nearest new line and keeps the new timing" do
+      heard = [
+        %{"ms" => 8_200, "end_ms" => 8_700, "label" => "Ai"},
+        %{"ms" => 9_300, "end_ms" => 12_400, "voice_end_ms" => 12_000, "label" => "Lua no salão"},
+        %{"ms" => 20_000, "label" => "Fim"}
+      ]
+
+      old = [%{"ms" => 2_000, "label" => "Sem correção"}, @edited]
+
+      assert TrackLyrics.carry_edits(heard, old) == [
+               %{"ms" => 8_200, "end_ms" => 8_700, "label" => "Ai"},
+               %{
+                 "ms" => 9_300,
+                 "end_ms" => 12_400,
+                 "voice_end_ms" => 12_000,
+                 "label" => "Luz no salão",
+                 "edited" => true
+               },
+               %{"ms" => 20_000, "label" => "Fim"}
+             ]
+    end
+
+    test "a correction with no new line within a second stays where the DJ left it" do
+      heard = [%{"ms" => 7_999, "label" => "Antes"}, %{"ms" => 10_001, "label" => "Depois"}]
+
+      assert TrackLyrics.carry_edits(heard, [@edited]) == [
+               %{"ms" => 7_999, "label" => "Antes"},
+               @edited,
+               %{"ms" => 10_001, "label" => "Depois"}
+             ]
+
+      assert TrackLyrics.carry_edits([], [@edited]) == [@edited]
+    end
+
+    test "two corrections never share one new line: the nearer takes it, the other stays" do
+      other = %{"ms" => 9_800, "label" => "Vem pra cá", "edited" => true}
+      heard = [%{"ms" => 9_700, "label" => "Bem pra lá"}]
+
+      assert TrackLyrics.carry_edits(heard, [@edited, other]) == [
+               @edited,
+               %{"ms" => 9_700, "label" => "Vem pra cá", "edited" => true}
+             ]
+    end
+  end
+
   describe "normalize_lines/2" do
     test "keeps only well-formed lines, trimmed, one per start, in order" do
       lines = [
-        %{"ms" => 9_000, "label" => "  Segunda  ", "end_ms" => 12_000, "extra" => "x"},
-        %{"ms" => 2_000, "label" => "Primeira"},
+        %{
+          "ms" => 9_000,
+          "label" => "  Segunda  ",
+          "end_ms" => 12_000,
+          "extra" => "x",
+          "edited" => "yes"
+        },
+        %{"ms" => 2_000, "label" => "Primeira", "edited" => true},
         %{"ms" => 2_000, "label" => "Repetida"},
         %{"ms" => -1, "label" => "Antes do início"},
         %{"ms" => 95_000, "label" => "Depois do fim"},
@@ -21,7 +75,7 @@ defmodule Beatgrid.Library.TrackLyricsTest do
       ]
 
       assert TrackLyrics.normalize_lines(lines, 90_000) == [
-               %{"ms" => 2_000, "label" => "Primeira"},
+               %{"ms" => 2_000, "label" => "Primeira", "edited" => true},
                %{"ms" => 9_000, "label" => "Segunda", "end_ms" => 12_000}
              ]
     end

@@ -31,7 +31,7 @@ defmodule Beatgrid.Events do
 
   @type show_started :: :show_started
 
-  @typedoc "A track's stored lyrics were saved. Consumers read the lines with `VocalReview.lyrics/1`."
+  @typedoc "A track's stored lyrics were saved or one line was corrected. Consumers read the lines with `VocalReview.lyrics/1`."
   @type lyrics_changed :: {:lyrics_changed, Ecto.UUID.t()}
 
   @typedoc "A committed set rename. Pickers read the current name from the catalog."
