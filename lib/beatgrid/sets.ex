@@ -865,8 +865,10 @@ defmodule Beatgrid.Sets do
     with {:ok, row} <- RecSetQuery.fetch_row(set_id, track_id), do: save_connection(row, attrs)
   end
 
+  # Like a type change, a pair edit keeps the DJ's pause override and trio intent.
   defp save_connection(row, attrs) do
-    decision = Map.merge(Map.take(row.transition || %{}, ["trio"]), normalize_transition(attrs))
+    saved = Map.take(row.transition || %{}, ["breather", "trio"])
+    decision = Map.merge(saved, normalize_transition(attrs))
     row |> SetTrack.changeset(%{transition: decision}) |> Repo.update()
   end
 
