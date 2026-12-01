@@ -132,7 +132,8 @@ export function planFor(spot, {bpm, rate = 1}) {
   }
   if (spot.kind === "salao") {
     const preDelayMs = beat / 4
-    return {beatMs: beat, ...knob, returnLevel: ROOM.returnLevel, rt60Ms: ROOM_TAIL_MS, preDelayMs, duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
+    return {beatMs: beat, ...knob, returnLevel: ROOM.returnLevel, duckLevel: ROOM.duck, rt60Ms: ROOM_TAIL_MS * rate, preDelayMs,
+      duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
   }
   // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
   const sweep = Math.min(beat, length / 4)
@@ -168,11 +169,6 @@ export function bandLevel(samples, sampleRate, {lowHz = RADIO.lowHz, highHz = RA
   }
   const db = band < 1e-12 ? 0 : Math.min(RADIO.maxMakeupDb, Math.max(0, 10 * Math.log10(full / band)))
   return {db, peaks: peaks.map(v => Math.round(v * 1000) / 1000)}
-}
-
-// How much quieter the AM band leaves this stretch, in dB (0..max), from the decoded samples.
-export function bandGainDb(samples, sampleRate, lowHz = RADIO.lowHz, highHz = RADIO.highHz) {
-  return bandLevel(samples, sampleRate, {lowHz, highHz}).db
 }
 
 function measureDeck(deck, startMs, endMs) {
@@ -285,9 +281,11 @@ function openSend(param, startS, attackS, fadeS, endS) {
   }
 }
 
-function closeSend(param, now) {
-  param.cancelScheduledValues(now)
-  param.setTargetAtTime(0, now, 0.01)
+// A cancel mid-ramp drops that ramp, and the param would jump back to the step before it:
+// hold where it stands, then ease from there.
+function release(param, value, now, tau) {
+  settle(param, param.value, now)
+  param.setTargetAtTime(value, now, tau)
 }
 
 function settle(param, value, now) {
@@ -396,12 +394,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     clearTimeout(armed.timer)
     delete live[kind]
     const now = ctx.currentTime
-    if (armed.sounding && rack && kind !== "radio") closeSend((kind === "eco" ? rack.echo : rack.room).send.gain, now)
+    if (armed.sounding && rack && kind !== "radio") release((kind === "eco" ? rack.echo : rack.room).send.gain, 0, now, 0.01)
     if (armed.sounding && kind === "radio") {
       const open = openFilterHz(deck)
       for (const [param, hz] of [[deck.hpf.frequency, open.hpf], [deck.lpf.frequency, open.lpf], [deck.input.gain, 1]]) {
-        param.cancelScheduledValues(now)
-        param.setTargetAtTime(hz, now, RADIO.openTau * 4)
+        release(param, hz, now, RADIO.openTau * 4)
       }
     }
     report(kind, "off")

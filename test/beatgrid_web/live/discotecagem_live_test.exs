@@ -339,6 +339,14 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
                  view,
                  ~s(#dj-throws-#{deck} button#dj-throw-#{deck}-#{kind}[type=button][data-throw=#{kind}][data-state=off][aria-pressed="false"][aria-label="#{name} no deck #{side}"])
                )
+
+        # The block picker is a disclosure (a group of buttons), not a menu.
+        assert has_element?(
+                 view,
+                 ~s(#dj-throw-#{deck}-#{kind}[aria-expanded="false"][aria-controls="dj-blocks-#{deck}"])
+               )
+
+        refute has_element?(view, ~s(#dj-throw-#{deck}-#{kind}[aria-haspopup]))
       end
 
       assert has_element?(

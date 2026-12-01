@@ -587,7 +587,6 @@ defmodule BeatgridWeb.BoothInstruments do
               aria-pressed="false"
               aria-label={"#{name} no deck #{String.upcase(@d)}"}
               aria-keyshortcuts={"#{key} Shift+#{key}"}
-              aria-haspopup="true"
               aria-expanded="false"
               aria-controls={"dj-blocks-#{@d}"}
               title={"#{title} Tecla #{key} no deck no ar; Shift+#{key} no outro."}
