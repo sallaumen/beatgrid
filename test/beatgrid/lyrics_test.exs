@@ -18,7 +18,7 @@ defmodule Beatgrid.LyricsTest do
   test "lines/1 is empty for no track and for one never transcribed", %{track: track} do
     assert Lyrics.lines(nil) == []
     assert Lyrics.lines(track) == []
-    assert VocalReview.lyrics(track.id) == []
+    assert Lyrics.lines(track.id) == []
   end
 
   describe "correct_line/4" do
