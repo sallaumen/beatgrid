@@ -25,6 +25,18 @@
       "deps/**",
       "_build/**",
       "priv/static/**"
+    ],
+    "ignoreRules": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "lib/beatgrid_web/components/booth_instruments.ex"
+        ],
+        "createdAt": "2026-12-01T14:35:05.479Z",
+        "reason": "agent: the hidden vinyl cover <img> gets its src from setVinyl() at runtime and falls back to initials on error (pre-existing since c9712430)"
+      }
     ]
   }
 }
