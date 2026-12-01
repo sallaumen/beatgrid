@@ -189,14 +189,14 @@ mocks — those two files are the ground truth). The current ports:
 
 - AI model is config (`:beatgrid, Beatgrid.AI, model: ...`), default a cheap/fast
   model for bulk classification.
-- **CLI hardening law:** prefer explicit executable/argv through
-  `Beatgrid.Cli.command/4` (captured output) or `reduce_command/6` (streamed
-  output). The managed port has closed stdin, an absolute deadline, and a
-  verified Unix process group that is stopped on timeout or caller cancellation.
-  `Cli.run/2` remains for legacy opaque callbacks; it bounds the BEAM task but
-  cannot guarantee OS-descendant cleanup. Never start an unmanaged command in
-  a worker or LiveView; keep detached processes and unverified groups out of
-  the managed command contract.
+- **CLI hardening law:** every external program, the `claude` CLI included,
+  starts through `Beatgrid.Cli.command/4` (captured output) or
+  `reduce_command/6` (streamed output) with an explicit executable and argv.
+  The managed port has closed stdin, an absolute deadline, and a verified Unix
+  process group that is killed on timeout or caller cancellation, even after
+  the program itself has exited. `System.cmd`, `System.shell`, `Port.open` and
+  `:os.cmd` belong only to `lib/beatgrid/cli/`; `test/beatgrid/cli_test.exs`
+  fails on any other use. Keep detached processes out of the contract.
 
 ## Commands (once scaffolded)
 
