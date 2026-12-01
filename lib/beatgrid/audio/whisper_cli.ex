@@ -160,7 +160,7 @@ defmodule Beatgrid.Audio.WhisperCli do
     end
   end
 
-  defp collect_lines(_malformed, _limit, _lines), do: invalid_output()
+  defp collect_lines([_malformed | rest], limit, lines), do: collect_lines(rest, limit, lines)
 
   defp invalid_output,
     do: error(:invalid_transcript, "O Whisper não retornou trechos com horários válidos.")
