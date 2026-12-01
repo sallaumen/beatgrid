@@ -146,7 +146,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event("play_set", _params, socket), do: {:noreply, socket}
 
-  def handle_event("load_deck", %{"deck" => deck, "track_id" => id}, socket)
+  def handle_event("load_deck", %{"deck" => deck, "track_id" => id} = params, socket)
       when deck in ["a", "b"] do
     # The engine checks the platter when the LOAD arrives. A silent breather
     # still owns the set pointer while its outgoing platter is free.
@@ -160,7 +160,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
            deck: deck,
            track: track_payload(track),
            autoplay: false,
-           at_ms: 0
+           at_ms: load_position(params["at_ms"], track)
          })}
     end
   end
@@ -564,10 +564,23 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # inteira (com preloads) para ficar com 50.
   defp search_library(q) do
     filters =
-      if q in [nil, ""], do: %{limit: @library_page}, else: %{search: q, limit: @library_page}
+      if q in [nil, ""],
+        do: %{limit: @library_page},
+        else: %{search: q, lyrics: true, limit: @library_page}
 
     Tracks.library(filters)
   end
+
+  # A sung line found by the library search: the deck is cued there, stopped.
+  # The position comes from the client, so anything else loads at the start.
+  defp load_position(at_ms, %{duration_ms: duration}) when is_binary(at_ms) do
+    case Integer.parse(at_ms) do
+      {ms, ""} when ms >= 0 and (not is_integer(duration) or ms < duration) -> ms
+      _ -> 0
+    end
+  end
+
+  defp load_position(_at_ms, _track), do: 0
 
   # Ids vêm do cliente: um id malformado não pode derrubar a LiveView (o
   # remount destruiria o áudio), e um id sumido vira nil, não crash.

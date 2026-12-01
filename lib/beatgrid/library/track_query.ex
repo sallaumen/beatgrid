@@ -3,7 +3,7 @@ defmodule Beatgrid.Library.TrackQuery do
 
   import Ecto.Query
 
-  alias Beatgrid.Library.{Normalize, Track}
+  alias Beatgrid.Library.{Normalize, Track, TrackLyricsQuery}
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts.Camelot
   alias Beatgrid.YouTube.Link
@@ -147,16 +147,28 @@ defmodule Beatgrid.Library.TrackQuery do
   and the UI sends 0–100), `camelot` (+ `camelot_compatible` to widen to the
   harmonic neighbors), `unclassified` (no genre folder), `search`. Used by the
   Biblioteca screen.
+
+  With `lyrics: true` the search also finds a track by a sung phrase, and each
+  track found that way carries the matching lines in `lyric_hits`.
   """
   @spec library(map()) :: [Track.t()]
   def library(filters \\ %{}) do
+    hits = lyric_hits(filters)
+
     filters
+    |> Map.put(:lyric_ids, Map.keys(hits))
     |> library_base()
     |> order_by(^library_order(filters))
     |> paginate(filters)
     |> preload([song: s], soundcharts_song: s)
     |> Repo.all()
+    |> Enum.map(&%{&1 | lyric_hits: Map.get(hits, &1.id, [])})
   end
+
+  defp lyric_hits(%{lyrics: true, search: phrase}) when is_binary(phrase),
+    do: TrackLyricsQuery.matching_lines(phrase)
+
+  defp lyric_hits(_filters), do: %{}
 
   @doc "Zero-based position of a matching track in the complete filtered, sorted library."
   @spec library_position(Ecto.UUID.t(), map()) :: non_neg_integer() | nil
@@ -247,8 +259,14 @@ defmodule Beatgrid.Library.TrackQuery do
     |> camelot_filter(filters)
     |> gold_filter(filters)
     |> filter(:unclassified, filters)
-    |> filter(:search, filters)
+    |> search(filters)
   end
+
+  # A sung phrase widens the text search; every other filter still applies.
+  defp search(q, %{lyric_ids: [_ | _] = ids, search: phrase}),
+    do: where(q, ^dynamic([t], ^text_match(String.trim(phrase)) or t.id in ^ids))
+
+  defp search(q, filters), do: filter(q, :search, filters)
 
   defp paginate(query, filters) do
     case filters[:limit] do

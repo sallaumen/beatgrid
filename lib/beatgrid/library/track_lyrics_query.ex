@@ -3,7 +3,7 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
 
   import Ecto.Query
 
-  alias Beatgrid.Library.{Track, TrackLyrics}
+  alias Beatgrid.Library.{Normalize, Track, TrackLyrics}
   alias Beatgrid.Repo
 
   @spec for_track(Ecto.UUID.t()) :: TrackLyrics.t() | nil
@@ -24,5 +24,90 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
       select: %{id: t.id, rel_path: t.rel_path, file: l.file}
     )
     |> Repo.all()
+  end
+
+  @type hit :: %{
+          ms: non_neg_integer(),
+          label: String.t(),
+          split: {String.t(), String.t(), String.t()}
+        }
+
+  # Postgres has no `unaccent` here; this table covers what Portuguese lyrics use.
+  @accented "ÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäåéèêëíìîïóòôõöúùûüçñ"
+  @plain "AAAAAAEEEEIIIIOOOOOUUUUCNaaaaaaeeeeiiiiooooouuuucn"
+
+  @doc """
+  Sung lines containing `phrase`, by track, in song order. Case, accents and
+  punctuation are ignored; `split` is the label cut around the matched words.
+  A phrase under three letters matches nothing: it would hit every recording.
+  """
+  @spec matching_lines(String.t()) :: %{Ecto.UUID.t() => [hit()]}
+  def matching_lines(phrase) when is_binary(phrase) do
+    case Normalize.normalize(phrase) do
+      term when byte_size(term) >= 3 -> matching(term)
+      _short -> %{}
+    end
+  end
+
+  # shortcut: scans every stored line on each search, fine for a library of a few
+  # hundred recordings; past a few thousand, store a folded text column with a
+  # pg_trgm index (new migration) and match on that.
+  defp matching(term) do
+    from(l in TrackLyrics,
+      join: line in fragment("unnest(?)", l.lines),
+      on: true,
+      where:
+        fragment(
+          "strpos(regexp_replace(lower(translate(?->>'label', ?, ?)), '[^a-z0-9]+', ' ', 'g'), ?) > 0",
+          line,
+          @accented,
+          @plain,
+          ^term
+        ),
+      select: {l.track_id, fragment("?", line)}
+    )
+    |> Repo.all()
+    |> Enum.flat_map(fn {track_id, line} -> hit(track_id, line, term) end)
+    |> Enum.sort_by(fn {_track_id, hit} -> hit.ms end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  defp hit(track_id, %{"ms" => ms, "label" => label}, term) when is_integer(ms) and ms >= 0 do
+    case split(label, term) do
+      nil -> []
+      split -> [{track_id, %{ms: ms, label: label, split: split}}]
+    end
+  end
+
+  defp hit(_track_id, _line, _term), do: []
+
+  # Folds the label one grapheme at a time, remembering where each folded
+  # character came from, so the match maps back onto the text as it was sung.
+  defp split(label, term) do
+    graphemes = String.graphemes(label)
+
+    folded =
+      graphemes
+      |> Enum.with_index()
+      |> Enum.reduce([], fn {grapheme, index}, acc ->
+        case {Normalize.normalize(grapheme), acc} do
+          {"", [{?\s, _} | _]} -> acc
+          {"", _} -> [{?\s, index} | acc]
+          {plain, _} -> Enum.reduce(String.to_charlist(plain), acc, &[{&1, index} | &2])
+        end
+      end)
+      |> Enum.reverse()
+
+    case :binary.match(List.to_string(Enum.map(folded, &elem(&1, 0))), term) do
+      {at, length} ->
+        {_char, first} = Enum.at(folded, at)
+        {_char, last} = Enum.at(folded, at + length - 1)
+        {before, rest} = Enum.split(graphemes, first)
+        {match, rest} = Enum.split(rest, last - first + 1)
+        {Enum.join(before), Enum.join(match), Enum.join(rest)}
+
+      :nomatch ->
+        nil
+    end
   end
 end

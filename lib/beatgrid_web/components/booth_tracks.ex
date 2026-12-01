@@ -463,6 +463,7 @@ defmodule BeatgridWeb.BoothTracks do
               track={t}
               class="dj-source-version"
             />
+            <.lyric_hit :if={t.lyric_hits != []} track={t} />
             <div class="dj-source-meta">
               <.musical_data track={t} />
               <span
@@ -587,6 +588,54 @@ defmodule BeatgridWeb.BoothTracks do
       >
         B
       </button>
+    </div>
+    """
+  end
+
+  attr :track, :map, required: true
+
+  # The sung line a phrase search found, with a load that cues the deck on it.
+  defp lyric_hit(assigns) do
+    [hit | more] = assigns.track.lyric_hits
+    {before, match, rest} = hit.split
+
+    assigns =
+      assign(assigns, hit: hit, more: length(more), before: before, match: match, rest: rest)
+
+    ~H"""
+    <div class="dj-source-lyric text-body-sm leading-tight">
+      <span class="font-mono tabular-nums text-ink-secondary">{format_ms(@hit.ms)}</span>
+      <span class="min-w-0 text-ink-secondary [overflow-wrap:anywhere]">
+        <span class="sr-only">Verso: </span>{@before}<mark class="bg-transparent font-semibold text-ink underline underline-offset-2">{@match}</mark>{@rest}
+      </span>
+      <span :if={@more > 0} class="whitespace-nowrap text-ink-muted">
+        e mais <span class="font-mono tabular-nums">{@more}</span>
+        {if @more == 1, do: "verso", else: "versos"}
+      </span>
+      <span class="dj-source-lyric-load" role="group" aria-label="Carregar neste verso">
+        <span aria-hidden="true" class="text-caption text-ink-muted">No verso</span>
+        <button
+          :for={
+            {deck, tone} <- [
+              {"a", "text-primary-soft hover:border-primary hover:bg-primary/15"},
+              {"b", "text-info hover:border-info hover:bg-info/15"}
+            ]
+          }
+          type="button"
+          phx-click="load_deck"
+          phx-value-deck={deck}
+          phx-value-track_id={@track.id}
+          phx-value-at_ms={@hit.ms}
+          aria-label={"Carregar #{@track.tag_title || @track.filename} no deck #{String.upcase(deck)}, parado no verso de #{format_ms(@hit.ms)}: #{@hit.label}"}
+          title={"Carregar no deck #{String.upcase(deck)}, parado em #{format_ms(@hit.ms)}"}
+          class={[
+            "booth-feedback booth-press flex h-6 min-w-7 items-center justify-center rounded-xs border border-white/10 bg-input px-1 font-mono text-body-sm font-semibold",
+            tone
+          ]}
+        >
+          {String.upcase(deck)}
+        </button>
+      </span>
     </div>
     """
   end
