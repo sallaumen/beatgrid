@@ -56,7 +56,7 @@
   white-space: nowrap;
 }
 .dj-tool-shortcuts span { display: flex; align-items: center; gap: .375rem; }
-.dj-tool-shortcuts kbd {
+.dj-tool-shortcuts kbd, .booth-lyrics-hint kbd {
   min-width: 1.125rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xs);

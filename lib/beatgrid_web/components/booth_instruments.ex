@@ -104,7 +104,13 @@ defmodule BeatgridWeb.BoothInstruments do
   @doc "Renders a deck’s recording identity and client-owned playback controls."
   def deck_panel(assigns) do
     eff = assigns.track && Library.effective(assigns.track)
-    assigns = assign(assigns, bpm: eff && eff.bpm, camelot: eff && eff.camelot)
+
+    assigns =
+      assign(assigns,
+        bpm: eff && eff.bpm,
+        camelot: eff && eff.camelot,
+        voice: assigns.track && voice_span(assigns.lyrics, assigns.track.duration_ms)
+      )
 
     ~H"""
     <section
@@ -172,7 +178,7 @@ defmodule BeatgridWeb.BoothInstruments do
           data-mixing-only
           class="booth-deck-meta flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted"
         >
-          <span class="shrink-0">
+          <span class="shrink-0" data-meta-wide>
             Duração
             <span class="font-mono text-ink-secondary">
               {if @track && @track.duration_ms, do: format_ms(@track.duration_ms), else: "—"}
@@ -183,6 +189,15 @@ defmodule BeatgridWeb.BoothInstruments do
             title="Loudness integrado da faixa"
           >
             {if @track && @track.loudness_lufs, do: format_lufs(@track.loudness_lufs), else: "LUFS —"}
+          </span>
+          <%!-- Where transitions breathe: everything outside this span has no voice. --%>
+          <span
+            :if={@voice}
+            id={"dj-voice-#{@d}"}
+            class="booth-deck-voice shrink-0"
+            title={@voice.title}
+          >
+            Voz <span class="font-mono text-ink-secondary">{@voice.text}</span>
           </span>
           <.folder_badge :if={@track && @track.genre_folder} folder={@track.genre_folder} />
           <span :if={@track && @lyrics == []} class="ml-auto shrink-0" title="Sem letra transcrita">
@@ -203,8 +218,9 @@ defmodule BeatgridWeb.BoothInstruments do
               <.icon name="hero-chevron-down" class="booth-lyrics-chevron size-3" />
             </summary>
             <div class="booth-lyrics-sheet absolute inset-x-0 top-full z-20 mt-1 rounded-md border border-white/10 bg-surface p-1 shadow-[var(--shadow-elevated)]">
-              <p class="px-1 pb-1 text-caption text-ink-faint">
-                Clique numa linha para posicionar o deck parado.
+              <p class="booth-lyrics-hint px-1 pb-1 text-caption text-ink-faint">
+                Clique numa linha para posicionar o deck parado. <kbd>,</kbd>
+                <kbd>.</kbd> andam pela letra.
               </p>
               <ol
                 class="relative max-h-36 overflow-y-auto"
@@ -830,5 +846,30 @@ defmodule BeatgridWeb.BoothInstruments do
       <span class="text-[8px] font-bold uppercase tracking-wider text-ink-faint">{@label}</span>
     </div>
     """
+  end
+
+  # First sung instant to the last one. The entry floors and the exit rounds up to
+  # the second, so the reading never promises silence before the singer is done.
+  defp voice_span([], _duration_ms), do: nil
+
+  defp voice_span(lines, duration_ms) do
+    from = lines |> Enum.map(& &1["ms"]) |> Enum.min()
+
+    case lines |> Enum.map(&(&1["voice_end_ms"] || &1["end_ms"])) |> Enum.reject(&is_nil/1) do
+      [] ->
+        %{text: format_ms(from), title: "A voz entra em #{format_ms(from)}."}
+
+      ends ->
+        to = ceil(Enum.max(ends) / 1000) * 1000
+
+        tail =
+          if duration_ms && duration_ms > to,
+            do: ", #{format_ms(duration_ms - to)} de final sem voz"
+
+        %{
+          text: "#{format_ms(from)}–#{format_ms(to)}",
+          title: "A voz entra em #{format_ms(from)} e para em #{format_ms(to)}#{tail}."
+        }
+    end
   end
 end

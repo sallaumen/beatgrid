@@ -12,6 +12,7 @@ function fixture() {
     actFire: () => calls.push("fire"), actPostpone: ms => calls.push(ms),
     actCancel: () => calls.push("cancel"), actAuto: () => calls.push("auto"),
     actThrow: (kind, other) => calls.push(`${kind}${other ? "+shift" : ""}`),
+    actLyricStep: dir => calls.push(`lyric${dir}`),
     engine: {snapshot: () => ({xfadePos: .5}), setCrossfader: pos => calls.push(pos)}
   }
   const release = mountBoothKeyboard(booth, rehearsal)
@@ -135,4 +136,23 @@ test("E, S and R throw an effect; Shift aims at the other deck; a held key throw
   assert.equal(press("r"), true)
   assert.equal(press("e", false, true), true)
   assert.deepEqual(calls, ["eco", "salao+shift", "radio"])
+})
+
+test("comma and period step the stopped deck through its sung lines", () => {
+  const {rehearsal, key, calls} = fixture()
+  rehearsal.open = false
+  assert.equal(key(","), true)
+  assert.equal(key("."), true)
+  assert.equal(key(".", true), true)
+  assert.deepEqual(calls, ["lyric-1", "lyric1", "lyric1"])
+})
+
+test("shortcuts still reach the booth when focus rests on the page region around it", () => {
+  const {doc, rehearsal, key, calls} = fixture()
+  rehearsal.open = false
+  doc.activeElement = {tagName: "MAIN", outside: true, contains: () => true}
+  assert.equal(key("T"), true)
+  doc.activeElement = {tagName: "ASIDE", outside: true, contains: () => false}
+  assert.equal(key("T"), false)
+  assert.deepEqual(calls, ["fire"])
 })

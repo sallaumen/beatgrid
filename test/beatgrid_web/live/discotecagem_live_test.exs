@@ -129,6 +129,37 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     end
   end
 
+  test "a sung deck reads where the voice comes in and where it stops", %{conn: conn} do
+    sung = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)
+    open_end = insert(:track, status: :present, tag_title: "Sem fim", duration_ms: 180_000)
+
+    lines = [
+      %{"ms" => 12_900, "end_ms" => 15_000, "voice_end_ms" => 14_200, "label" => "Olha pro céu"},
+      %{"ms" => 150_000, "end_ms" => 156_000, "voice_end_ms" => 154_300, "label" => "Adeus"}
+    ]
+
+    Repo.insert!(%TrackLyrics{track_id: sung.id, sha256: "a", file: %{}, lines: lines})
+
+    Repo.insert!(%TrackLyrics{
+      track_id: open_end.id,
+      sha256: "b",
+      file: %{},
+      lines: [%{"ms" => 8_000, "label" => "Sozinha"}]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    refute has_element?(view, "#dj-voice-a")
+
+    render_hook(view, "deck_loaded", %{"deck" => "b", "track_id" => sung.id})
+    # The entry floors and the exit rounds up: the reading never promises silence early.
+    assert has_element?(view, "#dj-voice-b .font-mono", "0:12–2:35")
+    assert has_element?(view, "#dj-voice-b[title*='0:25 de final sem voz']")
+
+    render_hook(view, "deck_loaded", %{"deck" => "a", "track_id" => open_end.id})
+    assert view |> element("#dj-voice-a .font-mono") |> render() =~ ~r/>\s*0:08\s*</
+    assert has_element?(view, ".dj-tool-shortcuts", "Letra")
+  end
+
   test "lyrics finished while a deck is loaded reach that deck without a reload",
        %{conn: conn} do
     track = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)

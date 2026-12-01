@@ -8,7 +8,9 @@ export function mountBoothKeyboard(booth, rehearsal) {
     if (rehearsal.open || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
     const t = e.target
     if (t?.closest?.("#dj-show-history:popover-open")) return
-    if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t)) return
+    // Safari hands a clicked button's focus to the page's <main>: an ancestor of the
+    // booth is as neutral as the body.
+    if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t) && !t.contains?.(surface)) return
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
     const k = e.key.toLowerCase()
     if (e.repeat && ["t", "x", "a", "e", "s", "r"].includes(k)) return e.preventDefault()
@@ -25,6 +27,9 @@ export function mountBoothKeyboard(booth, rehearsal) {
     } else if (throwKind) {
       // Eco voz / Salão / Rádio on the deck on air; Shift sends it to the other deck.
       booth.actThrow(throwKind, e.shiftKey)
+    } else if (k === "," || k === ".") {
+      // The < > pair, unshifted on every layout: previous / next sung line.
+      booth.actLyricStep(k === "." ? 1 : -1)
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const pos = booth.engine.snapshot().xfadePos
       booth.engine.setCrossfader(Math.min(1, Math.max(0, pos + (e.key === "ArrowRight" ? 0.06 : -0.06))))
