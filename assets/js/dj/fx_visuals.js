@@ -122,6 +122,8 @@ export function effectedTrace(fx, entry) {
     // Salão: a leaky energy integrator; a2 is one bin's share of a 60 dB fall over rt60.
     const a2 = fx.kind === "salao" ? 10 ** (-6 / ((fx.plan.rt60Ms / 1000) * bps)) : 0
     const pre = Math.round((fx.plan.preDelayMs ?? 0) / 1000 * bps)
+    // The salão's return drops when the voice comes back (the echo's duck is in its repeat levels).
+    const duckBin = fx.kind === "salao" && fx.plan.duckAtMs != null ? bin(fx.plan.duckAtMs) : Infinity
     let room = 0
     for (let i = from; i <= to; i++) {
       let wet = 0
@@ -132,7 +134,7 @@ export function effectedTrace(fx, entry) {
         }
       } else {
         room = room * a2 + sent(i - pre) ** 2 * (1 - a2)
-        wet = ret * Math.sqrt(room)
+        wet = ret * (i >= duckBin ? fx.plan.duckLevel : 1) * Math.sqrt(room)
       }
       values.push(Math.min(1, Math.hypot(dry(i), wet)))
     }

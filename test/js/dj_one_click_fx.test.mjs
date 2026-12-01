@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {bandGainDb, createOneClickFx, findSpot, planFor, recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {bandLevel, createOneClickFx, findSpot, planFor, recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording.
 const lyrics = [
@@ -263,13 +263,13 @@ test("the radio closes over one beat with the measured level back, and sweeps op
 
 test("the AM band loses what the recording keeps outside 500 Hz-2.8 kHz", () => {
   const rate = 22_050, tone = hz => Float32Array.from({length: rate}, (_, i) => Math.sin(2 * Math.PI * hz * i / rate))
-  assert.ok(bandGainDb(tone(1_200), rate) < 0.5, "a mid tone passes")
-  assert.ok(bandGainDb(tone(80), rate) > 8.9, "a bass tone is capped at the maximum makeup")
+  assert.ok(bandLevel(tone(1_200), rate).db < 0.5, "a mid tone passes")
+  assert.ok(bandLevel(tone(80), rate).db > 8.9, "a bass tone is capped at the maximum makeup")
   let seed = 1
   const noise = Float32Array.from({length: rate}, () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1)
-  const loss = bandGainDb(noise, rate)
+  const loss = bandLevel(noise, rate).db
   assert.ok(loss > 5 && loss <= 9, `white noise loses most of its energy (${loss.toFixed(1)} dB)`)
-  assert.equal(bandGainDb(new Float32Array(100), rate), 0)
+  assert.equal(bandLevel(new Float32Array(100), rate).db, 0)
 })
 
 test("in refined lyrics a line the voice step could not locate is not a spot", () => {
@@ -301,4 +301,35 @@ test("moving the filter knob hands the band back to the DJ and drops the radio's
   fx.filterMoved()
   assert.equal(fx.state("radio"), "off")
   assert.deepEqual(deck.input.gain.events.at(-1).slice(0, 2), ["target", 1])
+})
+
+test("a cancel mid-fade holds where the knob is instead of jumping back up a step", t => {
+  const {ctx, fx, at} = rig(t)
+  fx.fire("eco", {lyrics})
+  at(3_400) // lands
+  at(600) // 0.6 s into the send's release
+  const send = fx.rack().echo.send.gain
+  send.value = 0.4 // where the release stands now
+  fx.fire("eco", {})
+  assert.deepEqual(send.events.slice(-3).map(e => e.slice(0, 3)),
+    [["cancel", ctx.currentTime], ["set", 0.4, ctx.currentTime], ["target", 0, ctx.currentTime]])
+})
+
+test("a cancel during the radio's opening sweep eases on from where the band is", t => {
+  const {ctx, deck, fx, at} = rig(t)
+  fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
+  at(350) // lands
+  at(2_050) // into the last beat's sweep
+  deck.input.gain.value = 1.2
+  deck.hpf.frequency.value = 120
+  fx.fire("radio", {})
+  for (const [param, value, back] of [[deck.input.gain, 1.2, 1], [deck.hpf.frequency, 120, 10]]) {
+    assert.deepEqual(param.events.slice(-3).map(e => e.slice(0, 3)),
+      [["cancel", ctx.currentTime], ["set", value, ctx.currentTime], ["target", back, ctx.currentTime]])
+  }
+})
+
+test("the room's decay is measured on the record, so it stretches with the deck's rate", () => {
+  const spot = {kind: "salao", startMs: 10_000, endMs: 11_000, gapMs: null, voiceAtMs: null}
+  assert.equal(planFor(spot, {bpm: 120, rate: 1.1}).rt60Ms, planFor(spot, {bpm: 120}).rt60Ms * 1.1)
 })

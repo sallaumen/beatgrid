@@ -19,7 +19,6 @@ const REASONS = {
   "sem-vao": "nenhuma linha com respiro para o efeito nos próximos 32 tempos",
 }
 
-// The phase of the beat ruler the wave draws: the intro marker, else the first non-outro mark.
 function safeStorage() {
   try {
     return globalThis.localStorage ?? null
@@ -30,6 +29,7 @@ function safeStorage() {
 
 const autoKey = d => `beatgrid:fx-auto:${d}`
 
+// The phase of the beat ruler the wave draws: the intro marker, else the first non-outro mark.
 export function gridPhase(track) {
   const intro = track?.markers?.find(m => m.type === "intro") ||
     track?.markers?.find(m => m.type !== "outro" && m.type !== "vocal")

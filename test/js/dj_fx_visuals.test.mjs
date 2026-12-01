@@ -186,3 +186,13 @@ test("the radio's trace is the measured band, brought back up by its makeup", ()
   assert.equal(effectedTrace(fx, null), null)
   assert.equal(throwShapes([fx], "#2d9cff").some(s => s.role === "effected"), false, "no peaks, no trace")
 })
+
+test("the room's trace drops with its return when the voice comes back", () => {
+  const spot = sizeSpot({kind: "salao", startMs: 10_500, endMs: 11_000, gapMs: null, voiceAtMs: null}, {bpm: 120, beats: 1})
+  const free = effectedTrace({kind: "salao", state: "on", ...spot, plan: planFor(spot, {bpm: 120})}, wave())
+  const back = {...spot, gapMs: 1_000, voiceAtMs: 12_000}
+  const ducked = effectedTrace({kind: "salao", state: "on", ...back, plan: planFor(back, {bpm: 120})}, wave())
+  const at = (trace, ms) => trace.values[Math.round((ms - trace.fromMs) / trace.binMs)]
+  assert.equal(at(ducked, 11_900), at(free, 11_900), "before the voice, the same room")
+  assert.ok(Math.abs(at(ducked, 12_500) / at(free, 12_500) - 0.5) < 0.02, "under the voice, the engine's duck")
+})
