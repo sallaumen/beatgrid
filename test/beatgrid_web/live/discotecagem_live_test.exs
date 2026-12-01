@@ -845,6 +845,37 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Segunda"}})
   end
 
+  test "the armed next card says when the two voices cross, and follows new lyrics",
+       %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+    {:ok, _} = Sets.connect(set, b, %{"type" => "crossfade", "breather" => false})
+
+    Repo.insert!(%TrackLyrics{
+      track_id: a.id,
+      sha256: "x",
+      file: %{},
+      lines: [%{"ms" => 151_000, "end_ms" => 157_000, "label" => "Adeus, meu bem"}]
+    })
+
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    assert has_element?(view, "#dj-next-voices-glance", "vozes ?")
+    assert has_element?(view, "#dj-next-voices[data-voice-clash=unknown]")
+
+    Repo.insert!(%TrackLyrics{
+      track_id: b.id,
+      sha256: "x",
+      file: %{},
+      lines: [%{"ms" => 1_000, "end_ms" => 9_000, "label" => "Cheguei agora"}]
+    })
+
+    send(view.pid, {:lyrics_changed, b.id})
+
+    assert has_element?(view, "#dj-next-card summary #dj-next-voices-glance", "0:06")
+    assert has_element?(view, "#dj-next-voices li", "«Cheguei agora»")
+  end
+
   test "travel mode receives the same transition label as the booth and starts without playback",
        %{conn: conn} do
     {set, [_a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])

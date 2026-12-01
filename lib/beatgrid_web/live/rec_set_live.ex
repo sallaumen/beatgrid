@@ -238,10 +238,17 @@ defmodule BeatgridWeb.RecSetLive do
   # What the console will actually DO at each boundary — current markers, with
   # the DJ-taught point winning when the pair has one (📌).
   defp passages(entries) do
+    clashes = Sets.voice_clashes(entries)
+
     entries
     |> Enum.chunk_every(2, 1, :discard)
     |> Map.new(fn [prev, this] ->
-      {this.track.id, %{previous: prev.track, timing: Sets.pair_timing(prev.track, this)}}
+      {this.track.id,
+       %{
+         previous: prev.track,
+         timing: Sets.pair_timing(prev.track, this),
+         clash: clashes[this.track.id]
+       }}
     end)
   end
 
@@ -1436,6 +1443,7 @@ defmodule BeatgridWeb.RecSetLive do
                     :if={e.position > 1}
                     entry={e}
                     timing={@passages[e.track.id].timing}
+                    clash={@passages[e.track.id].clash}
                     previous={@passages[e.track.id].previous}
                     next_trio={@trio_starts[e.position]}
                     loudness_jump={@loudness_jumps[e.position]}

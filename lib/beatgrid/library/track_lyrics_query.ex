@@ -17,6 +17,14 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
     |> Map.new()
   end
 
+  @doc "The stored lines of each of `track_ids`; never-transcribed ids are absent."
+  @spec lines_for([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [TrackLyrics.line()]}
+  def lines_for(track_ids) do
+    from(l in TrackLyrics, where: l.track_id in ^track_ids, select: {l.track_id, l.lines})
+    |> Repo.all()
+    |> Map.new()
+  end
+
   @doc """
   Every present track with the file signature its stored lyrics were made from
   (`nil` when it was never transcribed). The caller compares it with the disk.
