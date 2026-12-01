@@ -67,6 +67,26 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute has_element?(view, "#dj-set-picker option[value='#{first.id}']", "Abre com")
   end
 
+  test "Marcar keeps a cue at the deck's needle on the track, and refuses a position past its end",
+       %{conn: conn} do
+    track = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    render_click(view, "load_deck", %{"deck" => "a", "track_id" => track.id})
+    render_hook(view, "deck_loaded", %{"deck" => "a", "track_id" => track.id})
+
+    render_hook(view, "mark_cue", %{"deck" => "a", "ms" => 42_500})
+    assert [%{"ms" => 42_500}] = Beatgrid.Repo.reload!(track).cue_points
+    assert_push_event(view, "dj_markers", %{})
+
+    render_hook(view, "mark_cue", %{"deck" => "a", "ms" => 180_000})
+    assert [%{"ms" => 42_500}] = Beatgrid.Repo.reload!(track).cue_points
+
+    # A deck with nothing loaded, or a deck that is not a deck, marks nothing.
+    render_hook(view, "mark_cue", %{"deck" => "b", "ms" => 1_000})
+    render_hook(view, "mark_cue", %{"deck" => "c", "ms" => 1_000})
+    assert length(Beatgrid.Repo.reload!(track).cue_points) == 1
+  end
+
   test "a loaded deck carries its stored lyrics to the wave and lists each timed line",
        %{conn: conn} do
     sung = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)
@@ -600,8 +620,27 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
                "#dj-instruments > #dj-padbank-#{d} #dj-pads-client-#{d}[phx-update=ignore] #dj-throws-#{d}"
              )
 
-      assert has_element?(view, "#dj-padbank-#{d} #dj-pad-#{d}-1")
-      assert has_element?(view, "#dj-padbank-#{d} #dj-loops-#{d}")
+      # One bank at a time behind ARIA tabs: FX first; eight cues; loops with ½ and the controls.
+      assert has_element?(view, "#dj-padmode-#{d}-fx[role=tab][aria-selected=true][tabindex='0']")
+
+      assert has_element?(
+               view,
+               "#dj-padmode-#{d}-loop[role=tab][aria-controls=dj-loops-#{d}][aria-selected=false]"
+             )
+
+      assert has_element?(view, "#dj-padpanel-#{d}-cues[role=tabpanel][hidden] #dj-pad-#{d}-8")
+      refute has_element?(view, "#dj-pad-#{d}-9")
+
+      assert has_element?(
+               view,
+               "fieldset#dj-loops-#{d}[role=tabpanel][disabled][hidden] #dj-loop-#{d}-0\\.5"
+             )
+
+      for action <- ~w(half double reloop) do
+        assert has_element?(view, "#dj-loops-#{d} #dj-loopctl-#{d}-#{action}")
+      end
+
+      assert has_element?(view, "#dj-padmode-#{d}-cues ~ #dj-markcue-#{d}[disabled]")
 
       for knob <- ~w(filter echofx tom) do
         assert has_element?(view, "#dj-mixer .dj-mix-knobs[data-channel=#{d}] #dj-#{knob}-#{d}")

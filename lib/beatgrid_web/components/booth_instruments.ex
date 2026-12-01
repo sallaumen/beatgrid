@@ -454,48 +454,110 @@ defmodule BeatgridWeb.BoothInstruments do
       aria-label={"Pads do deck #{String.upcase(@d)}"}
     >
       <div id={"dj-pads-client-#{@d}"} phx-update="ignore" class="booth-pads-client">
-        <div class="booth-deck-pads">
-          <div
-            class="booth-deck-hotcues"
-            role="group"
-            aria-label={"Hot cues do deck #{String.upcase(@d)}"}
+        <div
+          role="tablist"
+          aria-label={"Modo dos pads do deck #{String.upcase(@d)}"}
+          class="booth-pads-modes"
+        >
+          <button
+            :for={{mode, label} <- [{"cues", "Cues"}, {"loop", "Loop"}, {"fx", "FX"}]}
+            id={"dj-padmode-#{@d}-#{mode}"}
+            type="button"
+            role="tab"
+            data-pad-mode={mode}
+            aria-selected={to_string(mode == "fx")}
+            aria-controls={if mode == "loop", do: "dj-loops-#{@d}", else: "dj-padpanel-#{@d}-#{mode}"}
+            tabindex={if mode == "fx", do: "0", else: "-1"}
+            class="booth-feedback booth-pads-mode"
           >
-            <span class="booth-deck-bank-label">Cues</span>
-            <button
-              :for={n <- 1..4}
-              id={"dj-pad-#{@d}-#{n}"}
-              type="button"
-              disabled
-              title={"Hot cue #{n}"}
-              class="booth-feedback flex h-7 min-w-0 items-center justify-center rounded-md border border-white/10 bg-[#101218] text-caption font-semibold text-ink-secondary disabled:opacity-40"
-            >
-              <span class="sr-only">Hot cue {n} do deck {String.upcase(@d)} · </span>
-              <span id={"dj-padlab-#{@d}-#{n}"} class="min-w-0 truncate">—</span>
-            </button>
-          </div>
-
-          <fieldset
-            id={"dj-loops-#{@d}"}
-            aria-label={"Loops do deck #{String.upcase(@d)}"}
+            {label}
+          </button>
+          <button
+            id={"dj-markcue-#{@d}"}
+            type="button"
             disabled
-            class="booth-deck-hotcues"
+            title="Marcar um cue na posição atual da agulha"
+            aria-label={"Marcar cue na posição do deck #{String.upcase(@d)}"}
+            class="booth-feedback booth-pads-mark"
           >
-            <span class="booth-deck-bank-label">
-              Loop
-            </span>
-            <button
-              :for={beats <- [1, 2, 4, 8]}
-              id={"dj-loop-#{@d}-#{beats}"}
-              type="button"
-              aria-pressed="false"
-              aria-label={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"} no deck #{String.upcase(@d)}"}
-              title={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"}"}
-              class="booth-feedback h-6 min-w-0 flex-1 rounded-md border border-white/10 bg-[#101218] font-mono text-caption font-bold text-ink-secondary hover:border-green/50 hover:text-green disabled:opacity-40"
-            >
-              {beats}
-            </button>
-          </fieldset>
+            Marcar
+          </button>
+        </div>
 
+        <div
+          id={"dj-padpanel-#{@d}-cues"}
+          role="tabpanel"
+          aria-labelledby={"dj-padmode-#{@d}-cues"}
+          class="booth-pad-grid"
+          hidden
+        >
+          <button
+            :for={n <- 1..8}
+            id={"dj-pad-#{@d}-#{n}"}
+            type="button"
+            disabled
+            title={"Hot cue #{n}"}
+            class="booth-feedback booth-pad"
+          >
+            <span class="sr-only">Hot cue {n} do deck {String.upcase(@d)} · </span>
+            <span id={"dj-padlab-#{@d}-#{n}"} class="min-w-0 truncate">—</span>
+          </button>
+        </div>
+
+        <fieldset
+          id={"dj-loops-#{@d}"}
+          role="tabpanel"
+          aria-labelledby={"dj-padmode-#{@d}-loop"}
+          disabled
+          class="booth-pad-grid"
+          hidden
+        >
+          <button
+            :for={beats <- [1, 2, 4, 8]}
+            id={"dj-loop-#{@d}-#{beats}"}
+            type="button"
+            aria-pressed="false"
+            aria-label={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"} no deck #{String.upcase(@d)}"}
+            title={"Loop de #{beats} #{if beats == 1, do: "tempo", else: "tempos"}"}
+            class="booth-feedback booth-pad booth-pad-loop"
+          >
+            {beats}
+          </button>
+          <button
+            id={"dj-loop-#{@d}-0.5"}
+            type="button"
+            aria-pressed="false"
+            aria-label={"Loop de meio tempo no deck #{String.upcase(@d)}"}
+            title="Loop de meio tempo"
+            class="booth-feedback booth-pad booth-pad-loop"
+          >
+            ½
+          </button>
+          <button
+            :for={
+              {action, label, title} <- [
+                {"half", "Metade", "Corta o loop ativo pela metade"},
+                {"double", "Dobrar", "Dobra o loop ativo, se couber até o fim da faixa"},
+                {"reloop", "Reloop", "Liga de novo o último loop e volta ao começo dele"}
+              ]
+            }
+            id={"dj-loopctl-#{@d}-#{action}"}
+            type="button"
+            data-loop-action={action}
+            aria-label={"#{label} — #{title} — deck #{String.upcase(@d)}"}
+            title={title}
+            class="booth-feedback booth-pad booth-pad-loopctl"
+          >
+            {label}
+          </button>
+        </fieldset>
+
+        <div
+          id={"dj-padpanel-#{@d}-fx"}
+          role="tabpanel"
+          aria-labelledby={"dj-padmode-#{@d}-fx"}
+          class="booth-pad-fx"
+        >
           <div
             id={"dj-throws-#{@d}"}
             role="group"

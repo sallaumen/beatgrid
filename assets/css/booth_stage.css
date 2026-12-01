@@ -220,7 +220,6 @@
 .booth-pads-client { display: grid; height: 100%; }
 /* The Passagem is a cell of the instrument grid, not the old dock's "tools" area. */
 .dj-booth-stage #dj-tools { grid-area: auto; }
-.booth-pads .booth-deck-pads { align-content: start; gap: .375rem; }
 .booth-pads .booth-deck-hotcues { grid-template-columns: 2.25rem repeat(4, minmax(0, 1fr)); }
 .booth-pads :is(.booth-deck-hotcues button, .booth-throw) { height: 2.25rem; }
 .dj-mix-knobs {
@@ -308,8 +307,76 @@
         minmax(0, 2.7fr) minmax(17rem, 1fr) minmax(20rem, 1.4fr);
     }
     /* The wide screen gives the pads the height the notebook cannot. */
-    .booth-pads .booth-deck-pads { height: 100%; grid-auto-rows: minmax(3rem, 5rem); align-content: start; }
-    .booth-pads :is(.booth-deck-hotcues, .booth-deck-hotcues button, .booth-throw) { height: 100%; }
+    .booth-pad-fx .booth-deck-hotcues { height: 4rem; }
+    .booth-pads :is(.booth-deck-hotcues button, .booth-throw) { height: 100%; }
     .booth-pads :is(.booth-deck-hotcues button, .booth-throw) { font-size: var(--text-body); }
+  }
+}
+
+/* Pad banks: a tab row (Cues · Loop · FX, plus Marcar) over a 4×2 grid. */
+.booth-pads-client { grid-template-rows: auto minmax(0, 1fr); gap: .375rem; }
+.booth-pads-modes {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  padding-bottom: .375rem;
+  border-bottom: 1px solid var(--border-soft);
+}
+.booth-pads-mode, .booth-pads-mark {
+  min-height: 1.75rem;
+  padding-inline: .625rem;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-body-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.booth-pads-mode:hover, .booth-pads-mark:not(:disabled):hover { color: var(--text-primary); }
+.booth-pads-mode[aria-selected="true"] {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--deck-accent) 14%, transparent);
+}
+.booth-pads-mark {
+  margin-inline-start: auto;
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+.booth-pads-mark:disabled { opacity: .4; }
+.booth-pad-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 2.25rem;
+  align-content: start;
+  gap: .375rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.booth-pad-grid[hidden], .booth-pad-fx[hidden] { display: none; }
+.booth-pad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding-inline: .375rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #101218;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.booth-pad:disabled { opacity: .4; }
+.booth-pad-loop { font-family: var(--font-mono); font-weight: 700; }
+.booth-pad-loop[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--green) 50%, transparent);
+  background: color-mix(in srgb, var(--green) 12%, #101218);
+  color: var(--green);
+}
+.booth-pad-fx { display: grid; align-content: start; }
+@media (min-width: 64rem) and (min-height: 36rem) {
+  @container booth (min-width: 104rem) {
+    .booth-pad-grid { grid-auto-rows: minmax(3rem, 5rem); }
+    .booth-pad { font-size: var(--text-body); }
   }
 }

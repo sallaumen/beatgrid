@@ -444,13 +444,6 @@
   }
 }
 
-.booth-deck-pads {
-  display: grid;
-  align-content: center;
-  gap: 4px;
-  min-width: 0;
-}
-
 /* Vinil rides with the pitch it changes. */
 .booth-deck-vinil {
   width: 100%;

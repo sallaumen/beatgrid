@@ -172,6 +172,27 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   # Ejeta um deck parado (o cliente ainda recusa se estiver audível).
+  # Marcar: a cue where the deck's needle stands, kept on the track like any other
+  # marker. Every view holding the track hears about it (markers_changed).
+  def handle_event("mark_cue", %{"deck" => deck, "ms" => ms}, socket)
+      when deck in ["a", "b"] and is_integer(ms) and ms >= 0 do
+    track = socket.assigns[Map.fetch!(%{"a" => :deck_a, "b" => :deck_b}, deck)]
+
+    socket =
+      with %{} = track <- track,
+           true <- is_nil(track.duration_ms) or ms < track.duration_ms,
+           {:ok, _track} <- Tracks.add_marker(track, ms) do
+        Playback.broadcast_markers_changed(track.id)
+        socket
+      else
+        _ -> put_flash(socket, :error, "Não foi possível marcar o cue nessa posição.")
+      end
+
+    {:noreply, socket}
+  end
+
+  def handle_event("mark_cue", _params, socket), do: {:noreply, socket}
+
   def handle_event("eject_deck", %{"deck" => deck}, socket) when deck in ["a", "b"] do
     if socket.assigns.playing? and socket.assigns.active_deck == deck do
       {:noreply, put_flash(socket, :error, "Deck #{String.upcase(deck)} está no ar.")}
@@ -2185,7 +2206,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {paintDeckStatus, paintLoopRegion, paintPitchWait, syncFeedback} from "@/js/dj/deck_status.js"
         import {paintFilter, paintTransitionEcho} from "@/js/dj/effect_feedback.js"
         import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "@/js/dj/trip_identity.js"
-        import {hotCues} from "@/js/dj/hot_cues.js"
+        import {HOT_CUE_PADS, hotCues} from "@/js/dj/hot_cues.js"
+        import {mountPadModes} from "@/js/dj/pad_modes.js"
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
         import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
@@ -2402,7 +2424,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   this.notice(`O loop de ${length} passa do fim da faixa no deck ${deck.toUpperCase()}.`)
                 },
                 loopState: ({deck, on, beats}) => {
-                  for (const b of [1, 2, 4, 8]) {
+                  for (const b of [0.5, 1, 2, 4, 8]) {
                     const chip = byId(`dj-loop-${deck}-${b}`)
                     if (chip) chip.setAttribute("aria-pressed", String(on && beats === b))
                   }
@@ -2682,17 +2704,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 list.open = false
                 list.querySelector("summary").focus({preventScroll: true})
               })
-              for (let n = 1; n <= 4; n++) {
+              for (let n = 1; n <= HOT_CUE_PADS; n++) {
                 byId(`dj-pad-${d}-${n}`).addEventListener("click", (e) => {
                   const ms = e.currentTarget.dataset.ms
                   if (ms != null && ms !== "") this.engine.cueTo(d, Number(ms))
                 })
               }
-              for (const beats of [1, 2, 4, 8]) {
+              for (const beats of [0.5, 1, 2, 4, 8]) {
                 byId(`dj-loop-${d}-${beats}`).addEventListener("click", () =>
                   this.engine.beatLoop(d, beats)
                 )
               }
+              for (const action of ["half", "double", "reloop"]) {
+                byId(`dj-loopctl-${d}-${action}`).addEventListener("click", () =>
+                  this.engine.loopControl(d, action)
+                )
+              }
+              // Marcar: a new cue where the needle stands, saved on the track (and on its pads).
+              byId(`dj-markcue-${d}`).addEventListener("click", () => {
+                const deck = this.engine.decks[d]
+                if (!this.tracks[d] || deck.trackId == null) return
+                const ms = Math.round((this.engine.scratchPosSec(d) ?? deck.platterTime()) * 1000)
+                this.pushEvent("mark_cue", {deck: d, ms})
+              })
               // Filtro/eco: o <input> é o modelo do knob (initKnobs). Só o listener
               // de "input" (engine) fica aqui; o duplo-clique de reset é do knob.
               byId(`dj-filter-${d}`).addEventListener("input", (e) =>
@@ -2715,6 +2749,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // Eco voz / Salão / Rádio, the jog ring and Auto: fx_booth.js.
             this.fxBooth = mountFxBooth({engine: this.engine, doc: document, track: d => this.tracks[d],
               accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg)})
+            let padStorage = null
+            try {
+              padStorage = window.localStorage
+            } catch { /* a private window may refuse storage */ }
+            this.padModes = mountPadModes({doc: document, storage: padStorage})
             byId("dj-punch").addEventListener("input", (e) =>
               this.engine.setPunch(Number(e.target.value) / 100)
             )
@@ -3025,6 +3064,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           destroyed() {
             cancelAnimationFrame(this.raf)
             this.fxBooth?.destroy()
+            this.padModes?.destroy()
             this.showTimeline.destroy()
             this.programScore.destroy()
             this.roomScore.destroy()
@@ -3218,10 +3258,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           clearDeckStatics(d) {
             byId(`dj-loops-${d}`).disabled = true
+            byId(`dj-markcue-${d}`).disabled = true
             this.setVinyl(d, null)
             const marks = byId(`dj-marks-${d}`)
             if (marks) marks.innerHTML = ""
-            for (let n = 1; n <= 4; n++) {
+            for (let n = 1; n <= HOT_CUE_PADS; n++) {
               const pad = byId(`dj-pad-${d}-${n}`)
               const lab = byId(`dj-padlab-${d}-${n}`)
               if (pad) {
@@ -3363,6 +3404,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
           renderDeckStatics(d, track) {
             byId(`dj-loops-${d}`).disabled = false
+            byId(`dj-markcue-${d}`).disabled = false
             this.setVinyl(d, track)
             this.renderMarkers(d, track)
             const bpmEl = byId(`dj-jogbpm-${d}`)
@@ -3399,7 +3441,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               }
             }
             const pads = hotCues(track.markers, dur)
-            for (let n = 1; n <= 4; n++) {
+            for (let n = 1; n <= HOT_CUE_PADS; n++) {
               const pad = byId(`dj-pad-${d}-${n}`)
               const lab = byId(`dj-padlab-${d}-${n}`)
               if (!pad || !lab) continue
