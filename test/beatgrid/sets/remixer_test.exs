@@ -6,7 +6,12 @@ defmodule Beatgrid.Sets.RemixerTest do
   alias Beatgrid.Soundcharts.Song
 
   defp track(id, energy, gold \\ false),
-    do: %Track{id: id, soundcharts_song: %Song{energy: energy}, gold_manual: gold}
+    do: %Track{
+      id: id,
+      soundcharts_song_id: id,
+      soundcharts_song: %Song{id: id, energy: energy},
+      gold_manual: gold
+    }
 
   test "the remix places each recording exactly once and gives each position its arc role" do
     tracks = for i <- 1..8, do: track(Integer.to_string(i), i / 10)
