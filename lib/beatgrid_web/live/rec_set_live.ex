@@ -13,6 +13,7 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Sets.VocalPreview
   alias Beatgrid.VocalReview
   alias BeatgridWeb.SetChoices
+  alias BeatgridWeb.SetEditor
   alias BeatgridWeb.SetPassages
   alias BeatgridWeb.{TrackIdentity, TrackNavigation}
   alias Phoenix.LiveView.JS
@@ -410,6 +411,16 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("duplicate_set", _params, socket), do: {:noreply, socket}
 
+  def handle_event(
+        "merge_sets",
+        %{"set_id" => id, "other_id" => other},
+        %{assigns: %{set: %{id: id} = set}} = socket
+      ) do
+    {:noreply, start_set_operation(socket, {:merge, id, nil}, fn -> Sets.merge(set, other) end)}
+  end
+
+  def handle_event("merge_sets", _params, socket), do: {:noreply, socket}
+
   def handle_event("delete_set", %{"id" => id}, %{assigns: %{set: %{id: id}}} = socket) do
     case Sets.delete(socket.assigns.set) do
       {:ok, _} ->
@@ -638,10 +649,12 @@ defmodule BeatgridWeb.RecSetLive do
     end
   end
 
-  def handle_event("connect_all", _params, socket) do
+  def handle_event("connect_all", %{"set_id" => id}, %{assigns: %{set: %{id: id}}} = socket) do
     {:ok, n} = Sets.connect_all(socket.assigns.set)
     {:noreply, socket |> reload() |> put_flash(:info, "#{n} transições conectadas.")}
   end
+
+  def handle_event("connect_all", _params, socket), do: {:noreply, socket}
 
   def handle_event("transcribe_lyrics", _params, socket) do
     socket =
@@ -654,11 +667,11 @@ defmodule BeatgridWeb.RecSetLive do
     {:noreply, socket}
   end
 
-  def handle_event("remix", _params, socket) do
-    set = socket.assigns.set
-
+  def handle_event("remix", %{"set_id" => id}, %{assigns: %{set: %{id: id} = set}} = socket) do
     {:noreply, start_set_operation(socket, {:remix, set.id, nil}, fn -> Sets.remix(set) end)}
   end
+
+  def handle_event("remix", _params, socket), do: {:noreply, socket}
 
   # --- auto-composition ---
 
@@ -669,7 +682,11 @@ defmodule BeatgridWeb.RecSetLive do
   def handle_event("fill", _params, %{assigns: %{set: nil}} = socket),
     do: {:noreply, missing_set(socket)}
 
-  def handle_event("fill", %{"role" => role, "count" => count}, socket) do
+  def handle_event(
+        "fill",
+        %{"set_id" => id, "role" => role, "count" => count},
+        %{assigns: %{set: %{id: id}}} = socket
+      ) do
     n = to_count(count)
     opts = console_opts(%{socket.assigns | active_section: blank_to_nil(role)})
 
@@ -693,6 +710,8 @@ defmodule BeatgridWeb.RecSetLive do
          |> put_flash(:error, "Não foi possível preencher a seção. O set ficou como estava.")}
     end
   end
+
+  def handle_event("fill", _params, socket), do: {:noreply, socket}
 
   # Picking a preset pre-fills the studio controls (its allowed/excluded styles +
   # arc shape); the DJ then adjusts freely on top.
@@ -863,6 +882,29 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_async({:vocal_preview, _obsolete}, _result, socket), do: {:noreply, socket}
 
+  def handle_async({:merge, id, nil}, result, socket) do
+    socket = socket |> update(:planning_sets, &MapSet.delete(&1, id)) |> refresh_sets()
+
+    case {socket.assigns.set, result} do
+      {%{id: ^id}, {:ok, {:ok, merged}}} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Sets agrupados. Você está editando a mescla.")
+         |> push_patch(to: set_path(merged, socket.assigns.proposal_query))}
+
+      {%{id: ^id}, _failure} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Não foi possível mesclar. Confira os dois sets e tente de novo."
+         )}
+
+      _changed_selection ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_async({action, id, verb}, result, socket) when action in [:plan, :remix] do
     socket = update(socket, :planning_sets, &MapSet.delete(&1, id))
 
@@ -887,7 +929,7 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   defp finish_set_operation(socket, :remix, _verb, {:ok, {:ok, _set}}) do
-    put_flash(socket, :info, "Set remixado no arco de energia (ouro nos picos) + reconectado.")
+    put_flash(socket, :info, "Set remixado. Os trios e as transições seguem a nova ordem.")
   end
 
   defp finish_set_operation(socket, action, _verb, failure) do
@@ -1331,64 +1373,13 @@ defmodule BeatgridWeb.RecSetLive do
                 <span id="set-length" class="font-mono text-caption text-ink-muted">
                   {set_length(@entries)}
                 </span>
-                <details
-                  id={"set-tools-#{@set.id}"}
-                  class="min-w-0 open:basis-full"
-                >
-                  <summary class="booth-feedback w-fit cursor-pointer rounded-sm py-1 text-body-sm font-medium text-ink-secondary hover:text-ink">
-                    Ferramentas do set
-                  </summary>
-                  <div class="booth-panel mt-1 flex flex-wrap items-center gap-2 border-t border-white/8 pt-2">
-                    <button
-                      :if={length(@entries) > 1}
-                      phx-click="remix"
-                      disabled={MapSet.member?(@planning_sets, @set.id)}
-                      class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
-                      title="Reorganiza as faixas atuais no arco de energia (ouro nos picos) e reconecta"
-                    >
-                      Remixar
-                    </button>
-                    <button
-                      :if={length(@entries) > 1}
-                      phx-click="connect_all"
-                      class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-                      title="Conectar todas as faixas com transições sugeridas (BPM/marcadores)"
-                    >
-                      Conectar todas
-                    </button>
-                    <button
-                      phx-click="transcribe_lyrics"
-                      disabled={@entries == []}
-                      class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
-                      title="Transcreve com o Whisper local as letras das faixas sem letra, para aparecerem na cabine"
-                    >
-                      Transcrever letras
-                    </button>
-                    <button
-                      phx-click="export"
-                      disabled={@entries == []}
-                      class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary disabled:opacity-40"
-                    >
-                      Exportar M3U
-                    </button>
-                    <button
-                      phx-click="duplicate_set"
-                      phx-value-id={@set.id}
-                      class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-primary"
-                      title="Criar uma cópia com as faixas deste set"
-                    >
-                      Duplicar
-                    </button>
-                    <button
-                      phx-click="delete_set"
-                      phx-value-id={@set.id}
-                      data-confirm="Excluir este set?"
-                      class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-coral"
-                    >
-                      Excluir
-                    </button>
-                  </div>
-                </details>
+                <SetEditor.tools
+                  set={@set}
+                  sets={@sets}
+                  entries={@entries}
+                  details={@set_details}
+                  busy?={MapSet.member?(@planning_sets, @set.id)}
+                />
               </div>
 
               <.toast :if={@toast} toast={@toast} />
@@ -1634,7 +1625,7 @@ defmodule BeatgridWeb.RecSetLive do
                 </.collapsible>
 
                 <.collapsible id="fill" title="Preencher seção" open_panels={@open_panels}>
-                  <.section_fill active={@active_section} />
+                  <.section_fill active={@active_section} set_id={@set.id} />
                 </.collapsible>
 
                 <.collapsible
@@ -1936,7 +1927,7 @@ defmodule BeatgridWeb.RecSetLive do
   attr :planning?, :boolean, default: false
 
   @arc_shapes [
-    {"wave", "Onda"},
+    {"wave", "Onda · acompanha a duração"},
     {"rise", "Subindo"},
     {"fall", "Descendo"},
     {"peak", "Montanha"},
@@ -2359,6 +2350,7 @@ defmodule BeatgridWeb.RecSetLive do
   defp arc_role(_), do: "Faixa"
 
   attr :active, :string, default: nil
+  attr :set_id, :string, required: true
 
   defp section_fill(assigns) do
     ~H"""
@@ -2368,6 +2360,7 @@ defmodule BeatgridWeb.RecSetLive do
       phx-submit="fill"
       class="space-y-2 p-4"
     >
+      <input type="hidden" name="set_id" value={@set_id} />
       <div class="flex flex-wrap items-end gap-2">
         <label class="min-w-0 flex-[1_1_12rem] space-y-1">
           <span class="block text-caption font-semibold text-ink-faint">Seção</span>

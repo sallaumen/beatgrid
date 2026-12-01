@@ -31,6 +31,9 @@ BrowserFixture.run(fn url ->
       track
     end
 
+  {:ok, _} = Sets.append(alternate, Enum.at(tracks, 1))
+  {:ok, _} = Sets.append(alternate, Factory.insert(:track, tag_title: "Fecho da segunda noite"))
+
   {_output, status} =
     System.cmd("node", [Path.join(__DIR__, "set_preparation.mjs")],
       into: IO.stream(),

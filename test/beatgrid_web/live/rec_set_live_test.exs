@@ -45,6 +45,27 @@ defmodule BeatgridWeb.RecSetLiveTest do
     |> render_click()
   end
 
+  test "the edit controls merge the selected namesakes into a new running order", %{conn: conn} do
+    a = insert(:track, tag_title: "Abertura de sexta")
+    b = insert(:track, tag_title: "Abertura de sábado")
+    {:ok, first} = Sets.create_filled("Baile", [a])
+    {:ok, second} = Sets.create_filled("Baile", [b])
+    {:ok, view, _} = live(conn, ~p"/set/#{first.id}")
+
+    assert has_element?(view, "#set-tools-#{first.id} summary", "Editar set")
+    assert has_element?(view, "#set-merge option[value='#{second.id}']", "Abertura de sábado")
+    refute has_element?(view, "#set-merge option[value='#{first.id}']")
+    view |> form("#set-merge", other_id: second.id) |> render_submit()
+    render_async(view)
+    [merged] = Enum.reject(Sets.list(), &(&1.id in [first.id, second.id]))
+    assert_patch(view, ~p"/set/#{merged.id}")
+    assert has_element?(view, "#set-title-input[value='Baile + Baile']")
+    assert has_element?(view, "#set-track-#{a.id}")
+    assert has_element?(view, "#set-track-#{b.id}")
+    render_submit(view, "merge_sets", %{"set_id" => first.id, "other_id" => second.id})
+    assert length(Sets.list()) == 3
+  end
+
   test "the set duration distinguishes measured and unknown track lengths", %{conn: conn} do
     {:ok, set} = Sets.create("Durações")
     {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")

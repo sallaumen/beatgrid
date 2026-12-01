@@ -66,8 +66,8 @@ defmodule Beatgrid.Sets.PlannerTest do
     {:ok, _} = plan(set, %{"mode" => "tracks", "track_count" => "8", "fill_mode" => "replace"})
     large = drain_queries([])
 
-    assert small == [:lock, :pool, :clear] ++ Enum.flat_map(1..2, fn _ -> [:lock, :append] end)
-    assert large == [:lock, :pool, :clear] ++ Enum.flat_map(1..8, fn _ -> [:lock, :append] end)
+    assert small == [:lock, :pool, :clear] ++ List.duplicate(:append, 2)
+    assert large == [:lock, :pool, :clear] ++ List.duplicate(:append, 8)
   end
 
   defp drain_queries(acc) do

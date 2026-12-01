@@ -30,6 +30,16 @@ defmodule Beatgrid.Sets.RecSet do
     |> validate_length(:name, max: @max_name_length, count: :codepoints)
   end
 
+  @doc "Names a merged set while leaving room for both source names."
+  @spec merged_name(String.t(), String.t()) :: String.t()
+  def merged_name(first, second) do
+    left = String.codepoints(first)
+    right = String.codepoints(second)
+    room = @max_name_length - 3
+    left_size = min(length(left), max(div(room, 2), room - length(right)))
+    IO.iodata_to_binary([Enum.take(left, left_size), " + ", Enum.take(right, room - left_size)])
+  end
+
   @doc "Adds the copy suffix within the database's character limit."
   @spec copy_name(String.t()) :: String.t()
   def copy_name(name) do
