@@ -24,11 +24,15 @@ defmodule Beatgrid.Events do
   | `now_playing`     | `Beatgrid.Playback`               | `{:now_playing, now_playing()}`                     | Player + todas as telas        |
   | `track_ratings`   | `Beatgrid.Library.Tracks`         | `{:ratings_changed, rated_track_ids()}`             | Biblioteca, Detalhe da faixa   |
   | `markers`         | `Beatgrid.Playback` (`_markers`)  | `{:markers_changed, track_id}`                      | Player, Detalhe da faixa, Discotecagem |
+  | `lyrics`          | `Beatgrid.VocalReview`            | `{:lyrics_changed, track_id}`                       | Discotecagem                   |
   | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
   | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits, deletion and namesake labels) |
   """
 
   @type show_started :: :show_started
+
+  @typedoc "A track's stored lyrics were saved. Consumers read the lines with `VocalReview.lyrics/1`."
+  @type lyrics_changed :: {:lyrics_changed, Ecto.UUID.t()}
 
   @typedoc "A committed set rename. Pickers read the current name from the catalog."
   @type set_renamed :: {:set_renamed, Ecto.UUID.t()}

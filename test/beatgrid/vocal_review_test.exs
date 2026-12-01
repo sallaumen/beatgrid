@@ -217,6 +217,18 @@ defmodule Beatgrid.VocalReviewTest do
     end
   end
 
+  test "saved lyrics are announced so a loaded booth deck can show them", %{track: track} do
+    line = %{"ms" => 9_000, "label" => "Luz no salão"}
+    expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)
+    :ok = VocalReview.subscribe()
+    {:ok, _} = VocalReview.enqueue(track)
+    track_id = track.id
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+
+    assert_receive {:lyrics_changed, ^track_id}
+    assert [^line] = VocalReview.lyrics(track_id)
+  end
+
   test "transcribed lyrics outlive the job history and keep each line's end", %{track: track} do
     line = %{"ms" => 9_000, "end_ms" => 11_500, "label" => "Luz no salão"}
     expect(LyricTranscriberMock, :transcribe, fn _ -> {:ok, [line]} end)

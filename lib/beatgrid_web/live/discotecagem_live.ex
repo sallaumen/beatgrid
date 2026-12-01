@@ -42,7 +42,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Playback.subscribe_markers()
+    if connected?(socket) do
+      Playback.subscribe_markers()
+      VocalReview.subscribe()
+    end
 
     {:ok,
      socket
@@ -351,6 +354,22 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_info({:markers_changed, id}, socket) do
     track = get_track(id)
     {:noreply, socket |> push_markers(track) |> refresh_marker_hint(track)}
+  end
+
+  # A transcription that ends while a deck holds the track: the band, ticks and list
+  # appear without a reload. Sent by track ID so pending loads and hints pick it up too.
+  def handle_info({:lyrics_changed, id}, socket) do
+    lines = VocalReview.lyrics(id)
+
+    socket =
+      Enum.reduce([deck_a: :lyrics_a, deck_b: :lyrics_b], socket, fn {deck, key}, acc ->
+        case acc.assigns[deck] do
+          %{id: ^id} -> assign(acc, key, lines)
+          _ -> acc
+        end
+      end)
+
+    {:noreply, push_event(socket, "dj_lyrics", %{track_id: id, lyrics: lines})}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
@@ -2459,6 +2478,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 const track = this.tracks[d]
                 if (track?.id !== track_id) continue
                 track.markers = markers
+                this.renderMarkers(d, track)
+              }
+            })
+            this.handleEvent("dj_lyrics", ({track_id, lyrics}) => {
+              for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
+                if (request?.track.id === track_id) request.track.lyrics = lyrics
+              }
+              for (const d of ["a", "b"]) {
+                const track = this.tracks[d]
+                if (track?.id !== track_id) continue
+                track.lyrics = lyrics
                 this.renderMarkers(d, track)
               }
             })

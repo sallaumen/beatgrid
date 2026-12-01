@@ -86,6 +86,23 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute has_element?(view, "#dj-lyrics-a")
   end
 
+  test "lyrics finished while a deck is loaded reach that deck without a reload",
+       %{conn: conn} do
+    track = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    render_click(view, "load_deck", %{"deck" => "a", "track_id" => track.id})
+    render_hook(view, "deck_loaded", %{"deck" => "a", "track_id" => track.id})
+    refute has_element?(view, "#dj-lyrics-a")
+
+    lines = [%{"ms" => 12_000, "label" => "Olha pro céu"}]
+    Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "a", file: %{}, lines: lines})
+    track_id = track.id
+    send(view.pid, {:lyrics_changed, track_id})
+
+    assert_push_event(view, "dj_lyrics", %{track_id: ^track_id, lyrics: ^lines})
+    assert has_element?(view, "#dj-lyrics-a button[data-lyric-ms='12000']", "Olha pro céu")
+  end
+
   test "renders the console: decks, mixer, and the set picker", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/discotecagem")
 

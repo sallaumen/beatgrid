@@ -18,6 +18,11 @@ defmodule Beatgrid.VocalReview do
                )
   @max_lines 500
   @max_label_bytes 240
+  @topic "lyrics"
+
+  @doc "Subscribe the caller to `{:lyrics_changed, track_id}` after lyrics are saved."
+  @spec subscribe() :: :ok | {:error, term()}
+  def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @topic)
 
   @spec enqueue(Track.t()) :: {:ok, Oban.Job.t()} | {:error, Error.t()}
   def enqueue(%Track{status: :present} = track) do
@@ -89,10 +94,11 @@ defmodule Beatgrid.VocalReview do
   shortcut: unlike `status/1` this ignores the stat signature — a gain write moves
   no words — so a recording replaced in place shows its old lines until re-transcribed.
   """
-  @spec lyrics(Track.t() | nil) :: [map()]
+  @spec lyrics(Track.t() | Ecto.UUID.t() | nil) :: [map()]
   def lyrics(nil), do: []
+  def lyrics(%Track{id: id}), do: lyrics(id)
 
-  def lyrics(%Track{id: id}) do
+  def lyrics(id) when is_binary(id) do
     case TrackLyricsQuery.for_track(id) do
       %{lines: lines} -> lines
       nil -> []
@@ -126,7 +132,8 @@ defmodule Beatgrid.VocalReview do
           :ok | {:error, atom()} | {:cancel, atom()} | {:snooze, pos_integer()}
   def transcribe(%Oban.Job{} = job) do
     with {:ok, attrs} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
-         {:ok, _lyrics} <- save_lyrics(attrs) do
+         {:ok, lyrics} <- save_lyrics(attrs) do
+      Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:lyrics_changed, lyrics.track_id})
       :ok
     else
       {:error, :playback_active} -> {:snooze, 10}
