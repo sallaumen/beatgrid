@@ -84,6 +84,11 @@ config :beatgrid, Beatgrid.Spotify.Playlist, adapter: Beatgrid.Spotify.Embed
 config :beatgrid, Beatgrid.YouTube.Downloader, adapter: Beatgrid.YouTube.YtDlp
 config :beatgrid, Beatgrid.Video.FrameSampler, adapter: Beatgrid.Video.FrameSampler.FfmpegCli
 config :beatgrid, Beatgrid.Recognition, adapter: Beatgrid.Recognition.Audd
+config :beatgrid, Beatgrid.Audio.IntegrityChecker, adapter: Beatgrid.Audio.IntegrityCheckerCli
+config :beatgrid, Beatgrid.Audio.MixCutter, adapter: Beatgrid.Audio.MixCutterCli
+config :beatgrid, Beatgrid.Audio.SetSegmenter, adapter: Beatgrid.Audio.SetSegmenter.LibrosaCli
+config :beatgrid, Beatgrid.Backup.Dumper, adapter: Beatgrid.Backup.DumperCli
+config :beatgrid, Beatgrid.Mixes.Source, adapter: Beatgrid.Mixes.Source.YtDlp
 
 # AI: model for bulk classification + batch size, and a stronger model for the
 # metadata VERIFIER — its calls are few, button-triggered, and gate disk renames.
