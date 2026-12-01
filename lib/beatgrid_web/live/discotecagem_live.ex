@@ -3194,7 +3194,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
           // parked wave keeps its drawing.
           suggestionsFor(track) {
             if (!track) return null
-            if (track._fxMarks?.bpm !== track.bpm) track._fxMarks = {bpm: track.bpm, marks: suggestions(track.lyrics, track.bpm)}
+            const fresh = track._fxMarks?.bpm === track.bpm && track._fxMarks.lyrics === track.lyrics
+            if (!fresh) track._fxMarks = {bpm: track.bpm, lyrics: track.lyrics, marks: suggestions(track.lyrics, track.bpm)}
             return track._fxMarks.marks
           },
 
