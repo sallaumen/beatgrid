@@ -600,7 +600,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert has_element?(
              view,
-             "#dj-console #dj-instruments > #dj-tools > #dj-details-trans[name=dj-tools][open][phx-mounted]"
+             "#dj-console #dj-instruments > .dj-passage-col > #dj-tools > #dj-details-trans[name=dj-tools][open][phx-mounted]"
            )
 
     assert has_element?(
@@ -612,6 +612,10 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
              view,
              "#dj-tools > #dj-details-midi[name=dj-tools][phx-mounted]:not([open])"
            )
+
+    # The Próxima card heads the Passagem, not the mixer.
+    assert has_element?(view, "#dj-instruments .dj-passage-col > #dj-next-empty + #dj-tools")
+    refute has_element?(view, "#dj-mixer #dj-next-empty")
 
     for selector <- ~w(#dj-transitions #dj-rehearsal #dj-scratch #dj-midi) do
       assert has_element?(view, "#dj-instruments #dj-tools #{selector}")
