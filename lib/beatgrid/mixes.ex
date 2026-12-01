@@ -242,8 +242,9 @@ defmodule Beatgrid.Mixes do
     if MixQuery.manual_dj_parts?(mix.id), do: {:error, :manual_present}, else: :ok
   end
 
+  # An empty list would replace every prior part with one blank "no DJ" part.
   defp validate_dj_boundaries(parts) do
-    valid? = is_list(parts) and Enum.all?(parts, &valid_dj_boundary?/1)
+    valid? = is_list(parts) and parts != [] and Enum.all?(parts, &valid_dj_boundary?/1)
 
     if valid?,
       do: :ok,
