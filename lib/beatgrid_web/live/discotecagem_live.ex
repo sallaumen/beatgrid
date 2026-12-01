@@ -2057,6 +2057,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 </details>
                 <div class="dj-tool-shortcuts" aria-label="Atalhos da cabine">
                   <span><kbd>T</kbd> Próxima</span><span><kbd>X</kbd> Cancelar</span>
+                  <span title="Linha cantada anterior e seguinte no deck parado">
+                    <kbd>,</kbd><kbd>.</kbd> Letra
+                  </span>
                 </div>
                 <script :type={Phoenix.LiveView.ColocatedHook} name=".BoothTools">
                   import {mountBoothTools} from "@/js/dj/booth_tools.js"
@@ -2110,6 +2113,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
         import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
+        import {lyricStepDeck, stepLine} from "@/js/dj/lyric_step.js"
         import {wireJogDrag} from "@/js/dj/jog_drag.js"
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
         import {scorePassage} from "@/js/dj/passage_score.js"
@@ -2587,6 +2591,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 }
                 this.engine.cueTo(d, Number(line.dataset.lyricMs))
               })
+              // Escape folds the open list and hands focus back to its toggle.
+              byId(`dj-deck-${d}`).addEventListener("keydown", (e) => {
+                const list = e.key === "Escape" && e.target.closest?.(".booth-deck-lyrics[open]")
+                if (!list) return
+                e.preventDefault()
+                list.open = false
+                list.querySelector("summary").focus({preventScroll: true})
+              })
               for (let n = 1; n <= 4; n++) {
                 byId(`dj-pad-${d}-${n}`).addEventListener("click", (e) => {
                   const ms = e.currentTarget.dataset.ms
@@ -3001,6 +3013,26 @@ defmodule BeatgridWeb.DiscotecagemLive do
           actAuto() {
             this._autoKeyAt = performance.now()
             this.pushEvent("toggle_auto", {})
+          },
+
+          // , and . walk a stopped deck's needle through its sung lines: the same cue
+          // path as clicking a line, and the same refusal on air.
+          actLyricStep(dir) {
+            const target = lyricStepDeck(["a", "b"].map(d => ({
+              id: d,
+              lines: this.tracks[d]?.lyrics,
+              audible: this.engine.decks[d].audible(),
+              open: !!byId(`dj-lyrics-${d}`)?.open,
+            })))
+            const d = target.deck
+            if (target.refusal === "none") return this.notice("Nenhum deck com letra para percorrer.")
+            if (target.refusal === "on_air")
+              return this.notice(`Deck ${d.toUpperCase()} no ar: a letra só posiciona um deck parado.`)
+            if (target.refusal) return this.notice("Dois decks parados: abra a letra do deck que quer posicionar.")
+            const line = stepLine(this.tracks[d].lyrics, this.engine.decks[d].positionMs(), dir)
+            if (!line)
+              return this.notice(`Deck ${d.toUpperCase()}: não há linha cantada ${dir > 0 ? "depois" : "antes"} da agulha.`)
+            this.engine.cueTo(d, line.ms)
           },
 
           // A pílula de notificação sobre o console: um aviso por vez, some

@@ -582,5 +582,8 @@
 
 /* A narrow deck keeps "Letra" and the chevron in the 21px meta row. */
 @container deck-face (max-width: 24rem) {
-  .booth-deck-lyrics > summary > span { display: none; }
+  .booth-deck-lyrics > summary > .font-mono { display: none; }
+  /* The voice reading pays for its place: the overview already states the total
+     and the path line the folder. */
+  .booth-deck-meta:has(.booth-deck-voice) :is([data-meta-wide], .bg-folder-badge) { display: none; }
 }

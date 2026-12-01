@@ -27,13 +27,15 @@ BrowserFixture.run(fn url ->
       tag_title: "Cantada",
       tag_artist: "Trio do ensaio",
       bpm_manual: 120.0,
+      loudness_lufs: -9.4,
+      genre_folder: "Forró Roots",
       duration_ms: seconds * 1_000
     )
 
   lines = [
     %{"ms" => 4_000, "end_ms" => 7_000, "label" => "Vem dançar comigo"},
     %{"ms" => 9_000, "end_ms" => 12_000, "label" => "Olha pro céu"},
-    %{"ms" => 20_000, "end_ms" => 24_000, "label" => "Luz no salão"}
+    %{"ms" => 20_000, "end_ms" => 24_000, "voice_end_ms" => 23_200, "label" => "Luz no salão"}
   ]
 
   Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "fixture", file: %{}, lines: lines})
