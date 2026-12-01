@@ -38,6 +38,9 @@ try {
       y: document.documentElement.scrollHeight - innerHeight}))
     assert.ok(overflow.x <= 0, `no horizontal scroll at ${name} (${overflow.x}px)`)
     if (shots) await page.screenshot({path: `${shots}/booth-columns-${name}.png`})
+    // The Próxima card heads the Passagem, under the mixer it used to lengthen.
+    const [card, tools] = [await page.locator(".dj-passage-next").boundingBox(), await page.locator("#dj-tools").boundingBox()]
+    assert.ok(card.y + card.height <= tools.y && Math.abs(card.x - tools.x) < 2, `the Próxima card heads the Passagem at ${name}`)
     // Each deck stands over its own pads; the mixer over the Passagem.
     const box = id => page.locator(id).boundingBox()
     for (const [top, bottom] of [["#dj-deck-a", "#dj-padbank-a"], ["#dj-mixer", "#dj-tools"], ["#dj-deck-b", "#dj-padbank-b"]]) {

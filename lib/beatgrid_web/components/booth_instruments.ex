@@ -726,7 +726,76 @@ defmodule BeatgridWeb.BoothInstruments do
   attr :hint_position, :integer, default: nil
   attr :empty_hint_label, :string, required: true
 
-  @doc "Renders the mixer controls and the currently armed next recording."
+  @doc """
+  The Próxima card: the first question of every passage, at the head of the Passagem.
+  Opens to the recording's details, its transition and whether the voices cross.
+  """
+  def next_card(assigns) do
+    ~H"""
+    <details
+      :if={@hint}
+      id="dj-next-card"
+      data-mixing-only
+      class="dj-mix-next dj-passage-next relative"
+    >
+      <summary
+        class="grid h-full cursor-pointer list-none content-center rounded-sm"
+        title="Ver detalhes da próxima faixa"
+      >
+        <span class="flex items-center justify-between gap-1">
+          <span class="text-caption font-semibold text-amber">
+            Próxima · {if @hint_deck,
+              do: "Deck #{String.upcase(@hint_deck)}",
+              else: "Aguardando deck"}
+          </span>
+          <.icon name="hero-chevron-up-micro" class="dj-mix-caret size-3 shrink-0 text-ink-muted" />
+        </span>
+        <span class="block truncate text-body font-semibold text-ink">
+          {@hint.track.tag_title || @hint.track.filename}
+        </span>
+        <span class="flex items-baseline justify-between gap-1">
+          <span id="dj-countdown-wrap" phx-update="ignore" class="dj-mix-countdown min-w-0 truncate">
+            <span id="dj-countdown">—</span>
+          </span>
+          <.hint_voices clash={@hint[:voice_clash]} />
+        </span>
+      </summary>
+      <div class="dj-mix-next-detail space-y-1 rounded-md border border-white/10 bg-surface-2 p-2 shadow-elevated">
+        <p class="text-body-lg font-semibold text-ink [overflow-wrap:anywhere]">
+          {@hint.track.tag_title || @hint.track.filename}
+        </p>
+        <p class="text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+          {@hint.track.tag_artist || "—"}
+        </p>
+        <.version_path track={@hint.track} />
+        <p class="text-caption text-amber">
+          {if @hint_position, do: "Fila ##{@hint_position}", else: "Faixa avulsa"} ·
+          <span :if={@hint.transition && @hint.transition["breather"]}>Respiro ·</span>
+          {transition_label(@hint.transition && @hint.transition["type"])}
+        </p>
+        <p :if={@hint.transition && @hint.transition["reason"]} class="text-body-sm text-ink-muted">
+          {@hint.transition["reason"]}
+        </p>
+        <SetPassages.voice_clash
+          :if={@hint[:voice_clash]}
+          clash={@hint.voice_clash}
+          id="dj-next-voices"
+          expanded
+        />
+      </div>
+    </details>
+    <div
+      :if={!@hint}
+      id="dj-next-empty"
+      data-mixing-only
+      class="dj-mix-next dj-passage-next flex items-center text-body-sm text-ink-muted"
+    >
+      {@empty_hint_label}
+    </div>
+    """
+  end
+
+  @doc "Renders the mixer: channel knobs and faders, master, crossfader and compressor."
   def mixer(assigns) do
     ~H"""
     <section
@@ -843,62 +912,6 @@ defmodule BeatgridWeb.BoothInstruments do
             title="Compressor da saída master · duplo clique zera"
           />
         </div>
-      </div>
-
-      <details :if={@hint} id="dj-next-card" data-mixing-only class="dj-mix-next relative">
-        <summary
-          class="grid h-full cursor-pointer list-none content-center rounded-sm"
-          title="Ver detalhes da próxima faixa"
-        >
-          <span class="flex items-center justify-between gap-1">
-            <span class="text-caption font-semibold text-amber">
-              Próxima · {if @hint_deck,
-                do: "Deck #{String.upcase(@hint_deck)}",
-                else: "Aguardando deck"}
-            </span>
-            <.icon name="hero-chevron-up-micro" class="dj-mix-caret size-3 shrink-0 text-ink-muted" />
-          </span>
-          <span class="block truncate text-body font-semibold text-ink">
-            {@hint.track.tag_title || @hint.track.filename}
-          </span>
-          <span class="flex items-baseline justify-between gap-1">
-            <span id="dj-countdown-wrap" phx-update="ignore" class="dj-mix-countdown min-w-0 truncate">
-              <span id="dj-countdown">—</span>
-            </span>
-            <.hint_voices clash={@hint[:voice_clash]} />
-          </span>
-        </summary>
-        <div class="dj-mix-next-detail space-y-1 rounded-md border border-white/10 bg-surface-2 p-2 shadow-elevated">
-          <p class="text-body-lg font-semibold text-ink [overflow-wrap:anywhere]">
-            {@hint.track.tag_title || @hint.track.filename}
-          </p>
-          <p class="text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-            {@hint.track.tag_artist || "—"}
-          </p>
-          <.version_path track={@hint.track} />
-          <p class="text-caption text-amber">
-            {if @hint_position, do: "Fila ##{@hint_position}", else: "Faixa avulsa"} ·
-            <span :if={@hint.transition && @hint.transition["breather"]}>Respiro ·</span>
-            {transition_label(@hint.transition && @hint.transition["type"])}
-          </p>
-          <p :if={@hint.transition && @hint.transition["reason"]} class="text-body-sm text-ink-muted">
-            {@hint.transition["reason"]}
-          </p>
-          <SetPassages.voice_clash
-            :if={@hint[:voice_clash]}
-            clash={@hint.voice_clash}
-            id="dj-next-voices"
-            expanded
-          />
-        </div>
-      </details>
-      <div
-        :if={!@hint}
-        id="dj-next-empty"
-        data-mixing-only
-        class="dj-mix-next flex items-center text-body-sm text-ink-muted"
-      >
-        {@empty_hint_label}
       </div>
     </section>
     """

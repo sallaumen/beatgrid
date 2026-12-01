@@ -357,3 +357,16 @@
     .booth-pad { font-size: var(--text-body); }
   }
 }
+
+/* The middle of the bottom row: the Próxima card heads the Passagem, which keeps the
+   rest of the height. The card opens downward, over the transitions it introduces. */
+.dj-passage-col { display: flex; flex-direction: column; gap: .5rem; min-width: 0; min-height: 0; }
+.dj-passage-col > #dj-tools { flex: 1; }
+.dj-passage-next {
+  min-height: 3.25rem;
+  padding: .375rem .625rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.dj-passage-next .dj-mix-next-detail { top: calc(100% + .25rem); bottom: auto; }
