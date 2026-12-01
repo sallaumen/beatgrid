@@ -697,20 +697,9 @@ defmodule Beatgrid.Sets do
   def play_next(%RecSet{id: id}, track, after_track_id) do
     result =
       with_locked_set(id, fn _set ->
-        rows = RecSetQuery.lock_rows(id)
-
-        rows =
-          if Enum.any?(rows, &(&1.track_id == track.id)) do
-            rows
-          else
-            {:ok, _row} = append_locked(id, track, nil, nil)
-            RecSetQuery.lock_rows(id)
-          end
-
+        rows = locked_member_rows(id, track)
         index = Enum.find_index(rows, &(&1.track_id == track.id))
-        on_air = Enum.find_index(rows, &(&1.track_id == after_track_id))
-        # The on-air record's place once the moving track has left the list.
-        position = if on_air, do: if(index > on_air, do: on_air, else: on_air - 1) + 2, else: 1
+        position = next_position(index, Enum.find_index(rows, &(&1.track_id == after_track_id)))
 
         with {:ok, _change} <- apply_order_edit(rows, index, {:position, position}),
              do: {:ok, position}
@@ -719,6 +708,23 @@ defmodule Beatgrid.Sets do
     with {:ok, _position} <- result, do: broadcast_set_changed(id)
     result
   end
+
+  defp locked_member_rows(id, track) do
+    rows = RecSetQuery.lock_rows(id)
+
+    if Enum.any?(rows, &(&1.track_id == track.id)) do
+      rows
+    else
+      {:ok, _row} = append_locked(id, track, nil, nil)
+      RecSetQuery.lock_rows(id)
+    end
+  end
+
+  # One-based place right after the on-air record, counted once the moving track
+  # has left the list. Nothing of the set on air: the Próxima opens the set.
+  defp next_position(_index, nil), do: 1
+  defp next_position(index, on_air) when index > on_air, do: on_air + 2
+  defp next_position(_index, on_air), do: on_air + 1
 
   defp edit_order(set_id, track_id, action) do
     case edit_order_quiet(set_id, track_id, action) do
