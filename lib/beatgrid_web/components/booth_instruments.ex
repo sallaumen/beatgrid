@@ -185,36 +185,47 @@ defmodule BeatgridWeb.BoothInstruments do
             {if @track && @track.loudness_lufs, do: format_lufs(@track.loudness_lufs), else: "LUFS —"}
           </span>
           <.folder_badge :if={@track && @track.genre_folder} folder={@track.genre_folder} />
-        </div>
-        <details
-          :if={@track && @lyrics != []}
-          id={"dj-lyrics-#{@d}"}
-          data-mixing-only
-          phx-mounted={JS.ignore_attributes("open")}
-          class="booth-deck-lyrics"
-        >
-          <summary class="cursor-pointer text-caption font-semibold uppercase tracking-wider text-ink-muted hover:text-ink">
-            Letra <span class="font-mono font-normal normal-case">{length(@lyrics)} linhas</span>
-          </summary>
-          <ol
-            class="mt-1 max-h-36 overflow-y-auto"
-            aria-label={"Letra do deck #{String.upcase(@d)}: clique para posicionar o deck parado"}
+          <span :if={@track && @lyrics == []} class="ml-auto shrink-0" title="Sem letra transcrita">
+            Letra <span class="font-mono text-ink-secondary">—</span>
+          </span>
+          <%!-- The list floats over the deck so loading or opening it never moves Play/Cue (A Mesa). --%>
+          <details
+            :if={@track && @lyrics != []}
+            id={"dj-lyrics-#{@d}"}
+            phx-mounted={JS.ignore_attributes("open")}
+            class="booth-deck-lyrics ml-auto shrink-0"
           >
-            <li :for={line <- @lyrics}>
-              <button
-                type="button"
-                data-lyric-ms={line["ms"]}
-                title="Posiciona o deck parado no início desta linha"
-                class="flex w-full min-w-0 items-baseline gap-2 rounded px-1 py-0.5 text-left hover:bg-white/5"
+            <summary class="flex cursor-pointer items-center gap-1 rounded-xs px-1 hover:text-ink">
+              Letra
+              <span class="font-mono text-ink-secondary">
+                {length(@lyrics)} {if length(@lyrics) == 1, do: "linha", else: "linhas"}
+              </span>
+              <.icon name="hero-chevron-down" class="booth-lyrics-chevron size-3" />
+            </summary>
+            <div class="booth-lyrics-sheet absolute inset-x-0 top-full z-20 mt-1 rounded-md border border-white/10 bg-surface p-1 shadow-[var(--shadow-elevated)]">
+              <p class="px-1 pb-1 text-caption text-ink-faint">
+                Clique numa linha para posicionar o deck parado.
+              </p>
+              <ol
+                class="relative max-h-36 overflow-y-auto"
+                aria-label={"Letra do deck #{String.upcase(@d)}"}
               >
-                <span class="shrink-0 font-mono text-caption tabular-nums text-ink-muted">
-                  {format_ms(line["ms"])}
-                </span>
-                <span class="min-w-0 text-body-sm text-ink-secondary">{line["label"]}</span>
-              </button>
-            </li>
-          </ol>
-        </details>
+                <li :for={line <- @lyrics}>
+                  <button
+                    type="button"
+                    data-lyric-ms={line["ms"]}
+                    class="flex min-h-6 w-full min-w-0 items-baseline gap-2 rounded-xs px-1 py-1 text-left hover:bg-white/5"
+                  >
+                    <span class="shrink-0 font-mono text-caption tabular-nums text-ink-muted">
+                      {format_ms(line["ms"])}
+                    </span>
+                    <span class="min-w-0 text-body-sm text-ink-secondary">{line["label"]}</span>
+                  </button>
+                </li>
+              </ol>
+            </div>
+          </details>
+        </div>
       </header>
 
       <div id={"dj-client-#{@d}"} phx-update="ignore" class="booth-deck-client">

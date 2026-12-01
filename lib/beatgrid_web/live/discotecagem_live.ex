@@ -42,7 +42,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Playback.subscribe_markers()
+    if connected?(socket) do
+      Playback.subscribe_markers()
+      VocalReview.subscribe()
+    end
 
     {:ok,
      socket
@@ -351,6 +354,22 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_info({:markers_changed, id}, socket) do
     track = get_track(id)
     {:noreply, socket |> push_markers(track) |> refresh_marker_hint(track)}
+  end
+
+  # A transcription that ends while a deck holds the track: the band, ticks and list
+  # appear without a reload. Sent by track ID so pending loads and hints pick it up too.
+  def handle_info({:lyrics_changed, id}, socket) do
+    lines = VocalReview.lyrics(id)
+
+    socket =
+      Enum.reduce([deck_a: :lyrics_a, deck_b: :lyrics_b], socket, fn {deck, key}, acc ->
+        case acc.assigns[deck] do
+          %{id: ^id} -> assign(acc, key, lines)
+          _ -> acc
+        end
+      end)
+
+    {:noreply, push_event(socket, "dj_lyrics", %{track_id: id, lyrics: lines})}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
@@ -2470,6 +2489,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.renderMarkers(d, track)
               }
             })
+            this.handleEvent("dj_lyrics", ({track_id, lyrics}) => {
+              for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
+                if (request?.track.id === track_id) request.track.lyrics = lyrics
+              }
+              for (const d of ["a", "b"]) {
+                const track = this.tracks[d]
+                if (track?.id !== track_id) continue
+                track.lyrics = lyrics
+                this.renderMarkers(d, track)
+              }
+            })
             this.handleEvent("dj_eject", ({deck}) => {
               if (!this.engine.eject(deck)) {
                 this.log(`deck ${deck.toUpperCase()} está no ar — não dá para ejetar`)
@@ -2545,7 +2575,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 const line = e.target.closest("[data-lyric-ms]")
                 if (!line) return
                 if (this.engine.decks[d].audible()) {
-                  this.log(`Deck ${d.toUpperCase()} no ar: a letra só posiciona um deck parado.`)
+                  this.notice(`Deck ${d.toUpperCase()} no ar: a letra só posiciona um deck parado.`)
                   return
                 }
                 this.engine.cueTo(d, Number(line.dataset.lyricMs))
@@ -3110,6 +3140,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const snap = this.engine.snapshot()
             this.showTimeline.paint(snap)
             const fireMs = snap.auto ? this.engine.firePointMs() : null
+            const lyricsBand = ["a", "b"].some(d => this.tracks[d]?.lyrics?.length)
             for (const d of ["a", "b"]) {
               const deck = this.engine.decks[d]
               const track = this.tracks[d]
@@ -3132,6 +3163,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 gridPhaseMs: intro ? intro.ms : 0,
                 markers,
                 lyrics: track?.lyrics,
+                lyricsBand,
                 throwShapes: throwShapes(Object.values(this.throwLive[d]), ACCENTS[d]),
                 suggestions: this.suggestionsFor(track),
                 loop: this.engine.loopState(d),
@@ -3143,7 +3175,41 @@ defmodule BeatgridWeb.DiscotecagemLive do
                       ? `decodificando ${track.title}…`
                       : "",
               })
+              // Holding Cue to audition a line is not going on air: keep the list open.
+              this.followLyrics(d, position, deck.audible() && deck.cueState !== "preview")
             }
+          },
+
+          // The lyric list is a stopped-deck tool: it marks the line under the needle,
+          // keeps it in view, and folds away when the deck goes on air so it never
+          // covers the countdown. LiveView patches drop aria-current, so read the DOM.
+          followLyrics(d, posS, audible) {
+            const list = byId(`dj-lyrics-${d}`)
+            this.wasAudible ||= {}
+            const started = audible && !this.wasAudible[d]
+            this.wasAudible[d] = audible
+            if (!list) return
+            if (started && list.open) {
+              if (list.contains(document.activeElement)) list.querySelector("summary").focus({preventScroll: true})
+              list.open = false
+            }
+            if (!list.open) return
+            const ms = posS * 1000
+            let current = null
+            for (const line of list.querySelectorAll("[data-lyric-ms]")) {
+              if (Number(line.dataset.lyricMs) > ms) break
+              current = line
+            }
+            const marked = list.querySelector("[aria-current]")
+            if (marked === current) return
+            marked?.removeAttribute("aria-current")
+            if (!current) return
+            current.setAttribute("aria-current", "true")
+            const box = current.closest("ol")
+            if (box.matches(":hover")) return
+            const top = current.offsetTop
+            if (top < box.scrollTop || top + current.offsetHeight > box.scrollTop + box.clientHeight)
+              box.scrollTop = top - box.clientHeight / 3
           },
 
           // The spinning vinyl label: album art if present, else initials on the
@@ -3164,7 +3230,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             if (result.ok) return
             const why = {parado: "toque o deck para armar", "sem-bpm": "faixa sem BPM", "sem-ponto": "sem ponto até o fim",
               "sem-vao": "nenhuma linha com respiro para o efeito nos próximos 32 tempos"}
-            this.log(`${button.getAttribute("aria-label")}: ${why[result.reason] || result.reason}`)
+            this.notice(`${button.getAttribute("aria-label")}: ${why[result.reason] || result.reason}`)
             button.dataset.state = "refused"
             clearTimeout(button._refused)
             button._refused = setTimeout(() => {
@@ -3309,13 +3375,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   `width:2px;background:${COLORS[m.type] || COLORS.cue}`
                 marks.appendChild(tick)
               })
-              // Where each sung line starts: short, faint, under the cue ticks.
-              ;(track.lyrics || []).forEach((line) => {
+              // Where the voice is: each sung span as a faint bar under the cue ticks.
+              const lyrics = track.lyrics || []
+              lyrics.forEach((line, i) => {
                 if (!dur || line.ms < 0 || line.ms >= dur) return
+                const next = lyrics[i + 1]?.ms ?? Infinity
+                const end = Math.min(line.end_ms > line.ms ? line.end_ms : line.ms + 5_000, next, dur)
                 const tick = document.createElement("div")
                 tick.style.cssText =
-                  `position:absolute;bottom:0;height:40%;left:${(line.ms / dur) * 100}%;` +
-                  "width:1px;background:rgba(255,255,255,.45)"
+                  `position:absolute;bottom:0;height:3px;left:${(line.ms / dur) * 100}%;` +
+                  `width:max(1px, ${((end - line.ms) / dur) * 100}%);background:var(--color-ink-faint)`
                 marks.appendChild(tick)
               })
             }

@@ -2,7 +2,9 @@ defmodule Beatgrid.Library.TrackLyrics do
   @moduledoc """
   Machine-transcribed lyric lines of one recording. `sha256` and `file` name
   the exact file version they were heard in; a changed file makes them stale.
-  Lines are `%{"ms", "label"}` with an optional `"end_ms"`, in source order.
+  Lines are `%{"ms", "label"}` with an optional `"end_ms"`, in source order. When the
+  voice could be separated, a line also carries `"voice_end_ms"` (where the singer
+  stops) and `"gap_ms"` (how long the voice rests after it).
   """
   use Ecto.Schema
 

@@ -124,6 +124,22 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     assert_enqueued(worker: VocalReviewWorker, args: %{track_id: track.id})
   end
 
+  @tag :tmp_dir
+  test "the lyrics counter moves as each transcription is saved", %{conn: conn, tmp_dir: root} do
+    track = insert(:track, status: :present, rel_path: "voz.mp3")
+    File.write!(Path.join(root, track.rel_path), "fixture")
+    {:ok, view, html} = live(conn, ~p"/manutencao")
+    assert html =~ "Transcrever faltantes (1)"
+
+    expect(Beatgrid.Audio.LyricTranscriberMock, :transcribe, fn _ ->
+      {:ok, [%{"ms" => 1_000, "label" => "Na pista"}]}
+    end)
+
+    {:ok, _job} = Beatgrid.VocalReview.enqueue(track)
+    assert %{success: 1} = Oban.drain_queue(queue: :lyrics)
+    assert render(view) =~ "Transcrever faltantes (0)"
+  end
+
   test "the maintenance workspace enqueues a library analysis", %{conn: conn} do
     insert(:track, status: :present)
 
