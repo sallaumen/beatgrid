@@ -3216,6 +3216,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
               box.scrollTop = top - box.clientHeight / 3
           },
 
+          // Keyboard E / S / R (booth_keyboard.js): one-click effects, Shift for the other deck.
+          actThrow(kind, other) {
+            this.fxBooth?.key(kind, other)
+          },
+
           // The spinning vinyl label: album art if present, else initials on the
           // track's stable gradient (matching every other cover in the app).
           setVinyl(d, track) {

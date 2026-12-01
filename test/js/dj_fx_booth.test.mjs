@@ -23,8 +23,10 @@ class El extends EventTarget {
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null }
 }
 
-function booth(t, {lyrics = [], bpm = 120} = {}) {
-  t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
+function booth(t, {lyrics = [], bpm = 120, storage = new Map()} = {}) {
+  try {
+    t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
+  } catch { /* a second booth in the same test shares the clock */ }
   const ids = {}
   for (const d of ["a", "b"]) {
     const buttons = ["eco", "salao", "radio"].map(kind => {
@@ -44,12 +46,14 @@ function booth(t, {lyrics = [], bpm = 120} = {}) {
     b: {bpm, loadToken: 1, playing: false, position: 0, audible() { return this.playing }, positionMs() { return this.position }},
   }
   let answer = {ok: true, state: "armed"}
-  const engine = {decks, oneClickFx: (d, kind, context) => { calls.push({d, kind, context}); return answer }}
+  const engine = {decks, snapshot: () => ({activeDeck: "a"}),
+    oneClickFx: (d, kind, context) => { calls.push({d, kind, context}); return answer }}
   const tracks = {a: {id: "t1", lyrics, markers: [{type: "intro", ms: 250}]}, b: null}
   const fx = mountFxBooth({engine, doc: {getElementById: id => ids[id] || null}, track: d => tracks[d],
-    accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, notice: text => notices.push(text)})
+    accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, notice: text => notices.push(text),
+    storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
-  return {fx, ids, calls, notices, decks, tracks, refuse: reason => { answer = {ok: false, reason} },
+  return {fx, ids, calls, notices, decks, tracks, storage, engine, refuse: reason => { answer = {ok: false, reason} },
     tick: ms => t.mock.timers.tick(ms)}
 }
 
@@ -122,6 +126,7 @@ test("Auto spends three per load on fitting rests, marks its own throws, and a r
   ids["dj-copilot-a"].click()
   assert.equal(ids["dj-copilot-a"].getAttribute("aria-pressed"), "true")
   assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
+  assert.equal(ids["dj-copilot-a"].getAttribute("aria-label"), "Copiloto de efeitos do deck A, 0 de 3 usados")
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
@@ -166,4 +171,34 @@ test("Auto gets its budget back for a throw cancelled before it sounded", t => {
   fx.event({deck: "a", kind: "eco", state: "armed", startMs: 16_750, endMs: 17_000, plan: {beatMs: 500, repeats: [], tailEndMs: 17_000}})
   fx.event({deck: "a", kind: "eco", state: "off"})
   assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
+})
+
+test("E, S and R throw on the deck on air; with Shift, on the other one", t => {
+  const {fx, calls} = booth(t)
+  fx.key("eco")
+  fx.key("salao", true)
+  fx.key("radio")
+  assert.deepEqual(calls.map(c => [c.d, c.kind]), [["a", "eco"], ["b", "salao"], ["a", "radio"]])
+})
+
+test("with no deck on air the key goes to the deck that is playing", t => {
+  const {fx, calls, decks, engine} = booth(t)
+  engine.snapshot = () => ({activeDeck: null})
+  decks.a.playing = false
+  decks.b.playing = true
+  fx.key("eco")
+  assert.equal(calls.at(-1).d, "b")
+})
+
+test("Auto is remembered per deck between sessions", t => {
+  const storage = new Map()
+  const first = booth(t, {storage})
+  first.ids["dj-copilot-b"].click()
+  assert.equal(storage.get("beatgrid:fx-auto:b"), "on")
+  first.fx.destroy()
+  const second = booth(t, {storage})
+  assert.equal(second.ids["dj-copilot-b"].getAttribute("aria-pressed"), "true")
+  assert.equal(second.ids["dj-copilot-a"].getAttribute("aria-pressed"), undefined)
+  second.ids["dj-copilot-b"].click()
+  assert.equal(storage.get("beatgrid:fx-auto:b"), "off")
 })
