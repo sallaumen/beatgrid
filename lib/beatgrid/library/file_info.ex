@@ -170,8 +170,17 @@ defmodule Beatgrid.Library.FileInfo do
 
   defp merge_metadata(attrs, {:error, _reason}), do: attrs
 
-  # The tag columns hold 255 characters; a longer tag in the file must not stop the scan.
-  defp clip(text) when is_binary(text), do: String.slice(text, 0, Track.tag_max_length())
+  # PostgreSQL counts Unicode codepoints in varchar columns.
+  defp clip(text) when is_binary(text) do
+    limit = Track.tag_max_length()
+
+    if byte_size(text) <= limit do
+      text
+    else
+      text |> Stream.unfold(&String.next_codepoint/1) |> Enum.take(limit) |> IO.iodata_to_binary()
+    end
+  end
+
   defp clip(other), do: other
 
   defp format_from_ext(path) do

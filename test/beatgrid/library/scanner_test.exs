@@ -173,12 +173,13 @@ defmodule Beatgrid.Library.ScannerTest do
   @tag :tmp_dir
   test "a tag longer than its column is clipped instead of stopping the scan", %{tmp_dir: root} do
     File.write!(Path.join(root, "long.mp3"), "audio")
-    long = String.duplicate("é", 300)
+    fits = String.duplicate("e\u0301", 127) <> "!"
+    long = fits <> "x"
     stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy(long, "Trio") end)
 
     assert {:ok, %{scanned: 1}} = Scanner.scan(root)
     track = Tracks.get_by_path("long.mp3")
-    assert String.length(track.tag_title) == 255
+    assert track.tag_title == fits
     assert track.tag_artist == "Trio"
   end
 end

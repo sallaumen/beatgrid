@@ -1174,9 +1174,12 @@ defmodule BeatgridWeb.TrackLiveTest do
     |> element(~s|button[phx-value-field=title][aria-label="Editar Título"]|)
     |> render_click()
 
+    # Each decomposed accent adds a second codepoint to a single visible letter.
+    long_title = String.duplicate("e\u0301", 128)
+
     html =
       view
-      |> form("form[phx-submit=save_field]", %{value: String.duplicate("a", 256)})
+      |> form("form[phx-submit=save_field]", %{value: long_title})
       |> render_submit()
 
     assert html =~ "Texto longo demais"

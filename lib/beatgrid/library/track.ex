@@ -140,7 +140,9 @@ defmodule Beatgrid.Library.Track do
   def tag_max_length, do: @tag_max_length
 
   defp validate_tag_lengths(changeset) do
-    Enum.reduce(@short_tags, changeset, &validate_length(&2, &1, max: @tag_max_length))
+    Enum.reduce(@short_tags, changeset, fn field, changeset ->
+      validate_length(changeset, field, max: @tag_max_length, count: :codepoints)
+    end)
   end
 
   defp put_normalized(changeset) do
