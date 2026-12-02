@@ -127,8 +127,20 @@ defmodule Beatgrid.Library.Track do
     |> cast(attrs, @castable)
     |> validate_required([:rel_path, :filename, :format])
     |> validate_number(:rating, greater_than_or_equal_to: 0, less_than_or_equal_to: 10)
+    |> validate_tag_lengths()
     |> put_normalized()
     |> unique_constraint(:rel_path)
+  end
+
+  @tag_max_length 255
+  @short_tags ~w(tag_title tag_artist tag_album tag_album_artist tag_isrc tag_genre)a
+
+  @doc "The longest text a short tag column (title, artist, album, ISRC, genre) holds."
+  @spec tag_max_length() :: pos_integer()
+  def tag_max_length, do: @tag_max_length
+
+  defp validate_tag_lengths(changeset) do
+    Enum.reduce(@short_tags, changeset, &validate_length(&2, &1, max: @tag_max_length))
   end
 
   defp put_normalized(changeset) do
