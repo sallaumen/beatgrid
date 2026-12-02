@@ -136,9 +136,9 @@ try {
   await page.evaluate(() => window.__djEngine.decks.b.seek(19.4))
   await page.waitForFunction(() => document.getElementById("dj-throw-b-salao").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-salao").getAttribute("data-origin"), "auto")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/4", "Armed costs nothing yet (Média: four per record)")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/1", "Armed costs nothing yet (Média: this record's roteiro has one move)")
   await until("dj-throw-b-salao", "on")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/4", "The budget pays for what sounded")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/1", "The count pays for what sounded")
   await page.waitForTimeout(500)
   await shot("room")
 
@@ -148,8 +148,9 @@ try {
   await page.locator("#dj-autolevel-b").click()
   assert.equal(await level.innerText(), "Alta")
   assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Alta")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/10")
-  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade do Auto: Alta · até 10 por faixa/)
+  assert.match(await page.locator("#dj-copilot-count-b").textContent(), /^1\/[2-9]$/, "Alta plans more for the same record")
+  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /roteiro desta faixa: \d+ na voz/)
+  if (shots) await page.locator("#dj-wave-b").screenshot({path: `${shots}/booth-roteiro-wave.png`})
   await shot("level")
 
   // The FX row keeps every label whole on a notebook and on a desktop.

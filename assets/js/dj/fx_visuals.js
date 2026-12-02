@@ -18,10 +18,16 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8, roomMinGapMs: 1500})
 //   introBeats   nothing before this many beats
 //   spacing      lines skipped after a throw (0: the next line may take one too)
 //   alternate    the kinds a run of plain throws rotates through
+//   chorus       Plateia once on the first repeated line (the refrão the floor knows)
+//   band         band-layer moves per record: Subida into a section, Rádio into the first voice
+//   layered      the band layer may sound over a voice throw (filter and echo at once)
 export const AUTO_LEVELS = Object.freeze({
-  baixa: Object.freeze({label: "Baixa", budget: 2, minGapBeats: 2, introBeats: 32, spacing: 2, alternate: ["eco"]}),
-  media: Object.freeze({label: "Média", budget: 4, minGapBeats: 1.5, introBeats: 32, spacing: 1, alternate: ["eco"]}),
-  alta: Object.freeze({label: "Alta", budget: 10, minGapBeats: 1, introBeats: 16, spacing: 0, alternate: ["eco", "pingpong"]}),
+  baixa: Object.freeze({label: "Baixa", budget: 2, minGapBeats: 2, introBeats: 32, spacing: 2, alternate: ["eco"],
+    chorus: false, band: 0, layered: false}),
+  media: Object.freeze({label: "Média", budget: 4, minGapBeats: 1.5, introBeats: 32, spacing: 1, alternate: ["eco"],
+    chorus: true, band: 1, layered: false}),
+  alta: Object.freeze({label: "Alta", budget: 10, minGapBeats: 1, introBeats: 16, spacing: 0, alternate: ["eco", "pingpong"],
+    chorus: true, band: 4, layered: true}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
 export const DEFAULT_AUTO_LEVEL = "media"
@@ -34,7 +40,7 @@ function beatMs(bpm) {
 }
 
 // A line the voice step located: where the singer stops and how long the rest is.
-function located(span) {
+export function located(span) {
   return span.voiceEndMs != null && span.gapMs != null
 }
 
@@ -49,32 +55,8 @@ export function suggestions(lines, bpm, durationMs = Infinity, level = DEFAULT_A
       auto: autoEligible(span, beat, levelOf(level))}))
 }
 
-function autoEligible(span, beat, rules) {
+export function autoEligible(span, beat, rules) {
   return located(span) && span.gapMs >= rules.minGapBeats * beat && span.voiceEndMs >= rules.introBeats * beat
-}
-
-// The next line the automatic copilot arms, or null. Salão rules from the studies:
-// three per song, never on neighbouring lines, only rests of two beats or more,
-// nothing during the first 16 bars, armed 2-8 beats ahead so the count is readable.
-export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL}) {
-  const rules = levelOf(level)
-  if (!(bpm > 0) || used >= rules.budget) return null
-  const beat = beatMs(bpm)
-  const spans = lineSpans(lines, durationMs)
-  const lastSung = spans.findLastIndex(located)
-  for (const span of spans) {
-    const {index, line, fromMs, voiceEndMs, gapMs} = span
-    if (!autoEligible(span, beat, rules)) continue
-    // Never a line already passed, nor one within the level's spacing of the last throw.
-    if (index <= lastIndex + (lastIndex >= 0 ? rules.spacing : 0)) continue
-    const startMs = Math.max(fromMs, voiceEndMs - beat / 2)
-    if (startMs < positionMs + AUTO.leadBeats * beat) continue
-    if (startMs > positionMs + AUTO.reachBeats * beat) return null
-    const kind = index === lastSung && gapMs >= AUTO.roomMinGapMs ? "salao"
-      : rules.alternate[used % rules.alternate.length]
-    return {index, kind, line}
-  }
-  return null
 }
 
 // On a breather boundary, the classic: echo on the voice of the end. The song's last
