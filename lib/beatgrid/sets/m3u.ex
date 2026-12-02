@@ -33,6 +33,43 @@ defmodule Beatgrid.Sets.M3u do
     end
   end
 
+  @doc "Picks a playlist filename without taking another set's plain or ID-suffixed name."
+  @spec export_filename(Ecto.UUID.t(), String.t(), [{Ecto.UUID.t(), String.t()}]) :: String.t()
+  def export_filename(id, name, others) do
+    {plain, short, full} = export_candidates(id, name)
+    plain_key = filename_key(plain)
+    short_key = filename_key(short)
+
+    # A newly named set can spell the filename that an older homonym already exported.
+    reserved =
+      Enum.map(others, fn {other_id, other_name} ->
+        {base, brief, long} = export_candidates(other_id, other_name)
+        {filename_key(base), filename_key(brief), filename_key(long)}
+      end)
+
+    cond do
+      Enum.all?(reserved, fn {base, brief, long} -> plain_key not in [base, brief, long] end) ->
+        plain
+
+      Enum.any?(reserved, fn {_base, brief, long} -> short_key in [brief, long] end) ->
+        full
+
+      true ->
+        short
+    end
+  end
+
+  defp export_candidates(id, name) do
+    plain = filename(name)
+    short = filename("#{name} · #{String.slice(id, -6, 6)}")
+    suffix = " · #{id}.m3u"
+    stem = plain |> Path.rootname(".m3u") |> String.byte_slice(0, 255 - byte_size(suffix))
+    {plain, short, stem <> suffix}
+  end
+
+  # The DJ's filesystem treats case and canonically equivalent spellings as the same path.
+  defp filename_key(filename), do: filename |> :string.casefold() |> String.normalize(:nfc)
+
   defp extinf(track, root) do
     secs = if track.duration_ms, do: div(track.duration_ms, 1000), else: -1
     artist = display_text(track.tag_artist, "—")

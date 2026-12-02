@@ -525,4 +525,36 @@ defmodule Beatgrid.SetsTest do
     assert Path.dirname(a) == Path.join(root, "_Sets")
     assert Path.basename(b) == "Novo set · #{String.slice(second.id, -6, 6)}.m3u"
   end
+
+  @tag :tmp_dir
+  test "case and Unicode aliases export distinct recordings on the DJ's filesystem", %{
+    tmp_dir: root
+  } do
+    {:ok, first} = Sets.create("São João")
+    {:ok, second} = Sets.create("SA\u0303O JOA\u0303O")
+    {:ok, _} = Sets.append(first, track_with("8A", 110.0, rel_path: "MPB/primeira.mp3"))
+    {:ok, _} = Sets.append(second, track_with("9A", 120.0, rel_path: "MPB/segunda.mp3"))
+
+    assert {:ok, %{path: a}} = Sets.export_m3u(first)
+    assert {:ok, %{path: b}} = Sets.export_m3u(second)
+    assert Path.basename(a) == "#{first.name} · #{String.slice(first.id, -6, 6)}.m3u"
+    assert File.read!(a) =~ Path.join(root, "MPB/primeira.mp3")
+    assert File.read!(b) =~ Path.join(root, "MPB/segunda.mp3")
+  end
+
+  @tag :tmp_dir
+  test "a set named after another set's exported filename leaves that playlist intact" do
+    {:ok, owner} = Sets.create("Baile")
+    {:ok, _homonym} = Sets.create("Baile")
+    {:ok, _} = Sets.append(owner, track_with("8A", 110.0, rel_path: "MPB/dono.mp3"))
+    assert {:ok, %{path: original}} = Sets.export_m3u(owner)
+    original_body = File.read!(original)
+
+    {:ok, namesake} = Sets.create(Path.basename(original, ".m3u"))
+    assert {:ok, %{path: other}} = Sets.export_m3u(namesake)
+    assert other != original
+    assert File.read!(original) == original_body
+    assert File.read!(other) == "#EXTM3U\n"
+    assert {:ok, %{path: ^original}} = Sets.export_m3u(owner)
+  end
 end

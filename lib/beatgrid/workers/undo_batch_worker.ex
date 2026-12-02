@@ -12,11 +12,7 @@ defmodule Beatgrid.Workers.UndoBatchWorker do
   use Oban.Worker,
     queue: :scan,
     max_attempts: 1,
-    unique: [
-      period: 60,
-      keys: [:batch_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
-    ]
+    unique: [period: :infinity, keys: [:batch_id], states: :incomplete]
 
   alias Beatgrid.Operations
 
