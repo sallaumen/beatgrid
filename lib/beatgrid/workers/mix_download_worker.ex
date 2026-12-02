@@ -68,19 +68,15 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   # attempt is spent, so it never stays in :downloading.
   defp handle_error(mix, %Beatgrid.Error{code: code} = reason, _job)
        when code in [:video_unavailable, :verification_required, :invalid_link] do
-    mark_failed(mix, reason)
-    {:cancel, reason}
+    with :ok <- Mixes.mark_failed(mix, reason), do: {:cancel, reason}
   end
 
-  defp handle_error(mix, reason, %Oban.Job{attempt: attempt, max_attempts: max}) do
-    if attempt >= max, do: mark_failed(mix, reason)
-    {:error, reason}
+  defp handle_error(mix, reason, %Oban.Job{attempt: attempt, max_attempts: max})
+       when attempt >= max do
+    with :ok <- Mixes.mark_failed(mix, reason), do: {:error, reason}
   end
 
-  defp mark_failed(mix, reason) do
-    {:ok, _} = Mixes.update_mix(mix, %{status: :failed, error: inspect(reason)})
-    Mixes.broadcast(%{mix_id: mix.id, status: :failed})
-  end
+  defp handle_error(_mix, reason, _job), do: {:error, reason}
 
   @impl Oban.Worker
   defdelegate backoff(job), to: Beatgrid.Workers.DownloadBackoff

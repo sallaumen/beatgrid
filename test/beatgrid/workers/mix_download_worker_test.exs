@@ -81,6 +81,31 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert Mixes.get_mix(mix.id).status == :failed
   end
 
+  test "a long downloader diagnostic cannot leave a permanent refusal downloading" do
+    mix = insert(:mix, status: :downloading)
+    output = "This track is not available\n" <> String.duplicate("detalhes de áudio ", 60)
+    reason = Beatgrid.YtDlpError.from_exit(1, output)
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, _dest -> {:error, reason} end)
+    :ok = Mixes.subscribe()
+
+    assert {:cancel, ^reason} = perform_job(MixDownloadWorker, %{mix_id: mix.id})
+    assert %{status: :failed, error: message} = Mixes.get_mix(mix.id)
+    assert message == reason.message
+    assert_receive {:mix_progress, %{mix_id: id, status: :failed}}
+    assert id == mix.id
+  end
+
+  test "the final retry records a bounded diagnostic for a long adapter error" do
+    mix = insert(:mix, status: :downloading)
+    reason = {:downloader_exit, String.duplicate("á", 650)}
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _, _ -> {:error, reason} end)
+
+    assert {:error, ^reason} = perform_job(MixDownloadWorker, %{mix_id: mix.id}, attempt: 10)
+    assert %{status: :failed, error: message} = Mixes.get_mix(mix.id)
+    assert message =~ "downloader_exit"
+    assert length(String.codepoints(message)) <= 255
+  end
+
   test "every permanent refusal cancels and marks the mix failed" do
     for code <- [:verification_required, :invalid_link] do
       mix = insert(:mix, status: :downloading)
