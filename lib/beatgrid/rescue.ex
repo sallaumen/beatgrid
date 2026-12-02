@@ -74,8 +74,11 @@ defmodule Beatgrid.Rescue do
   @doc "Damaged present tracks with their restorable backup (nil = none on disk)."
   @spec damaged() :: [%{track: Track.t(), backup_rel: String.t() | nil}]
   def damaged do
-    for track <- RescueQuery.damaged() do
-      %{track: track, backup_rel: available_backup(track)}
+    tracks = RescueQuery.damaged()
+    gains = Operations.latest_applied_by_track(Enum.map(tracks, & &1.id), :gain)
+
+    for track <- tracks do
+      %{track: track, backup_rel: backup_on_disk(gains[track.id])}
     end
   end
 
@@ -83,11 +86,13 @@ defmodule Beatgrid.Rescue do
   @spec quarantined() :: [%{track: Track.t(), restore_rel: String.t() | nil}]
   def quarantined do
     root = Library.library_root()
+    tracks = Tracks.list_by(status: :quarantined)
+    origins = Operations.latest_applied_by_track(Enum.map(tracks, & &1.id), :quarantine)
 
-    for track <- Tracks.list_by(status: :quarantined) do
+    for track <- tracks do
       %{
         track: track,
-        restore_rel: quarantine_origin(track),
+        restore_rel: with(%Operation{from: from} <- origins[track.id], do: from),
         # A ghost: the DB row survived but the file left _Quarantine (deleted
         # by hand or by dump retention) — restoring is impossible; the screen
         # must say so instead of offering a button that fails.
@@ -203,26 +208,19 @@ defmodule Beatgrid.Rescue do
     end
   end
 
-  defp available_backup(track) do
-    with rel when is_binary(rel) <- Operations.latest_gain_backup(track.id),
-         true <- File.regular?(Path.join(Library.library_root(), rel)) do
-      rel
-    else
-      _missing -> nil
-    end
+  defp available_backup(track),
+    do: backup_on_disk(Operations.latest_gain_operation(track.id))
+
+  defp backup_on_disk(%Operation{to: rel}) when is_binary(rel) do
+    if File.regular?(Path.join(Library.library_root(), rel)), do: rel
   end
+
+  defp backup_on_disk(_none), do: nil
 
   defp latest_quarantine_operation(track) do
     case Operations.list_by(track_id: track.id, kind: :quarantine, status: :applied, limit: 1) do
       [%Operation{} = operation | _] -> operation
       _none -> nil
-    end
-  end
-
-  defp quarantine_origin(track) do
-    case latest_quarantine_operation(track) do
-      %Operation{from: from} -> from
-      nil -> nil
     end
   end
 

@@ -8,6 +8,8 @@ defmodule BeatgridWeb.RescueLive do
   alias Beatgrid.Rescue
   alias BeatgridWeb.TrackNavigation
 
+  @census_reload_ms 300
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Rescue.subscribe()
@@ -19,7 +21,8 @@ defmodule BeatgridWeb.RescueLive do
        note: nil,
        query: "",
        availability: "all",
-       damaged_query: ""
+       damaged_query: "",
+       census_timer: nil
      )
      |> load()}
   end
@@ -44,8 +47,18 @@ defmodule BeatgridWeb.RescueLive do
     end
   end
 
+  # A library-wide check lands one verdict per track. The first tick of a burst
+  # schedules one reload; the ticks that follow ride on it.
   @impl true
-  def handle_info({:integrity_checked, _track_id}, socket), do: {:noreply, load(socket)}
+  def handle_info({:integrity_checked, _track_id}, %{assigns: %{census_timer: nil}} = socket) do
+    timer = Process.send_after(self(), :reload_census, @census_reload_ms)
+    {:noreply, assign(socket, census_timer: timer)}
+  end
+
+  def handle_info({:integrity_checked, _track_id}, socket), do: {:noreply, socket}
+
+  def handle_info(:reload_census, socket),
+    do: {:noreply, socket |> assign(census_timer: nil) |> load()}
 
   def handle_info({:backups_restored, %{restored: restored, failed: failed}}, socket) do
     message =

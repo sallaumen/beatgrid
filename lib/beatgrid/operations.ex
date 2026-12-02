@@ -36,6 +36,10 @@ defmodule Beatgrid.Operations do
 
   defdelegate recent_batches(opts \\ []), to: OperationQuery
 
+  @doc "Latest applied operation of `kind` per track, for many tracks in one query."
+  @spec latest_applied_by_track([Ecto.UUID.t()], atom()) :: %{Ecto.UUID.t() => Operation.t()}
+  defdelegate latest_applied_by_track(track_ids, kind), to: OperationQuery
+
   @doc "Batch id of the most recent applied gain operation, if any backup can be restored."
   @spec latest_gain_batch_id() :: Ecto.UUID.t() | nil
   def latest_gain_batch_id do

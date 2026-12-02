@@ -422,6 +422,32 @@ defmodule BeatgridWeb.RescueLiveTest do
     refute html =~ "em andamento"
   end
 
+  test "a burst of integrity verdicts reloads the census once", %{conn: conn} do
+    {:ok, view, html} = live(conn, ~p"/resgate")
+    refute html =~ "Hora do Adeus"
+
+    ghost =
+      insert(:track,
+        status: :present,
+        tag_title: "Hora do Adeus",
+        rel_path: "Forró/adeus.mp3",
+        integrity_status: :missing_file
+      )
+
+    timer = fn -> :sys.get_state(view.pid).socket.assigns.census_timer end
+
+    send(view.pid, {:integrity_checked, ghost.id})
+    first = timer.()
+    assert is_reference(first)
+
+    send(view.pid, {:integrity_checked, ghost.id})
+    assert timer.() == first
+
+    send(view.pid, :reload_census)
+    assert render(view) =~ "Hora do Adeus"
+    assert timer.() == nil
+  end
+
   test "check_all reports how many tracks went to the queue", %{conn: conn} do
     insert(:track, status: :present, rel_path: "a.mp3")
     insert(:track, status: :present, rel_path: "b.mp3")
