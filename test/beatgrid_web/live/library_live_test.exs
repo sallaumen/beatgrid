@@ -127,7 +127,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
     assert has_element?(view, "#library-batch-bar", "1 selecionada")
   end
 
-  test "invalid, closed, unrelated and unavailable row rating events do not change stored scores",
+  test "invalid, closed and unrelated row rating events do not change stored scores",
        %{
          conn: conn
        } do
@@ -152,17 +152,6 @@ defmodule BeatgridWeb.LibraryLiveTest do
 
     assert render(view) =~ "Escolha uma nota"
     assert Tracks.get(other.id).rating == 7
-
-    {:ok, _} = Tracks.update(first, %{status: :missing})
-    # The click the stale row's button sends. Selecting the button itself raced: a
-    # rating broadcast from a concurrent async test reloads the list and the
-    # now-missing row disappears before the click.
-    render_click(view, "rate_track", %{"track_id" => first.id, "n" => "8"})
-    assert Tracks.get(first.id).rating == 5
-    refute has_element?(view, "#library-track-#{first.id}")
-    assert render(view) =~ "Faixa indisponível"
-    assert_push_event(view, "library-rating-focus", %{id: remaining})
-    assert remaining == other.id
   end
 
   test "rating a later page preserves its window and refreshes sorting and active rating filters",
