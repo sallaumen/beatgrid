@@ -1,0 +1,382 @@
+// What the remix effects (Dub, Jato, Varredura, Picote, Repete) really sound like: each one is
+// rendered OFFLINE (OfflineAudioContext: nothing reaches the speakers) through the real
+// one_click_fx.js on the deck's real EQ chain, then measured. Exits non-zero on a failed
+// measurement. No server: the modules are served to a blank page straight from assets/js/dj.
+//
+//   PLAYWRIGHT_MODULE=/path/to/playwright-core BEATGRID_SHOT_DIR=/path/for/pngs \
+//     nice -n 19 node test/browser/fx_remix_sound.mjs
+import assert from "node:assert/strict"
+import {readFile} from "node:fs/promises"
+import {createRequire} from "node:module"
+import {fileURLToPath} from "node:url"
+
+const require = createRequire(import.meta.url)
+const engines = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const sources = fileURLToPath(new URL("../../assets/js/dj/", import.meta.url))
+const shots = process.env.BEATGRID_SHOT_DIR
+
+// Runs in the page. 120 BPM, one beat = 0.5 s; every effect starts 1 s into the render.
+async function lab() {
+  const {createOneClickFx} = await import("/dj/one_click_fx.js")
+  const {createEq} = await import("/dj/deck_mix.js")
+  const SR = 44_100, BASE_MS = 10_000, START_S = 1
+
+  function seeded(seed) {
+    let state = seed >>> 0
+    return () => {
+      state = (state + 0x6d2b79f5) >>> 0
+      let t = Math.imul(state ^ (state >>> 15), 1 | state)
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296 * 2 - 1
+    }
+  }
+  const signals = {
+    // Steady white noise: any change in level or colour is the effect's.
+    noise: n => { const r = seeded(7); return Float32Array.from({length: n}, () => 0.25 * r()) },
+    // Never the same twice (noise under a slow swell plus a rising tone): only a loop makes it periodic.
+    restless: n => {
+      const r = seeded(11)
+      return Float32Array.from({length: n}, (_, i) => {
+        const t = i / SR
+        return 0.15 * r() * (0.6 + 0.4 * Math.sin(2 * Math.PI * 1.7 * t)) + 0.15 * Math.sin(2 * Math.PI * (200 + 90 * t) * t)
+      })
+    },
+    // One 30 ms stroke at 1 kHz, 100 ms into the block, then silence: every later sound is a repeat.
+    stroke: n => Float32Array.from({length: n}, (_, i) => {
+      const t = i / SR - (START_S + 0.1)
+      return t >= 0 && t < 0.03 ? 0.2 * Math.sin(Math.PI * t / 0.03) ** 2 * Math.sin(2 * Math.PI * 1000 * t) : 0
+    }),
+  }
+
+  // kind = null renders the record alone (the reference). cancelAtS: fx.reset() there, mid-sound.
+  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null}) {
+    const ctx = new OfflineAudioContext(1, Math.round(seconds * SR), SR)
+    const eq = createEq(ctx)
+    const input = ctx.createGain(), dry = ctx.createGain(), analyser = ctx.createGain()
+    input.connect(eq.hpf)
+    eq.toneTreble.connect(dry)
+    dry.connect(analyser)
+    analyser.connect(ctx.destination)
+    const deck = {id: "a", loadToken: 1, bpm: 120, durationMs: 600_000, playbackRate: 1, controls: {filter: 0}, trackId: null,
+      ...eq, input, dry, analyser, audible: () => true, positionMs: () => BASE_MS + ctx.currentTime * 1000}
+    const buffer = ctx.createBuffer(1, Math.round(seconds * SR), SR)
+    buffer.getChannelData(0).set(signals[signal](buffer.length))
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(input)
+    source.start()
+    const events = []
+    let fx = null, failure = null
+    if (kind) {
+      fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}))
+      // 200 ms before the block the DJ (or Auto) fires; the render waits for the real arm timer to land.
+      ctx.suspend(START_S - 0.2).then(async () => {
+        try {
+          const answer = fx.fire(kind, fire)
+          if (!answer.ok) throw new Error(`${kind} refused: ${answer.reason}`)
+          for (let i = 0; i < 300 && !events.some(e => e.state === "on"); i++) await new Promise(r => setTimeout(r, 10))
+          if (!events.some(e => e.state === "on")) throw new Error(`${kind} never landed: ${JSON.stringify(events.at(-1))}`)
+        } catch (error) {
+          failure = error
+        }
+        ctx.resume()
+      })
+      if (cancelAtS != null) ctx.suspend(cancelAtS).then(() => { fx.reset(); ctx.resume() })
+    }
+    const out = (await ctx.startRendering()).getChannelData(0)
+    if (failure) throw failure
+    const bus = fx?.rack()?.[kind]
+    const end = {dry: dry.gain.value, lpfHz: eq.lpf.frequency.value, q: eq.lpf.Q.value,
+      send: bus?.send.gain.value ?? null, feedback: bus?.feedback.gain.value ?? null, ret: bus?.ret.gain.value ?? null}
+    fx?.destroy()
+    const on = events.find(e => e.state === "on")
+    return {out, end, on: on && {startMs: on.startMs - BASE_MS, endMs: on.endMs - BASE_MS, plan: on.plan}}
+  }
+
+  const at = s => Math.round(s * SR)
+  const rms = (x, fromS, toS) => {
+    let sum = 0
+    for (let i = at(fromS); i < at(toS); i++) sum += x[i] * x[i]
+    return Math.sqrt(sum / (at(toS) - at(fromS)))
+  }
+  const db = ratio => 20 * Math.log10(Math.max(ratio, 1e-9))
+  const round = (value, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits
+  // How far `a` from aS is from `b` from bS over lengthS, in dB under b's own level.
+  const apart = (a, aS, b, bS, lengthS) => {
+    let diff = 0, ref = 0
+    for (let i = 0; i < at(lengthS); i++) {
+      const d = a[at(aS) + i] - b[at(bS) + i]
+      diff += d * d
+      ref += b[at(bS) + i] ** 2
+    }
+    return db(Math.sqrt(diff / ref))
+  }
+
+  // Magnitude spectrum of `size` samples centred on centreS (Hann window, radix-2 FFT).
+  function spectrum(x, centreS, size) {
+    const re = new Float64Array(size), im = new Float64Array(size), from = at(centreS) - size / 2
+    for (let i = 0; i < size; i++) re[i] = (x[from + i] ?? 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / size))
+    for (let i = 1, j = 0; i < size; i++) {
+      let bit = size >> 1
+      for (; j & bit; bit >>= 1) j ^= bit
+      j ^= bit
+      if (i < j) { [re[i], re[j]] = [re[j], re[i]] }
+    }
+    for (let len = 2; len <= size; len <<= 1) {
+      const angle = -2 * Math.PI / len
+      for (let i = 0; i < size; i += len) {
+        for (let k = 0; k < len / 2; k++) {
+          const cos = Math.cos(angle * k), sin = Math.sin(angle * k), a = i + k, b = a + len / 2
+          const tr = re[b] * cos - im[b] * sin, ti = re[b] * sin + im[b] * cos
+          re[b] = re[a] - tr; im[b] = im[a] - ti
+          re[a] += tr; im[a] += ti
+        }
+      }
+    }
+    return Float64Array.from({length: size / 2}, (_, k) => Math.hypot(re[k], im[k]))
+  }
+  const hz = (bin, size) => bin * SR / size
+  function centroid(x, centreS) {
+    const mag = spectrum(x, centreS, 4096)
+    let weighted = 0, total = 0
+    mag.forEach((m, k) => { weighted += hz(k, 4096) * m * m; total += m * m })
+    return weighted / total
+  }
+  const bandDb = (mag, size, lowHz, highHz) => {
+    let sum = 0, bins = 0
+    for (let k = Math.ceil(lowHz * size / SR); hz(k, size) <= highHz; k++, bins++) sum += mag[k] ** 2
+    return 10 * Math.log10(sum / bins)
+  }
+  // The comb's own delay: the lag (0.5-8 ms) where a window of the output best matches itself.
+  function combLagMs(x, centreS, windowS = 0.04) {
+    const from = at(centreS - windowS / 2), n = at(windowS)
+    let best = 0, bestLag = 0, power = 0
+    for (let i = 0; i < n; i++) power += x[from + i] ** 2
+    for (let lag = at(0.0005); lag <= at(0.008); lag++) {
+      let sum = 0
+      for (let i = 0; i < n; i++) sum += x[from + i] * x[from + i - lag]
+      if (sum > best) { best = sum; bestLag = lag }
+    }
+    return {ms: bestLag / SR * 1000, r: best / power}
+  }
+
+  // One panel per effect: the level (reference grey, effect ink) over its spectrogram to 8 kHz.
+  function draw(name, ref, out, marks, seconds) {
+    const canvas = document.createElement("canvas")
+    canvas.id = `shot-${name}`
+    canvas.width = 1280
+    canvas.height = 800
+    document.body.append(canvas)
+    const g = canvas.getContext("2d"), pad = 50, width = canvas.width - 2 * pad
+    const x = s => pad + s / seconds * width
+    g.fillStyle = "#101010"; g.fillRect(0, 0, canvas.width, canvas.height)
+    g.font = "14px ui-monospace, Menlo, monospace"
+    g.fillStyle = "#e8e8e8"; g.fillText(name, pad, 24)
+    const env = (signal, colour) => {
+      g.strokeStyle = colour; g.beginPath()
+      for (let px = 0; px < width; px++) {
+        const s = px / width * seconds, level = rms(signal, s, Math.min(seconds, s + 0.004))
+        const y = 330 - Math.max(0, 60 + db(level)) / 60 * 280 // -60 dBFS .. 0 dBFS
+        px ? g.lineTo(pad + px, y) : g.moveTo(pad + px, y)
+      }
+      g.stroke()
+    }
+    env(ref, "#6a6a6a")
+    env(out, "#f2b84b")
+    g.fillStyle = "#9a9a9a"; g.fillText("nível, dBFS (-60..0): cinza = disco, âmbar = com o efeito", pad, 348)
+    const size = 2048, bins = Math.floor(8000 * size / SR), top = 370, height = 380
+    for (let px = 0; px < width; px += 2) {
+      const mag = spectrum(out, px / width * seconds, size)
+      for (let row = 0; row < height; row += 2) {
+        const level = db(mag[Math.floor((1 - row / height) * bins)] / (size / 4))
+        const light = Math.max(0, Math.min(255, (level + 80) / 60 * 255))
+        g.fillStyle = `rgb(${light},${light * 0.8},${light * 0.35})`
+        g.fillRect(pad + px, top + row, 2, 2)
+      }
+    }
+    g.fillStyle = "#9a9a9a"; g.fillText("espectrograma 0-8 kHz (com o efeito)", pad, top + height + 20)
+    for (const [s, label] of marks) {
+      g.strokeStyle = "#5fb3d9"; g.beginPath(); g.moveTo(x(s), 40); g.lineTo(x(s), top + height); g.stroke()
+      g.fillStyle = "#5fb3d9"; g.fillText(label, x(s) + 4, 54)
+    }
+    for (let s = 0; s <= seconds; s += 0.5) { g.fillStyle = "#9a9a9a"; g.fillText(s.toFixed(1), x(s) - 10, top + height + 40) }
+  }
+
+  const block = beats => ({move: {id: "evidence", fromMs: BASE_MS + START_S * 1000, landMs: BASE_MS + START_S * 1000 + beats * 500, label: null}})
+  const report = {}
+
+  // PICOTE: two beats; the dry is open for the first 62.5 ms of every 125 ms and shut for the rest.
+  {
+    const base = {signal: "noise", seconds: 2.6}
+    const ref = (await render(base)).out
+    const {out, end} = await render({...base, kind: "picote", fire: block(2)})
+    const open = [], hole = []
+    for (let step = 0; step < 8; step++) {
+      const s = START_S + step * 0.125
+      open.push(round(db(rms(out, s + 0.001, s + 0.0615) / rms(ref, s + 0.001, s + 0.0615))))
+      hole.push(round(db(rms(out, s + 0.0665, s + 0.121) / rms(ref, s + 0.0665, s + 0.121))))
+    }
+    // The slope of the first closing edge: from 90% to 10% of the level.
+    const edge = level => { for (let i = at(START_S + 0.0625); ; i++) if (rms(out, i / SR, i / SR + 0.0003) < level * rms(ref, 1, 1.06)) return i / SR }
+    const cancelled = await render({...base, kind: "picote", fire: block(2), cancelAtS: START_S + 0.45})
+    report.picote = {openDb: open, holeDb: hole, edgeMs: round((edge(0.1) - edge(0.9)) * 1000),
+      afterDb: round(apart(out, 2.01, ref, 2.01, 0.5)), endDry: end.dry,
+      cancelInHoleAfter50msDb: round(apart(cancelled.out, 1.5, ref, 1.5, 0.5)), cancelEndDry: cancelled.end.dry}
+    draw("picote", ref, out, [[1, "início"], [2, "fim"]], base.seconds)
+  }
+
+  // REPETE: two beats; the first 250 ms is caught and repeats three times with the dry shut.
+  {
+    const base = {signal: "restless", seconds: 2.6}
+    const ref = (await render(base)).out
+    const {out, end, on} = await render({...base, kind: "repete", fire: block(2)})
+    const laps = [1, 2, 3].map(lap => ({
+      vsCaughtSliceDb: round(apart(out, START_S + lap * 0.25 + 0.006, ref, START_S + 0.006, 0.238)),
+      vsRecordThereDb: round(apart(out, START_S + lap * 0.25 + 0.006, ref, START_S + lap * 0.25 + 0.006, 0.238)),
+    }))
+    const cancelled = await render({...base, kind: "repete", fire: block(2), cancelAtS: START_S + 0.6})
+    report.repete = {sliceMs: on.plan.sliceMs, laps, whileCatchingDb: round(apart(out, 1.006, ref, 1.006, 0.238)),
+      periodDb: round(apart(out, 1.756, out, 1.506, 0.238)), afterDb: round(apart(out, 2.01, ref, 2.01, 0.5)), end,
+      cancelAfter50msDb: round(apart(cancelled.out, 1.65, ref, 1.65, 0.5)), cancelEnd: cancelled.end}
+    draw("repete", ref, out, [[1, "pega"], [1.25, "repete"], [2, "fim"]], base.seconds)
+  }
+
+  // VARREDURA: eight beats, two cycles of 2 s; the low-pass is closed at 2 s and 4 s, at 7 kHz at 3 s.
+  {
+    const base = {signal: "noise", seconds: 5.8}
+    const ref = (await render(base)).out
+    const {out, end} = await render({...base, kind: "varredura", fire: block(8)})
+    const centroids = Object.fromEntries([0.5, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5.4].map(s => [s, Math.round(centroid(out, s))]))
+    const closed = spectrum(out, 2, 4096), plain = spectrum(ref, 2, 4096)
+    const cancelled = await render({...base, kind: "varredura", fire: block(8), cancelAtS: 2})
+    report.varredura = {centroidHz: centroids, refCentroidHz: Math.round(centroid(ref, 2)),
+      // The resonance: the band around the 380 Hz cutoff against the same band of the record.
+      resonanceDb: round(bandDb(closed, 4096, 330, 430) - bandDb(plain, 4096, 330, 430)),
+      passbandDb: round(bandDb(closed, 4096, 60, 160) - bandDb(plain, 4096, 60, 160)),
+      levelClosedDb: round(db(rms(out, 1.9, 2.1) / rms(ref, 1.9, 2.1))), afterDb: round(apart(out, 5.1, ref, 5.1, 0.5)), end,
+      cancelClosedCentroidHz: {2.3: Math.round(centroid(cancelled.out, 2.3))}, cancelAfter300msDb: round(apart(cancelled.out, 2.3, ref, 2.3, 0.5)),
+      cancelEnd: cancelled.end}
+    draw("varredura", ref, out, [[1, "início"], [2, "fechado"], [3, "7 kHz"], [4, "fechado"], [5, "fim"]], base.seconds)
+  }
+
+  // JATO: eight beats; the comb's delay climbs 1.5 → 5 ms to the middle of the block and comes back.
+  {
+    const base = {signal: "noise", seconds: 5.8}
+    const ref = (await render(base)).out
+    const {out, end, on} = await render({...base, kind: "jato", fire: block(8)})
+    const sweep = [0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9].map(part => {
+      const wantMs = on.plan.baseMs + on.plan.depthMs * (1 - Math.abs(2 * part - 1)), got = combLagMs(out, START_S + 4 * part)
+      return {part, wantMs: round(wantMs), gotMs: round(got.ms), r: round(got.r)}
+    })
+    // At the middle the delay is 5 ms: notches every 200 Hz from 100 Hz, peaks on the multiples of 200 Hz.
+    const mid = spectrum(out, 3, 8192)
+    const around = f => bandDb(mid, 8192, f - 12, f + 12)
+    const notch = [500, 700, 900, 1100].map(around), peak = [600, 800, 1000, 1200].map(around)
+    const mean = list => list.reduce((a, b) => a + b) / list.length
+    const cancelled = await render({...base, kind: "jato", fire: block(8), cancelAtS: 2.5})
+    report.jato = {sweep, combDepthDb: round(mean(peak) - mean(notch)), refCombR: round(combLagMs(ref, 3).r),
+      loudnessDb: round(db(rms(out, 2, 4) / rms(ref, 2, 4))), peakOut: round(out.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
+      peakRef: round(ref.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
+      afterDb: round(apart(out, 5.1, ref, 5.1, 0.5)), end, cancelAfter200msDb: round(apart(cancelled.out, 2.7, ref, 2.7, 0.5))}
+    draw("jato", ref, out, [[1, "1,5 ms"], [3, "5 ms"], [5, "1,5 ms"]], base.seconds)
+  }
+
+  // DUB: a throw on a line's last syllable (voice stops 1.25 s in, back 1.8 s later, at 3.05 s).
+  {
+    const base = {signal: "stroke", seconds: 5.2}
+    const ref = (await render(base)).out
+    const lyrics = [{ms: BASE_MS + 500, end_ms: BASE_MS + 1250, voice_end_ms: BASE_MS + 1250, gap_ms: 1800, label: "evidência"}]
+    const {out, on} = await render({...base, kind: "dub", fire: {lyrics}})
+    // Each stroke: where its energy sits (the centroid in time) and how loud it is.
+    const stroke = centreS => {
+      let energy = 0, moment = 0
+      for (let i = at(centreS - 0.06); i < at(centreS + 0.06); i++) { energy += out[i] ** 2; moment += out[i] ** 2 * i / SR }
+      return {atS: moment / energy, rms: Math.sqrt(energy / at(0.12))}
+    }
+    const source = stroke(START_S + 0.115)
+    const repeats = Array.from({length: 7}, (_, k) => stroke(source.atS + 0.006 + (k + 1) * 0.375))
+    report.dub = {startMs: on.startMs, endMs: on.endMs, delayMs: on.plan.delayMs, duckAtMs: on.plan.duckAtMs - BASE_MS,
+      firstRepeatAfterMs: round((repeats[0].atS - source.atS) * 1000),
+      spacingMs: repeats.slice(1).map((r, k) => round((r.atS - repeats[k].atS) * 1000)),
+      firstRepeatDb: round(db(repeats[0].rms / source.rms)),
+      stepDb: repeats.slice(1).map((r, k) => round(db(r.rms / repeats[k].rms))),
+      repeatAtS: repeats.map(r => round(r.atS, 3)), plannedRepeats: on.plan.repeats.length}
+    draw("dub", ref, out, [[1, "manda"], [3.05, "voz volta"]], base.seconds)
+  }
+  return report
+}
+
+const browser = await engines[process.env.BEATGRID_BROWSER || "webkit"].launch()
+try {
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}})
+  await page.route("http://fx.test/**", async route => {
+    const path = new URL(route.request().url()).pathname
+    if (!path.startsWith("/dj/")) return route.fulfill({contentType: "text/html", body: "<!doctype html><body style='margin:0;background:#101010'>"})
+    await route.fulfill({contentType: "text/javascript", body: await readFile(sources + path.slice(4))})
+  })
+  await page.goto("http://fx.test/")
+  const report = await page.evaluate(lab)
+  console.log(JSON.stringify(report, null, 1))
+  if (shots) for (const name of Object.keys(report)) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
+
+  const {picote, repete, varredura, jato, dub} = report
+  const near = (value, want, tolerance, what) => assert.ok(Math.abs(value - want) <= tolerance, `${what}: ${value}, wanted ${want} ± ${tolerance}`)
+  const rested = (end, what) => { near(end.dry, 1, 0.01, `${what}: dry`); near(end.lpfHz, 20_000, 200, `${what}: low-pass`); near(end.q, 1, 0.05, `${what}: Q`) }
+
+  // Picote: whole in every window, silent in every hole, 3 ms slopes, the record untouched after it.
+  for (const [i, level] of picote.openDb.entries()) near(level, 0, 0.3, `picote window ${i}`)
+  for (const [i, level] of picote.holeDb.entries()) assert.ok(level < -60, `picote hole ${i}: ${level} dB`)
+  near(picote.edgeMs, 2.4, 1, "picote closing edge, 90% to 10%")
+  assert.ok(picote.afterDb < -60 && picote.cancelInHoleAfter50msDb < -40, JSON.stringify(picote))
+  near(picote.endDry, 1, 0.001, "picote: dry at the end")
+  near(picote.cancelEndDry, 1, 0.01, "picote cancelled in a hole: dry")
+
+  // Repete: every lap is the caught slice and not the record that plays under it; the loop is periodic.
+  near(repete.sliceMs, 250, 0, "repete slice")
+  for (const [i, lap] of repete.laps.entries()) {
+    assert.ok(lap.vsCaughtSliceDb < -40, `repete lap ${i + 1} is the caught slice: ${lap.vsCaughtSliceDb} dB`)
+    assert.ok(lap.vsRecordThereDb > -3, `repete lap ${i + 1} is not the record there (the dry is shut): ${lap.vsRecordThereDb} dB`)
+  }
+  assert.ok(repete.periodDb < -40 && repete.whileCatchingDb < -60 && repete.afterDb < -60, JSON.stringify(repete))
+  rested(repete.end, "repete")
+  for (const key of ["send", "feedback", "ret"]) near(repete.end[key], 0, 0.001, `repete: ${key} at the end`)
+  assert.ok(repete.cancelAfter50msDb < -40, `repete cancelled mid-loop: ${repete.cancelAfter50msDb} dB`)
+  rested(repete.cancelEnd, "repete cancelled")
+  for (const key of ["feedback", "ret"]) near(repete.cancelEnd[key], 0, 0.01, `repete cancelled: ${key}`)
+
+  // Varredura: dark at each cycle's middle, bright between, resonant, and the filter given back.
+  const c = varredura.centroidHz
+  assert.ok(c[2] < 800 && c[4] < 800, `closed at 2 s and 4 s: ${c[2]}, ${c[4]} Hz`)
+  assert.ok(c[3] > 2_500 && c[3] < 0.6 * varredura.refCentroidHz, `at 7 kHz between cycles: ${c[3]} Hz`)
+  assert.ok(c[1.5] > c[2] && c[2.5] > c[2] && c[3.5] > c[4] && c[4.5] > c[4] && c[3] > c[2.5] && c[3] > c[3.5], `falls and rises: ${JSON.stringify(c)}`)
+  near(c[0.5], varredura.refCentroidHz, 300, "open before")
+  near(c[5.4], varredura.refCentroidHz, 300, "open after")
+  assert.ok(varredura.resonanceDb - varredura.passbandDb > 3, `resonant at the cutoff: ${varredura.resonanceDb} dB over ${varredura.passbandDb} dB`)
+  assert.ok(varredura.afterDb < -40 && varredura.cancelAfter300msDb < -30, JSON.stringify(varredura))
+  rested(varredura.end, "varredura")
+  rested(varredura.cancelEnd, "varredura cancelled while closed")
+
+  // Jato: the comb's delay follows the planned triangle (under the 2.9 ms render quantum too).
+  for (const {part, wantMs, gotMs, r} of jato.sweep) {
+    near(gotMs, wantMs, 0.15, `jato delay at ${part * 100}% of the block`)
+    assert.ok(r > 0.15 && r > 3 * Math.abs(jato.refCombR), `jato combs at ${part * 100}%: r=${r} (record alone ${jato.refCombR})`)
+  }
+  assert.ok(jato.combDepthDb > 8, `jato notches at 5 ms: ${jato.combDepthDb} dB under the peaks`)
+  assert.ok(jato.afterDb < -40 && jato.cancelAfter200msDb < -40, JSON.stringify(jato))
+  near(jato.end.send, 0, 0.001, "jato: send at the end")
+
+  // Dub: repeats 375 ms apart, each 4.15 dB under the last (feedback 0.62), 8 dB more when the voice is back.
+  near(dub.delayMs, 375, 0, "dub delay")
+  for (const [i, gap] of dub.spacingMs.entries()) near(gap, 375, 3, `dub repeat ${i + 2} after repeat ${i + 1}`)
+  near(dub.firstRepeatAfterMs, 375, 10, "dub first repeat after the stroke")
+  for (const [i, step] of dub.stepDb.slice(0, 4).entries()) near(step, db(0.62), 1, `dub decay into repeat ${i + 2}`)
+  near(dub.stepDb[4], db(0.62 * 0.4), 1.5, "dub ducks under the returning voice (repeat 6)")
+  near(dub.stepDb[5], db(0.62), 1, "dub keeps decaying while ducked")
+  console.log("fx_remix_sound: every measurement passed")
+} finally {
+  await browser.close()
+}
+
+function db(ratio) {
+  return 20 * Math.log10(ratio)
+}
