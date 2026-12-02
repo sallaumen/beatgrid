@@ -411,10 +411,24 @@ defmodule Beatgrid.Library do
         suggestion_id: nil
       })
 
-      Tagging.write_genre(moved)
+      write_genre_tag(moved, track.tag_genre, batch_id)
       {:ok, moved, batch_id}
     else
       {:error, _} = e -> e
+    end
+  end
+
+  # The genre tag write joins the move's batch, so "Desfazer" restores the old tag too.
+  defp write_genre_tag(moved, previous_genre, batch_id) do
+    with {:ok, tagged} <- Tagging.write_genre(moved) do
+      Operations.record(%{
+        track_id: moved.id,
+        kind: :tag,
+        from: previous_genre,
+        to: tagged.tag_genre,
+        batch_id: batch_id,
+        suggestion_id: nil
+      })
     end
   end
 

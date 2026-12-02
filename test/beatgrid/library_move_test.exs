@@ -35,8 +35,16 @@ defmodule Beatgrid.LibraryMoveTest do
           status: :present,
           rel_path: "MPB/x.mp3",
           filename: "x.mp3",
-          genre_folder: "mpb"
+          genre_folder: "mpb",
+          tag_genre: "MPB"
         )
+
+      test_pid = self()
+
+      stub(Beatgrid.Tagging.Mock, :write_genre, fn path, genre ->
+        send(test_pid, {:genre_written, Path.basename(Path.dirname(path)), genre})
+        :ok
+      end)
 
       assert {:ok, moved, batch_id} = Library.move_to_folder(track, "forro")
       assert moved.genre_folder == "forro"
@@ -44,14 +52,18 @@ defmodule Beatgrid.LibraryMoveTest do
       assert File.exists?(Path.join(root, "Forró/x.mp3"))
       refute File.exists?(Path.join(root, "MPB/x.mp3"))
 
-      assert [op] = Operations.list_by(batch_id: batch_id)
-      assert op.kind == :move
-      assert op.suggestion_id == nil
-      assert op.from == "MPB/x.mp3"
-      assert op.to == "forro"
+      assert_received {:genre_written, "Forró", "Forró"}
+      assert [move, tag] = Operations.list_by(batch_id: batch_id) |> Enum.sort_by(& &1.kind)
+      assert move.kind == :move
+      assert move.suggestion_id == nil
+      assert move.from == "MPB/x.mp3"
+      assert move.to == "forro"
+      assert {tag.kind, tag.from, tag.to} == {:tag, "MPB", "Forró"}
 
-      # the move is undoable through the operations log
-      assert {:ok, %{undone: 1, failed: 0}} = Operations.undo_batch(batch_id)
+      # the move and its genre tag are undoable through the operations log
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(batch_id)
+      assert_received {:genre_written, _folder, "MPB"}
+      assert Tracks.get(track.id).tag_genre == "MPB"
       assert Tracks.get(track.id).genre_folder == "mpb"
       assert File.exists?(Path.join(root, "MPB/x.mp3"))
       refute File.exists?(Path.join(root, "Forró/x.mp3"))
@@ -107,7 +119,7 @@ defmodule Beatgrid.LibraryMoveTest do
       assert is_binary(batch_id)
       assert Tracks.get(a.id).genre_folder == "forro"
       assert Tracks.get(b.id).genre_folder == "forro"
-      assert Operations.count(batch_id: batch_id) == 2
+      assert Operations.count(batch_id: batch_id) == 4
 
       # a missing id is counted as failed, not crashed
       assert %{moved: 0, failed: 1} = Library.move_many([Ecto.UUID.generate()], "forro")
