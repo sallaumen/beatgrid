@@ -3,8 +3,9 @@
 // and sound (one_click_fx.js); this module only asks it to arm, listens to
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
-import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, nextAutoSpot, ringReading, suggestions,
+import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, ringReading, suggestions,
   throwShapes} from "./fx_visuals.js"
+import {LAYER, NAMES, planRoteiro} from "./fx_roteiro.js"
 import {FX_BLOCKS, findSpot, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
@@ -61,7 +62,7 @@ const lengthMs = deck => deck.durationMs ?? Infinity
 export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis, storage = safeStorage()}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
-  const pilots = Object.fromEntries(DECKS.map(d => [d, {on: false, load: null, used: 0, lastIndex: -1, armed: null, spent: false, finale: false}]))
+  const pilots = Object.fromEntries(DECKS.map(d => [d, fresh({on: false})]))
   const marks = {a: null, b: null} // cached suggestion marks per deck
   const rings = Object.fromEntries(DECKS.map(d => {
     const ring = byId(`dj-fxring-${d}`)
@@ -122,16 +123,36 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     }, REFUSED_MS)
   }
 
+  // A pilot per deck: the record's roteiro, what of it is done, what Auto has armed now.
+  function fresh(extra = {}) {
+    return {load: null, used: 0, plan: [], planKey: null, done: new Set(), armed: new Set(), spent: new Set(),
+      finale: false, finaleArmed: false, ...extra}
+  }
+
+  // The roteiro of the deck's record at the current level, rebuilt when any input changes.
+  function roteiro(d) {
+    const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
+    const key = [deck.loadToken, level, deck.bpm, lengthMs(deck)].join("|")
+    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics) {
+      pilot.plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+        durationMs: lengthMs(deck), level}) : []
+      pilot.planKey = key
+      pilot.planLyrics = loaded?.lyrics
+    }
+    return pilot.plan
+  }
+  const planned = d => roteiro(d).length
+
   // The FX bank label reads Auto's budget while it rides the song; the button's name says it too.
   function paintPilot(d) {
     const {on, used} = pilots[d]
     const label = byId(`dj-copilot-count-${d}`)
     if (label) {
-      label.textContent = on ? `${used}/${rules().budget}` : "FX"
+      label.textContent = on ? `${used}/${planned(d)}` : "FX"
       label.dataset.on = String(on)
     }
     const button = byId(`dj-copilot-${d}`)
-    button?.setAttribute("aria-label", `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${rules().budget} usados` : ""}`)
+    button?.setAttribute("aria-label", `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${planned(d)} do roteiro` : ""}`)
   }
 
   // The sensitivity control on each deck shows the one level both decks share.
@@ -155,16 +176,16 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     paintLevel()
     for (const deck of DECKS) paintPilot(deck)
     const {label, budget, minGapBeats} = rules()
-    const loaded = track(d), spots = pilots[d].on && loaded?.lyrics?.length ? autoSpots(d) : null
-    const here = spots == null ? "" : ` · ${spots} ${spots === 1 ? "respiro" : "respiros"} nesta faixa`
+    const plan = pilots[d].on && track(d) ? roteiro(d) : null
+    const here = plan ? ` · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"}` : ""
     say(d, `Sensibilidade do Auto: ${label} · até ${budget} por faixa, respiro de ${beatsText(minGapBeats)}${here}`, "auto")
     for (const deck of DECKS) if (deck !== d && pilots[deck].on) explainPilot(deck)
   }
 
-  // How many rests of this record Auto may take at the current level.
-  function autoSpots(d) {
-    const deck = engine.decks[d]
-    return suggestions(track(d)?.lyrics || [], deck.bpm, lengthMs(deck), level).filter(mark => mark.auto).length
+  // "3 na voz e 2 na banda": the roteiro's size, as the feed says it.
+  function describe(plan) {
+    const voz = plan.filter(m => m.layer === "voz").length, banda = plan.length - voz
+    return [voz && `${voz} na voz`, banda && `${banda} na banda`].filter(Boolean).join(" e ")
   }
 
   // Why Auto will (or cannot) act on this record: said once when it is switched on
@@ -172,11 +193,13 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
   function explainPilot(d) {
     const loaded = track(d), name = `Auto do deck ${d.toUpperCase()}`
     if (!loaded) return
-    if (!loaded.lyrics?.length) return say(d, `${name}: faixa sem letra transcrita, nada para o Auto seguir`, "refused")
-    const spots = autoSpots(d)
-    const rest = beatsText(rules().minGapBeats), sense = `sensibilidade ${rules().label.toLowerCase()}`
-    if (spots === 0) say(d, `${name}: nenhuma linha desta letra deixa ${rest} de respiro (${sense})`, "refused")
-    else say(d, `${name}: ${spots} ${spots === 1 ? "respiro" : "respiros"} de ${rest} ou mais nesta faixa (${sense})`, "auto")
+    const plan = roteiro(d), sense = `sensibilidade ${rules().label.toLowerCase()}`
+    if (plan.length === 0) {
+      const why = loaded.lyrics?.length ? `nenhuma linha desta letra deixa ${beatsText(rules().minGapBeats)} de respiro`
+        : "faixa sem letra transcrita nem seções marcadas"
+      return say(d, `${name}: ${why} (${sense})`, "refused")
+    }
+    say(d, `${name}: roteiro com ${describe(plan)} (${sense})`, "auto")
   }
 
   function togglePilot(d, button) {
@@ -211,34 +234,58 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     return true
   }
 
+  // When a planned move should be armed, from where the needle is (beats ahead):
+  // a throw 2-8 beats before its word, a climb as its block starts, the radio at its start.
+  function armWindow(move, beat) {
+    if (move.kind === "subida") return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
+    if (move.kind === "radio") return {from: move.fromMs - 2 * beat, to: move.landMs - 5 * beat}
+    return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
+  }
+
+  const busy = (d, layer) => Object.keys(live[d]).some(kind => LAYER[kind] === layer)
+
   function runPilots() {
     const snap = engine.snapshot()
     for (const d of DECKS) {
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
-      // A new load — even of the same record — gives the song its budget back.
+      // A new load — even of the same record — gives the song its roteiro back.
       if (pilot.load !== deck.loadToken) {
-        Object.assign(pilot, {load: deck.loadToken, used: 0, lastIndex: -1, armed: null, spent: false, finale: false, finaleArmed: false})
+        Object.assign(pilot, fresh({on: pilot.on, load: deck.loadToken}))
         paintPilot(d)
         if (pilot.on) explainPilot(d)
       }
-      if (!loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
-      if (runFinale(d, pilot, deck, loaded, snap) || !pilot.on) continue
-      const next = nextAutoSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), level,
-        used: pilot.used, lastIndex: pilot.lastIndex, durationMs: lengthMs(deck)})
-      if (!next) continue
-      pilot.armed = next.kind
-      pilot.lastIndex = next.index
-      const result = engine.oneClickFx(d, next.kind, {lyrics: [next.line], gridPhaseMs: gridPhase(loaded)})
-      const thrown = byId(`dj-throw-${d}-${next.kind}`)
-      const name = thrown ? labelOf(thrown) : next.kind
-      if (!result.ok) {
-        pilot.armed = null
-        say(d, `Auto pulou ${name} em “${next.line.label}”: ${refusal(d, next.kind, result.reason)}`, "refused")
-        continue
+      if (!loaded || !deck.audible()) continue
+      if (!busy(d, "voz") && !busy(d, "banda") && runFinale(d, pilot, deck, loaded, snap)) continue
+      if (!pilot.on) continue
+      const beat = 60_000 / deck.bpm, at = deck.positionMs()
+      for (const move of roteiro(d)) {
+        if (pilot.done.has(move.id)) continue
+        const window = armWindow(move, beat)
+        if (at > window.to) {
+          pilot.done.add(move.id) // the needle passed it (a seek, a late load): not this time
+          continue
+        }
+        if (at < window.from) break // the roteiro is in order: nothing later is due either
+        const layered = rules().layered
+        if (busy(d, move.layer) || (!layered && Object.keys(live[d]).length)) continue
+        pilot.done.add(move.id)
+        arm(d, pilot, move, loaded)
       }
-      say(d, `Auto armou ${name} · “${next.line.label}”`, "auto")
-      paintPilot(d)
     }
+  }
+
+  function arm(d, pilot, move, loaded) {
+    const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
+    pilot.armed.add(move.kind)
+    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded)})
+    const where = move.label ? ` · “${move.label}”` : move.kind === "subida" ? " · até a virada" : ""
+    if (!result.ok) {
+      pilot.armed.delete(move.kind)
+      say(d, `Auto pulou ${NAMES[move.kind]}${where}: ${refusal(d, move.kind, result.reason)}`, "refused")
+      return
+    }
+    say(d, `Auto armou ${NAMES[move.kind]}${where}`, "auto")
+    paintPilot(d)
   }
 
   // The block picker: hold a throw (or ArrowUp on it) to choose how many beats it lasts.
@@ -384,16 +431,19 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
         : live[deck][kind]?.fromMs}
       const pilot = pilots[deck]
-      const auto = state !== "off" && (pilot.armed === kind || (kind === "eco" && pilot.finaleArmed))
+      const auto = state !== "off" && (pilot.armed.has(kind) || (kind === "eco" && pilot.finaleArmed))
       // The budget pays for what sounded: a throw cancelled while armed costs nothing.
-      if (state === "on" && pilot.armed === kind && !pilot.spent) {
+      if (state === "on" && pilot.armed.has(kind) && !pilot.spent.has(kind)) {
         pilot.used++
-        pilot.spent = true
+        pilot.spent.add(kind)
         paintPilot(deck)
-        const {budget} = rules()
-        if (pilot.used >= budget) say(deck, `Auto: ${budget} de ${budget} efeitos usados nesta faixa`, "auto")
+        const total = planned(deck)
+        if (pilot.used >= total) say(deck, `Auto: roteiro completo nesta faixa (${total} de ${total})`, "auto")
       }
-      if (state === "off" && pilot.armed === kind) Object.assign(pilot, {armed: null, spent: false})
+      if (state === "off" && pilot.armed.has(kind)) {
+        pilot.armed.delete(kind)
+        pilot.spent.delete(kind)
+      }
       if (state === "off" && kind === "eco") pilot.finaleArmed = false
       if (!button) return
       // Restart the button's animations when a seek re-arms the same effect.
@@ -443,8 +493,13 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         // Auto's lamps light only while Auto is on; both arrays are built once per track and tempo.
         marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, level, list, plain: list?.map(mark => ({...mark, auto: false}))}
       }
+      // With Auto on, the roteiro ahead of the needle: each move named where it lands.
+      const pilot = pilots[d]
+      const plan = pilot.on && loaded ? roteiro(d).map(move => ({kind: move.kind, layer: move.layer, name: NAMES[move.kind],
+        fromMs: move.fromMs, landMs: move.landMs, lit: pilot.done.has(move.id) && pilot.armed.has(move.kind) ||
+          Boolean(live[d][move.kind] && Math.abs(live[d][move.kind].startMs - move.fromMs) < 1_000)})) : []
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry),
-        suggestions: pilots[d].on ? marks[d].list : marks[d].plain}
+        suggestions: pilot.on ? marks[d].list : marks[d].plain, roteiro: plan}
     },
 
     destroy() {
