@@ -72,8 +72,8 @@ defmodule Beatgrid.Soundcharts do
     do: %{uuid: song.sc_uuid, name: song.name, credit_name: song.credit_name}
 
   @doc """
-  Resolves one track against Soundcharts: search → match by artist → fetch
-  metadata → cache the song → link the track. Idempotent and budget-guarded.
+  Searches for a track, matches it by artist, and links it to the cached song.
+  Fetches metadata on the first match for a UUID, subject to the budget floor.
   """
   @spec resolve_track(Track.t()) ::
           {:ok, Song.t()} | {:ok, :already_linked} | {:error, atom()}
@@ -84,9 +84,7 @@ defmodule Beatgrid.Soundcharts do
     with :ok <- check_budget(),
          {:ok, items} <- search(track),
          {:ok, {match, confidence}} <- pick_match(items, track),
-         :ok <- check_budget(),
-         {:ok, attrs} <- fetch_song(match.uuid),
-         {:ok, song} <- cache_song(attrs),
+         {:ok, song} <- resolve_song(match.uuid),
          {:ok, _track} <-
            Tracks.update(track, %{
              soundcharts_song_id: song.id,
@@ -149,6 +147,19 @@ defmodule Beatgrid.Soundcharts do
   defp search(track) do
     term = search_term(track)
     call("song/search", %{term: term}, fn -> @adapter.search_song(term) end)
+  end
+
+  defp resolve_song(uuid) do
+    case uuid && SongQuery.get_by_sc_uuid(uuid) do
+      %Song{fetched_at: %DateTime{}} = song ->
+        {:ok, song}
+
+      _missing_or_unfetched ->
+        with :ok <- check_budget(),
+             {:ok, attrs} <- fetch_song(uuid) do
+          cache_song(attrs)
+        end
+    end
   end
 
   defp fetch_song(uuid) do

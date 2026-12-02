@@ -3,7 +3,7 @@ defmodule Beatgrid.SoundchartsTest do
 
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Soundcharts
-  alias Beatgrid.Soundcharts.{Mock, Response}
+  alias Beatgrid.Soundcharts.{Accounts, ApiCall, Mock, Response}
 
   defp search_response(items, quota \\ 999) do
     {:ok, %Response{data: items, quota_remaining: quota, status: 200}}
@@ -157,24 +157,101 @@ defmodule Beatgrid.SoundchartsTest do
       assert {:error, :no_match} = Soundcharts.resolve_track(track)
     end
 
-    test "caches: two tracks of the same song share one Song row" do
-      t_1 =
-        insert(:track, tag_title: "Disritmia", tag_artist: "Casuarina", norm_artist: "casuarina")
+    test "two files matching the same song spend one metadata call and keep individual match results" do
+      full =
+        insert(:track,
+          tag_title: "Disritmia",
+          norm_title: "disritmia",
+          tag_artist: "Casuarina",
+          norm_artist: "casuarina",
+          duration_ms: 200_000
+        )
 
-      t_2 =
-        insert(:track, tag_title: "Disritmia", tag_artist: "Casuarina", norm_artist: "casuarina")
+      excerpt =
+        insert(:track,
+          tag_title: "Disritmia",
+          norm_title: "disritmia",
+          duration_ms: 30_000
+        )
 
       item = %{uuid: "uuid-1", name: "Disritmia", credit_name: "Casuarina", release_date: nil}
-      expect(Mock, :search_song, 2, fn _ -> search_response([item]) end)
+      expect(Mock, :search_song, 2, fn _term -> search_response([item]) end)
 
-      expect(Mock, :get_song, 2, fn "uuid-1" ->
-        {:ok, %Response{data: song_attrs(), quota_remaining: 997, status: 200}}
+      expect(Mock, :get_song, fn "uuid-1" ->
+        {:ok, %Response{data: song_attrs(%{duration_seconds: 200}), status: 200}}
       end)
 
-      assert {:ok, song_1} = Soundcharts.resolve_track(t_1)
-      assert {:ok, song_2} = Soundcharts.resolve_track(t_2)
-      assert song_1.id == song_2.id
+      assert {:ok, song} = Soundcharts.resolve_track(full)
+      assert {:ok, ^song} = Soundcharts.resolve_track(excerpt)
+
+      assert %{soundcharts_song_id: id, sc_match_confidence: :high, quality_issues: []} =
+               Tracks.get(full.id)
+
+      assert id == song.id
+
+      assert %{
+               soundcharts_song_id: ^id,
+               sc_match_confidence: :medium,
+               quality_issues: [:truncated]
+             } =
+               Tracks.get(excerpt.id)
+
       assert Soundcharts.song_count() == 1
+
+      assert Enum.frequencies_by(Repo.all(ApiCall), & &1.endpoint) == %{
+               "song/search" => 2,
+               "song/get" => 1
+             }
+    end
+
+    test "a search that reaches the budget floor can link an already fetched song" do
+      song = insert(:soundcharts_song, sc_uuid: "cached", fetched_at: ~U[2026-06-25 10:00:00Z])
+      track = insert(:track, tag_title: "Solo")
+      floor = Accounts.floor()
+
+      expect(Mock, :search_song, fn "Solo" ->
+        search_response([%{uuid: song.sc_uuid, name: "Solo", credit_name: "X"}], floor)
+      end)
+
+      assert {:ok, matched} = Soundcharts.resolve_track(track)
+      assert matched.id == song.id
+      assert Tracks.get(track.id).soundcharts_song_id == song.id
+      assert %{used: 1, remaining: ^floor} = Soundcharts.budget()
+    end
+
+    test "an existing row without a fetch timestamp is filled by the metadata call" do
+      row = insert(:soundcharts_song, sc_uuid: "uuid-1")
+      track = insert(:track, tag_title: "Disritmia")
+
+      expect(Mock, :search_song, fn "Disritmia" ->
+        search_response([%{uuid: row.sc_uuid, name: "Disritmia", credit_name: "Casuarina"}])
+      end)
+
+      expect(Mock, :get_song, fn "uuid-1" ->
+        {:ok, %Response{data: song_attrs(), status: 200}}
+      end)
+
+      assert {:ok, song} = Soundcharts.resolve_track(track)
+      assert song.id == row.id
+      assert song.fetched_at
+      assert song.name == "Disritmia"
+      assert Tracks.get(track.id).soundcharts_song_id == row.id
+      assert Soundcharts.budget().used == 2
+    end
+
+    test "a search that reaches the floor leaves an unfetched row and the track untouched" do
+      row = insert(:soundcharts_song, sc_uuid: "unfetched")
+      track = insert(:track, tag_title: "Solo")
+      floor = Accounts.floor()
+
+      expect(Mock, :search_song, fn "Solo" ->
+        search_response([%{uuid: row.sc_uuid, name: "Solo", credit_name: "X"}], floor)
+      end)
+
+      assert {:error, :budget_exhausted} = Soundcharts.resolve_track(track)
+      assert is_nil(Tracks.get(track.id).soundcharts_song_id)
+      assert is_nil(Repo.reload!(row).fetched_at)
+      assert %{used: 1, remaining: ^floor} = Soundcharts.budget()
     end
   end
 
