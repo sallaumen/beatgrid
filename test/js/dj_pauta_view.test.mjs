@@ -31,7 +31,7 @@ function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, le
   const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}),
     oneClickFx: (d, kind, context) => { calls.push({kind, moveId: context.move?.id}); return {ok: true, state: "armed"} }}
   const store = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto ? "on" : "off"]])
-  const fx = mountFxBooth({engine, doc, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
+  const fx = mountFxBooth({engine, doc, seeds: () => 1, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
     log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
   const view = mountPauta({root, d: "a", fx})
   t.after(() => { view.destroy(); fx.destroy() })

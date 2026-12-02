@@ -161,7 +161,7 @@ test("Auto leaves the only playing deck alone behind the crossfader, then arms i
   const {a, engine, reports, tick} = booth(t)
   const song = {lyrics: [], markers: [{type: "cue", source: "auto", role: "repeated_section", ms: 30_000, repeat_ms: 42_000}]}
   const auto = Object.assign(new EventTarget(), {setAttribute() {}, getAttribute() { return null }})
-  const fx = mountFxBooth({engine, track: d => d === "a" ? song : null, accents: {}, log() {},
+  const fx = mountFxBooth({engine, seeds: () => 1, track: d => d === "a" ? song : null, accents: {}, log() {},
     doc: {getElementById: id => id === "dj-copilot-a" ? auto : null},
     storage: {getItem: key => key === "beatgrid:fx-auto:a" ? "on" : null}})
   t.after(() => fx.destroy())

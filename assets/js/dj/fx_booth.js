@@ -7,9 +7,11 @@ import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, located, 
   throwShapes} from "./fx_visuals.js"
 import {LAYER, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
+// Band blocks of the roteiro: armed as they start, said as running "até a virada".
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "picote", "repete"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -56,7 +58,9 @@ const lengthMs = deck => deck.durationMs ?? Infinity
 
 // track(d) returns the deck's loaded track payload; accents maps deck → colour.
 // storage remembers Auto per deck between sessions (localStorage in the booth).
-export function mountFxBooth({engine, doc, track, accents, log, timers = globalThis, storage = safeStorage()}) {
+// seeds() gives each load its own remix (the roteiro's seed); a test passes a fixed one.
+export function mountFxBooth({engine, doc, track, accents, log, timers = globalThis, storage = safeStorage(),
+  seeds = () => Math.floor(Math.random() * 2 ** 32)}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
   const pilots = Object.fromEntries(DECKS.map(d => [d, fresh({on: false})]))
@@ -155,9 +159,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   //   finale   the breather's echo on the voice of the end, when it applies now
   // Whether a move is still ahead is read from the needle on every tick, never stored:
   // a pre-listen or a seek spends nothing.
+  //   seed     this load's remix: the same roteiro all through the load, another on the next
   function fresh(extra = {}) {
     return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Set(), skipped: new Set(), dropped: new Set(),
-      blocked: new Map(), finale: null, ...extra}
+      blocked: new Map(), finale: null, seed: seeds(), ...extra}
   }
 
   // A DJ can read the pauta or skip a move between the load and Auto's next timer tick.
@@ -174,7 +179,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const key = [deck.loadToken, level, deck.bpm, lengthMs(deck)].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers) {
       pilot.plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
-        durationMs: lengthMs(deck), level}) : []
+        durationMs: lengthMs(deck), level, seed: pilot.seed, gridPhaseMs: gridPhase(loaded)}) : []
       pilot.planKey = key
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
@@ -253,10 +258,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       release(deck)
       paintPilot(deck)
     }
-    const {label, budget, minGapBeats} = rules()
+    const {label, budget, fillMax, minGapBeats} = rules()
     const plan = pilots[d].on && track(d) ? roteiro(d) : null
     const here = plan ? ` · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"}` : ""
-    say(d, `Sensibilidade ${label}${here} · até ${budget} por faixa, respiro de ${beatsText(minGapBeats)}`, "auto")
+    const most = Number.isFinite(fillMax) ? `até ${budget + fillMax} por faixa` : "remix contínuo"
+    say(d, `Sensibilidade ${label}${here} · ${most}, respiro de ${beatsText(minGapBeats)}`, "auto")
     for (const deck of DECKS) if (deck !== d && pilots[deck].on) explainPilot(deck)
   }
 
@@ -342,18 +348,19 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   // When a planned move should be armed, from where the needle is (beats ahead):
-  // a throw 2-8 beats before its word, a climb as its block starts, the radio at its start.
+  // a throw 2-8 beats before its word, a band block as it starts, the radio at its start.
   function armWindow(move, beat) {
-    if (move.kind === "subida") return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
+    if (BAND_BLOCKS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
     if (move.kind === "radio") return {from: move.fromMs - 2 * beat, to: move.landMs - 5 * beat}
     return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
   }
 
-  // The effect holding a move back: its own kind (one of each per deck), its layer, or —
-  // below Alta, where the layers do not stack — anything still armed or ringing.
+  // The effect holding a move back: one driving the same thing (one_click_fx.js FX_GROUP:
+  // one echo, one room, the filters, the dry...), or — where the lanes do not stack —
+  // anything still armed or ringing. How many sound at once the roteiro already planned.
   function blocker(d, move) {
     const layered = rules().layered
-    return Object.keys(live[d]).find(kind => kind === move.kind || LAYER[kind] === move.layer || !layered) ?? null
+    return Object.keys(live[d]).find(kind => FX_GROUP[kind] === FX_GROUP[move.kind] || !layered) ?? null
   }
 
   function runPilots() {
@@ -403,7 +410,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   const who = move => move.finale ? "Respiro" : "Auto"
-  const where = move => move.label ? ` · “${move.label}”` : move.kind === "subida" ? " · até a virada" : ""
+  const where = move => move.label ? ` · “${move.label}”` : ["subida", "repete"].includes(move.kind) ? " · até a virada" : ""
 
   // A move Auto will not play on this pass, said where the DJ is looking.
   function drop(d, pilot, move, why) {
@@ -417,7 +424,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function arm(d, pilot, move, loaded) {
     pilot.blocked.delete(move.id)
     const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
-    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded),
+    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...(move.lush ? {lush: true} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
     say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")

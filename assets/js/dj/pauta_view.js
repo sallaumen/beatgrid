@@ -9,7 +9,9 @@ import {clock} from "./one_click_fx.js"
 
 const GAP_PX = 4 // the least air between two chips that share a row
 export const VOICE_ROWS = 2
+export const BAND_ROWS = 2 // a remix bed and the chop into its downbeat sound together
 
+const INTO_TURN = Object.freeze(["subida", "repete"]) // band moves that run into a section's "one"
 const tempos = n => `${n} ${n === 1 ? "tempo" : "tempos"}`
 
 // Beats until a move starts sounding: a voice move on its word, a band move where its run begins.
@@ -46,6 +48,19 @@ export function placeChip(item, laneWidth, chip, playhead, ownWidth = chip) {
   if (item.layer !== "banda") return {left: at(item.x1), width: null}
   const from = at(item.x0)
   return {left: Math.max(0, Math.min(from, laneWidth - ownWidth)), width: Math.max(0, at(item.x1) - from)}
+}
+
+// The row a new band chip takes: the first where its run [left, right] (px) meets no chip
+// already there (others: [{row, left, right}]), else the one it overlaps least.
+export function pickBandRow(left, right, others, rows = BAND_ROWS) {
+  let best = 0, bestOverlap = Infinity
+  for (let row = 0; row < rows; row++) {
+    const overlap = others.filter(o => o.row === row)
+      .reduce((sum, o) => sum + Math.max(0, Math.min(right, o.right) - Math.max(left, o.left) + GAP_PX), 0)
+    if (overlap === 0) return row
+    if (overlap < bestOverlap) [best, bestOverlap] = [row, overlap]
+  }
+  return best
 }
 
 // The row a new voice chip takes: the first where it clears every chip already there
@@ -134,7 +149,7 @@ export function mountPauta({root, d, fx}) {
     if (coming) {
       write(nextParts.name, coming.name)
       write(nextParts.count, when(startsIn(coming, view.playhead)))
-      write(nextParts.line, coming.label ? `“${coming.label}”` : coming.kind === "subida" ? "até a virada" : "")
+      write(nextParts.line, coming.label ? `“${coming.label}”` : INTO_TURN.includes(coming.kind) ? "até a virada" : "")
     } else if (far) {
       write(nextParts.name, far.name)
       write(nextParts.count, `em ${clock(far.atMs)}`)
@@ -168,7 +183,7 @@ export function mountPauta({root, d, fx}) {
         write(name, item.name)
         const beats = startsIn(item, playhead)
         write(count, counting ? String(beats) : "")
-        write(line, state || (item.label ? `“${item.label}”` : item.kind === "subida" ? "até a virada" : ""))
+        write(line, state || (item.label ? `“${item.label}”` : INTO_TURN.includes(item.kind) ? "até a virada" : ""))
         const action = item.hand ? "armado à mão" : item.state === "skipped" ? "toque para voltar ao roteiro"
           : locked(item) ? "" : "toque, ou tecla N, para tirar do roteiro"
         const label = [`${item.name}${item.label ? ` em “${item.label}”` : ""}`, state,
@@ -193,6 +208,16 @@ export function mountPauta({root, d, fx}) {
               .map(o => ({row: rows.get(o.id), left: chipLeft(o.x1, lane, width, playhead)}))
             rows.set(item.id, pickRow(left, others, width + GAP_PX))
           }
+          set(button, "row", String(rows.get(item.id)))
+        } else {
+          // Band runs overlap (a bed and its chop): each keeps the row it got, so nothing jumps.
+          const right = left + Math.max(run ?? 0, own)
+          const placed = sizes.filter(([o]) => o.layer === "banda" && o !== item && rows.has(o.id))
+            .map(([o, , , oOwn]) => {
+              const at = placeChip(o, lane, width, playhead, oOwn)
+              return {row: rows.get(o.id), left: at.left, right: at.left + Math.max(at.width ?? 0, oOwn)}
+            })
+          if (!rows.has(item.id)) rows.set(item.id, pickBandRow(left, right, placed))
           set(button, "row", String(rows.get(item.id)))
         }
         const moved = `translateX(${Math.round(left)}px)`

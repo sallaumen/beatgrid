@@ -83,7 +83,7 @@ function world(t, {lyrics = [], markers = [], bpm = 120, level = "media", durati
   }
   const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
   const storage = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto], ["beatgrid:fx-auto:b", auto]])
-  fx = mountFxBooth({engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
+  fx = mountFxBooth({seeds: () => 1, engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
     doc: {getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
     log: text => feed.push(text), storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
