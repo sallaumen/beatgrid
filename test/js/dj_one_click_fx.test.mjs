@@ -683,21 +683,19 @@ test("repete catches half a beat on its own bus and loops it, lossless, with the
   fx.fire("repete", block(10_000, 11_000))
   at(850)
   const bus = fx.rack().repete, t0 = ctx.currentTime + 0.15
-  assert.equal(bus.delay.delayTime.events.at(-1)[1], 0.25)
+  assert.deepEqual(bus.delay.delayTime.events.map(e => e[1]), [0.25, 0.5, 0.75])
   // The send is open only while the slice plays dry.
   assert.deepEqual(timeline(bus.send.gain, t0), [["set", 0, 0], ["set", 0, 0], ["ramp", 1, 0.003], ["set", 1, 0.247], ["ramp", 0, 0.25]])
-  // From the slice's end the loop feeds itself whole and is all there is to hear, until the block's end.
-  for (const param of [bus.feedback.gain, bus.ret.gain]) {
-    assert.deepEqual(timeline(param, t0), [["set", 0, 0], ["set", 0, 0.247], ["ramp", 1, 0.25], ["set", 1, 0.997], ["ramp", 0, 1]])
-  }
+  // The return alone plays from the end of the catch through the last lap.
+  assert.deepEqual(timeline(bus.ret.gain, t0), [["set", 0, 0], ["set", 0, 0.247], ["ramp", 1, 0.25], ["set", 1, 0.997], ["ramp", 0, 1]])
   assert.deepEqual(timeline(deck.dry.gain, t0), [["set", 1, 0], ["set", 1, 0.25], ["ramp", 0, 0.253], ["set", 0, 0.997], ["ramp", 1, 1]])
   assert.deepEqual([events.at(-1).state, events.at(-1).durationMs], ["on", 1_150])
   at(600) // mid-loop: dry at 0, loop at 1
   deck.dry.gain.value = 0
-  bus.feedback.gain.value = bus.ret.gain.value = 1
+  bus.ret.gain.value = 1
   fx.fire("repete", {})
   assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0], ["target", 1]])
-  for (const param of [bus.feedback.gain, bus.ret.gain, bus.send.gain]) assert.deepEqual(lastOps(param, 1), [["target", 0]])
+  for (const param of [bus.ret.gain, bus.send.gain]) assert.deepEqual(lastOps(param, 1), [["target", 0]])
 })
 
 test("repete's loop is a whole number of samples and follows the deck's rate", t => {
@@ -706,9 +704,8 @@ test("repete's loop is a whole number of samples and follows the deck's rate", t
   fx.fire("repete", block(10_000, 11_000))
   deck.position += 700; ctx.currentTime += 0.35; t.mock.timers.tick(350) // the record runs twice as fast as the clock
   const bus = fx.rack().repete, t0 = ctx.currentTime + 0.15
-  // 250 ms of record = 125 ms of clock = 5512.5 samples: rounded, so no lap is interpolated.
-  const delay = bus.delay.delayTime.events.at(-1)[1]
-  assert.ok(Math.abs(delay - 0.125) < 1 / 44_100 && Number.isInteger(Math.round(delay * 44_100 * 1e6) / 1e6), `${delay}`)
+  // Each turn is rounded from the grid; rounding one slice repeatedly would drift a sample.
+  assert.deepEqual(bus.delay.delayTime.events.map(([, seconds]) => Math.round(seconds * 44_100)), [5513, 11025, 16538])
   assert.deepEqual(timeline(deck.dry.gain, t0).at(-1), ["ramp", 1, 0.5])
 })
 
@@ -745,7 +742,7 @@ test("an effect that runs to its end leaves nothing scheduled past it and report
   }
   assert.deepEqual(lastOps(deck.lpf.frequency, 1), [["exp", 20_000]])
   assert.deepEqual(lastOps(deck.lpf.Q, 1), [["target", 1]])
-  assert.deepEqual(lastOps(fx.rack().repete.feedback.gain, 1), [["ramp", 0]])
+  assert.deepEqual(lastOps(fx.rack().repete.ret.gain, 1), [["ramp", 0]])
 })
 
 test("destroy disconnects every bus, the remix ones too", t => {

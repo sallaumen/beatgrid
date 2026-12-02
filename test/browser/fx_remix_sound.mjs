@@ -34,10 +34,10 @@ async function lab() {
     // Steady white noise: any change in level or colour is the effect's.
     noise: n => { const r = seeded(7); return Float32Array.from({length: n}, () => 0.25 * r()) },
     // Never the same twice (noise under a slow swell plus a rising tone): only a loop makes it periodic.
-    restless: n => {
+    restless: (n, sampleRate) => {
       const r = seeded(11)
       return Float32Array.from({length: n}, (_, i) => {
-        const t = i / SR
+        const t = i / sampleRate
         return 0.15 * r() * (0.6 + 0.4 * Math.sin(2 * Math.PI * 1.7 * t)) + 0.15 * Math.sin(2 * Math.PI * (200 + 90 * t) * t)
       })
     },
@@ -49,18 +49,18 @@ async function lab() {
   }
 
   // kind = null renders the record alone (the reference). cancelAtS: fx.reset() there, mid-sound.
-  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null}) {
-    const ctx = new OfflineAudioContext(1, Math.round(seconds * SR), SR)
+  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, rearm = null, sampleRate = SR, bpm = 120}) {
+    const ctx = new OfflineAudioContext(1, Math.round(seconds * sampleRate), sampleRate)
     const eq = createEq(ctx)
     const input = ctx.createGain(), dry = ctx.createGain(), analyser = ctx.createGain()
     input.connect(eq.hpf)
     eq.toneTreble.connect(dry)
     dry.connect(analyser)
     analyser.connect(ctx.destination)
-    const deck = {id: "a", loadToken: 1, bpm: 120, durationMs: 600_000, playbackRate: 1, controls: {filter: 0}, trackId: null,
+    const deck = {id: "a", loadToken: 1, bpm, durationMs: 600_000, playbackRate: 1, controls: {filter: 0}, trackId: null,
       ...eq, input, dry, analyser, audible: () => true, positionMs: () => BASE_MS + ctx.currentTime * 1000}
-    const buffer = ctx.createBuffer(1, Math.round(seconds * SR), SR)
-    buffer.getChannelData(0).set(signals[signal](buffer.length))
+    const buffer = ctx.createBuffer(1, Math.round(seconds * sampleRate), sampleRate)
+    buffer.getChannelData(0).set(signals[signal](buffer.length, sampleRate))
     const source = ctx.createBufferSource()
     source.buffer = buffer
     source.connect(input)
@@ -70,24 +70,27 @@ async function lab() {
     if (kind) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}))
       // 200 ms before the block the DJ (or Auto) fires; the render waits for the real arm timer to land.
-      ctx.suspend(START_S - 0.2).then(async () => {
+      const armAt = (time, context) => ctx.suspend(time - 0.2).then(async () => {
         try {
-          const answer = fx.fire(kind, fire)
+          const reports = events.length
+          const answer = fx.fire(kind, context)
           if (!answer.ok) throw new Error(`${kind} refused: ${answer.reason}`)
-          for (let i = 0; i < 300 && !events.some(e => e.state === "on"); i++) await new Promise(r => setTimeout(r, 10))
-          if (!events.some(e => e.state === "on")) throw new Error(`${kind} never landed: ${JSON.stringify(events.at(-1))}`)
+          for (let i = 0; i < 300 && !events.slice(reports).some(e => e.state === "on"); i++) await new Promise(r => setTimeout(r, 10))
+          if (!events.slice(reports).some(e => e.state === "on")) throw new Error(`${kind} never landed: ${JSON.stringify(events.at(-1))}`)
         } catch (error) {
           failure = error
         }
         ctx.resume()
       })
+      armAt(START_S, fire)
+      if (rearm) armAt(rearm.atS, rearm.fire)
       if (cancelAtS != null) ctx.suspend(cancelAtS).then(() => { fx.reset(); ctx.resume() })
     }
     const out = (await ctx.startRendering()).getChannelData(0)
     if (failure) throw failure
     const bus = fx?.rack()?.[kind]
     const end = {dry: dry.gain.value, lpfHz: eq.lpf.frequency.value, q: eq.lpf.Q.value,
-      send: bus?.send.gain.value ?? null, feedback: bus?.feedback.gain.value ?? null, ret: bus?.ret.gain.value ?? null}
+      send: bus?.send.gain.value ?? null, feedback: bus?.feedback?.gain.value ?? null, ret: bus?.ret.gain.value ?? null}
     fx?.destroy()
     const on = events.find(e => e.state === "on")
     return {out, end, on: on && {startMs: on.startMs - BASE_MS, endMs: on.endMs - BASE_MS, plan: on.plan}}
@@ -102,15 +105,17 @@ async function lab() {
   const db = ratio => 20 * Math.log10(Math.max(ratio, 1e-9))
   const round = (value, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits
   // How far `a` from aS is from `b` from bS over lengthS, in dB under b's own level.
-  const apart = (a, aS, b, bS, lengthS) => {
+  const sampleDifference = (a, aFrame, b, bFrame, frames) => {
     let diff = 0, ref = 0
-    for (let i = 0; i < at(lengthS); i++) {
-      const d = a[at(aS) + i] - b[at(bS) + i]
+    for (let i = 0; i < frames; i++) {
+      const d = a[aFrame + i] - b[bFrame + i]
       diff += d * d
-      ref += b[at(bS) + i] ** 2
+      ref += b[bFrame + i] ** 2
     }
     return db(Math.sqrt(diff / ref))
   }
+
+  const apart = (a, aS, b, bS, lengthS) => sampleDifference(a, at(aS), b, at(bS), at(lengthS))
 
   // Magnitude spectrum of `size` samples centred on centreS (Hann window, radix-2 FFT).
   function spectrum(x, centreS, size) {
@@ -202,7 +207,7 @@ async function lab() {
     for (let s = 0; s <= seconds; s += 0.5) { g.fillStyle = "#9a9a9a"; g.fillText(s.toFixed(1), x(s) - 10, top + height + 40) }
   }
 
-  const block = beats => ({move: {id: "evidence", fromMs: BASE_MS + START_S * 1000, landMs: BASE_MS + START_S * 1000 + beats * 500, label: null}})
+  const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
 
   // PICOTE: two beats; the dry is open for the first 62.5 ms of every 125 ms and shut for the rest.
@@ -238,6 +243,18 @@ async function lab() {
     report.repete = {sliceMs: on.plan.sliceMs, laps, whileCatchingDb: round(apart(out, 1.006, ref, 1.006, 0.238)),
       periodDb: round(apart(out, 1.756, out, 1.506, 0.238)), afterDb: round(apart(out, 2.01, ref, 2.01, 0.5)), end,
       cancelAfter50msDb: round(apart(cancelled.out, 1.65, ref, 1.65, 0.5)), cancelEnd: cancelled.end}
+    // At 123 BPM/48 kHz a half-beat is 11707.317... samples. Cancel one capture,
+    // rearm on fresh audio and compare each new lap against the original sample grid.
+    const sampleRate = 48_000, bpm = 123, freshAt = 2.5, margin = Math.round(0.006 * sampleRate)
+    const alternate = {signal: "restless", seconds: 4.1, bpm, sampleRate}
+    const original = (await render(alternate)).out
+    const fresh = (await render({...alternate, kind: "repete", fire: block(2, bpm), cancelAtS: 1.55,
+      rearm: {atS: freshAt, fire: block(2, bpm, freshAt)}})).out
+    const sliceFrames = 30 * sampleRate / bpm, firstFrame = Math.round(freshAt * sampleRate)
+    report.repete.fractionalLapsDb = [1, 2, 3].map(lap => round(sampleDifference(fresh,
+      firstFrame + Math.round(lap * sliceFrames) + margin, original, firstFrame + margin, Math.floor(sliceFrames) - 2 * margin)))
+    const after = firstFrame + Math.ceil(4 * sliceFrames) + margin
+    report.repete.fractionalAfterDb = round(sampleDifference(fresh, after, original, after, sampleRate / 4))
     draw("repete", ref, out, [[1, "pega"], [1.25, "repete"], [2, "fim"]], base.seconds)
   }
 
@@ -338,11 +355,13 @@ try {
     assert.ok(lap.vsRecordThereDb > -3, `repete lap ${i + 1} is not the record there (the dry is shut): ${lap.vsRecordThereDb} dB`)
   }
   assert.ok(repete.periodDb < -40 && repete.whileCatchingDb < -60 && repete.afterDb < -60, JSON.stringify(repete))
+  for (const [lap, error] of repete.fractionalLapsDb.entries()) assert.ok(error < -40, `rearmed lap ${lap + 1} at 48 kHz: ${error} dB`)
+  assert.ok(repete.fractionalAfterDb < -60, `rearmed Repete returned to dry: ${repete.fractionalAfterDb} dB`)
   rested(repete.end, "repete")
-  for (const key of ["send", "feedback", "ret"]) near(repete.end[key], 0, 0.001, `repete: ${key} at the end`)
+  for (const key of ["send", "ret"]) near(repete.end[key], 0, 0.001, `repete: ${key} at the end`)
   assert.ok(repete.cancelAfter50msDb < -40, `repete cancelled mid-loop: ${repete.cancelAfter50msDb} dB`)
   rested(repete.cancelEnd, "repete cancelled")
-  for (const key of ["feedback", "ret"]) near(repete.cancelEnd[key], 0, 0.01, `repete cancelled: ${key}`)
+  for (const key of ["send", "ret"]) near(repete.cancelEnd[key], 0, 0.01, `repete cancelled: ${key}`)
 
   // Varredura: dark at each cycle's middle, bright between, resonant, and the filter given back.
   const c = varredura.centroidHz
