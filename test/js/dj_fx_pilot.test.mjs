@@ -442,6 +442,8 @@ test("changing level keeps an unchanged armed throw and lets a sounding throw ri
   w.ids["dj-autolevel-a"].click() // Média → Baixa: the word has already sounded.
   const chip = w.pauta().find(move => move.id === "voz@0")
   assert.deepEqual([chip.kind, chip.name, chip.state], ["pingpong", "Ping-pong", "on"])
+  const mark = w.fx.wave("a", 20_100).roteiro.find(move => move.lit && move.landMs === 20_000)
+  assert.deepEqual([mark.kind, mark.name], ["pingpong", "Ping-pong"], "the wave names the sounding throw at its word")
   w.run(24_000)
   const played = w.events.filter(fx => fx.moveId === "voz@0")
   assert.deepEqual(played.map(fx => fx.kind), ["pingpong", "pingpong", "pingpong"])

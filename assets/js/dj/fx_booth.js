@@ -440,9 +440,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function waveRoteiro(d) {
     const pilot = pilots[d], plan = script(d)
     if (pilot.wave?.plan === plan) return pilot.wave.list
-    const lit = new Set(Object.values(live[d]).map(fx => fx.moveId))
-    const list = plan.map(move => ({kind: move.kind, layer: move.layer, name: NAMES[move.kind],
-      fromMs: move.fromMs, landMs: move.landMs, lit: lit.has(move.id)}))
+    const active = new Map(Object.values(live[d]).map(fx => [fx.moveId, fx.kind]))
+    const list = plan.map(move => {
+      const kind = active.get(move.id) ?? move.kind
+      return {kind, layer: move.layer, name: NAMES[kind], fromMs: move.fromMs, landMs: move.landMs, lit: active.has(move.id)}
+    })
     pilot.wave = {plan, list}
     return list
   }
