@@ -179,6 +179,26 @@ defmodule BeatgridWeb.ImportsLiveTest do
   end
 
   @tag :tmp_dir
+  test "apagar avisa quando o arquivo não pôde ser removido", %{conn: conn, tmp_dir: root} do
+    # A directory at the track's path makes File.rm fail, like a locked file would.
+    File.mkdir_p!(Path.join(root, "_Inbox/preso.mp3"))
+
+    t =
+      insert(:track,
+        status: :present,
+        source_playlist: "youtube",
+        rel_path: "_Inbox/preso.mp3",
+        filename: "preso.mp3"
+      )
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    render_click(view, "delete", %{"id" => t.id})
+
+    assert has_element?(view, "#flash-error", "Não foi possível apagar a faixa.")
+    assert Tracks.get(t.id)
+  end
+
+  @tag :tmp_dir
   test "apagar remove arquivo e registro", %{conn: conn, tmp_dir: root} do
     path = Path.join(root, "_Inbox/del.mp3")
     File.write!(path, "audio")

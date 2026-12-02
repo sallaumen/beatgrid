@@ -414,10 +414,14 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   def handle_event("delete", %{"id" => id}, socket) do
-    case Tracks.get(id) do
-      nil -> :ok
-      track -> Library.hard_delete(track)
-    end
+    socket =
+      with %{} = track <- Tracks.get(id),
+           {:error, _reason} <- Library.hard_delete(track) do
+        put_flash(socket, :error, "Não foi possível apagar a faixa.")
+      else
+        # Already gone (double click) or deleted just now: the reload shows it.
+        _gone_or_deleted -> socket
+      end
 
     {:noreply, load(socket)}
   end
