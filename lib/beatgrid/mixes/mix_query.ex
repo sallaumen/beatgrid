@@ -41,6 +41,12 @@ defmodule Beatgrid.Mixes.MixQuery do
   def segments_by_start(mix_id),
     do: Repo.all(from s in Segment, where: s.mix_id == ^mix_id, order_by: [asc: s.start_ms])
 
+  @doc "Segments AudD was already paid for (matched or not)."
+  @spec audd_attempted_segments(binary()) :: [Segment.t()]
+  def audd_attempted_segments(mix_id) do
+    Repo.all(from s in Segment, where: s.mix_id == ^mix_id and not is_nil(s.audd_attempted_at))
+  end
+
   @spec get_dj_part(binary()) :: DjPart.t() | nil
   def get_dj_part(id), do: Repo.get(DjPart, id)
 
