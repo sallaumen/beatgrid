@@ -375,6 +375,53 @@ defmodule Beatgrid.LoudnessTest do
     end
   end
 
+  describe "permanent failures cancel instead of retrying" do
+    test "LoudnessWorker: missing file, missing ffmpeg; anything else retries" do
+      track = insert(:track, status: :present)
+      job = %Oban.Job{args: %{"track_id" => track.id}}
+
+      for {reason, expected} <- [
+            {:enoent, {:cancel, :file_missing}},
+            {:ffmpeg_not_found, {:cancel, :ffmpeg_not_found}},
+            {:timeout, {:error, :timeout}}
+          ] do
+        expect(LoudnessMock, :measure, fn _path -> {:error, reason} end)
+        assert LoudnessWorker.perform(job) == expected
+      end
+    end
+
+    test "GainApplyWorker: missing file, missing ffmpeg, unmeasurable; anything else retries" do
+      track = insert(:track, status: :present)
+      job = %Oban.Job{args: %{"track_id" => track.id}}
+
+      for {reason, expected} <- [
+            {:enoent, {:cancel, :file_missing}},
+            {:ffmpeg_not_found, {:cancel, :ffmpeg_not_found}},
+            {:no_loudness_data, {:cancel, :loudness_not_measured}},
+            {:timeout, {:error, :timeout}}
+          ] do
+        expect(LoudnessMock, :measure, fn _path -> {:error, reason} end)
+        assert GainApplyWorker.perform(job) == expected
+      end
+    end
+
+    @tag :tmp_dir
+    test "GainApplyWorker cancels a format the applier cannot write", %{tmp_dir: root} do
+      rel_path = "_Inbox/odd.xyz"
+      write_library_file(root, rel_path, "original-audio")
+      track = insert(:track, status: :present, rel_path: rel_path)
+
+      expect(LoudnessMock, :measure, fn _path ->
+        {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}}
+      end)
+
+      expect(GainApplierMock, :apply, fn _path, _gain -> {:error, :unsupported_format} end)
+
+      assert {:cancel, :unsupported_format} =
+               GainApplyWorker.perform(%Oban.Job{args: %{"track_id" => track.id}})
+    end
+  end
+
   describe "GainApplyWorker.perform/1" do
     @tag :tmp_dir
     test "applies gain and cancels for a missing track id", %{tmp_dir: root} do

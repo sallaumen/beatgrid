@@ -24,6 +24,7 @@ defmodule Beatgrid.Workers.AnalyzeWorker do
   end
 
   defp finish({:error, :playback_active}), do: {:snooze, 10}
+  defp finish({:error, :enoent}), do: {:cancel, :file_missing}
 
   defp finish(result) do
     Analysis.broadcast_tick()

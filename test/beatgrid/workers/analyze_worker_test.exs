@@ -17,6 +17,13 @@ defmodule Beatgrid.Workers.AnalyzeWorkerTest do
     assert reloaded.analyzed_at
   end
 
+  test "cancels when the audio file is gone, instead of retrying" do
+    expect(AnalyzerMock, :analyze, fn _path -> {:error, :enoent} end)
+    track = insert(:track, status: :present)
+
+    assert {:cancel, :file_missing} = perform_job(AnalyzeWorker, %{"track_id" => track.id})
+  end
+
   test "cancels when the track no longer exists" do
     assert {:cancel, :track_not_found} =
              perform_job(AnalyzeWorker, %{"track_id" => Ecto.UUID.generate()})

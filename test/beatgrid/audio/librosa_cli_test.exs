@@ -5,6 +5,10 @@ defmodule Beatgrid.Audio.LibrosaCliTest do
 
   @fixture Path.expand(Path.join([__DIR__, "..", "..", "support", "fixtures", "sample.mp3"]))
 
+  test "a missing file answers :enoent without starting the script" do
+    assert {:error, :enoent} = LibrosaCli.analyze("/nonexistent/ghost.mp3")
+  end
+
   describe "parse/1" do
     test "parses the analyzer JSON line" do
       assert {:ok, %{bpm: 128.0, key: 9, mode: 0}} =
