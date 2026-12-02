@@ -8,6 +8,7 @@ defmodule Beatgrid.Loudness do
   alias Beatgrid.Library
   alias Beatgrid.Library.{FileInfo, Track, Tracks}
   alias Beatgrid.Operations
+  alias Beatgrid.Operations.Operation
   alias Beatgrid.Repo
   alias Beatgrid.Settings
   alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
@@ -318,12 +319,67 @@ defmodule Beatgrid.Loudness do
 
   @doc false
   @spec restore_gain_backup(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
-  def restore_gain_backup(%Track{} = track, backup_rel_path) when is_binary(backup_rel_path) do
-    with {:ok, backup_path} <- safe_library_path(backup_rel_path),
-         :ok <- restore_backup_file(backup_path, abs_path(track)),
-         {:ok, measured} <- measure_track(track, origin: :restore_backup) do
-      Tracks.update(measured, %{gain_applied_db: nil, gain_applied_at: nil})
+  def restore_gain_backup(%Track{} = track, rel) when is_binary(rel) do
+    case Operations.latest_gain_operation(track.id) do
+      %Operation{to: ^rel} = op -> restore_gain_backup(track, op, fn -> {:ok, :restored} end)
+      _other -> {:error, :gain_changed}
     end
+  end
+
+  @doc false
+  @spec restore_gain_backup(Track.t(), Operation.t(), (-> {:ok, term()} | {:error, term()})) ::
+          {:ok, Track.t()} | {:error, term()}
+  def restore_gain_backup(%Track{} = track, %Operation{} = op, record_restore) do
+    target = abs_path(track)
+    stage = Path.join(Path.dirname(target), ".#{Uniq.UUID.uuid7()}.part")
+
+    try do
+      with true <- is_binary(op.to) || {:error, :backup_not_found},
+           {:ok, backup} <- safe_library_path(op.to),
+           true <- File.regular?(backup) || {:error, :backup_not_found},
+           :ok <- File.mkdir_p(Path.dirname(target)),
+           :ok <- File.cp(backup, stage),
+           :ok <- non_empty_file(stage),
+           {:ok, lufs, peak} <- restore_readings(stage) do
+        attrs = %{
+          loudness_lufs: lufs,
+          true_peak_dbtp: peak,
+          loudness_attempted_at: DateTime.utc_now(:second),
+          loudness_measurement_origin: :restore_backup,
+          gain_applied_db: nil,
+          gain_applied_at: nil
+        }
+
+        publish_restoration(track, op.id, attrs, stage, record_restore)
+      end
+    after
+      File.rm(stage)
+    end
+  end
+
+  defp restore_readings(stage) do
+    case measure_now(stage) do
+      {:error, :loudness_not_measured} -> {:ok, nil, nil}
+      result -> result
+    end
+  end
+
+  # A queued restore can lose its place while copying or measuring. Gain writes
+  # lock the same row before recording and publishing their candidate audio.
+  defp publish_restoration(track, expected_id, attrs, stage, record_restore) do
+    Repo.transact(fn ->
+      with %Track{} = current <-
+             Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
+           %Operation{id: ^expected_id} <- Operations.latest_gain_operation(current.id),
+           {:ok, updated} <- Tracks.update(current, attrs),
+           {:ok, _} <- record_restore.(),
+           :ok <- File.rename(stage, abs_path(current)) do
+        {:ok, updated}
+      else
+        {:error, _reason} = error -> error
+        _other_gain -> {:error, :gain_changed}
+      end
+    end)
   end
 
   defp original_snapshot_attrs(%Track{original_loudness_lufs: lufs}, _track) when is_number(lufs),
@@ -351,27 +407,6 @@ defmodule Beatgrid.Loudness do
     end
 
     :ok
-  end
-
-  defp restore_backup_file(backup_path, target_path) do
-    tmp = Path.join(Path.dirname(target_path), ".restore-" <> Path.basename(target_path))
-
-    # A ghost's whole folder may be gone too — the restore recreates the path.
-    with true <- File.regular?(backup_path) || {:error, :backup_not_found},
-         :ok <- File.mkdir_p(Path.dirname(target_path)),
-         :ok <- File.cp(backup_path, tmp),
-         :ok <- non_empty_file(tmp),
-         :ok <- File.rename(tmp, target_path) do
-      :ok
-    else
-      {:error, _reason} = error ->
-        File.rm(tmp)
-        error
-
-      false ->
-        File.rm(tmp)
-        {:error, :backup_not_found}
-    end
   end
 
   defp non_empty_file(path) do

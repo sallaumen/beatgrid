@@ -661,6 +661,73 @@ defmodule Beatgrid.LoudnessTest do
 
   describe "backup retention" do
     @tag :tmp_dir
+    test "an unavailable current gain never exposes an older backup for the same track", %{
+      tmp_dir: root
+    } do
+      track = insert(:track, integrity_status: :corrupt)
+      independent = insert(:track)
+      other = gain_version!(independent, root, "independent", ~U[2020-01-01 00:00:00Z])
+      _old = gain_version!(track, root, "original", ~U[2020-01-02 00:00:00Z])
+      current = gain_version!(track, root, "gain A", ~U[2020-01-03 00:00:00Z])
+
+      File.rm!(Path.join(root, current.to))
+      assert Loudness.latest_gain_batch() == other.batch_id
+      assert Operations.latest_gain_backup(track.id) == nil
+      assert [%{backup_rel: nil}] = Beatgrid.Rescue.damaged()
+
+      # Older versions recorded a failed undo as terminal, even when the gain
+      # was still on disk. That history must also block the preceding backup.
+      current |> Ecto.Changeset.change(status: :failed) |> Repo.update!()
+      assert Loudness.latest_gain_batch() == other.batch_id
+      assert Operations.latest_gain_backup(track.id) == nil
+    end
+
+    @tag :tmp_dir
+    test "an undo queued before the next gain keeps the newer audio and both undo steps", %{
+      tmp_dir: root
+    } do
+      track = insert(:track)
+      source = Path.join(root, track.rel_path)
+      write_library_file(root, track.rel_path, "gain A")
+      old = gain_version!(track, root, "original", ~U[2020-01-01 00:00:00Z])
+      assert {:ok, job} = Beatgrid.Workers.UndoBatchWorker.enqueue(old.batch_id)
+
+      current = gain_version!(track, root, "gain A", ~U[2020-01-02 00:00:00Z])
+      File.write!(source, "gain B")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      Operations.subscribe()
+      assert :ok = perform_job(Beatgrid.Workers.UndoBatchWorker, job.args)
+      assert_receive {:batch_undone, %{undone: 0, failed: 1}}
+      assert File.read!(source) == "gain B"
+      assert [_, _] = Operations.list_by(track_id: track.id, status: :applied, kind: :gain)
+
+      assert {:ok, %{undone: 1}} = Operations.undo_batch(current.batch_id)
+      assert File.read!(source) == "gain A"
+      assert {:ok, %{undone: 1}} = Operations.undo_batch(old.batch_id)
+      assert File.read!(source) == "original"
+    end
+
+    @tag :tmp_dir
+    test "a gain published during undo measurement wins before the file swap", %{tmp_dir: root} do
+      track = insert(:track)
+      source = Path.join(root, track.rel_path)
+      old = gain_version!(track, root, "original", ~U[2020-01-01 00:00:00Z])
+      write_library_file(root, track.rel_path, "gain A")
+
+      expect(LoudnessMock, :measure, fn candidate ->
+        assert File.read!(candidate) == "original"
+        assert File.read!(source) == "gain A"
+        gain_version!(track, root, "gain A", ~U[2020-01-02 00:00:00Z])
+        File.write!(source, "gain B")
+        {:ok, %{lufs: -20.0, true_peak: -8.0}}
+      end)
+
+      assert {:ok, %{undone: 0, failed: 1}} = Operations.undo_batch(old.batch_id)
+      assert File.read!(source) == "gain B"
+      assert [_, _] = Operations.list_by(track_id: track.id, status: :applied, kind: :gain)
+    end
+
+    @tag :tmp_dir
     test "undo stops at the oldest backup left on disk", %{tmp_dir: root} do
       track = insert(:track, rel_path: "_Inbox/repeated.mp3", integrity_status: :corrupt)
       write_library_file(root, track.rel_path, "original")
@@ -722,6 +789,17 @@ defmodule Beatgrid.LoudnessTest do
 
       assert [_only_newest_batch] = File.ls!(Path.join([root, "_Backups", "Gain", track.id]))
     end
+  end
+
+  defp gain_version!(track, root, bytes, at) do
+    batch = Uniq.UUID.uuid7()
+    rel = Path.join(["_Backups", "Gain", track.id, batch, track.rel_path])
+    write_library_file(root, rel, bytes)
+
+    {:ok, operation} =
+      Operations.record(%{track_id: track.id, batch_id: batch, kind: :gain, from: "1.0", to: rel})
+
+    operation |> Ecto.Changeset.change(inserted_at: at) |> Repo.update!()
   end
 
   defp write_library_file(root, rel_path, contents) do

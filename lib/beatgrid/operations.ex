@@ -46,6 +46,8 @@ defmodule Beatgrid.Operations do
   @spec latest_applied_by_track([Ecto.UUID.t()], atom()) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate latest_applied_by_track(track_ids, kind), to: OperationQuery
 
+  defdelegate current_gains(track_ids), to: OperationQuery
+
   @doc "Latest quarantine moves that still have an applied operation to undo."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate current_quarantines(track_ids), to: OperationQuery
@@ -74,7 +76,7 @@ defmodule Beatgrid.Operations do
   @doc "Latest applied gain operation for a track, including its recorded backup path."
   @spec latest_gain_operation(Ecto.UUID.t()) :: Operation.t() | nil
   def latest_gain_operation(track_id) do
-    [track_id] |> latest_applied_by_track(:gain) |> Map.get(track_id)
+    [track_id] |> current_gains() |> Map.get(track_id)
   end
 
   @doc "Latest applied gain backup for a track, if its file is still available."
@@ -167,13 +169,24 @@ defmodule Beatgrid.Operations do
     end
   end
 
-  defp undo_one(%Operation{kind: :gain, from: gain_string} = op) do
+  defp undo_one(%Operation{kind: :gain, id: id, from: gain_string} = op) do
     with {_gain, ""} <- Float.parse(gain_string || ""),
          %{} = track <- Tracks.get(op.track_id) do
-      do_undo(op, track, &Loudness.restore_gain_backup(&1, op.to))
+      case latest_gain_operation(track.id) do
+        %Operation{id: ^id} -> undo_current_gain(track, op)
+        _stale_gain -> :failed
+      end
     else
       nil -> mark_failed(op, :track_not_found)
-      _ -> mark_failed(op, :invalid_gain)
+      _invalid_gain -> mark_failed(op, :invalid_gain)
+    end
+  end
+
+  defp undo_current_gain(track, op) do
+    case Loudness.restore_gain_backup(track, op, fn -> update_undone(op) end) do
+      {:ok, _track} -> :undone
+      {:error, :gain_changed} -> :failed
+      {:error, _reason} = error -> mark_failed(op, error)
     end
   end
 
@@ -199,13 +212,16 @@ defmodule Beatgrid.Operations do
   end
 
   defp mark_undone(op) do
-    {:ok, _} = op |> Operation.changeset(%{status: :undone, error: nil}) |> Repo.update()
+    {:ok, _} = update_undone(op)
     :undone
   end
 
-  # A failed restoration has not reverted a quarantine. Keep it applied with
-  # the failure recorded so the same batch (or Rescue) can retry the exact path.
-  defp mark_failed(%Operation{kind: :quarantine} = op, error) do
+  defp update_undone(op),
+    do: op |> Operation.changeset(%{status: :undone, error: nil}) |> Repo.update()
+
+  # A failed restoration hasn't reverted the operation. Keep it applied so its
+  # exact version remains eligible when the original becomes available again.
+  defp mark_failed(%Operation{kind: kind} = op, error) when kind in [:gain, :quarantine] do
     {:ok, _} = op |> Operation.changeset(%{error: inspect(error)}) |> Repo.update()
     :failed
   end

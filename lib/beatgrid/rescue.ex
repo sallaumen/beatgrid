@@ -75,7 +75,7 @@ defmodule Beatgrid.Rescue do
   @spec damaged() :: [%{track: Track.t(), backup_rel: String.t() | nil}]
   def damaged do
     tracks = RescueQuery.damaged()
-    gains = Operations.latest_applied_by_track(Enum.map(tracks, & &1.id), :gain)
+    gains = Operations.current_gains(Enum.map(tracks, & &1.id))
 
     for track <- tracks do
       %{track: track, backup_rel: Operations.gain_backup_on_disk(gains[track.id])}
