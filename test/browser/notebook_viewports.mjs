@@ -85,33 +85,52 @@ async function dimensions(page) {
 // Browser geometry is the contract for the live transport and performance
 // keys; utility classes are free to change as the deck layout adapts.
 async function checkBoothControls(page) {
-  return page.evaluate(() => {
+  const errors = [];
+  for (const deck of ['a', 'b']) {
+    const bank = page.locator(`#dj-padbank-${deck}`);
+    const originalMode = await bank.getByRole('tab', { selected: true }).getAttribute('data-pad-mode');
+
+    const transport = [
+      [`dj-play-${deck}`, 44, 36],
+      [`dj-cue-${deck}`, 32, 32],
+      [`dj-sync-${deck}`, 32, 32],
+    ];
+    errors.push(...await checkButtonTargets(page, transport));
+    const icon = page.locator(`#dj-playicon-${deck}`);
+    if (!await icon.count() || await icon.evaluate(el => getComputedStyle(el).pointerEvents !== 'none')) {
+      errors.push(`Deck ${deck} play icon intercepts pointer input`);
+    }
+
+    const modes = [
+      ['cues', [1, 2, 3, 4].map(slot => [`dj-pad-${deck}-${slot}`, 24, 28])],
+      ['loop', [1, 2, 4, 8].map(beats => [`dj-loop-${deck}-${beats}`, 24, 24])],
+    ];
+    for (const [mode, controls] of modes) {
+      await bank.locator(`[data-pad-mode="${mode}"]`).click();
+      errors.push(...await checkButtonTargets(page, controls));
+    }
+    await bank.locator(`[data-pad-mode="${originalMode}"]`).click();
+  }
+  return errors;
+}
+
+async function checkButtonTargets(page, controls) {
+  return page.evaluate(targets => {
     const errors = [];
-    for (const deck of ['a', 'b']) {
-      const controls = [
-        [`dj-play-${deck}`, 44, 36],
-        [`dj-cue-${deck}`, 32, 32],
-        [`dj-sync-${deck}`, 32, 32],
-        ...[1, 2, 3, 4].map(slot => [`dj-pad-${deck}-${slot}`, 24, 28]),
-        ...[1, 2, 4, 8].map(beats => [`dj-loop-${deck}-${beats}`, 24, 24]),
-      ];
-      for (const [id, minWidth, minHeight] of controls) {
-        const button = document.getElementById(id);
-        if (!(button instanceof HTMLButtonElement)) {
-          errors.push(`Missing booth button: ${id}`);
-          continue;
-        }
-        const { width, height } = button.getBoundingClientRect();
-        if (width + 0.5 < minWidth || height + 0.5 < minHeight) {
-          errors.push(`${id} target ${Math.round(width)}×${Math.round(height)} is smaller than ${minWidth}×${minHeight}`);
-        }
-        if (!button.matches(':disabled') && button.tabIndex < 0) errors.push(`${id} is skipped by keyboard navigation`);
+    for (const [id, minWidth, minHeight] of targets) {
+      const button = document.getElementById(id);
+      if (!(button instanceof HTMLButtonElement)) {
+        errors.push(`Missing booth button: ${id}`);
+        continue;
       }
-      const icon = document.getElementById(`dj-playicon-${deck}`);
-      if (!icon || getComputedStyle(icon).pointerEvents !== 'none') errors.push(`Deck ${deck} play icon intercepts pointer input`);
+      const { width, height } = button.getBoundingClientRect();
+      if (width + 0.5 < minWidth || height + 0.5 < minHeight) {
+        errors.push(`${id} target ${Math.round(width)}×${Math.round(height)} is smaller than ${minWidth}×${minHeight}`);
+      }
+      if (!button.matches(':disabled') && button.tabIndex < 0) errors.push(`${id} is skipped by keyboard navigation`);
     }
     return errors;
-  });
+  }, controls);
 }
 
 // Visible column positions distinguish a useful wide layout from a narrow panel
