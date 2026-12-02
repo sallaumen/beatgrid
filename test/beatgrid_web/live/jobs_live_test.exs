@@ -158,6 +158,23 @@ defmodule BeatgridWeb.JobsLiveTest do
     assert has_element?(view, "#job-state-groups a[aria-current='true']", "Em andamento")
   end
 
+  test "a paid worker's failures offer no bulk retry, only the per-job one", %{conn: conn} do
+    job =
+      Beatgrid.Repo.insert!(%Oban.Job{
+        worker: "Beatgrid.Workers.ResolveSongWorker",
+        queue: "soundcharts",
+        args: %{"track_id" => Ecto.UUID.generate()},
+        state: "cancelled"
+      })
+
+    {:ok, view, _} = live(conn, ~p"/jobs?state=failed&worker=ResolveSongWorker")
+
+    assert has_element?(view, "#job-#{job.id}")
+    assert has_element?(view, "#bulk-retry-paid-note", "AudD, Soundcharts")
+    refute has_element?(view, "button[phx-click=retry_all_failed]")
+    assert has_element?(view, "button[phx-click=clear_all_failed]")
+  end
+
   test "failed and exact discarded filters keep their distinct scope and destination", %{
     conn: conn
   } do

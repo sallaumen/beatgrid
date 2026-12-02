@@ -114,6 +114,28 @@ defmodule Beatgrid.JobsTest do
     assert j_1.state == "available" and j_2.state == "available"
   end
 
+  test "retry_failed leaves paid workers alone, even when filtered to one" do
+    paid =
+      for worker <- ~w(MixRecognizeWorker ResolveSongWorker ReResolveWorker EnrichWorker) do
+        Repo.insert!(%Oban.Job{
+          worker: "Beatgrid.Workers.#{worker}",
+          queue: "default",
+          args: %{},
+          state: "cancelled"
+        })
+      end
+
+    insert_job(%{url: "https://y/dead"}, "discarded")
+
+    assert Jobs.retry_failed() == 1
+    assert Jobs.retry_failed("MixRecognizeWorker") == 0
+    for job <- paid, do: assert(Repo.get!(Oban.Job, job.id).state == "cancelled")
+
+    # the per-job retry stays available
+    assert :ok = Jobs.retry(hd(paid).id)
+    assert Repo.get!(Oban.Job, hd(paid).id).state == "available"
+  end
+
   test "clear_failed removes the failure rows without touching live jobs" do
     live = insert_job(%{url: "https://y/live"}, "executing")
     insert_job(%{url: "https://y/dead"}, "discarded")

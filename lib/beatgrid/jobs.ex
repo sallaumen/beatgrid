@@ -14,6 +14,9 @@ defmodule Beatgrid.Jobs do
   @failed_states ~w(discarded cancelled)
   @retryable_states ["retryable" | @failed_states]
   @max_job_id 9_223_372_036_854_775_807
+  # Workers whose every run may spend AudD or Soundcharts calls. A bulk retry
+  # skips them; the DJ retries those one job at a time.
+  @paid_workers ~w(MixRecognizeWorker ResolveSongWorker ReResolveWorker EnrichWorker)
 
   @doc "All job state names supported by Oban."
   @spec states() :: [String.t()]
@@ -113,10 +116,21 @@ defmodule Beatgrid.Jobs do
   defp maybe_filter_worker(query, worker),
     do: where(query, [j], j.worker == ^"Beatgrid.Workers.#{worker}")
 
-  @doc "Re-queues every failed (discarded/cancelled) job, optionally of one `worker`. Returns the count."
+  @doc "Whether a `worker` short name spends paid provider calls (AudD, Soundcharts) when it runs."
+  @spec paid_worker?(String.t() | nil) :: boolean()
+  def paid_worker?(worker), do: worker in @paid_workers
+
+  @doc """
+  Re-queues every failed (discarded/cancelled) job, optionally of one `worker`,
+  except the paid workers: those are retried one by one. Returns the count.
+  """
   @spec retry_failed(String.t() | nil) :: non_neg_integer()
   def retry_failed(worker \\ nil) do
-    {:ok, count} = Oban.retry_all_jobs(failed_query(worker))
+    paid = Enum.map(@paid_workers, &"Beatgrid.Workers.#{&1}")
+
+    {:ok, count} =
+      worker |> failed_query() |> where([j], j.worker not in ^paid) |> Oban.retry_all_jobs()
+
     count
   end
 
