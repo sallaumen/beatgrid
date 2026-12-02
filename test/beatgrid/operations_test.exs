@@ -229,6 +229,52 @@ defmodule Beatgrid.OperationsTest do
     end
   end
 
+  test "latest_applied_by_track/2 answers the newest applied operation per track in one read" do
+    one = insert(:track, rel_path: "um.mp3")
+    two = insert(:track, rel_path: "dois.mp3")
+    none = insert(:track, rel_path: "nenhum.mp3")
+
+    gain = fn track, to, status ->
+      {:ok, op} =
+        Operations.record(%{
+          track_id: track.id,
+          kind: :gain,
+          status: status,
+          from: "1.0",
+          to: to,
+          batch_id: Uniq.UUID.uuid7()
+        })
+
+      op
+    end
+
+    # Timestamps are second-precision and two UUID v7 of the same millisecond
+    # carry no order, so the older rows are dated explicitly.
+    at = fn op, at -> op |> Ecto.Changeset.change(inserted_at: at) |> Repo.update!() end
+
+    _older = gain.(one, "old", :applied) |> at.(~U[2020-01-01 00:00:00Z])
+    newest = gain.(one, "new", :applied)
+    _undone = gain.(two, "undone", :undone)
+    kept = gain.(two, "kept", :applied) |> at.(~U[2020-01-01 00:00:00Z])
+
+    {:ok, _other_kind} =
+      Operations.record(%{
+        track_id: one.id,
+        kind: :quarantine,
+        status: :applied,
+        from: "um.mp3",
+        to: "_Quarantine/um.mp3",
+        batch_id: Uniq.UUID.uuid7()
+      })
+
+    latest = Operations.latest_applied_by_track([one.id, two.id, none.id], :gain)
+
+    assert Map.keys(latest) |> Enum.sort() == Enum.sort([one.id, two.id])
+    assert latest[one.id].id == newest.id
+    assert latest[two.id].id == kept.id
+    assert Operations.latest_applied_by_track([], :gain) == %{}
+  end
+
   describe "undo_batch/1" do
     @tag :tmp_dir
     test "reverts an applied rename and an applied move in one batch", %{tmp_dir: root} do

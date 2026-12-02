@@ -63,6 +63,22 @@ defmodule Beatgrid.Operations.OperationQuery do
     end)
   end
 
+  @doc """
+  The latest applied operation of `kind` for each of the given tracks, in one
+  query (the per-track `list_by(track_id: …, limit: 1)` without the N+1).
+  """
+  @spec latest_applied_by_track([Ecto.UUID.t()], atom()) :: %{Ecto.UUID.t() => Operation.t()}
+  def latest_applied_by_track([], _kind), do: %{}
+
+  def latest_applied_by_track(track_ids, kind) do
+    Operation
+    |> where([o], o.track_id in ^track_ids and o.kind == ^kind and o.status == :applied)
+    |> distinct([o], o.track_id)
+    |> order_by([o], asc: o.track_id, desc: o.inserted_at, desc: o.id)
+    |> Repo.all()
+    |> Map.new(&{&1.track_id, &1})
+  end
+
   @spec count([list_opt()]) :: non_neg_integer()
   def count(opts \\ []) do
     opts
