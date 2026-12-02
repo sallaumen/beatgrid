@@ -138,20 +138,30 @@ defmodule BeatgridWeb.ReviewLive do
   # --- audit-tab actions ---
 
   def handle_event("dismiss_audit", %{"id" => id}, socket) do
-    socket.assigns.renames |> Enum.find(&(&1.id == id)) |> Review.dismiss_audit()
-    {:noreply, load(socket)}
+    case Enum.find(socket.assigns.renames, &(&1.id == id)) do
+      nil ->
+        {:noreply, stale_card(socket)}
+
+      suggestion ->
+        Review.dismiss_audit(suggestion)
+        {:noreply, load(socket)}
+    end
   end
 
   def handle_event("quarantine", %{"id" => id}, socket) do
-    s = Enum.find(socket.assigns.renames, &(&1.id == id))
+    case Enum.find(socket.assigns.renames, &(&1.id == id)) do
+      nil ->
+        {:noreply, stale_card(socket)}
 
-    toast =
-      case Review.quarantine_track(s) do
-        {:ok, _} -> {:quarantined, %{}}
-        _ -> {:error, :quarantine}
-      end
+      suggestion ->
+        toast =
+          case Review.quarantine_track(suggestion) do
+            {:ok, _} -> {:quarantined, %{}}
+            _ -> {:error, :quarantine}
+          end
 
-    {:noreply, socket |> assign(toast: toast) |> load()}
+        {:noreply, socket |> assign(toast: toast) |> load()}
+    end
   end
 
   def handle_event("re_resolve", %{"id" => id}, socket) do
@@ -938,6 +948,11 @@ defmodule BeatgridWeb.ReviewLive do
   defp toast_message({:no_match, _}), do: "Sem novo match no Soundcharts."
   defp toast_message({:budget_exhausted, _}), do: "Cota Soundcharts esgotada. Tentará mais tarde."
   defp toast_message({:error, _reason}), do: "Falha na operação. Nada foi alterado."
+
+  # The card was resolved elsewhere (another tab, a finished job) before this click.
+  defp stale_card(socket) do
+    socket |> put_flash(:error, "A sugestão saiu da fila. A lista foi atualizada.") |> load()
+  end
 
   defp re_resolve_toast(:resolved), do: {:resolved, %{}}
   defp re_resolve_toast(:no_match), do: {:no_match, %{}}
