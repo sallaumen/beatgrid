@@ -102,6 +102,20 @@ async function review(page, name) {
   await page.getByRole('link', { name: 'Revisar 2 faixas sem título' }).waitFor();
 }
 
+async function requestDjDivisionDuringTrackAnalysis(page, engine) {
+  const tools = page.locator('#mix-analysis-tools');
+  await tools.locator('summary').press('Enter');
+  const basic = tools.getByRole('button', { name: 'Reanalisar faixas', exact: true });
+  await basic.press(engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+  const full = tools.getByRole('button', { name: 'Reanalisar faixas e DJs' });
+  assert.ok(await focused(full));
+  page.once('dialog', dialog => dialog.accept());
+  await page.keyboard.press('Enter');
+  await page.locator('#flash-info').getByText(/Quando terminar, clique em Reanalisar faixas e DJs/).waitFor();
+  assert.ok(await tools.evaluate(el => el.open));
+  assert.ok(await focused(full));
+}
+
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
@@ -110,6 +124,7 @@ for (const engine of [chromium, webkit]) {
       const page = await browser.newPage({ viewport });
       await enterReviewFromIndex(page, name);
       await review(page, name);
+      await requestDjDivisionDuringTrackAnalysis(page, engine.name());
       console.log(name + ' passed');
       await page.close();
     }

@@ -1,10 +1,8 @@
 defmodule Beatgrid.Workers.MixDownloadWorker do
   @moduledoc """
-  Downloads one online set (SoundCloud) into `<library_root>/_Mixes` via the
-  `Mixes.Source` adapter, fills the mix's metadata, and marks it ready. Retry policy
-  mirrors the YouTube DownloadWorker: a 429 backs off and retries; a permanent
-  "unavailable" cancels and marks the mix failed. (Phase 2 will enqueue the analysis
-  step here instead of going straight to :ready.)
+  Downloads a recorded set into the library's audio cache. The first download
+  starts track analysis. Restoring deleted audio preserves the existing analysis.
+  Rate limits back off and retry; permanent refusals cancel and mark the mix failed.
   """
   use Oban.Worker,
     queue: :mixes,
@@ -12,7 +10,6 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
     unique: [period: :infinity, keys: [:mix_id], states: :incomplete]
 
   alias Beatgrid.Mixes
-  alias Beatgrid.Workers.MixAnalyzeWorker
 
   @spec enqueue(Beatgrid.Mixes.Mix.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(%Beatgrid.Mixes.Mix{id: id}, opts \\ []) do
@@ -31,36 +28,26 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   defp download(mix, job, restore?) do
     dest = Mixes.audio_cache_dir(if restore?, do: job.id)
 
-    case Mixes.fetch_source(mix.source_url, dest) do
-      {:ok, meta} ->
-        on_fetched(mix, meta, restore?)
-
+    with {:ok, meta} <- Mixes.fetch_source(mix.source_url, dest),
+         {:ok, saved} <- on_fetched(mix, meta, restore?) do
+      Mixes.broadcast(%{mix_id: saved.id, status: saved.status})
+      :ok
+    else
       {:error, reason} ->
-        if restore?, do: File.rmdir(dest)
+        if restore? and is_integer(job.id), do: File.rmdir(dest)
         handle_error(mix, reason, job)
     end
   end
 
-  # restore-only (re-download of a purged file): bring the audio back and ready the mix,
-  # but do NOT re-run analysis — the segments/DJ parts are already there.
-  defp on_fetched(mix, meta, true) do
-    {:ok, _} =
+  defp on_fetched(mix, meta, true),
+    do:
       Mixes.update_mix(mix, %{
         audio_path: meta[:audio_path],
         audio_deleted_at: nil,
         status: :ready
       })
 
-    Mixes.broadcast(%{mix_id: mix.id, status: :ready})
-    :ok
-  end
-
-  defp on_fetched(mix, meta, _restore_only) do
-    {:ok, mix} = Mixes.update_mix(mix, Map.put(meta, :status, :analyzing))
-    {:ok, _} = MixAnalyzeWorker.enqueue(mix)
-    Mixes.broadcast(%{mix_id: mix.id, status: :analyzing})
-    :ok
-  end
+  defp on_fetched(mix, meta, false), do: Mixes.analyze_download(mix, meta)
 
   # Branches on the code the yt-dlp adapter classifies (Beatgrid.YtDlpError):
   # permanent refusals mark the mix failed and cancel; anything else retries

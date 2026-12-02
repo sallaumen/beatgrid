@@ -18,7 +18,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   require Logger
 
   alias Beatgrid.Mixes
-  alias Beatgrid.Mixes.{MixQuery, TracklistAI}
+  alias Beatgrid.Mixes.TracklistAI
   alias Beatgrid.Soundcharts.Camelot
 
   @segmenter Application.compile_env(
@@ -30,6 +30,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   @spec enqueue(Beatgrid.Mixes.Mix.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(%Beatgrid.Mixes.Mix{id: id}, opts \\ []) do
     args = if opts[:free_djs], do: %{mix_id: id, free_djs: true}, else: %{mix_id: id}
+
     args |> new() |> Oban.insert()
   end
 
@@ -67,7 +68,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
 
   defp maybe_free_djs(%Oban.Job{args: %{"free_djs" => true}}, mix) do
     # A manual division would refuse the result, so skip the audio pass for it.
-    if mix.chapters in [nil, []] and not MixQuery.manual_dj_parts?(mix.id) do
+    if Mixes.audio_dj_analysis?(mix) do
       with {:ok, cands} <- @segmenter.dj_candidates(mix.audio_path),
            parts = Enum.map(cands, &%{start_ms: &1.start_ms, dj_name: nil}),
            {:ok, _n} <- Mixes.replace_dj_parts(mix, :audio, parts) do

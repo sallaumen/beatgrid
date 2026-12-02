@@ -8,7 +8,6 @@ defmodule BeatgridWeb.MixLive do
   alias Beatgrid.Library.GenreFolders
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.Transition
-  alias Beatgrid.Workers.MixAnalyzeWorker
   alias BeatgridWeb.MixPresentation
   alias BeatgridWeb.TrackNavigation
   alias Phoenix.LiveView.JS
@@ -100,12 +99,9 @@ defmodule BeatgridWeb.MixLive do
   def handle_event("reanalyze", _params, socket) do
     mix = socket.assigns.mix
 
-    if playable?(mix) do
-      {:ok, _} = Mixes.set_status(mix, :analyzing)
-      {:ok, _} = MixAnalyzeWorker.enqueue(mix)
-      {:noreply, assign(socket, mix: Mixes.get_with_dj_parts(mix.id))}
-    else
-      {:noreply, put_flash(socket, :error, "Áudio apagado — não dá pra reanalisar.")}
+    case Mixes.reanalyze_tracks(mix) do
+      {:ok, _job} -> {:noreply, assign(socket, mix: Mixes.get_with_dj_parts(mix.id))}
+      {:error, reason} -> analysis_error(socket, reason)
     end
   end
 
@@ -150,8 +146,8 @@ defmodule BeatgridWeb.MixLive do
          |> put_flash(:info, "Analisando tudo — atualiza quando terminar.")
          |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
 
-      {:error, :no_audio} ->
-        {:noreply, put_flash(socket, :error, "Áudio apagado — não dá pra reanalisar.")}
+      {:error, reason} ->
+        analysis_error(socket, reason)
     end
   end
 
@@ -864,7 +860,11 @@ defmodule BeatgridWeb.MixLive do
             </p>
 
             <div class="mt-4 grid items-start gap-2 md:grid-cols-2 desk:mt-2 desk:grid-cols-1">
-              <details class="rounded-lg border border-white/8 bg-surface">
+              <details
+                id="mix-analysis-tools"
+                phx-mounted={JS.ignore_attributes("open")}
+                class="rounded-lg border border-white/8 bg-surface"
+              >
                 <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
                   Análise e arquivo de áudio
                 </summary>
@@ -1399,6 +1399,21 @@ defmodule BeatgridWeb.MixLive do
 
   defp recorte_origin(nil), do: "recorte-open-free"
   defp recorte_origin(segment_id), do: "recorte-open-#{segment_id}"
+
+  defp analysis_error(socket, %Beatgrid.Error{code: :tracks_analysis_running}) do
+    {:noreply,
+     put_flash(
+       socket,
+       :info,
+       "A análise de faixas já começou. A divisão por DJ ainda não foi solicitada. Quando terminar, clique em Reanalisar faixas e DJs."
+     )}
+  end
+
+  defp analysis_error(socket, :no_audio),
+    do: {:noreply, put_flash(socket, :error, "Áudio apagado — não dá pra reanalisar.")}
+
+  defp analysis_error(socket, _reason),
+    do: {:noreply, put_flash(socket, :error, "Não consegui agendar a análise. Tente de novo.")}
 
   defp playable?(mix), do: is_nil(mix.audio_deleted_at) and is_binary(mix.audio_path)
 

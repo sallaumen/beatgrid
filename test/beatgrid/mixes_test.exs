@@ -6,6 +6,7 @@ defmodule Beatgrid.MixesTest do
   alias Beatgrid.Error
   alias Beatgrid.Library.Normalize
   alias Beatgrid.Mixes
+  alias Beatgrid.Workers.MixAnalyzeWorker
 
   test "create_mix/1 requires source_url" do
     assert {:error, cs} = Mixes.create_mix(%{source: "soundcloud"})
@@ -233,9 +234,39 @@ defmodule Beatgrid.MixesTest do
       assert {:ok, _} = Mixes.analyze_all(mix)
 
       assert_enqueued(
-        worker: Beatgrid.Workers.MixAnalyzeWorker,
+        worker: MixAnalyzeWorker,
         args: %{mix_id: mix.id, free_djs: true}
       )
+    end
+
+    test "an old queue with overlapping jobs reuses work that can fulfill the full request" do
+      mix = insert(:mix, status: :ready, audio_path: "/tmp/set.mp3")
+      {:ok, running} = MixAnalyzeWorker.enqueue(mix)
+      running |> Ecto.Changeset.change(state: "executing") |> Repo.update!()
+      {:ok, queued} = %{mix_id: mix.id} |> MixAnalyzeWorker.new(unique: false) |> Oban.insert()
+
+      assert {:ok, %{id: promoted_id}} = Mixes.analyze_all(mix)
+      assert promoted_id == queued.id
+      assert Repo.get!(Oban.Job, queued.id).args["free_djs"]
+      refute Repo.get!(Oban.Job, running.id).args["free_djs"]
+
+      queued |> Ecto.Changeset.change(state: "executing") |> Repo.update!()
+      {:ok, basic} = %{mix_id: mix.id} |> MixAnalyzeWorker.new(unique: false) |> Oban.insert()
+      assert {:ok, %{id: ^promoted_id}} = Mixes.analyze_all(mix)
+      refute Repo.get!(Oban.Job, basic.id).args["free_djs"]
+    end
+
+    test "a rejected mix status rolls back both new and promoted work" do
+      mix = insert(:mix, status: :ready, audio_path: "/tmp/set.mp3")
+      mix |> Ecto.Changeset.change(source: "") |> Repo.update!()
+
+      assert {:error, %Ecto.Changeset{}} = Mixes.analyze_all(mix)
+      refute_enqueued(worker: MixAnalyzeWorker)
+
+      {:ok, basic} = MixAnalyzeWorker.enqueue(mix)
+      assert {:error, %Ecto.Changeset{}} = Mixes.analyze_all(mix)
+      refute Repo.get!(Oban.Job, basic.id).args["free_djs"]
+      assert Mixes.get_mix(mix.id).status == :ready
     end
 
     test "analyze_all without audio -> :no_audio" do
@@ -410,7 +441,7 @@ defmodule Beatgrid.MixesTest do
       assert reloaded.chapters_role == :tracks
       assert [retained] = reloaded.dj_parts
       assert retained.id == previous.id
-      refute_enqueued(worker: Beatgrid.Workers.MixAnalyzeWorker, args: %{mix_id: mix.id})
+      refute_enqueued(worker: MixAnalyzeWorker, args: %{mix_id: mix.id})
     end
 
     test "all automatic sources respect manual parts and do not change the chapter role" do
@@ -435,7 +466,7 @@ defmodule Beatgrid.MixesTest do
       assert [retained] = reloaded.dj_parts
       assert retained.id == previous.id and retained.source == :manual
       assert reloaded.chapters_role == :tracks
-      refute_enqueued(worker: Beatgrid.Workers.MixAnalyzeWorker, args: %{mix_id: mix.id})
+      refute_enqueued(worker: MixAnalyzeWorker, args: %{mix_id: mix.id})
     end
 
     test "automatic replacement holds the parent lock before checking manual parts and writing" do
@@ -504,7 +535,7 @@ defmodule Beatgrid.MixesTest do
       assert Enum.map(reloaded.dj_parts, & &1.dj_name) == ["DJ A", "DJ B"]
       assert Enum.all?(reloaded.dj_parts, &(&1.source == :chapter))
       assert reloaded.chapters_role == :djs
-      assert_enqueued(worker: Beatgrid.Workers.MixAnalyzeWorker, args: %{mix_id: mix.id})
+      assert_enqueued(worker: MixAnalyzeWorker, args: %{mix_id: mix.id})
     end
 
     test "set_dj_parts_from_chapters with no chapters -> error" do

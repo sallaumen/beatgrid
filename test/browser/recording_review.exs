@@ -1,5 +1,6 @@
 # MIX_ENV=test mix run --no-start test/browser/recording_review.exs
-alias Beatgrid.{BrowserFixture, Factory, Library}
+alias Beatgrid.{BrowserFixture, Factory, Library, Repo}
+alias Beatgrid.Workers.MixAnalyzeWorker
 
 BrowserFixture.run(fn url ->
   audio = Path.join(Library.library_root(), "ensaio.mp3")
@@ -18,6 +19,10 @@ BrowserFixture.run(fn url ->
       dj: "DJ da Varanda",
       audio_path: audio
     )
+
+  # The track worker has saved its results and is still completing its job.
+  {:ok, job} = MixAnalyzeWorker.enqueue(mix)
+  job |> Ecto.Changeset.change(state: "executing") |> Repo.update!()
 
   titles = [
     "A volta da asa branca",
