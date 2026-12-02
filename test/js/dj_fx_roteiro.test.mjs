@@ -62,7 +62,9 @@ test("sections come from the lyrics: a refrão the floor already heard, and the 
 })
 
 test("what Whisper writes over a passage with no singing is never a refrão nor a section", () => {
-  for (const label of ["[Música]", "(instrumental)", "♪", "", "A", "Se inscreva no canal.", "Tchau, tchau.", "Obrigado."]) {
+  for (const label of ["[Música]", "(instrumental)", "♪", "", "A", "Se inscreva no canal.", "Inscreva-se no canal!", "Tchau, tchau.", "Obrigado.",
+    "Obrigada por assistir!", "Obrigado por assistir ao vídeo.", "Legenda por Sônia Ruberti", "Transcrição e Legendas Pedro Negri",
+    "Legendas pela comunidade Amara.org", "A CIDADE NO BRASIL."]) {
     assert.equal(filler(label), true, label)
   }
   assert.equal(filler("vem dançar"), false)
@@ -71,6 +73,15 @@ test("what Whisper writes over a passage with no singing is never a refrão nor 
   const stray = [sung(30_000, "[Música]", 4), sung(70_000, "Se inscreva no canal.", 4), sung(120_000, "[Música]", 4)]
   assert.deepEqual(sections(lineSpans(stray, SONG_MS), BEAT), [])
   assert.deepEqual(roteiro("alta", stray), [], "nothing to throw on, no voice for the radio to open on")
+})
+
+test("a sung refrain stays in the roteiro when it shares a word with a Whisper sign-off", () => {
+  for (const label of ["Obrigado, meu amor", "Eu sou obrigado a partir", "Tchau, meu bem",
+    "Me inscrevi pra dançar", "Minha cidade no Brasil"]) {
+    const lyrics = [24_000, 60_000, 96_000].map(ms => sung(ms, label, 4))
+    assert.ok(sections(lineSpans(lyrics, SONG_MS), BEAT).some(section => section.refrain), label)
+    assert.ok(roteiro("media", lyrics).some(move => move.layer === "voz" && move.label === label), label)
+  }
 })
 
 test("Baixa: two throws on the voice, where it leaves the band alone, one in each half of the song", () => {
