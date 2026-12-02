@@ -116,17 +116,10 @@ defmodule Beatgrid.YouTube.YtDlpTest do
   end
 
   describe "download/2" do
+    @describetag :tmp_dir
     setup do
-      dir = Path.join(System.tmp_dir!(), "ytdlp_#{System.unique_integer([:positive])}")
-      File.mkdir_p!(dir)
-      prev = Application.get_env(:beatgrid, YtDlp, [])
-
-      on_exit(fn ->
-        Application.put_env(:beatgrid, YtDlp, prev)
-        File.rm_rf(dir)
-      end)
-
-      {:ok, dir: dir}
+      previous = Application.get_env(:beatgrid, YtDlp, [])
+      on_exit(fn -> Application.put_env(:beatgrid, YtDlp, previous) end)
     end
 
     defp fake(dir, body, cfg \\ []) do
@@ -137,7 +130,7 @@ defmodule Beatgrid.YouTube.YtDlpTest do
       path
     end
 
-    test "runs yt-dlp and returns parsed items", %{dir: dir} do
+    test "runs yt-dlp and returns parsed items", %{tmp_dir: dir} do
       fake(dir, ~s|printf 'abc\\tDjavan - Sina\\thttps://youtu.be/abc\\n'\n|)
 
       assert {:ok, [item]} = YtDlp.download("https://youtu.be/ZvODpklNB2c", dir)
@@ -145,14 +138,16 @@ defmodule Beatgrid.YouTube.YtDlpTest do
       assert item.path == Path.join(dir, "abc.mp3")
     end
 
-    test "an explicit playlist can only be listed, never passed to a single download", %{dir: dir} do
+    test "an explicit playlist can only be listed, never passed to a single download", %{
+      tmp_dir: dir
+    } do
       fake(dir, "exit 0")
 
       assert {:error, %Beatgrid.Error{code: :invalid_link}} =
                YtDlp.download("https://www.youtube.com/playlist?list=PLabc", dir)
     end
 
-    test "missing configured executable retains the shell exit contract", %{dir: dir} do
+    test "missing configured executable retains the shell exit contract", %{tmp_dir: dir} do
       missing = Path.join(dir, "not-installed")
       Application.put_env(:beatgrid, YtDlp, executable: missing)
       # A missing absolute executable reports different shell exit statuses on macOS and Linux.
@@ -170,7 +165,7 @@ defmodule Beatgrid.YouTube.YtDlpTest do
                YtDlp.list_entries("https://www.youtube.com/playlist?list=PLabc")
     end
 
-    test "timed-out downloads stop their local child processes", %{dir: dir} do
+    test "timed-out downloads stop their local child processes", %{tmp_dir: dir} do
       ready = Path.join(dir, "ready")
       late = Path.join(dir, "late")
 
@@ -184,7 +179,7 @@ defmodule Beatgrid.YouTube.YtDlpTest do
       refute File.exists?(late)
     end
 
-    test "returns {:error, :timeout} instead of hanging", %{dir: dir} do
+    test "returns {:error, :timeout} instead of hanging", %{tmp_dir: dir} do
       fake(dir, "sleep 5\n", timeout_ms: 200)
       assert {:error, :timeout} = YtDlp.download("https://youtu.be/ZvODpklNB2c", dir)
     end
