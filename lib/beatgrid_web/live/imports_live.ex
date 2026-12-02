@@ -653,12 +653,14 @@ defmodule BeatgridWeb.ImportsLive do
 
   defp spotify_catalog(assigns) do
     tracks = Enum.with_index(assigns.tracks)
-    in_library = Enum.count(tracks, fn {track, _} -> track.library_id end)
+
+    {in_library, missing} =
+      Enum.split_with(tracks, fn {track, _} -> track.library_match_count > 0 end)
 
     visible =
       case assigns.filter do
-        "missing" -> Enum.reject(tracks, fn {track, _} -> track.library_id end)
-        "library" -> Enum.filter(tracks, fn {track, _} -> track.library_id end)
+        "missing" -> missing
+        "library" -> in_library
         "all" -> tracks
       end
 
@@ -667,8 +669,8 @@ defmodule BeatgridWeb.ImportsLive do
         visible: visible,
         counts: [
           {"all", "Todas", length(tracks)},
-          {"missing", "Faltam", length(tracks) - in_library},
-          {"library", "Na biblioteca", in_library}
+          {"missing", "Faltam", length(missing)},
+          {"library", "Na biblioteca", length(in_library)}
         ]
       )
 
@@ -719,13 +721,11 @@ defmodule BeatgridWeb.ImportsLive do
           <div class="min-w-0">
             <p class="break-words text-body font-semibold">{track.title}</p>
             <p class="break-words text-body-sm text-ink-muted">{track.artist}</p>
-            <.link
-              :if={track.library_id}
-              navigate={TrackNavigation.from_imports(track.library_id, :online, @batch)}
-              aria-label={"Abrir #{track.title} na biblioteca"}
-              title="Mesmo artista e título; a versão pode ser diferente"
-              class="inline-block py-1 text-caption text-green hover:underline"
-            >Faixa correspondente na biblioteca</.link>
+            <.spotify_library_match
+              track={track}
+              batch={@batch}
+              label="Faixa correspondente na biblioteca"
+            />
           </div>
           <button
             id={"spotify-version-#{i}"}
@@ -745,6 +745,25 @@ defmodule BeatgridWeb.ImportsLive do
         end}
       </p>
     </section>
+    """
+  end
+
+  attr :track, :map, required: true
+  attr :batch, :string, default: nil
+  attr :label, :string, required: true
+
+  defp spotify_library_match(assigns) do
+    ~H"""
+    <.link
+      :if={@track.library_id}
+      navigate={TrackNavigation.from_imports(@track.library_id, :online, @batch)}
+      aria-label={"Abrir #{@track.title} na biblioteca"}
+      title="Mesmo artista e título; a versão pode ser diferente"
+      class="inline-block py-1 text-body-sm text-primary-soft underline"
+    >{@label}</.link>
+    <span :if={@track.library_match_count > 1} class="text-caption text-ink-muted">
+      {@track.library_match_count} faixas com este artista e título na biblioteca
+    </span>
     """
   end
 
@@ -1127,11 +1146,7 @@ defmodule BeatgridWeb.ImportsLive do
                 rel="noopener"
                 class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
               >Abrir no Spotify</a>
-              <.link
-                :if={track.library_id}
-                navigate={TrackNavigation.from_imports(track.library_id, :online, @batch)}
-                class="text-body-sm text-primary-soft underline"
-              >Abrir faixa na biblioteca</.link>
+              <.spotify_library_match track={track} batch={@batch} label="Abrir faixa na biblioteca" />
               <button
                 :if={@error}
                 type="button"

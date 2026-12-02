@@ -48,16 +48,20 @@ defmodule Beatgrid.Spotify.Playlist do
         titles
         |> Tracks.present_title_matches()
         |> Enum.filter(&File.regular?(Path.join(Library.library_root(), &1.rel_path)))
-        |> Map.new(&{{&1.norm_artist, &1.norm_title}, &1.id})
+        |> Enum.group_by(&{&1.norm_artist, &1.norm_title}, & &1.id)
 
       tracks =
         Enum.map(catalog.tracks, fn track ->
           signature = {Normalize.normalize(track.artist), Normalize.normalize(track.title)}
 
-          Map.put(track, :library_id, matches[signature])
+          ids = Map.get(matches, signature, [])
+          Map.merge(track, %{library_id: unique_match(ids), library_match_count: length(ids)})
         end)
 
       {:ok, %{catalog | tracks: tracks}}
     end
   end
+
+  defp unique_match([id]), do: id
+  defp unique_match(_ids), do: nil
 end
