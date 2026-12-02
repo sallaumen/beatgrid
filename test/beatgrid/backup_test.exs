@@ -36,12 +36,14 @@ defmodule Beatgrid.BackupTest do
       assert_enqueued(worker: DbBackupWorker)
     end
 
-    test "a dump from yesterday → enqueues one" do
+    test "an overdue dump still queues a backup beside a fresh empty file or directory" do
       dir = Path.join(Beatgrid.Library.library_root(), "_Backups/DB")
       File.mkdir_p!(dir)
       old = Path.join(dir, "beatgrid-old.dump")
       File.write!(old, "x")
       File.touch!(old, System.os_time(:second) - 26 * 3600)
+      File.write!(Path.join(dir, "beatgrid-empty.dump"), "")
+      File.mkdir!(Path.join(dir, "beatgrid-directory.dump"))
 
       assert :ok = Backup.catch_up()
       assert_enqueued(worker: DbBackupWorker)
@@ -55,6 +57,21 @@ defmodule Beatgrid.BackupTest do
       assert :ok = Backup.catch_up()
       refute_enqueued(worker: DbBackupWorker)
     end
+  end
+
+  test "the inventory recovers when the backup directory becomes available", %{tmp_dir: root} do
+    parent = Path.join(root, "_Backups")
+    dir = Path.join(parent, "DB")
+    File.mkdir_p!(parent)
+    File.write!(dir, "unavailable")
+    assert [] == Backup.list()
+
+    File.rm!(dir)
+    File.mkdir!(dir)
+    saved = Path.join(dir, "beatgrid-recovered.dump")
+    File.write!(saved, "saved")
+
+    assert %{path: ^saved} = Backup.latest()
   end
 
   test "a failed dump leaves no file behind" do
@@ -77,6 +94,8 @@ defmodule Beatgrid.BackupTest do
       File.touch!(path, {{2026, 7, i}, {0, 0, 0}})
     end
 
+    File.write!(Path.join(dir, "beatgrid-empty.dump"), "")
+
     expect(Beatgrid.Backup.DumperMock, :dump, fn _cfg, tmp ->
       File.write!(tmp, "new")
       :ok
@@ -84,6 +103,7 @@ defmodule Beatgrid.BackupTest do
 
     assert {:ok, _path} = Backup.dump()
     assert length(Backup.list()) == 14
+    assert File.exists?(Path.join(dir, "beatgrid-2026-07-04-000000.dump"))
     # the oldest fell off; the fresh one is first
     assert %{size: 3} = Backup.latest()
   end
