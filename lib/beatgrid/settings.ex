@@ -5,15 +5,14 @@ defmodule Beatgrid.Settings do
   tunable keeps working with zero rows and changes take effect without a restart
   once `put/2` stores an override.
 
-  All overrides are cached in ONE `:persistent_term` entry, loaded with a single
-  select on first read and erased on every `put/2` — hot paths (per-row reads in
-  the UI) never touch the DB. Single node, per the project scope.
+  A cold read loads all overrides with a single select. Writes invalidate the
+  node-local cache, so hot per-row reads in the UI never touch the database.
 
   Tests that call `put/2` must `on_exit(fn -> Beatgrid.Settings.invalidate() end)`
   — the sandbox rolls the row back, but the cache is global.
   """
 
-  alias Beatgrid.Repo
+  alias Beatgrid.{ReferenceCache, Repo}
   alias Beatgrid.Settings.{Setting, SettingQuery}
 
   @cache_key {__MODULE__, :cache}
@@ -21,7 +20,7 @@ defmodule Beatgrid.Settings do
   @doc "The stored override for `key`, or `default` when none is set."
   @spec get(atom() | String.t(), term()) :: term()
   def get(key, default) do
-    Map.get(cache(), to_string(key), default)
+    Map.get(ReferenceCache.fetch(@cache_key, &SettingQuery.all_values/0), to_string(key), default)
   end
 
   @doc "Stores (or replaces) the override for `key` and refreshes the cache."
@@ -51,20 +50,5 @@ defmodule Beatgrid.Settings do
 
   @doc "Drops the cache so the next read reloads from the DB."
   @spec invalidate() :: :ok
-  def invalidate do
-    :persistent_term.erase(@cache_key)
-    :ok
-  end
-
-  defp cache do
-    case :persistent_term.get(@cache_key, :miss) do
-      :miss ->
-        values = SettingQuery.all_values()
-        :persistent_term.put(@cache_key, values)
-        values
-
-      values ->
-        values
-    end
-  end
+  def invalidate, do: ReferenceCache.invalidate(@cache_key)
 end
