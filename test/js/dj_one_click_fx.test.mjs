@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {FX_NAMES, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
+import {BED_BEATS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
   recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording.
@@ -478,7 +478,75 @@ test("the radio keeps a high-pass the DJ had closed further than its own band", 
 test("the numbers and names the booth and the roteiro share come from here", () => {
   assert.equal(ROOM_MIN_GAP_MS, 1_500)
   assert.equal(SUBIDA_BEATS, 4)
-  assert.deepEqual(Object.keys(FX_NAMES).sort(), ["eco", "pingpong", "plateia", "radio", "salao", "subida"])
+  assert.deepEqual(Object.keys(FX_NAMES).sort(), [...ONE_CLICK_FX].sort())
+  assert.deepEqual(Object.keys(FX_GROUP).sort(), [...ONE_CLICK_FX].sort())
   assert.equal(lineKey("  Vem, DANÇAR!  "), "vem dançar")
   assert.deepEqual([clock(0), clock(65_400), clock(-5), clock(undefined)], ["0:00", "1:05", "0:00", "0:00"])
+})
+
+// The remix layer: where each new effect falls and what it will sound like (120 BPM, beat = 500 ms).
+test("a band block from a hand ends on the next phrase downbeat with room for its whole length", () => {
+  for (const kind of ["jato", "varredura", "picote", "repete"]) {
+    const spot = findSpot(kind, {positionMs: 9_000, bpm: 120, gridPhaseMs: 0})
+    // The phrase grid is 8 beats (4 s): the block's end is the first downbeat that leaves room for it.
+    assert.equal(spot.endMs % 4_000, 0, kind)
+    assert.equal(spot.endMs - spot.startMs, BED_BEATS[kind] * 500, kind)
+    assert.ok(spot.startMs >= 9_120, kind)
+    assert.equal(spot.anchor, "frase")
+  }
+  // A hand can hold the button for another block.
+  const long = findSpot("varredura", {positionMs: 9_000, bpm: 120, beats: 16})
+  assert.equal(long.endMs - long.startMs, 8_000)
+})
+
+test("a planned band block of the roteiro keeps the place and length the roteiro gave it", () => {
+  for (const kind of ["jato", "varredura", "picote", "repete"]) {
+    const spot = sizeSpot(plannedSpot(kind, {fromMs: 20_000, landMs: 26_000}, {positionMs: 10_000, bpm: 120}), {bpm: 120})
+    assert.deepEqual([spot.startMs, spot.endMs, spot.beats], [20_000, 26_000, 12], kind)
+  }
+})
+
+test("dub throws the whole band on dotted eighths and rings longer than the voice echo", () => {
+  const spot = sizeSpot({kind: "dub", startMs: 10_000, endMs: 10_500, gapMs: 1_500, voiceAtMs: 12_000}, {bpm: 120})
+  assert.equal(spot.beats, 2)
+  const plan = planFor(spot, {bpm: 120})
+  assert.equal(plan.delayMs, 375)
+  assert.deepEqual(plan.repeats.slice(0, 3).map(r => r.atMs), [10_375, 10_750, 11_125])
+  // The voice comes back at 12 s: from there the repeats duck under it.
+  assert.ok(plan.repeats.find(r => r.atMs >= 12_000).level < plan.repeats[2].level * 0.62)
+  const eco = planFor(sizeSpot({...spot, kind: "eco"}, {bpm: 120}), {bpm: 120})
+  assert.ok(plan.tailEndMs > eco.tailEndMs, `${plan.tailEndMs} > ${eco.tailEndMs}`)
+  assert.ok(plan.lowHz < 300 && plan.highHz > 4000)
+})
+
+test("a long throw keeps its send open a bar and its repeats ringing past a short rest", () => {
+  const short = {kind: "eco", startMs: 10_000, endMs: 10_500, gapMs: 600, voiceAtMs: 11_100}
+  const roomy = {...short, gapMs: 2_000, voiceAtMs: 12_500}
+  assert.equal(sizeSpot(roomy, {bpm: 120}).beats, 2)
+  assert.equal(sizeSpot({...roomy, lush: true}, {bpm: 120}).beats, 4)
+  assert.equal(sizeSpot({...short, lush: true}, {bpm: 120}).beats, 2)
+  const plain = planFor(sizeSpot(short, {bpm: 120}), {bpm: 120}), lush = planFor(sizeSpot({...short, lush: true}, {bpm: 120}), {bpm: 120})
+  assert.ok(lush.feedback >= 0.45 && lush.feedback > plain.feedback)
+  assert.ok(lush.repeats.length > plain.repeats.length)
+})
+
+test("jato sweeps once across its block; varredura swings in whole cycles that end open", () => {
+  const jato = planFor({kind: "jato", startMs: 20_000, endMs: 24_000}, {bpm: 120})
+  assert.equal(jato.periodMs, 4_000)
+  assert.ok(jato.baseMs > 0 && jato.depthMs > jato.baseMs && jato.feedback < 0.7)
+  assert.equal(jato.tailEndMs, 24_000)
+  const sweep = planFor({kind: "varredura", startMs: 20_000, endMs: 24_000}, {bpm: 120})
+  // Four beats per cycle: two cycles over eight beats.
+  assert.deepEqual([sweep.cycles, sweep.cycleMs], [2, 2_000])
+  assert.ok(sweep.lowHz < 500 && sweep.highHz >= 6_000 && sweep.q > 1)
+})
+
+test("picote opens the dry for the first half of every sixteenth; repete catches half a beat and repeats it", () => {
+  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 21_000}, {bpm: 120})
+  assert.equal(chop.stepMs, 125)
+  assert.equal(chop.steps.length, 8)
+  assert.deepEqual(chop.steps[0], {atMs: 20_000, endMs: 20_062.5})
+  assert.equal(chop.steps.at(-1).atMs, 20_875)
+  const roll = planFor({kind: "repete", startMs: 20_000, endMs: 21_000}, {bpm: 120})
+  assert.deepEqual([roll.sliceMs, roll.captureEndMs, roll.repeats, roll.tailEndMs], [250, 20_250, 3, 21_000])
 })

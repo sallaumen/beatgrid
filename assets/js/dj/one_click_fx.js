@@ -48,18 +48,47 @@ const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, ref
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
 const SUBIDA = Object.freeze({fromHz: 80, topHz: 1200, snapTau: 0.004, beats: 4, thinLowHz: 600})
 const PINGPONG = Object.freeze({spread: 0.85})
+// The remix layer (Alta keeps something moving all the time; see fx_roteiro.js):
+//   dub        a throw of the whole band, not just the voice band: dotted-eighth repeats that ring long
+//   jato       a flanger sweeping once across its block: the jet over a band-alone passage
+//   varredura  a resonant low-pass swinging closed and open, one cycle every few beats
+//   picote     the dry record chopped on the sixteenths (the throws keep ringing through the holes)
+//   repete     the record's last half beat caught and repeated into the next "one"
+const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedback: 0.62, returnLevel: 0.75, duck: 0.4,
+  audibleDb: -30, maxRepeats: 12})
+const JATO = Object.freeze({baseMs: 1.5, depthMs: 3.5, feedback: 0.55, wet: 0.8, beats: 8})
+const VARREDURA = Object.freeze({lowHz: 380, highHz: 7000, cycleBeats: 4, q: 6, beats: 8})
+const PICOTE = Object.freeze({stepBeats: 1 / 4, duty: 0.5, floor: 0, beats: 2})
+const REPETE = Object.freeze({sliceBeats: 1 / 2, beats: 2})
+// A long throw (Alta asks for it): the repeats keep at least this feedback, so they ring past a short rest.
+const LUSH_MIN_FEEDBACK = 0.45
 // How long the room rings, for the plan and the screen.
 export const ROOM_TAIL_MS = ROOM.rt60 * 1000
 // Shared with the booth and the roteiro: one source for each number and name.
 export const ROOM_MIN_GAP_MS = ROOM.minGapMs
 export const SUBIDA_BEATS = SUBIDA.beats
-export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio"})
+export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio",
+  dub: "Dub", jato: "Jato", varredura: "Varredura", picote: "Picote", repete: "Repete"})
 
-export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong"])
+export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong",
+  "dub", "jato", "varredura", "picote", "repete"])
 // Effects that hang on a line's last syllable and ring into the rest.
-const THROWS = Object.freeze(["eco", "salao", "pingpong"])
-// Effects that drive the deck's own high-pass: one at a time.
-const FILTER_FX = Object.freeze(["radio", "subida"])
+const THROWS = Object.freeze(["eco", "salao", "pingpong", "dub"])
+// Effects that drive the deck's own filters (high-pass, low-pass): one at a time.
+const FILTER_FX = Object.freeze(["radio", "subida", "varredura"])
+// Effects that drive the deck's dry signal (the throws ring on beside it): one at a time.
+const DRY_FX = Object.freeze(["picote", "repete"])
+// Effects a transition takes from the deck: the filters and the dry are its tools too.
+const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX])
+// Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
+const BEDS = Object.freeze(["subida", "jato", "varredura", "picote", "repete"])
+const PLANNED_FX = Object.freeze(["radio", ...BEDS])
+// What each effect drives: two effects of one group never sound together on a deck.
+export const FX_GROUP = Object.freeze({eco: "eco", salao: "salao", pingpong: "pingpong", dub: "dub", jato: "jato",
+  plateia: "voz", radio: "filtro", subida: "filtro", varredura: "filtro", picote: "seco", repete: "seco"})
+// The block each band effect takes when nothing else sizes it, in beats.
+export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, varredura: VARREDURA.beats,
+  picote: PICOTE.beats, repete: REPETE.beats})
 // How long an effect lasts, in beats: what the DJ can pick by holding its button.
 export const FX_BLOCKS = Object.freeze([1, 2, 4, 8, 16])
 // A knob turned by hand: the send catches the word fast, then lets go over up to two beats.
@@ -97,9 +126,9 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   // A throw hangs on a line's own stop (lyrics_lane.js lineSpans), never on a stand-in.
   const lines = lineSpans(lyrics, durationMs).filter(span => span.stopMs != null)
 
-  if (kind === "subida") {
-    // The climb ends on the next phrase's downbeat that leaves room for the whole block.
-    const block = FX_BLOCKS.includes(beats) ? beats : SUBIDA.beats
+  if (BEDS.includes(kind)) {
+    // The block ends on the next phrase's downbeat that leaves room for all of it.
+    const block = FX_BLOCKS.includes(beats) ? beats : BED_BEATS[kind]
     const drop = nextBeat(earliest + block * beat, PHRASE_BEATS * beat, gridPhaseMs)
     return spot(drop - block * beat, drop, "frase")
   }
@@ -153,8 +182,12 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
 export function recommendedBeats(spot, bpm) {
   const beat = 60_000 / bpm
   const rest = spot.gapMs == null ? null : spot.gapMs / beat
-  if (spot.kind === "eco" || spot.kind === "pingpong") return rest == null || rest >= 3 ? 2 : 1
-  if (spot.kind === "subida") return SUBIDA.beats
+  if (spot.kind === "eco" || spot.kind === "pingpong" || spot.kind === "dub") {
+    // A long throw keeps its send open over a whole bar when the rest holds the repeats.
+    if (spot.lush) return rest == null || rest >= 3 ? 4 : 2
+    return rest == null || rest >= 3 ? 2 : 1
+  }
+  if (BEDS.includes(spot.kind)) return BED_BEATS[spot.kind]
   if (spot.kind === "salao") return rest == null || rest >= 6 ? 4 : 2
   const span = (spot.endMs - spot.startMs) / beat
   return FX_BLOCKS.reduce((best, b) => Math.abs(b - span) < Math.abs(best - span) ? b : best)
@@ -165,8 +198,8 @@ export function recommendedBeats(spot, bpm) {
 export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity}) {
   const beat = 60_000 / bpm
   const recommended = recommendedBeats(spot, bpm)
-  // The climb was already sized to end on its downbeat (findSpot).
-  if (spot.kind === "subida") return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
+  // A band block was already sized to end on its downbeat (findSpot, plannedSpot).
+  if (BEDS.includes(spot.kind)) return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
   // Left alone, the radio opens on the voice and the plateia covers its whole line.
   const chosen = FX_BLOCKS.includes(beats) ? beats : ["radio", "plateia"].includes(spot.kind) ? null : recommended
   if (chosen == null) return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
@@ -183,9 +216,10 @@ export function planFor(spot, {bpm, rate = 1}) {
   const ducked = atMs => spot.voiceAtMs != null && atMs >= spot.voiceAtMs
   if (spot.kind === "eco" || spot.kind === "pingpong") {
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / beat)
+    const minFeedback = spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback
     const feedback = rests == null
       ? ECHO.unknownFeedback
-      : Math.min(ECHO.maxFeedback, Math.max(ECHO.minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
+      : Math.min(ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
     const repeats = []
     for (let k = 1, level = 1; k <= ECHO.maxRepeats && 20 * Math.log10(level) > ECHO.audibleDb; k++, level *= feedback) {
       const atMs = spot.startMs + k * beat
@@ -201,6 +235,40 @@ export function planFor(spot, {bpm, rate = 1}) {
   if (spot.kind === "plateia") {
     const releaseMs = beat * PLATEIA.releaseBeats
     return {beatMs: beat, attackMs: beat / 8, releaseMs, dipDb: PLATEIA.dipDb, tailEndMs: spot.endMs + releaseMs}
+  }
+  if (spot.kind === "dub") {
+    const step = beat * DUB.repeatBeats, repeats = []
+    for (let k = 1, level = 1; k <= DUB.maxRepeats && 20 * Math.log10(level) > DUB.audibleDb; k++, level *= DUB.feedback) {
+      const atMs = spot.startMs + k * step
+      repeats.push({atMs, endMs: spot.endMs + k * step, level: ducked(atMs) ? level * DUB.duck : level})
+    }
+    return {beatMs: beat, ...knob, delayMs: step, returnLevel: DUB.returnLevel, feedback: DUB.feedback, lowHz: DUB.lowHz,
+      highHz: DUB.highHz, repeats, duckAtMs: spot.voiceAtMs, duckLevel: DUB.duck, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
+  }
+  if (spot.kind === "jato") {
+    // One sweep down and back up across the block; the wet comes in and leaves like a knob.
+    return {beatMs: beat, ...knob, baseMs: JATO.baseMs, depthMs: JATO.depthMs, periodMs: length, feedback: JATO.feedback,
+      wet: JATO.wet, tailEndMs: spot.endMs}
+  }
+  if (spot.kind === "varredura") {
+    // Whole cycles that end open on the block's last beat: open → lowHz → open, each cycleMs.
+    const cycles = Math.max(1, Math.round(length / (beat * VARREDURA.cycleBeats)))
+    return {beatMs: beat, lowHz: VARREDURA.lowHz, highHz: VARREDURA.highHz, cycleMs: length / cycles, cycles, q: VARREDURA.q,
+      tailEndMs: spot.endMs}
+  }
+  if (spot.kind === "picote") {
+    // The dry is open for the first `duty` of every sixteenth; the holes fall on the off-sixteenth.
+    const stepMs = beat * PICOTE.stepBeats, steps = []
+    for (let atMs = spot.startMs; atMs < spot.endMs - 1; atMs += stepMs) {
+      steps.push({atMs, endMs: Math.min(atMs + stepMs * PICOTE.duty, spot.endMs)})
+    }
+    return {beatMs: beat, stepMs, duty: PICOTE.duty, floor: PICOTE.floor, steps, tailEndMs: spot.endMs}
+  }
+  if (spot.kind === "repete") {
+    // The first slice plays dry and is caught; from its end to the block's end only the catch repeats.
+    const sliceMs = beat * REPETE.sliceBeats
+    return {beatMs: beat, sliceMs, captureEndMs: spot.startMs + sliceMs,
+      repeats: Math.max(0, Math.floor(length / sliceMs) - 1), tailEndMs: spot.endMs}
   }
   if (spot.kind === "subida") return {beatMs: beat, topHz: SUBIDA.topHz, tailEndMs: spot.endMs}
   // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
@@ -423,14 +491,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   // spot (a scrub that did not pass it) only resets the timer; the booth heard it once.
   function arm(kind, context, previous = null) {
     const durationMs = deck.durationMs ?? Infinity, positionMs = deck.positionMs()
-    const found = context.move && FILTER_FX.includes(kind)
+    const found = context.move && PLANNED_FX.includes(kind)
       ? plannedSpot(kind, context.move, {positionMs, bpm: deck.bpm, durationMs})
       : findSpot(kind, {positionMs, bpm: deck.bpm, durationMs,
         gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics, beats: context.beats})
-    const spot = found && sizeSpot(found, {bpm: deck.bpm, beats: context.beats, durationMs})
+    const spot = found && sizeSpot(context.lush ? {...found, lush: true} : found, {bpm: deck.bpm, beats: context.beats, durationMs})
     if (!spot) {
       const reason = !(deck.bpm > 0) ? "sem-bpm"
-        : FILTER_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
+        : PLANNED_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
       report(kind, "off", {reason, moveId: context.move?.id ?? null})
       return {ok: false, reason}
     }
@@ -457,7 +525,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (!armed) return
     if (deck.loadToken !== armed.token || !deck.audible()) return cancel(kind, "gone")
     if (armed.context.move && !onAir()) return cancel(kind, "off-air")
-    if (FILTER_FX.includes(kind) && filterTaken()) return cancel(kind, "filter")
+    if (TRANSITION_FX.includes(kind) && filterTaken()) return cancel(kind, "filter")
     const position = deck.positionMs()
     const aheadMs = (armed.spot.startMs - position) / rate()
     // A seek, loop or stall moved the record: look for the next spot instead.
@@ -572,9 +640,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         return {ok: true, state: "off"}
       }
       if (!deck.audible()) return {ok: false, reason: "parado"}
-      if (FILTER_FX.includes(kind) && filterTaken()) return {ok: false, reason: "transicao"}
-      // The radio and the climb both drive the high-pass: the new one takes it.
-      if (FILTER_FX.includes(kind)) for (const other of FILTER_FX) if (live[other]) cancel(other, "filter")
+      if (TRANSITION_FX.includes(kind) && filterTaken()) return {ok: false, reason: "transicao"}
+      // Two effects of one group drive the same thing (the filters, the dry): the new one takes it.
+      for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
       return arm(kind, context)
     },
     state(kind) {
