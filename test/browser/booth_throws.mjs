@@ -234,6 +234,8 @@ try {
   assert.ok(typeface, "Space Grotesk loaded before measuring the FX row")
   for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({width, height: 800})
+    // The browser resizes the lane before the booth's next frame places its chips.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const clipped = await page.$$eval("#dj-throws-a button, #dj-throws-b button",
       buttons => buttons.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id))
     assert.deepEqual(clipped, [], `no clipped FX label at ${width}px`)
