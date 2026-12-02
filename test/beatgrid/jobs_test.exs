@@ -136,6 +136,31 @@ defmodule Beatgrid.JobsTest do
     assert Repo.get!(Oban.Job, hd(paid).id).state == "available"
   end
 
+  test "bulk retry skips Soundcharts imports and keeps ordinary and older imports eligible" do
+    [paid_import | free_imports] =
+      for opt_in <- [
+            %{resolve_soundcharts: true},
+            %{resolve_soundcharts: false},
+            %{resolve_soundcharts: nil},
+            %{}
+          ] do
+        Repo.insert!(%Oban.Job{
+          worker: "Beatgrid.Workers.ImportWorker",
+          queue: "scan",
+          state: "discarded",
+          args: Map.merge(%{items: [], batch_id: Ecto.UUID.generate()}, opt_in)
+        })
+      end
+
+    assert Jobs.retry_failed("ImportWorker") == 3
+    for job <- free_imports, do: assert(Repo.get!(Oban.Job, job.id).state == "available")
+    assert Jobs.retry_failed() == 0
+    assert Repo.get!(Oban.Job, paid_import.id).state == "discarded"
+
+    assert :ok = Jobs.retry(paid_import.id)
+    assert Repo.get!(Oban.Job, paid_import.id).state == "available"
+  end
+
   test "clear_failed removes the failure rows without touching live jobs" do
     live = insert_job(%{url: "https://y/live"}, "executing")
     insert_job(%{url: "https://y/dead"}, "discarded")
