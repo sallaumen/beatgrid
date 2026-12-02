@@ -98,13 +98,24 @@ defmodule Beatgrid.Sets.RecSetQuery do
 
   @doc "The first member following the current track, including across gaps in stored positions."
   @spec next_track(Ecto.UUID.t(), Ecto.UUID.t()) :: Beatgrid.Library.Track.t() | nil
-  def next_track(set_id, track_id) do
+  def next_track(set_id, track_id), do: following_track(ordered_candidate(set_id), track_id)
+
+  @doc "The next present member after the current track, including across unavailable members."
+  @spec next_present_track(Ecto.UUID.t(), Ecto.UUID.t()) :: Track.t() | nil
+  def next_present_track(set_id, track_id) do
+    set_id
+    |> ordered_candidate()
+    |> where([track], track.status == :present)
+    |> following_track(track_id)
+  end
+
+  defp following_track(candidates, track_id) do
     case Ecto.UUID.cast(track_id) do
       :error ->
         nil
 
       {:ok, uuid} ->
-        ordered_candidate(set_id)
+        candidates
         |> join(:inner, [seat: st], current in SetTrack,
           on:
             current.rec_set_id == st.rec_set_id and current.track_id == ^uuid and

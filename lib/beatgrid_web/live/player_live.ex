@@ -9,7 +9,7 @@ defmodule BeatgridWeb.PlayerLive do
   optionally carrying a `set_id`) for zero-latency start; the hook pushes `now_playing`
   so this LiveView renders the cover/title/artist and records the now-playing pointer
   (`Beatgrid.Playback.set_now_playing/1`). When a track ends inside a set, the hook
-  pushes `track_ended` and this LiveView asks `Sets.next_after/2` for the next track
+  pushes `track_ended` and this LiveView asks `Sets.next_present_after/2` for the next track
   (the pointer is `(set_id, current track)` — no track list is held) and pushes
   `play_track` back to the hook. Seek/time/volume stay client-owned inside a
   `phx-update="ignore"` region.
@@ -140,7 +140,7 @@ defmodule BeatgridWeb.PlayerLive do
          %{assigns: %{playing_set: %{id: set_id}, now_playing: %{id: current_id}}} = socket,
          token
        ) do
-    case next_present(set_id, current_id) do
+    case Sets.next_present_after(set_id, current_id) do
       nil ->
         Playback.set_now_playing(%{track_id: current_id, set_id: nil})
         Playback.deactivate_quiet_mode()
@@ -168,15 +168,6 @@ defmodule BeatgridWeb.PlayerLive do
   end
 
   defp advance(socket, _token), do: {:noreply, socket}
-
-  # A missing or quarantined member has no audio to stream: play the next one that does.
-  defp next_present(set_id, track_id) do
-    case Sets.next_after(set_id, track_id) do
-      %{status: :present} = next -> next
-      nil -> nil
-      gone -> next_present(set_id, gone.id)
-    end
-  end
 
   # The id comes from the client: one that is not a UUID finds no track.
   defp playable_track(id) do

@@ -214,6 +214,19 @@ defmodule Beatgrid.SetsTest do
     assert Sets.next_after(set.id, a.id).id == c.id
   end
 
+  test "the immediate member and next present member serve different playback needs" do
+    {:ok, set} = Sets.create("Chain")
+    current = insert(:track, status: :quarantined)
+    missing = insert(:track, status: :missing)
+    playable = insert(:track, status: :present)
+    for track <- [current, missing, playable], do: {:ok, _} = Sets.append(set, track)
+
+    assert Sets.next_after(set, current.id).id == missing.id
+    assert Sets.next_present_after(set.id, current.id).id == playable.id
+    assert Sets.next_present_after(set.id, playable.id) == nil
+    assert Sets.next_present_after(set.id, Ecto.UUID.generate()) == nil
+  end
+
   test "first_track returns the opening track or nil when empty" do
     {:ok, set} = Sets.create("First")
     assert Sets.first_track(set) == nil

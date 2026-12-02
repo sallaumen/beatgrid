@@ -177,17 +177,39 @@ defmodule BeatgridWeb.PlayerLiveTest do
   test "track_ended skips set members whose file is missing or quarantined", %{conn: conn} do
     {:ok, set} = Sets.create("Chain")
     a = insert(:track, tag_title: "First", status: :present)
-    gone = insert(:track, tag_title: "Gone", status: :missing)
-    held = insert(:track, tag_title: "Held", status: :quarantined)
+
+    unavailable =
+      for status <- [:missing, :quarantined, :missing, :quarantined],
+          do: insert(:track, status: status)
+
     c = insert(:track, tag_title: "Third", status: :present)
-    for track <- [a, gone, held, c], do: {:ok, _} = Sets.append(set, track)
+    for track <- [a] ++ unavailable ++ [c], do: {:ok, _} = Sets.append(set, track)
 
     {:ok, view, _html} = live_isolated(conn, BeatgridWeb.PlayerLive)
     render_hook(view, "now_playing", %{"id" => a.id, "set_id" => set.id})
+    reads = :counters.new(1, [])
+    handler = {__MODULE__, make_ref()}
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:beatgrid, :repo, :query],
+        &__MODULE__.count_set_read/4,
+        {view.pid, reads}
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
     render_hook(view, "track_ended", %{})
+
+    assert :counters.get(reads, 1) == 1
 
     assert_push_event(view, "play_track", %{id: next_id})
     assert next_id == c.id
+  end
+
+  @doc false
+  def count_set_read(_event, _measurements, %{query: query}, {player, reads}) do
+    if self() == player and query =~ ~s("rec_set_tracks"), do: :counters.add(reads, 1, 1)
   end
 
   test "a late end or pause from the previous selection cannot skip the new track", %{conn: conn} do
