@@ -86,13 +86,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // armed one and skipped another) stacks, one line each, instead of the last erasing the first.
   const feeds = {a: {pass: null, text: ""}, b: {pass: null, text: ""}}
   let pass = 0, inPass = false
-  function say(d, text, tone = "info") {
+  function say(d, text, tone = "info", loadNotice = false) {
     log(`deck ${d.toUpperCase()} · ${text}`)
     const el = byId(`dj-fxfeed-${d}`)
     if (!el) return
-    const stacked = inPass && feeds[d].pass === pass
-    const shown = stacked ? `${feeds[d].text}\n${text}` : text
-    feeds[d] = {pass: inPass ? pass : null, text}
+    const load = engine.decks[d].loadToken, previous = feeds[d]
+    // A delayed load notice belongs in the log, but a newer confirmation owns the visible feed.
+    if (loadNotice && previous.load === load && el.dataset.show === "true" && previous.text !== text) return
+    const stacked = inPass && previous.pass === pass
+    const shown = stacked ? `${previous.text}\n${text}` : text
+    feeds[d] = {pass: inPass ? pass : null, text, load}
     el.textContent = shown
     el.setAttribute("title", shown.replace("\n", " · "))
     el.dataset.tone = tone
@@ -276,14 +279,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // Why Auto will (or cannot) act on this record: said once when it is switched on
   // and on every load while on, so a silent Auto is never a mystery.
-  function explainPilot(d) {
+  function explainPilot(d, loadNotice = false) {
     const loaded = track(d), deck = engine.decks[d], name = `Auto do deck ${d.toUpperCase()}`
     if (!loaded) return
     const sense = `sensibilidade ${rules().label.toLowerCase()}`
-    if (!(deck.bpm > 0)) return say(d, `${name}: ${REASONS["sem-bpm"]}`, "refused")
+    const explain = (reason, tone) => say(d, `${name}: ${reason}`, tone, loadNotice)
+    if (!(deck.bpm > 0)) return explain(REASONS["sem-bpm"], "refused")
     const plan = roteiro(d)
-    if (plan.length === 0) return say(d, `${name}: ${emptyReason(loaded, deck)} (${sense})`, "refused")
-    say(d, `${name}: roteiro com ${describe(plan)} (${sense})`, "auto")
+    if (plan.length === 0) return explain(`${emptyReason(loaded, deck)} (${sense})`, "refused")
+    explain(`roteiro com ${describe(plan)} (${sense})`, "auto")
   }
 
   // Why this record's roteiro is empty at this level: the real cause, not a guess.
@@ -361,7 +365,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
       if (pilot.announceLoad) {
         pilot.announceLoad = false
-        if (pilot.on) explainPilot(d)
+        if (pilot.on) explainPilot(d, true)
       }
       // Only the deck the room hears: a pre-listen in the headphones is not the show.
       const onAir = Boolean(loaded) && air === d

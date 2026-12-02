@@ -122,11 +122,31 @@ test("the first pilot tick after loading a record keeps the DJ's skip", t => {
   w.decks.a.loadToken++
   assert.notEqual(w.pauta().find(item => item.id === first.id).state, "skipped")
   assert.equal(w.fx.skip("a", first.id), true)
+  const feed = w.ids["dj-fxfeed-a"], confirmation = "Salão em “linha 0” saiu do roteiro"
+  assert.equal(feed.textContent, confirmation)
   w.run(15_850)
+  assert.equal(feed.textContent, confirmation, "the delayed load notice leaves the DJ's confirmation readable")
+  assert.equal(feed.getAttribute("title"), confirmation)
+  assert.equal(w.said(/deck A · Auto do deck A: roteiro com/).length, 2, "both loads appear in the event log")
   assert.equal(w.pauta().find(item => item.id === first.id).state, "skipped")
   assert.equal(w.count(), `0 de ${roteiro(three()).length - 1}`)
   w.run(23_000)
   assert.deepEqual(w.sounded(), [], "the skipped move stays silent when the needle reaches it")
+})
+
+test("the first pilot tick keeps the chosen sensitivity and the next record gets its own notice", t => {
+  const w = world(t, {lyrics: three()})
+  w.ids["dj-autolevel-a"].click()
+  const feed = w.ids["dj-fxfeed-a"], confirmation = feed.textContent
+  assert.match(confirmation, /^Sensibilidade Baixa/)
+  w.run(450)
+  assert.equal(feed.textContent, confirmation)
+  assert.match(w.ids["dj-fxfeed-b"].textContent, /^Auto do deck B:/)
+
+  w.decks.a.loadToken++
+  w.tracks.a = {...w.tracks.a, id: "instrumental", lyrics: []}
+  w.run(850)
+  assert.match(feed.textContent, /Auto do deck A: faixa sem letra transcrita \(sensibilidade baixa\)$/)
 })
 
 test("H1: a pre-listen far into the record spends nothing — re-cued, the whole roteiro plays", t => {
