@@ -77,9 +77,6 @@ defmodule Beatgrid.Dashboard.ReadModel do
       gain_undo_batch: Loudness.latest_gain_batch(),
       gain_note: nil,
       loudness_note: nil,
-      markers: Markers.progress(),
-      markers_queue: Markers.queued_count(),
-      markers_unmapped: Markers.unmapped_count(),
       markers_note: nil,
       lyrics: VocalReview.progress(),
       lyrics_note: nil,
@@ -93,6 +90,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
       rare_pending: YouTube.rare_unfiled_count(),
       enrich_rare: nil
     }
+    |> Map.merge(markers_patch())
   end
 
   @doc "Returns the selected folder's recommendation gaps plus per-folder counts."
@@ -108,6 +106,16 @@ defmodule Beatgrid.Dashboard.ReadModel do
     }
   end
 
+  @doc """
+  The Painel's marker fields from one read of the present tracks: the unmapped
+  count is what the progress leaves.
+  """
+  @spec markers_patch() :: map()
+  def markers_patch do
+    %{mapped: mapped, total: total} = progress = Markers.progress()
+    %{markers: progress, markers_queue: Markers.queued_count(), markers_unmapped: total - mapped}
+  end
+
   @doc "Returns assign patches for PubSub progress events consumed by the dashboard."
   @spec refresh(term()) :: {:ok, map()} | :ignore
   def refresh(:analysis_tick), do: {:ok, %{analysis: Analysis.progress()}}
@@ -117,14 +125,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
     {:ok, %{backup: List.first(backups), backups: backups, backup_note: nil}}
   end
 
-  def refresh(:markers_tick) do
-    {:ok,
-     %{
-       markers: Markers.progress(),
-       markers_queue: Markers.queued_count(),
-       markers_unmapped: Markers.unmapped_count()
-     }}
-  end
+  def refresh(:markers_tick), do: {:ok, markers_patch()}
 
   def refresh(:loudness_tick) do
     {:ok,

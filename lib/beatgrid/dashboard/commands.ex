@@ -209,13 +209,7 @@ defmodule Beatgrid.Dashboard.Commands do
     {:ok, ReadModel.gaps(folder)}
   end
 
-  defp markers_patch do
-    %{
-      markers: Markers.progress(),
-      markers_queue: Markers.queued_count(),
-      markers_unmapped: Markers.unmapped_count()
-    }
-  end
+  defp markers_patch, do: ReadModel.markers_patch()
 
   defp enqueue_enrich(scope) do
     case EnrichWorker.enqueue(scope) do
