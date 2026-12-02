@@ -1,6 +1,6 @@
 defmodule BeatgridWeb.RescueLiveTest do
   # async: false — isolate_library_root swaps a GLOBAL app env (see RescueTest).
-  use BeatgridWeb.ConnCase, async: false
+  use BeatgridWeb.ConnCase, async: false, oban: true
 
   import Beatgrid.Factory
   import Phoenix.LiveViewTest
@@ -382,6 +382,44 @@ defmodule BeatgridWeb.RescueLiveTest do
     end
 
     track
+  end
+
+  test "restore_all queues the restore and reports the worker's result", %{conn: conn} do
+    ghost =
+      insert(:track, status: :present, rel_path: "Forró/adeus.mp3", integrity_status: :corrupt)
+
+    backup_rel = Path.join(["_Backups", "Gain", ghost.id, Uniq.UUID.uuid7(), ghost.rel_path])
+    backup_path = Path.join(Library.library_root(), backup_rel)
+    File.mkdir_p!(Path.dirname(backup_path))
+    File.write!(backup_path, "audio")
+
+    {:ok, _op} =
+      Operations.record(%{
+        track_id: ghost.id,
+        kind: :gain,
+        status: :applied,
+        from: "3.5",
+        to: backup_rel,
+        batch_id: Uniq.UUID.uuid7()
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+
+    assert render_click(view, "restore_all", %{}) =~ "Restaurando 1 faixa(s) em segundo plano"
+    # nothing was copied inside the LiveView
+    refute File.exists?(Path.join(Library.library_root(), ghost.rel_path))
+
+    assert [%{args: %{"track_ids" => ids}}] =
+             all_enqueued(worker: Beatgrid.Workers.RestoreBackupsWorker)
+
+    assert ids == [ghost.id]
+
+    assert render_click(view, "restore_all", %{}) =~ "A restauração já está em andamento."
+
+    send(view.pid, {:backups_restored, %{restored: 1, failed: 0}})
+    html = render(view)
+    assert html =~ "1 faixa(s) restaurada(s) do backup."
+    refute html =~ "em andamento"
   end
 
   test "check_all reports how many tracks went to the queue", %{conn: conn} do

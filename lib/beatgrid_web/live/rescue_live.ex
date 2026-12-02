@@ -47,6 +47,15 @@ defmodule BeatgridWeb.RescueLive do
   @impl true
   def handle_info({:integrity_checked, _track_id}, socket), do: {:noreply, load(socket)}
 
+  def handle_info({:backups_restored, %{restored: restored, failed: failed}}, socket) do
+    message =
+      if failed == 0,
+        do: "#{restored} faixa(s) restaurada(s) do backup.",
+        else: "#{restored} restaurada(s); #{failed} falharam — veja cada linha."
+
+    {:noreply, socket |> assign(note: nil) |> put_flash(:info, message) |> load()}
+  end
+
   @impl true
   def handle_event("check_all", _params, socket) do
     {:ok, count} = Rescue.enqueue_check_all()
@@ -106,14 +115,22 @@ defmodule BeatgridWeb.RescueLive do
       when query != "", do: {:noreply, socket}
 
   def handle_event("restore_all", _params, socket) do
-    {:ok, %{restored: restored, failed: failed}} = Rescue.restore_all_from_backup()
+    note =
+      case Rescue.enqueue_restore_all() do
+        {:ok, 0} ->
+          "Nenhuma faixa com backup para restaurar."
 
-    message =
-      if failed == 0,
-        do: "#{restored} faixa(s) restaurada(s) do backup.",
-        else: "#{restored} restaurada(s); #{failed} falharam — veja cada linha."
+        {:ok, count} ->
+          "Restaurando #{count} faixa(s) em segundo plano. A lista se atualiza conforme cada uma volta."
 
-    {:noreply, socket |> put_flash(:info, message) |> load()}
+        {:error, :already_running} ->
+          "A restauração já está em andamento."
+
+        {:error, _reason} ->
+          "Não consegui enfileirar a restauração. Consulte a fila de tarefas."
+      end
+
+    {:noreply, socket |> assign(note: note) |> load()}
   end
 
   def handle_event("unquarantine", %{"track" => id}, socket) do

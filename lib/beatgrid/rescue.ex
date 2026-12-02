@@ -17,7 +17,7 @@ defmodule Beatgrid.Rescue do
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Rescue.RescueQuery
-  alias Beatgrid.Workers.IntegrityCheckWorker
+  alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -27,7 +27,7 @@ defmodule Beatgrid.Rescue do
 
   @topic "rescue"
 
-  @doc "Subscribe to census updates (`{:integrity_checked, track_id}`)."
+  @doc "Subscribe to census updates (`{:integrity_checked, track_id}`, `{:backups_restored, result}`)."
   @spec subscribe() :: :ok | {:error, term()}
   def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @topic)
 
@@ -113,21 +113,50 @@ defmodule Beatgrid.Rescue do
     end
   end
 
-  @doc "Restores every damaged track that has a backup; counts what happened."
-  @spec restore_all_from_backup() ::
-          {:ok, %{restored: non_neg_integer(), failed: non_neg_integer()}}
-  def restore_all_from_backup do
+  @doc """
+  Queues the restore of every damaged track that has a backup. `{:ok, count}`
+  is how many tracks the job will restore (0 = nothing queued);
+  `{:error, :already_running}` when a restore is still in flight.
+  """
+  @spec enqueue_restore_all() ::
+          {:ok, non_neg_integer()} | {:error, :already_running | term()}
+  def enqueue_restore_all do
+    case for(%{track: track, backup_rel: rel} <- damaged(), is_binary(rel), do: track.id) do
+      [] ->
+        {:ok, 0}
+
+      ids ->
+        case RestoreBackupsWorker.enqueue(ids) do
+          {:ok, %Oban.Job{conflict?: true}} -> {:error, :already_running}
+          {:ok, _job} -> {:ok, length(ids)}
+          {:error, _reason} = error -> error
+        end
+    end
+  end
+
+  @doc """
+  Restores the given tracks from their backups and counts what happened. A
+  track that is no longer damaged when its turn comes is left alone: a backup
+  is never copied over audio that plays.
+  """
+  @spec restore_from_backups([Ecto.UUID.t()]) :: Beatgrid.Events.restore_result()
+  def restore_from_backups(track_ids) do
     results =
-      for %{track: track, backup_rel: rel} <- damaged(), is_binary(rel) do
+      for id <- track_ids,
+          %Track{integrity_status: status} = track <- [Tracks.get(id)],
+          status in [:missing_file, :corrupt] do
         restore_from_backup(track)
       end
 
-    {:ok,
-     %{
-       restored: Enum.count(results, &match?({:ok, _}, &1)),
-       failed: Enum.count(results, &(not match?({:ok, _}, &1)))
-     }}
+    %{
+      restored: Enum.count(results, &match?({:ok, _}, &1)),
+      failed: Enum.count(results, &(not match?({:ok, _}, &1)))
+    }
   end
+
+  @doc "Broadcast a restore-all result from the background worker (contract: `Beatgrid.Events`)."
+  @spec broadcast_restored(Beatgrid.Events.restore_result()) :: :ok
+  def broadcast_restored(result), do: broadcast({:backups_restored, result})
 
   @doc "Brings a quarantined copy back to its original path and `:present`."
   @spec restore_from_quarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
