@@ -104,6 +104,20 @@ defmodule Beatgrid.Repertoire do
     rec |> Recommendation.changeset(%{status: status}) |> Repo.update()
   end
 
+  @doc "Mark the recommendations fulfilled by one successful download."
+  @spec mark_recommendations_imported([Ecto.UUID.t()]) :: :ok
+  def mark_recommendations_imported([]), do: :ok
+
+  def mark_recommendations_imported(ids) do
+    now = DateTime.utc_now(:second)
+
+    Recommendation
+    |> where([r], r.id in ^ids and r.status != :imported)
+    |> Repo.update_all(set: [status: :imported, updated_at: now])
+
+    :ok
+  end
+
   @doc "The YouTube search URL for a recommendation's query."
   @spec youtube_search_url(Recommendation.t()) :: String.t()
   def youtube_search_url(%Recommendation{youtube_query: q}),
