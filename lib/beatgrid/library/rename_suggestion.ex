@@ -43,6 +43,7 @@ defmodule Beatgrid.Library.RenameSuggestion do
     suggestion
     |> cast(attrs, @castable)
     |> validate_required([:track_id, :from_rel_path, :from_filename, :to_filename])
+    |> validate_length(:to_filename, max: 255, count: :codepoints)
     |> assoc_constraint(:track)
   end
 

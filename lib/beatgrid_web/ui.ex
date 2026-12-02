@@ -811,6 +811,7 @@ defmodule BeatgridWeb.UI do
 
   attr :confidence_level, :atom, default: nil
   attr :rationale, :string, default: nil, doc: "classification: AI justification"
+  attr :apply_error, :string, default: nil, doc: "recoverable error while applying this review"
   attr :audit, :string, default: nil, doc: "rename: audit flag text"
   attr :folders, :list, default: [], doc: "classification: folder options for the edit picker"
   attr :audio_src, :string, default: nil, doc: "URL to preview the track (▶ skips to 20s)"
@@ -955,6 +956,12 @@ defmodule BeatgridWeb.UI do
         </form>
       </div>
 
+      <p
+        :if={@apply_error}
+        class="col-span-full text-body text-ink-secondary @2xl:col-start-2 @2xl:col-end-5"
+      >
+        {@apply_error}
+      </p>
       <p
         :if={@rationale}
         class="col-span-full text-body leading-relaxed text-ink-secondary [overflow-wrap:anywhere] @2xl:col-start-2 @2xl:col-end-5"

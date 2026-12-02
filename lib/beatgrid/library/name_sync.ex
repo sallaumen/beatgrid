@@ -6,25 +6,26 @@ defmodule Beatgrid.Library.NameSync do
   gets a proposal instead of staying invisible forever). Song-backed proposals
   carry the match confidence; tag-backed ones are capped at `:medium`. Everything
   lands as a pending `RenameSuggestion` for review, and every applied rename goes
-  through `Library.rename/2` (disk move + row update), reversible via `undo/1`.
+  through `Library.rename_reviewed/2` (disk move + row update), reversible via `undo/1`.
   """
   alias Beatgrid.Library
-  alias Beatgrid.Library.{RenameSuggestion, RenameSuggestionQuery, Track, TrackQuery, Tracks}
+
+  alias Beatgrid.Library.{
+    Filename,
+    RenameSuggestion,
+    RenameSuggestionQuery,
+    Track,
+    TrackQuery,
+    Tracks
+  }
+
   alias Beatgrid.Repo
 
-  @unsafe ~r/[\/\\:*?"<>|]/u
-  @spaces ~r/\s+/u
-
-  @doc ~S(Canonical filename `"<artist> - <title><ext>"`, filesystem-sanitized.)
-  @spec canonical_filename(String.t(), String.t(), String.t()) :: String.t()
-  def canonical_filename(credit_name, name, ext) do
-    base =
-      "#{credit_name} - #{name}"
-      |> String.replace(@unsafe, "-")
-      |> String.replace(@spaces, " ")
-      |> String.trim()
-
-    base <> ext
+  @doc ~S(Canonical filename `"<artist> - <title><ext>"` in the library root.)
+  @spec canonical_filename(String.t(), String.t(), String.t()) ::
+          String.t() | {:error, Beatgrid.Error.t()}
+  def canonical_filename(artist, title, ext) do
+    with {:ok, name} <- Filename.canonical(artist, title, ext, "."), do: name
   end
 
   @spec get(Ecto.UUID.t()) :: RenameSuggestion.t() | nil
@@ -39,32 +40,27 @@ defmodule Beatgrid.Library.NameSync do
   @doc """
   Creates a pending rename suggestion for each present track whose file name
   differs from its canonical name — from the Soundcharts match when linked, from
-  the tags otherwise. Skips tracks already pending. Returns the batch id + count.
+  the tags otherwise. Skips tracks already pending. Returns the batch id, count and per-track errors.
   """
-  @spec propose() :: {:ok, %{batch_id: Ecto.UUID.t(), created: non_neg_integer()}}
+  @spec propose() :: {:ok, %{batch_id: Ecto.UUID.t(), created: non_neg_integer(), errors: list()}}
   def propose do
     batch_id = Uniq.UUID.uuid7()
     pending = MapSet.new(RenameSuggestionQuery.list_by(status: :pending), & &1.track_id)
 
-    created =
-      Enum.reduce(TrackQuery.present_resolved_with_song(), 0, fn track, count ->
-        propose_one(track, canonical_for(track), pending, batch_id, count)
-      end)
+    collect = fn track, acc ->
+      if MapSet.member?(pending, track.id), do: acc, else: collect_proposal(track, acc)
+    end
 
-    created =
-      Enum.reduce(TrackQuery.present_unmatched(), created, fn track, count ->
-        propose_one(track, tag_canonical_for(track), pending, batch_id, count)
-      end)
-
-    {:ok, %{batch_id: batch_id, created: created}}
+    initial = %{batch_id: batch_id, created: 0, errors: []}
+    matched = Enum.reduce(TrackQuery.present_resolved_with_song(), initial, collect)
+    {:ok, Enum.reduce(TrackQuery.present_unmatched(), matched, collect)}
   end
 
-  defp propose_one(track, canonical, pending, batch_id, count) do
-    cond do
-      is_nil(canonical) -> count
-      canonical == track.filename -> count
-      MapSet.member?(pending, track.id) -> count
-      true -> create_suggestion(track, canonical, batch_id) && count + 1
+  defp collect_proposal(track, result) do
+    case propose_track(track, result.batch_id) do
+      {:ok, :no_change} -> result
+      {:ok, _suggestion} -> %{result | created: result.created + 1}
+      {:error, reason} -> %{result | errors: [{track.id, reason} | result.errors]}
     end
   end
 
@@ -99,7 +95,7 @@ defmodule Beatgrid.Library.NameSync do
           {:ok, RenameSuggestion.t()} | {:error, Ecto.Changeset.t()}
   def edit_to(suggestion, to_filename) do
     suggestion
-    |> RenameSuggestion.changeset(%{to_filename: to_filename, status: :approved})
+    |> RenameSuggestion.changeset(%{to_filename: to_filename, status: :approved, error: nil})
     |> Repo.update()
   end
 
@@ -122,16 +118,13 @@ defmodule Beatgrid.Library.NameSync do
   (used after a re-resolve). Returns `{:ok, :no_change}` when the file name
   already matches the canonical or the track has no usable match.
   """
-  @spec repropose(Track.t()) :: {:ok, RenameSuggestion.t()} | {:ok, :no_change}
+  @spec repropose(Track.t()) :: {:ok, RenameSuggestion.t() | :no_change} | {:error, term()}
   def repropose(track) do
     track = Repo.preload(track, :soundcharts_song)
-    canonical = canonical_for(track)
 
-    cond do
-      is_nil(canonical) -> {:ok, :no_change}
-      canonical == track.filename -> {:ok, :no_change}
-      true -> {:ok, create_suggestion(track, canonical, Uniq.UUID.uuid7())}
-    end
+    if track.soundcharts_song,
+      do: propose_track(track, Uniq.UUID.uuid7()),
+      else: {:ok, :no_change}
   end
 
   @doc "Reverses an applied rename, restoring the original file name."
@@ -147,19 +140,45 @@ defmodule Beatgrid.Library.NameSync do
 
   # --- internals ---
 
-  defp canonical_for(%Track{soundcharts_song: %{credit_name: credit, name: name}} = track)
-       when is_binary(credit) and is_binary(name) do
-    canonical_filename(credit, name, Path.extname(track.filename))
+  defp source_credit(%Track{soundcharts_song: %{credit_name: artist, name: title}})
+       when is_binary(artist) and is_binary(title), do: {artist, title}
+
+  defp source_credit(%Track{soundcharts_song_id: id}) when not is_nil(id), do: nil
+
+  defp source_credit(%Track{tag_artist: artist, tag_title: title})
+       when is_binary(artist) and artist != "" and is_binary(title) and title != "",
+       do: {artist, title}
+
+  defp source_credit(_track), do: nil
+
+  defp propose_track(track, batch_id) do
+    with {artist, title} <- source_credit(track),
+         {:ok, name} <- filename_for(track, artist, title) do
+      if name == track.filename,
+        do: {:ok, :no_change},
+        else: create_suggestion(track, name, batch_id)
+    else
+      nil -> {:ok, :no_change}
+      {:error, _} = error -> error
+    end
   end
 
-  defp canonical_for(_track), do: nil
+  @doc "A filename for this track's directory, including occupants of competing names."
+  @spec filename_for(Track.t(), String.t(), String.t()) ::
+          {:ok, String.t()} | {:error, Beatgrid.Error.t()}
+  def filename_for(track, artist, title) do
+    ext = Path.extname(track.filename)
+    dir = Path.dirname(track.rel_path)
 
-  defp tag_canonical_for(%Track{tag_artist: artist, tag_title: title} = track)
-       when is_binary(artist) and artist != "" and is_binary(title) and title != "" do
-    canonical_filename(artist, title, Path.extname(track.filename))
+    # Keep numbered recordings stable without scanning every earlier collision again.
+    if Filename.check_path(track.rel_path) == :ok and
+         Filename.version(artist, title, ext, dir, track.filename) do
+      {:ok, track.filename}
+    else
+      with {:ok, rel} <- Library.available_credit_path(artist, title, ext, dir, track.rel_path),
+           do: {:ok, Path.basename(rel)}
+    end
   end
-
-  defp tag_canonical_for(_track), do: nil
 
   defp create_suggestion(track, canonical, batch_id) do
     attrs =
@@ -174,7 +193,7 @@ defmodule Beatgrid.Library.NameSync do
 
     %RenameSuggestion{}
     |> RenameSuggestion.changeset(attrs)
-    |> Repo.insert!()
+    |> Repo.insert()
   end
 
   # A Soundcharts-backed proposal carries the match confidence; a tag-backed one
@@ -189,9 +208,9 @@ defmodule Beatgrid.Library.NameSync do
   end
 
   defp apply_one(suggestion) do
-    with %Track{} = track <- Tracks.get(suggestion.track_id),
-         {:ok, _moved} <- Library.rename(track, suggestion.to_filename) do
-      mark_applied(suggestion)
+    with %Track{} = track <- Tracks.get_with_song(suggestion.track_id),
+         {:ok, moved} <- Library.rename_reviewed(track, reviewed_name(suggestion, track)) do
+      mark_applied(suggestion, moved.filename)
       :applied
     else
       error ->
@@ -200,9 +219,28 @@ defmodule Beatgrid.Library.NameSync do
     end
   end
 
-  defp mark_applied(suggestion) do
+  defp reviewed_name(suggestion, track) do
+    with {artist, title} <- source_credit(track),
+         ext = Path.extname(suggestion.from_filename),
+         dir = Path.dirname(suggestion.from_rel_path),
+         n when is_integer(n) <- Filename.version(artist, title, ext, dir, suggestion.to_filename) do
+      {artist, title, n}
+    else
+      _ -> suggestion.to_filename
+    end
+  end
+
+  defp mark_applied(suggestion, actual_name) do
     update_status(suggestion, :applied,
+      to_filename: actual_name,
+      error: nil,
       applied_at: DateTime.truncate(DateTime.utc_now(), :second)
+    )
+  end
+
+  defp mark_failed(suggestion, {:error, %Beatgrid.Error{code: :filename_too_long}}) do
+    update_status(suggestion, :pending,
+      error: "O nome não cabe nesta pasta. Edite a sugestão com um nome mais curto."
     )
   end
 
