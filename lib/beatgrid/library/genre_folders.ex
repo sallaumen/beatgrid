@@ -3,9 +3,7 @@ defmodule Beatgrid.Library.GenreFolders do
   Context for the genre folders tracks are organized into — the six user-defined
   folders plus their classification rubric. Reference data, seeded at setup.
   """
-  import Ecto.Query
-
-  alias Beatgrid.Library.{GenreFolder, GenreFolderQuery, Track}
+  alias Beatgrid.Library.{GenreFolder, GenreFolderQuery}
   alias Beatgrid.Organization
   alias Beatgrid.Repo
 
@@ -98,17 +96,10 @@ defmodule Beatgrid.Library.GenreFolders do
         dir_name: name,
         color: color || @default_color,
         description: "",
-        sort_order: next_sort_order()
+        sort_order: GenreFolderQuery.next_sort_order()
       })
     else
       {:error, :unsafe_name}
-    end
-  end
-
-  defp next_sort_order do
-    case Repo.aggregate(GenreFolder, :max, :sort_order) do
-      nil -> 0
-      max -> max + 1
     end
   end
 
@@ -139,7 +130,7 @@ defmodule Beatgrid.Library.GenreFolders do
   def in_use?(%GenreFolder{key: key}), do: in_use?(key)
 
   def in_use?(key) when is_binary(key) do
-    has_track?(key) or Organization.pending_to_folder?(key)
+    GenreFolderQuery.has_tracks?(key) or Organization.pending_to_folder?(key)
   end
 
   @doc """
@@ -148,19 +139,7 @@ defmodule Beatgrid.Library.GenreFolders do
   """
   @spec in_use_keys() :: MapSet.t(String.t())
   def in_use_keys do
-    track_keys =
-      Repo.all(
-        from t in Track,
-          where: not is_nil(t.genre_folder),
-          distinct: true,
-          select: t.genre_folder
-      )
-
-    MapSet.new(track_keys ++ Organization.pending_to_folder_keys())
-  end
-
-  defp has_track?(key) do
-    Repo.exists?(from t in Track, where: t.genre_folder == ^key)
+    MapSet.new(GenreFolderQuery.keys_with_tracks() ++ Organization.pending_to_folder_keys())
   end
 
   @doc """
