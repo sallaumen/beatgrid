@@ -224,6 +224,54 @@ defmodule BeatgridWeb.MixLiveTest do
     assert render(view) =~ "12/40"
   end
 
+  describe "progress and reloading the mix" do
+    setup %{conn: conn} do
+      mix = insert(:mix, status: :analyzing, duration_ms: 600_000)
+      seg = insert(:mix_segment, mix: mix, position: 0, start_ms: 0, title: "Nome Antigo")
+      {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+
+      # Stored after the page loaded: only a reload can show it.
+      {:ok, _} = Beatgrid.Mixes.update_segment(seg, %{title: "Nome Novo"})
+      %{mix: mix, view: view}
+    end
+
+    for stage <- ~w(segments boundaries dj_vision) do
+      test "a #{stage} tick updates the label without reading the mix again", ctx do
+        Beatgrid.Mixes.broadcast(%{mix_id: ctx.mix.id, stage: unquote(stage), done: 3, total: 9})
+        html = render(ctx.view)
+
+        assert html =~ "3/9"
+        assert html =~ "Nome Antigo"
+        refute html =~ "Nome Novo"
+      end
+    end
+
+    test "a status change reads the mix again", ctx do
+      Beatgrid.Mixes.broadcast(%{mix_id: ctx.mix.id, status: :ready})
+      assert render(ctx.view) =~ "Nome Novo"
+    end
+
+    for stage <- ~w(recognize dj_audio) do
+      test "a #{stage} tick follows a stored change, so it reads the mix again", ctx do
+        Beatgrid.Mixes.broadcast(%{mix_id: ctx.mix.id, stage: unquote(stage), done: 1, total: 1})
+        assert render(ctx.view) =~ "Nome Novo"
+      end
+    end
+
+    test "the recognition summary reads the mix again", ctx do
+      Beatgrid.Mixes.broadcast(%{
+        mix_id: ctx.mix.id,
+        stage: "recognize_done",
+        matched: 1,
+        no_match: 0,
+        error: 0,
+        total: 1
+      })
+
+      assert render(ctx.view) =~ "Nome Novo"
+    end
+  end
+
   test "format_clock renders a 3-hour mix as H:MM:SS, not as MM:SS", %{conn: conn} do
     # 10_800_000 ms = 3 h exactly; the old MM:SS code would render "180:00"
     mix = insert(:mix, status: :ready, duration_ms: 10_800_000)

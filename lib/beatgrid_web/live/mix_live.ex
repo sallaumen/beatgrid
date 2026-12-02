@@ -55,6 +55,17 @@ defmodule BeatgridWeb.MixLive do
      assign(socket, mix: Mixes.get_with_dj_parts(id), latest_cut: %{id: track_id, title: title})}
   end
 
+  # These stages tick many times per run before anything is stored, so only the
+  # label moves. Every other payload (a status, a recognized segment, a finished
+  # stage) follows a write and reads the mix again.
+  def handle_info(
+        {:mix_progress, %{mix_id: id, stage: stage} = payload},
+        %{assigns: %{mix: %{id: id}}} = socket
+      )
+      when stage in ["segments", "boundaries", "dj_vision"] and not is_map_key(payload, :status) do
+    {:noreply, assign(socket, progress: progress_label(payload))}
+  end
+
   def handle_info(
         {:mix_progress, %{mix_id: id} = payload},
         %{assigns: %{mix: %{id: id}}} = socket
