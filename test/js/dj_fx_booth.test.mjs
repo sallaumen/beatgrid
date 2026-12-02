@@ -148,23 +148,23 @@ test("Auto spends its budget per load on fitting rests, marks its own throws, an
   const {fx, ids, calls, decks, tick} = booth(t, {lyrics})
   ids["dj-copilot-a"].click()
   assert.equal(ids["dj-copilot-a"].getAttribute("aria-pressed"), "true")
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
-  assert.equal(ids["dj-copilot-a"].getAttribute("aria-label"), "Copiloto de efeitos do deck A, 0 de 3 do roteiro")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/4")
+  assert.equal(ids["dj-copilot-a"].getAttribute("aria-label"), "Copiloto de efeitos do deck A, 0 de 4 do roteiro")
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
   const plan = {beatMs: 500, repeats: [], tailEndMs: 17_000}
   fx.event({deck: "a", kind: "eco", state: "armed", startMs: 16_750, endMs: 17_000, plan})
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3", "an armed throw costs nothing until it sounds")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/4", "an armed throw costs nothing until it sounds")
   tick(400)
   assert.equal(calls.length, 1, "nothing new while one is live")
   fx.event({deck: "a", kind: "eco", state: "on", startMs: 16_750, endMs: 17_000, plan})
-  assert.equal(ids["dj-copilot-count-a"].textContent, "1/3")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "1/4")
   fx.event({deck: "a", kind: "eco", state: "off"})
   decks.a.loadToken++
   tick(400)
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3", "a new load refills the budget before arming again")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/4", "a new load refills the budget before arming again")
   assert.equal(calls.at(-1).context.lyrics[0].label, "linha 0")
   assert.equal(decks.b.audible(), false)
   assert.ok(calls.every(c => c.d === "a"), "a stopped deck is never armed")
@@ -210,7 +210,7 @@ test("Auto gets its budget back for a throw cancelled before it sounded", t => {
   tick(400)
   fx.event({deck: "a", kind: "eco", state: "armed", startMs: 16_750, endMs: 17_000, plan: {beatMs: 500, repeats: [], tailEndMs: 17_000}})
   fx.event({deck: "a", kind: "eco", state: "off"})
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/2")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
 })
 
 test("E, S and R throw on the deck on air; with Shift, on the other one", t => {
@@ -381,21 +381,21 @@ test("ArrowUp opens the blocks from the keyboard; an armed throw is cancelled by
 })
 
 test("with Auto on, the rests it may take light up and a record it cannot work says why", t => {
-  // 120 BPM, Média: Auto waits 32 beats (16 s) and needs 1,5 beats (750 ms) of rest.
+  // 120 BPM, Média: Auto waits 32 beats (16 s) and needs one beat (500 ms) of rest.
   const lyrics = [
-    {ms: 2_000, end_ms: 3_000, voice_end_ms: 3_000, gap_ms: 1_500, label: "cedo demais"},
-    {ms: 20_000, end_ms: 21_000, voice_end_ms: 21_000, gap_ms: 600, label: "curta"},
+    {ms: 14_000, end_ms: 15_500, voice_end_ms: 15_500, gap_ms: 1_500, label: "cedo demais"},
+    {ms: 18_000, end_ms: 21_000, voice_end_ms: 21_000, gap_ms: 400, label: "curta"},
     {ms: 22_000, end_ms: 23_000, voice_end_ms: 23_000, gap_ms: 1_500, label: "essa"},
   ]
   const {fx, ids, feed, tracks} = booth(t, {lyrics})
-  assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [false, false, false], "Auto off: no lamps")
+  assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [false, false], "Auto off: no lamps (the short rest holds no repeat: no mark at all)")
   ids["dj-copilot-a"].click()
-  assert.deepEqual(fx.wave("a").suggestions.map(m => [m.atMs, m.auto]), [[3_000, false], [21_000, false], [23_000, true]])
+  assert.deepEqual(fx.wave("a").suggestions.map(m => [m.atMs, m.auto]), [[15_500, false], [23_000, true]])
   assert.match(feed("a").textContent, /^Auto do deck A: roteiro com 1 na voz \(sensibilidade média\)/, "Auto says what it will work with")
   ids["dj-copilot-a"].click()
   tracks.a = {...tracks.a, lyrics: lyrics.slice(0, 2)}
   ids["dj-copilot-a"].click()
-  assert.match(feed("a").textContent, /^Auto do deck A: nenhuma linha desta letra deixa 1,5 tempo de respiro/)
+  assert.match(feed("a").textContent, /^Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro/)
   ids["dj-copilot-a"].click()
   tracks.a = {...tracks.a, lyrics: []}
   ids["dj-copilot-a"].click()
@@ -409,23 +409,23 @@ test("the sensitivity control cycles Baixa, Média, Alta for both decks and is r
   const value = d => ids[`dj-autolevel-${d}`].children[0].textContent
   assert.deepEqual([value("a"), value("b")], ["Média", "Média"], "Média by default")
   ids["dj-copilot-a"].click()
-  assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "800 ms is 1,6 beats: enough for Média")
+  assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "800 ms is 1,6 beats: enough for a repeat")
   ids["dj-autolevel-a"].click()
   assert.deepEqual([value("a"), value("b")], ["Alta", "Alta"], "one level for the night, shown on both decks")
   assert.match(feed("a").textContent, /^Sensibilidade do Auto: Alta · até 10 por faixa, respiro de 1 tempo/)
   assert.equal(ids["dj-copilot-count-a"].textContent, "0/2")
   ids["dj-autolevel-b"].click()
   assert.equal(value("a"), "Baixa")
-  assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [false], "Baixa wants two beats")
+  assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "every level takes a rest that holds a repeat: the budget is what changes")
   assert.equal(storage.get("beatgrid:fx-auto-level"), "baixa")
   const again = booth(t, {lyrics, storage})
   assert.equal(again.ids["dj-autolevel-a"].children[0].textContent, "Baixa", "remembered between sessions")
 })
 
 test("at Alta the band layer climbs into a section while the voice layer's echo still rings", t => {
-  // 120 BPM. The line ends at 28 s with a long rest; a section enters at 34 s.
-  const lyrics = [{ms: 26_000, end_ms: 28_000, voice_end_ms: 28_000, gap_ms: 5_000, label: "luz no céu"},
-    {ms: 40_000, end_ms: 42_000, voice_end_ms: 42_000, gap_ms: 900, label: "fim"}]
+  // 120 BPM. The line ends at 28 s with a long rest (short of a break, where Salão would ring); a section enters at 34 s.
+  const lyrics = [{ms: 26_000, end_ms: 28_000, voice_end_ms: 28_000, gap_ms: 3_500, label: "luz no céu"},
+    {ms: 31_500, end_ms: 33_000, voice_end_ms: 33_000, gap_ms: 400, label: "fim"}]
   const markers = [{type: "cue", source: "auto", role: "repeated_section", ms: 34_000, repeat_ms: 60_000}]
   const storage = new Map([["beatgrid:fx-auto-level", "alta"]])
   const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics, storage})
