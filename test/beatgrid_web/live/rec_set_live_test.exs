@@ -1343,6 +1343,34 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert html =~ ~s(&quot;set_id&quot;:&quot;#{set.id}&quot;)
   end
 
+  test "full-track playback dispatches the first present member and preserves the other entries",
+       %{conn: conn} do
+    {:ok, set} = Sets.create("Opening")
+    missing = insert(:track, status: :missing, tag_title: "Disco ausente")
+    held = insert(:track, status: :quarantined, tag_title: "Disco guardado")
+    opener = insert(:track, status: :present, tag_title: "Disco disponível")
+    for track <- [missing, held, opener], do: {:ok, _} = Sets.append(set, track)
+
+    {:ok, view, html} = live(conn, ~p"/set/#{set.id}")
+    assert has_element?(view, "button[phx-click*='#{opener.id}']", "Ouvir faixas inteiras")
+    assert html =~ "Disco ausente"
+    assert html =~ "Disco guardado"
+  end
+
+  test "a set with only unavailable members explains why full-track playback cannot start", %{
+    conn: conn
+  } do
+    {:ok, set} = Sets.create("Absent")
+
+    for status <- [:missing, :quarantined] do
+      {:ok, _} = Sets.append(set, insert(:track, status: status))
+    end
+
+    {:ok, view, html} = live(conn, ~p"/set/#{set.id}")
+    refute has_element?(view, "button", "Ouvir faixas inteiras")
+    assert html =~ "Nenhuma faixa deste set está disponível para ouvir."
+  end
+
   @tag :tmp_dir
   test "highlights the currently-playing track in the set", %{conn: conn} do
     seed =

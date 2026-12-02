@@ -196,6 +196,7 @@ defmodule BeatgridWeb.RecSetLive do
     |> assign(
       set: nil,
       entries: [],
+      playback_opener: nil,
       loudness_jumps: %{},
       passages: %{},
       vocal_preview: nil,
@@ -213,6 +214,7 @@ defmodule BeatgridWeb.RecSetLive do
     |> assign(
       set: set,
       entries: entries,
+      playback_opener: Enum.find(entries, &(&1.track.status == :present)),
       loudness_jumps: loudness_jumps(entries),
       passages: passages(entries),
       vocal_preview: nil,
@@ -1084,9 +1086,6 @@ defmodule BeatgridWeb.RecSetLive do
   defp last_track_title([]), do: nil
   defp last_track_title(entries), do: entries |> List.last() |> Map.fetch!(:track) |> title()
 
-  defp first_track_id([%{track: %{id: id}} | _]), do: id
-  defp first_track_id(_), do: nil
-
   # Loudness jumps (LU) between consecutive entries, keyed by the displayed
   # ordinal of the LOWER row — one pass at load time, so the render reads that key
   # instead of re-scanning the list per row. Unmeasured pairs get no key.
@@ -1331,13 +1330,13 @@ defmodule BeatgridWeb.RecSetLive do
                     Abrir na discotecagem
                   </.link>
                   <button
-                    :if={@entries != []}
+                    :if={@playback_opener}
                     phx-click={
                       JS.dispatch("beatgrid:play",
                         to: "#player-audio",
                         detail: %{
-                          src: ~p"/audio/#{first_track_id(@entries)}",
-                          id: first_track_id(@entries),
+                          src: ~p"/audio/#{@playback_opener.track.id}",
+                          id: @playback_opener.track.id,
                           preview: false,
                           set_id: @set.id
                         }
@@ -1347,6 +1346,12 @@ defmodule BeatgridWeb.RecSetLive do
                   >
                     Ouvir faixas inteiras
                   </button>
+                  <span
+                    :if={@entries != [] && is_nil(@playback_opener)}
+                    class="text-body-sm text-ink-muted"
+                  >
+                    Nenhuma faixa deste set está disponível para ouvir.
+                  </span>
                 </div>
               </header>
 
