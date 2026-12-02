@@ -47,6 +47,17 @@ defmodule Beatgrid.Mixes do
   def broadcast(payload),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:mix_progress, payload})
 
+  @doc "Announces a committed result without retrying completed work during a PubSub restart."
+  @spec broadcast_completion(Beatgrid.Events.mix_progress()) :: :ok
+  def broadcast_completion(%{mix_id: id, stage: stage} = payload) do
+    broadcast(payload)
+  rescue
+    error in [ArgumentError, MatchError] ->
+      Logger.warning(
+        "Mix #{id} completed #{stage}, notification unavailable: #{Exception.message(error)}"
+      )
+  end
+
   @spec detect_source(String.t()) :: {:ok, String.t()} | {:error, :unsupported_source}
   def detect_source(url) when is_binary(url) do
     case URI.parse(url).host do
@@ -526,7 +537,13 @@ defmodule Beatgrid.Mixes do
         with :ok <- File.mkdir_p(dir),
              :ok <- MixCutter.cut(mix.audio_path, stage, opts),
              {:ok, track} <- publish_cut(mix, cut, stage, desired) do
-          notify_cut(mix, track, cut)
+          broadcast_completion(%{
+            mix_id: mix.id,
+            stage: "cut_done",
+            track_id: track.id,
+            title: cut.title
+          })
+
           {:ok, track}
         end
       after
@@ -544,16 +561,6 @@ defmodule Beatgrid.Mixes do
         {:ok, track}
       end
     end)
-  end
-
-  # A PubSub restart after commit must not make Oban retry a completed cut.
-  defp notify_cut(mix, track, cut) do
-    broadcast(%{mix_id: mix.id, stage: "cut_done", track_id: track.id, title: cut.title})
-  rescue
-    error in [ArgumentError, MatchError] ->
-      Logger.warning(
-        "Cut #{track.id} saved, notification unavailable: #{Exception.message(error)}"
-      )
   end
 
   defp audio_available(%Mix{audio_path: path, audio_deleted_at: deleted}) do
