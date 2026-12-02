@@ -8,6 +8,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
   setup :set_mox_global
 
   alias Beatgrid.Mixes
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
 
   test "downloads, fills metadata, sets :analyzing, and enqueues MixAnalyzeWorker" do
@@ -32,6 +33,41 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert reloaded.audio_path == "/tmp/_Mixes/abc.mp3"
     assert reloaded.duration_ms == 3_600_000
     assert_enqueued(worker: MixAnalyzeWorker, args: %{mix_id: mix.id})
+  end
+
+  @tag :tmp_dir
+  test "a second restore during a long set reuses the pending download", context do
+    isolate_library_root(context)
+
+    mix =
+      insert(:mix, status: :ready, audio_path: nil, audio_deleted_at: DateTime.utc_now(:second))
+
+    args = %{mix_id: mix.id, restore_only: true}
+    jobs = fn -> all_enqueued(worker: MixDownloadWorker, args: args) end
+    :ok = QuietMode.activate()
+
+    try do
+      assert {:ok, _} = Mixes.redownload_audio(mix)
+      assert [first] = jobs.()
+      first |> change(inserted_at: DateTime.add(first.inserted_at, -2, :hour)) |> Repo.update!()
+
+      assert {:ok, _} = Mixes.redownload_audio(mix)
+      assert Enum.map(jobs.(), & &1.id) == [first.id]
+    after
+      QuietMode.deactivate()
+    end
+
+    expect(Beatgrid.Mixes.SourceMock, :fetch, fn _, dir ->
+      path = Path.join(dir, "set.mp3")
+      File.mkdir_p!(dir)
+      File.write!(path, "restored cache")
+      {:ok, %{audio_path: path}}
+    end)
+
+    assert %{success: 1} = Oban.drain_queue(queue: :mixes)
+    assert {:ok, purged} = Mixes.purge_audio(Mixes.get_mix(mix.id))
+    assert {:ok, _} = Mixes.redownload_audio(purged)
+    assert [_new_download] = jobs.()
   end
 
   test "persists chapters from source meta onto the mix" do
