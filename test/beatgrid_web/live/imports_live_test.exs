@@ -650,6 +650,59 @@ defmodule BeatgridWeb.ImportsLiveTest do
     refute has_element?(view, "#audition-panel iframe, #spotify-catalog")
   end
 
+  @tag :tmp_dir
+  test "Spotify keeps ambiguous local recordings in the library filter without linking either as the match",
+       %{
+         conn: conn,
+         tmp_dir: root
+       } do
+    for file <- ["radio.mp3", "show.mp3"] do
+      insert(:track, rel_path: file, norm_artist: "trio", norm_title: "balanco")
+      File.write!(Path.join(root, file), file)
+    end
+
+    stub(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->
+      {:ok, %{title: "Balanço", tracks: [%{artist: "Trio", title: "Balanço"}]}}
+    end)
+
+    stub(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Balanço" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Show do Trio"}]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+
+    view
+    |> form("#link-preview", %{urls: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"})
+    |> render_submit()
+
+    render_async(view)
+    refute has_element?(view, "#spotify-versions a[href^='/track/']")
+
+    assert has_element?(
+             view,
+             "#spotify-versions",
+             "2 faixas com este artista e título na biblioteca"
+           )
+
+    assert has_element?(view, "#video-preview-aaaaaaaaaaa")
+
+    view
+    |> form("#link-preview", %{urls: "spotify:playlist:2qq0JHZ3xzT6YNlVAWIr73"})
+    |> render_submit()
+
+    render_async(view)
+    view |> element("#spotify-filters button", "Na biblioteca 1") |> render_click()
+    refute has_element?(view, "#spotify-tracks a[href^='/track/']")
+
+    assert has_element?(
+             view,
+             "#spotify-tracks",
+             "2 faixas com este artista e título na biblioteca"
+           )
+
+    assert has_element?(view, "#spotify-filters button", "Faltam 0")
+  end
+
   test "Spotify references offer concrete video versions with no automatic selection", %{
     conn: conn
   } do
