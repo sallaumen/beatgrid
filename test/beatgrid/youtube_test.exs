@@ -5,8 +5,10 @@ defmodule Beatgrid.YouTubeTest do
   import Mox
 
   alias Beatgrid.Audio.Metadata
+  alias Beatgrid.Jobs
   alias Beatgrid.Library.{NameSync, Tracks}
   alias Beatgrid.Organization
+  alias Beatgrid.Repertoire
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts.{ApiCall, Response}
   alias Beatgrid.Workers.DownloadWorker
@@ -75,6 +77,76 @@ defmodule Beatgrid.YouTubeTest do
 
     assert :ok = perform_job(DownloadWorker, %{"url" => "https://y/abc"})
     assert Tracks.get_by_path("_Inbox/abc.mp3").tag_artist == "Luiz Gonzaga"
+  end
+
+  @tag :tmp_dir
+  test "one confirmed download completes recommendations that join before and after ingest" do
+    stub_metadata()
+    original = insert(:recommendation)
+    follower = insert(:recommendation)
+    late = insert(:recommendation)
+    unrelated = insert(:recommendation)
+    id = "abcdefghij1"
+    url = "https://www.youtube.com/watch?v=#{id}"
+
+    rows = [
+      %{
+        id: id,
+        url: url,
+        title: "Sina",
+        playlist_url: nil,
+        playlist_index: nil,
+        playlist_title: nil
+      }
+    ]
+
+    assert {:ok, first_batch} = YouTube.Preview.confirm(rows, [id], original.id)
+    [pending] = Jobs.downloads_in_batch(first_batch)
+    running = pending |> Ecto.Changeset.change(state: "executing") |> Repo.update!()
+
+    assert {:ok, second_batch} = YouTube.Preview.confirm(rows, [id], follower.id)
+    assert [shared] = Jobs.downloads_in_batch(second_batch)
+    assert shared.id == running.id
+    expect(Beatgrid.YouTube.DownloaderMock, :download, fn ^url, _dest -> {:error, :timeout} end)
+    assert {:error, :timeout} = DownloadWorker.perform(running)
+    assert Repertoire.get_recommendation(original.id).status == :new
+    assert Repertoire.get_recommendation(follower.id).status == :new
+
+    # A running worker holds the snapshot fetched before the second confirmation.
+    expect_download("Djavan - Sina")
+    assert :ok = DownloadWorker.perform(running)
+    assert Repertoire.get_recommendation(original.id).status == :imported
+    assert Repertoire.get_recommendation(follower.id).status == :imported
+
+    # The file is ingested, but Oban hasn't acknowledged the running worker yet.
+    assert {:ok, last_batch} = YouTube.Preview.confirm(rows, [id], late.id)
+    assert [last] = Jobs.downloads_in_batch(last_batch)
+    assert last.id == running.id
+    assert Repertoire.get_recommendation(late.id).status == :imported
+    assert Repertoire.get_recommendation(unrelated.id).status == :new
+  end
+
+  @tag :tmp_dir
+  test "a later recommendation waits for its own confirmation of the existing audio" do
+    stub_metadata()
+    expect_download("Djavan - Sina")
+    url = "https://www.youtube.com/watch?v=abcdefghij1"
+    assert {:ok, first} = DownloadWorker.enqueue(url)
+    assert %{success: 1} = Oban.drain_queue(queue: :youtube)
+
+    recommendation = insert(:recommendation)
+    assert {:ok, next} = DownloadWorker.enqueue(url, recommendation_id: recommendation.id)
+    assert next.id != first.id
+    assert Repertoire.get_recommendation(recommendation.id).status == :new
+
+    expect(Beatgrid.YouTube.DownloaderMock, :download, fn ^url, dest ->
+      path = Path.join(dest, "abc.mp3")
+      assert File.read!(path) == "audio"
+      {:ok, [%{path: path, title: "Djavan - Sina", url: url}]}
+    end)
+
+    assert %{success: 1} = Oban.drain_queue(queue: :youtube)
+    assert Repertoire.get_recommendation(recommendation.id).status == :imported
   end
 
   test "enqueue schedules one ExpandWorker per non-blank URL line" do

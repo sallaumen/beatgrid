@@ -16,7 +16,7 @@ defmodule Beatgrid.Workers.DownloadWorker do
     unique: [period: :infinity, keys: [:url], states: :incomplete]
 
   alias Beatgrid.YouTube
-  alias Beatgrid.YouTube.Link
+  alias Beatgrid.YouTube.{DownloadRecommendations, Link}
 
   @spec enqueue(String.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(url, opts \\ []) do
@@ -34,8 +34,9 @@ defmodule Beatgrid.Workers.DownloadWorker do
 
     options = dispatch_options(Keyword.get(opts, :bulk, not is_nil(opts[:playlist_url])))
 
-    with {:ok, job} <- Oban.insert(new(args, [tags: List.wrap(batch)] ++ options)) do
-      Beatgrid.Jobs.follow_download(job, batch)
+    with {:ok, job} <- Oban.insert(new(args, [tags: List.wrap(batch)] ++ options)),
+         {:ok, job} <- Beatgrid.Jobs.follow_download(job, batch) do
+      DownloadRecommendations.follow(job, opts[:recommendation_id])
     end
   end
 
@@ -45,7 +46,7 @@ defmodule Beatgrid.Workers.DownloadWorker do
   defp dispatch_options(false), do: [priority: 0, replace: [:priority]]
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"url" => url} = args}) do
+  def perform(%Oban.Job{args: %{"url" => url} = args} = job) do
     # Old jobs may contain an expiring media URL. Their video ID is durable.
     url =
       case Link.video(args["video_id"]) do
@@ -55,9 +56,9 @@ defmodule Beatgrid.Workers.DownloadWorker do
 
     case YouTube.download_and_ingest(url, playlist(args)) do
       {:ok, _count} ->
-        mark_imported(args["recommendation_id"])
-        YouTube.broadcast_tick()
-        :ok
+        with {:ok, _} <- DownloadRecommendations.complete(job) do
+          YouTube.broadcast_tick()
+        end
 
       {:error, %Beatgrid.Error{code: :rate_limited} = error} ->
         {:error, error}
@@ -69,13 +70,6 @@ defmodule Beatgrid.Workers.DownloadWorker do
       {:error, reason} ->
         {:error, reason}
     end
-  end
-
-  defp mark_imported(nil), do: :ok
-
-  defp mark_imported(id) do
-    if rec = Beatgrid.Repertoire.get_recommendation(id),
-      do: Beatgrid.Repertoire.set_recommendation_status(rec, :imported)
   end
 
   # Rebuilds the playlist provenance from the job args (nil for a single video).
