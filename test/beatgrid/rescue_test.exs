@@ -16,7 +16,7 @@ defmodule Beatgrid.RescueTest do
   alias Beatgrid.Library
   alias Beatgrid.Operations
   alias Beatgrid.Rescue
-  alias Beatgrid.Workers.IntegrityCheckWorker
+  alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
 
   defp root, do: Library.library_root()
 
@@ -182,7 +182,7 @@ defmodule Beatgrid.RescueTest do
     end
   end
 
-  test "restore_all_from_backup restores what it can and counts the rest" do
+  test "restore-all queues the restorable tracks; the worker restores them and broadcasts" do
     restorable =
       insert(:track,
         status: :present,
@@ -200,8 +200,35 @@ defmodule Beatgrid.RescueTest do
 
     expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
 
-    assert {:ok, %{restored: 1, failed: 0}} = Rescue.restore_all_from_backup()
+    :ok = Rescue.subscribe()
+    assert {:ok, 1} = Rescue.enqueue_restore_all()
+    assert [%{args: %{"track_ids" => ids}} = job] = all_enqueued(worker: RestoreBackupsWorker)
+    assert ids == [restorable.id]
+
+    # still queued: a second click starts nothing
+    assert {:error, :already_running} = Rescue.enqueue_restore_all()
+
+    assert :ok = perform_job(RestoreBackupsWorker, job.args)
+    assert_receive {:backups_restored, %{restored: 1, failed: 0}}
     assert [%{track: %{integrity_status: :corrupt}}] = Rescue.damaged()
+  end
+
+  test "restore-all with nothing restorable queues nothing" do
+    insert(:track, status: :present, rel_path: "fica.mp3", integrity_status: :corrupt)
+
+    assert {:ok, 0} = Rescue.enqueue_restore_all()
+    refute_enqueued(worker: RestoreBackupsWorker)
+  end
+
+  test "a track that healed before its turn keeps its audio" do
+    healed = insert(:track, status: :present, rel_path: "boa.mp3", integrity_status: :ok)
+    write_file(healed.rel_path, "audio-bom")
+    gain_backup!(healed, "backup-antigo")
+
+    assert %{restored: 0, failed: 0} =
+             Rescue.restore_from_backups([healed.id, Ecto.UUID.generate()])
+
+    assert File.read!(Path.join(root(), healed.rel_path)) == "audio-bom"
   end
 
   describe "quarantine" do

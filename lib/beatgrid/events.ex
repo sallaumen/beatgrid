@@ -18,6 +18,7 @@ defmodule Beatgrid.Events do
   | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`                    | Revisão de sugestões, Biblioteca, Manutenção |
   | `import`          | `Beatgrid.Library` (`_import`)    | `{:import_progress, import_progress()}`, `{:tracks_moved, move_result()}` | Importações, Biblioteca |
   | `mixes`           | `Beatgrid.Mixes`                  | `{:mix_progress, mix_progress()}`                   | Sets gravados (lista + estudo)   |
+  | `rescue`          | `Beatgrid.Rescue`                 | `{:integrity_checked, track_id}`, `{:backups_restored, restore_result()}` | Resgate |
   | `dedup`           | `Beatgrid.Dedup`                  | `{:dedup_progress, dedup_progress()}`               | Duplicatas                     |
   | `recommendations` | `Beatgrid.Repertoire`             | `{:recommend_progress, recommend_progress()}`       | Repertório, Detalhe da faixa       |
   | `show:start`        | `Beatgrid.Playback`               | `:show_started`                                     | Studio vocal preview           |
@@ -98,6 +99,9 @@ defmodule Beatgrid.Events do
           undone: non_neg_integer(),
           failed: non_neg_integer()
         }
+
+  @typedoc "Result of Resgate's background restore of every damaged track with a backup."
+  @type restore_result :: %{restored: non_neg_integer(), failed: non_neg_integer()}
 
   @typedoc "Result of a background batch move (Biblioteca: seleção → pasta)."
   @type move_result :: %{

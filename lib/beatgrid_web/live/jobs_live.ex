@@ -538,6 +538,7 @@ defmodule BeatgridWeb.JobsLive do
     "RecommendWorker" => "Sugerir repertório",
     "DedupWorker" => "Procurar duplicatas",
     "ScanWorker" => "Escanear biblioteca",
+    "RestoreBackupsWorker" => "Restaurar faixas do backup",
     "ReviewApplyWorker" => "Aplicar revisão no disco",
     "UndoBatchWorker" => "Desfazer lote",
     "GainApplyWorker" => "Aplicar ganho",
