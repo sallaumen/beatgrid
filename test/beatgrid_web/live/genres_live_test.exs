@@ -194,6 +194,18 @@ defmodule BeatgridWeb.GenresLiveTest do
     refute has_element?(view, "#folder-mpb textarea", "Minha proposta")
   end
 
+  test "a name that cannot be a folder is refused with the reason", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/generos")
+
+    view |> element("#open-new-genre") |> render_click()
+
+    view
+    |> form("#new-genre", %{display_name: "_Quarantine", color: "#abcdef"})
+    |> render_submit()
+
+    assert has_element?(view, "#new-genre [role=alert]", "sem barras e sem começar com ponto")
+  end
+
   test "duplicate create retains values and cancel clears the draft", %{conn: conn} do
     insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
     {:ok, view, _html} = live(conn, ~p"/generos")

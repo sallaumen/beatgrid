@@ -52,10 +52,12 @@ defmodule Beatgrid.Library.GenreFolders do
   @doc """
   Creates a folder from the user-facing name: trims it, slugs it into the key
   (accents stripped), mirrors it as `dir_name`, and appends the sort order.
-  `{:error, :invalid_name}` when the name slugs to nothing.
+  `{:error, :invalid_name}` when the name slugs to nothing, and
+  `{:error, :unsafe_name}` when it cannot be a single folder on disk (a separator,
+  or a leading `.` or `_` reserved for hidden and structural folders).
   """
   @spec create_from_name(String.t(), String.t() | nil) ::
-          {:ok, GenreFolder.t()} | {:error, :invalid_name | Ecto.Changeset.t()}
+          {:ok, GenreFolder.t()} | {:error, :invalid_name | :unsafe_name | Ecto.Changeset.t()}
   def create_from_name(display_name, color) do
     name = String.trim(display_name)
 
@@ -64,14 +66,22 @@ defmodule Beatgrid.Library.GenreFolders do
         {:error, :invalid_name}
 
       key ->
-        create(%{
-          key: key,
-          display_name: name,
-          dir_name: name,
-          color: color || @default_color,
-          description: "",
-          sort_order: next_sort_order()
-        })
+        create_named(key, name, color)
+    end
+  end
+
+  defp create_named(key, name, color) do
+    if GenreFolder.safe_dir_name?(name) do
+      create(%{
+        key: key,
+        display_name: name,
+        dir_name: name,
+        color: color || @default_color,
+        description: "",
+        sort_order: next_sort_order()
+      })
+    else
+      {:error, :unsafe_name}
     end
   end
 

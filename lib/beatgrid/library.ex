@@ -37,8 +37,8 @@ defmodule Beatgrid.Library do
   Creates the library root and its folders (one per genre folder, plus the
   structural `_Inbox` and `_Quarantine`). Idempotent. Returns the created paths.
   """
-  # Note: `root` comes from app config and `dir_name`s from DB-seeded reference data —
-  # never external input — so the directory creation below is not a traversal risk.
+  # Note: `root` comes from app config and every `dir_name` passes
+  # `GenreFolder.safe_dir_name?/1`, so the directory creation below stays under the root.
   @spec init_library(String.t()) :: {:ok, [String.t()]}
   def init_library(root \\ library_root()) do
     dir_names = Enum.map(GenreFolders.list(), & &1.dir_name) ++ @structural_dirs

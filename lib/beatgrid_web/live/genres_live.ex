@@ -124,9 +124,11 @@ defmodule BeatgridWeb.GenresLive do
 
       {:error, reason} ->
         message =
-          if reason == :invalid_name,
-            do: "Informe um nome válido.",
-            else: "Já existe um gênero com esse nome."
+          case reason do
+            :invalid_name -> "Informe um nome válido."
+            :unsafe_name -> "O nome vira pasta: sem barras e sem começar com ponto ou sublinhado."
+            _changeset -> "Já existe um gênero com esse nome."
+          end
 
         {:noreply, assign(socket, creating: %{name: name, color: color, error: message})}
     end
