@@ -10,6 +10,7 @@ defmodule Beatgrid.Rescue do
   apply-gain flow picks the track up naturally afterwards.
   """
 
+  alias Beatgrid.Audio.IntegrityChecker
   alias Beatgrid.Library
   alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Loudness
@@ -30,14 +31,23 @@ defmodule Beatgrid.Rescue do
   @spec subscribe() :: :ok | {:error, term()}
   def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @topic)
 
-  @doc "Checks one track's playability and persists the verdict."
-  @spec check(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  @doc """
+  Checks one track's playability and persists the verdict. When the checker
+  could not judge the file (timeout, ffmpeg missing) nothing is stored and the
+  `{:error, {:unchecked, reason}}` comes back as is.
+  """
+  @spec check(Track.t()) ::
+          {:ok, Track.t()} | {:error, Ecto.Changeset.t() | IntegrityChecker.unchecked()}
   def check(%Track{} = track) do
-    verdict = @adapter.check(Path.join(Library.library_root(), track.rel_path))
+    case @adapter.check(Path.join(Library.library_root(), track.rel_path)) do
+      {:error, {:unchecked, _reason}} = unchecked ->
+        unchecked
 
-    with {:ok, updated} <- Tracks.update(track, integrity_attrs(verdict)) do
-      broadcast({:integrity_checked, updated.id})
-      {:ok, updated}
+      verdict ->
+        with {:ok, updated} <- Tracks.update(track, integrity_attrs(verdict)) do
+          broadcast({:integrity_checked, updated.id})
+          {:ok, updated}
+        end
     end
   end
 
@@ -98,7 +108,7 @@ defmodule Beatgrid.Rescue do
 
       backup_rel ->
         with {:ok, restored} <- Loudness.restore_gain_backup(track, backup_rel) do
-          check(restored)
+          recheck(restored)
         end
     end
   end
@@ -131,6 +141,19 @@ defmodule Beatgrid.Rescue do
           :undone -> {:ok, Tracks.get(track.id)}
           :failed -> {:error, :restore_failed}
         end
+    end
+  end
+
+  # The audio is back either way: an unjudged re-check must not read as a
+  # failed restore, so the census catches up through the worker instead.
+  defp recheck(restored) do
+    case check(restored) do
+      {:error, {:unchecked, _reason}} ->
+        IntegrityCheckWorker.enqueue(restored.id)
+        {:ok, restored}
+
+      result ->
+        result
     end
   end
 

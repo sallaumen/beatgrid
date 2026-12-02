@@ -23,15 +23,17 @@ defmodule Beatgrid.Audio.IntegrityCheckerCli do
   defp decode(path) do
     args = ["-v", "error", "-nostdin", "-xerror", "-i", path, "-f", "null", "-"]
 
-    case Cli.command("ffmpeg", args, timeout(), stderr_to_stdout: true) do
+    case Cli.command(config()[:ffmpeg] || "ffmpeg", args, timeout(), stderr_to_stdout: true) do
       {:ok, {_output, 0}} -> :ok
       {:ok, {output, _code}} -> {:error, {:corrupt, String.slice(output, 0, 200)}}
-      {:error, :timeout} -> {:error, {:corrupt, "decode timeout"}}
-      {:error, {:exit, reason}} -> {:error, {:corrupt, inspect(reason)}}
+      # ffmpeg never judged the file: none of these may read as a corrupt verdict.
+      {:error, :timeout} -> {:error, {:unchecked, :timeout}}
+      {:error, {:exit, :enoent}} -> {:error, {:unchecked, :tool_missing}}
+      {:error, {:exit, reason}} -> {:error, {:unchecked, inspect(reason)}}
     end
   end
 
-  defp timeout do
-    Application.get_env(:beatgrid, __MODULE__, [])[:timeout_ms] || @default_timeout_ms
-  end
+  defp timeout, do: config()[:timeout_ms] || @default_timeout_ms
+
+  defp config, do: Application.get_env(:beatgrid, __MODULE__, [])
 end

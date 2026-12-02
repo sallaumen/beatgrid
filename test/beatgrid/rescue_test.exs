@@ -61,6 +61,19 @@ defmodule Beatgrid.RescueTest do
       assert {:ok, %{integrity_status: :missing_file}} = Rescue.check(track)
     end
 
+    test "an unjudged file keeps its stored verdict and broadcasts nothing" do
+      :ok = Rescue.subscribe()
+      track = insert(:track, status: :present, rel_path: "ok.mp3", integrity_status: :ok)
+
+      for reason <- [:timeout, :tool_missing, "port died"] do
+        expect(IntegrityCheckerMock, :check, fn _path -> {:error, {:unchecked, reason}} end)
+        assert {:error, {:unchecked, ^reason}} = Rescue.check(track)
+      end
+
+      assert %{integrity_status: :ok, integrity_error: nil} = Library.Tracks.get(track.id)
+      refute_receive {:integrity_checked, _id}, 50
+    end
+
     test "broadcasts the verdict for the live census" do
       :ok = Rescue.subscribe()
       track = insert(:track, status: :present, rel_path: "b.mp3")
@@ -143,6 +156,24 @@ defmodule Beatgrid.RescueTest do
       assert File.read!(Path.join(root(), track.rel_path)) == "original-audio"
       assert restored.integrity_status == :ok
       assert restored.gain_applied_db == nil
+    end
+
+    test "a re-check that could not judge still reports the restore and queues the check" do
+      track =
+        insert(:track, status: :present, rel_path: "Forró/volta.mp3", integrity_status: :corrupt)
+
+      gain_backup!(track, "original-audio")
+
+      expect(LoudnessMock, :measure, fn _path ->
+        {:ok, %{lufs: -16.2, true_peak: -2.0, lra: 5.0}}
+      end)
+
+      expect(IntegrityCheckerMock, :check, fn _path -> {:error, {:unchecked, :timeout}} end)
+
+      assert {:ok, restored} = Rescue.restore_from_backup(track)
+      assert File.read!(Path.join(root(), track.rel_path)) == "original-audio"
+      assert restored.gain_applied_db == nil
+      assert_enqueued(worker: IntegrityCheckWorker, args: %{track_id: track.id})
     end
 
     test "without a backup on disk it refuses instead of guessing" do
