@@ -10,6 +10,38 @@ defmodule Beatgrid.SpotifyPlaylistTest do
     assert :invalid = Playlist.id("https://example.com/playlist/#{id}")
   end
 
+  test "recognizes single public tracks without confusing albums or playlists" do
+    id = "4uLU6hMCjMI75M1A2tKUQC"
+    assert {:track, ^id} = Playlist.source("https://open.spotify.com/intl-pt/track/#{id}?si=abc")
+    assert {:track, ^id} = Playlist.source("spotify:track:#{id}")
+    assert {:playlist, ^id} = Playlist.source("https://open.spotify.com/playlist/#{id}")
+    assert :invalid = Playlist.source("https://open.spotify.com/album/#{id}")
+    assert :invalid = Playlist.source("https://example.com/track/#{id}")
+    assert :invalid = Playlist.source("https://open.spotify.com/track/short")
+  end
+
+  test "reads all credited artists of a single public track and rejects an unavailable track" do
+    id = "4uLU6hMCjMI75M1A2tKUQC"
+    entity = %{type: "track", title: "Vem morena", artists: [%{name: "Trio"}, %{name: "Lia"}]}
+    opts = [plug: {Req.Test, Embed}]
+
+    Req.Test.stub(Embed, fn conn ->
+      assert conn.request_path == "/embed/track/#{id}"
+      json = Jason.encode!(%{props: %{pageProps: %{state: %{data: %{entity: entity}}}}})
+      Req.Test.html(conn, ~s(<script id="__NEXT_DATA__">#{json}</script>))
+    end)
+
+    assert {:ok, %{tracks: [%{artist: "Trio, Lia", title: "Vem morena"}]}} =
+             Embed.fetch({:track, id}, opts)
+
+    Req.Test.stub(Embed, &Plug.Conn.send_resp(&1, 404, ""))
+
+    assert {:error, %Beatgrid.Error{code: :spotify_unavailable, message: message}} =
+             Embed.fetch({:track, id}, opts)
+
+    assert message =~ "faixa"
+  end
+
   @tag :tmp_dir
   test "matches a Spotify title to the playable library copy", %{tmp_dir: root} do
     previous = Application.fetch_env!(:beatgrid, :library_root)

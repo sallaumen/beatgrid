@@ -5,6 +5,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
   import Beatgrid.Factory
 
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Sets
   alias Beatgrid.Workers.{DedupWorker, DownloadWorker}
 
@@ -40,6 +41,39 @@ defmodule BeatgridWeb.ImportsLiveTest do
     end
 
     :ok
+  end
+
+  test "batch history distinguishes queue wait from execution and identifies playback pauses", %{
+    conn: conn
+  } do
+    batch = Ecto.UUID.generate()
+    done = download_job("No balanço", "completed", batch)
+    pending = download_job("Vem morena", "available", batch)
+    queued = DateTime.utc_now()
+    started = DateTime.add(queued, 231)
+
+    done
+    |> Ecto.Changeset.change(
+      attempt: 1,
+      inserted_at: queued,
+      attempted_at: started,
+      completed_at: DateTime.add(started, 5)
+    )
+    |> Beatgrid.Repo.update!()
+
+    {:ok, view, _} = live(conn, ~p"/importados?lote=#{batch}")
+    assert has_element?(view, "#download-job-#{done.id}", "Fila 3min 51s · Importação 5s")
+    QuietMode.activate()
+
+    try do
+      send(view.pid, :refresh_downloads)
+      assert has_element?(view, "#download-job-#{pending.id}", "Aguardando o fim da reprodução")
+    after
+      QuietMode.deactivate()
+    end
+
+    send(view.pid, :refresh_downloads)
+    refute has_element?(view, "#download-job-#{pending.id}", "Aguardando o fim da reprodução")
   end
 
   test "retrying a stopped download keeps the batch and never requeues a neighbor", %{conn: conn} do
@@ -567,6 +601,53 @@ defmodule BeatgridWeb.ImportsLiveTest do
     end
 
     assert [_] = all_enqueued(worker: Beatgrid.Workers.DownloadWorker)
+  end
+
+  test "a shared Spotify track opens versions directly and auditions only the reviewed video", %{
+    conn: conn
+  } do
+    spotify_id = "4uLU6hMCjMI75M1A2tKUQC"
+    url = "https://open.spotify.com/intl-pt/track/#{spotify_id}?si=abc"
+
+    expect(Beatgrid.Spotify.PlaylistMock, :fetch, fn {:track, ^spotify_id} ->
+      {:ok, %{title: "Vem morena", tracks: [%{artist: "Trio", title: "Vem morena"}]}}
+    end)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Vem morena" ->
+      {:ok,
+       [
+         %{id: "aaaaaaaaaaa", title: "Estúdio", channel: "Trio Oficial", duration_s: 198},
+         %{id: "bbbbbbbbbbb", title: "Ao vivo"}
+       ]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    view |> form("#link-preview", %{urls: url}) |> render_submit()
+    render_async(view)
+    render_async(view)
+    assert has_element?(view, "#spotify-version-heading", "Vem morena")
+    refute has_element?(view, "#back-to-spotify")
+    assert has_element?(view, "#video-preview-aaaaaaaaaaa", "Trio Oficial")
+    assert has_element?(view, "#video-preview-aaaaaaaaaaa", "03:18")
+    refute has_element?(view, "#audition-panel iframe, #confirm-downloads input[checked]")
+    render_click(view, "toggle_audition", %{"id" => "ccccccccccc"})
+    refute has_element?(view, "#audition-panel iframe")
+    view |> element("#audition-aaaaaaaaaaa") |> render_click()
+
+    assert has_element?(
+             view,
+             "#audition-panel iframe[src^='https://www.youtube-nocookie.com/embed/aaaaaaaaaaa?']"
+           )
+
+    view |> element("#audition-bbbbbbbbbbb") |> render_click()
+    refute has_element?(view, "#audition-player-aaaaaaaaaaa")
+    assert has_element?(view, "#audition-player-bbbbbbbbbbb")
+    refute has_element?(view, "#confirm-downloads input[checked]")
+    refute_enqueued(worker: DownloadWorker)
+    render_submit(view, "confirm_downloads", %{"ids" => ["aaaaaaaaaaa"]})
+    assert_enqueued(worker: DownloadWorker, args: %{video_id: "aaaaaaaaaaa"})
+    refute_enqueued(worker: DownloadWorker, args: %{video_id: "bbbbbbbbbbb"})
+    refute has_element?(view, "#audition-panel iframe, #spotify-catalog")
   end
 
   test "Spotify references offer concrete video versions with no automatic selection", %{
