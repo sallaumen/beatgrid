@@ -130,11 +130,7 @@ defmodule Beatgrid.Library do
   end
 
   defp commit_copy(stage, info, item) do
-    Repo.transact(fn ->
-      # The import queue can run multiple batches. Serialize only publication,
-      # after the slow copy/probe, so the dedup and filename decisions are current.
-      lock_publication()
-
+    transact_publication(fn ->
       cond do
         is_nil(info.content_sha256) -> {:error, :unreadable}
         item["sha256"] && item["sha256"] != info.content_sha256 -> {:error, :source_changed}
@@ -501,9 +497,7 @@ defmodule Beatgrid.Library do
   end
 
   defp do_move(track, dest_rel, extra_attrs) do
-    Repo.transact(fn ->
-      lock_publication()
-
+    transact_publication(fn ->
       with {:ok, current} <- lock_source(track),
            :ok <- check_source(abs_path(current.rel_path)) do
         move_file(current, dest_rel, extra_attrs)
@@ -527,7 +521,19 @@ defmodule Beatgrid.Library do
     end
   end
 
-  defp lock_publication, do: Repo.query!("SELECT pg_advisory_xact_lock(918253107)")
+  @doc """
+  Serializes publication of library files with their catalogue changes. Prepare the
+  bytes first, then select the final name and publish under this transaction.
+  """
+  @spec transact_publication((-> {:ok, result} | {:error, reason})) ::
+          {:ok, result} | {:error, reason}
+        when result: term(), reason: term()
+  def transact_publication(publish) do
+    Repo.transact(fn ->
+      Repo.query!("SELECT pg_advisory_xact_lock(918253107)")
+      publish.()
+    end)
+  end
 
   defp lock_source(track) do
     case Tracks.lock_at_path(track.id, track.rel_path) do
