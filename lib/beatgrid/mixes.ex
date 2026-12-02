@@ -470,9 +470,29 @@ defmodule Beatgrid.Mixes do
       opts = [start_ms: cut.start_ms, end_ms: cut.end_ms, artist: cut.artist, title: cut.title]
 
       with :ok <- MixCutter.cut(mix.audio_path, abs, opts) do
-        register_recorte(mix, cut, rel, abs)
+        register_or_discard(mix, cut, rel, abs)
       end
     end
+  end
+
+  # The row, its analysis jobs and the segment link land together or not at all.
+  # When they do not, the file goes too: `abs` was free on disk and in the catalogue
+  # before this attempt, so it is only this attempt's output, never a library track
+  # or the source mix. Left behind, the retry would cut a " (2)" twin beside it.
+  defp register_or_discard(mix, cut, rel, abs) do
+    case Repo.transact(fn -> register_recorte(mix, cut, rel, abs) end) do
+      {:ok, track} ->
+        broadcast(%{mix_id: mix.id, stage: "cut_done", track_id: track.id, title: cut.title})
+        {:ok, track}
+
+      {:error, _reason} = error ->
+        File.rm(abs)
+        error
+    end
+  catch
+    kind, reason ->
+      File.rm(abs)
+      :erlang.raise(kind, reason, __STACKTRACE__)
   end
 
   defp audio_available(%Mix{audio_path: path, audio_deleted_at: deleted}) do
@@ -533,10 +553,9 @@ defmodule Beatgrid.Mixes do
   defp credit(_mix, _cut), do: "Recorte"
 
   defp register_recorte(mix, cut, rel, abs) do
-    with {:ok, track} <- Tracks.upsert_by_path(recorte_attrs(mix, cut, rel, abs)) do
-      enqueue_recorte_analysis(track)
-      link_segment(mix, cut, track)
-      broadcast(%{mix_id: mix.id, stage: "cut_done", track_id: track.id, title: cut.title})
+    with {:ok, track} <- Tracks.upsert_by_path(recorte_attrs(mix, cut, rel, abs)),
+         :ok <- enqueue_recorte_analysis(track),
+         :ok <- link_segment(mix, cut, track) do
       {:ok, track}
     end
   end
@@ -551,19 +570,14 @@ defmodule Beatgrid.Mixes do
         :ok
 
       seg ->
-        {:ok, _} =
-          update_segment(seg, %{matched_track_id: track.id, match_confidence: :high})
+        match = %{matched_track_id: track.id, match_confidence: :high}
 
-        if is_nil(seg.title) do
-          {:ok, _} =
-            update_segment(seg, %{
-              artist: presence(cut.artist),
-              title: cut.title,
-              name_source: :manual
-            })
-        end
+        name =
+          if is_nil(seg.title),
+            do: %{artist: presence(cut.artist), title: cut.title, name_source: :manual},
+            else: %{}
 
-        :ok
+        with {:ok, _seg} <- update_segment(seg, Map.merge(match, name)), do: :ok
     end
   end
 
@@ -605,10 +619,11 @@ defmodule Beatgrid.Mixes do
   defp presence(value), do: value
 
   defp enqueue_recorte_analysis(track) do
-    {:ok, _} = AnalyzeWorker.enqueue(track.id)
-    {:ok, _} = LoudnessWorker.enqueue(track.id)
-    {:ok, _} = MarkerAnalyzeWorker.enqueue(track.id)
-    :ok
+    with {:ok, _} <- AnalyzeWorker.enqueue(track.id),
+         {:ok, _} <- LoudnessWorker.enqueue(track.id),
+         {:ok, _} <- MarkerAnalyzeWorker.enqueue(track.id) do
+      :ok
+    end
   end
 
   @spec detect_djs_by_audio(Mix.t()) :: {:ok, Oban.Job.t()} | {:error, term()}

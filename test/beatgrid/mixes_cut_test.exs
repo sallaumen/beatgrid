@@ -155,6 +155,41 @@ defmodule Beatgrid.MixesCutTest do
     end
   end
 
+  describe "a recorte whose registration fails leaves nothing behind" do
+    setup do
+      expect(Beatgrid.Audio.MixCutterMock, :cut, fn _src, dest, _opts ->
+        File.write!(dest, "cut-bytes")
+        :ok
+      end)
+
+      %{cut_file: Path.join(Beatgrid.Library.library_root(), "_Inbox/Zé - Perdida no Set.mp3")}
+    end
+
+    test "a refused track row removes the file just cut", %{mix: mix, cut_file: cut_file} do
+      # A folder key the track row cannot store; the file still goes to _Inbox.
+      assert {:error, %Ecto.Changeset{}} = Mixes.cut_to_track(mix, cut_attrs(%{folder_key: 123}))
+
+      refute File.exists?(cut_file)
+      assert File.exists?(mix.audio_path)
+      assert Tracks.count(status: :present) == 0
+    end
+
+    test "a crash after the row is written rolls it back and removes the file",
+         %{mix: mix, cut_file: cut_file} do
+      Mixes.subscribe()
+
+      assert_raise Ecto.Query.CastError, fn ->
+        Mixes.cut_to_track(mix, cut_attrs(%{segment_id: "not-a-uuid"}))
+      end
+
+      refute File.exists?(cut_file)
+      assert File.exists?(mix.audio_path)
+      assert Tracks.count(status: :present) == 0
+      refute_enqueued(worker: AnalyzeWorker)
+      refute_receive {:mix_progress, %{stage: "cut_done"}}, 20
+    end
+  end
+
   test "the worker cancels when the mix audio vanished", %{mix: mix} do
     File.rm!(mix.audio_path)
 
