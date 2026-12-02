@@ -46,8 +46,8 @@ defmodule Beatgrid.Workers.EnrichWorkerTest do
     )
   end
 
-  defp stub_resolve_match do
-    expect(Beatgrid.Soundcharts.Mock, :search_song, fn _term ->
+  defp stub_resolve_match(track_count \\ 1) do
+    expect(Beatgrid.Soundcharts.Mock, :search_song, track_count, fn _term ->
       {:ok,
        %Response{
          data: [%{uuid: "u1", name: "Disritmia", credit_name: "Casuarina", release_date: nil}],
@@ -120,9 +120,7 @@ defmodule Beatgrid.Workers.EnrichWorkerTest do
     t_1 = matching_track(filename: "a.mp3", rel_path: "_Inbox/a.mp3")
     t_2 = matching_track(filename: "b.mp3", rel_path: "_Inbox/b.mp3")
 
-    # Two resolutions (one per track) for the two-track batch.
-    stub_resolve_match()
-    stub_resolve_match()
+    stub_resolve_match(2)
     stub_ai()
 
     YouTube.subscribe_enrich()
@@ -136,8 +134,8 @@ defmodule Beatgrid.Workers.EnrichWorkerTest do
 
     assert done.budget_exhausted == false
 
-    assert Tracks.get(t_1.id).soundcharts_song_id
-    assert Tracks.get(t_2.id).soundcharts_song_id
+    assert song_id = Tracks.get(t_1.id).soundcharts_song_id
+    assert Tracks.get(t_2.id).soundcharts_song_id == song_id
   end
 
   test "budget exhausted returns :ok, halts further calls, and flags the final broadcast" do
