@@ -9,6 +9,7 @@ defmodule Beatgrid.Loudness do
   alias Beatgrid.Library.{FileInfo, Track, Tracks}
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repo
   alias Beatgrid.Settings
   alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
@@ -155,14 +156,18 @@ defmodule Beatgrid.Loudness do
   so the track leaves the pending set: a successful measure stores the values; a
   deterministically unmeasurable file (silence/corrupt → `:no_loudness_data`) is marked
   attempted without a value (no point retrying); a transient error (missing file / ffmpeg
-  unavailable) returns the error so the worker retries.
+  unavailable) returns the error so the worker retries. Background measurements yield
+  to playback before saving a result.
   """
   @spec measure_track(Track.t(), keyword()) :: {:ok, Track.t()} | {:error, term()}
   def measure_track(%Track{} = track, opts \\ []) do
     now = DateTime.truncate(DateTime.utc_now(), :second)
     origin = Keyword.get(opts, :origin, :library_file)
 
-    case @adapter.measure(abs_path(track)) do
+    measure = fn -> @adapter.measure(abs_path(track)) end
+    result = if opts[:background], do: QuietMode.run_analysis(measure), else: measure.()
+
+    case result do
       {:ok, %{lufs: lufs, true_peak: true_peak}} ->
         Tracks.update(track, %{
           loudness_lufs: lufs,

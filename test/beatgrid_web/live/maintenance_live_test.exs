@@ -500,6 +500,10 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     newest = "_Backups/DB/beatgrid-junho.dump"
     write_file(root, older, "older")
     write_file(root, newest, "newest")
+    write_file(root, "_Backups/DB/beatgrid-empty.dump", "")
+    File.mkdir!(Path.join(root, "_Backups/DB/beatgrid-directory.dump"))
+    File.ln_s!("removed.dump", Path.join(root, "_Backups/DB/beatgrid-vanished.dump"))
+
     File.touch!(Path.join(root, older), 1_700_000_000)
     File.touch!(Path.join(root, newest), 1_700_003_600)
 

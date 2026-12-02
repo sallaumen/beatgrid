@@ -59,23 +59,19 @@ defmodule Beatgrid.Backup do
     end
   end
 
-  @doc "Newest-first dump files as `%{path, name, size, at}`."
+  @doc "Newest-first nonempty regular dump files as `%{path, name, size, at}`."
   @spec list() :: [map()]
   def list do
-    dir()
-    |> Path.join("beatgrid-*.dump")
-    |> Path.wildcard()
-    |> Enum.map(fn path ->
-      stat = File.stat!(path, time: :posix)
+    paths = Path.wildcard(Path.join(dir(), "beatgrid-*.dump"))
 
-      %{
-        path: path,
-        name: Path.basename(path),
-        size: stat.size,
-        at: DateTime.from_unix!(stat.mtime)
-      }
-    end)
-    |> Enum.sort_by(& &1.at, {:desc, DateTime})
+    dumps =
+      for path <- paths,
+          {:ok, %{type: :regular, size: size, mtime: mtime}} <- [File.stat(path, time: :posix)],
+          size > 0 do
+        %{path: path, name: Path.basename(path), size: size, at: DateTime.from_unix!(mtime)}
+      end
+
+    Enum.sort_by(dumps, & &1.at, {:desc, DateTime})
   end
 
   @doc "The newest dump (nil when none exists yet)."
