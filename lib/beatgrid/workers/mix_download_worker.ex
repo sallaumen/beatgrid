@@ -26,7 +26,7 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   end
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"mix_id" => mix_id} = args}) do
+  def perform(%Oban.Job{args: %{"mix_id" => mix_id} = args} = job) do
     case Mixes.get_mix(mix_id) do
       nil ->
         {:cancel, :mix_not_found}
@@ -36,7 +36,7 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
 
         case Mixes.fetch_source(mix.source_url, dest) do
           {:ok, meta} -> on_fetched(mix, meta, args["restore_only"] == true)
-          {:error, reason} -> handle_error(mix, reason)
+          {:error, reason} -> handle_error(mix, reason, job)
         end
     end
   end
@@ -63,21 +63,23 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   end
 
   # Branches on the code the yt-dlp adapter classifies (Beatgrid.YtDlpError):
-  # rate limits retry with the long backoff, permanent refusals mark the mix
-  # failed and cancel.
-  defp handle_error(mix, reason) do
-    case reason do
-      %Beatgrid.Error{code: :rate_limited} ->
-        {:error, reason}
+  # permanent refusals mark the mix failed and cancel; anything else retries
+  # (rate limits with the long backoff) and marks the mix failed when the last
+  # attempt is spent, so it never stays in :downloading.
+  defp handle_error(mix, %Beatgrid.Error{code: code} = reason, _job)
+       when code in [:video_unavailable, :verification_required, :invalid_link] do
+    mark_failed(mix, reason)
+    {:cancel, reason}
+  end
 
-      %Beatgrid.Error{code: :video_unavailable} ->
-        {:ok, _} = Mixes.update_mix(mix, %{status: :failed, error: inspect(reason)})
-        Mixes.broadcast(%{mix_id: mix.id, status: :failed})
-        {:cancel, reason}
+  defp handle_error(mix, reason, %Oban.Job{attempt: attempt, max_attempts: max}) do
+    if attempt >= max, do: mark_failed(mix, reason)
+    {:error, reason}
+  end
 
-      _ ->
-        {:error, reason}
-    end
+  defp mark_failed(mix, reason) do
+    {:ok, _} = Mixes.update_mix(mix, %{status: :failed, error: inspect(reason)})
+    Mixes.broadcast(%{mix_id: mix.id, status: :failed})
   end
 
   @impl Oban.Worker
