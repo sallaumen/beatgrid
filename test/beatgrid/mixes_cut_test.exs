@@ -80,7 +80,16 @@ defmodule Beatgrid.MixesCutTest do
       assert Tracks.count(status: :present) == 1
       assert [_one] = all_enqueued(worker: AnalyzeWorker)
 
-      fresh_job = job.args |> MixCutWorker.new(unique: false) |> Oban.insert!()
+      # A deliberate request after the double-submit window still gets a fresh job.
+      job
+      |> Ecto.Changeset.change(
+        state: "completed",
+        inserted_at: DateTime.add(DateTime.utc_now(), -360)
+      )
+      |> Repo.update!()
+
+      {:ok, fresh_job} = Mixes.request_cut(mix, cut_attrs())
+      refute fresh_job.id == job.id
       assert :ok = MixCutWorker.perform(Repo.get!(Oban.Job, fresh_job.id))
       assert Tracks.count(status: :present) == 2
       assert File.read!(Path.join(root, "Zé - Perdida no Set (2).mp3")) == "cut audio"
