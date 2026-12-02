@@ -15,7 +15,7 @@ defmodule Beatgrid.Audio.MixCutterCli do
   def cut(src, dest, opts) do
     start_ms = Keyword.fetch!(opts, :start_ms)
     duration_ms = Keyword.fetch!(opts, :end_ms) - start_ms
-    tmp = dest <> ".cutting.mp3"
+    tmp = dest <> ".cutting"
 
     args = [
       ["-v", "error", "-nostdin", "-y"],
@@ -23,7 +23,7 @@ defmodule Beatgrid.Audio.MixCutterCli do
       ["-i", src, "-map", "0:a", "-c", "copy"],
       ["-metadata", "artist=#{Keyword.get(opts, :artist, "")}"],
       ["-metadata", "title=#{Keyword.get(opts, :title, "")}"],
-      ["-id3v2_version", "3", tmp]
+      ["-id3v2_version", "3", "-f", "mp3", tmp]
     ]
 
     case Cli.command("ffmpeg", List.flatten(args), @timeout_ms, stderr_to_stdout: true) do
