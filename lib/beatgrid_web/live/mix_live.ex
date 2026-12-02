@@ -99,12 +99,17 @@ defmodule BeatgridWeb.MixLive do
   end
 
   def handle_event("delete_audio", _params, socket) do
-    {:ok, _} = Mixes.purge_audio(socket.assigns.mix)
+    case Mixes.purge_audio(socket.assigns.mix) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Áudio apagado (análise preservada).")
+         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
 
-    {:noreply,
-     socket
-     |> put_flash(:info, "Áudio apagado (análise preservada).")
-     |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+      {:error, _} ->
+        {:noreply,
+         put_flash(socket, :error, "Não consegui apagar o áudio. O arquivo continua no disco.")}
+    end
   end
 
   def handle_event("redownload_audio", _params, socket) do
