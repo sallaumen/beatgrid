@@ -136,24 +136,30 @@ defmodule Beatgrid.Library.ScannerTest do
   test "backups and cached mixes stay out of the catalogue on rescan", %{tmp_dir: root} do
     backup = "_Backups/Gain/batch/_Inbox/song.mp3"
     mix = "_Mixes/full-set.mp3"
+    cached_set = "_Mixes/previously-catalogued.mp3"
     quarantine = "_Quarantine/song.mp3"
     nested = "MPB/_Backups/demo.mp3"
 
-    for rel <- [backup, mix, quarantine, nested] do
+    for rel <- [backup, mix, cached_set, quarantine, nested] do
       path = Path.join(root, rel)
       File.mkdir_p!(Path.dirname(path))
       File.write!(path, "audio")
     end
 
     legacy = insert(:track, rel_path: backup, status: :present)
+    cached = insert(:track, rel_path: cached_set, status: :present)
+    alias_path = insert(:track, rel_path: "./" <> cached_set, status: :present)
     stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy("Song", "DJ") end)
 
     assert {:ok, %{scanned: 2}} = Scanner.scan(root, mark_missing: true)
     assert Tracks.get(legacy.id).status == :missing
+    assert Tracks.get(cached.id).status == :missing
+    assert Tracks.get(alias_path.id).status == :missing
     assert Tracks.get_by_path(mix) == nil
     assert Tracks.get_by_path(quarantine).status == :quarantined
     assert Tracks.get_by_path(nested).status == :present
     assert File.read!(Path.join(root, backup)) == "audio"
+    assert File.read!(Path.join(root, cached_set)) == "audio"
   end
 
   @tag :tmp_dir
