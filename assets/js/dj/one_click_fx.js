@@ -69,7 +69,7 @@ function nextBeat(ms, beatMs, phaseMs) {
   return phaseMs + Math.ceil((ms - phaseMs) / beatMs) * beatMs
 }
 
-function minGapMs(kind, beat) {
+export function minGapMs(kind, beat) {
   return kind === "salao" ? Math.max(ROOM.minGapMs, beat) : beat
 }
 

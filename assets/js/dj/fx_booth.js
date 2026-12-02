@@ -7,7 +7,7 @@ import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, located, 
   throwShapes} from "./fx_visuals.js"
 import {LAYER, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_NAMES as NAMES, ROOM_MIN_GAP_MS, clock, findSpot, sizeSpot} from "./one_click_fx.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 const REFUSED_MS = 600
@@ -26,8 +26,6 @@ const REASONS = {
   transicao: "a transição está com o filtro deste deck",
   ocupado: "esse efeito já está armado",
 }
-
-// The rest each throw needs after a line, as the engine counts it (one_click_fx.js minGapMs).
 
 function safeStorage() {
   try {
@@ -121,7 +119,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const deck = engine.decks[d], loaded = track(d)
     const next = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs: lengthMs(deck),
       lyrics: loaded?.lyrics || [], nextMeasuredRest: true})
-    const need = kind === "salao" && 60_000 / deck.bpm <= ROOM_MIN_GAP_MS ? "1,5 s" : "1 tempo"
+    const beat = 60_000 / deck.bpm, minimum = minGapMs(kind, beat)
+    const need = minimum === beat ? "1 tempo" : `${(minimum / 1000).toLocaleString("pt-BR")} s`
     const why = `nenhuma linha deixa ${need} de pausa nos próximos ${FIT_WINDOW_BEATS} tempos`
     return next ? `${why} · a próxima pausa que serve é em ${clock(next.endMs)}` : `${why} · nenhuma até o fim da faixa`
   }
