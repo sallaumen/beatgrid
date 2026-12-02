@@ -64,6 +64,86 @@ defmodule Beatgrid.MixesCutTest do
     end
   end
 
+  describe "replaying a published cut job" do
+    test "a rescued job keeps the first file and its analysis, while a new job can repeat the cut",
+         %{mix: mix} do
+      stub(Beatgrid.Audio.MixCutterMock, :cut, fn _src, dest, _opts ->
+        File.write!(dest, "cut audio")
+      end)
+
+      {:ok, queued} = Mixes.request_cut(mix, cut_attrs())
+      job = Repo.get!(Oban.Job, queued.id)
+      assert :ok = MixCutWorker.perform(job)
+      assert :ok = MixCutWorker.perform(Repo.get!(Oban.Job, job.id))
+      root = Path.join(Beatgrid.Library.library_root(), "_Inbox")
+      assert File.ls!(root) == ["Zé - Perdida no Set.mp3"]
+      assert Tracks.count(status: :present) == 1
+      assert [_one] = all_enqueued(worker: AnalyzeWorker)
+
+      # A deliberate request after the double-submit window still gets a fresh job.
+      job
+      |> Ecto.Changeset.change(
+        state: "completed",
+        inserted_at: DateTime.add(DateTime.utc_now(), -360)
+      )
+      |> Repo.update!()
+
+      {:ok, fresh_job} = Mixes.request_cut(mix, cut_attrs())
+      refute fresh_job.id == job.id
+      assert :ok = MixCutWorker.perform(Repo.get!(Oban.Job, fresh_job.id))
+      assert Tracks.count(status: :present) == 2
+      assert File.read!(Path.join(root, "Zé - Perdida no Set (2).mp3")) == "cut audio"
+    end
+
+    test "a failed publication rolls back the marker and the same job can retry", %{mix: mix} do
+      {:ok, queued} = Mixes.request_cut(mix, cut_attrs())
+      job = Repo.get!(Oban.Job, queued.id)
+
+      # A cutter that loses its staged file makes the final rename fail.
+      expect(Beatgrid.Audio.MixCutterMock, :cut, fn _, _, _ -> :ok end)
+      assert {:error, :enoent} = MixCutWorker.perform(job)
+      refute Repo.get!(Oban.Job, job.id).meta["cut_published"]
+      assert Tracks.count(status: :present) == 0
+      refute_enqueued(worker: AnalyzeWorker)
+
+      expect(Beatgrid.Audio.MixCutterMock, :cut, fn _, dest, _ -> File.write!(dest, "retry") end)
+      assert :ok = MixCutWorker.perform(job)
+      assert Repo.get!(Oban.Job, job.id).meta["cut_published"]
+      assert Tracks.count(status: :present) == 1
+    end
+
+    test "an inline worker still publishes the cut without a persisted job row", %{mix: mix} do
+      expect(Beatgrid.Audio.MixCutterMock, :cut, fn _, dest, _ -> File.write!(dest, "inline") end)
+      assert :ok = perform_job(MixCutWorker, Map.put(cut_attrs(), :mix_id, mix.id))
+      assert Tracks.count(status: :present) == 1
+    end
+
+    test "two attempts starting with the original job publish one track", %{mix: mix} do
+      parent = self()
+
+      expect(Beatgrid.Audio.MixCutterMock, :cut, 2, fn _, dest, _ ->
+        send(parent, {:cutting, self()})
+        assert_receive :finish_cut, 5_000
+        File.write!(dest, "cut audio")
+      end)
+
+      {:ok, queued} = Mixes.request_cut(mix, cut_attrs())
+      job = Repo.get!(Oban.Job, queued.id)
+      first = Task.async(fn -> MixCutWorker.perform(job) end)
+      assert_receive {:cutting, first_attempt}, 5_000
+      second = Task.async(fn -> MixCutWorker.perform(job) end)
+      assert_receive {:cutting, second_attempt}, 5_000
+
+      send(first_attempt, :finish_cut)
+      assert :ok = Task.await(first)
+      send(second_attempt, :finish_cut)
+      assert :ok = Task.await(second)
+      assert Tracks.count(status: :present) == 1
+      assert [_one] = all_enqueued(worker: AnalyzeWorker)
+      assert [_one] = File.ls!(Path.join(Beatgrid.Library.library_root(), "_Inbox"))
+    end
+  end
+
   describe "cut_to_track/2 (the worker body)" do
     test "cuts the range, registers the marked track, and queues its analysis", %{mix: mix} do
       Mixes.subscribe()

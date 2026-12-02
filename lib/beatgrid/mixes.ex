@@ -708,8 +708,9 @@ defmodule Beatgrid.Mixes do
 
   defp clamp_to_mix(_mix, from_ms, to_ms), do: %{start_ms: from_ms, end_ms: to_ms}
 
-  @doc "Executes a validated cut (the `MixCutWorker` body): file, track row, analysis."
-  @spec cut_to_track(Mix.t(), map()) :: {:ok, Library.Track.t()} | {:error, term()}
+  @doc "Publishes a validated cut, its track and analysis jobs once per persisted Oban job."
+  @spec cut_to_track(Mix.t(), map()) ::
+          {:ok, Library.Track.t() | :already_published} | {:error, term()}
   def cut_to_track(%Mix{} = mix, cut) do
     with :ok <- audio_available(mix),
          {:ok, {_key, folder_dir}} <- cut_folder(cut.folder_key) do
@@ -722,7 +723,7 @@ defmodule Beatgrid.Mixes do
       try do
         with :ok <- File.mkdir_p(dir),
              :ok <- MixCutter.cut(mix.audio_path, stage, opts),
-             {:ok, track} <- publish_cut(mix, cut, stage, desired) do
+             {:ok, %Library.Track{} = track} <- publish_cut(mix, cut, stage, desired) do
           broadcast_completion(%{
             mix_id: mix.id,
             stage: "cut_done",
@@ -742,11 +743,28 @@ defmodule Beatgrid.Mixes do
     Library.transact_publication(fn ->
       rel = Library.unique_rel_path(desired)
 
-      with {:ok, track} <- register_recorte(mix, cut, rel, stage),
+      with :ok <- claim_cut_publication(cut[:job_id]),
+           {:ok, track} <- register_recorte(mix, cut, rel, stage),
            :ok <- File.rename(stage, Path.join(Library.library_root(), rel)) do
         {:ok, track}
       end
     end)
+  end
+
+  # The marker commits with the track and its queued analyses. A failed rename rolls it back.
+  defp claim_cut_publication(nil), do: :ok
+
+  defp claim_cut_publication(job_id) do
+    claim =
+      from(j in Oban.Job,
+        where: j.id == ^job_id and is_nil(j.meta["cut_published"]),
+        update: [set: [meta: fragment("jsonb_set(?, '{cut_published}', 'true')", j.meta)]]
+      )
+
+    case Repo.update_all(claim, []) do
+      {1, _} -> :ok
+      {0, _} -> {:ok, :already_published}
+    end
   end
 
   defp audio_available(%Mix{audio_path: path, audio_deleted_at: deleted}) do
