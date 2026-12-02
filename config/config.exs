@@ -37,6 +37,10 @@ config :beatgrid, :library_root, Path.expand("~/Music/DJ")
 #                time without holding `analysis` slots
 config :beatgrid, Oban,
   repo: Beatgrid.Repo,
+  # The DJ app runs on a single node. Keep playback pause/resume in its process
+  # group so a reconnecting PostgreSQL listener cannot lose the resume signal.
+  # Oban's stager also picks up committed inserts from external, unconnected nodes.
+  notifier: Oban.Notifiers.PG,
   queues: [
     default: 10,
     scan: 3,
