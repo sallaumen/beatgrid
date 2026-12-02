@@ -105,9 +105,16 @@ defmodule Beatgrid.Soundcharts.Accounts do
   defp sum_opt(acc, value), do: (acc || 0) + (value || 0)
 
   defp latest_quota(id) do
+    # Both timestamps record seconds. UUIDv7's first six bytes record the insertion
+    # millisecond. Within that millisecond the suffix is random, so keep the lower balance.
     from(c in ApiCall,
       where: c.account == ^id and not is_nil(c.quota_remaining),
-      order_by: [desc: c.occurred_at, desc: c.inserted_at],
+      order_by: [
+        desc: c.occurred_at,
+        desc: c.inserted_at,
+        desc: fragment("substring(uuid_send(?) FROM 1 FOR 6)", c.id),
+        asc: c.quota_remaining
+      ],
       limit: 1,
       select: c.quota_remaining
     )
