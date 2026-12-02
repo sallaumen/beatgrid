@@ -35,6 +35,12 @@ try {
 
   await eco.click()
   assert.equal(await state(eco), "refused", "A stopped deck refuses to arm")
+  // The reason reads by the pads, where the DJ is looking, then fades.
+  const feed = page.locator("#dj-fxfeed-b")
+  assert.equal(await feed.innerText(), "Eco voz: toque o deck para armar")
+  assert.equal(await feed.getAttribute("data-tone"), "refused")
+  assert.ok(await feed.isVisible(), "the feed line sits inside the pad bank")
+  if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-fx-feed.png`})
 
   await page.evaluate(() => window.__djEngine.setMasterLevel(0))
   await page.locator("#dj-play-b").click()

@@ -12,12 +12,21 @@ const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
 
+const FEED_MS = 6_000 // the feed line by the pads fades after this
+
 const REASONS = {
   parado: "toque o deck para armar",
-  "sem-bpm": "faixa sem BPM",
-  "sem-ponto": "sem ponto até o fim",
-  "sem-vao": "nenhuma linha com respiro para o efeito nos próximos 32 tempos",
+  "sem-bpm": "faixa sem BPM — marque o BPM na página da faixa",
+  "sem-ponto": "não cabe uma frase inteira até o fim da faixa",
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
+}
+
+// The rest each throw needs after a line, as the engine counts it (one_click_fx.js minGapMs).
+const NEEDS = {eco: "1 tempo", pingpong: "1 tempo", salao: "1,5 s"}
+
+function clock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 }
 
 function safeStorage() {
@@ -54,14 +63,46 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
   }))
   const aborts = new AbortController()
 
+  // The feed line under the deck's pads: what an effect did, or why it did not.
+  // It fades on its own; the booth's event log keeps the history.
+  function say(d, text, tone = "info") {
+    log(`deck ${d.toUpperCase()} · ${text}`)
+    const el = byId(`dj-fxfeed-${d}`)
+    if (!el) return
+    el.textContent = text
+    el.dataset.tone = tone
+    el.dataset.show = "true"
+    timers.clearTimeout(el._hide)
+    el._hide = timers.setTimeout(() => {
+      el.dataset.show = "false"
+    }, FEED_MS)
+  }
+
+  // Why a throw found no spot, in the DJ's terms, and where the next usable rest is.
+  function refusal(d, kind, reason) {
+    if (reason !== "sem-vao") return REASONS[reason] || reason
+    const deck = engine.decks[d], loaded = track(d)
+    const beat = 60_000 / deck.bpm
+    const fits = mark => kind === "salao" ? mark.beats * beat >= 1_500 : mark.beats >= 1
+    const next = suggestions(loaded?.lyrics || [], deck.bpm, lengthMs(deck))
+      .find(mark => mark.atMs > deck.positionMs() && fits(mark))
+    const why = `nenhuma linha deixa ${NEEDS[kind] || "1 tempo"} de pausa nos próximos 32 tempos`
+    return next ? `${why} · a próxima pausa que serve é em ${clock(next.atMs)}` : `${why} · nenhuma até o fim da faixa`
+  }
+
+  const labelOf = button => button.dataset.name || button.getAttribute("aria-label")
+
   // beats: the block the DJ picked; without it the engine takes the recommended one.
   function fire(d, button, beats = null) {
     const loaded = track(d)
     const context = {lyrics: loaded?.lyrics || [], gridPhaseMs: gridPhase(loaded)}
     if (beats) context.beats = beats
     const result = engine.oneClickFx(d, button.dataset.throw, context)
-    if (result.ok) return
-    notice(`${button.getAttribute("aria-label")}: ${REASONS[result.reason] || result.reason}`)
+    if (result.ok) {
+      if (result.state === "off") say(d, `${labelOf(button)} cancelado`)
+      return
+    }
+    say(d, `${labelOf(button)}: ${refusal(d, button.dataset.throw, result.reason)}`, "refused")
     button.dataset.state = "refused"
     timers.clearTimeout(button._refused)
     button._refused = timers.setTimeout(() => {
@@ -86,10 +127,10 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
   function explainPilot(d) {
     const loaded = track(d), deck = engine.decks[d], name = `Auto do deck ${d.toUpperCase()}`
     if (!loaded) return
-    if (!loaded.lyrics?.length) return notice(`${name}: faixa sem letra transcrita, nada para o Auto seguir`)
+    if (!loaded.lyrics?.length) return say(d, `${name}: faixa sem letra transcrita, nada para o Auto seguir`, "refused")
     const spots = suggestions(loaded.lyrics, deck.bpm, lengthMs(deck)).filter(mark => mark.auto).length
-    if (spots === 0) notice(`${name}: nenhuma linha desta letra deixa 2 tempos de respiro para efeito`)
-    else log(`${name}: ${spots} ${spots === 1 ? "respiro" : "respiros"} de 2 tempos ou mais nesta faixa`)
+    if (spots === 0) say(d, `${name}: nenhuma linha desta letra deixa 2 tempos de respiro para efeito`, "refused")
+    else say(d, `${name}: ${spots} ${spots === 1 ? "respiro" : "respiros"} de 2 tempos ou mais nesta faixa`, "auto")
   }
 
   function togglePilot(d, button) {
@@ -142,10 +183,14 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       pilot.armed = next.kind
       pilot.lastIndex = next.index
       const result = engine.oneClickFx(d, next.kind, {lyrics: [next.line], gridPhaseMs: gridPhase(loaded)})
+      const thrown = byId(`dj-throw-${d}-${next.kind}`)
+      const name = thrown ? labelOf(thrown) : next.kind
       if (!result.ok) {
         pilot.armed = null
+        say(d, `Auto pulou ${name} em “${next.line.label}”: ${refusal(d, next.kind, result.reason)}`, "refused")
         continue
       }
+      say(d, `Auto armou ${name} · “${next.line.label}”`, "auto")
       paintPilot(d)
     }
   }
@@ -297,6 +342,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         pilot.used++
         pilot.spent = true
         paintPilot(deck)
+        if (pilot.used >= BUDGET) say(deck, `Auto: ${BUDGET} de ${BUDGET} efeitos usados nesta faixa`, "auto")
       }
       if (state === "off" && pilot.armed === kind) Object.assign(pilot, {armed: null, spent: false})
       if (state === "off" && kind === "eco") pilot.finaleArmed = false
@@ -309,7 +355,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       button.dataset.state = state
       button.dataset.origin = auto ? "auto" : "hand"
       button.setAttribute("aria-pressed", String(state !== "off"))
-      if (state === "armed") log(`${button.getAttribute("aria-label")} armado${label ? ` · “${label}”` : " na batida"}`)
+      if (state === "armed" && !auto) say(deck, `${labelOf(button)} armado${label ? ` · “${label}”` : " na batida"}`)
     },
 
     // The jog as the effect's clock: four marks charge up to the word, then the ring drains.
