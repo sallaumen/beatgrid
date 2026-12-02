@@ -118,7 +118,12 @@ defmodule Beatgrid.Review do
   @spec quarantine_track(RenameSuggestion.t()) :: {:ok, RenameSuggestion.t()} | {:error, term()}
   def quarantine_track(%RenameSuggestion{} = suggestion) do
     with %Track{} = track <- Tracks.get(suggestion.track_id),
-         {:ok, _quarantined} <- Library.quarantine(track) do
+         {:ok, quarantined} <- Library.quarantine(track),
+         # Recorded like a dedup quarantine, so Resgate knows where the file came from.
+         {:ok, _operation} <-
+           record(track.id, :quarantine, track.rel_path, quarantined.rel_path,
+             batch_id: Uniq.UUID.uuid7()
+           ) do
       NameSync.set_status(suggestion, :rejected)
     end
   end
