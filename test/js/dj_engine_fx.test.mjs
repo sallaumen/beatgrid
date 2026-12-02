@@ -47,7 +47,9 @@ class Context extends EventTarget {
   createMediaElementSource() { return new AudioNodeStub() }
   createBiquadFilter() { return new AudioNodeStub() }
   createBufferSource() { return Object.assign(new AudioNodeStub(), {playbackRate: new Param(), start() {}, stop() {}}) }
-  createMediaStreamDestination() { return new AudioNodeStub() }
+  createMediaStreamDestination() {
+    return Object.assign(new AudioNodeStub(), {stream: {getTracks: () => []}})
+  }
   createDynamicsCompressor() { return new AudioNodeStub() }
   createGain() { return new AudioNodeStub() }
   createAnalyser() { return new AudioNodeStub() }

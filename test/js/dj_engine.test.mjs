@@ -57,7 +57,10 @@ class Context extends EventTarget {
   createMediaElementSource() { return new AudioNodeStub() }
   createBiquadFilter() { return new AudioNodeStub() }
   createBufferSource() { return Object.assign(new AudioNodeStub(), {playbackRate: new Param(), start() {}, stop() {}}) }
-  createMediaStreamDestination() { return new AudioNodeStub() }
+  createMediaStreamDestination() {
+    const track = {readyState: "live", stop() { this.readyState = "ended" }}
+    return Object.assign(new AudioNodeStub(), {stream: {getTracks: () => [track]}})
+  }
   createDynamicsCompressor() { return new AudioNodeStub() }
   createGain() { return new AudioNodeStub() }
   createAnalyser() { return new AudioNodeStub() }
@@ -5525,6 +5528,21 @@ for (const missing of ["processor", "samples"]) {
     assert.ok(Math.abs(deck.platterTime() - 1.7) < .001)
   })
 }
+
+test("leaving a booth ends only its own headphone stream on the shared audio context", t => {
+  const {engine} = booth(t)
+  const [oldPhones] = engine.cueStream().getTracks()
+  const [otherOutput] = engine.ctx.createMediaStreamDestination().stream.getTracks()
+  const next = createEngine({deckElA: new Media(), deckElB: new Media()})
+  t.after(() => next.destroy())
+  const [newPhones] = next.cueStream().getTracks()
+  assert.equal(next.ctx, engine.ctx)
+
+  engine.destroy()
+  assert.equal(oldPhones.readyState, "ended")
+  assert.equal(newPhones.readyState, "live")
+  assert.equal(otherOutput.readyState, "live")
+})
 
 test("scratch ports belong only to a mounted booth, even if its module arrives late", async t => {
   const nodes = []
