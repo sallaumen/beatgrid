@@ -437,7 +437,9 @@ defmodule Beatgrid.Mixes do
 
     with :ok <- audio_available(mix),
          :ok <- validate_cut_range(mix, cut) do
-      name = "recorte-preview-#{mix.id}-#{cut.start_ms}-#{cut.end_ms}.mp3"
+      # Unique per call: two requests for the same range must not share (and delete) one file.
+      unique = System.unique_integer([:positive])
+      name = "recorte-preview-#{mix.id}-#{cut.start_ms}-#{cut.end_ms}-#{unique}.mp3"
       path = Path.join(System.tmp_dir!(), name)
       opts = [start_ms: cut.start_ms, end_ms: cut.end_ms, artist: "", title: "prévia"]
 

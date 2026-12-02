@@ -168,4 +168,21 @@ defmodule Beatgrid.MixesCutTest do
                folder_key: nil
              })
   end
+
+  test "two previews of the same range never share a temp file", %{mix: mix} do
+    test_pid = self()
+
+    expect(Beatgrid.Audio.MixCutterMock, :cut, 2, fn _src, dest, _opts ->
+      send(test_pid, {:preview_dest, dest})
+      File.write!(dest, "preview-bytes")
+    end)
+
+    assert {:ok, "preview-bytes"} = Mixes.preview_cut(mix, 43_000, 90_000)
+    assert {:ok, "preview-bytes"} = Mixes.preview_cut(mix, 43_000, 90_000)
+
+    assert_received {:preview_dest, first}
+    assert_received {:preview_dest, second}
+    assert first != second
+    refute File.exists?(first) or File.exists?(second)
+  end
 end
