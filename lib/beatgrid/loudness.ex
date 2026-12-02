@@ -6,8 +6,9 @@ defmodule Beatgrid.Loudness do
   quota-free (`mix`/the Painel button backfill the library). Mirrors `Beatgrid.Analysis`.
   """
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, Track, Tracks}
   alias Beatgrid.Operations
+  alias Beatgrid.Repo
   alias Beatgrid.Settings
   alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
 
@@ -183,59 +184,119 @@ defmodule Beatgrid.Loudness do
   end
 
   @doc """
-  Applies the current headroom-safe gain to the track's file, remeasures it,
-  marks the track, and records the reversible disk mutation.
-
-  The gain is derived from a measurement taken NOW, never from the stored
-  numbers: a retry after a crashed half-applied attempt sees the already-gained
-  file, computes ~0 and lands in the tolerance branch — the file is never
-  gained twice.
+  Measures a snapshot of the current audio and applies the headroom-safe gain to
+  a working copy. Publishes the measured result with its reversible operation
+  while the track still occupies the same path with the same bytes.
   """
   @spec apply_gain(Track.t(), keyword()) :: {:ok, Track.t()} | {:error, term()}
   def apply_gain(%Track{} = track, opts \\ []) do
-    now = DateTime.truncate(DateTime.utc_now(), :second)
+    batch_id = Keyword.get_lazy(opts, :batch_id, &Uniq.UUID.uuid7/0)
+    attempt = Uniq.UUID.uuid7()
+    scratch = Path.join([Library.library_root(), "_Backups", ".gain-" <> attempt])
+    filename = Path.basename(track.rel_path)
 
-    with {:ok, lufs, true_peak} <- measure_now(track) do
-      gain = gain_db(lufs, true_peak)
+    # Keep each attempt private, including its backup when the batch is retried.
+    paths = %{
+      original: Path.join([scratch, "original", filename]),
+      stage: Path.join(scratch, filename),
+      ready: Path.join(Path.dirname(abs_path(track)), ".#{attempt}.part"),
+      backup_rel: Path.join(["_Backups", "Gain", track.id, batch_id, attempt, track.rel_path])
+    }
 
-      if abs(gain) < gain_tolerance_db() do
-        Tracks.update(track, %{gain_applied_db: 0.0, gain_applied_at: now})
-      else
-        track
-        |> refreshed(lufs, true_peak, now)
-        |> apply_measured_gain(gain, now, opts)
+    try do
+      with {:ok, _safe_path} <- safe_library_path(track.rel_path),
+           :ok <- File.mkdir_p(Path.dirname(paths.original)),
+           :ok <- File.cp(abs_path(track), paths.original),
+           {:ok, lufs, peak} <- measure_now(paths.original) do
+        gain = gain_db(lufs, peak)
+        now = DateTime.utc_now(:second)
+
+        if abs(gain) < gain_tolerance_db() do
+          with_current_source(track, paths.original, fn current ->
+            Tracks.update(current, %{gain_applied_db: 0.0, gain_applied_at: now})
+          end)
+        else
+          snapshot = %{
+            track
+            | loudness_lufs: lufs,
+              true_peak_dbtp: peak,
+              loudness_attempted_at: now
+          }
+
+          apply_measured_gain(snapshot, gain, batch_id, paths)
+        end
       end
+    after
+      File.rm(paths.ready)
+      File.rm_rf(scratch)
     end
   end
 
-  defp measure_now(track) do
-    case @adapter.measure(abs_path(track)) do
-      {:ok, %{lufs: lufs, true_peak: true_peak}} -> {:ok, lufs, true_peak}
+  defp measure_now(path) do
+    case @adapter.measure(path) do
+      {:ok, %{lufs: lufs, true_peak: peak}} -> {:ok, lufs, peak}
       {:error, :no_loudness_data} -> {:error, :loudness_not_measured}
       {:error, _reason} = error -> error
     end
   end
 
-  defp refreshed(track, lufs, true_peak, now),
-    do: %{track | loudness_lufs: lufs, true_peak_dbtp: true_peak, loudness_attempted_at: now}
-
-  defp apply_measured_gain(track, gain, now, opts) do
-    batch_id = Keyword.get_lazy(opts, :batch_id, &Uniq.UUID.uuid7/0)
-
-    with {:ok, backup_rel_path} <- backup_original(track, batch_id),
-         :ok <- @gain_adapter.apply(abs_path(track), gain),
-         {:ok, measured} <- measure_track(track, origin: :post_gain),
-         {:ok, updated} <-
-           Tracks.update(
-             measured,
-             Map.merge(original_snapshot_attrs(track), %{
-               gain_applied_db: gain,
-               gain_applied_at: now
-             })
-           ),
-         {:ok, _operation} <- record_gain_operation(updated, gain, backup_rel_path, batch_id) do
+  defp apply_measured_gain(track, gain, batch_id, paths) do
+    with :ok <- File.cp(paths.original, paths.stage),
+         :ok <- @gain_adapter.apply(paths.stage, gain),
+         {:ok, lufs, peak} <- measure_now(paths.stage),
+         :ok <- prepare_publication(paths.stage, paths.ready),
+         {:ok, updated} <- publish_gain(track, paths, gain, batch_id, {lufs, peak}) do
       prune_backups(track)
       {:ok, updated}
+    end
+  end
+
+  defp publish_gain(track, paths, gain, batch_id, {lufs, peak}) do
+    attrs = %{
+      loudness_lufs: lufs,
+      true_peak_dbtp: peak,
+      loudness_attempted_at: track.loudness_attempted_at,
+      loudness_measurement_origin: :post_gain,
+      gain_applied_db: gain,
+      gain_applied_at: track.loudness_attempted_at
+    }
+
+    with_current_source(track, paths.original, fn current ->
+      changes = Map.merge(original_snapshot_attrs(current, track), attrs)
+
+      with {:ok, backup_path} <- safe_library_path(paths.backup_rel),
+           {:ok, updated} <- Tracks.update(current, changes),
+           {:ok, _op} <- record_gain_operation(current, gain, paths.backup_rel, batch_id),
+           :ok <- File.mkdir_p(Path.dirname(backup_path)),
+           :ok <- File.rename(paths.original, backup_path),
+           :ok <- File.rename(paths.ready, abs_path(track)) do
+        {:ok, updated}
+      end
+    end)
+  end
+
+  # A move locks the same track row. Recheck the disk bytes as well, because
+  # a tag editor or the DJ can change the file while the gain tool is running.
+  defp with_current_source(track, original, publish) do
+    digest = FileInfo.sha256(original)
+
+    Repo.transact(fn ->
+      with %Track{} = current <-
+             Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
+           true <-
+             (is_binary(digest) and FileInfo.sha256(abs_path(track)) == digest) ||
+               {:error, :source_changed} do
+        publish.(current)
+      end
+    end)
+  end
+
+  # The backups and the source may live on different volumes. Always publish
+  # from the track's own directory, using an extension the scanner ignores.
+  defp prepare_publication(stage, ready) do
+    case File.rename(stage, ready) do
+      {:error, :exdev} -> File.cp(stage, ready)
+      result -> result
     end
   end
 
@@ -249,26 +310,15 @@ defmodule Beatgrid.Loudness do
     end
   end
 
-  defp original_snapshot_attrs(%Track{original_loudness_lufs: lufs}) when is_number(lufs),
+  defp original_snapshot_attrs(%Track{original_loudness_lufs: lufs}, _track) when is_number(lufs),
     do: %{}
 
-  defp original_snapshot_attrs(track) do
+  defp original_snapshot_attrs(_current, track) do
     %{
       original_loudness_lufs: track.loudness_lufs,
       original_true_peak_dbtp: track.true_peak_dbtp,
       original_loudness_measured_at: track.loudness_attempted_at
     }
-  end
-
-  defp backup_original(track, batch_id) do
-    backup_rel_path = Path.join(["_Backups", "Gain", track.id, batch_id, track.rel_path])
-
-    with {:ok, backup_path} <- safe_library_path(backup_rel_path),
-         true <- File.regular?(abs_path(track)) || {:error, :enoent},
-         :ok <- File.mkdir_p(Path.dirname(backup_path)),
-         :ok <- File.cp(abs_path(track), backup_path) do
-      {:ok, backup_rel_path}
-    end
   end
 
   # Retention: keep only the newest N backup batches per track so `_Backups/Gain`
