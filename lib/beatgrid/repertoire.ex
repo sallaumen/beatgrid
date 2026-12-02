@@ -62,10 +62,10 @@ defmodule Beatgrid.Repertoire do
   @spec bpm_histogram(pos_integer()) :: %{integer() => non_neg_integer()}
   defdelegate bpm_histogram(bucket \\ 5), to: Tracks
 
-  @doc "Resolved-track counts bucketed by release decade."
+  @doc "Present resolved-track counts bucketed by release decade."
   @spec decade_distribution() :: %{integer() => non_neg_integer()}
   def decade_distribution do
-    Track
+    present()
     |> join(:inner, [t], s in assoc(t, :soundcharts_song))
     |> where([t, s], not is_nil(s.release_date))
     |> select(
