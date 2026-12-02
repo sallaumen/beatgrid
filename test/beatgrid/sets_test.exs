@@ -453,7 +453,7 @@ defmodule Beatgrid.SetsTest do
     {:ok, set} = Sets.create("Rascunho")
     {:ok, _} = Sets.append(set, track_with("8A", 118.0, tag_title: "Baião"))
     {:ok, renamed} = Sets.rename(set, "Baile")
-    assert {:ok, path} = Sets.export_m3u(set)
+    assert {:ok, %{path: path, skipped: 0}} = Sets.export_m3u(set)
     assert path == Path.join([root, "_Sets", "Baile.m3u"])
     content = File.read!(path)
     assert content =~ "Baião"
@@ -478,12 +478,38 @@ defmodule Beatgrid.SetsTest do
 
     {:ok, _} = Sets.append(set, t)
 
-    assert {:ok, path} = Sets.export_m3u(set)
+    assert {:ok, %{path: path, skipped: 0}} = Sets.export_m3u(set)
     assert path == Path.join([root, "_Sets", "My Set.m3u"])
 
     body = File.read!(path)
     assert body =~ "#EXTM3U"
     assert body =~ "#EXTINF:180,Jobim - Wave"
     assert body =~ Path.join(root, "MPB/song.mp3")
+  end
+
+  @tag :tmp_dir
+  test "export_m3u lists only present tracks and counts the ones left out", %{tmp_dir: root} do
+    {:ok, set} = Sets.create("Baile")
+    {:ok, _} = Sets.append(set, track_with("8A", 118.0, rel_path: "MPB/aqui.mp3"))
+    gone = track_with("8A", 118.0, rel_path: "MPB/sumiu.mp3")
+    {:ok, _} = Sets.append(set, gone)
+    gone |> Ecto.Changeset.change(status: :quarantined) |> Repo.update!()
+
+    assert {:ok, %{path: path, skipped: 1}} = Sets.export_m3u(set)
+    body = File.read!(path)
+    assert body =~ Path.join(root, "MPB/aqui.mp3")
+    refute body =~ "sumiu.mp3"
+  end
+
+  @tag :tmp_dir
+  test "two sets with the same name export to two files", %{tmp_dir: root} do
+    {:ok, first} = Sets.create("Novo set")
+    {:ok, second} = Sets.create("Novo set")
+
+    assert {:ok, %{path: a}} = Sets.export_m3u(first)
+    assert {:ok, %{path: b}} = Sets.export_m3u(second)
+    assert a != b
+    assert Path.dirname(a) == Path.join(root, "_Sets")
+    assert Path.basename(b) == "Novo set · #{String.slice(second.id, -6, 6)}.m3u"
   end
 end

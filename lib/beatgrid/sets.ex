@@ -1421,19 +1421,36 @@ defmodule Beatgrid.Sets do
     Keyword.merge(base, Keyword.take(opts, @passthrough))
   end
 
-  @doc "Writes the set as an `.m3u` playlist under `<library_root>/_Sets`."
-  @spec export_m3u(RecSet.t()) :: {:ok, Path.t()} | {:error, term()}
+  @doc """
+  Writes the set as an `.m3u` playlist under `<library_root>/_Sets`. Only present
+  tracks are listed; `skipped` counts the missing or quarantined ones left out. A
+  set whose name gives the same file as another set's gets a short id suffix.
+  """
+  @spec export_m3u(RecSet.t()) ::
+          {:ok, %{path: Path.t(), skipped: non_neg_integer()}} | {:error, term()}
   def export_m3u(%RecSet{id: id}) do
-    with {:ok, {name, tracks}} <-
-           with_locked_set(id, fn set -> {:ok, {set.name, RecSetQuery.ordered_tracks(id)}} end) do
-      write_playlist(name, tracks)
+    with {:ok, {filename, tracks}} <- with_locked_set(id, &playlist_contents/1) do
+      {present, gone} = Enum.split_with(tracks, &(&1.status == :present))
+
+      with {:ok, path} <- write_playlist(filename, present),
+           do: {:ok, %{path: path, skipped: length(gone)}}
     end
   end
 
-  defp write_playlist(name, tracks) do
+  defp playlist_contents(%RecSet{id: id, name: name}) do
+    filename = M3u.filename(name)
+    shared? = Enum.any?(RecSetQuery.other_names(id), &(M3u.filename(&1) == filename))
+
+    filename =
+      if shared?, do: M3u.filename("#{name} · #{String.slice(id, -6, 6)}"), else: filename
+
+    {:ok, {filename, RecSetQuery.ordered_tracks(id)}}
+  end
+
+  defp write_playlist(filename, tracks) do
     root = Library.library_root()
     dir = Path.join(root, "_Sets")
-    path = Path.join(dir, M3u.filename(name))
+    path = Path.join(dir, filename)
 
     with :ok <- File.mkdir_p(dir),
          :ok <- File.write(path, M3u.body(tracks, root)) do

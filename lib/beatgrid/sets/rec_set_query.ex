@@ -75,6 +75,12 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> Repo.all()
   end
 
+  @doc "Names of every set except `set_id`."
+  @spec other_names(Ecto.UUID.t()) :: [String.t() | nil]
+  def other_names(set_id) do
+    RecSet |> where([s], s.id != ^set_id) |> select([s], s.name) |> Repo.all()
+  end
+
   @doc "The set's tracks, in position order, with the soundcharts song preloaded."
   @spec ordered_tracks(Ecto.UUID.t()) :: [Beatgrid.Library.Track.t()]
   def ordered_tracks(set_id) do

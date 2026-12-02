@@ -833,9 +833,9 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("export", _params, socket) do
     case Sets.export_m3u(socket.assigns.set) do
-      {:ok, path} ->
+      {:ok, %{path: path, skipped: skipped}} ->
         rel = Path.relative_to(path, Beatgrid.Library.library_root())
-        {:noreply, assign(socket, toast: {:ok, rel})}
+        {:noreply, assign(socket, toast: {:ok, rel, skipped})}
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         {:noreply, missing_set(socket)}
@@ -2872,13 +2872,13 @@ defmodule BeatgridWeb.RecSetLive do
     ~H"""
     <div class={[
       "mt-4 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5",
-      if(match?({:ok, _}, @toast),
+      if(match?({:ok, _, _}, @toast),
         do: "border-green/30 bg-green/10",
         else: "border-coral/35 bg-coral/10"
       )
     ]}>
       <p
-        role={if(match?({:ok, _}, @toast), do: "status", else: "alert")}
+        role={if(match?({:ok, _, _}, @toast), do: "status", else: "alert")}
         class="min-w-0 text-body-sm text-ink [overflow-wrap:anywhere]"
       >
         {toast_message(@toast)}
@@ -2892,6 +2892,13 @@ defmodule BeatgridWeb.RecSetLive do
     """
   end
 
-  defp toast_message({:ok, rel}), do: "Set exportado para #{rel}"
+  defp toast_message({:ok, rel, 0}), do: "Set exportado para #{rel}"
+
+  defp toast_message({:ok, rel, 1}),
+    do: "Set exportado para #{rel} · 1 faixa ausente ficou de fora"
+
+  defp toast_message({:ok, rel, skipped}),
+    do: "Set exportado para #{rel} · #{skipped} faixas ausentes ficaram de fora"
+
   defp toast_message({:error, _}), do: "Falha ao exportar o set."
 end
