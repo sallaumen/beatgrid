@@ -27,15 +27,21 @@ defmodule Beatgrid.Workers.MixCutWorker do
   end
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"mix_id" => mix_id} = args}) do
+  def perform(%Oban.Job{meta: %{"cut_published" => true}}), do: :ok
+
+  def perform(%Oban.Job{args: %{"mix_id" => mix_id} = args} = job) do
     case Mixes.get_with_dj_parts(mix_id) do
       nil -> {:cancel, :mix_not_found}
-      mix -> run_cut(mix, args)
+      mix -> run_cut(mix, args, persisted_id(job))
     end
   end
 
-  defp run_cut(mix, args) do
+  # Inline execution has no row to record or retry.
+  defp persisted_id(job), do: if(Ecto.get_meta(job, :state) == :loaded, do: job.id)
+
+  defp run_cut(mix, args, job_id) do
     cut = %{
+      job_id: job_id,
       start_ms: args["start_ms"],
       end_ms: args["end_ms"],
       artist: args["artist"] || "",
