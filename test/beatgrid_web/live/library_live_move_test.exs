@@ -64,6 +64,31 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
       assert html =~ "Desfazer"
     end
 
+    @tag :tmp_dir
+    test "Mover para says so when the file cannot be moved", %{conn: conn} do
+      # The row exists but its file is gone from disk, so the rename fails.
+      track =
+        insert(:track,
+          status: :present,
+          rel_path: "MPB/sumiu.mp3",
+          filename: "sumiu.mp3",
+          genre_folder: "mpb"
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      view
+      |> element("button[phx-value-id='#{track.id}'][phx-click='row_menu_toggle']")
+      |> render_click()
+
+      view
+      |> element("button[phx-click='move_track'][phx-value-to='forro']")
+      |> render_click()
+
+      assert Tracks.get(track.id).genre_folder == "mpb"
+      assert has_element?(view, "#flash-error", "Não foi possível mover o arquivo.")
+    end
+
     test "Parecidas pre-fills the filters around a track and narrows the list", %{conn: conn} do
       ref =
         insert(:track,

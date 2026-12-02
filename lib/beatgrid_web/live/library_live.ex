@@ -260,8 +260,14 @@ defmodule BeatgridWeb.LibraryLive do
           {:ok, _moved, batch_id} ->
             {:noreply, socket |> assign(move_toast: {:moved, 1, batch_id}) |> load_tracks()}
 
-          {:error, _reason} ->
+          {:error, :already_there} ->
             {:noreply, socket}
+
+          {:error, :unknown_folder} ->
+            {:noreply, put_flash(socket, :error, "Pasta desconhecida.")}
+
+          {:error, _reason} ->
+            {:noreply, put_flash(socket, :error, "Não foi possível mover o arquivo.")}
         end
     end
   end
