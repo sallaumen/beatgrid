@@ -7,7 +7,7 @@ import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, located, 
   throwShapes} from "./fx_visuals.js"
 import {LAYER, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {FX_BLOCKS, FX_NAMES as NAMES, ROOM_MIN_GAP_MS, clock, findSpot, sizeSpot} from "./one_click_fx.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 const REFUSED_MS = 600
@@ -26,9 +26,6 @@ const REASONS = {
   transicao: "a transição está com o filtro deste deck",
   ocupado: "esse efeito já está armado",
 }
-
-// The rest each throw needs after a line, as the engine counts it (one_click_fx.js minGapMs).
-const NEEDS = {eco: "1 tempo", pingpong: "1 tempo", salao: "1,5 s"}
 
 function safeStorage() {
   try {
@@ -120,12 +117,12 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function refusal(d, kind, reason) {
     if (reason !== "sem-vao") return REASONS[reason] || reason
     const deck = engine.decks[d], loaded = track(d)
-    const beat = 60_000 / deck.bpm
-    const fits = mark => kind === "salao" ? mark.beats * beat >= ROOM_MIN_GAP_MS : mark.beats >= 1
-    const next = suggestions(loaded?.lyrics || [], deck.bpm, lengthMs(deck))
-      .find(mark => mark.atMs > deck.positionMs() && fits(mark))
-    const why = `nenhuma linha deixa ${NEEDS[kind] || "1 tempo"} de pausa nos próximos 32 tempos`
-    return next ? `${why} · a próxima pausa que serve é em ${clock(next.atMs)}` : `${why} · nenhuma até o fim da faixa`
+    const next = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs: lengthMs(deck),
+      lyrics: loaded?.lyrics || [], nextMeasuredRest: true})
+    const beat = 60_000 / deck.bpm, minimum = minGapMs(kind, beat)
+    const need = minimum === beat ? "1 tempo" : `${(minimum / 1000).toLocaleString("pt-BR")} s`
+    const why = `nenhuma linha deixa ${need} de pausa nos próximos ${FIT_WINDOW_BEATS} tempos`
+    return next ? `${why} · a próxima pausa que serve é em ${clock(next.endMs)}` : `${why} · nenhuma até o fim da faixa`
   }
 
   const labelOf = button => button.dataset.name || button.getAttribute("aria-label")

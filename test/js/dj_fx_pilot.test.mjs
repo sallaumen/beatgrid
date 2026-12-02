@@ -217,6 +217,36 @@ test("H4: a climb armed before the transition does not land on its filter", t =>
   assert.deepEqual(w.decks.a.hpf.frequency.events, [])
 })
 
+test("the next rest in the feed is long enough for the room and still has an attack to catch", t => {
+  const lyrics = [line(8_000, 10_100, 2_000, "já foi"), line(38_000, 40_000, 1_490, "quase"),
+    line(43_000, 45_000, null, "pausa sem medida"), line(48_000, 50_000, 1_500, "no limite")]
+  const w = world(t, {lyrics, auto: "off"})
+  const room = w.ids["dj-throw-a-salao"]
+
+  for (const position of [10_000, 22_000]) {
+    w.seek(position)
+    room.click()
+    assert.equal(w.decks.a.fx.state("salao"), "off")
+    assert.match(w.feed.at(-1), /a próxima pausa que serve é em 0:50$/)
+  }
+
+  w.seek(49_900)
+  room.click()
+  assert.match(w.feed.at(-1), /nenhuma até o fim da faixa$/)
+
+  w.seek(46_000)
+  room.click()
+  w.run(50_000)
+  assert.deepEqual(w.sounded().map(e => [e.label, e.startMs]), [["no limite", 49_750]])
+})
+
+test("a room at a slow tempo needs a whole beat of rest", t => {
+  const lyrics = [line(68_000, 70_000, 1_500, "menos de um tempo"), line(78_000, 80_000, 2_000, "um tempo")]
+  const w = world(t, {lyrics, bpm: 30, auto: "off"})
+  w.ids["dj-throw-a-salao"].click()
+  assert.match(w.feed.at(-1), /nenhuma linha deixa 1 tempo de pausa nos próximos 32 tempos · a próxima pausa que serve é em 1:20$/)
+})
+
 test("H6: a jump ahead while armed keeps the throw on the line it was armed for", t => {
   const lyrics = [line(18_000, 20_000, 1_500, "um"), line(28_000, 30_000, 1_500, "dois")]
   const w = world(t, {lyrics, auto: "off"})
