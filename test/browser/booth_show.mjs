@@ -19,19 +19,31 @@ try {
     await page.goto(new URL("/set/" + set, base).href)
     await page.locator("[data-phx-main].phx-connected").waitFor()
     await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
-    await page.locator("[data-phx-main].phx-connected").waitFor()
+    await page.locator("[data-phx-main].phx-connected #dj-booth").waitFor()
+    const search = page.getByRole("searchbox", {name: "Buscar na biblioteca"})
+    const openedSources = !(await search.isVisible())
+    if (openedSources) {
+      await page.keyboard.press("/")
+      assert.ok(await search.evaluate(el => document.activeElement === el), "Faixas opens at the library search")
+    }
     const shortcut = page.getByRole("button", {name: /^Fila nº 2 /})
-    const focus = await shortcut.evaluate(async button => {
-      const row = document.getElementById(button.getAttribute("aria-controls"))
-      const title = row.querySelector(".dj-source-identity a")
-      const deckA = row.querySelector("button[phx-value-deck=a]")
-      button.click()
-      const located = document.activeElement === title
-      deckA.focus()
+    const row = page.locator("#" + await shortcut.getAttribute("aria-controls"))
+    await shortcut.press("Enter")
+    const title = row.locator(".dj-source-identity a")
+    assert.ok(await title.evaluate(el => document.activeElement === el && el.matches(":focus-visible")))
+    const deckA = row.locator("button[phx-value-deck=a]")
+    // Tab past the queue removal button to the deck load control.
+    await page.keyboard.press("Tab")
+    await page.keyboard.press("Tab")
+    assert.ok(await deckA.evaluate(async button => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      return {located, kept: document.activeElement === deckA}
-    })
-    assert.deepEqual(focus, {located: true, kept: true}, "Locating a recording leaves the next focus choice intact")
+      return document.activeElement === button
+    }), "Locating a recording leaves the next focus choice intact")
+    if (openedSources) {
+      await page.keyboard.press("Escape")
+      assert.equal(await page.getByRole("button", {name: "Mesa", exact: true}).getAttribute("aria-pressed"), "true")
+      assert.ok(await page.getByRole("button", {name: "Faixas", exact: true}).evaluate(el => document.activeElement === el))
+    }
     const control = page.getByRole("button", {name: "FX de faixa", exact: true})
     const timeline = page.locator("#dj-show-timeline")
     const event = state => timeline.locator('[data-show-event][data-state="' + state + '"]:visible')
