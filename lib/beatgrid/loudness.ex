@@ -339,7 +339,8 @@ defmodule Beatgrid.Loudness do
     stage = Path.join(Path.dirname(target), ".#{Uniq.UUID.uuid7()}.part")
 
     try do
-      with true <- is_binary(op.to) || {:error, :backup_not_found},
+      with true <- track.status == :present || {:error, :track_unavailable},
+           true <- is_binary(op.to) || {:error, :backup_not_found},
            {:ok, backup} <- safe_library_path(op.to),
            true <- File.regular?(backup) || {:error, :backup_not_found},
            :ok <- File.mkdir_p(Path.dirname(target)),
@@ -375,6 +376,7 @@ defmodule Beatgrid.Loudness do
     Repo.transact(fn ->
       with %Track{} = current <-
              Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
+           true <- current.status == :present || {:error, :track_unavailable},
            %Operation{id: ^expected_id} <- Operations.latest_gain_operation(current.id),
            {:ok, updated} <- Tracks.update(current, attrs),
            {:ok, _} <- record_restore.(),

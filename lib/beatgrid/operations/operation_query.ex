@@ -110,8 +110,12 @@ defmodule Beatgrid.Operations.OperationQuery do
 
   # An older backup is eligible again only after every later gain was undone.
   # A failed undo in a historical row also blocks stepping past that version.
+  # A missing file can be rescued while its catalogue entry is still present.
   defp outstanding_gains do
-    where(Operation, [o], o.kind == :gain and o.status != :undone)
+    from(o in Operation,
+      join: track in assoc(o, :track),
+      where: track.status == :present and o.kind == :gain and o.status != :undone
+    )
   end
 
   @doc "The latest actual quarantine move per track, when still applied."

@@ -728,6 +728,42 @@ defmodule Beatgrid.LoudnessTest do
     end
 
     @tag :tmp_dir
+    test "a queued undo leaves a subsequently quarantined track untouched", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/held.mp3", filename: "held.mp3")
+      write_library_file(root, track.rel_path, "quarantined audio")
+      gain = gain_version!(track, root, "old audio", ~U[2020-01-01 00:00:00Z])
+      assert {:ok, job} = UndoBatchWorker.enqueue(gain.batch_id)
+      assert {:ok, held} = Beatgrid.Library.quarantine(track)
+      Operations.subscribe()
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      assert :ok = perform_job(UndoBatchWorker, job.args)
+      assert_receive {:batch_undone, %{undone: 0, failed: 1}}
+      assert File.read!(Path.join(root, held.rel_path)) == "quarantined audio"
+      refute File.exists?(Path.join(root, track.rel_path))
+      assert [_applied] = Operations.list_by(batch_id: gain.batch_id, status: :applied)
+      assert Loudness.latest_gain_batch() == nil
+    end
+
+    @tag :tmp_dir
+    test "restoration rechecks the track's status when it still occupies the same path", %{
+      tmp_dir: root
+    } do
+      track = insert(:track, rel_path: "_Inbox/same.mp3")
+      write_library_file(root, track.rel_path, "current audio")
+      gain = gain_version!(track, root, "old audio", ~U[2020-01-01 00:00:00Z])
+
+      expect(LoudnessMock, :measure, fn _ ->
+        assert {:ok, _} = Tracks.update(track, %{status: :quarantined})
+        {:ok, %{lufs: -20.0, true_peak: -8.0}}
+      end)
+
+      assert {:ok, %{undone: 0, failed: 1}} = Operations.undo_batch(gain.batch_id)
+      assert File.read!(Path.join(root, track.rel_path)) == "current audio"
+      assert [_applied] = Operations.list_by(batch_id: gain.batch_id, status: :applied)
+    end
+
+    @tag :tmp_dir
     test "undo stops at the oldest backup left on disk", %{tmp_dir: root} do
       track = insert(:track, rel_path: "_Inbox/repeated.mp3", integrity_status: :corrupt)
       write_library_file(root, track.rel_path, "original")
