@@ -907,10 +907,10 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     # the shortcut-feedback toast pill (hook-owned, hidden by default)
     assert html =~ "dj-toast"
 
-    # AUTO starts on; toggling flips the panel's guidance and tells the engine
-    assert html =~ "AUTO ligado"
-    html = render_click(view, "toggle_auto", %{})
-    assert html =~ "clique dispara"
+    # AUTO starts on; toggling drops the panel's AUTO note and tells the engine
+    assert has_element?(view, "[data-auto=true] .dj-fire-legend-note", "adianta o AUTO")
+    render_click(view, "toggle_auto", %{})
+    assert has_element?(view, "#dj-details-trans .dj-tool-body[data-auto=false]")
     assert_push_event(view, "dj_auto", %{on: false})
   end
 
@@ -1578,7 +1578,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert html =~ "Um"
     assert html =~ "Dois"
     assert html =~ "Próxima"
-    assert html =~ "clique dispara"
+    assert has_element?(view, "#dj-details-trans .dj-tool-body[data-auto=false]")
     assert Sets.entry_after(set.id, a.id).track.id == b.id
   end
 

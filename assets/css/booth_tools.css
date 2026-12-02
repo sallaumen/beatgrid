@@ -123,6 +123,19 @@
   margin-block: .875rem;
 }
 .dj-fire-banks legend, .dj-scratch-patterns legend { margin-bottom: .375rem; }
+.dj-fire-legend { display: flex; justify-content: space-between; gap: .5rem; width: 100%; white-space: nowrap; }
+.dj-fire-legend-note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-secondary);
+}
+/* The banks are client-owned (phx-update="ignore"); the body above them carries AUTO. */
+.dj-tool-body:not([data-auto="true"]) .dj-fire-legend-note { display: none; }
 .dj-fire-keys {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

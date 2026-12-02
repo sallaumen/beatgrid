@@ -834,7 +834,7 @@ defmodule BeatgridWeb.BoothInstruments do
           <.mix_knobs deck="b" accent="#2d9cff" />
         </div>
         <div class="dj-mix-cross">
-          <div class="flex items-center gap-1">
+          <div class="flex flex-wrap items-center gap-1">
             <label for="dj-xfader" class="text-body-sm font-semibold text-ink">Crossfader</label>
             <span
               id="dj-cross-position"
@@ -852,6 +852,24 @@ defmodule BeatgridWeb.BoothInstruments do
             >
               Suave
             </button>
+            <div role="group" aria-label="Posicionar o crossfader" class="dj-mix-stops">
+              <button
+                :for={
+                  {pos, label, action} <- [
+                    {0, "A", "Levar o crossfader até A"},
+                    {50, "|", "Centralizar o crossfader"},
+                    {100, "B", "Levar o crossfader até B"}
+                  ]
+                }
+                type="button"
+                data-cross-target={pos}
+                aria-pressed={to_string(pos == 50)}
+                aria-label={action}
+                title={action}
+              >
+                {label}
+              </button>
+            </div>
           </div>
           <div class="dj-mix-cross-slot">
             <input
@@ -866,31 +884,13 @@ defmodule BeatgridWeb.BoothInstruments do
               class="dj-mix-fader dj-mix-blend"
             />
           </div>
-          <div role="group" aria-label="Posicionar o crossfader" class="dj-mix-stops">
-            <button
-              :for={
-                {pos, label, action} <- [
-                  {0, "A", "Levar o crossfader até A"},
-                  {50, "Centro", "Centralizar o crossfader"},
-                  {100, "B", "Levar o crossfader até B"}
-                ]
-              }
-              type="button"
-              data-cross-target={pos}
-              aria-pressed={to_string(pos == 50)}
-              aria-label={action}
-              title={action}
-            >
-              {label}
-            </button>
-          </div>
         </div>
 
         <div
           data-mixing-only
           class="dj-mix-master flex items-center justify-between gap-2 border-t border-white/8"
         >
-          <div class="min-w-0">
+          <div class="flex min-w-0 items-baseline gap-2">
             <span class="text-body-sm font-semibold text-ink-secondary" title="Compressor master">Compressor</span>
             <p
               id="dj-master-peak"
@@ -908,7 +908,7 @@ defmodule BeatgridWeb.BoothInstruments do
             min={0}
             max={100}
             value={0}
-            size={32}
+            size={24}
             title="Compressor da saída master · duplo clique zera"
           />
         </div>

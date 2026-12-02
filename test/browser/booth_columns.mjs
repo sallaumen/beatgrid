@@ -60,6 +60,18 @@ try {
         knobs: box(".dj-mix-knobs").height, fader: box(".dj-mix-channel").height}
     })
     assert.ok(mixer.apart, `the mixer captions do not overlap at ${name}`)
+    // A | B ride the crossfader's own line, whole, inside the mixer (a 1024 window wraps them).
+    const cross = await page.evaluate(() => {
+      const line = document.querySelector(".dj-mix-cross > div").getBoundingClientRect()
+      const stops = document.querySelector(".dj-mix-stops").getBoundingClientRect()
+      return {inline: stops.top >= line.top - 1 && stops.bottom <= line.bottom + 1, inside: stops.right <= line.right + 1}
+    })
+    assert.ok(cross.inside && (cross.inline || name === "narrow"), `the crossfader stops sit whole on its line at ${name}`)
+    // The open Transições tab shows every transition and Ensaiar without scrolling.
+    if (name !== "narrow") {
+      const spill = await page.locator("#dj-details-trans .dj-tool-body").evaluate(el => el.scrollHeight - el.clientHeight)
+      assert.ok(spill <= 1, `the Passagem does not scroll at ${name} (${spill}px)`)
+    }
     assert.ok(mixer.knobs <= mixer.fader + 1, `the channel knobs do not set the mixer height at ${name}`)
     // Every Passagem tab shows its icon, even where the names give way.
     const icons = await page.$$eval("#dj-tools .dj-tool-trigger > [class*=hero-]:first-child",
@@ -111,6 +123,14 @@ try {
   await transitions.locator("> summary").click()
   await page.waitForTimeout(100)
   assert.equal(await transitions.evaluate(el => el.open), true, "The open Passagem tab stays open")
+
+  // The AUTO note beside "Troca de faixa" follows the switch, though the banks are client-owned.
+  const note = page.locator("#dj-details-trans .dj-fire-legend-note")
+  assert.ok(await note.isVisible(), "AUTO starts on and the note shows")
+  await page.locator("button[phx-click=toggle_auto]").click()
+  await note.waitFor({state: "hidden"})
+  await page.locator("button[phx-click=toggle_auto]").click()
+  await note.waitFor({state: "visible"})
 
   assert.deepEqual(errors, [])
   console.log("booth columns: pad banks with tabs and Marcar; decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide, mixer and Passagem tabs whole at 1024")
