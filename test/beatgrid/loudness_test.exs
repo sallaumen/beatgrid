@@ -8,7 +8,7 @@ defmodule Beatgrid.LoudnessTest do
   alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Operations
-  alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
+  alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker, UndoBatchWorker}
 
   setup :verify_on_exit!
   setup :isolate_library_root
@@ -690,13 +690,13 @@ defmodule Beatgrid.LoudnessTest do
       source = Path.join(root, track.rel_path)
       write_library_file(root, track.rel_path, "gain A")
       old = gain_version!(track, root, "original", ~U[2020-01-01 00:00:00Z])
-      assert {:ok, job} = Beatgrid.Workers.UndoBatchWorker.enqueue(old.batch_id)
+      assert {:ok, job} = UndoBatchWorker.enqueue(old.batch_id)
 
       current = gain_version!(track, root, "gain A", ~U[2020-01-02 00:00:00Z])
       File.write!(source, "gain B")
       stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
       Operations.subscribe()
-      assert :ok = perform_job(Beatgrid.Workers.UndoBatchWorker, job.args)
+      assert :ok = perform_job(UndoBatchWorker, job.args)
       assert_receive {:batch_undone, %{undone: 0, failed: 1}}
       assert File.read!(source) == "gain B"
       assert [_, _] = Operations.list_by(track_id: track.id, status: :applied, kind: :gain)
