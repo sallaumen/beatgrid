@@ -568,7 +568,7 @@ defmodule BeatgridWeb.MixLiveTest do
       assert html =~ "data-confirm"
       assert has_element?(view, "button[phx-click=delete_audio].text-ink-muted")
 
-      render_click(view, "delete_audio")
+      view |> element("button[phx-click=delete_audio]") |> render_click()
 
       reloaded = Beatgrid.Mixes.get_mix(mix.id)
       assert reloaded.audio_path == nil
