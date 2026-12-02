@@ -84,4 +84,31 @@ defmodule Beatgrid.Workers.DownloadWorkerTest do
     value = DownloadWorker.backoff(job(attempt: 1, errors: err("** (RuntimeError) :timeout")))
     assert is_integer(value) and value < 30
   end
+
+  test "a persisted error can contain 429 in the filename without a rate limit" do
+    assert DownloadWorker.backoff(
+             job(attempt: 1, errors: err("ERROR: cannot open /tmp/429/song.webm"))
+           ) < 30
+  end
+
+  test "Oban schedules retries from the current failure even when the last failure contained 429" do
+    {:ok, job} = DownloadWorker.enqueue("https://youtu.be/x")
+    assert_in_delta retry_delay(job, @rate_limited), 30, 1
+
+    path_error = YtDlpError.from_exit(1, "ERROR: unable to open /tmp/429/song.webm")
+    assert retry_delay(job, path_error) < 30
+    assert retry_delay(job, :timeout) < 30
+
+    assert_in_delta retry_delay(job, @rate_limited), 120, 1
+  end
+
+  defp retry_delay(job, failure) do
+    expect(DownloaderMock, :download, fn _, _ -> {:error, failure} end)
+    assert %{failure: 1} = Oban.drain_queue(queue: :youtube, with_scheduled: true)
+
+    job = Repo.get!(Oban.Job, job.id)
+    %{"at" => failed_at} = List.last(job.errors)
+    {:ok, failed_at, _offset} = DateTime.from_iso8601(failed_at)
+    DateTime.diff(job.scheduled_at, failed_at, :millisecond) / 1000
+  end
 end

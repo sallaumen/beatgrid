@@ -13,7 +13,7 @@ defmodule Beatgrid.YtDlpErrorTest do
     assert error.message =~ "yt-dlp"
   end
 
-  test "a 429 classifies as rate-limited, keeping 429 in the message for the backoff grep" do
+  test "a rate limit retains the HTTP status in the displayed error" do
     error = YtDlpError.from_exit(1, "HTTP Error 429: Too Many Requests")
 
     assert %Error{code: :rate_limited} = error
