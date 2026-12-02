@@ -665,8 +665,14 @@ defmodule BeatgridWeb.ImportsLiveTest do
       {:ok, %{title: "Balanço", tracks: [%{artist: "Trio", title: "Balanço"}]}}
     end)
 
-    stub(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Balanço" ->
-      {:ok, [%{id: "aaaaaaaaaaa", title: "Show do Trio"}]}
+    test_pid = self()
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Balanço" ->
+      send(test_pid, {:finding_versions, self()})
+
+      receive do
+        :return_versions -> {:ok, [%{id: "aaaaaaaaaaa", title: "Show do Trio"}]}
+      end
     end)
 
     {:ok, view, _} = live(conn, ~p"/importados")
@@ -675,7 +681,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
     |> form("#link-preview", %{urls: "spotify:track:4uLU6hMCjMI75M1A2tKUQC"})
     |> render_submit()
 
-    render_async(view)
+    assert_receive {:finding_versions, search}, 2_000
     refute has_element?(view, "#spotify-versions a[href^='/track/']")
 
     assert has_element?(
@@ -684,7 +690,9 @@ defmodule BeatgridWeb.ImportsLiveTest do
              "2 faixas com este artista e título na biblioteca"
            )
 
-    assert has_element?(view, "#video-preview-aaaaaaaaaaa")
+    send(search, :return_versions)
+    render_async(view, 2_000)
+    assert has_element?(view, "#video-preview-aaaaaaaaaaa", "Show do Trio")
 
     view
     |> form("#link-preview", %{urls: "spotify:playlist:2qq0JHZ3xzT6YNlVAWIr73"})
