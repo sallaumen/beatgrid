@@ -25,20 +25,26 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"mix_id" => mix_id}} = job) do
-    case Mixes.get_mix(mix_id) do
-      nil -> {:cancel, :mix_not_found}
-      %{duration_ms: nil} -> {:cancel, :no_duration}
-      mix -> if_writable(mix, job)
+    case Ecto.UUID.cast(mix_id) do
+      {:ok, id} ->
+        dir = work_dir(id, job.id)
+        result = run_if_writable(Mixes.get_mix(id), dir)
+        cleanup(dir, result, job)
+        result
+
+      :error ->
+        {:cancel, :mix_not_found}
     end
   end
 
-  # `replace_dj_parts` refuses an :image result over a manual division, so do not
-  # download the video and pay for OCR first. That later check still guards a
-  # division typed while the job runs.
-  defp if_writable(mix, job) do
+  defp run_if_writable(nil, _dir), do: {:cancel, :mix_not_found}
+  defp run_if_writable(%{duration_ms: nil}, _dir), do: {:cancel, :no_duration}
+
+  # A manual division can arrive while a failed job waits to retry.
+  defp run_if_writable(mix, dir) do
     if MixQuery.manual_dj_parts?(mix.id),
       do: {:cancel, :manual_present},
-      else: run(mix, job)
+      else: run(mix, dir)
   end
 
   # Keep the per-task timeout under the Lifeline rescue window (90 min, see config.exs)
@@ -47,28 +53,22 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
   @impl Oban.Worker
   def timeout(_job), do: :timer.minutes(70)
 
-  @doc "Deterministic per-mix work dir so a retry/Lifeline-rescue reuses an already-downloaded video."
-  @spec work_dir(map()) :: String.t()
-  def work_dir(mix), do: Path.join(System.tmp_dir!(), "beatgrid-dj-vision-#{mix.id}")
+  @doc "Scratch directory shared by attempts of one Oban job for a mix."
+  @spec work_dir(Ecto.UUID.t(), pos_integer()) :: String.t()
+  def work_dir(mix_id, job_id) when is_integer(job_id),
+    do: Path.join(System.tmp_dir!(), "beatgrid-dj-vision-#{mix_id}-job-#{job_id}")
 
-  defp run(mix, job) do
+  defp run(mix, dir) do
     interval = config(:frame_interval_ms, 30_000)
     per_grid = config(:tiles_per_grid, 9)
     threshold = config(:max_failure_ratio, 0.5)
-    dir = work_dir(mix)
     File.mkdir_p!(dir)
     File.chmod(dir, 0o700)
 
-    result =
-      with {:ok, video} <- ensure_video(mix, dir),
-           {:ok, frames} <- @sampler.extract_frames(video, %{interval_ms: interval, dir: dir}) do
-        mix |> ocr_frames(frames, interval, per_grid) |> finish(mix, threshold)
-      else
-        {:error, _} = err -> err
-      end
-
-    cleanup(dir, result, job)
-    result
+    with {:ok, video} <- ensure_video(mix, dir),
+         {:ok, frames} <- @sampler.extract_frames(video, %{interval_ms: interval, dir: dir}) do
+      mix |> ocr_frames(frames, interval, per_grid) |> finish(mix, threshold)
+    end
   end
 
   # Clean the work dir on success, and on the FINAL attempt's failure (Oban OSS has no

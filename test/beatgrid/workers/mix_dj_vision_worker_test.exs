@@ -70,11 +70,12 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       assert MixDjVisionWorker.timeout(%Oban.Job{}) == :timer.minutes(70)
     end
 
-    test "work_dir is deterministic per mix (no per-run unique suffix)" do
+    test "the work directory identifies the mix and its job" do
       mix = insert(:mix)
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
 
-      assert MixDjVisionWorker.work_dir(mix) ==
-               Path.join(System.tmp_dir!(), "beatgrid-dj-vision-#{mix.id}")
+      assert MixDjVisionWorker.work_dir(mix.id, job.id) ==
+               Path.join(System.tmp_dir!(), "beatgrid-dj-vision-#{mix.id}-job-#{job.id}")
     end
 
     test "over the failure threshold, returns {:error, {:partial_coverage,...}} and persists nothing" do
@@ -85,8 +86,9 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       )
 
       mix = insert(:mix, duration_ms: 16_000, source_url: "https://youtu.be/x")
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
       insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
-      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix)) end)
+      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix.id, job.id)) end)
 
       stub(Beatgrid.Video.FrameSamplerMock, :download_video, fn _u, dir ->
         {:ok, Path.join(dir, "video.mp4")}
@@ -106,7 +108,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       stub(Beatgrid.AI.Mock, :complete, fn _p, _s, _o -> {:ok, %{"names" => ["A"]}} end)
 
       assert {:error, {:partial_coverage, 1, 4}} =
-               perform_job(MixDjVisionWorker, %{mix_id: mix.id})
+               perform_job(job)
 
       assert Mixes.get_with_dj_parts(mix.id).dj_parts == []
     end
@@ -152,22 +154,33 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       )
 
       mix = insert(:mix, duration_ms: 8_000, source_url: "https://youtu.be/x")
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
       insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
 
-      dir = MixDjVisionWorker.work_dir(mix)
-      File.mkdir_p!(dir)
-      File.write!(Path.join(dir, "video.mp4"), "x")
+      dir = MixDjVisionWorker.work_dir(mix.id, job.id)
       on_exit(fn -> File.rm_rf(dir) end)
 
-      # download_video must NOT be called (no stub) — the existing file is reused.
-      stub(Beatgrid.Video.FrameSamplerMock, :extract_frames, fn _v, %{dir: d} ->
-        {:ok, [Path.join(d, "f00001.jpg")]}
+      expect(Beatgrid.Video.FrameSamplerMock, :download_video, fn _url, ^dir ->
+        path = Path.join(dir, "video.mp4")
+        File.write!(path, "downloaded video")
+        {:ok, path}
+      end)
+
+      expect(Beatgrid.Video.FrameSamplerMock, :extract_frames, fn _v, _opts ->
+        {:error, :interrupted}
+      end)
+
+      assert {:error, :interrupted} = perform_job(job)
+
+      expect(Beatgrid.Video.FrameSamplerMock, :extract_frames, fn video, %{dir: ^dir} ->
+        assert File.read!(video) == "downloaded video"
+        {:ok, [Path.join(dir, "f00001.jpg")]}
       end)
 
       stub(Beatgrid.Video.FrameSamplerMock, :montage, fn _p, dest -> {:ok, dest} end)
       stub(Beatgrid.AI.Mock, :complete, fn _p, _s, _o -> {:ok, %{"names" => ["A"]}} end)
 
-      assert :ok = perform_job(MixDjVisionWorker, %{mix_id: mix.id})
+      assert :ok = perform_job(%{job | attempt: 2})
     end
 
     test "invalid OCR names return the changeset and keep the previous division" do
@@ -177,8 +190,9 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       )
 
       mix = insert(:mix, duration_ms: 8_000, source_url: "https://youtu.be/x")
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
       previous = insert(:dj_part, mix: mix, source: :audio)
-      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix)) end)
+      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix.id, job.id)) end)
 
       stub(Beatgrid.Video.FrameSamplerMock, :download_video, fn _u, dir ->
         {:ok, Path.join(dir, "video.mp4")}
@@ -194,7 +208,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
         {:ok, %{"names" => ["A", String.duplicate("B", 256)]}}
       end)
 
-      assert {:error, changeset} = perform_job(MixDjVisionWorker, %{mix_id: mix.id})
+      assert {:error, changeset} = perform_job(job)
       assert %{dj_name: ["should be at most 255 character(s)"]} = errors_on(changeset)
       assert [retained] = Mixes.get_with_dj_parts(mix.id).dj_parts
       assert retained.id == previous.id
@@ -207,6 +221,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       )
 
       mix = insert(:mix, duration_ms: 16_000, source_url: "https://youtu.be/x")
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
       insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
       # a previously-detected part that must NOT be wiped by a transient empty extraction
       insert(:dj_part,
@@ -218,7 +233,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
         source: :image
       )
 
-      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix)) end)
+      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix.id, job.id)) end)
 
       stub(Beatgrid.Video.FrameSamplerMock, :download_video, fn _u, dir ->
         {:ok, Path.join(dir, "video.mp4")}
@@ -226,7 +241,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
 
       stub(Beatgrid.Video.FrameSamplerMock, :extract_frames, fn _v, _o -> {:ok, []} end)
 
-      assert {:error, :no_frames} = perform_job(MixDjVisionWorker, %{mix_id: mix.id})
+      assert {:error, :no_frames} = perform_job(job)
       assert Enum.map(Mixes.get_with_dj_parts(mix.id).dj_parts, & &1.dj_name) == ["KEEP"]
     end
 
@@ -238,6 +253,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       )
 
       mix = insert(:mix, duration_ms: 16_000, source_url: "https://youtu.be/x")
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id}, attempt: 10)
       insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
 
       stub(Beatgrid.Video.FrameSamplerMock, :download_video, fn _u, dir ->
@@ -253,9 +269,9 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       end)
 
       assert {:error, {:partial_coverage, 0, 4}} =
-               perform_job(MixDjVisionWorker, %{mix_id: mix.id}, attempt: 10)
+               perform_job(job)
 
-      refute File.dir?(MixDjVisionWorker.work_dir(mix))
+      refute File.dir?(MixDjVisionWorker.work_dir(mix.id, job.id))
     end
 
     test "a non-final failed attempt keeps the work dir for resume" do
@@ -266,8 +282,9 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       )
 
       mix = insert(:mix, duration_ms: 16_000, source_url: "https://youtu.be/x")
+      job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
       insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
-      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix)) end)
+      on_exit(fn -> File.rm_rf(MixDjVisionWorker.work_dir(mix.id, job.id)) end)
 
       stub(Beatgrid.Video.FrameSamplerMock, :download_video, fn _u, dir ->
         {:ok, Path.join(dir, "video.mp4")}
@@ -282,20 +299,68 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       end)
 
       assert {:error, {:partial_coverage, 0, 4}} =
-               perform_job(MixDjVisionWorker, %{mix_id: mix.id}, attempt: 1)
+               perform_job(job)
 
-      assert File.dir?(MixDjVisionWorker.work_dir(mix))
+      assert File.dir?(MixDjVisionWorker.work_dir(mix.id, job.id))
     end
+  end
+
+  test "cancelling a retry removes that job's cached video and frames only" do
+    mix = insert(:mix, duration_ms: 8_000)
+    assert {:ok, first} = MixDjVisionWorker.enqueue(mix)
+
+    first =
+      first
+      |> Ecto.Changeset.change(inserted_at: DateTime.add(DateTime.utc_now(), -2, :day))
+      |> Repo.update!()
+
+    assert {:ok, %Oban.Job{conflict?: false} = second} = MixDjVisionWorker.enqueue(mix)
+    first = Repo.reload!(first)
+    second = Repo.reload!(second)
+    owner = self()
+    legacy_dir = Path.join(System.tmp_dir!(), "beatgrid-dj-vision-#{mix.id}")
+    File.mkdir_p!(legacy_dir)
+    File.write!(Path.join(legacy_dir, "video.mp4"), "unclaimed video")
+    on_exit(fn -> File.rm_rf(legacy_dir) end)
+
+    expect(Beatgrid.Video.FrameSamplerMock, :download_video, 2, fn _url, dir ->
+      path = Path.join(dir, "video.mp4")
+      File.write!(path, "cached video")
+      {:ok, path}
+    end)
+
+    stub(Beatgrid.Video.FrameSamplerMock, :extract_frames, fn _video, %{dir: dir} ->
+      File.write!(Path.join(dir, "f00001.jpg"), "cached frame")
+      send(owner, {:cached, dir})
+      {:error, :interrupted}
+    end)
+
+    assert {:error, :interrupted} = MixDjVisionWorker.perform(%{first | attempt: 1})
+    assert_receive {:cached, first_dir}
+    on_exit(fn -> File.rm_rf(first_dir) end)
+    assert {:error, :interrupted} = MixDjVisionWorker.perform(%{second | attempt: 1})
+    assert_receive {:cached, second_dir}
+    on_exit(fn -> File.rm_rf(second_dir) end)
+
+    assert {:ok, _} = Mixes.replace_dj_parts(mix, :manual, [%{start_ms: 0, dj_name: "Na Mão"}])
+    assert {:cancel, :manual_present} = MixDjVisionWorker.perform(%{first | attempt: 2})
+    refute File.exists?(first_dir)
+    assert File.read!(Path.join(second_dir, "video.mp4")) == "cached video"
+    assert File.read!(Path.join(second_dir, "f00001.jpg")) == "cached frame"
+    assert {:cancel, :manual_present} = MixDjVisionWorker.perform(%{second | attempt: 2})
+    refute File.exists?(second_dir)
+    assert File.read!(Path.join(legacy_dir, "video.mp4")) == "unclaimed video"
   end
 
   test "a manual division cancels before the video is downloaded" do
     mix = insert(:mix, duration_ms: 8_000)
+    job = build_job(MixDjVisionWorker, %{mix_id: mix.id})
     manual = insert(:dj_part, mix: mix, source: :manual, dj_name: "Na Mão")
 
     # No sampler or AI expectation: Mox fails the test if either is called.
-    assert {:cancel, :manual_present} = perform_job(MixDjVisionWorker, %{mix_id: mix.id})
+    assert {:cancel, :manual_present} = perform_job(job)
     assert [%{id: id}] = Mixes.get_with_dj_parts(mix.id).dj_parts
     assert id == manual.id
-    refute File.exists?(MixDjVisionWorker.work_dir(mix))
+    refute File.exists?(MixDjVisionWorker.work_dir(mix.id, job.id))
   end
 end
