@@ -451,16 +451,21 @@
 .booth-pauta-next { display: flex; align-items: baseline; gap: .375rem; min-width: 0; overflow: hidden; }
 .booth-pauta-next[hidden] { display: none; }
 .booth-pauta-next-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
   color: var(--text-muted);
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-/* The name and the count are never cut; the sung line takes what is left. */
-.booth-pauta-next > :not(.booth-pauta-next-line) { flex: none; }
+/* The name and the count are never cut. The sung line gives way first, then the label
+   (a long name like Varredura and a two-digit tally share a narrow deck's head). */
+.booth-pauta-next > :is(strong, .booth-pauta-next-count) { flex: none; }
 .booth-pauta-next strong { color: var(--text-primary); font-size: var(--text-body-sm); font-weight: 700; }
 .booth-pauta-next-count { color: var(--amber); font-family: var(--font-mono); font-weight: 600; }
-.booth-pauta-next-line { min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; }
+.booth-pauta-next-line { flex: 0 1000 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; }
 .booth-pauta-tally { flex: none; margin-inline-start: auto; color: var(--text-muted); }
 .booth-pauta-tally span { color: var(--text-secondary); font-family: var(--font-mono); font-weight: 600; }
 .booth-pauta-tally:has([data-on="false"]) { visibility: hidden; }
