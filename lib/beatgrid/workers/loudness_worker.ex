@@ -2,8 +2,9 @@ defmodule Beatgrid.Workers.LoudnessWorker do
   @moduledoc """
   Measures one track's loudness (LUFS + true peak) in the background, broadcasting a
   progress tick so the Painel updates. Offline + quota-free; deduped per track while
-  a job is in flight. A measurement failure (missing file, silence) retries then
-  discards — the track stays unmeasured and can be re-run from the Painel.
+  a job is in flight. A missing file or a missing ffmpeg cancels (a retry cannot
+  fix either); any other measurement failure retries then discards. The track
+  stays unmeasured and can be re-run from the Painel.
   """
   use Oban.Worker,
     queue: :loudness,
@@ -23,10 +24,16 @@ defmodule Beatgrid.Workers.LoudnessWorker do
         {:cancel, :track_not_found}
 
       track ->
-        with {:ok, _track} <- Loudness.measure_track(track) do
-          Loudness.broadcast_tick()
-          :ok
-        end
+        track |> Loudness.measure_track() |> finish()
     end
   end
+
+  defp finish({:ok, _track}) do
+    Loudness.broadcast_tick()
+    :ok
+  end
+
+  defp finish({:error, :enoent}), do: {:cancel, :file_missing}
+  defp finish({:error, :ffmpeg_not_found}), do: {:cancel, :ffmpeg_not_found}
+  defp finish({:error, reason}), do: {:error, reason}
 end

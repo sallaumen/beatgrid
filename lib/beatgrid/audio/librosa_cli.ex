@@ -15,6 +15,12 @@ defmodule Beatgrid.Audio.LibrosaCli do
 
   @impl Beatgrid.Audio.Analyzer
   def analyze(path) do
+    # A file deleted outside the app is not an analysis failure: answer cleanly
+    # so the worker cancels instead of retrying a traceback.
+    if File.regular?(path), do: run_script(path), else: {:error, :enoent}
+  end
+
+  defp run_script(path) do
     case Cli.command(python(), [script(), path], timeout(),
            stderr_to_stdout: false,
            env: PythonEnv.single_thread()
