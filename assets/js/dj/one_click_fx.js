@@ -31,7 +31,7 @@ import {getDeckAudio, getScratchPcm} from "./waveform.js"
 const LEAD_MS = 150 // how far ahead of the spot the automation is scheduled
 const MIN_AHEAD_MS = 120 // the earliest spot findSpot offers (scheduling room)
 const VOICE_WINDOW_BEATS = 16 // farther than this, an unrefined throw takes the next beat
-const FIT_WINDOW_BEATS = 32 // with refined lyrics, wait this far for a line whose repeats fit
+export const FIT_WINDOW_BEATS = 32 // with refined lyrics, wait this far for a line whose repeats fit
 const RADIO_MIN_BEATS = 4
 const PHRASE_BEATS = 8
 
@@ -83,7 +83,9 @@ export function clock(ms) {
 export const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
 
 // Where an effect should act, in recording milliseconds, or null.
-export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], durationMs = Infinity, beats = null}) {
+// For a refused throw, the booth can look for a measured rest through the rest of the record.
+export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], durationMs = Infinity, beats = null,
+  nextMeasuredRest = false}) {
   if (!(bpm > 0)) return null
   const beat = 60_000 / bpm
   const earliest = positionMs + MIN_AHEAD_MS
@@ -125,15 +127,15 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   const window = (refined ? FIT_WINDOW_BEATS : VOICE_WINDOW_BEATS) * beat
   for (const {line, fromMs, stopMs: end, voiceEndMs, gapMs} of lines) {
     // Refined lyrics without a located stop mean the singer carries on: not a rest.
-    if (refined && voiceEndMs == null) continue
+    if ((refined && voiceEndMs == null) || (nextMeasuredRest && gapMs == null)) continue
     // A located end is the last syllable; Whisper's own end gets a whole beat of slack.
     const from = Math.max(fromMs, end - (voiceEndMs == null ? beat : beat / 2))
     if (from < earliest) continue
-    if (end - positionMs > window) break
+    if (!nextMeasuredRest && end - positionMs > window) break
     if (gapMs != null && gapMs < minGapMs(kind, beat)) continue
     return spot(from, end, "voz", line.label, gapMs)
   }
-  return refined ? null : spot(start, start + beat, "batida")
+  return refined || nextMeasuredRest ? null : spot(start, start + beat, "batida")
 }
 
 // A band move of the roteiro (Subida into a section, Rádio into the first voice) sounds
