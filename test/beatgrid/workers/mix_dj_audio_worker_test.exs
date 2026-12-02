@@ -52,4 +52,14 @@ defmodule Beatgrid.Workers.MixDjAudioWorkerTest do
     assert retained.id == previous.id
     refute_received {:mix_progress, %{stage: "dj_audio", mix_id: _}}
   end
+
+  test "a manual division cancels before the audio pass runs" do
+    mix = insert(:mix, duration_ms: 600_000, audio_path: "/tmp/_Mixes/manual.mp3")
+    manual = insert(:dj_part, mix: mix, source: :manual, dj_name: "Na Mão")
+
+    # No dj_candidates expectation: Mox fails the test if the segmenter is called.
+    assert {:cancel, :manual_present} = perform_job(MixDjAudioWorker, %{mix_id: mix.id})
+    assert [%{id: id}] = Mixes.get_with_dj_parts(mix.id).dj_parts
+    assert id == manual.id
+  end
 end

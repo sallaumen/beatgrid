@@ -10,6 +10,7 @@ defmodule Beatgrid.Workers.MixDjAudioWorker do
     ]
 
   alias Beatgrid.Mixes
+  alias Beatgrid.Mixes.MixQuery
 
   @segmenter Application.compile_env(
                :beatgrid,
@@ -25,8 +26,16 @@ defmodule Beatgrid.Workers.MixDjAudioWorker do
     case Mixes.get_mix(mix_id) do
       nil -> {:cancel, :mix_not_found}
       %{audio_path: nil} -> {:cancel, :no_audio}
-      mix -> run_detection(mix)
+      mix -> if_writable(mix)
     end
+  end
+
+  # `replace_dj_parts` refuses an :audio result over a manual division, so do not
+  # run the audio pass for it. That later check still guards a division typed meanwhile.
+  defp if_writable(mix) do
+    if MixQuery.manual_dj_parts?(mix.id),
+      do: {:cancel, :manual_present},
+      else: run_detection(mix)
   end
 
   defp run_detection(mix) do
