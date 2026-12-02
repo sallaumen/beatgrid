@@ -15,6 +15,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     GainApplyWorker,
     LoudnessWorker,
     MarkerAnalyzeWorker,
+    UndoBatchWorker,
     VocalReviewWorker
   }
 
@@ -256,8 +257,19 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
     html = view |> element("button[phx-click=restore_gain_backup]") |> render_click()
 
-    assert html =~ "Áudio original restaurado em 1 faixa(s)"
+    assert html =~ "Restaurando os originais em segundo plano"
+    assert File.read!(Path.join(root, rel_path)) == "gain-applied-audio"
+
+    # another screen's undo is not this batch's result
+    send(view.pid, {:batch_undone, %{batch_id: Ecto.UUID.generate(), undone: 3, failed: 0}})
+    refute render(view) =~ "Áudio original restaurado"
+
+    assert [job] = all_enqueued(worker: UndoBatchWorker)
+    assert :ok = perform_job(UndoBatchWorker, job.args)
+
+    assert render(view) =~ "Áudio original restaurado em 1 faixa(s)"
     assert File.read!(Path.join(root, rel_path)) == "original-audio"
+    refute has_element?(view, "button[phx-click=restore_gain_backup]")
   end
 
   test "the YouTube panel delegates download history to import review", %{conn: conn} do

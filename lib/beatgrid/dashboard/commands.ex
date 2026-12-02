@@ -11,14 +11,13 @@ defmodule Beatgrid.Dashboard.Commands do
     Integrations,
     Loudness,
     Markers,
-    Operations,
     Repertoire,
     VocalReview,
     YouTube
   }
 
   alias Beatgrid.Dashboard.ReadModel
-  alias Beatgrid.Workers.{DbBackupWorker, EnrichWorker, RecommendWorker}
+  alias Beatgrid.Workers.{DbBackupWorker, EnrichWorker, RecommendWorker, UndoBatchWorker}
 
   @doc "Runs a dashboard command and returns either assign patches or a flash tuple."
   @spec run(term(), keyword()) :: {:ok, map()} | {:flash, atom(), String.t()}
@@ -136,21 +135,22 @@ defmodule Beatgrid.Dashboard.Commands do
   def run({:restore_gain_backup, nil}, _opts),
     do: {:ok, %{gain_note: "Nenhum ajuste de ganho disponível para desfazer."}}
 
+  # One file copy + one ffmpeg measure per track: that runs in the worker, and
+  # the screen hears the result through `{:batch_undone, _}`.
   def run({:restore_gain_backup, batch_id}, _opts) do
-    {:ok, %{undone: undone, failed: failed}} = Operations.undo_batch(batch_id)
-
     note =
-      if failed == 0,
-        do: "Áudio original restaurado em #{undone} faixa(s).",
-        else: "Áudio original restaurado em #{undone} faixa(s). Falha em #{failed}."
+      case UndoBatchWorker.enqueue(batch_id) do
+        {:ok, %Oban.Job{conflict?: true}} ->
+          "A restauração deste lote já está em andamento."
 
-    {:ok,
-     %{
-       loudness: Loudness.progress(),
-       gain_pending: Loudness.gain_pending_count(),
-       gain_undo_batch: Loudness.latest_gain_batch(),
-       gain_note: note
-     }}
+        {:ok, _job} ->
+          "Restaurando os originais em segundo plano. O resultado aparece aqui quando terminar."
+
+        {:error, _reason} ->
+          "Não consegui enfileirar a restauração. Consulte a fila de tarefas."
+      end
+
+    {:ok, %{gain_note: note}}
   end
 
   def run({:download_youtube, urls}, _opts) do

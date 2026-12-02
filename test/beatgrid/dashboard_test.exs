@@ -15,7 +15,8 @@ defmodule Beatgrid.DashboardTest do
     ExpandWorker,
     GainApplyWorker,
     MarkerAnalyzeWorker,
-    RecommendWorker
+    RecommendWorker,
+    UndoBatchWorker
   }
 
   setup :isolate_library_root
@@ -168,7 +169,7 @@ defmodule Beatgrid.DashboardTest do
   end
 
   @tag :tmp_dir
-  test "run({:restore_gain_backup, batch_id}) delegates to operations and refreshes loudness" do
+  test "run({:restore_gain_backup, batch_id}) queues the undo; its broadcast brings the result" do
     root = Application.fetch_env!(:beatgrid, :library_root)
     rel_path = "_Inbox/restorable.mp3"
     backup_rel = "_Backups/Gain/batch/_Inbox/restorable.mp3"
@@ -202,9 +203,23 @@ defmodule Beatgrid.DashboardTest do
       {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}}
     end)
 
+    Operations.subscribe()
     assert {:ok, patch} = Dashboard.run({:restore_gain_backup, batch_id})
 
+    assert patch.gain_note =~ "em segundo plano"
+    # nothing touched the disk inside the caller
+    assert File.read!(Path.join(root, rel_path)) == "gain-applied-audio"
+
+    assert {:ok, %{gain_note: "A restauração deste lote já está em andamento."}} =
+             Dashboard.run({:restore_gain_backup, batch_id})
+
+    assert [job] = all_enqueued(worker: UndoBatchWorker)
+    assert :ok = perform_job(UndoBatchWorker, job.args)
+    assert_receive {:batch_undone, result}
+
+    assert {:ok, patch} = Dashboard.refresh({:batch_undone, result})
     assert patch.gain_note == "Áudio original restaurado em 1 faixa(s)."
+    assert patch.gain_undo_batch == nil
     assert File.read!(Path.join(root, rel_path)) == "original-audio"
     assert Tracks.get(track.id).gain_applied_at == nil
   end

@@ -11,6 +11,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
     Loudness,
     Lyrics,
     Markers,
+    Operations,
     Repertoire,
     VocalReview,
     YouTube
@@ -35,6 +36,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
     YouTube.subscribe()
     YouTube.subscribe_enrich()
     Lyrics.subscribe()
+    Operations.subscribe()
     :ok
   end
 
@@ -130,6 +132,21 @@ defmodule Beatgrid.Dashboard.ReadModel do
        loudness: Loudness.progress(),
        gain_pending: Loudness.gain_pending_count(),
        gain_undo_batch: Loudness.latest_gain_batch()
+     }}
+  end
+
+  def refresh({:batch_undone, %{undone: undone, failed: failed}}) do
+    note =
+      if failed == 0,
+        do: "Áudio original restaurado em #{undone} faixa(s).",
+        else: "Áudio original restaurado em #{undone} faixa(s). Falha em #{failed}."
+
+    {:ok,
+     %{
+       loudness: Loudness.progress(),
+       gain_pending: Loudness.gain_pending_count(),
+       gain_undo_batch: Loudness.latest_gain_batch(),
+       gain_note: note
      }}
   end
 
