@@ -34,6 +34,106 @@ defmodule Beatgrid.MixesTest do
     assert retained.start_ms == 5_000
   end
 
+  describe "replace_segments/2 keeps what AudD was already paid for" do
+    setup do
+      track =
+        insert(:track,
+          status: :present,
+          tag_artist: "Falamansa",
+          tag_title: "Xote",
+          norm_artist: Normalize.normalize("Falamansa"),
+          norm_title: Normalize.normalize("Xote")
+        )
+
+      mix = insert(:mix)
+      stamp = ~U[2026-06-30 00:00:00Z]
+
+      # 0: AudD no-match · 1: AudD match · 2: hand-typed over an AudD attempt · 3: never tried
+      insert(:mix_segment,
+        mix: mix,
+        position: 0,
+        start_ms: 0,
+        end_ms: 10_000,
+        audd_attempted_at: stamp
+      )
+
+      insert(:mix_segment,
+        mix: mix,
+        position: 1,
+        start_ms: 10_000,
+        end_ms: 20_000,
+        artist: "Falamansa",
+        title: "Xote",
+        name_source: :fingerprint,
+        audd_attempted_at: stamp
+      )
+
+      insert(:mix_segment,
+        mix: mix,
+        position: 2,
+        start_ms: 20_000,
+        end_ms: 30_000,
+        artist: "Mão",
+        title: "Digitada",
+        name_source: :manual,
+        audd_attempted_at: stamp
+      )
+
+      insert(:mix_segment, mix: mix, position: 3, start_ms: 30_000, end_ms: 40_000)
+      %{mix: mix, stamp: stamp, track: track}
+    end
+
+    defp reanalyzed(mix, ranges) do
+      attrs =
+        for {{start_ms, end_ms}, i} <- Enum.with_index(ranges),
+            do: %{position: i, start_ms: start_ms, end_ms: end_ms, name_source: :audio}
+
+      assert {:ok, _} = Mixes.replace_segments(mix, attrs)
+      Mixes.get_with_segments(mix.id).segments
+    end
+
+    test "an unchanged range keeps its stamp and its fingerprint name", ctx do
+      ranges = [{0, 10_000}, {10_000, 20_000}, {20_000, 30_000}, {30_000, 40_000}]
+      assert [no_match, matched, typed, untried] = reanalyzed(ctx.mix, ranges)
+
+      assert no_match.audd_attempted_at == ctx.stamp and no_match.title == nil
+
+      assert %{artist: "Falamansa", title: "Xote", name_source: :fingerprint} = matched
+      assert matched.audd_attempted_at == ctx.stamp
+      assert matched.matched_track_id == ctx.track.id
+
+      # A hand-typed name is lost by design; the paid attempt is still remembered.
+      assert %{artist: nil, title: nil, name_source: :audio} = typed
+      assert typed.audd_attempted_at == ctx.stamp
+
+      assert untried.audd_attempted_at == nil
+    end
+
+    test "a range that moved starts clean", ctx do
+      assert [first, second] = reanalyzed(ctx.mix, [{0, 9_000}, {9_000, 20_000}])
+      assert first.audd_attempted_at == nil and second.audd_attempted_at == nil
+      assert second.title == nil
+    end
+
+    test "a name from the tracklist wins over the fingerprint, and the stamp stays", ctx do
+      attrs = [
+        %{
+          position: 0,
+          start_ms: 10_000,
+          end_ms: 20_000,
+          artist: "Da",
+          title: "Descrição",
+          name_source: :description
+        }
+      ]
+
+      assert {:ok, 1} = Mixes.replace_segments(ctx.mix, attrs)
+      assert [seg] = Mixes.get_with_segments(ctx.mix.id).segments
+      assert %{artist: "Da", title: "Descrição", name_source: :description} = seg
+      assert seg.audd_attempted_at == ctx.stamp
+    end
+  end
+
   test "list_mixes/0 returns mixes newest first" do
     old = insert(:mix, inserted_at: ~U[2026-01-01 00:00:00Z])
     new = insert(:mix, inserted_at: ~U[2026-02-01 00:00:00Z])

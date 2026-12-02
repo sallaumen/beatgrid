@@ -130,15 +130,48 @@ defmodule Beatgrid.Mixes do
   def set_status(%Mix{} = mix, status, extra \\ %{}),
     do: update_mix(mix, Map.put(extra, :status, status))
 
-  @doc "Replaces all of a mix's segments with the given attrs (in a transaction)."
+  @doc """
+  Replaces all of a mix's segments with the given attrs (in a transaction).
+
+  AudD is paid per call, so its result outlives a reanalysis: a new segment over
+  exactly the same `start_ms`/`end_ms` keeps the old `audd_attempted_at`, and the
+  fingerprint name when the new attrs bring none. A range that moved by even a
+  millisecond is different audio and starts clean. Hand-typed names are not kept.
+  """
   @spec replace_segments(Mix.t(), [map()]) ::
           {:ok, non_neg_integer()} | {:error, Ecto.Changeset.t()}
   def replace_segments(%Mix{id: mix_id}, segments) do
     Repo.transact(fn ->
+      paid = Map.new(MixQuery.audd_attempted_segments(mix_id), &{{&1.start_ms, &1.end_ms}, &1})
       Repo.delete_all(from s in Segment, where: s.mix_id == ^mix_id)
-      insert_segments(segments, mix_id)
+      segments |> Enum.map(&carry_audd(&1, paid)) |> insert_segments(mix_id)
     end)
   end
+
+  defp carry_audd(attrs, paid) do
+    case Map.get(paid, {attrs[:start_ms], attrs[:end_ms]}) do
+      nil -> attrs
+      old -> attrs |> Map.put(:audd_attempted_at, old.audd_attempted_at) |> carry_fingerprint(old)
+    end
+  end
+
+  defp carry_fingerprint(attrs, %Segment{name_source: :fingerprint, artist: artist, title: title}) do
+    if is_nil(attrs[:artist]) and is_nil(attrs[:title]) do
+      match = match_track(artist, title)
+
+      Map.merge(attrs, %{
+        artist: artist,
+        title: title,
+        name_source: :fingerprint,
+        matched_track_id: match && match.track_id,
+        match_confidence: match && match.confidence
+      })
+    else
+      attrs
+    end
+  end
+
+  defp carry_fingerprint(attrs, _old), do: attrs
 
   defp insert_segments(segments, mix_id) do
     Enum.reduce_while(segments, {:ok, 0}, fn attrs, {:ok, count} ->
