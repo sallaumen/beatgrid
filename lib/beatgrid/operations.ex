@@ -46,6 +46,10 @@ defmodule Beatgrid.Operations do
   @spec latest_applied_by_track([Ecto.UUID.t()], atom()) :: %{Ecto.UUID.t() => Operation.t()}
   defdelegate latest_applied_by_track(track_ids, kind), to: OperationQuery
 
+  @doc "Latest quarantine moves that still have an applied operation to undo."
+  @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
+  defdelegate current_quarantines(track_ids), to: OperationQuery
+
   @doc "Batch id of the most recent applied gain operation, if any backup can be restored."
   @spec latest_gain_batch_id() :: Ecto.UUID.t() | nil
   def latest_gain_batch_id do
@@ -124,6 +128,11 @@ defmodule Beatgrid.Operations do
     end
   end
 
+  # Old audit cards could record the same path twice. Undoing that no-op
+  # changes only its history, leaving the actual move available for restoration.
+  defp undo_one(%Operation{kind: :quarantine, from: path, to: path} = op) when is_binary(path),
+    do: mark_undone(op)
+
   # A quarantine is reverted by moving the file back out of `_Quarantine` to its
   # original path (`op.from`) and flipping the track back to `:present`.
   defp undo_one(%Operation{kind: :quarantine} = op) do
@@ -155,14 +164,7 @@ defmodule Beatgrid.Operations do
   end
 
   defp current_quarantine?(op, track) do
-    latest =
-      list_by(
-        track_id: track.id,
-        kind: :quarantine,
-        order_by: [desc: :inserted_at, desc: :id],
-        limit: 1
-      )
-      |> List.first()
+    latest = current_quarantines([track.id])[track.id]
 
     # Older Dedup rows stored only the fixed quarantine directory; keep those
     # recoverable only as the latest operation with an actual quarantine path.
@@ -170,7 +172,7 @@ defmodule Beatgrid.Operations do
       track.rel_path == op.to or
         (op.to == "_Quarantine" and Path.dirname(track.rel_path) == "_Quarantine")
 
-    latest && latest.id == op.id && latest.status == :applied && destination_matches?
+    latest && latest.id == op.id && destination_matches?
   end
 
   defp do_undo(op, nil, _undo), do: mark_failed(op, :suggestion_not_found)

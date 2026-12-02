@@ -68,11 +68,26 @@ defmodule Beatgrid.Operations.OperationQuery do
   query (the per-track `list_by(track_id: …, limit: 1)` without the N+1).
   """
   @spec latest_applied_by_track([Ecto.UUID.t()], atom()) :: %{Ecto.UUID.t() => Operation.t()}
-  def latest_applied_by_track([], _kind), do: %{}
-
   def latest_applied_by_track(track_ids, kind) do
     Operation
-    |> where([o], o.track_id in ^track_ids and o.kind == ^kind and o.status == :applied)
+    |> where([o], o.kind == ^kind and o.status == :applied)
+    |> latest_by_track(track_ids)
+  end
+
+  @doc "The latest actual quarantine move per track, when still applied."
+  @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
+  def current_quarantines(track_ids) do
+    Operation
+    |> where([o], o.kind == :quarantine and o.from != o.to)
+    |> latest_by_track(track_ids)
+    |> Map.filter(fn {_id, op} -> op.status == :applied end)
+  end
+
+  defp latest_by_track(_query, []), do: %{}
+
+  defp latest_by_track(query, track_ids) do
+    query
+    |> where([o], o.track_id in ^track_ids)
     |> distinct([o], o.track_id)
     |> order_by([o], asc: o.track_id, desc: o.inserted_at, desc: o.id)
     |> Repo.all()

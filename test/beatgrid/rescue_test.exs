@@ -266,6 +266,30 @@ defmodule Beatgrid.RescueTest do
       assert Repo.reload!(op).status == :undone
     end
 
+    test "a repeated historical quarantine leaves the real move available for restoration" do
+      track = insert(:track, status: :quarantined, rel_path: "_Quarantine/dupla.mp3")
+      write_file(track.rel_path, "audio")
+
+      move = %{
+        track_id: track.id,
+        kind: :quarantine,
+        from: "Forró/dupla.mp3",
+        to: track.rel_path,
+        batch_id: Uniq.UUID.uuid7()
+      }
+
+      {:ok, original} = Operations.record(move)
+      original |> Ecto.Changeset.change(inserted_at: ~U[2026-01-01 00:00:00Z]) |> Repo.update!()
+
+      {:ok, _repeated} =
+        Operations.record(%{move | from: track.rel_path, batch_id: Uniq.UUID.uuid7()})
+
+      assert [%{restore_rel: "Forró/dupla.mp3"}] = Rescue.quarantined()
+      assert {:ok, restored} = Rescue.restore_from_quarantine(track)
+      assert restored.rel_path == "Forró/dupla.mp3"
+      assert File.read!(Path.join(root(), restored.rel_path)) == "audio"
+    end
+
     test "a quarantined row without an operation refuses the restore" do
       track = insert(:track, status: :quarantined, rel_path: "_Quarantine/orfa.mp3")
       assert {:error, :no_quarantine_origin} = Rescue.restore_from_quarantine(track)
