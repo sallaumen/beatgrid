@@ -161,6 +161,11 @@ defmodule Beatgrid.ReviewTest do
       refute File.exists?(Path.join(root, "MPB/bad.mp3"))
       assert Tracks.get(track.id).status == :quarantined
       assert NameSync.get(s.id).status == :rejected
+
+      # The move is recorded, so Resgate can bring the file back.
+      assert {:ok, restored} = Beatgrid.Rescue.restore_from_quarantine(Tracks.get(track.id))
+      assert restored.rel_path == "MPB/bad.mp3"
+      assert File.exists?(Path.join(root, "MPB/bad.mp3"))
     end
 
     test "re_resolve relinks the track, rejects the suspect rename, and re-proposes" do
