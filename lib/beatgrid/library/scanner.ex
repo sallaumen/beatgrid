@@ -9,6 +9,9 @@ defmodule Beatgrid.Library.Scanner do
   alias Beatgrid.Error
   alias Beatgrid.Library.{FileInfo, GenreFolders, Tracks}
 
+  @invalid_values ~w(string_data_right_truncation numeric_value_out_of_range
+                     character_not_in_repertoire untranslatable_character invalid_text_representation)a
+
   @doc """
   Scans `root` for audio files and upserts a track per file.
 
@@ -17,8 +20,8 @@ defmodule Beatgrid.Library.Scanner do
       longer under `root` as `:missing`. Only meaningful for the canonical
       library root.
 
-  A file whose row cannot be written is skipped and listed in `failed` (and
-  logged); it still exists on disk, so it is never marked missing.
+  A file with invalid catalogue values is logged and listed in `failed`.
+  Database availability errors interrupt the scan before it marks missing tracks.
   """
   @spec scan(String.t(), keyword()) ::
           {:ok, %{scanned: non_neg_integer(), failed: [String.t()]}} | {:error, Error.t()}
@@ -34,6 +37,12 @@ defmodule Beatgrid.Library.Scanner do
 
       {:ok, %{scanned: length(scanned), failed: Enum.reverse(failed)}}
     end
+  rescue
+    error in [Postgrex.Error, DBConnection.ConnectionError] ->
+      {:error,
+       Error.new(:scan_database_failed, "Could not finish the catalogue scan", %{
+         reason: Exception.message(error)
+       })}
   end
 
   defp scan_files(files, root, folder_index) do
@@ -58,7 +67,14 @@ defmodule Beatgrid.Library.Scanner do
       {:error, %Ecto.Changeset{errors: errors}} -> {:error, errors}
     end
   rescue
-    error in [Postgrex.Error, Ecto.ConstraintError] -> {:error, Exception.message(error)}
+    error in Ecto.ConstraintError ->
+      {:error, Exception.message(error)}
+
+    error in Postgrex.Error ->
+      case error.postgres do
+        %{code: code} when code in @invalid_values -> {:error, Exception.message(error)}
+        _ -> reraise error, __STACKTRACE__
+      end
   end
 
   defp scan_file(abs, root, folder_index) do
