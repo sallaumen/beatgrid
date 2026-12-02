@@ -140,7 +140,7 @@ defmodule BeatgridWeb.PlayerLive do
          %{assigns: %{playing_set: %{id: set_id}, now_playing: %{id: current_id}}} = socket,
          token
        ) do
-    case Sets.next_after(set_id, current_id) do
+    case next_present(set_id, current_id) do
       nil ->
         Playback.set_now_playing(%{track_id: current_id, set_id: nil})
         Playback.deactivate_quiet_mode()
@@ -168,6 +168,15 @@ defmodule BeatgridWeb.PlayerLive do
   end
 
   defp advance(socket, _token), do: {:noreply, socket}
+
+  # A missing or quarantined member has no audio to stream: play the next one that does.
+  defp next_present(set_id, track_id) do
+    case Sets.next_after(set_id, track_id) do
+      %{status: :present} = next -> next
+      nil -> nil
+      gone -> next_present(set_id, gone.id)
+    end
+  end
 
   # Push the now-playing track's cue points to the hook, which draws the seek-lane ticks.
   defp push_markers(socket) do
