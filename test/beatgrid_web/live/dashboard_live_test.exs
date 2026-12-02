@@ -628,6 +628,12 @@ defmodule BeatgridWeb.DashboardLiveTest do
     assert Repertoire.get_recommendation(imported.id).status == :dismissed
     refute has_element?(view, history_row)
     assert has_element?(view, pending_row)
+
+    # Another confirmed version can finish after the DJ dismissed the history row.
+    assert :ok = Repertoire.mark_recommendations_imported([imported.id, pending.id])
+    {:ok, reopened, _html} = live(conn, ~p"/painel")
+    refute has_element?(reopened, "#recommendation-#{imported.id}")
+    assert has_element?(reopened, "#gaps-imported #recommendation-#{pending.id}")
   end
 
   test "Dispensar hides a gap and marks it dismissed", %{conn: conn} do

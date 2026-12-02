@@ -104,7 +104,7 @@ defmodule Beatgrid.Repertoire do
     rec |> Recommendation.changeset(%{status: status}) |> Repo.update()
   end
 
-  @doc "Mark the recommendations fulfilled by one successful download."
+  @doc "Mark pending recommendations as imported when a confirmed download succeeds."
   @spec mark_recommendations_imported([Ecto.UUID.t()]) :: :ok
   def mark_recommendations_imported([]), do: :ok
 
@@ -112,7 +112,7 @@ defmodule Beatgrid.Repertoire do
     now = DateTime.utc_now(:second)
 
     Recommendation
-    |> where([r], r.id in ^ids and r.status != :imported)
+    |> where([r], r.id in ^ids and r.status == :new)
     |> Repo.update_all(set: [status: :imported, updated_at: now])
 
     :ok
