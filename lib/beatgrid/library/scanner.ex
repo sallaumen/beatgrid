@@ -7,7 +7,7 @@ defmodule Beatgrid.Library.Scanner do
   require Logger
 
   alias Beatgrid.Error
-  alias Beatgrid.Library.{FileInfo, GenreFolders, Tracks}
+  alias Beatgrid.Library.{FileInfo, GenreFolders, Track, Tracks}
 
   @invalid_values ~w(string_data_right_truncation numeric_value_out_of_range
                      character_not_in_repertoire untranslatable_character invalid_text_representation)a
@@ -92,43 +92,9 @@ defmodule Beatgrid.Library.Scanner do
 
     case Tracks.get_by_path(rel_path) do
       nil -> Tracks.upsert_by_path(attrs)
-      track -> Tracks.update(track, preserve_catalogue_fields(attrs, track))
+      track -> Tracks.update(track, Track.preserve_catalogue_fields(attrs, track))
     end
   end
-
-  @editable_tags %{
-    "artist" => :tag_artist,
-    "title" => :tag_title,
-    "album" => :tag_album,
-    "genre" => :tag_genre,
-    "year" => :tag_year
-  }
-
-  defp preserve_catalogue_fields(attrs, track) do
-    edited = Map.take(@editable_tags, track.manual_fields || [])
-
-    attrs
-    |> Map.put(:source_playlist, track.source_playlist || attrs.source_playlist)
-    |> preserve_import(track)
-    |> Map.drop(Map.values(edited))
-  end
-
-  # Reviewed credits, playlist membership and mix cut ranges live in the catalogue.
-  defp preserve_import(attrs, %{source_playlist: source} = previous)
-       when source in ["youtube", "import", "recorte"] do
-    provenance =
-      Map.filter(previous.raw_tags || %{}, fn {key, _} ->
-        String.starts_with?(key, ["youtube_", "recorte_"])
-      end)
-
-    Map.merge(attrs, %{
-      tag_title: previous.tag_title || attrs[:tag_title],
-      tag_artist: previous.tag_artist || attrs[:tag_artist],
-      raw_tags: Map.merge(attrs[:raw_tags] || previous.raw_tags || %{}, provenance)
-    })
-  end
-
-  defp preserve_import(attrs, _), do: attrs
 
   defp status_for("_Quarantine"), do: :quarantined
   defp status_for(_top), do: :present

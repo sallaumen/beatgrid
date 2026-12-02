@@ -24,7 +24,7 @@ defmodule Beatgrid.YouTube do
     MarkerAnalyzeWorker
   }
 
-  alias Beatgrid.YouTube.TitleParser
+  alias Beatgrid.YouTube.{Link, TitleParser}
 
   @adapter Application.compile_env(
              :beatgrid,
@@ -353,7 +353,13 @@ defmodule Beatgrid.YouTube do
     parsed = TitleParser.parse(title)
     file = FileInfo.read(path)
 
-    case Tracks.upsert_by_path(ingest_attrs(file, parsed, item, playlist)) do
+    attrs = ingest_attrs(file, parsed, item)
+
+    case Tracks.upsert_by_path(attrs, fn attrs, previous ->
+           attrs
+           |> preserve_recording(previous, item.url)
+           |> put_source(item, playlist)
+         end) do
       {:ok, track} ->
         enqueue_track_analysis(track)
         Tracks.maybe_mark_gold_candidate(track)
@@ -372,12 +378,7 @@ defmodule Beatgrid.YouTube do
     :ok
   end
 
-  # Pure: merges the file facts, the parsed artist/title and the YouTube
-  # provenance (incl. playlist url/index/title when part of one) into the upsert
-  # attrs for one downloaded item.
-  defp ingest_attrs(file, parsed, %{path: path, title: title, url: url} = item, playlist) do
-    yt = put_playlist(%{"youtube_title" => title, "youtube_url" => url}, playlist)
-
+  defp ingest_attrs(file, parsed, %{path: path} = item) do
     Map.merge(file, %{
       rel_path: Path.relative_to(path, Library.library_root()),
       source_playlist: "youtube",
@@ -386,9 +387,42 @@ defmodule Beatgrid.YouTube do
       tag_artist: parsed.artist,
       tag_title: parsed.title,
       youtube_views: Map.get(item, :views),
-      youtube_published_at: parse_upload_date(Map.get(item, :upload_date)),
-      raw_tags: Map.merge(file[:raw_tags] || %{}, yt)
+      youtube_published_at: parse_upload_date(Map.get(item, :upload_date))
     })
+  end
+
+  defp preserve_recording(attrs, nil, _url), do: attrs
+
+  defp preserve_recording(attrs, previous, url) do
+    if same_recording?(previous, url, attrs.content_sha256) do
+      attrs
+      |> Track.preserve_catalogue_fields(previous)
+      |> Map.put(:youtube_views, attrs.youtube_views || previous.youtube_views)
+      |> Map.put(
+        :youtube_published_at,
+        attrs.youtube_published_at || previous.youtube_published_at
+      )
+    else
+      attrs
+    end
+  end
+
+  defp same_recording?(previous, url, sha256) do
+    case {(previous.raw_tags || %{})["youtube_url"], Link.parse(url)} do
+      {^url, _} -> true
+      {old_url, {:video, _} = video} when is_binary(old_url) -> Link.parse(old_url) == video
+      {nil, _} -> is_binary(sha256) and sha256 == previous.content_sha256
+      _ -> false
+    end
+  end
+
+  defp put_source(attrs, item, playlist) do
+    tags =
+      (attrs[:raw_tags] || %{})
+      |> Map.merge(%{"youtube_title" => item.title, "youtube_url" => item.url})
+      |> put_playlist(playlist)
+
+    Map.merge(attrs, %{raw_tags: tags, source_playlist: "youtube"})
   end
 
   # Stamps the playlist provenance into the raw_tags map. A single video (nil)
@@ -397,6 +431,11 @@ defmodule Beatgrid.YouTube do
   defp put_playlist(yt, nil), do: yt
 
   defp put_playlist(yt, %{url: url} = playlist) do
+    yt =
+      if yt["youtube_playlist_url"] == url,
+        do: yt,
+        else: Map.drop(yt, ["youtube_playlist_index", "youtube_playlist_title"])
+
     yt
     |> Map.put("youtube_playlist_url", url)
     |> maybe_put("youtube_playlist_index", playlist[:index])
