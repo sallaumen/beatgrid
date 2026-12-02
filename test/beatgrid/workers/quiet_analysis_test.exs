@@ -2,13 +2,14 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
   use Beatgrid.DataCase, async: false, oban: true
 
   alias Beatgrid.Analysis
-  alias Beatgrid.Audio.{AnalyzerMock, LyricTranscriberMock, MarkerDetectorMock}
+  alias Beatgrid.Audio.{AnalyzerMock, LoudnessMock, LyricTranscriberMock, MarkerDetectorMock}
   alias Beatgrid.Cli
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Loudness
   alias Beatgrid.Markers
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.VocalReview
-  alias Beatgrid.Workers.{AnalyzeWorker, MarkerAnalyzeWorker}
+  alias Beatgrid.Workers.{AnalyzeWorker, LoudnessWorker, MarkerAnalyzeWorker}
 
   test "playback interrupts BPM analysis and the same job can finish after the last player releases" do
     caller = self()
@@ -47,6 +48,42 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     assert Tracks.get(track.id).analyzed_at
     assert_receive {:analysis_tick}
     assert_receive {:analysis_finished, _, _, :done}
+  end
+
+  test "playback interrupts a loudness scan without marking the track measured" do
+    track = insert(:track)
+    caller = self()
+    :ok = Loudness.subscribe()
+
+    expect(LoudnessMock, :measure, fn _path ->
+      send(caller, {:measuring, self()})
+
+      receive do
+        :finish -> {:ok, %{lufs: -18.0, true_peak: -5.0}}
+      end
+    end)
+
+    run = fn -> perform_job(LoudnessWorker, %{"track_id" => track.id}) end
+    worker = Task.async(run)
+    assert_receive {:measuring, measurement}, 5_000
+    :ok = QuietMode.activate()
+
+    try do
+      assert {:ok, {:snooze, seconds}} = Task.yield(worker, 2_000)
+      assert seconds > 0
+      assert {:snooze, ^seconds} = run.()
+      assert is_nil(Tracks.get(track.id).loudness_attempted_at)
+      refute_received {:loudness_tick}
+    after
+      send(measurement, :finish)
+      QuietMode.deactivate()
+      Task.shutdown(worker)
+    end
+
+    expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -18.0, true_peak: -5.0}} end)
+    assert :ok = run.()
+    assert Tracks.get(track.id).loudness_lufs == -18.0
+    assert_receive {:loudness_tick}
   end
 
   test "playback reaps the marker command and its foreground child" do
