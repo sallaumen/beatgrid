@@ -422,7 +422,8 @@ test("with Auto on, the rests it may take light up and a record it cannot work s
 test("the sensitivity control steps down (Média, Baixa, then back up to Alta) for both decks and is remembered", t => {
   const lyrics = [{ms: 20_000, end_ms: 21_000, voice_end_ms: 21_000, gap_ms: 800, label: "curta"}]
   const storage = new Map()
-  const {fx, ids, feed} = booth(t, {lyrics, storage})
+  const {fx, ids, feed, decks} = booth(t, {lyrics, storage})
+  decks.a.durationMs = 120_000 // the beds fill a record whose length is known
   const value = d => ids[`dj-autolevel-${d}`].children[0].textContent
   assert.deepEqual([value("a"), value("b")], ["Média", "Média"], "Média by default")
   ids["dj-copilot-a"].click()
@@ -443,42 +444,56 @@ test("the sensitivity control steps down (Média, Baixa, then back up to Alta) f
   assert.equal(again.ids["dj-autolevel-a"].children[0].textContent, "Alta", "remembered between sessions")
 })
 
-test("at Alta the band layer climbs into a section while the voice layer's echo still rings", t => {
-  // 120 BPM. The line ends at 28 s with a long rest (short of a break, where Salão would ring); a section enters at 34 s.
+test("at Alta the band lane arms into a section while the voice throw still rings", t => {
+  // 120 BPM. The line ends at 28 s with a long rest; a section enters at 34 s.
   const lyrics = [{ms: 26_000, end_ms: 28_000, voice_end_ms: 28_000, gap_ms: 3_500, label: "luz no céu"},
     {ms: 31_500, end_ms: 33_000, voice_end_ms: 33_000, gap_ms: 400, label: "fim"}]
   const markers = [{type: "cue", source: "auto", role: "repeated_section", ms: 34_000, repeat_ms: 60_000}]
-  const storage = new Map([["beatgrid:fx-auto-level", "alta"]])
-  const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics, storage})
+  const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics, level: "alta"})
+  decks.a.durationMs = 90_000
   tracks.a = {...tracks.a, markers: [...tracks.a.markers, ...markers]}
   ids["dj-copilot-a"].click()
   decks.a.position = 24_000
   tick(400)
-  assert.deepEqual(calls.map(c => c.kind), ["eco"], "the radio into the first voice was already behind the needle")
-  const plan = {beatMs: 500, repeats: [], tailEndMs: 33_000}
-  fx.event({deck: "a", kind: "eco", state: "on", startMs: 27_750, endMs: 28_000, moveId: calls[0].context.move.id, plan})
-  // The climb's block starts 4 beats before the section (32 s): it arms in the beats before that.
-  decks.a.position = 30_500
+  const thrown = calls.find(c => c.context.move?.label === "luz no céu")
+  assert.ok(thrown && ["eco", "pingpong", "dub"].includes(thrown.kind), "a throw on the line's end")
+  assert.equal(thrown.context.lush, true, "Alta's throws ring long")
+  // The scripted engine never ends what it armed: everything else is over by now.
+  for (const c of calls) if (c !== thrown) fx.event({deck: "a", kind: c.kind, state: "off", moveId: c.context.move.id, reason: "done"})
+  fx.event({deck: "a", kind: thrown.kind, state: "on", startMs: 27_750, endMs: 28_000, moveId: thrown.context.move.id,
+    plan: {beatMs: 500, repeats: [], tailEndMs: 33_000}})
+  decks.a.position = 31_200
   tick(400)
-  assert.deepEqual(calls.map(c => c.kind), ["eco", "subida"], "the climb arms over the ringing echo")
-  const wave = fx.wave("a", 30_500)
-  const named = wave.roteiro.map(m => [m.name, m.layer])
-  assert.deepEqual(named.slice(1, 3), [["Eco voz", "voz"], ["Subida", "banda"]])
-  assert.equal(wave.roteiro[1].lit, true, "the echo sounding now is lit on the wave")
+  const into = calls.filter(c => c.context.move?.landMs === 34_000)
+  assert.ok(into.length >= 1 && into.every(c => ["subida", "repete"].includes(c.kind)), "a climb or a roll arms over the ringing throw")
+  const wave = fx.wave("a", 31_200)
+  assert.ok(wave.roteiro.some(m => m.layer === "voz" && m.lit), "the throw sounding now is lit on the wave")
+  assert.ok(wave.roteiro.some(m => m.layer === "banda" && m.landMs === 34_000))
 })
 
-test("at Média one move at a time: the climb waits while an echo is live", t => {
+test("two effects that drive the same thing never meet: the climb waits while the hand's radio holds the filters", t => {
   const lyrics = [{ms: 26_000, end_ms: 28_000, voice_end_ms: 28_000, gap_ms: 3_000, label: "luz no céu"}]
   const markers = [{type: "cue", source: "auto", role: "repeated_section", ms: 50_000, repeat_ms: 70_000}]
   const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics})
-  // Média: one band move per record, and never over a voice throw.
+  tracks.a = {...tracks.a, markers: [...tracks.a.markers, ...markers]}
+  ids["dj-copilot-a"].click()
+  fx.event({deck: "a", kind: "radio", state: "on", startMs: 46_000, endMs: 49_000, plan: {beatMs: 500, tailEndMs: 49_000}})
+  decks.a.position = 46_500
+  tick(400)
+  assert.deepEqual(calls.filter(c => c.kind === "subida"), [], "the radio has the filters")
+  fx.event({deck: "a", kind: "radio", state: "off"})
+  tick(400)
+  assert.deepEqual(calls.filter(c => c.kind === "subida").map(c => c.context.move.landMs), [50_000])
+})
+
+test("at Média an echo the hand threw does not hold the band back: they drive different things", t => {
+  const lyrics = [{ms: 26_000, end_ms: 28_000, voice_end_ms: 28_000, gap_ms: 3_000, label: "luz no céu"}]
+  const markers = [{type: "cue", source: "auto", role: "repeated_section", ms: 50_000, repeat_ms: 70_000}]
+  const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics})
   tracks.a = {...tracks.a, markers: [...tracks.a.markers, ...markers]}
   ids["dj-copilot-a"].click()
   fx.event({deck: "a", kind: "eco", state: "on", startMs: 47_000, endMs: 47_500, plan: {beatMs: 500, repeats: [], tailEndMs: 49_000}})
-  decks.a.position = 46_000
-  tick(400)
-  assert.deepEqual(calls, [], "nothing new while the hand's echo is live")
-  fx.event({deck: "a", kind: "eco", state: "off"})
+  decks.a.position = 46_500
   tick(400)
   assert.deepEqual(calls.map(c => c.kind), ["subida"])
 })

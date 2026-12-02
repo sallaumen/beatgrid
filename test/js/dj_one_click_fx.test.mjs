@@ -601,12 +601,12 @@ test("jato combs the band with a delay that sweeps once up and back across the b
   assert.ok(fx.rack().jato, "the bus is built when armed")
   at(850)
   const bus = fx.rack().jato, t0 = ctx.currentTime + 0.15
-  // The comb and the resonance loop move together: 1.5 ms → 5 ms at the middle → 1.5 ms.
+  // The comb and the resonance loop move together: 3 ms → 6.5 ms at the middle → 3 ms.
   for (const delay of [bus.delay, bus.loop]) {
-    assert.deepEqual(timeline(delay.delayTime, t0).slice(-3), [["set", 0.0015, 0], ["ramp", 0.005, 2], ["ramp", 0.0015, 4]])
+    assert.deepEqual(timeline(delay.delayTime, t0).slice(-3), [["set", 0.003, 0], ["ramp", 0.0065, 2], ["ramp", 0.003, 4]])
   }
   assert.equal(bus.feedback.gain.events.at(-1)[1], 0.55)
-  assert.equal(bus.ret.gain.events.at(-1)[1], 0.8)
+  assert.equal(bus.ret.gain.events.at(-1)[1], 0.6)
   const send = timeline(bus.send.gain, t0)
   assert.deepEqual(send.slice(0, 3), [["set", 0, 0], ["ramp", 1, 0.0625], ["set", 1, 3]])
   assert.deepEqual(send.at(-1), ["ramp", 0, 4])

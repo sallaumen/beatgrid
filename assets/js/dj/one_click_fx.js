@@ -56,7 +56,9 @@ const PINGPONG = Object.freeze({spread: 0.85})
 //   repete     the record's last half beat caught and repeated into the next "one"
 const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedback: 0.62, returnLevel: 0.75, duck: 0.4,
   audibleDb: -30, maxRepeats: 12})
-const JATO = Object.freeze({baseMs: 1.5, depthMs: 3.5, feedback: 0.55, wet: 0.8, beats: 8})
+// The base sits above one render quantum (~2.9 ms), the least a delay inside a feedback loop can be,
+// and the wet stays under the dry: at 0.8 the resonant peaks rose about 9 dB with no limiter on the bus.
+const JATO = Object.freeze({baseMs: 3, depthMs: 3.5, feedback: 0.55, wet: 0.6, beats: 8})
 const VARREDURA = Object.freeze({lowHz: 380, highHz: 7000, cycleBeats: 4, q: 6, beats: 8})
 const PICOTE = Object.freeze({stepBeats: 1 / 4, duty: 0.5, floor: 0, beats: 2})
 const REPETE = Object.freeze({sliceBeats: 1 / 2, beats: 2})
@@ -753,6 +755,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     },
     state(kind) {
       return live[kind] ? (live[kind].sounding ? "on" : "armed") : "off"
+    },
+    // Whether an effect holds the deck's dry ("dry") or its filters ("filters") right now: what
+    // they read is the effect's, not the DJ's, and reset() gives it back.
+    holds(part) {
+      const kinds = part === "dry" ? DRY_FX : FILTER_FX
+      return Object.keys(live).some(kind => kinds.includes(kind))
     },
     // A load, an eject or a transition takes the deck: every effect stops (tails still ring).
     reset() {

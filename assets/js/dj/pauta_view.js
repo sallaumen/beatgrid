@@ -197,6 +197,7 @@ export function mountPauta({root, d, fx}) {
       // 2. Read the sizes once, 3. then place every chip inside its lane.
       const sizes = items.map(item => [item, chips.get(item.id), lanes[item.layer]?.clientWidth || 0])
         .map(([item, button, lane]) => [item, button, lane, button.offsetWidth || 0])
+      const band = [] // [button, row, left, width] of each band chip, for the pass below
       for (const [item, button, lane, own] of sizes) {
         if (!(lane > 0)) continue
         const width = chipWidth(lane)
@@ -219,11 +220,23 @@ export function mountPauta({root, d, fx}) {
             })
           if (!rows.has(item.id)) rows.set(item.id, pickBandRow(left, right, placed))
           set(button, "row", String(rows.get(item.id)))
+          band.push([button, rows.get(item.id), left, Math.max(run ?? 0, own)])
         }
         const moved = `translateX(${Math.round(left)}px)`
         if (button.style.transform !== moved) button.style.transform = moved
         const wide = run == null ? "" : `${Math.round(run)}px`
         if (button.style.width !== wide) button.style.width = wide
+      }
+
+      // Beds play back to back: a chip that would touch the next one on its row (its name is
+      // longer than its run, or the runs meet) ends a little before it and lets its name trail off.
+      for (const [button, row, left, width] of band) {
+        const next = Math.min(Infinity, ...band.filter(o => o[1] === row && o[2] > left).map(o => o[2]))
+        const crowded = left + width > next - GAP_PX
+        const wide = crowded ? `${Math.max(0, Math.floor(next - GAP_PX - left))}px` : button.style.width
+        if (button.style.width !== wide) button.style.width = wide
+        const floor = crowded ? "0" : ""
+        if (button.style.minWidth !== floor) button.style.minWidth = floor
       }
 
       const quiet = items.length === 0

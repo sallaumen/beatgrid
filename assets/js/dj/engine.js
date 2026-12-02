@@ -876,9 +876,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setManualEcho(deck, amount, now)
   }
 
+  // A one-click effect chopping the dry (Picote, Repete) or sweeping the filters is not the DJ's
+  // mix: a transition or a passage resets it as it starts (fx.reset), so it reads as neutral.
+  const dryOpen = deck => Math.abs(deck.dry.gain.value - 1) < 0.001 || deck.fx.holds("dry")
+
   function dryForBlend(deck) {
     return !deck.stopEcho && deck.echoSend.gain.value < 0.0001 && !(ctx.currentTime < deck.echoTailUntil) &&
-      Math.abs(deck.channel.gain.value - 1) < 0.001 && Math.abs(deck.dry.gain.value - 1) < 0.001 && Math.abs(deck.bass.gain.value) < 0.01
+      Math.abs(deck.channel.gain.value - 1) < 0.001 && dryOpen(deck) && Math.abs(deck.bass.gain.value) < 0.01
   }
 
   function canMeasureBlend(from, to, mix) {
@@ -887,7 +891,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return !mix?.out.echo && !mix?.into.echo && !mix?.punch && !punchLevel && punch.input.gain.value <= 1.001 && punch.compressor.threshold.value >= -0.01 && master.gain.value <= 1.001 &&
       dryForBlend(from) && dryForBlend(to) && xfade[from.id].gain.value >= 0.999 &&
       from.playbackRate === 1 && from.controls.tone === 0 && from.controls.filter === 0 &&
-      Math.abs(from.hpf.frequency.value - 10) < 0.1 && Math.abs(from.lpf.frequency.value - 20_000) < 1 &&
+      (from.fx.holds("filters") || (Math.abs(from.hpf.frequency.value - 10) < 0.1 && Math.abs(from.lpf.frequency.value - 20_000) < 1)) &&
       Math.abs(from.toneBass.gain.value) < 0.01 && Math.abs(from.toneTreble.gain.value) < 0.01 &&
       Math.abs(from.toneTrim.gain.value - 1) < 0.001 && from.gain.gain.value <= (mix?.out.level ?? 1) + 0.001
   }
@@ -896,7 +900,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     function ready(deck, saved) {
       if (dryForBlend(deck)) return true
       if (!saved || deck.stopEcho || Math.abs(deck.feedback.gain.value - ECHO_FEEDBACK) >= .001 ||
-          Math.abs(deck.dry.gain.value - 1) >= .001 || Math.abs(deck.bass.gain.value) >= .01) return false
+          !dryOpen(deck) || Math.abs(deck.bass.gain.value) >= .01) return false
       const steadyEcho = saved.echo > 0 && deck.controls.echo > 0 && deck.echoTailUntil === Infinity
       return steadyEcho || Boolean(from.entry && needsEchoRecall(deck, saved))
     }
@@ -1063,6 +1067,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function startPassage(from, to, choice, complete, early) {
     const {plan, kind} = choice
+    // The passage owns both decks now, like a transition: Auto's beds and chops let go.
+    from.fx.reset()
+    to.fx.reset()
     const fade = rehearsalOverlap(plan, kind)
     const mix = plan.mix ?? {out: deckMix(from.id), into: deckMix(to.id)}
     const version = faderVersion

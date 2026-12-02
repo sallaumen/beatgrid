@@ -82,7 +82,7 @@ test("what Auto says twice in one pass stays on the feed, one line each; the nex
   const lyrics = [{ms: 12_000, end_ms: 15_000, voice_end_ms: 15_000, gap_ms: 600, label: "Acendi o candeeiro"},
     {ms: 24_000, end_ms: 27_000, voice_end_ms: 27_000, gap_ms: 1_800, label: "E a noite inteira era nossa"}]
   const markers = [{type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800, repeat_ms: 69_000}]
-  const {doc, decks, tick} = booth(t, {lyrics, markers, level: "alta"})
+  const {doc, decks, tick} = booth(t, {lyrics, markers, level: "media"})
   const feed = doc.ids["dj-fxfeed-a"]
   doc.ids["dj-copilot-a"].click()
   tick(400) // the load registers
