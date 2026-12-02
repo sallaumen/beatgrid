@@ -280,6 +280,18 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert html =~ "Procurando"
   end
 
+  test "a failed search releases the button and says so", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dedup")
+    view |> element("header button[phx-click=scan]") |> render_click()
+
+    send(view.pid, {:dedup_progress, %{status: :failed, batch_id: "b1"}})
+    html = render(view)
+
+    assert html =~ "A busca por duplicatas falhou"
+    refute html =~ "Procurando"
+    refute has_element?(view, "header button[phx-click=scan][disabled]")
+  end
+
   @tag :tmp_dir
   test "Manter selecionada + quarentenar quarantines the non-keeper and toasts", %{
     conn: conn,

@@ -27,4 +27,27 @@ defmodule Beatgrid.Workers.DedupWorkerTest do
     assert_received {:dedup_progress, %{status: :running}}
     assert_received {:dedup_progress, %{status: :done, groups: 1}}
   end
+
+  test "a failed detection retries quietly and reports :failed on the last attempt" do
+    :ok = Dedup.subscribe()
+    test = self()
+
+    # A bare process is outside this async test's sandbox: the database refuses
+    # it, which is what a lost connection looks like to the worker.
+    perform_without_db = fn attempt ->
+      spawn_link(fn ->
+        send(test, {:result, perform_job(DedupWorker, %{batch_id: "b1"}, attempt: attempt)})
+      end)
+
+      assert_receive {:result, result}, 2_000
+      result
+    end
+
+    assert {:error, _reason} = perform_without_db.(1)
+    refute_received {:dedup_progress, %{status: :failed}}
+
+    assert {:error, _reason} = perform_without_db.(3)
+    assert_received {:dedup_progress, %{status: :failed, batch_id: "b1"}}
+    refute_received {:dedup_progress, %{status: :done}}
+  end
 end

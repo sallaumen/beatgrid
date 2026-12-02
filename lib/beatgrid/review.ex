@@ -178,6 +178,11 @@ defmodule Beatgrid.Review do
   def broadcast_applied(result),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @reeval_topic, {:review_applied, result})
 
+  @doc "Broadcast that the apply job gave up, so the screen stops waiting for its result."
+  @spec broadcast_apply_failed(Beatgrid.Events.job_failure()) :: :ok
+  def broadcast_apply_failed(failure),
+    do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @reeval_topic, {:review_apply_failed, failure})
+
   @doc "Resolves a re-evaluation scope (string-keyed, Oban-args-shaped) to a suggestion list."
   @spec suggestions_for_scope(map()) :: [RenameSuggestion.t()]
   def suggestions_for_scope(%{"scope" => "unevaluated"}),

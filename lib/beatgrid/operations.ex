@@ -19,7 +19,7 @@ defmodule Beatgrid.Operations do
 
   @operations_topic "operations"
 
-  @doc "Subscribe to batch-operation completions (`{:batch_undone, undo_result}`)."
+  @doc "Subscribe to batch undo outcomes (`{:batch_undone, _}`, `{:batch_undo_failed, _}`)."
   @spec subscribe() :: :ok | {:error, term()}
   def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @operations_topic)
 
@@ -27,6 +27,12 @@ defmodule Beatgrid.Operations do
   @spec broadcast_undone(Beatgrid.Events.undo_result()) :: :ok
   def broadcast_undone(result),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @operations_topic, {:batch_undone, result})
+
+  @doc "Broadcast that the undo job gave up, so no screen keeps waiting for its result."
+  @spec broadcast_undo_failed(Beatgrid.Events.undo_failure()) :: :ok
+  def broadcast_undo_failed(failure),
+    do:
+      Phoenix.PubSub.broadcast(Beatgrid.PubSub, @operations_topic, {:batch_undo_failed, failure})
 
   @spec list_by(keyword()) :: [Operation.t()]
   def list_by(opts \\ []), do: OperationQuery.list_by(opts)

@@ -13,6 +13,15 @@ defmodule Beatgrid.Workers.ReviewApplyWorkerTest do
     assert is_binary(batch_id)
   end
 
+  test "a crash in the apply is reported to the screen and returned as an error" do
+    Review.subscribe()
+
+    assert {:error, reason} = perform_job(ReviewApplyWorker, %{ids: "not-a-list"})
+
+    assert_receive {:review_apply_failed, %{reason: ^reason}}
+    refute_received {:review_applied, _result}
+  end
+
   test "enqueue/1 inserts one job carrying the ids" do
     assert {:ok, %Oban.Job{}} = ReviewApplyWorker.enqueue(["abc"])
     assert [job] = all_enqueued(worker: ReviewApplyWorker)
