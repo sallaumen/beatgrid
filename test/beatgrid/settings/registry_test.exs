@@ -47,6 +47,8 @@ defmodule Beatgrid.Settings.RegistryTest do
       assert :error = Registry.parse(:gold_view_threshold, "-1")
       assert :error = Registry.parse(:target_lufs, "abc")
       assert :error = Registry.parse(:unknown_key, "1")
+      assert :error = Registry.parse(:gain_tolerance_db, "0")
+      assert {:ok, 0.1} = Registry.parse(:gain_tolerance_db, "0.1")
     end
   end
 
