@@ -5,7 +5,7 @@ defmodule Beatgrid.Library.GenreFolders do
   """
   alias Beatgrid.Library.{GenreFolder, GenreFolderQuery}
   alias Beatgrid.Organization
-  alias Beatgrid.Repo
+  alias Beatgrid.{ReferenceCache, Repo}
 
   defdelegate list, to: GenreFolderQuery
   defdelegate get_by_key(key), to: GenreFolderQuery
@@ -33,31 +33,19 @@ defmodule Beatgrid.Library.GenreFolders do
   @cache_key {__MODULE__, :by_key}
 
   @doc """
-  key → folder map for hot per-row reads (the UI badges), cached in ONE
-  `:persistent_term` entry: a single select on first read, erased on every
-  folder write here. Same contract as `Beatgrid.Settings` — tests that insert
+  Key → folder map for hot per-row reads (the UI badges), loaded with one select
+  and invalidated on each folder write. As in `Beatgrid.Settings`, tests that insert
   folders via the factory (bypassing these writes) and read through the cache
   must `invalidate/0` first; the sandbox rolls rows back, the cache is global.
   """
   @spec by_key() :: %{String.t() => GenreFolder.t()}
-  def by_key do
-    case :persistent_term.get(@cache_key, :miss) do
-      :miss ->
-        map = Map.new(GenreFolderQuery.list(), &{&1.key, &1})
-        :persistent_term.put(@cache_key, map)
-        map
+  def by_key, do: ReferenceCache.fetch(@cache_key, &load_by_key/0)
 
-      map ->
-        map
-    end
-  end
+  defp load_by_key, do: Map.new(GenreFolderQuery.list(), &{&1.key, &1})
 
   @doc "Drops the folder cache; the next `by_key/0` reloads. Every write below calls this."
   @spec invalidate() :: :ok
-  def invalidate do
-    :persistent_term.erase(@cache_key)
-    :ok
-  end
+  def invalidate, do: ReferenceCache.invalidate(@cache_key)
 
   @doc "Inserts a new folder. A duplicate `:key` returns a changeset error."
   @spec create(map()) :: {:ok, GenreFolder.t()} | {:error, Ecto.Changeset.t()}
