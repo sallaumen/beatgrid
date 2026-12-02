@@ -118,7 +118,9 @@ defmodule BeatgridWeb.BoothInstruments do
     >
       <header class="booth-placar-head">
         <h3 id="dj-placar-heading">Placar do set</h3>
-        <span class="text-caption text-ink-muted"><span data-placar-minutes>0 min</span> de set</span>
+        <span class="text-caption text-ink-muted">
+          <span data-placar-air class="font-mono tabular-nums">0:00</span> no ar
+        </span>
         <button
           type="button"
           popovertarget="dj-placar"
@@ -174,7 +176,7 @@ defmodule BeatgridWeb.BoothInstruments do
         </button>
       </div>
       <p data-placar-empty class="text-body-sm text-ink-muted">
-        Nenhum lance ainda. Trocas medidas na pista e efeitos no fim de uma linha cantada entram aqui.
+        Nenhum lance ainda. Trocas medidas na pista e efeitos que você soltar na letra entram aqui.
       </p>
       <ol aria-label="Lances, mais recentes primeiro" tabindex="0"></ol>
       <template>
@@ -191,9 +193,8 @@ defmodule BeatgridWeb.BoothInstruments do
         </li>
       </template>
       <footer class="booth-placar-foot">
-        <p>
-          Troca medida: +2 limpa, +1 boa, −1 ruim, −2 pulso quebrado · silêncio −3 · volume −1 · efeito no fim da linha +1.
-        </p>
+        <%!-- placar_view.js writes the criteria from the scoring table (placar.js CRITERIA). --%>
+        <p data-placar-criteria></p>
         <button type="button" data-placar-clear class="booth-feedback">Zerar</button>
       </footer>
     </section>
