@@ -2336,7 +2336,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {scorePassage} from "@/js/dj/passage_score.js"
         import {passageClock} from "@/js/dj/passage_clock.js"
         import {mountShowTimeline, mountShowHistory} from "@/js/dj/show_timeline.js"
-        import {createPlacar, effectLance, passageLance} from "@/js/dj/placar.js"
+        import {createPlacar, effectScorer, passageLance} from "@/js/dj/placar.js"
         import {mountPlacar} from "@/js/dj/placar_view.js"
         import {mountPauta} from "@/js/dj/pauta_view.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
@@ -2430,7 +2430,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
               placarStorage = window.sessionStorage
             } catch { /* a private window may refuse storage: the Placar lives for this page */ }
             this.placar = mountPlacar({root: byId("dj-placar"), saldoBadge: byId("dj-placar-badge"), toggle: byId("dj-placar-toggle"),
-              placar: createPlacar({storage: placarStorage})})
+              placar: createPlacar({storage: placarStorage}),
+              onAir: () => ["a", "b"].some(d => this.engine?.decks[d].audible())})
+            this.scoreEffect = effectScorer()
             const masterPeak = byId("dj-master-peak")
             this.engine = createEngine({
               deckElA: byId("dj-audio-a"),
@@ -2582,11 +2584,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 },
                 oneClickFx: (event) => {
                   this.fxBooth?.event(event)
-                  if (event.state !== "on") return
                   // fxBooth.event marked the button with who armed it (Auto or a hand).
-                  const origin = byId(`dj-throw-${event.deck}-${event.kind}`)?.dataset.origin
+                  const origin = event.origin ?? byId(`dj-throw-${event.deck}-${event.kind}`)?.dataset.origin
                   const title = this.tracks[event.deck]?.title || "Deck " + event.deck.toUpperCase()
-                  this.placar?.add(effectLance({...event, origin}, {title, positionMs: event.startMs}))
+                  // Only a hand throw that rang to its end is a lance (placar.js effectScorer).
+                  const lance = this.placar?.add(this.scoreEffect({...event, origin}, {title, positionMs: event.startMs}))
+                  if (lance) this.log(`placar +${lance.points} · ${lance.reason}`)
                 },
                 fxReset: ({deck}) => {
                   // Filtro/Eco/Tom voltam ao centro (0) e redesenham.

@@ -142,13 +142,14 @@ try {
   await page.waitForTimeout(500)
   await shot("room")
 
-  // The Placar counts the throw that sounded on the end of a sung line, with its reason.
-  // Every throw above that sounded on a line's end counted; the latest is Auto's room.
-  assert.match(await page.locator("#dj-placar-badge").innerText(), /^\+[1-9]\d*$/)
+  // The Placar counts only the hand echo that rang to its end in the voice's rest: the
+  // cancelled radio and plateia, the climb off the lyric and Auto's room are no lances.
+  assert.equal(await page.locator("#dj-placar-badge").innerText(), "+1")
   await page.locator("#dj-placar-toggle").click()
   const placar = page.locator("#dj-placar")
   assert.ok(await placar.isVisible(), "the Placar opens over the booth")
-  assert.match(await placar.locator("li").first().innerText(), /\+1[\s\S]*Salão \(Auto\) no fim da linha/)
+  assert.match(await placar.locator("li").first().innerText(), /\+1[\s\S]*Eco voz no respiro depois da linha “Vem dançar comigo”/)
+  assert.equal(await placar.locator("li").count(), 1)
   assert.equal(await placar.locator("[data-placar-bad]").innerText(), "0", "nothing went wrong in this set")
   if (shots) await placar.screenshot({path: `${shots}/booth-placar.png`})
   await page.locator("#dj-placar-toggle").click()

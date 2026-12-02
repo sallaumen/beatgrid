@@ -128,7 +128,8 @@
   letter-spacing: .14em;
   text-transform: uppercase;
 }
-.booth-placar-totals dd { font: 600 var(--text-title)/1.1 var(--font-mono); }
+/* Cockpit-Type: a panel readout is a heading-size numeral, never the page-title step. */
+.booth-placar-totals dd { font: 600 var(--text-heading)/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .booth-placar-count [data-placar-good] { color: var(--green); }
 .booth-placar-count [data-placar-bad] { color: var(--coral-soft); }
 .booth-placar-chart {
