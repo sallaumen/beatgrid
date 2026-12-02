@@ -37,11 +37,9 @@ defmodule Beatgrid.Library do
   Creates the library root and its folders (one per genre folder, plus the
   structural `_Inbox` and `_Quarantine`). Idempotent. Returns the created paths.
   """
-  # Note: `root` comes from app config and every `dir_name` passes
-  # `GenreFolder.safe_dir_name?/1`, so the directory creation below stays under the root.
   @spec init_library(String.t()) :: {:ok, [String.t()]}
   def init_library(root \\ library_root()) do
-    dir_names = Enum.map(GenreFolders.list(), & &1.dir_name) ++ @structural_dirs
+    dir_names = Enum.map(GenreFolders.list_destinations(), & &1.dir_name) ++ @structural_dirs
     paths = Enum.map(dir_names, &Path.join(root, &1))
 
     File.mkdir_p!(root)
@@ -393,7 +391,7 @@ defmodule Beatgrid.Library do
   end
 
   defp move_in_batch(%Track{} = track, folder_key, batch_id) do
-    with %{dir_name: dir} <- GenreFolders.get_by_key(folder_key) || {:error, :unknown_folder},
+    with {:ok, dir} <- GenreFolders.destination_dir(folder_key),
          :ok <- ensure_not_already_there(track, folder_key),
          orig = track.rel_path,
          dest_rel = Path.join(dir, track.filename),
@@ -493,7 +491,7 @@ defmodule Beatgrid.Library do
   @spec genre_folder_for_rel(String.t()) :: String.t() | nil
   def genre_folder_for_rel(rel) do
     top = rel |> Path.split() |> List.first()
-    Enum.find_value(GenreFolders.list(), fn f -> if f.dir_name == top, do: f.key end)
+    Enum.find_value(GenreFolders.list_destinations(), fn f -> if f.dir_name == top, do: f.key end)
   end
 
   defp do_move(track, dest_rel, extra_attrs) do

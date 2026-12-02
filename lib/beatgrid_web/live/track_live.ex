@@ -157,6 +157,12 @@ defmodule BeatgridWeb.TrackLive do
         {:error, :already_there} ->
           {:noreply, socket}
 
+        {:error, :unsafe_folder} ->
+          {:noreply,
+           assign(socket,
+             toast: {:error, "A pasta deste gênero é inválida. Escolha outro gênero."}
+           )}
+
         {:error, :unknown_folder} ->
           {:noreply, assign(socket, toast: {:error, "Pasta desconhecida."})}
 

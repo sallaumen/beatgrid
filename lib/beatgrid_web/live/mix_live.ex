@@ -1515,6 +1515,8 @@ defmodule BeatgridWeb.MixLive do
   defp recorte_error(:no_audio),
     do: "O áudio deste set foi limpo — re-baixe o áudio antes de recortar."
 
+  defp recorte_error(:unsafe_folder), do: "A pasta deste gênero é inválida. Escolha outro gênero."
+
   defp recorte_error(:title_required), do: "Dê um título pro recorte."
 
   defp recorte_error(:invalid_range),

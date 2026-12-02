@@ -263,6 +263,10 @@ defmodule BeatgridWeb.LibraryLive do
           {:error, :already_there} ->
             {:noreply, socket}
 
+          {:error, :unsafe_folder} ->
+            {:noreply,
+             put_flash(socket, :error, "A pasta deste gênero é inválida. Escolha outro gênero.")}
+
           {:error, :unknown_folder} ->
             {:noreply, put_flash(socket, :error, "Pasta desconhecida.")}
 

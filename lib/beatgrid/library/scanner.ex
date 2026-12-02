@@ -118,6 +118,6 @@ defmodule Beatgrid.Library.Scanner do
   defp status_for(_top), do: :present
 
   defp genre_folder_index do
-    Map.new(GenreFolders.list(), fn folder -> {folder.dir_name, folder.key} end)
+    Map.new(GenreFolders.list_destinations(), fn folder -> {folder.dir_name, folder.key} end)
   end
 end

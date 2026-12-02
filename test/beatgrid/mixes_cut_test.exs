@@ -30,6 +30,17 @@ defmodule Beatgrid.MixesCutTest do
   end
 
   describe "request_cut/2 (validation + enqueue)" do
+    test "a reserved legacy genre is declined both on request and on execution", %{mix: mix} do
+      folder = insert(:genre_folder, dir_name: "Forró")
+      cut = cut_attrs(%{folder_key: folder.key})
+      assert {:ok, queued} = Mixes.request_cut(mix, cut)
+      legacy = folder |> Ecto.Changeset.change(dir_name: "_Antigo") |> Repo.update!()
+      assert {:error, :unsafe_folder} = Mixes.request_cut(mix, cut)
+      assert {:cancel, :unsafe_folder} = perform_job(MixCutWorker, queued.args)
+      refute File.exists?(Path.join(Beatgrid.Library.library_root(), legacy.dir_name))
+      assert Tracks.count(status: :present) == 0
+    end
+
     test "queues a MixCutWorker for a valid range", %{mix: mix} do
       assert {:ok, _job} = Mixes.request_cut(mix, cut_attrs())
       assert_enqueued(worker: MixCutWorker, args: %{mix_id: mix.id, start_ms: 43_000})

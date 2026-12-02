@@ -24,6 +24,20 @@ defmodule Beatgrid.LibraryTest do
     end
 
     @tag :tmp_dir
+    test "skips a legacy reserved genre directory while preserving its catalog entry", %{
+      tmp_dir: root
+    } do
+      legacy = insert(:genre_folder, dir_name: "_Antigo")
+      insert(:genre_folder, dir_name: "Forró")
+      assert {:ok, paths} = Library.init_library(root)
+      assert File.dir?(Path.join(root, "Forró"))
+      refute Path.join(root, "_Antigo") in paths
+      refute File.exists?(Path.join(root, "_Antigo"))
+      assert Repo.reload!(legacy).dir_name == "_Antigo"
+      assert Library.genre_folder_for_rel("_Antigo/canção.mp3") == nil
+    end
+
+    @tag :tmp_dir
     test "is idempotent", %{tmp_dir: root} do
       insert(:genre_folder, dir_name: "MPB")
 

@@ -46,7 +46,7 @@ defmodule Beatgrid.Workers.MixCutWorker do
 
     case Mixes.cut_to_track(mix, cut) do
       {:ok, _track} -> :ok
-      {:error, :no_audio} -> {:cancel, :no_audio}
+      {:error, reason} when reason in [:no_audio, :unsafe_folder] -> {:cancel, reason}
       {:error, reason} -> {:error, reason}
     end
   end

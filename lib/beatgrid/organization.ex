@@ -115,9 +115,9 @@ defmodule Beatgrid.Organization do
   end
 
   defp dir_name_for(key) do
-    case GenreFolders.get_by_key(key) do
-      nil -> {:error, {:unknown_genre_folder, key}}
-      folder -> {:ok, folder.dir_name}
+    case GenreFolders.destination_dir(key) do
+      {:error, :unknown_folder} -> {:error, {:unknown_genre_folder, key}}
+      result -> result
     end
   end
 

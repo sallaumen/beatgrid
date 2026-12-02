@@ -88,6 +88,17 @@ defmodule Beatgrid.LibraryMoveTest do
     end
   end
 
+  @tag :tmp_dir
+  test "a manual move refuses an old reserved destination", %{tmp_dir: root} do
+    legacy = insert(:genre_folder, dir_name: "_Antigo")
+    rel = "canção.mp3"
+    File.write!(Path.join(root, rel), "audio")
+    track = insert(:track, rel_path: rel, filename: rel)
+    assert {:error, :unsafe_folder} = Library.move_to_folder(track, legacy.key)
+    assert File.read!(Path.join(root, rel)) == "audio"
+    refute File.exists?(Path.join(root, legacy.dir_name))
+  end
+
   describe "move_many/2" do
     @tag :tmp_dir
     test "moves several tracks under one batch and counts moved/failed", %{tmp_dir: root} do
