@@ -37,6 +37,19 @@ defmodule Beatgrid.Sets.M3uTest do
     assert M3u.filename(nil) == "set.m3u"
   end
 
+  test "colliding ID suffixes stay distinct even when the display name fills the component" do
+    first = "019b0000-1111-7111-8111-111111abcdef"
+    second = "019b0000-2222-7222-8222-222222abcdef"
+    name = String.duplicate("é", 200)
+
+    a = M3u.export_filename(first, name, [{second, name}])
+    b = M3u.export_filename(second, name, [{first, name}])
+
+    assert byte_size(a) <= 255 and String.valid?(a)
+    assert String.ends_with?(a, " · #{first}.m3u")
+    assert String.ends_with?(b, " · #{second}.m3u")
+  end
+
   test "multiline tags and empty titles keep one display line per track" do
     track = %{
       duration_ms: nil,

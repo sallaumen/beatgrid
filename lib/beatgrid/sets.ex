@@ -1438,12 +1438,7 @@ defmodule Beatgrid.Sets do
   end
 
   defp playlist_contents(%RecSet{id: id, name: name}) do
-    filename = M3u.filename(name)
-    shared? = Enum.any?(RecSetQuery.other_names(id), &(M3u.filename(&1) == filename))
-
-    filename =
-      if shared?, do: M3u.filename("#{name} · #{String.slice(id, -6, 6)}"), else: filename
-
+    filename = M3u.export_filename(id, name, RecSetQuery.other_export_names(id))
     {:ok, {filename, RecSetQuery.ordered_tracks(id)}}
   end
 
