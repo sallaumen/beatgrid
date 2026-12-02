@@ -466,6 +466,17 @@ defmodule BeatgridWeb.ReviewLiveTest do
     refute render(view) =~ "verify/title"
   end
 
+  test "an audit action on a card that already left the queue flashes instead of crashing", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/revisao?aba=auditoria")
+
+    for event <- ~w(dismiss_audit quarantine) do
+      render_click(view, event, %{"id" => Ecto.UUID.generate()})
+      assert has_element?(view, "#flash-error", "A sugestão saiu da fila")
+    end
+  end
+
   test "apply enqueues a durable job and the broadcast delivers the undo toast", %{conn: conn} do
     r = pending_rename()
     {:ok, view, _html} = live(conn, ~p"/revisao")
