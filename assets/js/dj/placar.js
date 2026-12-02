@@ -85,8 +85,9 @@ export function effectLance(report, {title, positionMs}) {
 const FINISH_SLACK_MS = 60
 
 // Follows the engine's reports (one_click_fx.js: armed, on with durationMs, off) and hands
-// back a throw's lance only when it rang to its end. "off" carries no reason, so a cancel,
-// a seek or a load is told from a finish by arriving before the tail was over.
+// back a throw's lance only when it rang to its end. The engine says why an effect went
+// off (reason "done": its tail ended); a report without a reason is told from a cancel, a
+// seek or a load by arriving before the tail was over.
 export function effectScorer(now = () => Date.now()) {
   const sounding = new Map()
   return (report, context) => {
@@ -98,7 +99,9 @@ export function effectScorer(now = () => Date.now()) {
       if (lance) sounding.set(key, {lance, endsAt: now() + (report.durationMs || 0)})
       return null
     }
-    return report.state === "off" && was && now() >= was.endsAt - FINISH_SLACK_MS ? was.lance : null
+    if (report.state !== "off" || !was) return null
+    const finished = report.reason == null ? now() >= was.endsAt - FINISH_SLACK_MS : report.reason === "done"
+    return finished ? was.lance : null
   }
 }
 

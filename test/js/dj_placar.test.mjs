@@ -132,6 +132,24 @@ test("a report without a duration still scores on its off, and a stray off score
   assert.equal(score({deck: "b", kind: "eco", state: "off"}, {}).source, "Efeito")
 })
 
+test("the engine's reason for an off decides, whatever the clock says", () => {
+  let at = 0
+  const score = effectScorer(() => at)
+  const on = {deck: "b", kind: "eco", state: "on", anchor: "voz", gapMs: 800, label: "x", origin: "hand", durationMs: 2_000}
+  const off = reason => score({deck: "b", kind: "eco", state: "off", reason}, {})
+  // A stalled tab delivers the tail's own timer late or early: "done" is still a finish.
+  score(on, {title: "T", positionMs: 1_000})
+  at = 900
+  assert.equal(off("done").points, 1)
+  // A cancel that lands inside the slack of the tail's end is still a cancel.
+  for (const reason of ["hand", "moved", "reset", "filter", "gone"]) {
+    at = 0
+    score(on, {title: "T", positionMs: 1_000})
+    at = 1_990
+    assert.equal(off(reason), null, reason)
+  }
+})
+
 const memory = () => {
   const store = new Map()
   return {store, getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}

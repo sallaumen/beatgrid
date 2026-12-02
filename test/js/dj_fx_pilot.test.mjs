@@ -1,0 +1,434 @@
+// Auto and the effects engine together: the REAL createOneClickFx under the REAL
+// mountFxBooth, on a fake audio clock. A booth test whose engine answers "armed" to
+// everything cannot see a move that never sounds, sounds elsewhere or sounds twice.
+import assert from "node:assert/strict"
+import test from "node:test"
+import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
+import {createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
+import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
+
+class Param {
+  value = 0
+  events = []
+  cancelScheduledValues(time) { this.events.push(["cancel", time]) }
+  setValueAtTime(value, time) { this.events.push(["set", value, time]) }
+  linearRampToValueAtTime(value, time) { this.events.push(["ramp", value, time]) }
+  setTargetAtTime(value, time) { this.events.push(["target", value, time]) }
+  exponentialRampToValueAtTime(value, time) { this.events.push(["exp", value, time]) }
+}
+
+class Node {
+  constructor() { for (const name of ["gain", "frequency", "delayTime", "threshold", "ratio", "Q", "pan"]) this[name] = new Param() }
+  connect() {}
+  disconnect() {}
+}
+
+class El extends EventTarget {
+  constructor(attrs = {}, children = []) {
+    super()
+    this.dataset = {}
+    this.attrs = {...attrs}
+    this.children = children
+    this.textContent = ""
+    this.offsetWidth = 1
+    const props = {}
+    this.style = {setProperty: (k, v) => { props[k] = v }, getPropertyValue: k => props[k]}
+  }
+  getAttribute(name) { return this.attrs[name] }
+  setAttribute(name, value) { this.attrs[name] = value }
+  click() { this.dispatchEvent(new Event("click")) }
+  querySelectorAll(selector) {
+    const key = selector.slice(1, -1)
+    return this.children.filter(child => child.attrs[key] !== undefined)
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null }
+}
+
+const KINDS = ["eco", "salao", "radio", "plateia", "subida", "pingpong"]
+const NAMES = {eco: "Eco voz", salao: "Salão", radio: "Rádio", plateia: "Plateia", subida: "Subida", pingpong: "Ping-pong"}
+
+// Deck A plays on air at 120 BPM (a beat is 500 ms) unless told otherwise. The record
+// and the audio clock move together in run(); seek() is the engine's Deck.seek.
+function world(t, {lyrics = [], markers = [], bpm = 120, level = "media", durationMs = 240_000, auto = "on"} = {}) {
+  t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
+  const ctx = {currentTime: 100, sampleRate: 8000, createGain: () => new Node(), createBiquadFilter: () => new Node(),
+    createDelay: () => new Node(), createDynamicsCompressor: () => new Node(), createConvolver: () => new Node(),
+    createStereoPanner: () => new Node(), createBuffer: (c, length) => ({getChannelData: () => new Float32Array(length)})}
+  const deck = id => ({id, loadToken: 1, bpm, durationMs, playing: id === "a", position: 0, playbackRate: 1, controls: {filter: 0},
+    hpf: new Node(), lpf: new Node(), toneTreble: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
+    audible() { return this.playing }, positionMs() { return this.position }})
+  const decks = {a: deck("a"), b: deck("b")}
+  const snap = {activeDeck: "a", audibleDeck: "a", transitioning: false, breatherNext: false}
+  const events = [], feed = []
+  let fx
+  for (const d of ["a", "b"]) {
+    decks[d].fx = createOneClickFx(ctx, decks[d], (name, report) => {
+      events.push({...report, at: decks[d].position})
+      fx?.event(report)
+    }, () => ({db: 0, peaks: []}), () => snap.transitioning)
+  }
+  const ids = {}
+  for (const d of ["a", "b"]) {
+    const buttons = KINDS.map(kind => {
+      const button = new El({"data-throw": ""})
+      button.dataset.throw = kind
+      button.dataset.name = NAMES[kind]
+      return (ids[`dj-throw-${d}-${kind}`] = button)
+    })
+    ids[`dj-throws-${d}`] = new El({}, buttons)
+    ids[`dj-copilot-${d}`] = new El()
+    ids[`dj-copilot-count-${d}`] = new El()
+    ids[`dj-fxfeed-${d}`] = new El()
+    ids[`dj-autolevel-${d}`] = new El({}, [new El({"data-level-value": ""})])
+  }
+  const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
+  const storage = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto], ["beatgrid:fx-auto:b", auto]])
+  fx = mountFxBooth({engine: {decks, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
+    doc: {getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
+    log: text => feed.push(text), storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
+  t.after(() => fx.destroy())
+  const run = (toMs, step = 50) => {
+    while (decks.a.position < toMs) {
+      for (const d of ["a", "b"]) if (decks[d].playing) decks[d].position += step
+      ctx.currentTime += step / 1000
+      t.mock.timers.tick(step)
+    }
+  }
+  const seek = (ms, d = "a") => { decks[d].position = ms; decks[d].fx.moved() }
+  const sounded = (d = "a") => events.filter(e => e.deck === d && e.state === "on")
+  const said = pattern => feed.filter(text => pattern.test(text))
+  const count = (d = "a") => ids[`dj-copilot-count-${d}`].textContent
+  const pauta = (d = "a") => fx.pauta(d, decks[d].position).items
+  return {fx, ctx, decks, snap, events, feed, ids, tracks, storage, run, seek, sounded, said, count, pauta}
+}
+
+const line = (ms, endMs, gapMs, label) => ({ms, end_ms: endMs, voice_end_ms: endMs, gap_ms: gapMs, label})
+const three = () => [20_000, 40_000, 60_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_500, `linha ${i}`))
+// What Auto is expected to play is what the real planner planned: these tests are about
+// Auto following its roteiro, whatever the roteiro's rules are (dj_fx_roteiro.test.mjs).
+const roteiro = (lyrics, {level = "media", markers = [], durationMs = 240_000} = {}) =>
+  planRoteiro({lines: lyrics, markers, bpm: 120, durationMs, level})
+const starts = moves => moves.map(move => [move.kind, move.fromMs])
+const section = ms => ({type: "cue", source: "auto", role: "repeated_section", ms, repeat_ms: ms + 30_000})
+
+test("H1: a pre-listen far into the record spends nothing — re-cued, the whole roteiro plays", t => {
+  const w = world(t, {lyrics: three()}), plan = roteiro(three()), n = plan.length
+  assert.ok(n >= 2, "a roteiro with several moves")
+  w.seek(70_000)
+  w.run(70_500) // the DJ hears the end of the record for a moment
+  assert.equal(w.count(), "0/0", "nothing of the roteiro is ahead of the needle here")
+  w.seek(0)
+  w.run(500)
+  assert.equal(w.count(), `0/${n}`, "back at the start, every move is ahead again")
+  w.run(64_000)
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), starts(plan))
+  assert.equal(w.count(), `${n}/${n}`)
+})
+
+test("H1: a deck the room does not hear is left alone, however long it plays", t => {
+  const w = world(t, {lyrics: three()})
+  w.snap.audibleDeck = w.snap.activeDeck = "b" // A plays in the headphones only
+  w.run(30_000)
+  assert.deepEqual(w.events, [])
+  w.snap.audibleDeck = w.snap.activeDeck = "a"
+  w.run(62_000)
+  const ahead = roteiro(three()).filter(move => move.fromMs > 34_000)
+  assert.ok(ahead.length > 0 && ahead.length < roteiro(three()).length)
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), starts(ahead), "on air, it takes what is still ahead — what passed is gone")
+})
+
+test("H1: a move that sounded does not sound again when the DJ rewinds over it", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(25_000)
+  w.seek(10_000)
+  w.run(25_000)
+  assert.equal(w.sounded().length, 1)
+  assert.equal(w.count(), `1/${roteiro(three()).length}`)
+})
+
+test("H2: Auto's Subida climbs into its planned section, not into the grid's next phrase", t => {
+  // The beat ruler starts at the intro marker (250 ms): its 8-beat phrases turn at
+  // 32 250 and 36 250. The section the roteiro marked starts at 34 000.
+  const markers = [{type: "intro", ms: 250}, section(34_000)]
+  const w = world(t, {markers})
+  assert.deepEqual(planRoteiro({markers, bpm: 120, durationMs: 240_000}).map(m => [m.id, m.fromMs, m.landMs]),
+    [["subida@34000", 32_000, 34_000]])
+  w.run(31_900)
+  const [on] = w.sounded()
+  assert.deepEqual([on.kind, on.startMs, on.endMs, on.moveId], ["subida", 32_000, 34_000, "subida@34000"])
+  // On the audio clock: the high-pass climbs until the section's first beat and snaps open there.
+  const cut = w.decks.a.hpf.frequency.events.filter(e => e[0] !== "cancel")
+  const clockAt = ms => w.ctx.currentTime + (ms - w.decks.a.position) / 1000
+  assert.deepEqual(cut.map(e => e[0]), ["set", "exp", "target"])
+  assert.ok(Math.abs(cut[0][2] - clockAt(32_000)) < 1e-6, "the climb starts four beats before the section")
+  assert.ok(Math.abs(cut[1][2] - clockAt(34_000)) < 1e-6 && Math.abs(cut[2][2] - clockAt(34_000)) < 1e-6,
+    "and lets the record back in on the section's first beat")
+})
+
+test("H3: a planned move that loses its whole window to a busy deck is said as skipped, and the count closes", t => {
+  // The roteiro plans around its own tails; what it cannot plan for is the DJ's hand. A
+  // sixteen-beat Rádio by hand covers the first move's arming window (below Alta one at a time).
+  const w = world(t, {lyrics: three()}), plan = roteiro(three())
+  w.run(15_000)
+  assert.equal(w.decks.a.fx.fire("radio", {lyrics: three(), beats: 16}).ok, true)
+  w.run(64_000)
+  const mine = w.sounded().filter(e => e.moveId), skipped = w.said(/Auto pulou (Eco voz|Salão) · “linha 0”: ocupado, Rádio ainda soava$/)
+  assert.equal(skipped.length, 1, "said once, where the DJ is looking")
+  assert.deepEqual(mine.map(e => [e.kind, e.startMs]), starts(plan.slice(1)), "everything else of the roteiro sounded")
+  assert.equal(mine.length + skipped.length, plan.length, "planned = sounded + said: nothing dropped in silence")
+  assert.equal(w.count(), `${mine.length}/${mine.length}`, "what Auto let go left the count")
+})
+
+test("H4: while a transition runs Auto arms nothing on either deck, and takes up again after it", t => {
+  const w = world(t, {lyrics: three()})
+  w.decks.b.playing = true
+  w.snap.transitioning = true
+  w.run(25_000)
+  assert.deepEqual(w.events, [], "the first move's whole window passed inside the transition")
+  assert.deepEqual(w.said(/pulou/), [], "a move the transition covered is not a drop")
+  w.snap.transitioning = false
+  w.run(62_000)
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), starts(roteiro(three()).filter(move => move.fromMs > 29_000)))
+})
+
+test("H4: Rádio and Subida never take a filter a transition is ramping; a throw still may", t => {
+  const w = world(t, {lyrics: three(), auto: "off"})
+  w.snap.transitioning = true
+  w.run(15_000)
+  for (const kind of ["radio", "subida"]) {
+    w.ids[`dj-throw-a-${kind}`].click()
+    assert.equal(w.decks.a.fx.state(kind), "off")
+    assert.equal(w.ids[`dj-throw-a-${kind}`].dataset.state, "refused")
+    assert.match(w.feed.at(-1), new RegExp(`${NAMES[kind]}: a transição está com o filtro deste deck$`))
+  }
+  assert.deepEqual([...w.decks.a.hpf.frequency.events, ...w.decks.a.lpf.frequency.events], [], "the transition's ramps stand")
+  w.ids["dj-throw-a-eco"].click()
+  assert.equal(w.decks.a.fx.state("eco"), "armed")
+})
+
+test("H4: a climb armed before the transition does not land on its filter", t => {
+  const w = world(t, {markers: [section(34_000)], auto: "off"})
+  w.run(29_000)
+  w.ids["dj-throw-a-subida"].click()
+  assert.equal(w.decks.a.fx.state("subida"), "armed")
+  w.snap.transitioning = true
+  w.run(36_500)
+  assert.deepEqual(w.sounded(), [])
+  assert.deepEqual(w.decks.a.hpf.frequency.events, [])
+})
+
+test("H6: a jump ahead while armed keeps the throw on the line it was armed for", t => {
+  const lyrics = [line(18_000, 20_000, 1_500, "um"), line(28_000, 30_000, 1_500, "dois")]
+  const w = world(t, {lyrics, auto: "off"})
+  w.run(12_000)
+  w.ids["dj-throw-a-eco"].click()
+  w.seek(17_000) // five seconds ahead: "um" is still to come
+  w.run(31_000)
+  assert.deepEqual(w.sounded().map(e => [e.label, e.startMs]), [["um", 19_750]])
+})
+
+test("H6: a scrub that does not pass the spot re-arms in silence; one past it says the new line", t => {
+  const lyrics = [line(18_000, 20_000, 1_500, "um"), line(28_000, 30_000, 1_500, "dois")]
+  const w = world(t, {lyrics, auto: "off"})
+  w.run(12_000)
+  w.ids["dj-throw-a-eco"].click()
+  const armed = () => w.events.filter(e => e.state === "armed").map(e => e.label)
+  w.seek(13_000)
+  w.seek(12_500)
+  assert.deepEqual(armed(), ["um"], "same spot: the booth heard it once")
+  w.seek(21_000)
+  assert.deepEqual(armed(), ["um", "dois"])
+  assert.match(w.feed.at(-1), /Eco voz armado · “dois”$/)
+})
+
+test("M8: the breather's finale is in the pauta ahead of time, said in the feed, and its own — Auto off", t => {
+  const lyrics = [line(18_000, 20_000, 1_500, "meio"), line(48_000, 50_000, null, "até a próxima")]
+  const w = world(t, {lyrics, auto: "off", durationMs: 60_000})
+  w.snap.breatherNext = true
+  w.run(42_000) // 16 beats before the last word
+  const chip = w.pauta().find(item => item.id === "fim@1")
+  assert.deepEqual([chip.name, chip.state, chip.hand, chip.label], ["Eco voz", "next", undefined, "até a próxima"])
+  w.run(47_000)
+  assert.deepEqual(w.said(/Respiro armou Eco voz · “até a próxima” · a voz do fim$/).length, 1)
+  assert.equal(w.ids["dj-throw-a-eco"].dataset.origin, "auto")
+  assert.equal(w.pauta().find(item => item.id === "fim@1").state, "armed")
+  assert.deepEqual(w.pauta().filter(item => item.hand), [], "not a hand's throw")
+  w.run(52_000)
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs, e.moveId]), [["eco", 49_750, "fim@1"]])
+  assert.equal(w.count(), "FX", "Auto is off: nothing is counted")
+})
+
+test("M8: a move the roteiro has on the last line is the voice of the end — the finale adds nothing", t => {
+  const lyrics = [line(18_000, 20_000, 1_500, "meio"), line(28_000, 30_000, 200, "sem pausa"), line(48_000, 50_000, null, "até a próxima")]
+  const w = world(t, {lyrics, durationMs: 60_000})
+  w.snap.breatherNext = true
+  const plan = roteiro(lyrics, {durationMs: 60_000})
+  assert.ok(plan.some(move => move.line === lyrics.at(-1)), "the roteiro has its own move on the last line")
+  w.run(58_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), plan.map(move => move.id))
+  assert.deepEqual(w.said(/Respiro/), [])
+  assert.equal(w.count(), `${plan.length}/${plan.length}`)
+})
+
+test("M8: the DJ can take the finale out on its chip", t => {
+  const lyrics = [line(48_000, 50_000, null, "até a próxima")]
+  const w = world(t, {lyrics, auto: "off", durationMs: 60_000})
+  w.snap.breatherNext = true
+  w.run(42_000)
+  assert.equal(w.fx.skip("a", "fim@0"), true)
+  w.run(52_000)
+  assert.deepEqual(w.events, [])
+})
+
+test("M9: each press lowers the sensitivity; from Média the next level is Baixa, never Alta", t => {
+  const w = world(t, {lyrics: three()})
+  const value = () => w.ids["dj-autolevel-a"].children[0].textContent
+  assert.equal(value(), "Média")
+  w.ids["dj-autolevel-a"].click()
+  assert.equal(value(), "Baixa")
+  assert.equal(w.storage.get("beatgrid:fx-auto-level"), "baixa")
+  w.ids["dj-autolevel-a"].click()
+  assert.equal(value(), "Alta")
+  w.ids["dj-autolevel-b"].click()
+  assert.equal(value(), "Média")
+})
+
+test("M9: lowering the sensitivity takes back a move Auto had armed that the new roteiro does not have", t => {
+  // Only Alta plays the Rádio from the intro into the first voice (18 s here).
+  const alta = roteiro(three(), {level: "alta"}), media = roteiro(three())
+  assert.ok(alta.some(move => move.id === "radio@18000") && !media.some(move => move.kind === "radio"))
+  const w = world(t, {lyrics: three(), level: "alta"})
+  w.run(13_500) // inside the Rádio's arming window, before it starts at 14 s
+  assert.equal(w.decks.a.fx.state("radio"), "armed")
+  assert.equal(w.count(), `0/${alta.length}`)
+  w.ids["dj-autolevel-a"].click() // Alta → Média
+  assert.equal(w.decks.a.fx.state("radio"), "off")
+  assert.equal(w.ids["dj-throw-a-radio"].dataset.state, "off")
+  assert.equal(w.count(), `0/${media.length}`)
+  w.run(17_000)
+  assert.deepEqual(w.sounded().filter(e => e.kind === "radio"), [], "the Alta-only move never sounds")
+  w.ids["dj-autolevel-a"].click() // Média → Baixa
+  w.ids["dj-autolevel-a"].click() // Baixa → Alta
+  assert.equal(w.pauta().some(item => item.state === "skipped"), false, "Auto took it back, the DJ did not skip it")
+})
+
+test("M9: switching Auto off takes its armed move back too", t => {
+  const w = world(t, {lyrics: three()})
+  const [first] = roteiro(three())
+  w.run(17_000)
+  assert.equal(w.decks.a.fx.state(first.kind), "armed")
+  w.ids["dj-copilot-a"].click()
+  assert.equal(w.decks.a.fx.state(first.kind), "off")
+  w.run(25_000)
+  assert.deepEqual(w.sounded(), [])
+})
+
+test("M12: a section marked mid-song reaches the roteiro without a reload", t => {
+  const w = world(t, {})
+  w.run(10_000)
+  assert.equal(w.count(), "0/0")
+  w.tracks.a.markers = [section(34_000)] // the booth swaps the array on "dj_markers"
+  w.run(36_000)
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.endMs]), [["subida", 34_000]])
+  assert.equal(w.count(), "1/1")
+})
+
+test("M13: Auto names the real reason a record has no roteiro", t => {
+  const explained = (options, mutate) => {
+    const w = world(t, options)
+    mutate?.(w)
+    w.ids["dj-copilot-a"].click()
+    w.ids["dj-copilot-a"].click() // off and on again: said on switching on
+    t.mock.timers.reset()
+    return w.feed.at(-1)
+  }
+  assert.match(explained({lyrics: three(), bpm: null}), /Auto do deck A: faixa sem BPM — marque o BPM na página da faixa$/)
+  assert.match(explained({lyrics: [{ms: 20_000, end_ms: 22_000, label: "sem refino"}]}),
+    /Auto do deck A: a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha \(sensibilidade média\)$/)
+  assert.match(explained({level: "baixa"}), /Auto do deck A: faixa sem letra transcrita \(sensibilidade baixa\)$/)
+  assert.match(explained({}), /Auto do deck A: faixa sem letra transcrita nem seções marcadas \(sensibilidade média\)$/)
+  assert.match(explained({lyrics: [line(20_000, 22_000, 300, "sem pausa")]}),
+    /Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade média\)$/)
+})
+
+test("M14: the count never shows more sounded than planned, whatever the level does", t => {
+  const lyrics = Array.from({length: 6}, (_, i) => line(20_000 + i * 8_000, 22_000 + i * 8_000, 600, `linha ${i}`))
+  const w = world(t, {lyrics, level: "alta"})
+  w.run(50_000)
+  const [used, total] = w.count().split("/").map(Number)
+  assert.ok(used >= 3 && used <= total, w.count())
+  w.ids["dj-autolevel-a"].click() // Média: none of these short rests is in its roteiro
+  const [after, of] = w.count().split("/").map(Number)
+  assert.ok(after <= of, `${w.count()} after lowering`)
+  assert.equal(w.ids["dj-copilot-a"].getAttribute("aria-label"), `Copiloto de efeitos do deck A, ${after} de ${of} do roteiro`)
+})
+
+test("M14: a move the DJ cancels while armed leaves the count and shows as taken out", t => {
+  const w = world(t, {lyrics: three()}), plan = roteiro(three()), [first] = plan
+  w.run(17_000)
+  assert.equal(w.count(), `0/${plan.length}`)
+  w.ids[`dj-throw-a-${first.kind}`].click() // the DJ's hand on Auto's armed throw
+  assert.equal(w.count(), `0/${plan.length - 1}`)
+  assert.equal(w.pauta().find(item => item.id === first.id).state, "skipped")
+  w.run(25_000)
+  assert.deepEqual(w.sounded(), [], "Auto does not arm it again behind the DJ's back")
+})
+
+test("M18: Auto's own moves are matched by id — the Rádio is never a hand's chip, at any tempo", t => {
+  for (const bpm of [85, 120]) {
+    const lyrics = [line(20_000, 22_000, 400, "entra a voz"), line(23_000, 25_000, 400, "segue")]
+    const w = world(t, {lyrics, level: "alta", bpm})
+    w.run(17_000)
+    const radio = w.events.find(e => e.kind === "radio" && e.state === "on")
+    assert.deepEqual([radio.moveId, radio.endMs], ["radio@20000", 20_000], `at ${bpm} BPM it opens on the voice`)
+    assert.deepEqual(w.pauta().filter(item => item.kind === "radio").map(item => [item.id, item.state, item.hand]),
+      [["radio@20000", "on", undefined]], `one chip at ${bpm} BPM, and it is the roteiro's`)
+    assert.equal(w.ids["dj-throw-a-radio"].dataset.origin, "auto")
+    t.mock.timers.reset()
+  }
+})
+
+test("M18: a hand's throw sits on its word in the pauta, not at the end of its block", t => {
+  const w = world(t, {lyrics: [line(18_000, 20_000, 3_000, "palavra")], auto: "off"})
+  w.run(17_000)
+  w.ids["dj-throw-a-salao"].click() // a four-beat block: it would end at 21 750
+  const [chip] = w.pauta()
+  const expected = (20_000 - (17_000 - 1_000)) / 9_000 // the word's end, in a window 2 beats behind and 16 ahead
+  assert.deepEqual([chip.id, chip.hand], ["mao:salao", true])
+  assert.ok(Math.abs(chip.x1 - expected) < 1e-9 && chip.x0 === chip.x1, `x ${chip.x1}, expected ${expected}`)
+})
+
+test("L21: the radio never opens a low-pass the DJ had closed further than its own band", t => {
+  const w = world(t, {lyrics: [line(20_000, 22_000, 400, "voz")], auto: "off"})
+  w.decks.a.controls.filter = -0.8 // the knob deep into the low-pass
+  w.run(15_000)
+  w.ids["dj-throw-a-radio"].click()
+  w.run(16_000)
+  const lpf = w.decks.a.lpf.frequency.events.filter(e => e[0] !== "cancel")
+  const closed = lpf.at(-1)[1] // where the sweep returns: the DJ's own cutoff
+  assert.ok(closed < 2_800, `the DJ's low-pass sits at ${closed} Hz`)
+  assert.ok(lpf.every(e => e[1] <= closed), `no step above it: ${JSON.stringify(lpf.map(e => e[1]))}`)
+})
+
+test("L24: no feed or refusal timer outlives the booth", t => {
+  const w = world(t, {auto: "off"})
+  w.decks.a.playing = false
+  w.ids["dj-throw-a-eco"].click() // refused: a stopped deck
+  assert.equal(w.ids["dj-throw-a-eco"].dataset.state, "refused")
+  assert.equal(w.ids["dj-fxfeed-a"].dataset.show, "true")
+  w.fx.destroy()
+  t.mock.timers.tick(10_000)
+  assert.equal(w.ids["dj-throw-a-eco"].dataset.state, "refused", "the flash timer was cleared")
+  assert.equal(w.ids["dj-fxfeed-a"].dataset.show, "true", "the fade timer was cleared")
+})
+
+test("L24: the wave gets the same roteiro array until something in it changes", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(1_000)
+  const first = w.fx.wave("a", 1_000).roteiro
+  assert.equal(w.fx.wave("a", 1_050).roteiro, first)
+  w.run(17_000) // the first move is armed now
+  const lit = w.fx.wave("a", 17_000).roteiro
+  assert.notEqual(lit, first)
+  assert.deepEqual(lit.map(move => move.lit), roteiro(three()).map((_, i) => i === 0))
+})

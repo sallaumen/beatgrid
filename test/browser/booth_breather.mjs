@@ -6,7 +6,7 @@ import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
-const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set} = process.env
+const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set, BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && set, "Start through the SQL sandbox in booth_breather.exs")
 const browser = await webkit.launch()
 let diagnose = () => ""
@@ -32,10 +32,25 @@ try {
   // Skip to just before the last sung line (voice stops at 20 s). The waits below cover
   // about 5 s of real playback; a loaded CI runner can stall the media clock, so they
   // leave room and the thrownAt range is what proves the timing.
-  await page.evaluate(() => window.__djEngine.decks.a.seek(14.5))
+  await page.evaluate(() => window.__djEngine.decks.a.seek(13))
   const echo = page.locator("#dj-throw-a-eco")
+  const state = () => echo.getAttribute("data-state")
+  // Auto is off on this deck, and still the finale is no surprise: it sits in the pauta
+  // ahead of the needle as the breather's own move, before anything is armed.
+  assert.equal(await page.locator("#dj-copilot-a").getAttribute("aria-pressed"), "false")
+  const chip = page.locator('#dj-pauta-a .booth-pauta-chip[data-id^="fim@"]')
+  await chip.waitFor({timeout: 2_000})
+  assert.deepEqual([await chip.getAttribute("data-state"), await chip.getAttribute("data-hand"), await state()], ["next", "false", "off"])
+  assert.match(await chip.getAttribute("aria-label"), /^Eco voz em “Até a próxima”, em \d+ tempos/)
+  const needle = await page.locator("#dj-pauta-a").evaluate(el => el.getBoundingClientRect().left +
+    el.getBoundingClientRect().width * parseFloat(el.style.getPropertyValue("--needle")) / 100)
+  assert.ok((await chip.boundingBox()).x > needle, "the chip is ahead of the needle")
+  if (shots) await page.locator("#dj-padbank-a").screenshot({path: `${shots}/booth-breather-finale-ahead.png`})
   await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "armed", null, {timeout: 20_000})
   assert.equal(await echo.getAttribute("data-origin"), "auto", "the breather armed it, not a hand")
+  assert.equal(await page.locator("#dj-fxfeed-a").innerText(), "Respiro armou Eco voz · “Até a próxima” · a voz do fim")
+  assert.equal(await chip.getAttribute("data-state"), "armed")
+  if (shots) await page.locator("#dj-padbank-a").screenshot({path: `${shots}/booth-breather-finale-armed.png`})
   await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "on", null, {timeout: 20_000})
   const thrownAt = await page.evaluate(() => window.__djEngine.decks.a.positionMs())
   assert.ok(thrownAt > 18_500 && thrownAt < 20_100, `thrown on the last sung syllable (${thrownAt} ms)`)

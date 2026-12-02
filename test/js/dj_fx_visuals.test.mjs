@@ -113,7 +113,7 @@ test("the song's last sung line counts as resting until the end", () => {
 test("the breather's echo goes on the last sung line when the end itself has no voice", () => {
   // 60 s song: the breather washes the last 4 s; the voice stopped at 27.2 s.
   assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 20_000, durationMs: 60_000}), null, "too far: arm within 8 beats")
-  assert.deepEqual(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 60_000}), {index: 1, line: song[1]})
+  assert.deepEqual(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 60_000}), {index: 1, line: song[1], fromMs: 26_950, landMs: 27_200})
   assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 26_000, durationMs: 60_000}), null, "too late to count in")
   // Singing into the last 4 s: the breather's own echo already catches the voice.
   assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 30_000}), null)

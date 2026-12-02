@@ -182,29 +182,32 @@ function event(kind, fromMs, landMs, span) {
 // x0/x1 are 0-1 across the window (2 beats behind, 16 ahead); a voice move sits at its
 // word, a band move runs from its start to its hit. States, in the order a move lives:
 //   later → next (the coming one, with its count) → armed → on → past; skipped by the DJ.
-// Effects a hand armed outside the roteiro show too, marked `hand`.
+// Effects a hand armed outside the roteiro show too, marked `hand`. A move and the effect
+// the engine armed for it are matched by the move's id, which rides on every report.
+//   done     ids that already sounded on this load
+//   dropped  ids Auto let go on this pass (they read as past)
 export const PAUTA = Object.freeze({behind: 2, ahead: 16})
 
-export function pautaItems({plan = [], done = new Set(), skipped = new Set(), live = {}, positionMs, bpm}) {
+export function pautaItems({plan = [], done = new Set(), dropped = new Set(), skipped = new Set(), live = {}, positionMs, bpm}) {
   if (!(bpm > 0)) return {items: [], playhead: 0}
   const beat = 60_000 / bpm
   const from = positionMs - PAUTA.behind * beat, to = positionMs + PAUTA.ahead * beat, span = to - from
   const x = ms => (ms - from) / span
-  const claimed = new Set()
+  const reports = Object.values(live)
+  const gone = id => skipped.has(id) || done.has(id) || dropped.has(id)
   let next = true
   const items = []
   for (const move of plan) {
     const startMs = move.layer === "banda" ? move.fromMs : move.landMs
-    const sounding = live[move.kind] && Math.abs(live[move.kind].startMs - move.fromMs) < 1_000 ? live[move.kind] : null
-    if (sounding) claimed.add(move.kind)
+    const sounding = reports.find(fx => fx.moveId === move.id)
     if (move.landMs < from || startMs > to) {
-      if (move.landMs >= positionMs && !skipped.has(move.id) && !done.has(move.id)) next = false
+      if (move.landMs >= positionMs && !gone(move.id)) next = false
       continue
     }
     let state
     if (skipped.has(move.id)) state = "skipped"
     else if (sounding) state = sounding.state === "on" ? "on" : "armed"
-    else if (move.landMs < positionMs || done.has(move.id)) state = "past"
+    else if (move.landMs < positionMs || gone(move.id)) state = "past"
     else if (next) state = "next"
     else state = "later"
     if (state === "next") next = false
@@ -212,10 +215,12 @@ export function pautaItems({plan = [], done = new Set(), skipped = new Set(), li
       x0: x(startMs), x1: x(move.landMs), state, beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
   }
   for (const [kind, fx] of Object.entries(live)) {
-    if (claimed.has(kind) || !(fx.endMs >= from) || fx.startMs > to) continue
+    if (fx.moveId != null || !(fx.endMs >= from) || fx.startMs > to) continue
+    // A voice effect sits on its word (where it hits), a band effect runs start to end.
+    const voice = LAYER[kind] === "voz", hitMs = fx.landMs ?? fx.startMs
     items.push({id: `mao:${kind}`, kind, name: NAMES[kind], layer: LAYER[kind], label: fx.label || null, hand: true,
-      x0: x(fx.startMs), x1: x(Math.max(fx.endMs, fx.startMs)), state: fx.state === "on" ? "on" : "armed",
-      beatsLeft: Math.max(0, Math.round((fx.startMs - positionMs) / beat))})
+      x0: x(voice ? hitMs : fx.startMs), x1: x(voice ? hitMs : Math.max(fx.endMs, fx.startMs)), state: fx.state === "on" ? "on" : "armed",
+      beatsLeft: Math.max(0, Math.round(((voice ? hitMs : fx.startMs) - positionMs) / beat))})
   }
   return {items, playhead: PAUTA.behind / (PAUTA.behind + PAUTA.ahead)}
 }

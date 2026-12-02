@@ -511,6 +511,8 @@ class Deck {
     this.playToken++
     this.playPending = false
     this.el.pause()
+    // An effect scheduled on the audio clock would carry on over a stopped record.
+    this.fx?.reset()
     if (this.pendingRate) {
       // Carry the fader setting into the next PLAY while the backup is silent.
       this.pendingRate = null
@@ -645,7 +647,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     a: new Deck("a", deckElA, ctx),
     b: new Deck("b", deckElB, ctx),
   }
-  for (const deck of Object.values(decks)) deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload))
+  for (const deck of Object.values(decks)) {
+    deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload), undefined, () => transitioning())
+  }
   const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, curve: "smooth"}
   // The crossfader gain map: smooth equal-power for mixing, sharp cut for
   // scratching (the DJ toggles it). Transitions IGNORE this and always ramp
@@ -1555,8 +1559,17 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return token === state.transitionToken && outgoing?.deck === deck.id && outgoing.load === deck.loadToken
   }
 
+  // A transition steers both decks from its fire until the outgoing one stops: its
+  // ramps own the filters, and the booth's Auto waits (snapshot().transitioning).
+  function transitioning() {
+    const rescue = state.rescue, out = rescue && decks[rescue.deck]
+    return Boolean(state.pendingEntry || state.breatherGap ||
+      (out && !rescue.done && out.loadToken === rescue.load && out.audible()))
+  }
+
   function finishOutgoing(deck, token) {
     if (!ownsOutgoing(deck, token)) return
+    state.rescue.done = true
     if (deck.cueState === "preview") {
       // The old effect can end, but CUE now owns playback and pitch.
       deck.stopBrake?.()
@@ -1699,7 +1712,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const overlap = decoded || cue == null ? CUT_OVERLAP_S : RAMP.nativeCutS
     const token = state.transitionToken, outgoingPlay = from.playToken
     const finish = () => {
-      if (ownsOutgoing(from, token) && from.playToken === outgoingPlay && !from.cueState) from.pause()
+      if (!ownsOutgoing(from, token)) return
+      state.rescue.done = true
+      if (from.playToken === outgoingPlay && !from.cueState) from.pause()
     }
     setXfadeTo(sideOf(to.id), overlap, CUT_OVERLAP_S)
     state.rescue.finishCut = finish
@@ -3407,10 +3422,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const deck = decks[deckId]
       const next = Math.min(Math.max(rate, 1 - PITCH_RATE_CLAMP), 1 + PITCH_RATE_CLAMP)
       if (reservedMidiJitter(deck.baseRate, next, midiStep) || keepQueuedTempo(deck, next)) return
-      if (deck.baseRate !== next) show.cancel(deck)
+      const retimed = deck.baseRate !== next
+      if (retimed) show.cancel(deck)
       deck.stopBrake?.()
       deck.baseRate = next
       applyRate(deck, "pitch")
+      // The pitch fader moved the record against the audio clock, like a seek.
+      if (retimed) deck.fx.moved()
     },
 
     // ── efeitos de performance (coisas que a controladora não tem) ─────────────
@@ -3605,6 +3623,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         hintReady: hintFireable(state.hint),
         // The next boundary is a breather: the outgoing song ends for real (fx_booth echoes its last line).
         breatherNext: state.hint?.transition?.breather === true,
+        // A transition is steering the decks: Auto arms nothing until it is over.
+        transitioning: transitioning(),
         waitingForNext: state.waitingForNext,
         breatherTail: Boolean(state.breatherGap && state.breatherGap.deadline === null),
         breather: (() => {

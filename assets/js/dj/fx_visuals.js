@@ -65,14 +65,16 @@ export function autoEligible(span, beat, rules) {
 // On a breather boundary, the classic: echo on the voice of the end. The song's last
 // sung line gets Eco voz, armed 2-8 beats ahead — unless the voice reaches into the
 // record's last seconds, where the breather's own echo already catches it.
-export function finaleSpot({lines, bpm, positionMs, durationMs}) {
+// Without a positionMs it answers for the whole record: where the finale is, whenever.
+export function finaleSpot({lines, bpm, positionMs = null, durationMs}) {
   if (!(bpm > 0) || !(durationMs > 0)) return null
   const beat = beatMs(bpm)
   const span = lineSpans(lines, durationMs).findLast(s => s.voiceEndMs != null)
   if (!span || span.voiceEndMs >= durationMs - BREATHER_TAIL_MS) return null
   const startMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2)
-  if (startMs < positionMs + AUTO.leadBeats * beat || startMs > positionMs + AUTO.reachBeats * beat) return null
-  return {index: span.index, line: span.line}
+  if (positionMs != null &&
+    (startMs < positionMs + AUTO.leadBeats * beat || startMs > positionMs + AUTO.reachBeats * beat)) return null
+  return {index: span.index, line: span.line, fromMs: startMs, landMs: span.voiceEndMs}
 }
 
 // What the jog ring shows: the last four beats before a spot, then the tail draining.

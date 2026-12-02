@@ -3,10 +3,11 @@
 // and sound (one_click_fx.js); this module only asks it to arm, listens to
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
-import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, ringReading, suggestions,
+import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, located, ringReading, suggestions,
   throwShapes} from "./fx_visuals.js"
-import {LAYER, NAMES, pautaItems, planRoteiro} from "./fx_roteiro.js"
-import {FX_BLOCKS, findSpot, sizeSpot} from "./one_click_fx.js"
+import {LAYER, pautaItems, planRoteiro} from "./fx_roteiro.js"
+import {lineSpans} from "./lyrics_lane.js"
+import {FX_BLOCKS, FX_NAMES as NAMES, ROOM_MIN_GAP_MS, clock, findSpot, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 const REFUSED_MS = 600
@@ -14,21 +15,19 @@ const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
 
 const FEED_MS = 6_000 // the feed line by the pads fades after this
+const NOTHING = Object.freeze([]) // no roteiro: Auto off, or no record
 
 const REASONS = {
   parado: "toque o deck para armar",
   "sem-bpm": "faixa sem BPM — marque o BPM na página da faixa",
   "sem-ponto": "não cabe uma frase inteira até o fim da faixa",
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
+  transicao: "a transição está com o filtro deste deck",
+  ocupado: "esse efeito já está armado",
 }
 
 // The rest each throw needs after a line, as the engine counts it (one_click_fx.js minGapMs).
 const NEEDS = {eco: "1 tempo", pingpong: "1 tempo", salao: "1,5 s"}
-
-function clock(ms) {
-  const s = Math.max(0, Math.floor(ms / 1000))
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
-}
 
 function safeStorage() {
   try {
@@ -59,7 +58,7 @@ const lengthMs = deck => deck.durationMs ?? Infinity
 
 // track(d) returns the deck's loaded track payload; accents maps deck → colour.
 // storage remembers Auto per deck between sessions (localStorage in the booth).
-export function mountFxBooth({engine, doc, track, accents, log, notice, timers = globalThis, storage = safeStorage()}) {
+export function mountFxBooth({engine, doc, track, accents, log, timers = globalThis, storage = safeStorage()}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
   const pilots = Object.fromEntries(DECKS.map(d => [d, fresh({on: false})]))
@@ -69,6 +68,8 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     return [d, ring && {ring, marks: [...ring.querySelectorAll("[data-mark]")], tail: ring.querySelector("[data-tail]")}]
   }))
   const aborts = new AbortController()
+  const fading = new Set() // elements with a pending feed or refusal timer, cleared on destroy
+  let releasing = false // Auto is taking its own armed moves back: not the DJ's hand
   let level = DEFAULT_AUTO_LEVEL
   try {
     const stored = storage?.getItem(LEVEL_KEY)
@@ -85,10 +86,19 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     el.textContent = text
     el.dataset.tone = tone
     el.dataset.show = "true"
-    timers.clearTimeout(el._hide)
-    el._hide = timers.setTimeout(() => {
+    after(el, FEED_MS, () => {
       el.dataset.show = "false"
-    }, FEED_MS)
+    })
+  }
+
+  // One pending timer per element (a newer one replaces it); none outlives destroy().
+  function after(el, ms, done) {
+    timers.clearTimeout(el._timer)
+    fading.add(el)
+    el._timer = timers.setTimeout(() => {
+      fading.delete(el)
+      done()
+    }, ms)
   }
 
   // Why a throw found no spot, in the DJ's terms, and where the next usable rest is.
@@ -96,7 +106,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     if (reason !== "sem-vao") return REASONS[reason] || reason
     const deck = engine.decks[d], loaded = track(d)
     const beat = 60_000 / deck.bpm
-    const fits = mark => kind === "salao" ? mark.beats * beat >= 1_500 : mark.beats >= 1
+    const fits = mark => kind === "salao" ? mark.beats * beat >= ROOM_MIN_GAP_MS : mark.beats >= 1
     const next = suggestions(loaded?.lyrics || [], deck.bpm, lengthMs(deck))
       .find(mark => mark.atMs > deck.positionMs() && fits(mark))
     const why = `nenhuma linha deixa ${NEEDS[kind] || "1 tempo"} de pausa nos próximos 32 tempos`
@@ -117,42 +127,76 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     }
     say(d, `${labelOf(button)}: ${refusal(d, button.dataset.throw, result.reason)}`, "refused")
     button.dataset.state = "refused"
-    timers.clearTimeout(button._refused)
-    button._refused = timers.setTimeout(() => {
+    after(button, REFUSED_MS, () => {
       if (button.dataset.state === "refused") button.dataset.state = "off"
-    }, REFUSED_MS)
+    })
   }
 
-  // A pilot per deck: the record's roteiro, what of it is done, what Auto has armed now.
+  // A pilot per deck: the record's roteiro and what became of each move, by id.
+  //   fired    sounded on this load (the count; a move sounds once per load)
+  //   skipped  the DJ took it out (the pauta chip, or a press on the armed button)
+  //   dropped  Auto let it go on this pass (said in the feed); a rewind gives it back
+  //   blocked  due now but its layer is taken, by which effect: dropped if the window closes
+  //   finale   the breather's echo on the voice of the end, when it applies now
+  // Whether a move is still ahead is read from the needle on every tick, never stored:
+  // a pre-listen or a seek spends nothing.
   function fresh(extra = {}) {
-    return {load: null, used: 0, plan: [], planKey: null, done: new Set(), skipped: new Set(), armed: new Set(), spent: new Set(),
-      finale: false, finaleArmed: false, ...extra}
+    return {load: null, plan: [], planKey: null, fired: new Set(), skipped: new Set(), dropped: new Set(),
+      blocked: new Map(), finale: null, ...extra}
   }
 
-  // The roteiro of the deck's record at the current level, rebuilt when any input changes.
+  // The roteiro of the deck's record at the current level, rebuilt when any input changes
+  // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
     const key = [deck.loadToken, level, deck.bpm, lengthMs(deck)].join("|")
-    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics) {
+    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers) {
       pilot.plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level}) : []
       pilot.planKey = key
       pilot.planLyrics = loaded?.lyrics
+      pilot.planMarkers = loaded?.markers
     }
     return pilot.plan
   }
-  const planned = d => roteiro(d).length
 
-  // The FX bank label reads Auto's budget while it rides the song; the button's name says it too.
+  // What plays by itself on this deck: Auto's roteiro while it is on, and the breather's finale.
+  // The same array until the plan or the finale changes: the wave and the pauta ask every frame.
+  function script(d) {
+    const pilot = pilots[d], {finale} = pilot
+    const plan = pilot.on && track(d) ? roteiro(d) : NOTHING
+    if (!finale) return plan
+    if (pilot.both?.plan !== plan || pilot.both.finale !== finale) pilot.both = {plan, finale, list: [...plan, finale]}
+    return pilot.both.list
+  }
+
+  const armedMove = (d, id) => Object.values(live[d]).some(fx => fx.moveId === id)
+
+  // Auto's count, read fresh: what sounded, over that plus what can still sound from here
+  // (ahead of the needle, not taken out, not let go). It can always reach "n de n".
+  function count(d) {
+    const pilot = pilots[d], deck = engine.decks[d], beat = 60_000 / deck.bpm, at = deck.positionMs()
+    let used = 0, left = 0
+    for (const move of roteiro(d)) {
+      if (pilot.fired.has(move.id)) used++
+      else if (!pilot.skipped.has(move.id) && !pilot.dropped.has(move.id) &&
+        (armedMove(d, move.id) || at <= armWindow(move, beat).to)) left++
+    }
+    return {used, total: used + left}
+  }
+
+  // The FX bank label reads Auto's count while it rides the song; the button's name says it too.
   function paintPilot(d) {
-    const {on, used} = pilots[d]
+    const {on} = pilots[d], {used, total} = on ? count(d) : {}
     const label = byId(`dj-copilot-count-${d}`)
     if (label) {
-      label.textContent = on ? `${used}/${planned(d)}` : "FX"
-      label.dataset.on = String(on)
+      const text = on ? `${used}/${total}` : "FX"
+      if (label.textContent !== text) label.textContent = text
+      if (label.dataset.on !== String(on)) label.dataset.on = String(on)
     }
     const button = byId(`dj-copilot-${d}`)
-    button?.setAttribute("aria-label", `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${planned(d)} do roteiro` : ""}`)
+    const name = `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${total} do roteiro` : ""}`
+    if (button && button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name)
   }
 
   // The sensitivity control on each deck shows the one level both decks share.
@@ -164,22 +208,39 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       button.dataset.level = level
       const value = button.querySelector?.("[data-level-value]")
       if (value) value.textContent = label
-      button.setAttribute("aria-label", `Sensibilidade do Auto: ${label}. Toque para mudar.`)
+      button.setAttribute("aria-label", `Sensibilidade do Auto: ${label}. Toque para baixar.`)
     }
   }
 
+  // Each press lowers the sensitivity (Alta → Média → Baixa) and wraps back up to Alta
+  // from Baixa: turning Auto down mid-song never passes through its most eager level.
   function cycleLevel(d) {
-    level = AUTO_LEVEL_ORDER[(AUTO_LEVEL_ORDER.indexOf(level) + 1) % AUTO_LEVEL_ORDER.length]
+    const n = AUTO_LEVEL_ORDER.length
+    level = AUTO_LEVEL_ORDER[(AUTO_LEVEL_ORDER.indexOf(level) + n - 1) % n]
     try {
       storage?.setItem(LEVEL_KEY, level)
     } catch { /* storage refused: the level still holds for this session */ }
     paintLevel()
-    for (const deck of DECKS) paintPilot(deck)
+    for (const deck of DECKS) {
+      release(deck)
+      paintPilot(deck)
+    }
     const {label, budget, minGapBeats} = rules()
     const plan = pilots[d].on && track(d) ? roteiro(d) : null
     const here = plan ? ` · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"}` : ""
     say(d, `Sensibilidade do Auto: ${label} · até ${budget} por faixa, respiro de ${beatsText(minGapBeats)}${here}`, "auto")
     for (const deck of DECKS) if (deck !== d && pilots[deck].on) explainPilot(deck)
+  }
+
+  // A move Auto armed that is no longer in what it plays (a lower sensitivity, Auto
+  // switched off) goes back to rest. What already sounds rings out.
+  function release(d) {
+    const ids = new Set(script(d).map(move => move.id))
+    releasing = true
+    for (const fx of Object.values(live[d])) {
+      if (fx.moveId && fx.state === "armed" && !ids.has(fx.moveId)) engine.oneClickFx(d, fx.kind, {})
+    }
+    releasing = false
   }
 
   // "3 na voz e 2 na banda": the roteiro's size, as the feed says it.
@@ -191,15 +252,23 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
   // Why Auto will (or cannot) act on this record: said once when it is switched on
   // and on every load while on, so a silent Auto is never a mystery.
   function explainPilot(d) {
-    const loaded = track(d), name = `Auto do deck ${d.toUpperCase()}`
+    const loaded = track(d), deck = engine.decks[d], name = `Auto do deck ${d.toUpperCase()}`
     if (!loaded) return
-    const plan = roteiro(d), sense = `sensibilidade ${rules().label.toLowerCase()}`
-    if (plan.length === 0) {
-      const why = loaded.lyrics?.length ? `nenhuma linha desta letra deixa ${beatsText(rules().minGapBeats)} de respiro`
-        : "faixa sem letra transcrita nem seções marcadas"
-      return say(d, `${name}: ${why} (${sense})`, "refused")
-    }
+    const sense = `sensibilidade ${rules().label.toLowerCase()}`
+    if (!(deck.bpm > 0)) return say(d, `${name}: ${REASONS["sem-bpm"]}`, "refused")
+    const plan = roteiro(d)
+    if (plan.length === 0) return say(d, `${name}: ${emptyReason(loaded, deck)} (${sense})`, "refused")
     say(d, `${name}: roteiro com ${describe(plan)} (${sense})`, "auto")
+  }
+
+  // Why this record's roteiro is empty at this level: the real cause, not a guess.
+  function emptyReason(loaded, deck) {
+    const spans = lineSpans(loaded.lyrics || [], lengthMs(deck))
+    // Only a level with a band layer looks at the record's sections.
+    const sections = rules().band > 0 ? " nem seções marcadas" : ""
+    if (spans.length === 0) return `faixa sem letra transcrita${sections}`
+    if (!spans.some(located)) return `a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha`
+    return `nenhuma linha desta letra deixa ${beatsText(rules().minGapBeats)} de respiro`
   }
 
   function togglePilot(d, button) {
@@ -209,29 +278,22 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     try {
       storage?.setItem(autoKey(d), pilot.on ? "on" : "off")
     } catch { /* storage full or refused: the choice still holds for this session */ }
+    release(d)
     paintPilot(d)
     log(`copiloto ${pilot.on ? "ligado" : "desligado"} no deck ${d.toUpperCase()}`)
     if (pilot.on) explainPilot(d)
   }
 
   // The breather's classic, part of its choreography (Auto or not): echo on the voice of
-  // the end. Once per load, on the deck on air, when the next boundary is a breather.
-  function runFinale(d, pilot, deck, loaded, snap) {
-    if (pilot.finale || !snap.breatherNext || snap.activeDeck !== d) return false
-    const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), durationMs: lengthMs(deck)})
-    if (!spot) return false
-    // Choreography, not one of Auto's three: marked as automatic, never billed. Marked
-    // before the call, because the engine reports "armed" synchronously inside it.
-    pilot.finaleArmed = true
-    const result = engine.oneClickFx(d, "eco", {lyrics: [spot.line], gridPhaseMs: gridPhase(loaded)})
-    // A refused finale stays available; Auto keeps its turn meanwhile.
-    if (!result.ok) {
-      pilot.finaleArmed = false
-      return false
-    }
-    pilot.finale = true
-    log(`respiro: eco na voz do fim · “${spot.line.label}”`)
-    return true
+  // the end, on the deck on air, when the next boundary is a breather. It is a move like
+  // the roteiro's — in the pauta ahead of time, said in the feed, the DJ can take it out —
+  // and a move the roteiro already has on that line is the voice of the end itself.
+  function finaleOf(d, pilot, deck, loaded) {
+    const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, durationMs: lengthMs(deck)})
+    if (!spot || (pilot.on && roteiro(d).some(move => move.line === spot.line))) return null
+    const id = `fim@${spot.index}`
+    return pilot.finale?.id === id ? pilot.finale
+      : {id, layer: "voz", kind: "eco", fromMs: spot.fromMs, landMs: spot.landMs, label: spot.line.label, line: spot.line, finale: true}
   }
 
   // When a planned move should be armed, from where the needle is (beats ahead):
@@ -242,50 +304,92 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
   }
 
-  const busy = (d, layer) => Object.keys(live[d]).some(kind => LAYER[kind] === layer)
+  // The effect holding a move back: its own kind (one of each per deck), its layer, or —
+  // below Alta, where the layers do not stack — anything still armed or ringing.
+  function blocker(d, move) {
+    const layered = rules().layered
+    return Object.keys(live[d]).find(kind => kind === move.kind || LAYER[kind] === move.layer || !layered) ?? null
+  }
 
   function runPilots() {
     const snap = engine.snapshot()
+    const air = snap.audibleDeck ?? snap.activeDeck
     for (const d of DECKS) {
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       // A new load — even of the same record — gives the song its roteiro back.
       if (pilot.load !== deck.loadToken) {
         Object.assign(pilot, fresh({on: pilot.on, load: deck.loadToken}))
-        paintPilot(d)
         if (pilot.on) explainPilot(d)
       }
-      if (!loaded || !deck.audible()) continue
-      if (!busy(d, "voz") && !busy(d, "banda") && runFinale(d, pilot, deck, loaded, snap)) continue
-      if (!pilot.on) continue
-      const beat = 60_000 / deck.bpm, at = deck.positionMs()
-      for (const move of roteiro(d)) {
-        if (pilot.done.has(move.id) || pilot.skipped.has(move.id)) continue
-        const window = armWindow(move, beat)
-        if (at > window.to) {
-          pilot.done.add(move.id) // the needle passed it (a seek, a late load): not this time
-          continue
-        }
-        if (at < window.from) break // the roteiro is in order: nothing later is due either
-        const layered = rules().layered
-        if (busy(d, move.layer) || (!layered && Object.keys(live[d]).length)) continue
-        pilot.done.add(move.id)
-        arm(d, pilot, move, loaded)
-      }
+      // Only the deck the room hears: a pre-listen in the headphones is not the show.
+      const onAir = Boolean(loaded) && deck.audible() && (!air || air === d)
+      pilot.finale = onAir && snap.breatherNext ? finaleOf(d, pilot, deck, loaded) : null
+      // A transition owns both decks (and their filters) until it is over.
+      if (onAir && !snap.transitioning) play(d, pilot, deck, loaded)
+      paintPilot(d)
     }
   }
 
-  function arm(d, pilot, move, loaded) {
-    const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
-    pilot.armed.add(move.kind)
-    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded)})
-    const where = move.label ? ` · “${move.label}”` : move.kind === "subida" ? " · até a virada" : ""
-    if (!result.ok) {
-      pilot.armed.delete(move.kind)
-      say(d, `Auto pulou ${NAMES[move.kind]}${where}: ${refusal(d, move.kind, result.reason)}`, "refused")
-      return
+  function play(d, pilot, deck, loaded) {
+    const beat = 60_000 / deck.bpm, at = deck.positionMs()
+    for (const move of script(d)) {
+      const window = armWindow(move, beat)
+      if (at < window.from) {
+        // Not due yet. After a rewind, what Auto let go on the last pass is back.
+        pilot.dropped.delete(move.id)
+        pilot.blocked.delete(move.id)
+        continue
+      }
+      if (pilot.fired.has(move.id) || pilot.skipped.has(move.id) || pilot.dropped.has(move.id)) continue
+      if (at > window.to) {
+        // The needle passed it (a seek, a late load): nothing to say — unless Auto was
+        // waiting on a taken layer the whole time, and that is a drop the DJ must hear of.
+        const holder = pilot.blocked.get(move.id)
+        if (holder) drop(d, pilot, move, `ocupado, ${NAMES[holder]} ainda soava`)
+        continue
+      }
+      if (armedMove(d, move.id)) continue
+      const holder = blocker(d, move)
+      if (holder) pilot.blocked.set(move.id, holder)
+      else arm(d, pilot, move, loaded)
     }
-    say(d, `Auto armou ${NAMES[move.kind]}${where}`, "auto")
-    paintPilot(d)
+  }
+
+  const who = move => move.finale ? "Respiro" : "Auto"
+  const where = move => move.label ? ` · “${move.label}”` : move.kind === "subida" ? " · até a virada" : ""
+
+  // A move Auto will not play on this pass, said where the DJ is looking.
+  function drop(d, pilot, move, why) {
+    pilot.blocked.delete(move.id)
+    pilot.dropped.add(move.id)
+    say(d, `${who(move)} pulou ${NAMES[move.kind]}${where(move)}: ${why}`, "refused")
+  }
+
+  // The engine gets the move itself: its id comes back on every report, and a band move
+  // sounds where the roteiro planned it.
+  function arm(d, pilot, move, loaded) {
+    pilot.blocked.delete(move.id)
+    const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
+    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded),
+      move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label}})
+    if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
+    say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")
+  }
+
+  // The roteiro as the wave names it ahead of the needle. One array per plan and set of
+  // lit moves: the wave asks every frame, and nothing changes between most of them.
+  function waveRoteiro(d) {
+    const pilot = pilots[d], plan = script(d)
+    let lit = 0
+    plan.forEach((move, i) => {
+      if (armedMove(d, move.id)) lit |= 1 << i
+    })
+    const cache = pilot.wave
+    if (cache?.plan === plan && cache.lit === lit) return cache.list
+    const list = plan.map((move, i) => ({kind: move.kind, layer: move.layer, name: NAMES[move.kind],
+      fromMs: move.fromMs, landMs: move.landMs, lit: Boolean(lit & (1 << i))}))
+    pilot.wave = {plan, lit, list}
+    return list
   }
 
   // The block picker: hold a throw (or ArrowUp on it) to choose how many beats it lasts.
@@ -421,30 +525,35 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       if (button) fire(d, button)
     },
 
-    // The engine's "oneClickFx" report: armed, on or off, with the spot and its plan.
+    // The engine's "oneClickFx" report: armed, on or off, with the spot, its plan and —
+    // for a move Auto (or the breather) armed — the move's id.
     event(report) {
-      const {deck, kind, state, waitMs, durationMs, label} = report
+      const {deck, kind, state, waitMs, durationMs, label, moveId = null, reason} = report
       const button = byId(`dj-throw-${deck}-${kind}`)
-      if (state === "off") delete live[deck][kind]
-      // Where the record was when it armed: the wait bar measures from there.
-      else live[deck][kind] = {...report, fromMs: state === "armed"
-        ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
-        : live[deck][kind]?.fromMs}
       const pilot = pilots[deck]
-      const auto = state !== "off" && (pilot.armed.has(kind) || (kind === "eco" && pilot.finaleArmed))
-      // The budget pays for what sounded: a throw cancelled while armed costs nothing.
-      if (state === "on" && pilot.armed.has(kind) && !pilot.spent.has(kind)) {
-        pilot.used++
-        pilot.spent.add(kind)
-        paintPilot(deck)
-        const total = planned(deck)
-        if (pilot.used >= total) say(deck, `Auto: roteiro completo nesta faixa (${total} de ${total})`, "auto")
+      if (state === "off") {
+        delete live[deck][kind]
+        // The DJ's hand on a move still armed takes it out of the roteiro (its chip puts
+        // it back); the filter knob taking the band only lets it go for this pass.
+        if (moveId && !releasing && !pilot.fired.has(moveId)) {
+          if (reason === "hand") pilot.skipped.add(moveId)
+          else if (reason === "filter") pilot.dropped.add(moveId)
+        }
+      } else {
+        // Where the record was when it armed: the wait bar measures from there.
+        live[deck][kind] = {...report, fromMs: state === "armed"
+          ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
+          : live[deck][kind]?.fromMs}
       }
-      if (state === "off" && pilot.armed.has(kind)) {
-        pilot.armed.delete(kind)
-        pilot.spent.delete(kind)
+      // The count pays for what sounded: a move cancelled while armed costs nothing.
+      if (state === "on" && moveId && !pilot.fired.has(moveId)) {
+        pilot.fired.add(moveId)
+        const {used, total} = count(deck)
+        if (pilot.on && pilot.plan.some(move => move.id === moveId) && used >= total) {
+          say(deck, `Auto: roteiro completo nesta faixa (${used} de ${total})`, "auto")
+        }
       }
-      if (state === "off" && kind === "eco") pilot.finaleArmed = false
+      paintPilot(deck)
       if (!button) return
       // Restart the button's animations when a seek re-arms the same effect.
       button.dataset.state = "off"
@@ -452,9 +561,9 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       button.style.setProperty("--throw-progress", "0")
       button.style.setProperty("--throw-ring", `${durationMs || 0}ms`)
       button.dataset.state = state
-      button.dataset.origin = auto ? "auto" : "hand"
+      button.dataset.origin = moveId ? "auto" : "hand"
       button.setAttribute("aria-pressed", String(state !== "off"))
-      if (state === "armed" && !auto) say(deck, `${labelOf(button)} armado${label ? ` · “${label}”` : " na batida"}`)
+      if (state === "armed" && !moveId) say(deck, `${labelOf(button)} armado${label ? ` · “${label}”` : " na batida"}`)
     },
 
     // The jog as the effect's clock: four marks charge up to the word, then the ring drains.
@@ -493,26 +602,22 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         // Auto's lamps light only while Auto is on; both arrays are built once per track and tempo.
         marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, level, list, plain: list?.map(mark => ({...mark, auto: false}))}
       }
-      // With Auto on, the roteiro ahead of the needle: each move named where it lands.
-      const pilot = pilots[d]
-      const plan = pilot.on && loaded ? roteiro(d).map(move => ({kind: move.kind, layer: move.layer, name: NAMES[move.kind],
-        fromMs: move.fromMs, landMs: move.landMs, lit: pilot.done.has(move.id) && pilot.armed.has(move.kind) ||
-          Boolean(live[d][move.kind] && Math.abs(live[d][move.kind].startMs - move.fromMs) < 1_000)})) : []
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry),
-        suggestions: pilot.on ? marks[d].list : marks[d].plain, roteiro: plan}
+        suggestions: pilots[d].on ? marks[d].list : marks[d].plain, roteiro: waveRoteiro(d)}
     },
 
-    // The pauta under the deck's pads: the roteiro around the needle, plus a hand's throws.
+    // The pauta under the deck's pads: what plays by itself around the needle (the
+    // roteiro, the breather's finale), plus a hand's throws.
     pauta(d, positionMs) {
       const pilot = pilots[d], deck = engine.decks[d]
-      return {...pautaItems({plan: pilot.on && track(d) ? roteiro(d) : [], done: pilot.done, skipped: pilot.skipped,
+      return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
         live: live[d], positionMs, bpm: deck.bpm}), on: pilot.on}
     },
 
     // The DJ takes a move out of the roteiro (or puts it back) before Auto reaches it.
     skip(d, id) {
-      const pilot = pilots[d], move = roteiro(d).find(m => m.id === id)
-      if (!move || pilot.done.has(id)) return false
+      const pilot = pilots[d], move = script(d).find(m => m.id === id)
+      if (!move || pilot.fired.has(id) || armedMove(d, id)) return false
       const out = !pilot.skipped.delete(id)
       if (out) pilot.skipped.add(id)
       say(d, `${NAMES[move.kind]}${move.label ? ` em “${move.label}”` : ""} ${out ? "saiu do roteiro" : "voltou ao roteiro"}`, "auto")
@@ -522,6 +627,8 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     destroy() {
       timers.clearInterval(pilotTimer)
       for (const picker of Object.values(pickers)) timers.clearTimeout(picker.hold)
+      for (const el of fading) timers.clearTimeout(el._timer)
+      fading.clear()
       aborts.abort()
     },
   }
