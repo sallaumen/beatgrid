@@ -19,11 +19,12 @@ defmodule Beatgrid.Dashboard.ReadModel do
 
   alias Beatgrid.Library.GenreFolders
 
-  @doc "Subscribes the repertoire overview to tempo and recommendation updates."
+  @doc "Subscribes the repertoire to tempo, recommendation and enrichment updates."
   @spec subscribe() :: :ok
   def subscribe do
     Analysis.subscribe()
     Repertoire.subscribe()
+    YouTube.subscribe_enrich()
   end
 
   @doc "Subscribes the caller to library maintenance progress."
@@ -46,17 +47,21 @@ defmodule Beatgrid.Dashboard.ReadModel do
     folders = GenreFolders.list()
     gaps_folder = selected_folder || folders |> List.first() |> then(&(&1 && &1.key))
 
+    collection_stats()
+    |> Map.merge(%{page_title: "Repertório", folders: folders})
+    |> Map.merge(gaps(gaps_folder))
+  end
+
+  @doc "Headline counts and distributions for the current collection."
+  @spec collection_stats() :: map()
+  def collection_stats do
     %{
-      page_title: "Repertório",
       overview: Repertoire.overview(),
       genres: Repertoire.genre_distribution() |> Enum.sort_by(fn {_key, count} -> -count end),
       artists: Repertoire.top_artists(10),
       bpm: tempo_distribution(),
-      decades:
-        Repertoire.decade_distribution() |> Enum.sort_by(fn {decade, _count} -> decade end),
-      folders: folders
+      decades: Repertoire.decade_distribution() |> Enum.sort()
     }
-    |> Map.merge(gaps(gaps_folder))
   end
 
   @doc "Returns the repertoire's effective tempo distribution in ascending order."

@@ -14,7 +14,7 @@ defmodule Beatgrid.Events do
   | `markers_progress` | `Beatgrid.Markers`               | `{:markers_tick}`                                   | Manutenção                     |
   | `backup`          | `Beatgrid.Backup`                 | `{:backup_tick}`                                    | Manutenção                     |
   | `youtube`         | `Beatgrid.YouTube`                | `{:youtube_tick}`                                   | Manutenção, Importações                         |
-  | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa       |
+  | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa, Repertório |
   | `reevaluate`      | `Beatgrid.Review`                 | `{:reevaluate_progress, reevaluate_progress()}`, `{:re_resolve_done, re_resolve_done()}`, `{:review_applied, batch_result()}`, `{:review_apply_failed, job_failure()}` | Revisão de sugestões |
   | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`, `{:batch_undo_failed, undo_failure()}` | Revisão de sugestões, Biblioteca, Manutenção |
   | `import`          | `Beatgrid.Library` (`_import`)    | `{:import_progress, import_progress()}`, `{:tracks_moved, move_result()}` | Importações, Biblioteca |

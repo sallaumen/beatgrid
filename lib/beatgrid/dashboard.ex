@@ -15,6 +15,9 @@ defmodule Beatgrid.Dashboard do
   @spec snapshot(String.t() | nil) :: map()
   defdelegate snapshot(selected_folder \\ nil), to: ReadModel
 
+  @spec collection_stats() :: map()
+  defdelegate collection_stats(), to: ReadModel
+
   @spec tempo_distribution() :: [{integer(), non_neg_integer()}]
   defdelegate tempo_distribution, to: ReadModel
 
