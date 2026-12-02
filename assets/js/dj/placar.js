@@ -10,8 +10,8 @@ export const CRITERIA = Object.freeze({
   troca: Object.freeze({clean: {min: 85, points: 2}, good: {min: 70, points: 1}, poor: {below: 50, points: -1},
     // Findings that break the dance whatever the score.
     broken: {findings: ["tempo", "phase", "missing_pulse"], points: -2}}),
-  // A silent entry or exit stops the floor.
-  silencio: Object.freeze({findings: ["silent_entry", "silent_exit"], points: -3}),
+  // Measured loss of signal at the entry, exit or during the change.
+  silencio: Object.freeze({findings: ["silent_entry", "silent_exit", "silent_tail", "gap"], points: -3}),
   // The level or the peaks jumped at the change.
   volume: Object.freeze({points: -1}),
   // A throw the DJ made by hand that rang to its end on the lyric.

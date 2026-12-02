@@ -217,6 +217,30 @@ defmodule BeatgridWeb.MixLiveTest do
     assert render(view) =~ "A" and render(view) =~ "B"
   end
 
+  test "DJ image detection refreshes the open set after OCR saves its names", %{conn: conn} do
+    mix = insert(:mix, status: :ready, duration_ms: 60_000)
+    insert(:mix_segment, mix: mix, position: 0, start_ms: 0)
+    {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
+
+    sampler = Beatgrid.Video.FrameSamplerMock
+    Mox.expect(sampler, :download_video, fn _, dir -> {:ok, Path.join(dir, "video.mp4")} end)
+
+    Mox.expect(sampler, :extract_frames, fn _, %{dir: dir} ->
+      {:ok, [Path.join(dir, "frame.jpg")]}
+    end)
+
+    Mox.expect(sampler, :montage, fn _, dest -> {:ok, dest} end)
+
+    Mox.expect(Beatgrid.AI.Mock, :complete, fn _, _, _ ->
+      assert render(view) =~ "Lendo frame 1/1"
+      {:ok, %{"names" => ["DJ Horizonte"]}}
+    end)
+
+    assert :ok = perform_job(Beatgrid.Workers.MixDjVisionWorker, %{mix_id: mix.id})
+    assert has_element?(view, ~s(input[aria-label="Renomear DJ: DJ Horizonte"]))
+    refute render(view) =~ "Lendo frame 1/1"
+  end
+
   test "shows live analysis progress", %{conn: conn} do
     mix = insert(:mix, status: :analyzing, duration_ms: 600_000)
     {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")

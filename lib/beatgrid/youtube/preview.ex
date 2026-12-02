@@ -90,16 +90,18 @@ defmodule Beatgrid.YouTube.Preview do
       {:error, :empty_selection}
     else
       batch = Uniq.UUID.uuid7()
+      bulk? = length(entries) > 1
 
       Repo.transact(fn ->
-        Enum.reduce_while(entries, {:ok, batch}, &enqueue_entry(&1, &2, recommendation_id))
+        Enum.reduce_while(entries, {:ok, batch}, &enqueue_entry(&1, &2, recommendation_id, bulk?))
       end)
     end
   end
 
-  defp enqueue_entry(entry, {:ok, batch}, recommendation_id) do
+  defp enqueue_entry(entry, {:ok, batch}, recommendation_id, bulk?) do
     case DownloadWorker.enqueue(entry.url,
            batch_id: batch,
+           bulk: bulk?,
            recommendation_id: recommendation_id,
            video_id: entry.id,
            title: entry.title,

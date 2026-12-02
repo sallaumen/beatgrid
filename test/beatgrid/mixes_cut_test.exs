@@ -82,6 +82,28 @@ defmodule Beatgrid.MixesCutTest do
       assert_receive {:mix_progress, %{stage: "cut_done", track_id: _}}
     end
 
+    @tag :capture_log
+    test "a notification outage after publication keeps the completed cut playable", %{mix: mix} do
+      expect(Beatgrid.Audio.MixCutterMock, :cut, fn _src, dest, _opts ->
+        File.write!(dest, "published audio")
+      end)
+
+      {:ok, metadata} = Registry.meta(Beatgrid.PubSub, :pubsub)
+      Registry.delete_meta(Beatgrid.PubSub, :pubsub)
+
+      try do
+        assert {:ok, track} = Mixes.cut_to_track(mix, cut_attrs())
+        assert Tracks.get(track.id).rel_path == track.rel_path
+
+        assert File.read!(Path.join(Beatgrid.Library.library_root(), track.rel_path)) ==
+                 "published audio"
+
+        assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
+      after
+        Registry.put_meta(Beatgrid.PubSub, :pubsub, metadata)
+      end
+    end
+
     test "a cut born from a segment matches and names it", %{mix: mix} do
       seg =
         insert(:mix_segment,
@@ -131,6 +153,31 @@ defmodule Beatgrid.MixesCutTest do
       assert reloaded.title == "Nome do Tracklist"
     end
 
+    test "overlapping cuts with the same title publish both recordings", %{mix: mix} do
+      parent = self()
+
+      expect(Beatgrid.Audio.MixCutterMock, :cut, 2, fn _src, dest, opts ->
+        send(parent, {:cutting, self(), opts[:start_ms]})
+        assert_receive :finish_cut, 5_000
+        File.write!(dest, "audio from #{opts[:start_ms]}")
+      end)
+
+      first = Task.async(fn -> Mixes.cut_to_track(mix, cut_attrs(%{start_ms: 10_000})) end)
+      assert_receive {:cutting, first_cutter, 10_000}, 5_000
+      second = Task.async(fn -> Mixes.cut_to_track(mix, cut_attrs(%{start_ms: 20_000})) end)
+      assert_receive {:cutting, second_cutter, 20_000}, 5_000
+
+      send(first_cutter, :finish_cut)
+      assert {:ok, first_track} = Task.await(first)
+      send(second_cutter, :finish_cut)
+      assert {:ok, second_track} = Task.await(second)
+
+      assert first_track.id != second_track.id
+      root = Beatgrid.Library.library_root()
+      assert File.read!(Path.join(root, first_track.rel_path)) == "audio from 10000"
+      assert File.read!(Path.join(root, second_track.rel_path)) == "audio from 20000"
+    end
+
     test "a name collision bumps the filename instead of overwriting", %{mix: mix} do
       root = Beatgrid.Library.library_root()
       File.mkdir_p!(Path.join(root, "_Inbox"))
@@ -169,7 +216,7 @@ defmodule Beatgrid.MixesCutTest do
       # A folder key the track row cannot store; the file still goes to _Inbox.
       assert {:error, %Ecto.Changeset{}} = Mixes.cut_to_track(mix, cut_attrs(%{folder_key: 123}))
 
-      refute File.exists?(cut_file)
+      assert File.ls!(Path.dirname(cut_file)) == []
       assert File.exists?(mix.audio_path)
       assert Tracks.count(status: :present) == 0
     end
@@ -182,7 +229,7 @@ defmodule Beatgrid.MixesCutTest do
         Mixes.cut_to_track(mix, cut_attrs(%{segment_id: "not-a-uuid"}))
       end
 
-      refute File.exists?(cut_file)
+      assert File.ls!(Path.dirname(cut_file)) == []
       assert File.exists?(mix.audio_path)
       assert Tracks.count(status: :present) == 0
       refute_enqueued(worker: AnalyzeWorker)

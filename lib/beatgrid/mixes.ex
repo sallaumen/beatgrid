@@ -47,6 +47,17 @@ defmodule Beatgrid.Mixes do
   def broadcast(payload),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:mix_progress, payload})
 
+  @doc "Announces a committed result without retrying completed work during a PubSub restart."
+  @spec broadcast_completion(Beatgrid.Events.mix_progress()) :: :ok
+  def broadcast_completion(%{mix_id: id, stage: stage} = payload) do
+    broadcast(payload)
+  rescue
+    error in [ArgumentError, MatchError] ->
+      Logger.warning(
+        "Mix #{id} completed #{stage}, notification unavailable: #{Exception.message(error)}"
+      )
+  end
+
   @spec detect_source(String.t()) :: {:ok, String.t()} | {:error, :unsupported_source}
   def detect_source(url) when is_binary(url) do
     case URI.parse(url).host do
@@ -560,36 +571,39 @@ defmodule Beatgrid.Mixes do
   @spec cut_to_track(Mix.t(), map()) :: {:ok, Library.Track.t()} | {:error, term()}
   def cut_to_track(%Mix{} = mix, cut) do
     with :ok <- audio_available(mix) do
-      rel = mix |> cut_rel_path(cut) |> Library.unique_rel_path()
-      abs = Path.join(Library.library_root(), rel)
-      File.mkdir_p!(Path.dirname(abs))
-
+      desired = cut_rel_path(mix, cut)
+      dir = Path.join(Library.library_root(), Path.dirname(desired))
+      stage = Path.join(dir, ".#{Uniq.UUID.uuid7()}.part")
       opts = [start_ms: cut.start_ms, end_ms: cut.end_ms, artist: cut.artist, title: cut.title]
 
-      with :ok <- MixCutter.cut(mix.audio_path, abs, opts) do
-        register_or_discard(mix, cut, rel, abs)
+      try do
+        with :ok <- File.mkdir_p(dir),
+             :ok <- MixCutter.cut(mix.audio_path, stage, opts),
+             {:ok, track} <- publish_cut(mix, cut, stage, desired) do
+          broadcast_completion(%{
+            mix_id: mix.id,
+            stage: "cut_done",
+            track_id: track.id,
+            title: cut.title
+          })
+
+          {:ok, track}
+        end
+      after
+        File.rm(stage)
       end
     end
   end
 
-  # The row, its analysis jobs and the segment link land together or not at all.
-  # When they do not, the file goes too: `abs` was free on disk and in the catalogue
-  # before this attempt, so it is only this attempt's output, never a library track
-  # or the source mix. Left behind, the retry would cut a " (2)" twin beside it.
-  defp register_or_discard(mix, cut, rel, abs) do
-    case Repo.transact(fn -> register_recorte(mix, cut, rel, abs) end) do
-      {:ok, track} ->
-        broadcast(%{mix_id: mix.id, stage: "cut_done", track_id: track.id, title: cut.title})
-        {:ok, track}
+  defp publish_cut(mix, cut, stage, desired) do
+    Library.transact_publication(fn ->
+      rel = Library.unique_rel_path(desired)
 
-      {:error, _reason} = error ->
-        File.rm(abs)
-        error
-    end
-  catch
-    kind, reason ->
-      File.rm(abs)
-      :erlang.raise(kind, reason, __STACKTRACE__)
+      with {:ok, track} <- register_recorte(mix, cut, rel, stage),
+           :ok <- File.rename(stage, Path.join(Library.library_root(), rel)) do
+        {:ok, track}
+      end
+    end)
   end
 
   defp audio_available(%Mix{audio_path: path, audio_deleted_at: deleted}) do

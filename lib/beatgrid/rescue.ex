@@ -141,14 +141,14 @@ defmodule Beatgrid.Rescue do
 
   @doc """
   Restores the given tracks from their backups and counts what happened. A
-  track that is no longer damaged when its turn comes is left alone: a backup
-  is never copied over audio that plays.
+  track is restored only while it is still present in the library and its
+  integrity check still reports a missing or corrupt file.
   """
   @spec restore_from_backups([Ecto.UUID.t()]) :: Beatgrid.Events.restore_result()
   def restore_from_backups(track_ids) do
     results =
       for id <- track_ids,
-          %Track{integrity_status: status} = track <- [Tracks.get(id)],
+          %Track{status: :present, integrity_status: status} = track <- [Tracks.get(id)],
           status in [:missing_file, :corrupt] do
         restore_from_backup(track)
       end

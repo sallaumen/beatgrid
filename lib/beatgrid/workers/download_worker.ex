@@ -36,10 +36,17 @@ defmodule Beatgrid.Workers.DownloadWorker do
 
     batch = opts[:batch_id]
 
-    with {:ok, job} <- Oban.insert(new(args, tags: List.wrap(batch))) do
+    options = dispatch_options(Keyword.get(opts, :bulk, not is_nil(opts[:playlist_url])))
+
+    with {:ok, job} <- Oban.insert(new(args, [tags: List.wrap(batch)] ++ options)) do
       Beatgrid.Jobs.follow_download(job, batch)
     end
   end
+
+  # An individually requested track can move ahead of an earlier playlist,
+  # including when the download is already queued as part of that playlist.
+  defp dispatch_options(true), do: [priority: 1]
+  defp dispatch_options(false), do: [priority: 0, replace: [:priority]]
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"url" => url} = args}) do
@@ -82,24 +89,6 @@ defmodule Beatgrid.Workers.DownloadWorker do
 
   defp playlist(_args), do: nil
 
-  # YouTube rate-limits hard; after a 429 wait at least ~30s and back off further
-  # on repeats. Anything else uses Oban's default exponential backoff.
   @impl Oban.Worker
-  def backoff(%Oban.Job{attempt: attempt} = job) do
-    if last_error_rate_limited?(job), do: min(30 * attempt, 300), else: super(job)
-  end
-
-  # Oban persists errors as strings, so this is the one place that still greps:
-  # YtDlpError keeps "429" in the :rate_limited message precisely so it survives
-  # into the persisted error (old-format errors carried the raw excerpt, which
-  # also contains it).
-  defp last_error_rate_limited?(%Oban.Job{errors: errors}) do
-    case List.last(errors || []) do
-      %{"error" => message} when is_binary(message) ->
-        message =~ "429" or message =~ "Too Many Requests"
-
-      _ ->
-        false
-    end
-  end
+  defdelegate backoff(job), to: Beatgrid.Workers.DownloadBackoff
 end

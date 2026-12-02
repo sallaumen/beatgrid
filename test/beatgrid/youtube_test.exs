@@ -132,6 +132,7 @@ defmodule Beatgrid.YouTubeTest do
       |> Enum.sort_by(& &1.args["playlist_index"])
 
     assert Enum.map(jobs, & &1.args["playlist_index"]) == [1, 2]
+    assert Enum.all?(jobs, &(&1.priority == 1))
     assert Enum.all?(jobs, &(&1.args["playlist_url"] == "https://y/playlist"))
     assert Enum.all?(jobs, &(&1.args["playlist_title"] == "Rolê"))
   end
@@ -147,6 +148,34 @@ defmodule Beatgrid.YouTubeTest do
     assert job.args["playlist_url"] == nil
     assert job.args["playlist_index"] == nil
     assert job.args["playlist_title"] == nil
+  end
+
+  test "a confirmed single selection takes precedence over batch downloads without duplicating work" do
+    rows =
+      for id <- ~w(abcdefghij1 abcdefghij2 abcdefghij3) do
+        %{
+          id: id,
+          url: "https://www.youtube.com/watch?v=#{id}",
+          title: id,
+          playlist_url: nil,
+          playlist_index: nil,
+          playlist_title: nil
+        }
+      end
+
+    ids = Enum.map(rows, & &1.id)
+    assert {:ok, bulk} = YouTube.Preview.confirm(rows, ids, nil)
+    [first, selected, last] = Beatgrid.Jobs.downloads_in_batch(bulk)
+    assert {:ok, single} = YouTube.Preview.confirm(rows, [selected.args["video_id"]], nil)
+    assert {:ok, later_bulk} = YouTube.Preview.confirm(rows, ids, nil)
+
+    assert [requested] = Beatgrid.Jobs.downloads_in_batch(single)
+    assert requested.id == selected.id
+    assert requested.priority < first.priority
+    assert requested.priority < last.priority
+
+    assert Enum.map(Beatgrid.Jobs.downloads_in_batch(later_bulk), & &1.id) ==
+             [first.id, selected.id, last.id]
   end
 
   test "pending_count counts only downloaded-but-unenriched tracks" do

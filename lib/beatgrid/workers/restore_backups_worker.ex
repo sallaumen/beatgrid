@@ -11,7 +11,7 @@ defmodule Beatgrid.Workers.RestoreBackupsWorker do
   use Oban.Worker,
     queue: :scan,
     max_attempts: 1,
-    unique: [period: 60, fields: [:worker], states: :incomplete]
+    unique: [period: :infinity, fields: [:worker], states: :incomplete]
 
   alias Beatgrid.Rescue
 

@@ -172,7 +172,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
     )
 
     case Mixes.replace_dj_parts(mix, :image, parts, opts) do
-      {:ok, _} -> :ok
+      {:ok, _} -> Mixes.broadcast_completion(%{mix_id: mix.id, stage: "dj_vision_done"})
       {:error, :manual_present} -> :ok
       {:error, %Beatgrid.Error{code: :mix_not_found}} -> {:cancel, :mix_not_found}
       {:error, _reason} = error -> error
