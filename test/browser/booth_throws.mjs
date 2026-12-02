@@ -119,10 +119,29 @@ try {
   await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value < -10, null, {timeout: 3_000})
   await page.locator("#dj-throw-b-plateia").click()
   await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value > -1)
+  // Where the climb lets the record back in: the high-pass, read on the audio clock, falls
+  // from most of its way up (over 600 Hz) to open, and the record's position at that moment.
+  const releaseOf = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const deck = window.__djEngine.decks.b, started = performance.now()
+    let peak = 0
+    const read = () => {
+      const hz = deck.hpf.frequency.value
+      peak = Math.max(peak, hz)
+      if (peak > 600 && hz < 150) return resolve({atMs: deck.positionMs(), peak})
+      if (performance.now() - started > 15_000) return reject(new Error(`no climb and release (peak ${peak} Hz, now ${hz} Hz)`))
+      setTimeout(read, 10)
+    }
+    read()
+  }))
+  const beat = 500, phrase = 8 * beat, phase = 1_000 // the fixture's 120 BPM, ruler from the intro at 1 s
   await page.keyboard.press("u")
+  const byHand = releaseOf()
   await until("dj-throw-b-subida", "on")
   await page.waitForFunction(() => window.__djEngine.decks.b.hpf.frequency.value > 200, null, {timeout: 6_000})
   if (shots) await shot("subida")
+  const hand = await byHand
+  const offPhrase = Math.abs(hand.atMs - phase - Math.round((hand.atMs - phase) / phrase) * phrase)
+  assert.ok(offPhrase < 300, `by hand the climb releases on a phrase downbeat (${Math.round(hand.atMs)} ms, ${Math.round(offPhrase)} ms off)`)
   await until("dj-throw-b-subida", "off")
   await page.waitForFunction(() => window.__djEngine.decks.b.hpf.frequency.value < 100)
   await page.keyboard.press("g")
@@ -130,15 +149,28 @@ try {
   await page.locator("#dj-throw-b-pingpong").click()
   assert.equal(await state(page.locator("#dj-throw-b-pingpong")), "off")
 
-  // Copiloto: past the first 16 bars it arms the last sung line's rest in the room by itself.
+  // Copiloto. Its Subida climbs into the section the roteiro planned (the voice's return at
+  // 20 s), which is no phrase downbeat of the ruler: armed from the plan, it releases there
+  // and not at 21 s.
   await page.locator("#dj-copilot-b").click()
   assert.equal(await page.locator("#dj-copilot-b").getAttribute("aria-pressed"), "true")
-  await page.evaluate(() => window.__djEngine.decks.b.seek(19.4))
+  await page.evaluate(() => window.__djEngine.decks.b.seek(16.5))
+  await page.waitForFunction(() => document.getElementById("dj-throw-b-subida").dataset.state === "armed", null, {timeout: 6_000})
+  assert.equal(await page.locator("#dj-throw-b-subida").getAttribute("data-origin"), "auto")
+  assert.equal(await page.locator("#dj-fxfeed-b").innerText(), "Auto armou Subida · “Luz no salão”")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/2", "Armed costs nothing yet (Média: the climb into the voice's return, and the room)")
+  const planned = await releaseOf()
+  assert.ok(Math.abs(planned.atMs - 20_000) < 300,
+    `Auto's climb releases on the planned section's first beat (${Math.round(planned.atMs)} ms, peak ${Math.round(planned.peak)} Hz)`)
+  await until("dj-throw-b-subida", "off")
+
+  // One at a time below Alta: with the climb over, it arms the last sung line's rest in the
+  // room by itself.
   await page.waitForFunction(() => document.getElementById("dj-throw-b-salao").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-salao").getAttribute("data-origin"), "auto")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/2", "Armed costs nothing yet (Média: a climb into the voice's return, already behind the needle, and this room)")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/2", "The Subida sounded; the room is armed")
   await until("dj-throw-b-salao", "on")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/2", "The count pays for what sounded")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "2/2", "The count pays for what sounded")
   await page.waitForTimeout(500)
   await shot("room")
 
@@ -156,13 +188,23 @@ try {
   assert.equal(await placar.isVisible(), false)
 
   // Sensitivity: one level for both decks, said by the pads, and the budget follows it.
+  // Each press lowers it; from Baixa it wraps back up to Alta, never through it on the way down.
   const level = page.locator("#dj-autolevel-b [data-level-value]")
+  const honest = async why => {
+    const [used, total] = (await page.locator("#dj-copilot-count-b").textContent()).split("/").map(Number)
+    assert.ok(Number.isInteger(used) && used <= total, `${why}: ${used}/${total}`)
+  }
   assert.equal(await level.innerText(), "Média")
+  await page.locator("#dj-autolevel-b").click()
+  assert.equal(await level.innerText(), "Baixa")
+  assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Baixa")
+  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade do Auto: Baixa · até 2 por faixa/)
+  await honest("Baixa has no band layer: the Subida that sounded is not in its count")
   await page.locator("#dj-autolevel-b").click()
   assert.equal(await level.innerText(), "Alta")
   assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Alta")
-  assert.match(await page.locator("#dj-copilot-count-b").textContent(), /^1\/[2-9]$/, "Alta plans more for the same record")
   assert.match(await page.locator("#dj-fxfeed-b").innerText(), /roteiro desta faixa: \d+ na voz/)
+  await honest("Alta never shows more sounded than planned")
   if (shots) await page.locator("#dj-wave-b").screenshot({path: `${shots}/booth-roteiro-wave.png`})
 
   // The pauta under the pads: the roteiro sliding toward the needle, each move a button.
@@ -189,8 +231,15 @@ try {
     if (shots) await page.locator("#dj-throws-b").screenshot({path: `${shots}/booth-throws-row-${width}.png`})
   }
 
+  if (shots) {
+    for (const [width, height] of [[1280, 800], [1440, 900]]) {
+      await page.setViewportSize({width, height})
+      await page.screenshot({path: `${shots}/booth-fx-pilot-${width}x${height}.png`})
+    }
+  }
+
   assert.deepEqual(errors, [])
-  console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, eight beats picked by holding, plateia dipped the voice, subida climbed and snapped open, ping-pong armed, copilot armed the room")
+  console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, eight beats picked by holding, plateia dipped the voice, subida released on a phrase downbeat by hand and on the planned section for Auto, ping-pong armed, copilot armed the room")
 } catch (error) {
   console.error(diagnose())
   throw error

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {bandLevel, createOneClickFx, findSpot, planFor, recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {FX_NAMES, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
+  recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording.
 const lyrics = [
@@ -96,7 +97,7 @@ test("an armed echo waits for the word, opens its send like a knob and rings out
   const {plan, ...armed} = events.at(-1)
   // Two beats from the last syllable: the recommended block when the rest is unknown.
   assert.deepEqual(armed, {deck: "a", kind: "eco", state: "armed", waitMs: 3_500, startMs: 12_500, endMs: 13_500,
-    anchor: "voz", label: "Clareia o terreiro", gapMs: null, beats: 2, recommendedBeats: 2})
+    anchor: "voz", label: "Clareia o terreiro", gapMs: null, beats: 2, recommendedBeats: 2, landMs: 13_000, moveId: null})
   assert.equal(plan.feedback, 0.45) // no located rest: a middle feedback
   at(3_400) // the timer lands 150 ms ahead of the spot
   const send = fx.rack().echo.send.gain.events
@@ -394,7 +395,9 @@ test("subida climbs the high-pass and snaps open on the one; it takes the filter
   at(850) // lands 150 ms ahead of 10 s
   const cut = deck.hpf.frequency.events.filter(e => e[0] !== "cancel").slice(-3)
   const t0 = ctx.currentTime + 0.15
-  assert.deepEqual(cut.map(e => e.slice(0, 2)), [["set", 10], ["exp", 1200], ["target", 10]])
+  // H7: from 10 Hz an exponential climb is inaudible for half the block; it starts at 80 Hz
+  // and still snaps back to the DJ's open filter.
+  assert.deepEqual(cut.map(e => e.slice(0, 2)), [["set", 80], ["exp", 1200], ["target", 10]])
   assert.ok(Math.abs(cut[1][2] - (t0 + 2)) < 1e-6 && Math.abs(cut[2][2] - (t0 + 2)) < 1e-6)
   fx.filterMoved()
   assert.equal(fx.state("subida"), "off", "the DJ's filter knob takes the band back")
@@ -417,4 +420,65 @@ test("ping-pong throws like the echo, its repeats crossing between two delays a 
   assert.equal(events.at(-1).state, "on")
   fx.fire("pingpong", {lyrics})
   assert.equal(fx.state("pingpong"), "off")
+})
+
+test("a planned band move sounds where the roteiro put it, moved up to the needle when it is late", () => {
+  const at = {positionMs: 30_000, bpm: 120, durationMs: 60_000}
+  assert.deepEqual(plannedSpot("subida", {fromMs: 32_000, landMs: 34_000}, at),
+    {kind: "subida", startMs: 32_000, endMs: 34_000, anchor: "frase", label: null, gapMs: null, voiceAtMs: null})
+  // The radio may start late: from where the needle is, still opening on the voice.
+  assert.deepEqual(plannedSpot("radio", {fromMs: 28_000, landMs: 34_000, label: "voz"}, at),
+    {kind: "radio", startMs: 30_120, endMs: 34_000, anchor: "voz", label: "voz", gapMs: null, voiceAtMs: null})
+  assert.equal(plannedSpot("subida", {fromMs: 28_000, landMs: 30_400}, at), null, "under a beat left: nothing to play")
+  assert.equal(plannedSpot("subida", {fromMs: 32_000, landMs: 34_000}, {...at, bpm: 0}), null)
+})
+
+test("a move of the roteiro carries its id on every report, and an off says why", t => {
+  const {deck, events, fx, at} = rig(t)
+  const move = {id: "subida@12000", fromMs: 10_000, landMs: 12_000, label: null}
+  assert.equal(fx.fire("subida", {move}).ok, true)
+  assert.deepEqual([events.at(-1).state, events.at(-1).moveId, events.at(-1).landMs], ["armed", "subida@12000", 12_000])
+  assert.deepEqual(fx.fire("subida", {move}), {ok: false, reason: "ocupado"}, "asked twice, Auto never cancels its own move")
+  assert.equal(fx.state("subida"), "armed")
+  at(900)
+  assert.deepEqual([events.at(-1).state, events.at(-1).moveId], ["on", "subida@12000"])
+  at(2_200)
+  assert.deepEqual(events.at(-1), {deck: "a", kind: "subida", state: "off", reason: "done", moveId: "subida@12000"})
+
+  deck.position = 9_000
+  fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
+  fx.fire("radio")
+  assert.deepEqual(events.at(-1), {deck: "a", kind: "radio", state: "off", reason: "hand", moveId: null})
+  fx.fire("subida", {move: {...move, id: "s2", fromMs: 14_000, landMs: 16_000}})
+  fx.filterMoved()
+  assert.deepEqual([events.at(-1).reason, events.at(-1).moveId], ["filter", "s2"])
+  fx.fire("subida", {move: {...move, id: "s3", fromMs: 14_000, landMs: 16_000}})
+  fx.reset()
+  assert.deepEqual([events.at(-1).reason, events.at(-1).moveId], ["reset", "s3"])
+})
+
+test("a seek hands an armed move of the roteiro back to Auto instead of looking for another spot", t => {
+  const {deck, events, fx} = rig(t)
+  fx.fire("subida", {move: {id: "subida@12000", fromMs: 10_000, landMs: 12_000, label: null}})
+  deck.position = 20_000
+  fx.moved()
+  assert.equal(fx.state("subida"), "off")
+  assert.deepEqual([events.at(-1).state, events.at(-1).reason, events.at(-1).moveId], ["off", "moved", "subida@12000"])
+})
+
+test("the radio keeps a high-pass the DJ had closed further than its own band", t => {
+  const {deck, fx, at} = rig(t)
+  deck.controls.filter = 0.9 // the knob deep into the high-pass, above the radio's 500 Hz
+  fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
+  at(500)
+  const hpf = deck.hpf.frequency.events.filter(e => e[0] !== "cancel").map(e => e[1])
+  assert.ok(hpf.length >= 3 && hpf.every(hz => hz === hpf.at(-1) && hz > 500), `stays at the DJ's cutoff: ${hpf}`)
+})
+
+test("the numbers and names the booth and the roteiro share come from here", () => {
+  assert.equal(ROOM_MIN_GAP_MS, 1_500)
+  assert.equal(SUBIDA_BEATS, 4)
+  assert.deepEqual(Object.keys(FX_NAMES).sort(), ["eco", "pingpong", "plateia", "radio", "salao", "subida"])
+  assert.equal(lineKey("  Vem, DANÇAR!  "), "vem dançar")
+  assert.deepEqual([clock(0), clock(65_400), clock(-5), clock(undefined)], ["0:00", "1:05", "0:00", "0:00"])
 })

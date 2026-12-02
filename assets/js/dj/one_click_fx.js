@@ -45,10 +45,15 @@ const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 90
 const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9})
 const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
   lineWindowBeats: 16, releaseBeats: 1 / 2})
-const SUBIDA = Object.freeze({topHz: 1200, snapTau: 0.004, beats: 4, thinLowHz: 600})
+// The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
+const SUBIDA = Object.freeze({fromHz: 80, topHz: 1200, snapTau: 0.004, beats: 4, thinLowHz: 600})
 const PINGPONG = Object.freeze({spread: 0.85})
 // How long the room rings, for the plan and the screen.
 export const ROOM_TAIL_MS = ROOM.rt60 * 1000
+// Shared with the booth and the roteiro: one source for each number and name.
+export const ROOM_MIN_GAP_MS = ROOM.minGapMs
+export const SUBIDA_BEATS = SUBIDA.beats
+export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio"})
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong"])
 // Effects that hang on a line's last syllable and ring into the rest.
@@ -68,7 +73,14 @@ function minGapMs(kind, beat) {
   return kind === "salao" ? Math.max(ROOM.minGapMs, beat) : beat
 }
 
-const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
+// "1:05": a place on the record, as the DJ reads it.
+export function clock(ms) {
+  const s = Math.max(0, Math.floor((ms || 0) / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
+}
+
+// Two sung lines are the same line when their words are (case and punctuation aside).
+export const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
 
 // Where an effect should act, in recording milliseconds, or null.
 export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], durationMs = Infinity, beats = null}) {
@@ -122,6 +134,16 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     return spot(from, end, "voz", line.label, gapMs)
   }
   return refined ? null : spot(start, start + beat, "batida")
+}
+
+// A band move of the roteiro (Subida into a section, Rádio into the first voice) sounds
+// where it was planned, not on the next phrase of the grid. A start already behind the
+// needle moves up to it; under a beat of room there is nothing left to play.
+export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}) {
+  if (!(bpm > 0)) return null
+  const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(move.landMs, durationMs)
+  if (endMs - startMs < 60_000 / bpm) return null
+  return {kind, startMs, endMs, anchor: kind === "radio" ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null}
 }
 
 // The block that suits a spot: a short rest takes a short throw, and the radio
@@ -372,25 +394,41 @@ function openFilterHz(deck) {
   return {hpf: value > 0 ? filterCutoffHz(value) : 10, lpf: value < 0 ? filterCutoffHz(value) : 20_000}
 }
 
-// emit(name, payload) reports {deck, kind, state: armed|on|off, ...spot, plan} for the UI.
-export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
+// Where a spot hits, for the screen: a throw on its word's end (before the block is sized,
+// the spot ends there), the plateia as its line opens, a band move where the record comes back.
+function hitMs(found) {
+  if (THROWS.includes(found.kind)) return found.anchor === "voz" ? found.endMs : found.startMs
+  return found.kind === "plateia" ? found.startMs : found.endMs
+}
+
+// emit(name, payload) reports {deck, kind, state: armed|on|off, moveId, ...spot, plan} for
+// the UI; an "off" says why (reason: done, hand, filter, reset, moved, gone, or why no spot).
+// context.move = {id, fromMs, landMs, label}: a move of Auto's roteiro. Its id rides on every
+// report, so the booth matches by id, and a band move sounds exactly where it was planned.
+// filterTaken(): a transition is ramping this deck's filters; they are not ours to touch.
+export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterTaken = () => false) {
   let rack = null
   const live = {} // kind -> {token, context, spot, plan, timer, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
   const rate = () => deck.playbackRate || 1
-  const describe = ({spot, plan}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
-    label: spot.label, gapMs: spot.gapMs, beats: spot.beats, recommendedBeats: spot.recommendedBeats, plan})
+  const describe = ({spot, plan, context, landMs}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
+    label: spot.label, gapMs: spot.gapMs, beats: spot.beats, recommendedBeats: spot.recommendedBeats, plan,
+    landMs, moveId: context.move?.id ?? null})
 
-  function arm(kind, context) {
-    const durationMs = deck.durationMs ?? Infinity
-    const found = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs,
-      gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics, beats: context.beats})
+  // previous: the spot this effect was already armed on. A re-arm that lands on the same
+  // spot (a scrub that did not pass it) only resets the timer; the booth heard it once.
+  function arm(kind, context, previous = null) {
+    const durationMs = deck.durationMs ?? Infinity, positionMs = deck.positionMs()
+    const found = context.move && FILTER_FX.includes(kind)
+      ? plannedSpot(kind, context.move, {positionMs, bpm: deck.bpm, durationMs})
+      : findSpot(kind, {positionMs, bpm: deck.bpm, durationMs,
+        gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics, beats: context.beats})
     const spot = found && sizeSpot(found, {bpm: deck.bpm, beats: context.beats, durationMs})
     if (!spot) {
-      report(kind, "off")
       const reason = !(deck.bpm > 0) ? "sem-bpm"
         : FILTER_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
+      report(kind, "off", {reason, moveId: context.move?.id ?? null})
       return {ok: false, reason}
     }
     // Build the buses now, a beat or more ahead: generating the room takes tens of
@@ -403,23 +441,23 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
       plan.bandPeaks = band.peaks
     }
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
-    live[kind] = {token: deck.loadToken, context, spot, plan,
+    live[kind] = {token: deck.loadToken, context, spot, plan, landMs: context.move?.landMs ?? hitMs(found),
       timer: setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))}
-    report(kind, "armed", {waitMs: Math.round(waitMs), ...describe(live[kind])})
+    if (previous?.startMs !== spot.startMs || previous.endMs !== spot.endMs) {
+      report(kind, "armed", {waitMs: Math.round(waitMs), ...describe(live[kind])})
+    }
     return {ok: true, state: "armed", spot}
   }
 
   function land(kind) {
     const armed = live[kind]
     if (!armed) return
-    if (deck.loadToken !== armed.token || !deck.audible()) return cancel(kind)
+    if (deck.loadToken !== armed.token || !deck.audible()) return cancel(kind, "gone")
+    if (FILTER_FX.includes(kind) && filterTaken()) return cancel(kind, "filter")
     const position = deck.positionMs()
     const aheadMs = (armed.spot.startMs - position) / rate()
     // A seek, loop or stall moved the record: look for the next spot instead.
-    if (aheadMs < 0 || aheadMs > LEAD_MS * 3) {
-      delete live[kind]
-      return arm(kind, armed.context)
-    }
+    if (aheadMs < 0 || aheadMs > LEAD_MS * 3) return rearm(kind)
     const now = ctx.currentTime
     const at = ms => now + (ms - position) / rate() / 1000
     const {spot, plan} = armed
@@ -446,7 +484,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
       // An exponential climb (equal steps per octave) and a snap back on the downbeat.
       const open = openFilterHz(deck).hpf, cut = deck.hpf.frequency
       cut.cancelScheduledValues(startS)
-      cut.setValueAtTime(open, startS)
+      cut.setValueAtTime(Math.max(open, SUBIDA.fromHz), startS)
       cut.exponentialRampToValueAtTime(Math.max(plan.topHz, open), endS)
       cut.setTargetAtTime(open, endS, SUBIDA.snapTau)
     } else if (kind === "eco") {
@@ -468,8 +506,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
       const open = openFilterHz(deck), close = (plan.closeEndMs - spot.startMs) / rate() / 1000 / 5 // ~99% closed
       const openS = at(plan.openFromMs)
       const makeup = 10 ** ((plan.makeupDb ?? 0) / 20)
-      for (const [param, hz, back, ramp] of [[deck.hpf.frequency, RADIO.lowHz, open.hpf, "exponentialRampToValueAtTime"],
-        [deck.lpf.frequency, RADIO.highHz, open.lpf, "exponentialRampToValueAtTime"],
+      // The band never opens a filter the DJ had closed further than the radio does.
+      for (const [param, hz, back, ramp] of [
+        [deck.hpf.frequency, Math.max(RADIO.lowHz, open.hpf), open.hpf, "exponentialRampToValueAtTime"],
+        [deck.lpf.frequency, Math.min(RADIO.highHz, open.lpf), open.lpf, "exponentialRampToValueAtTime"],
         [deck.input.gain, makeup, 1, "linearRampToValueAtTime"]]) {
         param.cancelScheduledValues(startS)
         param.setTargetAtTime(hz, startS, close)
@@ -483,11 +523,21 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     report(kind, "on", {durationMs: Math.round(tailS * 1000), ...describe(armed)})
     armed.timer = setTimeout(() => {
       delete live[kind]
-      report(kind, "off")
+      report(kind, "off", {reason: "done", moveId: armed.context.move?.id ?? null})
     }, tailS * 1000)
   }
 
-  function cancel(kind) {
+  // The record moved under an armed effect. A hand's throw looks for its spot again from
+  // where the needle is now; a move of the roteiro goes back to Auto, which knows its place.
+  function rearm(kind) {
+    const armed = live[kind]
+    if (armed.context.move) return cancel(kind, "moved")
+    clearTimeout(armed.timer)
+    delete live[kind]
+    return arm(kind, armed.context, armed.spot)
+  }
+
+  function cancel(kind, reason = "hand") {
     const armed = live[kind]
     if (!armed) return
     clearTimeout(armed.timer)
@@ -504,7 +554,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
         release(param, hz, now, RADIO.openTau * 4)
       }
     }
-    report(kind, "off")
+    report(kind, "off", {reason, moveId: armed.context.move?.id ?? null})
   }
 
   return {
@@ -512,12 +562,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     fire(kind, context = {}) {
       if (!ONE_CLICK_FX.includes(kind)) return {ok: false, reason: "desconhecido"}
       if (live[kind]) {
+        // Only a hand toggles: Auto asking twice must never cancel what is armed or ringing.
+        if (context.move) return {ok: false, reason: "ocupado"}
         cancel(kind)
         return {ok: true, state: "off"}
       }
       if (!deck.audible()) return {ok: false, reason: "parado"}
+      if (FILTER_FX.includes(kind) && filterTaken()) return {ok: false, reason: "transicao"}
       // The radio and the climb both drive the high-pass: the new one takes it.
-      if (FILTER_FX.includes(kind)) for (const other of FILTER_FX) if (live[other]) cancel(other)
+      if (FILTER_FX.includes(kind)) for (const other of FILTER_FX) if (live[other]) cancel(other, "filter")
       return arm(kind, context)
     },
     state(kind) {
@@ -525,16 +578,20 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck) {
     },
     // A load, an eject or a transition takes the deck: every effect stops (tails still ring).
     reset() {
-      for (const kind of Object.keys(live)) cancel(kind)
+      for (const kind of Object.keys(live)) cancel(kind, "reset")
     },
-    // A seek, cue or loop wrap moved the record: a sounding effect was planned on the
-    // old audio clock, so it stops; an armed one re-reads the position when it lands.
+    // A seek, cue, loop wrap or pitch change moved the record against the audio clock: a
+    // sounding effect was scheduled on the old one, so it stops; an armed one finds its
+    // spot again from the new position now, not when its stale timer fires.
     moved() {
-      for (const [kind, armed] of Object.entries(live)) if (armed.sounding) cancel(kind)
+      for (const [kind, armed] of Object.entries(live)) {
+        if (armed.sounding) cancel(kind, "moved")
+        else rearm(kind)
+      }
     },
     // The DJ took the filter knob: the band is theirs again, makeup gain included.
     filterMoved() {
-      for (const kind of FILTER_FX) if (live[kind]) cancel(kind)
+      for (const kind of FILTER_FX) if (live[kind]) cancel(kind, "filter")
     },
     rack() {
       return rack

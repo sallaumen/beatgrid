@@ -213,7 +213,7 @@ test("the pauta shows the roteiro around the needle: next with its count, later,
   assert.ok(climb.x0 < climb.x1, "a band move runs from its start to its hit")
 
   const sounding = pautaItems({plan: moves, positionMs: 23_900, bpm: 120,
-    live: {eco: {state: "on", startMs: 23_750, endMs: 24_000}}, skipped: new Set(["subida@30000"])})
+    live: {eco: {state: "on", startMs: 23_750, endMs: 24_000, moveId: moves.find(m => m.kind === "eco" && m.fromMs === 23_750).id}}, skipped: new Set(["subida@30000"])})
   assert.deepEqual(sounding.items.map(i => [i.name, i.state]), [["Eco voz", "on"], ["Ping-pong", "next"], ["Subida", "skipped"]])
 })
 

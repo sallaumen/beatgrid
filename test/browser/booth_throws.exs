@@ -27,7 +27,10 @@ BrowserFixture.run(fn url ->
       tag_title: "Cantada",
       tag_artist: "Trio do ensaio",
       bpm_manual: 120.0,
-      duration_ms: seconds * 1_000
+      duration_ms: seconds * 1_000,
+      # The beat ruler starts at the intro, so its 8-beat phrases turn at 17 s and 21 s.
+      # The section Auto's Subida climbs into (the voice's return) starts between them, at 20 s.
+      cue_points: [%{"ms" => 1_000, "source" => "manual", "type" => "intro"}]
     )
 
   # Refined like the server does: where the voice stops and how long it rests.
