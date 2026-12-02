@@ -21,7 +21,7 @@ test("suggestions mark only the line ends whose rest holds a repeat", () => {
 test("the copilot and the engine agree on which line can carry a throw", () => {
   // Located by the voice step, no length from Whisper (it ended where it started).
   const voiceOnly = [{ms: 2_000, end_ms: 4_000, label: "abre"},
-    {ms: 20_000, end_ms: 20_000, voice_end_ms: 21_000, gap_ms: 2_000, label: "ê"}]
+    {ms: 20_000, end_ms: 20_000, voice_end_ms: 21_000, gap_ms: 2_000, label: "ê, ê"}]
   const next = planRoteiro({lines: voiceOnly, bpm: 120, level: "alta"}).find(m => m.layer === "voz")
   assert.equal(next.line, voiceOnly[1])
   assert.equal(findSpot(next.kind, {positionMs: 18_500, bpm: 120, lyrics: [next.line]}).anchor, "voz")

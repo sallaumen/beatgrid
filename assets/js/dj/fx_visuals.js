@@ -8,26 +8,29 @@ import {lineSpans} from "./lyrics_lane.js"
 
 const AMBER = "#ffb020"
 const COUNT_BEATS = 4
-const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8, roomMinGapMs: 1500})
+const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 
-// How eager Auto is, in one table (the copilot's weights). Measured on the DJ's library
-// (576 transcribed records): the share of records with at least one spot is about 45%
-// at Baixa, 65% at Média and 85% at Alta, with 1.5 / 3 / 6.7 spots per record.
-//   budget       throws per load
-//   minGapBeats  the rest after a line the throw needs
+// How eager Auto is, in one table (the copilot's weights). The roteiro spreads each
+// level's budget over the whole song (fx_roteiro.js); test/js/support/roteiro_stats.mjs
+// measures what a level does to a library. On the DJ's 596 transcribed records (73 of
+// them instrumentals with stray lines): a move on 83% / 88% / 89% of them, a median of
+// 2 / 4 / 9 moves, the last one at 73% / 82% / 86% of the song.
+//   description  what the level does, as the booth explains it to the DJ
+//   budget       moves per load, both layers together
+//   minGapBeats  the rest after a line a throw needs
 //   introBeats   nothing before this many beats
-//   spacing      lines skipped after a throw (0: the next line may take one too)
 //   alternate    the kinds a run of plain throws rotates through
-//   chorus       Plateia once on the first repeated line (the refrão the floor knows)
+//   plateia      how many refrões the floor is handed
 //   band         band-layer moves per record: Subida into a section, Rádio into the first voice
+//   radio        Rádio from the intro into the first voice
 //   layered      the band layer may sound over a voice throw (filter and echo at once)
 export const AUTO_LEVELS = Object.freeze({
-  baixa: Object.freeze({label: "Baixa", budget: 2, minGapBeats: 2, introBeats: 32, spacing: 2, alternate: ["eco"],
-    chorus: false, band: 0, layered: false}),
-  media: Object.freeze({label: "Média", budget: 4, minGapBeats: 1.5, introBeats: 32, spacing: 1, alternate: ["eco"],
-    chorus: true, band: 1, layered: false}),
-  alta: Object.freeze({label: "Alta", budget: 10, minGapBeats: 1, introBeats: 16, spacing: 0, alternate: ["eco", "pingpong"],
-    chorus: true, band: 4, layered: true}),
+  baixa: Object.freeze({label: "Baixa", description: "Até 2 por faixa, só na voz: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
+    budget: 2, minGapBeats: 1, introBeats: 32, alternate: ["eco"], plateia: 0, band: 0, radio: false, layered: false}),
+  media: Object.freeze({label: "Média", description: "Até 4, espalhados pela faixa, um de cada vez: eco e salão nos respiros, plateia num refrão que já passou, uma subida na volta da voz.",
+    budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], plateia: 1, band: 1, radio: false, layered: false}),
+  alta: Object.freeze({label: "Alta", description: "Até 10: eco e ping-pong se revezam, plateia em dois refrões, rádio na introdução e subidas nas viradas. A banda pode soar junto com um efeito de voz.",
+    budget: 10, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], plateia: 2, band: 3, radio: true, layered: true}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
 export const DEFAULT_AUTO_LEVEL = "media"
@@ -45,8 +48,8 @@ export function located(span) {
 }
 
 // Line ends whose rest holds at least one repeat: faint marks on the wave. `auto`
-// marks the ones Auto may take (its static rules: a rest of two beats or more,
-// past the first 16 bars), so with Auto on the DJ sees where it can act.
+// marks the ones Auto may take at this level (autoEligible), so with Auto on the DJ
+// sees where it can act; which of them it takes is the roteiro's choice.
 export function suggestions(lines, bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL) {
   if (!(bpm > 0)) return []
   const beat = beatMs(bpm)
