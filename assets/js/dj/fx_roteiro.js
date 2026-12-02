@@ -338,7 +338,8 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
     else if (next) state = "next"
     else state = "later"
     if (state === "next") next = false
-    items.push({id: move.id, kind: move.kind, name: NAMES[move.kind], layer: move.layer, label: move.label,
+    const kind = sounding?.kind ?? move.kind
+    items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
       x0: x(startMs), x1: x(move.landMs), state, beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
   }
   for (const [kind, fx] of Object.entries(live)) {
