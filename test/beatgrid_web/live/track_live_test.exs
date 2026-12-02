@@ -776,9 +776,52 @@ defmodule BeatgridWeb.TrackLiveTest do
     Analysis.broadcast_tick()
     assert render(view) =~ "Analisando…"
 
-    {:ok, _} = Tracks.update(track, %{bpm_detected: 126.0, analyzed_at: ~U[2026-01-03 00:00:00Z]})
-    Analysis.broadcast_tick()
+    [job] = all_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
+
+    Mox.expect(Beatgrid.Audio.AnalyzerMock, :analyze, fn _ ->
+      {:ok, %{bpm: 126.0, key: 0, mode: 1}}
+    end)
+
+    assert :ok = perform_job(%{job | attempt: 1, attempted_at: DateTime.utc_now()})
     refute render(view) =~ "Analisando…"
+  end
+
+  test "a re-analysis cancelled for missing audio releases its button", %{conn: conn} do
+    track = insert(:track, status: :present, analyzed_at: ~U[2026-01-01 00:00:00Z])
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+    button = "button[phx-click=reanalyze]"
+    render_click(element(view, button))
+    assert has_element?(view, button <> "[disabled]")
+    [job] = all_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
+
+    Mox.expect(Beatgrid.Audio.AnalyzerMock, :analyze, fn _ -> {:error, :enoent} end)
+
+    assert {:cancel, :file_missing} =
+             perform_job(%{job | attempt: 1, attempted_at: DateTime.utc_now()})
+
+    refute has_element?(view, button <> "[disabled]")
+    assert render(view) =~ "Arquivo de áudio não encontrado"
+  end
+
+  test "only the requested job's final failure releases re-analysis", %{conn: conn} do
+    track = insert(:track, status: :present, analyzed_at: ~U[2026-01-01 00:00:00Z])
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+    button = "button[phx-click=reanalyze]"
+    render_click(element(view, button))
+    [job] = all_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
+    job = %{job | attempt: 1, attempted_at: DateTime.utc_now()}
+
+    Mox.expect(Beatgrid.Audio.AnalyzerMock, :analyze, 3, fn _ -> {:error, :timeout} end)
+    assert {:error, :timeout} = perform_job(job)
+    assert has_element?(view, button <> "[disabled]")
+
+    # A late failure from a previous job for this same track leaves the new run pending.
+    assert {:error, :timeout} = perform_job(%{job | id: job.id + 1, attempt: job.max_attempts})
+    assert has_element?(view, button <> "[disabled]")
+
+    assert {:error, :timeout} = perform_job(%{job | attempt: job.max_attempts})
+    refute has_element?(view, button <> "[disabled]")
+    assert render(view) =~ "A análise de áudio falhou."
   end
 
   test "an analysis tick after the track is analyzed clears analyzing? and shows BPM",
@@ -789,11 +832,13 @@ defmodule BeatgridWeb.TrackLiveTest do
     # Auto-analysis enqueued → the analyzing placeholder is rendered.
     assert html =~ "Analisando…"
 
-    # Simulate the worker finishing: the track now has BPM + analyzed_at, then a tick.
-    {:ok, _} =
-      Tracks.update(track, %{bpm_detected: 128.0, analyzed_at: ~U[2026-01-02 00:00:00Z]})
+    [job] = all_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
 
-    Analysis.broadcast_tick()
+    Mox.expect(Beatgrid.Audio.AnalyzerMock, :analyze, fn _ ->
+      {:ok, %{bpm: 128.0, key: 0, mode: 1}}
+    end)
+
+    assert :ok = perform_job(%{job | attempt: 1, attempted_at: DateTime.utc_now()})
 
     html = render(view)
     assert html =~ "Reanalisar áudio local"

@@ -14,6 +14,7 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     caller = self()
     track = insert(:track)
     :ok = Analysis.subscribe()
+    :ok = Analysis.subscribe_track(track.id)
 
     expect(AnalyzerMock, :analyze, fn _path ->
       send(caller, {:analyzing, self()})
@@ -36,6 +37,7 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
       assert {:snooze, ^seconds} = run.()
       assert is_nil(Tracks.get(track.id).analyzed_at)
       refute_received {:analysis_tick}
+      refute_received {:analysis_finished, _, _, _}
     after
       QuietMode.deactivate()
     end
@@ -44,6 +46,7 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     assert :ok = run.()
     assert Tracks.get(track.id).analyzed_at
     assert_receive {:analysis_tick}
+    assert_receive {:analysis_finished, _, _, :done}
   end
 
   test "playback reaps the marker command and its foreground child" do

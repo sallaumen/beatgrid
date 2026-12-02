@@ -5,6 +5,8 @@ defmodule Beatgrid.Analysis do
   offline second opinion (useful to spot suspect Soundcharts values). Use
   `analyze_track/1`; `mix beatgrid.analyze` backfills the whole library.
   """
+  require Logger
+
   alias Beatgrid.Library
   alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Playback.QuietMode
@@ -18,6 +20,7 @@ defmodule Beatgrid.Analysis do
            )
 
   @topic "analysis"
+  @worker_name Oban.Worker.to_string(AnalyzeWorker)
 
   @doc "Subscribe to live analysis progress ticks (broadcast per analyzed track)."
   @spec subscribe() :: :ok
@@ -26,6 +29,57 @@ defmodule Beatgrid.Analysis do
   @doc "Broadcast a progress tick so subscribers refresh their counts."
   @spec broadcast_tick() :: :ok
   def broadcast_tick, do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:analysis_tick})
+
+  @doc "Subscribe to the terminal results of jobs for one track."
+  @spec subscribe_track(Ecto.UUID.t()) :: :ok | {:error, term()}
+  def subscribe_track(id), do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "analysis:#{id}")
+
+  @doc false
+  def attach_job_results do
+    :telemetry.attach_many(
+      {__MODULE__, :job_results},
+      [[:oban, :job, :stop], [:oban, :job, :exception]],
+      &__MODULE__.handle_job_result/4,
+      nil
+    )
+  end
+
+  # Oban decides whether an error will retry. Only its final acknowledgement
+  # releases the button, including when the worker raised on its last attempt.
+  @doc false
+  def handle_job_result(
+        _event,
+        _measurements,
+        %{
+          worker: @worker_name,
+          args: %{"track_id" => id},
+          id: job_id,
+          state: state,
+          result: result
+        },
+        _config
+      )
+      when state in [:success, :cancelled, :discard] do
+    outcome =
+      case {state, result} do
+        {:success, _} -> :done
+        {:cancelled, {:cancel, :file_missing}} -> :file_missing
+        _ -> :failed
+      end
+
+    notify_track({:analysis_finished, id, job_id, outcome})
+  end
+
+  def handle_job_result(_event, _measurements, _metadata, _config), do: :ok
+
+  @spec notify_track(Beatgrid.Events.analysis_finished()) :: :ok
+  defp notify_track({:analysis_finished, id, _, _} = message) do
+    Phoenix.PubSub.broadcast(Beatgrid.PubSub, "analysis:#{id}", message)
+  rescue
+    # A callback that raises is permanently detached by telemetry.
+    error in [ArgumentError, MatchError] ->
+      Logger.warning("Analysis notification unavailable: #{Exception.message(error)}")
+  end
 
   @doc "Analyzed-vs-total counts over present tracks (for the progress bar)."
   @spec progress() :: %{analyzed: non_neg_integer(), total: non_neg_integer()}

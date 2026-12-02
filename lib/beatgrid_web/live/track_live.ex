@@ -57,8 +57,7 @@ defmodule BeatgridWeb.TrackLive do
            editing_field: nil,
            all_tags: Tracks.all_tags(),
            rename_undo: nil,
-           analyzing?: false,
-           analyzed_before: nil,
+           analysis_job: nil,
            enriching?: false,
            recs: load_recs(track.id),
            recommending?: false,
@@ -82,12 +81,12 @@ defmodule BeatgridWeb.TrackLive do
   # the background (AnalyzeWorker), so it survives navigation; the `unique`
   # constraint dedupes if a job is already in flight. Connected mount only, so we
   # subscribe + enqueue once over the websocket — not during the dead render.
-  # Subscribe unconditionally on connected mount (cheap) so re-analyze ticks land.
+  # Subscribe before enqueueing so a fast result cannot arrive before this page is listening.
   defp maybe_auto_analyze(socket) do
     track = socket.assigns.track
 
     if connected?(socket) do
-      Analysis.subscribe()
+      Analysis.subscribe_track(track.id)
       YouTube.subscribe_enrich()
       Repertoire.subscribe()
       Playback.subscribe()
@@ -102,8 +101,14 @@ defmodule BeatgridWeb.TrackLive do
   end
 
   defp enqueue_analyze(socket) do
-    {:ok, _job} = AnalyzeWorker.enqueue(socket.assigns.track.id)
-    assign(socket, analyzing?: true, analyzed_before: socket.assigns.track.analyzed_at)
+    case AnalyzeWorker.enqueue(socket.assigns.track.id) do
+      {:ok, job} ->
+        # Only wait for a job whose result this page can identify.
+        assign(socket, analysis_job: job.id)
+
+      {:error, _reason} ->
+        assign(socket, toast: {:error, "Não foi possível iniciar a análise de áudio."})
+    end
   end
 
   @impl true
@@ -327,15 +332,33 @@ defmodule BeatgridWeb.TrackLive do
     end
   end
 
-  # A background analysis finished (tick is global; reloading this one track is
-  # cheap). Clear `analyzing?` once this track's `analyzed_at` moved past the value
-  # it had when the analysis was queued — a re-analysis starts from a stamped track.
   @impl true
-  def handle_info({:analysis_tick}, socket) do
+  def handle_info(
+        {:analysis_finished, id, job_id, outcome},
+        %{assigns: %{track: %{id: id}}} = socket
+      ) do
     socket = reload(socket)
-    %{track: %{analyzed_at: at}, analyzing?: analyzing?} = socket.assigns
-    {:noreply, assign(socket, analyzing?: analyzing? and at == socket.assigns.analyzed_before)}
+
+    if socket.assigns.analysis_job == job_id do
+      socket = assign(socket, analysis_job: nil)
+
+      case outcome do
+        :done ->
+          {:noreply, socket}
+
+        :file_missing ->
+          {:noreply, assign(socket, toast: {:error, "Arquivo de áudio não encontrado."})}
+
+        :failed ->
+          {:noreply,
+           assign(socket, toast: {:error, "A análise de áudio falhou. Tente novamente."})}
+      end
+    else
+      {:noreply, socket}
+    end
   end
+
+  def handle_info({:analysis_tick}, socket), do: {:noreply, reload(socket)}
 
   # This track's enrich job finished (the topic is global; ignore other tracks'
   # progress and the batch/pending scope, which the dashboard owns).
@@ -1209,10 +1232,10 @@ defmodule BeatgridWeb.TrackLive do
                     <.section_label major>Análise de BPM e tom</.section_label>
                     <button
                       phx-click="reanalyze"
-                      disabled={@analyzing?}
+                      disabled={not is_nil(@analysis_job)}
                       class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink disabled:opacity-50"
                     >
-                      {if @analyzing?, do: "Analisando…", else: "Reanalisar áudio local"}
+                      {if @analysis_job, do: "Analisando…", else: "Reanalisar áudio local"}
                     </button>
                   </div>
                   <div class="mt-3 grid grid-cols-2 gap-4">
@@ -1233,7 +1256,7 @@ defmodule BeatgridWeb.TrackLive do
                       <div class="mt-1 flex items-center gap-2 text-body-sm">
                         <span class="font-mono text-amber">
                           {(@track.bpm_detected && round(@track.bpm_detected)) ||
-                            if(@analyzing?, do: "…", else: "—")}
+                            if(@analysis_job, do: "…", else: "—")}
                         </span>
                         <span class="text-ink-faint">BPM</span>
                         <.camelot_seal value={@track.camelot_detected} />

@@ -8,6 +8,7 @@ defmodule Beatgrid.Events do
 
   | Topic             | Owner (subscribe/broadcast)       | Messages                                            | Consumed by                    |
   | ----------------- | --------------------------------- | --------------------------------------------------- | ------------------------------ |
+  | `analysis:<id>`   | `Beatgrid.Analysis`               | `analysis_finished()`                                | Detalhe da faixa                |
   | `analysis`        | `Beatgrid.Analysis`               | `{:analysis_tick}`                                  | Manutenção, Repertório         |
   | `loudness`        | `Beatgrid.Loudness`               | `{:loudness_tick}`                                  | Manutenção                     |
   | `markers_progress` | `Beatgrid.Markers`               | `{:markers_tick}`                                   | Manutenção                     |
@@ -29,6 +30,10 @@ defmodule Beatgrid.Events do
   | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
   | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits, deletion and namesake labels) |
   """
+
+  @typedoc "A local analysis job reached a terminal state for this track."
+  @type analysis_finished ::
+          {:analysis_finished, Ecto.UUID.t(), pos_integer(), :done | :file_missing | :failed}
 
   @type show_started :: :show_started
 

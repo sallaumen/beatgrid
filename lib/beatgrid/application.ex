@@ -32,6 +32,8 @@ defmodule Beatgrid.Application do
       events: ~w(job notifier peer queue stager)a
     )
 
+    Beatgrid.Analysis.attach_job_results()
+
     children = [
       BeatgridWeb.Telemetry,
       Beatgrid.Repo,
