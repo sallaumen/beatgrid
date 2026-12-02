@@ -20,7 +20,6 @@ defmodule Beatgrid.Analysis do
            )
 
   @topic "analysis"
-  @worker_name Oban.Worker.to_string(AnalyzeWorker)
 
   @doc "Subscribe to live analysis progress ticks (broadcast per analyzed track)."
   @spec subscribe() :: :ok
@@ -51,7 +50,7 @@ defmodule Beatgrid.Analysis do
         _event,
         _measurements,
         %{
-          worker: @worker_name,
+          worker: worker,
           args: %{"track_id" => id},
           id: job_id,
           state: state,
@@ -60,17 +59,18 @@ defmodule Beatgrid.Analysis do
         _config
       )
       when state in [:success, :cancelled, :discard] do
-    outcome =
-      case {state, result} do
-        {:success, _} -> :done
-        {:cancelled, {:cancel, :file_missing}} -> :file_missing
-        _ -> :failed
-      end
-
-    notify_track({:analysis_finished, id, job_id, outcome})
+    if worker == Oban.Worker.to_string(AnalyzeWorker) do
+      notify_track({:analysis_finished, id, job_id, job_outcome(state, result)})
+    else
+      :ok
+    end
   end
 
   def handle_job_result(_event, _measurements, _metadata, _config), do: :ok
+
+  defp job_outcome(:success, _result), do: :done
+  defp job_outcome(:cancelled, {:cancel, :file_missing}), do: :file_missing
+  defp job_outcome(_state, _result), do: :failed
 
   @spec notify_track(Beatgrid.Events.analysis_finished()) :: :ok
   defp notify_track({:analysis_finished, id, _, _} = message) do
