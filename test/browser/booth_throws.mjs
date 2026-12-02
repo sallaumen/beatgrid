@@ -212,11 +212,17 @@ try {
   if (shots) await page.locator("#dj-wave-b").screenshot({path: `${shots}/booth-roteiro-wave.png`})
 
   // The pauta under the pads: the roteiro sliding toward the needle, each move a button.
+  // The record is at its last line by now, and how far past it depends on the machine's
+  // speed: stop it and put the needle back before the room's word, which sounded, so the
+  // pauta holds that move still while it is measured.
   const pauta = page.locator("#dj-pauta-b")
+  // A slow machine may already have played it to its end, and then a press would restart it.
+  if (!(await page.evaluate(() => document.querySelector("#dj-audio-b").paused))) await page.locator("#dj-play-b").click()
+  await page.waitForFunction(() => document.querySelector("#dj-audio-b").paused)
+  await page.evaluate(() => window.__djEngine.decks.b.seek(22))
   await page.waitForFunction(() => document.querySelectorAll("#dj-pauta-b .booth-pauta-chip").length > 0)
   if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-pauta.png`})
-  // Taking a move out and bringing it back is checked on a full song in booth_pauta.mjs;
-  // here the record is at its last line, and the move that sounded is still on the pauta.
+  // Taking a move out and bringing it back is checked on a full song in booth_pauta.mjs.
   assert.ok(await pauta.locator(".booth-pauta-chip").first().isVisible())
   assert.deepEqual(await fxBankProblems(page, "b"), [], "the bank under Auto at Alta")
   await shot("level")
