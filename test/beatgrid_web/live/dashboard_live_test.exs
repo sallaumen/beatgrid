@@ -119,6 +119,30 @@ defmodule BeatgridWeb.DashboardLiveTest do
     refute has_element?(library, "#library-track-#{missing.id}")
   end
 
+  test "genre links skip blank legacy keys and preserve named folders outside the catalog", %{
+    conn: conn
+  } do
+    for key <- ["", "  ", "\u00A0\t"], do: insert(:track, genre_folder: key)
+
+    key = " Forró antigo "
+    first = insert(:track, genre_folder: key)
+    second = insert(:track, genre_folder: key)
+    other = insert(:track, genre_folder: "Forró antigo")
+
+    {:ok, board, _html} = live(conn, ~p"/painel")
+    refute has_element?(board, "#dashboard-genres a[href='/']")
+
+    path = ~p"/?#{[genre_folder: key]}"
+    link = element(board, "#dashboard-genres a[href='#{path}']")
+    assert render(link) =~ "2 faixas"
+
+    assert {:ok, library, _html} = link |> render_click() |> follow_redirect(conn, path)
+    assert has_element?(library, "main header [role=status]", "2 faixas")
+    assert has_element?(library, "#library-track-#{first.id}")
+    assert has_element?(library, "#library-track-#{second.id}")
+    refute has_element?(library, "#library-track-#{other.id}")
+  end
+
   test "confidence KPIs open exactly the displayed present-track confidence scopes", %{conn: conn} do
     high = insert(:track, status: :present, sc_match_confidence: :high)
     low = insert(:track, status: :present, sc_match_confidence: :low)
