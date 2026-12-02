@@ -13,11 +13,7 @@ defmodule Beatgrid.Workers.DownloadWorker do
   use Oban.Worker,
     queue: :youtube,
     max_attempts: 10,
-    unique: [
-      period: 3600,
-      keys: [:url],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
-    ]
+    unique: [period: :infinity, keys: [:url], states: :incomplete]
 
   alias Beatgrid.YouTube
   alias Beatgrid.YouTube.Link
