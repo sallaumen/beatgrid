@@ -189,7 +189,12 @@ defmodule Beatgrid.Loudness do
   while the track still occupies the same path with the same bytes.
   """
   @spec apply_gain(Track.t(), keyword()) :: {:ok, Track.t()} | {:error, term()}
-  def apply_gain(%Track{} = track, opts \\ []) do
+  def apply_gain(track, opts \\ [])
+
+  def apply_gain(%Track{status: status}, _opts) when status != :present,
+    do: {:error, :track_unavailable}
+
+  def apply_gain(%Track{} = track, opts) do
     batch_id = Keyword.get_lazy(opts, :batch_id, &Uniq.UUID.uuid7/0)
     attempt = Uniq.UUID.uuid7()
     scratch = Path.join([Library.library_root(), "_Backups", ".gain-" <> attempt])
@@ -283,6 +288,7 @@ defmodule Beatgrid.Loudness do
     Repo.transact(fn ->
       with %Track{} = current <-
              Tracks.lock_at_path(track.id, track.rel_path) || {:error, :source_changed},
+           true <- current.status == :present || {:error, :track_unavailable},
            true <-
              (is_binary(digest) and FileInfo.sha256(abs_path(track)) == digest) ||
                {:error, :source_changed} do
