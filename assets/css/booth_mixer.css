@@ -135,7 +135,7 @@
     bottom / 100% var(--mix-travel);
 }
 
-.dj-mix-cross { margin-block: auto .25rem; }
+.dj-mix-cross { margin-block: auto 0; }
 .dj-mix-cross-slot {
   flex: 1;
   height: 1.625rem;
@@ -150,11 +150,12 @@
 }
 .dj-mix-position[data-side="A"] { color: var(--primary-soft); }
 .dj-mix-position[data-side="B"] { color: var(--blue); }
+/* A | B sit on the crossfader's own line, after the curve toggle. */
 .dj-mix-stops {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding-block: .125rem;
-  gap: .25rem;
+  grid-template-columns: repeat(3, 1.5rem);
+  gap: .125rem;
+  margin-inline-start: auto;
 }
 .dj-mix-stops button {
   min-height: 1.375rem;
@@ -173,7 +174,7 @@
 .dj-mix-stops [data-cross-target="0"][aria-pressed="true"] { color: var(--primary-soft); }
 .dj-mix-stops [data-cross-target="100"][aria-pressed="true"] { color: var(--blue); }
 
-.dj-mix-master { min-height: 2.75rem; }
+.dj-mix-master { min-height: 2rem; }
 .dj-mix-master > div:first-child { line-height: 1.1; }
 .dj-mix-master .dj-knob { flex-direction: row-reverse; }
 .dj-mix-strip .dj-mix-pfl[aria-pressed="true"] { box-shadow: none; }
@@ -205,12 +206,11 @@
 
 @media (max-height: 47.99rem) {
   .dj-mix-strip { --mix-travel: 3.375rem; }
-  .dj-mix-master { min-height: 2.25rem; }
 }
 
 @media (min-width: 80rem) and (min-height: 48rem) {
   .dj-mix-strip { --mix-travel: 5rem; padding: .75rem; }
-  .dj-mix-bank { margin: .5rem 0; padding: .5rem 0; }
+  .dj-mix-bank { margin: .25rem 0; padding: .5rem 0; }
 }
 
 /* Between the condensed decks, only the balance of the room stays in reach. */

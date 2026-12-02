@@ -2080,7 +2080,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     </div>
                     <div id="dj-transitions" phx-update="ignore" class="dj-fire-banks">
                       <fieldset>
-                        <legend class="dj-tool-caption">Troca de faixa</legend>
+                        <legend class="dj-tool-caption dj-fire-legend">
+                          <span class="shrink-0">Troca de faixa</span>
+                          <span
+                            :if={@auto?}
+                            class="dj-fire-legend-note"
+                            title="Com AUTO ligado, o disparo manual antecipa a próxima troca."
+                          >
+                            o clique adianta o AUTO
+                          </span>
+                        </legend>
                         <div class="dj-fire-keys">
                           <.fire_chip
                             :for={{key, label, desc, color} <- transition_buttons(:classicas)}
@@ -2113,11 +2122,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     </div>
                     <div class="dj-rehearsal-slot">
                       <.rehearsal_panel />
-                      <p class="mt-2 text-body-sm text-ink-muted">
-                        {if @auto?,
-                          do: "Com AUTO ligado, o disparo manual antecipa a próxima troca.",
-                          else: "Cada clique dispara a troca entre os decks."}
-                      </p>
                     </div>
                   </div>
                 </details>

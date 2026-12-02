@@ -267,6 +267,10 @@
     white-space: nowrap;
   }
   .dj-booth-stage #dj-tools .dj-tool-trigger { gap: .25rem; padding-inline: .5rem; }
+  /* Docked, the transitions fit the notebook's bottom row without scrolling. */
+  .dj-booth-stage #dj-tools :is(.dj-fire-key, .dj-scratch-pat) { min-height: 1.75rem; }
+  .dj-booth-stage #dj-tools .dj-fire-banks { gap: .625rem; margin-block: .5rem; }
+  .dj-booth-stage #dj-tools .dj-rehearsal-slot { padding-top: .625rem; }
   .dj-booth[data-source-focus="true"] .dj-booth-stage { grid-template-rows: auto; }
   .dj-booth[data-source-focus="true"] .booth-pads { display: none; }
   /* A short notebook window: the pads keep their labels. */
