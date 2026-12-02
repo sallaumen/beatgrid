@@ -75,10 +75,10 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> Repo.all()
   end
 
-  @doc "Names of every set except `set_id`."
-  @spec other_names(Ecto.UUID.t()) :: [String.t() | nil]
-  def other_names(set_id) do
-    RecSet |> where([s], s.id != ^set_id) |> select([s], s.name) |> Repo.all()
+  @doc "IDs and names of the other sets whose playlist filenames are reserved."
+  @spec other_export_names(Ecto.UUID.t()) :: [{Ecto.UUID.t(), String.t()}]
+  def other_export_names(set_id) do
+    RecSet |> where([s], s.id != ^set_id) |> select([s], {s.id, s.name}) |> Repo.all()
   end
 
   @doc "The set's tracks, in position order, with the soundcharts song preloaded."
