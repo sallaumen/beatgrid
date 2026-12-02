@@ -18,6 +18,7 @@ defmodule Beatgrid.YtDlpError do
   # were listed).
   @permanent [
     "Video unavailable",
+    "This video is unavailable",
     "not available",
     "Private video",
     "no longer available",

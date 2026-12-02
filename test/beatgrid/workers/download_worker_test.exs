@@ -56,6 +56,16 @@ defmodule Beatgrid.Workers.DownloadWorkerTest do
     assert {:error, :timeout} = DownloadWorker.perform(job())
   end
 
+  test "backoff follows this attempt even when the preceding attempt had a different error" do
+    rate_limit = Oban.PerformError.exception({DownloadWorker, {:error, @rate_limited}})
+    timeout = Oban.PerformError.exception({DownloadWorker, {:error, :timeout}})
+
+    assert DownloadWorker.backoff(%{job() | unsaved_error: %{reason: rate_limit}}) == 30
+
+    previous_429 = job(errors: err("HTTP Error 429"))
+    assert DownloadWorker.backoff(%{previous_429 | unsaved_error: %{reason: timeout}}) < 30
+  end
+
   test "backoff waits 30s+ after a 429 and escalates with the attempt" do
     assert DownloadWorker.backoff(
              job(attempt: 1, errors: err("HTTP Error 429: Too Many Requests"))

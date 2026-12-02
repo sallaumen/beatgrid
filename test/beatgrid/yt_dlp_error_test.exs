@@ -37,6 +37,7 @@ defmodule Beatgrid.YtDlpErrorTest do
   test "each curated permanent refusal classifies as unavailable" do
     for phrase <- [
           "Video unavailable",
+          "[youtube] BaW_jenozKc: This video is unavailable",
           "This track is not available",
           "Private video",
           "no longer available",
