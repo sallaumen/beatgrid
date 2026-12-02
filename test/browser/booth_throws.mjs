@@ -163,6 +163,17 @@ try {
   assert.match(await page.locator("#dj-copilot-count-b").textContent(), /^1\/[2-9]$/, "Alta plans more for the same record")
   assert.match(await page.locator("#dj-fxfeed-b").innerText(), /roteiro desta faixa: \d+ na voz/)
   if (shots) await page.locator("#dj-wave-b").screenshot({path: `${shots}/booth-roteiro-wave.png`})
+
+  // The pauta under the pads: the roteiro sliding toward the needle, each move a button.
+  const pauta = page.locator("#dj-pauta-b")
+  await page.waitForFunction(() => document.querySelectorAll("#dj-pauta-b .booth-pauta-chip").length > 0)
+  if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-pauta.png`})
+  const open = pauta.locator(".booth-pauta-chip:not([disabled])").first()
+  if (await open.count()) {
+    await open.click()
+    await page.waitForFunction(() => document.querySelector("#dj-pauta-b .booth-pauta-chip[data-state=skipped]"))
+    assert.match(await page.locator("#dj-fxfeed-b").innerText(), /saiu do roteiro$/)
+  }
   await shot("level")
 
   // The FX row keeps every label whole on a notebook and on a desktop.

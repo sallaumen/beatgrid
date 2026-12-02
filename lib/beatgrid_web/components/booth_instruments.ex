@@ -761,6 +761,18 @@ defmodule BeatgridWeb.BoothInstruments do
           class="booth-fx-feed"
         >
         </p>
+        <div
+          id={"dj-pauta-#{@d}"}
+          role="group"
+          aria-label={"Pauta de efeitos do deck #{String.upcase(@d)}: o roteiro do Auto chegando à agulha"}
+          class="booth-pauta"
+        >
+          <span class="booth-pauta-name" aria-hidden="true">Voz</span>
+          <div class="booth-pauta-lane" data-lane="voz"></div>
+          <span class="booth-pauta-name" aria-hidden="true">Banda</span>
+          <div class="booth-pauta-lane" data-lane="banda"></div>
+          <p class="booth-pauta-empty" data-pauta-empty>Ligue o Auto para ver o roteiro aqui.</p>
+        </div>
       </div>
     </section>
     """

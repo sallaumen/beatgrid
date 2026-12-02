@@ -43,3 +43,26 @@ test("no tempo, no plan; ids are stable for the same record", () => {
   assert.deepEqual(planRoteiro({lines, markers, bpm: 0}), [])
   assert.deepEqual(plan("alta").map(e => e.id), plan("alta").map(e => e.id))
 })
+
+test("the pauta shows the roteiro around the needle: next with its count, later, and what sounds", async () => {
+  const {pautaItems} = await import("../../assets/js/dj/fx_roteiro.js")
+  const moves = plan("alta")
+  // 120 BPM: the window runs 1 s behind to 8 s ahead of 23 s.
+  const {items, playhead} = pautaItems({plan: moves, positionMs: 23_000, bpm: 120})
+  assert.equal(playhead, 2 / 18)
+  assert.deepEqual(items.map(i => [i.name, i.state]), [["Ping-pong", "next"], ["Eco voz", "later"], ["Subida", "later"]])
+  assert.equal(items[0].beatsLeft, 2)
+  const climb = items.find(i => i.kind === "subida")
+  assert.ok(climb.x0 < climb.x1, "a band move runs from its start to its hit")
+
+  const sounding = pautaItems({plan: moves, positionMs: 23_900, bpm: 120,
+    live: {pingpong: {state: "on", startMs: 23_750, endMs: 24_000}}, skipped: new Set([moves.find(m => m.kind === "subida").id])})
+  assert.deepEqual(sounding.items.map(i => [i.name, i.state]), [["Ping-pong", "on"], ["Eco voz", "next"], ["Subida", "skipped"]])
+})
+
+test("an effect a hand armed outside the roteiro still shows on the pauta", async () => {
+  const {pautaItems} = await import("../../assets/js/dj/fx_roteiro.js")
+  const {items} = pautaItems({plan: [], positionMs: 10_000, bpm: 120,
+    live: {radio: {state: "armed", startMs: 11_000, endMs: 14_000, label: null}}})
+  assert.deepEqual(items.map(i => [i.name, i.layer, i.state, i.hand]), [["Rádio", "banda", "armed", true]])
+})

@@ -2338,6 +2338,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountShowTimeline, mountShowHistory} from "@/js/dj/show_timeline.js"
         import {createPlacar, effectLance, passageLance} from "@/js/dj/placar.js"
         import {mountPlacar} from "@/js/dj/placar_view.js"
+        import {mountPauta} from "@/js/dj/pauta_view.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
         import {gridPhase, mountFxBooth} from "@/js/dj/fx_booth.js"
@@ -2886,6 +2887,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // Eco voz / Salão / Rádio, the jog ring and Auto: fx_booth.js.
             this.fxBooth = mountFxBooth({engine: this.engine, doc: document, track: d => this.tracks[d],
               accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg)})
+            this.pautas = Object.fromEntries(["a", "b"].map(d =>
+              [d, mountPauta({root: byId(`dj-pauta-${d}`), d, fx: this.fxBooth})]))
             let padStorage = null
             try {
               padStorage = window.localStorage
@@ -3205,6 +3208,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             cancelAnimationFrame(this.raf)
             this.fxBooth?.destroy()
             this.placar?.destroy()
+            for (const pauta of Object.values(this.pautas || {})) pauta.destroy()
             this.padModes?.destroy()
             this.showTimeline.destroy()
             this.programScore.destroy()
@@ -3747,6 +3751,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   : ""
             }
             this.fxBooth?.paint(d, pos)
+            this.pautas?.[d].paint(pos)
             const ring = byId(`dj-jogring-${d}`)
             if (ring) {
               const deg = dur ? (pos / dur) * 360 : 0

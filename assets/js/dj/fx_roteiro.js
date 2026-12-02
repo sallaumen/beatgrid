@@ -86,3 +86,45 @@ function bandLayer(spans, markers, beat, rules, durationMs) {
 function event(kind, fromMs, landMs, span) {
   return {id: `${kind}@${span.index}`, layer: LAYER[kind], kind, fromMs, landMs, label: span.line.label, line: span.line}
 }
+
+// The pauta: the stretch of the roteiro around the needle, as the deck's lane shows it.
+// x0/x1 are 0-1 across the window (2 beats behind, 16 ahead); a voice move sits at its
+// word, a band move runs from its start to its hit. States, in the order a move lives:
+//   later → next (the coming one, with its count) → armed → on → past; skipped by the DJ.
+// Effects a hand armed outside the roteiro show too, marked `hand`.
+export const PAUTA = Object.freeze({behind: 2, ahead: 16})
+
+export function pautaItems({plan = [], done = new Set(), skipped = new Set(), live = {}, positionMs, bpm}) {
+  if (!(bpm > 0)) return {items: [], playhead: 0}
+  const beat = 60_000 / bpm
+  const from = positionMs - PAUTA.behind * beat, to = positionMs + PAUTA.ahead * beat, span = to - from
+  const x = ms => (ms - from) / span
+  const claimed = new Set()
+  let next = true
+  const items = []
+  for (const move of plan) {
+    const startMs = move.layer === "banda" ? move.fromMs : move.landMs
+    const sounding = live[move.kind] && Math.abs(live[move.kind].startMs - move.fromMs) < 1_000 ? live[move.kind] : null
+    if (sounding) claimed.add(move.kind)
+    if (move.landMs < from || startMs > to) {
+      if (move.landMs >= positionMs && !skipped.has(move.id) && !done.has(move.id)) next = false
+      continue
+    }
+    let state
+    if (skipped.has(move.id)) state = "skipped"
+    else if (sounding) state = sounding.state === "on" ? "on" : "armed"
+    else if (move.landMs < positionMs || done.has(move.id)) state = "past"
+    else if (next) state = "next"
+    else state = "later"
+    if (state === "next") next = false
+    items.push({id: move.id, kind: move.kind, name: NAMES[move.kind], layer: move.layer, label: move.label,
+      x0: x(startMs), x1: x(move.landMs), state, beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
+  }
+  for (const [kind, fx] of Object.entries(live)) {
+    if (claimed.has(kind) || !(fx.endMs >= from) || fx.startMs > to) continue
+    items.push({id: `mao:${kind}`, kind, name: NAMES[kind], layer: LAYER[kind], label: fx.label || null, hand: true,
+      x0: x(fx.startMs), x1: x(Math.max(fx.endMs, fx.startMs)), state: fx.state === "on" ? "on" : "armed",
+      beatsLeft: Math.max(0, Math.round((fx.startMs - positionMs) / beat))})
+  }
+  return {items, playhead: PAUTA.behind / (PAUTA.behind + PAUTA.ahead)}
+}

@@ -296,7 +296,7 @@
 
 /* Pad banks: a tab row (Cues · Loop · FX, plus Marcar) over a 4×2 grid. */
 /* Tabs, the open bank, then the feed line right under the pads it speaks about. */
-.booth-pads-client { grid-template-rows: auto auto minmax(0, 1fr); gap: .375rem; }
+.booth-pads-client { grid-template-rows: auto auto auto minmax(0, 1fr); gap: .375rem; }
 /* What an effect did, or why not: one line under the pads that fades by itself. */
 .booth-fx-feed {
   align-self: start;
@@ -390,3 +390,79 @@
   background: var(--surface);
 }
 .dj-passage-next .dj-mix-next-detail { top: calc(100% + .25rem); bottom: auto; }
+
+/* The pauta: Auto's roteiro sliding toward the needle, a lane for the voice and one for
+   the band, under the pads it plays. A filled chip sounds, an amber outline is next. */
+.booth-pauta {
+  position: relative;
+  align-self: start;
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-rows: 1.5rem 1.5rem;
+  row-gap: 2px;
+  padding-block: .25rem;
+  border-top: 1px solid var(--border-soft);
+}
+.booth-pauta-name {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.booth-pauta-lane {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 1px, transparent 1px calc(100% / 18)), var(--surface-deep);
+}
+.booth-pauta-lane::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--needle, 11.11%);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text-primary);
+}
+.booth-pauta-chip {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  padding-inline: .375rem;
+  border: 1px dashed color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: var(--radius-xs);
+  background: var(--surface-deep);
+  color: var(--text-secondary);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* A voice move starts at its word and reads toward what is coming: it reaches the needle
+   at the moment it sounds. A band move spans its run, from start to hit. */
+.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip { border-left-width: 3px; }
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip {
+  min-width: 3.5rem;
+  border-color: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+}
+.booth-pauta-chip small { font: 600 var(--text-caption)/1 var(--font-mono); }
+.booth-pauta-chip[data-state="next"] { border-style: solid; border-color: var(--amber); color: var(--amber); }
+.booth-pauta-chip:is([data-state="armed"], [data-state="on"]) { border-style: solid; }
+.booth-pauta-chip[data-state="on"] { border-color: var(--amber); background: var(--amber); color: #0b0c10; }
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip[data-state="on"] { border-color: var(--text-secondary); background: var(--text-secondary); }
+.booth-pauta-chip[data-state="past"] { opacity: .35; }
+.booth-pauta-chip[data-state="skipped"] { opacity: .5; text-decoration: line-through; }
+.booth-pauta-chip[data-hand="true"] { border-color: var(--primary-soft); }
+.booth-pauta-empty {
+  position: absolute;
+  inset: .25rem 0 .25rem 2.75rem;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+}
