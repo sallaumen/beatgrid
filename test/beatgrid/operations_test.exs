@@ -248,14 +248,14 @@ defmodule Beatgrid.OperationsTest do
       op
     end
 
-    _older = gain.(one, "old", :applied)
+    # Timestamps are second-precision and two UUID v7 of the same millisecond
+    # carry no order, so the older rows are dated explicitly.
+    at = fn op, at -> op |> Ecto.Changeset.change(inserted_at: at) |> Repo.update!() end
+
+    _older = gain.(one, "old", :applied) |> at.(~U[2020-01-01 00:00:00Z])
     newest = gain.(one, "new", :applied)
     _undone = gain.(two, "undone", :undone)
-
-    kept =
-      gain.(two, "kept", :applied)
-      |> Ecto.Changeset.change(inserted_at: ~U[2020-01-01 00:00:00Z])
-      |> Repo.update!()
+    kept = gain.(two, "kept", :applied) |> at.(~U[2020-01-01 00:00:00Z])
 
     {:ok, _other_kind} =
       Operations.record(%{
