@@ -5,7 +5,7 @@ defmodule Beatgrid.LoudnessTest do
   import Beatgrid.Factory
 
   alias Beatgrid.Audio.{FfmpegLoudness, GainApplierMock, LoudnessMock}
-  alias Beatgrid.Library.Track
+  alias Beatgrid.Library.{Track, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Operations
   alias Beatgrid.Workers.{GainApplyWorker, LoudnessWorker}
@@ -356,6 +356,44 @@ defmodule Beatgrid.LoudnessTest do
       assert reloaded.original_loudness_lufs == nil
       assert Operations.list_by(track_id: track.id, kind: :gain) == []
       assert File.ls!(Path.join(root, "_Backups")) == []
+    end
+
+    @tag :tmp_dir
+    test "a gain batch leaves a track quarantined after enqueue untouched", %{tmp_dir: root} do
+      track =
+        insert(:track,
+          rel_path: "_Inbox/quiet.mp3",
+          filename: "quiet.mp3",
+          loudness_lufs: -20.0,
+          true_peak_dbtp: -8.0
+        )
+
+      write_library_file(root, track.rel_path, "original")
+      assert {:ok, 1, batch_id} = Loudness.enqueue_apply_pending()
+      assert [job] = all_enqueued(worker: GainApplyWorker)
+      assert {:ok, quarantined} = Beatgrid.Library.quarantine(track)
+
+      result = GainApplyWorker.perform(job)
+      assert File.read!(Path.join(root, quarantined.rel_path)) == "original"
+      assert {:cancel, :track_unavailable} = result
+      assert Operations.list_by(batch_id: batch_id, kind: :gain) == []
+    end
+
+    @tag :tmp_dir
+    test "the final locked check respects a new missing status at the same path", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/offline.mp3")
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      expect(GainApplierMock, :apply, fn work_path, _gain ->
+        {:ok, _track} = Tracks.update(track, %{status: :missing})
+        File.write(work_path, "changed")
+      end)
+
+      result = Loudness.apply_gain(track)
+      assert File.read!(Path.join(root, track.rel_path)) == "original"
+      assert {:error, :track_unavailable} = result
+      assert Operations.list_by(track_id: track.id, kind: :gain) == []
     end
 
     @tag :tmp_dir
