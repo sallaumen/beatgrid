@@ -141,6 +141,21 @@ defmodule Beatgrid.Mixes do
   def set_status(%Mix{} = mix, status, extra \\ %{}),
     do: update_mix(mix, Map.put(extra, :status, status))
 
+  @doc "Records a failed mix and notifies open views after the database update."
+  @spec mark_failed(Mix.t(), term()) :: :ok | {:error, Ecto.Changeset.t()}
+  def mark_failed(%Mix{} = mix, reason) do
+    # PostgreSQL counts codepoints, including combining marks, for varchar(255).
+    message = reason |> failure_message() |> String.codepoints() |> Enum.take(255) |> Enum.join()
+
+    with {:ok, _mix} <- set_status(mix, :failed, %{error: message}) do
+      broadcast(%{mix_id: mix.id, status: :failed})
+    end
+  end
+
+  defp failure_message(%Error{message: message}) when is_binary(message), do: message
+  defp failure_message(%Ecto.Changeset{errors: errors}), do: failure_message(errors)
+  defp failure_message(reason), do: inspect(reason, limit: 10, printable_limit: 200)
+
   @doc """
   Replaces all of a mix's segments with the given attrs (in a transaction).
 

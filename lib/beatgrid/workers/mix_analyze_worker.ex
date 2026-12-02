@@ -37,7 +37,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   def perform(%Oban.Job{args: %{"mix_id" => mix_id}} = job) do
     case Mixes.get_mix(mix_id) do
       nil -> {:cancel, :mix_not_found}
-      %{audio_path: nil} = mix -> cancel_without_audio(mix)
+      %{audio_path: nil} = mix -> fail(mix, :no_audio, :cancel)
       mix -> run(job, mix)
     end
   end
@@ -154,27 +154,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
     }
   end
 
-  # No retry brings the audio back: record the failure once and stop.
-  defp cancel_without_audio(mix) do
-    {:error, reason} = fail(mix, :no_audio)
-    {:cancel, reason}
-  end
-
-  defp fail(mix, reason) do
-    Mixes.set_status(mix, :failed, %{error: failure_message(reason)})
-    Mixes.broadcast(%{mix_id: mix.id, status: :failed})
-    {:error, reason}
-  end
-
-  defp failure_message(%Ecto.Changeset{errors: errors}), do: failure_message(errors)
-
-  # The mixes.error column is varchar(255); an unexpected analyzer error must
-  # not crash the failure path while trying to record a long diagnostic.
-  defp failure_message(reason) do
-    reason
-    |> inspect(limit: 10, printable_limit: 200)
-    |> String.codepoints()
-    |> Enum.take(255)
-    |> Enum.join()
+  defp fail(mix, reason, outcome \\ :error) do
+    with :ok <- Mixes.mark_failed(mix, reason), do: {outcome, reason}
   end
 end
