@@ -39,6 +39,19 @@ defmodule Beatgrid.Mixes.MixQuery do
   @spec get_segment_with_mix(binary()) :: Segment.t() | nil
   def get_segment_with_mix(id), do: Segment |> Repo.get(id) |> Repo.preload(:mix)
 
+  @doc "Lock the original window or its exact replacement while saving a paid response."
+  @spec lock_recognition_window(Segment.t()) :: Segment.t() | nil
+  def lock_recognition_window(segment) do
+    from(s in Segment,
+      where: s.mix_id == ^segment.mix_id and s.start_ms == ^segment.start_ms,
+      where: fragment("? IS NOT DISTINCT FROM ?", s.end_ms, type(^segment.end_ms, :integer)),
+      order_by: [desc: s.id == ^segment.id, asc: s.position, asc: s.id],
+      limit: 1,
+      lock: "FOR UPDATE"
+    )
+    |> Repo.one()
+  end
+
   @doc "A mix's segments ordered by their start time (the DJ-part snapping input)."
   @spec segments_by_start(binary()) :: [Segment.t()]
   def segments_by_start(mix_id),
