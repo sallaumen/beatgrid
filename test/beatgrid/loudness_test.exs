@@ -192,6 +192,23 @@ defmodule Beatgrid.LoudnessTest do
       assert op.status == :applied
     end
 
+    test "a legacy zero tolerance skips audio already at the target" do
+      on_exit(fn -> Beatgrid.Settings.invalidate() end)
+      assert {:ok, _} = Beatgrid.Settings.put(:gain_tolerance_db, 0.0)
+      track = insert(:track, status: :present, loudness_lufs: -14.0, true_peak_dbtp: -6.0)
+
+      refute Loudness.needs_gain?(track)
+      assert Loudness.needs_gain?(%{track | loudness_lufs: -14.1})
+
+      expect(LoudnessMock, :measure, fn _path ->
+        {:ok, %{lufs: -14.0, true_peak: -6.0, lra: 5.0}}
+      end)
+
+      assert {:ok, updated} = Loudness.apply_gain(track)
+      assert updated.gain_applied_db == 0.0
+      assert Operations.list_by(track_id: track.id, kind: :gain) == []
+    end
+
     test "marks tracks inside tolerance without touching the file" do
       track =
         insert(:track,

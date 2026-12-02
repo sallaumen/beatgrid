@@ -36,9 +36,15 @@ defmodule Beatgrid.Loudness do
   @spec target_lufs() :: float()
   def target_lufs, do: Settings.get(:target_lufs, @target_lufs)
 
-  @doc "The minimum absolute gain worth applying to a file (Settings at runtime)."
+  @doc "The smallest gain adjustment, in dB, at the precision used by gain_db/2."
+  @spec minimum_gain_tolerance_db() :: float()
+  def minimum_gain_tolerance_db, do: 0.1
+
+  @doc "The minimum absolute gain worth applying, including for legacy zero-tolerance settings."
   @spec gain_tolerance_db() :: float()
-  def gain_tolerance_db, do: Settings.get(:gain_tolerance_db, @gain_tolerance_db)
+  def gain_tolerance_db do
+    max(Settings.get(:gain_tolerance_db, @gain_tolerance_db), minimum_gain_tolerance_db())
+  end
 
   # Cap on the per-track history under `_Backups/Gain` (read at runtime so tests
   # and future Settings overrides apply without a recompile).
