@@ -70,9 +70,9 @@ defmodule Beatgrid.Loudness do
     do: Float.round(min(target_lufs() - lufs, @ceiling_dbtp - true_peak), 1)
 
   @doc "Returns true when a measured track is outside the gain tolerance band."
-  @spec needs_gain?(Track.t()) :: boolean()
-  def needs_gain?(%Track{} = track) do
-    case gain_db(track.loudness_lufs, track.true_peak_dbtp) do
+  @spec needs_gain?(%{loudness_lufs: float() | nil, true_peak_dbtp: float() | nil}) :: boolean()
+  def needs_gain?(%{loudness_lufs: lufs, true_peak_dbtp: peak}) do
+    case gain_db(lufs, peak) do
       nil -> false
       gain -> abs(gain) >= gain_tolerance_db()
     end
@@ -81,14 +81,14 @@ defmodule Beatgrid.Loudness do
   @doc "Measured present tracks that have not yet had gain applied and are outside tolerance."
   @spec gain_pending() :: [Track.t()]
   def gain_pending do
-    [status: :present, loudness: true]
-    |> Tracks.list_by()
-    |> Enum.filter(&(is_nil(&1.gain_applied_at) and needs_gain?(&1)))
+    Enum.filter(Tracks.gain_candidates(:tracks), &needs_gain?/1)
   end
 
   @doc "Count of measured present tracks still eligible for gain application."
   @spec gain_pending_count() :: non_neg_integer()
-  def gain_pending_count, do: gain_pending() |> length()
+  def gain_pending_count do
+    Enum.count(Tracks.gain_candidates(:readings), &needs_gain?/1)
+  end
 
   @doc "Subscribe to live loudness-analysis progress ticks."
   @spec subscribe() :: :ok
