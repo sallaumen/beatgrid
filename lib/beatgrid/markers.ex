@@ -125,8 +125,8 @@ defmodule Beatgrid.Markers do
     count =
       Enum.reduce(ids, 0, fn id, acc ->
         case MarkerAnalyzeWorker.enqueue(id) do
-          {:ok, _job} -> acc + 1
-          _error -> acc
+          {:ok, %Oban.Job{conflict?: false}} -> acc + 1
+          _conflict_or_error -> acc
         end
       end)
 

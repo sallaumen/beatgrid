@@ -26,25 +26,35 @@ defmodule Beatgrid.Dashboard.Commands do
 
   def run(:analyze_library, _opts) do
     {:ok, count} = Analysis.enqueue_pending()
+    progress = Analysis.progress()
 
     note =
-      if count > 0,
-        do: "#{count} faixa(s) enfileirada(s) — analisando em segundo plano…",
-        else: "Todas as faixas já foram analisadas."
+      cond do
+        count > 0 -> "#{count} faixa(s) enfileirada(s) — analisando em segundo plano…"
+        progress.analyzed < progress.total -> "As faixas sem análise já estão na fila."
+        true -> "Todas as faixas já foram analisadas."
+      end
 
-    {:ok, %{analysis: Analysis.progress(), analysis_note: note}}
+    {:ok, %{analysis: progress, analysis_note: note}}
   end
 
   def run(:map_markers, _opts) do
     {:ok, count} = Markers.enqueue_unmapped()
+    patch = markers_patch()
 
     note =
-      if count == 0,
-        do: "Tudo já mapeado — nenhuma faixa sem marcadores.",
-        else:
+      cond do
+        count > 0 ->
           "Mapeando marcadores de #{count} faixa(s) em segundo plano. Acompanhe na fila de tarefas."
 
-    {:ok, Map.put(markers_patch(), :markers_note, note)}
+        patch.markers_unmapped > 0 ->
+          "As faixas sem marcadores já estão na fila."
+
+        true ->
+          "Tudo já mapeado — nenhuma faixa sem marcadores."
+      end
+
+    {:ok, Map.put(patch, :markers_note, note)}
   end
 
   def run(:transcribe_lyrics, _opts) do
@@ -82,32 +92,42 @@ defmodule Beatgrid.Dashboard.Commands do
   def run(:remap_markers, _opts) do
     {:ok, count} = Markers.enqueue_all()
 
-    note = "Remapeando #{count} faixa(s). Acompanhe na fila de tarefas."
+    note =
+      if count > 0,
+        do: "Remapeando #{count} faixa(s). Acompanhe na fila de tarefas.",
+        else: "Nenhuma faixa nova entrou na fila de remapeamento."
+
     {:ok, Map.put(markers_patch(), :markers_note, note)}
   end
 
   def run(:analyze_loudness, _opts) do
     {:ok, count} = Loudness.enqueue_pending()
+    progress = Loudness.progress()
 
     note =
-      if count > 0,
-        do: "#{count} faixa(s) na fila — medindo loudness em segundo plano…",
-        else: "O loudness de todas as faixas já foi medido."
+      cond do
+        count > 0 -> "#{count} faixa(s) na fila — medindo loudness em segundo plano…"
+        progress.measured < progress.total -> "As faixas sem medição já estão na fila."
+        true -> "O loudness de todas as faixas já foi medido."
+      end
 
-    {:ok, %{loudness: Loudness.progress(), loudness_note: note}}
+    {:ok, %{loudness: progress, loudness_note: note}}
   end
 
   def run(:apply_gain, _opts) do
     {:ok, count, batch_id} = Loudness.enqueue_apply_pending()
+    pending = Loudness.gain_pending_count()
 
     note =
-      if count > 0,
-        do: "#{count} faixa(s) na fila para ajuste de ganho.",
-        else: "Nenhuma faixa precisa de ajuste de ganho."
+      cond do
+        count > 0 -> "#{count} faixa(s) na fila para ajuste de ganho."
+        pending > 0 -> "As faixas já estão na fila para ajuste de ganho."
+        true -> "Nenhuma faixa precisa de ajuste de ganho."
+      end
 
     {:ok,
      %{
-       gain_pending: Loudness.gain_pending_count(),
+       gain_pending: pending,
        gain_undo_batch: if(count > 0, do: batch_id, else: Loudness.latest_gain_batch()),
        gain_note: note
      }}

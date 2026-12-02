@@ -79,6 +79,9 @@ defmodule Beatgrid.RescueTest do
 
     assert {:ok, 1} = Rescue.enqueue_check_all()
     assert_enqueued(worker: IntegrityCheckWorker, args: %{track_id: present.id})
+
+    # the job is still queued: a second request creates nothing and says so
+    assert {:ok, 0} = Rescue.enqueue_check_all()
   end
 
   describe "damaged/0" do

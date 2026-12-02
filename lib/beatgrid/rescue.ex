@@ -49,8 +49,8 @@ defmodule Beatgrid.Rescue do
       |> Tracks.list_by()
       |> Enum.reduce(0, fn track, acc ->
         case IntegrityCheckWorker.enqueue(track.id) do
-          {:ok, _job} -> acc + 1
-          _error -> acc
+          {:ok, %Oban.Job{conflict?: false}} -> acc + 1
+          _conflict_or_error -> acc
         end
       end)
 
