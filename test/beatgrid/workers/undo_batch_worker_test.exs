@@ -22,6 +22,26 @@ defmodule Beatgrid.Workers.UndoBatchWorkerTest do
     refute_received {:batch_undone, _result}
   end
 
+  test "an undo stays unique per batch until it finishes" do
+    batch_id = Uniq.UUID.uuid7()
+    assert {:ok, job} = UndoBatchWorker.enqueue(batch_id)
+
+    running =
+      job
+      |> Ecto.Changeset.change(
+        state: "executing",
+        inserted_at: DateTime.add(DateTime.utc_now(), -120)
+      )
+      |> Repo.update!()
+
+    assert {:ok, %Oban.Job{id: active_id, conflict?: true}} = UndoBatchWorker.enqueue(batch_id)
+    assert active_id == running.id
+    assert {:ok, %Oban.Job{conflict?: false}} = UndoBatchWorker.enqueue(Uniq.UUID.uuid7())
+
+    running |> Ecto.Changeset.change(state: "completed") |> Repo.update!()
+    assert {:ok, %Oban.Job{conflict?: false}} = UndoBatchWorker.enqueue(batch_id)
+  end
+
   test "enqueue/1 inserts one job carrying the batch id" do
     batch_id = Uniq.UUID.uuid7()
 
