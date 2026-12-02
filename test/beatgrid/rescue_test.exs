@@ -158,6 +158,37 @@ defmodule Beatgrid.RescueTest do
       assert restored.gain_applied_db == nil
     end
 
+    test "restores the backup offered in the census when two gains share a timestamp" do
+      track = insert(:track, integrity_status: :corrupt)
+      timestamp = ~U[2026-01-01 00:00:00Z]
+
+      versions = [
+        {"019b76da-a800-7000-8000-000000000001", "older"},
+        {"019b76da-a800-7000-8000-000000000002", "newer"}
+      ]
+
+      for {id, name} <- versions do
+        rel = "_Backups/Gain/#{track.id}/#{name}.mp3"
+        write_file(rel, name)
+
+        Repo.insert!(%Operations.Operation{
+          id: id,
+          track_id: track.id,
+          kind: :gain,
+          batch_id: Uniq.UUID.uuid7(),
+          to: rel,
+          inserted_at: timestamp
+        })
+      end
+
+      assert [%{backup_rel: offered}] = Rescue.damaged()
+      assert Path.basename(offered) == "newer.mp3"
+      expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -16.2, true_peak: -2.0}} end)
+      expect(IntegrityCheckerMock, :check, fn _ -> :ok end)
+      assert {:ok, restored} = Rescue.restore_from_backup(track)
+      assert File.read!(Path.join(root(), restored.rel_path)) == "newer"
+    end
+
     test "a re-check that could not judge still reports the restore and queues the check" do
       track =
         insert(:track, status: :present, rel_path: "Forró/volta.mp3", integrity_status: :corrupt)

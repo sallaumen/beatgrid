@@ -62,10 +62,7 @@ defmodule Beatgrid.Operations do
   @doc "Latest applied gain operation for a track, if one can be previewed/restored."
   @spec latest_gain_operation(Ecto.UUID.t()) :: Operation.t() | nil
   def latest_gain_operation(track_id) do
-    case list_by(track_id: track_id, kind: :gain, status: :applied, limit: 1) do
-      [%Operation{} = operation | _] -> operation
-      _ -> nil
-    end
+    [track_id] |> latest_applied_by_track(:gain) |> Map.values() |> List.first()
   end
 
   @doc "Latest applied gain backup relative path for a track, if one can be previewed/restored."
