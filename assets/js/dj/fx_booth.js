@@ -352,7 +352,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     pass++
     inPass = true // say() stacks what this pass says on one deck
     const snap = engine.snapshot()
-    const air = snap.audibleDeck ?? snap.activeDeck
+    const air = engine.programDeck()
     for (const d of DECKS) {
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       // A new load — even of the same record — gives the song its roteiro back.
@@ -361,7 +361,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         if (pilot.on) explainPilot(d)
       }
       // Only the deck the room hears: a pre-listen in the headphones is not the show.
-      const onAir = Boolean(loaded) && deck.audible() && (!air || air === d)
+      const onAir = Boolean(loaded) && air === d
       pilot.finale = onAir && snap.breatherNext ? finaleOf(d, pilot, deck, loaded) : null
       // A transition owns both decks (and their filters) until it is over.
       if (onAir && !snap.transitioning) play(d, pilot, deck, loaded)

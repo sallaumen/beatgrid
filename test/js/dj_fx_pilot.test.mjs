@@ -58,7 +58,7 @@ function world(t, {lyrics = [], markers = [], bpm = 120, level = "media", durati
     hpf: new Node(), lpf: new Node(), toneTreble: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
     audible() { return this.playing }, positionMs() { return this.position }})
   const decks = {a: deck("a"), b: deck("b")}
-  const snap = {activeDeck: "a", audibleDeck: "a", transitioning: false, breatherNext: false}
+  const snap = {activeDeck: "a", programDeck: "a", transitioning: false, breatherNext: false}
   const events = [], feed = []
   let fx
   for (const d of ["a", "b"]) {
@@ -83,7 +83,7 @@ function world(t, {lyrics = [], markers = [], bpm = 120, level = "media", durati
   }
   const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
   const storage = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto], ["beatgrid:fx-auto:b", auto]])
-  fx = mountFxBooth({engine: {decks, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
+  fx = mountFxBooth({engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
     doc: {getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
     log: text => feed.push(text), storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
@@ -127,10 +127,10 @@ test("H1: a pre-listen far into the record spends nothing — re-cued, the whole
 
 test("H1: a deck the room does not hear is left alone, however long it plays", t => {
   const w = world(t, {lyrics: three()})
-  w.snap.audibleDeck = w.snap.activeDeck = "b" // A plays in the headphones only
+  w.snap.programDeck = w.snap.activeDeck = "b" // A plays in the headphones only
   w.run(30_000)
   assert.deepEqual(w.events, [])
-  w.snap.audibleDeck = w.snap.activeDeck = "a"
+  w.snap.programDeck = w.snap.activeDeck = "a"
   w.run(62_000)
   const ahead = roteiro(three()).filter(move => move.fromMs > 34_000)
   assert.ok(ahead.length > 0 && ahead.length < roteiro(three()).length)

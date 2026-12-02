@@ -19,7 +19,7 @@ function booth(t, {lyrics = [], markers = [], level = "media"} = {}) {
   }
   const decks = Object.fromEntries(["a", "b"].map(d => [d, {bpm: 100, loadToken: 1, durationMs: 132_000, position: 0, playing: d === "a",
     audible() { return this.playing }, positionMs() { return this.position }}]))
-  const engine = {decks, snapshot: () => ({activeDeck: "a"}), oneClickFx: () => ({ok: true, state: "armed"})}
+  const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}), oneClickFx: () => ({ok: true, state: "armed"})}
   const store = new Map([["beatgrid:fx-auto-level", level]])
   const fx = mountFxBooth({engine, doc, track: d => d === "a" ? {id: "t1", lyrics, markers} : null,
     accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})

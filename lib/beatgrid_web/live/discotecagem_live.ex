@@ -2431,7 +2431,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             } catch { /* a private window may refuse storage: the Placar lives for this page */ }
             this.placar = mountPlacar({root: byId("dj-placar"), saldoBadge: byId("dj-placar-badge"), toggle: byId("dj-placar-toggle"),
               placar: createPlacar({storage: placarStorage}),
-              onAir: () => ["a", "b"].some(d => this.engine?.decks[d].audible())})
+              onAir: () => this.engine?.programDeck() != null})
             this.scoreEffect = effectScorer()
             const masterPeak = byId("dj-master-peak")
             this.engine = createEngine({

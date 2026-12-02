@@ -2,6 +2,7 @@
 // transition do to them. The real engine on stub audio (the harness of dj_engine.test.mjs).
 import assert from "node:assert/strict"
 import test from "node:test"
+import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {createEngine} from "../../assets/js/dj/engine.js"
 
 class Media extends EventTarget {
@@ -152,4 +153,48 @@ test("H4: a breather is a transition until the next record enters, and not after
   assert.equal(engine.snapshot().transitioning, false)
   engine.playPause("a")
   assert.equal(engine.snapshot().transitioning, false, "the retired deck played by hand is not a transition")
+})
+
+test("Auto leaves the only playing deck alone behind the crossfader, then arms it on the floor", t => {
+  const {a, engine, reports, tick} = booth(t)
+  const song = {lyrics: [], markers: [{type: "cue", source: "auto", role: "repeated_section", ms: 30_000, repeat_ms: 42_000}]}
+  const auto = Object.assign(new EventTarget(), {setAttribute() {}, getAttribute() { return null }})
+  const fx = mountFxBooth({engine, track: d => d === "a" ? song : null, accents: {}, log() {},
+    doc: {getElementById: id => id === "dj-copilot-a" ? auto : null},
+    storage: {getItem: key => key === "beatgrid:fx-auto:a" ? "on" : null}})
+  t.after(() => fx.destroy())
+  assert.equal(engine.togglePfl("a"), true)
+  engine.setCrossfader(1)
+  a.at(27)
+  tick(400)
+  assert.equal(a.paused, false, "the record is turning in the headphones")
+  assert.deepEqual(reports, [], "nothing from the roteiro arms behind a closed crossfader")
+  engine.setCrossfader(0)
+  tick(400)
+  assert.deepEqual(reports.map(({kind, state}) => [kind, state]), [["subida", "armed"]])
+})
+
+test("an Auto move armed on the floor goes back when the DJ closes the fader before it lands", t => {
+  const {a, engine, reports, tick} = booth(t)
+  a.at(27)
+  const move = {id: "subida@30000", fromMs: 28_000, landMs: 30_000}
+  assert.equal(engine.oneClickFx("a", "subida", {move}).state, "armed")
+  engine.setCrossfader(1)
+  a.at(27.95)
+  tick(1_000)
+  assert.deepEqual(reports.map(event => event.state), ["armed", "off"])
+  engine.setCrossfader(0)
+  engine.decks.a.seek(27)
+  assert.equal(engine.oneClickFx("a", "subida", {move}).state, "armed")
+})
+
+test("the DJ can still audition a hand throw through PFL with the program fader closed", t => {
+  const {a, engine, reports, tick} = booth(t)
+  engine.togglePfl("a")
+  engine.setCrossfader(1)
+  a.at(9)
+  assert.equal(engine.oneClickFx("a", "radio", {}).state, "armed")
+  a.at(9.45)
+  tick(400)
+  assert.deepEqual(reports.map(event => event.state), ["armed", "on"])
 })

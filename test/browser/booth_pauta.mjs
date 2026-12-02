@@ -1,7 +1,8 @@
 // The effects bank as a pedal score, on a real-length song at Alta: the next move read
 // standing still, chips that never clip or overlap, the feed, Auto's count, the legenda
-// no jog, the skip key, and the roteiro on a 2× wave. The master stays at zero.
+// no jog, the skip key, and the roteiro on a 2× wave. The hardware output stays muted.
 import assert from "node:assert/strict"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 import {fxBankProblems} from "./fx_geometry.mjs"
@@ -16,6 +17,7 @@ let diagnose = () => ""
 async function booth(viewport, deviceScaleFactor = 1) {
   const context = await browser.newContext({viewport, deviceScaleFactor})
   const page = await context.newPage()
+  await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
   // The app's own origin, plus its web fonts: chips are measured in the real typeface.
   const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
@@ -33,7 +35,6 @@ async function booth(viewport, deviceScaleFactor = 1) {
 
 // Auto at Alta on deck B, the record playing from `seconds`.
 async function ride(page, seconds) {
-  await page.evaluate(() => window.__djEngine.setMasterLevel(0))
   const level = page.locator("#dj-autolevel-b [data-level-value]")
   while ((await level.innerText()) !== "Alta") await page.locator("#dj-autolevel-b").click()
   await page.locator("#dj-copilot-b").click()

@@ -1,6 +1,7 @@
 // A breather boundary in a real set: the last sung line gets Eco voz by itself, the song
-// still plays to its real end, and the next one comes in after the silence. Master at zero.
+// still plays to its real end, and the next one comes in after the silence. Hardware output muted.
 import assert from "node:assert/strict"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {watchPage} from "./diagnostics.mjs"
 
@@ -13,6 +14,7 @@ let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+  await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
@@ -23,7 +25,6 @@ try {
   await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
   await page.locator("[data-phx-main].phx-connected").waitFor()
   await page.waitForFunction(() => window.__djEngine)
-  await page.evaluate(() => window.__djEngine.setMasterLevel(0))
 
   await page.getByRole("button", {name: "Tocar set do início"}).click()
   await page.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0)
