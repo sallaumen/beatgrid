@@ -6,11 +6,30 @@ defmodule Beatgrid.Sets.M3u do
 
   @unsafe ~r/[\/\\:*?"<>|]/u
 
-  @doc "The playlist body: `#EXTM3U` plus an `#EXTINF` + absolute-path pair per track."
+  @doc "The playlist body: `#EXTM3U` and one `#EXTINF`/local recording pair per track."
   @spec body([map()], Path.t()) :: String.t()
-  def body(tracks, root) do
-    lines = Enum.flat_map(tracks, &extinf(&1, root))
-    Enum.join(["#EXTM3U" | lines], "\n") <> "\n"
+  def body(tracks, root), do: render(tracks, root).body
+
+  @doc "Renders the playlist and reports whether any path needed a local file URI."
+  @spec render([map()], Path.t()) :: %{body: binary(), uses_file_uri?: boolean()}
+  def render(tracks, root) do
+    {entries, uses_file_uri?} =
+      Enum.map_reduce(tracks, false, fn track, used? ->
+        {path, uri?} = path_line(Path.join(root, track.rel_path))
+        {extinf(track, path), used? or uri?}
+      end)
+
+    %{body: IO.iodata_to_binary(["#EXTM3U\n", entries]), uses_file_uri?: uses_file_uri?}
+  end
+
+  # A literal CR or LF can turn one local recording into multiple playlist entries.
+  defp path_line(path) do
+    if String.contains?(path, ["\r", "\n"]) do
+      encoded = URI.encode(Path.expand(path), &(&1 == ?/ or URI.char_unreserved?(&1)))
+      {"file://" <> encoded, true}
+    else
+      {path, false}
+    end
   end
 
   @doc "Sanitized `<name>.m3u` (path-hostile characters swapped for dashes)."
@@ -70,11 +89,11 @@ defmodule Beatgrid.Sets.M3u do
   # The DJ's filesystem treats case and canonically equivalent spellings as the same path.
   defp filename_key(filename), do: filename |> :string.casefold() |> String.normalize(:nfc)
 
-  defp extinf(track, root) do
+  defp extinf(track, path) do
     secs = if track.duration_ms, do: div(track.duration_ms, 1000), else: -1
     artist = display_text(track.tag_artist, "—")
     title = display_text(track.tag_title, track.filename)
-    ["#EXTINF:#{secs},#{artist} - #{title}", Path.join(root, track.rel_path)]
+    ["#EXTINF:#{secs},#{artist} - #{title}\n", path, "\n"]
   end
 
   defp display_text(value, fallback) do

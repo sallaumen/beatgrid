@@ -701,6 +701,16 @@ defmodule BeatgridWeb.RecSetLiveTest do
   end
 
   @tag :tmp_dir
+  test "export explains how to open a playlist with a multiline local path", %{conn: conn} do
+    track = insert(:track, rel_path: "MPB/Baião\nao vivo.mp3")
+    {:ok, set} = Sets.create_filled("Baile", [track])
+    {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    view |> element("button[phx-click=export]") |> render_click()
+    assert has_element?(view, "[role=status]", "quebra de linha")
+    assert has_element?(view, "[role=status]", "VLC")
+  end
+
+  @tag :tmp_dir
   test "a set holding a track that left the library wears a warning badge in the list", %{
     conn: conn
   } do
