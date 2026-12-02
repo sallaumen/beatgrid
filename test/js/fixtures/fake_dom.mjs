@@ -28,6 +28,7 @@ export class El extends EventTarget {
       this.children.push(el)
     }
   }
+  get parentNode() { return this.parent }
   remove() {
     if (this.parent) this.parent.children = this.parent.children.filter(el => el !== this)
     this.parent = null

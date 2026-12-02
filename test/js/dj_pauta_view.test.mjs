@@ -114,6 +114,28 @@ test("at Alta no chip overlaps another or leaves its lane, all along the record"
     "close voice moves took both rows, and so did a remix bed and the chop into its downbeat")
 })
 
+test("a band lane too short for two rows keeps one: a chop inside a bed shortens the bed instead of covering it", t => {
+  const {paint, box, lanes} = pauta(t)
+  lanes[1].clientHeight = 14 // the bounded desk's band lane: one row of names
+  let both = false
+  for (let ms = 8_000; ms < 60_000; ms += 150) {
+    paint(ms)
+    assert.equal(lanes[1].dataset.rows, "1")
+    const band = lanes[1].children.map(box)
+    assert.ok(band.every(b => b.row === "0"), `one row at ${ms} ms`)
+    for (const [i, a] of band.entries()) {
+      for (const b of band.slice(i + 1)) {
+        assert.ok(a.right <= b.left || b.right <= a.left, `band chips apart at ${ms} ms (${a.left}–${a.right} and ${b.left}–${b.right})`)
+      }
+    }
+    if (band.length >= 2) both = true
+  }
+  assert.ok(both, "the walk crossed a bed and its chop side by side")
+  lanes[1].clientHeight = 40
+  paint(60_000)
+  assert.equal(lanes[1].dataset.rows, "2", "tall again: two rows")
+})
+
 test("a band move counts down to where its run starts, not to where it lands", t => {
   assert.equal(startsIn({layer: "voz", beatsLeft: 5, x0: 0.9, x1: 0.9}, 2 / 18), 5)
   assert.equal(startsIn({layer: "banda", beatsLeft: 12, x0: 6 / 18, x1: 14 / 18}, 2 / 18), 4)

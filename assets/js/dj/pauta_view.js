@@ -10,6 +10,8 @@ import {clock} from "./one_click_fx.js"
 const GAP_PX = 4 // the least air between two chips that share a row
 export const VOICE_ROWS = 2
 export const BAND_ROWS = 2 // a remix bed and the chop into its downbeat sound together
+const BAND_ROW_PX = 14 // the least a band row needs for its name
+const MIN_CHIP_PX = 24 // narrower than this a band chip says nothing: it steps out instead
 
 const INTO_TURN = Object.freeze(["subida", "repete"]) // band moves that run into a section's "one"
 const tempos = n => `${n} ${n === 1 ? "tempo" : "tempos"}`
@@ -198,6 +200,10 @@ export function mountPauta({root, d, fx}) {
       const sizes = items.map(item => [item, chips.get(item.id), lanes[item.layer]?.clientWidth || 0])
         .map(([item, button, lane]) => [item, button, lane, button.offsetWidth || 0])
       const band = [] // [button, row, left, width] of each band chip, for the pass below
+      // Two band rows only where each is tall enough to read (BAND_ROW_PX); else one, and a
+      // chop inside a bed shortens the bed instead of covering it (the pass below).
+      const bandLane = lanes.banda, bandRows = (bandLane?.clientHeight ?? Infinity) >= 2 * BAND_ROW_PX ? BAND_ROWS : 1
+      if (bandLane && bandLane.dataset.rows !== String(bandRows)) bandLane.dataset.rows = String(bandRows)
       for (const [item, button, lane, own] of sizes) {
         if (!(lane > 0)) continue
         const width = chipWidth(lane)
@@ -218,9 +224,9 @@ export function mountPauta({root, d, fx}) {
               const at = placeChip(o, lane, width, playhead, oOwn)
               return {row: rows.get(o.id), left: at.left, right: at.left + Math.max(at.width ?? 0, oOwn)}
             })
-          if (!rows.has(item.id)) rows.set(item.id, pickBandRow(left, right, placed))
+          if (!rows.has(item.id) || rows.get(item.id) >= bandRows) rows.set(item.id, pickBandRow(left, right, placed, bandRows))
           set(button, "row", String(rows.get(item.id)))
-          band.push([button, rows.get(item.id), left, Math.max(run ?? 0, own)])
+          band.push([button, rows.get(item.id), left, Math.max(run ?? 0, own), item.x0])
         }
         const moved = `translateX(${Math.round(left)}px)`
         if (button.style.transform !== moved) button.style.transform = moved
@@ -230,14 +236,26 @@ export function mountPauta({root, d, fx}) {
 
       // Beds play back to back: a chip that would touch the next one on its row (its name is
       // longer than its run, or the runs meet) ends a little before it and lets its name trail off.
-      for (const [button, row, left, width] of band) {
-        const next = Math.min(Infinity, ...band.filter(o => o[1] === row && o[2] > left).map(o => o[2]))
+      // Two that start at the same place (both began behind the lane's edge) cannot share a
+      // row: the one that started earlier, the bed whose chop is now playing, steps out until
+      // there is room again.
+      band.sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[4] - b[4])
+      band.forEach(([button, row, left, width], i) => {
+        const after = band.slice(i + 1).find(o => o[1] === row)
+        const next = after ? after[2] : Infinity
         const crowded = left + width > next - GAP_PX
-        const wide = crowded ? `${Math.max(0, Math.floor(next - GAP_PX - left))}px` : button.style.width
+        const room = Math.floor(next - GAP_PX - left)
+        // A chip the keyboard is on stays (narrow): the focus never falls off the pauta.
+        if (crowded && room < MIN_CHIP_PX && button.ownerDocument?.activeElement !== button) {
+          if (button.parentNode) button.remove()
+          return
+        }
+        if (!button.parentNode) lanes.banda.append(button)
+        const wide = crowded ? `${Math.max(0, room)}px` : button.style.width
         if (button.style.width !== wide) button.style.width = wide
         const floor = crowded ? "0" : ""
         if (button.style.minWidth !== floor) button.style.minWidth = floor
-      }
+      })
 
       const quiet = items.length === 0
       if (empty.hidden !== !quiet) empty.hidden = !quiet

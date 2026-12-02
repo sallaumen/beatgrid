@@ -426,7 +426,7 @@
   --pauta-gap: 2px;
   --pauta-head: .875rem;
   --pauta-voz: 1.875rem;
-  --pauta-banda: 1.75rem;
+  --pauta-banda: .875rem;
   position: relative;
   display: grid;
   grid-template-columns: var(--lane-label) minmax(0, 1fr);
@@ -507,10 +507,10 @@
   white-space: nowrap;
   cursor: pointer;
 }
-/* Two rows in each lane: voice moves close together take one each, and so do a remix bed
-   and the chop into its downbeat (pauta_view.js). */
-.booth-pauta-lane .booth-pauta-chip { height: calc(50% - 1px); }
-.booth-pauta-lane .booth-pauta-chip[data-row="1"] { top: calc(50% + 1px); }
+/* Two rows in the voice lane: moves close together take one each. The band lane gets two
+   where it is tall enough (pauta_view.js reads it): a remix bed and the chop into its downbeat. */
+:is(.booth-pauta-lane[data-lane="voz"], .booth-pauta-lane[data-rows="2"]) .booth-pauta-chip { height: calc(50% - 1px); }
+:is(.booth-pauta-lane[data-lane="voz"], .booth-pauta-lane[data-rows="2"]) .booth-pauta-chip[data-row="1"] { top: calc(50% + 1px); }
 .booth-pauta-chip:focus-visible { z-index: 1; }
 .booth-pauta-chip-name { overflow: hidden; font-size: var(--text-caption); font-weight: 700; text-overflow: ellipsis; }
 .booth-pauta-chip-count { font-family: var(--font-mono); font-size: var(--text-caption); font-weight: 700; font-variant-numeric: tabular-nums; }
