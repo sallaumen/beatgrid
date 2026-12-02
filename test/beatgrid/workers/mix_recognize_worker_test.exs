@@ -257,15 +257,140 @@ defmodule Beatgrid.Workers.MixRecognizeWorkerTest do
       assert :ok = perform_job(MixRecognizeWorker, %{mix_id: ctx.mix.id})
     end
 
-    test "the single-segment job carries its mix, so a batch does not start beside it", ctx do
-      assert {:ok, %Oban.Job{conflict?: false}} = MixRecognizeWorker.enqueue(ctx.first)
+    for first <- [:batch, :single] do
+      @first first
+      test "overlapping #{first}-first jobs pay once for a window and still process the rest",
+           ctx do
+        assert {:ok, single} = MixRecognizeWorker.enqueue(ctx.first)
+        assert {:ok, batch} = MixRecognizeWorker.enqueue(ctx.mix)
+        {first, second} = if @first == :batch, do: {batch, single}, else: {single, batch}
+        owner = self()
 
-      assert_enqueued(
-        worker: MixRecognizeWorker,
-        args: %{mix_id: ctx.mix.id, segment_id: ctx.first.id}
-      )
+        expect(Beatgrid.Recognition.Mock, :identify, 2, fn _, start_ms, _ ->
+          send(owner, {:calling_audd, start_ms, self()})
 
-      assert {:ok, %Oban.Job{conflict?: true}} = MixRecognizeWorker.enqueue(ctx.mix)
+          if start_ms == 0 do
+            receive do
+              :complete_attempt -> :ok
+            after
+              5_000 -> flunk("recognition never resumed")
+            end
+          end
+
+          {:ok, :no_match}
+        end)
+
+        running =
+          Task.async(fn -> perform_job(MixRecognizeWorker, first.args, meta: first.meta) end)
+
+        assert_receive {:calling_audd, 0, recognizer}, 2_000
+
+        overlapping =
+          Task.async(fn ->
+            send(owner, :starting_second_job)
+            perform_job(MixRecognizeWorker, second.args, meta: second.meta)
+          end)
+
+        assert_receive :starting_second_job
+
+        try do
+          refute_receive {:calling_audd, _, _}, 150
+        after
+          send(recognizer, :complete_attempt)
+        end
+
+        assert :ok = Task.await(running)
+        assert :ok = Task.await(overlapping)
+        assert_received {:calling_audd, 10_000, _}
+        assert seg(ctx.first.id).audd_attempted_at
+        assert seg(ctx.second.id).audd_attempted_at
+      end
+
+      test "queued #{first}-first requests keep all requested work and share an attempt", ctx do
+        {first, second} =
+          if @first == :batch, do: {ctx.mix, ctx.first}, else: {ctx.first, ctx.mix}
+
+        assert {:ok, %{conflict?: false} = first_job} = MixRecognizeWorker.enqueue(first)
+        assert {:ok, %{conflict?: false} = second_job} = MixRecognizeWorker.enqueue(second)
+
+        expect(Beatgrid.Recognition.Mock, :identify, 2, fn _, _, _ -> {:ok, :no_match} end)
+        assert :ok = perform_job(MixRecognizeWorker, first_job.args, meta: first_job.meta)
+        assert :ok = perform_job(MixRecognizeWorker, second_job.args, meta: second_job.meta)
+        assert seg(ctx.first.id).audd_attempted_at
+        assert seg(ctx.second.id).audd_attempted_at
+      end
+    end
+
+    test "a new single retry advances the attempt even when the last no-match just finished",
+         ctx do
+      previous = DateTime.utc_now(:second)
+      {:ok, seg} = Beatgrid.Mixes.update_segment(ctx.first, %{audd_attempted_at: previous})
+      assert {:ok, job} = MixRecognizeWorker.enqueue(seg)
+      expect(Beatgrid.Recognition.Mock, :identify, fn _, 0, 10_000 -> {:ok, :no_match} end)
+      assert :ok = perform_job(MixRecognizeWorker, job.args, meta: job.meta)
+      assert DateTime.after?(seg(seg.id).audd_attempted_at, previous)
+    end
+
+    for failure <- [:raise, :kill] do
+      @failure failure
+      @tag :capture_log
+      test "a worker that exits by #{failure} releases the provider for a new explicit request",
+           ctx do
+        owner = self()
+
+        expect(Beatgrid.Recognition.Mock, :identify, fn _, _, _ ->
+          refute Beatgrid.Repo.checked_out?()
+          send(owner, {:at_provider, self()})
+
+          receive do
+            :fail -> raise "mock provider exception"
+          end
+        end)
+
+        {pid, monitor} =
+          spawn_monitor(fn ->
+            MixRecognizeWorker.perform(%Oban.Job{
+              args: %{"segment_id" => ctx.first.id},
+              meta: %{}
+            })
+          end)
+
+        assert_receive {:at_provider, ^pid}, 2_000
+        if @failure == :kill, do: Process.exit(pid, :kill), else: send(pid, :fail)
+        assert_receive {:DOWN, ^monitor, :process, ^pid, reason}, 2_000
+        refute reason == :normal
+
+        assert {:ok, retry} = MixRecognizeWorker.enqueue(ctx.first)
+
+        expect(Beatgrid.Recognition.Mock, :identify, fn _, _, _ ->
+          refute Beatgrid.Repo.checked_out?()
+          {:ok, :no_match}
+        end)
+
+        assert :ok = perform_job(MixRecognizeWorker, retry.args, meta: retry.meta)
+        assert seg(ctx.first.id).audd_attempted_at
+      end
+    end
+
+    test "duplicate requests for the same segment or batch coalesce at enqueue", ctx do
+      for target <- [ctx.first, ctx.mix] do
+        assert {:ok, %{conflict?: false}} = MixRecognizeWorker.enqueue(target)
+        assert {:ok, %{conflict?: true}} = MixRecognizeWorker.enqueue(target)
+      end
+    end
+
+    test "an explicit retry includes earlier no-matches but skips work settled since the click",
+         ctx do
+      {:ok, _} =
+        Beatgrid.Mixes.update_segment(ctx.second, %{audd_attempted_at: ~U[2026-01-01 00:00:00Z]})
+
+      assert {:ok, retry} = MixRecognizeWorker.enqueue(ctx.mix, retry_all: true)
+      assert {:ok, single} = MixRecognizeWorker.enqueue(ctx.first)
+      expect(Beatgrid.Recognition.Mock, :identify, fn _, 0, 10_000 -> {:ok, :no_match} end)
+      expect(Beatgrid.Recognition.Mock, :identify, fn _, 10_000, 20_000 -> {:ok, :no_match} end)
+      assert :ok = perform_job(MixRecognizeWorker, single.args, meta: single.meta)
+      assert :ok = perform_job(MixRecognizeWorker, retry.args, meta: retry.meta)
+      assert seg(ctx.second.id).audd_attempted_at != ~U[2026-01-01 00:00:00Z]
     end
   end
 
