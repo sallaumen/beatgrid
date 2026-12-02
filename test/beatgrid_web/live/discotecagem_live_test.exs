@@ -949,6 +949,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert has_element?(view, "#dj-next-voices-glance", "vozes ?")
     assert has_element?(view, "#dj-next-voices[data-voice-clash=unknown]")
+    # The planned transition reads on the card face, beside the countdown.
+    assert has_element?(view, "#dj-next-card > summary #dj-next-kind", "XFADE")
 
     Repo.insert!(%TrackLyrics{
       track_id: b.id,

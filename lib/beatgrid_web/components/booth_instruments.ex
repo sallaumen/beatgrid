@@ -757,6 +757,16 @@ defmodule BeatgridWeb.BoothInstruments do
           <span id="dj-countdown-wrap" phx-update="ignore" class="dj-mix-countdown min-w-0 truncate">
             <span id="dj-countdown">—</span>
           </span>
+          <span
+            :if={@hint.transition && @hint.transition["type"]}
+            id="dj-next-kind"
+            class="ml-auto mr-1.5 shrink-0 text-caption font-semibold text-ink-secondary"
+            title="Transição planejada — a tecla T dispara esta"
+          >
+            {if @hint.transition["breather"], do: "Respiro · "}{transition_label(
+              @hint.transition["type"]
+            )}
+          </span>
           <.hint_voices clash={@hint[:voice_clash]} />
         </span>
       </summary>

@@ -61,6 +61,8 @@ try {
   await glance.waitFor()
   assert.match(await glance.innerText(), /vozes\s+0:04/)
   assert.ok(await sameColor(page, "#dj-next-voices-glance", "--color-amber"))
+  assert.equal((await page.locator("#dj-next-kind").innerText()).trim(), "XFADE", "the planned transition reads on the card")
+  if (shots) await page.locator("#dj-next-card > summary").screenshot({path: `${shots}/booth-next-card.png`})
   // T fires the planned crossfade, so its chip in the Passagem carries the key.
   await page.waitForFunction(() => document.querySelector("[data-dj-fire=crossfade]").dataset.planned === "true")
   assert.deepEqual(await page.$$eval("[data-dj-fire][aria-keyshortcuts=T]", chips => chips.map(c => c.dataset.djFire)), ["crossfade"])
