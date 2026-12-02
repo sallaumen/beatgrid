@@ -355,6 +355,50 @@ defmodule Beatgrid.ReviewTest do
       assert ids == [s_1.id]
     end
 
+    test "one scope resolves a single open suggestion; an unknown or malformed id resolves none" do
+      {_t_1, s_1} = pending_rename(sug: %{status: :rejected})
+      {_t_2, _s_2} = pending_rename([])
+      {_t_3, applied} = pending_rename(sug: %{status: :applied})
+
+      scope = &Review.suggestions_for_scope(%{"scope" => "one", "id" => &1})
+
+      assert [%{id: id, track: %{soundcharts_song: %{name: "Cajuína"}}}] = scope.(s_1.id)
+      assert id == s_1.id
+      assert scope.(applied.id) == []
+      assert scope.(Ecto.UUID.generate()) == []
+      assert scope.("not-a-uuid") == []
+    end
+
+    test "reevaluate_tracks sends only the given tracks' pending suggestions to the verifier" do
+      {t_1, s_1} = pending_rename([])
+      {_t_2, s_2} = pending_rename([])
+      {t_3, _rejected} = pending_rename(sug: %{status: :rejected})
+
+      expect(Beatgrid.AI.Mock, :complete, fn prompt, _s, _o ->
+        assert prompt =~ t_1.filename
+        refute prompt =~ t_3.filename
+
+        {:ok,
+         %{
+           "resolutions" => [
+             %{
+               "index" => 1,
+               "same_recording" => false,
+               "artist" => "Forró In The Dark",
+               "title" => "Cajuína",
+               "confidence" => 0.7,
+               "rationale" => "versão forró"
+             }
+           ]
+         }}
+      end)
+
+      assert {:ok, %{updated: 1}} = Review.reevaluate_tracks([t_1.id, t_3.id])
+      assert Repo.get(RenameSuggestion, s_1.id).rationale =~ "forró"
+      assert Repo.get(RenameSuggestion, s_2.id).rationale == nil
+      assert {:ok, %{updated: 0}} = Review.reevaluate_track(Ecto.UUID.generate())
+    end
+
     test "reevaluate_chunk re-evaluates a rejected suggestion and resets it to pending" do
       {track, sug} =
         pending_rename(track: [genre_folder: "forro_roots"], sug: %{status: :rejected})
