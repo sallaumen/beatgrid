@@ -578,8 +578,10 @@ defmodule Beatgrid.Mixes do
   @doc "Executes a validated cut (the `MixCutWorker` body): file, track row, analysis."
   @spec cut_to_track(Mix.t(), map()) :: {:ok, Library.Track.t()} | {:error, term()}
   def cut_to_track(%Mix{} = mix, cut) do
-    with :ok <- audio_available(mix) do
-      desired = cut_rel_path(mix, cut)
+    with :ok <- audio_available(mix),
+         {:ok, {_key, folder_dir}} <- cut_folder(cut.folder_key) do
+      filename = NameSync.canonical_filename(credit(mix, cut), cut.title, ".mp3")
+      desired = Path.join(folder_dir, filename)
       dir = Path.join(Library.library_root(), Path.dirname(desired))
       stage = Path.join(dir, ".#{Uniq.UUID.uuid7()}.part")
       opts = [start_ms: cut.start_ms, end_ms: cut.end_ms, artist: cut.artist, title: cut.title]
@@ -626,11 +628,15 @@ defmodule Beatgrid.Mixes do
       end_ms: attrs[:end_ms],
       artist: attrs[:artist] |> to_string() |> String.trim(),
       title: attrs[:title] |> to_string() |> String.trim(),
-      folder_key: known_folder_key(attrs[:folder_key]),
+      folder_key: attrs[:folder_key],
       segment_id: attrs[:segment_id]
     }
 
-    with :ok <- validate_cut_name(cut), :ok <- validate_cut_range(mix, cut), do: {:ok, cut}
+    with :ok <- validate_cut_name(cut),
+         :ok <- validate_cut_range(mix, cut),
+         {:ok, {key, _dir}} <- cut_folder(cut.folder_key) do
+      {:ok, %{cut | folder_key: key}}
+    end
   end
 
   defp validate_cut_name(%{title: ""}), do: {:error, :title_required}
@@ -648,21 +654,11 @@ defmodule Beatgrid.Mixes do
 
   defp validate_cut_range(_mix, _cut), do: {:error, :invalid_range}
 
-  defp known_folder_key(key), do: Enum.find_value(GenreFolders.list(), &(&1.key == key && key))
-
-  defp cut_rel_path(mix, cut) do
-    Path.join(
-      cut_dir(cut.folder_key),
-      NameSync.canonical_filename(credit(mix, cut), cut.title, ".mp3")
-    )
-  end
-
-  defp cut_dir(nil), do: "_Inbox"
-
-  defp cut_dir(key) do
-    case Enum.find(GenreFolders.list(), &(&1.key == key)) do
-      nil -> "_Inbox"
-      folder -> folder.dir_name
+  defp cut_folder(key) do
+    case GenreFolders.destination_dir(key) do
+      {:ok, dir} -> {:ok, {key, dir}}
+      {:error, :unknown_folder} -> {:ok, {nil, "_Inbox"}}
+      {:error, :unsafe_folder} = error -> error
     end
   end
 

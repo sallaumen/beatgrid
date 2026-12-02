@@ -12,6 +12,26 @@ defmodule Beatgrid.Library.GenreFolders do
   defdelegate list, to: GenreFolderQuery
   defdelegate get_by_key(key), to: GenreFolderQuery
 
+  @doc "Catalog entries whose directory can be used under the library root."
+  @spec list_destinations() :: [GenreFolder.t()]
+  def list_destinations, do: Enum.filter(list(), &destination?/1)
+
+  @doc "Resolve the current on-disk directory, including validation of older catalog entries."
+  @spec destination_dir(term()) :: {:ok, String.t()} | {:error, :unsafe_folder | :unknown_folder}
+  def destination_dir(key) when is_binary(key) do
+    case get_by_key(key) do
+      nil ->
+        {:error, :unknown_folder}
+
+      folder ->
+        if destination?(folder), do: {:ok, folder.dir_name}, else: {:error, :unsafe_folder}
+    end
+  end
+
+  def destination_dir(_), do: {:error, :unknown_folder}
+
+  defp destination?(folder), do: GenreFolder.safe_dir_name?(folder.dir_name)
+
   @cache_key {__MODULE__, :by_key}
 
   @doc """

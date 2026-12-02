@@ -18,6 +18,28 @@ defmodule Beatgrid.OrganizationTest do
 
   describe "apply_batch/1 and undo/1" do
     @tag :tmp_dir
+    test "an old reserved destination leaves the approved track in place", %{tmp_dir: root} do
+      legacy = insert(:genre_folder, dir_name: "_Antigo")
+      rel = "_Inbox/canção.mp3"
+      File.write!(Path.join(root, rel), "audio")
+      track = insert(:track, rel_path: rel, filename: "canção.mp3")
+
+      {:ok, suggestion} =
+        Organization.create_suggestion(%{
+          track_id: track.id,
+          from_rel_path: rel,
+          to_genre_folder: legacy.key,
+          source: :rule
+        })
+
+      assert {:ok, %{applied: 0, failed: 1}} = Organization.apply_batch([suggestion])
+      assert Organization.get(suggestion.id).error =~ "unsafe_folder"
+      assert Tracks.get(track.id).rel_path == rel
+      assert File.read!(Path.join(root, rel)) == "audio"
+      refute File.exists?(Path.join(root, legacy.dir_name))
+    end
+
+    @tag :tmp_dir
     test "moves the file into the genre folder, updates the track, then undoes it", %{
       tmp_dir: root
     } do
