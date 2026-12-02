@@ -31,6 +31,22 @@ defmodule Beatgrid.Mixes.MixQuery do
     |> Repo.one()
   end
 
+  @doc "Locks a mix and the owners of its reviewed cache path in a stable order."
+  @spec lock_audio_owners(Mix.t()) :: {Mix.t() | nil, boolean()}
+  def lock_audio_owners(%Mix{id: id, audio_path: path}) do
+    paths = List.wrap(path)
+
+    owners =
+      from(m in Mix,
+        where: m.id == ^id or m.audio_path in ^paths,
+        order_by: m.id,
+        lock: "FOR UPDATE"
+      )
+      |> Repo.all()
+
+    {Enum.find(owners, &(&1.id == id)), length(owners) > 1}
+  end
+
   @spec get_with_segments(binary()) :: Mix.t() | nil
   def get_with_segments(id) do
     Mix |> Repo.get(id) |> Repo.preload(segments: segments_by_position())
