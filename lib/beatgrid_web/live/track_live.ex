@@ -7,7 +7,7 @@ defmodule BeatgridWeb.TrackLive do
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Track, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Mixes
   alias Beatgrid.Mixing
@@ -488,10 +488,21 @@ defmodule BeatgridWeb.TrackLive do
   defp edited?(track, field), do: field in (track.manual_fields || [])
 
   defp save(socket, attrs) do
-    {:ok, _} = Tracks.update(socket.assigns.track, attrs)
-    # Any non-rename edit retires the "Arquivo renomeado · Desfazer" banner so its
-    # one-level undo can't dangle past an unrelated change.
-    socket |> reload() |> assign(rename_undo: nil)
+    case Tracks.update(socket.assigns.track, attrs) do
+      # Any non-rename edit retires the "Arquivo renomeado · Desfazer" banner so its
+      # one-level undo can't dangle past an unrelated change.
+      {:ok, _} -> socket |> reload() |> assign(rename_undo: nil)
+      {:error, changeset} -> put_flash(socket, :error, save_error(changeset))
+    end
+  end
+
+  defp save_error(changeset) do
+    too_long? =
+      Enum.any?(changeset.errors, fn {_field, {_msg, opts}} -> opts[:validation] == :length end)
+
+    if too_long?,
+      do: "Texto longo demais: use até #{Track.tag_max_length()} caracteres.",
+      else: "Não foi possível salvar a alteração."
   end
 
   defp reload(socket) do

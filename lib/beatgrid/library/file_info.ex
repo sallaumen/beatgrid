@@ -5,7 +5,7 @@ defmodule Beatgrid.Library.FileInfo do
   importer (each adds its own `rel_path`, `source_playlist`, etc.).
   """
   alias Beatgrid.{Audio, Error}
-  alias Beatgrid.Library.Quality
+  alias Beatgrid.Library.{Quality, Track}
 
   @audio_exts ~w(.mp3 .m4a .flac .wav .aac .ogg)
 
@@ -155,20 +155,24 @@ defmodule Beatgrid.Library.FileInfo do
       sample_rate_hz: m.sample_rate_hz,
       channels: m.channels,
       duration_ms: m.duration_ms,
-      tag_title: m.title,
-      tag_artist: m.artist,
-      tag_album: m.album,
-      tag_album_artist: m.album_artist,
+      tag_title: clip(m.title),
+      tag_artist: clip(m.artist),
+      tag_album: clip(m.album),
+      tag_album_artist: clip(m.album_artist),
       tag_year: m.year,
       tag_track_no: m.track_no,
-      tag_isrc: m.isrc,
-      tag_genre: m.genre,
+      tag_isrc: clip(m.isrc),
+      tag_genre: clip(m.genre),
       tag_comment: m.comment,
       raw_tags: m.raw_tags
     })
   end
 
   defp merge_metadata(attrs, {:error, _reason}), do: attrs
+
+  # The tag columns hold 255 characters; a longer tag in the file must not stop the scan.
+  defp clip(text) when is_binary(text), do: String.slice(text, 0, Track.tag_max_length())
+  defp clip(other), do: other
 
   defp format_from_ext(path) do
     case String.downcase(Path.extname(path)) do

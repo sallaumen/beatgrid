@@ -1145,4 +1145,21 @@ defmodule BeatgridWeb.TrackLiveTest do
     view |> element("button[phx-click=toggle_gold]") |> render_click()
     assert is_nil(Tracks.get(track.id).gold_manual)
   end
+
+  test "a title past the column's length shows an error and keeps the old one", %{conn: conn} do
+    track = insert(:track, status: :present, tag_title: "Velho")
+    {:ok, view, _html} = live(conn, ~p"/track/#{track.id}")
+
+    view
+    |> element(~s|button[phx-value-field=title][aria-label="Editar Título"]|)
+    |> render_click()
+
+    html =
+      view
+      |> form("form[phx-submit=save_field]", %{value: String.duplicate("a", 256)})
+      |> render_submit()
+
+    assert html =~ "Texto longo demais"
+    assert Tracks.get(track.id).tag_title == "Velho"
+  end
 end
