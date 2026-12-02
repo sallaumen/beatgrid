@@ -24,8 +24,21 @@ export function startsIn(item, playhead) {
 
 const when = beats => beats === 0 ? "agora" : `em ${tempos(beats)}`
 
-const firstLater = (items, layer) => items.filter(item => item.layer === layer && item.state === "later")
-  .sort((a, b) => a.x1 - b.x1)[0]
+// x0 is the word for a voice effect and the beginning of the run for a band effect.
+const byStart = (a, b) => a.x0 - b.x0 || a.x1 - b.x1
+
+function markNextByLane(items) {
+  const next = {voz: null, banda: null}
+  for (const item of items) {
+    if (item.state !== "next" && item.state !== "later") continue
+    if (!next[item.layer] || byStart(item, next[item.layer]) < 0) next[item.layer] = item
+  }
+  return items.map(item => {
+    if (item.state === "later" && next[item.layer] === item) return {...item, state: "next"}
+    if (item.state === "next" && next[item.layer] !== item) return {...item, state: "later"}
+    return item
+  })
+}
 
 // A chip's second line: its state when it has one to tell, else the line it lands on.
 const STATE_TEXT = {armed: "armado", on: "soando", skipped: "fora do roteiro"}
@@ -164,8 +177,7 @@ export function mountPauta({root, d, fx}) {
       const view = fx.pauta(d, positionMs)
       const {playhead} = view
       // Each lane has its own next move: the band's climb may start before the voice's word.
-      const items = view.items.map(item => item.state === "later" && item === firstLater(view.items, item.layer) &&
-        !view.items.some(other => other.layer === item.layer && other.state === "next") ? {...item, state: "next"} : item)
+      const items = markNextByLane(view.items)
       last = {items, playhead}
       // Each lane draws the needle behind its moves, so a name stays readable as it crosses.
       const at = `${(playhead * 100).toFixed(2)}%`
@@ -261,7 +273,7 @@ export function mountPauta({root, d, fx}) {
       if (empty.hidden !== !quiet) empty.hidden = !quiet
       if (quiet) write(empty, emptyText(view))
       paintNext(view, items.filter(item => item.state === "next" || item.state === "armed")
-        .sort((a, b) => startsIn(a, playhead) - startsIn(b, playhead))[0])
+        .sort(byStart)[0])
     },
 
     // The skip key: the next move Auto has not armed yet leaves the roteiro; pressed again
@@ -269,7 +281,7 @@ export function mountPauta({root, d, fx}) {
     skipNext() {
       const target = last.items.filter(item => !item.hand && item.x1 > last.playhead &&
         (item.state === "next" || item.state === "later" || item.state === "skipped"))
-        .sort((a, b) => startsIn(a, last.playhead) - startsIn(b, last.playhead) || a.x1 - b.x1)[0]
+        .sort(byStart)[0]
       return target ? fx.skip(d, target.id) : false
     },
 

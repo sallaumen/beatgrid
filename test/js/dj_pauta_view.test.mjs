@@ -84,9 +84,7 @@ test("each chip names the move, its count and the line it lands on; the next one
   assert.equal(second.dataset.state, "later")
   assert.deepEqual(text(second), [two, "", "“linha 1”"], "only the next move counts down")
   assert.equal(next.hidden, false)
-  const [name, count, line] = next.children.map(part => part.textContent)
-  assert.ok((name === one && count === "em 2 tempos" && line === "“linha 0”") || next.children[2].textContent === "até a virada" ||
-    lanes[1].children.some(chip => chip.children[0].textContent === name), "the next to start, voice or band, stands over the lanes")
+  assert.deepEqual(next.children.map(part => part.textContent), ["Jato", "agora", ""])
   assert.equal(root.style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
 })
 
@@ -134,6 +132,23 @@ test("a band lane too short for two rows keeps one: a chop inside a bed shortens
   lanes[1].clientHeight = 40
   paint(60_000)
   assert.equal(lanes[1].dataset.rows, "2", "tall again: two rows")
+})
+
+test("the next label and N choose the first band effect to start when its tail lands later", t => {
+  const lyrics = [18_000, 26_000, 34_000, 42_000].map((ms, i) =>
+    ({ms, end_ms: ms + 2_000, voice_end_ms: ms + 2_000, gap_ms: 1_500, label: `verso ${i}`}))
+  const markers = [{type: "intro", ms: 0}, {...section, ms: 31_000, repeat_ms: 76_000}]
+  const {paint, lanes, next, view} = pauta(t, {bpm: 120, track: {id: "t", lyrics, markers}})
+  paint(28_250)
+  const header = () => next.children.map(part => part.textContent)
+  const jet = lanes[1].children.find(chip => chip.dataset.id === "jato@33500")
+  assert.deepEqual(header(), ["Jato", "em 2 tempos", ""])
+  assert.equal(jet.dataset.state, "next")
+
+  assert.equal(view.skipNext(), true)
+  paint(28_250)
+  assert.equal(jet.dataset.state, "skipped")
+  assert.deepEqual(header(), ["Repete", "em 4 tempos", "até a virada"])
 })
 
 test("a band move counts down to where its run starts, not to where it lands", t => {
