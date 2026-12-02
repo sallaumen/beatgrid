@@ -251,10 +251,38 @@ defmodule Beatgrid.Mixes do
     end)
   end
 
-  @doc "Deletes the cached audio file (only under _Mixes), keeping the analysis."
+  @doc "Destination for original downloads or for the lifetime of one restore job."
+  @spec audio_cache_dir(pos_integer() | nil) :: String.t()
+  def audio_cache_dir(nil), do: Path.expand(Path.join(Library.library_root(), "_Mixes"))
+
+  def audio_cache_dir(job_id) when is_integer(job_id),
+    do: Path.join(audio_cache_dir(nil), "restore-#{job_id}")
+
+  @doc "Opaque identity of the cached copy offered for deletion."
+  @spec audio_cache_id(Mix.t()) :: String.t() | nil
+  def audio_cache_id(%Mix{audio_path: nil}), do: nil
+
+  def audio_cache_id(%Mix{id: id, audio_path: path}),
+    do: Base.url_encode64(:crypto.hash(:sha256, [id, 0, path]), padding: false)
+
+  @doc "Deletes the cached audio file shown to the DJ (only under _Mixes), keeping the analysis."
   @spec purge_audio(Mix.t()) :: {:ok, Mix.t()} | {:error, Error.t() | Ecto.Changeset.t()}
-  def purge_audio(%Mix{audio_path: path} = mix) do
-    with :ok <- remove_cached_audio(path) do
+  def purge_audio(%Mix{} = mix), do: purge_audio(mix, audio_cache_id(mix))
+
+  @spec purge_audio(Mix.t(), String.t() | nil) ::
+          {:ok, Mix.t()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def purge_audio(%Mix{id: id}, expected_cache) do
+    with_locked_mix(id, fn current ->
+      if audio_cache_id(current) == expected_cache do
+        purge_current_audio(current)
+      else
+        {:error, Error.new(:mix_audio_changed, "The cached audio has changed")}
+      end
+    end)
+  end
+
+  defp purge_current_audio(mix) do
+    with :ok <- remove_cached_audio(mix.audio_path) do
       update_mix(mix, %{
         audio_path: nil,
         cleanup_job_id: nil,
@@ -271,6 +299,7 @@ defmodule Beatgrid.Mixes do
 
     case result do
       result when result in [:ok, {:error, :enoent}] ->
+        remove_empty_restore_directory(path)
         :ok
 
       {:error, reason} ->
@@ -279,6 +308,15 @@ defmodule Beatgrid.Mixes do
            path: path,
            reason: reason
          })}
+    end
+  end
+
+  defp remove_empty_restore_directory(path) do
+    directory = path |> Path.expand() |> Path.dirname()
+
+    if Path.dirname(directory) == audio_cache_dir(nil) and
+         Regex.match?(~r/\Arestore-\d+\z/, Path.basename(directory)) do
+      File.rmdir(directory)
     end
   end
 
@@ -505,8 +543,7 @@ defmodule Beatgrid.Mixes do
   defp blank_to_nil(_), do: nil
 
   defp under_mixes_dir?(path) do
-    root = Path.expand(Path.join(Library.library_root(), "_Mixes"))
-    String.starts_with?(Path.expand(path), root <> "/")
+    String.starts_with?(Path.expand(path), audio_cache_dir(nil) <> "/")
   end
 
   @spec set_dj_parts_from_chapters(Mix.t()) ::

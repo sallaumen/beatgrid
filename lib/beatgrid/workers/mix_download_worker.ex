@@ -11,7 +11,6 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
     max_attempts: 10,
     unique: [period: :infinity, keys: [:mix_id], states: :incomplete]
 
-  alias Beatgrid.Library
   alias Beatgrid.Mixes
   alias Beatgrid.Workers.MixAnalyzeWorker
 
@@ -24,16 +23,21 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"mix_id" => mix_id} = args} = job) do
     case Mixes.get_mix(mix_id) do
-      nil ->
-        {:cancel, :mix_not_found}
+      nil -> {:cancel, :mix_not_found}
+      mix -> download(mix, job, args["restore_only"] == true)
+    end
+  end
 
-      mix ->
-        dest = Path.join(Library.library_root(), "_Mixes")
+  defp download(mix, job, restore?) do
+    dest = Mixes.audio_cache_dir(if restore?, do: job.id)
 
-        case Mixes.fetch_source(mix.source_url, dest) do
-          {:ok, meta} -> on_fetched(mix, meta, args["restore_only"] == true)
-          {:error, reason} -> handle_error(mix, reason, job)
-        end
+    case Mixes.fetch_source(mix.source_url, dest) do
+      {:ok, meta} ->
+        on_fetched(mix, meta, restore?)
+
+      {:error, reason} ->
+        if restore?, do: File.rmdir(dest)
+        handle_error(mix, reason, job)
     end
   end
 

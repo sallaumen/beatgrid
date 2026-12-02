@@ -109,13 +109,19 @@ defmodule BeatgridWeb.MixLive do
     end
   end
 
-  def handle_event("delete_audio", _params, socket) do
-    case Mixes.purge_audio(socket.assigns.mix) do
+  def handle_event("delete_audio", params, socket) do
+    case Mixes.purge_audio(socket.assigns.mix, params["cache"]) do
       {:ok, _} ->
         {:noreply,
          socket
          |> put_flash(:info, "Áudio apagado (análise preservada).")
          |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+
+      {:error, %Beatgrid.Error{code: :mix_audio_changed}} ->
+        {:noreply,
+         socket
+         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))
+         |> put_flash(:error, "A cópia de áudio mudou. Confira o set antes de apagar.")}
 
       {:error, _} ->
         {:noreply,
@@ -898,6 +904,7 @@ defmodule BeatgridWeb.MixLive do
                   <div :if={playable?(@mix)} class="border-t border-white/8 pt-3">
                     <button
                       phx-click="delete_audio"
+                      phx-value-cache={Mixes.audio_cache_id(@mix)}
                       data-confirm="Apagar o áudio deste set? (a análise é preservada)"
                       title="Apagar o arquivo de áudio (mantém a análise)"
                       class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-coral/10 hover:text-coral"

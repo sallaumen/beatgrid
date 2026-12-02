@@ -48,7 +48,8 @@ defmodule BeatgridWeb.MixLiveGateTest do
       mix = insert(:mix, status: :ready, audio_path: stuck, audio_deleted_at: nil)
       {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
 
-      assert render_click(view, "delete_audio") =~ "Não consegui apagar o áudio"
+      assert view |> element("button[phx-click=delete_audio]") |> render_click() =~
+               "Não consegui apagar o áudio"
 
       assert {:error, %Beatgrid.Error{code: :mix_audio_not_removed}} =
                Beatgrid.Mixes.purge_audio(mix)
@@ -69,9 +70,79 @@ defmodule BeatgridWeb.MixLiveGateTest do
       mix = insert(:mix, status: :ready, audio_path: old_path)
       {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
 
-      assert render_click(view, "delete_audio") =~ "Não consegui apagar o áudio"
+      assert view |> element("button[phx-click=delete_audio]") |> render_click() =~
+               "Não consegui apagar o áudio"
+
       assert %{audio_path: ^old_path, audio_deleted_at: nil} = Beatgrid.Mixes.get_mix(mix.id)
       assert File.read!(old_path) == "previous mix"
+    end
+
+    test "a stale mix cannot forget the cache now stored in a different library", %{tmp_dir: tmp} do
+      old_path = Path.join([tmp, "Previous library", "_Mixes", "set.mp3"])
+      new_path = Path.join([tmp, "_Mixes", "set.mp3"])
+      File.mkdir_p!(Path.dirname(new_path))
+      File.write!(new_path, "restored audio")
+      mix = insert(:mix, status: :ready, audio_path: old_path)
+      {:ok, _} = Beatgrid.Mixes.update_mix(mix, %{audio_path: new_path})
+
+      assert {:error, %Beatgrid.Error{code: :mix_audio_changed}} = Beatgrid.Mixes.purge_audio(mix)
+      assert %{audio_path: ^new_path, audio_deleted_at: nil} = Beatgrid.Mixes.get_mix(mix.id)
+      assert File.read!(new_path) == "restored audio"
+    end
+
+    test "a click from the old button does not remove the restored audio after a progress update",
+         %{
+           conn: conn,
+           tmp_dir: tmp
+         } do
+      old_path = Path.join([tmp, "_Mixes", "set.mp3"])
+      File.mkdir_p!(Path.dirname(old_path))
+      File.write!(old_path, "old cache")
+      mix = insert(:mix, status: :ready, audio_path: old_path)
+      {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+
+      Mox.stub(Beatgrid.Mixes.SourceMock, :fetch, fn _, dir ->
+        File.mkdir_p!(dir)
+        File.write!(Path.join(dir, "set.mp3"), "restored audio")
+        {:ok, %{audio_path: Path.join(dir, "set.mp3")}}
+      end)
+
+      new_root = Path.join(tmp, "New library")
+
+      latest =
+        Enum.reduce([new_root, new_root], mix, fn root, previous ->
+          [attrs] =
+            view
+            |> render()
+            |> LazyHTML.from_document()
+            |> LazyHTML.query("button[phx-click=delete_audio]")
+            |> LazyHTML.attributes()
+
+          click = for {"phx-value-" <> key, val} <- attrs, into: %{}, do: {key, val}
+          assert {:ok, purged} = Beatgrid.Mixes.purge_audio(previous)
+          refute File.exists?(previous.audio_path)
+
+          if previous.audio_path != old_path,
+            do: refute(File.exists?(Path.dirname(previous.audio_path)))
+
+          Application.put_env(:beatgrid, :library_root, root)
+          assert {:ok, _} = Beatgrid.Mixes.redownload_audio(purged)
+          assert %{success: 1} = Oban.drain_queue(queue: :mixes)
+          current = Beatgrid.Mixes.get_mix(mix.id)
+          refute current.audio_path == previous.audio_path
+          render(view)
+
+          assert render_click(view, "delete_audio", click) =~ "A cópia de áudio mudou"
+          assert File.read!(current.audio_path) == "restored audio"
+          assert Beatgrid.Mixes.get_mix(mix.id).audio_path == current.audio_path
+          current
+        end)
+
+      partial = Path.join(Path.dirname(latest.audio_path), "another-file.part")
+      File.write!(partial, "other content")
+      view |> element("button[phx-click=delete_audio]") |> render_click()
+      refute File.exists?(latest.audio_path)
+      assert File.read!(partial) == "other content"
     end
 
     test "removes the file and records the purge", %{conn: conn, tmp_dir: tmp} do
@@ -82,7 +153,9 @@ defmodule BeatgridWeb.MixLiveGateTest do
       mix = insert(:mix, status: :ready, audio_path: audio, audio_deleted_at: nil)
       {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
 
-      assert render_click(view, "delete_audio") =~ "Áudio apagado (análise preservada)."
+      assert view |> element("button[phx-click=delete_audio]") |> render_click() =~
+               "Áudio apagado (análise preservada)."
+
       refute File.exists?(audio)
       assert Beatgrid.Mixes.get_mix(mix.id).audio_deleted_at != nil
     end
