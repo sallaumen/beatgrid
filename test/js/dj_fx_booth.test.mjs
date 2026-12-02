@@ -54,7 +54,7 @@ function booth(t, {lyrics = [], bpm = 120, storage = new Map()} = {}) {
   // The engine's contract, scripted: an accepted move of Auto's is reported "armed" with its
   // id inside the call. What happens next (on, off) each test says itself; the real engine
   // under the booth is test/js/dj_fx_pilot.test.mjs.
-  const engine = {decks, snapshot: () => ({activeDeck: "a"}),
+  const engine = {decks, programDeck: () => ["a", "b"].find(d => decks[d].audible()) ?? null, snapshot: () => ({activeDeck: "a"}),
     oneClickFx: (d, kind, context) => {
       calls.push({d, kind, context})
       const {move} = context

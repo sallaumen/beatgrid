@@ -1,6 +1,7 @@
 // One-click effects on a playing deck: refused while stopped, armed on the next sung
-// line, sounding, then back to rest; a second press cancels. The master stays at zero.
+// line, sounding, then back to rest; a second press cancels. The hardware output stays muted.
 import assert from "node:assert/strict"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 import {fxBankProblems} from "./fx_geometry.mjs"
@@ -14,6 +15,7 @@ let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+  await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
   // The app's own origin, plus its web fonts: the FX row is measured in the real typeface
   // (a wider fallback font on Linux clips labels the booth never clips).
@@ -43,7 +45,6 @@ try {
   assert.ok(await feed.isVisible(), "the feed line sits inside the pad bank")
   if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-fx-feed.png`})
 
-  await page.evaluate(() => window.__djEngine.setMasterLevel(0))
   await page.locator("#dj-play-b").click()
   await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
 

@@ -4,6 +4,7 @@
 // the master cannot be at zero: instead no node is ever connected to the speakers.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
@@ -23,25 +24,7 @@ try {
   })
   const errors = []
   page.on("pageerror", error => errors.push(error.message))
-  // Every connection to the device lands on a muted gain: the meters hear the set, the room does not.
-  await page.addInitScript(() => {
-    window.__toSpeakers = 0
-    const mutes = new WeakMap()
-    for (const Node of [window.AudioNode].filter(Boolean)) {
-      const connect = Node.prototype.connect
-      Node.prototype.connect = function (target, ...rest) {
-        if (!(target instanceof AudioDestinationNode)) return connect.call(this, target, ...rest)
-        window.__toSpeakers++
-        if (!mutes.has(target)) {
-          const mute = target.context.createGain()
-          mute.gain.value = 0
-          connect.call(mute, target)
-          mutes.set(target, mute)
-        }
-        return connect.call(this, mutes.get(target), ...rest)
-      }
-    }
-  })
+  await page.addInitScript(muteSpeakers)
   // A session left behind by an older build: a lance without a time, one of an unknown kind.
   await page.addInitScript(() => {
     if (sessionStorage.getItem("beatgrid:placar")) return
@@ -176,6 +159,17 @@ try {
   await page.waitForTimeout(2_500)
   const later = await onAir()
   assert.ok(later >= playing + 2 && later <= playing + 3, `two and a half seconds of set on air (${playing} → ${later})`)
+  // Deck B keeps turning for a pre-listen behind the closed channel.
+  await page.evaluate(() => {
+    window.__djEngine.togglePfl("b")
+    window.__djEngine.setCrossfader(0)
+  })
+  await page.waitForTimeout(1_200)
+  const privateAt = await onAir()
+  await page.waitForTimeout(2_200)
+  assert.equal(await onAir(), privateAt, "PFL does not add seconds to the set")
+  assert.equal(await page.evaluate(() => window.__djEngine.decks.b.audible()), true)
+  await page.evaluate(() => window.__djEngine.setCrossfader(1))
   // The open panel floats over deck B at this width, so the pause goes straight to its button.
   await page.locator("#dj-play-b").evaluate(button => button.click())
   await page.waitForFunction(() => document.querySelector("#dj-audio-b").paused)

@@ -648,7 +648,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     b: new Deck("b", deckElB, ctx),
   }
   for (const deck of Object.values(decks)) {
-    deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload), undefined, () => transitioning())
+    deck.fx = createOneClickFx(ctx, deck, (name, payload) => emit(name, payload), undefined, transitioning,
+      () => programDeck() === deck.id)
   }
   const xfade = {a: ctx.createGain(), b: ctx.createGain(), pos: 0.5, curve: "smooth"}
   // The crossfader gain map: smooth equal-power for mixing, sharp cut for
@@ -822,8 +823,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // "No ar" = the deck the crossfader favors, among the ones actually playing.
   // With both decks running (mid-mix) the knob decides — not the play buttons.
   function audibleDeckId() {
-    const aOn = decks.a.audible()
-    const bOn = decks.b.audible()
+    return leadingDeck(decks.a.audible(), decks.b.audible())
+  }
+
+  function leadingDeck(aOn, bOn) {
     if (aOn && bOn) {
       // Dead center (e.g. bass_swap parks at 0.5 for the whole overlap): the
       // knob says nothing, so the boundary owner is "no ar" — not always A.
@@ -836,6 +839,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   let roomAvailable = true
+  // PFL taps the deck before its fader. Only the post-fader route contributes to the floor.
+  function programDeck() {
+    if (!roomAvailable || ctx.state === "suspended" || ctx.state === "interrupted") return null
+    const inMix = deck => deck.audible() && deck.gain.gain.value * xfade[deck.id].gain.value * master.gain.value > .001
+    return leadingDeck(inMix(decks.a), inMix(decks.b))
+  }
+
   let roomEnd = null // a single unheard boundary, cleared when the DJ takes over
   const programMeter = (callbacks.programScore || callbacks.programPeak) &&
     createProgramMeter(ctx, masterAnalyser, callbacks.programPeak)
@@ -3208,6 +3218,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         decks[retired.deck].loadToken === retired.load && state.hint?.deck !== retired.deck
     },
     audibleDeck: audibleDeckId,
+    programDeck,
     sessionDeck,
 
     // The DJ pressed a transition button: fire it NOW, from the deck the

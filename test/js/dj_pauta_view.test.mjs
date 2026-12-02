@@ -28,7 +28,7 @@ function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, le
   const decks = Object.fromEntries(["a", "b"].map(d => [d, {bpm, loadToken: 1, durationMs: 132_000, position: 0, playing: d === "a",
     audible() { return this.playing }, positionMs() { return this.position }}]))
   const calls = []
-  const engine = {decks, snapshot: () => ({activeDeck: "a"}),
+  const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}),
     oneClickFx: (d, kind, context) => { calls.push({kind, moveId: context.move?.id}); return {ok: true, state: "armed"} }}
   const store = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto ? "on" : "off"]])
   const fx = mountFxBooth({engine, doc, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
