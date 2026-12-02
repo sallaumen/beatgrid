@@ -162,6 +162,10 @@ defmodule Beatgrid.ReviewTest do
       assert Tracks.get(track.id).status == :quarantined
       assert NameSync.get(s.id).status == :rejected
 
+      # A second tab still holds the same card after the first quarantine.
+      assert {:error, :already_quarantined} = Review.quarantine_track(s)
+      assert Operations.count(track_id: track.id, kind: :quarantine) == 1
+
       # The move is recorded, so Resgate can bring the file back.
       assert {:ok, restored} = Beatgrid.Rescue.restore_from_quarantine(Tracks.get(track.id))
       assert restored.rel_path == "MPB/bad.mp3"

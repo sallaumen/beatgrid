@@ -87,7 +87,7 @@ defmodule Beatgrid.Rescue do
   def quarantined do
     root = Library.library_root()
     tracks = Tracks.list_by(status: :quarantined)
-    origins = Operations.latest_applied_by_track(Enum.map(tracks, & &1.id), :quarantine)
+    origins = Operations.current_quarantines(Enum.map(tracks, & &1.id))
 
     for track <- tracks do
       %{
@@ -166,7 +166,7 @@ defmodule Beatgrid.Rescue do
   @doc "Brings a quarantined copy back to its original path and `:present`."
   @spec restore_from_quarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def restore_from_quarantine(%Track{} = track) do
-    case latest_quarantine_operation(track) do
+    case Operations.current_quarantines([track.id])[track.id] do
       nil ->
         {:error, :no_quarantine_origin}
 
@@ -216,13 +216,6 @@ defmodule Beatgrid.Rescue do
   end
 
   defp backup_on_disk(_none), do: nil
-
-  defp latest_quarantine_operation(track) do
-    case Operations.list_by(track_id: track.id, kind: :quarantine, status: :applied, limit: 1) do
-      [%Operation{} = operation | _] -> operation
-      _none -> nil
-    end
-  end
 
   defp broadcast(message),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, message)

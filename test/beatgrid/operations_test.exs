@@ -146,6 +146,27 @@ defmodule Beatgrid.OperationsTest do
 
   describe "quarantine restoration identity" do
     @tag :tmp_dir
+    test "undoing an old same-path record leaves the file quarantined", %{tmp_dir: root} do
+      path = "_Quarantine/dupla.mp3"
+      File.mkdir_p!(Path.join(root, "_Quarantine"))
+      File.write!(Path.join(root, path), "audio")
+      track = insert(:track, status: :quarantined, rel_path: path)
+
+      {:ok, noop} =
+        Operations.record(%{
+          track_id: track.id,
+          kind: :quarantine,
+          from: path,
+          to: path,
+          batch_id: Uniq.UUID.uuid7()
+        })
+
+      assert :undone = Operations.undo_operation(noop)
+      assert Tracks.get(track.id).status == :quarantined
+      assert File.read!(Path.join(root, path)) == "audio"
+    end
+
+    @tag :tmp_dir
     test "an old batch cannot restore a newer quarantine even when the destination is reused", %{
       tmp_dir: root
     } do

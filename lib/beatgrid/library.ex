@@ -474,6 +474,8 @@ defmodule Beatgrid.Library do
 
   @doc "Moves a track into `_Quarantine` and flags its status. Never deletes."
   @spec quarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
+  def quarantine(%Track{status: :quarantined}), do: {:error, :already_quarantined}
+
   def quarantine(track) do
     do_move(track, Path.join("_Quarantine", track.filename), %{
       status: :quarantined,
