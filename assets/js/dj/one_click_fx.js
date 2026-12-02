@@ -81,6 +81,10 @@ const DRY_FX = Object.freeze(["picote", "repete"])
 // Effects a transition takes from the deck: the filters and the dry are its tools too.
 const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX])
 // Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
+// Effects that sound through a bus of their own beside the dry, and the bus each one owns.
+const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete"})
+// The slope of a gate's edge: short enough to keep the stroke, long enough not to click.
+const EDGE_S = 0.003
 const BEDS = Object.freeze(["subida", "jato", "varredura", "picote", "repete"])
 const PLANNED_FX = Object.freeze(["radio", ...BEDS])
 // What each effect drives: two effects of one group never sound together on a deck.
@@ -373,19 +377,19 @@ function filter(ctx, type, hz) {
   return node
 }
 
-// Two parallel buses from the deck's EQ to its meter tap (both live as long as
+// Parallel buses from the deck's EQ to its meter tap (they live as long as
 // the deck). The echo's voice-band filters sit INSIDE the feedback loop, so every
 // repeat comes back darker than the last; the room is high-passed and pre-delayed
 // so the word and the zabumba stay dry.
-function createRack(ctx, from, to) {
-  const echo = {send: ctx.createGain(), delay: ctx.createDelay(2), low: filter(ctx, "highpass", ECHO.lowHz),
-    high: filter(ctx, "lowpass", ECHO.highHz), feedback: ctx.createGain(),
+function echoBus(ctx, from, to, {lowHz, highHz, feedback, returnLevel}) {
+  const echo = {send: ctx.createGain(), delay: ctx.createDelay(2), low: filter(ctx, "highpass", lowHz),
+    high: filter(ctx, "lowpass", highHz), feedback: ctx.createGain(),
     limiter: ctx.createDynamicsCompressor(), ret: ctx.createGain()}
   echo.send.gain.value = 0
-  echo.feedback.gain.value = ECHO.unknownFeedback
+  echo.feedback.gain.value = feedback
   echo.limiter.threshold.value = -12
   echo.limiter.ratio.value = 12
-  echo.ret.gain.value = ECHO.returnLevel
+  echo.ret.gain.value = returnLevel
   from.connect(echo.send)
   echo.send.connect(echo.delay)
   echo.delay.connect(echo.low)
@@ -395,6 +399,12 @@ function createRack(ctx, from, to) {
   echo.high.connect(echo.limiter)
   echo.limiter.connect(echo.ret)
   echo.ret.connect(to)
+  return echo
+}
+
+function createRack(ctx, from, to) {
+  const echo = echoBus(ctx, from, to, {...ECHO, feedback: ECHO.unknownFeedback})
+  const dub = echoBus(ctx, from, to, DUB)
 
   const room = {send: ctx.createGain(), low: filter(ctx, "highpass", ROOM.lowHz), preDelay: ctx.createDelay(1),
     convolver: ctx.createConvolver(), ret: ctx.createGain()}
@@ -430,7 +440,35 @@ function createRack(ctx, from, to) {
   pingpong.panLeft.connect(pingpong.ret)
   pingpong.panRight.connect(pingpong.ret)
   pingpong.ret.connect(to)
-  return {echo, room, pingpong}
+
+  // Jato: a few milliseconds of delay beside the dry make the comb; moving the delay moves its
+  // notches. The resonance runs in a loop of its own (`loop`), because a delay inside a cycle
+  // cannot go under one render quantum (~2.9 ms) and the sweep starts below that.
+  const jato = {send: ctx.createGain(), delay: ctx.createDelay(0.1), loop: ctx.createDelay(0.1),
+    feedback: ctx.createGain(), ret: ctx.createGain()}
+  jato.send.gain.value = 0
+  jato.delay.delayTime.value = jato.loop.delayTime.value = JATO.baseMs / 1000
+  jato.feedback.gain.value = JATO.feedback
+  jato.ret.gain.value = JATO.wet
+  from.connect(jato.send)
+  for (const delay of [jato.delay, jato.loop]) {
+    jato.send.connect(delay)
+    jato.feedback.connect(delay)
+  }
+  jato.loop.connect(jato.feedback)
+  jato.delay.connect(jato.ret)
+  jato.ret.connect(to)
+
+  // Repete: a delay one slice long; with its feedback at 1 it is a loop that keeps what it caught.
+  const repete = {send: ctx.createGain(), delay: ctx.createDelay(2), feedback: ctx.createGain(), ret: ctx.createGain()}
+  for (const node of [repete.send, repete.feedback, repete.ret]) node.gain.value = 0
+  from.connect(repete.send)
+  repete.send.connect(repete.delay)
+  repete.delay.connect(repete.feedback)
+  repete.feedback.connect(repete.delay)
+  repete.delay.connect(repete.ret)
+  repete.ret.connect(to)
+  return {echo, room, pingpong, dub, jato, repete}
 }
 
 // An equal-power fall from 1 to 0, the way a hand eases a send knob down. Linear
@@ -444,6 +482,17 @@ function openSend(param, startS, attackS, fadeS, endS) {
   for (let i = 1; i <= KNOB.releaseSteps; i++) {
     const t = i / KNOB.releaseSteps
     param.linearRampToValueAtTime(i === KNOB.releaseSteps ? 0 : Math.cos(t * Math.PI / 2), fadeS + t * (endS - fadeS))
+  }
+}
+
+// A gate: `first` from startS, then each [seconds, value] move starts at its time and takes EDGE_S.
+function gate(param, startS, first, moves) {
+  param.cancelScheduledValues(startS)
+  param.setValueAtTime(first, startS)
+  let value = first
+  for (const [timeS, next] of moves) {
+    param.setValueAtTime(value, timeS)
+    param.linearRampToValueAtTime(value = next, timeS + EDGE_S)
   }
 }
 
@@ -479,6 +528,7 @@ function hitMs(found) {
 export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterTaken = () => false,
   onAir = () => true) {
   let rack = null
+  let restQ = null // the low-pass's own resonance, read before the first Varredura touches it
   const live = {} // kind -> {token, context, spot, plan, timer, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
@@ -504,7 +554,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
-    if (THROWS.includes(kind)) rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
+    if (BUS[kind]) rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
+    if (kind === "varredura") restQ ??= deck.lpf.Q.value
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
     if (MEASURED_BAND[kind]) {
       const band = measure(deck, spot.startMs, spot.endMs, MEASURED_BAND[kind])
@@ -559,14 +610,62 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       cut.setValueAtTime(Math.max(open, SUBIDA.fromHz), startS)
       cut.exponentialRampToValueAtTime(Math.max(plan.topHz, open), endS)
       cut.setTargetAtTime(open, endS, SUBIDA.snapTau)
-    } else if (kind === "eco") {
-      settle(rack.echo.delay.delayTime, beatS, now)
-      settle(rack.echo.feedback.gain, plan.feedback, now)
-      settle(rack.echo.ret.gain, ECHO.returnLevel, now)
-      send(rack.echo.send.gain)
+    } else if (kind === "eco" || kind === "dub") {
+      const bus = rack[BUS[kind]]
+      settle(bus.delay.delayTime, (plan.delayMs ?? plan.beatMs) / rate() / 1000, now)
+      settle(bus.feedback.gain, plan.feedback, now)
+      settle(bus.ret.gain, plan.returnLevel, now)
+      send(bus.send.gain)
       if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
-        rack.echo.ret.gain.setTargetAtTime(ECHO.returnLevel * ECHO.duck, at(plan.duckAtMs), 0.02)
+        bus.ret.gain.setTargetAtTime(plan.returnLevel * (plan.duckLevel ?? ECHO.duck), at(plan.duckAtMs), 0.02)
       }
+    } else if (kind === "jato") {
+      // Automation, not an oscillator: a cancel can stop it. The comb's delay is clock time (it
+      // is a pitch of the air, not of the record); only the sweep's length follows the deck's rate.
+      const bus = rack.jato, base = plan.baseMs / 1000
+      settle(bus.feedback.gain, plan.feedback, now)
+      settle(bus.ret.gain, plan.wet, now)
+      for (const {delayTime} of [bus.delay, bus.loop]) {
+        settle(delayTime, base, now)
+        delayTime.setValueAtTime(base, startS)
+        delayTime.linearRampToValueAtTime(base + plan.depthMs / 1000, at(spot.startMs + plan.periodMs / 2))
+        delayTime.linearRampToValueAtTime(base, at(spot.startMs + plan.periodMs))
+      }
+      send(bus.send.gain)
+    } else if (kind === "varredura") {
+      // From the DJ's own filter down to the floor and back, equal steps per octave. Between
+      // cycles it only opens to highHz (above it the ear hears no swing); the last one gives
+      // the whole filter back on the block's end.
+      const open = openFilterHz(deck).lpf, top = Math.min(plan.highHz, open), low = Math.min(plan.lowHz, top)
+      const cut = deck.lpf.frequency, q = deck.lpf.Q
+      cut.cancelScheduledValues(startS)
+      cut.setValueAtTime(open, startS)
+      for (let cycle = 0; cycle < plan.cycles; cycle++) {
+        cut.exponentialRampToValueAtTime(low, at(spot.startMs + (cycle + 0.5) * plan.cycleMs))
+        cut.exponentialRampToValueAtTime(cycle === plan.cycles - 1 ? open : top, at(spot.startMs + (cycle + 1) * plan.cycleMs))
+      }
+      q.cancelScheduledValues(startS)
+      q.setTargetAtTime(plan.q, startS, 0.01)
+      q.setTargetAtTime(restQ, endS, 0.01)
+    } else if (kind === "picote") {
+      // Each window is whole: it opens just before its sixteenth (the stroke on the grid passes)
+      // and closes just after its end. The dry is open again on the block's last beat.
+      const moves = []
+      for (const step of plan.steps) {
+        if (step.atMs > spot.startMs) moves.push([at(step.atMs) - EDGE_S, 1])
+        if (step.endMs < spot.endMs) moves.push([at(step.endMs), plan.floor])
+      }
+      if (moves.length && moves.at(-1)[1] !== 1) moves.push([endS - EDGE_S, 1])
+      gate(deck.dry.gain, startS, 1, moves)
+    } else if (kind === "repete") {
+      const bus = rack.repete, caughtS = at(plan.captureEndMs)
+      // A whole number of samples: a fractional delay is interpolated, and every lap would dull the slice.
+      settle(bus.delay.delayTime, Math.round(plan.sliceMs / rate() / 1000 * ctx.sampleRate) / ctx.sampleRate, now)
+      // The slice plays dry while the send catches it. The loop only feeds itself from the slice's
+      // end, so nothing an earlier catch left in the delay comes round with it.
+      gate(bus.send.gain, startS, 0, [[startS, 1], [caughtS - EDGE_S, 0]])
+      for (const param of [bus.feedback.gain, bus.ret.gain]) gate(param, startS, 0, [[caughtS - EDGE_S, 1], [endS - EDGE_S, 0]])
+      gate(deck.dry.gain, startS, 1, [[caughtS, 0], [endS - EDGE_S, 1]])
     } else if (kind === "salao") {
       settle(rack.room.preDelay.delayTime, plan.preDelayMs / rate() / 1000, now)
       settle(rack.room.ret.gain, ROOM.returnLevel, now)
@@ -599,6 +698,24 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }, tailS * 1000)
   }
 
+  // Everything an effect drives, where it rests and how fast it eases back there: a cancel
+  // mid-sound leaves no dry shut, no filter closed, no loop feeding itself.
+  function resting(kind) {
+    const open = openFilterHz(deck), bus = rack?.[BUS[kind]]
+    if (kind === "repete") {
+      return [[bus.send.gain, 0, 0.005], [bus.feedback.gain, 0, 0.005], [bus.ret.gain, 0, 0.005], [deck.dry.gain, 1, 0.005]]
+    }
+    if (bus) return [[bus.send.gain, 0, 0.01]]
+    return {
+      plateia: () => [[deck.voice.gain, 0, 0.03]],
+      subida: () => [[deck.hpf.frequency, open.hpf, 0.03]],
+      varredura: () => [[deck.lpf.frequency, open.lpf, 0.03], [deck.lpf.Q, restQ, 0.03]],
+      picote: () => [[deck.dry.gain, 1, 0.005]],
+      radio: () => [[deck.hpf.frequency, open.hpf, RADIO.openTau * 4], [deck.lpf.frequency, open.lpf, RADIO.openTau * 4],
+        [deck.input.gain, 1, RADIO.openTau * 4]],
+    }[kind]()
+  }
+
   // The record moved under an armed effect. A hand's throw looks for its spot again from
   // where the needle is now; a move of the roteiro goes back to Auto, which knows its place.
   function rearm(kind) {
@@ -614,18 +731,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (!armed) return
     clearTimeout(armed.timer)
     delete live[kind]
-    const now = ctx.currentTime
-    if (armed.sounding && rack && THROWS.includes(kind)) {
-      release({eco: rack.echo, salao: rack.room, pingpong: rack.pingpong}[kind].send.gain, 0, now, 0.01)
-    }
-    if (armed.sounding && kind === "plateia") release(deck.voice.gain, 0, now, 0.03)
-    if (armed.sounding && kind === "subida") release(deck.hpf.frequency, openFilterHz(deck).hpf, now, 0.03)
-    if (armed.sounding && kind === "radio") {
-      const open = openFilterHz(deck)
-      for (const [param, hz] of [[deck.hpf.frequency, open.hpf], [deck.lpf.frequency, open.lpf], [deck.input.gain, 1]]) {
-        release(param, hz, now, RADIO.openTau * 4)
-      }
-    }
+    if (armed.sounding) for (const [param, value, tau] of resting(kind)) release(param, value, ctx.currentTime, tau)
     report(kind, "off", {reason, moveId: armed.context.move?.id ?? null})
   }
 
@@ -670,7 +776,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     },
     destroy() {
       for (const armed of Object.values(live)) clearTimeout(armed.timer)
-      for (const bus of rack ? [rack.echo, rack.room, rack.pingpong] : []) {
+      for (const bus of Object.values(rack ?? {})) {
         for (const node of Object.values(bus)) node.disconnect()
       }
     },
