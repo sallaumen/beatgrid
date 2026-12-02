@@ -9,11 +9,7 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   use Oban.Worker,
     queue: :mixes,
     max_attempts: 10,
-    unique: [
-      period: 3600,
-      keys: [:mix_id],
-      states: [:available, :scheduled, :executing, :retryable, :suspended]
-    ]
+    unique: [period: :infinity, keys: [:mix_id], states: :incomplete]
 
   alias Beatgrid.Library
   alias Beatgrid.Mixes
