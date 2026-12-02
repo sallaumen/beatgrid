@@ -3,6 +3,8 @@ defmodule Beatgrid.Workers.GainApplyWorker do
   Applies the calculated loudness gain to one track, then broadcasts a loudness
   tick so dashboard counts refresh.
   """
+  # The window deliberately includes completed jobs: a second click right after
+  # an apply would remeasure the gained file and overwrite `gain_applied_db` with 0.
   use Oban.Worker,
     queue: :loudness,
     max_attempts: 3,
