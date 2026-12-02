@@ -32,6 +32,20 @@ defmodule Beatgrid.Library.ScannerTest do
   end
 
   @tag :tmp_dir
+  test "a file whose row cannot be written is skipped, the rest scanned, and never marked missing",
+       %{tmp_dir: root} do
+    long_dir = Path.join(String.duplicate("pasta-longa-", 12), String.duplicate("sub-longa-", 12))
+    File.mkdir_p!(Path.join(root, long_dir))
+    File.write!(Path.join([root, long_dir, "fora.mp3"]), "audio")
+    File.write!(Path.join(root, "boa.mp3"), "audio")
+    stub(Beatgrid.Audio.Mock, :read_metadata, fn _ -> healthy("Título", "Trio") end)
+
+    assert {:ok, %{scanned: 1, failed: [failed]}} = Scanner.scan(root, mark_missing: true)
+    assert failed == Path.join(long_dir, "fora.mp3")
+    assert Tracks.get_by_path("boa.mp3").status == :present
+  end
+
+  @tag :tmp_dir
   test "a rescan keeps manual edits and source playlist while refreshing unedited tags", %{
     tmp_dir: root
   } do
