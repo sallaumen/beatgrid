@@ -15,6 +15,7 @@ defmodule Beatgrid.RescueTest do
   alias Beatgrid.Audio.LoudnessMock
   alias Beatgrid.Library
   alias Beatgrid.Operations
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue
   alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
 
@@ -151,7 +152,16 @@ defmodule Beatgrid.RescueTest do
 
       expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
 
-      assert {:ok, restored} = Rescue.restore_from_backup(track)
+      # The explicit restore finishes checking the recovered file even while a set is playing.
+      :ok = QuietMode.activate()
+
+      restored =
+        try do
+          assert {:ok, restored} = Rescue.restore_from_backup(track)
+          restored
+        after
+          QuietMode.deactivate()
+        end
 
       assert File.read!(Path.join(root(), track.rel_path)) == "original-audio"
       assert restored.integrity_status == :ok
