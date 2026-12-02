@@ -13,6 +13,8 @@ defmodule Beatgrid.YtDlpError do
 
   alias Beatgrid.Error
 
+  @rate_limit_message "O YouTube limitou os downloads (429). Aguarde a próxima tentativa."
+
   # Genuinely permanent yt-dlp refusals — retrying burns every attempt for
   # nothing (76 real jobs did exactly that before "Private video" & friends
   # were listed).
@@ -27,23 +29,15 @@ defmodule Beatgrid.YtDlpError do
     "Sign in to confirm your age"
   ]
 
-  @doc """
-  The `Beatgrid.Error` for a nonzero yt-dlp exit. `:rate_limited` keeps "429"
-  in the message — the workers' `backoff/1` greps it out of Oban's persisted
-  error string.
-  """
+  @doc "The classified domain error for a nonzero yt-dlp exit."
   @spec from_exit(integer(), String.t()) :: Error.t()
   def from_exit(code, out) do
     details = %{exit_code: code, output: String.slice(out, -1000, 1000)}
 
     cond do
       # Only yt-dlp's own HTTP report: a bare "429" also turns up in temp paths and ids.
-      out =~ ~r/HTTP Error 429\b/ or out =~ "Too Many Requests" ->
-        Error.new(
-          :rate_limited,
-          "O YouTube limitou os downloads (429). Aguarde a próxima tentativa.",
-          details
-        )
+      http_rate_limit?(out) ->
+        Error.new(:rate_limited, @rate_limit_message, details)
 
       out =~ "not a bot" ->
         Error.new(
@@ -70,4 +64,12 @@ defmodule Beatgrid.YtDlpError do
         )
     end
   end
+
+  @doc "Whether a stored error contains the classified rate-limit message or yt-dlp's HTTP report."
+  @spec persisted_rate_limit?(String.t()) :: boolean()
+  def persisted_rate_limit?(message),
+    do: message =~ @rate_limit_message or http_rate_limit?(message)
+
+  defp http_rate_limit?(output),
+    do: output =~ ~r/HTTP Error 429\b/ or output =~ "Too Many Requests"
 end

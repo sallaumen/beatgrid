@@ -55,14 +55,19 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert reloaded.chapters == [%{"start_ms" => 0, "title" => "DJ A"}]
   end
 
-  test "a rate-limit error retries (returns {:error, _})" do
+  test "Oban delays the first mix download retry for a rate limit" do
     mix = insert(:mix, status: :downloading)
 
     expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, _dest ->
       {:error, Beatgrid.YtDlpError.from_exit(1, "HTTP Error 429: Too Many Requests")}
     end)
 
-    assert {:error, _} = perform_job(MixDownloadWorker, %{mix_id: mix.id})
+    assert {:ok, job} = MixDownloadWorker.enqueue(mix)
+    before_run = DateTime.utc_now()
+    assert %{failure: 1} = Oban.drain_queue(queue: :mixes)
+    assert %Oban.Job{state: "retryable", scheduled_at: due} = Repo.get!(Oban.Job, job.id)
+    assert DateTime.diff(due, before_run) >= 29
+    assert DateTime.diff(due, DateTime.utc_now()) <= 30
   end
 
   test "a permanent failure cancels and marks the mix failed" do

@@ -89,27 +89,6 @@ defmodule Beatgrid.Workers.DownloadWorker do
 
   defp playlist(_args), do: nil
 
-  # YouTube rate-limits hard; after a 429 wait at least ~30s and back off further
-  # on repeats. Anything else uses Oban's default exponential backoff.
   @impl Oban.Worker
-  def backoff(%Oban.Job{attempt: attempt} = job) do
-    if rate_limited?(job), do: min(30 * attempt, 300), else: super(job)
-  end
-
-  # The executor calls backoff before it persists the current exception.
-  defp rate_limited?(%{unsaved_error: %{reason: %Oban.PerformError{reason: {:error, error}}}}),
-    do: match?(%Beatgrid.Error{code: :rate_limited}, error)
-
-  defp rate_limited?(%{unsaved_error: %{}}), do: false
-
-  # Callers inspecting a persisted job only have the formatted error.
-  defp rate_limited?(%Oban.Job{errors: errors}) do
-    case List.last(errors || []) do
-      %{"error" => message} when is_binary(message) ->
-        message =~ "429" or message =~ "Too Many Requests"
-
-      _ ->
-        false
-    end
-  end
+  defdelegate backoff(job), to: Beatgrid.Workers.DownloadBackoff
 end

@@ -83,17 +83,5 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   end
 
   @impl Oban.Worker
-  def backoff(%Oban.Job{attempt: attempt} = job) do
-    if last_error_rate_limited?(job), do: min(30 * attempt, 300), else: super(job)
-  end
-
-  defp last_error_rate_limited?(%Oban.Job{errors: errors}) do
-    case List.last(errors || []) do
-      %{"error" => message} when is_binary(message) ->
-        message =~ "429" or message =~ "Too Many Requests"
-
-      _ ->
-        false
-    end
-  end
+  defdelegate backoff(job), to: Beatgrid.Workers.DownloadBackoff
 end
