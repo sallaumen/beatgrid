@@ -76,6 +76,30 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert Mixes.get_mix(mix.id).status == :failed
   end
 
+  test "every permanent refusal cancels and marks the mix failed" do
+    for code <- [:verification_required, :invalid_link] do
+      mix = insert(:mix, status: :downloading)
+
+      expect(Beatgrid.Mixes.SourceMock, :fetch, fn _url, _dest ->
+        {:error, Beatgrid.Error.new(code, "refused")}
+      end)
+
+      assert {:cancel, _} = perform_job(MixDownloadWorker, %{mix_id: mix.id})
+      assert Mixes.get_mix(mix.id).status == :failed
+    end
+  end
+
+  test "a transient failure keeps downloading until the last attempt, then marks the mix failed" do
+    mix = insert(:mix, status: :downloading)
+    stub(Beatgrid.Mixes.SourceMock, :fetch, fn _url, _dest -> {:error, :timeout} end)
+
+    assert {:error, :timeout} = perform_job(MixDownloadWorker, %{mix_id: mix.id}, attempt: 9)
+    assert Mixes.get_mix(mix.id).status == :downloading
+
+    assert {:error, :timeout} = perform_job(MixDownloadWorker, %{mix_id: mix.id}, attempt: 10)
+    assert Mixes.get_mix(mix.id).status == :failed
+  end
+
   test "restore_only re-fetches audio, clears audio_deleted_at, readies, and does NOT analyze" do
     mix =
       insert(:mix,
