@@ -21,7 +21,8 @@ defmodule Beatgrid.Library.Scanner do
       library root.
 
   A file with invalid catalogue values is logged and listed in `failed`.
-  Database availability errors interrupt the scan before it marks missing tracks.
+  A moved or deleted file is left for missing reconciliation. A replacement is
+  probed again once. Storage and database errors interrupt missing reconciliation.
   """
   @spec scan(String.t(), keyword()) ::
           {:ok, %{scanned: non_neg_integer(), failed: [String.t()]}} | {:error, Error.t()}
@@ -30,7 +31,7 @@ defmodule Beatgrid.Library.Scanner do
     folder_index = genre_folder_index()
 
     with {:ok, files} <- FileInfo.library_audio_files(root),
-         %{scanned: scanned, failed: failed} = scan_files(files, root, folder_index),
+         {:ok, %{scanned: scanned, failed: failed}} <- scan_files(files, root, folder_index),
          :ok <- reconcile(root, scanned, failed, opts) do
       {:ok, %{scanned: length(scanned), failed: Enum.reverse(failed)}}
     end
@@ -65,15 +66,21 @@ defmodule Beatgrid.Library.Scanner do
   end
 
   defp scan_files(files, root, folder_index) do
-    Enum.reduce(files, %{scanned: [], failed: []}, fn path, acc ->
+    Enum.reduce_while(files, {:ok, %{scanned: [], failed: []}}, fn path, {:ok, acc} ->
       case scan_file_safely(path, root, folder_index) do
+        {:ok, :gone} ->
+          {:cont, {:ok, acc}}
+
         {:ok, track} ->
-          %{acc | scanned: [track.rel_path | acc.scanned]}
+          {:cont, {:ok, %{acc | scanned: [track.rel_path | acc.scanned]}}}
+
+        {:error, %Error{}} = error ->
+          {:halt, error}
 
         {:error, reason} ->
           rel = Path.relative_to(path, root)
           Logger.warning("scan: #{rel} ficou de fora: #{inspect(reason)}")
-          %{acc | failed: [rel | acc.failed]}
+          {:cont, {:ok, %{acc | failed: [rel | acc.failed]}}}
       end
     end)
   end
@@ -82,8 +89,8 @@ defmodule Beatgrid.Library.Scanner do
   # stop the rest of the library from being scanned.
   defp scan_file_safely(path, root, folder_index) do
     case scan_file(path, root, folder_index) do
-      {:ok, track} -> {:ok, track}
       {:error, %Ecto.Changeset{errors: errors}} -> {:error, errors}
+      result -> result
     end
   rescue
     error in Ecto.ConstraintError ->
@@ -100,19 +107,45 @@ defmodule Beatgrid.Library.Scanner do
     rel_path = Path.relative_to(abs, root)
     top = rel_path |> Path.split() |> List.first()
 
-    attrs =
-      Map.merge(FileInfo.read(abs), %{
-        rel_path: rel_path,
-        source_playlist: top,
-        genre_folder: Map.get(folder_index, top),
-        status: status_for(top),
-        last_scanned_at: DateTime.truncate(DateTime.utc_now(), :second)
-      })
+    organization = %{
+      rel_path: rel_path,
+      source_playlist: top,
+      genre_folder: Map.get(folder_index, top),
+      status: status_for(top)
+    }
 
-    case Tracks.get_by_path(rel_path) do
-      nil -> Tracks.upsert_by_path(attrs)
-      track -> Tracks.update(track, Track.preserve_catalogue_fields(attrs, track))
+    case read_and_publish(abs, organization) do
+      {:ok, :changed} -> retry_changed_file(abs, organization)
+      result -> result
     end
+  end
+
+  defp retry_changed_file(path, organization) do
+    case read_and_publish(path, organization) do
+      {:ok, :changed} ->
+        {:error,
+         Error.new(:scan_unavailable, "Recording changed during scan", %{
+           path: path,
+           reason: :changed
+         })}
+
+      result ->
+        result
+    end
+  end
+
+  defp read_and_publish(path, organization) do
+    FileInfo.with_scan_file(path, fn facts, version ->
+      attrs =
+        facts |> Map.merge(organization) |> Map.put(:last_scanned_at, DateTime.utc_now(:second))
+
+      Library.transact_publication(fn -> publish_current(path, version, attrs) end)
+    end)
+  end
+
+  defp publish_current(path, version, attrs) do
+    with {:ok, :current} <- FileInfo.scan_version(path, version),
+         do: Tracks.upsert_by_path(attrs, &Track.preserve_catalogue_fields/2)
   end
 
   defp status_for("_Quarantine"), do: :quarantined

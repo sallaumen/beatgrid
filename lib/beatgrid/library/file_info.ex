@@ -110,11 +110,62 @@ defmodule Beatgrid.Library.FileInfo do
     filename = opts[:filename] || Path.basename(abs)
     metadata = Audio.read_metadata(abs)
 
+    attributes(filename, metadata, file_size(abs), sha256(abs))
+  end
+
+  @doc "Keeps the scanned file open until its metadata and digest have been accepted or discarded."
+  @spec with_scan_file(Path.t(), (map(), File.Stat.t() -> result)) ::
+          result | {:ok, :gone} | {:error, Error.t()}
+        when result: term()
+  def with_scan_file(path, publish) do
+    case File.open(path, [:raw, :read, :binary, :read_ahead], &scan_open_file(&1, path, publish)) do
+      {:ok, result} -> result
+      {:error, reason} -> scan_path_error(path, reason)
+    end
+  end
+
+  defp scan_open_file(file, path, publish) do
+    with {:ok, record} <- :file.read_file_info(file, time: :posix),
+         %File.Stat{type: :regular} = stat <- File.Stat.from_record(record),
+         metadata = Audio.read_metadata(path),
+         {:ok, digest} <- digest_file(file) do
+      publish.(attributes(Path.basename(path), metadata, stat.size, digest), stat)
+    else
+      %File.Stat{} -> {:ok, :gone}
+      {:error, reason} -> listing_error(path, reason)
+    end
+  end
+
+  @doc "Checks the pathname against the original still-open file immediately before publication."
+  @spec scan_version(Path.t(), File.Stat.t()) ::
+          {:ok, :current | :changed | :gone} | {:error, Error.t()}
+  def scan_version(path, observed) do
+    case File.stat(path, time: :posix) do
+      {:ok, %{type: :regular} = current} ->
+        if signature(current) == signature(observed), do: {:ok, :current}, else: {:ok, :changed}
+
+      {:ok, _other} ->
+        {:ok, :gone}
+
+      {:error, reason} ->
+        scan_path_error(path, reason)
+    end
+  end
+
+  # The open descriptor prevents inode reuse while ffprobe and the digest run.
+  defp signature(stat), do: {stat.major_device, stat.inode, stat.size, stat.mtime, stat.ctime}
+
+  defp scan_path_error(_path, reason) when reason in [:enoent, :enotdir, :eisdir],
+    do: {:ok, :gone}
+
+  defp scan_path_error(path, reason), do: listing_error(path, reason)
+
+  defp attributes(filename, metadata, size, digest) do
     %{
       filename: filename,
       format: format_from_ext(filename),
-      file_size_bytes: file_size(abs),
-      content_sha256: sha256(abs),
+      file_size_bytes: size,
+      content_sha256: digest,
       quality_issues: Quality.detect(metadata)
     }
     |> merge_metadata(metadata)
@@ -254,12 +305,19 @@ defmodule Beatgrid.Library.FileInfo do
   @doc "Streams the file content digest, returning nil when the audio cannot be read."
   @spec sha256(Path.t()) :: String.t() | nil
   def sha256(abs) do
-    abs
-    |> File.stream!(65_536)
-    |> Enum.reduce(:crypto.hash_init(:sha256), &:crypto.hash_update(&2, &1))
-    |> :crypto.hash_final()
-    |> Base.encode16(case: :lower)
-  rescue
-    File.Error -> nil
+    case File.open(abs, [:raw, :read, :binary, :read_ahead], &digest_file/1) do
+      {:ok, {:ok, digest}} -> digest
+      _ -> nil
+    end
+  end
+
+  defp digest_file(file), do: digest_chunks(file, :crypto.hash_init(:sha256))
+
+  defp digest_chunks(file, hash) do
+    case :file.read(file, 65_536) do
+      {:ok, bytes} -> digest_chunks(file, :crypto.hash_update(hash, bytes))
+      :eof -> {:ok, Base.encode16(:crypto.hash_final(hash), case: :lower)}
+      {:error, _} = error -> error
+    end
   end
 end
