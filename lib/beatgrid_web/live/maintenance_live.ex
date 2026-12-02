@@ -42,25 +42,25 @@ defmodule BeatgridWeb.MaintenanceLive do
     {:noreply, apply_result(socket, Dashboard.refresh(tick))}
   end
 
-  # The operations topic also carries Revisão and Biblioteca undos: only the
-  # gain batch this screen offers to undo is news here.
   def handle_info(
-        {:batch_undone, %{batch_id: batch_id}} = event,
-        %{assigns: %{gain_undo_batch: batch_id}} = socket
-      ) do
-    {:noreply, apply_result(socket, Dashboard.refresh(event))}
+        {event, %{batch_id: batch_id}} = outcome,
+        %{assigns: %{pending_gain_undo: batch_id}} = socket
+      )
+      when event in [:batch_undone, :batch_undo_failed] do
+    {:noreply,
+     socket |> assign(pending_gain_undo: nil) |> apply_result(Dashboard.refresh(outcome))}
   end
 
-  def handle_info({:batch_undone, _result}, socket), do: {:noreply, socket}
-
   def handle_info(
-        {:batch_undo_failed, %{batch_id: batch_id}} = event,
+        {event, %{batch_id: batch_id}},
         %{assigns: %{gain_undo_batch: batch_id}} = socket
-      ) do
-    {:noreply, apply_result(socket, Dashboard.refresh(event))}
+      )
+      when event in [:batch_undone, :batch_undo_failed] do
+    {:noreply, apply_result(socket, Dashboard.refresh(:loudness_tick))}
   end
 
-  def handle_info({:batch_undo_failed, _failure}, socket), do: {:noreply, socket}
+  def handle_info({event, _other}, socket) when event in [:batch_undone, :batch_undo_failed],
+    do: {:noreply, socket}
 
   def handle_info({:lyrics_changed, _track_id} = event, socket) do
     {:noreply, apply_result(socket, Dashboard.refresh(event))}

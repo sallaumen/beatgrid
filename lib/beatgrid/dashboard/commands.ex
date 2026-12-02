@@ -138,19 +138,25 @@ defmodule Beatgrid.Dashboard.Commands do
   # One file copy + one ffmpeg measure per track: that runs in the worker, and
   # the screen hears the result through `{:batch_undone, _}`.
   def run({:restore_gain_backup, batch_id}, _opts) do
-    note =
-      case UndoBatchWorker.enqueue(batch_id) do
-        {:ok, %Oban.Job{conflict?: true}} ->
-          "A restauração deste lote já está em andamento."
+    case UndoBatchWorker.enqueue(batch_id) do
+      {:ok, %Oban.Job{conflict?: true}} ->
+        {:ok,
+         %{
+           pending_gain_undo: batch_id,
+           gain_note: "A restauração deste lote já está em andamento."
+         }}
 
-        {:ok, _job} ->
-          "Restaurando os originais em segundo plano. O resultado aparece aqui quando terminar."
+      {:ok, _job} ->
+        {:ok,
+         %{
+           pending_gain_undo: batch_id,
+           gain_note:
+             "Restaurando os originais em segundo plano. O resultado aparece aqui quando terminar."
+         }}
 
-        {:error, _reason} ->
-          "Não consegui enfileirar a restauração. Consulte a fila de tarefas."
-      end
-
-    {:ok, %{gain_note: note}}
+      {:error, _reason} ->
+        {:ok, %{gain_note: "Não consegui enfileirar a restauração. Consulte a fila de tarefas."}}
+    end
   end
 
   def run({:download_youtube, urls}, _opts) do

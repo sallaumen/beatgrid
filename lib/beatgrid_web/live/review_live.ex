@@ -27,6 +27,7 @@ defmodule BeatgridWeb.ReviewLive do
        page_title: "Revisão de sugestões",
        toast: nil,
        applying?: false,
+       pending_undos: MapSet.new(),
        selected: MapSet.new(),
        folders: GenreFolders.list(),
        reeval: nil,
@@ -192,7 +193,7 @@ defmodule BeatgridWeb.ReviewLive do
 
   def handle_event("undo", %{"batch" => batch}, socket) do
     {:ok, _job} = UndoBatchWorker.enqueue(batch)
-    {:noreply, assign(socket, applying?: true)}
+    {:noreply, update(socket, :pending_undos, &MapSet.put(&1, batch))}
   end
 
   def handle_event("dismiss_toast", _params, socket), do: {:noreply, assign(socket, toast: nil)}
@@ -231,18 +232,31 @@ defmodule BeatgridWeb.ReviewLive do
      |> load()}
   end
 
-  def handle_info({:batch_undone, result}, socket) do
-    {:noreply, socket |> assign(applying?: false, toast: {:undone, result}) |> load()}
-  end
-
   # The job gave up partway: some of the disk may have changed, so the lists are
   # reloaded and the selection stays for another try.
   def handle_info({:review_apply_failed, _failure}, socket) do
     {:noreply, socket |> assign(applying?: false, toast: {:apply_failed, %{}}) |> load()}
   end
 
-  def handle_info({:batch_undo_failed, _failure}, socket) do
-    {:noreply, socket |> assign(applying?: false, toast: {:undo_failed, %{}}) |> load()}
+  def handle_info({event, %{batch_id: batch_id} = result}, socket)
+      when event in [:batch_undone, :batch_undo_failed] do
+    pending = socket.assigns.pending_undos
+
+    socket =
+      cond do
+        MapSet.member?(pending, batch_id) ->
+          toast = if event == :batch_undone, do: {:undone, result}, else: {:undo_failed, %{}}
+          assign(socket, pending_undos: MapSet.delete(pending, batch_id), toast: toast)
+
+        event == :batch_undone and
+            match?({:applied, %{batch_id: ^batch_id}}, socket.assigns.toast) ->
+          assign(socket, toast: nil)
+
+        true ->
+          socket
+      end
+
+    {:noreply, load(socket)}
   end
 
   def handle_info({:reevaluate_progress, %{status: :done} = p}, socket) do
@@ -515,12 +529,16 @@ defmodule BeatgridWeb.ReviewLive do
                 </button>
                 <button
                   phx-click="apply"
-                  disabled={@applying? or MapSet.size(@selected) == 0}
+                  disabled={
+                    @applying? or MapSet.size(@pending_undos) > 0 or MapSet.size(@selected) == 0
+                  }
                   class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-2 text-body font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {if @applying?,
-                    do: "Aplicando…",
-                    else: "Aplicar #{MapSet.size(@selected)} no disco"}
+                  {cond do
+                    @applying? -> "Aplicando…"
+                    MapSet.size(@pending_undos) > 0 -> "Desfazendo…"
+                    true -> "Aplicar #{MapSet.size(@selected)} no disco"
+                  end}
                 </button>
               </div>
             </div>

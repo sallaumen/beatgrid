@@ -76,6 +76,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
       gain_pending: Loudness.gain_pending_count(),
       gain_undo_batch: Loudness.latest_gain_batch(),
       gain_note: nil,
+      pending_gain_undo: nil,
       loudness_note: nil,
       markers_note: nil,
       lyrics: VocalReview.progress(),

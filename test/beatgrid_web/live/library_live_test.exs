@@ -1044,7 +1044,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
     for event <- [
           {:import_progress, %{status: :done}},
           {:tracks_moved, %{moved: 1, failed: 0, batch_id: Ecto.UUID.generate()}},
-          {:batch_undone, %{restored: 1}}
+          {:batch_undone, %{batch_id: Ecto.UUID.generate(), undone: 1, failed: 0}}
         ] do
       send(view.pid, event)
       assert has_element?(view, "#library-rows[data-return-focus='#{target.id}']")
