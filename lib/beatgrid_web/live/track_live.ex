@@ -58,6 +58,7 @@ defmodule BeatgridWeb.TrackLive do
            all_tags: Tracks.all_tags(),
            rename_undo: nil,
            analyzing?: false,
+           analyzed_before: nil,
            enriching?: false,
            recs: load_recs(track.id),
            recommending?: false,
@@ -102,7 +103,7 @@ defmodule BeatgridWeb.TrackLive do
 
   defp enqueue_analyze(socket) do
     {:ok, _job} = AnalyzeWorker.enqueue(socket.assigns.track.id)
-    assign(socket, analyzing?: true)
+    assign(socket, analyzing?: true, analyzed_before: socket.assigns.track.analyzed_at)
   end
 
   @impl true
@@ -327,11 +328,13 @@ defmodule BeatgridWeb.TrackLive do
   end
 
   # A background analysis finished (tick is global; reloading this one track is
-  # cheap). Clear `analyzing?` once the reloaded track has its `analyzed_at`.
+  # cheap). Clear `analyzing?` once this track's `analyzed_at` moved past the value
+  # it had when the analysis was queued — a re-analysis starts from a stamped track.
   @impl true
   def handle_info({:analysis_tick}, socket) do
     socket = reload(socket)
-    {:noreply, assign(socket, analyzing?: is_nil(socket.assigns.track.analyzed_at))}
+    %{track: %{analyzed_at: at}, analyzing?: analyzing?} = socket.assigns
+    {:noreply, assign(socket, analyzing?: analyzing? and at == socket.assigns.analyzed_before)}
   end
 
   # This track's enrich job finished (the topic is global; ignore other tracks'
