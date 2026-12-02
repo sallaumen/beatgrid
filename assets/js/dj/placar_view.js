@@ -77,6 +77,8 @@ export function mountPlacar({root, saldoBadge, toggle = null, placar, now = () =
   }
 
   const aborts = new AbortController()
+  const finishAir = () => placar.air(false)
+  root.ownerDocument.defaultView.addEventListener("pagehide", finishAir, {signal: aborts.signal})
   for (const button of root.querySelectorAll("[data-filter]")) {
     button.addEventListener("click", () => {
       filter = button.dataset.filter
@@ -121,6 +123,7 @@ export function mountPlacar({root, saldoBadge, toggle = null, placar, now = () =
     paint,
     destroy() {
       clearInterval(ticker)
+      finishAir()
       aborts.abort()
     },
   }

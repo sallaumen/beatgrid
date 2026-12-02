@@ -162,13 +162,13 @@ export function createPlacar({storage = null, now = () => Date.now()} = {}) {
         save()
       }
     },
-    // Sampled by the panel: time counts only between two samples that found a deck playing.
+    // A sample closes the interval since the deck last reported playing.
     air(playing) {
       const at = now()
       if (airFrom != null) {
         const before = Math.floor(state.airMs / 60_000)
         state.airMs += Math.min(Math.max(0, at - airFrom), AIR_STEP_MAX_MS)
-        if (Math.floor(state.airMs / 60_000) !== before) save()
+        if (!playing || Math.floor(state.airMs / 60_000) !== before) save()
       }
       airFrom = playing ? at : null
     },

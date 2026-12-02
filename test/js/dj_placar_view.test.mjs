@@ -30,6 +30,7 @@ function panel(t, {storage = null, onAir = () => false} = {}) {
   const parts = {ol: new El(), template: {content: {firstElementChild: {cloneNode: row}}}, "[data-filter]": filters}
   for (const name of ["empty", "line", "zero", "saldo", "rate", "good", "bad", "air", "clear", "criteria"]) parts[`[data-placar-${name}]`] = new El()
   const root = new El(parts), badge = new El(), toggle = new El()
+  root.ownerDocument = {defaultView: new EventTarget()}
   let clock = 1_700_000_000_000
   const placar = createPlacar({storage, now: () => clock})
   const view = mountPlacar({root, saldoBadge: badge, toggle, placar, now: () => clock, onAir})
@@ -43,6 +44,29 @@ function panel(t, {storage = null, onAir = () => false} = {}) {
 
 const troca = {source: "Troca", points: 2, reason: "Crossfade: pulso e nível semelhantes", where: "Asa Branca → Sabiá"}
 const silencio = {source: "Silêncio", points: -3, reason: "Entrada em silêncio", where: "Sabiá → Xote"}
+
+for (const stop of ["pause", "pagehide", "destroy"]) {
+  test("the Placar restores partial minutes after " + stop, t => {
+    const data = new Map()
+    const storage = {getItem: key => data.get(key), setItem: (key, value) => data.set(key, value)}
+    let playing = true
+    const {view, root, pass} = panel(t, {storage, onAir: () => playing})
+    view.start()
+    pass(25_000)
+
+    if (stop === "pause") {
+      playing = false
+      pass(1_000)
+    } else if (stop === "pagehide") {
+      root.ownerDocument.defaultView.dispatchEvent(new Event("pagehide"))
+    } else {
+      view.destroy()
+    }
+
+    const restored = createPlacar({storage})
+    assert.equal(restored.summary().airMs, stop === "pause" ? 25_000 : 24_000)
+  })
+}
 
 test("closed, a lance moves the badge and the totals and builds no list", t => {
   const {view, badge, text, list, line} = panel(t)

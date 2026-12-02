@@ -184,6 +184,9 @@ try {
   await page.locator("[data-phx-main].phx-connected").waitFor()
   assert.equal(await page.locator("#dj-placar-badge").innerText(), sign(1 + passage.points).replace(/^.0$/, "0"))
 
+  await page.locator("#dj-placar-toggle").click()
+  assert.equal(await onAir(), stopped, "a reload keeps every completed second on air")
+
   assert.deepEqual(errors, [])
   console.log(`booth placar: hand echo +1 only after it rang out, cancelled radio and Auto's room scored nothing, cut measured ${passage.source} ${passage.points}, panel whole at 1280 and 1440, session restored`)
 } catch (error) {
