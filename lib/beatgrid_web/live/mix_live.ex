@@ -106,11 +106,17 @@ defmodule BeatgridWeb.MixLive do
   end
 
   def handle_event("delete_audio", params, socket) do
-    case Mixes.purge_audio(socket.assigns.mix, params["cache"]) do
-      {:ok, _} ->
+    case Mixes.release_audio(socket.assigns.mix, params["cache"]) do
+      {:ok, {_mix, disposition}} ->
+        message =
+          case disposition do
+            :removed -> "Áudio apagado (análise preservada)."
+            :shared -> "Áudio desvinculado deste set. A cópia é compartilhada com outro set."
+          end
+
         {:noreply,
          socket
-         |> put_flash(:info, "Áudio apagado (análise preservada).")
+         |> put_flash(:info, message)
          |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
 
       {:error, %Beatgrid.Error{code: :mix_audio_changed}} ->

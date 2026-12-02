@@ -251,12 +251,12 @@ defmodule Beatgrid.Mixes do
     end)
   end
 
-  @doc "Destination for original downloads or for the lifetime of one restore job."
+  @doc "Shared cache root or the private destination for one download job and all its attempts."
   @spec audio_cache_dir(pos_integer() | nil) :: String.t()
   def audio_cache_dir(nil), do: Path.expand(Path.join(Library.library_root(), "_Mixes"))
 
   def audio_cache_dir(job_id) when is_integer(job_id),
-    do: Path.join(audio_cache_dir(nil), "restore-#{job_id}")
+    do: Path.join(audio_cache_dir(nil), "download-#{job_id}")
 
   @doc "Opaque identity of the cached copy offered for deletion."
   @spec audio_cache_id(Mix.t()) :: String.t() | nil
@@ -265,33 +265,52 @@ defmodule Beatgrid.Mixes do
   def audio_cache_id(%Mix{id: id, audio_path: path}),
     do: Base.url_encode64(:crypto.hash(:sha256, [id, 0, path]), padding: false)
 
-  @doc "Deletes the cached audio file shown to the DJ (only under _Mixes), keeping the analysis."
+  @doc "Releases the displayed audio, deleting a managed file when its last set releases it."
   @spec purge_audio(Mix.t()) :: {:ok, Mix.t()} | {:error, Error.t() | Ecto.Changeset.t()}
   def purge_audio(%Mix{} = mix), do: purge_audio(mix, audio_cache_id(mix))
 
   @spec purge_audio(Mix.t(), String.t() | nil) ::
           {:ok, Mix.t()} | {:error, Error.t() | Ecto.Changeset.t()}
-  def purge_audio(%Mix{id: id}, expected_cache) do
-    with_locked_mix(id, fn current ->
-      if audio_cache_id(current) == expected_cache do
-        purge_current_audio(current)
-      else
-        {:error, Error.new(:mix_audio_changed, "The cached audio has changed")}
+  def purge_audio(%Mix{} = mix, expected_cache) do
+    with {:ok, {updated, _disposition}} <- release_audio(mix, expected_cache), do: {:ok, updated}
+  end
+
+  @doc "Releases a confirmed cache and reports whether a second set still owns its file."
+  @spec release_audio(Mix.t(), String.t() | nil) ::
+          {:ok, {Mix.t(), :removed | :shared}} | {:error, Error.t() | Ecto.Changeset.t()}
+  def release_audio(%Mix{} = reviewed, expected_cache) do
+    Repo.transact(fn ->
+      {current, shared?} = MixQuery.lock_audio_owners(reviewed)
+
+      with :ok <- verify_reviewed_audio(current, reviewed, expected_cache),
+           {:ok, disposition} <- release_cache(current.audio_path, shared?),
+           {:ok, updated} <-
+             update_mix(current, %{
+               audio_path: nil,
+               cleanup_job_id: nil,
+               audio_deleted_at: DateTime.utc_now() |> DateTime.truncate(:second)
+             }) do
+        {:ok, {updated, disposition}}
       end
     end)
   end
 
-  defp purge_current_audio(mix) do
-    with :ok <- remove_cached_audio(mix.audio_path) do
-      update_mix(mix, %{
-        audio_path: nil,
-        cleanup_job_id: nil,
-        audio_deleted_at: DateTime.utc_now() |> DateTime.truncate(:second)
-      })
-    end
+  defp verify_reviewed_audio(nil, reviewed, _expected_cache),
+    do: {:error, Error.new(:mix_not_found, "Mix no longer exists", %{id: reviewed.id})}
+
+  defp verify_reviewed_audio(current, reviewed, expected_cache) do
+    if current.audio_path == reviewed.audio_path and audio_cache_id(current) == expected_cache,
+      do: :ok,
+      else: {:error, Error.new(:mix_audio_changed, "The cached audio has changed")}
   end
 
-  # The row may say "deleted" only when the file is really gone from disk.
+  defp release_cache(_path, true), do: {:ok, :shared}
+
+  defp release_cache(path, false) do
+    with :ok <- remove_cached_audio(path), do: {:ok, :removed}
+  end
+
+  # The last set can release its file only after removal succeeds or the file is already gone.
   defp remove_cached_audio(nil), do: :ok
 
   defp remove_cached_audio(path) do
@@ -299,7 +318,7 @@ defmodule Beatgrid.Mixes do
 
     case result do
       result when result in [:ok, {:error, :enoent}] ->
-        remove_empty_restore_directory(path)
+        remove_empty_download_directory(path)
         :ok
 
       {:error, reason} ->
@@ -311,11 +330,11 @@ defmodule Beatgrid.Mixes do
     end
   end
 
-  defp remove_empty_restore_directory(path) do
+  defp remove_empty_download_directory(path) do
     directory = path |> Path.expand() |> Path.dirname()
 
     if Path.dirname(directory) == audio_cache_dir(nil) and
-         Regex.match?(~r/\Arestore-\d+\z/, Path.basename(directory)) do
+         Regex.match?(~r/\A(?:restore|download)-\d+\z/, Path.basename(directory)) do
       File.rmdir(directory)
     end
   end

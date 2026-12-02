@@ -26,7 +26,7 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   end
 
   defp download(mix, job, restore?) do
-    dest = Mixes.audio_cache_dir(if restore?, do: job.id)
+    dest = Mixes.audio_cache_dir(job.id)
 
     with {:ok, meta} <- Mixes.fetch_source(mix.source_url, dest),
          {:ok, saved} <- on_fetched(mix, meta, restore?) do
@@ -34,7 +34,7 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
       :ok
     else
       {:error, reason} ->
-        if restore? and is_integer(job.id), do: File.rmdir(dest)
+        if is_integer(job.id), do: File.rmdir(dest)
         handle_error(mix, reason, job)
     end
   end
