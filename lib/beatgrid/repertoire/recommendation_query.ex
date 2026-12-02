@@ -23,11 +23,8 @@ defmodule Beatgrid.Repertoire.RecommendationQuery do
   defp reduce_opt({:artist, a}, q), do: where(q, [r], r.artist == ^a)
   defp reduce_opt({:song, s}, q), do: where(q, [r], r.song == ^s)
 
-  defp reduce_opt({:same_artist, a}, q),
-    do: where(q, [r], fragment("lower(btrim(?))", r.artist) == ^normalize(a))
-
-  defp reduce_opt({:same_song, s}, q),
-    do: where(q, [r], fragment("lower(btrim(?))", r.song) == ^normalize(s))
+  defp reduce_opt({:same_artist, value}, query), do: same_text(query, :artist, value)
+  defp reduce_opt({:same_song, value}, query), do: same_text(query, :song, value)
 
   defp reduce_opt({:preload, p}, q), do: preload(q, ^p)
   defp reduce_opt({:order_by, o}, q), do: order_by(q, ^o)
@@ -35,5 +32,22 @@ defmodule Beatgrid.Repertoire.RecommendationQuery do
   defp reduce_opt({opt, value}, _q),
     do: raise(Beatgrid.Query.FilterError, field: opt, value: value)
 
-  defp normalize(text), do: text |> String.trim() |> String.downcase()
+  # PostgreSQL btrim defaults to ASCII space. Use the Unicode White_Space characters
+  # on both inputs, including older rows that retained padding from the AI response.
+  @whitespace "\t\n\v\f\r \u0085\u00A0\u1680" <>
+                List.to_string(Enum.to_list(0x2000..0x200A)) <> "\u2028\u2029\u202F\u205F\u3000"
+
+  defp same_text(query, field_name, value) do
+    where(
+      query,
+      [r],
+      fragment(
+        "lower(btrim(?, ?)) = lower(btrim(?, ?))",
+        field(r, ^field_name),
+        ^@whitespace,
+        type(^value, :string),
+        ^@whitespace
+      )
+    )
+  end
 end
