@@ -446,17 +446,20 @@ defmodule Beatgrid.Library.Tracks do
     (previous || %Track{}) |> Track.changeset(attrs) |> Repo.insert_or_update()
   end
 
-  @doc """
-  Marks every `:present` track whose `rel_path` is not in `scanned_rel_paths`
-  as `:missing` (the file disappeared since the last scan). Returns the count.
-  """
-  @spec mark_missing_except([String.t()]) :: non_neg_integer()
-  def mark_missing_except(scanned_rel_paths) do
+  @doc "Present paths not observed when the scanner enumerated the library."
+  @spec present_paths_except([String.t()]) :: [String.t()]
+  defdelegate present_paths_except(observed), to: TrackQuery
+
+  @doc "Marks only confirmed absent paths whose tracks are still present in the catalogue."
+  @spec mark_missing([String.t()]) :: non_neg_integer()
+  def mark_missing([]), do: 0
+
+  def mark_missing(paths) do
     now = DateTime.truncate(DateTime.utc_now(), :second)
 
     {count, _} =
       Track
-      |> where([t], t.status == :present and t.rel_path not in ^scanned_rel_paths)
+      |> where([t], t.status == :present and t.rel_path in ^paths)
       |> Repo.update_all(set: [status: :missing, updated_at: now])
 
     count

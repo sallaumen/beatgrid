@@ -7,6 +7,7 @@ defmodule Beatgrid.Library.FileInfo do
   alias Beatgrid.{Audio, Error}
   alias Beatgrid.Library.{Quality, Track}
 
+  @excluded_library_dirs ~w(_Backups _Mixes)
   @audio_exts ~w(.mp3 .m4a .flac .wav .aac .ogg)
 
   # Containers downloaders hand out that often carry pure audio (a .mpeg that IS
@@ -21,13 +22,61 @@ defmodule Beatgrid.Library.FileInfo do
   @doc "Lists playable tracks and quarantine entries, excluding backups and the mix cache."
   @spec library_audio_files(String.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
   def library_audio_files(root) do
-    Enum.reduce_while(walk(root, ["_Backups", "_Mixes"]), {:ok, []}, fn
+    Enum.reduce_while(walk(root, @excluded_library_dirs), {:ok, []}, fn
       {:ok, path}, {:ok, paths} ->
         {:cont, {:ok, if(audio?(path), do: [path | paths], else: paths)}}
 
       {:error, _} = error, _ ->
         {:halt, error}
     end)
+  end
+
+  @doc "Returns absent catalogue paths or a storage error when their absence cannot be confirmed."
+  @spec missing_library_paths(String.t(), [String.t()]) ::
+          {:ok, [String.t()]} | {:error, Error.t()}
+  def missing_library_paths(root, candidates) do
+    missing =
+      Enum.reduce_while(candidates, {:ok, []}, fn rel, {:ok, paths} ->
+        case current_library_file(root, rel) do
+          :present -> {:cont, {:ok, paths}}
+          :absent -> {:cont, {:ok, [rel | paths]}}
+          {:error, _} = error -> {:halt, error}
+        end
+      end)
+
+    with {:ok, paths} <- missing, :ok <- check_library_root(root), do: {:ok, paths}
+  end
+
+  defp current_library_file(root, rel) do
+    if library_audio_path?(rel) do
+      path = Path.join(root, rel)
+
+      case File.stat(path) do
+        {:ok, %{type: :regular}} -> :present
+        {:ok, _other} -> :absent
+        {:error, reason} when reason in [:enoent, :enotdir] -> :absent
+        {:error, reason} -> listing_error(path, reason)
+      end
+    else
+      :absent
+    end
+  end
+
+  defp library_audio_path?(rel) do
+    [top | _] = parts = String.split(rel, "/")
+
+    audio?(rel) and top not in @excluded_library_dirs and
+      Enum.all?(parts, &(&1 not in ["", ".", ".."]))
+  end
+
+  # ENOENT for individual paths is inconclusive if the root also disappeared.
+  defp check_library_root(root) do
+    case File.stat(root) do
+      {:ok, %{type: :directory, access: mode}} when mode in [:read, :read_write] -> :ok
+      {:ok, %{type: :directory}} -> listing_error(root, :eacces)
+      {:ok, _other} -> listing_error(root, :enotdir)
+      {:error, reason} -> listing_error(root, reason)
+    end
   end
 
   @doc """

@@ -6,7 +6,7 @@ defmodule Beatgrid.Library.Scanner do
   """
   require Logger
 
-  alias Beatgrid.Error
+  alias Beatgrid.{Error, Library}
   alias Beatgrid.Library.{FileInfo, GenreFolders, Track, Tracks}
 
   @invalid_values ~w(string_data_right_truncation numeric_value_out_of_range
@@ -29,12 +29,9 @@ defmodule Beatgrid.Library.Scanner do
     root = Path.expand(root)
     folder_index = genre_folder_index()
 
-    with {:ok, files} <- FileInfo.library_audio_files(root) do
-      %{scanned: scanned, failed: failed} = scan_files(files, root, folder_index)
-
-      if Keyword.get(opts, :mark_missing, false),
-        do: Tracks.mark_missing_except(scanned ++ failed)
-
+    with {:ok, files} <- FileInfo.library_audio_files(root),
+         %{scanned: scanned, failed: failed} = scan_files(files, root, folder_index),
+         :ok <- reconcile(root, scanned, failed, opts) do
       {:ok, %{scanned: length(scanned), failed: Enum.reverse(failed)}}
     end
   rescue
@@ -43,6 +40,28 @@ defmodule Beatgrid.Library.Scanner do
        Error.new(:scan_database_failed, "Could not finish the catalogue scan", %{
          reason: Exception.message(error)
        })}
+  end
+
+  defp reconcile(root, scanned, failed, opts) do
+    if opts[:mark_missing] do
+      candidates = Tracks.present_paths_except(scanned ++ failed)
+      mark_absent(root, candidates)
+    else
+      :ok
+    end
+  end
+
+  defp mark_absent(_root, []), do: :ok
+
+  defp mark_absent(root, candidates) do
+    # Imports and moves take this same lock only while publishing their files.
+    result =
+      Library.transact_publication(fn ->
+        with {:ok, missing} <- FileInfo.missing_library_paths(root, candidates),
+             do: {:ok, Tracks.mark_missing(missing)}
+      end)
+
+    with {:ok, _count} <- result, do: :ok
   end
 
   defp scan_files(files, root, folder_index) do

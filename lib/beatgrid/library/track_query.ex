@@ -28,6 +28,15 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
+  @spec present_paths_except([String.t()]) :: [String.t()]
+  def present_paths_except(observed) do
+    Repo.all(
+      from t in Track,
+        where: t.status == :present and t.rel_path not in ^observed,
+        select: t.rel_path
+    )
+  end
+
   @doc "Count present recordings with at least one automatic cue and the total in the library."
   @spec marker_progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
   def marker_progress do
