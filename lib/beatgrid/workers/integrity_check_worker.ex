@@ -20,8 +20,9 @@ defmodule Beatgrid.Workers.IntegrityCheckWorker do
   end
 
   defp check(track) do
-    case Rescue.check(track) do
+    case Rescue.check(track, background: true) do
       {:ok, _updated} -> :ok
+      {:error, :playback_active} -> {:snooze, 10}
       # No retry installs ffmpeg; a timeout or a failed run deserves another go.
       {:error, {:unchecked, :tool_missing}} -> {:cancel, :tool_missing}
       {:error, _reason} = error -> error

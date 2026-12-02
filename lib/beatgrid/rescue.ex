@@ -16,6 +16,7 @@ defmodule Beatgrid.Rescue do
   alias Beatgrid.Loudness
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue.RescueQuery
   alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
 
@@ -34,12 +35,20 @@ defmodule Beatgrid.Rescue do
   @doc """
   Checks one track's playability and persists the verdict. When the checker
   could not judge the file (timeout, ffmpeg missing) nothing is stored and the
-  `{:error, {:unchecked, reason}}` comes back as is.
+  `{:error, {:unchecked, reason}}` comes back as is. Background census checks
+  yield their decode to playback before persisting or announcing a verdict.
   """
-  @spec check(Track.t()) ::
-          {:ok, Track.t()} | {:error, Ecto.Changeset.t() | IntegrityChecker.unchecked()}
-  def check(%Track{} = track) do
-    case @adapter.check(Path.join(Library.library_root(), track.rel_path)) do
+  @spec check(Track.t(), keyword()) ::
+          {:ok, Track.t()}
+          | {:error, Ecto.Changeset.t() | IntegrityChecker.unchecked() | :playback_active}
+  def check(%Track{} = track, opts \\ []) do
+    decode = fn -> @adapter.check(Path.join(Library.library_root(), track.rel_path)) end
+    result = if opts[:background], do: QuietMode.run_analysis(decode), else: decode.()
+
+    case result do
+      {:error, :playback_active} = interrupted ->
+        interrupted
+
       {:error, {:unchecked, _reason}} = unchecked ->
         unchecked
 
