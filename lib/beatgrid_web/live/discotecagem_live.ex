@@ -4023,23 +4023,24 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 }
               }
               input.addEventListener("input", () => this.renderKnob(knob, input))
-              let startY = 0, startVal = 0, dragging = false
-              const onMove = (e) => {
-                if (dragging) commit(startVal + ((startY - e.clientY) / 150) * span())
-              }
-              const onUp = () => {
-                dragging = false
-                window.removeEventListener("pointermove", onMove)
-                window.removeEventListener("pointerup", onUp)
-              }
+              let pointer = null, startY = 0, startVal = 0
               input.addEventListener("pointerdown", (e) => {
-                dragging = true
+                if (e.button !== 0 || pointer !== null) return
+                input.setPointerCapture(e.pointerId)
+                pointer = e.pointerId
                 startY = e.clientY
                 startVal = Number(input.value)
-                window.addEventListener("pointermove", onMove)
-                window.addEventListener("pointerup", onUp)
                 e.preventDefault()
               })
+              input.addEventListener("pointermove", (e) => {
+                if (e.pointerId === pointer) commit(startVal + ((startY - e.clientY) / 150) * span())
+              })
+              const release = (e) => {
+                if (e.pointerId === pointer) pointer = null
+              }
+              for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+                input.addEventListener(type, release)
+              }
               input.addEventListener(
                 "wheel",
                 (e) => {
