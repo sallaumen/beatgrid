@@ -128,6 +128,11 @@ defmodule BeatgridWeb.DashboardLive do
   def handle_info({:analysis_tick}, socket),
     do: {:noreply, assign(socket, bpm: Dashboard.tempo_distribution())}
 
+  def handle_info({:enrich_progress, %{status: :done, total: total}}, socket) when total > 0,
+    do: {:noreply, assign(socket, Dashboard.collection_stats())}
+
+  def handle_info({:enrich_progress, _payload}, socket), do: {:noreply, socket}
+
   def handle_info(
         {:recommend_progress, %{scope: "folder", key: folder, status: :running}},
         %{assigns: %{gaps_folder: folder}} = socket

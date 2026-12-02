@@ -402,6 +402,37 @@ defmodule BeatgridWeb.DashboardLiveTest do
     refute has_element?(view, "#dashboard-tempo details")
   end
 
+  test "a completed enrichment refreshes the open repertoire and its library links", %{conn: conn} do
+    track = insert(:track)
+    path = ~p"/?confidence=high"
+    link = "#dashboard-kpis a[href='#{path}']"
+    {:ok, panel, _html} = live(conn, ~p"/painel?andamento=120")
+    assert has_element?(panel, link <> "[aria-label$='0 faixas']")
+
+    song = insert(:soundcharts_song, tempo_bpm: 123.0, release_date: ~D[1985-01-01])
+
+    {:ok, _track} =
+      Tracks.update(track, %{soundcharts_song_id: song.id, sc_match_confidence: :high})
+
+    batch = %{batch_id: Ecto.UUID.generate(), scope: "pending", id: nil, total: 1, done: 1}
+
+    for status <- [:refining, :running, :finishing] do
+      Beatgrid.YouTube.broadcast_enrich(Map.put(batch, :status, status))
+      assert has_element?(panel, link <> "[aria-label$='0 faixas']")
+    end
+
+    Beatgrid.YouTube.broadcast_enrich(Map.put(batch, :status, :done))
+    assert has_element?(panel, link <> "[aria-label$='1 faixa']")
+    assert has_element?(panel, "#dashboard-tempo-library", "Abrir 1 faixa")
+    assert has_element?(panel, "#dashboard-insights", "1980–1989")
+
+    assert {:ok, library, _html} =
+             panel |> element(link) |> render_click() |> follow_redirect(conn, path)
+
+    assert has_element?(library, "#library-track-#{track.id}")
+    assert has_element?(library, "main header [role=status]", "1 faixa")
+  end
+
   test "offline tempo appears on mount and refreshes while repertoire is open", %{conn: conn} do
     for bpm <- [114.8, 115.0, 118.0], do: insert(:track, bpm_detected: bpm)
     track = insert(:track)
