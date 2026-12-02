@@ -32,17 +32,19 @@ function booth(t, {lyrics = [], bpm = 120, storage = new Map()} = {}) {
     const buttons = ["eco", "salao", "radio"].map(kind => {
       const button = new El({"data-throw": "", "aria-label": `${kind} no deck ${d.toUpperCase()}`})
       button.dataset.throw = kind
+      button.dataset.name = {eco: "Eco voz", salao: "Salão", radio: "Rádio"}[kind]
       return (ids[`dj-throw-${d}-${kind}`] = button)
     })
     ids[`dj-throws-${d}`] = new El({}, buttons)
     ids[`dj-copilot-${d}`] = new El()
     ids[`dj-copilot-count-${d}`] = new El()
+    ids[`dj-fxfeed-${d}`] = new El()
     const marks = [1, 2, 3, 4].map(n => Object.assign(new El({"data-mark": ""}), {dataset: {mark: String(n), on: "false"}}))
     ids[`dj-fxring-${d}`] = new El({}, [...marks, new El({"data-tail": ""})])
     const cells = [1, 2, 4, 8, 16].map(n => Object.assign(new El({"data-beats": ""}), {dataset: {beats: String(n)}}))
     ids[`dj-blocks-${d}`] = Object.assign(new El({}, [new El({"data-blocks-title": ""}), ...cells]), {hidden: true})
   }
-  const calls = [], notices = []
+  const calls = []
   const decks = {
     a: {bpm, loadToken: 1, playing: true, position: 0, audible() { return this.playing }, positionMs() { return this.position }},
     b: {bpm, loadToken: 1, playing: false, position: 0, audible() { return this.playing }, positionMs() { return this.position }},
@@ -52,10 +54,11 @@ function booth(t, {lyrics = [], bpm = 120, storage = new Map()} = {}) {
     oneClickFx: (d, kind, context) => { calls.push({d, kind, context}); return answer }}
   const tracks = {a: {id: "t1", lyrics, markers: [{type: "intro", ms: 250}]}, b: null}
   const fx = mountFxBooth({engine, doc: {getElementById: id => ids[id] || null}, track: d => tracks[d],
-    accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, notice: text => notices.push(text),
+    accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, notice: () => {},
     storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
-  return {fx, ids, calls, notices, decks, tracks, storage, engine, refuse: reason => { answer = {ok: false, reason} },
+  const feed = d => ids[`dj-fxfeed-${d}`]
+  return {fx, ids, calls, feed, decks, tracks, storage, engine, refuse: reason => { answer = {ok: false, reason} },
     tick: ms => t.mock.timers.tick(ms)}
 }
 
@@ -65,18 +68,35 @@ test("the grid phase is the intro marker, else the first non-outro mark", () => 
   assert.equal(gridPhase(null), 0)
 })
 
-test("a throw button asks the engine with the deck's lyrics and grid; a refusal flashes and explains", t => {
+test("a throw button asks the engine with the deck's lyrics and grid; a refusal flashes and explains by the pads", t => {
   const lyrics = [{ms: 1000, end_ms: 2000, label: "vem"}]
-  const {ids, calls, notices, refuse, tick} = booth(t, {lyrics})
+  const {ids, calls, feed, refuse, tick} = booth(t, {lyrics})
   ids["dj-throw-a-eco"].click()
   assert.deepEqual(calls, [{d: "a", kind: "eco", context: {lyrics, gridPhaseMs: 250}}])
   refuse("sem-vao")
   const room = ids["dj-throw-a-salao"]
   room.click()
   assert.equal(room.dataset.state, "refused")
-  assert.match(notices[0], /^salao no deck A: nenhuma linha com respiro/)
+  assert.match(feed("a").textContent, /^Salão: nenhuma linha deixa 1,5 s de pausa nos próximos 32 tempos · nenhuma até o fim/)
+  assert.equal(feed("a").dataset.tone, "refused")
+  assert.equal(feed("a").dataset.show, "true")
+  assert.equal(feed("b").textContent, "", "the other deck's feed stays quiet")
   tick(600)
   assert.equal(room.dataset.state, "off")
+  tick(6_000)
+  assert.equal(feed("a").dataset.show, "false", "the line fades on its own")
+})
+
+test("a refusal names where the next usable rest is", t => {
+  // 120 BPM: a beat is 500 ms; the rest after 0:40 is long enough for Eco and Salão.
+  const lyrics = [{ms: 39_000, end_ms: 40_000, voice_end_ms: 40_000, gap_ms: 2_000, label: "longe"}]
+  const {ids, feed, refuse} = booth(t, {lyrics})
+  refuse("sem-vao")
+  ids["dj-throw-a-eco"].click()
+  assert.match(feed("a").textContent, /^Eco voz: nenhuma linha deixa 1 tempo de pausa .* a próxima pausa que serve é em 0:40$/)
+  refuse("parado")
+  ids["dj-throw-a-radio"].click()
+  assert.equal(feed("a").textContent, "Rádio: toque o deck para armar")
 })
 
 test("the engine's reports drive the button and what the wave draws", t => {
@@ -147,6 +167,23 @@ test("Auto spends three per load on fitting rests, marks its own throws, and a r
   assert.equal(calls.at(-1).context.lyrics[0].label, "linha 0")
   assert.equal(decks.b.audible(), false)
   assert.ok(calls.every(c => c.d === "a"), "a stopped deck is never armed")
+})
+
+test("Auto says by the pads what it armed and what it had to skip", t => {
+  const lyrics = [17_000, 21_000, 25_000].map((end, i) =>
+    ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
+  const {ids, feed, decks, refuse, tick} = booth(t, {lyrics})
+  ids["dj-copilot-a"].click()
+  decks.a.position = 14_000
+  tick(400)
+  assert.equal(feed("a").textContent, "Auto armou Eco voz · “linha 0”")
+  assert.equal(feed("a").dataset.tone, "auto")
+  // Never the neighbour of its last throw: Auto tries line 2, the last sung, with Salão.
+  decks.a.position = 21_500
+  refuse("sem-bpm")
+  tick(400)
+  assert.equal(feed("a").textContent, "Auto pulou Salão em “linha 2”: faixa sem BPM — marque o BPM na página da faixa")
+  assert.equal(feed("a").dataset.tone, "refused")
 })
 
 test("the wait bar follows the deck's position, so a bend or a sync never makes it lie", t => {
@@ -349,17 +386,17 @@ test("with Auto on, the rests it may take light up and a record it cannot work s
     {ms: 20_000, end_ms: 21_000, voice_end_ms: 21_000, gap_ms: 600, label: "curta"},
     {ms: 22_000, end_ms: 23_000, voice_end_ms: 23_000, gap_ms: 1_500, label: "essa"},
   ]
-  const {fx, ids, notices, tracks} = booth(t, {lyrics})
+  const {fx, ids, feed, tracks} = booth(t, {lyrics})
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [false, false, false], "Auto off: no lamps")
   ids["dj-copilot-a"].click()
   assert.deepEqual(fx.wave("a").suggestions.map(m => [m.atMs, m.auto]), [[3_000, false], [21_000, false], [23_000, true]])
-  assert.deepEqual(notices, [], "a record with a rest for Auto needs no warning")
+  assert.match(feed("a").textContent, /^Auto do deck A: 1 respiro de 2 tempos ou mais/, "Auto says what it will work with")
   ids["dj-copilot-a"].click()
   tracks.a = {...tracks.a, lyrics: lyrics.slice(0, 2)}
   ids["dj-copilot-a"].click()
-  assert.match(notices.at(-1), /^Auto do deck A: nenhuma linha desta letra deixa 2 tempos de respiro/)
+  assert.match(feed("a").textContent, /^Auto do deck A: nenhuma linha desta letra deixa 2 tempos de respiro/)
   ids["dj-copilot-a"].click()
   tracks.a = {...tracks.a, lyrics: []}
   ids["dj-copilot-a"].click()
-  assert.match(notices.at(-1), /faixa sem letra transcrita/)
+  assert.match(feed("a").textContent, /faixa sem letra transcrita/)
 })

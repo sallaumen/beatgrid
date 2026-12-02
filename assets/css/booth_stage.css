@@ -295,7 +295,23 @@
 }
 
 /* Pad banks: a tab row (Cues · Loop · FX, plus Marcar) over a 4×2 grid. */
-.booth-pads-client { grid-template-rows: auto minmax(0, 1fr); gap: .375rem; }
+/* Tabs, the open bank, then the feed line right under the pads it speaks about. */
+.booth-pads-client { grid-template-rows: auto auto minmax(0, 1fr); gap: .375rem; }
+/* What an effect did, or why not: one line under the pads that fades by itself. */
+.booth-fx-feed {
+  align-self: start;
+  min-height: 1.25rem;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-body-sm);
+  line-height: 1.25rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: opacity var(--motion-disclosure) var(--motion-out);
+}
+.booth-fx-feed[data-show="false"] { opacity: 0; }
+.booth-fx-feed[data-tone="refused"] { color: var(--coral-soft); }
+.booth-fx-feed[data-tone="auto"] { color: var(--amber); }
 .booth-pads-modes {
   display: flex;
   align-items: center;

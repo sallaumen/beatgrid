@@ -636,6 +636,15 @@ defmodule BeatgridWeb.BoothInstruments do
             </div>
           </div>
         </div>
+        <p
+          id={"dj-fxfeed-#{@d}"}
+          role="status"
+          aria-live="polite"
+          data-show="false"
+          data-tone="info"
+          class="booth-fx-feed"
+        >
+        </p>
       </div>
     </section>
     """
@@ -655,6 +664,7 @@ defmodule BeatgridWeb.BoothInstruments do
       id={"dj-throw-#{@d}-#{@kind}"}
       type="button"
       data-throw={@kind}
+      data-name={@label}
       data-state="off"
       aria-pressed="false"
       aria-label={"#{@name} no deck #{String.upcase(@d)}"}
