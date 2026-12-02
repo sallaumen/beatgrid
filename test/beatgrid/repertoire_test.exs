@@ -77,6 +77,13 @@ defmodule Beatgrid.RepertoireTest do
       insert(:track, soundcharts_song: build(:soundcharts_song, release_date: ~D[1987-03-01]))
       insert(:track, soundcharts_song: build(:soundcharts_song, release_date: ~D[2010-06-01]))
 
+      for status <- [:missing, :quarantined] do
+        insert(:track,
+          status: status,
+          soundcharts_song: build(:soundcharts_song, release_date: ~D[1975-01-01])
+        )
+      end
+
       assert Repertoire.decade_distribution() == %{1980 => 1, 2010 => 1}
     end
   end
