@@ -636,3 +636,22 @@
   .booth-deck-meta [data-meta-wide],
   .booth-deck-meta:has(.booth-deck-voice) .bg-folder-badge { display: none; }
 }
+
+/* Auto's sensitivity: one level for both decks, read at a glance under its caption. */
+.booth-autolevel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1;
+}
+.booth-autolevel-caption {
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.booth-autolevel[data-level="baixa"] [data-level-value] { color: var(--text-secondary); }
+.booth-autolevel[data-level="alta"] [data-level-value] { color: var(--amber); }

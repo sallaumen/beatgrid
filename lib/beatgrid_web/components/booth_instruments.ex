@@ -592,7 +592,7 @@ defmodule BeatgridWeb.BoothInstruments do
               type="button"
               aria-pressed="false"
               aria-label={"Copiloto de efeitos do deck #{String.upcase(@d)}"}
-              title="Arma sozinho Eco voz (ou Salão na última linha) onde a voz respira 2 tempos ou mais: até 3 por música, nunca em linhas vizinhas, nada nos primeiros 16 compassos."
+              title="Arma sozinho Eco voz (ou Salão na última linha) onde a voz respira. Quantos e com que folga depende da sensibilidade: Baixa só nos respiros longos, Alta em quase todos."
               class="booth-feedback booth-throw booth-copilot"
             >
               Auto
@@ -616,6 +616,17 @@ defmodule BeatgridWeb.BoothInstruments do
               name={name}
               title={title}
             />
+            <button
+              id={"dj-autolevel-#{@d}"}
+              type="button"
+              data-level="media"
+              aria-label="Sensibilidade do Auto: Média. Toque para mudar."
+              title="Sensibilidade do Auto, a mesma nos dois decks. Baixa: só respiros de 2 tempos, até 2 por faixa — baile estável. Média: 1,5 tempo, até 4. Alta: 1 tempo, até 10, alternando Eco e Ping-pong — set mais eletrônico."
+              class="booth-feedback booth-throw booth-autolevel"
+            >
+              <span class="booth-autolevel-caption">Sensib.</span>
+              <span data-level-value>Média</span>
+            </button>
             <div
               id={"dj-blocks-#{@d}"}
               role="group"
