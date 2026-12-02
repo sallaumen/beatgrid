@@ -219,7 +219,8 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
   end
 
   @tag :tmp_dir
-  test "the maintenance workspace restores the latest gain backup", %{conn: conn, tmp_dir: root} do
+  test "a partly retained gain batch restores the available track and reports the missing backup",
+       %{conn: conn, tmp_dir: root} do
     rel_path = "_Inbox/restorable.mp3"
     backup_rel = "_Backups/Gain/batch/_Inbox/restorable.mp3"
     write_file(root, rel_path, "gain-applied-audio")
@@ -246,6 +247,18 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
         batch_id: batch_id
       })
 
+    missing = insert(:track, rel_path: "_Inbox/missing-backup.mp3")
+    write_file(root, missing.rel_path, "keep this audio")
+
+    assert {:ok, _} =
+             Operations.record(%{
+               track_id: missing.id,
+               batch_id: batch_id,
+               kind: :gain,
+               from: "4.0",
+               to: "_Backups/Gain/pruned.mp3"
+             })
+
     expect(Beatgrid.Audio.LoudnessMock, :measure, fn path ->
       assert File.read!(path) == "original-audio"
       {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}}
@@ -253,7 +266,11 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
     {:ok, view, html} = live(conn, ~p"/manutencao")
     assert html =~ "Desfazer último ajuste de ganho"
-    assert has_element?(view, "button[phx-click=restore_gain_backup][data-confirm]")
+
+    assert has_element?(
+             view,
+             "button[phx-click=restore_gain_backup][data-confirm*='ainda têm backup']"
+           )
 
     html = view |> element("button[phx-click=restore_gain_backup]") |> render_click()
 
@@ -272,18 +289,25 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
     assert :ok = perform_job(UndoBatchWorker, job.args)
 
-    assert render(view) =~ "Áudio original restaurado em 1 faixa(s)"
+    assert render(view) =~ "Áudio original restaurado em 1 faixa(s). Falha em 1."
+    assert File.read!(Path.join(root, missing.rel_path)) == "keep this audio"
     assert File.read!(Path.join(root, rel_path)) == "original-audio"
     refute has_element?(view, "button[phx-click=restore_gain_backup]")
   end
 
+  @tag :tmp_dir
   test "an open gain restore follows its requested batch when a newer batch appears", %{
-    conn: conn
+    conn: conn,
+    tmp_dir: root
   } do
     track = insert(:track)
     first = Ecto.UUID.generate()
     second = Ecto.UUID.generate()
-    {:ok, earlier} = Operations.record(%{track_id: track.id, kind: :gain, batch_id: first})
+    rel = "_Backups/Gain/#{first}/track.mp3"
+    write_file(root, rel, "original")
+
+    {:ok, earlier} =
+      Operations.record(%{track_id: track.id, kind: :gain, to: rel, batch_id: first})
 
     earlier
     |> Ecto.Changeset.change(inserted_at: ~U[2020-01-01 00:00:00Z])
@@ -293,7 +317,9 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     view |> element("button[phx-click=restore_gain_backup]") |> render_click()
     assert_enqueued(worker: UndoBatchWorker, args: %{batch_id: first})
 
-    {:ok, _} = Operations.record(%{track_id: track.id, kind: :gain, batch_id: second})
+    rel = "_Backups/Gain/#{second}/track.mp3"
+    write_file(root, rel, "original")
+    {:ok, _} = Operations.record(%{track_id: track.id, kind: :gain, to: rel, batch_id: second})
     send(view.pid, {:loudness_tick})
     Operations.broadcast_undone(%{batch_id: second, undone: 3, failed: 0})
     refute render(view) =~ "restaurado em 3 faixa(s)"

@@ -661,6 +661,33 @@ defmodule Beatgrid.LoudnessTest do
 
   describe "backup retention" do
     @tag :tmp_dir
+    test "undo stops at the oldest backup left on disk", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/repeated.mp3", integrity_status: :corrupt)
+      write_library_file(root, track.rel_path, "original")
+      stub(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      [oldest, middle, newest] =
+        for version <- ["first gain", "second gain", "third gain"] do
+          batch_id = Uniq.UUID.uuid7()
+          expect(GainApplierMock, :apply, fn path, 6.0 -> File.write(path, version) end)
+          assert {:ok, _} = Loudness.apply_gain(track, batch_id: batch_id)
+          batch_id
+        end
+
+      [pruned] = Operations.list_by(batch_id: oldest, kind: :gain)
+      refute File.exists?(Path.join(root, pruned.to))
+      assert {:ok, %{undone: 1}} = Operations.undo_batch(newest)
+      assert File.read!(Path.join(root, track.rel_path)) == "second gain"
+      assert Loudness.latest_gain_batch() == middle
+      assert {:ok, %{undone: 1}} = Operations.undo_batch(middle)
+      assert File.read!(Path.join(root, track.rel_path)) == "first gain"
+
+      assert [%{backup_rel: nil}] = Beatgrid.Rescue.damaged()
+      assert Loudness.latest_gain_batch() == nil
+      assert Operations.latest_gain_backup(track.id) == nil
+    end
+
+    @tag :tmp_dir
     test "prunes old backup batches beyond the retention cap", %{tmp_dir: root} do
       prev = Application.get_env(:beatgrid, Beatgrid.Loudness)
 

@@ -74,6 +74,21 @@ defmodule Beatgrid.Operations.OperationQuery do
     |> latest_by_track(track_ids)
   end
 
+  @doc "The newest applied gain with a recorded backup, used on dashboard refresh."
+  @spec newest_gain_backup() :: Operation.t() | nil
+  def newest_gain_backup, do: gain_backups() |> limit(1) |> Repo.one()
+
+  @doc "Streams applied gain backups newest first; consume inside a transaction."
+  @spec stream_gain_backups() :: Enumerable.t()
+  def stream_gain_backups, do: gain_backups() |> Repo.stream(max_rows: 32)
+
+  defp gain_backups do
+    Operation
+    |> where([o], o.kind == :gain and o.status == :applied and not is_nil(o.to))
+    |> order_by([o], desc: o.inserted_at, desc: o.id)
+    |> select([o], struct(o, [:kind, :status, :batch_id, :to]))
+  end
+
   @doc "The latest actual quarantine move per track, when still applied."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   def current_quarantines(track_ids) do

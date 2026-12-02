@@ -306,6 +306,16 @@ defmodule Beatgrid.Loudness do
     end
   end
 
+  @doc "Returns a gain backup's relative path when it points to restorable audio in the library."
+  @spec available_backup_path(String.t()) :: String.t() | nil
+  def available_backup_path(rel) do
+    with {:ok, path} <- safe_library_path(rel), :ok <- non_empty_file(path) do
+      rel
+    else
+      _error -> nil
+    end
+  end
+
   @doc false
   @spec restore_gain_backup(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
   def restore_gain_backup(%Track{} = track, backup_rel_path) when is_binary(backup_rel_path) do
@@ -366,7 +376,7 @@ defmodule Beatgrid.Loudness do
 
   defp non_empty_file(path) do
     case File.stat(path) do
-      {:ok, %{size: size}} when size > 0 -> :ok
+      {:ok, %{type: :regular, size: size}} when size > 0 -> :ok
       _ -> {:error, :empty_backup}
     end
   end

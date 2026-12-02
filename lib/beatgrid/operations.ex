@@ -53,26 +53,43 @@ defmodule Beatgrid.Operations do
   @doc "Batch id of the most recent applied gain operation, if any backup can be restored."
   @spec latest_gain_batch_id() :: Ecto.UUID.t() | nil
   def latest_gain_batch_id do
-    case list_by(kind: :gain, status: :applied, limit: 1) do
-      [%Operation{batch_id: batch_id} | _] -> batch_id
-      [] -> nil
+    case OperationQuery.newest_gain_backup() do
+      nil ->
+        nil
+
+      operation ->
+        if gain_backup_on_disk(operation), do: operation.batch_id, else: find_gain_batch()
     end
   end
 
-  @doc "Latest applied gain operation for a track, if one can be previewed/restored."
+  defp find_gain_batch do
+    {:ok, operation} =
+      Repo.transact(fn ->
+        {:ok, Enum.find(OperationQuery.stream_gain_backups(), &gain_backup_on_disk/1)}
+      end)
+
+    operation && operation.batch_id
+  end
+
+  @doc "Latest applied gain operation for a track, including its recorded backup path."
   @spec latest_gain_operation(Ecto.UUID.t()) :: Operation.t() | nil
   def latest_gain_operation(track_id) do
-    [track_id] |> latest_applied_by_track(:gain) |> Map.values() |> List.first()
+    [track_id] |> latest_applied_by_track(:gain) |> Map.get(track_id)
   end
 
-  @doc "Latest applied gain backup relative path for a track, if one can be previewed/restored."
+  @doc "Latest applied gain backup for a track, if its file is still available."
   @spec latest_gain_backup(Ecto.UUID.t()) :: String.t() | nil
-  def latest_gain_backup(track_id) do
-    case latest_gain_operation(track_id) do
-      %Operation{to: backup_rel_path} when is_binary(backup_rel_path) -> backup_rel_path
-      _ -> nil
-    end
+  def latest_gain_backup(track_id),
+    do: track_id |> latest_gain_operation() |> gain_backup_on_disk()
+
+  @doc "Returns the backup path of an applied gain operation while its file exists."
+  @spec gain_backup_on_disk(Operation.t() | nil) :: String.t() | nil
+  def gain_backup_on_disk(%Operation{kind: :gain, status: :applied, to: rel})
+      when is_binary(rel) do
+    Loudness.available_backup_path(rel)
   end
+
+  def gain_backup_on_disk(_operation), do: nil
 
   @doc "Reverts ONE applied operation (same dispatch as `undo_batch/1`)."
   @spec undo_operation(Operation.t()) :: :undone | :failed

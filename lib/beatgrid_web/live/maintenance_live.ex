@@ -248,7 +248,7 @@ defmodule BeatgridWeb.MaintenanceLive do
                   :if={@gain_undo_batch}
                   event="restore_gain_backup"
                   pending_label="Restaurando…"
-                  data-confirm="Desfazer o último lote de ganho em toda a biblioteca usando os backups dos arquivos originais?"
+                  data-confirm="Restaurar as faixas do último lote de ganho que ainda têm backup disponível?"
                 >
                   Desfazer último ajuste de ganho
                 </.action>
