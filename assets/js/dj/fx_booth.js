@@ -266,13 +266,18 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     for (const deck of DECKS) if (deck !== d && pilots[deck].on) explainPilot(deck)
   }
 
-  // A move Auto armed that is no longer in what it plays (a lower sensitivity, Auto
-  // switched off) goes back to rest. What already sounds rings out.
+  // One moment can call for a different throw or block at another level. Only an
+  // unchanged move stays armed; what already sounds rings out.
   function release(d) {
-    const ids = new Set(script(d).map(move => move.id))
+    const plan = script(d)
     releasing = true
     for (const fx of Object.values(live[d])) {
-      if (fx.moveId && fx.state === "armed" && !ids.has(fx.moveId)) engine.oneClickFx(d, fx.kind, {})
+      if (!fx.moveId || fx.state !== "armed") continue
+      const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
+      if (!before || !next || next.kind !== fx.kind || next.fromMs !== before.fromMs ||
+          next.landMs !== before.landMs || next.tailMs !== before.tailMs) {
+        engine.oneClickFx(d, fx.kind, {})
+      }
     }
     releasing = false
   }
@@ -597,8 +602,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
           else if (reason === "filter") pilot.dropped.add(moveId)
         }
       } else {
+        const planned = state === "armed" && moveId ? script(deck).find(move => move.id === moveId) : null
         // Where the record was when it armed: the wait bar measures from there.
-        live[deck][kind] = {...report, fromMs: state === "armed"
+        live[deck][kind] = {...report, planned, fromMs: state === "armed"
           ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
           : live[deck][kind]?.fromMs}
       }

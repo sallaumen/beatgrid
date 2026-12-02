@@ -384,6 +384,68 @@ test("M9: lowering the sensitivity takes back a move Auto had armed that the new
   assert.equal(w.pauta().some(item => item.state === "skipped"), false, "Auto took it back, the DJ did not skip it")
 })
 
+test("changing level replaces an armed throw when the same line calls for another effect", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(35_500)
+  w.run(36_500)
+  assert.equal(w.decks.a.fx.state("dub"), "armed")
+  w.ids["dj-autolevel-a"].click() // Alta → Média: the same word now calls for Eco.
+  w.run(37_000)
+  assert.equal(w.decks.a.fx.state("dub"), "off")
+  assert.equal(w.decks.a.fx.state("eco"), "armed")
+  const chip = w.pauta().find(move => move.id === "voz@1")
+  assert.deepEqual([chip.kind, chip.state], ["eco", "armed"])
+  w.run(41_000)
+  assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.kind), ["eco"])
+})
+
+test("changing level resizes the armed echo when the same word gets a shorter tail", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "media"})
+  w.seek(35_500)
+  w.run(36_500)
+  const echoes = () => w.events.filter(fx => fx.state === "armed" && fx.moveId === "voz@1")
+  const [before] = echoes()
+  assert.equal(before.kind, "eco")
+  w.ids["dj-autolevel-a"].click() // Média → Baixa: Eco stays, its lush tail does not.
+  w.run(37_000)
+  const [after] = echoes().slice(1)
+  assert.ok(after, "the engine re-arms the shorter echo")
+  assert.ok(after.plan.tailEndMs < before.plan.tailEndMs)
+  w.run(41_000)
+  assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.plan.tailEndMs), [after.plan.tailEndMs])
+})
+
+test("changing level moves an armed band block to the new start before the same downbeat", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(69_500)
+  w.run(70_500)
+  assert.equal(w.decks.a.fx.state("varredura"), "armed")
+  w.ids["dj-autolevel-a"].click()
+  assert.equal(w.decks.a.fx.state("varredura"), "off")
+  w.run(80_500)
+  const blocks = w.sounded().filter(fx => fx.moveId === "varredura@80000")
+  assert.deepEqual(blocks.map(fx => [fx.startMs, fx.landMs]), [[76_000, 80_000]])
+})
+
+test("changing level keeps an unchanged armed throw and lets a sounding throw ring out", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(15_500)
+  w.run(16_500)
+  assert.equal(w.decks.a.fx.state("pingpong"), "armed")
+  w.ids["dj-autolevel-a"].click() // Alta → Média: both plan the same Ping-pong.
+  w.run(20_100)
+  assert.deepEqual(w.events.filter(fx => fx.moveId === "voz@0").map(fx => fx.state), ["armed", "on"])
+  w.ids["dj-autolevel-a"].click() // Média → Baixa: the word has already sounded.
+  w.run(24_000)
+  const played = w.events.filter(fx => fx.moveId === "voz@0")
+  assert.deepEqual(played.map(fx => fx.kind), ["pingpong", "pingpong", "pingpong"])
+  assert.equal(played.at(-1).reason, "done")
+})
+
 test("M9: switching Auto off takes its armed move back too", t => {
   const w = world(t, {lyrics: three()})
   const [first] = roteiro(three())
