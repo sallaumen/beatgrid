@@ -122,14 +122,24 @@ defmodule Beatgrid.Jobs do
 
   @doc """
   Re-queues every failed (discarded/cancelled) job, optionally of one `worker`,
-  except the paid workers: those are retried one by one. Returns the count.
+  except jobs that may spend provider quota directly or through import enrichment.
+  Those jobs can be retried individually. Returns the count.
   """
   @spec retry_failed(String.t() | nil) :: non_neg_integer()
   def retry_failed(worker \\ nil) do
     paid = Enum.map(@paid_workers, &"Beatgrid.Workers.#{&1}")
 
     {:ok, count} =
-      worker |> failed_query() |> where([j], j.worker not in ^paid) |> Oban.retry_all_jobs()
+      worker
+      |> failed_query()
+      |> where([j], j.worker not in ^paid)
+      # ImportWorker chains Soundcharts unless the option is false, null or absent.
+      |> where(
+        [j],
+        j.worker != "Beatgrid.Workers.ImportWorker" or
+          fragment("COALESCE(? -> 'resolve_soundcharts', 'null') IN ('false', 'null')", j.args)
+      )
+      |> Oban.retry_all_jobs()
 
     count
   end
