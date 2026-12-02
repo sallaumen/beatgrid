@@ -38,6 +38,13 @@ try {
   assert.equal(await badge.innerText(), "0", "the corrupt session was dropped, not thrown on")
   assert.deepEqual(errors, [])
 
+  const emptySet = placar.locator("[data-placar-empty]"), emptyFilter = placar.locator("[data-placar-filter-empty]")
+  await page.locator("#dj-placar-toggle").click()
+  assert.match(await emptySet.innerText(), /^Nenhum lance ainda\./)
+  assert.ok(await emptySet.isVisible())
+  assert.equal(await emptyFilter.isVisible(), false)
+  await page.locator("#dj-placar-toggle").click()
+
   await loadFromLibrary(page, track, "a")
   await loadFromLibrary(page, next, "b")
   for (const d of ["a", "b"]) {
@@ -141,10 +148,22 @@ try {
       await page.screenshot({path: `${shots}/placar-open-${width}x${height}.png`})
       await placar.screenshot({path: `${shots}/placar-panel-${width}x${height}.png`})
     }
-    // The Efeito filter leaves the throw alone in the list.
-    await placar.locator('[data-filter="Efeito"]').click()
+    const silence = placar.getByRole("button", {name: "Silêncio", exact: true})
+    await silence.press("Enter")
+    assert.equal(await rows.count(), 0)
+    assert.ok(await emptyFilter.isVisible())
+    assert.match(await emptyFilter.innerText(), /Nenhum lance neste filtro/)
+    assert.equal(await emptySet.isVisible(), false)
+    assert.equal(await silence.getAttribute("aria-pressed"), "true")
+    assert.ok(await silence.evaluate(el => document.activeElement === el && el.matches(":focus-visible")))
+
+    const effectFilter = placar.getByRole("button", {name: "Efeito", exact: true})
+    await effectFilter.press("Enter")
     assert.equal(await rows.count(), 1)
-    await placar.locator('[data-filter="todos"]').click()
+    assert.match(await rows.innerText(), /Eco voz/)
+    assert.equal(await emptyFilter.isVisible(), false)
+    await placar.getByRole("button", {name: "Todos", exact: true}).press("Enter")
+    assert.equal(await rows.count(), 2)
     await page.locator("#dj-placar-toggle").click()
     assert.equal(await placar.isVisible(), false)
   }

@@ -28,7 +28,8 @@ function panel(t, {storage = null, onAir = () => false} = {}) {
     return button
   })
   const parts = {ol: new El(), template: {content: {firstElementChild: {cloneNode: row}}}, "[data-filter]": filters}
-  for (const name of ["empty", "line", "zero", "saldo", "rate", "good", "bad", "air", "clear", "criteria"]) parts[`[data-placar-${name}]`] = new El()
+  for (const name of ["empty", "filter-empty", "line", "zero", "saldo", "rate", "good", "bad", "air", "clear", "criteria"]) parts[`[data-placar-${name}]`] = new El()
+  parts["[data-placar-filter-empty]"].hidden = true
   const root = new El(parts), badge = new El(), toggle = new El()
   root.ownerDocument = {defaultView: new EventTarget()}
   let clock = 1_700_000_000_000
@@ -115,6 +116,32 @@ test("the filters show one kind of lance and say which is pressed", t => {
   assert.equal(filters[0].attrs["aria-pressed"], "false")
   filters.find(button => button.dataset.filter === "Troca").click()
   assert.deepEqual(list.children.map(li => li.parts["[data-points]"].textContent), ["+2"])
+})
+
+test("an empty filter distinguishes other lances from an empty set", t => {
+  const {view, toggled, filters, list, parts} = panel(t)
+  const emptySet = parts["[data-placar-empty]"], emptyFilter = parts["[data-placar-filter-empty]"]
+  const silence = filters.find(button => button.dataset.filter === "Silêncio")
+  toggled("open")
+  silence.click()
+  assert.equal(emptySet.hidden, false)
+  assert.equal(emptyFilter.hidden, true)
+
+  view.add(troca)
+  assert.equal(list.children.length, 0)
+  assert.equal(emptySet.hidden, true)
+  assert.equal(emptyFilter.hidden, false)
+  filters[0].click()
+  assert.equal(list.children[0].parts["[data-source]"].textContent, "Troca")
+  assert.equal(emptyFilter.hidden, true)
+
+  silence.click()
+  view.add(silencio)
+  assert.equal(list.children[0].parts["[data-source]"].textContent, "Silêncio")
+  assert.equal(emptyFilter.hidden, true)
+  parts["[data-placar-clear]"].click()
+  assert.equal(emptySet.hidden, false)
+  assert.equal(emptyFilter.hidden, true)
 })
 
 test("the head counts the time on air and the rate appears with the first whole minute", t => {

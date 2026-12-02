@@ -178,6 +178,9 @@ defmodule BeatgridWeb.BoothInstruments do
       <p data-placar-empty class="text-body-sm text-ink-muted">
         Nenhum lance ainda. Trocas medidas na pista e efeitos que você soltar na letra entram aqui.
       </p>
+      <p data-placar-filter-empty hidden role="status" class="text-body-sm text-ink-muted">
+        Nenhum lance neste filtro. Selecione Todos para ver os lances do set.
+      </p>
       <ol aria-label="Lances, mais recentes primeiro" tabindex="0"></ol>
       <template>
         <li>
