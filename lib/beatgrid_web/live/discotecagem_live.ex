@@ -358,7 +358,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   # ── protocolo do console (o cliente reporta, o servidor adota a realidade) ──
 
-  def handle_event("deck_started", %{"deck" => deck, "track_id" => id}, socket) do
+  def handle_event("deck_started", %{"deck" => deck, "track_id" => id}, socket)
+      when deck in ["a", "b"] do
     {:noreply, follow_started_deck(socket, deck, id)}
   end
 
@@ -366,7 +367,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         "transition_started",
         %{"to_track_id" => to_id, "deck" => deck} = params,
         socket
-      ) do
+      )
+      when deck in ["a", "b"] do
     {:noreply, socket |> maybe_learn_fire_point(params) |> follow_started_deck(deck, to_id)}
   end
 
@@ -384,7 +386,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # O DJ cancelou a transição que acabou de disparar (tecla X): a faixa
   # resgatada volta a ser o ponteiro do set e a dica seguinte é re-armada — o
   # deck derrubado acabou de silenciar, então o preload o reencontra livre.
-  def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck}, socket) do
+  def handle_event("transition_cancelled", %{"track_id" => id, "deck" => deck}, socket)
+      when deck in ["a", "b"] do
     {:noreply, follow_started_deck(socket, deck, id)}
   end
 
@@ -399,6 +402,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event("hint_armed", _superseded, socket), do: {:noreply, socket}
 
+  # A record that is no longer on air (the outgoing side of a passage) ending late
+  # must not stop the session: the deck on air still plays under quiet mode.
+  def handle_event("track_ended", %{"track_id" => id}, %{assigns: %{pointer_id: on_air}} = socket)
+      when not is_nil(on_air) and on_air != id,
+      do: {:noreply, socket}
+
   def handle_event("track_ended", %{"track_id" => id}, socket) do
     Playback.set_now_playing(%{track_id: id, set_id: nil})
     Playback.deactivate_quiet_mode()
@@ -408,13 +417,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   # Erro de mídia: a faixa é PULADA, nunca derruba o som (regra nunca-mais).
-  def handle_event("deck_error", %{"deck" => deck, "track_id" => id} = params, socket) do
+  def handle_event("deck_error", %{"deck" => deck, "track_id" => id} = params, socket)
+      when deck in ["a", "b"] do
     if deck == socket.assigns.active_deck do
       {:noreply, failed_active_deck(socket, deck, id, error_was_playing(params, socket))}
     else
       {:noreply, failed_preload(socket, id)}
     end
   end
+
+  # A deck report naming no real deck is noise, never a reason to crash the booth.
+  def handle_event(event, _params, socket)
+      when event in ["deck_started", "transition_started", "transition_cancelled", "deck_error"],
+      do: {:noreply, socket}
 
   # The browser owns transport on reconnect. The URL owns an explicit queue choice.
   def handle_event("console_resync", params, socket) do

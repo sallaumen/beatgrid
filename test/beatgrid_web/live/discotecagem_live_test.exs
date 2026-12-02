@@ -2212,6 +2212,39 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert html =~ "Auto"
   end
 
+  test "a late track_ended for the record that left the air keeps the session playing",
+       %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "deck" => "b",
+      "type" => "crossfade"
+    })
+
+    render_hook(view, "track_ended", %{"track_id" => a.id})
+    assert Playback.quiet_mode_active?()
+    assert Playback.now_playing().track_id == b.id
+
+    render_hook(view, "track_ended", %{"track_id" => b.id})
+    refute Playback.quiet_mode_active?()
+  end
+
+  test "a deck report naming no real deck is ignored", %{conn: conn} do
+    {set, [a, _b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+
+    for event <- ["deck_started", "transition_cancelled", "deck_error"] do
+      render_hook(view, event, %{"deck" => "c", "track_id" => a.id})
+    end
+
+    render_hook(view, "transition_started", %{"deck" => "c", "to_track_id" => a.id})
+    assert render(view) =~ "Discotecagem"
+  end
+
   describe "played + set-membership tracking" do
     test "the fila marks a track as tocada once it goes on air", %{conn: conn} do
       {set, [a, _b]} = set_with_tracks([{"Track A", 120.0}, {"Track B", 122.0}])
