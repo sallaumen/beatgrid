@@ -280,8 +280,9 @@
     .dj-mix-knobs { --knob-size: 1.5rem; }
     .booth-pads { padding-inline: .5rem; }
     .booth-pads .booth-deck-hotcues { grid-template-columns: 1.75rem repeat(4, minmax(0, 1fr)); gap: 3px; }
-    /* Six effects in two rows need every pixel: the FX tab names the bank, and Auto's
-       own name carries its count, so the label column goes. */
+    .booth-pauta { --lane-label: 2.5rem; }
+    /* Six effects in two rows need every pixel: the FX tab names the bank, so the label
+       column goes (what Auto played reads over the pauta, at every width). */
     .booth-pad-fx .booth-deck-hotcues { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .booth-pad-fx :is(.booth-deck-bank-label, .booth-deck-throws > span[aria-hidden]) { display: none; }
     .booth-pad-fx .booth-throw { padding-inline: 2px; }
@@ -295,23 +296,48 @@
 }
 
 /* Pad banks: a tab row (Cues · Loop · FX, plus Marcar) over a 4×2 grid. */
-/* Tabs, the open bank, then the feed line right under the pads it speaks about. */
-.booth-pads-client { grid-template-rows: auto auto auto minmax(0, 1fr); gap: .375rem; }
-/* What an effect did, or why not: one line under the pads that fades by itself. */
+/* Tabs, the open bank, then what the effects say: the feed and the pauta share the
+   height the bank has left, and read it to choose how much they show. */
+.booth-pads-client { grid-template-rows: auto auto minmax(0, 1fr); gap: .375rem; }
+.booth-fx-under {
+  container: fxunder / size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: .25rem;
+  min-width: 0;
+  /* Where the page scrolls the pauta takes its full rows; a bounded desk may leave less. */
+  min-height: 9.75rem;
+}
+@media (min-width: 64rem) and (min-height: 36rem) {
+  .booth-fx-under { min-height: 5.375rem; }
+}
+/* What an effect did, or why not, right under the pads. It leaves by itself, at once:
+   a half-faded line in a dark booth is a line nobody can read. */
 .booth-fx-feed {
   align-self: start;
-  min-height: 1.25rem;
+  height: 1.125rem;
   overflow: hidden;
   color: var(--text-secondary);
   font-size: var(--text-body-sm);
-  line-height: 1.25rem;
+  line-height: 1.125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: opacity var(--motion-disclosure) var(--motion-out);
 }
-.booth-fx-feed[data-show="false"] { opacity: 0; }
+.booth-fx-feed[data-show="false"] { visibility: hidden; }
 .booth-fx-feed[data-tone="refused"] { color: var(--coral-soft); }
 .booth-fx-feed[data-tone="auto"] { color: var(--amber); }
+@container fxunder (min-height: 9.75rem) {
+  /* Two lines: one message wraps, two messages take a line each. */
+  .booth-fx-feed {
+    display: -webkit-box;
+    height: 2.25rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+  .booth-fx-feed[data-stack="true"] { display: block; white-space: pre; }
+}
 .booth-pads-modes {
   display: flex;
   align-items: center;
@@ -392,17 +418,52 @@
 .dj-passage-next .dj-mix-next-detail { top: calc(100% + .25rem); bottom: auto; }
 
 /* The pauta: Auto's roteiro sliding toward the needle, a lane for the voice and one for
-   the band, under the pads it plays. A filled chip sounds, an amber outline is next. */
+   the band, read like a pedal score. Above the lanes, standing still, the next move and
+   what Auto has played. A filled chip sounds, a solid amber one is next, dashed is later. */
 .booth-pauta {
+  --lane-label: 2.75rem;
+  --pauta-pad: 2px;
+  --pauta-gap: 2px;
+  --pauta-head: .875rem;
+  --pauta-voz: 1.875rem;
+  --pauta-banda: .875rem;
   position: relative;
-  align-self: start;
   display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr);
-  grid-template-rows: 1.5rem 1.5rem;
-  row-gap: 2px;
-  padding-block: .25rem;
+  grid-template-columns: var(--lane-label) minmax(0, 1fr);
+  grid-template-rows: var(--pauta-head) var(--pauta-voz) var(--pauta-banda);
+  align-content: start;
+  row-gap: var(--pauta-gap);
+  min-height: 0;
+  padding-top: var(--pauta-pad);
   border-top: 1px solid var(--border-soft);
 }
+.booth-pauta-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  min-width: 0;
+  font-size: var(--text-caption);
+  line-height: var(--pauta-head);
+  white-space: nowrap;
+}
+.booth-pauta-next { display: flex; align-items: baseline; gap: .375rem; min-width: 0; overflow: hidden; }
+.booth-pauta-next[hidden] { display: none; }
+.booth-pauta-next-label {
+  color: var(--text-muted);
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+/* The name and the count are never cut; the sung line takes what is left. */
+.booth-pauta-next > :not(.booth-pauta-next-line) { flex: none; }
+.booth-pauta-next strong { color: var(--text-primary); font-size: var(--text-body-sm); font-weight: 700; }
+.booth-pauta-next-count { color: var(--amber); font-family: var(--font-mono); font-weight: 600; }
+.booth-pauta-next-line { min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; }
+.booth-pauta-tally { flex: none; margin-inline-start: auto; color: var(--text-muted); }
+.booth-pauta-tally span { color: var(--text-secondary); font-family: var(--font-mono); font-weight: 600; }
+.booth-pauta-tally:has([data-on="false"]) { visibility: hidden; }
 .booth-pauta-name {
   align-self: center;
   color: var(--text-muted);
@@ -411,12 +472,9 @@
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-.booth-pauta-lane {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius-xs);
-  background: repeating-linear-gradient(90deg, rgba(255,255,255,.04) 0 1px, transparent 1px calc(100% / 18)), var(--surface-deep);
-}
+/* A lane never clips: a chip is placed whole inside it (pauta_view.js), and its focus
+   ring is free to show. */
+.booth-pauta-lane { position: relative; min-width: 0; border-radius: var(--radius-xs); background: var(--surface-deep); }
 .booth-pauta-lane::before {
   content: "";
   position: absolute;
@@ -427,42 +485,123 @@
   margin-left: -1px;
   background: var(--text-primary);
 }
+/* A voice move starts at its word and reads toward what is coming: its left edge meets
+   the needle at the moment it sounds. A band move spans its run, from start to hit. */
 .booth-pauta-chip {
   position: absolute;
-  top: 2px;
-  bottom: 2px;
-  display: inline-flex;
-  align-items: center;
-  gap: .25rem;
-  padding-inline: .375rem;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  column-gap: .25rem;
+  width: var(--chip-w, 5.5rem);
+  height: 100%;
+  padding: 0 .3125rem;
   border: 1px dashed color-mix(in srgb, var(--amber) 45%, transparent);
   border-radius: var(--radius-xs);
   background: var(--surface-deep);
   color: var(--text-secondary);
-  font-size: var(--text-caption);
-  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
   white-space: nowrap;
+  cursor: pointer;
 }
-/* A voice move starts at its word and reads toward what is coming: it reaches the needle
-   at the moment it sounds. A band move spans its run, from start to hit. */
-.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip { border-left-width: 3px; }
-.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip {
-  min-width: 3.5rem;
-  border-color: color-mix(in srgb, var(--text-secondary) 45%, transparent);
-}
-.booth-pauta-chip small { font: 600 var(--text-caption)/1 var(--font-mono); }
-.booth-pauta-chip[data-state="next"] { border-style: solid; border-color: var(--amber); color: var(--amber); }
-.booth-pauta-chip:is([data-state="armed"], [data-state="on"]) { border-style: solid; }
-.booth-pauta-chip[data-state="on"] { border-color: var(--amber); background: var(--amber); color: #0b0c10; }
-.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip[data-state="on"] { border-color: var(--text-secondary); background: var(--text-secondary); }
-.booth-pauta-chip[data-state="past"] { opacity: .35; }
-.booth-pauta-chip[data-state="skipped"] { opacity: .5; text-decoration: line-through; }
-.booth-pauta-chip[data-hand="true"] { border-color: var(--primary-soft); }
-.booth-pauta-empty {
-  position: absolute;
-  inset: .25rem 0 .25rem 2.75rem;
-  display: grid;
-  place-items: center;
+/* Two rows in the voice lane: moves close together take one each (pauta_view.js). */
+.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip { height: calc(50% - 1px); }
+.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip[data-row="1"] { top: calc(50% + 1px); }
+.booth-pauta-chip:focus-visible { z-index: 1; }
+.booth-pauta-chip-name { overflow: hidden; font-size: var(--text-caption); font-weight: 700; text-overflow: ellipsis; }
+.booth-pauta-chip-count { font-family: var(--font-mono); font-size: var(--text-caption); font-weight: 700; font-variant-numeric: tabular-nums; }
+.booth-pauta-chip-line {
+  display: none;
+  grid-column: 1 / -1;
+  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--text-caption);
+  text-overflow: ellipsis;
+}
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip {
+  grid-template-columns: auto auto minmax(0, 1fr);
+  min-width: max-content;
+  border-color: color-mix(in srgb, var(--text-secondary) 45%, transparent);
+}
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip-line { grid-column: auto; max-width: 6rem; align-self: baseline; }
+.booth-pauta-chip[data-state="next"] {
+  border-style: solid;
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 10%, var(--surface-deep));
+  color: var(--amber);
+}
+.booth-pauta-chip[data-state="armed"] {
+  border-style: solid;
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 15%, var(--surface-deep));
+  color: var(--text-primary);
+}
+.booth-pauta-chip[data-state="next"] .booth-pauta-chip-line { color: var(--text-secondary); }
+.booth-pauta-chip[data-state="armed"] :is(.booth-pauta-chip-count, .booth-pauta-chip-line) { color: var(--amber); }
+.booth-pauta-chip[data-state="on"] { border-style: solid; border-color: var(--amber); background: var(--amber); color: var(--bg-base); }
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip[data-state="next"] {
+  border-color: var(--text-secondary);
+  background: var(--surface-pill);
+  color: var(--text-primary);
+}
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip[data-state="armed"] { border-color: var(--text-primary); background: var(--surface-pill); }
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip[data-state="armed"] :is(.booth-pauta-chip-count, .booth-pauta-chip-line) { color: var(--text-primary); }
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip[data-state="on"] { border-color: var(--text-secondary); background: var(--text-secondary); }
+.booth-pauta-chip[data-state="on"] .booth-pauta-chip-line { color: var(--bg-base); }
+.booth-pauta-chip[data-state="past"] { border: 1px solid var(--border-subtle); color: var(--text-faint); }
+.booth-pauta-chip[data-state="skipped"] { border-color: var(--border-strong); color: var(--text-faint); }
+.booth-pauta-chip[data-state="skipped"] .booth-pauta-chip-name { text-decoration: line-through; }
+.booth-pauta-chip:is([data-state="past"], [data-state="skipped"]) .booth-pauta-chip-line { color: var(--text-faint); }
+.booth-pauta-chip[data-hand="true"] { border-style: solid; border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
+/* A move Auto already took, or one that passed, is not a button any more. */
+.booth-pauta-chip[aria-disabled="true"] { cursor: default; }
+.booth-pauta-chip:not([aria-disabled="true"]):hover { border-color: var(--text-primary); color: var(--text-primary); }
+.booth-pauta-empty {
+  position: absolute;
+  inset: calc(var(--pauta-pad) + var(--pauta-head) + var(--pauta-gap)) 0 auto var(--lane-label);
+  display: grid;
+  height: calc(var(--pauta-voz) + var(--pauta-gap) + var(--pauta-banda));
+  place-items: center;
+  padding-inline: .5rem;
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  line-height: 1.3;
+  text-align: center;
+}
+.booth-pauta-empty[hidden] { display: none; }
+/* Room for the line each voice move lands on, under its name. */
+@container fxunder (min-height: 9.75rem) {
+  .booth-pauta {
+    --pauta-pad: 4px;
+    --pauta-gap: 3px;
+    --pauta-head: 1.125rem;
+    --pauta-voz: 3.875rem;
+    --pauta-banda: 1.5rem;
+  }
+  .booth-pauta-chip-line { display: block; }
+  .booth-pauta-chip :is(.booth-pauta-chip-name, .booth-pauta-chip-count) { font-size: var(--text-body-sm); }
+  .booth-pauta-empty { font-size: var(--text-body-sm); }
+}
+/* A tall bank: bigger names, and the sung line on two lines. */
+@container fxunder (min-height: 14rem) {
+  .booth-pauta {
+    --pauta-gap: 4px;
+    --pauta-head: 1.25rem;
+    --pauta-voz: 7rem;
+    --pauta-banda: 2rem;
+  }
+  .booth-pauta-head { font-size: var(--text-body-sm); }
+  .booth-pauta-next strong { font-size: var(--text-body); }
+  .booth-pauta-chip { padding-inline: .4375rem; }
+  .booth-pauta-chip :is(.booth-pauta-chip-name, .booth-pauta-chip-count) { font-size: var(--text-body); }
+  .booth-pauta-lane[data-lane="voz"] .booth-pauta-chip-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
 }

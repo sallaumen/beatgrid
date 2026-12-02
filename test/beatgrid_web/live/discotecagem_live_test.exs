@@ -351,7 +351,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
       assert has_element?(
                view,
-               ~s(#dj-throws-#{deck} button#dj-copilot-#{deck}[aria-pressed="false"][aria-label="Copiloto de efeitos do deck #{side}"])
+               ~s(#dj-throws-#{deck} button#dj-copilot-#{deck}[aria-pressed="false"][aria-label="Auto: copiloto de efeitos do deck #{side}"])
              )
 
       assert has_element?(

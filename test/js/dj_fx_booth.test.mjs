@@ -95,8 +95,11 @@ test("a throw button asks the engine with the deck's lyrics and grid; a refusal 
   assert.equal(feed("b").textContent, "", "the other deck's feed stays quiet")
   tick(600)
   assert.equal(room.dataset.state, "off")
+  assert.equal(feed("a").getAttribute("title"), feed("a").textContent, "the whole reason is in the title when two lines cut it")
   tick(6_000)
-  assert.equal(feed("a").dataset.show, "false", "the line fades on its own")
+  assert.equal(feed("a").dataset.show, "true", "a long reason stays longer")
+  tick(3_000)
+  assert.equal(feed("a").dataset.show, "false", "the line leaves on its own")
 })
 
 test("a refusal names where the next usable rest is", t => {
@@ -159,8 +162,8 @@ test("Auto spends its budget per load on fitting rests, marks its own throws, an
   const {fx, ids, calls, decks, tick} = booth(t, {lyrics})
   ids["dj-copilot-a"].click()
   assert.equal(ids["dj-copilot-a"].getAttribute("aria-pressed"), "true")
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/4")
-  assert.equal(ids["dj-copilot-a"].getAttribute("aria-label"), "Copiloto de efeitos do deck A, 0 de 4 do roteiro")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0 de 4")
+  assert.equal(ids["dj-copilot-a"].getAttribute("aria-label"), "Auto: copiloto de efeitos do deck A, tocou 0 de 4")
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
@@ -168,15 +171,15 @@ test("Auto spends its budget per load on fitting rests, marks its own throws, an
     "the engine gets the planned move, so its reports carry the id")
   const plan = {beatMs: 500, repeats: [], tailEndMs: 17_000}
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/4", "an armed throw costs nothing until it sounds")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0 de 4", "an armed throw costs nothing until it sounds")
   tick(400)
   assert.equal(calls.length, 1, "nothing new while one is live")
   fx.event({deck: "a", kind: "eco", state: "on", startMs: 16_750, endMs: 17_000, moveId: "eco@0", plan})
-  assert.equal(ids["dj-copilot-count-a"].textContent, "1/4")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "1 de 4")
   fx.event({deck: "a", kind: "eco", state: "off", moveId: "eco@0", reason: "done"})
   decks.a.loadToken++
   tick(400)
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/4", "a new load refills the budget before arming again")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0 de 4", "a new load refills the budget before arming again")
   assert.equal(calls.at(-1).context.lyrics[0].label, "linha 0")
   assert.equal(decks.b.audible(), false)
   assert.ok(calls.every(c => c.d === "a"), "a stopped deck is never armed")
@@ -189,14 +192,16 @@ test("Auto says by the pads what it armed and what it had to skip", t => {
   ids["dj-copilot-a"].click()
   decks.a.position = 14_000
   tick(400)
-  assert.equal(feed("a").textContent, "Auto armou Eco voz · “linha 0”")
+  // The load and the first move fell in one pass: both stay, one line each.
+  assert.equal(feed("a").textContent, "Auto do deck A: roteiro com 3 na voz (sensibilidade média)\nAuto armou Eco voz · “linha 0”")
+  assert.equal(feed("a").dataset.stack, "true")
   assert.equal(feed("a").dataset.tone, "auto")
   // Never the neighbour of its last throw: Auto tries line 2, the last sung, with Salão.
   fx.event({deck: "a", kind: "eco", state: "off", moveId: "eco@0", reason: "done"})
   decks.a.position = 21_500
   refuse("sem-bpm")
   tick(400)
-  assert.equal(feed("a").textContent, "Auto pulou Salão · “linha 2”: faixa sem BPM — marque o BPM na página da faixa")
+  assert.equal(feed("a").textContent, "Auto pulou Salão: faixa sem BPM — marque o BPM na página da faixa · “linha 2”")
   assert.equal(feed("a").dataset.tone, "refused")
 })
 
@@ -224,7 +229,7 @@ test("Auto gets its budget back for a throw cancelled before it sounded", t => {
   assert.equal(ids["dj-throw-a-eco"].dataset.state, "armed")
   // The engine let it go (a pause, a seek): the move is still ahead, so it still counts.
   fx.event({deck: "a", kind: "eco", state: "off", moveId: "eco@0", reason: "reset"})
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/3")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0 de 3")
 })
 
 test("E, S and R throw on the deck on air; with Shift, on the other one", t => {
@@ -289,7 +294,7 @@ test("the breather's echo is choreography, not one of Auto's throws", t => {
   assert.deepEqual([calls.at(-1).kind, calls.at(-1).context.move.id], ["eco", "fim@0"])
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto", "marked automatic from the first armed report")
   fx.event({deck: "a", kind: "eco", state: "on", startMs: 11_950, endMs: 12_200, moveId: "fim@0", plan})
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/0", "the finale is never in Auto's count")
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0 de 0", "the finale is never in Auto's count")
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto", "still marked as not the DJ's hand")
 })
 
@@ -421,13 +426,13 @@ test("the sensitivity control steps down (Média, Baixa, then back up to Alta) f
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "800 ms is 1,6 beats: enough for a repeat")
   ids["dj-autolevel-a"].click()
   assert.deepEqual([value("a"), value("b")], ["Baixa", "Baixa"], "one level for the night, shown on both decks")
-  assert.match(feed("a").textContent, /^Sensibilidade do Auto: Baixa · até 2 por faixa, respiro de 1 tempo/)
+  assert.match(feed("a").textContent, /^Sensibilidade Baixa · .*até 2 por faixa, respiro de 1 tempo$/)
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "every level takes a rest that holds a repeat: the budget is what changes")
   assert.equal(ids["dj-autolevel-a"].getAttribute("aria-label"), "Sensibilidade do Auto: Baixa. Toque para baixar.")
   ids["dj-autolevel-b"].click()
   assert.equal(value("a"), "Alta", "from the lowest level the control wraps back to the top")
-  assert.match(feed("b").textContent, /^Sensibilidade do Auto: Alta · até 10 por faixa, respiro de 1 tempo/)
-  assert.equal(ids["dj-copilot-count-a"].textContent, "0/2")
+  assert.match(feed("b").textContent, /^Sensibilidade Alta · .*até 10 por faixa, respiro de 1 tempo$/)
+  assert.equal(ids["dj-copilot-count-a"].textContent, "0 de 2")
   assert.equal(storage.get("beatgrid:fx-auto-level"), "alta")
   const again = booth(t, {lyrics, storage})
   assert.equal(again.ids["dj-autolevel-a"].children[0].textContent, "Alta", "remembered between sessions")

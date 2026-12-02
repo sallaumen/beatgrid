@@ -3,6 +3,7 @@
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
+import {fxBankProblems} from "./fx_geometry.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -158,7 +159,7 @@ try {
   await page.waitForFunction(() => document.getElementById("dj-throw-b-subida").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-subida").getAttribute("data-origin"), "auto")
   assert.equal(await page.locator("#dj-fxfeed-b").innerText(), "Auto armou Subida · “Luz no salão”")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/2", "Armed costs nothing yet (Média: the climb into the voice's return, and the room)")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0 de 2", "Armed costs nothing yet (Média: the climb into the voice's return, and the room)")
   const planned = await releaseOf()
   assert.ok(Math.abs(planned.atMs - 20_000) < 300,
     `Auto's climb releases on the planned section's first beat (${Math.round(planned.atMs)} ms, peak ${Math.round(planned.peak)} Hz)`)
@@ -168,9 +169,12 @@ try {
   // room by itself.
   await page.waitForFunction(() => document.getElementById("dj-throw-b-salao").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-salao").getAttribute("data-origin"), "auto")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/2", "The Subida sounded; the room is armed")
+  // Auto's count reads over the pauta, at every width.
+  const played = text => page.waitForFunction(text => document.getElementById("dj-copilot-count-b").textContent === text, text, {timeout: 2_000})
+  await played("1 de 2") // the Subida sounded; the room is armed
   await until("dj-throw-b-salao", "on")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "2/2", "The count pays for what sounded")
+  await played("2 de 2") // the count pays for what sounded
+  assert.equal(await page.locator("#dj-pauta-b .booth-pauta-tally").innerText(), "Auto tocou 2 de 2")
   await page.waitForTimeout(500)
   await shot("room")
 
@@ -191,14 +195,14 @@ try {
   // Each press lowers it; from Baixa it wraps back up to Alta, never through it on the way down.
   const level = page.locator("#dj-autolevel-b [data-level-value]")
   const honest = async why => {
-    const [used, total] = (await page.locator("#dj-copilot-count-b").textContent()).split("/").map(Number)
+    const [used, total] = (await page.locator("#dj-copilot-count-b").textContent()).split(" de ").map(Number)
     assert.ok(Number.isInteger(used) && used <= total, `${why}: ${used}/${total}`)
   }
   assert.equal(await level.innerText(), "Média")
   await page.locator("#dj-autolevel-b").click()
   assert.equal(await level.innerText(), "Baixa")
   assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Baixa")
-  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade do Auto: Baixa · até 2 por faixa/)
+  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade Baixa · .*até 2 por faixa/)
   await honest("Baixa has no band layer: the Subida that sounded is not in its count")
   await page.locator("#dj-autolevel-b").click()
   assert.equal(await level.innerText(), "Alta")
@@ -208,15 +212,19 @@ try {
   if (shots) await page.locator("#dj-wave-b").screenshot({path: `${shots}/booth-roteiro-wave.png`})
 
   // The pauta under the pads: the roteiro sliding toward the needle, each move a button.
+  // The record is at its last line by now, and how far past it depends on the machine's
+  // speed: stop it and put the needle back before the room's word, which sounded, so the
+  // pauta holds that move still while it is measured.
   const pauta = page.locator("#dj-pauta-b")
+  // A slow machine may already have played it to its end, and then a press would restart it.
+  if (!(await page.evaluate(() => document.querySelector("#dj-audio-b").paused))) await page.locator("#dj-play-b").click()
+  await page.waitForFunction(() => document.querySelector("#dj-audio-b").paused)
+  await page.evaluate(() => window.__djEngine.decks.b.seek(22))
   await page.waitForFunction(() => document.querySelectorAll("#dj-pauta-b .booth-pauta-chip").length > 0)
   if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-pauta.png`})
-  const open = pauta.locator(".booth-pauta-chip:not([disabled])").first()
-  if (await open.count()) {
-    await open.click()
-    await page.waitForFunction(() => document.querySelector("#dj-pauta-b .booth-pauta-chip[data-state=skipped]"))
-    assert.match(await page.locator("#dj-fxfeed-b").innerText(), /saiu do roteiro$/)
-  }
+  // Taking a move out and bringing it back is checked on a full song in booth_pauta.mjs.
+  assert.ok(await pauta.locator(".booth-pauta-chip").first().isVisible())
+  assert.deepEqual(await fxBankProblems(page, "b"), [], "the bank under Auto at Alta")
   await shot("level")
 
   // The FX row keeps every label whole on a notebook and on a desktop.
@@ -228,6 +236,11 @@ try {
     const clipped = await page.$$eval("#dj-throws-a button, #dj-throws-b button",
       buttons => buttons.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id))
     assert.deepEqual(clipped, [], `no clipped FX label at ${width}px`)
+    // The feed, the pauta and Auto's count hold at every width too.
+    for (const d of ["a", "b"]) assert.deepEqual(await fxBankProblems(page, d), [], `deck ${d.toUpperCase()}'s bank at ${width}px`)
+    assert.ok(await page.locator("#dj-copilot-count-b").isVisible(), `Auto's count is on screen at ${width}px`)
+    assert.match(await page.locator("#dj-pauta-b .booth-pauta-tally").innerText(), /^Auto tocou \d+ de \d+$/)
+    if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-fx-bank-${width}.png`})
     if (shots) await page.locator("#dj-throws-b").screenshot({path: `${shots}/booth-throws-row-${width}.png`})
   }
 

@@ -1,0 +1,242 @@
+// The effects bank as a pedal score, on a real-length song at Alta: the next move read
+// standing still, chips that never clip or overlap, the feed, Auto's count, the legenda
+// no jog, the skip key, and the roteiro on a 2× wave. The master stays at zero.
+import assert from "node:assert/strict"
+import {createRequire} from "node:module"
+import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
+import {fxBankProblems} from "./fx_geometry.mjs"
+
+const require = createRequire(import.meta.url)
+const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_DIR: shots} = process.env
+assert.ok(base && track, "Start through the SQL sandbox in booth_pauta.exs")
+const browser = await webkit.launch()
+let diagnose = () => ""
+
+async function booth(viewport, deviceScaleFactor = 1) {
+  const context = await browser.newContext({viewport, deviceScaleFactor})
+  const page = await context.newPage()
+  diagnose = watchPage(page)
+  // The app's own origin, plus its web fonts: chips are measured in the real typeface.
+  const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
+  await page.route(/^https?:/, route => {
+    const origin = new URL(route.request().url()).origin
+    return origin === new URL(base).origin || fonts.includes(origin) ? route.continue() : route.abort()
+  })
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.goto(new URL("/discotecagem", base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  return {context, page, errors}
+}
+
+// Auto at Alta on deck B, the record playing from `seconds`.
+async function ride(page, seconds) {
+  await page.evaluate(() => window.__djEngine.setMasterLevel(0))
+  const level = page.locator("#dj-autolevel-b [data-level-value]")
+  while ((await level.innerText()) !== "Alta") await page.locator("#dj-autolevel-b").click()
+  await page.locator("#dj-copilot-b").click()
+  await page.locator("#dj-play-b").click()
+  await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
+  await page.evaluate(s => window.__djEngine.decks.b.seek(s), seconds)
+}
+
+try {
+  for (const viewport of [{width: 1440, height: 900}, {width: 1280, height: 800}]) {
+    const size = `${viewport.width}x${viewport.height}`
+    const {context, page, errors} = await booth(viewport)
+    const sound = () => fxBankProblems(page, "b")
+    const shot = async name => {
+      if (!shots) return
+      await page.locator("#dj-padbank-b").screenshot({path: `${shots}/pauta-${size}-${name}.png`})
+      await page.screenshot({path: `${shots}/booth-${size}-${name}.png`})
+    }
+    const pauta = page.locator("#dj-pauta-b")
+    const empty = pauta.locator("[data-pauta-empty]")
+    const chip = (lane, state) => pauta.locator(`[data-lane=${lane}] .booth-pauta-chip[data-state=${state}]`)
+    const parts = locator => locator.evaluate(el => [...el.children].map(part => part.textContent))
+    // The pauta is painted by the booth's frame loop: a chip's state follows on the next frame.
+    const chipState = (id, value) => page.waitForFunction(([id, value]) =>
+      document.querySelector(`#dj-pauta-b [data-id="${id}"]`)?.dataset.state === value, [id, value], {timeout: 5_000})
+    const until = (id, value) => page.waitForFunction(([id, value]) =>
+      document.getElementById(id).dataset.state === value, [id, value], {timeout: 20_000})
+    const feed = page.locator("#dj-fxfeed-b"), count = page.locator("#dj-copilot-count-b")
+
+    // Empty lanes say why: no record, then Auto off (with what the roteiro holds).
+    assert.equal(await empty.innerText(), "Carregue uma faixa para ver o roteiro.")
+    assert.equal(await page.locator("#dj-pauta-a [data-pauta-empty]").innerText(), "Carregue uma faixa para ver o roteiro.")
+    assert.equal(await count.isVisible(), false, "with Auto off there is no count to read")
+    await loadFromLibrary(page, track, "b")
+    await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+    await page.waitForFunction(() => /^Auto desligado/.test(document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent))
+    assert.match(await empty.innerText(), /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/)
+    assert.deepEqual(await sound(), [], `${size}: the bank with Auto off`)
+
+    // The tooltips are the levels' own descriptions, and Auto's name starts with what its button shows.
+    assert.match(await page.locator("#dj-autolevel-b").getAttribute("title"),
+      /^Sensibilidade do Auto, a mesma nos dois decks\. Cada toque baixa um nível\. Baixa: Até 2 .* Média: Até 4.* Alta: Até 10/)
+    assert.match(await page.locator("#dj-copilot-b").getAttribute("title"), /^Auto toca o roteiro da faixa sozinho\. Na sensibilidade Média: Até 4/)
+    assert.match(await page.locator("#dj-copilot-b").getAttribute("aria-label"), /^Auto: copiloto de efeitos do deck B/)
+
+    // 14 s in, at Alta: the first move is the echo on “E a noite inteira era nossa” (27 s),
+    // still beyond the window, so the pauta names it by the clock.
+    await ride(page, 14)
+    const next = pauta.locator("[data-pauta-next]")
+    await page.waitForFunction(() => document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent === "Nada nos próximos 16 tempos.")
+    assert.match(await next.innerText(), /^PRÓXIMO\s+Eco voz\s+em 0:27\s+“E a noite inteira era nossa”$/i)
+    assert.match(await page.locator("#dj-copilot-b").getAttribute("title"), /Na sensibilidade Alta: Até 10/)
+    await page.waitForFunction(() => /^0 de \d+$/.test(document.getElementById("dj-copilot-count-b").textContent))
+    const total = Number((await count.innerText()).split(" de ")[1])
+    assert.ok(total >= 8, `Alta plans a full roteiro for this song (${total})`)
+    assert.ok(await count.isVisible(), "Auto's count reads over the pauta at this width")
+    assert.equal(await pauta.locator(".booth-pauta-tally").innerText(), `Auto tocou 0 de ${total}`)
+    assert.equal(await page.locator("#dj-copilot-b").getAttribute("aria-label"), `Auto: copiloto de efeitos do deck B, tocou 0 de ${total}`)
+    assert.deepEqual(await sound(), [], `${size}: nothing in the window`)
+
+    // 17.5 s: the echo (voice) and the climb into the refrão (band) are on the pauta, each
+    // the next of its lane; the climb starts first, so it is the one read standing still.
+    await page.evaluate(() => window.__djEngine.decks.b.seek(17.5))
+    const echo = pauta.locator('.booth-pauta-chip[data-id="eco@3"]'), climb = pauta.locator('.booth-pauta-chip[data-id="subida@28800"]')
+    await chipState("eco@3", "next")
+    await chipState("subida@28800", "next")
+    const [name, beats, line] = await parts(echo)
+    assert.equal(name, "Eco voz")
+    assert.match(beats, /^1\d$/)
+    assert.equal(line, "“E a noite inteira era nossa”")
+    assert.match(await next.innerText(), /^PRÓXIMO\s+Subida\s+em 1\d tempos\s+até a virada$/i)
+    assert.deepEqual(await sound(), [], `${size}: the next moves on the pauta`)
+
+    // N takes the next move out; N again brings it back before the needle gets there.
+    await page.locator("body").focus()
+    await page.keyboard.press("n")
+    await chipState("subida@28800", "skipped")
+    assert.deepEqual((await parts(climb)).slice(1), ["", "fora do roteiro"])
+    assert.equal(await feed.innerText(), "Subida saiu do roteiro")
+    await page.waitForFunction(total => document.getElementById("dj-copilot-count-b").textContent === `0 de ${total - 1}`, total)
+    await page.keyboard.press("n")
+    await chipState("subida@28800", "next")
+    await page.waitForFunction(total => document.getElementById("dj-copilot-count-b").textContent === `0 de ${total}`, total)
+
+    // The keyboard takes the echo out and brings it back, and the focus never leaves the chip.
+    await echo.focus()
+    await page.keyboard.press("Enter")
+    await chipState("eco@3", "skipped")
+    assert.equal(await feed.innerText(), "Eco voz em “E a noite inteira era nossa” saiu do roteiro")
+    assert.equal(await feed.getAttribute("title"), await feed.innerText())
+    assert.equal(await feed.getAttribute("data-tone"), "auto")
+    assert.deepEqual(await sound(), [], `${size}: a move out of the roteiro`)
+    // The ring of a focused chip is whole: no ancestor up to the booth clips it.
+    const ring = await echo.evaluate(el => {
+      const style = getComputedStyle(el), chip = el.getBoundingClientRect()
+      const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+      const clipped = []
+      for (let up = el.parentElement; up && up.id !== "dj-booth"; up = up.parentElement) {
+        const box = up.getBoundingClientRect(), css = getComputedStyle(up)
+        const clips = [css.overflowX, css.overflowY].some(v => v !== "visible")
+        if (clips && (chip.left - reach < box.left || chip.right + reach > box.right || chip.top - reach < box.top ||
+          chip.bottom + reach > box.bottom)) clipped.push(up.id || up.className)
+      }
+      return {style: style.outlineStyle, width: style.outlineWidth, clipped, focused: document.activeElement === el}
+    })
+    assert.deepEqual(ring, {style: "solid", width: "2px", clipped: [], focused: true})
+    if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/pauta-${size}-focus.png`})
+    await page.keyboard.press("Enter")
+    await chipState("eco@3", "next")
+    assert.match(await feed.innerText(), /voltou ao roteiro$/)
+
+    // Auto arms the echo: its chip stops being a button but keeps the focus it had, and
+    // Auto's own move is never doubled as a hand's chip.
+    await until("dj-throw-b-eco", "armed")
+    await chipState("eco@3", "armed")
+    assert.equal(await echo.getAttribute("aria-disabled"), "true")
+    assert.equal(await echo.evaluate(el => el.disabled), false, "aria-disabled, not disabled")
+    assert.ok(await echo.evaluate(el => document.activeElement === el), "the armed chip kept the focus")
+    assert.deepEqual((await parts(echo)).slice(2), ["armado"])
+    await page.keyboard.press("Enter")
+    assert.equal(await echo.getAttribute("data-state"), "armed", "an armed move is cancelled on its pad")
+    assert.equal(await feed.innerText(), "Auto armou Eco voz · “E a noite inteira era nossa”")
+    assert.equal(await pauta.locator('.booth-pauta-chip[data-hand="true"]').count(), 0)
+    await shot("armed")
+
+    // Two layers at once: the Subida climbs into the refrão under the echo. Both chips fill,
+    // the jog names both, Auto's count pays for both.
+    const caption = page.locator("#dj-fxcaption-b")
+    await until("dj-throw-b-subida", "on")
+    await until("dj-throw-b-eco", "on")
+    await page.waitForFunction(() => {
+      const [voz, banda] = document.getElementById("dj-fxcaption-b").children
+      return !voz.hidden && !banda.hidden
+    }, null, {timeout: 5_000})
+    assert.deepEqual(await parts(caption), ["Eco voz", "+ Subida"])
+    await chipState("eco@3", "on")
+    await chipState("subida@28800", "on")
+    assert.deepEqual((await parts(echo)).slice(2), ["soando"])
+    await page.waitForFunction(total => document.getElementById("dj-copilot-count-b").textContent === `2 de ${total}`, total)
+    assert.equal(await pauta.locator('.booth-pauta-chip[data-hand="true"]').count(), 0, "Auto's moves are not shown as armed by hand")
+    assert.deepEqual(await sound(), [], `${size}: voice and band sounding together`)
+    await shot("layers")
+    await until("dj-throw-b-eco", "off")
+    await until("dj-throw-b-subida", "off")
+    await caption.waitFor({state: "hidden", timeout: 5_000})
+
+    // The focused chip leaves the pauta two beats after its word: the focus goes on, not to the page.
+    await page.waitForFunction(() => !document.querySelector('#dj-pauta-b [data-id="eco@3"]'), null, {timeout: 8_000})
+    assert.ok(await page.evaluate(() => document.getElementById("dj-pauta-b").contains(document.activeElement)),
+      "the focus stayed in the pauta when its chip left")
+
+    // One effect alone: the Ping-pong on “Que o forró não tem hora pra acabar” (35.4 s).
+    await until("dj-throw-b-pingpong", "on")
+    await page.waitForFunction(() => document.querySelector("#dj-fxcaption-b [data-caption-voz]").textContent === "Ping-pong" &&
+      !document.getElementById("dj-fxcaption-b").hidden, null, {timeout: 3_000})
+    assert.deepEqual(await parts(caption), ["Ping-pong", ""])
+    assert.deepEqual(await sound(), [], `${size}: an effect sounding`)
+    await shot("sounding")
+
+    // The feed leaves at once, never half-faded: opaque while shown, then not painted.
+    await page.waitForFunction(() => document.getElementById("dj-fxfeed-b").dataset.show === "false", null, {timeout: 12_000})
+    assert.deepEqual(await feed.evaluate(el => [getComputedStyle(el).opacity, getComputedStyle(el).visibility]), ["1", "hidden"])
+    assert.deepEqual(await sound(), [], `${size}: after the feed left`)
+
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+
+  // A 2× screen, straight into 24.2 s, where the echo and the climb are both due: Auto arms
+  // them in one pass and the feed keeps both, a line each.
+  const {context, page, errors} = await booth({width: 1440, height: 900}, 2)
+  await loadFromLibrary(page, track, "b")
+  await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+  await ride(page, 24.2)
+  await page.waitForFunction(() => document.getElementById("dj-fxfeed-b").dataset.stack === "true", null, {timeout: 5_000})
+  assert.equal(await page.locator("#dj-fxfeed-b").evaluate(el => el.textContent),
+    "Auto armou Eco voz · “E a noite inteira era nossa”\nAuto armou Subida · até a virada")
+  assert.deepEqual(await fxBankProblems(page, "b"), [], "2×: two messages on the feed")
+  assert.equal(await page.locator('#dj-pauta-b .booth-pauta-chip[data-hand="true"]').count(), 0)
+  if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/pauta-2x-feed-two.png`})
+  // The roteiro's names on the wave are 10 CSS px, drawn on a canvas twice as dense: the
+  // armed echo's lit plate is 14 CSS px tall (it was 14 device px).
+  const ink = await page.locator("#dj-wave-b").evaluate(canvas => {
+    const ratio = window.devicePixelRatio
+    const band = canvas.getContext("2d").getImageData(0, 0, canvas.width, 19 * ratio)
+    const rows = new Set()
+    for (let i = 0; i < band.data.length; i += 4) {
+      const [r, g, b, a] = band.data.subarray(i, i + 4)
+      if (a > 120 && r > 200 && g > 130 && g < 200 && b < 90) rows.add(Math.floor(i / 4 / canvas.width))
+    }
+    return {ratio, dense: canvas.width / canvas.clientWidth, rows: rows.size}
+  })
+  assert.equal(ink.ratio, 2)
+  assert.equal(Math.round(ink.dense), 2, "the wave's canvas has two pixels per CSS pixel")
+  assert.ok(ink.rows >= 24, `the roteiro's names are drawn at 2× (${ink.rows} amber rows)`)
+  if (shots) await page.locator("#dj-wave-b").screenshot({path: `${shots}/wave-2x.png`})
+  assert.deepEqual(errors, [])
+  await context.close()
+
+  console.log("booth pauta: empty reasons, tooltips from the levels, next move by clock and by beats, count read, N and Enter skip and restore, focus kept through arming and leaving, no hand duplicate of Auto's moves, two layers and one effect named on the jog, feed stacked, opaque then gone, 2× wave")
+} catch (error) {
+  console.error(diagnose())
+  throw error
+} finally {
+  await browser.close()
+}

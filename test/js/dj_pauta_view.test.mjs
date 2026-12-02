@@ -1,0 +1,220 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
+import {chipLeft, chipWidth, emptyText, mountPauta, pickRow, placeChip, startsIn} from "../../assets/js/dj/pauta_view.js"
+import {fakeDocument} from "./fixtures/fake_dom.mjs"
+
+const LANE = 282 // the lane's width on a 1280 notebook
+const CHIP = chipWidth(LANE)
+
+// A xote at 100 BPM (a beat is 600 ms): lines of five beats, each resting one beat or more.
+const lyrics = [12_000, 15_600, 20_400, 24_000, 28_800, 32_400].map((ms, i) =>
+  ({ms, end_ms: ms + 3_000, voice_end_ms: ms + 3_000, gap_ms: [600, 1_800, 600, 1_800, 600, 9_000][i], label: `linha ${i}`}))
+const section = {type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800, repeat_ms: 69_000}
+
+// The real booth and the real roteiro behind the pauta; only the engine and the DOM are stand-ins.
+function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, level = "alta", auto = true} = {}) {
+  t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
+  const doc = fakeDocument({chipWidth: 87})
+  for (const d of ["a", "b"]) {
+    doc.add(`dj-copilot-${d}`)
+    doc.add(`dj-copilot-count-${d}`)
+    doc.add(`dj-fxfeed-${d}`)
+    doc.add(`dj-autolevel-${d}`, {}, [doc.el({"data-level-value": ""})])
+  }
+  const lanes = ["voz", "banda"].map(name => Object.assign(doc.el({"data-lane": name}), {clientWidth: LANE}))
+  const next = doc.el({"data-pauta-next": ""}, ["name", "count", "line"].map(part => doc.el({[`data-next-${part}`]: ""})))
+  const root = doc.add("dj-pauta-a", {}, [next, ...lanes, doc.el({"data-pauta-empty": ""})])
+  const decks = Object.fromEntries(["a", "b"].map(d => [d, {bpm, loadToken: 1, durationMs: 132_000, position: 0, playing: d === "a",
+    audible() { return this.playing }, positionMs() { return this.position }}]))
+  const calls = []
+  const engine = {decks, snapshot: () => ({activeDeck: "a"}),
+    oneClickFx: (d, kind, context) => { calls.push({kind, moveId: context.move?.id}); return {ok: true, state: "armed"} }}
+  const store = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto ? "on" : "off"]])
+  const fx = mountFxBooth({engine, doc, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
+    log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
+  const view = mountPauta({root, d: "a", fx})
+  t.after(() => { view.destroy(); fx.destroy() })
+  const chips = () => lanes.flatMap(lane => lane.children)
+  const left = chip => Number(/translateX\((-?\d+)px\)/.exec(chip.style.transform)[1])
+  const box = chip => ({left: left(chip), right: left(chip) + (chip.style.width ? Math.max(CHIP, parseInt(chip.style.width)) : CHIP),
+    row: chip.dataset.row ?? "banda"})
+  const text = chip => chip.children.map(part => part.textContent)
+  // One frame of the booth: the deck's paint, then its pauta.
+  const paint = ms => { decks.a.position = ms; fx.paint("a", ms); view.paint(ms) }
+  return {fx, view, doc, root, lanes, next, decks, calls, chips, box, text, paint, tick: ms => t.mock.timers.tick(ms),
+    empty: () => root.querySelector("[data-pauta-empty]"), count: () => doc.ids["dj-copilot-count-a"].textContent}
+}
+
+test("ahead of the needle a chip is never cut at the right edge and meets the needle on its word; behind it the lane is to scale", () => {
+  const needle = 2 / 18
+  assert.equal(chipWidth(282), 87)
+  assert.equal(chipWidth(362), 112)
+  assert.equal(chipWidth(2_000), 112)
+  assert.equal(chipLeft(1, 300, 90, needle), 210, "the farthest move ends flush with the lane")
+  assert.equal(chipLeft(1.4, 300, 90, needle), 210)
+  assert.ok(Math.abs(chipLeft(needle, 300, 90, needle) - 300 * needle) < 1e-9, "its left edge is on the needle when it sounds")
+  assert.equal(chipLeft(needle / 2, 300, 90, needle), 300 * needle / 2)
+  assert.equal(chipLeft(-0.2, 300, 90, needle), 0)
+  assert.deepEqual(placeChip({layer: "voz", x1: 1}, 300, 90, needle), {left: 210, width: null})
+  const band = placeChip({layer: "banda", x0: needle, x1: 1}, 300, 90, needle, 60)
+  assert.deepEqual({left: Math.round(band.left), width: Math.round(band.width)}, {left: 33, width: 177})
+  assert.equal(placeChip({layer: "banda", x0: 1, x1: 1.3}, 300, 90, needle, 120).left, 180, "its name still fits at the edge")
+})
+
+test("a new voice chip takes the first row where it clears its neighbours, else the roomiest", () => {
+  assert.equal(pickRow(150, [], 94), 0)
+  assert.equal(pickRow(150, [{row: 0, left: 90}], 94), 1, "too close to the chip on row 0")
+  assert.equal(pickRow(200, [{row: 0, left: 90}, {row: 1, left: 150}], 94), 0, "far enough from row 0's chip again")
+  assert.equal(pickRow(150, [{row: 0, left: 120}, {row: 1, left: 80}], 94), 1, "no row is free: the one with more air")
+})
+
+test("each chip names the move, its count and the line it lands on; the next one is also read standing still", t => {
+  const {paint, chips, text, next, root} = pauta(t)
+  paint(14_000) // linha 0 ends at 15 s, linha 1 at 18.6 s
+  const [first, second] = chips().filter(chip => chip.dataset.row !== undefined)
+  assert.deepEqual(text(first), ["Eco voz", "2", "“linha 0”"])
+  assert.equal(first.dataset.state, "next")
+  assert.equal(first.getAttribute("aria-label"), "Eco voz em “linha 0”, em 2 tempos, toque, ou tecla N, para tirar do roteiro")
+  assert.equal(first.getAttribute("title"), first.getAttribute("aria-label"))
+  assert.equal(second.dataset.state, "later")
+  assert.deepEqual(text(second), ["Ping-pong", "", "“linha 1”"], "only the next move counts down")
+  assert.equal(next.hidden, false)
+  assert.deepEqual(next.children.map(part => part.textContent), ["Eco voz", "em 2 tempos", "“linha 0”"])
+  assert.equal(root.style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
+})
+
+test("at Alta no chip overlaps another or leaves its lane, all along the record", t => {
+  const {paint, chips, box, lanes} = pauta(t)
+  let seen = 0, rows = new Set()
+  for (let ms = 8_000; ms < 45_000; ms += 150) {
+    paint(ms)
+    const boxes = chips().map(box)
+    for (const b of boxes) {
+      assert.ok(b.left >= 0 && b.right <= LANE, `a chip stays inside the lane at ${ms} ms (${b.left}–${b.right})`)
+      rows.add(b.row)
+    }
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        assert.ok(a.row !== b.row || a.right <= b.left || b.right <= a.left,
+          `two chips share row ${a.row} at ${ms} ms (${a.left}–${a.right} and ${b.left}–${b.right})`)
+      }
+    }
+    seen = Math.max(seen, boxes.length)
+  }
+  assert.ok(seen >= 3, `the window held several moves at once (${seen})`)
+  assert.deepEqual([...rows].sort(), ["0", "1", "banda"], "close voice moves took both rows; the band has its lane")
+  assert.equal(lanes[1].children.every(chip => chip.dataset.row === undefined), true)
+})
+
+test("a band move counts down to where its run starts, not to where it lands", t => {
+  assert.equal(startsIn({layer: "voz", beatsLeft: 5, x0: 0.9, x1: 0.9}, 2 / 18), 5)
+  assert.equal(startsIn({layer: "banda", beatsLeft: 12, x0: 6 / 18, x1: 14 / 18}, 2 / 18), 4)
+  assert.equal(startsIn({layer: "banda", beatsLeft: 3, x0: 0, x1: 5 / 18}, 2 / 18), 0, "already running")
+  // The climb into 28.8 s starts at 26.4 s; at 24 s that is four beats away, its hit eight.
+  const {paint, lanes, next} = pauta(t)
+  paint(24_000)
+  const [climb] = lanes[1].children
+  assert.deepEqual(climb.children.map(part => part.textContent), ["Subida", "4", "até a virada"])
+  assert.match(climb.getAttribute("aria-label"), /^Subida, em 4 tempos, /)
+  assert.deepEqual(next.children.map(part => part.textContent).slice(0, 2), ["Subida", "em 4 tempos"], "the climb starts before the voice move lands")
+})
+
+test("an armed or sounding chip is aria-disabled, never disabled, and a tap on it changes nothing", t => {
+  const {fx, paint, chips, calls, tick} = pauta(t)
+  paint(14_000)
+  tick(400) // Auto arms linha 1's throw
+  assert.ok(calls[0].moveId, "Auto arms the move by its id, and the engine's reports carry it back")
+  const plan = {beatMs: 600, repeats: [], tailEndMs: 19_800}
+  const report = {deck: "a", ...calls[0], startMs: 18_300, endMs: 18_600, label: "linha 1", plan}
+  fx.event({...report, state: "armed"})
+  paint(14_400)
+  const armed = chips().find(chip => chip.dataset.state === "armed")
+  assert.equal(armed.getAttribute("aria-disabled"), "true")
+  assert.equal(armed.disabled, undefined, "the focus would fall off a disabled button")
+  assert.equal(armed.children[2].textContent, "armado")
+  assert.match(armed.getAttribute("aria-label"), /, armado, em \d+ tempos$/)
+  armed.click()
+  paint(14_400)
+  assert.equal(armed.dataset.state, "armed", "an armed move is cancelled on its pad, not on the pauta")
+  assert.equal(chips().filter(chip => chip.dataset.hand === "true").length, 0, "Auto's own move is never a second, “à mão” chip")
+  fx.event({...report, state: "on"})
+  paint(18_400)
+  assert.equal(armed.dataset.state, "on")
+  assert.equal(armed.children[2].textContent, "soando")
+})
+
+test("a tap takes a move out and puts it back; N does the same to the next one", t => {
+  const {paint, chips, view, count, tick} = pauta(t)
+  paint(12_500)
+  tick(400) // the booth's own pass counts what can still sound from here
+  const first = chips().find(chip => chip.dataset.state === "next")
+  const total = Number(count().split(" de ")[1])
+  first.click()
+  paint(12_500)
+  tick(400)
+  assert.equal(first.dataset.state, "skipped")
+  assert.equal(first.children[2].textContent, "fora do roteiro")
+  assert.match(first.getAttribute("aria-label"), /fora do roteiro, toque para voltar ao roteiro$/)
+  assert.equal(first.getAttribute("aria-disabled"), "false")
+  assert.equal(count(), `0 de ${total - 1}`, "a move taken out leaves the total")
+  assert.equal(view.skipNext(), true, "N: the nearest move ahead is the one taken out, so it comes back")
+  paint(12_500)
+  tick(400)
+  assert.equal(first.dataset.state, "next")
+  assert.equal(count(), `0 de ${total}`)
+  view.skipNext()
+  paint(12_500)
+  assert.equal(first.dataset.state, "skipped")
+})
+
+test("a focused chip that leaves the pauta hands the focus to another, or to the pauta itself", t => {
+  const {paint, chips, doc, root} = pauta(t)
+  paint(14_000)
+  const first = chips().find(chip => chip.dataset.state === "next")
+  first.focus()
+  paint(21_000) // linha 1 is more than two beats behind: its chip is gone
+  assert.equal(first.parent, null)
+  assert.notEqual(doc.activeElement, doc.body)
+  assert.ok(chips().includes(doc.activeElement) || doc.activeElement === root)
+})
+
+test("empty lanes say the real reason", t => {
+  const base = {total: 4, ahead: null}
+  assert.equal(emptyText({...base, why: "sem-faixa"}), "Carregue uma faixa para ver o roteiro.")
+  assert.match(emptyText({...base, why: "sem-bpm"}), /^Faixa sem BPM/)
+  assert.equal(emptyText({...base, why: "vazio", reason: "faixa sem letra transcrita (sensibilidade baixa)"}),
+    "Sem roteiro: faixa sem letra transcrita (sensibilidade baixa).")
+  assert.equal(emptyText({...base, why: "desligado"}), "Auto desligado: o roteiro desta faixa tem 4 efeitos.")
+  assert.equal(emptyText({...base, why: null, ahead: {name: "Eco voz", atMs: 60_000}}), "Nada nos próximos 16 tempos.")
+  assert.equal(emptyText({...base, why: null}), "Roteiro completo nesta faixa.")
+})
+
+for (const [name, options, expected] of [
+  ["no track", {track: null}, /^Carregue uma faixa/],
+  ["no BPM", {bpm: 0}, /^Faixa sem BPM/],
+  ["no lyrics", {track: {id: "t2", lyrics: [], markers: []}}, /^Sem roteiro: faixa sem letra transcrita nem seções marcadas \(sensibilidade alta\)\.$/],
+  ["no fitting rest", {level: "baixa", track: {id: "t3", lyrics: lyrics.map(line => ({...line, gap_ms: 300})), markers: []}},
+    /^Sem roteiro: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)\.$/],
+  ["Auto off", {auto: false}, /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/],
+]) {
+  test(`the booth reports ${name} to the pauta`, t => {
+    const {paint, empty, next, chips} = pauta(t, options)
+    paint(14_000)
+    assert.equal(chips().length, 0)
+    assert.equal(empty().hidden, false)
+    assert.match(empty().textContent, expected)
+    assert.equal(next.hidden, true)
+  })
+}
+
+test("with nothing in the window the next move is named by the clock, then the roteiro is complete", t => {
+  const {paint, empty, next} = pauta(t, {level: "baixa", track: {id: "t4", markers: [],
+    lyrics: [{ms: 60_000, end_ms: 63_000, voice_end_ms: 63_000, gap_ms: 3_000, label: "longe"}]}})
+  paint(20_000)
+  assert.equal(empty().textContent, "Nada nos próximos 16 tempos.")
+  assert.deepEqual(next.children.map(part => part.textContent), ["Salão", "em 1:03", "“longe”"])
+  paint(70_000)
+  assert.equal(empty().textContent, "Roteiro completo nesta faixa.")
+  assert.equal(next.hidden, true)
+})

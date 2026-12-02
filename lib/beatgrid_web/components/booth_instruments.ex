@@ -428,6 +428,12 @@ defmodule BeatgridWeb.BoothInstruments do
               <div class="pointer-events-none absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/80 ring-1 ring-white/25">
               </div>
             </div>
+            <%!-- a legenda no jog: o nome do efeito enquanto ele soa, a voz sobre a banda
+                 (os botões e o feed já anunciam o efeito a quem não vê) --%>
+            <div id={"dj-fxcaption-#{@d}"} class="booth-fx-caption" aria-hidden="true" hidden>
+              <span data-caption-voz hidden></span>
+              <span data-caption-banda hidden></span>
+            </div>
           </div>
           <div class="booth-deck-readout min-w-0">
             <div class="booth-deck-measures">
@@ -670,11 +676,7 @@ defmodule BeatgridWeb.BoothInstruments do
             aria-label={"Efeitos de um clique do deck #{String.upcase(@d)}"}
             class="booth-deck-hotcues booth-deck-throws"
           >
-            <span
-              id={"dj-copilot-count-#{@d}"}
-              class="booth-deck-bank-label booth-copilot-count"
-              data-on="false"
-            >FX</span>
+            <span class="booth-deck-bank-label" aria-hidden="true">FX</span>
             <.throw_button
               :for={
                 {kind, key, label, name, title} <- [
@@ -697,8 +699,8 @@ defmodule BeatgridWeb.BoothInstruments do
               id={"dj-copilot-#{@d}"}
               type="button"
               aria-pressed="false"
-              aria-label={"Copiloto de efeitos do deck #{String.upcase(@d)}"}
-              title="Arma sozinho Eco voz (ou Salão na última linha) onde a voz respira. Quantos e com que folga depende da sensibilidade: Baixa só nos respiros longos, Alta em quase todos."
+              aria-label={"Auto: copiloto de efeitos do deck #{String.upcase(@d)}"}
+              title="Auto toca o roteiro da faixa sozinho."
               class="booth-feedback booth-throw booth-copilot"
             >
               Auto
@@ -726,8 +728,8 @@ defmodule BeatgridWeb.BoothInstruments do
               id={"dj-autolevel-#{@d}"}
               type="button"
               data-level="media"
-              aria-label="Sensibilidade do Auto: Média. Toque para mudar."
-              title="Sensibilidade do Auto, a mesma nos dois decks. Baixa: só respiros de 2 tempos, até 2 por faixa — baile estável. Média: 1,5 tempo, até 4. Alta: 1 tempo, até 10, alternando Eco e Ping-pong — set mais eletrônico."
+              aria-label="Sensibilidade do Auto: Média. Toque para baixar."
+              title="Sensibilidade do Auto, a mesma nos dois decks."
               class="booth-feedback booth-throw booth-autolevel"
             >
               <span class="booth-autolevel-caption">Sensib.</span>
@@ -753,26 +755,43 @@ defmodule BeatgridWeb.BoothInstruments do
             </div>
           </div>
         </div>
-        <p
-          id={"dj-fxfeed-#{@d}"}
-          role="status"
-          aria-live="polite"
-          data-show="false"
-          data-tone="info"
-          class="booth-fx-feed"
-        >
-        </p>
-        <div
-          id={"dj-pauta-#{@d}"}
-          role="group"
-          aria-label={"Pauta de efeitos do deck #{String.upcase(@d)}: o roteiro do Auto chegando à agulha"}
-          class="booth-pauta"
-        >
-          <span class="booth-pauta-name" aria-hidden="true">Voz</span>
-          <div class="booth-pauta-lane" data-lane="voz"></div>
-          <span class="booth-pauta-name" aria-hidden="true">Banda</span>
-          <div class="booth-pauta-lane" data-lane="banda"></div>
-          <p class="booth-pauta-empty" data-pauta-empty>Ligue o Auto para ver o roteiro aqui.</p>
+        <div class="booth-fx-under">
+          <p
+            id={"dj-fxfeed-#{@d}"}
+            role="status"
+            aria-live="polite"
+            data-show="false"
+            data-tone="info"
+            class="booth-fx-feed"
+          >
+          </p>
+          <%!-- a pauta: o próximo efeito parado em cima, o roteiro deslizando até a agulha embaixo
+               (pauta_view.js escreve tudo; os títulos do Auto e da sensibilidade vêm de fx_booth.js) --%>
+          <div
+            id={"dj-pauta-#{@d}"}
+            role="group"
+            tabindex="-1"
+            aria-label={"Pauta de efeitos do deck #{String.upcase(@d)}: o roteiro do Auto chegando à agulha"}
+            aria-keyshortcuts="N"
+            class="booth-pauta"
+          >
+            <div class="booth-pauta-head">
+              <p class="booth-pauta-next" data-pauta-next hidden>
+                <span class="booth-pauta-next-label">Próximo</span>
+                <strong data-next-name></strong>
+                <span class="booth-pauta-next-count" data-next-count></span>
+                <span class="booth-pauta-next-line" data-next-line></span>
+              </p>
+              <p class="booth-pauta-tally">
+                Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
+              </p>
+            </div>
+            <span class="booth-pauta-name" aria-hidden="true">Voz</span>
+            <div class="booth-pauta-lane" data-lane="voz"></div>
+            <span class="booth-pauta-name" aria-hidden="true">Banda</span>
+            <div class="booth-pauta-lane" data-lane="banda"></div>
+            <p class="booth-pauta-empty" data-pauta-empty>Carregue uma faixa para ver o roteiro.</p>
+          </div>
         </div>
       </div>
     </section>

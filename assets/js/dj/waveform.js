@@ -243,7 +243,7 @@ export function drawWave(canvas, state) {
 
   drawThrows(g, state.throwShapes, {startS, pxPerS, w, waveH})
   drawSuggestions(g, state.suggestions, {startS, pxPerS, w, waveH})
-  drawRoteiro(g, state.roteiro, {startS, pxPerS, w, waveH})
+  drawRoteiro(g, state.roteiro, {startS, pxPerS, w, waveH, ratio})
 
   // cue markers
   for (const m of state.markers || []) {
@@ -402,33 +402,36 @@ function drawThrows(g, shapes, {startS, pxPerS, w, waveH}) {
 // Auto's roteiro (fx_roteiro.js): what is coming, named where it lands. The voice layer
 // writes its name over the wave at the word; the band layer draws its run along the
 // foot (the climb, the radio) with its name at the start. A move sounding now is lit.
-const VOICE_INK = "#ffb020"
-const BAND_INK = "#c4c7d0"
-function drawRoteiro(g, moves, {startS, pxPerS, w, waveH}) {
+// The canvas is in device pixels: every size here is CSS px times `ratio`.
+const VOICE_INK = "#ffb020" // --amber
+const BAND_INK = "#c4c7d0" // --text-secondary
+const PLATE_INK = "#0b0c10" // --bg-base
+export function drawRoteiro(g, moves, {startS, pxPerS, w, waveH, ratio = 1}) {
   if (!moves?.length) return
   const x = ms => (ms / 1000 - startS) * pxPerS
+  const px = n => n * ratio
   g.save()
-  g.font = "600 10px 'Space Grotesk', system-ui, sans-serif"
+  g.font = `600 ${px(10)}px 'Space Grotesk', system-ui, sans-serif`
   g.textBaseline = "top"
   for (const move of moves) {
     const land = x(move.landMs), from = x(move.fromMs)
-    if (land < -60 || from > w + 4) continue
+    if (land < -px(60) || from > w + px(4)) continue
     const ink = move.layer === "banda" ? BAND_INK : VOICE_INK
     const label = move.name
-    const width = g.measureText(label).width + 8
+    const width = g.measureText(label).width + px(8)
     if (move.layer === "banda") {
-      const y = waveH - 3
+      const y = waveH - px(3)
       g.globalAlpha = move.lit ? 1 : .6
       g.strokeStyle = ink
-      g.lineWidth = 2
-      g.setLineDash(move.lit ? [] : [4, 3])
+      g.lineWidth = px(2)
+      g.setLineDash(move.lit ? [] : [px(4), px(3)])
       g.beginPath()
       g.moveTo(Math.max(from, 0), y)
       g.lineTo(land, y)
       g.stroke()
       g.setLineDash([])
       g.fillStyle = ink
-      g.fillText(label, Math.max(from, 2), waveH - 17)
+      g.fillText(label, Math.max(from, px(2)), waveH - px(17))
       continue
     }
     const left = Math.min(Math.max(land - width / 2, 0), w - width)
@@ -436,14 +439,14 @@ function drawRoteiro(g, moves, {startS, pxPerS, w, waveH}) {
       // The pedal on: the name in a lit plate, read at a glance while it sounds.
       g.globalAlpha = .95
       g.fillStyle = ink
-      g.fillRect(left, 3, width, 14)
-      g.fillStyle = "#0b0c10"
+      g.fillRect(left, px(3), width, px(14))
+      g.fillStyle = PLATE_INK
     } else {
       g.globalAlpha = .75
       g.fillStyle = ink
-      g.fillRect(land - .5, 3, 1, 16)
+      g.fillRect(land - px(.5), px(3), px(1), px(16))
     }
-    g.fillText(label, left + 4, 5)
+    g.fillText(label, left + px(4), px(5))
   }
   g.restore()
 }

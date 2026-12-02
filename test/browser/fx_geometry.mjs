@@ -1,0 +1,99 @@
+// What must hold for a deck's effects bank at any width: nothing cut, nothing on top of
+// something else, every text big enough and bright enough to read in a dark booth.
+// Returns the list of problems found (empty when the bank is sound).
+export function fxBankProblems(page, d) {
+  return page.evaluate(d => {
+    const problems = []
+    const $ = selector => document.querySelector(selector)
+    const box = el => el.getBoundingClientRect()
+    const within = (inner, outer, slack = 0.5) => inner.left >= outer.left - slack && inner.right <= outer.right + slack &&
+      inner.top >= outer.top - slack && inner.bottom <= outer.bottom + slack
+    const shown = el => el && !el.hidden && getComputedStyle(el).visibility === "visible" && box(el).width > 0
+    const luminance = colour => {
+      const [r, g, b] = colour.match(/[\d.]+/g).slice(0, 3).map(v => {
+        const c = Number(v) / 255
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const contrast = (a, b) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+      return (hi + 0.05) / (lo + 0.05)
+    }
+    const readable = (el, what, background) => {
+      if (!shown(el) || !el.textContent.trim()) return
+      const style = getComputedStyle(el), size = parseFloat(style.fontSize)
+      if (size < 10) problems.push(`${what} is set at ${size}px`)
+      const ratio = contrast(style.color, background)
+      if (ratio < 4.5) problems.push(`${what} reads at ${ratio.toFixed(2)}:1 (${style.color} on ${background})`)
+    }
+
+    const bank = $(`#dj-padbank-${d}`), pauta = $(`#dj-pauta-${d}`), feed = $(`#dj-fxfeed-${d}`)
+    const surface = getComputedStyle(bank).backgroundColor
+    if (!within(box(pauta), box(bank))) problems.push("the pauta leaves the pad bank")
+
+    // The feed: inside the bank, two lines at most, fully opaque while it shows, whole in its title.
+    const feedStyle = getComputedStyle(feed), feedBox = box(feed)
+    if (!within(feedBox, box(bank))) problems.push("the feed leaves the pad bank")
+    if (feedStyle.opacity !== "1") problems.push(`the feed is at opacity ${feedStyle.opacity}`)
+    if (feedBox.height > 2 * parseFloat(feedStyle.lineHeight) + 1) problems.push(`the feed is ${feedBox.height}px tall`)
+    if (feed.dataset.show === "true") {
+      readable(feed, "the feed", surface)
+      const cut = feed.scrollHeight > feed.clientHeight + 1 || feed.scrollWidth > feed.clientWidth + 1
+      if (cut && feed.title.replaceAll(" · ", "") !== feed.textContent.replaceAll("\n", "").replaceAll(" · ", "")) {
+        problems.push("the feed is cut and its title does not hold the whole text")
+      }
+    } else if (feedStyle.visibility !== "hidden") {
+      problems.push("a feed that left is still painted")
+    }
+
+    // The head: the next move on the left, what Auto played on the right, never over each other.
+    const next = pauta.querySelector("[data-pauta-next]"), tally = pauta.querySelector(".booth-pauta-tally")
+    if (shown(next) && shown(tally) && box(next).right > box(tally).left + 0.5) problems.push("the next move runs over Auto's count")
+    for (const el of pauta.querySelectorAll(".booth-pauta-head span, .booth-pauta-head strong, .booth-pauta-name")) {
+      readable(el, `the pauta's “${el.textContent.trim()}”`, surface)
+    }
+    const name = next.querySelector("[data-next-name]"), count = next.querySelector("[data-next-count]")
+    for (const el of [name, count]) {
+      if (shown(next) && box(el).right > box(next).right + 0.5) problems.push(`“${el.textContent}” is cut in the next-move line`)
+    }
+
+    // The chips: whole inside their lane, apart from each other, their name never cut.
+    for (const lane of pauta.querySelectorAll(".booth-pauta-lane")) {
+      const chips = [...lane.querySelectorAll(".booth-pauta-chip")]
+      const laneBox = box(lane)
+      chips.forEach((chip, i) => {
+        const chipBox = box(chip), title = chip.getAttribute("aria-label")
+        if (!within(chipBox, laneBox)) problems.push(`${title}: the chip leaves its lane (${chipBox.left}–${chipBox.right} in ${laneBox.left}–${laneBox.right})`)
+        const [label, beats, line] = chip.children
+        for (const part of [label, beats]) {
+          if (part.scrollWidth > part.clientWidth + 1) problems.push(`${title}: “${part.textContent}” is cut`)
+        }
+        const chipStyle = getComputedStyle(chip)
+        const face = chipStyle.backgroundColor
+        for (const part of [label, beats, line]) readable(part, `${title}: “${part.textContent}”`, face)
+        if (box(line).height > 0 && !within(box(line), chipBox, 1)) problems.push(`${title}: its line leaves the chip`)
+        for (const other of chips.slice(i + 1)) {
+          const otherBox = box(other)
+          const overlap = Math.min(chipBox.right, otherBox.right) - Math.max(chipBox.left, otherBox.left) > 1 &&
+            Math.min(chipBox.bottom, otherBox.bottom) - Math.max(chipBox.top, otherBox.top) > 1
+          if (overlap) problems.push(`${title} overlaps ${other.getAttribute("aria-label")}`)
+        }
+      })
+    }
+    const empty = pauta.querySelector("[data-pauta-empty]")
+    if (shown(empty)) {
+      readable(empty, "the empty pauta's reason", surface)
+      if (!within(box(empty), box(pauta), 1)) problems.push("the empty pauta's reason leaves the pauta")
+      if (empty.scrollHeight > empty.clientHeight + 1) problems.push("the empty pauta's reason is cut")
+    }
+
+    // The legenda no jog stays on the platter.
+    const caption = $(`#dj-fxcaption-${d}`)
+    for (const plate of caption.hidden ? [] : caption.children) {
+      if (!plate.hidden && !within(box(plate), box($(`#dj-jog-${d}`)))) problems.push(`“${plate.textContent}” leaves the jog`)
+      if (!plate.hidden && parseFloat(getComputedStyle(plate).fontSize) < 10) problems.push(`“${plate.textContent}” on the jog is too small`)
+    }
+    return problems
+  }, d)
+}

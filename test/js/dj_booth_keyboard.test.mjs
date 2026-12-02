@@ -13,6 +13,7 @@ function fixture() {
     actCancel: () => calls.push("cancel"), actAuto: () => calls.push("auto"),
     actThrow: (kind, other) => calls.push(`${kind}${other ? "+shift" : ""}`),
     actLyricStep: dir => calls.push(`lyric${dir}`),
+    actSkipFx: other => calls.push(`skip${other ? "+shift" : ""}`),
     engine: {snapshot: () => ({xfadePos: .5}), setCrossfader: pos => calls.push(pos)}
   }
   const release = mountBoothKeyboard(booth, rehearsal)
@@ -72,6 +73,15 @@ test("holding a transport shortcut acts once while continuous controls keep repe
   }
   key("a", false)
   assert.deepEqual(calls, ["fire", "cancel", "auto", 1000, 1000, 1000, .56, .56, .56, "auto"])
+})
+
+test("N takes Auto's next effect out of the roteiro, once per press", () => {
+  const {rehearsal, key, calls} = fixture()
+  rehearsal.open = false
+  assert.equal(key("n", false), true)
+  assert.equal(key("n", true), true, "a held key is swallowed, not repeated")
+  assert.equal(key("N", false), true)
+  assert.deepEqual(calls, ["skip", "skip"])
 })
 
 test("fine seeking after clicking a record overview keeps arrows away from the crossfader", () => {
