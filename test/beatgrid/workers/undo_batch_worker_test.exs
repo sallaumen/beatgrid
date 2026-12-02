@@ -10,7 +10,7 @@ defmodule Beatgrid.Workers.UndoBatchWorkerTest do
 
     assert :ok = perform_job(UndoBatchWorker, %{batch_id: batch_id})
 
-    assert_receive {:batch_undone, %{undone: 0, failed: 0}}
+    assert_receive {:batch_undone, %{batch_id: ^batch_id, undone: 0, failed: 0}}
   end
 
   test "enqueue/1 inserts one job carrying the batch id" do

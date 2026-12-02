@@ -15,7 +15,7 @@ defmodule Beatgrid.Events do
   | `youtube`         | `Beatgrid.YouTube`                | `{:youtube_tick}`                                   | Manutenção, Importações                         |
   | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa       |
   | `reevaluate`      | `Beatgrid.Review`                 | `{:reevaluate_progress, reevaluate_progress()}`, `{:re_resolve_done, re_resolve_done()}`, `{:review_applied, batch_result()}` | Revisão de sugestões |
-  | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`                    | Revisão de sugestões, Biblioteca |
+  | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`                    | Revisão de sugestões, Biblioteca, Manutenção |
   | `import`          | `Beatgrid.Library` (`_import`)    | `{:import_progress, import_progress()}`, `{:tracks_moved, move_result()}` | Importações, Biblioteca |
   | `mixes`           | `Beatgrid.Mixes`                  | `{:mix_progress, mix_progress()}`                   | Sets gravados (lista + estudo)   |
   | `dedup`           | `Beatgrid.Dedup`                  | `{:dedup_progress, dedup_progress()}`               | Duplicatas                     |
@@ -93,7 +93,11 @@ defmodule Beatgrid.Events do
         }
 
   @typedoc "Result of undoing an operations batch."
-  @type undo_result :: %{undone: non_neg_integer(), failed: non_neg_integer()}
+  @type undo_result :: %{
+          batch_id: Ecto.UUID.t(),
+          undone: non_neg_integer(),
+          failed: non_neg_integer()
+        }
 
   @typedoc "Result of a background batch move (Biblioteca: seleção → pasta)."
   @type move_result :: %{
