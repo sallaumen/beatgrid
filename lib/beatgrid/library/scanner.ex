@@ -4,6 +4,8 @@ defmodule Beatgrid.Library.Scanner do
   quality via `FileInfo`), deriving organization fields from each file's path.
   Optionally marks tracks whose files have disappeared as `:missing`.
   """
+  require Logger
+
   alias Beatgrid.Error
   alias Beatgrid.Library.{FileInfo, GenreFolders, Tracks}
 
@@ -14,30 +16,49 @@ defmodule Beatgrid.Library.Scanner do
     * `:mark_missing` (default `false`) — mark present tracks whose files are no
       longer under `root` as `:missing`. Only meaningful for the canonical
       library root.
+
+  A file whose row cannot be written is skipped and listed in `failed` (and
+  logged); it still exists on disk, so it is never marked missing.
   """
-  @spec scan(String.t(), keyword()) :: {:ok, %{scanned: non_neg_integer()}} | {:error, Error.t()}
+  @spec scan(String.t(), keyword()) ::
+          {:ok, %{scanned: non_neg_integer(), failed: [String.t()]}} | {:error, Error.t()}
   def scan(root, opts \\ []) do
     root = Path.expand(root)
     folder_index = genre_folder_index()
 
-    with {:ok, files} <- FileInfo.library_audio_files(root),
-         {:ok, scanned_paths} <- scan_files(files, root, folder_index) do
-      if Keyword.get(opts, :mark_missing, false), do: Tracks.mark_missing_except(scanned_paths)
-      {:ok, %{scanned: length(scanned_paths)}}
+    with {:ok, files} <- FileInfo.library_audio_files(root) do
+      %{scanned: scanned, failed: failed} = scan_files(files, root, folder_index)
+
+      if Keyword.get(opts, :mark_missing, false),
+        do: Tracks.mark_missing_except(scanned ++ failed)
+
+      {:ok, %{scanned: length(scanned), failed: Enum.reverse(failed)}}
     end
   end
 
   defp scan_files(files, root, folder_index) do
-    Enum.reduce_while(files, {:ok, []}, fn path, {:ok, paths} ->
-      case scan_file(path, root, folder_index) do
+    Enum.reduce(files, %{scanned: [], failed: []}, fn path, acc ->
+      case scan_file_safely(path, root, folder_index) do
         {:ok, track} ->
-          {:cont, {:ok, [track.rel_path | paths]}}
+          %{acc | scanned: [track.rel_path | acc.scanned]}
 
-        {:error, changeset} ->
-          details = %{path: path, errors: changeset.errors}
-          {:halt, {:error, Error.new(:scan_track_failed, "Cannot update scanned track", details)}}
+        {:error, reason} ->
+          rel = Path.relative_to(path, root)
+          Logger.warning("scan: #{rel} ficou de fora: #{inspect(reason)}")
+          %{acc | failed: [rel | acc.failed]}
       end
     end)
+  end
+
+  # One unwritable row (a value too long for its column, a constraint) must not
+  # stop the rest of the library from being scanned.
+  defp scan_file_safely(path, root, folder_index) do
+    case scan_file(path, root, folder_index) do
+      {:ok, track} -> {:ok, track}
+      {:error, %Ecto.Changeset{errors: errors}} -> {:error, errors}
+    end
+  rescue
+    error in [Postgrex.Error, Ecto.ConstraintError] -> {:error, Exception.message(error)}
   end
 
   defp scan_file(abs, root, folder_index) do
