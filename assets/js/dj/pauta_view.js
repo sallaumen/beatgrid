@@ -1,33 +1,114 @@
 // The pauta under a deck's pads: the roteiro sliding toward the needle, in two lanes
-// (VOZ, BANDA). Each move is a button: tapping takes it out of the roteiro (or puts it
-// back) before Auto gets there. The booth's frame loop calls paint(positionMs).
+// (VOZ, BANDA), read like a pedal score. Each move is a button: tapping takes it out of
+// the roteiro (or puts it back) before Auto gets there. Above the lanes, standing still,
+// the next move with its count and the line it lands on. The booth's frame loop calls
+// paint(positionMs).
 
-const STATE_TEXT = {
-  next: n => `em ${n} ${n === 1 ? "tempo" : "tempos"}`,
-  armed: () => "armado",
-  on: () => "soando",
-  later: () => "",
-  past: () => "",
-  skipped: () => "fora",
+import {PAUTA} from "./fx_roteiro.js"
+import {clock} from "./one_click_fx.js"
+
+const GAP_PX = 4 // the least air between two chips that share a row
+export const VOICE_ROWS = 2
+
+const tempos = n => `${n} ${n === 1 ? "tempo" : "tempos"}`
+
+// Beats until a move starts sounding: a voice move on its word, a band move where its run begins.
+export function startsIn(item, playhead) {
+  if (item.layer !== "banda") return item.beatsLeft
+  return Math.max(0, Math.round((item.x0 - playhead) * (PAUTA.behind + PAUTA.ahead)))
+}
+
+const when = beats => beats === 0 ? "agora" : `em ${tempos(beats)}`
+
+const firstLater = (items, layer) => items.filter(item => item.layer === layer && item.state === "later")
+  .sort((a, b) => a.x1 - b.x1)[0]
+
+// A chip's second line: its state when it has one to tell, else the line it lands on.
+const STATE_TEXT = {armed: "armado", on: "soando", skipped: "fora do roteiro"}
+
+// A voice chip's width: a share of its lane, so two rows of them hold a busy Alta.
+export function chipWidth(laneWidth) {
+  return Math.round(Math.max(84, Math.min(112, laneWidth * 0.31)))
+}
+
+// Where a move's left edge sits in its lane, in px. Behind the needle the lane is to
+// scale; ahead of it the 16 beats are squeezed into what a whole chip leaves free, so a
+// chip is never cut at the right edge and still meets the needle exactly on its word.
+export function chipLeft(x, laneWidth, chip, playhead) {
+  if (x <= playhead) return Math.max(0, x) * laneWidth
+  const needle = playhead * laneWidth
+  return needle + (Math.min(1, x) - playhead) / (1 - playhead) * Math.max(0, laneWidth - chip - needle)
+}
+
+// A voice chip starts at its word; a band chip spans its run and keeps room for its name.
+export function placeChip(item, laneWidth, chip, playhead, ownWidth = chip) {
+  const at = x => chipLeft(x, laneWidth, chip, playhead)
+  if (item.layer !== "banda") return {left: at(item.x1), width: null}
+  const from = at(item.x0)
+  return {left: Math.max(0, Math.min(from, laneWidth - ownWidth)), width: Math.max(0, at(item.x1) - from)}
+}
+
+// The row a new voice chip takes: the first where it clears every chip already there
+// (others: [{row, left}], in px), else the roomiest.
+export function pickRow(left, others, minPx, rows = VOICE_ROWS) {
+  let best = 0, bestClear = -1
+  for (let row = 0; row < rows; row++) {
+    const clear = Math.min(Infinity, ...others.filter(o => o.row === row).map(o => Math.abs(o.left - left)))
+    if (clear >= minPx) return row
+    if (clear > bestClear) [best, bestClear] = [row, clear]
+  }
+  return best
+}
+
+// Why the lanes are empty, in the DJ's terms (view: what fx.pauta reports).
+export function emptyText({why, reason, total, ahead}) {
+  switch (why) {
+    case "sem-faixa": return "Carregue uma faixa para ver o roteiro."
+    case "sem-bpm": return "Faixa sem BPM: sem os tempos, o Auto não monta roteiro."
+    case "vazio": return `Sem roteiro: ${reason}.`
+    case "desligado": return `Auto desligado: o roteiro desta faixa tem ${total} ${total === 1 ? "efeito" : "efeitos"}.`
+    default: return ahead ? "Nada nos próximos 16 tempos." : "Roteiro completo nesta faixa."
+  }
 }
 
 export function mountPauta({root, d, fx}) {
+  const doc = root.ownerDocument
   const lanes = {voz: root.querySelector("[data-lane=voz]"), banda: root.querySelector("[data-lane=banda]")}
   const empty = root.querySelector("[data-pauta-empty]")
+  const next = root.querySelector("[data-pauta-next]")
+  const nextParts = next && {name: next.querySelector("[data-next-name]"), count: next.querySelector("[data-next-count]"),
+    line: next.querySelector("[data-next-line]")}
   const chips = new Map() // move id → button
+  const rows = new Map() // move id → its row in the voice lane, kept while it is on the pauta
   const aborts = new AbortController()
+  let last = {items: [], playhead: 0} // the latest paint, for the skip key
+
+  const write = (el, text) => {
+    if (el && el.textContent !== text) el.textContent = text
+  }
+  const set = (el, key, value) => {
+    if (el.dataset[key] !== value) el.dataset[key] = value
+  }
+  const attr = (el, name, value) => {
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value)
+  }
+  const locked = item => Boolean(item.hand) || item.state === "past" || item.state === "on" || item.state === "armed"
 
   function chip(item) {
     let button = chips.get(item.id)
     if (!button) {
-      button = root.ownerDocument.createElement("button")
+      button = doc.createElement("button")
       button.type = "button"
       button.className = "booth-pauta-chip"
       button.dataset.id = item.id
-      button.append(root.ownerDocument.createElement("span"), root.ownerDocument.createElement("small"))
+      for (const part of ["name", "count", "line"]) {
+        const span = doc.createElement("span")
+        span.className = `booth-pauta-chip-${part}`
+        button.append(span)
+      }
+      // aria-disabled, never disabled: a chip that arms under the DJ's finger keeps the focus.
       button.addEventListener("click", () => {
-        if (button.dataset.hand === "true") return
-        fx.skip(d, button.dataset.id)
+        if (button.getAttribute("aria-disabled") !== "true") fx.skip(d, button.dataset.id)
       }, {signal: aborts.signal})
       chips.set(item.id, button)
       lanes[item.layer]?.append(button)
@@ -35,52 +116,112 @@ export function mountPauta({root, d, fx}) {
     return button
   }
 
-  function set(el, key, value) {
-    if (el.dataset[key] !== value) el.dataset[key] = value
+  function drop(id, button) {
+    // A focused chip that leaves the pauta hands the focus on, so the keyboard never falls to the page.
+    if (doc.activeElement === button) {
+      const heir = [...chips.values()].find(other => other !== button && other.getAttribute("aria-disabled") !== "true")
+      ;(heir || root).focus?.({preventScroll: true})
+    }
+    button.remove()
+    chips.delete(id)
+    rows.delete(id)
+  }
+
+  function paintNext(view, coming) {
+    if (!next) return
+    const far = !coming && view.why == null ? view.ahead : null
+    if (next.hidden !== !(coming || far)) next.hidden = !(coming || far)
+    if (coming) {
+      write(nextParts.name, coming.name)
+      write(nextParts.count, when(startsIn(coming, view.playhead)))
+      write(nextParts.line, coming.label ? `“${coming.label}”` : coming.kind === "subida" ? "até a virada" : "")
+    } else if (far) {
+      write(nextParts.name, far.name)
+      write(nextParts.count, `em ${clock(far.atMs)}`)
+      write(nextParts.line, far.label ? `“${far.label}”` : "")
+    }
   }
 
   return {
     paint(positionMs) {
-      const {items, playhead, on} = fx.pauta(d, positionMs)
+      const view = fx.pauta(d, positionMs)
+      const {playhead} = view
+      // Each lane has its own next move: the band's climb may start before the voice's word.
+      const items = view.items.map(item => item.state === "later" && item === firstLater(view.items, item.layer) &&
+        !view.items.some(other => other.layer === item.layer && other.state === "next") ? {...item, state: "next"} : item)
+      last = {items, playhead}
       // Each lane draws the needle behind its moves, so a name stays readable as it crosses.
       const at = `${(playhead * 100).toFixed(2)}%`
       if (root.style.getPropertyValue("--needle") !== at) root.style.setProperty("--needle", at)
+
+      // 1. What each chip says: its name, the beats left for the one coming, then its
+      // state or the line it lands on.
       const seen = new Set()
       for (const item of items) {
         seen.add(item.id)
         const button = chip(item)
-        const band = item.layer === "banda"
-        const left = Math.max(0, Math.min(1, band ? item.x0 : item.x1))
-        const width = band ? Math.max(0, Math.min(1, item.x1) - left) : 0
-        button.style.left = `${(left * 100).toFixed(2)}%`
-        button.style.width = band ? `${(width * 100).toFixed(2)}%` : ""
         set(button, "state", item.state)
         set(button, "hand", String(Boolean(item.hand)))
-        const [name, count] = button.children
-        if (name.textContent !== item.name) name.textContent = item.name
-        const text = STATE_TEXT[item.state](item.beatsLeft)
-        if (count.textContent !== text) count.textContent = text
-        const action = item.hand ? "armado à mão" : item.state === "skipped" ? "toque para voltar ao roteiro" : "toque para tirar do roteiro"
-        const label = `${item.name}${item.label ? ` em “${item.label}”` : ""}${text ? `, ${text}` : ""}, ${action}`
-        if (button.getAttribute("aria-label") !== label) button.setAttribute("aria-label", label)
-        button.disabled = Boolean(item.hand) || item.state === "past" || item.state === "on" || item.state === "armed"
+        const [name, count, line] = button.children
+        const counting = item.state === "next" || item.state === "armed"
+        const state = STATE_TEXT[item.state]
+        write(name, item.name)
+        const beats = startsIn(item, playhead)
+        write(count, counting ? String(beats) : "")
+        write(line, state || (item.label ? `“${item.label}”` : item.kind === "subida" ? "até a virada" : ""))
+        const action = item.hand ? "armado à mão" : item.state === "skipped" ? "toque para voltar ao roteiro"
+          : locked(item) ? "" : "toque, ou tecla N, para tirar do roteiro"
+        const label = [`${item.name}${item.label ? ` em “${item.label}”` : ""}`, state,
+          counting && when(beats), action].filter(Boolean).join(", ")
+        attr(button, "aria-label", label)
+        attr(button, "title", label)
+        attr(button, "aria-disabled", String(locked(item)))
       }
-      for (const [id, button] of chips) {
-        if (seen.has(id)) continue
-        button.remove()
-        chips.delete(id)
+      for (const [id, button] of chips) if (!seen.has(id)) drop(id, button)
+
+      // 2. Read the sizes once, 3. then place every chip inside its lane.
+      const sizes = items.map(item => [item, chips.get(item.id), lanes[item.layer]?.clientWidth || 0])
+        .map(([item, button, lane]) => [item, button, lane, button.offsetWidth || 0])
+      for (const [item, button, lane, own] of sizes) {
+        if (!(lane > 0)) continue
+        const width = chipWidth(lane)
+        if (root.style.getPropertyValue("--chip-w") !== `${width}px`) root.style.setProperty("--chip-w", `${width}px`)
+        const {left, width: run} = placeChip(item, lane, width, playhead, item.layer === "banda" ? own : width)
+        if (item.layer === "voz") {
+          if (!rows.has(item.id)) {
+            const others = items.filter(o => o.layer === "voz" && rows.has(o.id))
+              .map(o => ({row: rows.get(o.id), left: chipLeft(o.x1, lane, width, playhead)}))
+            rows.set(item.id, pickRow(left, others, width + GAP_PX))
+          }
+          set(button, "row", String(rows.get(item.id)))
+        }
+        const moved = `translateX(${Math.round(left)}px)`
+        if (button.style.transform !== moved) button.style.transform = moved
+        const wide = run == null ? "" : `${Math.round(run)}px`
+        if (button.style.width !== wide) button.style.width = wide
       }
+
       const quiet = items.length === 0
       if (empty.hidden !== !quiet) empty.hidden = !quiet
-      if (quiet) {
-        const text = on ? "Nada do roteiro nos próximos 16 tempos." : "Ligue o Auto para ver o roteiro aqui."
-        if (empty.textContent !== text) empty.textContent = text
-      }
+      if (quiet) write(empty, emptyText(view))
+      paintNext(view, items.filter(item => item.state === "next" || item.state === "armed")
+        .sort((a, b) => startsIn(a, playhead) - startsIn(b, playhead))[0])
     },
+
+    // The skip key: the next move Auto has not armed yet leaves the roteiro; pressed again
+    // before the needle gets there, it comes back.
+    skipNext() {
+      const target = last.items.filter(item => !item.hand && item.x1 > last.playhead &&
+        (item.state === "next" || item.state === "later" || item.state === "skipped"))
+        .sort((a, b) => startsIn(a, last.playhead) - startsIn(b, last.playhead) || a.x1 - b.x1)[0]
+      return target ? fx.skip(d, target.id) : false
+    },
+
     destroy() {
       aborts.abort()
       for (const button of chips.values()) button.remove()
       chips.clear()
+      rows.clear()
     },
   }
 }

@@ -116,13 +116,13 @@ test("H1: a pre-listen far into the record spends nothing — re-cued, the whole
   assert.ok(n >= 2, "a roteiro with several moves")
   w.seek(70_000)
   w.run(70_500) // the DJ hears the end of the record for a moment
-  assert.equal(w.count(), "0/0", "nothing of the roteiro is ahead of the needle here")
+  assert.equal(w.count(), "0 de 0", "nothing of the roteiro is ahead of the needle here")
   w.seek(0)
   w.run(500)
-  assert.equal(w.count(), `0/${n}`, "back at the start, every move is ahead again")
+  assert.equal(w.count(), `0 de ${n}`, "back at the start, every move is ahead again")
   w.run(64_000)
   assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), starts(plan))
-  assert.equal(w.count(), `${n}/${n}`)
+  assert.equal(w.count(), `${n} de ${n}`)
 })
 
 test("H1: a deck the room does not hear is left alone, however long it plays", t => {
@@ -143,7 +143,7 @@ test("H1: a move that sounded does not sound again when the DJ rewinds over it",
   w.seek(10_000)
   w.run(25_000)
   assert.equal(w.sounded().length, 1)
-  assert.equal(w.count(), `1/${roteiro(three()).length}`)
+  assert.equal(w.count(), `1 de ${roteiro(three()).length}`)
 })
 
 test("H2: Auto's Subida climbs into its planned section, not into the grid's next phrase", t => {
@@ -172,11 +172,11 @@ test("H3: a planned move that loses its whole window to a busy deck is said as s
   w.run(15_000)
   assert.equal(w.decks.a.fx.fire("radio", {lyrics: three(), beats: 16}).ok, true)
   w.run(64_000)
-  const mine = w.sounded().filter(e => e.moveId), skipped = w.said(/Auto pulou (Eco voz|Salão) · “linha 0”: ocupado, Rádio ainda soava$/)
+  const mine = w.sounded().filter(e => e.moveId), skipped = w.said(/Auto pulou (Eco voz|Salão): ocupado, Rádio ainda soava · “linha 0”$/)
   assert.equal(skipped.length, 1, "said once, where the DJ is looking")
   assert.deepEqual(mine.map(e => [e.kind, e.startMs]), starts(plan.slice(1)), "everything else of the roteiro sounded")
   assert.equal(mine.length + skipped.length, plan.length, "planned = sounded + said: nothing dropped in silence")
-  assert.equal(w.count(), `${mine.length}/${mine.length}`, "what Auto let go left the count")
+  assert.equal(w.count(), `${mine.length} de ${mine.length}`, "what Auto let go left the count")
 })
 
 test("H4: while a transition runs Auto arms nothing on either deck, and takes up again after it", t => {
@@ -255,7 +255,7 @@ test("M8: the breather's finale is in the pauta ahead of time, said in the feed,
   assert.deepEqual(w.pauta().filter(item => item.hand), [], "not a hand's throw")
   w.run(52_000)
   assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs, e.moveId]), [["eco", 49_750, "fim@1"]])
-  assert.equal(w.count(), "FX", "Auto is off: nothing is counted")
+  assert.equal(w.count(), "", "Auto is off: nothing is counted")
 })
 
 test("M8: a move the roteiro has on the last line is the voice of the end — the finale adds nothing", t => {
@@ -267,7 +267,7 @@ test("M8: a move the roteiro has on the last line is the voice of the end — th
   w.run(58_000)
   assert.deepEqual(w.sounded().map(e => e.moveId), plan.map(move => move.id))
   assert.deepEqual(w.said(/Respiro/), [])
-  assert.equal(w.count(), `${plan.length}/${plan.length}`)
+  assert.equal(w.count(), `${plan.length} de ${plan.length}`)
 })
 
 test("M8: the DJ can take the finale out on its chip", t => {
@@ -300,11 +300,11 @@ test("M9: lowering the sensitivity takes back a move Auto had armed that the new
   const w = world(t, {lyrics: three(), level: "alta"})
   w.run(13_500) // inside the Rádio's arming window, before it starts at 14 s
   assert.equal(w.decks.a.fx.state("radio"), "armed")
-  assert.equal(w.count(), `0/${alta.length}`)
+  assert.equal(w.count(), `0 de ${alta.length}`)
   w.ids["dj-autolevel-a"].click() // Alta → Média
   assert.equal(w.decks.a.fx.state("radio"), "off")
   assert.equal(w.ids["dj-throw-a-radio"].dataset.state, "off")
-  assert.equal(w.count(), `0/${media.length}`)
+  assert.equal(w.count(), `0 de ${media.length}`)
   w.run(17_000)
   assert.deepEqual(w.sounded().filter(e => e.kind === "radio"), [], "the Alta-only move never sounds")
   w.ids["dj-autolevel-a"].click() // Média → Baixa
@@ -326,11 +326,11 @@ test("M9: switching Auto off takes its armed move back too", t => {
 test("M12: a section marked mid-song reaches the roteiro without a reload", t => {
   const w = world(t, {})
   w.run(10_000)
-  assert.equal(w.count(), "0/0")
+  assert.equal(w.count(), "0 de 0")
   w.tracks.a.markers = [section(34_000)] // the booth swaps the array on "dj_markers"
   w.run(36_000)
   assert.deepEqual(w.sounded().map(e => [e.kind, e.endMs]), [["subida", 34_000]])
-  assert.equal(w.count(), "1/1")
+  assert.equal(w.count(), "1 de 1")
 })
 
 test("M13: Auto names the real reason a record has no roteiro", t => {
@@ -355,20 +355,20 @@ test("M14: the count never shows more sounded than planned, whatever the level d
   const lyrics = Array.from({length: 6}, (_, i) => line(20_000 + i * 8_000, 22_000 + i * 8_000, 600, `linha ${i}`))
   const w = world(t, {lyrics, level: "alta"})
   w.run(50_000)
-  const [used, total] = w.count().split("/").map(Number)
+  const [used, total] = w.count().split(" de ").map(Number)
   assert.ok(used >= 3 && used <= total, w.count())
   w.ids["dj-autolevel-a"].click() // Média: none of these short rests is in its roteiro
-  const [after, of] = w.count().split("/").map(Number)
+  const [after, of] = w.count().split(" de ").map(Number)
   assert.ok(after <= of, `${w.count()} after lowering`)
-  assert.equal(w.ids["dj-copilot-a"].getAttribute("aria-label"), `Copiloto de efeitos do deck A, ${after} de ${of} do roteiro`)
+  assert.equal(w.ids["dj-copilot-a"].getAttribute("aria-label"), `Auto: copiloto de efeitos do deck A, tocou ${after} de ${of}`)
 })
 
 test("M14: a move the DJ cancels while armed leaves the count and shows as taken out", t => {
   const w = world(t, {lyrics: three()}), plan = roteiro(three()), [first] = plan
   w.run(17_000)
-  assert.equal(w.count(), `0/${plan.length}`)
+  assert.equal(w.count(), `0 de ${plan.length}`)
   w.ids[`dj-throw-a-${first.kind}`].click() // the DJ's hand on Auto's armed throw
-  assert.equal(w.count(), `0/${plan.length - 1}`)
+  assert.equal(w.count(), `0 de ${plan.length - 1}`)
   assert.equal(w.pauta().find(item => item.id === first.id).state, "skipped")
   w.run(25_000)
   assert.deepEqual(w.sounded(), [], "Auto does not arm it again behind the DJ's back")

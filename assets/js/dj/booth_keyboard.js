@@ -13,7 +13,7 @@ export function mountBoothKeyboard(booth, rehearsal) {
     if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t) && !t.contains?.(surface)) return
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
     const k = e.key.toLowerCase()
-    if (e.repeat && ["t", "x", "a", "e", "s", "r", "p", "u", "g"].includes(k)) return e.preventDefault()
+    if (e.repeat && ["t", "x", "a", "e", "s", "r", "p", "u", "g", "n"].includes(k)) return e.preventDefault()
     const throwKind = {e: "eco", s: "salao", r: "radio", p: "plateia", u: "subida", g: "pingpong"}[k]
     if (k === "t") {
       booth.actFire()
@@ -27,6 +27,9 @@ export function mountBoothKeyboard(booth, rehearsal) {
     } else if (throwKind) {
       // The one-click effects on the deck on air (E S R P U G); Shift sends it to the other deck.
       booth.actThrow(throwKind, e.shiftKey)
+    } else if (k === "n") {
+      // Not this one: Auto's next effect leaves the roteiro (again, it comes back).
+      booth.actSkipFx(e.shiftKey)
     } else if (k === "," || k === ".") {
       // The < > pair, unshifted on every layout: previous / next sung line.
       booth.actLyricStep(k === "." ? 1 : -1)

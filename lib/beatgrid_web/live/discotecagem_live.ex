@@ -3524,6 +3524,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.fxBooth?.key(kind, other)
           },
 
+          // Keyboard N: Auto's next effect on that deck leaves the roteiro, or comes back.
+          actSkipFx(other) {
+            if (this.fxBooth) this.pautas?.[this.fxBooth.keyDeck(other)].skipNext()
+          },
+
           // The spinning vinyl label: album art if present, else initials on the
           // track's stable gradient (matching every other cover in the app).
           setVinyl(d, track) {
