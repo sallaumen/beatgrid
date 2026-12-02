@@ -627,6 +627,7 @@ defmodule BeatgridWeb.ReviewLive do
                   playing?={s.track_id == @playing_track_id}
                   cover_src={cover_src(s.track)}
                   rationale={s.rationale}
+                  apply_error={if s.status == :pending, do: s.error}
                 >
                   <:extra>
                     <button

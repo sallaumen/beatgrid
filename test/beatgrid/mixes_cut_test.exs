@@ -46,6 +46,45 @@ defmodule Beatgrid.MixesCutTest do
       assert_enqueued(worker: MixCutWorker, args: %{mix_id: mix.id, start_ms: 43_000})
     end
 
+    test "two cuts with long credits keep their full tags and fit the same genre folder", %{
+      mix: mix
+    } do
+      artist = String.duplicate("Luísa e Zé ", 16) <> "do Acordeão"
+      title = String.duplicate("Canção de São João ", 10) <> "ao Vivo"
+      folder = insert(:genre_folder, dir_name: "Coletânea " <> String.duplicate("A", 80))
+      root = Beatgrid.Library.library_root()
+      Mixes.subscribe()
+
+      expect(Beatgrid.Audio.MixCutterMock, :cut, 2, fn _, stage, opts ->
+        assert opts[:artist] == artist
+        assert opts[:title] == title
+        File.write!(stage, "audio from #{opts[:start_ms]}")
+      end)
+
+      [first, second] =
+        for start <- [10_000, 20_000] do
+          cut =
+            cut_attrs(%{start_ms: start, artist: artist, title: title, folder_key: folder.key})
+
+          assert {:ok, job} = Mixes.request_cut(mix, cut)
+          assert :ok = MixCutWorker.perform(Repo.get!(Oban.Job, job.id))
+          assert_receive {:mix_progress, %{stage: "cut_done", track_id: id}}
+          track = Tracks.get(id)
+
+          assert track.tag_artist == artist
+          assert track.tag_title == title
+          assert track.rel_path == Path.join(folder.dir_name, track.filename)
+          assert byte_size(track.filename) <= 255
+          assert length(String.codepoints(track.rel_path)) <= 255
+          assert Path.extname(track.filename) == ".mp3"
+          track
+        end
+
+      assert String.ends_with?(second.filename, " (2).mp3")
+      assert File.read!(Path.join(root, first.rel_path)) == "audio from 10000"
+      assert File.read!(Path.join(root, second.rel_path)) == "audio from 20000"
+    end
+
     test "rejects nonsense before anything is queued", %{mix: mix} do
       assert {:error, :title_required} = Mixes.request_cut(mix, cut_attrs(%{title: "  "}))
       assert {:error, :invalid_range} = Mixes.request_cut(mix, cut_attrs(%{start_ms: nil}))

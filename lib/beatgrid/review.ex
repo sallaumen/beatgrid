@@ -245,24 +245,33 @@ defmodule Beatgrid.Review do
   defp apply_resolution(_suggestion, nil), do: false
 
   defp apply_resolution(suggestion, r) do
-    ext = Path.extname(suggestion.track.filename)
     song = suggestion.track.soundcharts_song
 
-    to =
-      if r.same_recording and song,
-        do: NameSync.canonical_filename(song.credit_name, song.name, ext),
-        else: NameSync.canonical_filename(r.artist, r.title, ext)
+    {artist, title} =
+      if r.same_recording and song, do: {song.credit_name, song.name}, else: {r.artist, r.title}
 
-    attrs = %{to_filename: to, rationale: r.rationale, confidence: confidence_atom(r.confidence)}
+    attrs = %{confidence: confidence_atom(r.confidence), error: nil}
     attrs = if suggestion.status == :rejected, do: Map.put(attrs, :status, :pending), else: attrs
 
-    with {:ok, _} <- NameSync.refine(suggestion, attrs),
+    with {:ok, to} <- NameSync.filename_for(suggestion.track, artist, title),
+         attrs = Map.merge(attrs, %{to_filename: to, rationale: resolution_rationale(r, to)}),
+         {:ok, _} <- NameSync.refine(suggestion, attrs),
          {:ok, _} <- Tracks.update(suggestion.track, %{sc_art_trusted: r.same_recording}) do
       true
     else
       _ -> false
     end
   end
+
+  defp resolution_rationale(%{same_recording: false} = resolution, filename) do
+    credit = "#{resolution.artist} - #{resolution.title}"
+
+    if String.starts_with?(filename, credit),
+      do: resolution.rationale,
+      else: Enum.join([resolution.rationale, "Crédito sugerido: " <> credit], "\n")
+  end
+
+  defp resolution_rationale(resolution, _filename), do: resolution.rationale
 
   defp confidence_atom(c) when is_number(c) and c >= 0.8, do: :high
   defp confidence_atom(c) when is_number(c) and c >= 0.5, do: :medium
@@ -317,7 +326,11 @@ defmodule Beatgrid.Review do
   defp apply_rename(suggestion, batch_id) do
     case NameSync.apply_batch([suggestion]) do
       {:ok, %{applied: 1}} ->
-        record(suggestion.track_id, :rename, suggestion.from_filename, suggestion.to_filename,
+        record(
+          suggestion.track_id,
+          :rename,
+          suggestion.from_filename,
+          NameSync.get(suggestion.id).to_filename,
           batch_id: batch_id,
           suggestion_id: suggestion.id
         )

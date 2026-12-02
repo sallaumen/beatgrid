@@ -13,7 +13,7 @@ defmodule Beatgrid.Mixes do
   alias Beatgrid.Error
   alias Beatgrid.Integrations
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, NameSync, Normalize, Tracks}
+  alias Beatgrid.Library.{Filename, GenreFolders, Normalize, Tracks}
   alias Beatgrid.Mixes.{DjPart, DjTimestamps, Mix, MixQuery, Segment}
   alias Beatgrid.Repo
 
@@ -713,17 +713,16 @@ defmodule Beatgrid.Mixes do
           {:ok, Library.Track.t() | :already_published} | {:error, term()}
   def cut_to_track(%Mix{} = mix, cut) do
     with :ok <- audio_available(mix),
-         {:ok, {_key, folder_dir}} <- cut_folder(cut.folder_key) do
-      filename = NameSync.canonical_filename(credit(mix, cut), cut.title, ".mp3")
-      desired = Path.join(folder_dir, filename)
-      dir = Path.join(Library.library_root(), Path.dirname(desired))
+         {:ok, {_key, folder_dir}} <- cut_folder(cut.folder_key),
+         {:ok, _filename} <- Filename.canonical(credit(mix, cut), cut.title, ".mp3", folder_dir) do
+      dir = Path.join(Library.library_root(), folder_dir)
       stage = Path.join(dir, ".#{Uniq.UUID.uuid7()}.part")
       opts = [start_ms: cut.start_ms, end_ms: cut.end_ms, artist: cut.artist, title: cut.title]
 
       try do
         with :ok <- File.mkdir_p(dir),
              :ok <- MixCutter.cut(mix.audio_path, stage, opts),
-             {:ok, %Library.Track{} = track} <- publish_cut(mix, cut, stage, desired) do
+             {:ok, %Library.Track{} = track} <- publish_cut(mix, cut, stage, folder_dir) do
           broadcast_completion(%{
             mix_id: mix.id,
             stage: "cut_done",
@@ -739,11 +738,11 @@ defmodule Beatgrid.Mixes do
     end
   end
 
-  defp publish_cut(mix, cut, stage, desired) do
+  defp publish_cut(mix, cut, stage, folder_dir) do
     Library.transact_publication(fn ->
-      rel = Library.unique_rel_path(desired)
-
       with :ok <- claim_cut_publication(cut[:job_id]),
+           {:ok, rel} <-
+             Library.available_credit_path(credit(mix, cut), cut.title, ".mp3", folder_dir),
            {:ok, track} <- register_recorte(mix, cut, rel, stage),
            :ok <- File.rename(stage, Path.join(Library.library_root(), rel)) do
         {:ok, track}

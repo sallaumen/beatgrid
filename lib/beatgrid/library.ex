@@ -7,7 +7,7 @@ defmodule Beatgrid.Library do
   primitives (relocate, quarantine) that back the organization workflow.
   """
   alias Beatgrid.{Gold, Operations, Repo, Tagging}
-  alias Beatgrid.Library.{FileInfo, GenreFolders, MetadataAI, Normalize, Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, Filename, GenreFolders, MetadataAI, Normalize, Track, Tracks}
   alias Beatgrid.Workers.{AnalyzeWorker, LoudnessWorker, MarkerAnalyzeWorker}
   alias Beatgrid.YouTube.TitleParser
 
@@ -467,6 +467,34 @@ defmodule Beatgrid.Library do
     end
   end
 
+  @doc "Applies a reviewed name, resolving generated collisions under the publication lock."
+  @spec rename_reviewed(Track.t(), String.t() | {String.t(), String.t(), pos_integer()}) ::
+          {:ok, Track.t()} | {:error, term()}
+  def rename_reviewed(track, target) do
+    with_source(track, fn current ->
+      with {:ok, rel} <- reviewed_path(current, target), do: move_to_path(current, rel, %{})
+    end)
+  end
+
+  defp reviewed_path(track, {artist, title, version}) do
+    available_credit_path(
+      artist,
+      title,
+      Path.extname(track.filename),
+      Path.dirname(track.rel_path),
+      track.rel_path,
+      version
+    )
+  end
+
+  defp reviewed_path(track, name) do
+    with {:ok, safe} <- safe_filename(name) do
+      requested = replace_filename(track.rel_path, safe)
+      rel = if requested == track.rel_path, do: requested, else: ensure_unique(requested)
+      with :ok <- Filename.check_path(rel), do: {:ok, rel}
+    end
+  end
+
   # A rename target must be a bare filename. `Path.basename/1` collapses any
   # directory part to the last segment; if that differs from the input the user
   # typed a path (or "..", or a leading "/") — reject it rather than silently
@@ -508,21 +536,29 @@ defmodule Beatgrid.Library do
   end
 
   defp do_move(track, dest_rel, extra_attrs) do
+    with_source(track, &move_file(&1, dest_rel, extra_attrs))
+  end
+
+  defp with_source(track, action) do
     transact_publication(fn ->
       with {:ok, current} <- lock_source(track),
-           :ok <- check_source(abs_path(current.rel_path)) do
-        move_file(current, dest_rel, extra_attrs)
-      end
+           :ok <- check_source(abs_path(current.rel_path)),
+           do: action.(current)
     end)
   end
 
   defp move_file(%Track{rel_path: rel} = track, rel, extra_attrs),
     do: Tracks.update(track, extra_attrs)
 
-  defp move_file(track, dest_rel, extra_attrs) do
-    unique_rel = ensure_unique(dest_rel)
-    dest = abs_path(unique_rel)
-    attrs = Map.merge(extra_attrs, %{rel_path: unique_rel, filename: Path.basename(unique_rel)})
+  defp move_file(track, dest_rel, extra_attrs),
+    do: move_to_path(track, ensure_unique(dest_rel), extra_attrs)
+
+  defp move_to_path(%Track{rel_path: rel} = track, rel, extra_attrs),
+    do: Tracks.update(track, extra_attrs)
+
+  defp move_to_path(track, rel, extra_attrs) do
+    dest = abs_path(rel)
+    attrs = Map.merge(extra_attrs, %{rel_path: rel, filename: Path.basename(rel)})
 
     with :ok <- check_within_root(dest),
          {:ok, moved} <- Tracks.update(track, attrs),
@@ -577,6 +613,26 @@ defmodule Beatgrid.Library do
     if File.exists?(abs_path(rel)) or reserved_path?(rel, restore_sha),
       do: ensure_unique(bump(rel), restore_sha),
       else: rel
+  end
+
+  @doc "Fits the artist and title around each collision number, accepting the recording's own path."
+  @spec available_credit_path(
+          String.t(),
+          String.t(),
+          String.t(),
+          String.t(),
+          String.t() | nil,
+          pos_integer()
+        ) ::
+          {:ok, String.t()} | {:error, Beatgrid.Error.t()}
+  def available_credit_path(artist, title, ext, dir, owned \\ nil, version \\ 1) do
+    with {:ok, name} <- Filename.canonical(artist, title, ext, dir, version) do
+      rel = if dir == ".", do: name, else: Path.join(dir, name)
+
+      if rel != owned and (File.exists?(abs_path(rel)) or reserved_path?(rel, nil)),
+        do: available_credit_path(artist, title, ext, dir, owned, version + 1),
+        else: {:ok, rel}
+    end
   end
 
   defp reserved_path?(rel, restore_sha) do

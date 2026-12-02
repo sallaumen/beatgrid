@@ -95,6 +95,16 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert html =~ "https://img.test/cover.jpg"
   end
 
+  test "a blocked rename shows how to edit it on the same recording", %{conn: conn} do
+    proposal = pending_rename()
+    error = "O nome não cabe nesta pasta. Edite a sugestão com um nome mais curto."
+    {:ok, _} = NameSync.refine(proposal, %{error: error})
+    {:ok, view, _} = live(conn, ~p"/revisao")
+    assert has_element?(view, "##{proposal.id} p", error)
+    view |> element("##{proposal.id} button[phx-click=edit_start]") |> render_click()
+    assert has_element?(view, "##{proposal.id} input[name=value]")
+  end
+
   test "uses the shell's scroll and keeps review content under the main landmark", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/revisao")
 

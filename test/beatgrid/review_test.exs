@@ -403,6 +403,51 @@ defmodule Beatgrid.ReviewTest do
       assert {:ok, %{updated: 0}} = Review.reevaluate_track(Ecto.UUID.generate())
     end
 
+    @tag :tmp_dir
+    test "an abbreviated replacement stays editable if its target is taken before applying",
+         %{tmp_dir: root} do
+      {track, suggestion} = pending_rename([])
+      artist = String.duplicate("Á", 145)
+      title = String.duplicate("Z", 140)
+
+      expect(Beatgrid.AI.Mock, :complete, fn _, _, _ ->
+        {:ok,
+         %{
+           "resolutions" => [
+             %{
+               "index" => 1,
+               "same_recording" => false,
+               "artist" => artist,
+               "title" => title,
+               "confidence" => 0.7,
+               "rationale" => "outra gravação"
+             }
+           ]
+         }}
+      end)
+
+      assert 1 = Review.reevaluate_chunk([%{suggestion | track: Tracks.get_with_song(track.id)}])
+      saved = NameSync.get(suggestion.id)
+      assert byte_size(saved.to_filename) <= 255
+      assert saved.rationale =~ "outra gravação"
+      assert saved.rationale =~ artist <> " - " <> title
+      source = Path.join(root, track.rel_path)
+      taken = Path.join([root, "_Inbox", saved.to_filename])
+      File.write!(source, "our recording")
+      File.write!(taken, "another recording")
+      assert {:ok, %{failed: 1}} = Review.apply_selected([saved.id])
+      pending = NameSync.get(saved.id)
+      assert pending.status == :pending
+      assert pending.error =~ "nome mais curto"
+      assert File.read!(source) == "our recording"
+      assert {:error, _invalid} = Review.edit(pending, String.duplicate("ç", 256))
+      assert {:ok, _} = Review.edit(pending, "Escolha do DJ.mp3")
+      assert {:ok, %{applied: 1}} = Review.apply_selected([pending.id])
+      assert File.read!(Path.join([root, "_Inbox", "Escolha do DJ.mp3"])) == "our recording"
+      assert File.read!(taken) == "another recording"
+      assert NameSync.get(saved.id).error == nil
+    end
+
     test "reevaluate_chunk re-evaluates a rejected suggestion and resets it to pending" do
       {track, sug} =
         pending_rename(track: [genre_folder: "forro_roots"], sug: %{status: :rejected})
