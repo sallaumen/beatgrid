@@ -427,9 +427,21 @@ defmodule Beatgrid.Library.Tracks do
     rel_path = attrs[:rel_path] || attrs["rel_path"]
     existing = rel_path && TrackQuery.get_by_path(rel_path)
 
-    (existing || %Track{})
-    |> Track.changeset(attrs)
-    |> Repo.insert_or_update()
+    persist_at_path(existing, attrs)
+  end
+
+  @doc "Merge file facts with the locked catalogue entry before inserting or refreshing its path."
+  @spec upsert_by_path(map(), (map(), Track.t() | nil -> map())) ::
+          {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  def upsert_by_path(%{rel_path: rel_path} = attrs, merge) do
+    Repo.transact(fn ->
+      previous = TrackQuery.lock_by_path(rel_path)
+      persist_at_path(previous, merge.(attrs, previous))
+    end)
+  end
+
+  defp persist_at_path(previous, attrs) do
+    (previous || %Track{}) |> Track.changeset(attrs) |> Repo.insert_or_update()
   end
 
   @doc """

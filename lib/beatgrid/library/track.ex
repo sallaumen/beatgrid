@@ -151,6 +151,42 @@ defmodule Beatgrid.Library.Track do
     |> put_change(:norm_title, Normalize.normalize(get_field(changeset, :tag_title)))
   end
 
+  @editable_tags %{
+    "artist" => :tag_artist,
+    "title" => :tag_title,
+    "album" => :tag_album,
+    "genre" => :tag_genre,
+    "year" => :tag_year
+  }
+
+  @doc "Preserve reviewed credits, source details and manual tag edits when reading a file again."
+  @spec preserve_catalogue_fields(map(), t()) :: map()
+  def preserve_catalogue_fields(attrs, track) do
+    edited = Map.take(@editable_tags, track.manual_fields || [])
+
+    attrs
+    |> Map.put(:source_playlist, track.source_playlist || attrs.source_playlist)
+    |> preserve_import(track)
+    |> Map.drop(Map.values(edited))
+  end
+
+  # Reviewed credits, playlist membership and mix cut ranges live in the catalogue.
+  defp preserve_import(attrs, %{source_playlist: source} = previous)
+       when source in ["youtube", "import", "recorte"] do
+    provenance =
+      Map.filter(previous.raw_tags || %{}, fn {key, _} ->
+        String.starts_with?(key, ["youtube_", "recorte_"])
+      end)
+
+    Map.merge(attrs, %{
+      tag_title: previous.tag_title || attrs[:tag_title],
+      tag_artist: previous.tag_artist || attrs[:tag_artist],
+      raw_tags: Map.merge(attrs[:raw_tags] || previous.raw_tags || %{}, provenance)
+    })
+  end
+
+  defp preserve_import(attrs, _), do: attrs
+
   @doc "Allowed `format` enum values."
   def formats, do: @formats
 

@@ -131,6 +131,12 @@ defmodule Beatgrid.Library.TrackQuery do
     end
   end
 
+  @doc "Lock an existing catalogue entry while merging fresh file facts."
+  @spec lock_by_path(String.t()) :: Track.t() | nil
+  def lock_by_path(rel_path) do
+    Repo.one(from t in Track, where: t.rel_path == ^rel_path, lock: "FOR UPDATE")
+  end
+
   @spec get_by_path(String.t()) :: Track.t() | nil
   def get_by_path(rel_path), do: Repo.get_by(Track, rel_path: rel_path)
 

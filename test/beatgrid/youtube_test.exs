@@ -188,6 +188,71 @@ defmodule Beatgrid.YouTubeTest do
     refute Map.has_key?(raw, "youtube_playlist_title")
   end
 
+  @tag :tmp_dir
+  test "reconfirming a playlist recording alone preserves reviewed credits and its source" do
+    stub_metadata()
+    expect_download_full("Djavan - Sina", 420, "20110412")
+    playlist = %{url: "https://y/playlist", index: 4, title: "Meu Baile"}
+    assert {:ok, 1} = YouTube.download_and_ingest("https://y/abc", playlist)
+    track = Tracks.get_by_path("_Inbox/abc.mp3")
+
+    assert {:ok, _} =
+             Tracks.update(track, %{
+               tag_artist: "Djavan e banda",
+               tag_title: "Sina (ao vivo)",
+               tag_album: "No palco",
+               manual_fields: ["album"]
+             })
+
+    expect_download("Djavan - Sina [Vídeo oficial]")
+    assert {:ok, 1} = YouTube.download_and_ingest("https://y/abc")
+    refreshed = Tracks.get(track.id)
+
+    assert {refreshed.tag_artist, refreshed.tag_title, refreshed.tag_album} ==
+             {"Djavan e banda", "Sina (ao vivo)", "No palco"}
+
+    assert refreshed.raw_tags["youtube_playlist_url"] == playlist.url
+    assert refreshed.raw_tags["youtube_playlist_title"] == playlist.title
+    assert refreshed.raw_tags["youtube_playlist_index"] == 4
+    assert refreshed.raw_tags["youtube_title"] == "Djavan - Sina [Vídeo oficial]"
+    assert refreshed.youtube_views == 420
+    assert refreshed.youtube_published_at == ~D[2011-04-12]
+  end
+
+  @tag :tmp_dir
+  test "a confirmed new playlist replaces its old position and an unrelated video keeps its own credits" do
+    stub_metadata()
+    short = "https://youtu.be/abcdefghij1"
+    full = "https://www.youtube.com/watch?v=abcdefghij1"
+    different = "https://www.youtube.com/watch?v=abcdefghij2"
+
+    stub(Beatgrid.YouTube.DownloaderMock, :download, fn url, dest ->
+      path = Path.join(dest, "confirmed.mp3")
+      File.write!(path, "fixture from #{url}")
+      {:ok, [%{path: path, title: "Banda - Título do vídeo", url: url}]}
+    end)
+
+    previous = %{url: "https://y/playlist-1", index: 4, title: "Primeira seleção"}
+    next = %{url: "https://y/playlist-2", index: nil, title: nil}
+    assert {:ok, 1} = YouTube.download_and_ingest(short, previous)
+    track = Tracks.get_by_path("_Inbox/confirmed.mp3")
+    assert {:ok, _} = Tracks.update(track, %{tag_title: "Versão do baile"})
+
+    assert {:ok, 1} = YouTube.download_and_ingest(full, next)
+    refreshed = Tracks.get(track.id)
+    assert refreshed.tag_title == "Versão do baile"
+    assert refreshed.raw_tags["youtube_url"] == full
+    assert refreshed.raw_tags["youtube_playlist_url"] == next.url
+    refute Map.has_key?(refreshed.raw_tags, "youtube_playlist_title")
+    refute Map.has_key?(refreshed.raw_tags, "youtube_playlist_index")
+
+    assert {:ok, 1} = YouTube.download_and_ingest(different)
+    replaced = Tracks.get(track.id)
+    assert replaced.tag_title == "Título do vídeo"
+    assert replaced.raw_tags["youtube_url"] == different
+    refute Map.has_key?(replaced.raw_tags, "youtube_playlist_url")
+  end
+
   test "expand_and_enqueue fans out one DownloadWorker per video, numbered in playlist order" do
     expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn _url ->
       {:ok,
