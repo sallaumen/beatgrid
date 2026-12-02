@@ -18,6 +18,9 @@ defmodule Beatgrid.Operations.OperationQuery do
   # What "Aplicar no disco" writes. Gain lives in the Painel with its own undo.
   @review_kinds ~w(rename move tag quarantine)a
 
+  @spec get(Ecto.UUID.t()) :: Operation.t() | nil
+  def get(id), do: Repo.get(Operation, id)
+
   @spec list_by([list_opt()]) :: [Operation.t()]
   def list_by(opts \\ []) do
     opts
@@ -116,6 +119,21 @@ defmodule Beatgrid.Operations.OperationQuery do
       join: track in assoc(o, :track),
       where: track.status == :present and o.kind == :gain and o.status != :undone
     )
+  end
+
+  @doc "The latest outstanding move at or after this operation, including a failed undo."
+  @spec latest_move_since(Operation.t()) :: {Ecto.UUID.t(), atom()} | nil
+  def latest_move_since(move) do
+    from(o in Operation,
+      where: o.track_id == ^move.track_id and o.kind == :move and o.status != :undone,
+      where:
+        o.inserted_at > ^move.inserted_at or
+          (o.inserted_at == ^move.inserted_at and o.id >= ^move.id),
+      order_by: [desc: o.inserted_at, desc: o.id],
+      select: {o.id, o.status},
+      limit: 1
+    )
+    |> Repo.one()
   end
 
   @doc "The latest actual quarantine move per track, when still applied."

@@ -7,7 +7,7 @@ defmodule Beatgrid.Operations do
   is what the "Desfazer" action targets, and it survives the toast.
   """
   alias Beatgrid.Library
-  alias Beatgrid.Library.{NameSync, Tracks}
+  alias Beatgrid.Library.{NameSync, Track, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Operations.{Operation, OperationQuery}
   alias Beatgrid.Organization
@@ -93,46 +93,94 @@ defmodule Beatgrid.Operations do
 
   def gain_backup_on_disk(_operation), do: nil
 
+  @doc "Runs a manual move or tag update while its track occupies the expected path and revision."
+  @spec transact_current_move(
+          Track.t(),
+          Operation.t(),
+          (Track.t() -> {:ok, term()} | {:error, term()})
+        ) :: {:ok, term()} | {:error, term()}
+  def transact_current_move(track, move, write) do
+    # The tag adapter has its own deadline. Only the track row is locked during
+    # its stream copy; the library-wide publication lock is for short renames.
+    Repo.transact(
+      fn ->
+        with %{status: :present} = current <- Tracks.lock_at_path(track.id, track.rel_path),
+             true <- at_move?(current, move, OperationQuery.latest_move_since(move)) do
+          write.(current)
+        else
+          _changed -> {:error, :move_changed}
+        end
+      end,
+      timeout: :infinity
+    )
+  end
+
+  defp at_move?(track, %{id: id, status: :applied, to: folder}, {id, :applied}),
+    do: track.genre_folder == folder and Library.genre_folder_for_rel(track.rel_path) == folder
+
+  # A job can stop after returning the file but before restoring its tag.
+  defp at_move?(track, %{status: :undone, from: from}, nil),
+    do: Path.dirname(track.rel_path) == Path.dirname(from)
+
+  defp at_move?(_track, _move, _version), do: false
+
   @doc "Reverts ONE applied operation (same dispatch as `undo_batch/1`)."
   @spec undo_operation(Operation.t()) :: :undone | :failed
-  def undo_operation(%Operation{} = operation), do: undo_one(operation)
+  def undo_operation(%Operation{kind: :tag, suggestion_id: nil} = tag) do
+    moves = list_by(track_id: tag.track_id, batch_id: tag.batch_id, kind: :move)
+    undo_tag(tag, Enum.find(moves, &manual_move?/1), :single)
+  end
+
+  def undo_operation(operation), do: undo_one(operation)
 
   @doc """
-  Reverts every still-applied operation in a batch, newest first, delegating to
-  the owning context so the suggestion is flipped back to `:undone` too. One
-  failure does not abort the rest. Returns the undone/failed counts.
+  Reverts the applied operations in a batch, settling manual moves before their
+  companion tags. The owning context also reverts its suggestion. One failure
+  does not abort the rest. Returns the undone/failed counts.
   """
   @spec undo_batch(Ecto.UUID.t()) ::
           {:ok, %{undone: non_neg_integer(), failed: non_neg_integer()}}
   def undo_batch(batch_id) do
-    results =
-      [batch_id: batch_id, status: :applied]
-      |> OperationQuery.list_by()
-      |> Enum.map(&undo_one/1)
+    operations = list_by(batch_id: batch_id)
+    moves = Enum.filter(operations, &(&1.status == :applied and manual_move?(&1)))
+    paths = Enum.map(moves, &undo_operation/1)
 
-    {:ok,
-     %{
-       undone: Enum.count(results, &(&1 == :undone)),
-       failed: Enum.count(results, &(&1 == :failed))
-     }}
+    # The forward tag can finish while we wait for the path's track lock. A
+    # restarted batch may also find a completed move with a still-pending tag.
+    current = if moves == [], do: operations, else: list_by(batch_id: batch_id)
+    parents = for move <- current, manual_move?(move), into: %{}, do: {move.track_id, move}
+
+    remaining =
+      for op <- current, op.status == :applied, not manual_move?(op) do
+        case op do
+          %{kind: :tag, suggestion_id: nil} -> undo_tag(op, parents[op.track_id], :batch)
+          _ -> undo_one(op)
+        end
+      end
+
+    results = paths ++ remaining
+    undone = Enum.count(results, &(&1 == :undone))
+    {:ok, %{undone: undone, failed: length(results) - undone}}
   end
+
+  defp manual_move?(%{kind: :move, suggestion_id: nil}), do: true
+  defp manual_move?(_operation), do: false
+
+  defp undo_tag(tag, nil, _scope), do: undo_one(tag)
+  defp undo_tag(_tag, %{status: :applied}, :batch), do: :failed
+
+  defp undo_tag(tag, move, _scope),
+    do: on_move_track(move, &restore_move_tag(&1, tag)) |> undo_result()
 
   defp undo_one(%Operation{kind: :rename, suggestion_id: sid} = op),
     do: do_undo(op, NameSync.get(sid), &NameSync.undo/1)
 
-  # A manual move (no backing suggestion) is reverted by relocating the file back
-  # to `op.from`, into whatever folder that path belongs to.
-  defp undo_one(%Operation{kind: :move, suggestion_id: nil} = op) do
-    case Tracks.get(op.track_id) do
-      nil ->
-        mark_failed(op, :track_not_found)
-
-      track ->
-        do_undo(op, track, fn t ->
-          Library.relocate(t, op.from, Library.genre_folder_for_rel(op.from))
-        end)
-    end
+  defp undo_one(%Operation{kind: :move, suggestion_id: nil, status: :applied} = move) do
+    Library.transact_publication(fn -> on_move_track(move, &restore_move_path(&1, move)) end)
+    |> undo_result()
   end
+
+  defp undo_one(%Operation{kind: :move, suggestion_id: nil}), do: :failed
 
   defp undo_one(%Operation{kind: :move, suggestion_id: sid} = op),
     do: do_undo(op, Organization.get(sid), &Organization.undo/1)
@@ -179,6 +227,39 @@ defmodule Beatgrid.Operations do
     else
       nil -> mark_failed(op, :track_not_found)
       _invalid_gain -> mark_failed(op, :invalid_gain)
+    end
+  end
+
+  defp restore_move_path(track, move) do
+    with {:ok, _} <- update_undone(move) do
+      Library.relocate(track, move.from, Library.genre_folder_for_rel(move.from))
+    end
+  end
+
+  defp on_move_track(move, write) do
+    case Tracks.get(move.track_id) do
+      nil -> {:error, :track_not_found}
+      track -> transact_current_move(track, move, write)
+    end
+  end
+
+  defp undo_result({:ok, :failed}), do: :failed
+  defp undo_result({:ok, _restored}), do: :undone
+  defp undo_result({:error, _changed}), do: :failed
+
+  defp restore_move_tag(current, tag) do
+    case OperationQuery.get(tag.id) do
+      %{status: :applied, to: genre} when genre == current.tag_genre ->
+        {:ok, do_undo(tag, current, &Tagging.restore_genre(&1, tag.from))}
+
+      %{status: :applied} ->
+        {:ok, mark_failed(tag, :tag_changed)}
+
+      %{status: :undone} ->
+        {:ok, :undone}
+
+      _failed ->
+        {:ok, :failed}
     end
   end
 
