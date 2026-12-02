@@ -12,7 +12,7 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
     max_attempts: 3,
     unique: [
       period: 3600,
-      keys: [:mix_id, :segment_id],
+      keys: [:mix_id, :segment_id, :retry_all],
       states: [:available, :scheduled, :executing, :retryable, :suspended]
     ]
 
@@ -32,25 +32,44 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
   def enqueue(target, opts \\ [])
 
   def enqueue(%Beatgrid.Mixes.Mix{id: id}, opts) do
-    args = if opts[:retry_all], do: %{mix_id: id, retry_all: true}, else: %{mix_id: id}
-    args |> new() |> Oban.insert()
+    retry_all = opts[:retry_all] == true
+    args = %{mix_id: id, retry_all: retry_all}
+    meta = if retry_all, do: observed_attempts(MixQuery.audd_attempted_segments(id)), else: %{}
+    args |> new(meta: meta) |> Oban.insert()
   end
 
-  # `mix_id` rides along so a batch for the same mix is not enqueued beside this job.
-  def enqueue(%Segment{id: id, mix_id: mix_id}, _opts),
-    do: %{mix_id: mix_id, segment_id: id} |> new() |> Oban.insert()
+  def enqueue(%Segment{} = seg, _opts) do
+    %{mix_id: seg.mix_id, segment_id: seg.id}
+    |> new(meta: observed_attempts([seg]))
+    |> Oban.insert()
+  end
+
+  # The click may wait in Oban while another job recognizes the same window.
+  # Capture what the DJ was retrying, including attempts on IDs replaced by analysis.
+  defp observed_attempts(segments) do
+    %{attempts: Map.new(segments, &{window_key(&1), attempt_time(&1)})}
+  end
+
+  defp window_key(seg), do: Enum.join([seg.start_ms, seg.end_ms], "/")
+  defp attempt_time(%{audd_attempted_at: nil}), do: nil
+  defp attempt_time(seg), do: DateTime.to_iso8601(seg.audd_attempted_at)
+
+  defp observed?(%{"attempts" => attempts}, seg),
+    do: attempts[window_key(seg)] == attempt_time(seg)
+
+  defp observed?(_legacy_or_default, _seg), do: true
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: args}) do
-    if Integrations.configured?(:audd), do: run(args), else: {:cancel, :no_credentials}
+  def perform(%Oban.Job{args: args, meta: meta}) do
+    if Integrations.configured?(:audd), do: run(args, meta), else: {:cancel, :no_credentials}
   end
 
-  # Manual single segment: always (re-)attempt it, even if previously tried — the user asked.
-  defp run(%{"segment_id" => sid}) do
+  # A later explicit click retries a previous no-match. Overlapping clicks share the attempt.
+  defp run(%{"segment_id" => sid}, meta) when is_binary(sid) do
     case MixQuery.get_segment_with_mix(sid) do
       %Segment{mix: %{audio_path: path, audio_deleted_at: nil} = mix} = seg
       when is_binary(path) ->
-        unless Segment.named?(seg), do: identify_segment(seg, path)
+        if observed?(meta, seg), do: attempt(seg, path, true)
         Mixes.broadcast(%{mix_id: mix.id, status: :recognized})
         :ok
 
@@ -59,11 +78,11 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
     end
   end
 
-  defp run(%{"mix_id" => mix_id} = args) do
+  defp run(%{"mix_id" => mix_id} = args, meta) do
     case Mixes.get_with_segments(mix_id) do
       %{audio_path: path, audio_deleted_at: nil} = mix when is_binary(path) ->
         retry_all = args["retry_all"] == true
-        targets = Enum.filter(mix.segments, &target?(&1, retry_all))
+        targets = Enum.filter(mix.segments, &(target?(&1, retry_all) and observed?(meta, &1)))
         total = length(targets)
 
         tally =
@@ -97,18 +116,47 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
 
   defp recognize_one({seg, i}, path, total, mix_id, retry_all, acc) do
     acc =
-      case still_target(seg, retry_all) do
-        nil ->
-          acc
+      case attempt(seg, path, retry_all) do
+        outcome when outcome in [:matched, :no_match, :error] ->
+          Map.update!(acc, outcome, &(&1 + 1))
 
-        fresh ->
-          outcome = identify_segment(fresh, path)
-          maybe_throttle(i, total)
-          if outcome == :skipped, do: acc, else: Map.update!(acc, outcome, &(&1 + 1))
+        :skipped ->
+          acc
       end
 
     Mixes.broadcast(%{mix_id: mix_id, stage: "recognize", done: i, total: total})
     acc
+  end
+
+  # The two mix workers can overlap. Share one provider slot across all windows,
+  # re-checking the target after the wait, with no DB connection held during HTTP.
+  defp attempt(seg, path, retry_all) do
+    :global.trans({__MODULE__, self()}, fn -> attempt_if_current(seg, path, retry_all) end, [
+      node()
+    ])
+  end
+
+  defp attempt_if_current(seg, path, retry_all) do
+    wait_for_distinct_attempt(seg.audd_attempted_at)
+
+    case still_target(seg, retry_all) do
+      nil ->
+        :skipped
+
+      current ->
+        outcome = identify_segment(current, path)
+        throttle()
+        outcome
+    end
+  end
+
+  # Attempts are stored to whole seconds. An immediate intentional retry must get
+  # a new real timestamp so already queued clicks can tell it has been settled.
+  defp wait_for_distinct_attempt(nil), do: :ok
+
+  defp wait_for_distinct_attempt(at) do
+    now = System.system_time(:millisecond)
+    if DateTime.to_unix(at) == div(now, 1000), do: Process.sleep(1000 - rem(now, 1000))
   end
 
   # The targets were read when the batch started, minutes ago on a long set. A
@@ -123,9 +171,6 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
         nil
     end
   end
-
-  defp maybe_throttle(i, total) when i < total, do: throttle()
-  defp maybe_throttle(_i, _total), do: :ok
 
   # A segment is a target when it has no name and either we're forcing a full retry or it has
   # never been attempted — so re-clicking doesn't re-pay AudD for known no-matches.
