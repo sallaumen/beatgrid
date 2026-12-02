@@ -150,15 +150,34 @@ defmodule Beatgrid.Mixes do
   end
 
   @doc "Deletes the cached audio file (only under _Mixes), keeping the analysis."
-  @spec purge_audio(Mix.t()) :: {:ok, Mix.t()} | {:error, Ecto.Changeset.t()}
+  @spec purge_audio(Mix.t()) :: {:ok, Mix.t()} | {:error, Error.t() | Ecto.Changeset.t()}
   def purge_audio(%Mix{audio_path: path} = mix) do
-    if is_binary(path) and under_mixes_dir?(path) and File.exists?(path), do: File.rm(path)
+    with :ok <- remove_cached_audio(path) do
+      update_mix(mix, %{
+        audio_path: nil,
+        cleanup_job_id: nil,
+        audio_deleted_at: DateTime.utc_now() |> DateTime.truncate(:second)
+      })
+    end
+  end
 
-    update_mix(mix, %{
-      audio_path: nil,
-      cleanup_job_id: nil,
-      audio_deleted_at: DateTime.utc_now() |> DateTime.truncate(:second)
-    })
+  # The row may say "deleted" only when the file is really gone from disk.
+  defp remove_cached_audio(path) do
+    if is_binary(path) and under_mixes_dir?(path) do
+      case File.rm(path) do
+        result when result in [:ok, {:error, :enoent}] ->
+          :ok
+
+        {:error, reason} ->
+          {:error,
+           Error.new(:mix_audio_not_removed, "Could not delete the mix audio file", %{
+             path: path,
+             reason: reason
+           })}
+      end
+    else
+      :ok
+    end
   end
 
   @doc "Re-fetches a purged audio file from its source (restore-only: no re-analysis)."
