@@ -9,7 +9,7 @@ defmodule Beatgrid.Markers do
 
   alias Beatgrid.Audio.MarkerDetector
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Marker, RepeatedCue, Track, Tracks}
+  alias Beatgrid.Library.{RepeatedCue, Track, Tracks}
   alias Beatgrid.Playback
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repo
@@ -72,23 +72,18 @@ defmodule Beatgrid.Markers do
 
   @doc "Ids of `present` tracks that have no automatic marker yet."
   @spec unmapped_ids() :: [binary()]
-  def unmapped_ids do
-    [status: :present]
-    |> Tracks.list_by()
-    |> Enum.reject(&mapped?/1)
-    |> Enum.map(& &1.id)
-  end
+  def unmapped_ids, do: Tracks.marker_track_ids(:unmapped)
 
   @doc "How many `present` tracks still lack automatic markers."
   @spec unmapped_count() :: non_neg_integer()
-  def unmapped_count, do: length(unmapped_ids())
+  def unmapped_count do
+    %{mapped: mapped, total: total} = progress()
+    total - mapped
+  end
 
   @doc "Mapped-vs-total counts over present tracks (for the Painel's progress bar)."
   @spec progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
-  def progress do
-    tracks = Tracks.list_by(status: :present)
-    %{mapped: Enum.count(tracks, &mapped?/1), total: length(tracks)}
-  end
+  defdelegate progress(), to: Tracks, as: :marker_progress
 
   @doc "Marker-analysis jobs still in flight — the live feedback for a re-map."
   @spec queued_count() :: non_neg_integer()
@@ -114,12 +109,7 @@ defmodule Beatgrid.Markers do
   a detector upgrade. Auto markers are replaced; manual ones survive.
   """
   @spec enqueue_all() :: {:ok, non_neg_integer()}
-  def enqueue_all do
-    [status: :present]
-    |> Tracks.list_by()
-    |> Enum.map(& &1.id)
-    |> enqueue_ids()
-  end
+  def enqueue_all, do: enqueue_ids(Tracks.marker_track_ids(:all))
 
   defp enqueue_ids(ids) do
     count =
@@ -132,6 +122,4 @@ defmodule Beatgrid.Markers do
 
     {:ok, count}
   end
-
-  defp mapped?(%Track{cue_points: cues}), do: Enum.any?(cues || [], &Marker.auto?/1)
 end

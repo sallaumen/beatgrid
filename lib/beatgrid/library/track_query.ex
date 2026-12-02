@@ -3,7 +3,7 @@ defmodule Beatgrid.Library.TrackQuery do
 
   import Ecto.Query
 
-  alias Beatgrid.Library.{Normalize, Track, TrackLyricsQuery}
+  alias Beatgrid.Library.{Marker, Normalize, Track, TrackLyricsQuery}
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts.Camelot
   alias Beatgrid.YouTube.Link
@@ -26,6 +26,48 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Keyword.put_new(:order_by, asc: :rel_path)
     |> Enum.reduce(Track, &reduce_opt/2)
     |> Repo.all()
+  end
+
+  @doc "Count present recordings with at least one automatic cue and the total in the library."
+  @spec marker_progress() :: %{mapped: non_neg_integer(), total: non_neg_integer()}
+  def marker_progress do
+    from(t in subquery(present_marker_statuses()),
+      select: %{mapped: filter(count(), t.mapped), total: count()}
+    )
+    |> Repo.one()
+  end
+
+  @doc "Present recordings to map, preserving the library path order used by the queue."
+  @spec marker_track_ids(:all | :unmapped) :: [Ecto.UUID.t()]
+  def marker_track_ids(scope) do
+    candidates =
+      case scope do
+        :all -> from t in Track, where: t.status == :present
+        :unmapped -> from t in subquery(present_marker_statuses()), where: not t.mapped
+      end
+
+    from(t in candidates, order_by: t.rel_path, select: t.id) |> Repo.all()
+  end
+
+  defp present_marker_statuses do
+    origin = Marker.auto_origin()
+
+    from(t in Track,
+      where: t.status == :present,
+      select: %{
+        id: t.id,
+        rel_path: t.rel_path,
+        mapped:
+          type(
+            fragment(
+              "EXISTS (SELECT 1 FROM unnest(?) AS cue WHERE cue @> ?)",
+              t.cue_points,
+              type(^origin, :map)
+            ),
+            :boolean
+          )
+      }
+    )
   end
 
   @doc "Unapplied, present tracks with a loudness reading, or just the measurements for progress."

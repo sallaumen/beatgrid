@@ -6,6 +6,7 @@ defmodule Beatgrid.Library.Marker do
   `intro`/`outro` selectors pick the entry/exit points the set-transition engine
   wires (exit of A → entry of B).
   """
+  @auto_origin %{"source" => "auto"}
   @types ~w(cue intro outro vocal)
   @colors %{"cue" => "#ffb020", "intro" => "#5ad1a0", "outro" => "#ff5d6c", "vocal" => "#a594f5"}
 
@@ -13,8 +14,12 @@ defmodule Beatgrid.Library.Marker do
   def type(%{"type" => t}) when t in @types, do: t
   def type(_marker), do: "cue"
 
+  @doc "The persisted fields that identify an automatically detected cue."
+  @spec auto_origin() :: map()
+  def auto_origin, do: @auto_origin
+
   @doc "Marker origin (`manual` | `auto`); anything but `auto` → `manual`."
-  def source(%{"source" => "auto"}), do: "auto"
+  def source(@auto_origin), do: "auto"
   def source(_marker), do: "manual"
 
   @doc "True when the marker was placed by audio analysis."

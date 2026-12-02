@@ -26,6 +26,8 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate get_by_path(rel_path), to: TrackQuery
   defdelegate all_tags(), to: TrackQuery
   defdelegate gain_candidates(projection), to: TrackQuery
+  defdelegate marker_progress(), to: TrackQuery
+  defdelegate marker_track_ids(scope), to: TrackQuery
 
   @doc "Present library tracks with their song preloaded, filtered, sorted and optionally paginated."
   @spec library(map()) :: [Track.t()]

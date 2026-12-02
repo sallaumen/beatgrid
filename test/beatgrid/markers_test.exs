@@ -164,22 +164,29 @@ defmodule Beatgrid.MarkersTest do
   end
 
   describe "bulk mapping" do
-    test "unmapped_ids lists present tracks lacking any auto marker" do
-      none = insert(:track, status: :present, rel_path: "a.mp3", cue_points: [])
+    test "unmapped tracks and progress follow marker origin and only include present files" do
+      assert Markers.progress() == %{mapped: 0, total: 0}
 
-      only_manual =
-        insert(:track, status: :present, rel_path: "b.mp3", cue_points: [manual(1000)])
+      mixed = [manual(1000), auto(500), auto(1500)]
 
-      with_auto = insert(:track, status: :present, rel_path: "c.mp3", cue_points: [auto(500)])
-      absent = insert(:track, status: :quarantined, rel_path: "d.mp3", cue_points: [])
+      legacy = [
+        %{"ms" => 900},
+        %{"source" => nil},
+        %{"source" => ["auto"]},
+        %{"source" => "AUTO"}
+      ]
 
-      ids = Markers.unmapped_ids()
+      insert(:track, status: :present, rel_path: "mapped.mp3", cue_points: mixed)
+      manual = insert(:track, status: :present, rel_path: "z.mp3", cue_points: [manual(1000)])
+      empty = insert(:track, status: :present, rel_path: "c.mp3", cue_points: [])
+      old = insert(:track, status: :present, rel_path: "b.mp3", cue_points: legacy)
+      unscanned = insert(:track, status: :present, rel_path: "a.mp3", cue_points: nil)
+      insert(:track, status: :missing, rel_path: "missing.mp3", cue_points: [])
+      insert(:track, status: :quarantined, rel_path: "quarantined.mp3", cue_points: mixed)
 
-      assert none.id in ids
-      assert only_manual.id in ids
-      refute with_auto.id in ids
-      refute absent.id in ids
-      assert Markers.unmapped_count() == length(ids)
+      assert Markers.unmapped_ids() == [unscanned.id, old.id, empty.id, manual.id]
+      assert Markers.unmapped_count() == 4
+      assert Markers.progress() == %{mapped: 1, total: 5}
     end
 
     test "detect broadcasts a progress tick for the Painel's live bar" do
