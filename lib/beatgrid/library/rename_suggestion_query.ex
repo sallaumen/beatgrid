@@ -10,6 +10,9 @@ defmodule Beatgrid.Library.RenameSuggestionQuery do
           {:status, atom()}
           | {:statuses, [atom()]}
           | {:confidence, atom()}
+          | {:ids, [Ecto.UUID.t()]}
+          | {:track_ids, [Ecto.UUID.t()]}
+          | {:genre_folder, String.t()}
           | {:preload, list()}
           | {:order_by, term()}
 
@@ -31,9 +34,22 @@ defmodule Beatgrid.Library.RenameSuggestionQuery do
   defp reduce_opt({:status, status}, q), do: where(q, [s], s.status == ^status)
   defp reduce_opt({:statuses, statuses}, q), do: where(q, [s], s.status in ^statuses)
   defp reduce_opt({:confidence, confidence}, q), do: where(q, [s], s.confidence == ^confidence)
+  defp reduce_opt({:ids, ids}, q), do: where(q, [s], s.id in ^uuids(ids))
+  defp reduce_opt({:track_ids, ids}, q), do: where(q, [s], s.track_id in ^uuids(ids))
+
+  defp reduce_opt({:genre_folder, key}, q) do
+    q
+    |> join(:inner, [s], t in assoc(s, :track), as: :folder_track)
+    |> where([folder_track: t], t.genre_folder == ^key)
+  end
+
   defp reduce_opt({:preload, preloads}, q), do: preload(q, ^preloads)
   defp reduce_opt({:order_by, order}, q), do: order_by(q, ^order)
 
   defp reduce_opt({opt, value}, _q),
     do: raise(Beatgrid.Query.FilterError, field: opt, value: value)
+
+  # Ids arrive from job args and UI selections: one that is not a UUID matches
+  # nothing instead of failing the whole query on the cast.
+  defp uuids(ids), do: Enum.filter(ids, &match?({:ok, _}, Ecto.UUID.cast(&1)))
 end

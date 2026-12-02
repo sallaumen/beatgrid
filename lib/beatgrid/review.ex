@@ -192,12 +192,10 @@ defmodule Beatgrid.Review do
     do: NameSync.list_by(status: :rejected, preload: @scope_preload)
 
   def suggestions_for_scope(%{"scope" => "folder", "folder" => key}),
-    do:
-      NameSync.list_by(status: :pending, preload: @scope_preload)
-      |> Enum.filter(&(&1.track.genre_folder == key))
+    do: NameSync.list_by(status: :pending, genre_folder: key, preload: @scope_preload)
 
   def suggestions_for_scope(%{"scope" => "one", "id" => id}),
-    do: NameSync.list_by(statuses: @open, preload: @scope_preload) |> Enum.filter(&(&1.id == id))
+    do: NameSync.list_by(statuses: @open, ids: [id], preload: @scope_preload)
 
   def suggestions_for_scope(_), do: []
 
@@ -218,21 +216,13 @@ defmodule Beatgrid.Review do
 
   @doc "Re-evaluates the pending rename suggestions of a single track (used after enrich)."
   @spec reevaluate_track(Ecto.UUID.t()) :: {:ok, %{updated: non_neg_integer()}}
-  def reevaluate_track(track_id) do
-    [status: :pending, preload: @scope_preload]
-    |> NameSync.list_by()
-    |> Enum.filter(&(&1.track_id == track_id))
-    |> reevaluate_list()
-  end
+  def reevaluate_track(track_id), do: reevaluate_tracks([track_id])
 
   @doc "Re-evaluates the pending rename suggestions of several tracks in one batch (used after enrich)."
   @spec reevaluate_tracks([Ecto.UUID.t()]) :: {:ok, %{updated: non_neg_integer()}}
   def reevaluate_tracks(track_ids) when is_list(track_ids) do
-    set = MapSet.new(track_ids)
-
-    [status: :pending, preload: @scope_preload]
+    [status: :pending, track_ids: track_ids, preload: @scope_preload]
     |> NameSync.list_by()
-    |> Enum.filter(&MapSet.member?(set, &1.track_id))
     |> reevaluate_list()
   end
 
@@ -298,15 +288,9 @@ defmodule Beatgrid.Review do
   @spec apply_selected([Ecto.UUID.t()]) ::
           {:ok, %{batch_id: Ecto.UUID.t(), applied: non_neg_integer(), failed: non_neg_integer()}}
   def apply_selected(ids) when is_list(ids) do
-    selected = MapSet.new(ids)
-
     apply_all(
-      [statuses: @applicable]
-      |> NameSync.list_by()
-      |> Enum.filter(&MapSet.member?(selected, &1.id)),
-      [statuses: @applicable, source: :claude]
-      |> Organization.list_by()
-      |> Enum.filter(&MapSet.member?(selected, &1.id))
+      NameSync.list_by(statuses: @applicable, ids: ids),
+      Organization.list_by(statuses: @applicable, source: :claude, ids: ids)
     )
   end
 
