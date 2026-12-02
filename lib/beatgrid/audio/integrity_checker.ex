@@ -9,6 +9,13 @@ defmodule Beatgrid.Audio.IntegrityChecker do
   Fully decodes the file. `:ok` when every frame decodes; `{:error, :enoent}`
   when the file is gone from disk; `{:error, {:corrupt, message}}` when the
   decoder chokes partway.
+
+  `{:error, {:unchecked, reason}}` is NOT a verdict: the decoder never judged
+  the file (`:timeout`, `:tool_missing`, or the run's own failure as text). The
+  caller must leave the stored verdict alone — a healthy file read as corrupt
+  invites a backup restore over good audio.
   """
-  @callback check(path :: String.t()) :: :ok | {:error, :enoent | {:corrupt, String.t()}}
+  @type unchecked :: {:unchecked, :timeout | :tool_missing | String.t()}
+  @callback check(path :: String.t()) ::
+              :ok | {:error, :enoent | {:corrupt, String.t()} | unchecked()}
 end

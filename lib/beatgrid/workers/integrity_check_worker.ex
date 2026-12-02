@@ -15,7 +15,16 @@ defmodule Beatgrid.Workers.IntegrityCheckWorker do
   def perform(%Oban.Job{args: %{"track_id" => track_id}}) do
     case Tracks.get(track_id) do
       nil -> :ok
-      track -> with {:ok, _updated} <- Rescue.check(track), do: :ok
+      track -> check(track)
+    end
+  end
+
+  defp check(track) do
+    case Rescue.check(track) do
+      {:ok, _updated} -> :ok
+      # No retry installs ffmpeg; a timeout or a failed run deserves another go.
+      {:error, {:unchecked, :tool_missing}} -> {:cancel, :tool_missing}
+      {:error, _reason} = error -> error
     end
   end
 
