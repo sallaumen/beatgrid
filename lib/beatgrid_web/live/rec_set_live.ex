@@ -835,9 +835,9 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("export", _params, socket) do
     case Sets.export_m3u(socket.assigns.set) do
-      {:ok, %{path: path, skipped: skipped}} ->
-        rel = Path.relative_to(path, Beatgrid.Library.library_root())
-        {:noreply, assign(socket, toast: {:ok, rel, skipped})}
+      {:ok, export} ->
+        rel = Path.relative_to(export.path, Beatgrid.Library.library_root())
+        {:noreply, assign(socket, toast: {:ok, rel, export})}
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         {:noreply, missing_set(socket)}
@@ -2895,6 +2895,16 @@ defmodule BeatgridWeb.RecSetLive do
       ><span class="hero-x-mark size-4" aria-hidden="true" /></button>
     </div>
     """
+  end
+
+  defp toast_message({:ok, rel, %{skipped: skipped, uses_file_uri?: uses_file_uri?}}) do
+    message = toast_message({:ok, rel, skipped})
+
+    if uses_file_uri?,
+      do:
+        message <>
+          ". Para tocar faixas com quebra de linha no caminho, use um player que abra links locais, como o VLC.",
+      else: message
   end
 
   defp toast_message({:ok, rel, 0}), do: "Set exportado para #{rel}"

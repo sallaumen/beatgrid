@@ -1431,15 +1431,17 @@ defmodule Beatgrid.Sets do
   Writes the set as an `.m3u` playlist under `<library_root>/_Sets`. Only present
   tracks are listed; `skipped` counts the missing or quarantined ones left out. A
   set whose name gives the same file as another set's gets a short id suffix.
+  `uses_file_uri?` flags paths with line breaks that require a URI-aware player.
   """
   @spec export_m3u(RecSet.t()) ::
-          {:ok, %{path: Path.t(), skipped: non_neg_integer()}} | {:error, term()}
+          {:ok, %{path: Path.t(), skipped: non_neg_integer(), uses_file_uri?: boolean()}}
+          | {:error, term()}
   def export_m3u(%RecSet{id: id}) do
     with {:ok, {filename, tracks}} <- with_locked_set(id, &playlist_contents/1) do
       {present, gone} = Enum.split_with(tracks, &(&1.status == :present))
 
-      with {:ok, path} <- write_playlist(filename, present),
-           do: {:ok, %{path: path, skipped: length(gone)}}
+      with {:ok, export} <- write_playlist(filename, present),
+           do: {:ok, Map.put(export, :skipped, length(gone))}
     end
   end
 
@@ -1453,9 +1455,11 @@ defmodule Beatgrid.Sets do
     dir = Path.join(root, "_Sets")
     path = Path.join(dir, filename)
 
+    playlist = M3u.render(tracks, root)
+
     with :ok <- File.mkdir_p(dir),
-         :ok <- File.write(path, M3u.body(tracks, root)) do
-      {:ok, path}
+         :ok <- File.write(path, playlist.body) do
+      {:ok, %{path: path, uses_file_uri?: playlist.uses_file_uri?}}
     end
   end
 end

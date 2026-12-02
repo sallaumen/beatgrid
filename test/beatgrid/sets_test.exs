@@ -501,6 +501,41 @@ defmodule Beatgrid.SetsTest do
   end
 
   @tag :tmp_dir
+  test "line breaks in local paths occupy one entry and retain playback order", %{tmp_dir: root} do
+    paths = ["MPB/São João #1?.mp3", "Baião/Café\n100%20 #2?.mp3", "MPB/Tarde\rfria.mp3"]
+
+    tracks =
+      for rel <- paths do
+        path = Path.join(root, rel)
+        File.mkdir_p!(Path.dirname(path))
+        File.write!(path, rel)
+        insert(:track, rel_path: rel, filename: Path.basename(path))
+      end
+
+    {:ok, first} = Sets.create_filled("São João", tracks)
+    {:ok, second} = Sets.create_filled("São João", [hd(tracks)])
+    assert {:ok, %{path: a, skipped: 0, uses_file_uri?: true}} = Sets.export_m3u(first)
+    assert {:ok, %{path: b, skipped: 0, uses_file_uri?: false}} = Sets.export_m3u(second)
+    refute a == b
+
+    [plain, newline, carriage] =
+      a
+      |> File.read!()
+      |> String.split("\n", trim: true)
+      |> Enum.reject(&String.starts_with?(&1, "#"))
+
+    assert plain == Path.join(root, hd(paths))
+    assert File.read!(b) =~ plain
+    assert newline =~ "%0A100%2520%20%232%3F.mp3"
+    assert carriage =~ "%0D"
+
+    for {entry, rel} <- Enum.zip([newline, carriage], tl(paths)) do
+      assert %URI{scheme: "file", path: encoded, query: nil, fragment: nil} = URI.parse(entry)
+      assert File.read!(URI.decode(encoded)) == rel
+    end
+  end
+
+  @tag :tmp_dir
   test "export_m3u lists only present tracks and counts the ones left out", %{tmp_dir: root} do
     {:ok, set} = Sets.create("Baile")
     {:ok, _} = Sets.append(set, track_with("8A", 118.0, rel_path: "MPB/aqui.mp3"))
