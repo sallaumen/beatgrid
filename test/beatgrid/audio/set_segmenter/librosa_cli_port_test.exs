@@ -10,8 +10,8 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCliPortTest do
   @key Beatgrid.Audio.SetSegmenter.LibrosaCli
   @moduletag :tmp_dir
 
-  setup do
-    fake = Path.join(System.tmp_dir!(), "fake_segmenter_#{System.unique_integer([:positive])}.sh")
+  setup %{tmp_dir: dir} do
+    fake = Path.join(dir, "segmenter.sh")
 
     File.write!(fake, """
     #!/bin/sh
@@ -32,8 +32,6 @@ defmodule Beatgrid.Audio.SetSegmenter.LibrosaCliPortTest do
       if prev,
         do: Application.put_env(:beatgrid, @key, prev),
         else: Application.delete_env(:beatgrid, @key)
-
-      File.rm(fake)
     end)
 
     %{script: fake}

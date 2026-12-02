@@ -4,17 +4,10 @@ defmodule Beatgrid.AI.ClaudeCliTest do
   alias Beatgrid.AI.ClaudeCli
 
   describe "complete/3" do
+    @describetag :tmp_dir
     setup do
-      dir = Path.join(System.tmp_dir!(), "claude_cli_#{System.unique_integer([:positive])}")
-      File.mkdir_p!(dir)
-      prev = Application.get_env(:beatgrid, ClaudeCli, [])
-
-      on_exit(fn ->
-        Application.put_env(:beatgrid, ClaudeCli, prev)
-        File.rm_rf(dir)
-      end)
-
-      {:ok, dir: dir}
+      previous = Application.get_env(:beatgrid, ClaudeCli, [])
+      on_exit(fn -> Application.put_env(:beatgrid, ClaudeCli, previous) end)
     end
 
     defp fake(dir, body, extra_cfg \\ []) do
@@ -25,31 +18,31 @@ defmodule Beatgrid.AI.ClaudeCliTest do
       path
     end
 
-    test "invokes the CLI and returns its structured output", %{dir: dir} do
+    test "invokes the CLI and returns its structured output", %{tmp_dir: dir} do
       fake(dir, ~s|echo '{"is_error":false,"structured_output":{"gaps":[]}}'\n|)
 
       assert {:ok, %{"gaps" => []}} =
                ClaudeCli.complete("p", %{"type" => "object"}, model: "sonnet")
     end
 
-    test "feeds the CLI an empty stdin so it can't block waiting for input", %{dir: dir} do
+    test "feeds the CLI an empty stdin so it can't block waiting for input", %{tmp_dir: dir} do
       marker = Path.join(dir, "stdin.bin")
 
       fake(
         dir,
-        "cat > #{marker}\n" <> ~s|echo '{"is_error":false,"structured_output":{"ok":true}}'\n|
+        "cat > \"#{marker}\"\n" <> ~s|echo '{"is_error":false,"structured_output":{"ok":true}}'\n|
       )
 
       assert {:ok, %{"ok" => true}} = ClaudeCli.complete("p", %{})
       assert File.read!(marker) == ""
     end
 
-    test "returns {:error, :timeout} instead of hanging forever", %{dir: dir} do
+    test "returns {:error, :timeout} instead of hanging forever", %{tmp_dir: dir} do
       fake(dir, "sleep 5\n", timeout_ms: 200)
       assert {:error, :timeout} = ClaudeCli.complete("p", %{})
     end
 
-    test "a timeout stops the CLI and the processes it started", %{dir: dir} do
+    test "a timeout stops the CLI and the processes it started", %{tmp_dir: dir} do
       late = Path.join(dir, "late")
       fake(dir, ~s|(/bin/sleep 1; printf late > "#{late}") & wait\n|, timeout_ms: 300)
 
@@ -58,7 +51,7 @@ defmodule Beatgrid.AI.ClaudeCliTest do
       refute File.exists?(late)
     end
 
-    test "a cancelled caller stops the CLI and the processes it started", %{dir: dir} do
+    test "a cancelled caller stops the CLI and the processes it started", %{tmp_dir: dir} do
       ready = Path.join(dir, "ready")
       late = Path.join(dir, "late")
 
@@ -75,7 +68,7 @@ defmodule Beatgrid.AI.ClaudeCliTest do
       refute File.exists?(late)
     end
 
-    test "a per-call :timeout_ms overrides the configured budget", %{dir: dir} do
+    test "a per-call :timeout_ms overrides the configured budget", %{tmp_dir: dir} do
       fake(dir, "sleep 5\n", timeout_ms: 60_000)
       assert {:error, :timeout} = ClaudeCli.complete("p", %{}, timeout_ms: 200)
     end
