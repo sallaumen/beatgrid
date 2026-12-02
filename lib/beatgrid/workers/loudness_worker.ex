@@ -24,7 +24,7 @@ defmodule Beatgrid.Workers.LoudnessWorker do
         {:cancel, :track_not_found}
 
       track ->
-        track |> Loudness.measure_track() |> finish()
+        track |> Loudness.measure_track(background: true) |> finish()
     end
   end
 
@@ -33,6 +33,7 @@ defmodule Beatgrid.Workers.LoudnessWorker do
     :ok
   end
 
+  defp finish({:error, :playback_active}), do: {:snooze, 10}
   defp finish({:error, :enoent}), do: {:cancel, :file_missing}
   defp finish({:error, :ffmpeg_not_found}), do: {:cancel, :ffmpeg_not_found}
   defp finish({:error, reason}), do: {:error, reason}
