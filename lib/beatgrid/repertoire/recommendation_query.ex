@@ -22,9 +22,18 @@ defmodule Beatgrid.Repertoire.RecommendationQuery do
   defp reduce_opt({:statuses, ss}, q), do: where(q, [r], r.status in ^ss)
   defp reduce_opt({:artist, a}, q), do: where(q, [r], r.artist == ^a)
   defp reduce_opt({:song, s}, q), do: where(q, [r], r.song == ^s)
+
+  defp reduce_opt({:same_artist, a}, q),
+    do: where(q, [r], fragment("lower(btrim(?))", r.artist) == ^normalize(a))
+
+  defp reduce_opt({:same_song, s}, q),
+    do: where(q, [r], fragment("lower(btrim(?))", r.song) == ^normalize(s))
+
   defp reduce_opt({:preload, p}, q), do: preload(q, ^p)
   defp reduce_opt({:order_by, o}, q), do: order_by(q, ^o)
 
   defp reduce_opt({opt, value}, _q),
     do: raise(Beatgrid.Query.FilterError, field: opt, value: value)
+
+  defp normalize(text), do: text |> String.trim() |> String.downcase()
 end

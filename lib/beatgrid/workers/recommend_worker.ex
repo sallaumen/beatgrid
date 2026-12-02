@@ -110,14 +110,15 @@ defmodule Beatgrid.Workers.RecommendWorker do
     end
   end
 
+  # Any earlier suggestion of the same song counts, dismissed ones included: the DJ
+  # already said no. Case and surrounding spaces don't make a new song.
   defp duplicate?(%{source: :gaps, genre_folder: k}, a, s),
     do:
       Repertoire.count_recommendations(
         genre_folder: k,
         source: :gaps,
-        artist: a,
-        song: s,
-        statuses: [:new, :imported]
+        same_artist: a,
+        same_song: s
       ) > 0
 
   defp duplicate?(%{source: :match, track_id: id}, a, s),
@@ -125,8 +126,7 @@ defmodule Beatgrid.Workers.RecommendWorker do
       Repertoire.count_recommendations(
         track_id: id,
         source: :match,
-        artist: a,
-        song: s,
-        statuses: [:new, :imported]
+        same_artist: a,
+        same_song: s
       ) > 0
 end
