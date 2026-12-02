@@ -2888,8 +2888,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
               this.jogDrags.push(wireJogDrag(byId(`dj-jog-${d}`), this.engine, d))
             }
             // Eco voz / Salão / Rádio, the jog ring and Auto: fx_booth.js.
+            // Each load plays its own remix; a browser test pins it with window.__djFxSeed.
+            const pinned = Number.isInteger(window.__djFxSeed) ? {seeds: () => window.__djFxSeed} : {}
             this.fxBooth = mountFxBooth({engine: this.engine, doc: document, track: d => this.tracks[d],
-              accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg)})
+              accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg), ...pinned})
             this.pautas = Object.fromEntries(["a", "b"].map(d =>
               [d, mountPauta({root: byId(`dj-pauta-${d}`), d, fx: this.fxBooth})]))
             let padStorage = null
