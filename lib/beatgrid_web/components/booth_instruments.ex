@@ -50,6 +50,16 @@ defmodule BeatgridWeb.BoothInstruments do
         <i data-show-head></i>
       </div>
       <button
+        id="dj-placar-toggle"
+        type="button"
+        popovertarget="dj-placar"
+        title="Placar do set: trocas medidas, silêncios, volume e efeitos na letra, com o motivo de cada lance"
+        class="booth-feedback rounded-sm px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+      >
+        Placar <span id="dj-placar-badge" class="font-mono text-caption" data-sign="0">0</span>
+      </button>
+      <.placar />
+      <button
         id="dj-show-history-toggle"
         type="button"
         popovertarget="dj-show-history"
@@ -91,6 +101,101 @@ defmodule BeatgridWeb.BoothInstruments do
           </li>
         </template>
       </section>
+    </section>
+    """
+  end
+
+  # The Placar panel: client-owned (placar_view.js fills it), floating at the top right
+  # until closed, so the DJ can keep it open while playing.
+  defp placar(assigns) do
+    ~H"""
+    <section
+      id="dj-placar"
+      popover="manual"
+      phx-update="ignore"
+      aria-labelledby="dj-placar-heading"
+      class="booth-placar"
+    >
+      <header class="booth-placar-head">
+        <h3 id="dj-placar-heading">Placar do set</h3>
+        <span class="text-caption text-ink-muted"><span data-placar-minutes>0 min</span> de set</span>
+        <button
+          type="button"
+          popovertarget="dj-placar"
+          popovertargetaction="hide"
+          aria-label="Fechar placar"
+          class="grid size-7 place-items-center rounded-sm text-ink-muted hover:text-ink"
+        >
+          <span class="hero-x-mark size-4" aria-hidden="true"></span>
+        </button>
+      </header>
+      <dl class="booth-placar-totals">
+        <div>
+          <dt>Saldo</dt>
+          <dd data-placar-saldo data-sign="0">0</dd>
+        </div>
+        <div>
+          <dt>Por minuto</dt>
+          <dd data-placar-rate>—</dd>
+        </div>
+        <div>
+          <dt>Lances</dt>
+          <dd class="booth-placar-count">
+            <span data-placar-good>0</span><span aria-hidden="true"> / </span><span data-placar-bad>0</span>
+            <span class="sr-only">bons e ruins</span>
+          </dd>
+        </div>
+      </dl>
+      <figure class="booth-placar-chart" aria-label="Saldo acumulado ao longo do set">
+        <svg viewBox="0 0 600 100" preserveAspectRatio="none" aria-hidden="true">
+          <line data-placar-zero x1="0" x2="600" y1="50" y2="50" />
+          <path data-placar-line d="" />
+        </svg>
+      </figure>
+      <div role="group" aria-label="Filtrar lances" class="booth-placar-filters">
+        <button
+          :for={
+            {key, label} <- [
+              {"todos", "Todos"},
+              {"bons", "Bons"},
+              {"ruins", "Ruins"},
+              {"Troca", "Troca"},
+              {"Silêncio", "Silêncio"},
+              {"Volume", "Volume"},
+              {"Efeito", "Efeito"}
+            ]
+          }
+          type="button"
+          data-filter={key}
+          aria-pressed={to_string(key == "todos")}
+          class="booth-feedback"
+        >
+          {label}
+        </button>
+      </div>
+      <p data-placar-empty class="text-body-sm text-ink-muted">
+        Nenhum lance ainda. Trocas medidas na pista e efeitos no fim de uma linha cantada entram aqui.
+      </p>
+      <ol aria-label="Lances, mais recentes primeiro" tabindex="0"></ol>
+      <template>
+        <li>
+          <time></time>
+          <strong data-points data-sign="0"></strong>
+          <span class="min-w-0">
+            <span data-reason class="block"></span>
+            <span class="block truncate text-caption text-ink-muted">
+              <span data-source class="font-semibold text-ink-secondary"></span>
+              · <span data-where></span>
+            </span>
+          </span>
+        </li>
+      </template>
+      <footer class="booth-placar-foot">
+        <p>
+          Troca medida: +2 limpa, +1 boa, −1 ruim, −2 pulso quebrado · silêncio −3 · volume −1 · efeito no fim da linha +1.
+        </p>
+        <button type="button" data-placar-clear class="booth-feedback">Zerar</button>
+      </footer>
     </section>
     """
   end

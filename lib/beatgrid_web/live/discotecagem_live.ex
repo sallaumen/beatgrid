@@ -2336,6 +2336,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {scorePassage} from "@/js/dj/passage_score.js"
         import {passageClock} from "@/js/dj/passage_clock.js"
         import {mountShowTimeline, mountShowHistory} from "@/js/dj/show_timeline.js"
+        import {createPlacar, effectLance, passageLance} from "@/js/dj/placar.js"
+        import {mountPlacar} from "@/js/dj/placar_view.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
         import {gridPhase, mountFxBooth} from "@/js/dj/fx_booth.js"
@@ -2422,6 +2424,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
             }
 
             this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
+            let placarStorage = null
+            try {
+              placarStorage = window.sessionStorage
+            } catch { /* a private window may refuse storage: the Placar lives for this page */ }
+            this.placar = mountPlacar({root: byId("dj-placar"), saldoBadge: byId("dj-placar-badge"), toggle: byId("dj-placar-toggle"),
+              placar: createPlacar({storage: placarStorage})})
             const masterPeak = byId("dj-master-peak")
             this.engine = createEngine({
               deckElA: byId("dj-audio-a"),
@@ -2429,6 +2437,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               callbacks: {
                 deckStarted: ({deck, trackId}) => {
                   this.lastPlayedId = trackId
+                  this.placar?.start()
                   this.pushEvent("deck_started", {deck, track_id: trackId})
                   window.dispatchEvent(new CustomEvent("beatgrid:playing", {detail: {source: "dj-console"}}))
                 },
@@ -2472,6 +2481,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   const result = data ? scorePassage({...data, descriptive}) :
                     {score: null, descriptive, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}
                   this.programScore.show(result, {reference: {pair}, effect: type})
+                  const lance = this.placar?.add(passageLance(result, {name: type, from, to: into}))
+                  if (lance) this.log(`placar ${lance.points > 0 ? "+" : ""}${lance.points} · ${lance.reason}`)
                 },
                 roomScore: ({data, reference}) => this.roomScore.show(data ? scorePassage(data) :
                   {score: null, metrics: [], summary: "O trecho da pista não foi medido por inteiro."}, {reference}),
@@ -2568,7 +2579,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
                     this.renderKnobById(id)
                   }
                 },
-                oneClickFx: (event) => this.fxBooth?.event(event),
+                oneClickFx: (event) => {
+                  this.fxBooth?.event(event)
+                  if (event.state !== "on") return
+                  // fxBooth.event marked the button with who armed it (Auto or a hand).
+                  const origin = byId(`dj-throw-${event.deck}-${event.kind}`)?.dataset.origin
+                  const title = this.tracks[event.deck]?.title || "Deck " + event.deck.toUpperCase()
+                  this.placar?.add(effectLance({...event, origin}, {title, positionMs: event.startMs}))
+                },
                 fxReset: ({deck}) => {
                   // Filtro/Eco/Tom voltam ao centro (0) e redesenham.
                   for (const id of [`dj-filter-${deck}`, `dj-echofx-${deck}`, `dj-tom-${deck}`]) {
@@ -3186,6 +3204,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           destroyed() {
             cancelAnimationFrame(this.raf)
             this.fxBooth?.destroy()
+            this.placar?.destroy()
             this.padModes?.destroy()
             this.showTimeline.destroy()
             this.programScore.destroy()

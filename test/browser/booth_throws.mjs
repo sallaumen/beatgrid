@@ -142,6 +142,18 @@ try {
   await page.waitForTimeout(500)
   await shot("room")
 
+  // The Placar counts the throw that sounded on the end of a sung line, with its reason.
+  // Every throw above that sounded on a line's end counted; the latest is Auto's room.
+  assert.match(await page.locator("#dj-placar-badge").innerText(), /^\+[1-9]\d*$/)
+  await page.locator("#dj-placar-toggle").click()
+  const placar = page.locator("#dj-placar")
+  assert.ok(await placar.isVisible(), "the Placar opens over the booth")
+  assert.match(await placar.locator("li").first().innerText(), /\+1[\s\S]*Salão \(Auto\) no fim da linha/)
+  assert.equal(await placar.locator("[data-placar-bad]").innerText(), "0", "nothing went wrong in this set")
+  if (shots) await placar.screenshot({path: `${shots}/booth-placar.png`})
+  await page.locator("#dj-placar-toggle").click()
+  assert.equal(await placar.isVisible(), false)
+
   // Sensitivity: one level for both decks, said by the pads, and the budget follows it.
   const level = page.locator("#dj-autolevel-b [data-level-value]")
   assert.equal(await level.innerText(), "Média")
