@@ -31,10 +31,14 @@ const key = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "")
 
 // What Whisper writes over a passage with no singing: a label in brackets, a stray
 // syllable, or one of its stock sign-offs. Not lyrics: never a refrão, never a section.
-const STOCK = /inscrev|legenda|amara org|obrigad|cidade no brasil|^tchau|^m[uú]sica$|^instrumental$|^aplausos$|^am[eé]m$/
+const STOCK_LINE = /^(?:m[uú]sica|instrumental|aplausos|am[eé]m|(?:a )?cidade no brasil)$/
+const SIGN_OFF = /^(?:muito )?obrigad[oa](?:$| por assistir\b)|^tchau(?: tchau)*$/
+const SUBTITLE_CREDIT = /\bamara ?org\b|^(?:legendas? (?:por|pela|pelo)|transcri[cç][aã]o e legendas?)\b/
+const CHANNEL_PROMPT = /^(?:se inscrevam?|inscrevam?se)(?:$| (?:no|neste|nesse) (?:meu |nosso )?canal\b)/
 export function filler(label) {
   const words = key(label)
-  return words.length < 3 || /^\s*[[(♪*]/.test(label) || STOCK.test(words)
+  return words.length < 3 || /^\s*[[(♪*]/.test(label) ||
+    STOCK_LINE.test(words) || SIGN_OFF.test(words) || SUBTITLE_CREDIT.test(words) || CHANNEL_PROMPT.test(words)
 }
 
 // Where the song turns, read from its lyrics: each sung line that opens a section.
