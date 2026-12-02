@@ -213,11 +213,51 @@ defmodule Beatgrid.RescueTest do
     assert [%{track: %{integrity_status: :corrupt}}] = Rescue.damaged()
   end
 
+  test "a long-running restore excludes another restore until it finishes" do
+    track = insert(:track, integrity_status: :corrupt)
+    gain_backup!(track)
+
+    assert {:ok, 1} = Rescue.enqueue_restore_all()
+    assert [job] = all_enqueued(worker: RestoreBackupsWorker)
+
+    running =
+      job
+      |> Ecto.Changeset.change(
+        state: "executing",
+        inserted_at: DateTime.add(DateTime.utc_now(), -120)
+      )
+      |> Repo.update!()
+
+    assert {:error, :already_running} = Rescue.enqueue_restore_all()
+
+    running |> Ecto.Changeset.change(state: "completed") |> Repo.update!()
+    assert {:ok, 1} = Rescue.enqueue_restore_all()
+  end
+
   test "restore-all with nothing restorable queues nothing" do
     insert(:track, status: :present, rel_path: "fica.mp3", integrity_status: :corrupt)
 
     assert {:ok, 0} = Rescue.enqueue_restore_all()
     refute_enqueued(worker: RestoreBackupsWorker)
+  end
+
+  test "a queued restore leaves quarantined and missing library entries alone" do
+    quarantined = insert(:track, rel_path: "Forró/guardada.mp3", integrity_status: :corrupt)
+    missing = insert(:track, rel_path: "Forró/sumida.mp3", integrity_status: :missing_file)
+    write_file(quarantined.rel_path, "quarantine-bytes")
+    gain_backup!(quarantined)
+    gain_backup!(missing)
+
+    assert {:ok, 2} = Rescue.enqueue_restore_all()
+    assert [job] = all_enqueued(worker: RestoreBackupsWorker)
+    assert {:ok, moved} = Library.quarantine(quarantined)
+    assert {:ok, _missing} = Library.Tracks.update(missing, %{status: :missing})
+
+    :ok = Rescue.subscribe()
+    assert :ok = perform_job(RestoreBackupsWorker, job.args)
+    assert File.read!(Path.join(root(), moved.rel_path)) == "quarantine-bytes"
+    refute File.exists?(Path.join(root(), missing.rel_path))
+    assert_receive {:backups_restored, %{restored: 0, failed: 0}}
   end
 
   test "a track that healed before its turn keeps its audio" do
