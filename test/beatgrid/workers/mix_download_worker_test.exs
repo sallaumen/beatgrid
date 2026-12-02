@@ -8,6 +8,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
   setup :set_mox_global
 
   alias Beatgrid.Mixes
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.{MixAnalyzeWorker, MixDownloadWorker}
 
   test "downloads, fills metadata, sets :analyzing, and enqueues MixAnalyzeWorker" do
@@ -43,7 +44,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
 
     args = %{mix_id: mix.id, restore_only: true}
     jobs = fn -> all_enqueued(worker: MixDownloadWorker, args: args) end
-    :ok = Beatgrid.Playback.QuietMode.activate()
+    :ok = QuietMode.activate()
 
     try do
       assert {:ok, _} = Mixes.redownload_audio(mix)
@@ -53,7 +54,7 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
       assert {:ok, _} = Mixes.redownload_audio(mix)
       assert Enum.map(jobs.(), & &1.id) == [first.id]
     after
-      Beatgrid.Playback.QuietMode.deactivate()
+      QuietMode.deactivate()
     end
 
     expect(Beatgrid.Mixes.SourceMock, :fetch, fn _, dir ->
