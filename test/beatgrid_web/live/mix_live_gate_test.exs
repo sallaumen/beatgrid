@@ -58,6 +58,22 @@ defmodule BeatgridWeb.MixLiveGateTest do
       assert reloaded.audio_deleted_at == nil
     end
 
+    test "keeps the audio path when the cache belongs to a previous library root", %{
+      conn: conn,
+      tmp_dir: tmp
+    } do
+      old_path = Path.join([tmp, "Previous library", "_Mixes", "set.mp3"])
+      File.mkdir_p!(Path.dirname(old_path))
+      File.write!(old_path, "previous mix")
+
+      mix = insert(:mix, status: :ready, audio_path: old_path)
+      {:ok, view, _} = live(conn, ~p"/sets-online/#{mix.id}")
+
+      assert render_click(view, "delete_audio") =~ "Não consegui apagar o áudio"
+      assert %{audio_path: ^old_path, audio_deleted_at: nil} = Beatgrid.Mixes.get_mix(mix.id)
+      assert File.read!(old_path) == "previous mix"
+    end
+
     test "removes the file and records the purge", %{conn: conn, tmp_dir: tmp} do
       audio = Path.join([tmp, "_Mixes", "set.mp3"])
       File.mkdir_p!(Path.dirname(audio))
@@ -72,10 +88,12 @@ defmodule BeatgridWeb.MixLiveGateTest do
     end
 
     test "records the purge when the file is already gone", %{tmp_dir: tmp} do
-      mix = insert(:mix, audio_path: Path.join([tmp, "_Mixes", "gone.mp3"]))
+      for cache <- [Path.join(tmp, "_Mixes"), Path.join([tmp, "Previous library", "_Mixes"])] do
+        mix = insert(:mix, audio_path: Path.join(cache, "gone.mp3"))
 
-      assert {:ok, %{audio_path: nil, audio_deleted_at: %DateTime{}}} =
-               Beatgrid.Mixes.purge_audio(mix)
+        assert {:ok, %{audio_path: nil, audio_deleted_at: %DateTime{}}} =
+                 Beatgrid.Mixes.purge_audio(mix)
+      end
     end
   end
 end
