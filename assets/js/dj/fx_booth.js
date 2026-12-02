@@ -5,7 +5,7 @@
 
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, ringReading, suggestions,
   throwShapes} from "./fx_visuals.js"
-import {LAYER, NAMES, planRoteiro} from "./fx_roteiro.js"
+import {LAYER, NAMES, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {FX_BLOCKS, findSpot, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
@@ -125,7 +125,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
 
   // A pilot per deck: the record's roteiro, what of it is done, what Auto has armed now.
   function fresh(extra = {}) {
-    return {load: null, used: 0, plan: [], planKey: null, done: new Set(), armed: new Set(), spent: new Set(),
+    return {load: null, used: 0, plan: [], planKey: null, done: new Set(), skipped: new Set(), armed: new Set(), spent: new Set(),
       finale: false, finaleArmed: false, ...extra}
   }
 
@@ -259,7 +259,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       if (!pilot.on) continue
       const beat = 60_000 / deck.bpm, at = deck.positionMs()
       for (const move of roteiro(d)) {
-        if (pilot.done.has(move.id)) continue
+        if (pilot.done.has(move.id) || pilot.skipped.has(move.id)) continue
         const window = armWindow(move, beat)
         if (at > window.to) {
           pilot.done.add(move.id) // the needle passed it (a seek, a late load): not this time
@@ -500,6 +500,23 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
           Boolean(live[d][move.kind] && Math.abs(live[d][move.kind].startMs - move.fromMs) < 1_000)})) : []
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry),
         suggestions: pilot.on ? marks[d].list : marks[d].plain, roteiro: plan}
+    },
+
+    // The pauta under the deck's pads: the roteiro around the needle, plus a hand's throws.
+    pauta(d, positionMs) {
+      const pilot = pilots[d], deck = engine.decks[d]
+      return {...pautaItems({plan: pilot.on && track(d) ? roteiro(d) : [], done: pilot.done, skipped: pilot.skipped,
+        live: live[d], positionMs, bpm: deck.bpm}), on: pilot.on}
+    },
+
+    // The DJ takes a move out of the roteiro (or puts it back) before Auto reaches it.
+    skip(d, id) {
+      const pilot = pilots[d], move = roteiro(d).find(m => m.id === id)
+      if (!move || pilot.done.has(id)) return false
+      const out = !pilot.skipped.delete(id)
+      if (out) pilot.skipped.add(id)
+      say(d, `${NAMES[move.kind]}${move.label ? ` em “${move.label}”` : ""} ${out ? "saiu do roteiro" : "voltou ao roteiro"}`, "auto")
+      return true
     },
 
     destroy() {

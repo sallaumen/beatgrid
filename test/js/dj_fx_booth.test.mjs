@@ -461,3 +461,24 @@ test("at Média one move at a time: the climb waits while an echo is live", t =>
   tick(400)
   assert.deepEqual(calls.map(c => c.kind), ["subida"])
 })
+
+test("a move the DJ takes out of the roteiro is not armed, and can come back", t => {
+  const lyrics = [17_000, 21_000, 25_000].map((end, i) =>
+    ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
+  const {fx, ids, calls, decks, feed, tick} = booth(t, {lyrics})
+  ids["dj-copilot-a"].click()
+  decks.a.position = 12_000
+  tick(400) // the load registers; nothing is due yet
+  const [first] = fx.pauta("a", 12_000).items
+  assert.deepEqual([first.name, first.state], ["Eco voz", "next"])
+  assert.equal(fx.skip("a", first.id), true)
+  assert.match(feed("a").textContent, /^Eco voz em “linha 0” saiu do roteiro/)
+  assert.equal(fx.pauta("a", 12_000).items[0].state, "skipped")
+  decks.a.position = 14_000
+  tick(400)
+  assert.deepEqual(calls, [], "Auto passes the line the DJ took out")
+  fx.skip("a", first.id)
+  assert.match(feed("a").textContent, /voltou ao roteiro$/)
+  tick(400)
+  assert.deepEqual(calls.map(c => c.context.lyrics[0].label), ["linha 0"])
+})
