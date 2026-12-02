@@ -87,8 +87,7 @@ defmodule Beatgrid.Settings.Registry do
         description:
           "Margem em torno do alvo antes de uma faixa entrar na fila do “Aplicar ganho”.",
         type: :float,
-        # At 0 every measured track differs from the target and would be rewritten.
-        min: 0.1,
+        min: Loudness.minimum_gain_tolerance_db(),
         max: 12.0,
         default: 1.0,
         unit: "dB",
