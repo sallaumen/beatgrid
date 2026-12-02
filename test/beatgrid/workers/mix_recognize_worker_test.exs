@@ -269,6 +269,84 @@ defmodule Beatgrid.Workers.MixRecognizeWorkerTest do
     end
   end
 
+  describe "a response arriving after reanalysis or editing" do
+    setup do
+      mix = insert(:mix, audio_path: "/tmp/_Mixes/x.mp3")
+
+      segment =
+        insert(:mix_segment,
+          mix: mix,
+          position: 0,
+          start_ms: 0,
+          end_ms: 10_000,
+          artist: nil,
+          title: nil
+        )
+
+      %{mix: mix, segment: segment}
+    end
+
+    test "stores a paid fingerprint on the same window after segment IDs are replaced", ctx do
+      expect(Beatgrid.Recognition.Mock, :identify, fn _, 0, 10_000 ->
+        assert {:ok, 1} =
+                 Beatgrid.Mixes.replace_segments(ctx.mix, [
+                   %{position: 0, start_ms: 0, end_ms: 10_000}
+                 ])
+
+        {:ok, %{artist: "Marinês", title: "Xote"}}
+      end)
+
+      assert :ok = perform_job(MixRecognizeWorker, %{mix_id: ctx.mix.id})
+      [saved] = Beatgrid.Mixes.get_with_segments(ctx.mix.id).segments
+      refute saved.id == ctx.segment.id
+
+      assert %{
+               artist: "Marinês",
+               title: "Xote",
+               name_source: :fingerprint,
+               audd_attempted_at: %DateTime{}
+             } = saved
+    end
+
+    test "leaves a moved boundary unattempted when the old window disappears", ctx do
+      expect(Beatgrid.Recognition.Mock, :identify, fn _, 0, 10_000 ->
+        assert {:ok, 1} =
+                 Beatgrid.Mixes.replace_segments(ctx.mix, [
+                   %{position: 0, start_ms: 1, end_ms: 10_000}
+                 ])
+
+        {:ok, :no_match}
+      end)
+
+      assert :ok = perform_job(MixRecognizeWorker, %{segment_id: ctx.segment.id})
+      [saved] = Beatgrid.Mixes.get_with_segments(ctx.mix.id).segments
+      assert saved.audd_attempted_at == nil
+      assert saved.name_source != :fingerprint
+    end
+
+    test "keeps the DJ's name saved while AudD was responding", ctx do
+      expect(Beatgrid.Recognition.Mock, :identify, fn _, 0, 10_000 ->
+        assert {:ok, _} =
+                 Beatgrid.Mixes.identify_segment_manually(
+                   ctx.segment,
+                   "Outro artista",
+                   "Gravação ao vivo"
+                 )
+
+        {:ok, %{artist: "Marinês", title: "Xote"}}
+      end)
+
+      assert :ok = perform_job(MixRecognizeWorker, %{segment_id: ctx.segment.id})
+
+      assert %{
+               artist: "Outro artista",
+               title: "Gravação ao vivo",
+               name_source: :manual,
+               audd_attempted_at: %DateTime{}
+             } = seg(ctx.segment.id)
+    end
+  end
+
   test "broadcasts a final summary tally" do
     Beatgrid.Mixes.subscribe()
     mix = insert(:mix, audio_path: "/tmp/_Mixes/x.mp3")

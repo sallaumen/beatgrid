@@ -37,6 +37,11 @@ defmodule Beatgrid.Mixes.Segment do
   @fields ~w(mix_id position start_ms end_ms artist title name_source bpm_detected
              camelot_detected matched_track_id match_confidence audd_attempted_at)a
 
+  @spec named?(t()) :: boolean()
+  def named?(%__MODULE__{artist: artist, title: title}) do
+    Enum.any?([artist, title], &(is_binary(&1) and String.trim(&1) != ""))
+  end
+
   @spec changeset(t() | Ecto.Changeset.t(), map()) :: Ecto.Changeset.t()
   def changeset(segment, attrs) do
     segment

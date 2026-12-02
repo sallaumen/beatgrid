@@ -50,7 +50,7 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
     case MixQuery.get_segment_with_mix(sid) do
       %Segment{mix: %{audio_path: path, audio_deleted_at: nil} = mix} = seg
       when is_binary(path) ->
-        unless named?(seg), do: identify_segment(seg, path)
+        unless Segment.named?(seg), do: identify_segment(seg, path)
         Mixes.broadcast(%{mix_id: mix.id, status: :recognized})
         :ok
 
@@ -104,7 +104,7 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
         fresh ->
           outcome = identify_segment(fresh, path)
           maybe_throttle(i, total)
-          Map.update!(acc, outcome, &(&1 + 1))
+          if outcome == :skipped, do: acc, else: Map.update!(acc, outcome, &(&1 + 1))
       end
 
     Mixes.broadcast(%{mix_id: mix_id, stage: "recognize", done: i, total: total})
@@ -130,33 +130,15 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
   # A segment is a target when it has no name and either we're forcing a full retry or it has
   # never been attempted — so re-clicking doesn't re-pay AudD for known no-matches.
   defp target?(seg, retry_all),
-    do: not named?(seg) and (retry_all or is_nil(seg.audd_attempted_at))
+    do: not Segment.named?(seg) and (retry_all or is_nil(seg.audd_attempted_at))
 
-  # Returns :matched | :no_match | :error.
   defp identify_segment(seg, path) do
-    case identify_with_retry(path, seg.start_ms, seg.end_ms || seg.start_ms, max_retries()) do
-      {:ok, %{artist: a, title: t}} ->
-        match = Mixes.match_track(a, t)
-
-        {:ok, _} =
-          Mixes.update_segment(seg, %{
-            artist: a,
-            title: t,
-            name_source: :fingerprint,
-            matched_track_id: match && match.track_id,
-            match_confidence: match && match.confidence,
-            audd_attempted_at: now()
-          })
-
-        :matched
-
-      {:ok, :no_match} ->
-        {:ok, _} = Mixes.update_segment(seg, %{audd_attempted_at: now()})
-        :no_match
-
+    with {:ok, result} <-
+           identify_with_retry(path, seg.start_ms, seg.end_ms || seg.start_ms, max_retries()),
+         {:ok, outcome} <- Mixes.record_recognition(seg, path, result) do
+      outcome
+    else
       {:error, reason} ->
-        # Persistent failure: surface it (no more silent ":ok") and leave the segment
-        # un-stamped so a later run can try again.
         Logger.warning("recognize segment #{seg.id} failed (giving up): #{inspect(reason)}",
           segment_id: seg.id
         )
@@ -201,10 +183,6 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
   defp sleep(ms), do: Process.sleep(ms)
 
   defp max_retries, do: config(:max_retries, 4)
-  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
-
-  defp named?(%{artist: a, title: t}), do: present?(a) or present?(t)
-  defp present?(s), do: is_binary(s) and String.trim(s) != ""
 
   defp config(key, default),
     do: :beatgrid |> Application.get_env(__MODULE__, []) |> Keyword.get(key, default)

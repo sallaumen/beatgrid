@@ -139,13 +139,52 @@ defmodule Beatgrid.Mixes do
   millisecond is different audio and starts clean. Hand-typed names are not kept.
   """
   @spec replace_segments(Mix.t(), [map()]) ::
-          {:ok, non_neg_integer()} | {:error, Ecto.Changeset.t()}
+          {:ok, non_neg_integer()} | {:error, Ecto.Changeset.t() | Error.t()}
   def replace_segments(%Mix{id: mix_id}, segments) do
-    Repo.transact(fn ->
+    with_locked_mix(mix_id, fn _mix ->
       paid = Map.new(MixQuery.audd_attempted_segments(mix_id), &{{&1.start_ms, &1.end_ms}, &1})
       Repo.delete_all(from s in Segment, where: s.mix_id == ^mix_id)
       segments |> Enum.map(&carry_audd(&1, paid)) |> insert_segments(mix_id)
     end)
+  end
+
+  @doc "Save a paid reply on its audio window, preserving any identification the DJ has made."
+  @spec record_recognition(
+          Segment.t(),
+          String.t(),
+          :no_match | %{artist: String.t(), title: String.t()}
+        ) ::
+          {:ok, :matched | :no_match | :skipped} | {:error, term()}
+  def record_recognition(%Segment{} = segment, path, result) do
+    with_locked_mix(segment.mix_id, fn mix ->
+      with %Mix{audio_path: ^path, audio_deleted_at: nil} <- mix,
+           %Segment{} = current <- MixQuery.lock_recognition_window(segment) do
+        {outcome, attrs} = recognition_attrs(current, result)
+        stamped = Map.put(attrs, :audd_attempted_at, DateTime.utc_now(:second))
+        with {:ok, _} <- update_segment(current, stamped), do: {:ok, outcome}
+      else
+        _gone -> {:ok, :skipped}
+      end
+    end)
+  end
+
+  defp recognition_attrs(_current, :no_match), do: {:no_match, %{}}
+
+  defp recognition_attrs(current, %{artist: artist, title: title}) do
+    if Segment.named?(current) do
+      {:skipped, %{}}
+    else
+      match = match_track(artist, title)
+
+      {:matched,
+       %{
+         artist: artist,
+         title: title,
+         name_source: :fingerprint,
+         matched_track_id: match && match.track_id,
+         match_confidence: match && match.confidence
+       }}
+    end
   end
 
   defp carry_audd(attrs, paid) do
