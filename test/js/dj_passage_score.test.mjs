@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import {passageLance} from "../../assets/js/dj/placar.js"
 import {scorePassage} from "../../assets/js/dj/passage_score.js"
 
 const dt = 0.01
@@ -29,6 +30,28 @@ function passage({kind = "blend", bpm = 120, nextBeat = 0.5, shift = 0, half = f
 function metric(report, id) {
   return report.metrics.find(metric => metric.id === id)
 }
+
+test("the Placar scores a measured dropout as silence and audible quiet as volume", () => {
+  const gap = passage({pause: 0.5})
+  const quiet = passage({pause: 0.5})
+  for (const frame of quiet.frames) {
+    if (frame.peak === 0) Object.assign(frame, {rms: 0.003, peak: 0.009})
+  }
+
+  const tail = passage()
+  for (const frame of tail.frames.slice(-120)) Object.assign(frame, {rms: 0, peak: 0, onset: 0})
+
+  const transition = {name: "Xfade", from: "Asa Branca", to: "Sabiá"}
+  for (const [take, finding, source, points] of [
+    [gap, "gap", "Silêncio", -3], [tail, "silent_tail", "Silêncio", -3], [quiet, "quiet_section", "Volume", -1],
+  ]) {
+    const report = scorePassage(take)
+    const level = metric(report, "level")
+    assert.equal(level.finding, finding)
+    assert.deepEqual(passageLance(report, transition),
+      {source, points, reason: level.value, where: "Asa Branca → Sabiá"})
+  }
+})
 
 test("starting the observation on a sustained sound cannot supply the third attack of a beat grid", () => {
   const take = passage({kind: "cut"})
