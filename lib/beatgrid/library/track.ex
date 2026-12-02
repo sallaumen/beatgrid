@@ -160,7 +160,9 @@ defmodule Beatgrid.Library.Track do
   }
 
   @doc "Preserve reviewed credits, source details and manual tag edits when reading a file again."
-  @spec preserve_catalogue_fields(map(), t()) :: map()
+  @spec preserve_catalogue_fields(map(), t() | nil) :: map()
+  def preserve_catalogue_fields(attrs, nil), do: attrs
+
   def preserve_catalogue_fields(attrs, track) do
     edited = Map.take(@editable_tags, track.manual_fields || [])
 
