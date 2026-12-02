@@ -495,6 +495,26 @@ test("L24: no feed or refusal timer outlives the booth", t => {
   assert.equal(w.ids["dj-fxfeed-a"].dataset.show, "true", "the fade timer was cleared")
 })
 
+test("the wave highlights only the armed move on a long remix", t => {
+  const durationMs = 480_000, level = "alta"
+  const w = world(t, {level, durationMs}), plan = roteiro([], {level, durationMs})
+  const wave = () => w.fx.wave("a", 0).roteiro
+  const lit = () => wave().flatMap((move, index) => move.lit ? [index] : [])
+  assert.ok(plan.length > 64)
+  for (const index of [0, 32, 64]) {
+    const move = plan[index]
+    const report = {deck: "a", kind: move.kind, moveId: move.id, startMs: move.fromMs, endMs: move.landMs,
+      plan: {beatMs: 500, repeats: [], tailEndMs: move.tailMs}}
+    w.fx.event({...report, state: "armed"})
+    assert.deepEqual(lit(), [index], `only move ${index} is armed`)
+    const armed = wave()
+    w.fx.event({...report, state: "on"})
+    assert.equal(wave(), armed, "the same move stays lit as it starts to sound")
+    w.fx.event({...report, state: "off", reason: "done"})
+    assert.deepEqual(lit(), [])
+  }
+})
+
 test("L24: the wave gets the same roteiro array until something in it changes", t => {
   const w = world(t, {lyrics: three()})
   w.run(1_000)

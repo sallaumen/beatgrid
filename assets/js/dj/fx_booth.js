@@ -434,15 +434,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // lit moves: the wave asks every frame, and nothing changes between most of them.
   function waveRoteiro(d) {
     const pilot = pilots[d], plan = script(d)
-    let lit = 0
-    plan.forEach((move, i) => {
-      if (armedMove(d, move.id)) lit |= 1 << i
-    })
-    const cache = pilot.wave
-    if (cache?.plan === plan && cache.lit === lit) return cache.list
-    const list = plan.map((move, i) => ({kind: move.kind, layer: move.layer, name: NAMES[move.kind],
-      fromMs: move.fromMs, landMs: move.landMs, lit: Boolean(lit & (1 << i))}))
-    pilot.wave = {plan, lit, list}
+    if (pilot.wave?.plan === plan) return pilot.wave.list
+    const lit = new Set(Object.values(live[d]).map(fx => fx.moveId))
+    const list = plan.map(move => ({kind: move.kind, layer: move.layer, name: NAMES[move.kind],
+      fromMs: move.fromMs, landMs: move.landMs, lit: lit.has(move.id)}))
+    pilot.wave = {plan, list}
     return list
   }
 
@@ -590,6 +586,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const {deck, kind, state, waitMs, durationMs, label, moveId = null, reason} = report
       const button = byId(`dj-throw-${deck}-${kind}`)
       const pilot = pilots[deck]
+      const nextMoveId = state === "off" ? null : moveId
+      if ((live[deck][kind]?.moveId ?? null) !== nextMoveId) pilot.wave = null
       if (state === "off") {
         delete live[deck][kind]
         // The DJ's hand on a move still armed takes it out of the roteiro (its chip puts
