@@ -17,7 +17,7 @@ const TOTALS_EVERY_TICKS = 15
 // onAir() says whether a deck is playing right now: only that time counts as the set.
 export function mountPlacar({root, saldoBadge, toggle = null, placar, now = () => Date.now(), onAir = () => false}) {
   const q = selector => root.querySelector(selector)
-  const list = q("ol"), empty = q("[data-placar-empty]")
+  const list = q("ol"), emptySet = q("[data-placar-empty]"), emptyFilter = q("[data-placar-filter-empty]")
   const template = q("template").content.firstElementChild
   const path = q("[data-placar-line]"), zero = q("[data-placar-zero]")
   const time = new Intl.DateTimeFormat("pt-BR", {hour: "2-digit", minute: "2-digit"})
@@ -53,7 +53,8 @@ export function mountPlacar({root, saldoBadge, toggle = null, placar, now = () =
   }
 
   function paintList() {
-    const shown = placar.lances().filter(FILTERS[filter]).slice().reverse()
+    const lances = placar.lances()
+    const shown = lances.filter(FILTERS[filter]).reverse()
     list.replaceChildren(...shown.map(lance => {
       const row = template.cloneNode(true)
       row.querySelector("time").textContent = time.format(new Date(lance.at))
@@ -65,7 +66,8 @@ export function mountPlacar({root, saldoBadge, toggle = null, placar, now = () =
       row.querySelector("[data-where]").textContent = lance.where
       return row
     }))
-    empty.hidden = placar.lances().length > 0
+    emptySet.hidden = lances.length > 0
+    emptyFilter.hidden = lances.length === 0 || shown.length > 0
   }
 
   // The line and the list are only built while the DJ is looking at them.
