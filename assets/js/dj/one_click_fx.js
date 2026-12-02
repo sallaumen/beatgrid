@@ -407,8 +407,9 @@ function hitMs(found) {
 // the UI; an "off" says why (reason: done, hand, filter, reset, moved, gone, or why no spot).
 // context.move = {id, fromMs, landMs, label}: a move of Auto's roteiro. Its id rides on every
 // report, so the booth matches by id, and a band move sounds exactly where it was planned.
-// filterTaken(): a transition is ramping this deck's filters; they are not ours to touch.
-export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterTaken = () => false) {
+// filterTaken(): a transition owns the filters. onAir(): a scheduled Auto move still reaches the floor.
+export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterTaken = () => false,
+  onAir = () => true) {
   let rack = null
   const live = {} // kind -> {token, context, spot, plan, timer, sounding}
 
@@ -455,6 +456,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const armed = live[kind]
     if (!armed) return
     if (deck.loadToken !== armed.token || !deck.audible()) return cancel(kind, "gone")
+    if (armed.context.move && !onAir()) return cancel(kind, "off-air")
     if (FILTER_FX.includes(kind) && filterTaken()) return cancel(kind, "filter")
     const position = deck.positionMs()
     const aheadMs = (armed.spot.startMs - position) / rate()

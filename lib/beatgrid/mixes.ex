@@ -249,21 +249,29 @@ defmodule Beatgrid.Mixes do
   end
 
   # The row may say "deleted" only when the file is really gone from disk.
-  defp remove_cached_audio(path) do
-    if is_binary(path) and under_mixes_dir?(path) do
-      case File.rm(path) do
-        result when result in [:ok, {:error, :enoent}] ->
-          :ok
+  defp remove_cached_audio(nil), do: :ok
 
-        {:error, reason} ->
-          {:error,
-           Error.new(:mix_audio_not_removed, "Could not delete the mix audio file", %{
-             path: path,
-             reason: reason
-           })}
-      end
-    else
-      :ok
+  defp remove_cached_audio(path) do
+    result = if under_mixes_dir?(path), do: File.rm(path), else: check_external_cache(path)
+
+    case result do
+      result when result in [:ok, {:error, :enoent}] ->
+        :ok
+
+      {:error, reason} ->
+        {:error,
+         Error.new(:mix_audio_not_removed, "Could not delete the mix audio file", %{
+           path: path,
+           reason: reason
+         })}
+    end
+  end
+
+  # The current library may differ from the one in which the mix was downloaded.
+  defp check_external_cache(path) do
+    case File.lstat(path) do
+      {:ok, _stat} -> {:error, :outside_mix_cache}
+      {:error, reason} -> {:error, reason}
     end
   end
 
