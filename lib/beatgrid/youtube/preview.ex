@@ -41,7 +41,11 @@ defmodule Beatgrid.YouTube.Preview do
   defp flatten_groups(error), do: error
 
   defp invalid_link do
-    {:error, Error.new(:invalid_link, "Cole um link de vídeo ou playlist do YouTube.")}
+    {:error,
+     Error.new(
+       :invalid_link,
+       "Use um link de faixa ou playlist do Spotify, ou cole links do YouTube, um por linha."
+     )}
   end
 
   @spec search(String.t()) :: {:ok, [map()]} | {:error, term()}
@@ -56,6 +60,8 @@ defmodule Beatgrid.YouTube.Preview do
             Link.video(entry.id) != :invalid,
             match_source?(source, entry.id) do
           %{
+            channel: entry[:channel],
+            duration_s: entry[:duration_s],
             id: entry.id,
             title: entry.title,
             url: Link.url({:video, entry.id}),

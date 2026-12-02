@@ -23,7 +23,7 @@ O [guia do set à pista](docs/performance.md) acompanha a montagem da playlist, 
 | Área do menu | Página | O que você faz ali |
 | --- | --- | --- |
 | Coleção | Biblioteca | Buscar e ouvir faixas, filtrar por BPM ou tom e organizar várias de uma vez. Abra uma faixa para editar seus dados, notas, marcadores e Selo Ouro. |
-| Coleção | Importações | Em **YouTube e Spotify**, conferir versões, selecionar vídeos e acompanhar o lote. Em **Pasta ou arquivo**, revisar os arquivos locais e confirmar a cópia. |
+| Coleção | Importações | Em **YouTube e Spotify**, cole uma música ou playlist, ouça as versões e confirme as faixas para baixar. O lote mostra a espera e a importação. Em **Pasta ou arquivo**, revisar os arquivos locais e confirmar a cópia. |
 | Coleção | Repertório | Ver a distribuição da coleção e buscar sugestões por pasta. Uma sugestão escolhida abre a conferência em Importações. |
 | Curadoria | Revisão de sugestões | Aprovar, corrigir ou rejeitar propostas de nome e classificação. Consultar e desfazer lotes aplicados. |
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Comparar cópias em Duplicatas, administrar as pastas de gênero em Gêneros e recuperar áudio danificado ou em quarentena em Recuperação de arquivos. |

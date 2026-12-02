@@ -2,9 +2,12 @@ defmodule BeatgridWeb.ImportsLive do
   @moduledoc "Reviews local and online imports and follows their background jobs."
   use BeatgridWeb, :live_view
 
+  import BeatgridWeb.ImportVersions,
+    only: [version_list: 1, version_player: 1, video_library_match: 1]
+
   import BeatgridWeb.UI
 
-  alias Beatgrid.{Jobs, Library, Repertoire}
+  alias Beatgrid.{Jobs, Library, Playback, Repertoire}
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Spotify.Playlist
   alias Beatgrid.YouTube
@@ -48,7 +51,9 @@ defmodule BeatgridWeb.ImportsLive do
       if batch, do: ~p"/importados?origem=local&lote=#{batch}", else: ~p"/importados?origem=local"
 
     {:noreply,
-     socket |> assign(mode: :local, local_batch: batch, local_route: route) |> load_local_job()}
+     socket
+     |> assign(mode: :local, audition_id: nil, local_batch: batch, local_route: route)
+     |> load_local_job()}
   end
 
   def handle_params(params, _uri, socket) do
@@ -92,6 +97,7 @@ defmodule BeatgridWeb.ImportsLive do
       rows: [],
       selected: MapSet.new(),
       spotify: nil,
+      audition_id: nil,
       spotify_filter: "all",
       spotify_index: nil,
       loading: false,
@@ -134,6 +140,8 @@ defmodule BeatgridWeb.ImportsLive do
     socket
     |> assign(
       downloads: jobs,
+      waiting_for_playback?:
+        Enum.any?(jobs, &(&1.state == "available")) and Playback.quiet_mode_active?(),
       completed: Enum.count(jobs, &(&1.state == "completed")),
       failed: failed
     )
@@ -254,6 +262,7 @@ defmodule BeatgridWeb.ImportsLive do
      |> cancel_async(:preview)
      |> assign(
        urls: urls,
+       audition_id: nil,
        rows: [],
        spotify: nil,
        selected: MapSet.new(),
@@ -278,8 +287,11 @@ defmodule BeatgridWeb.ImportsLive do
         recommendation: nil
       )
 
-    case Playlist.id(urls) do
-      {:ok, id} ->
+    case Playlist.source(urls) do
+      {:track, id} = track ->
+        {:noreply, start_review(socket, {:spotify_track, id}, fn -> Playlist.preview(track) end)}
+
+      {:playlist, id} ->
         {:noreply, start_review(socket, :spotify, fn -> Playlist.preview(id) end)}
 
       :invalid ->
@@ -313,7 +325,14 @@ defmodule BeatgridWeb.ImportsLive do
     {:noreply,
      socket
      |> cancel_async(:preview)
-     |> assign(search: nil, rows: [], selected: MapSet.new(), loading: false, error: nil)}
+     |> assign(
+       search: nil,
+       audition_id: nil,
+       rows: [],
+       selected: MapSet.new(),
+       loading: false,
+       error: nil
+     )}
   end
 
   def handle_event("find_recommendation", _, %{assigns: %{recommendation: rec}} = socket)
@@ -332,6 +351,19 @@ defmodule BeatgridWeb.ImportsLive do
       if MapSet.size(selected) == length(rows), do: MapSet.new(), else: MapSet.new(rows, & &1.id)
 
     {:noreply, assign(socket, selected: next)}
+  end
+
+  def handle_event("toggle_audition", %{"id" => id}, socket) do
+    cond do
+      id == socket.assigns.audition_id ->
+        {:noreply, assign(socket, :audition_id, nil)}
+
+      Enum.any?(socket.assigns.rows, &(&1.id == id)) ->
+        {:noreply, assign(socket, :audition_id, id)}
+
+      true ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("select_downloads", params, socket) do
@@ -354,11 +386,16 @@ defmodule BeatgridWeb.ImportsLive do
         {:noreply, assign(socket, error: "Selecione ao menos uma faixa.")}
 
       {:ok, batch} ->
+        catalog = socket.assigns.spotify
+        playlist = if catalog && is_nil(catalog[:track_url]), do: catalog
+
         {:noreply,
          socket
          |> assign(
            rows: [],
-           urls: if(socket.assigns.spotify, do: socket.assigns.urls, else: ""),
+           audition_id: nil,
+           spotify: playlist,
+           urls: if(playlist, do: socket.assigns.urls, else: ""),
            search: nil,
            selected: MapSet.new(),
            error: nil,
@@ -439,12 +476,25 @@ defmodule BeatgridWeb.ImportsLive do
 
   defp start_review(socket, kind, fun) do
     socket
-    |> assign(loading: true, error: nil, rows: [], selected: MapSet.new())
+    |> assign(loading: true, error: nil, audition_id: nil, rows: [], selected: MapSet.new())
     |> start_async(:preview, fn -> {kind, fun.()} end)
   end
 
   @impl true
   def handle_async(:preview, _, %{assigns: %{loading: false}} = socket), do: {:noreply, socket}
+
+  def handle_async(
+        :preview,
+        {:ok, {{:spotify_track, id}, {:ok, %{tracks: [track]} = catalog}}},
+        socket
+      ) do
+    catalog = Map.put(catalog, :track_url, "https://open.spotify.com/track/" <> id)
+
+    {:noreply,
+     socket
+     |> assign(spotify: catalog, spotify_index: 0)
+     |> search_versions(track.artist <> " " <> track.title)}
+  end
 
   def handle_async(:preview, {:ok, {:spotify, {:ok, catalog}}}, socket),
     do: {:noreply, assign(socket, loading: false, spotify: catalog)}
@@ -518,6 +568,27 @@ defmodule BeatgridWeb.ImportsLive do
   defp download_state("cancelled"), do: "Cancelada"
   defp download_state("suspended"), do: "Pausada"
   defp download_state(_), do: "Falhou"
+
+  defp download_timing(%{
+         state: "completed",
+         attempt: 1,
+         inserted_at: queued,
+         attempted_at: started,
+         completed_at: finished
+       })
+       when not is_nil(started) and not is_nil(finished) do
+    "Fila #{elapsed(started, queued)} · Importação #{elapsed(finished, started)}"
+  end
+
+  defp download_timing(_), do: nil
+
+  defp elapsed(later, earlier) do
+    case max(0, DateTime.diff(later, earlier, :millisecond)) do
+      ms when ms < 1_000 -> "<1s"
+      ms when ms < 60_000 -> "#{div(ms, 1_000)}s"
+      ms -> "#{div(ms, 60_000)}min #{div(rem(ms, 60_000), 1_000)}s"
+    end
+  end
 
   defp download_state_color("completed"), do: "text-green"
   defp download_state_color("executing"), do: "text-primary-soft"
@@ -804,6 +875,16 @@ defmodule BeatgridWeb.ImportsLive do
           <span class={["text-right text-caption", download_state_color(job.state)]}>{download_state(
             job.state
           )}</span>
+          <span
+            :if={job.state == "available" && @waiting_for_playback?}
+            class="col-span-2 text-caption text-amber"
+          >
+            Aguardando o fim da reprodução para iniciar
+          </span>
+          <span
+            :if={timing = download_timing(job)}
+            class="col-span-2 font-mono text-caption text-ink-muted"
+          >{timing}</span>
           <div
             :if={download_issue(job) || (@batch && Jobs.failed_state?(job.state))}
             class="col-span-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
@@ -877,13 +958,18 @@ defmodule BeatgridWeb.ImportsLive do
     assigns =
       assign(assigns,
         entering_links?: entering_links?,
+        audition: assigns.audition_id && Enum.find(assigns.rows, &(&1.id == assigns.audition_id)),
         next_import?: entering_links? and not is_nil(assigns.batch),
         playlist_title_counts: Enum.frequencies_by(assigns.playlists, & &1.title)
       )
 
     ~H"""
     <div class={[
-      "desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] desk:gap-3",
+      "desk:grid desk:min-h-0 desk:flex-1 desk:gap-3",
+      if(@rows == [],
+        do: "desk:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]",
+        else: "desk:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]"
+      ),
       @downloads != [] &&
         if(@batch,
           do: "desk:min-[2000px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,2fr)]",
@@ -908,7 +994,9 @@ defmodule BeatgridWeb.ImportsLive do
             id="online-import-title"
             class="booth-context break-words text-[18px] font-semibold desk:shrink-0"
           >
-            {if @spotify, do: @spotify.title, else: "Importar de um link"}
+            {if @spotify && !@spotify[:track_url],
+              do: @spotify.title,
+              else: "Importar música ou playlist"}
           </h2>
           <div :if={@recommendation} id="recommendation-review" class="desk:shrink-0">
             <h2 id="online-import-title" class="break-words text-heading font-semibold">
@@ -972,17 +1060,17 @@ defmodule BeatgridWeb.ImportsLive do
               phx-change="edit_links"
               class={["mt-3", (@spotify || @rows != []) && "booth-panel"]}
             >
-              <label for="import-urls" class="block text-body font-semibold">Links do YouTube ou playlist do Spotify</label>
+              <label for="import-urls" class="block text-body font-semibold">Link do Spotify ou do YouTube</label>
               <p id="link-hint" class="mb-2 text-body-sm text-ink-muted">
-                Cole um link por linha. Para baixar uma playlist do YouTube, use o link da própria playlist.
+                No Spotify, cole uma faixa ou uma playlist para encontrar versões no YouTube. Para vários links do YouTube, use um por linha.
               </p>
               <div class="flex flex-col items-end gap-2">
                 <textarea
                   id="import-urls"
                   name="urls"
-                  rows="3"
+                  rows="2"
                   aria-describedby="link-hint"
-                  placeholder="https://…"
+                  placeholder="Cole o link da música ou playlist"
                   class="w-full min-w-0 rounded-md border border-white/10 bg-input px-3 py-2 text-body"
                 >{@urls}</textarea>
                 <button
@@ -995,7 +1083,7 @@ defmodule BeatgridWeb.ImportsLive do
                       else: "border border-white/10 bg-input text-ink-secondary hover:text-ink"
                     )
                   ]}
-                >{if @loading, do: "Consultando…", else: "Conferir links"}</button>
+                >{if @loading, do: "Consultando…", else: "Conferir músicas"}</button>
               </div>
             </form>
           </details>
@@ -1013,6 +1101,7 @@ defmodule BeatgridWeb.ImportsLive do
             class="booth-context mt-3 border-t border-white/10 pt-3"
           >
             <button
+              :if={is_nil(@spotify[:track_url])}
               id="back-to-spotify"
               type="button"
               phx-click="back_to_spotify"
@@ -1031,89 +1120,42 @@ defmodule BeatgridWeb.ImportsLive do
             <p class="text-body-sm text-ink-muted">
               {track.artist}
             </p>
+            <div :if={@spotify[:track_url]} class="mt-1 flex flex-wrap items-center gap-x-3">
+              <a
+                href={@spotify.track_url}
+                target="_blank"
+                rel="noopener"
+                class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
+              >Abrir no Spotify</a>
+              <.link
+                :if={track.library_id}
+                navigate={TrackNavigation.from_imports(track.library_id, :online, @batch)}
+                class="text-body-sm text-primary-soft underline"
+              >Abrir faixa na biblioteca</.link>
+              <button
+                :if={@error}
+                type="button"
+                phx-click="find_version"
+                phx-value-index="0"
+                class="text-body-sm text-primary-soft underline"
+              >Buscar versões novamente</button>
+            </div>
           </div>
           <p :if={@loading} role="status" class="mt-3 text-body-sm text-ink-muted">
-            Consultando faixas…
+            {if @search, do: "Buscando versões no YouTube…", else: "Consultando o link…"}
           </p>
           <p :if={@error} role="alert" class="mt-3 text-body-sm text-coral-soft">{@error}</p>
 
-          <form
+          <.version_list
             :if={@rows != []}
-            id="confirm-downloads"
-            phx-change="select_downloads"
-            phx-submit="confirm_downloads"
-            class="mt-4 border-t border-white/10 pt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
-          >
-            <fieldset class="min-w-0 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
-              <legend class="booth-context mb-2 text-body font-semibold">
-                {cond do
-                  @spotify -> "Vídeos encontrados"
-                  @search -> "Versões para “#{@search}”"
-                  true -> "Confira as faixas"
-                end}
-              </legend>
-              <p id="download-selection-count" role="status" class="mb-2 text-body-sm text-ink-muted">
-                <span class="font-mono text-ink tabular-nums">{MapSet.size(@selected)}/{length(@rows)}</span>
-                selecionadas
-              </p>
-              <button
-                :if={length(@rows) > 1 && Enum.any?(@rows, & &1.playlist_url)}
-                id="playlist-selection"
-                type="button"
-                phx-click="toggle_playlist_selection"
-                class="mb-2 inline-flex min-h-9 items-center text-body-sm font-semibold text-primary-soft hover:underline"
-              >{if MapSet.size(@selected) == length(@rows),
-                do: "Limpar seleção",
-                else: "Selecionar todas"}</button>
-              <div
-                role="region"
-                aria-label="Vídeos disponíveis para baixar"
-                tabindex="0"
-                class="max-h-72 overflow-y-auto desk:min-h-0 desk:max-h-none desk:flex-1"
-              >
-                <div
-                  :for={row <- @rows}
-                  id={"video-preview-#{row.id}"}
-                  class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-white/6 py-1"
-                >
-                  <label class="flex min-w-0 grow items-center gap-2 py-2 text-body-sm">
-                    <input
-                      type="checkbox"
-                      name="ids[]"
-                      class="shrink-0 accent-primary"
-                      value={row.id}
-                      checked={MapSet.member?(@selected, row.id)}
-                    />
-                    <span class="min-w-0 break-words">
-                      {row.title}
-                      <span :if={row.playlist_title} class="block text-caption text-ink-muted">{row.playlist_title} · faixa {row.playlist_index}</span>
-                    </span>
-                  </label>
-                  <a
-                    href={row.url}
-                    target="_blank"
-                    rel="noopener"
-                    class="shrink-0 text-caption text-primary-soft underline"
-                    aria-label={"Abrir #{row.title} no YouTube"}
-                  >Ver vídeo</a>
-                  <.video_library_match
-                    ids={Map.get(@video_matches, row.id, [])}
-                    title={row.title}
-                    batch={@batch}
-                  />
-                </div>
-              </div>
-            </fieldset>
-            <button
-              type="submit"
-              disabled={MapSet.size(@selected) == 0}
-              class="booth-feedback booth-press mt-3 rounded-sm bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white disabled:opacity-50 desk:shrink-0 desk:self-end"
-            >
-              Baixar {MapSet.size(@selected)} {if MapSet.size(@selected) == 1,
-                do: "faixa",
-                else: "faixas"}
-            </button>
-          </form>
+            rows={@rows}
+            selected={@selected}
+            audition_id={@audition_id}
+            spotify?={not is_nil(@spotify)}
+            search={@search}
+            video_matches={@video_matches}
+            batch={@batch}
+          />
           <a
             :if={@search}
             href={"https://www.youtube.com/results?" <> URI.encode_query(%{"search_query" => @search})}
@@ -1124,9 +1166,11 @@ defmodule BeatgridWeb.ImportsLive do
             Procurar “{@search}” no YouTube
           </a>
         </section>
-        <.download_activity :if={is_nil(@batch)} {assigns} />
+        <.download_activity :if={is_nil(@batch) && (@downloads != [] || @rows == [])} {assigns} />
       </div>
+      <.version_player :if={@audition} audition={@audition} />
       <section
+        :if={is_nil(@audition)}
         class="min-w-0 desk:flex desk:min-h-0 desk:flex-col"
         aria-labelledby="imported-crates-title"
       >
@@ -1302,36 +1346,6 @@ defmodule BeatgridWeb.ImportsLive do
           </div>
         </div>
       </section>
-    </div>
-    """
-  end
-
-  attr :ids, :list, required: true
-  attr :title, :string, required: true
-  attr :completed?, :boolean, default: false
-  attr :batch, :string, default: nil
-
-  defp video_library_match(assigns) do
-    ~H"""
-    <div
-      :if={@completed? or @ids != []}
-      class="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-caption"
-    >
-      <%= case @ids do %>
-        <% [id] -> %>
-          <span :if={not @completed?} class="text-green">Já na biblioteca</span>
-          <.link
-            navigate={TrackNavigation.from_imports(id, :online, @batch)}
-            aria-label={"Abrir faixa #{@title}"}
-            class="inline-flex min-h-7 items-center text-body-sm text-primary-soft underline"
-          >
-            Abrir faixa
-          </.link>
-        <% [] -> %>
-          <span class="text-ink-muted">Faixa não localizada na biblioteca</span>
-        <% _ -> %>
-          <span class="text-ink-muted">Mais de uma faixa com este vídeo</span>
-      <% end %>
     </div>
     """
   end

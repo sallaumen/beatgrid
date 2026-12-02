@@ -88,8 +88,17 @@ defmodule Beatgrid.YouTube.YtDlp do
            retry: false,
            receive_timeout: 8_000
          ) do
-      {:ok, %{status: 200, body: %{"title" => title}}} when is_binary(title) ->
-        {:ok, [%{id: id, title: title, url: url, playlist_title: nil}]}
+      {:ok, %{status: 200, body: %{"title" => title} = metadata}} when is_binary(title) ->
+        {:ok,
+         [
+           %{
+             id: id,
+             title: title,
+             url: url,
+             playlist_title: nil,
+             channel: metadata["author_name"]
+           }
+         ]}
 
       _ ->
         list_cli(url)
@@ -104,7 +113,7 @@ defmodule Beatgrid.YouTube.YtDlp do
     cli_args = [
       "--flat-playlist",
       "--print",
-      "%(id)s#{@sep}%(title)s#{@sep}%(webpage_url)s#{@sep}%(playlist_title)s",
+      "%(id)s#{@sep}%(title)s#{@sep}%(webpage_url)s#{@sep}%(playlist_title)s#{@sep}%(channel,uploader)s#{@sep}%(duration)d",
       "--",
       url
     ]
@@ -128,8 +137,7 @@ defmodule Beatgrid.YouTube.YtDlp do
 
   @doc """
   Parses yt-dlp's `--flat-playlist` tab lines into entries (one per video). The
-  4th column is the playlist title (`"NA"` for a single video); legacy 3-column
-  lines degrade to a nil title.
+  last three columns hold playlist, channel and duration. Older output can omit them.
   """
   @spec parse_entries(String.t()) :: [Beatgrid.YouTube.Downloader.entry()]
   def parse_entries(output) do
@@ -137,6 +145,10 @@ defmodule Beatgrid.YouTube.YtDlp do
     |> String.split("\n", trim: true)
     |> Enum.flat_map(fn line ->
       case String.split(line, @sep) do
+        [id, title, url, playlist_title, channel, seconds] ->
+          metadata = %{channel: nil_if_na(channel), duration_s: to_int(seconds)}
+          [Map.merge(entry(id, title, url, nil_if_na(playlist_title)), metadata)]
+
         [id, title, url, playlist_title] ->
           [entry(id, title, url, nil_if_na(playlist_title))]
 

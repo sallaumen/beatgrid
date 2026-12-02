@@ -26,7 +26,7 @@ Navigation labels are in Brazilian Portuguese.
 | Menu group | Page | Tasks |
 | --- | --- | --- |
 | Coleção | Biblioteca | Find and audition music, filter by tempo or key, and organize multiple tracks. Open a track to edit its metadata, notes, cues and gold status. |
-| Coleção | Importações | Review versions, select videos and follow the batch under **YouTube e Spotify**. Review and copy local files under **Pasta ou arquivo**. |
+| Coleção | Importações | Paste a track or playlist, audition versions and confirm the recordings to download under **YouTube e Spotify**. The batch shows queue and import times. Review and copy local files under **Pasta ou arquivo**. |
 | Coleção | Repertório | View collection statistics and get suggestions for a folder. A selected recommendation opens in Imports for review. |
 | Curadoria | Revisão de sugestões | Approve, edit or reject proposed names and classifications. Inspect and undo applied batches. |
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Compare duplicate files, manage genre folders and recover damaged or quarantined audio in their respective pages. |
