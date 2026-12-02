@@ -28,6 +28,21 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
+  @doc "Unapplied, present tracks with a loudness reading, or just the measurements for progress."
+  @spec gain_candidates(:tracks) :: [Track.t()]
+  @spec gain_candidates(:readings) :: [%{loudness_lufs: float(), true_peak_dbtp: float() | nil}]
+  def gain_candidates(projection) do
+    candidates =
+      from t in Track,
+        where: t.status == :present and not is_nil(t.loudness_lufs) and is_nil(t.gain_applied_at)
+
+    case projection do
+      :tracks -> order_by(candidates, [t], asc: t.rel_path)
+      :readings -> select(candidates, [t], map(t, [:loudness_lufs, :true_peak_dbtp]))
+    end
+    |> Repo.all()
+  end
+
   @spec present_title_matches([String.t()]) :: [map()]
   def present_title_matches(titles) do
     from(t in Track,

@@ -79,6 +79,16 @@ defmodule Beatgrid.LoudnessTest do
       assert Enum.map(Loudness.gain_pending(), & &1.id) == [boost.id, cut.id]
       assert Loudness.gain_pending_count() == 2
     end
+
+    test "the progress count and apply list agree at the rounding and peak limits" do
+      eligible = insert(:track, status: :present, loudness_lufs: -14.96, true_peak_dbtp: nil)
+      insert(:track, status: :present, loudness_lufs: -14.94, true_peak_dbtp: nil)
+      insert(:track, status: :present, loudness_lufs: -20.0, true_peak_dbtp: -1.5)
+
+      assert Loudness.gain_pending_count() == 1
+      assert [track] = Loudness.gain_pending()
+      assert track.id == eligible.id
+    end
   end
 
   describe "FfmpegLoudness.parse/1" do

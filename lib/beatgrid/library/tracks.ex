@@ -25,6 +25,7 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate present_youtube_track_ids(video_ids), to: TrackQuery
   defdelegate get_by_path(rel_path), to: TrackQuery
   defdelegate all_tags(), to: TrackQuery
+  defdelegate gain_candidates(projection), to: TrackQuery
 
   @doc "Present library tracks with their song preloaded, filtered, sorted and optionally paginated."
   @spec library(map()) :: [Track.t()]
