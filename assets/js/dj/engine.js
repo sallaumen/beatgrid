@@ -3687,6 +3687,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       decks.a.pause()
       decks.b.pause()
+      for (const track of cueStreamDest.stream.getTracks()) track.stop()
       decks.a.destroyGraph()
       decks.b.destroyGraph()
       const nodes = [
