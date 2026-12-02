@@ -29,15 +29,17 @@ try {
   await page.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0)
   await page.waitForFunction(() => window.__djEngine.snapshot().breatherNext === true, null, {timeout: 10_000})
 
-  // Skip to just before the last sung line (voice stops at 20 s).
+  // Skip to just before the last sung line (voice stops at 20 s). The waits below cover
+  // about 5 s of real playback; a loaded CI runner can stall the media clock, so they
+  // leave room and the thrownAt range is what proves the timing.
   await page.evaluate(() => window.__djEngine.decks.a.seek(14.5))
   const echo = page.locator("#dj-throw-a-eco")
-  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "armed", null, {timeout: 8_000})
+  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "armed", null, {timeout: 20_000})
   assert.equal(await echo.getAttribute("data-origin"), "auto", "the breather armed it, not a hand")
-  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "on", null, {timeout: 8_000})
+  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "on", null, {timeout: 20_000})
   const thrownAt = await page.evaluate(() => window.__djEngine.decks.a.positionMs())
   assert.ok(thrownAt > 18_500 && thrownAt < 20_100, `thrown on the last sung syllable (${thrownAt} ms)`)
-  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "off", null, {timeout: 10_000})
+  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "off", null, {timeout: 20_000})
 
   // The song is not cut: B only starts after A reached its real end and the silence.
   const handoff = await page.waitForFunction(() => {
