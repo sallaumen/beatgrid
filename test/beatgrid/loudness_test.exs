@@ -130,12 +130,40 @@ defmodule Beatgrid.LoudnessTest do
       assert t.loudness_attempted_at != nil
     end
 
+    test "a completed silent measurement replaces a previous reading and keeps the original snapshot" do
+      track =
+        insert(:track,
+          status: :present,
+          loudness_lufs: -20.0,
+          true_peak_dbtp: -8.0,
+          original_loudness_lufs: -19.0,
+          original_true_peak_dbtp: -9.0
+        )
+
+      assert [pending] = Loudness.gain_pending()
+      assert pending.id == track.id
+
+      expect(LoudnessMock, :measure, fn _path -> {:error, :no_loudness_data} end)
+      assert :ok = LoudnessWorker.perform(%Oban.Job{args: %{"track_id" => track.id}})
+
+      saved = Beatgrid.Repo.get!(Track, track.id)
+      assert is_nil(saved.loudness_lufs)
+      assert is_nil(saved.true_peak_dbtp)
+      assert saved.loudness_attempted_at
+      assert saved.original_loudness_lufs == -19.0
+      assert saved.original_true_peak_dbtp == -9.0
+      assert Loudness.gain_pending() == []
+    end
+
     test "returns the error (no stamp) on a transient failure, so the worker retries" do
-      track = insert(:track, status: :present)
+      track = insert(:track, status: :present, loudness_lufs: -18.0, true_peak_dbtp: -7.0)
       expect(LoudnessMock, :measure, fn _path -> {:error, :enoent} end)
 
       assert {:error, :enoent} = Loudness.measure_track(track)
-      assert Beatgrid.Repo.get(Track, track.id).loudness_attempted_at == nil
+      saved = Beatgrid.Repo.get!(Track, track.id)
+      assert saved.loudness_attempted_at == nil
+      assert saved.loudness_lufs == -18.0
+      assert saved.true_peak_dbtp == -7.0
     end
   end
 

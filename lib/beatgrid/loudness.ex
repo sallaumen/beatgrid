@@ -171,6 +171,8 @@ defmodule Beatgrid.Loudness do
 
       {:error, :no_loudness_data} ->
         Tracks.update(track, %{
+          loudness_lufs: nil,
+          true_peak_dbtp: nil,
           loudness_attempted_at: now,
           loudness_measurement_origin: origin
         })
