@@ -102,6 +102,27 @@ async function review(page, name) {
   await page.getByRole('link', { name: 'Revisar 2 faixas sem título' }).waitFor();
 }
 
+async function replaceCutWithAnEarlierSubmitInFlight(page) {
+  const openers = page.locator('#mix-segments button[phx-click="open_recorte"]');
+  const firstId = await openers.nth(0).getAttribute('id');
+  const secondId = await openers.nth(1).getAttribute('id');
+  await openers.nth(0).click();
+  await page.locator('#recorte-editor[data-origin-id="' + firstId + '"]').waitFor();
+
+  // Both actions leave the same rendered draft before the replacement patch arrives.
+  await page.evaluate(id => {
+    document.getElementById(id).click();
+    document.getElementById('recorte-form').requestSubmit();
+  }, secondId);
+  const editor = page.locator('#recorte-editor[data-origin-id="' + secondId + '"]');
+  const exact = editor.locator('button[phx-value-mode="exact"]');
+  await exact.press('Enter');
+  await editor.locator('button[phx-value-mode="exact"][aria-pressed="true"]').waitFor();
+  await page.waitForFunction(() => document.querySelector('#recorte-player')?.duration > 0);
+  await editor.locator('#recorte-close').press('Enter');
+  await editor.waitFor({ state: 'detached' });
+}
+
 async function requestDjDivisionDuringTrackAnalysis(page, engine) {
   const tools = page.locator('#mix-analysis-tools');
   await tools.locator('summary').press('Enter');
@@ -125,6 +146,7 @@ for (const engine of [chromium, webkit]) {
       await enterReviewFromIndex(page, name);
       await review(page, name);
       await requestDjDivisionDuringTrackAnalysis(page, engine.name());
+      await replaceCutWithAnEarlierSubmitInFlight(page);
       console.log(name + ' passed');
       await page.close();
     }

@@ -2,6 +2,10 @@
 alias Beatgrid.{BrowserFixture, Factory, Library, Repo}
 alias Beatgrid.Workers.MixAnalyzeWorker
 
+Application.ensure_all_started(:mox)
+Mox.set_mox_global()
+Mox.stub_with(Beatgrid.Audio.MixCutterMock, Beatgrid.Audio.MixCutterCli)
+
 BrowserFixture.run(fn url ->
   audio = Path.join(Library.library_root(), "ensaio.mp3")
 
@@ -83,4 +87,8 @@ BrowserFixture.run(fn url ->
     )
 
   if status != 0, do: raise("Recording review failed with status #{status}")
+
+  if Repo.exists?(Oban.Job.query(worker: Beatgrid.Workers.MixCutWorker, args: %{mix_id: mix.id})) do
+    raise "The previous cut draft queued a job after its replacement opened"
+  end
 end)
