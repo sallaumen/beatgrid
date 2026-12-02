@@ -564,15 +564,77 @@ defmodule Beatgrid.Mixes do
 
   defp replace_chapter_dj_parts(_mix), do: {:error, :no_chapters}
 
-  @spec analyze_all(Mix.t()) :: {:ok, Oban.Job.t()} | {:error, :no_audio}
-  def analyze_all(%Mix{} = mix) do
-    if is_binary(mix.audio_path) and is_nil(mix.audio_deleted_at) do
-      {:ok, _} = set_status(mix, :analyzing)
-      MixAnalyzeWorker.enqueue(mix, free_djs: true)
+  @doc "Request track analysis, preserving a broader analysis already queued."
+  @spec reanalyze_tracks(Mix.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
+  def reanalyze_tracks(%Mix{id: id}), do: request_analysis(id, false)
+
+  @doc "Include audio DJ division when possible, promoting an analysis still in the queue."
+  @spec analyze_all(Mix.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
+  def analyze_all(%Mix{id: id}), do: request_analysis(id, true)
+
+  @doc "Whether audio can supply a DJ division for this recording."
+  @spec audio_dj_analysis?(Mix.t()) :: boolean()
+  def audio_dj_analysis?(mix),
+    do: mix.chapters in [nil, []] and not MixQuery.manual_dj_parts?(mix.id)
+
+  @doc "Record freshly downloaded metadata and start its track analysis together."
+  @spec analyze_download(Mix.t(), map()) :: {:ok, Mix.t()} | {:error, term()}
+  def analyze_download(%Mix{id: id}, meta) do
+    with_locked_mix(id, fn mix ->
+      with {:ok, updated} <- update_mix(mix, meta),
+           {:ok, {_job, saved}} <- request_analysis_for_mix(updated, false) do
+        {:ok, saved}
+      end
+    end)
+  end
+
+  defp request_analysis(id, free_djs?) do
+    with_locked_mix(id, fn mix ->
+      with {:ok, {job, _mix}} <- request_analysis_for_mix(mix, free_djs?), do: {:ok, job}
+    end)
+  end
+
+  defp request_analysis_for_mix(%Mix{audio_path: path, audio_deleted_at: nil} = mix, free_djs?)
+       when is_binary(path) do
+    request_locked_analysis(MixQuery.lock_active_analysis(mix.id), mix, free_djs?)
+  end
+
+  defp request_analysis_for_mix(_mix, _free_djs?), do: {:error, :no_audio}
+
+  # Oban has already handed the executing job its arguments. Its status may
+  # already be ready while the worker finishes the optional DJ pass.
+  defp request_locked_analysis(%Oban.Job{state: "executing"} = job, mix, free_djs?) do
+    if free_djs? and job.args["free_djs"] != true and audio_dj_analysis?(mix) do
+      {:error,
+       Error.new(:tracks_analysis_running, "Track analysis already started without DJ division")}
     else
-      {:error, :no_audio}
+      {:ok, {job, mix}}
     end
   end
+
+  defp request_locked_analysis(pending, mix, free_djs?) do
+    with {:ok, job} <- queue_analysis(pending, mix, free_djs?),
+         {:ok, saved} <- set_status(mix, :analyzing) do
+      {:ok, {job, saved}}
+    end
+  end
+
+  defp queue_analysis(nil, mix, free_djs?) do
+    case MixAnalyzeWorker.enqueue(mix, free_djs: free_djs?) do
+      {:ok, %Oban.Job{conflict?: true}} ->
+        {:error, Error.new(:analysis_busy, "Another request is submitting this analysis")}
+
+      result ->
+        result
+    end
+  end
+
+  defp queue_analysis(%{args: %{"free_djs" => true}} = job, _mix, _scope), do: {:ok, job}
+
+  defp queue_analysis(job, _mix, true),
+    do: Oban.update_job(job, %{args: Map.put(job.args, "free_djs", true)})
+
+  defp queue_analysis(job, _mix, false), do: {:ok, job}
 
   # ── Recortes: a slice of the mix becomes a real library track ────────────────
 

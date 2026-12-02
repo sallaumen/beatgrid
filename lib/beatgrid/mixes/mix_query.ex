@@ -9,9 +9,27 @@ defmodule Beatgrid.Mixes.MixQuery do
   @spec get(binary()) :: Mix.t() | nil
   def get(id), do: Repo.get(Mix, id)
 
-  @doc "Lock the mix row while a transaction changes its DJ division."
+  @doc "Lock the mix row while changing its analysis or DJ division."
   @spec lock(binary()) :: Mix.t() | nil
   def lock(id), do: Repo.one(from m in Mix, where: m.id == ^id, lock: "FOR UPDATE")
+
+  @doc "Lock an unfinished analysis, preferring full or still-promotable work in legacy queues."
+  @spec lock_active_analysis(binary()) :: Oban.Job.t() | nil
+  def lock_active_analysis(id) do
+    Oban.Job.query(
+      worker: Beatgrid.Workers.MixAnalyzeWorker,
+      state: Oban.Job.unique_states(:incomplete),
+      args: %{mix_id: id}
+    )
+    |> order_by([j],
+      desc_nulls_last: j.args["free_djs"] == true,
+      asc: j.state == "executing",
+      asc: j.id
+    )
+    |> limit(1)
+    |> lock("FOR UPDATE")
+    |> Repo.one()
+  end
 
   @spec get_with_segments(binary()) :: Mix.t() | nil
   def get_with_segments(id) do

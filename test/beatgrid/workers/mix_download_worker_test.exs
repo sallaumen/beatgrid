@@ -70,6 +70,18 @@ defmodule Beatgrid.Workers.MixDownloadWorkerTest do
     assert [_new_download] = jobs.()
   end
 
+  test "a download that cannot start analysis keeps metadata atomic and marks a final failure" do
+    mix = insert(:mix, status: :downloading, audio_path: nil, title: nil)
+    stub(Beatgrid.Mixes.SourceMock, :fetch, fn _, _ -> {:ok, %{title: "Incomplete download"}} end)
+
+    assert {:error, :no_audio} = perform_job(MixDownloadWorker, %{mix_id: mix.id}, attempt: 9)
+    assert %{status: :downloading, title: nil} = Mixes.get_mix(mix.id)
+
+    assert {:error, :no_audio} = perform_job(MixDownloadWorker, %{mix_id: mix.id}, attempt: 10)
+    assert %{status: :failed, title: nil} = Mixes.get_mix(mix.id)
+    refute_enqueued(worker: MixAnalyzeWorker)
+  end
+
   test "persists chapters from source meta onto the mix" do
     mix = insert(:mix, status: :downloading, title: nil, audio_path: nil)
 
