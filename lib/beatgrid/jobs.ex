@@ -83,8 +83,33 @@ defmodule Beatgrid.Jobs do
     |> Repo.one()
   end
 
+  @doc """
+  Lock the selected download URLs for the current enqueue transaction.
+  Oban can return a conflict without a job ID while another insert is uncommitted.
+  Overlapping batches acquire keys in the same order, regardless of playlist order.
+  Sharing 256 lock slots bounds database memory use even for very long playlists.
+  """
+  @spec lock_download_urls([String.t()]) :: :ok
+  def lock_download_urls(urls) do
+    Repo.query!(
+      """
+      SELECT pg_advisory_xact_lock(hashtext('beatgrid:download-url'), key)
+      FROM (SELECT DISTINCT (hashtext(url) & 255) AS key FROM unnest($1::text[]) AS inputs(url)) AS keys
+      ORDER BY key
+      """,
+      [urls]
+    )
+
+    :ok
+  end
+
   @doc "Attach a second review batch to an in-flight download without changing its state."
-  @spec follow_download(Oban.Job.t(), String.t() | nil) :: {:ok, Oban.Job.t()}
+  @spec follow_download(Oban.Job.t(), String.t() | nil) ::
+          {:ok, Oban.Job.t()} | {:error, Error.t()}
+  def follow_download(%Oban.Job{conflict?: true, id: nil}, _batch) do
+    {:error, Error.new(:download_busy, "Outra importação está confirmando esta faixa.")}
+  end
+
   def follow_download(%Oban.Job{conflict?: true} = job, batch) when is_binary(batch) do
     Oban.Job
     |> where([j], j.id == ^job.id and ^batch not in j.tags)

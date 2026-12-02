@@ -12,6 +12,15 @@ defmodule Beatgrid.JobsTest do
     |> Repo.update!()
   end
 
+  test "a conflict without a persisted download cannot be attached to a batch" do
+    conflict = %Oban.Job{conflict?: true}
+
+    assert {:error, %Error{code: :download_busy}} =
+             Jobs.follow_download(conflict, Ecto.UUID.generate())
+
+    assert {:error, %Error{code: :download_busy}} = Jobs.follow_download(conflict, nil)
+  end
+
   test "state groups match Oban without changing the order of active phases" do
     assert Jobs.active_states() == ~w(available scheduled executing retryable suspended)
 

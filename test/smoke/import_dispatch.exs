@@ -108,6 +108,40 @@ assert url == external.url
 
 :ok = Playback.activate_quiet_mode()
 assert :ok = DispatchFixture.await_pause()
+# Simultaneous confirmations can share more than one URL in a different order.
+# Keep the first transaction uncommitted until the second has begun its confirmation.
+overlap = for _ <- 1..2, do: DispatchFixture.row()
+
+first_confirmation =
+  Task.async(fn ->
+    Repo.transact(fn ->
+      {:ok, batch} = DispatchFixture.confirm(overlap)
+      send(observer, :holding_downloads)
+
+      receive do
+        :release_downloads -> {:ok, batch}
+      end
+    end)
+  end)
+
+assert_receive :holding_downloads, 2_000
+
+second_confirmation =
+  Task.async(fn ->
+    send(observer, :confirming_overlap)
+    DispatchFixture.confirm(Enum.reverse(overlap))
+  end)
+
+assert_receive :confirming_overlap, 2_000
+assert Task.yield(second_confirmation, 200) == nil
+send(first_confirmation.pid, :release_downloads)
+{:ok, first_batch} = Task.await(first_confirmation)
+{:ok, other_batch} = Task.await(second_confirmation)
+jobs = Jobs.downloads_in_batch(first_batch)
+assert length(jobs) == 2
+assert Enum.map(Jobs.downloads_in_batch(other_batch), & &1.id) == Enum.map(jobs, & &1.id)
+Enum.each(jobs, fn job -> :ok = Jobs.cancel(job.id) end)
+
 batch = for _ <- 1..4, do: DispatchFixture.row()
 single = DispatchFixture.row()
 {:ok, _batch_id} = DispatchFixture.confirm(batch)

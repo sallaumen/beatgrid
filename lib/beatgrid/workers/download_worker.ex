@@ -15,11 +15,34 @@ defmodule Beatgrid.Workers.DownloadWorker do
     max_attempts: 10,
     unique: [period: :infinity, keys: [:url], states: :incomplete]
 
-  alias Beatgrid.YouTube
+  alias Beatgrid.{Jobs, Repo, YouTube}
   alias Beatgrid.YouTube.{DownloadRecommendations, Link}
 
   @spec enqueue(String.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(url, opts \\ []) do
+    with {:ok, [job]} <- enqueue_many([{url, opts}]), do: {:ok, job}
+  end
+
+  @doc "Enqueue a selection in its original order, sharing jobs with concurrent confirmations."
+  @spec enqueue_many([{String.t(), keyword()}]) :: {:ok, [Oban.Job.t()]} | {:error, term()}
+  def enqueue_many(requests) do
+    Repo.transact(fn ->
+      Jobs.lock_download_urls(Enum.map(requests, &elem(&1, 0)))
+
+      with {:ok, jobs} <- Enum.reduce_while(requests, {:ok, []}, &enqueue_request/2) do
+        {:ok, Enum.reverse(jobs)}
+      end
+    end)
+  end
+
+  defp enqueue_request({url, opts}, {:ok, jobs}) do
+    case insert(url, opts) do
+      {:ok, job} -> {:cont, {:ok, [job | jobs]}}
+      error -> {:halt, error}
+    end
+  end
+
+  defp insert(url, opts) do
     args = %{
       url: url,
       video_id: opts[:video_id],
@@ -35,7 +58,7 @@ defmodule Beatgrid.Workers.DownloadWorker do
     options = dispatch_options(Keyword.get(opts, :bulk, not is_nil(opts[:playlist_url])))
 
     with {:ok, job} <- Oban.insert(new(args, [tags: List.wrap(batch)] ++ options)),
-         {:ok, job} <- Beatgrid.Jobs.follow_download(job, batch) do
+         {:ok, job} <- Jobs.follow_download(job, batch) do
       DownloadRecommendations.follow(job, opts[:recommendation_id])
     end
   end

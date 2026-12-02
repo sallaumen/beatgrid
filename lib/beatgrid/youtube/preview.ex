@@ -1,6 +1,6 @@
 defmodule Beatgrid.YouTube.Preview do
   @moduledoc "Read-only video selection. Confirmation queues exactly the displayed video IDs."
-  alias Beatgrid.{Error, Repo}
+  alias Beatgrid.Error
   alias Beatgrid.Workers.DownloadWorker
   alias Beatgrid.YouTube.{Downloader, Link}
 
@@ -92,25 +92,22 @@ defmodule Beatgrid.YouTube.Preview do
       batch = Uniq.UUID.uuid7()
       bulk? = length(entries) > 1
 
-      Repo.transact(fn ->
-        Enum.reduce_while(entries, {:ok, batch}, &enqueue_entry(&1, &2, recommendation_id, bulk?))
-      end)
-    end
-  end
+      requests =
+        Enum.map(entries, fn entry ->
+          {entry.url,
+           [
+             batch_id: batch,
+             bulk: bulk?,
+             recommendation_id: recommendation_id,
+             video_id: entry.id,
+             title: entry.title,
+             playlist_index: entry.playlist_index,
+             playlist_url: entry.playlist_url,
+             playlist_title: entry.playlist_title
+           ]}
+        end)
 
-  defp enqueue_entry(entry, {:ok, batch}, recommendation_id, bulk?) do
-    case DownloadWorker.enqueue(entry.url,
-           batch_id: batch,
-           bulk: bulk?,
-           recommendation_id: recommendation_id,
-           video_id: entry.id,
-           title: entry.title,
-           playlist_index: entry.playlist_index,
-           playlist_url: entry.playlist_url,
-           playlist_title: entry.playlist_title
-         ) do
-      {:ok, _job} -> {:cont, {:ok, batch}}
-      error -> {:halt, error}
+      with {:ok, _jobs} <- DownloadWorker.enqueue_many(requests), do: {:ok, batch}
     end
   end
 end
