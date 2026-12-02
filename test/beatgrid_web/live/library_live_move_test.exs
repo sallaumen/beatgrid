@@ -310,8 +310,15 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
 
       assert Tracks.get(track.id).genre_folder == "forro"
 
-      # Desfazer only enqueues; the background worker reverts the batch.
+      other_batch = Ecto.UUID.generate()
+      Beatgrid.Operations.broadcast_undone(%{batch_id: other_batch, undone: 2, failed: 0})
+      assert has_element?(view, "button[phx-click='undo_move']")
+
+      # Desfazer only enqueues; unrelated work cannot dismiss its progress.
       view |> element("button[phx-click='undo_move']") |> render_click()
+      Beatgrid.Operations.broadcast_undo_failed(%{batch_id: other_batch, reason: "cancelled"})
+      assert render(view) =~ "Desfazendo o último lote"
+      refute render(view) =~ "Não consegui desfazer"
 
       assert [job] = all_enqueued(worker: UndoBatchWorker)
       assert :ok = perform_job(UndoBatchWorker, job.args)

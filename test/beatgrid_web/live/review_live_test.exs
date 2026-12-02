@@ -488,6 +488,9 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert job.args["ids"] == [r.id]
     assert render(view) =~ "Aplicando"
 
+    Beatgrid.Operations.broadcast_undone(%{batch_id: Ecto.UUID.generate(), undone: 2, failed: 0})
+    assert has_element?(view, "button[phx-click=apply][disabled]", "Aplicando")
+
     send(view.pid, {:review_applied, %{batch_id: "b1", applied: 1, failed: 0}})
     assert render(view) =~ "Desfazer"
   end
@@ -526,37 +529,46 @@ defmodule BeatgridWeb.ReviewLiveTest do
     refute toast =~ "border-green/30"
   end
 
-  test "undo enqueues a durable job and the broadcast reports the undone count", %{conn: conn} do
+  test "two review tabs each report the result of their own undo", %{conn: conn} do
     pending_rename()
-    {:ok, view, _html} = live(conn, ~p"/revisao")
+    {:ok, first, _html} = live(conn, ~p"/revisao")
+    {:ok, second, _html} = live(conn, ~p"/revisao")
+    first_batch = Ecto.UUID.generate()
+    second_batch = Ecto.UUID.generate()
 
-    send(view.pid, {:review_applied, %{batch_id: "b1", applied: 1, failed: 0}})
-    view |> element("#review-toast button[phx-click=undo]") |> render_click()
+    for {view, batch_id} <- [{first, first_batch}, {second, second_batch}] do
+      send(view.pid, {:review_applied, %{batch_id: batch_id, applied: 1, failed: 0}})
+      view |> element("#review-toast button[phx-click=undo]") |> render_click()
+      assert_enqueued(worker: Beatgrid.Workers.UndoBatchWorker, args: %{batch_id: batch_id})
+    end
 
-    assert [job] = all_enqueued(worker: Beatgrid.Workers.UndoBatchWorker)
-    assert job.args["batch_id"] == "b1"
+    Beatgrid.Operations.broadcast_undo_failed(%{batch_id: second_batch, reason: "cancelled"})
+    assert has_element?(second, "#review-toast", "Não consegui desfazer o lote inteiro")
+    refute has_element?(first, "#review-toast", "Não consegui desfazer o lote inteiro")
 
-    send(view.pid, {:batch_undone, %{undone: 1, failed: 0}})
-    assert render(view) =~ "1 alterações desfeitas"
+    Beatgrid.Operations.broadcast_undone(%{batch_id: first_batch, undone: 1, failed: 0})
+    assert has_element?(first, "#review-toast", "1 alterações desfeitas")
+    assert has_element?(second, "#review-toast", "Não consegui desfazer o lote inteiro")
   end
 
   test "a failed apply or undo releases the screen with an error toast", %{conn: conn} do
-    pending_rename()
+    rename = pending_rename()
     {:ok, view, _html} = live(conn, ~p"/revisao")
 
     send(view.pid, {:review_applied, %{batch_id: "b1", applied: 1, failed: 0}})
     view |> element("#review-toast button[phx-click=undo]") |> render_click()
-    assert :sys.get_state(view.pid).socket.assigns.applying?
+    view |> element(select_btn(rename.id)) |> render_click()
+    assert has_element?(view, "button[phx-click=apply][disabled]", "Desfazendo")
 
     send(view.pid, {:batch_undo_failed, %{batch_id: "b1", reason: "boom"}})
     toast = view |> element("#review-toast") |> render()
     assert toast =~ "Não consegui desfazer o lote inteiro"
     assert toast =~ "border-coral/35"
-    refute :sys.get_state(view.pid).socket.assigns.applying?
+    refute has_element?(view, "button[phx-click=apply][disabled]")
 
     send(view.pid, {:review_apply_failed, %{reason: "boom"}})
     assert view |> element("#review-toast") |> render() =~ "A aplicação parou antes de terminar"
-    refute :sys.get_state(view.pid).socket.assigns.applying?
+    refute has_element?(view, "button[phx-click=apply][disabled]")
   end
 
   test "folder reevaluation selector reserves the standard control height", %{conn: conn} do

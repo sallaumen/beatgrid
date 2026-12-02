@@ -399,7 +399,7 @@ defmodule BeatgridWeb.LibraryLive do
     case socket.assigns.move_toast do
       {:moved, _moved, _failed, batch_id} ->
         {:ok, _job} = UndoBatchWorker.enqueue(batch_id)
-        {:noreply, assign(socket, move_toast: :undoing)}
+        {:noreply, assign(socket, move_toast: {:undoing, batch_id})}
 
       _ ->
         {:noreply, socket}
@@ -424,19 +424,29 @@ defmodule BeatgridWeb.LibraryLive do
      |> load_tracks()}
   end
 
-  # The background undo finished — the rows return to their folders.
-  def handle_info({:batch_undone, _result}, socket) do
-    {:noreply, socket |> assign(move_toast: nil) |> load_tracks()}
+  def handle_info({:batch_undone, %{batch_id: batch_id}}, socket) do
+    toast =
+      case socket.assigns.move_toast do
+        {:undoing, ^batch_id} -> nil
+        {:moved, _, _, ^batch_id} -> nil
+        other -> other
+      end
+
+    {:noreply, socket |> assign(move_toast: toast) |> load_tracks()}
   end
 
-  # The undo gave up partway: the "desfazendo…" toast must not wait forever.
-  def handle_info({:batch_undo_failed, _failure}, socket) do
+  def handle_info(
+        {:batch_undo_failed, %{batch_id: batch_id}},
+        %{assigns: %{move_toast: {:undoing, batch_id}}} = socket
+      ) do
     {:noreply,
      socket
      |> assign(move_toast: nil)
      |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
      |> load_tracks()}
   end
+
+  def handle_info({:batch_undo_failed, _other}, socket), do: {:noreply, load_tracks(socket)}
 
   def handle_info({:ratings_changed, _ids}, %{assigns: %{return_focus: nil}} = socket),
     do: {:noreply, refresh_rating_window(socket)}
@@ -1890,7 +1900,7 @@ defmodule BeatgridWeb.LibraryLive do
         {:moving, n} ->
           {"Movimentação solicitada · #{total_label(n)}", false}
 
-        :undoing ->
+        {:undoing, _batch_id} ->
           {"Desfazendo o último lote…", false}
 
         {:moved, n, failed, _batch_id} ->
