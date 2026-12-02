@@ -761,6 +761,26 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
   end
 
+  test "a re-analysis stays in progress until this track's own analysis lands", %{conn: conn} do
+    track =
+      insert(:track,
+        status: :present,
+        bpm_detected: 120.0,
+        analyzed_at: ~U[2026-01-01 00:00:00Z]
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/track/#{track.id}")
+    assert view |> element("button[phx-click=reanalyze]") |> render_click() =~ "Analisando…"
+
+    # Another track's analysis finishing broadcasts the same global tick.
+    Analysis.broadcast_tick()
+    assert render(view) =~ "Analisando…"
+
+    {:ok, _} = Tracks.update(track, %{bpm_detected: 126.0, analyzed_at: ~U[2026-01-03 00:00:00Z]})
+    Analysis.broadcast_tick()
+    refute render(view) =~ "Analisando…"
+  end
+
   test "an analysis tick after the track is analyzed clears analyzing? and shows BPM",
        %{conn: conn} do
     track = insert(:track, status: :present, tag_title: "Sina", tag_artist: "Djavan")
