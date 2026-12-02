@@ -195,6 +195,21 @@ defmodule Beatgrid.Library.GenreFoldersTest do
       assert {:error, :invalid_name} = GenreFolders.create_from_name("!!!", nil)
     end
 
+    test "a name that cannot be one folder under the library root is refused" do
+      for name <- ["../Fora", "Forró/Roots", "_Quarantine", ".oculto", "Forró\\Roots"] do
+        assert {:error, :unsafe_name} = GenreFolders.create_from_name(name, nil), name
+      end
+
+      assert GenreFolders.list() == []
+    end
+
+    test "the schema refuses an unsafe dir_name even outside create_from_name" do
+      assert {:error, changeset} =
+               GenreFolders.create(%{key: "fora", display_name: "Fora", dir_name: "../Fora"})
+
+      assert %{dir_name: [_]} = errors_on(changeset)
+    end
+
     test "a duplicate name returns the changeset error" do
       insert(:genre_folder, key: "samba", display_name: "Samba", dir_name: "Samba")
       assert {:error, %Ecto.Changeset{}} = GenreFolders.create_from_name("Samba", nil)
