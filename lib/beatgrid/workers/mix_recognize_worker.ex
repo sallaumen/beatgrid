@@ -36,7 +36,9 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
     args |> new() |> Oban.insert()
   end
 
-  def enqueue(%Segment{id: id}, _opts), do: %{segment_id: id} |> new() |> Oban.insert()
+  # `mix_id` rides along so a batch for the same mix is not enqueued beside this job.
+  def enqueue(%Segment{id: id, mix_id: mix_id}, _opts),
+    do: %{mix_id: mix_id, segment_id: id} |> new() |> Oban.insert()
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: args}) do
@@ -69,7 +71,7 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
           |> Enum.with_index(1)
           |> Enum.reduce(
             %{matched: 0, no_match: 0, error: 0},
-            &recognize_one(&1, path, total, mix_id, &2)
+            &recognize_one(&1, path, total, mix_id, retry_all, &2)
           )
 
         Logger.info(
@@ -93,11 +95,33 @@ defmodule Beatgrid.Workers.MixRecognizeWorker do
     end
   end
 
-  defp recognize_one({seg, i}, path, total, mix_id, acc) do
-    outcome = identify_segment(seg, path)
+  defp recognize_one({seg, i}, path, total, mix_id, retry_all, acc) do
+    acc =
+      case still_target(seg, retry_all) do
+        nil ->
+          acc
+
+        fresh ->
+          outcome = identify_segment(fresh, path)
+          maybe_throttle(i, total)
+          Map.update!(acc, outcome, &(&1 + 1))
+      end
+
     Mixes.broadcast(%{mix_id: mix_id, stage: "recognize", done: i, total: total})
-    maybe_throttle(i, total)
-    Map.update!(acc, outcome, &(&1 + 1))
+    acc
+  end
+
+  # The targets were read when the batch started, minutes ago on a long set. A
+  # single-segment job or a reanalysis may have named, stamped or deleted this one
+  # since, so read it again right before paying AudD for it.
+  defp still_target(seg, retry_all) do
+    case MixQuery.get_segment(seg.id) do
+      %Segment{audd_attempted_at: at} = fresh when at == seg.audd_attempted_at ->
+        if target?(fresh, retry_all), do: fresh
+
+      _changed_or_gone ->
+        nil
+    end
   end
 
   defp maybe_throttle(i, total) when i < total, do: throttle()

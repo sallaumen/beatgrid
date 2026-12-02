@@ -215,6 +215,60 @@ defmodule Beatgrid.Workers.MixRecognizeWorkerTest do
     assert reloaded.audd_attempted_at == nil
   end
 
+  describe "paying twice for one segment" do
+    setup do
+      mix = insert(:mix, audio_path: "/tmp/_Mixes/x.mp3")
+      attrs = [mix: mix, artist: nil, title: nil]
+      first = insert(:mix_segment, attrs ++ [position: 0, start_ms: 0, end_ms: 10_000])
+      second = insert(:mix_segment, attrs ++ [position: 1, start_ms: 10_000, end_ms: 20_000])
+      %{mix: mix, first: first, second: second}
+    end
+
+    test "the batch skips a segment another job stamped after it started", ctx do
+      # While the batch pays for the first segment, a single-segment job settles the second.
+      expect(Beatgrid.Recognition.Mock, :identify, fn _p, 0, 10_000 ->
+        {:ok, _} =
+          Beatgrid.Mixes.update_segment(ctx.second, %{audd_attempted_at: ~U[2026-06-30 00:00:00Z]})
+
+        {:ok, :no_match}
+      end)
+
+      assert :ok = perform_job(MixRecognizeWorker, %{mix_id: ctx.mix.id})
+      assert seg(ctx.second.id).audd_attempted_at == ~U[2026-06-30 00:00:00Z]
+    end
+
+    test "retry_all also skips a segment attempted after it started", ctx do
+      expect(Beatgrid.Recognition.Mock, :identify, fn _p, 0, 10_000 ->
+        {:ok, _} =
+          Beatgrid.Mixes.update_segment(ctx.second, %{audd_attempted_at: ~U[2026-06-30 00:00:00Z]})
+
+        {:ok, :no_match}
+      end)
+
+      assert :ok = perform_job(MixRecognizeWorker, %{mix_id: ctx.mix.id, retry_all: true})
+    end
+
+    test "the batch skips a segment a reanalysis deleted after it started", ctx do
+      expect(Beatgrid.Recognition.Mock, :identify, fn _p, 0, 10_000 ->
+        Beatgrid.Repo.delete!(ctx.second)
+        {:ok, :no_match}
+      end)
+
+      assert :ok = perform_job(MixRecognizeWorker, %{mix_id: ctx.mix.id})
+    end
+
+    test "the single-segment job carries its mix, so a batch does not start beside it", ctx do
+      assert {:ok, %Oban.Job{conflict?: false}} = MixRecognizeWorker.enqueue(ctx.first)
+
+      assert_enqueued(
+        worker: MixRecognizeWorker,
+        args: %{mix_id: ctx.mix.id, segment_id: ctx.first.id}
+      )
+
+      assert {:ok, %Oban.Job{conflict?: true}} = MixRecognizeWorker.enqueue(ctx.mix)
+    end
+  end
+
   test "broadcasts a final summary tally" do
     Beatgrid.Mixes.subscribe()
     mix = insert(:mix, audio_path: "/tmp/_Mixes/x.mp3")

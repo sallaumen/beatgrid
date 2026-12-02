@@ -33,6 +33,9 @@ defmodule Beatgrid.Mixes.MixQuery do
     Repo.all(from m in Mix, order_by: [desc: m.inserted_at], preload: [:segments])
   end
 
+  @spec get_segment(binary()) :: Segment.t() | nil
+  def get_segment(id), do: Repo.get(Segment, id)
+
   @spec get_segment_with_mix(binary()) :: Segment.t() | nil
   def get_segment_with_mix(id), do: Segment |> Repo.get(id) |> Repo.preload(:mix)
 
