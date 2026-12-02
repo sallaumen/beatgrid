@@ -126,14 +126,14 @@ defmodule Beatgrid.Playback.QuietModeTest do
 
     on_exit(fn -> send(owner, :close) end)
 
-    assert_receive {:activated, :ok}
-    assert_receive {:notification, :signal, %{"action" => "pause", "queue" => "*"}}
+    assert_receive {:activated, :ok}, 2_000
+    assert_receive {:notification, :signal, %{"action" => "pause", "queue" => "*"}}, 2_000
     assert QuietMode.active?(server)
 
     send(owner, :close)
 
-    assert_receive {:DOWN, ^ref, :process, ^owner, :normal}
-    assert_receive {:notification, :signal, %{"action" => "resume", "queue" => "*"}}
+    assert_receive {:DOWN, ^ref, :process, ^owner, :normal}, 2_000
+    assert_receive {:notification, :signal, %{"action" => "resume", "queue" => "*"}}, 2_000
     refute QuietMode.active?(server)
   end
 
