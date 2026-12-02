@@ -16,7 +16,8 @@ defmodule BeatgridWeb.AudioController do
   alias Beatgrid.Operations
 
   def show(conn, %{"id" => id}) do
-    with %{rel_path: rel} <- Tracks.get(id),
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{rel_path: rel} <- Tracks.get(id),
          path = Path.join(Library.library_root(), rel),
          true <- within_root?(path) and File.exists?(path) do
       serve(conn, path)
@@ -26,7 +27,8 @@ defmodule BeatgridWeb.AudioController do
   end
 
   def original(conn, %{"id" => id}) do
-    with %{id: track_id} <- Tracks.get(id),
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{id: track_id} <- Tracks.get(id),
          backup_rel_path when is_binary(backup_rel_path) <-
            Operations.latest_gain_backup(track_id),
          path = Path.join(Library.library_root(), backup_rel_path),
@@ -45,7 +47,8 @@ defmodule BeatgridWeb.AudioController do
   # DB-held path (never request input), served under a fixed audio/mpeg type.
   @sobelow_skip ["XSS.SendResp"]
   def mix(conn, %{"id" => id, "from" => from, "to" => to}) do
-    with %{} = mix <- Mixes.get_mix(id),
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{} = mix <- Mixes.get_mix(id),
          {:ok, audio} <- Mixes.preview_cut(mix, parse_ms(from), parse_ms(to)) do
       serve_binary(conn, audio)
     else
@@ -54,7 +57,8 @@ defmodule BeatgridWeb.AudioController do
   end
 
   def mix(conn, %{"id" => id}) do
-    with %{audio_path: path} when is_binary(path) <- Mixes.get_mix(id),
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{audio_path: path} when is_binary(path) <- Mixes.get_mix(id),
          true <- within_root?(path) and File.exists?(path) do
       serve(conn, path)
     else

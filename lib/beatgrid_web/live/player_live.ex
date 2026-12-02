@@ -34,7 +34,7 @@ defmodule BeatgridWeb.PlayerLive do
 
   @impl true
   def handle_event("now_playing", %{"id" => id} = params, socket) do
-    case Tracks.get_with_song(id) do
+    case playable_track(id) do
       nil ->
         # The track vanished (deleted / stale row) — clear so no page ghosts a
         # highlight for a track the player can't show.
@@ -175,6 +175,14 @@ defmodule BeatgridWeb.PlayerLive do
       %{status: :present} = next -> next
       nil -> nil
       gone -> next_present(set_id, gone.id)
+    end
+  end
+
+  # The id comes from the client: one that is not a UUID finds no track.
+  defp playable_track(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> Tracks.get_with_song(uuid)
+      :error -> nil
     end
   end
 
