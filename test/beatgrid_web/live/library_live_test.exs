@@ -1054,7 +1054,7 @@ defmodule BeatgridWeb.LibraryLiveTest do
     # they must not reset the off-page return window to the first 100 rows.
     for event <- [
           {:import_progress, %{status: :done}},
-          {:tracks_moved, %{moved: 1, batch_id: Ecto.UUID.generate()}},
+          {:tracks_moved, %{moved: 1, failed: 0, batch_id: Ecto.UUID.generate()}},
           {:batch_undone, %{restored: 1}}
         ] do
       send(view.pid, event)
