@@ -134,6 +134,8 @@
   text-transform: none;
   color: var(--text-secondary);
 }
+/* The banks are client-owned (phx-update="ignore"); the body above them carries AUTO. */
+.dj-tool-body:not([data-auto="true"]) .dj-fire-legend-note { display: none; }
 .dj-fire-keys {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

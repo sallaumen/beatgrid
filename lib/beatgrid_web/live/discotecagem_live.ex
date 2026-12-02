@@ -2048,7 +2048,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   <.tool_summary icon="hero-arrows-right-left" label="Transições">
                     <span id="dj-passage-glance" phx-update="ignore" class="dj-passage-glance" hidden></span>
                   </.tool_summary>
-                  <div class="booth-panel dj-tool-body">
+                  <div class="booth-panel dj-tool-body" data-auto={to_string(@auto?)}>
                     <div class="dj-transition-controls">
                       <span id="dj-tdir-wrap" phx-update="ignore" title="Deck no ar e deck de destino">
                         <span class="dj-tool-caption">Direção</span>
@@ -2083,7 +2083,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
                         <legend class="dj-tool-caption dj-fire-legend">
                           <span class="shrink-0">Troca de faixa</span>
                           <span
-                            :if={@auto?}
                             class="dj-fire-legend-note"
                             title="Com AUTO ligado, o disparo manual antecipa a próxima troca."
                           >

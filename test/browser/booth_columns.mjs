@@ -124,6 +124,14 @@ try {
   await page.waitForTimeout(100)
   assert.equal(await transitions.evaluate(el => el.open), true, "The open Passagem tab stays open")
 
+  // The AUTO note beside "Troca de faixa" follows the switch, though the banks are client-owned.
+  const note = page.locator("#dj-details-trans .dj-fire-legend-note")
+  assert.ok(await note.isVisible(), "AUTO starts on and the note shows")
+  await page.locator("button[phx-click=toggle_auto]").click()
+  await note.waitFor({state: "hidden"})
+  await page.locator("button[phx-click=toggle_auto]").click()
+  await note.waitFor({state: "visible"})
+
   assert.deepEqual(errors, [])
   console.log("booth columns: pad banks with tabs and Marcar; decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide, mixer and Passagem tabs whole at 1024")
 } catch (error) {
