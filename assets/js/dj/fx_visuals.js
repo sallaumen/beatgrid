@@ -8,7 +8,24 @@ import {lineSpans} from "./lyrics_lane.js"
 
 const AMBER = "#ffb020"
 const COUNT_BEATS = 4
-const AUTO = Object.freeze({budget: 3, introBeats: 32, minGapBeats: 2, leadBeats: 2, reachBeats: 8, roomMinGapMs: 1500})
+const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8, roomMinGapMs: 1500})
+
+// How eager Auto is, in one table (the copilot's weights). Measured on the DJ's library
+// (576 transcribed records): the share of records with at least one spot is about 45%
+// at Baixa, 65% at Média and 85% at Alta, with 1.5 / 3 / 6.7 spots per record.
+//   budget       throws per load
+//   minGapBeats  the rest after a line the throw needs
+//   introBeats   nothing before this many beats
+//   spacing      lines skipped after a throw (0: the next line may take one too)
+//   alternate    the kinds a run of plain throws rotates through
+export const AUTO_LEVELS = Object.freeze({
+  baixa: Object.freeze({label: "Baixa", budget: 2, minGapBeats: 2, introBeats: 32, spacing: 2, alternate: ["eco"]}),
+  media: Object.freeze({label: "Média", budget: 4, minGapBeats: 1.5, introBeats: 32, spacing: 1, alternate: ["eco"]}),
+  alta: Object.freeze({label: "Alta", budget: 10, minGapBeats: 1, introBeats: 16, spacing: 0, alternate: ["eco", "pingpong"]}),
+})
+export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
+export const DEFAULT_AUTO_LEVEL = "media"
+const levelOf = name => AUTO_LEVELS[name] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
 // The breather washes the record's last seconds in echo (engine RAMP.breatherMaxTailS, server @breather_lead_ms).
 const BREATHER_TAIL_MS = 4_000
 
@@ -24,35 +41,37 @@ function located(span) {
 // Line ends whose rest holds at least one repeat: faint marks on the wave. `auto`
 // marks the ones Auto may take (its static rules: a rest of two beats or more,
 // past the first 16 bars), so with Auto on the DJ sees where it can act.
-export function suggestions(lines, bpm, durationMs = Infinity) {
+export function suggestions(lines, bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL) {
   if (!(bpm > 0)) return []
   const beat = beatMs(bpm)
   return lineSpans(lines, durationMs).filter(span => located(span) && span.gapMs >= beat)
     .map(span => ({atMs: span.voiceEndMs, beats: Math.round((span.gapMs / beat) * 10) / 10,
-      auto: autoEligible(span, beat)}))
+      auto: autoEligible(span, beat, levelOf(level))}))
 }
 
-function autoEligible(span, beat) {
-  return located(span) && span.gapMs >= AUTO.minGapBeats * beat && span.voiceEndMs >= AUTO.introBeats * beat
+function autoEligible(span, beat, rules) {
+  return located(span) && span.gapMs >= rules.minGapBeats * beat && span.voiceEndMs >= rules.introBeats * beat
 }
 
 // The next line the automatic copilot arms, or null. Salão rules from the studies:
 // three per song, never on neighbouring lines, only rests of two beats or more,
 // nothing during the first 16 bars, armed 2-8 beats ahead so the count is readable.
-export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex, durationMs = Infinity}) {
-  if (!(bpm > 0) || used >= AUTO.budget) return null
+export function nextAutoSpot({lines, bpm, positionMs, used, lastIndex, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL}) {
+  const rules = levelOf(level)
+  if (!(bpm > 0) || used >= rules.budget) return null
   const beat = beatMs(bpm)
   const spans = lineSpans(lines, durationMs)
   const lastSung = spans.findLastIndex(located)
   for (const span of spans) {
     const {index, line, fromMs, voiceEndMs, gapMs} = span
-    if (!located(span) || gapMs < AUTO.minGapBeats * beat) continue
-    // Never a line already passed, nor the neighbour of the last throw (there is none yet at -1).
-    if (voiceEndMs < AUTO.introBeats * beat || index <= lastIndex + (lastIndex >= 0 ? 1 : 0)) continue
+    if (!autoEligible(span, beat, rules)) continue
+    // Never a line already passed, nor one within the level's spacing of the last throw.
+    if (index <= lastIndex + (lastIndex >= 0 ? rules.spacing : 0)) continue
     const startMs = Math.max(fromMs, voiceEndMs - beat / 2)
     if (startMs < positionMs + AUTO.leadBeats * beat) continue
     if (startMs > positionMs + AUTO.reachBeats * beat) return null
-    const kind = index === lastSung && gapMs >= AUTO.roomMinGapMs ? "salao" : "eco"
+    const kind = index === lastSung && gapMs >= AUTO.roomMinGapMs ? "salao"
+      : rules.alternate[used % rules.alternate.length]
     return {index, kind, line}
   }
   return null

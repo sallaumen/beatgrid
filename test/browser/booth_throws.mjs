@@ -136,11 +136,21 @@ try {
   await page.evaluate(() => window.__djEngine.decks.b.seek(19.4))
   await page.waitForFunction(() => document.getElementById("dj-throw-b-salao").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-salao").getAttribute("data-origin"), "auto")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/3", "Armed costs nothing yet")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "0/4", "Armed costs nothing yet (Média: four per record)")
   await until("dj-throw-b-salao", "on")
-  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/3", "The budget pays for what sounded")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/4", "The budget pays for what sounded")
   await page.waitForTimeout(500)
   await shot("room")
+
+  // Sensitivity: one level for both decks, said by the pads, and the budget follows it.
+  const level = page.locator("#dj-autolevel-b [data-level-value]")
+  assert.equal(await level.innerText(), "Média")
+  await page.locator("#dj-autolevel-b").click()
+  assert.equal(await level.innerText(), "Alta")
+  assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Alta")
+  assert.equal(await page.locator("#dj-copilot-count-b").textContent(), "1/10")
+  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade do Auto: Alta · até 10 por faixa/)
+  await shot("level")
 
   // The FX row keeps every label whole on a notebook and on a desktop.
   await page.evaluate(() => document.fonts.ready)

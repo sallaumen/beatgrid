@@ -17,8 +17,8 @@ test("suggestions mark only the line ends whose rest holds a repeat", () => {
   assert.deepEqual(suggestions([{ms: 0, end_ms: 900, label: "sem refino"}], 120), [])
 })
 
-test("the automatic copilot spends a budget of three, skips neighbours and waits past the intro", () => {
-  // Before 16 bars (32 beats = 16 s) nothing; the first rest of 2+ beats after it, armed within 8 beats.
+test("Média, the default: four per record, rests of 1,5 beats, skips neighbours and waits past the intro", () => {
+  // Before 32 beats (16 s) nothing; then the first fitting rest, armed within 8 beats.
   assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 1_000, used: 0, lastIndex: -1}), null)
   assert.deepEqual(nextAutoSpot({lines, bpm: 120, positionMs: 21_500, used: 0, lastIndex: -1}),
     {index: 2, kind: "eco", line: lines[2]})
@@ -27,10 +27,33 @@ test("the automatic copilot spends a budget of three, skips neighbours and waits
   // The last sung line rings in the room.
   assert.deepEqual(nextAutoSpot({lines, bpm: 120, positionMs: 31_000, used: 1, lastIndex: 2}),
     {index: 4, kind: "salao", line: lines[4]})
-  assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 31_000, used: 3, lastIndex: 2}), null)
+  assert.equal(nextAutoSpot({lines, bpm: 120, positionMs: 31_000, used: 4, lastIndex: 2}), null)
   // The first line of a song is a candidate too: before any throw there is no neighbour.
   const first = [{ms: 15_000, end_ms: 17_000, voice_end_ms: 17_000, gap_ms: 1_500, label: "abre"}]
   assert.equal(nextAutoSpot({lines: first, bpm: 120, positionMs: 14_000, used: 0, lastIndex: -1})?.index, 0)
+})
+
+test("Baixa takes only long rests, two per record, two lines apart", () => {
+  const baixa = {lines, bpm: 120, level: "baixa"}
+  assert.deepEqual(nextAutoSpot({...baixa, positionMs: 21_500, used: 0, lastIndex: -1}),
+    {index: 2, kind: "eco", line: lines[2]})
+  // Lines 3 and 4 are within two lines of the last throw.
+  assert.equal(nextAutoSpot({...baixa, positionMs: 31_000, used: 1, lastIndex: 2}), null)
+  assert.equal(nextAutoSpot({...baixa, positionMs: 21_500, used: 2, lastIndex: -1}), null, "two per record")
+  // A rest of 1,2 s at 120 BPM (2,4 beats) is enough for Média and Alta, not for a line in the intro.
+  assert.deepEqual(suggestions(lines, 120, Infinity, "baixa").map(m => m.auto), [true, true, true, true])
+  assert.deepEqual(suggestions([{ms: 18_000, end_ms: 21_000, voice_end_ms: 21_200, gap_ms: 800, label: "curta"}], 120, Infinity, "baixa")
+    .map(m => m.auto), [false], "1,6 beats is short for Baixa")
+})
+
+test("Alta starts after 8 s, takes one-beat rests on neighbouring lines and alternates Eco and Ping-pong", () => {
+  const alta = {lines, bpm: 120, level: "alta"}
+  assert.deepEqual(nextAutoSpot({...alta, positionMs: 17_000, used: 0, lastIndex: -1}),
+    {index: 1, kind: "eco", line: lines[1]})
+  assert.deepEqual(nextAutoSpot({...alta, positionMs: 21_500, used: 1, lastIndex: 1}),
+    {index: 2, kind: "pingpong", line: lines[2]}, "the neighbour is allowed, and the kind rotates")
+  assert.deepEqual(nextAutoSpot({...alta, positionMs: 31_000, used: 3, lastIndex: 3})?.kind, "salao")
+  assert.equal(nextAutoSpot({...alta, positionMs: 17_000, used: 10, lastIndex: -1}), null, "ten per record")
 })
 
 test("the copilot and the engine agree on which line can carry a throw", () => {

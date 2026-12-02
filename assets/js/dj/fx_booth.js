@@ -3,11 +3,11 @@
 // and sound (one_click_fx.js); this module only asks it to arm, listens to
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
-import {finaleSpot, nextAutoSpot, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
+import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, nextAutoSpot, ringReading, suggestions,
+  throwShapes} from "./fx_visuals.js"
 import {FX_BLOCKS, findSpot, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
-const BUDGET = 3
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -38,6 +38,12 @@ function safeStorage() {
 }
 
 const autoKey = d => `beatgrid:fx-auto:${d}`
+const LEVEL_KEY = "beatgrid:fx-auto-level" // one sensitivity for the night, both decks
+
+// "2 tempos", "1,5 tempo": the rest a level asks for, as the DJ reads it.
+function beatsText(beats) {
+  return `${String(beats).replace(".", ",")} ${beats >= 2 ? "tempos" : "tempo"}`
+}
 
 // The phase of the beat ruler the wave draws: the intro marker, else the first non-outro mark.
 export function gridPhase(track) {
@@ -62,6 +68,12 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     return [d, ring && {ring, marks: [...ring.querySelectorAll("[data-mark]")], tail: ring.querySelector("[data-tail]")}]
   }))
   const aborts = new AbortController()
+  let level = DEFAULT_AUTO_LEVEL
+  try {
+    const stored = storage?.getItem(LEVEL_KEY)
+    if (AUTO_LEVELS[stored]) level = stored
+  } catch { /* refused storage: the default level */ }
+  const rules = () => AUTO_LEVELS[level]
 
   // The feed line under the deck's pads: what an effect did, or why it did not.
   // It fades on its own; the booth's event log keeps the history.
@@ -115,22 +127,56 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     const {on, used} = pilots[d]
     const label = byId(`dj-copilot-count-${d}`)
     if (label) {
-      label.textContent = on ? `${used}/${BUDGET}` : "FX"
+      label.textContent = on ? `${used}/${rules().budget}` : "FX"
       label.dataset.on = String(on)
     }
     const button = byId(`dj-copilot-${d}`)
-    button?.setAttribute("aria-label", `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${BUDGET} usados` : ""}`)
+    button?.setAttribute("aria-label", `Copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, ${used} de ${rules().budget} usados` : ""}`)
+  }
+
+  // The sensitivity control on each deck shows the one level both decks share.
+  function paintLevel() {
+    const {label} = rules()
+    for (const d of DECKS) {
+      const button = byId(`dj-autolevel-${d}`)
+      if (!button) continue
+      button.dataset.level = level
+      const value = button.querySelector?.("[data-level-value]")
+      if (value) value.textContent = label
+      button.setAttribute("aria-label", `Sensibilidade do Auto: ${label}. Toque para mudar.`)
+    }
+  }
+
+  function cycleLevel(d) {
+    level = AUTO_LEVEL_ORDER[(AUTO_LEVEL_ORDER.indexOf(level) + 1) % AUTO_LEVEL_ORDER.length]
+    try {
+      storage?.setItem(LEVEL_KEY, level)
+    } catch { /* storage refused: the level still holds for this session */ }
+    paintLevel()
+    for (const deck of DECKS) paintPilot(deck)
+    const {label, budget, minGapBeats} = rules()
+    const loaded = track(d), spots = pilots[d].on && loaded?.lyrics?.length ? autoSpots(d) : null
+    const here = spots == null ? "" : ` · ${spots} ${spots === 1 ? "respiro" : "respiros"} nesta faixa`
+    say(d, `Sensibilidade do Auto: ${label} · até ${budget} por faixa, respiro de ${beatsText(minGapBeats)}${here}`, "auto")
+    for (const deck of DECKS) if (deck !== d && pilots[deck].on) explainPilot(deck)
+  }
+
+  // How many rests of this record Auto may take at the current level.
+  function autoSpots(d) {
+    const deck = engine.decks[d]
+    return suggestions(track(d)?.lyrics || [], deck.bpm, lengthMs(deck), level).filter(mark => mark.auto).length
   }
 
   // Why Auto will (or cannot) act on this record: said once when it is switched on
   // and on every load while on, so a silent Auto is never a mystery.
   function explainPilot(d) {
-    const loaded = track(d), deck = engine.decks[d], name = `Auto do deck ${d.toUpperCase()}`
+    const loaded = track(d), name = `Auto do deck ${d.toUpperCase()}`
     if (!loaded) return
     if (!loaded.lyrics?.length) return say(d, `${name}: faixa sem letra transcrita, nada para o Auto seguir`, "refused")
-    const spots = suggestions(loaded.lyrics, deck.bpm, lengthMs(deck)).filter(mark => mark.auto).length
-    if (spots === 0) say(d, `${name}: nenhuma linha desta letra deixa 2 tempos de respiro para efeito`, "refused")
-    else say(d, `${name}: ${spots} ${spots === 1 ? "respiro" : "respiros"} de 2 tempos ou mais nesta faixa`, "auto")
+    const spots = autoSpots(d)
+    const rest = beatsText(rules().minGapBeats), sense = `sensibilidade ${rules().label.toLowerCase()}`
+    if (spots === 0) say(d, `${name}: nenhuma linha desta letra deixa ${rest} de respiro (${sense})`, "refused")
+    else say(d, `${name}: ${spots} ${spots === 1 ? "respiro" : "respiros"} de ${rest} ou mais nesta faixa (${sense})`, "auto")
   }
 
   function togglePilot(d, button) {
@@ -177,7 +223,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       }
       if (!loaded?.lyrics?.length || !deck.audible() || Object.keys(live[d]).length) continue
       if (runFinale(d, pilot, deck, loaded, snap) || !pilot.on) continue
-      const next = nextAutoSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(),
+      const next = nextAutoSpot({lines: loaded.lyrics, bpm: deck.bpm, positionMs: deck.positionMs(), level,
         used: pilot.used, lastIndex: pilot.lastIndex, durationMs: lengthMs(deck)})
       if (!next) continue
       pilot.armed = next.kind
@@ -303,6 +349,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     picker.el?.addEventListener("focusout", e => {
       if (e.relatedTarget && !picker.el.contains?.(e.relatedTarget) && e.relatedTarget !== picker.button) closePicker(d)
     }, {signal: aborts.signal})
+    byId(`dj-autolevel-${d}`)?.addEventListener("click", () => cycleLevel(d), {signal: aborts.signal})
     const autoButton = byId(`dj-copilot-${d}`)
     autoButton?.addEventListener("click", e => togglePilot(d, e.currentTarget), {signal: aborts.signal})
     let remembered = null
@@ -315,6 +362,7 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
       paintPilot(d)
     }
   }
+  paintLevel()
   const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
 
   return {
@@ -342,7 +390,8 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
         pilot.used++
         pilot.spent = true
         paintPilot(deck)
-        if (pilot.used >= BUDGET) say(deck, `Auto: ${BUDGET} de ${BUDGET} efeitos usados nesta faixa`, "auto")
+        const {budget} = rules()
+        if (pilot.used >= budget) say(deck, `Auto: ${budget} de ${budget} efeitos usados nesta faixa`, "auto")
       }
       if (state === "off" && pilot.armed === kind) Object.assign(pilot, {armed: null, spent: false})
       if (state === "off" && kind === "eco") pilot.finaleArmed = false
@@ -388,10 +437,11 @@ export function mountFxBooth({engine, doc, track, accents, log, notice, timers =
     // wave keeps its drawing.
     wave(d, positionMs = null, entry = null) {
       const loaded = track(d), bpm = engine.decks[d].bpm, durationMs = lengthMs(engine.decks[d])
-      if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm || marks[d]?.durationMs !== durationMs) {
-        const list = loaded ? suggestions(loaded.lyrics, bpm, durationMs) : null
+      if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm || marks[d]?.durationMs !== durationMs ||
+        marks[d]?.level !== level) {
+        const list = loaded ? suggestions(loaded.lyrics, bpm, durationMs, level) : null
         // Auto's lamps light only while Auto is on; both arrays are built once per track and tempo.
-        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, list, plain: list?.map(mark => ({...mark, auto: false}))}
+        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, level, list, plain: list?.map(mark => ({...mark, auto: false}))}
       }
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry),
         suggestions: pilots[d].on ? marks[d].list : marks[d].plain}
