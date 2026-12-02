@@ -4,7 +4,7 @@ defmodule Beatgrid.Soundcharts.BudgetTest do
 
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts
-  alias Beatgrid.Soundcharts.{ApiCall, Mock}
+  alias Beatgrid.Soundcharts.{ApiCall, Mock, Response}
 
   setup do
     original = Application.get_env(:beatgrid, Soundcharts)
@@ -14,8 +14,8 @@ defmodule Beatgrid.Soundcharts.BudgetTest do
 
   defp configure(opts), do: Application.put_env(:beatgrid, Soundcharts, opts)
 
-  defp log_success(quota, occurred_at) do
-    %ApiCall{}
+  defp log_success(quota, occurred_at, id \\ nil) do
+    %ApiCall{id: id, inserted_at: occurred_at}
     |> ApiCall.changeset(%{
       provider: "soundcharts",
       endpoint: "song/get",
@@ -47,6 +47,42 @@ defmodule Beatgrid.Soundcharts.BudgetTest do
     assert budget.header_remaining == 5
     # min(1000 - 2 used, header 5) → the header wins
     assert budget.remaining == 5
+  end
+
+  # UUIDv7 timestamps within @t0. The remaining bits are random.
+  @at_100_ms "019efe38-dd64-7fff-bfff-ffffffffffff"
+  @also_at_100_ms "019efe38-dd64-7000-8000-000000000001"
+  @at_800_ms "019efe38-e020-7000-8000-000000000001"
+
+  test "a newer header at the floor blocks the next search within the same second" do
+    configure(request_cap: 1000, budget_floor: 50)
+    log_success(51, @t0, @at_100_ms)
+    log_success(50, @t0, @at_800_ms)
+
+    assert {:error, :budget_exhausted} = Soundcharts.resolve_track(insert(:track))
+    assert %{used: 2, remaining: 50} = Soundcharts.budget()
+  end
+
+  test "a newer header above the floor allows the next search within the same second" do
+    configure(request_cap: 1000, budget_floor: 50)
+    log_success(50, @t0, @at_100_ms)
+    log_success(52, @t0, @at_800_ms)
+
+    expect(Mock, :search_song, fn "Next" ->
+      {:ok, %Response{data: [], quota_remaining: 51, status: 200}}
+    end)
+
+    assert {:error, :no_match} = Soundcharts.resolve_track(insert(:track, tag_title: "Next"))
+    assert %{used: 3, remaining: 51} = Soundcharts.budget()
+  end
+
+  test "the lower header protects the floor when both calls were recorded in the same millisecond" do
+    configure(request_cap: 1000, budget_floor: 50)
+    log_success(51, @t0, @at_100_ms)
+    log_success(50, @t0, @also_at_100_ms)
+
+    assert {:error, :budget_exhausted} = Soundcharts.resolve_track(insert(:track))
+    assert %{used: 2, remaining: 50} = Soundcharts.budget()
   end
 
   test "resolve_track refuses below the floor and makes no API calls" do
