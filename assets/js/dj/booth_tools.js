@@ -70,3 +70,14 @@ export function mountBoothTools(root) {
     observer.disconnect()
   }
 }
+
+// The armed hint's transition is the one T fires: its chip carries the key.
+export function markPlanned(buttons, type) {
+  for (const button of buttons) {
+    const planned = button.dataset.djFire === type
+    if (button.dataset.planned === String(planned)) continue
+    button.dataset.planned = String(planned)
+    if (planned) button.setAttribute("aria-keyshortcuts", "T")
+    else button.removeAttribute("aria-keyshortcuts")
+  }
+}

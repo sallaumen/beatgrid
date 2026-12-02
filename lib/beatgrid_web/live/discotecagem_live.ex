@@ -2314,6 +2314,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
         import {mountQueueEdit} from "@/js/dj/queue_edit.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
+        import {markPlanned} from "@/js/dj/booth_tools.js"
         import {lyricStepDeck, needleMs, stepLine} from "@/js/dj/lyric_step.js"
         import {wireJogDrag} from "@/js/dj/jog_drag.js"
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
@@ -3760,6 +3761,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               }
             }
             for (const btn of this.fireBtns || []) btn.disabled = !ready || !!this.engine.passage()
+            markPlanned(this.fireBtns || [], this.hint?.transition?.type)
           },
 
           // O mesmo texto vale pro card do mixer e pro overlay da viagem.

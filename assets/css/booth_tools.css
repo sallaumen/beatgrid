@@ -212,3 +212,23 @@
   .dj-tool-trigger { padding-inline: .375rem; gap: .25rem; }
   .dj-tool-chevron { display: none; }
 }
+
+/* The armed hint's transition: T fires it, so its chip carries the key. */
+.dj-fire-key[data-planned="true"] {
+  position: relative;
+  border-color: color-mix(in srgb, var(--tc) 70%, transparent);
+  background: color-mix(in srgb, var(--tc) 16%, var(--surface-deep));
+}
+.dj-fire-key[data-planned="true"]::after {
+  content: "T";
+  position: absolute;
+  top: -.4375rem;
+  inset-inline-end: -.25rem;
+  z-index: 1;
+  padding-inline: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-deep);
+  color: var(--text-primary);
+  font: 600 var(--text-caption)/1.2 var(--font-mono);
+}
