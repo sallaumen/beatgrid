@@ -74,6 +74,50 @@ defmodule Beatgrid.Operations.OperationQuery do
     |> latest_by_track(track_ids)
   end
 
+  @doc "The current gain per track, if its latest outstanding operation is still applied."
+  @spec current_gains([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
+  def current_gains(track_ids) do
+    outstanding_gains()
+    |> latest_by_track(track_ids)
+    |> Map.filter(fn {_track, op} -> op.status == :applied end)
+  end
+
+  @doc "The newest gain still reflected in the operation history."
+  @spec newest_gain_backup() :: Operation.t() | nil
+  def newest_gain_backup do
+    outstanding_gains()
+    |> order_by([o], desc: o.inserted_at, desc: o.id)
+    |> limit(1)
+    |> select([o], struct(o, [:kind, :status, :batch_id, :to]))
+    |> Repo.one()
+  end
+
+  @doc "Streams current gain backups newest first; consume inside a transaction."
+  @spec stream_gain_backups() :: Enumerable.t()
+  def stream_gain_backups do
+    current =
+      outstanding_gains()
+      |> newest_per_track()
+      |> select([o], struct(o, [:id, :track_id, :inserted_at, :kind, :status, :batch_id, :to]))
+
+    from(o in subquery(current),
+      where: o.status == :applied and not is_nil(o.to),
+      order_by: [desc: o.inserted_at, desc: o.id],
+      select: struct(o, [:kind, :status, :batch_id, :to])
+    )
+    |> Repo.stream(max_rows: 32)
+  end
+
+  # An older backup is eligible again only after every later gain was undone.
+  # A failed undo in a historical row also blocks stepping past that version.
+  # A missing file can be rescued while its catalogue entry is still present.
+  defp outstanding_gains do
+    from(o in Operation,
+      join: track in assoc(o, :track),
+      where: track.status == :present and o.kind == :gain and o.status != :undone
+    )
+  end
+
   @doc "The latest actual quarantine move per track, when still applied."
   @spec current_quarantines([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Operation.t()}
   def current_quarantines(track_ids) do
@@ -88,10 +132,15 @@ defmodule Beatgrid.Operations.OperationQuery do
   defp latest_by_track(query, track_ids) do
     query
     |> where([o], o.track_id in ^track_ids)
-    |> distinct([o], o.track_id)
-    |> order_by([o], asc: o.track_id, desc: o.inserted_at, desc: o.id)
+    |> newest_per_track()
     |> Repo.all()
     |> Map.new(&{&1.track_id, &1})
+  end
+
+  defp newest_per_track(query) do
+    query
+    |> distinct([o], o.track_id)
+    |> order_by([o], asc: o.track_id, desc: o.inserted_at, desc: o.id)
   end
 
   @spec count([list_opt()]) :: non_neg_integer()

@@ -152,20 +152,15 @@ defmodule BeatgridWeb.TrackLiveTest do
       for _ <- 1..2 do
         track = insert(:track, status: :present)
 
-        {:ok, _operation} =
-          Operations.record(%{
-            track_id: track.id,
-            kind: :gain,
-            status: :applied,
-            from: "-4.2",
-            to: "_Backups/Gain/#{batch_id}/#{track.id}.mp3",
-            batch_id: batch_id
-          })
+        record_backup!(track, batch_id)
 
         track
       end
 
     {:ok, view, _html} = live(conn, ~p"/track/#{track.id}")
+    # The file can disappear after the DJ has opened the page.
+    path = Path.join(Beatgrid.Library.library_root(), Operations.latest_gain_backup(track.id))
+    File.rm!(path)
     view |> element("button[phx-click=restore_gain_backup]") |> render_click()
 
     assert Operations.latest_gain_operation(other.id).status == :applied
@@ -198,7 +193,7 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert html =~ "-3.8 dBTP"
     assert html =~ "Ganho aplicado"
     assert html =~ "-4.2 dB"
-    assert html =~ "Sem backup original registrado"
+    assert html =~ "Sem backup original disponível"
     assert html =~ "Ganho recomendado"
   end
 
@@ -413,15 +408,7 @@ defmodule BeatgridWeb.TrackLiveTest do
         camelot_detected: "8A"
       )
 
-    {:ok, _operation} =
-      Operations.record(%{
-        track_id: track.id,
-        kind: :gain,
-        status: :applied,
-        from: "-4.2",
-        to: "_Backups/Gain/batch/_Inbox/asa-branca.mp3",
-        batch_id: Ecto.UUID.generate()
-      })
+    record_backup!(track, Ecto.UUID.generate())
 
     {:ok, view, html} = live(conn, ~p"/track/#{track.id}")
 
@@ -429,7 +416,7 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert html =~ "-9.8 LUFS"
     assert html =~ "Arquivo atual"
     assert html =~ "-14.1 LUFS"
-    assert html =~ "Backup original registrado"
+    assert html =~ "Backup original disponível"
     assert has_element?(view, "button", "Tocar original")
     assert has_element?(view, "#track-loudness button .hero-play-mini")
     assert has_element?(view, "button", "Restaurar backup original")
@@ -1229,5 +1216,26 @@ defmodule BeatgridWeb.TrackLiveTest do
 
     assert html =~ "Texto longo demais"
     assert Tracks.get(track.id).tag_title == "Velho"
+  end
+
+  defp record_backup!(track, batch_id) do
+    rel = "_Backups/Gain/#{batch_id}/#{track.id}.mp3"
+    path = Path.join(Beatgrid.Library.library_root(), rel)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, "original audio")
+
+    on_exit(fn ->
+      File.rm(path)
+      File.rmdir(Path.dirname(path))
+    end)
+
+    assert {:ok, _operation} =
+             Operations.record(%{
+               track_id: track.id,
+               kind: :gain,
+               from: "-4.2",
+               to: rel,
+               batch_id: batch_id
+             })
   end
 end

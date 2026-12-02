@@ -75,10 +75,10 @@ defmodule Beatgrid.Rescue do
   @spec damaged() :: [%{track: Track.t(), backup_rel: String.t() | nil}]
   def damaged do
     tracks = RescueQuery.damaged()
-    gains = Operations.latest_applied_by_track(Enum.map(tracks, & &1.id), :gain)
+    gains = Operations.current_gains(Enum.map(tracks, & &1.id))
 
     for track <- tracks do
-      %{track: track, backup_rel: backup_on_disk(gains[track.id])}
+      %{track: track, backup_rel: Operations.gain_backup_on_disk(gains[track.id])}
     end
   end
 
@@ -107,7 +107,7 @@ defmodule Beatgrid.Rescue do
   """
   @spec restore_from_backup(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def restore_from_backup(%Track{} = track) do
-    case available_backup(track) do
+    case Operations.latest_gain_backup(track.id) do
       nil ->
         {:error, :no_backup}
 
@@ -207,15 +207,6 @@ defmodule Beatgrid.Rescue do
         |> Map.put(:integrity_status, :corrupt)
     end
   end
-
-  defp available_backup(track),
-    do: backup_on_disk(Operations.latest_gain_operation(track.id))
-
-  defp backup_on_disk(%Operation{to: rel}) when is_binary(rel) do
-    if File.regular?(Path.join(Library.library_root(), rel)), do: rel
-  end
-
-  defp backup_on_disk(_none), do: nil
 
   defp broadcast(message),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, message)

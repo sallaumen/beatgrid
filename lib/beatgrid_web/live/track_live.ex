@@ -1179,8 +1179,8 @@ defmodule BeatgridWeb.TrackLive do
                     >
                       <span class="font-mono text-primary">{format_gain(@track.gain_applied_db)}</span>
                       <span class="text-ink-muted">{if @gain_backup,
-                        do: "Backup original registrado",
-                        else: "Sem backup original registrado"}</span>
+                        do: "Backup original disponível",
+                        else: "Sem backup original disponível"}</span>
                     </dd>
                   </dl>
 
