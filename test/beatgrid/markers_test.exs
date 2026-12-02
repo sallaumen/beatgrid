@@ -211,6 +211,10 @@ defmodule Beatgrid.MarkersTest do
 
       assert_enqueued(worker: MarkerAnalyzeWorker, args: %{track_id: t_1.id})
       assert_enqueued(worker: MarkerAnalyzeWorker, args: %{track_id: t_2.id})
+
+      # still queued: asking again counts no new job
+      assert {:ok, 0} = Markers.enqueue_unmapped()
+      assert {:ok, 1} = Markers.enqueue_all()
     end
 
     test "enqueue_all re-enqueues every present track, mapped or not (detector rollout)" do

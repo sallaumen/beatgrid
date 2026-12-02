@@ -171,7 +171,12 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
            )
 
     html = view |> element("button[phx-click=analyze_library]") |> render_click()
-    assert html =~ "enfileirada"
+    assert html =~ "1 faixa(s) enfileirada(s)"
+
+    # nothing new is created while that job waits, and the note says why
+    html = view |> element("button[phx-click=analyze_library]") |> render_click()
+    assert html =~ "As faixas sem análise já estão na fila."
+    refute html =~ "enfileirada(s)"
   end
 
   test "the maintenance workspace enqueues a loudness analysis", %{conn: conn} do

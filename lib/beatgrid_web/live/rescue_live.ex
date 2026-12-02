@@ -51,13 +51,13 @@ defmodule BeatgridWeb.RescueLive do
   def handle_event("check_all", _params, socket) do
     {:ok, count} = Rescue.enqueue_check_all()
 
-    {:noreply,
-     socket
-     |> assign(
-       note:
-         "Verificação de #{count} faixa(s) enfileirada. O diagnóstico se atualiza conforme os resultados chegam."
-     )
-     |> load()}
+    note =
+      if count > 0,
+        do:
+          "Verificação de #{count} faixa(s) enfileirada. O diagnóstico se atualiza conforme os resultados chegam.",
+        else: "Nenhuma faixa nova entrou na fila de verificação."
+
+    {:noreply, socket |> assign(note: note) |> load()}
   end
 
   def handle_event("filter_quarantine", params, socket) do

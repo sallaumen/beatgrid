@@ -391,5 +391,8 @@ defmodule BeatgridWeb.RescueLiveTest do
     {:ok, view, _html} = live(conn, ~p"/resgate")
 
     assert render_click(view, "check_all", %{}) =~ "Verificação de 2 faixa(s) enfileirada"
+
+    assert render_click(view, "check_all", %{}) =~
+             "Nenhuma faixa nova entrou na fila de verificação."
   end
 end

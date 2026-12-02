@@ -334,6 +334,7 @@ defmodule Beatgrid.LoudnessTest do
 
       assert {:ok, 1} = Loudness.enqueue_pending()
       assert_enqueued(worker: LoudnessWorker, args: %{track_id: pending.id})
+      assert {:ok, 0} = Loudness.enqueue_pending()
     end
   end
 
@@ -357,6 +358,7 @@ defmodule Beatgrid.LoudnessTest do
 
       assert {:ok, 1, batch_id} = Loudness.enqueue_apply_pending()
       assert_enqueued(worker: GainApplyWorker, args: %{track_id: eligible.id, batch_id: batch_id})
+      assert {:ok, 0, _other_batch} = Loudness.enqueue_apply_pending()
     end
   end
 
