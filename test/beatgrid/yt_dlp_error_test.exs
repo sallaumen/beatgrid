@@ -21,6 +21,11 @@ defmodule Beatgrid.YtDlpErrorTest do
     assert error.details.exit_code == 1
   end
 
+  test "a 429 inside a path or an id is not a rate limit" do
+    out = "sh: /tmp/beatgrid-a429b/not-installed: not found\nvideo id x429y"
+    assert %Beatgrid.Error{code: :yt_dlp_exit} = YtDlpError.from_exit(127, out)
+  end
+
   test "rate limit wins even when yt-dlp also claims the video is unavailable" do
     out =
       "WARNING: [youtube] Unable to download webpage: HTTP Error 429: Too Many Requests\n" <>

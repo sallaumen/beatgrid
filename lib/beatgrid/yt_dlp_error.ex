@@ -36,7 +36,8 @@ defmodule Beatgrid.YtDlpError do
     details = %{exit_code: code, output: String.slice(out, -1000, 1000)}
 
     cond do
-      out =~ "429" or out =~ "Too Many Requests" ->
+      # Only yt-dlp's own HTTP report: a bare "429" also turns up in temp paths and ids.
+      out =~ ~r/HTTP Error 429\b/ or out =~ "Too Many Requests" ->
         Error.new(
           :rate_limited,
           "O YouTube limitou os downloads (429). Aguarde a próxima tentativa.",
