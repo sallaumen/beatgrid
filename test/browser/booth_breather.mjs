@@ -30,11 +30,24 @@ try {
   await page.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0)
   await page.waitForFunction(() => window.__djEngine.snapshot().breatherNext === true, null, {timeout: 10_000})
 
+  const echo = page.locator("#dj-throw-a-eco")
+  // The tail can finish while Playwright is between assertions. Keep the deck time
+  // at the pad's actual "on" transition, even if the runner reads it after "off".
+  const landing = await echo.evaluateHandle(button => {
+    const observed = {positionMs: null}
+    const observer = new MutationObserver(() => {
+      if (button.dataset.state !== "on") return
+      observed.positionMs = window.__djEngine.decks.a.positionMs()
+      observer.disconnect()
+    })
+    observer.observe(button, {attributes: true, attributeFilter: ["data-state"]})
+    return observed
+  })
+
   // Skip to just before the last sung line (voice stops at 20 s). The waits below cover
   // about 5 s of real playback; a loaded CI runner can stall the media clock, so they
   // leave room and the thrownAt range is what proves the timing.
   await page.evaluate(() => window.__djEngine.decks.a.seek(13))
-  const echo = page.locator("#dj-throw-a-eco")
   const state = () => echo.getAttribute("data-state")
   // Auto is off on this deck, and still the finale is no surprise: it sits in the pauta
   // ahead of the needle as the breather's own move, before anything is armed.
@@ -52,8 +65,8 @@ try {
   assert.equal(await page.locator("#dj-fxfeed-a").innerText(), "Respiro armou Eco voz · “Até a próxima” · a voz do fim")
   assert.equal(await chip.getAttribute("data-state"), "armed")
   if (shots) await page.locator("#dj-padbank-a").screenshot({path: `${shots}/booth-breather-finale-armed.png`})
-  await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "on", null, {timeout: 20_000})
-  const thrownAt = await page.evaluate(() => window.__djEngine.decks.a.positionMs())
+  const landed = await page.waitForFunction(observed => observed.positionMs, landing, {timeout: 20_000})
+  const thrownAt = await landed.jsonValue()
   assert.ok(thrownAt > 18_500 && thrownAt < 20_100, `thrown on the last sung syllable (${thrownAt} ms)`)
   await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "off", null, {timeout: 20_000})
 
