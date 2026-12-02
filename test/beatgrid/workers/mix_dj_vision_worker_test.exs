@@ -287,4 +287,15 @@ defmodule Beatgrid.Workers.MixDjVisionWorkerTest do
       assert File.dir?(MixDjVisionWorker.work_dir(mix))
     end
   end
+
+  test "a manual division cancels before the video is downloaded" do
+    mix = insert(:mix, duration_ms: 8_000)
+    manual = insert(:dj_part, mix: mix, source: :manual, dj_name: "Na Mão")
+
+    # No sampler or AI expectation: Mox fails the test if either is called.
+    assert {:cancel, :manual_present} = perform_job(MixDjVisionWorker, %{mix_id: mix.id})
+    assert [%{id: id}] = Mixes.get_with_dj_parts(mix.id).dj_parts
+    assert id == manual.id
+    refute File.exists?(MixDjVisionWorker.work_dir(mix))
+  end
 end

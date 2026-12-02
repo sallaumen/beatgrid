@@ -18,7 +18,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   require Logger
 
   alias Beatgrid.Mixes
-  alias Beatgrid.Mixes.TracklistAI
+  alias Beatgrid.Mixes.{MixQuery, TracklistAI}
   alias Beatgrid.Soundcharts.Camelot
 
   @segmenter Application.compile_env(
@@ -37,7 +37,7 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   def perform(%Oban.Job{args: %{"mix_id" => mix_id}} = job) do
     case Mixes.get_mix(mix_id) do
       nil -> {:cancel, :mix_not_found}
-      %{audio_path: nil} = mix -> fail(mix, :no_audio)
+      %{audio_path: nil} = mix -> cancel_without_audio(mix)
       mix -> run(job, mix)
     end
   end
@@ -66,7 +66,8 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
   end
 
   defp maybe_free_djs(%Oban.Job{args: %{"free_djs" => true}}, mix) do
-    if mix.chapters in [nil, []] do
+    # A manual division would refuse the result, so skip the audio pass for it.
+    if mix.chapters in [nil, []] and not MixQuery.manual_dj_parts?(mix.id) do
       with {:ok, cands} <- @segmenter.dj_candidates(mix.audio_path),
            parts = Enum.map(cands, &%{start_ms: &1.start_ms, dj_name: nil}),
            {:ok, _n} <- Mixes.replace_dj_parts(mix, :audio, parts) do
@@ -151,6 +152,12 @@ defmodule Beatgrid.Workers.MixAnalyzeWorker do
       matched_track_id: match && match.track_id,
       match_confidence: match && match.confidence
     }
+  end
+
+  # No retry brings the audio back: record the failure once and stop.
+  defp cancel_without_audio(mix) do
+    {:error, reason} = fail(mix, :no_audio)
+    {:cancel, reason}
   end
 
   defp fail(mix, reason) do

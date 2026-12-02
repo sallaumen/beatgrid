@@ -12,7 +12,7 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
   require Logger
 
   alias Beatgrid.Mixes
-  alias Beatgrid.Mixes.DjVisionAI
+  alias Beatgrid.Mixes.{DjVisionAI, MixQuery}
 
   @sampler Application.compile_env(
              :beatgrid,
@@ -28,8 +28,17 @@ defmodule Beatgrid.Workers.MixDjVisionWorker do
     case Mixes.get_mix(mix_id) do
       nil -> {:cancel, :mix_not_found}
       %{duration_ms: nil} -> {:cancel, :no_duration}
-      mix -> run(mix, job)
+      mix -> if_writable(mix, job)
     end
+  end
+
+  # `replace_dj_parts` refuses an :image result over a manual division, so do not
+  # download the video and pay for OCR first. That later check still guards a
+  # division typed while the job runs.
+  defp if_writable(mix, job) do
+    if MixQuery.manual_dj_parts?(mix.id),
+      do: {:cancel, :manual_present},
+      else: run(mix, job)
   end
 
   # Keep the per-task timeout under the Lifeline rescue window (90 min, see config.exs)

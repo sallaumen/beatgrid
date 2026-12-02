@@ -261,4 +261,35 @@ defmodule Beatgrid.Workers.MixAnalyzeWorkerTest do
     assert :ok = perform_job(MixAnalyzeWorker, %{mix_id: mix.id})
     assert_received {:mix_progress, %{stage: "segments", done: 1, total: 1, mix_id: _}}
   end
+
+  test "a mix without audio is cancelled, not retried, and shows as failed" do
+    mix = insert(:mix, status: :analyzing, audio_path: nil)
+    Mixes.subscribe()
+
+    assert {:cancel, :no_audio} = perform_job(MixAnalyzeWorker, %{mix_id: mix.id})
+    assert Mixes.get_mix(mix.id).status == :failed
+    assert_receive {:mix_progress, %{status: :failed}}
+  end
+
+  test "free_djs skips the audio pass when the division is manual" do
+    mix =
+      insert(:mix,
+        status: :analyzing,
+        audio_path: "/tmp/_Mixes/m.mp3",
+        description: "",
+        chapters: []
+      )
+
+    manual = insert(:dj_part, mix: mix, source: :manual, dj_name: "Na Mão")
+    stub(Beatgrid.AI.Mock, :complete, fn _p, _s, _o -> {:ok, %{"tracklist" => []}} end)
+
+    expect(Beatgrid.Audio.SetSegmenterMock, :analyze, fn _p, _b, _opts ->
+      {:ok, [%{start_ms: 0, end_ms: 120_000, bpm: 124.0, key: 7, mode: 1}]}
+    end)
+
+    # No dj_candidates expectation: Mox fails the test if the segmenter runs that pass.
+    assert :ok = perform_job(MixAnalyzeWorker, %{mix_id: mix.id, free_djs: true})
+    assert [%{id: id}] = Mixes.get_with_dj_parts(mix.id).dj_parts
+    assert id == manual.id
+  end
 end
