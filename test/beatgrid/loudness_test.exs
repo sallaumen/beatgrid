@@ -200,14 +200,14 @@ defmodule Beatgrid.LoudnessTest do
       end)
 
       expect(GainApplierMock, :apply, fn path, gain ->
-        assert String.ends_with?(path, "_Inbox/loud.mp3")
+        assert Path.basename(path) == "loud.mp3"
         assert gain == -3.0
         File.write!(path, "gain-applied-audio")
         :ok
       end)
 
       expect(LoudnessMock, :measure, fn path ->
-        assert String.ends_with?(path, "_Inbox/loud.mp3")
+        assert Path.basename(path) == "loud.mp3"
         {:ok, %{lufs: -14.0, true_peak: -3.2, lra: 5.0}}
       end)
 
@@ -230,10 +230,13 @@ defmodule Beatgrid.LoudnessTest do
       assert op.status == :applied
     end
 
-    test "a legacy zero tolerance skips audio already at the target" do
+    @tag :tmp_dir
+    test "a legacy zero tolerance skips audio already at the target", %{tmp_dir: root} do
       on_exit(fn -> Beatgrid.Settings.invalidate() end)
       assert {:ok, _} = Beatgrid.Settings.put(:gain_tolerance_db, 0.0)
       track = insert(:track, status: :present, loudness_lufs: -14.0, true_peak_dbtp: -6.0)
+
+      write_library_file(root, track.rel_path, "audio at target")
 
       refute Loudness.needs_gain?(track)
       assert Loudness.needs_gain?(%{track | loudness_lufs: -14.1})
@@ -247,7 +250,8 @@ defmodule Beatgrid.LoudnessTest do
       assert Operations.list_by(track_id: track.id, kind: :gain) == []
     end
 
-    test "marks tracks inside tolerance without touching the file" do
+    @tag :tmp_dir
+    test "marks tracks inside tolerance without touching the file", %{tmp_dir: root} do
       track =
         insert(:track,
           status: :present,
@@ -255,6 +259,8 @@ defmodule Beatgrid.LoudnessTest do
           true_peak_dbtp: -6.0,
           loudness_attempted_at: ~U[2026-01-01 00:00:00Z]
         )
+
+      write_library_file(root, track.rel_path, "audio inside tolerance")
 
       expect(LoudnessMock, :measure, fn _path ->
         {:ok, %{lufs: -14.5, true_peak: -6.0, lra: 5.0}}
@@ -293,6 +299,107 @@ defmodule Beatgrid.LoudnessTest do
       assert {:ok, updated} = Loudness.apply_gain(track)
       assert updated.gain_applied_db == 0.0
       assert File.read!(Path.join(root, rel_path)) == "gained-by-attempt-1"
+      assert Operations.list_by(track_id: track.id, kind: :gain) == []
+    end
+
+    @tag :tmp_dir
+    test "a retry after a failed post-gain measurement keeps the original undoable", %{
+      tmp_dir: root
+    } do
+      rel_path = "_Inbox/retry.mp3"
+      write_library_file(root, rel_path, "original")
+      track = insert(:track, rel_path: rel_path, loudness_lufs: -20.0, true_peak_dbtp: -8.0)
+      batch_id = Uniq.UUID.uuid7()
+      job = %Oban.Job{args: %{"track_id" => track.id, "batch_id" => batch_id}}
+
+      stub(GainApplierMock, :apply, fn path, 6.0 -> File.write(path, "gained") end)
+
+      measure = fn path ->
+        case File.read!(path) do
+          "original" -> {:ok, %{lufs: -20.0, true_peak: -8.0}}
+          "gained" -> {:ok, %{lufs: -14.0, true_peak: -2.0}}
+        end
+      end
+
+      expect(LoudnessMock, :measure, measure)
+      expect(LoudnessMock, :measure, fn _path -> {:error, :timeout} end)
+      assert {:error, :timeout} = GainApplyWorker.perform(job)
+      assert File.read!(Path.join(root, rel_path)) == "original"
+      assert Repo.get!(Track, track.id).gain_applied_at == nil
+      assert Operations.list_by(batch_id: batch_id, kind: :gain) == []
+
+      stub(LoudnessMock, :measure, measure)
+      assert :ok = GainApplyWorker.perform(job)
+      assert File.read!(Path.join(root, rel_path)) == "gained"
+      assert [op] = Operations.list_by(batch_id: batch_id, kind: :gain)
+      assert File.read!(Path.join(root, op.to)) == "original"
+      assert {:ok, %{undone: 1, failed: 0}} = Operations.undo_batch(batch_id)
+      assert File.read!(Path.join(root, rel_path)) == "original"
+    end
+
+    @tag :tmp_dir
+    test "a rejected undo record leaves both the audio and the measurements unchanged", %{
+      tmp_dir: root
+    } do
+      track = insert(:track, loudness_lufs: -20.0, true_peak_dbtp: -8.0)
+      write_library_file(root, track.rel_path, "original")
+
+      expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+      expect(GainApplierMock, :apply, fn path, 6.0 -> File.write(path, "gained") end)
+      expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -14.0, true_peak: -2.0}} end)
+
+      assert {:error, %Ecto.Changeset{}} = Loudness.apply_gain(track, batch_id: "invalid-uuid")
+      assert File.read!(Path.join(root, track.rel_path)) == "original"
+      reloaded = Repo.get!(Track, track.id)
+      assert reloaded.gain_applied_at == nil
+      assert reloaded.loudness_lufs == -20.0
+      assert reloaded.original_loudness_lufs == nil
+      assert Operations.list_by(track_id: track.id, kind: :gain) == []
+      assert File.ls!(Path.join(root, "_Backups")) == []
+    end
+
+    @tag :tmp_dir
+    test "an edit to the source during gain keeps the DJ's bytes", %{tmp_dir: root} do
+      track = insert(:track, rel_path: "_Inbox/edited.mp3")
+      write_library_file(root, track.rel_path, "original")
+      source = Path.join(root, track.rel_path)
+
+      expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      expect(GainApplierMock, :apply, fn path, 6.0 ->
+        File.write!(source, "new tags")
+        File.write(path, "gained")
+      end)
+
+      expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -14.0, true_peak: -2.0}} end)
+
+      assert {:error, :source_changed} = Loudness.apply_gain(track)
+      assert File.read!(source) == "new tags"
+      assert File.ls!(Path.dirname(source)) == ["edited.mp3"]
+      assert File.ls!(Path.join(root, "_Backups")) == []
+      assert Operations.list_by(track_id: track.id, kind: :gain) == []
+    end
+
+    @tag :tmp_dir
+    test "moving the track while gain runs leaves the replacement at its old path alone", %{
+      tmp_dir: root
+    } do
+      track = insert(:track, rel_path: "_Inbox/moved.mp3")
+      write_library_file(root, track.rel_path, "original")
+
+      expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0}} end)
+
+      expect(GainApplierMock, :apply, fn path, 6.0 ->
+        assert {:ok, _moved} = Beatgrid.Library.rename(track, "renamed.mp3")
+        write_library_file(root, track.rel_path, "original")
+        File.write(path, "gained")
+      end)
+
+      expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -14.0, true_peak: -2.0}} end)
+
+      assert {:error, :source_changed} = Loudness.apply_gain(track)
+      assert File.read!(Path.join(root, track.rel_path)) == "original"
+      assert File.read!(Path.join(root, "_Inbox/renamed.mp3")) == "original"
       assert Operations.list_by(track_id: track.id, kind: :gain) == []
     end
 
@@ -445,8 +552,12 @@ defmodule Beatgrid.LoudnessTest do
       end
     end
 
-    test "GainApplyWorker: missing file, missing ffmpeg, unmeasurable; anything else retries" do
+    @tag :tmp_dir
+    test "GainApplyWorker: missing file, missing ffmpeg, unmeasurable; anything else retries", %{
+      tmp_dir: root
+    } do
       track = insert(:track, status: :present)
+      write_library_file(root, track.rel_path, "audio")
       job = %Oban.Job{args: %{"track_id" => track.id}}
 
       for {reason, expected} <- [
