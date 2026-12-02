@@ -31,7 +31,7 @@ defmodule Beatgrid.Repertoire do
     }
   end
 
-  @doc "Present-track counts per genre folder."
+  @doc "Present-track counts per nonblank genre folder, including former catalog keys."
   @spec genre_distribution() :: %{String.t() => non_neg_integer()}
   def genre_distribution do
     present()
@@ -39,6 +39,7 @@ defmodule Beatgrid.Repertoire do
     |> group_by([t], t.genre_folder)
     |> select([t], {t.genre_folder, count(t.id)})
     |> Repo.all()
+    |> Enum.reject(fn {key, _count} -> String.trim(key) == "" end)
     |> Map.new()
   end
 
