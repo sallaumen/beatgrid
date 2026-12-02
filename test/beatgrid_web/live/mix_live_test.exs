@@ -975,6 +975,82 @@ defmodule BeatgridWeb.MixLiveTest do
       refute_enqueued(worker: Beatgrid.Workers.MixCutWorker)
     end
 
+    @tag :tmp_dir
+    test "a delayed submit after closing the editor keeps the recording page alive", %{
+      conn: conn,
+      tmp_dir: tmp
+    } do
+      view = open_recorte(conn, tmp)
+      view |> element("#recorte-close") |> render_click()
+      params = %{"draft_version" => "1", "range" => "00:10-00:30", "title" => "Descartado"}
+      render_submit(view, "create_recorte", params)
+      refute has_element?(view, "#recorte-editor")
+      refute_enqueued(worker: Beatgrid.Workers.MixCutWorker)
+    end
+
+    @tag :tmp_dir
+    test "a late event from one segment cannot edit, close or submit its replacement", %{
+      conn: conn,
+      tmp_dir: tmp
+    } do
+      path = Path.join(tmp, "show.mp3")
+      File.write!(path, "fixture")
+      mix = insert(:mix, status: :ready, duration_ms: 120_000, audio_path: path)
+
+      first =
+        insert(:mix_segment,
+          mix: mix,
+          position: 0,
+          start_ms: 0,
+          end_ms: 30_000,
+          title: "Primeiro"
+        )
+
+      second =
+        insert(:mix_segment,
+          mix: mix,
+          position: 1,
+          start_ms: 30_000,
+          end_ms: 60_000,
+          title: "Segundo"
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
+      view |> element("#recorte-open-#{first.id}") |> render_click()
+      view |> element("#recorte-open-#{second.id}") |> render_click()
+      stale = %{"draft_version" => "1", "range" => "00:00-00:30", "title" => "Primeiro"}
+
+      render_submit(view, "create_recorte", stale)
+      refute_enqueued(worker: Beatgrid.Workers.MixCutWorker)
+      render_change(view, "recorte_change", stale)
+
+      render_click(
+        view,
+        "nudge_recorte",
+        Map.merge(stale, %{"field" => "start", "delta" => "5000"})
+      )
+
+      render_click(view, "recorte_mode", Map.put(stale, "mode", "exact"))
+      render_hook(view, "mark_recorte", Map.merge(stale, %{"field" => "end", "ms" => 45_000}))
+      render_click(view, "close_recorte", stale)
+      refute_enqueued(worker: Beatgrid.Workers.MixCutWorker)
+      assert has_element?(view, "#recorte-form input[name=title][value=Segundo]")
+      assert has_element?(view, "#recorte-editor[data-draft-version='2']")
+
+      view |> element("#recorte-form") |> render_submit()
+
+      assert_enqueued(
+        worker: Beatgrid.Workers.MixCutWorker,
+        args: %{
+          mix_id: mix.id,
+          segment_id: second.id,
+          title: "Segundo",
+          start_ms: 30_000,
+          end_ms: 60_000
+        }
+      )
+    end
+
     defp open_recorte(conn, tmp) do
       audio = Path.join(tmp, "set.mp3")
       File.write!(audio, "mp3")

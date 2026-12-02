@@ -274,27 +274,38 @@ defmodule BeatgridWeb.MixLive do
      )}
   end
 
-  def handle_event("close_recorte", _params, socket),
+  def handle_event(event, params, socket)
+      when event in ~w(close_recorte recorte_mode recorte_change nudge_recorte mark_recorte create_recorte) do
+    version = Integer.to_string(socket.assigns.recorte_version)
+
+    if socket.assigns.recorte && Map.get(params, "draft_version", version) == version do
+      handle_recorte(event, params, socket)
+    else
+      {:noreply, socket}
+    end
+  end
+
+  defp handle_recorte("close_recorte", _params, socket),
     do: {:noreply, assign(socket, recorte: nil, recorte_initial: nil)}
 
-  def handle_event("recorte_mode", %{"mode" => mode}, socket) when mode in ~w(context exact),
+  defp handle_recorte("recorte_mode", %{"mode" => mode}, socket) when mode in ~w(context exact),
     do: {:noreply, assign(socket, recorte: %{socket.assigns.recorte | mode: mode})}
 
   # Every keystroke keeps the assign in sync so the preview players (and the
   # nudge buttons) always point at the range currently on screen.
-  def handle_event("recorte_change", params, socket),
+  defp handle_recorte("recorte_change", params, socket),
     do: {:noreply, assign(socket, recorte: recorte_from_params(params, socket.assigns.recorte))}
 
-  def handle_event("nudge_recorte", %{"field" => field, "delta" => delta}, socket)
-      when field in ~w(start end),
-      do: {:noreply, shift_recorte(socket, field, &(&1 + String.to_integer(delta)))}
+  defp handle_recorte("nudge_recorte", %{"field" => field, "delta" => delta}, socket)
+       when field in ~w(start end),
+       do: {:noreply, shift_recorte(socket, field, &(&1 + String.to_integer(delta)))}
 
   # The DJ heard the spot in the preview (the accurate timeline) and marked it.
-  def handle_event("mark_recorte", %{"field" => field, "ms" => ms}, socket)
-      when field in ~w(start end) and is_integer(ms),
-      do: {:noreply, shift_recorte(socket, field, fn _old -> ms end)}
+  defp handle_recorte("mark_recorte", %{"field" => field, "ms" => ms}, socket)
+       when field in ~w(start end) and is_integer(ms),
+       do: {:noreply, shift_recorte(socket, field, fn _old -> ms end)}
 
-  def handle_event("create_recorte", params, socket) do
+  defp handle_recorte("create_recorte", params, socket) do
     {from, to} = parse_range(params["range"]) || {nil, nil}
 
     attrs = %{
@@ -637,6 +648,7 @@ defmodule BeatgridWeb.MixLive do
                   id="recorte-close"
                   type="button"
                   phx-click="close_recorte"
+                  phx-value-draft_version={@recorte_version}
                   aria-label="Fechar recorte"
                   data-recorte-confirm="Descartar esta edição de recorte?"
                   class="shrink-0 rounded-md border border-white/10 px-2 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
@@ -692,6 +704,7 @@ defmodule BeatgridWeb.MixLive do
                         :for={{delta, delta_label} <- [{-5000, "−5s"}, {5000, "+5s"}]}
                         type="button"
                         phx-click="nudge_recorte"
+                        phx-value-draft_version={@recorte_version}
                         phx-value-field={field}
                         phx-value-delta={delta}
                         aria-label={"#{delta_label} no #{label}"}
@@ -709,6 +722,7 @@ defmodule BeatgridWeb.MixLive do
                   tabindex="0"
                   aria-label="Prévia precisa do recorte"
                   phx-hook=".RecortePreview"
+                  data-draft-version={@recorte_version}
                   data-window-start={recorte_window_start(@recorte)}
                   data-range={recorte_canonical(@recorte)}
                   data-src={recorte_preview_src(@mix, @recorte, recorte_pad(@recorte))}
@@ -734,6 +748,7 @@ defmodule BeatgridWeb.MixLive do
                           }
                           type="button"
                           phx-click="recorte_mode"
+                          phx-value-draft_version={@recorte_version}
                           phx-value-mode={mode}
                           aria-pressed={to_string(@recorte.mode == mode)}
                           class={[
@@ -797,6 +812,7 @@ defmodule BeatgridWeb.MixLive do
                     phx-submit="create_recorte"
                     class="mt-1.5 grid items-end gap-2 @min-[24rem]:grid-cols-2 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(9rem,0.7fr)_auto]"
                   >
+                    <input type="hidden" name="draft_version" value={@recorte_version} />
                     <label class="min-w-0 text-caption text-ink-muted">
                       Título da música
                       <input
@@ -1273,7 +1289,7 @@ defmodule BeatgridWeb.MixLive do
 
         mark(field) {
           const at = Number(this.el.dataset.windowStart) + this.player.currentTime * 1000
-          this.pushEvent("mark_recorte", {field, ms: Math.round(at)})
+          this.pushEvent("mark_recorte", {field, ms: Math.round(at), draft_version: this.el.dataset.draftVersion})
         },
 
         // Trocar o src de um <audio> não recarrega sozinho: sem o load() o
