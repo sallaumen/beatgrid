@@ -258,7 +258,7 @@ defmodule BeatgridWeb.LibraryLive do
       track ->
         case Library.move_to_folder(track, folder_key) do
           {:ok, _moved, batch_id} ->
-            {:noreply, socket |> assign(move_toast: {:moved, 1, batch_id}) |> load_tracks()}
+            {:noreply, socket |> assign(move_toast: {:moved, 1, 0, batch_id}) |> load_tracks()}
 
           {:error, :already_there} ->
             {:noreply, socket}
@@ -397,7 +397,7 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_event("undo_move", _params, socket) do
     case socket.assigns.move_toast do
-      {:moved, _n, batch_id} ->
+      {:moved, _moved, _failed, batch_id} ->
         {:ok, _job} = UndoBatchWorker.enqueue(batch_id)
         {:noreply, assign(socket, move_toast: :undoing)}
 
@@ -417,10 +417,10 @@ defmodule BeatgridWeb.LibraryLive do
 
   # The background batch move finished — swap the "movendo…" toast for the
   # Desfazer one and refresh the rows.
-  def handle_info({:tracks_moved, %{moved: moved, batch_id: batch_id}}, socket) do
+  def handle_info({:tracks_moved, %{moved: moved, failed: failed, batch_id: batch_id}}, socket) do
     {:noreply,
      socket
-     |> assign(move_toast: {:moved, moved, batch_id})
+     |> assign(move_toast: {:moved, moved, failed, batch_id})
      |> load_tracks()}
   end
 
@@ -1878,9 +1878,14 @@ defmodule BeatgridWeb.LibraryLive do
   defp move_toast(assigns) do
     {label, undoable} =
       case assigns.toast do
-        {:moving, n} -> {"Movimentação solicitada · #{total_label(n)}", false}
-        :undoing -> {"Desfazendo o último lote…", false}
-        {:moved, n, _batch_id} -> {move_toast_label(n), n > 0}
+        {:moving, n} ->
+          {"Movimentação solicitada · #{total_label(n)}", false}
+
+        :undoing ->
+          {"Desfazendo o último lote…", false}
+
+        {:moved, n, failed, _batch_id} ->
+          {move_toast_label(n) <> left_behind_label(failed), n > 0}
       end
 
     assigns = assign(assigns, label: label, undoable: undoable)
@@ -1913,6 +1918,12 @@ defmodule BeatgridWeb.LibraryLive do
   defp move_toast_label(0), do: "Nada foi movido."
   defp move_toast_label(1), do: "1 faixa movida."
   defp move_toast_label(n), do: "#{n} faixas movidas."
+
+  # "Failed" covers a track already in the folder as well as a real disk error,
+  # so the label states what happened without guessing why.
+  defp left_behind_label(0), do: ""
+  defp left_behind_label(1), do: " 1 ficou onde estava."
+  defp left_behind_label(n), do: " #{n} ficaram onde estavam."
 
   # Bottom action bar for the discrete batch-select mode: move N / rate N / undo.
   attr :count, :integer, required: true

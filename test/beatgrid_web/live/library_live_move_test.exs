@@ -321,4 +321,23 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
       refute File.exists?(Path.join(root, "Forró/x.mp3"))
     end
   end
+
+  describe "batch move result" do
+    test "the toast counts the tracks that stayed behind", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      for {moved, failed, label} <- [
+            {3, 2, "3 faixas movidas. 2 ficaram onde estavam."},
+            {1, 1, "1 faixa movida. 1 ficou onde estava."},
+            {0, 2, "Nada foi movido. 2 ficaram onde estavam."},
+            {2, 0, "2 faixas movidas."}
+          ] do
+        result = %{moved: moved, failed: failed, batch_id: Ecto.UUID.generate()}
+        send(view.pid, {:tracks_moved, result})
+        html = render(view)
+        assert html =~ label
+        refute failed == 0 and html =~ "onde estava"
+      end
+    end
+  end
 end
