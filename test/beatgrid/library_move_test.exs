@@ -70,6 +70,86 @@ defmodule Beatgrid.LibraryMoveTest do
     end
 
     @tag :tmp_dir
+    test "out-of-order undo leaves both moves and tags intact until their turn", %{tmp_dir: root} do
+      track = movable_track!(root)
+      assert {:ok, _, first} = Library.move_to_folder(track, "mpb")
+      assert {:ok, _, second} = Library.move_to_folder(Tracks.get(track.id), "forro")
+
+      assert [old_tag] = Operations.list_by(batch_id: first, kind: :tag)
+      assert :failed = Operations.undo_operation(old_tag)
+      assert {:ok, %{undone: 0, failed: 2}} = Operations.undo_batch(first)
+      assert File.read!(Path.join(root, "Forró/x.mp3")) == "audio|Forró"
+      assert %{rel_path: "Forró/x.mp3", tag_genre: "Forró"} = Tracks.get(track.id)
+
+      for batch <- [first, second],
+          do: assert([_, _] = Operations.list_by(batch_id: batch, status: :applied))
+
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(second)
+      assert File.read!(Path.join(root, "MPB/x.mp3")) == "audio|MPB"
+      assert %{rel_path: "MPB/x.mp3", tag_genre: "MPB"} = Tracks.get(track.id)
+
+      other = insert(:track, rel_path: track.rel_path, filename: track.filename)
+      File.write!(Path.join(root, other.rel_path), "other audio")
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(first)
+      assert %{rel_path: "_Inbox/x (2).mp3", tag_genre: "custom"} = Tracks.get(track.id)
+      assert File.read!(Path.join(root, "_Inbox/x (2).mp3")) == "audio|custom"
+      assert File.read!(Path.join(root, Tracks.get(other.id).rel_path)) == "other audio"
+
+      for batch <- [first, second],
+          do: assert([_, _] = Operations.list_by(batch_id: batch, status: :undone))
+    end
+
+    @tag :tmp_dir
+    test "returning to the same destination does not revive an earlier move", %{tmp_dir: root} do
+      track = movable_track!(root)
+      assert {:ok, _, first} = Library.move_to_folder(track, "mpb")
+      assert {:ok, _, _middle} = Library.move_to_folder(Tracks.get(track.id), "forro")
+      assert {:ok, _, latest} = Library.move_to_folder(Tracks.get(track.id), "mpb")
+
+      assert {:ok, %{undone: 0, failed: 2}} = Operations.undo_batch(first)
+      assert File.read!(Path.join(root, "MPB/x.mp3")) == "audio|MPB"
+      assert [_, _] = Operations.list_by(batch_id: latest, status: :applied)
+    end
+
+    @tag :tmp_dir
+    test "undoing the current move preserves a genre the DJ edited afterwards", %{tmp_dir: root} do
+      track = movable_track!(root)
+      assert {:ok, _, batch} = Library.move_to_folder(track, "mpb")
+      assert {:ok, _} = Beatgrid.Tagging.restore_genre(Tracks.get(track.id), "DJ's edit")
+
+      assert {:ok, %{undone: 1, failed: 1}} = Operations.undo_batch(batch)
+      assert %{rel_path: "_Inbox/x.mp3", tag_genre: "DJ's edit"} = Tracks.get(track.id)
+      assert File.read!(Path.join(root, track.rel_path)) == "audio|DJ's edit"
+    end
+
+    @tag :tmp_dir
+    test "a missing source keeps the move and its tag available for retry", %{tmp_dir: root} do
+      track = movable_track!(root)
+      assert {:ok, moved, batch} = Library.move_to_folder(track, "mpb")
+      path = Path.join(root, moved.rel_path)
+      File.rename!(path, path <> ".offline")
+
+      assert {:ok, %{undone: 0, failed: 2}} = Operations.undo_batch(batch)
+      assert [_, _] = Operations.list_by(batch_id: batch, status: :applied)
+      File.rename!(path <> ".offline", path)
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(batch)
+      assert File.read!(Path.join(root, track.rel_path)) == "audio|custom"
+    end
+
+    @tag :tmp_dir
+    test "a pending tag can finish after the move itself has already been undone", %{
+      tmp_dir: root
+    } do
+      track = movable_track!(root)
+      assert {:ok, _, batch} = Library.move_to_folder(track, "mpb")
+      assert [move] = Operations.list_by(batch_id: batch, kind: :move)
+      assert :undone = Operations.undo_operation(move)
+      assert File.read!(Path.join(root, track.rel_path)) == "audio|MPB"
+      assert {:ok, %{undone: 1, failed: 0}} = Operations.undo_batch(batch)
+      assert File.read!(Path.join(root, track.rel_path)) == "audio|custom"
+    end
+
+    @tag :tmp_dir
     test "rejects an unknown folder and a no-op move into the current folder", %{tmp_dir: root} do
       insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
       File.mkdir_p!(Path.join(root, "MPB"))
@@ -135,5 +215,44 @@ defmodule Beatgrid.LibraryMoveTest do
       # a missing id is counted as failed, not crashed
       assert %{moved: 0, failed: 1} = Library.move_many([Ecto.UUID.generate()], "forro")
     end
+
+    @tag :tmp_dir
+    test "a stale member does not block restoring the rest of a batch", %{tmp_dir: root} do
+      a = movable_track!(root)
+      b = insert(:track, rel_path: "_Inbox/b.mp3", filename: "b.mp3", tag_genre: "b genre")
+      File.write!(Path.join(root, b.rel_path), "other audio|b genre")
+
+      assert %{moved: 2, batch_id: batch} = Library.move_many([a.id, b.id], "mpb")
+      assert {:ok, _, newer} = Library.move_to_folder(Tracks.get(a.id), "forro")
+      assert {:ok, %{undone: 2, failed: 2}} = Operations.undo_batch(batch)
+      assert %{rel_path: "Forró/x.mp3", tag_genre: "Forró"} = Tracks.get(a.id)
+      assert %{rel_path: "_Inbox/b.mp3", tag_genre: "b genre"} = Tracks.get(b.id)
+      assert File.read!(Path.join(root, "Forró/x.mp3")) == "audio|Forró"
+      assert File.read!(Path.join(root, b.rel_path)) == "other audio|b genre"
+      assert [_, _] = Operations.list_by(batch_id: batch, track_id: a.id, status: :applied)
+      assert [_, _] = Operations.list_by(batch_id: batch, track_id: b.id, status: :undone)
+
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(newer)
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(batch)
+      assert File.read!(Path.join(root, a.rel_path)) == "audio|custom"
+    end
+  end
+
+  defp movable_track!(root) do
+    insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+    insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró")
+    File.write!(Path.join(root, "_Inbox/x.mp3"), "audio|custom")
+
+    stub(Beatgrid.Tagging.Mock, :write_genre, fn path, genre ->
+      [audio | _tags] = path |> File.read!() |> String.split("|")
+      File.write(path, audio <> "|" <> genre)
+    end)
+
+    insert(:track,
+      status: :present,
+      rel_path: "_Inbox/x.mp3",
+      filename: "x.mp3",
+      tag_genre: "custom"
+    )
   end
 end

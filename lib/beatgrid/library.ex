@@ -392,23 +392,36 @@ defmodule Beatgrid.Library do
 
   defp move_in_batch(%Track{} = track, folder_key, batch_id) do
     with {:ok, dir} <- GenreFolders.destination_dir(folder_key),
-         :ok <- ensure_not_already_there(track, folder_key),
-         orig = track.rel_path,
-         dest_rel = Path.join(dir, track.filename),
-         {:ok, moved} <- relocate(track, dest_rel, folder_key) do
-      Operations.record(%{
-        track_id: track.id,
-        kind: :move,
-        from: orig,
-        to: folder_key,
-        batch_id: batch_id,
-        suggestion_id: nil
-      })
-
-      write_genre_tag(moved, track.tag_genre, batch_id)
+         {:ok, {moved, move, previous_genre}} <-
+           transact_publication(fn -> publish_manual_move(track, folder_key, dir, batch_id) end) do
+      tag_current_move(moved, move, previous_genre)
       {:ok, moved, batch_id}
-    else
-      {:error, _} = e -> e
+    end
+  end
+
+  defp tag_current_move(moved, move, previous_genre) do
+    Operations.transact_current_move(moved, move, fn current ->
+      if current.tag_genre == previous_genre,
+        do: write_genre_tag(current, previous_genre, move.batch_id),
+        else: {:error, :tag_changed}
+    end)
+  end
+
+  defp publish_manual_move(track, folder_key, dir, batch_id) do
+    with {:ok, current} <- lock_source(track),
+         :ok <- ensure_not_already_there(current, folder_key),
+         :ok <- check_source(abs_path(current.rel_path)),
+         {:ok, move} <-
+           Operations.record(%{
+             track_id: current.id,
+             kind: :move,
+             from: current.rel_path,
+             to: folder_key,
+             batch_id: batch_id
+           }),
+         {:ok, moved} <-
+           move_file(current, Path.join(dir, current.filename), %{genre_folder: folder_key}) do
+      {:ok, {moved, move, current.tag_genre}}
     end
   end
 
