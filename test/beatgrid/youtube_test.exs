@@ -150,7 +150,7 @@ defmodule Beatgrid.YouTubeTest do
     assert job.args["playlist_title"] == nil
   end
 
-  test "a confirmed single selection takes precedence over batch downloads without duplicating work" do
+  test "a confirmed single selection promotes the same download even after a long playback pause" do
     rows =
       for id <- ~w(abcdefghij1 abcdefghij2 abcdefghij3) do
         %{
@@ -166,6 +166,11 @@ defmodule Beatgrid.YouTubeTest do
     ids = Enum.map(rows, & &1.id)
     assert {:ok, bulk} = YouTube.Preview.confirm(rows, ids, nil)
     [first, selected, last] = Beatgrid.Jobs.downloads_in_batch(bulk)
+
+    selected
+    |> Ecto.Changeset.change(inserted_at: DateTime.add(selected.inserted_at, -2, :hour))
+    |> Repo.update!()
+
     assert {:ok, single} = YouTube.Preview.confirm(rows, [selected.args["video_id"]], nil)
     assert {:ok, later_bulk} = YouTube.Preview.confirm(rows, ids, nil)
 
@@ -176,6 +181,11 @@ defmodule Beatgrid.YouTubeTest do
 
     assert Enum.map(Beatgrid.Jobs.downloads_in_batch(later_bulk), & &1.id) ==
              [first.id, selected.id, last.id]
+
+    :ok = Oban.cancel_job(requested.id)
+    assert {:ok, fresh} = YouTube.Preview.confirm(rows, [selected.args["video_id"]], nil)
+    assert [replacement] = Beatgrid.Jobs.downloads_in_batch(fresh)
+    refute replacement.id == requested.id
   end
 
   test "pending_count counts only downloaded-but-unenriched tracks" do
