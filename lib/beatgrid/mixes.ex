@@ -159,13 +159,17 @@ defmodule Beatgrid.Mixes do
     with_locked_mix(segment.mix_id, fn mix ->
       with %Mix{audio_path: ^path, audio_deleted_at: nil} <- mix,
            %Segment{} = current <- MixQuery.lock_recognition_window(segment) do
-        {outcome, attrs} = recognition_attrs(current, result)
-        stamped = Map.put(attrs, :audd_attempted_at, DateTime.utc_now(:second))
-        with {:ok, _} <- update_segment(current, stamped), do: {:ok, outcome}
+        save_recognition(current, result)
       else
         _gone -> {:ok, :skipped}
       end
     end)
+  end
+
+  defp save_recognition(current, result) do
+    {outcome, attrs} = recognition_attrs(current, result)
+    stamped = Map.put(attrs, :audd_attempted_at, DateTime.utc_now(:second))
+    with {:ok, _} <- update_segment(current, stamped), do: {:ok, outcome}
   end
 
   defp recognition_attrs(_current, :no_match), do: {:no_match, %{}}
