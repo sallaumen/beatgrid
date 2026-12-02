@@ -111,6 +111,24 @@ const roteiro = (lyrics, {level = "media", markers = [], durationMs = 240_000} =
 const starts = moves => moves.map(move => [move.kind, move.fromMs])
 const section = ms => ({type: "cue", source: "auto", role: "repeated_section", ms, repeat_ms: ms + 30_000})
 
+test("the first pilot tick after loading a record keeps the DJ's skip", t => {
+  const w = world(t, {lyrics: three()}), [first] = roteiro(three())
+  w.seek(15_000)
+  w.run(15_400)
+  assert.equal(w.fx.skip("a", first.id), true)
+  assert.equal(w.pauta().find(item => item.id === first.id).state, "skipped")
+
+  // Load the same song again: the move returns, and the DJ can take it out immediately.
+  w.decks.a.loadToken++
+  assert.notEqual(w.pauta().find(item => item.id === first.id).state, "skipped")
+  assert.equal(w.fx.skip("a", first.id), true)
+  w.run(15_850)
+  assert.equal(w.pauta().find(item => item.id === first.id).state, "skipped")
+  assert.equal(w.count(), `0 de ${roteiro(three()).length - 1}`)
+  w.run(23_000)
+  assert.deepEqual(w.sounded(), [], "the skipped move stays silent when the needle reaches it")
+})
+
 test("H1: a pre-listen far into the record spends nothing — re-cued, the whole roteiro plays", t => {
   const w = world(t, {lyrics: three()}), plan = roteiro(three()), n = plan.length
   assert.ok(n >= 2, "a roteiro with several moves")

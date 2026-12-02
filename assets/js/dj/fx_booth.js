@@ -153,14 +153,21 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // Whether a move is still ahead is read from the needle on every tick, never stored:
   // a pre-listen or a seek spends nothing.
   function fresh(extra = {}) {
-    return {load: null, plan: [], planKey: null, fired: new Set(), skipped: new Set(), dropped: new Set(),
+    return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Set(), skipped: new Set(), dropped: new Set(),
       blocked: new Map(), finale: null, ...extra}
+  }
+
+  // A DJ can read the pauta or skip a move between the load and Auto's next timer tick.
+  function currentPilot(d) {
+    const pilot = pilots[d], load = engine.decks[d].loadToken
+    if (pilot.load !== load) Object.assign(pilot, fresh({on: pilot.on, load}))
+    return pilot
   }
 
   // The roteiro of the deck's record at the current level, rebuilt when any input changes
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
-    const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
+    const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
     const key = [deck.loadToken, level, deck.bpm, lengthMs(deck)].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers) {
       pilot.plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
@@ -175,7 +182,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // What plays by itself on this deck: Auto's roteiro while it is on, and the breather's finale.
   // The same array until the plan or the finale changes: the wave and the pauta ask every frame.
   function script(d) {
-    const pilot = pilots[d], {finale} = pilot
+    const pilot = currentPilot(d), {finale} = pilot
     const plan = pilot.on && track(d) ? roteiro(d) : NOTHING
     if (!finale) return plan
     if (pilot.both?.plan !== plan || pilot.both.finale !== finale) pilot.both = {plan, finale, list: [...plan, finale]}
@@ -306,7 +313,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   function togglePilot(d, button) {
-    const pilot = pilots[d]
+    const pilot = currentPilot(d)
     pilot.on = !pilot.on
     button.setAttribute("aria-pressed", String(pilot.on))
     try {
@@ -351,10 +358,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const snap = engine.snapshot()
     const air = engine.programDeck()
     for (const d of DECKS) {
-      const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
-      // A new load — even of the same record — gives the song its roteiro back.
-      if (pilot.load !== deck.loadToken) {
-        Object.assign(pilot, fresh({on: pilot.on, load: deck.loadToken}))
+      const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
+      if (pilot.announceLoad) {
+        pilot.announceLoad = false
         if (pilot.on) explainPilot(d)
       }
       // Only the deck the room hears: a pre-listen in the headphones is not the show.
