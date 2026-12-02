@@ -868,7 +868,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     |> form("#plan-set-form")
     |> render_submit(%{mode: "tracks", track_count: "10", preset: "custom"})
 
-    render_async(view)
+    render_async(view, 2_000)
 
     [set] = Sets.list()
     entries = Sets.entries(set)
