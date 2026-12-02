@@ -14,8 +14,8 @@ defmodule Beatgrid.Events do
   | `backup`          | `Beatgrid.Backup`                 | `{:backup_tick}`                                    | Manutenção                     |
   | `youtube`         | `Beatgrid.YouTube`                | `{:youtube_tick}`                                   | Manutenção, Importações                         |
   | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa       |
-  | `reevaluate`      | `Beatgrid.Review`                 | `{:reevaluate_progress, reevaluate_progress()}`, `{:re_resolve_done, re_resolve_done()}`, `{:review_applied, batch_result()}` | Revisão de sugestões |
-  | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`                    | Revisão de sugestões, Biblioteca, Manutenção |
+  | `reevaluate`      | `Beatgrid.Review`                 | `{:reevaluate_progress, reevaluate_progress()}`, `{:re_resolve_done, re_resolve_done()}`, `{:review_applied, batch_result()}`, `{:review_apply_failed, job_failure()}` | Revisão de sugestões |
+  | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`, `{:batch_undo_failed, undo_failure()}` | Revisão de sugestões, Biblioteca, Manutenção |
   | `import`          | `Beatgrid.Library` (`_import`)    | `{:import_progress, import_progress()}`, `{:tracks_moved, move_result()}` | Importações, Biblioteca |
   | `mixes`           | `Beatgrid.Mixes`                  | `{:mix_progress, mix_progress()}`                   | Sets gravados (lista + estudo)   |
   | `rescue`          | `Beatgrid.Rescue`                 | `{:integrity_checked, track_id}`, `{:backups_restored, restore_result()}` | Resgate |
@@ -93,6 +93,15 @@ defmodule Beatgrid.Events do
           failed: non_neg_integer()
         }
 
+  @typedoc """
+  A background job gave up before it could report a result. The screen stops
+  waiting; `reason` is for the log, the job itself stays in `/jobs`.
+  """
+  @type job_failure :: %{reason: String.t()}
+
+  @typedoc "The undo of this batch gave up partway; some operations may already be reverted."
+  @type undo_failure :: %{batch_id: Ecto.UUID.t(), reason: String.t()}
+
   @typedoc "Result of undoing an operations batch."
   @type undo_result :: %{
           batch_id: Ecto.UUID.t(),
@@ -140,9 +149,9 @@ defmodule Beatgrid.Events do
           optional(:title) => String.t()
         }
 
-  @typedoc "Progress of a duplicate-detection rebuild."
+  @typedoc "Progress of a duplicate-detection rebuild (`:failed` = the last attempt gave up)."
   @type dedup_progress :: %{
-          :status => :running | :done,
+          :status => :running | :done | :failed,
           :batch_id => Ecto.UUID.t(),
           optional(:groups) => non_neg_integer()
         }

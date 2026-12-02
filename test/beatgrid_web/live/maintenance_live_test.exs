@@ -265,6 +265,10 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     refute render(view) =~ "Áudio original restaurado"
 
     assert [job] = all_enqueued(worker: UndoBatchWorker)
+
+    send(view.pid, {:batch_undo_failed, %{batch_id: job.args["batch_id"], reason: "boom"}})
+    assert render(view) =~ "A restauração parou antes de terminar"
+
     assert :ok = perform_job(UndoBatchWorker, job.args)
 
     assert render(view) =~ "Áudio original restaurado em 1 faixa(s)"

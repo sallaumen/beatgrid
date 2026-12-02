@@ -429,6 +429,15 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply, socket |> assign(move_toast: nil) |> load_tracks()}
   end
 
+  # The undo gave up partway: the "desfazendo…" toast must not wait forever.
+  def handle_info({:batch_undo_failed, _failure}, socket) do
+    {:noreply,
+     socket
+     |> assign(move_toast: nil)
+     |> put_flash(:error, "Não consegui desfazer a movimentação inteira. Confira as pastas.")
+     |> load_tracks()}
+  end
+
   def handle_info({:ratings_changed, _ids}, %{assigns: %{return_focus: nil}} = socket),
     do: {:noreply, refresh_rating_window(socket)}
 

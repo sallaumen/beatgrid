@@ -13,6 +13,15 @@ defmodule Beatgrid.Workers.UndoBatchWorkerTest do
     assert_receive {:batch_undone, %{batch_id: ^batch_id, undone: 0, failed: 0}}
   end
 
+  test "a crash in the undo is reported to the screens and returned as an error" do
+    Operations.subscribe()
+
+    assert {:error, reason} = perform_job(UndoBatchWorker, %{batch_id: "not-a-uuid"})
+
+    assert_receive {:batch_undo_failed, %{batch_id: "not-a-uuid", reason: ^reason}}
+    refute_received {:batch_undone, _result}
+  end
+
   test "enqueue/1 inserts one job carrying the batch id" do
     batch_id = Uniq.UUID.uuid7()
 

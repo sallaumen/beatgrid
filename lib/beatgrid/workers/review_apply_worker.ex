@@ -3,7 +3,8 @@ defmodule Beatgrid.Workers.ReviewApplyWorker do
   Applies the selected review suggestions to disk in the background, so the work
   is durable (survives a closed tab, shows in `/jobs`) instead of dying with the
   LiveView. Broadcasts `{:review_applied, result}` on the review topic when done,
-  which unblocks the Central de Revisão and shows the undo toast.
+  which unblocks the Central de Revisão and shows the undo toast, or
+  `{:review_apply_failed, failure}` when the apply itself gave up.
 
   `max_attempts: 1` — the apply reports per-item applied/failed counts and never
   aborts on one failure, so an automatic whole-batch retry would only skew the
@@ -21,8 +22,21 @@ defmodule Beatgrid.Workers.ReviewApplyWorker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"ids" => ids}}) do
-    {:ok, result} = Review.apply_selected(ids)
-    Review.broadcast_applied(result)
-    :ok
+    case apply_selected(ids) do
+      {:ok, result} ->
+        Review.broadcast_applied(result)
+
+      {:error, reason} = error ->
+        Review.broadcast_apply_failed(%{reason: reason})
+        error
+    end
+  end
+
+  # A crash here used to leave Revisão on "Aplicando…" forever: the failure is
+  # reported to the screen and returned to Oban as data.
+  defp apply_selected(ids) do
+    Review.apply_selected(ids)
+  rescue
+    error -> {:error, Exception.message(error)}
   end
 end

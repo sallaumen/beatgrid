@@ -53,6 +53,15 @@ defmodule BeatgridWeb.MaintenanceLive do
 
   def handle_info({:batch_undone, _result}, socket), do: {:noreply, socket}
 
+  def handle_info(
+        {:batch_undo_failed, %{batch_id: batch_id}} = event,
+        %{assigns: %{gain_undo_batch: batch_id}} = socket
+      ) do
+    {:noreply, apply_result(socket, Dashboard.refresh(event))}
+  end
+
+  def handle_info({:batch_undo_failed, _failure}, socket), do: {:noreply, socket}
+
   def handle_info({:lyrics_changed, _track_id} = event, socket) do
     {:noreply, apply_result(socket, Dashboard.refresh(event))}
   end

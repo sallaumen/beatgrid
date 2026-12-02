@@ -235,6 +235,16 @@ defmodule BeatgridWeb.ReviewLive do
     {:noreply, socket |> assign(applying?: false, toast: {:undone, result}) |> load()}
   end
 
+  # The job gave up partway: some of the disk may have changed, so the lists are
+  # reloaded and the selection stays for another try.
+  def handle_info({:review_apply_failed, _failure}, socket) do
+    {:noreply, socket |> assign(applying?: false, toast: {:apply_failed, %{}}) |> load()}
+  end
+
+  def handle_info({:batch_undo_failed, _failure}, socket) do
+    {:noreply, socket |> assign(applying?: false, toast: {:undo_failed, %{}}) |> load()}
+  end
+
   def handle_info({:reevaluate_progress, %{status: :done} = p}, socket) do
     {:noreply, socket |> assign(reeval: p) |> load()}
   end
@@ -904,6 +914,8 @@ defmodule BeatgridWeb.ReviewLive do
   # DJ most needs to notice.
   def toast_tone({:applied, %{failed: f}}) when f > 0, do: :warn
   def toast_tone({:error, _reason}), do: :error
+  def toast_tone({:apply_failed, _}), do: :error
+  def toast_tone({:undo_failed, _}), do: :error
   def toast_tone({:budget_exhausted, _}), do: :warn
   def toast_tone({:no_match, _}), do: :neutral
   def toast_tone({:resolving, _}), do: :neutral
@@ -942,6 +954,13 @@ defmodule BeatgridWeb.ReviewLive do
     do: "#{n} aplicadas no disco, #{f} falharam."
 
   defp toast_message({:undone, %{undone: n}}), do: "#{n} alterações desfeitas."
+
+  defp toast_message({:apply_failed, _}),
+    do: "A aplicação parou antes de terminar. Confira o que mudou e aplique de novo o que ficou."
+
+  defp toast_message({:undo_failed, _}),
+    do: "Não consegui desfazer o lote inteiro. Confira o que voltou e tente de novo."
+
   defp toast_message({:quarantined, _}), do: "Faixa movida para _Quarantine."
   defp toast_message({:resolving, _}), do: "Re-resolvendo no Soundcharts…"
   defp toast_message({:resolved, _}), do: "Re-resolvido — confira a nova sugestão em Renomeações."

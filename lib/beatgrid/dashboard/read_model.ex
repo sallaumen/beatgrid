@@ -150,6 +150,16 @@ defmodule Beatgrid.Dashboard.ReadModel do
      }}
   end
 
+  def refresh({:batch_undo_failed, _failure}) do
+    {:ok,
+     %{
+       loudness: Loudness.progress(),
+       gain_pending: Loudness.gain_pending_count(),
+       gain_undo_batch: Loudness.latest_gain_batch(),
+       gain_note: "A restauração parou antes de terminar. Veja a fila de tarefas e tente de novo."
+     }}
+  end
+
   def refresh({:lyrics_changed, _track_id}), do: {:ok, %{lyrics: VocalReview.progress()}}
 
   def refresh(:youtube_tick), do: {:ok, %{youtube_pending: YouTube.pending_count()}}

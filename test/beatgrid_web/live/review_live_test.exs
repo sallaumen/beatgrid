@@ -540,6 +540,25 @@ defmodule BeatgridWeb.ReviewLiveTest do
     assert render(view) =~ "1 alterações desfeitas"
   end
 
+  test "a failed apply or undo releases the screen with an error toast", %{conn: conn} do
+    pending_rename()
+    {:ok, view, _html} = live(conn, ~p"/revisao")
+
+    send(view.pid, {:review_applied, %{batch_id: "b1", applied: 1, failed: 0}})
+    view |> element("#review-toast button[phx-click=undo]") |> render_click()
+    assert :sys.get_state(view.pid).socket.assigns.applying?
+
+    send(view.pid, {:batch_undo_failed, %{batch_id: "b1", reason: "boom"}})
+    toast = view |> element("#review-toast") |> render()
+    assert toast =~ "Não consegui desfazer o lote inteiro"
+    assert toast =~ "border-coral/35"
+    refute :sys.get_state(view.pid).socket.assigns.applying?
+
+    send(view.pid, {:review_apply_failed, %{reason: "boom"}})
+    assert view |> element("#review-toast") |> render() =~ "A aplicação parou antes de terminar"
+    refute :sys.get_state(view.pid).socket.assigns.applying?
+  end
+
   test "folder reevaluation selector reserves the standard control height", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/revisao?aba=renames")
 

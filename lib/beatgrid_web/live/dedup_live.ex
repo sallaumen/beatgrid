@@ -122,6 +122,17 @@ defmodule BeatgridWeb.DedupLive do
     {:noreply, socket |> assign(scanning?: false) |> load()}
   end
 
+  def handle_info({:dedup_progress, %{status: :failed}}, socket) do
+    {:noreply,
+     socket
+     |> assign(scanning?: false)
+     |> put_flash(
+       :error,
+       "A busca por duplicatas falhou. Veja a fila de tarefas e tente de novo."
+     )
+     |> load()}
+  end
+
   def handle_info({:dedup_progress, %{status: :running}}, socket) do
     {:noreply, assign(socket, scanning?: true)}
   end
