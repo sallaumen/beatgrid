@@ -8,7 +8,7 @@ defmodule Beatgrid.Workers.LoudnessWorker do
   use Oban.Worker,
     queue: :loudness,
     max_attempts: 3,
-    unique: [period: 30, keys: [:track_id]]
+    unique: [period: 30, keys: [:track_id], states: :incomplete]
 
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Loudness

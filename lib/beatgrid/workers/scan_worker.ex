@@ -1,6 +1,6 @@
 defmodule Beatgrid.Workers.ScanWorker do
   @moduledoc "Scans the library (or a given root) in the background."
-  use Oban.Worker, queue: :scan, max_attempts: 3, unique: [period: 30]
+  use Oban.Worker, queue: :scan, max_attempts: 3, unique: [period: 30, states: :incomplete]
 
   alias Beatgrid.Library
   alias Beatgrid.Library.Scanner
