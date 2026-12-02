@@ -97,6 +97,12 @@ defmodule BeatgridWeb.PlayerLiveTest do
     assert html =~ "/track/#{track.id}"
   end
 
+  test "now_playing with an id that is not a UUID clears instead of crashing", %{conn: conn} do
+    {:ok, view, _html} = live_isolated(conn, BeatgridWeb.PlayerLive)
+    render_hook(view, "now_playing", %{"id" => "nao-e-uuid"})
+    assert Process.alive?(view.pid)
+  end
+
   test "close clears the current track", %{conn: conn} do
     track = insert(:track, tag_title: "Sina", tag_artist: "Djavan")
     {:ok, view, _html} = live_isolated(conn, BeatgridWeb.PlayerLive)

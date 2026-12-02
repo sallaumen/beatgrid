@@ -95,6 +95,17 @@ defmodule BeatgridWeb.AudioControllerTest do
     assert get(conn, ~p"/audio/#{Ecto.UUID.generate()}").status == 404
   end
 
+  test "404, not a crash, when the id is not a UUID", %{conn: conn} do
+    for path <- [
+          "/audio/nao-e-uuid",
+          "/audio/nao-e-uuid/original",
+          "/sets-online/nao-e-uuid/audio",
+          "/sets-online/nao-e-uuid/audio?from=0&to=1000"
+        ] do
+      assert get(conn, path).status == 404, path
+    end
+  end
+
   @tag :tmp_dir
   test "404 when the file is missing on disk", %{conn: conn} do
     track = insert(:track, rel_path: "MPB/gone.mp3", filename: "gone.mp3")
