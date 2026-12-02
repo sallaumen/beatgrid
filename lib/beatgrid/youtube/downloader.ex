@@ -10,10 +10,12 @@ defmodule Beatgrid.YouTube.Downloader do
           upload_date: String.t() | nil
         }
   @type entry :: %{
-          id: String.t(),
-          title: String.t(),
-          url: String.t(),
-          playlist_title: String.t() | nil
+          required(:id) => String.t(),
+          required(:title) => String.t(),
+          required(:url) => String.t(),
+          required(:playlist_title) => String.t() | nil,
+          optional(:channel) => String.t() | nil,
+          optional(:duration_s) => non_neg_integer() | nil
         }
 
   @callback download(url :: String.t(), dest_dir :: String.t()) ::

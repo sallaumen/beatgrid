@@ -44,6 +44,16 @@ defmodule Beatgrid.YouTube.YtDlpTest do
   end
 
   describe "parse_entries/1" do
+    test "keeps the channel and running time of candidate versions when available" do
+      assert [first, second] =
+               YtDlp.parse_entries(
+                 "aaaaaaaaaaa\tAo vivo\tNA\tNA\tTrio Oficial\t198\nbbbbbbbbbbb\tDisco\tNA\tNA\tNA\tNA"
+               )
+
+      assert %{channel: "Trio Oficial", duration_s: 198} = first
+      assert %{channel: nil, duration_s: nil} = second
+    end
+
     test "a temporary media address is never handed to the download worker" do
       assert [%{url: "https://www.youtube.com/watch?v=ZvODpklNB2c"}] =
                YtDlp.parse_entries(

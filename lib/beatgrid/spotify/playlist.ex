@@ -1,28 +1,45 @@
 defmodule Beatgrid.Spotify.Playlist do
-  @moduledoc "Read-only catalogue of the tracks exposed by a public Spotify playlist."
+  @moduledoc "Read-only metadata and local matches for public Spotify tracks and playlists."
   alias Beatgrid.Library
   alias Beatgrid.Library.{Normalize, Tracks}
 
   @type tracks :: %{title: String.t(), tracks: [%{title: String.t(), artist: String.t()}]}
-  @callback fetch(String.t()) :: {:ok, tracks()} | {:error, Beatgrid.Error.t()}
+  @type catalog_ref :: String.t() | {:track, String.t()}
+  @callback fetch(catalog_ref()) :: {:ok, tracks()} | {:error, Beatgrid.Error.t()}
 
   @adapter Application.compile_env!(:beatgrid, [__MODULE__, :adapter])
 
   @spec id(String.t()) :: {:ok, String.t()} | :invalid
   def id(input) do
+    case source(input) do
+      {:playlist, id} -> {:ok, id}
+      _ -> :invalid
+    end
+  end
+
+  @spec source(String.t()) :: {:track | :playlist, String.t()} | :invalid
+  def source(input) do
     case URI.parse(input) do
       %URI{scheme: "https", host: "open.spotify.com", path: path} when is_binary(path) ->
-        case Regex.run(~r|\A/(?:intl-[a-zA-Z-]+/)?playlist/([A-Za-z0-9]{22})/?\z|, path) do
-          [_, id] -> {:ok, id}
-          _ -> :invalid
-        end
+        parse_path(path)
+
+      %URI{scheme: "spotify", path: path} when is_binary(path) ->
+        parse_path("/" <> String.replace(path, ":", "/"))
 
       _ ->
         :invalid
     end
   end
 
-  @spec preview(String.t()) :: {:ok, map()} | {:error, Beatgrid.Error.t()}
+  defp parse_path(path) do
+    case Regex.run(~r"\A/(?:intl-[a-zA-Z-]+/)?(track|playlist)/([A-Za-z0-9]{22})/?\z", path) do
+      [_, "track", id] -> {:track, id}
+      [_, "playlist", id] -> {:playlist, id}
+      _ -> :invalid
+    end
+  end
+
+  @spec preview(catalog_ref()) :: {:ok, map()} | {:error, Beatgrid.Error.t()}
   def preview(id) do
     with {:ok, catalog} <- @adapter.fetch(id) do
       titles = Enum.map(catalog.tracks, &Normalize.normalize(&1.title))
