@@ -68,7 +68,9 @@ try {
   if (shots) await page.locator("#dj-padbank-a").screenshot({path: `${shots}/booth-breather-finale-armed.png`})
   const landed = await page.waitForFunction(observed => observed.positionMs, landing, {timeout: 20_000})
   const thrownAt = await landed.jsonValue()
-  assert.ok(thrownAt > 18_500 && thrownAt < 20_100, `thrown on the last sung syllable (${thrownAt} ms)`)
+  // A long throw: the outro holds a whole bar, so the echo opens on the line's last bar of words
+  // (from 18 s, the voice stops at 20 s) and reports "on" just ahead of it.
+  assert.ok(thrownAt > 16_900 && thrownAt < 18_400, `thrown on the last bar of the last sung line (${thrownAt} ms)`)
   await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "off", null, {timeout: 20_000})
 
   // The song is not cut: B only starts after A reached its real end and the silence.
