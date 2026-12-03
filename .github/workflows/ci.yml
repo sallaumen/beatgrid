@@ -147,6 +147,8 @@ jobs:
         run: mix run --no-start test/browser/booth_breather.exs
       - name: Booth lyrics in WebKit
         run: mix run --no-start test/browser/booth_lyrics.exs
+      - name: Repeated lyric correction from track to booth in WebKit
+        run: mix run --no-start test/browser/lyric_correction.exs
       - name: Booth layout at the DJ's two screens in WebKit
         run: mix run --no-start test/browser/booth_columns.exs
       - name: Booth Fila edits in WebKit
