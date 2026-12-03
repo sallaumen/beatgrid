@@ -18,7 +18,10 @@ try {
   await booth.goto(new URL("/discotecagem?set=" + set, base).href)
   await booth.locator("[data-phx-main].phx-connected").waitFor()
   await booth.waitForFunction(() => window.__djEngine)
-  await booth.getByRole("button", {name: "Tocar set do início"}).click()
+  const opening = booth.locator("#dj-queue-list [data-dj-entry]", {hasText: "Abertura"})
+  await opening.locator('button[phx-value-deck="a"]').click()
+  await booth.locator('#dj-media-status-a[data-state="ready"]').waitFor()
+  await booth.locator("#dj-play-a").click()
   const deckA = booth.locator("#dj-audio-a")
   await booth.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0.1)
   const before = await deckA.evaluate(audio => {

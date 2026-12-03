@@ -49,6 +49,7 @@ BrowserFixture.run(fn base ->
 
   Mox.stub(YouTube.DownloaderMock, :list_entries, fn ^request_url ->
     assert Playback.quiet_mode_active?()
+    assert Playback.now_playing() == %{set_id: set.id, track_id: opening.id}
     {:ok, [%{id: video, title: "Trio - Pedido da pista"}]}
   end)
 
