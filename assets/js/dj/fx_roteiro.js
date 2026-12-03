@@ -355,14 +355,15 @@ function fill(chosen, sung, rules, beat, durationMs, gridPhaseMs, roll) {
     return true
   }
   let beds = 0
-  for (let at = downbeat(startMs); at + 4 * beat <= endMs;) {
+  const trackLimit = rules.trackLimit ?? Infinity
+  for (let at = downbeat(startMs); at + 4 * beat <= endMs && beds < rules.fillMax && chosen.length < trackLimit;) {
     const others = chosen.filter(counts)
     const sounding = others.some(c => c.fromMs - ARM_BEATS * beat < at + 4 * beat && c.tailMs > at)
     // The quiet stretch around this downbeat: from the last thing over to the next one armed.
     const lastEnd = Math.max(startMs, ...others.filter(c => c.tailMs <= at).map(c => c.tailMs))
     const nextStart = Math.min(endMs, ...others.filter(c => c.fromMs >= at).map(c => c.fromMs - ARM_BEATS * beat))
     const room = nextStart - at
-    if (sounding || room < 4 * beat || at - lastEnd < rules.fillBeats * beat || beds >= rules.fillMax) {
+    if (sounding || room < 4 * beat || at - lastEnd < rules.fillBeats * beat) {
       at += phrase
       continue
     }

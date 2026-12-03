@@ -69,6 +69,19 @@ test("a round trip through storage keeps the tuning", () => {
   assert.deepEqual(tuned, {on: true, level: "alta", effects: {eco: {amount: "muito"}, picote: {on: false, cap: 2}}, mix: {budget: 24}})
 })
 
+test("an explicit budget at the preset selection still limits added beds after a reload", () => {
+  const storage = fakeStorage()
+  for (const [level, chosen, preset] of [["media", 12, 15], ["alta", 48, Infinity]]) {
+    const base = setLevel(defaultFxSettings(), level)
+    writeFxSettings(storage, setMix(base, "budget", chosen))
+    const loaded = readFxSettings(storage)
+    assert.equal(loaded.mix.budget, chosen)
+    assert.equal(tunedRules(loaded).trackLimit, chosen)
+    writeFxSettings(storage, clearTuning(loaded))
+    assert.equal(tunedRules(readFxSettings(storage)).trackLimit, preset)
+  }
+})
+
 test("the setters are pure, store only what differs from the level, and a patch back to the default removes the deviation", () => {
   const base = defaultFxSettings()
   const off = setEffect(base, "eco", {on: false})
@@ -80,7 +93,7 @@ test("the setters are pure, store only what differs from the level, and a patch 
   assert.deepEqual(setEffect(setEffect(alta, "picote", {cap: 2}), "picote", {cap: AUTO_LEVELS.alta.picoteMax}).effects, {})
   assert.deepEqual(setEffect(base, "laser", {on: false}).effects, {})
   assert.deepEqual(setMix(base, "budget", 24).mix, {budget: 24})
-  assert.deepEqual(setMix(setMix(base, "budget", 24), "budget", AUTO_LEVELS.media.budget).mix, {})
+  assert.deepEqual(setMix(setMix(base, "introBeats", 0), "introBeats", AUTO_LEVELS.media.introBeats).mix, {})
   assert.deepEqual(setMix(base, "budget", 999).mix, {budget: 60})
   assert.deepEqual(setMix(base, "volume", 3).mix, {})
   assert.throws(() => { off.effects.eco.on = true }, TypeError)
@@ -97,7 +110,7 @@ test("a change of level keeps the tuning, and clearing it keeps the level and Au
 })
 
 test("tunedRules: the level's rules with the DJ's mix, what is off, how much of each, and the ceilings", () => {
-  assert.deepEqual({...tunedRules(alta), off: null, amount: null}, {...AUTO_LEVELS.alta, off: null, amount: null})
+  assert.deepEqual({...tunedRules(alta), off: null, amount: null}, {...AUTO_LEVELS.alta, trackLimit: Infinity, off: null, amount: null})
   const tuned = [["eco", {on: false}], ["dub", {amount: "muito"}], ["pingpong", {amount: "pouco"}], ["repete", {cap: 1}],
     ["plateia", {cap: 2}], ["varredura", {on: false}], ["radio", {on: false}]]
     .reduce((settings, [kind, patch]) => setEffect(settings, kind, patch), setMix(setMix(alta, "budget", 24), "introBeats", 0))

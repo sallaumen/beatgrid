@@ -106,6 +106,24 @@ test("the level buttons and the mix ranges write new settings; the ranges read t
   assert.equal(tunedRules(now()).atOnce, 1)
 })
 
+test("the per-track control announces the effective limit, including the continuous preset", () => {
+  const {find} = mount()
+  const input = find("[data-mix=budget]")
+  const output = input.parentNode.children[0].children[0]
+  const reads = expected => {
+    assert.equal(output.textContent, expected)
+    assert.equal(input.getAttribute("aria-valuetext"), expected)
+  }
+  reads("até 15")
+  find("[data-level=alta]").click()
+  reads("contínuo")
+  input.value = "48"
+  input.dispatchEvent(new Event("input"))
+  reads("até 48")
+  find("[data-sheet-clear]").click()
+  reads("contínuo")
+})
+
 test("open, Escape and the close button: the opener says whether the sheet is open", () => {
   const {root, doc, find} = mount()
   const opener = doc.ids["dj-fxsheet-toggle"]
@@ -126,6 +144,29 @@ test("the Catálogo tab swaps the panels", () => {
   all("[data-sheet-tab]").find(t => t.dataset.sheetTab === "catalogo").click()
   assert.equal(find("[data-sheet-panel=catalogo]").hidden, false)
   assert.equal(find("[data-sheet-panel=efeitos]").hidden, true)
+})
+
+test("tab navigation owns its arrows and leaves the other booth keys alone", () => {
+  const {doc, all, find} = mount()
+  const [effects, catalog] = all("[data-sheet-tab]")
+  const press = (tab, key) => {
+    const event = Object.assign(new Event("keydown", {cancelable: true}), {key})
+    tab.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  assert.equal(press(effects, "ArrowRight"), true)
+  assert.equal(doc.activeElement, catalog)
+  assert.equal(catalog.getAttribute("aria-selected"), "true")
+  assert.equal(catalog.tabIndex, 0)
+  assert.equal(effects.tabIndex, -1)
+  assert.equal(find("[data-sheet-panel=catalogo]").hidden, false)
+  for (const [from, key, to] of [[catalog, "ArrowRight", effects], [effects, "ArrowLeft", catalog],
+    [catalog, "Home", effects], [effects, "End", catalog]]) {
+    assert.equal(press(from, key), true)
+    assert.equal(doc.activeElement, to)
+  }
+  assert.equal(press(catalog, "e"), false)
 })
 
 test("thresholds read as the DJ says them", () => {

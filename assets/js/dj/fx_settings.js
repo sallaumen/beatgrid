@@ -36,6 +36,7 @@ export const MIX_CONTROLS = Object.freeze([
 ].map(Object.freeze))
 
 const nearest = (options, value) => options.reduce((best, o) => Math.abs(o - value) < Math.abs(best - value) ? o : best)
+const presetTrackLimit = rules => rules.budget + rules.fillMax
 const number = value => typeof value === "number" && Number.isFinite(value)
 
 // The one shape every reader and setter returns: known kinds and keys only, numbers on what
@@ -55,7 +56,8 @@ function normalize(raw) {
     const value = raw?.mix?.[key]
     if (!number(value)) continue
     const snapped = Math.min(max, Math.max(min, min + Math.round((value - min) / step) * step))
-    if (snapped !== base[key]) mix[key] = snapped
+    const preset = key === "budget" ? presetTrackLimit(base) : base[key]
+    if (snapped !== preset) mix[key] = snapped
   }
   return Object.freeze({on: raw?.on === true, level, effects: Object.freeze(effects), mix: Object.freeze(mix)})
 }
@@ -140,7 +142,7 @@ export function tunedRules(settings) {
     if (entry.amount) amount[kind] = AMOUNT_WEIGHT[entry.amount]
     if (entry.cap != null && levelUses(level, kind)) caps[FX_CAPS[kind].rule] = entry.cap
   }
-  const rules = {...base, ...mix, ...caps, off, amount, alternate: base.alternate.filter(kind => !off.has(kind)),
+  const rules = {...base, ...mix, ...caps, trackLimit: mix.budget ?? presetTrackLimit(base), off, amount, alternate: base.alternate.filter(kind => !off.has(kind)),
     beds: base.beds.filter(kind => !off.has(kind)), radio: base.radio && !off.has("radio")}
   if (mix.atOnce != null) rules.layered = mix.atOnce > 1
   for (const [kind, {rule}] of Object.entries(FX_CAPS)) if (off.has(kind)) rules[rule] = 0
