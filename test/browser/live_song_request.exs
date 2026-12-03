@@ -119,7 +119,14 @@ BrowserFixture.run(fn base ->
     assert [%{raw_tags: %{"youtube_url" => ^request_url}}] = Tracks.youtube_imports()
     IO.puts("Worker started with 48 older tracks waiting; the imported MP3 matches the fixture.")
   after
+    # Stop the real producer before BrowserFixture returns its SQL checkout.
+    :ok = Oban.stop_queue(queue: :youtube, local_only: true)
     send(first, :release)
     send(second_worker, :release)
+
+    assert Enum.any?(1..500, fn _ ->
+             Process.sleep(10)
+             is_nil(Oban.check_queue(queue: :youtube))
+           end)
   end
 end)

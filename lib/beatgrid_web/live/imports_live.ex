@@ -7,7 +7,7 @@ defmodule BeatgridWeb.ImportsLive do
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.{Jobs, Library, Playback, Repertoire}
+  alias Beatgrid.{Jobs, Library, Repertoire}
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Spotify.Playlist
   alias Beatgrid.YouTube
@@ -140,8 +140,6 @@ defmodule BeatgridWeb.ImportsLive do
     socket
     |> assign(
       downloads: jobs,
-      waiting_for_playback?:
-        Enum.any?(jobs, &(&1.state == "available")) and Playback.quiet_mode_active?(),
       completed: Enum.count(jobs, &(&1.state == "completed")),
       failed: failed
     )
@@ -898,12 +896,6 @@ defmodule BeatgridWeb.ImportsLive do
           <span class={["text-right text-caption", download_state_color(job.state)]}>{download_state(
             job.state
           )}</span>
-          <span
-            :if={job.state == "available" && @waiting_for_playback?}
-            class="col-span-2 text-caption text-amber"
-          >
-            Aguardando o fim da reprodução para iniciar
-          </span>
           <span
             :if={timing = download_timing(job)}
             class="col-span-2 font-mono text-caption text-ink-muted"

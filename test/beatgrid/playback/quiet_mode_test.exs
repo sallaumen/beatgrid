@@ -34,6 +34,24 @@ defmodule Beatgrid.Playback.QuietModeTest do
     assert {Oban.Notifiers.Isolated, _} = Oban.config().notifier
   end
 
+  test "a live set pauses and releases the maintenance queues individually" do
+    queues = ~w(default scan soundcharts ai analysis loudness mixes lyrics)
+    :ok = Oban.Notifier.listen(:signal)
+
+    for {action, control} <- [
+          {"pause", &QuietMode.activate/0},
+          {"resume", &QuietMode.deactivate/0}
+        ] do
+      assert :ok = control.()
+
+      for queue <- queues do
+        assert_receive {:notification, :signal, %{"action" => ^action, "queue" => ^queue}}
+      end
+
+      refute_received {:notification, :signal, %{"action" => ^action}}
+    end
+  end
+
   test "activate pauses background work once" do
     assert :ok = QuietMode.activate(__MODULE__.Server)
     assert :ok = QuietMode.activate(__MODULE__.Server)

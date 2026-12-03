@@ -1,18 +1,23 @@
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 
 const {webkit} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright")
 const [base, set, url] = process.argv.slice(2)
 const browser = await webkit.launch()
+const diagnostics = []
 try {
   const context = await browser.newContext({viewport: {width: 3440, height: 1300}})
+  context.setDefaultTimeout(12_000)
   await context.addInitScript(muteSpeakers)
   await context.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const booth = await context.newPage()
+  diagnostics.push(watchPage(booth))
   await booth.goto(new URL("/discotecagem?set=" + set, base).href)
   await booth.locator("[data-phx-main].phx-connected").waitFor()
+  await booth.waitForFunction(() => window.__djEngine)
   await booth.getByRole("button", {name: "Tocar set do início"}).click()
   const deckA = booth.locator("#dj-audio-a")
   await booth.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0.1)
@@ -25,13 +30,16 @@ try {
   })
 
   const imports = await context.newPage()
+  diagnostics.push(watchPage(imports))
   await imports.goto(new URL("/importados", base).href)
   await imports.locator("[data-phx-main].phx-connected").waitFor()
   await imports.getByLabel("Link do Spotify ou do YouTube").fill(url)
   await imports.getByRole("button", {name: "Conferir músicas"}).click()
+  const atConfirmation = await deckA.evaluate(audio => audio.currentTime)
   await imports.getByRole("button", {name: "Baixar 1 faixa"}).click()
   await imports.locator("#download-rows li", {hasText: "Pedido da pista"}).getByText("Importada", {exact: true}).waitFor()
 
+  const atImport = await deckA.evaluate(audio => audio.currentTime)
   await booth.bringToFront()
   await booth.locator("#dj-lib-query").fill("Pedido da pista")
   const row = booth.locator('[id^="dj-library-track-"]', {hasText: "Pedido da pista"})
@@ -49,8 +57,12 @@ try {
   assert.equal(after.src, before.src)
   assert.equal(after.paused, false)
   assert.deepEqual(after.interruptions, [])
-  assert.ok(after.time > before.time)
-  console.log(`Deck B ready with requested track; deck A advanced ${before.time.toFixed(3)} → ${after.time.toFixed(3)} s, zero pause/end/empty/error events, hardware muted.`)
+  assert.ok(atConfirmation >= before.time && atImport > atConfirmation && after.time >= atImport,
+    "the opening record advances during the download and keeps its position while loading B")
+  console.log(`Deck B ready with requested track; deck A at confirmation ${atConfirmation.toFixed(3)} s, imported ${atImport.toFixed(3)} s, B ready ${after.time.toFixed(3)} s, zero pause/end/empty/error events, hardware muted.`)
+} catch (error) {
+  for (const diagnose of diagnostics) console.error(diagnose())
+  throw error
 } finally {
   await browser.close()
 }

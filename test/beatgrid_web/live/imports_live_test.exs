@@ -43,7 +43,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
     :ok
   end
 
-  test "batch history distinguishes queue wait from execution and identifies playback pauses", %{
+  test "batch history shows queue and execution times while a set plays", %{
     conn: conn
   } do
     batch = Ecto.UUID.generate()
@@ -67,7 +67,8 @@ defmodule BeatgridWeb.ImportsLiveTest do
 
     try do
       send(view.pid, :refresh_downloads)
-      assert has_element?(view, "#download-job-#{pending.id}", "Aguardando o fim da reprodução")
+      assert has_element?(view, "#download-job-#{pending.id}", "Na fila")
+      refute has_element?(view, "#download-job-#{pending.id}", "Aguardando o fim da reprodução")
     after
       QuietMode.deactivate()
     end
