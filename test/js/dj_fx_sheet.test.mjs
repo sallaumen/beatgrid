@@ -146,6 +146,29 @@ test("the Catálogo tab swaps the panels", () => {
   assert.equal(find("[data-sheet-panel=efeitos]").hidden, true)
 })
 
+test("tab navigation owns its arrows and leaves the other booth keys alone", () => {
+  const {doc, all, find} = mount()
+  const [effects, catalog] = all("[data-sheet-tab]")
+  const press = (tab, key) => {
+    const event = Object.assign(new Event("keydown", {cancelable: true}), {key})
+    tab.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  assert.equal(press(effects, "ArrowRight"), true)
+  assert.equal(doc.activeElement, catalog)
+  assert.equal(catalog.getAttribute("aria-selected"), "true")
+  assert.equal(catalog.tabIndex, 0)
+  assert.equal(effects.tabIndex, -1)
+  assert.equal(find("[data-sheet-panel=catalogo]").hidden, false)
+  for (const [from, key, to] of [[catalog, "ArrowRight", effects], [effects, "ArrowLeft", catalog],
+    [catalog, "Home", effects], [effects, "End", catalog]]) {
+    assert.equal(press(from, key), true)
+    assert.equal(doc.activeElement, to)
+  }
+  assert.equal(press(catalog, "e"), false)
+})
+
 test("thresholds read as the DJ says them", () => {
   const control = key => MIX_CONTROLS.find(c => c.key === key)
   assert.equal(mixText(control("minGapBeats"), 1), "1 tempo")
