@@ -50,6 +50,8 @@ try {
     return audio.currentSrc.includes(id) && audio.readyState >= 2 &&
       document.querySelector("#dj-media-status-b").dataset.state === "ready"
   }, id)
+  assert.equal(await booth.locator("#dj-audio-b").evaluate(audio => audio.paused), true,
+    "the requested recording is cued without starting it over the set")
   const after = await deckA.evaluate(audio => ({
     time: audio.currentTime, src: audio.currentSrc, paused: audio.paused,
     interruptions: window.deckInterruptions
