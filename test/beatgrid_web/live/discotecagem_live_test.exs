@@ -1243,6 +1243,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
         "type" => "echo",
         "deck" => "b",
         "origin" => "hint",
+        "set_id" => set.id,
         "at_ms" => 120_000
       })
 
@@ -1265,6 +1266,35 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     entry_c = Enum.find(Sets.entries(set), &(&1.track.id == c.id))
     refute Map.has_key?(entry_c.transition, "learned_from_ms")
+  end
+
+  test "a delayed fire report learns only the set that armed the pair", %{conn: conn} do
+    {original, [a, b]} = set_with_tracks([{"Abertura", 100.0}, {"Chegada", 104.0}])
+    {:ok, other} = Sets.create_filled(original.name, [a, b])
+
+    view = open_console(conn, original)
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{set_id: armed_set_id})
+    assert armed_set_id == original.id
+
+    render_change(view, "select_set", %{"set_id" => other.id})
+
+    report = %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "deck" => "b",
+      "origin" => "hint",
+      "at_ms" => 120_000,
+      "set_id" => armed_set_id
+    }
+
+    refute render_hook(view, "transition_started", report) =~ "Ponto aprendido"
+
+    # A client already mounted before the set ID was added can still report the audible
+    # handoff, but it cannot identify the set whose saved transition it would change.
+    render_hook(view, "transition_started", Map.delete(report, "set_id"))
+    refute Sets.entry_after(other.id, a.id).transition["learned_from_ms"]
+    assert Sets.entry_after(original.id, a.id).transition["learned_from_ms"] == 120_000
   end
 
   test "an audible transition reacquires quiet mode for both a library record and a rescued deck",

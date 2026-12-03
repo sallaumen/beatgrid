@@ -1374,7 +1374,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       return
     }
 
-    boundaryOnce(deck.trackId, () => fireTransition(deck, decks[hint.deck], hint.transition, "auto", "window"))
+    boundaryOnce(deck.trackId, () => fireTransition(deck, decks[hint.deck], hint.transition, "auto", "window", hint.set_id))
   }
 
   function firePoint(transition, deck) {
@@ -1413,7 +1413,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     scribble: scratchDrop,
   })
 
-  function fireTransition(from, to, transition, mode, origin) {
+  function fireTransition(from, to, transition, mode, origin, setId) {
     const token = interruptTransition()
     const type = transition["type"] || "cut"
     const breather = transition["breather"] === true
@@ -1437,6 +1437,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       fromTrackId: from.trackId,
       fromTitle: from.title,
       toTrackId: to.trackId,
+      setId,
       type,
       deck: to.id,
       mode,
@@ -3303,7 +3304,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (state.firedForTrack === from.trackId) return {ok: false, reason: "too_fast"}
       this.resume()
       const transition = hint.transition || {type: "cut", to_ms: 0}
-      boundaryOnce(from.trackId, () => fireTransition(from, decks[hint.deck], transition, "manual", "hint"))
+      boundaryOnce(from.trackId, () => fireTransition(from, decks[hint.deck], transition, "manual", "hint", hint.set_id))
       return {ok: true, type: transition.type || "cut"}
     },
 
