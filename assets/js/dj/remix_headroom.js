@@ -1,6 +1,7 @@
 // Only the three remix effects that boost peaks use this parallel return. The deck's
 // direct path stays connected: a zero correction leaves its samples and timing intact.
 const KNEE = 0.8, CEILING = 0.98, RANGE = 4, EDGE_S = 0.015
+const SEND_SETTLE_S = 0.05 // five time constants of the closing send
 let curve
 
 function peakCorrection() {
@@ -48,15 +49,17 @@ export function createRemixHeadroom(ctx, input, output) {
   }
 
   return {
-    protect(start, end, {ringOut = false} = {}) {
+    protect(start, end, tailS = 0) {
       if (!mix) connect()
       const window = {start, end}
       windows.push(window)
       schedule()
       return () => {
-        // Closing an echo send leaves existing repeats in the delay.
-        if ((ringOut && ctx.currentTime > start) || !windows.includes(window)) return
-        windows = windows.filter(w => w !== window)
+        if (!windows.includes(window)) return
+        // Closing Dub's send leaves the captured audio in its delay. The last captured
+        // samples ring from the cancellation, even if the original block was much longer.
+        if (tailS > 0 && ctx.currentTime > start) window.end = Math.min(end, ctx.currentTime + SEND_SETTLE_S + tailS)
+        else windows = windows.filter(w => w !== window)
         schedule()
       }
     },

@@ -600,9 +600,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const now = ctx.currentTime
     const at = ms => now + (ms - position) / rate() / 1000
     const {spot, plan} = armed
-    const startS = at(spot.startMs), endS = at(spot.endMs)
+    const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
     if (["dub", "jato", "varredura"].includes(kind)) {
-      armed.releasePeak = headroom.protect(startS, at(plan.tailEndMs), {ringOut: kind === "dub"})
+      const tailS = kind === "dub" ? tailEndS - endS : 0
+      armed.releasePeak = headroom.protect(startS, tailEndS, tailS)
     }
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
@@ -713,7 +714,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       }
     }
     armed.sounding = true
-    const tailS = at(plan.tailEndMs) - now
+    const tailS = tailEndS - now
     report(kind, "on", {durationMs: Math.round(tailS * 1000), ...describe(armed)})
     armed.timer = setTimeout(() => {
       delete live[kind]
