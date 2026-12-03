@@ -75,6 +75,10 @@ export const ROOM_TAIL_MS = ROOM.rt60 * 1000
 // Shared with the booth and the roteiro: one source for each number and name.
 export const ROOM_MIN_GAP_MS = ROOM.minGapMs
 export const SUBIDA_BEATS = SUBIDA.beats
+// The effect list. Adding one? Name it here and in ONE_CLICK_FX, give it its lane (fx_roteiro.js
+// LAYER) and its group (FX_GROUP), and write its FX_CATALOG entry in fx_catalog.js: what it does to
+// the sound, where Auto places it, and the symbols that back each sentence. The booth's sheet shows
+// that entry to the DJ, and test/js/dj_fx_catalog.test.mjs fails while an effect has none.
 export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio",
   dub: "Dub", jato: "Jato", varredura: "Varredura", picote: "Picote", repete: "Repete"})
 

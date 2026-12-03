@@ -1,0 +1,60 @@
+// The catalog: every one-click effect, what it does to the sound and where Auto places it,
+// as the booth's sheet explains it to the DJ, with the code each sentence answers to.
+// test/js/dj_fx_catalog.test.mjs fails when an effect in ONE_CLICK_FX has no entry here or
+// an entry cites a symbol its file no longer declares: change the engine or the roteiro,
+// then come back and make the sentence true again.
+//   key    the pad's letter on the booth keyboard (booth_keyboard.js), null without one
+//   what   what it does to the sound
+//   where  where Auto places it (fx_roteiro.js); how many is the level's and the DJ's (fx_settings.js)
+//   code   [{file, symbol}] under assets/js/dj: the effect's numbers, then where the roteiro puts it
+
+import {LAYER} from "./fx_roteiro.js"
+import {FX_GROUP, FX_NAMES, ONE_CLICK_FX} from "./one_click_fx.js"
+
+const engine = symbol => ({file: "one_click_fx.js", symbol})
+const roteiro = symbol => ({file: "fx_roteiro.js", symbol})
+
+const ENTRIES = {
+  eco: {key: "E", code: [engine("ECHO"), engine("echoBus"), roteiro("voiceMoments")],
+    what: "Repete o fim da linha cantada a cada tempo, só na faixa da voz, e baixa quando o cantor volta.",
+    where: "No fim de uma linha seguida de respiro, revezando com os outros ecos; os respiros maiores primeiro."},
+  salao: {key: "S", code: [engine("ROOM"), engine("roomImpulse"), roteiro("voiceMoments")],
+    what: "Joga a última sílaba num salão: uma reverberação de uns dois segundos que escurece enquanto cai.",
+    where: "Quando a voz deixa a banda sozinha, antes de um solo ou na última linha, com pelo menos 1,5 s de respiro."},
+  radio: {key: "R", code: [engine("RADIO"), roteiro("bandMoments"), roteiro("RADIO_BEATS")],
+    what: "Afina a faixa para uma banda de rádio AM, com o volume compensado, e abre de uma vez.",
+    where: "Nos 8 tempos antes da primeira voz, quando a introdução tem pelo menos 12 tempos; uma vez por faixa."},
+  plateia: {key: "P", code: [engine("PLATEIA"), roteiro("voiceMoments"), roteiro("sections")],
+    what: "Abaixa a faixa da voz durante uma linha para o salão cantar; a zabumba e a sanfona seguem.",
+    where: "Num refrão que a pista já ouviu, nunca na primeira vez que ele é cantado; até o limite por faixa."},
+  subida: {key: "U", code: [engine("SUBIDA"), engine("createClimb"), roteiro("bandMoments")],
+    what: "Tira os graves aos poucos por 4 tempos e devolve a faixa inteira no \"um\".",
+    where: "Na entrada de uma seção: a volta da voz depois de um solo, um refrão já ouvido ou uma seção marcada."},
+  pingpong: {key: "G", code: [engine("PINGPONG"), engine("createRack"), roteiro("voiceMoments")],
+    what: "O eco da voz com as repetições saltando entre a esquerda e a direita.",
+    where: "No fim de uma linha seguida de respiro, revezando com os outros ecos."},
+  dub: {key: null, code: [engine("DUB"), engine("echoBus"), roteiro("voiceMoments")],
+    what: "Eco da banda inteira, não só da voz, em colcheia pontuada, que soa por mais tempo.",
+    where: "No fim de uma linha seguida de respiro, revezando com os outros ecos."},
+  jato: {key: null, code: [engine("JATO"), roteiro("bandMoments"), roteiro("fill")],
+    what: "Um flanger que atravessa o trecho uma vez: o som de jato passando pela banda.",
+    where: "Sobre a banda sozinha num solo, por até 16 tempos, e por 8 ou 16 tempos onde nenhum outro efeito soa."},
+  varredura: {key: null, code: [engine("VARREDURA"), roteiro("fill")],
+    what: "Um filtro ressonante que fecha e abre os agudos, um ciclo a cada 4 tempos.",
+    where: "Por 8 ou 16 tempos, a partir do começo de uma frase, onde nenhum outro efeito soa."},
+  picote: {key: null, code: [engine("PICOTE"), roteiro("bandMoments"), roteiro("fill")],
+    what: "Corta a faixa no próprio tempo por 8 tempos: colcheias, depois semicolcheias, o último tempo inteiro, e abre no \"um\".",
+    where: "Só com a banda sozinha: os 8 tempos antes de a voz voltar de um solo, ou um trecho sem canto; até o limite por faixa."},
+  repete: {key: null, code: [engine("REPETE"), roteiro("bandMoments")],
+    what: "Prende um trecho e toca de novo, um tempo 4 vezes ou dois tempos 2 vezes, até o \"um\" da virada.",
+    where: "No compasso antes de um refrão ou da volta da voz, quando a primeira sílaba cai no \"um\"; até o limite por faixa."},
+}
+
+export const FX_CATALOG = Object.freeze(Object.fromEntries(Object.entries(ENTRIES).map(([kind, entry]) =>
+  [kind, Object.freeze({kind, name: FX_NAMES[kind], layer: LAYER[kind], group: FX_GROUP[kind], ...entry,
+    code: Object.freeze(entry.code.map(Object.freeze))})])))
+
+// The sheet's order: the voice lane, then the band's, each as the engine lists them.
+export function catalogList() {
+  return ["voz", "banda"].flatMap(layer => ONE_CLICK_FX.filter(kind => LAYER[kind] === layer && FX_CATALOG[kind]).map(kind => FX_CATALOG[kind]))
+}
