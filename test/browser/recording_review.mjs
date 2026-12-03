@@ -102,19 +102,26 @@ async function review(page, name) {
   await page.getByRole('link', { name: 'Revisar 2 faixas sem título' }).waitFor();
 }
 
-async function replaceCutWithAnEarlierSubmitInFlight(page) {
+async function replaceCutBeforeSubmittingTheOldDraft(page, engine) {
   const openers = page.locator('#mix-segments button[phx-click="open_recorte"]');
   const firstId = await openers.nth(0).getAttribute('id');
   const secondId = await openers.nth(1).getAttribute('id');
   await openers.nth(0).click();
   await page.locator('#recorte-editor[data-origin-id="' + firstId + '"]').waitFor();
 
-  // Both actions leave the same rendered draft before the replacement patch arrives.
-  await page.evaluate(id => {
+  // An old form's submit acknowledgement can move focus back onto Save in the new
+  // draft. Try both actions while the old form is still on screen.
+  const submitting = await page.evaluate(id => {
     document.getElementById(id).click();
-    document.getElementById('recorte-form').requestSubmit();
+    const form = document.getElementById('recorte-form');
+    form.requestSubmit();
+    return form.classList.contains('phx-submit-loading');
   }, secondId);
+  assert.equal(submitting, false, 'the superseded form must not start a submit');
   const editor = page.locator('#recorte-editor[data-origin-id="' + secondId + '"]');
+  await editor.locator('#recorte-title:focus').waitFor();
+  await page.keyboard.press(engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+  assert.ok(await focused(editor.locator('#recorte-close')));
   const exact = editor.locator('button[phx-value-mode="exact"]');
   await exact.press('Enter');
   await editor.locator('button[phx-value-mode="exact"][aria-pressed="true"]').waitFor();
@@ -146,7 +153,7 @@ for (const engine of [chromium, webkit]) {
       await enterReviewFromIndex(page, name);
       await review(page, name);
       await requestDjDivisionDuringTrackAnalysis(page, engine.name());
-      await replaceCutWithAnEarlierSubmitInFlight(page);
+      await replaceCutBeforeSubmittingTheOldDraft(page, engine.name());
       console.log(name + ' passed');
       await page.close();
     }

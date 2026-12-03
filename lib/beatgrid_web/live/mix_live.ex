@@ -1196,6 +1196,14 @@ defmodule BeatgridWeb.MixLive do
             }
           }
           window.addEventListener("click", this.guardDraft, true)
+          this.guardSubmit = (event) => {
+            // The replacement is on its way. Submitting this form would let its
+            // acknowledgement restore focus to a control in the next draft.
+            if (!this.study.querySelector('button[phx-click="open_recorte"].phx-click-loading')) return
+            event.preventDefault()
+            event.stopPropagation()
+          }
+          this.el.addEventListener("submit", this.guardSubmit)
           this.onEscape = (event) => {
             if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return
             event.preventDefault()
@@ -1213,15 +1221,12 @@ defmodule BeatgridWeb.MixLive do
         revealDraft() {
           this.draftVersion = this.el.dataset.draftVersion
           this.originId = this.el.dataset.originId
-          const version = this.draftVersion
-          requestAnimationFrame(() => {
-            if (!this.el.isConnected || this.el.dataset.draftVersion !== version) return
-            this.el.querySelector("#recorte-title")?.focus({preventScroll: true})
-            this.el.scrollIntoView({block: "start", inline: "nearest"})
-          })
+          this.el.querySelector("#recorte-title")?.focus({preventScroll: true})
+          this.el.scrollIntoView({block: "start", inline: "nearest"})
         },
         destroyed() {
           window.removeEventListener("click", this.guardDraft, true)
+          this.el.removeEventListener("submit", this.guardSubmit)
           this.el.removeEventListener("keydown", this.onEscape)
           // The draft has been closed or queued. Restore the exact row after
           // LiveView applies the removal (the opener may have been far below).
