@@ -247,8 +247,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       log(`copiloto de efeitos ${settings.on ? "ligado" : "desligado"} nos dois decks`)
       if (settings.on) for (const d of DECKS) explainPilot(d)
     } else if (before.level !== settings.level && settings.on) {
-      const {label, budget, fillMax, minGapBeats} = rules()
-      const most = Number.isFinite(fillMax) ? `até ${budget + fillMax} por faixa` : "remix contínuo"
+      const {label, trackLimit, minGapBeats} = rules()
+      const most = Number.isFinite(trackLimit) ? `até ${trackLimit} por faixa` : "remix contínuo"
       for (const d of DECKS) {
         if (!track(d)) continue
         const plan = roteiro(d)

@@ -106,6 +106,24 @@ test("the level buttons and the mix ranges write new settings; the ranges read t
   assert.equal(tunedRules(now()).atOnce, 1)
 })
 
+test("the per-track control announces the effective limit, including the continuous preset", () => {
+  const {find} = mount()
+  const input = find("[data-mix=budget]")
+  const output = input.parentNode.children[0].children[0]
+  const reads = expected => {
+    assert.equal(output.textContent, expected)
+    assert.equal(input.getAttribute("aria-valuetext"), expected)
+  }
+  reads("até 15")
+  find("[data-level=alta]").click()
+  reads("contínuo")
+  input.value = "48"
+  input.dispatchEvent(new Event("input"))
+  reads("até 48")
+  find("[data-sheet-clear]").click()
+  reads("contínuo")
+})
+
 test("open, Escape and the close button: the opener says whether the sheet is open", () => {
   const {root, doc, find} = mount()
   const opener = doc.ids["dj-fxsheet-toggle"]

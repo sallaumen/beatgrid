@@ -191,7 +191,8 @@ export function mountFxSheet({doc, read, write}) {
     for (const [key, {input, output, control}] of mixes) {
       const value = rules[key]
       if (String(input.value) !== String(value)) input.value = String(value)
-      output.textContent = mixText(control, value)
+      output.textContent = mixText(control, key === "budget" ? rules.trackLimit : value)
+      input.setAttribute("aria-valuetext", output.textContent)
     }
     for (const [kind, pedal] of pedals) {
       const off = rules.off.has(kind), uses = levelUses(settings.level, kind)
