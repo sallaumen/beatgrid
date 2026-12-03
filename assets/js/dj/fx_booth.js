@@ -545,6 +545,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
 
   return {
+    // Auto's settings for both decks, and a way to change them as the bandeja does
+    // (a controller mapping, a test): fx_settings.js builds the next ones.
+    settings: () => settings,
+    setSettings: applySettings,
+
     // The deck a key acts on: the one on air (else the one playing); Shift sends it to the other.
     keyDeck(other = false) {
       const onAir = engine.snapshot().activeDeck || DECKS.find(d => engine.decks[d].audible()) || "a"
