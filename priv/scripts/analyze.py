@@ -25,11 +25,38 @@ def best_key(profile, chroma_mean):
     return i, cors[i]
 
 
+# librosa's beat_track reports its tempo as a whole autocorrelation lag at hop 512: at 22050 Hz
+# neighbouring tempos are 3-7% apart, so every BPM it gives sits on one of a few steps (all 622 of
+# the DJ's records came out on 23 values; one played at 148 was stored as 152). The beats it then
+# tracks are placed on a finer grid and follow the record; their mean interval is the tempo.
+FINE_HOP = 256
+FINE_TIGHTNESS = 400  # hold the coarse tempo's octave and a steady pulse while tracking
+MIN_BEATS = 16
+
+
+def precise_bpm(y, sr):
+    """The record's tempo to a tenth of a BPM: beats tracked at hop 256 from librosa's coarse tempo,
+    then the mean of their intervals (a dropped or doubled beat left out). Falls back to the coarse
+    tempo when too few beats are found."""
+    coarse, _ = librosa.beat.beat_track(y=y, sr=sr)
+    coarse = float(np.atleast_1d(coarse)[0])
+    if coarse <= 0:
+        return coarse
+    envelope = librosa.onset.onset_strength(y=y, sr=sr, hop_length=FINE_HOP)
+    _, beats = librosa.beat.beat_track(onset_envelope=envelope, sr=sr, hop_length=FINE_HOP,
+                                       start_bpm=coarse, tightness=FINE_TIGHTNESS, units="time")
+    intervals = np.diff(beats)
+    if len(intervals) < MIN_BEATS:
+        return coarse
+    typical = np.median(intervals)
+    steady = intervals[(intervals > 0.85 * typical) & (intervals < 1.15 * typical)]
+    return 60.0 / steady.mean() if len(steady) >= MIN_BEATS // 2 else coarse
+
+
 def analyze(path):
     y, sr = librosa.load(path, mono=True)
 
-    tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
-    bpm = round(float(np.atleast_1d(tempo)[0]), 2)
+    bpm = round(precise_bpm(y, sr), 2)
 
     chroma_mean = librosa.feature.chroma_cqt(y=y, sr=sr).mean(axis=1)
     maj_i, maj_c = best_key(MAJOR, chroma_mean)
