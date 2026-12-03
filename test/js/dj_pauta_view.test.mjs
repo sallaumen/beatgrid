@@ -165,6 +165,16 @@ test("the next label and N choose the first band effect to start when its tail l
   assert.deepEqual(header(), ["Repete", "em 4 tempos", "até a virada"])
 })
 
+test("a band chip stays inside the usable width when the scrollbar takes horizontal space", t => {
+  const {paint, lanes, box} = pauta(t)
+  const band = lanes[1]
+  band.clientHeight = 14
+  band.getBoundingClientRect = () => ({width: LANE + 16})
+  paint(38_400)
+  assert.equal(band.dataset.scroll, "true")
+  for (const chip of band.children) assert.ok(box(chip).right <= band.clientWidth, chip.dataset.id)
+})
+
 test("a band move counts down to where its run starts, not to where it lands", t => {
   assert.equal(startsIn({layer: "voz", beatsLeft: 5, x0: 0.9, x1: 0.9}, 2 / 18), 5)
   assert.equal(startsIn({layer: "banda", beatsLeft: 12, x0: 6 / 18, x1: 14 / 18}, 2 / 18), 4)

@@ -196,8 +196,9 @@ export function mountPauta({root, d, fx}) {
 
       // 2. Read the sizes once, 3. then place every chip inside its lane.
       const sizes = items.map(item => {
-        const button = chips.get(item.id)
-        return [item, button, lanes[item.layer]?.getBoundingClientRect().width || 0, button.getBoundingClientRect().width]
+        const button = chips.get(item.id), lane = lanes[item.layer]
+        const width = lane ? Math.min(lane.clientWidth, lane.getBoundingClientRect().width) : 0
+        return [item, button, width, button.getBoundingClientRect().width]
       })
       const band = [] // time spans to fit in rows after every band chip is measured
       const bandLane = lanes.banda, bandRows = (bandLane?.clientHeight ?? Infinity) >= 2 * BAND_ROW_PX ? BAND_ROWS : 1

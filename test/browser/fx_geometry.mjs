@@ -63,7 +63,7 @@ export function fxBankProblems(page, d) {
       const chips = [...lane.querySelectorAll(".booth-pauta-chip")]
       const laneBox = box(lane)
       const scrolls = lane.dataset.scroll === "true"
-      const trackBox = scrolls ? {left: laneBox.left, right: laneBox.right,
+      const trackBox = scrolls ? {left: laneBox.left, right: Math.min(laneBox.right, laneBox.left + lane.clientWidth),
         top: laneBox.top - lane.scrollTop, bottom: laneBox.top - lane.scrollTop + lane.scrollHeight} : laneBox
       if (!within(laneBox, box(pauta), 1)) problems.push(`the ${lane.dataset.lane} lane leaves the pauta`)
       chips.forEach((chip, i) => {
