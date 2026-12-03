@@ -271,7 +271,7 @@ test("a sounding throw schedules the duck on its return and resets it for the ne
   fx.fire("eco", {lyrics: located})
   at(6_250) // lands 150 ms before 15 400, where it catches "lua já vem"
   const ret = fx.rack().echo.ret.gain.events
-  assert.deepEqual(ret.at(-1).slice(0, 2), ["target", 0.8 * 0.35])
+  assert.deepEqual(ret.at(-1).slice(0, 2), ["target", 0.5 * 0.35])
   assert.ok(Math.abs(ret.at(-1)[2] - (ctx.currentTime + (18_000 - 15_250) / 1000)) < 1e-9)
   assert.equal(events.at(-1).state, "on")
   assert.equal(events.at(-1).plan.duckAtMs, 18_000)
@@ -623,16 +623,20 @@ test("picote's first half keeps what the record strikes, and the gate moves onto
   // The record's beat: the one and the "a" struck hard, the "e" brushed, the "and" silent.
   const groove = {profile: [1, 0.1, 0, 0.8], shiftMs: 0}
   const chop = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, groove}, {bpm: 120})
-  assert.deepEqual(chop.steps.slice(0, 8).map(step => [step.atMs, step.endMs]),
-    [0, 1, 2, 3].flatMap(b => [[20_000 + b * 500, 20_125 + b * 500], [20_375 + b * 500, 20_500 + b * 500]]))
+  // The "a" runs into the next one: a single window from the "a" through the next beat's first sixteenth.
+  assert.deepEqual(chop.steps.slice(0, 5).map(step => [step.atMs, step.endMs]),
+    [[20_000, 20_125], [20_375, 20_625], [20_875, 21_125], [21_375, 21_625], [21_875, 22_062.5]])
+  // The one and the "e" struck: one window over both (a hole between them would shut the second).
+  const pair = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, groove: {profile: [1, 0.9, 0.1, 0], shiftMs: 0}}, {bpm: 120})
+  assert.deepEqual(pair.steps.slice(0, 2).map(step => [step.atMs, step.endMs]), [[20_000, 20_250], [20_500, 20_750]])
   // All four struck alike: the weakest is still dropped, or it would not chop.
   const even = planFor({kind: "picote", startMs: 20_000, endMs: 24_000,
     groove: {profile: [1, 0.9, 0.95, 0.92], shiftMs: 0}}, {bpm: 120})
-  assert.deepEqual(even.steps.slice(0, 3).map(step => step.atMs), [20_000, 20_250, 20_375])
+  assert.deepEqual(even.steps.slice(0, 2).map(step => [step.atMs, step.endMs]), [[20_000, 20_125], [20_250, 20_625]])
   // The hits sit 20 ms late: every window moves with them, and none leaves the block.
   const late = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, groove: {...groove, shiftMs: 20}}, {bpm: 120})
   assert.equal(late.shiftMs, 20)
-  assert.deepEqual(late.steps.slice(0, 2).map(step => [step.atMs, step.endMs]), [[20_020, 20_145], [20_395, 20_520]])
+  assert.deepEqual(late.steps.slice(0, 2).map(step => [step.atMs, step.endMs]), [[20_020, 20_145], [20_395, 20_645]])
   assert.deepEqual(late.steps.at(-1).endMs, 23_968.75 + 20)
   assert.ok(late.steps.every(step => step.atMs >= 20_000 && step.endMs <= 24_000))
 })

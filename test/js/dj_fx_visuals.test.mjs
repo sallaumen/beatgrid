@@ -148,7 +148,7 @@ test("the echo's trace rises in the rest a beat after the word, at each repeat's
   // The word itself plays dry: the trace sits on the wave.
   assert.equal(at(10_520), 0.5)
   // Silence a beat later carries the first repeat: the held send at the return level.
-  assert.ok(Math.abs(at(11_060) - 0.5 * 0.8) < 0.02, `first repeat ${at(11_060)}`)
+  assert.ok(Math.abs(at(11_060) - 0.5 * 0.5) < 0.02, `first repeat ${at(11_060)}`)
   assert.ok(at(11_560) < at(11_060) && at(11_560) > 0, "the next repeat is quieter")
   assert.equal(at(11_000), 0, "the knob is down between the word and its first repeat")
 })

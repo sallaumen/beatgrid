@@ -39,7 +39,10 @@ export const FIT_WINDOW_BEATS = 32 // with refined lyrics, wait this far for a l
 const RADIO_MIN_BEATS = 4
 const PHRASE_BEATS = 8
 
-const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 0.8, tailFloorDb: -24, minFeedback: 0.2,
+// returnLevel: measured on three forró records offline (test/browser/fx_listen.mjs), the first
+// repeat at 0.8 came back as loud as the whole record over the words it caught (the bus limiter's
+// own makeup gain lifts it): a second singer, not an echo. At 0.5 it sits about 4 dB under them.
+const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 0.5, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.35, audibleDb: -30, maxRepeats: 8})
 // What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
 // the most that is sung and that the rest after the line holds (a long throw may take the bar,
@@ -153,7 +156,7 @@ const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX])
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura"])
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
 const BEDS = Object.freeze(["subida", "jato", "varredura", "picote", "repete", "queda", "phaser", "tremolo"])
@@ -442,7 +445,10 @@ function picotePlan(spot, beat) {
   const open = (from, to) => {
     const atMs = Math.max(spot.startMs, downbeatMs - (beats - from) * beat + shiftMs)
     const endMs = Math.min(spot.endMs, downbeatMs - (beats - to) * beat + shiftMs)
-    if (endMs > atMs) steps.push({atMs, endMs})
+    if (!(endMs > atMs)) return
+    // Two struck sixteenths in a row are one window: a hole between them would shut the second.
+    if (steps.length && Math.abs(steps.at(-1).endMs - atMs) < 1e-6) steps.at(-1).endMs = endMs
+    else steps.push({atMs, endMs})
   }
   const half = Math.floor(beats / 2)
   for (let b = 0; b < beats; b++) {
@@ -999,7 +1005,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
     if (PEAK_FX.includes(kind)) {
-      const tailS = kind === "dub" ? tailEndS - endS : 0
+      // A delay rings on after its send shuts: the guard stays until its last repeat.
+      const tailS = ["dub", "eco", "pingpong"].includes(kind) ? tailEndS - endS : 0
       armed.releasePeak = headroom.protect(startS, tailEndS, tailS)
     }
     const beatS = plan.beatMs / rate() / 1000
