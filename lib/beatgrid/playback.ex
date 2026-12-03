@@ -25,6 +25,11 @@ defmodule Beatgrid.Playback do
   @doc "Remove a matching set association only from the calling player's pointer."
   defdelegate detach_now_playing_set(set_id, track_id), to: NowPlaying, as: :detach_set
 
+  @doc "Advance the shared set pointer only while the calling player owns the current track."
+  defdelegate advance_now_playing_set(set_id, current_id, next_id),
+    to: NowPlaying,
+    as: :advance_set
+
   @doc "Update the set only when this player still owns the specified track."
   defdelegate update_now_playing_set(track_id, set_id), to: NowPlaying, as: :update_set
 

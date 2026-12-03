@@ -142,7 +142,7 @@ defmodule BeatgridWeb.PlayerLive do
        ) do
     case Sets.next_present_after(set_id, current_id) do
       nil ->
-        Playback.set_now_playing(%{track_id: current_id, set_id: nil})
+        Playback.detach_now_playing_set(set_id, current_id)
         Playback.deactivate_quiet_mode()
 
         {:noreply,
@@ -151,7 +151,7 @@ defmodule BeatgridWeb.PlayerLive do
          |> push_event("player_set_finished", %{after_token: token})}
 
       next ->
-        Playback.set_now_playing(%{track_id: next.id, set_id: set_id})
+        Playback.advance_now_playing_set(set_id, current_id, next.id)
         Playback.activate_quiet_mode()
 
         {:noreply,
