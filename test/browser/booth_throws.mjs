@@ -1,6 +1,7 @@
 // One-click effects on a playing deck: refused while stopped, armed on the next sung
 // line, sounding, then back to rest; a second press cancels. The hardware output stays muted.
 import assert from "node:assert/strict"
+import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {checkStereoLevels} from "./booth_levels.mjs"
 import {createRequire} from "node:module"
@@ -159,8 +160,8 @@ try {
   // Copiloto. Its Subida climbs into the section the roteiro planned (the voice's return at
   // 20 s), which is no phrase downbeat of the ruler: armed from the plan, it releases there
   // and not at 21 s.
-  await page.locator("#dj-copilot-b").click()
-  assert.equal(await page.locator("#dj-copilot-b").getAttribute("aria-pressed"), "true")
+  await autoOn(page)
+  assert.equal(await page.locator("#dj-fxauto").getAttribute("aria-pressed"), "true")
   await page.evaluate(() => window.__djEngine.decks.b.seek(16.5))
   await page.waitForFunction(() => document.getElementById("dj-throw-b-subida").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-subida").getAttribute("data-origin"), "auto")
@@ -197,22 +198,19 @@ try {
   await page.locator("#dj-placar-toggle").click()
   assert.equal(await placar.isVisible(), false)
 
-  // Sensitivity: one level for both decks, said by the pads, and the budget follows it.
-  // Each press lowers it; from Baixa it wraps back up to Alta, never through it on the way down.
-  const level = page.locator("#dj-autolevel-b [data-level-value]")
+  // Sensitivity: one level for both decks, picked in the bandeja and named in the header;
+  // the pads say it and the budget follows it.
   const honest = async why => {
     const [used, total] = (await page.locator("#dj-copilot-count-b").textContent()).split(" de ").map(Number)
     assert.ok(Number.isInteger(used) && used <= total, `${why}: ${used}/${total}`)
   }
-  assert.equal(await level.innerText(), "Média")
-  await page.locator("#dj-autolevel-b").click()
-  assert.equal(await level.innerText(), "Baixa")
-  assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Baixa")
+  assert.equal(await levelShown(page), "Média")
+  await autoLevel(page, "baixa")
+  assert.equal(await levelShown(page), "Baixa")
   assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade Baixa · .*até 4 por faixa/)
   await honest("Baixa has no band layer: the Subida that sounded is not in its count")
-  await page.locator("#dj-autolevel-b").click()
-  assert.equal(await level.innerText(), "Alta")
-  assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Alta")
+  await autoLevel(page, "alta")
+  assert.equal(await levelShown(page), "Alta")
   assert.match(await page.locator("#dj-fxfeed-b").innerText(), /roteiro desta faixa: \d+ na voz/)
   await honest("Alta never shows more sounded than planned")
   if (shots) await page.locator("#dj-wave-b").screenshot({path: `${shots}/booth-roteiro-wave.png`})

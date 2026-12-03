@@ -1,0 +1,139 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {fakeDocument} from "./fixtures/fake_dom.mjs"
+import {mountFxSheet, mixText, citation} from "../../assets/js/dj/fx_sheet.js"
+import {catalogList, FX_CATALOG} from "../../assets/js/dj/fx_catalog.js"
+import {MIX_CONTROLS, defaultFxSettings, tunedRules, tuningCount} from "../../assets/js/dj/fx_settings.js"
+
+// The bandeja's skeleton as the HEEx renders it (discotecagem_live.ex #dj-fxsheet).
+function sheetDoc() {
+  const doc = fakeDocument()
+  const el = (attrs = {}, children = []) => doc.el(attrs, children)
+  const levels = ["baixa", "media", "alta"].map(level => el({"data-level": level, "aria-pressed": "false"}))
+  const tabs = ["efeitos", "catalogo"].map(tab => el({"data-sheet-tab": tab, "aria-selected": String(tab === "efeitos")}))
+  const panels = {efeitos: el({"data-sheet-panel": "efeitos"}, [el({"data-sheet-mix": ""}), el({"data-sheet-pedals": "voz"}),
+    el({"data-sheet-pedals": "banda"})]), catalogo: el({"data-sheet-panel": "catalogo"}, [el({"data-sheet-catalog": ""})])}
+  panels.catalogo.hidden = true
+  const root = doc.add("dj-fxsheet", {}, [el({"data-sheet-on": "", "aria-checked": "false"}), ...levels,
+    el({"data-sheet-tuning": ""}), el({"data-sheet-clear": ""}), ...tabs, el({"data-sheet-close": ""}),
+    panels.efeitos, panels.catalogo, el({"data-sheet-detail": ""})])
+  root.hidden = true
+  doc.add("dj-fxsheet-toggle", {"aria-expanded": "false"}, [el({"data-fxauto-level": ""})])
+  return {doc, root, find: s => root.querySelector(s), all: s => root.querySelectorAll(s)}
+}
+
+function mount(settings = defaultFxSettings()) {
+  const view = sheetDoc()
+  let current = settings
+  const writes = []
+  const sheet = mountFxSheet({doc: view.doc, read: () => current, write: next => {
+    writes.push(next)
+    current = next
+    sheet.paint()
+  }})
+  return {...view, sheet, writes, now: () => current}
+}
+
+test("every effect in the registry gets one pedal on its lane and one row in the catalog, in catalog order", () => {
+  const {all, find} = mount()
+  const kinds = all("[data-pedal]").map(el => el.dataset.pedal)
+  assert.deepEqual(kinds, catalogList().map(entry => entry.kind))
+  for (const entry of catalogList()) {
+    assert.equal(find(`[data-sheet-pedals=${entry.layer}]`).querySelector(`[data-pedal=${entry.kind}]`)?.dataset.pedal, entry.kind)
+  }
+  assert.deepEqual(all("[data-catalog-row]").map(row => row.dataset.catalogRow), kinds)
+  // Each row cites where the effect lives in the code, as the registry names it.
+  const picote = find("[data-catalog-row=picote]")
+  assert.equal(picote.children.at(-1).textContent, citation(FX_CATALOG.picote))
+  assert.match(citation(FX_CATALOG.picote), /one_click_fx\.js · PICOTE/)
+})
+
+test("a pedal's switch takes the effect out of Auto and back, and the tuning is counted and undone", () => {
+  const {find, now} = mount({...defaultFxSettings(), level: "alta"})
+  const jato = find("[data-pedal=jato]")
+  const power = jato.querySelector("[role=switch]")
+  assert.equal(power.getAttribute("aria-checked"), "true")
+  power.click()
+  assert.ok(tunedRules(now()).off.has("jato"))
+  assert.equal(jato.dataset.on, "false")
+  assert.equal(find("[data-sheet-tuning]").textContent, "1 ajuste seu")
+  assert.equal(find("[data-sheet-tuning]").hidden, false)
+  assert.equal(find("[data-sheet-clear]").hidden, false)
+  find("[data-sheet-clear]").click()
+  assert.equal(tuningCount(now()), 0)
+  assert.equal(jato.dataset.on, "true")
+  assert.equal(find("[data-sheet-tuning]").hidden, true)
+})
+
+test("the three bars say how much: one checked, the ones below it lit, and the header stars a tuned level", () => {
+  const {find, doc, now} = mount({...defaultFxSettings(), level: "alta"})
+  const bars = find("[data-pedal=eco]").querySelectorAll("[data-amount]")
+  assert.deepEqual(bars.map(b => b.getAttribute("aria-checked")), ["false", "true", "false"], "normal by default")
+  bars[2].click()
+  assert.equal(now().effects.eco.amount, "muito")
+  assert.deepEqual(bars.map(b => b.dataset.lit), ["true", "true", "true"])
+  assert.deepEqual(bars.map(b => b.getAttribute("aria-checked")), ["false", "false", "true"])
+  assert.equal(doc.ids["dj-fxsheet-toggle"].querySelector("[data-fxauto-level]").textContent, "Alta*")
+  bars[0].click()
+  assert.deepEqual(bars.map(b => b.dataset.lit), ["true", "false", "false"])
+})
+
+test("a ceiling shows on the rare effects only and follows the detail's choice", () => {
+  const {find, now} = mount({...defaultFxSettings(), level: "alta"})
+  assert.equal(find("[data-pedal=eco]").querySelector("[data-pedal-cap]"), null)
+  const repete = find("[data-pedal=repete]")
+  const cap = repete.querySelector("[data-pedal-cap]")
+  assert.equal(cap.textContent, `≤${tunedRules(now()).repeteMax}`)
+  repete.querySelector("[data-pedal-name]").click()
+  const detail = find("[data-sheet-detail]")
+  assert.equal(detail.hidden, false)
+  const one = detail.querySelectorAll("[aria-pressed]").find(b => b.textContent === "1")
+  one.click()
+  assert.equal(tunedRules(now()).repeteMax, 1)
+  assert.equal(cap.textContent, "≤1")
+  assert.equal(find("[data-catalog-row=repete]").children[4].textContent, "até 1")
+})
+
+test("the level buttons and the mix ranges write new settings; the ranges read the tuned rules", () => {
+  const {find, all, now} = mount()
+  all("[data-level]").find(b => b.dataset.level === "alta").click()
+  assert.equal(now().level, "alta")
+  assert.deepEqual(all("[data-level]").map(b => b.getAttribute("aria-pressed")), ["false", "false", "true"])
+  const atOnce = find("[data-mix=atOnce]")
+  assert.equal(String(atOnce.value), String(tunedRules(now()).atOnce))
+  atOnce.value = "1"
+  atOnce.dispatchEvent(new Event("input"))
+  assert.equal(tunedRules(now()).atOnce, 1)
+})
+
+test("open, Escape and the close button: the opener says whether the sheet is open", () => {
+  const {root, doc, find} = mount()
+  const opener = doc.ids["dj-fxsheet-toggle"]
+  opener.click()
+  assert.equal(root.hidden, false)
+  assert.equal(opener.getAttribute("aria-expanded"), "true")
+  const escape = Object.assign(new Event("keydown"), {key: "Escape", preventDefault() {}})
+  root.dispatchEvent(escape)
+  assert.equal(root.hidden, true)
+  assert.equal(opener.getAttribute("aria-expanded"), "false")
+  opener.click()
+  find("[data-sheet-close]").click()
+  assert.equal(root.hidden, true)
+})
+
+test("the Catálogo tab swaps the panels", () => {
+  const {find, all} = mount()
+  all("[data-sheet-tab]").find(t => t.dataset.sheetTab === "catalogo").click()
+  assert.equal(find("[data-sheet-panel=catalogo]").hidden, false)
+  assert.equal(find("[data-sheet-panel=efeitos]").hidden, true)
+})
+
+test("thresholds read as the DJ says them", () => {
+  const control = key => MIX_CONTROLS.find(c => c.key === key)
+  assert.equal(mixText(control("minGapBeats"), 1), "1 tempo")
+  assert.equal(mixText(control("minGapBeats"), 1.5), "1,5 tempo")
+  assert.equal(mixText(control("introBeats"), 16), "16 tempos")
+  assert.equal(mixText(control("introBeats"), 0), "0 tempos")
+  assert.equal(mixText(control("budget"), 44), "até 44")
+  assert.equal(mixText(control("atOnce"), 3), "3")
+})

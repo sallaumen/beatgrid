@@ -698,16 +698,6 @@ defmodule BeatgridWeb.BoothInstruments do
               name={name}
               title={title}
             />
-            <button
-              id={"dj-copilot-#{@d}"}
-              type="button"
-              aria-pressed="false"
-              aria-label={"Auto: copiloto de efeitos do deck #{String.upcase(@d)}"}
-              title="Auto toca o roteiro da faixa sozinho."
-              class="booth-feedback booth-throw booth-copilot"
-            >
-              Auto
-            </button>
             <span aria-hidden="true"></span>
             <.throw_button
               :for={
@@ -727,17 +717,6 @@ defmodule BeatgridWeb.BoothInstruments do
               name={name}
               title={title}
             />
-            <button
-              id={"dj-autolevel-#{@d}"}
-              type="button"
-              data-level="media"
-              aria-label="Sensibilidade do Auto: Média. Toque para baixar."
-              title="Sensibilidade do Auto, a mesma nos dois decks."
-              class="booth-feedback booth-throw booth-autolevel"
-            >
-              <span class="booth-autolevel-caption">Sensib.</span>
-              <span data-level-value>Média</span>
-            </button>
             <div
               id={"dj-blocks-#{@d}"}
               role="group"

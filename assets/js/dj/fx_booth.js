@@ -3,8 +3,9 @@
 // and sound (one_click_fx.js); this module only asks it to arm, listens to
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
-import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, located, ringReading, suggestions,
-  throwShapes} from "./fx_visuals.js"
+import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
+import {readFxSettings, setOn, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
+import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
@@ -37,8 +38,6 @@ function safeStorage() {
   }
 }
 
-const autoKey = d => `beatgrid:fx-auto:${d}`
-const LEVEL_KEY = "beatgrid:fx-auto-level" // one sensitivity for the night, both decks
 
 // "2 tempos", "1,5 tempo": the rest a level asks for, as the DJ reads it.
 function beatsText(beats) {
@@ -57,13 +56,13 @@ export function gridPhase(track) {
 const lengthMs = deck => deck.durationMs ?? Infinity
 
 // track(d) returns the deck's loaded track payload; accents maps deck → colour.
-// storage remembers Auto per deck between sessions (localStorage in the booth).
+// storage remembers Auto's settings between sessions, one for both decks (localStorage in the booth).
 // seeds() gives each load its own remix (the roteiro's seed); a test passes a fixed one.
 export function mountFxBooth({engine, doc, track, accents, log, timers = globalThis, storage = safeStorage(),
   seeds = () => Math.floor(Math.random() * 2 ** 32)}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
-  const pilots = Object.fromEntries(DECKS.map(d => [d, fresh({on: false})]))
+  const pilots = Object.fromEntries(DECKS.map(d => [d, fresh()]))
   const marks = {a: null, b: null} // cached suggestion marks per deck
   const rings = Object.fromEntries(DECKS.map(d => {
     const ring = byId(`dj-fxring-${d}`)
@@ -77,12 +76,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   const aborts = new AbortController()
   const fading = new Set() // elements with a pending feed or refusal timer, cleared on destroy
   let releasing = false // Auto is taking its own armed moves back: not the DJ's hand
-  let level = DEFAULT_AUTO_LEVEL
-  try {
-    const stored = storage?.getItem(LEVEL_KEY)
-    if (AUTO_LEVELS[stored]) level = stored
-  } catch { /* refused storage: the default level */ }
-  const rules = () => AUTO_LEVELS[level]
+  // Auto for the night, both decks: on/off, the starting level and the DJ's tuning (fx_settings.js).
+  let settings = readFxSettings(storage)
+  const rules = () => tunedRules(settings)
 
   // The feed under the deck's pads: what an effect did, or why it did not, on two lines
   // at most (the whole text is its title). It leaves on its own; the booth's event log
@@ -168,7 +164,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // A DJ can read the pauta or skip a move between the load and Auto's next timer tick.
   function currentPilot(d) {
     const pilot = pilots[d], load = engine.decks[d].loadToken
-    if (pilot.load !== load) Object.assign(pilot, fresh({on: pilot.on, load}))
+    if (pilot.load !== load) Object.assign(pilot, fresh({load}))
     return pilot
   }
 
@@ -176,10 +172,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
-    const key = [deck.loadToken, level, deck.bpm, lengthMs(deck)].join("|")
+    const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers) {
       pilot.plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
-        durationMs: lengthMs(deck), level, seed: pilot.seed, gridPhaseMs: gridPhase(loaded)}) : []
+        durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded)}) : []
       pilot.planKey = key
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
@@ -191,7 +187,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // The same array until the plan or the finale changes: the wave and the pauta ask every frame.
   function script(d) {
     const pilot = currentPilot(d), {finale} = pilot
-    const plan = pilot.on && track(d) ? roteiro(d) : NOTHING
+    const plan = settings.on && track(d) ? roteiro(d) : NOTHING
     if (!finale) return plan
     if (pilot.both?.plan !== plan || pilot.both.finale !== finale) pilot.both = {plan, finale, list: [...plan, finale]}
     return pilot.both.list
@@ -212,58 +208,53 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return {used, total: used + left}
   }
 
-  // "Auto tocou 1 de 4" over the pauta, at every width; the button's name says it too.
+  // "Auto tocou 1 de 4" over the pauta, at every width.
   function paintPilot(d) {
-    const {on} = pilots[d], {used, total} = on ? count(d) : {}
+    const {on} = settings, {used, total} = on ? count(d) : {}
     const text = on ? `${used} de ${total}` : ""
     const label = byId(`dj-copilot-count-${d}`)
     if (label) {
       if (label.textContent !== text) label.textContent = text
       if (label.dataset.on !== String(on)) label.dataset.on = String(on)
     }
-    const button = byId(`dj-copilot-${d}`)
-    const name = `Auto: copiloto de efeitos do deck ${d.toUpperCase()}${on ? `, tocou ${text}` : ""}`
-    if (button && button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name)
   }
 
-  // The sensitivity control on each deck shows the one level both decks share; its tooltip
-  // and Auto's are the levels' own descriptions (AUTO_LEVELS), so they cannot describe another Auto.
-  function paintLevel() {
-    const {label} = rules()
-    const said = name => `${AUTO_LEVELS[name].label}: ${AUTO_LEVELS[name].description}`
-    const levels = AUTO_LEVEL_ORDER.map(said).join(" ")
+  // The header's FX Auto names the state and the level both decks share; its title is the
+  // level's own description (AUTO_LEVELS), so it cannot describe another Auto.
+  function paintAuto() {
+    const {label, description} = AUTO_LEVELS[settings.level], tuned = tuningCount(settings)
+    const toggle = byId("dj-fxauto")
+    if (toggle) {
+      toggle.setAttribute("aria-pressed", String(settings.on))
+      toggle.setAttribute("title", `Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. Sensibilidade ${label}${
+        tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${description} Toque num efeito da pauta, ou tecla N, para tirá-lo do roteiro.`)
+    }
+    sheet?.paint()
+  }
+
+  // Every control of the bandeja, and FX Auto in the header, lands here: the settings are
+  // stored, what Auto had armed under the old ones is let go, and both pautas redraw.
+  function applySettings(next) {
+    const before = settings
+    settings = next
+    writeFxSettings(storage, settings)
     for (const d of DECKS) {
-      byId(`dj-copilot-${d}`)?.setAttribute("title",
-        `Auto toca o roteiro da faixa sozinho. Na sensibilidade ${said(level)} Toque num efeito da pauta, ou tecla N, para tirá-lo do roteiro.`)
-      const button = byId(`dj-autolevel-${d}`)
-      if (!button) continue
-      button.dataset.level = level
-      const value = button.querySelector?.("[data-level-value]")
-      if (value) value.textContent = label
-      button.setAttribute("aria-label", `Sensibilidade do Auto: ${label}. Toque para baixar.`)
-      button.setAttribute("title", `Sensibilidade do Auto, a mesma nos dois decks. Cada toque baixa um nível. ${levels}`)
+      release(d)
+      paintPilot(d)
     }
-  }
-
-  // Each press lowers the sensitivity (Alta → Média → Baixa) and wraps back up to Alta
-  // from Baixa: turning Auto down mid-song never passes through its most eager level.
-  function cycleLevel(d) {
-    const n = AUTO_LEVEL_ORDER.length
-    level = AUTO_LEVEL_ORDER[(AUTO_LEVEL_ORDER.indexOf(level) + n - 1) % n]
-    try {
-      storage?.setItem(LEVEL_KEY, level)
-    } catch { /* storage refused: the level still holds for this session */ }
-    paintLevel()
-    for (const deck of DECKS) {
-      release(deck)
-      paintPilot(deck)
+    paintAuto()
+    if (before.on !== settings.on) {
+      log(`copiloto de efeitos ${settings.on ? "ligado" : "desligado"} nos dois decks`)
+      if (settings.on) for (const d of DECKS) explainPilot(d)
+    } else if (before.level !== settings.level && settings.on) {
+      const {label, budget, fillMax, minGapBeats} = rules()
+      const most = Number.isFinite(fillMax) ? `até ${budget + fillMax} por faixa` : "remix contínuo"
+      for (const d of DECKS) {
+        if (!track(d)) continue
+        const plan = roteiro(d)
+        say(d, `Sensibilidade ${label} · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"} · ${most}, respiro de ${beatsText(minGapBeats)}`, "auto")
+      }
     }
-    const {label, budget, fillMax, minGapBeats} = rules()
-    const plan = pilots[d].on && track(d) ? roteiro(d) : null
-    const here = plan ? ` · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"}` : ""
-    const most = Number.isFinite(fillMax) ? `até ${budget + fillMax} por faixa` : "remix contínuo"
-    say(d, `Sensibilidade ${label}${here} · ${most}, respiro de ${beatsText(minGapBeats)}`, "auto")
-    for (const deck of DECKS) if (deck !== d && pilots[deck].on) explainPilot(deck)
   }
 
   // One moment can call for a different throw or block at another level. Only an
@@ -327,26 +318,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (caption.el.hidden !== !sounding.length) caption.el.hidden = !sounding.length
   }
 
-  function togglePilot(d, button) {
-    const pilot = currentPilot(d)
-    pilot.on = !pilot.on
-    button.setAttribute("aria-pressed", String(pilot.on))
-    try {
-      storage?.setItem(autoKey(d), pilot.on ? "on" : "off")
-    } catch { /* storage full or refused: the choice still holds for this session */ }
-    release(d)
-    paintPilot(d)
-    log(`copiloto ${pilot.on ? "ligado" : "desligado"} no deck ${d.toUpperCase()}`)
-    if (pilot.on) explainPilot(d)
-  }
-
   // The breather's classic, part of its choreography (Auto or not): echo on the voice of
   // the end, on the deck on air, when the next boundary is a breather. It is a move like
   // the roteiro's — in the pauta ahead of time, said in the feed, the DJ can take it out —
   // and a move the roteiro already has on that line is the voice of the end itself.
   function finaleOf(d, pilot, deck, loaded) {
     const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, durationMs: lengthMs(deck)})
-    if (!spot || (pilot.on && roteiro(d).some(move => move.line === spot.line))) return null
+    if (!spot || (settings.on && roteiro(d).some(move => move.line === spot.line))) return null
     const id = `fim@${spot.index}`
     return pilot.finale?.id === id ? pilot.finale
       : {id, layer: "voz", kind: "eco", fromMs: spot.fromMs, landMs: spot.landMs, label: spot.line.label, line: spot.line, finale: true}
@@ -377,7 +355,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
       if (pilot.announceLoad) {
         pilot.announceLoad = false
-        if (pilot.on) explainPilot(d, true)
+        if (settings.on) explainPilot(d, true)
       }
       // Only the deck the room hears: a pre-listen in the headphones is not the show.
       const onAir = Boolean(loaded) && air === d
@@ -559,23 +537,19 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     picker.el?.addEventListener("focusout", e => {
       if (e.relatedTarget && !picker.el.contains?.(e.relatedTarget) && e.relatedTarget !== picker.button) closePicker(d)
     }, {signal: aborts.signal})
-    byId(`dj-autolevel-${d}`)?.addEventListener("click", () => cycleLevel(d), {signal: aborts.signal})
-    const autoButton = byId(`dj-copilot-${d}`)
-    autoButton?.addEventListener("click", e => togglePilot(d, e.currentTarget), {signal: aborts.signal})
-    let remembered = null
-    try {
-      remembered = storage?.getItem(autoKey(d))
-    } catch { /* refused storage: start off */ }
-    if (remembered === "on" && autoButton) {
-      pilots[d].on = true
-      autoButton.setAttribute("aria-pressed", "true")
-      paintPilot(d)
-    }
+    paintPilot(d)
   }
-  paintLevel()
+  byId("dj-fxauto")?.addEventListener("click", () => applySettings(setOn(settings, !settings.on)), {signal: aborts.signal})
+  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings})
+  paintAuto()
   const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
 
   return {
+    // Auto's settings for both decks, and a way to change them as the bandeja does
+    // (a controller mapping, a test): fx_settings.js builds the next ones.
+    settings: () => settings,
+    setSettings: applySettings,
+
     // The deck a key acts on: the one on air (else the one playing); Shift sends it to the other.
     keyDeck(other = false) {
       const onAir = engine.snapshot().activeDeck || DECKS.find(d => engine.decks[d].audible()) || "a"
@@ -616,7 +590,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (state === "on" && moveId && !pilot.fired.has(moveId)) {
         pilot.fired.add(moveId)
         const {used, total} = count(deck)
-        if (pilot.on && pilot.plan.some(move => move.id === moveId) && used >= total) {
+        if (settings.on && pilot.plan.some(move => move.id === moveId) && used >= total) {
           say(deck, `Auto: roteiro completo nesta faixa (${used} de ${total})`, "auto")
         }
       }
@@ -665,13 +639,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     wave(d, positionMs = null, entry = null) {
       const loaded = track(d), bpm = engine.decks[d].bpm, durationMs = lengthMs(engine.decks[d])
       if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm || marks[d]?.durationMs !== durationMs ||
-        marks[d]?.level !== level) {
-        const list = loaded ? suggestions(loaded.lyrics, bpm, durationMs, level) : null
+        marks[d]?.level !== settings.level) {
+        const list = loaded ? suggestions(loaded.lyrics, bpm, durationMs, settings.level) : null
         // Auto's lamps light only while Auto is on; both arrays are built once per track and tempo.
-        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, level, list, plain: list?.map(mark => ({...mark, auto: false}))}
+        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, level: settings.level, list, plain: list?.map(mark => ({...mark, auto: false}))}
       }
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry),
-        suggestions: pilots[d].on ? marks[d].list : marks[d].plain, roteiro: waveRoteiro(d)}
+        suggestions: settings.on ? marks[d].list : marks[d].plain, roteiro: waveRoteiro(d)}
     },
 
     // The pauta under the deck's pads: what plays by itself around the needle (the
@@ -681,11 +655,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     pauta(d, positionMs) {
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       const plan = loaded ? roteiro(d) : NOTHING
-      const why = !loaded ? "sem-faixa" : !(deck.bpm > 0) ? "sem-bpm" : plan.length === 0 ? "vazio" : !pilot.on ? "desligado" : null
+      const why = !loaded ? "sem-faixa" : !(deck.bpm > 0) ? "sem-bpm" : plan.length === 0 ? "vazio" : !settings.on ? "desligado" : null
       const gone = id => pilot.fired.has(id) || pilot.skipped.has(id) || pilot.dropped.has(id)
       const coming = script(d).find(move => move.landMs > positionMs && !gone(move.id))
       return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
-        live: live[d], positionMs, bpm: deck.bpm}), on: pilot.on, why, total: plan.length,
+        live: live[d], positionMs, bpm: deck.bpm}), on: settings.on, why, total: plan.length,
         reason: why === "vazio" ? `${emptyReason(loaded, deck)} (sensibilidade ${rules().label.toLowerCase()})` : null,
         ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: coming.landMs} : null}
     },
@@ -701,6 +675,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     },
 
     destroy() {
+      sheet?.destroy()
       timers.clearInterval(pilotTimer)
       for (const picker of Object.values(pickers)) timers.clearTimeout(picker.hold)
       for (const el of fading) timers.clearTimeout(el._timer)

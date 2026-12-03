@@ -5,6 +5,7 @@ import {mkdtempSync, writeFileSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {join} from "node:path"
 import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
+import {defaultFxSettings, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
 import {FX_GROUP, findSpot, planFor, plannedSpot, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
@@ -351,6 +352,107 @@ test("each level says what it does, for the booth to show", () => {
   for (const level of AUTO_LEVEL_ORDER) assert.equal("chop" in AUTO_LEVELS[level], false)
 })
 
+// The DJ's own tuning (fx_settings.js) over a level: what is off, how much of each, the ceilings, the mix.
+const tuned = (level, effects = {}, mix = {}) => Object.entries(mix).reduce((s, [key, value]) => setMix(s, key, value),
+  Object.entries(effects).reduce((s, [kind, patch]) => setEffect(s, kind, patch), setLevel(defaultFxSettings(), level)))
+const tunedPlan = (settings, lines = song, seed = 0) => planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed})
+const SEEDS = Array.from({length: 30}, (_, seed) => seed)
+// How many moves of each kind a tuning plans over the library, every seed.
+function kindCounts(settings) {
+  const counts = {}
+  for (const lines of library) for (const seed of SEEDS) for (const m of tunedPlan(settings, lines, seed)) counts[m.kind] = (counts[m.kind] || 0) + 1
+  return counts
+}
+
+test("settings with nothing tuned plan exactly what their level plans, whatever `level` says", () => {
+  for (const level of AUTO_LEVEL_ORDER) for (const lines of library) for (const seed of [0, 1, 2]) {
+    assert.deepEqual(planRoteiro({lines, bpm: 120, durationMs: SONG_MS, level: "baixa", settings: tuned(level), seed}), roteiro(level, lines, seed))
+  }
+})
+
+test("an effect the DJ turned off never sounds, in any lane, at any seed", () => {
+  for (const kind of ["eco", "salao", "pingpong", "dub", "plateia", "subida", "radio", "jato", "varredura", "picote", "repete"]) {
+    const counts = kindCounts(tuned("alta", {[kind]: {on: false}}))
+    assert.equal(counts[kind] ?? 0, 0, `${kind} is off`)
+    assert.ok(Object.keys(counts).length >= 9, `the rest still play without ${kind}`)
+  }
+  assert.ok(Object.keys(kindCounts(tuned("alta"))).length === 11, "with nothing off the library hears all eleven")
+  // Baixa with its only throw off: the room is what is left.
+  assert.deepEqual(Object.keys(kindCounts(tuned("baixa", {eco: {on: false}}))), ["salao"])
+  assert.deepEqual(kindCounts(tuned("baixa", {eco: {on: false}, salao: {on: false}})), {})
+})
+
+test("muito and pouco shift each effect's share of the library", () => {
+  const share = (effects, kind, level = "alta") => {
+    const counts = kindCounts(tuned(level, effects)), total = Object.values(counts).reduce((a, b) => a + b, 0)
+    return (counts[kind] || 0) / total
+  }
+  // The throws: who takes more turns on the line ends.
+  const ecoUp = {eco: {amount: "muito"}, pingpong: {amount: "pouco"}, dub: {amount: "pouco"}}
+  const ecoDown = {eco: {amount: "pouco"}, pingpong: {amount: "muito"}, dub: {amount: "muito"}}
+  assert.ok(share(ecoUp, "eco") > 1.5 * share(ecoDown, "eco"), `eco ${share(ecoUp, "eco")} vs ${share(ecoDown, "eco")}`)
+  assert.ok(share(ecoUp, "eco") > share({}, "eco") && share({}, "eco") > share(ecoDown, "eco"))
+  assert.ok(share(ecoDown, "pingpong") > 1.3 * share(ecoUp, "pingpong"))
+  // The beds: which one fills the quiet stretches (two beds of one group never follow each other, so they still mix).
+  const sweep = {varredura: {amount: "muito"}, jato: {amount: "pouco"}}, jet = {varredura: {amount: "pouco"}, jato: {amount: "muito"}}
+  assert.ok(share(sweep, "varredura") > 1.15 * share(jet, "varredura"), `varredura ${share(sweep, "varredura")} vs ${share(jet, "varredura")}`)
+  assert.ok(share(jet, "jato") > 1.15 * share(sweep, "jato"))
+  // The moments the budget chooses among: a climb worth more is chosen more (Média has 12 to spend).
+  for (const kind of ["subida", "salao", "repete"]) {
+    const level = kind === "repete" ? "alta" : "media"
+    const more = share({[kind]: {amount: "muito"}}, kind, level), less = share({[kind]: {amount: "pouco"}}, kind, level)
+    assert.ok(more > 1.15 * less, `${kind}: ${more} vs ${less}`)
+  }
+})
+
+test("the DJ's ceilings hold: never more Repete, Picote or Plateia in a record than asked", () => {
+  for (const [kind, cap] of [["repete", 1], ["picote", 2], ["picote", 6], ["plateia", 1], ["plateia", 2], ["repete", 0], ["picote", 0], ["plateia", 0]]) {
+    let most = 0
+    for (const lines of library) for (const seed of SEEDS) {
+      most = Math.max(most, tunedPlan(tuned("alta", {[kind]: {cap}}), lines, seed).filter(m => m.kind === kind).length)
+    }
+    assert.ok(most <= cap && (cap === 0 || cap === 6 || most === cap), `${kind} capped at ${cap}: ${most}`)
+  }
+  // A ceiling raised on a level that never plays the effect raises nothing.
+  assert.equal(kindCounts(tuned("media", {picote: {cap: 6}, repete: {cap: 2}})).picote ?? 0, 0)
+})
+
+test("the mix is the DJ's: how many per record, how many at once, the rest a throw needs and the free start", () => {
+  const fromSong = plan => plan.filter(m => m.id.startsWith("voz@") || m.id.startsWith("plateia@") || m.label != null || ["subida", "radio"].includes(m.kind))
+  for (const lines of library) for (const seed of [0, 1, 2]) {
+    assert.ok(tunedPlan(tuned("media", {}, {budget: 4}), lines, seed).length <= 4 + AUTO_LEVELS.media.fillMax)
+    assert.ok(fromSong(tunedPlan(tuned("alta", {}, {budget: 8}), lines, seed)).length <= 8)
+    const alone = tunedPlan(tuned("alta", {}, {atOnce: 1}), lines, seed).sort((a, b) => a.fromMs - b.fromMs)
+    for (let i = 1; i < alone.length; i++) assert.ok(alone[i].fromMs - 2 * BEAT >= alone[i - 1].tailMs, `one at a time: ${alone[i].id}`)
+    const late = tunedPlan(tuned("alta", {}, {introBeats: 64}), lines, seed)
+    assert.ok(late.every(m => m.fromMs >= 64 * BEAT - BEAT / 2), "nothing in the free start")
+    const rested = tunedPlan(tuned("alta", {}, {minGapBeats: 2}), lines, seed).filter(m => m.id.startsWith("voz@"))
+    assert.ok(rested.every(m => lineSpans(lines, SONG_MS).find(s => s.line === m.line).gapMs >= 2 * BEAT), "only rests of two beats")
+  }
+  assert.ok(tunedPlan(tuned("media", {}, {budget: 24})).length > roteiro("media").length)
+  assert.ok(tunedPlan(tuned("alta", {}, {introBeats: 0}))[0].fromMs < roteiro("alta")[0].fromMs + 1)
+  // Alta stacks three; told two, it never passes two.
+  const most = settings => Math.max(...library.flatMap(lines => SEEDS.map(seed => {
+    const plan = tunedPlan(settings, lines, seed)
+    return Math.max(0, ...plan.map(m => plan.filter(o => o.fromMs <= m.fromMs && m.fromMs < o.tailMs).length))
+  })))
+  assert.deepEqual([most(tuned("alta")), most(tuned("alta", {}, {atOnce: 2}))], [3, 2])
+})
+
+test("a tuned roteiro still keeps the engine's laws, and the same seed plans it the same", () => {
+  const settings = tuned("alta", {eco: {amount: "muito"}, dub: {amount: "pouco"}, varredura: {amount: "muito"}, salao: {amount: "pouco"},
+    subida: {on: false}}, {atOnce: 2, budget: 32})
+  for (const lines of library) for (const seed of [0, 1, 2, 3]) {
+    const plan = tunedPlan(settings, lines, seed)
+    assert.deepEqual(plan, tunedPlan(settings, lines, seed))
+    for (const [i, a] of plan.entries()) for (const b of plan.slice(i + 1)) {
+      const touch = a.fromMs - 2 * BEAT < b.tailMs && b.fromMs - 2 * BEAT < a.tailMs
+      assert.ok(!(FX_GROUP[a.kind] === FX_GROUP[b.kind] && touch), `${a.id} and ${b.id} share a group`)
+    }
+    for (const m of plan) assert.ok(plan.filter(o => o.fromMs <= m.fromMs && m.fromMs < o.tailMs).length <= 2, `${m.id}: two at once at most`)
+  }
+})
+
 test("the export report follows the booth grid and can include records with no lyrics", () => {
   const path = join(mkdtempSync(join(tmpdir(), "roteiro-")), "export.json")
   const phase = 300, markers = [{type: "intro", ms: phase}]
@@ -382,6 +484,12 @@ test("the measurement harness reads an export and prints counts, never a line", 
   assert.match(out, /== media[^=]*most in one track: picote 0, repete 0/)
   assert.match(out, /== alta[^=]*time with an effect sounding \(16 beats in to the last 8\): median \d+%/)
   assert.ok(song.every(line => !out.includes(line.label)))
+  // With the DJ's tuning (level aside), it measures the tuned roteiro.
+  const noEcho = execFileSync(process.execPath, [new URL("./support/roteiro_stats.mjs", import.meta.url).pathname],
+    {env: {...process.env, ROTEIRO_EXPORT: path, ROTEIRO_SETTINGS: JSON.stringify({effects: {eco: {on: false}}})}, encoding: "utf8"})
+  assert.match(out, /== alta[^=]*kinds: [^\n]*\beco \d/)
+  assert.doesNotMatch(noEcho, /kinds: [^\n]*\beco \d/)
+  assert.match(noEcho, /== alta[^=]*kinds: [^\n]*\bdub \d/)
 })
 
 test("the pauta shows the roteiro around the needle: next with its count, later, and what sounds", async () => {

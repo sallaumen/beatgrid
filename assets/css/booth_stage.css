@@ -216,6 +216,8 @@
 }
 .booth-pads-client { display: grid; height: 100%; }
 .booth-pads .booth-deck-hotcues { grid-template-columns: 2.25rem repeat(4, minmax(0, 1fr)); }
+/* Six throws, three a row: Auto and its sensitivity live in the header for both decks. */
+.booth-pads .booth-deck-throws { grid-template-columns: 2.25rem repeat(3, minmax(0, 1fr)); }
 .booth-pads :is(.booth-deck-hotcues button, .booth-throw) { height: 2.25rem; }
 /* Three knobs no taller than the fader beside them, so they never set the row height. */
 .dj-mix-knobs {
@@ -280,10 +282,11 @@
     .dj-mix-knobs { --knob-size: 1.5rem; }
     .booth-pads { padding-inline: .5rem; }
     .booth-pads .booth-deck-hotcues { grid-template-columns: 1.75rem repeat(4, minmax(0, 1fr)); gap: 3px; }
+    .booth-pads .booth-deck-throws { grid-template-columns: 1.75rem repeat(3, minmax(0, 1fr)); }
     .booth-pauta { --lane-label: 2.5rem; }
-    /* Six effects in two rows need every pixel: the FX tab names the bank, so the label
+    /* Six effects in two rows of three need every pixel: the FX tab names the bank, so the label
        column goes (what Auto played reads over the pauta, at every width). */
-    .booth-pad-fx .booth-deck-hotcues { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .booth-pad-fx .booth-deck-hotcues { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .booth-pad-fx :is(.booth-deck-bank-label, .booth-deck-throws > span[aria-hidden]) { display: none; }
     .booth-pad-fx .booth-throw { padding-inline: 2px; }
   }
