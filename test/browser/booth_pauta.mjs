@@ -8,18 +8,19 @@ import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 import {fxBankProblems} from "./fx_geometry.mjs"
 
 const require = createRequire(import.meta.url)
-const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const engineName = process.env.BEATGRID_BROWSER || "webkit"
+const engine = require(process.env.PLAYWRIGHT_MODULE || "playwright")[engineName]
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && track, "Start through the SQL sandbox in booth_pauta.exs")
-const browser = await webkit.launch()
+const browser = await engine.launch()
 let diagnose = () => ""
 
-async function booth(viewport, deviceScaleFactor = 1) {
+async function booth(viewport, deviceScaleFactor = 1, seed = 4) {
   const context = await browser.newContext({viewport, deviceScaleFactor})
   const page = await context.newPage()
   await page.addInitScript(muteSpeakers)
   // The roteiro this walk reads (each load is its own remix; seed 4 at Média, test/js/dj_fx_roteiro).
-  await page.addInitScript(() => { window.__djFxSeed = 4 })
+  await page.addInitScript(seed => { window.__djFxSeed = seed }, seed)
   diagnose = watchPage(page)
   // The app's own origin, plus its web fonts: chips are measured in the real typeface.
   const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
@@ -46,7 +47,7 @@ async function ride(page, seconds) {
 }
 
 try {
-  for (const viewport of [{width: 1440, height: 900}, {width: 1280, height: 800}]) {
+  for (const viewport of [{width: 1440, height: 900}, {width: 1280, height: 800}, {width: 2560, height: 1080}]) {
     const size = `${viewport.width}x${viewport.height}`
     const {context, page, errors} = await booth(viewport)
     const sound = () => fxBankProblems(page, "b")
@@ -202,6 +203,42 @@ try {
     assert.deepEqual(await sound(), [], `${size}: after the feed left`)
 
     assert.deepEqual(errors, [])
+    await context.close()
+  }
+
+  // One visible band row. This bed and its chop share a downbeat, so Tab must scroll
+  // the same time axis to the other button while the name, beat count and focus stay usable.
+  {
+    const {context, page} = await booth({width: 1440, height: 865}, 1, 1)
+    assert.deepEqual(await fxBankProblems(page, "b"), [], "both lanes fit just below the tall bank")
+    await page.setViewportSize({width: 1280, height: 710})
+    await loadFromLibrary(page, track, "b")
+    await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+    const level = page.locator("#dj-autolevel-b [data-level-value]")
+    while ((await level.innerText()) !== "Alta") await page.locator("#dj-autolevel-b").click()
+    await page.locator("#dj-copilot-b").click()
+    await page.locator("#dj-play-b").click()
+    await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
+    await page.evaluate(() => window.__djEngine.decks.b.seek(53.5))
+    const lane = page.locator("#dj-pauta-b [data-lane=banda]")
+    const bed = lane.locator('[data-id="jato@62400"]'), chop = lane.locator('[data-id="picote@62400"]')
+    await chop.waitFor()
+    assert.equal(await lane.getAttribute("data-rows"), "1")
+    await bed.focus()
+    // WebKit on macOS uses Option-Tab for all controls with the default keyboard preference.
+    await page.keyboard.press(engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab")
+    assert.ok(await chop.evaluate(el => el === document.activeElement))
+    assert.match(await chop.getAttribute("aria-label"), /^Picote, em \d+ tempos/)
+    assert.ok(await chop.evaluate(el => {
+      const chip = el.getBoundingClientRect(), lane = el.parentElement.getBoundingClientRect()
+      return chip.top >= lane.top - 1 && chip.bottom <= lane.bottom + 1 &&
+        el.children[0].scrollWidth <= el.children[0].clientWidth + 1
+    }), "the focused chop and its full name are visible")
+    await page.keyboard.press("Enter")
+    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@62400"]').dataset.state === "skipped")
+    assert.notEqual(await bed.getAttribute("data-state"), "skipped")
+    await chop.click()
+    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@62400"]').dataset.state !== "skipped")
     await context.close()
   }
 

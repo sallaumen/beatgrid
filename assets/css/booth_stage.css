@@ -477,8 +477,7 @@
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-/* A lane never clips: a chip is placed whole inside it (pauta_view.js), and its focus
-   ring is free to show. */
+/* Each chip stays whole on the time axis. Crowded band rows scroll vertically. */
 .booth-pauta-lane { position: relative; min-width: 0; border-radius: var(--radius-xs); background: var(--surface-deep); }
 .booth-pauta-lane::before {
   content: "";
@@ -514,8 +513,20 @@
 }
 /* Two rows in the voice lane: moves close together take one each. The band lane gets two
    where it is tall enough (pauta_view.js reads it): a remix bed and the chop into its downbeat. */
-:is(.booth-pauta-lane[data-lane="voz"], .booth-pauta-lane[data-rows="2"]) .booth-pauta-chip { height: calc(50% - 1px); }
-:is(.booth-pauta-lane[data-lane="voz"], .booth-pauta-lane[data-rows="2"]) .booth-pauta-chip[data-row="1"] { top: calc(50% + 1px); }
+.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip { height: calc(50% - 1px); }
+.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip[data-row="1"] { top: calc(50% + 1px); }
+.booth-pauta-lane[data-lane="banda"] { --band-row-height: var(--pauta-banda); }
+.booth-pauta-lane[data-lane="banda"][data-rows="2"] { --band-row-height: calc(var(--pauta-banda) / 2 - 1px); }
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip { height: var(--band-row-height); }
+.booth-pauta-lane[data-scroll="true"] { overflow: hidden auto; scrollbar-width: thin; }
+.booth-pauta-lane[data-scroll="true"]::before {
+  position: sticky;
+  display: block;
+  height: 100%;
+  margin-left: calc(var(--needle, 11.11%) - 1px);
+  left: 0;
+}
+.booth-pauta-lane[data-scroll="true"] .booth-pauta-chip:focus-visible { outline-offset: -2px; }
 .booth-pauta-chip:focus-visible { z-index: 1; }
 .booth-pauta-chip-name { overflow: hidden; font-size: var(--text-caption); font-weight: 700; text-overflow: ellipsis; }
 .booth-pauta-chip-count { font-family: var(--font-mono); font-size: var(--text-caption); font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -578,25 +589,33 @@
   text-align: center;
 }
 .booth-pauta-empty[hidden] { display: none; }
+/* Use the free height below the voice for a second band row on short desks. */
+@container fxunder (min-height: 6.75rem) {
+  .booth-pauta { --pauta-banda: 2rem; }
+}
 /* Room for the line each voice move lands on, under its name. */
 @container fxunder (min-height: 9.75rem) {
   .booth-pauta {
-    --pauta-pad: 4px;
-    --pauta-gap: 3px;
+    --pauta-pad: 3px;
+    --pauta-gap: 2px;
     --pauta-head: 1.125rem;
-    --pauta-voz: 3.875rem;
-    --pauta-banda: 1.5rem;
+    --pauta-voz: 3.625rem;
   }
   .booth-pauta-chip-line { display: block; }
   .booth-pauta-chip :is(.booth-pauta-chip-name, .booth-pauta-chip-count) { font-size: var(--text-body-sm); }
   .booth-pauta-empty { font-size: var(--text-body-sm); }
 }
-/* A rem more: the band lane takes its second row (a remix bed and the chop into its downbeat). */
+/* More height gives both band rows and the sung line extra room. */
 @container fxunder (min-height: 10.75rem) {
-  .booth-pauta { --pauta-banda: 2.5rem; }
+  .booth-pauta {
+    --pauta-pad: 4px;
+    --pauta-gap: 3px;
+    --pauta-voz: 3.875rem;
+    --pauta-banda: 2.5rem;
+  }
 }
 /* A tall bank: bigger names, and the sung line on two lines. */
-@container fxunder (min-height: 14rem) {
+@container fxunder (min-height: 14.625rem) {
   .booth-pauta {
     --pauta-gap: 4px;
     --pauta-head: 1.25rem;

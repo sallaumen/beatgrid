@@ -6,6 +6,8 @@ import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
+import {mountPauta} from "../../assets/js/dj/pauta_view.js"
+import {fakeDocument} from "./fixtures/fake_dom.mjs"
 
 class Param {
   value = 0
@@ -82,6 +84,7 @@ function world(t, {lyrics = [], markers = [], bpm = 120, level = "baixa", durati
     ids[`dj-copilot-${d}`] = new El()
     ids[`dj-copilot-count-${d}`] = new El()
     ids[`dj-fxfeed-${d}`] = new El()
+    ids[`dj-fxcaption-${d}`] = new El({}, [new El({"data-caption-voz": ""}), new El({"data-caption-banda": ""})])
     ids[`dj-autolevel-${d}`] = new El({}, [new El({"data-level-value": ""})])
   }
   const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
@@ -384,6 +387,122 @@ test("M9: lowering the sensitivity takes back a move Auto had armed that the new
   assert.equal(w.pauta().some(item => item.state === "skipped"), false, "Auto took it back, the DJ did not skip it")
 })
 
+test("changing level replaces an armed throw when the same line calls for another effect", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(35_500)
+  w.run(36_500)
+  assert.equal(w.decks.a.fx.state("dub"), "armed")
+  w.ids["dj-autolevel-a"].click() // Alta → Média: the same word now calls for Eco.
+  w.run(37_000)
+  assert.equal(w.decks.a.fx.state("dub"), "off")
+  assert.equal(w.decks.a.fx.state("eco"), "armed")
+  const chip = w.pauta().find(move => move.id === "voz@1")
+  assert.deepEqual([chip.kind, chip.state], ["eco", "armed"])
+  w.run(41_000)
+  assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.kind), ["eco"])
+})
+
+test("changing level resizes the armed echo when the same word gets a shorter tail", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "media"})
+  w.seek(35_500)
+  w.run(36_500)
+  const echoes = () => w.events.filter(fx => fx.state === "armed" && fx.moveId === "voz@1")
+  const [before] = echoes()
+  assert.equal(before.kind, "eco")
+  w.ids["dj-autolevel-a"].click() // Média → Baixa: Eco stays, its lush tail does not.
+  w.run(37_000)
+  const [after] = echoes().slice(1)
+  assert.ok(after, "the engine re-arms the shorter echo")
+  assert.ok(after.plan.tailEndMs < before.plan.tailEndMs)
+  w.run(41_000)
+  assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.plan.tailEndMs), [after.plan.tailEndMs])
+})
+
+test("changing level moves an armed band block to the new start before the same downbeat", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(69_500)
+  w.run(70_500)
+  assert.equal(w.decks.a.fx.state("varredura"), "armed")
+  w.ids["dj-autolevel-a"].click()
+  assert.equal(w.decks.a.fx.state("varredura"), "off")
+  w.run(80_500)
+  const blocks = w.sounded().filter(fx => fx.moveId === "varredura@80000")
+  assert.deepEqual(blocks.map(fx => [fx.startMs, fx.landMs]), [[76_000, 80_000]])
+})
+
+test("changing level keeps an unchanged armed throw and lets a sounding throw ring out", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(15_500)
+  w.run(16_500)
+  assert.equal(w.decks.a.fx.state("pingpong"), "armed")
+  w.ids["dj-autolevel-a"].click() // Alta → Média: both plan the same Ping-pong.
+  w.run(20_100)
+  assert.deepEqual(w.events.filter(fx => fx.moveId === "voz@0").map(fx => fx.state), ["armed", "on"])
+  w.ids["dj-autolevel-a"].click() // Média → Baixa: the word has already sounded.
+  const chip = w.pauta().find(move => move.id === "voz@0")
+  assert.deepEqual([chip.kind, chip.name, chip.state], ["pingpong", "Ping-pong", "on"])
+  const mark = w.fx.wave("a", 20_100).roteiro.find(move => move.lit && move.landMs === 20_000)
+  assert.deepEqual([mark.kind, mark.name], ["pingpong", "Ping-pong"], "the wave names the sounding throw at its word")
+  w.run(24_000)
+  const played = w.events.filter(fx => fx.moveId === "voz@0")
+  assert.deepEqual(played.map(fx => fx.kind), ["pingpong", "pingpong", "pingpong"])
+  assert.equal(played.at(-1).reason, "done")
+})
+
+test("a ringing band block stays on the jog, pauta and wave after its anchor leaves the roteiro", t => {
+  const w = world(t, {level: "alta"})
+  w.run(10_000)
+  const [block] = w.sounded()
+  assert.deepEqual([block.kind, block.startMs, block.landMs], ["varredura", 8_000, 16_000])
+
+  w.ids["dj-autolevel-a"].click()
+  w.ids["dj-autolevel-a"].click() // The instrumental has an empty roteiro at Baixa.
+  w.fx.paint("a", 10_000)
+  const caption = w.ids["dj-fxcaption-a"].querySelector("[data-caption-banda]")
+  assert.equal(caption.textContent, "Varredura")
+  const view = w.fx.pauta("a", 10_000)
+  assert.equal(view.total, 0)
+  assert.equal(view.ahead, null)
+  assert.equal(w.count(), "0 de 0")
+  const [chip] = view.items
+  assert.equal(chip?.id, block.moveId)
+  assert.deepEqual([chip.name, chip.state, chip.x0, chip.x1], ["Varredura", "on", -1 / 9, 7 / 9])
+  assert.deepEqual(w.fx.wave("a").roteiro, [
+    {kind: "varredura", layer: "banda", name: "Varredura", fromMs: 8_000, landMs: 16_000, lit: true},
+  ])
+
+  const doc = fakeDocument(), band = doc.el({"data-lane": "banda"})
+  const root = doc.add("pauta", {}, [band, doc.el({"data-pauta-empty": ""})])
+  const pauta = mountPauta({root, fx: w.fx, d: "a"})
+  t.after(() => pauta.destroy())
+  pauta.paint(10_000)
+  assert.equal(band.children[0].getAttribute("aria-disabled"), "true")
+  assert.equal(pauta.skipNext(), false)
+
+  w.run(16_500)
+  w.fx.paint("a", 16_500)
+  assert.equal(w.ids["dj-fxcaption-a"].hidden, true)
+  assert.deepEqual(w.pauta(), [])
+  assert.deepEqual(w.fx.wave("a").roteiro, [])
+  assert.deepEqual(w.sounded().map(fx => fx.moveId), [block.moveId])
+})
+
+test("a sounding block keeps its actual start when a new roteiro moves the same anchor", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(69_500)
+  w.run(73_000)
+  w.ids["dj-autolevel-a"].click() // Média would start the same Varredura at 76 s.
+  const chips = w.pauta().filter(move => move.id === "varredura@80000")
+  assert.deepEqual(chips.map(({state, x0, x1}) => [state, x0, x1]), [["on", 0, 8 / 9]])
+  const marks = w.fx.wave("a").roteiro.filter(move => move.kind === "varredura" && move.landMs === 80_000)
+  assert.deepEqual(marks.map(({fromMs, lit}) => [fromMs, lit]), [[72_000, true]])
+})
+
 test("M9: switching Auto off takes its armed move back too", t => {
   const w = world(t, {lyrics: three()})
   const [first] = roteiro(three())
@@ -493,6 +612,26 @@ test("L24: no feed or refusal timer outlives the booth", t => {
   t.mock.timers.tick(10_000)
   assert.equal(w.ids["dj-throw-a-eco"].dataset.state, "refused", "the flash timer was cleared")
   assert.equal(w.ids["dj-fxfeed-a"].dataset.show, "true", "the fade timer was cleared")
+})
+
+test("the wave highlights only the armed move on a long remix", t => {
+  const durationMs = 480_000, level = "alta"
+  const w = world(t, {level, durationMs}), plan = roteiro([], {level, durationMs})
+  const wave = () => w.fx.wave("a", 0).roteiro
+  const lit = () => wave().flatMap((move, index) => move.lit ? [index] : [])
+  assert.ok(plan.length > 64)
+  for (const index of [0, 32, 64]) {
+    const move = plan[index]
+    const report = {deck: "a", kind: move.kind, moveId: move.id, startMs: move.fromMs, endMs: move.landMs,
+      plan: {beatMs: 500, repeats: [], tailEndMs: move.tailMs}}
+    w.fx.event({...report, state: "armed"})
+    assert.deepEqual(lit(), [index], `only move ${index} is armed`)
+    const armed = wave()
+    w.fx.event({...report, state: "on"})
+    assert.equal(wave(), armed, "the same move stays lit as it starts to sound")
+    w.fx.event({...report, state: "off", reason: "done"})
+    assert.deepEqual(lit(), [])
+  }
 })
 
 test("L24: the wave gets the same roteiro array until something in it changes", t => {
