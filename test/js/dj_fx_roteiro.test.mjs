@@ -230,6 +230,25 @@ test("Picote is two whole bars on the marcação, a few per record, only while t
   assert.ok(intoReturn > 0, "the eight beats before the voice is back from the solo")
 })
 
+test("a Picote bed leaves an untimed line alone for as long as the lyric lane shows it", () => {
+  const lines = [{ms: 12_000, label: "esta é a voz"}]
+  const [span] = lineSpans(lines, 96_000)
+  const plan = planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed: 2})
+  const chops = plan.filter(move => move.kind === "picote")
+  assert.ok(chops.length > 0)
+  assert.equal(chops.some(move => move.fromMs < span.toMs && move.landMs > span.fromMs), false)
+})
+
+test("a Picote before a return leaves every sustained voice intact", () => {
+  const lines = [{ms: 30_000, end_ms: 32_000, label: "outro verso"},
+    {ms: 56_000, end_ms: 57_000, label: "volta da voz"}]
+  const chops = lines => planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed: 0})
+    .filter(move => move.kind === "picote")
+  assert.ok(chops(lines).some(move => move.landMs === 56_000), "the band has two clear bars before the voice returns")
+  const sustained = {ms: 20_000, end_ms: 65_000, label: "a voz continua"}
+  assert.equal(chops([sustained, ...lines]).some(move => move.fromMs < sustained.end_ms && move.landMs > sustained.ms), false)
+})
+
 test("the bars are the record's own: Repete and Picote follow its grid phase", () => {
   // The grid starts 300 ms in and the voice with it.
   for (let seed = 0; seed < 20; seed++) {
