@@ -45,11 +45,16 @@ function beatsText(beats) {
   return `${String(beats).replace(".", ",")} ${beats >= 2 ? "tempos" : "tempo"}`
 }
 
-// The phase of the beat ruler the wave draws: the intro marker, else the first non-outro mark.
+// Where the effects' grid starts: the intro marker, else the first non-outro mark, moved onto
+// the beat the analyzer tracked nearest it when the record has its beats (a section marker is
+// where a part starts, not where the band strikes).
 export function gridPhase(track) {
   const intro = track?.markers?.find(m => m.type === "intro") ||
     track?.markers?.find(m => m.type !== "outro" && m.type !== "vocal")
-  return intro ? intro.ms : 0
+  const markMs = intro ? intro.ms : 0
+  const beats = track?.beats
+  if (!beats?.length) return markMs
+  return beats.reduce((best, beat) => Math.abs(beat - markMs) < Math.abs(best - markMs) ? beat : best)
 }
 
 // A deck's length is null until decode when the track has no stored duration; a

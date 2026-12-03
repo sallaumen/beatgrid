@@ -138,12 +138,19 @@ defmodule BeatgridWeb.MaintenanceLive do
           class="min-w-0 space-y-5 desk:min-h-0 desk:overflow-y-auto desk:overscroll-y-contain desk:space-y-0 desk:p-1 desk:min-[120rem]:grid desk:min-[120rem]:grid-cols-2 desk:min-[120rem]:content-start desk:min-[120rem]:items-start desk:min-[120rem]:gap-4"
         >
           <.group id="maintenance-audio" title="Preparação de áudio">
-            <.operation title="Análise de áudio local (BPM e tom)" id="maintenance-analysis">
+            <.operation
+              title="Análise de áudio local (BPM, tom e batidas)"
+              id="maintenance-analysis"
+            >
               <.coverage_progress
                 value={@analysis.analyzed}
                 total={@analysis.total}
-                label="analisadas"
+                label="com batidas"
               />
+              <p class="text-body-sm text-ink-muted">
+                BPM exato e as batidas de cada faixa, para os efeitos caírem no tempo da banda. Faixas analisadas antes
+                disso voltam a contar como faltantes.
+              </p>
               <p :if={@analysis_note} role="status" class="text-body-sm text-ink-muted">
                 {@analysis_note}
               </p>
