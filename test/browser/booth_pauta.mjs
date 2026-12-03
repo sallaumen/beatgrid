@@ -46,6 +46,41 @@ async function ride(page, seconds) {
   await page.evaluate(s => window.__djEngine.decks.b.seek(s), seconds)
 }
 
+// At 27 s the fourth voice cue needs a third row. Park the record so the keyboard
+// and pointer act on the same planned move even when the runner is busy.
+async function checkCrowdedVoice(page) {
+  const play = page.locator("#dj-play-b"), lane = page.locator("#dj-pauta-b [data-lane=voz]")
+  await play.click()
+  await page.waitForFunction(() => document.getElementById("dj-audio-b").paused)
+  await page.evaluate(() => window.__djEngine.decks.b.seek(27))
+  const neighbor = lane.locator('[data-id="voz@5"]'), target = lane.locator('[data-id="plateia@6"]')
+  await neighbor.waitFor()
+  await neighbor.focus()
+  await page.keyboard.press(engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab")
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "plateia@6",
+    "the voice cue after Ping-pong is reachable even when both rows are occupied")
+  assert.match(await target.getAttribute("aria-label"), /^Plateia em “Vem dançar comigo, meu bem”/)
+
+  const transform = await target.evaluate(el => el.style.transform)
+  await page.evaluate(() => window.__djEngine.decks.b.seek(27.25))
+  await page.waitForFunction(previous => document.querySelector('#dj-pauta-b [data-id="plateia@6"]').style.transform !== previous, transform)
+  assert.ok(await target.evaluate(el => {
+    const chip = el.getBoundingClientRect(), lane = el.parentElement.getBoundingClientRect()
+    return el === document.activeElement && chip.top >= lane.top - 1 && chip.bottom <= lane.bottom + 1 &&
+      document.elementFromPoint(chip.x + chip.width / 2, chip.y + chip.height / 2)?.closest("button") === el
+  }), "the focused cue stays visible and owns its pointer target as the score moves")
+
+  await page.keyboard.press("Enter")
+  await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="plateia@6"]').dataset.state === "skipped")
+  const skipped = lane.locator('[data-state="skipped"]')
+  assert.deepEqual(await skipped.evaluateAll(chips => chips.map(chip => chip.dataset.id)), ["plateia@6"])
+  await target.click()
+  await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="plateia@6"]').dataset.state !== "skipped")
+  assert.equal(await skipped.count(), 0)
+  await play.click()
+  await page.waitForFunction(() => !document.getElementById("dj-audio-b").paused)
+}
+
 try {
   for (const viewport of [{width: 1440, height: 900}, {width: 1280, height: 800}, {width: 2560, height: 1080}]) {
     const size = `${viewport.width}x${viewport.height}`
@@ -287,6 +322,7 @@ try {
     await alta.page.locator("#dj-copilot-b").click()
     await alta.page.locator("#dj-play-b").click()
     await alta.page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
+    await checkCrowdedVoice(alta.page)
     const seen = new Set()
     let widest = 0
     for (const at of [12, 21, 30, 44, 53, 62, 80, 99]) {
