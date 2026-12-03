@@ -235,6 +235,13 @@ can load and invoke the relevant one before starting work.
 - **huashu-design**: throwaway HTML prototypes to discuss direction before
   touching the app. Prototypes are not committed.
 - **tdd**: every feature and every bugfix.
+- **[prove-it](https://github.com/DeadInternetStudios/100x-engineer-skill/blob/93403445755e1e3269914d4af1829e703c72b9e6/standalone/prove-it/SKILL.md)**:
+  When recommending a technical change or reporting work ready, state the claim
+  and run the smallest check that could disprove it. Run it after the last
+  relevant edit and report the observed result and what remains unverified.
+  For a playback fix, say whether you checked deck state, decoded audio or
+  audible output. Apply the same steps when the skill is unavailable.
+  Use the full **100x** suite only on explicit request and follow this project's rules.
 - **elixir-antipatterns** (+ elixir, elixir-ecto-patterns): Elixir review and
   refactors.
 
