@@ -58,6 +58,11 @@ async function lab() {
       const gain = 10 ** (-3 / 20) / peak
       return pcm.map(sample => sample * gain)
     },
+    afterDub: n => {
+      const pcm = signals.stroke(n)
+      for (let i = Math.round(4.25 * SR); i < Math.round(4.40 * SR); i++) pcm[i] = 0.95 * Math.sin(2 * Math.PI * 1_000 * i / SR)
+      return pcm
+    },
     impulse: n => { const x = new Float32Array(n); x[Math.round(3 * SR)] = 0.2; return x },
     // One 30 ms stroke at 1 kHz, 100 ms into the block, then silence: every later sound is a repeat.
     stroke: n => Float32Array.from({length: n}, (_, i) => {
@@ -67,7 +72,7 @@ async function lab() {
   }
 
   // kind = null renders the record alone (the reference). cancelAtS: fx.reset() there, mid-sound.
-  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, rearm = null, sampleRate = SR, bpm = 120, moves = [], baseMs = BASE_MS}) {
+  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, cancelByHand = false, rearm = null, sampleRate = SR, bpm = 120, moves = [], baseMs = BASE_MS}) {
     const ctx = new OfflineAudioContext(1, Math.round(seconds * sampleRate), sampleRate)
     const eq = createEq(ctx)
     const input = ctx.createGain(), dry = ctx.createGain(), analyser = ctx.createGain()
@@ -108,7 +113,11 @@ async function lab() {
       if (rearm) armAt(kind, rearm.atS, rearm.fire)
       for (const move of moves) armAt(move.kind, (move.fromMs - baseMs) / 1000,
         {move, lush: move.lush, lyrics: move.line ? [move.line] : []})
-      if (cancelAtS != null) ctx.suspend(cancelAtS).then(() => { fx.reset(); ctx.resume() })
+      if (cancelAtS != null) ctx.suspend(cancelAtS).then(() => {
+        if (cancelByHand) fx.fire(kind)
+        else fx.reset()
+        ctx.resume()
+      })
     }
     const out = (await ctx.startRendering()).getChannelData(0)
     if (failure) throw failure
@@ -371,6 +380,14 @@ async function lab() {
       firstRepeatDb: round(db(repeats[0].rms / source.rms)),
       stepDb: repeats.slice(1).map((r, k) => round(db(r.rms / repeats[k].rms))),
       repeatAtS: repeats.map(r => round(r.atS, 3)), plannedRepeats: on.plan.repeats.length}
+    // Cancel a 16-beat send after its first stroke. Its eight dotted-eighth repeats
+    // ring out for three seconds; a loud dry note after them must reach the deck unaltered.
+    const long = {signal: "afterDub", seconds: 4.45}
+    const dry = (await render(long)).out
+    const cancelled = await render({...long, kind: "dub", fire: {lyrics, beats: 16}, cancelAtS: 1.15, cancelByHand: true})
+    report.dub.cancelledBlockMs = cancelled.on.endMs - cancelled.on.startMs
+    report.dub.cancelledFirstRepeatDb = round(apart(cancelled.out, 1.47, out, 1.47, 0.05))
+    report.dub.afterCancelledTailDb = round(apart(cancelled.out, 4.3, dry, 4.3, 0.05))
     draw("dub", ref, out, [[1, "manda"], [3.05, "voz volta"]], base.seconds)
   }
   // A seeded Alta puts Dub's repeats over a band bed and its chop. Measure the whole
@@ -464,6 +481,9 @@ try {
   for (const [i, step] of dub.stepDb.slice(0, 4).entries()) near(step, db(0.62), 1, `dub decay into repeat ${i + 2}`)
   near(dub.stepDb[4], db(0.62 * 0.4), 1.5, "dub ducks under the returning voice (repeat 6)")
   near(dub.stepDb[5], db(0.62), 1, "dub keeps decaying while ducked")
+  near(dub.cancelledBlockMs, 8_000, 0, "dub: the hand opened a sixteen-beat block")
+  assert.ok(dub.cancelledFirstRepeatDb < -60, `cancelling the send changed the captured repeat by ${dub.cancelledFirstRepeatDb} dB`)
+  assert.ok(dub.afterCancelledTailDb < -70, `after the cancelled Dub rang out the dry note differed by ${dub.afterCancelledTailDb} dB`)
   for (const [bed, levels] of Object.entries(report.headroom)) {
     near(db(levels.dryPeak), -2, 1, `${bed}: dry band peak after EQ, dBFS`)
     assert.equal(levels.overs, 0, `${bed} + Dub + chop: ${levels.overs} full-scale samples, peak ${db(levels.wetPeak)} dBFS`)
