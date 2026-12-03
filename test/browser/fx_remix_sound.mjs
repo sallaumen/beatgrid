@@ -41,6 +41,7 @@ async function lab() {
         return 0.15 * r() * (0.6 + 0.4 * Math.sin(2 * Math.PI * 1.7 * t)) + 0.15 * Math.sin(2 * Math.PI * (200 + 90 * t) * t)
       })
     },
+    impulse: n => { const x = new Float32Array(n); x[Math.round(3 * SR)] = 0.2; return x },
     // One 30 ms stroke at 1 kHz, 100 ms into the block, then silence: every later sound is a repeat.
     stroke: n => Float32Array.from({length: n}, (_, i) => {
       const t = i / SR - (START_S + 0.1)
@@ -117,10 +118,10 @@ async function lab() {
 
   const apart = (a, aS, b, bS, lengthS) => sampleDifference(a, at(aS), b, at(bS), at(lengthS))
 
-  // Magnitude spectrum of `size` samples centred on centreS (Hann window, radix-2 FFT).
-  function spectrum(x, centreS, size) {
+  // Magnitude spectrum of `size` samples centred on centreS (radix-2 FFT, rectangular for the complete impulse response).
+  function spectrum(x, centreS, size, hann = true) {
     const re = new Float64Array(size), im = new Float64Array(size), from = at(centreS) - size / 2
-    for (let i = 0; i < size; i++) re[i] = (x[from + i] ?? 0) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / size))
+    for (let i = 0; i < size; i++) re[i] = (x[from + i] ?? 0) * (hann ? 0.5 - 0.5 * Math.cos(2 * Math.PI * i / size) : 1)
     for (let i = 1, j = 0; i < size; i++) {
       let bit = size >> 1
       for (; j & bit; bit >>= 1) j ^= bit
@@ -152,17 +153,47 @@ async function lab() {
     for (let k = Math.ceil(lowHz * size / SR); hz(k, size) <= highHz; k++, bins++) sum += mag[k] ** 2
     return 10 * Math.log10(sum / bins)
   }
-  // The comb's own delay: the lag (0.5-8 ms) where a window of the output best matches itself.
-  function combLagMs(x, centreS, windowS = 0.04) {
-    const from = at(centreS - windowS / 2), n = at(windowS)
-    let best = 0, bestLag = 0, power = 0
-    for (let i = 0; i < n; i++) power += x[from + i] ** 2
-    for (let lag = at(0.0005); lag <= at(0.008); lag++) {
-      let sum = 0
-      for (let i = 0; i < n; i++) sum += x[from + i] * x[from + i - lag]
-      if (sum > best) { best = sum; bestLag = lag }
+  // The delay moves by several samples across 40 ms. Find the return in short
+  // windows by comparing its wet signal with the known dry recording, then measure
+  // the comb correlation at that same lag on both the output and the dry control.
+  function combLag(out, dry, centreS) {
+    const start = at(centreS - 0.02), end = start + at(0.04), size = at(0.005)
+    let lagSum = 0, outSum = 0, drySum = 0, outPower = 0, dryPower = 0
+    for (let from = start; from < end; from += size) {
+      const until = Math.min(end, from + size)
+      let best = -Infinity, lag = 0
+      for (let candidate = at(0.0005); candidate <= at(0.008); candidate++) {
+        let correlation = 0
+        for (let i = from; i < until; i++) correlation += (out[i] - dry[i]) * dry[i - candidate]
+        if (correlation > best) { best = correlation; lag = candidate }
+      }
+      lagSum += lag * (until - from)
+      for (let i = from; i < until; i++) {
+        outSum += out[i] * out[i - lag]
+        drySum += dry[i] * dry[i - lag]
+        outPower += out[i] ** 2
+        dryPower += dry[i] ** 2
+      }
     }
-    return {ms: bestLag / SR * 1000, r: best / power}
+    return {ms: lagSum / (end - start) / SR * 1000, r: outSum / outPower, dryR: drySum / dryPower}
+  }
+
+  // The feedback shifts the notches away from exact half multiples of the inverse delay.
+  // Measure the impulse response around each predicted tooth, with disjoint search bands.
+  // Each level is still averaged over 24 Hz and compared with the identical dry input.
+  function combContrast(wet, dry, delayMs) {
+    const size = 8192, centre = 3 + size / 2 / SR, spacing = 1000 / delayMs
+    const response = spectrum(wet, centre, size, false), reference = spectrum(dry, centre, size, false)
+    function level(multiple, choose) {
+      const low = spacing * (multiple - 0.25), high = spacing * (multiple + 0.25), levels = []
+      for (let k = Math.ceil(low * size / SR); hz(k, size) <= high; k++) {
+        const f = hz(k, size)
+        levels.push(bandDb(response, size, f - 12, f + 12) - bandDb(reference, size, f - 12, f + 12))
+      }
+      return choose(...levels)
+    }
+    const pairs = [3, 4, 5, 6].map(n => level(n, Math.max) - level(n - 0.5, Math.min))
+    return pairs.reduce((a, b) => a + b) / pairs.length
   }
 
   // One panel per effect: the level (reference grey, effect ink) over its spectrogram to 8 kHz.
@@ -266,7 +297,7 @@ async function lab() {
     const centroids = Object.fromEntries([0.5, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5.4].map(s => [s, Math.round(centroid(out, s))]))
     const closed = spectrum(out, 2, 4096), plain = spectrum(ref, 2, 4096)
     const cancelled = await render({...base, kind: "varredura", fire: block(8), cancelAtS: 2})
-    report.varredura = {centroidHz: centroids, refCentroidHz: Math.round(centroid(ref, 2)),
+    report.varredura = {centroidHz: centroids, refCentroidHz: Math.round(centroid(ref, 2)), refAfterHz: Math.round(centroid(ref, 5.4)),
       // The resonance: the band around the 380 Hz cutoff against the same band of the record.
       resonanceDb: round(bandDb(closed, 4096, 330, 430) - bandDb(plain, 4096, 330, 430)),
       passbandDb: round(bandDb(closed, 4096, 60, 160) - bandDb(plain, 4096, 60, 160)),
@@ -282,20 +313,19 @@ async function lab() {
     const ref = (await render(base)).out
     const {out, end, on} = await render({...base, kind: "jato", fire: block(8)})
     const sweep = [0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9].map(part => {
-      const wantMs = on.plan.baseMs + on.plan.depthMs * (1 - Math.abs(2 * part - 1)), got = combLagMs(out, START_S + 4 * part)
-      return {part, wantMs: round(wantMs), gotMs: round(got.ms), r: round(got.r)}
+      const wantMs = on.plan.baseMs + on.plan.depthMs * (1 - Math.abs(2 * part - 1)), got = combLag(out, ref, START_S + 4 * part)
+      return {part, wantMs, gotMs: got.ms, r: got.r, dryR: got.dryR}
     })
-    // At the middle the delay is 5 ms: notches every 200 Hz from 100 Hz, peaks on the multiples of 200 Hz.
-    const mid = spectrum(out, 3, 8192)
-    const around = f => bandDb(mid, 8192, f - 12, f + 12)
-    const notch = [500, 700, 900, 1100].map(around), peak = [600, 800, 1000, 1200].map(around)
-    const mean = list => list.reduce((a, b) => a + b) / list.length
+    const impulse = {signal: "impulse", seconds: base.seconds}
+    const dryImpulse = (await render(impulse)).out
+    const wetImpulse = (await render({...impulse, kind: "jato", fire: block(8)})).out
+    const apex = sweep.find(point => point.part === 0.5)
     const cancelled = await render({...base, kind: "jato", fire: block(8), cancelAtS: 2.5})
-    report.jato = {sweep, combDepthDb: round(mean(peak) - mean(notch)), refCombR: round(combLagMs(ref, 3).r),
+    report.jato = {sweep, combDepthDb: round(combContrast(wetImpulse, dryImpulse, apex.gotMs)),
       loudnessDb: round(db(rms(out, 2, 4) / rms(ref, 2, 4))), peakOut: round(out.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
       peakRef: round(ref.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
       afterDb: round(apart(out, 5.1, ref, 5.1, 0.5)), end, cancelAfter200msDb: round(apart(cancelled.out, 2.7, ref, 2.7, 0.5))}
-    draw("jato", ref, out, [[1, "1,5 ms"], [3, "5 ms"], [5, "1,5 ms"]], base.seconds)
+    draw("jato", ref, out, [[1, on.plan.baseMs + " ms"], [3, on.plan.baseMs + on.plan.depthMs + " ms"], [5, on.plan.baseMs + " ms"]], base.seconds)
   }
 
   // DUB: a throw on a line's last syllable (voice stops 1.25 s in, back 1.8 s later, at 3.05 s).
@@ -369,18 +399,18 @@ try {
   assert.ok(c[3] > 2_500 && c[3] < 0.6 * varredura.refCentroidHz, `at 7 kHz between cycles: ${c[3]} Hz`)
   assert.ok(c[1.5] > c[2] && c[2.5] > c[2] && c[3.5] > c[4] && c[4.5] > c[4] && c[3] > c[2.5] && c[3] > c[3.5], `falls and rises: ${JSON.stringify(c)}`)
   near(c[0.5], varredura.refCentroidHz, 300, "open before")
-  near(c[5.4], varredura.refCentroidHz, 300, "open after")
+  near(c[5.4], varredura.refAfterHz, 300, "open after")
   assert.ok(varredura.resonanceDb - varredura.passbandDb > 3, `resonant at the cutoff: ${varredura.resonanceDb} dB over ${varredura.passbandDb} dB`)
   assert.ok(varredura.afterDb < -40 && varredura.cancelAfter300msDb < -30, JSON.stringify(varredura))
   rested(varredura.end, "varredura")
   rested(varredura.cancelEnd, "varredura cancelled while closed")
 
-  // Jato: the comb's delay follows the planned triangle (under the 2.9 ms render quantum too).
-  for (const {part, wantMs, gotMs, r} of jato.sweep) {
+  // Jato: the measured delay follows its planned triangle.
+  for (const {part, wantMs, gotMs, r, dryR} of jato.sweep) {
     near(gotMs, wantMs, 0.15, `jato delay at ${part * 100}% of the block`)
-    assert.ok(r > 0.15 && r > 3 * Math.abs(jato.refCombR), `jato combs at ${part * 100}%: r=${r} (record alone ${jato.refCombR})`)
+    assert.ok(r > 0.15 && r > 3 * Math.abs(dryR), `jato combs at ${part * 100}%: r=${r} (record alone ${dryR})`)
   }
-  assert.ok(jato.combDepthDb > 8, `jato notches at 5 ms: ${jato.combDepthDb} dB under the peaks`)
+  assert.ok(jato.combDepthDb > 8, `jato notches at maximum delay: ${jato.combDepthDb} dB under the peaks`)
   assert.ok(jato.afterDb < -40 && jato.cancelAfter200msDb < -40, JSON.stringify(jato))
   near(jato.end.send, 0, 0.001, "jato: send at the end")
 
