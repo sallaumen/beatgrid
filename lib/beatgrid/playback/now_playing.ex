@@ -31,7 +31,16 @@ defmodule Beatgrid.Playback.NowPlaying do
   @doc "Detach the matching set from the caller-owned pointer, keeping the selected track."
   @spec detach_set(term(), term()) :: :ok
   def detach_set(set_id, track_id),
-    do: GenServer.call(__MODULE__, {:detach_set, %{set_id: set_id, track_id: track_id}})
+    do: change_set_pointer(set_id, track_id, %{track_id: track_id, set_id: nil})
+
+  @doc "Advance a set only while the calling player still owns its current track."
+  @spec advance_set(term(), term(), term()) :: :ok
+  def advance_set(set_id, current_id, next_id),
+    do: change_set_pointer(set_id, current_id, %{track_id: next_id, set_id: set_id})
+
+  defp change_set_pointer(set_id, track_id, next) do
+    GenServer.call(__MODULE__, {:change_set_pointer, %{set_id: set_id, track_id: track_id}, next})
+  end
 
   @doc "Update the set only when the caller still owns this track."
   @spec update_set(term(), term()) :: :ok
@@ -61,10 +70,14 @@ defmodule Beatgrid.Playback.NowPlaying do
     {:reply, pointer, publish(state, pointer, owner)}
   end
 
-  def handle_call({:detach_set, pointer}, {pid, _tag}, %{owner: pid, pointer: pointer} = state),
-    do: {:reply, :ok, publish(state, %{pointer | set_id: nil}, pid)}
+  def handle_call(
+        {:change_set_pointer, pointer, next},
+        {pid, _},
+        %{owner: pid, pointer: pointer} = state
+      ),
+      do: {:reply, :ok, publish(state, next, pid)}
 
-  def handle_call({:detach_set, _pointer}, _from, state), do: {:reply, :ok, state}
+  def handle_call({:change_set_pointer, _previous, _next}, _from, state), do: {:reply, :ok, state}
 
   def handle_call(
         {:update_set, id, set_id},

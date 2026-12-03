@@ -174,6 +174,41 @@ defmodule BeatgridWeb.PlayerLiveTest do
     assert Playback.now_playing() == %{track_id: b.id, set_id: set.id}
   end
 
+  test "an older tab can advance and finish its own set without taking the newer player's pointer",
+       %{conn: conn} do
+    [first, last, preview] =
+      for title <- ["First", "Last", "Preview"], do: insert(:track, tag_title: title)
+
+    {:ok, set} = Sets.create_filled("Chain", [first, last])
+    {:ok, older, _} = live_isolated(conn, BeatgridWeb.PlayerLive)
+    {:ok, newer, _} = live_isolated(conn, BeatgridWeb.PlayerLive)
+
+    for player <- [older, newer] do
+      render_hook(player, "now_playing", %{"id" => first.id, "set_id" => set.id})
+    end
+
+    render_hook(older, "track_ended", %{
+      "track_id" => first.id,
+      "set_id" => set.id,
+      "play_token" => 1
+    })
+
+    assert_push_event(older, "play_track", %{id: next_id, after_token: 1})
+    assert next_id == last.id
+    assert Playback.now_playing() == %{track_id: first.id, set_id: set.id}
+
+    render_hook(newer, "now_playing", %{"id" => preview.id})
+
+    render_hook(older, "track_ended", %{
+      "track_id" => last.id,
+      "set_id" => set.id,
+      "play_token" => 2
+    })
+
+    assert_push_event(older, "player_set_finished", %{after_token: 2})
+    assert Playback.now_playing() == %{track_id: preview.id, set_id: nil}
+  end
+
   test "track_ended skips set members whose file is missing or quarantined", %{conn: conn} do
     {:ok, set} = Sets.create("Chain")
     a = insert(:track, tag_title: "First", status: :present)
