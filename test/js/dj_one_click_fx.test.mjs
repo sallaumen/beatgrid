@@ -709,6 +709,21 @@ test("repete's loop is a whole number of samples and follows the deck's rate", t
   assert.deepEqual(timeline(deck.dry.gain, t0).at(-1), ["ramp", 1, 0.5])
 })
 
+test("a Repete that cannot fit before the record ends leaves the current Picote playing", t => {
+  const {deck, fx, at, events} = remixRig(t)
+  deck.durationMs = 11_000
+  fx.fire("picote", block(10_000, 11_000))
+  at(850)
+  at(1_050) // 100 ms of the record left
+  assert.equal(fx.state("picote"), "on")
+
+  assert.deepEqual(fx.fire("repete"), {ok: false, reason: "sem-ponto"})
+  assert.equal(fx.state("picote"), "on")
+  at(101)
+  assert.equal(fx.state("picote"), "off")
+  assert.equal(events.at(-1).reason, "done")
+})
+
 test("the dry has one owner: a second dry effect takes it, a transition refuses and cancels all three of its tools", t => {
   let taken = false
   const {deck, events, fx, at} = remixRig(t, {taken: () => taken})

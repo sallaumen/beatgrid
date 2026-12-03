@@ -574,6 +574,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (kind === "radio") plan.makeupDb = Math.round(band.db * 10) / 10
       plan.bandPeaks = band.peaks
     }
+    // A new effect takes the group's controls only once it has a playable spot.
+    for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
     live[kind] = {token: deck.loadToken, context, spot, plan, landMs: context.move?.landMs ?? hitMs(found),
       timer: setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))}
@@ -763,8 +765,6 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       }
       if (!deck.audible()) return {ok: false, reason: "parado"}
       if (TRANSITION_FX.includes(kind) && filterTaken()) return {ok: false, reason: "transicao"}
-      // Two effects of one group drive the same thing (the filters, the dry): the new one takes it.
-      for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
       return arm(kind, context)
     },
     state(kind) {
