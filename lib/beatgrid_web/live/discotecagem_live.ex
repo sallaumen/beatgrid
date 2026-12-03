@@ -828,11 +828,18 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # avulso da paleta, sem par do set) não ensinam nada.
   defp maybe_learn_fire_point(
          socket,
-         %{"origin" => origin, "from_track_id" => from_id, "to_track_id" => to_id, "at_ms" => at}
+         %{
+           "origin" => origin,
+           "from_track_id" => from_id,
+           "to_track_id" => to_id,
+           "at_ms" => at,
+           "set_id" => armed_set
+         }
        )
        when origin in ["hint", "window"] and is_binary(from_id) and is_integer(at) do
-    with %{id: set_id} <- socket.assigns.set,
-         {:ok, ms} <- Sets.learn_fire_point(set_id, to_id, from_id, at) do
+    with {:ok, set_id} <- Ecto.UUID.cast(armed_set),
+         {:ok, ms} <- Sets.learn_fire_point(set_id, to_id, from_id, at),
+         %{id: ^set_id} <- socket.assigns.set do
       put_flash(socket, :info, "📌 Ponto aprendido — este par agora sai em #{format_ms(ms)}.")
     else
       _nothing_learned -> socket
@@ -2446,13 +2453,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 },
                 showSettled: event => this.showHistory.gesture(event),
                 transitionStarted: event => {
-                  const {fromTrackId, toTrackId, type, deck, mode, origin, atMs} = event
+                  const {fromTrackId, toTrackId, setId, type, deck, mode, origin, atMs} = event
                   this.rehearsal?.stop()
                   this.hint = null
                   this.lastPlayedId = toTrackId
                   this.pushEvent("transition_started", {
                     from_track_id: fromTrackId, to_track_id: toTrackId, type, deck,
-                    origin, at_ms: atMs,
+                    origin, at_ms: atMs, set_id: setId,
                   })
                   const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
                   const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : type.toUpperCase()

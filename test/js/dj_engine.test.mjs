@@ -90,7 +90,7 @@ function booth(t, callbacks = {}) {
   const track = id => ({id, src: id, duration_ms: 60_000, bpm: 120})
   engine.loadDeck("a", track("one"), {autoplay: true})
   engine.setAuto(true)
-  const hint = (transition, id = "two") => engine.armHint({track: track(id), transition})
+  const hint = (transition, id = "two", setId) => engine.armHint({track: track(id), transition, set_id: setId})
   const breath = {type: "echo", breather: true, from_ms: 56_000, to_ms: 500, gap_ms: 2500}
   return {a, b, engine, hint, breath, advances, ends, tick: ms => t.mock.timers.tick(ms)}
 }
@@ -1924,7 +1924,7 @@ test("releasing the scratch pad starts the waiting AUTO track at its prepared en
 test("a delayed vinyl drop reserves its receiving record until the handoff lands", async t => {
   const {engine, a, b, hint, advances, tick} = await scratchBooth(t, "vinyl-record")
   a.at(30)
-  hint({type: "brake", from_ms: 48_000, to_ms: 2400}, "vinyl-record")
+  hint({type: "brake", from_ms: 48_000, to_ms: 2400}, "vinyl-record", "first-show")
   assert.equal(engine.fireHint().ok, true)
   await Promise.resolve()
   assert.equal(b.plays, 1)
@@ -1934,10 +1934,12 @@ test("a delayed vinyl drop reserves its receiving record until the handoff lands
   engine.jogTouch("b", true)
   assert.equal(b.plays, 1)
   assert.deepEqual(advances, [])
+  hint({type: "cut", from_ms: 50_000, to_ms: 2400}, "vinyl-record", "next-show")
   tick(3000)
   assert.equal(b.currentTime, 2.4)
   assert.equal(b.plays, 1)
   assert.equal(engine.snapshot().b.trackId, advances[0].toTrackId)
+  assert.equal(advances[0].setId, "first-show")
   engine.stopAll()
   assert.equal(engine.eject("b"), true)
 })
@@ -5879,7 +5881,7 @@ test("a trio's recorded ending owns the last beat and starts the next cue exactl
 
 test("AUTO starts the next phrase between media updates at the playing record's rate", async t => {
   const {engine, a, b, hint, advances, tick} = booth(t)
-  hint({type: "cut", from_ms: 48_000, to_ms: 7500})
+  hint({type: "cut", from_ms: 48_000, to_ms: 7500}, "two", "show")
   a.playbackRate = 1.25
   a.at(47.75)
   tick(200) // buffering kept the head at 47.75
@@ -5889,6 +5891,7 @@ test("AUTO starts the next phrase between media updates at the playing record's 
   tick(100)
   await Promise.resolve()
   assert.deepEqual(advances.map(event => [event.origin, event.atMs]), [["window", 48_000]])
+  assert.equal(advances[0].setId, "show")
   assert.equal(b.currentTime, 7.5)
   a.at(48.25)
   assert.equal(b.plays, 1)
