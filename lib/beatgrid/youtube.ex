@@ -369,8 +369,7 @@ defmodule Beatgrid.YouTube do
     end
   end
 
-  # A fresh download is only playable once BPM/loudness/markers exist — queue
-  # the whole suite right away instead of waiting for a manual Painel sweep.
+  # The file can play immediately. Queue its measurements for the next idle period.
   defp enqueue_track_analysis(track) do
     {:ok, _} = AnalyzeWorker.enqueue(track.id)
     {:ok, _} = LoudnessWorker.enqueue(track.id)

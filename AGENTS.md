@@ -132,8 +132,25 @@ case "$assigned/" in "$primary/"*) echo "Inside the DJ checkout" >&2; exit 1 ;; 
 - **Gain writes are backed up.** Applying loudness gain copies the original file to
   `_Backups/Gain/<track>/<batch>/` first and records a reversible `:gain` operation —
   the batch is undoable from Manutenção.
-- **Quiet mode.** Active playback pauses Oban's background work
-  (`Beatgrid.Playback.QuietMode`) so ffmpeg/librosa never stutter a live set.
+- **Quiet mode.** While a set plays, a DJ must be able to confirm a new track,
+  import its audio into the library and load it on the other deck. Keep
+  `:youtube` running with two slots. A single confirmed track has priority 0,
+  a batch has priority 1. The single track gets the next free slot ahead of
+  waiting batch tracks. Downloads already executing can finish.
+  `Beatgrid.Playback.QuietMode` pauses dispatch on the following queues until
+  the last player releases its claim. Loading a track can proceed while its
+  measurements are pending.
+
+  | Queues | Work deferred during playback |
+  | --- | --- |
+  | `:analysis`, `:loudness`, `:lyrics` | Tempo, markers, integrity decoding, loudness/gain and transcription compete for CPU and audio-file I/O. |
+  | `:mixes` | Long set downloads, cuts, segmentation and recognition can occupy disk and decoders for minutes. |
+  | `:scan`, `:default` | Library scans, bulk copies/moves, duplicate searches and backups contend for disk and database access. |
+  | `:soundcharts`, `:ai` | Catalogue enrichment can fan out into local analysis or classification. Recommendations and review batches launch CLI processes. |
+
+  Verify changes through the booth and import UI with a real Oban producer,
+  fixture audio and a fake provider. Assert the requested file reaches deck B
+  while deck A's media clock advances.
 - **Worker error semantics.** `{:cancel, reason}` for permanent failures (missing
   entity, missing audio, no credentials); `{:error, reason}` for transient ones;
   snooze on budget exhaustion. Every worker exposes its own `enqueue/…` wrapper —

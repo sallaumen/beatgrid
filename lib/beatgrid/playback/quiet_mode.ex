@@ -1,6 +1,7 @@
 defmodule Beatgrid.Playback.QuietMode do
   @moduledoc """
-  Pauses background work while a set is actively playing.
+  Pauses maintenance queues while a set is playing. The YouTube queue keeps
+  importing tracks for the other deck.
 
   Each player holds a claim while it needs silence. Closing a tab or pausing a
   preview releases only its claim. Work resumes when the last player releases
@@ -120,8 +121,7 @@ defmodule Beatgrid.Playback.QuietMode do
 
   defp scope(_state) do
     :beatgrid
-    |> Application.get_env(__MODULE__)
-    |> Kernel.||([])
-    |> Keyword.get(:scope, :all)
+    |> Application.fetch_env!(__MODULE__)
+    |> Keyword.fetch!(:scope)
   end
 end

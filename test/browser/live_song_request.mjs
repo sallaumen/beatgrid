@@ -1,0 +1,73 @@
+import assert from "node:assert/strict"
+import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
+import {muteSpeakers} from "./mute_speakers.mjs"
+
+const {webkit} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright")
+const [base, set, url] = process.argv.slice(2)
+const browser = await webkit.launch()
+const diagnostics = []
+try {
+  const context = await browser.newContext({viewport: {width: 3440, height: 1300}})
+  context.setDefaultTimeout(12_000)
+  await context.addInitScript(muteSpeakers)
+  await context.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  const booth = await context.newPage()
+  diagnostics.push(watchPage(booth))
+  await booth.goto(new URL("/discotecagem?set=" + set, base).href)
+  await booth.locator("[data-phx-main].phx-connected").waitFor()
+  await booth.waitForFunction(() => window.__djEngine)
+  const opening = booth.locator("#dj-queue-list [data-dj-entry]", {hasText: "Abertura"})
+  await opening.locator('button[phx-value-deck="a"]').click()
+  await booth.locator('#dj-media-status-a[data-state="ready"]').waitFor()
+  await booth.locator("#dj-play-a").click()
+  const deckA = booth.locator("#dj-audio-a")
+  await booth.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0.1)
+  const before = await deckA.evaluate(audio => {
+    window.deckInterruptions = []
+    for (const event of ["pause", "ended", "emptied", "error"]) {
+      audio.addEventListener(event, () => window.deckInterruptions.push(event))
+    }
+    return {time: audio.currentTime, src: audio.currentSrc}
+  })
+
+  const imports = await context.newPage()
+  diagnostics.push(watchPage(imports))
+  await imports.goto(new URL("/importados", base).href)
+  await imports.locator("[data-phx-main].phx-connected").waitFor()
+  await imports.getByLabel("Link do Spotify ou do YouTube").fill(url)
+  await imports.getByRole("button", {name: "Conferir músicas"}).click()
+  const atConfirmation = await deckA.evaluate(audio => audio.currentTime)
+  await imports.getByRole("button", {name: "Baixar 1 faixa"}).click()
+  await imports.locator("#download-rows li", {hasText: "Pedido da pista"}).getByText("Importada", {exact: true}).waitFor()
+
+  const atImport = await deckA.evaluate(audio => audio.currentTime)
+  await booth.bringToFront()
+  await booth.locator("#dj-lib-query").fill("Pedido da pista")
+  const row = booth.locator('[id^="dj-library-track-"]', {hasText: "Pedido da pista"})
+  await row.locator('button[phx-value-deck="b"]').click()
+  const id = (await row.getAttribute("id")).slice("dj-library-track-".length)
+  await booth.waitForFunction(id => {
+    const audio = document.querySelector("#dj-audio-b")
+    return audio.currentSrc.includes(id) && audio.readyState >= 2 &&
+      document.querySelector("#dj-media-status-b").dataset.state === "ready"
+  }, id)
+  assert.equal(await booth.locator("#dj-audio-b").evaluate(audio => audio.paused), true,
+    "the requested recording is cued without starting it over the set")
+  const after = await deckA.evaluate(audio => ({
+    time: audio.currentTime, src: audio.currentSrc, paused: audio.paused,
+    interruptions: window.deckInterruptions
+  }))
+  assert.equal(after.src, before.src)
+  assert.equal(after.paused, false)
+  assert.deepEqual(after.interruptions, [])
+  assert.ok(atConfirmation >= before.time && atImport > atConfirmation && after.time >= atImport,
+    "the opening record advances during the download and keeps its position while loading B")
+  console.log(`Deck B ready with requested track; deck A at confirmation ${atConfirmation.toFixed(3)} s, imported ${atImport.toFixed(3)} s, B ready ${after.time.toFixed(3)} s, zero pause/end/empty/error events, hardware muted.`)
+} catch (error) {
+  for (const diagnose of diagnostics) console.error(diagnose())
+  throw error
+} finally {
+  await browser.close()
+}
