@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const { chromium, webkit } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const base = process.argv[2];
@@ -11,9 +13,67 @@ const player = {
   body: `<audio src="data:audio/mpeg;base64,${audio}" loop></audio>
     <button onclick="document.querySelector('audio').play()">Ouvir áudio de teste</button>`,
 };
+// Let the server finish the new review while the first form is still on screen.
+async function confirmReplacedReview(browser) {
+  const page = await browser.newPage();
+  const secondTitle = 'Faixa exclusiva da segunda lista';
+  const secondReady = Promise.withResolvers();
+  let holdPatches = false;
+  const pending = [];
+  let client;
+  await page.routeWebSocket('**/live/websocket*', route => {
+    client = route;
+    const server = route.connectToServer();
+    server.onMessage(message => {
+      if (!holdPatches) return route.send(message);
+      pending.push(message);
+      if (message.toString().includes(secondTitle)) secondReady.resolve(true);
+    });
+  });
+
+  await page.goto(new URL('/importados', base).href);
+  await page.locator('[data-phx-main].phx-connected').waitFor();
+  const links = page.getByLabel('Link do Spotify ou do YouTube');
+  const preview = page.getByRole('button', { name: 'Conferir músicas' });
+  const submit = page.getByRole('button', { name: 'Baixar 1 faixa' });
+  await links.fill('https://www.youtube.com/playlist?list=PLfirst');
+  await preview.click();
+  await page.locator('#video-preview-ccccccccccc').getByRole('checkbox').check();
+  await submit.waitFor();
+
+  const source = page.locator('details:has(#link-preview)');
+  if (!await source.evaluate(details => details.open)) await source.locator('summary').click();
+  holdPatches = true;
+  await links.fill('https://www.youtube.com/playlist?list=PLsecond');
+  await preview.click();
+  assert.ok(await Promise.race([secondReady.promise, delay(10000, false, { ref: false })]),
+    'The server should produce the second playlist before the first form is submitted');
+  assert.match(await page.locator('#confirm-downloads').innerText(), /Primeira lista/);
+  await submit.click();
+  holdPatches = false;
+  for (const message of pending) client.send(message);
+
+  const freshTrack = page.locator('#video-preview-ddddddddddd');
+  const batch = page.locator('#download-activity[data-batch]');
+  const confirmFresh = async () => {
+    await freshTrack.getByRole('checkbox').check();
+    await submit.click();
+  };
+  // A stale submission can open a batch while the new checkbox is being clicked.
+  await Promise.race([confirmFresh(), batch.waitFor()]);
+  await batch.waitFor();
+  assert.equal(await batch.locator('#download-rows li').count(), 1);
+  assert.match(await batch.locator('#download-rows').innerText(), /Faixa exclusiva da segunda lista/);
+  await page.close();
+}
+
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
+    if (process.argv[3] === 'replaced-review') {
+      await test(engine.name() + ' ignores a submission from the previous playlist', () => confirmReplacedReview(browser));
+      continue;
+    }
     for (const viewport of [{ width: 1280, height: 720 }, { width: 3440, height: 1440 }]) {
       const page = await browser.newPage({ viewport });
       const players = [];
