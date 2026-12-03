@@ -188,8 +188,8 @@ export function mountPauta({root, d, fx}) {
         const beats = startsIn(item, playhead)
         write(count, counting ? String(beats) : "")
         write(line, state || (item.label ? `“${item.label}”` : INTO_TURN.includes(item.kind) ? "até a virada" : ""))
-        const action = item.hand ? "armado à mão" : item.state === "skipped" ? "toque para voltar ao roteiro"
-          : locked(item) ? "" : "toque, ou tecla N, para tirar do roteiro"
+        const action = item.hand ? "armado à mão" : item.state === "skipped" ? "toque ou pressione Enter para voltar ao roteiro"
+          : locked(item) ? "" : "toque ou pressione Enter para tirar do roteiro"
         const label = [`${item.name}${item.label ? ` em “${item.label}”` : ""}`, state,
           (counting || (item.layer === "banda" && item.state === "later")) && when(beats), action].filter(Boolean).join(", ")
         attr(button, "aria-label", label)
