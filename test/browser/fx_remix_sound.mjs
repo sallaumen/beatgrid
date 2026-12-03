@@ -273,27 +273,45 @@ async function lab() {
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
 
-  // PICOTE: two beats; the dry is open for the first 62.5 ms of every 125 ms and shut for the rest.
+  // PICOTE: two bars (eight beats). The first bar plays each beat's on-eighth, the second its
+  // on-sixteenths, the last beat is whole. The dry is a gain on the record, so out / ref IS the
+  // gate, sample by sample: where each edge really falls against the beat grid.
   {
-    const base = {signal: "noise", seconds: 2.6}
+    const base = {signal: "noise", seconds: 5.6}
     const ref = (await render(base)).out
-    const {out, end} = await render({...base, kind: "picote", fire: block(2)})
-    const open = [], hole = []
-    for (let step = 0; step < 8; step++) {
-      const s = START_S + step * 0.125
-      open.push(round(db(rms(out, s + 0.001, s + 0.0615) / rms(ref, s + 0.001, s + 0.0615))))
-      hole.push(round(db(rms(out, s + 0.0665, s + 0.121) / rms(ref, s + 0.0665, s + 0.121))))
+    const {out, end, on} = await render({...base, kind: "picote", fire: block(8)})
+    const windows = on.plan.steps.map(step => [(step.atMs - BASE_MS) / 1000, (step.endMs - BASE_MS) / 1000])
+    const gateAt = i => Math.abs(ref[i]) < 1e-3 ? null : out[i] / ref[i]
+    // The first frame at or after fromS where the gate has crossed half way, in seconds.
+    const crosses = (fromS, opening) => {
+      for (let i = at(fromS); i < at(fromS + 0.02); i++) {
+        const gain = gateAt(i)
+        if (gain != null && (opening ? gain > 0.5 : gain < 0.5)) return i / SR
+      }
+      return NaN
     }
-    // The slope of the first closing edge: from 90% to 10% of the level.
-    const edge = level => { for (let i = at(START_S + 0.0625); ; i++) if (rms(out, i / SR, i / SR + 0.0003) < level * rms(ref, 1, 1.06)) return i / SR }
-    const cancelled = await render({...base, kind: "picote", fire: block(2), cancelAtS: START_S + 0.45})
-    report.picote = {openDb: open, holeDb: hole, edgeMs: round((edge(0.1) - edge(0.9)) * 1000),
-      afterDb: round(apart(out, 2.01, ref, 2.01, 0.5)), endDry: end.dry,
+    const open = [], hole = [], gridMs = [], edgeMs = []
+    for (const [k, [fromS, toS]] of windows.entries()) {
+      open.push(round(db(rms(out, fromS + 0.0005, toS - 0.0005) / rms(ref, fromS + 0.0005, toS - 0.0005))))
+      // Every planned edge against the sixteenths of the block's own grid (125 ms at 120 BPM).
+      for (const edgeS of [fromS, toS]) gridMs.push(round(((edgeS - START_S) / 0.125 - Math.round((edgeS - START_S) / 0.125)) * 125, 3))
+      if (k === windows.length - 1) break
+      const nextS = windows[k + 1][0]
+      hole.push(round(db(rms(out, toS + 0.0045, nextS - 0.0045) / rms(ref, toS + 0.0045, nextS - 0.0045))))
+      // A hole starts on its grid line and takes 3 ms to close (half way 1.5 ms after it); the
+      // dry is whole again ON the next line (half way 1.5 ms before it).
+      edgeMs.push(round((crosses(toS - 0.005, false) - toS) * 1000, 3), round((crosses(nextS - 0.01, true) - nextS) * 1000, 3))
+    }
+    const cancelled = await render({...base, kind: "picote", fire: block(8), cancelAtS: START_S + 0.45})
+    report.picote = {beats: (on.endMs - on.startMs) / 500, windows: windows.map(([a, b]) => [round(a - START_S, 4), round(b - START_S, 4)]),
+      openDb: open, holeDb: hole, plannedEdgeOffGridMs: gridMs, closeHalfWayMs: edgeMs.filter((_, i) => i % 2 === 0),
+      openHalfWayMs: edgeMs.filter((_, i) => i % 2 === 1), lastBeatDb: round(apart(out, 4.5, ref, 4.5, 0.5)),
+      afterDb: round(apart(out, 5.01, ref, 5.01, 0.5)), endDry: end.dry,
       cancelInHoleAfter50msDb: round(apart(cancelled.out, 1.5, ref, 1.5, 0.5)), cancelEndDry: cancelled.end.dry}
-    draw("picote", ref, out, [[1, "início"], [2, "fim"]], base.seconds)
+    draw("picote", ref, out, [[1, "colcheias"], [3, "semicolcheias"], [4.5, "tempo inteiro"], [5, "um"]], base.seconds)
   }
 
-  // REPETE: two beats; the first 250 ms is caught and repeats three times with the dry shut.
+  // REPETE from a hand's two-beat block: the first 250 ms is caught and plays three more times with the dry shut.
   {
     const base = {signal: "restless", seconds: 2.6}
     const ref = (await render(base)).out
@@ -318,6 +336,32 @@ async function lab() {
       firstFrame + Math.round(lap * sliceFrames) + margin, original, firstFrame + margin, Math.floor(sliceFrames) - 2 * margin)))
     const after = firstFrame + Math.ceil(4 * sliceFrames) + margin
     report.repete.fractionalAfterDb = round(sampleDifference(fresh, after, original, after, sampleRate / 4))
+    // What Auto plays: one bar (four beats), a beat four times or two beats twice. Count the
+    // plays (how many slices in a row are the caught one; the record never repeats itself) and
+    // find where each one really starts (the lag, within 5 ms, that matches the catch best).
+    report.repete.bar = []
+    for (const sliceBeats of [1, 2]) {
+      const auto = {signal: "restless", seconds: 4.6}, sliceS = sliceBeats * 0.5, slice = at(sliceS), margin = at(0.006)
+      const record = (await render(auto)).out
+      const fire = block(4)
+      fire.move.sliceBeats = sliceBeats
+      const played = await render({...auto, kind: "repete", fire})
+      const same = k => sampleDifference(played.out, at(START_S) + k * slice + margin, record, at(START_S) + margin, slice - 2 * margin)
+      let plays = 0
+      while (plays < 8 && same(plays) < -40) plays++
+      const startsMs = []
+      for (let lap = 1; lap < plays; lap++) {
+        let best = Infinity, lag = 0
+        for (let d = -at(0.005); d <= at(0.005); d++) {
+          const error = sampleDifference(played.out, at(START_S) + lap * slice + margin + d, record, at(START_S) + margin, at(0.05))
+          if (error < best) { best = error; lag = d }
+        }
+        startsMs.push(round((lap * slice + lag) / SR * 1000, 3))
+      }
+      report.repete.bar.push({sliceBeats, sliceMs: played.on.plan.sliceMs, plannedPlays: played.on.plan.plays, plays, lapStartsMs: startsMs,
+        lapsDb: Array.from({length: Math.max(0, plays - 1)}, (_, k) => round(same(k + 1))), nextSliceDb: round(same(plays)),
+        afterDb: round(apart(played.out, 3.01, record, 3.01, 0.5)), end: played.end})
+    }
     draw("repete", ref, out, [[1, "pega"], [1.25, "repete"], [2, "fim"]], base.seconds)
   }
 
@@ -396,25 +440,35 @@ async function lab() {
     }
     draw(kind, ref, out, marks, base.seconds)
   }
-  // A seeded Alta puts Dub's repeats over a band bed and its chop. Measure the whole
-  // phrase against the same mastered record, including the tail past the downbeat.
-  const lines = Array.from({length: 8}, (_, i) => {
-    const ms = 12_000 + i * 4_000
-    return {ms, end_ms: ms + 3_000, voice_end_ms: ms + 3_000, gap_ms: 1_000, label: `verse ${i}`}
+  // Alta's loudest stretch: Dub's repeats ring over the jet in a solo, and a Picote or a Repete
+  // takes the last bars under that jet into the voice's return. Verses, a 16-beat solo from 28 s,
+  // the voice back on the bar at 36 s. Measure the whole stretch against the same mastered record.
+  const lines = [12_000, 16_000, 20_000, 24_000, 36_000, 40_000, 44_000].map((ms, i) => {
+    const end = ms === 24_000 ? 28_000 : ms + 3_000
+    return {ms, end_ms: end, voice_end_ms: end, gap_ms: 1_000, label: `verse ${i}`}
   })
   report.headroom = {}
-  for (const [seed, downbeat, bed, chop] of [[1, 32_000, "jato", "repete"], [4, 40_000, "varredura", "picote"]]) {
-    const plan = planRoteiro({lines, bpm: 120, durationMs: 60_000, level: "alta", seed})
-    const moves = [bed, "dub", chop].map(kind => plan.find(m => m.kind === kind && m.fromMs < downbeat && m.tailMs >= downbeat))
-    if (moves.some(m => !m)) throw new Error(`missing Alta overlap: ${bed}, Dub and ${chop}`)
+  for (const chop of ["picote", "repete"]) {
+    let moves = null, seed = 0
+    while (!moves && ++seed <= 200) {
+      const plan = planRoteiro({lines, bpm: 120, durationMs: 60_000, level: "alta", seed})
+      const cut = plan.find(m => m.kind === chop && m.landMs === 36_000)
+      const over = (kind, other) => other && plan.find(m => m.kind === kind && m.fromMs < other.tailMs && m.tailMs > other.fromMs)
+      const jet = over("jato", cut), dub = over("dub", jet)
+      if (dub) moves = [jet, dub, cut]
+    }
+    if (!moves) throw new Error(`no Alta roteiro in 200 seeds lays Dub over a Jato that runs into a ${chop}`)
     const baseMs = Math.min(...moves.map(m => m.fromMs)) - 1_000
     const seconds = (Math.max(...moves.map(m => m.tailMs)) - baseMs) / 1000 + 0.2
     const base = {signal: "band", baseMs, seconds}
     const dry = (await render(base)).out, wet = (await render({...base, moves})).out
     const peak = pcm => pcm.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0)
-    report.headroom[bed] = {dryPeak: peak(dry), wetPeak: peak(wet),
+    // The cut takes the record away for a while (that is the effect); the level that matters is
+    // the stretch before it, where the jet and the dub ring on the whole record.
+    const cutS = (moves[2].fromMs - baseMs) / 1000
+    report.headroom[chop] = {seed, moves: moves.map(m => `${m.kind} ${m.fromMs}-${Math.round(m.tailMs)}`), dryPeak: peak(dry), wetPeak: peak(wet),
       overs: wet.reduce((sum, sample) => sum + (Math.abs(sample) >= 1), 0),
-      rmsDeltaDb: db(rms(wet, 1, seconds) / rms(dry, 1, seconds))}
+      beforeCutDb: db(rms(wet, 1, cutS) / rms(dry, 1, cutS)), wholeDb: db(rms(wet, 1, seconds) / rms(dry, 1, seconds))}
   }
   return report
 }
@@ -439,10 +493,17 @@ try {
   const near = (value, want, tolerance, what) => assert.ok(Math.abs(value - want) <= tolerance, `${what}: ${value}, wanted ${want} ± ${tolerance}`)
   const rested = (end, what) => { near(end.dry, 1, 0.01, `${what}: dry`); near(end.lpfHz, 20_000, 200, `${what}: low-pass`); near(end.q, 1, 0.05, `${what}: Q`) }
 
-  // Picote: whole in every window, silent in every hole, 3 ms slopes, the record untouched after it.
+  // Picote: two bars from the block's start, whole in every window, silent in every hole, every
+  // edge on the record's sixteenths, the last beat untouched and the record untouched after it.
+  near(picote.beats, 8, 0, "picote block, beats")
+  assert.deepEqual(picote.windows, [[0, 0.25], [0.5, 0.75], [1, 1.25], [1.5, 1.75],
+    [2, 2.125], [2.25, 2.375], [2.5, 2.625], [2.75, 2.875], [3, 3.125], [3.25, 3.375], [3.5, 4]], "picote: eighths, sixteenths, the last beat")
   for (const [i, level] of picote.openDb.entries()) near(level, 0, 0.3, `picote window ${i}`)
   for (const [i, level] of picote.holeDb.entries()) assert.ok(level < -60, `picote hole ${i}: ${level} dB`)
-  near(picote.edgeMs, 2.4, 1, "picote closing edge, 90% to 10%")
+  for (const [i, off] of picote.plannedEdgeOffGridMs.entries()) near(off, 0, 0.001, `picote planned edge ${i} against the sixteenth grid, ms`)
+  for (const [i, ms] of picote.closeHalfWayMs.entries()) near(ms, 1.5, 0.1, `picote hole ${i} half shut after its grid line, ms`)
+  for (const [i, ms] of picote.openHalfWayMs.entries()) near(ms, -1.5, 0.1, `picote hole ${i} half open before the next grid line, ms`)
+  assert.ok(picote.lastBeatDb < -60, `picote leaves the last beat whole: ${picote.lastBeatDb} dB`)
   assert.ok(picote.afterDb < -60 && picote.cancelInHoleAfter50msDb < -40, JSON.stringify(picote))
   near(picote.endDry, 1, 0.001, "picote: dry at the end")
   near(picote.cancelEndDry, 1, 0.01, "picote cancelled in a hole: dry")
@@ -459,6 +520,16 @@ try {
   rested(repete.end, "repete")
   for (const key of ["send", "ret"]) near(repete.end[key], 0, 0.001, `repete: ${key} at the end`)
   assert.ok(repete.cancelAfter50msDb < -40, `repete cancelled mid-loop: ${repete.cancelAfter50msDb} dB`)
+  // Auto's bar: the slice sounds 2 or 4 times in all, each play starting on its beat, then the record.
+  for (const bar of repete.bar) {
+    const want = 4 / bar.sliceBeats, what = `repete, ${bar.sliceBeats} beat(s) over a bar`
+    assert.ok([2, 4].includes(bar.plays), `${what}: ${bar.plays} plays`)
+    assert.deepEqual([bar.plays, bar.plannedPlays, bar.sliceMs], [want, want, bar.sliceBeats * 500], what)
+    for (const [i, ms] of bar.lapStartsMs.entries()) near(ms, (i + 1) * bar.sliceMs, 0.05, `${what}: play ${i + 2} starts, ms after the first`)
+    assert.ok(bar.nextSliceDb > -3, `${what}: after the last play the record is back, not the catch: ${bar.nextSliceDb} dB`)
+    assert.ok(bar.afterDb < -60, `${what}: the record after the one: ${bar.afterDb} dB`)
+    rested(bar.end, what)
+  }
   rested(repete.cancelEnd, "repete cancelled")
   for (const key of ["send", "ret"]) near(repete.cancelEnd[key], 0, 0.01, `repete cancelled: ${key}`)
 
@@ -501,10 +572,13 @@ try {
   near(dub.cancelledBlockMs, 8_000, 0, "dub: the hand opened a sixteen-beat block")
   assert.ok(dub.cancelledFirstRepeatDb < -60, `cancelling the send changed the captured repeat by ${dub.cancelledFirstRepeatDb} dB`)
   assert.ok(dub.afterCancelledTailDb < -70, `after the cancelled Dub rang out the dry note differed by ${dub.afterCancelledTailDb} dB`)
-  for (const [bed, levels] of Object.entries(report.headroom)) {
-    near(db(levels.dryPeak), -2, 1, `${bed}: dry band peak after EQ, dBFS`)
-    assert.equal(levels.overs, 0, `${bed} + Dub + chop: ${levels.overs} full-scale samples, peak ${db(levels.wetPeak)} dBFS`)
-    near(levels.rmsDeltaDb, 0, 1, `${bed} + Dub + chop: band level against the dry record, dB`)
+  for (const [chop, levels] of Object.entries(report.headroom)) {
+    near(db(levels.dryPeak), -2, 1, `${chop}: dry band peak after EQ, dBFS`)
+    assert.equal(levels.overs, 0, `Jato + Dub + ${chop}: ${levels.overs} full-scale samples, peak ${db(levels.wetPeak)} dBFS`)
+    // The jet covers nearly all of this stretch and alone adds 1.2 dB (jato.loudnessDb above):
+    // the Dub over it and the cut under it must not add to that.
+    near(levels.wholeDb, 0, 1.5, `Jato + Dub + ${chop}: band level against the dry record, dB`)
+    assert.ok(levels.beforeCutDb < 2, `Jato + Dub before the ${chop}: ${levels.beforeCutDb} dB over the record`)
   }
   console.log("fx_remix_sound: every measurement passed")
 } finally {
