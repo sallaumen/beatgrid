@@ -62,9 +62,13 @@ export function fxBankProblems(page, d) {
     for (const lane of pauta.querySelectorAll(".booth-pauta-lane")) {
       const chips = [...lane.querySelectorAll(".booth-pauta-chip")]
       const laneBox = box(lane)
+      const scrolls = lane.dataset.scroll === "true"
+      const trackBox = scrolls ? {left: laneBox.left, right: laneBox.right,
+        top: laneBox.top - lane.scrollTop, bottom: laneBox.top - lane.scrollTop + lane.scrollHeight} : laneBox
+      if (!within(laneBox, box(pauta), 1)) problems.push(`the ${lane.dataset.lane} lane leaves the pauta`)
       chips.forEach((chip, i) => {
         const chipBox = box(chip), title = chip.getAttribute("aria-label")
-        if (!within(chipBox, laneBox)) problems.push(`${title}: the chip leaves its lane (${chipBox.left}–${chipBox.right} in ${laneBox.left}–${laneBox.right})`)
+        if (!within(chipBox, trackBox)) problems.push(`${title}: the chip leaves its lane (${chipBox.left}–${chipBox.right} in ${laneBox.left}–${laneBox.right})`)
         const [label, beats, line] = chip.children
         for (const part of [label, beats]) {
           if (part.scrollWidth > part.clientWidth + 1) problems.push(`${title}: “${part.textContent}” is cut`)

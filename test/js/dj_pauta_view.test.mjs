@@ -108,30 +108,44 @@ test("at Alta no chip overlaps another or leaves its lane, all along the record"
     seen = Math.max(seen, boxes.length)
   }
   assert.ok(seen >= 3, `the window held several moves at once (${seen})`)
-  assert.deepEqual([...rows].sort(), ["banda:0", "banda:1", "voz:0", "voz:1"],
-    "close voice moves took both rows, and so did a remix bed and the chop into its downbeat")
+  for (const row of ["banda:0", "banda:1", "voz:0", "voz:1"]) assert.ok(rows.has(row), `busy moves reached ${row}`)
 })
 
-test("a band lane too short for two rows keeps one: a chop inside a bed shortens the bed instead of covering it", t => {
-  const {paint, box, lanes} = pauta(t)
-  lanes[1].clientHeight = 14 // the bounded desk's band lane: one row of names
-  let both = false
+test("a one-row band lane keeps both the bed and its chop in the tab order", t => {
+  const {fx, paint, box, lanes, doc} = pauta(t)
+  const band = lanes[1]
+  band.clientHeight = 14
   for (let ms = 8_000; ms < 60_000; ms += 150) {
     paint(ms)
-    assert.equal(lanes[1].dataset.rows, "1")
-    const band = lanes[1].children.map(box)
-    assert.ok(band.every(b => b.row === "0"), `one row at ${ms} ms`)
-    for (const [i, a] of band.entries()) {
-      for (const b of band.slice(i + 1)) {
-        assert.ok(a.right <= b.left || b.right <= a.left, `band chips apart at ${ms} ms (${a.left}–${a.right} and ${b.left}–${b.right})`)
+    assert.equal(band.dataset.rows, "1")
+    const moves = fx.pauta("a", ms).items.filter(item => item.layer === "banda")
+    assert.deepEqual(band.children.map(chip => chip.dataset.id).sort(), moves.map(item => item.id).sort())
+    const chips = band.children.map(box)
+    for (const [i, a] of chips.entries()) {
+      for (const b of chips.slice(i + 1)) {
+        assert.ok(a.row !== b.row || a.right <= b.left || b.right <= a.left, `band chips apart at ${ms} ms`)
       }
     }
-    if (band.length >= 2) both = true
   }
-  assert.ok(both, "the walk crossed a bed and its chop side by side")
-  lanes[1].clientHeight = 40
-  paint(60_000)
-  assert.equal(lanes[1].dataset.rows, "2", "tall again: two rows")
+
+  paint(38_400)
+  assert.equal(band.dataset.scroll, "true")
+  const chop = band.children.find(chip => chip.dataset.id === "picote@48000")
+  const bed = band.children.find(chip => chip.dataset.id === "varredura@48000")
+  assert.ok(chop && bed)
+  chop.focus()
+  chop.click()
+  paint(38_500)
+  assert.equal(doc.activeElement, chop)
+  assert.equal(chop.dataset.state, "skipped")
+  assert.notEqual(bed.dataset.state, "skipped")
+  chop.click()
+  paint(38_600)
+  assert.notEqual(chop.dataset.state, "skipped")
+  band.clientHeight = 40
+  paint(38_700)
+  assert.equal(band.dataset.rows, "2")
+  assert.equal(doc.activeElement, chop)
 })
 
 test("the next label and N choose the first band effect to start when its tail lands later", t => {
