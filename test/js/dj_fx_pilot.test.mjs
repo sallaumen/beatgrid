@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
-import {FX_SETTINGS_KEY, setLevel} from "../../assets/js/dj/fx_settings.js"
+import {FX_SETTINGS_KEY, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
 import {createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
@@ -547,6 +547,46 @@ test("M13: Auto names the real reason a record has no roteiro", t => {
   assert.match(explained({level: "media"}), /Auto do deck A: roteiro com \d+ na banda \(sensibilidade média\)$/)
   assert.match(explained({lyrics: [line(20_000, 22_000, 300, "sem pausa")]}),
     /Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)$/)
+})
+
+test("retuning keeps the rare effects already spent on each load", t => {
+  const w = world(t, {level: "alta"})
+  const picotes = d => w.fx.wave(d).roteiro.filter(move => move.kind === "picote")
+  w.fx.setSettings(setEffect(w.fx.settings(), "picote", {cap: 2}))
+  w.run(30_000)
+  const sounded = () => w.sounded().filter(fx => fx.kind === "picote").map(fx => fx.startMs)
+  assert.deepEqual(sounded(), [16_000, 24_000])
+  w.fx.setSettings(setEffect(w.fx.settings(), "picote", {amount: "pouco"}))
+  assert.equal(picotes("a").length, 0, "the new roteiro moved its two Picotes, but their slots already sounded")
+  assert.equal(picotes("b").length, 2, "the other loaded deck still has its allowance")
+  w.run(70_000)
+  assert.deepEqual(sounded(), [16_000, 24_000])
+  w.decks.a.loadToken++
+  assert.equal(picotes("a").length, 2, "a fresh load gets both Picotes")
+})
+
+test("retuning leaves the next move a remaining slot without charging it twice", t => {
+  const w = world(t, {level: "alta"})
+  const tune = patch => w.fx.setSettings(setEffect(w.fx.settings(), "picote", patch))
+  tune({cap: 2})
+  w.run(21_000)
+  tune({amount: "pouco"})
+  assert.deepEqual(w.fx.wave("a").roteiro.filter(move => move.kind === "picote").map(move => move.fromMs), [44_000])
+  w.run(70_000)
+  assert.deepEqual(w.sounded().filter(fx => fx.kind === "picote").map(fx => fx.startMs), [16_000, 44_000])
+})
+
+test("lowering the whole-track limit accounts for sounds outside the new roteiro", t => {
+  const lyrics = Array.from({length: 10}, (_, i) => line(16_000 + i * 12_000, 18_000 + i * 12_000, 2_000, `verso ${i}`))
+  const w = world(t, {level: "alta", lyrics})
+  w.run(42_000)
+  const played = w.sounded().map(fx => fx.moveId)
+  assert.ok(played.length > 4)
+  w.fx.setSettings(setMix(w.fx.settings(), "budget", 4))
+  assert.equal(w.fx.pauta("a", 42_000).ahead, null)
+  assert.equal(w.fx.wave("b").roteiro.length, 4)
+  w.run(140_000)
+  assert.deepEqual(w.sounded().map(fx => fx.moveId), played)
 })
 
 test("M14: the count never shows more sounded than planned, whatever the level does", t => {
