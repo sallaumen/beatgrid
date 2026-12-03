@@ -93,6 +93,7 @@ defmodule BeatgridWeb.ImportsLive do
   defp reset_preview(socket, recommendation) do
     assign(socket,
       recommendation: recommendation,
+      review_id: nil,
       urls: "",
       rows: [],
       selected: MapSet.new(),
@@ -342,8 +343,8 @@ defmodule BeatgridWeb.ImportsLive do
 
   def handle_event(
         "toggle_playlist_selection",
-        _,
-        %{assigns: %{rows: rows, selected: selected}} = socket
+        %{"review_id" => id},
+        %{assigns: %{review_id: id, rows: rows, selected: selected}} = socket
       ) do
     next =
       if MapSet.size(selected) == length(rows), do: MapSet.new(), else: MapSet.new(rows, & &1.id)
@@ -364,7 +365,11 @@ defmodule BeatgridWeb.ImportsLive do
     end
   end
 
-  def handle_event("select_downloads", params, socket) do
+  def handle_event(
+        "select_downloads",
+        %{"review_id" => id} = params,
+        %{assigns: %{review_id: id}} = socket
+      ) do
     {:noreply,
      assign(socket,
        selected:
@@ -375,11 +380,11 @@ defmodule BeatgridWeb.ImportsLive do
      )}
   end
 
-  # A successful submit consumes the review. Ignore repeats from the removed form.
-  def handle_event("confirm_downloads", _params, %{assigns: %{rows: []}} = socket),
-    do: {:noreply, socket}
-
-  def handle_event("confirm_downloads", params, socket) do
+  def handle_event(
+        "confirm_downloads",
+        %{"review_id" => id} = params,
+        %{assigns: %{review_id: id, rows: [_ | _]}} = socket
+      ) do
     ids = List.wrap(params["ids"])
     recommendation_id = socket.assigns.recommendation && socket.assigns.recommendation.id
 
@@ -409,6 +414,11 @@ defmodule BeatgridWeb.ImportsLive do
         {:noreply, assign(socket, error: "Falha ao colocar as faixas na fila. Tente novamente.")}
     end
   end
+
+  # The form may still be visible while its replacement is in transit.
+  def handle_event(event, _params, socket)
+      when event in ~w(select_downloads toggle_playlist_selection confirm_downloads),
+      do: {:noreply, socket}
 
   def handle_event("toggle_playlist", %{"key" => key}, socket) do
     {:noreply, update(socket, :expanded, &toggle(&1, key))}
@@ -502,7 +512,7 @@ defmodule BeatgridWeb.ImportsLive do
     do: {:noreply, assign(socket, loading: false, spotify: catalog)}
 
   def handle_async(:preview, {:ok, {kind, {:ok, rows}}}, socket) do
-    socket = socket |> assign(rows: rows) |> load_video_matches()
+    socket = socket |> assign(rows: rows, review_id: Uniq.UUID.uuid7()) |> load_video_matches()
 
     selected =
       for row <- rows,
@@ -1159,6 +1169,7 @@ defmodule BeatgridWeb.ImportsLive do
 
           <.version_list
             :if={@rows != []}
+            review_id={@review_id}
             rows={@rows}
             selected={@selected}
             audition_id={@audition_id}

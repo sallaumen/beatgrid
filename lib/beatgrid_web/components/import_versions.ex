@@ -5,6 +5,7 @@ defmodule BeatgridWeb.ImportVersions do
   alias BeatgridWeb.{MixPresentation, TrackNavigation}
 
   attr :rows, :list, required: true
+  attr :review_id, :string, required: true
   attr :selected, :any, required: true
   attr :audition_id, :string, default: nil
   attr :spotify?, :boolean, required: true
@@ -20,6 +21,7 @@ defmodule BeatgridWeb.ImportVersions do
       phx-submit="confirm_downloads"
       class="mt-4 border-t border-white/10 pt-3 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
     >
+      <input type="hidden" name="review_id" value={@review_id} />
       <fieldset class="min-w-0 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col">
         <legend class="booth-context mb-2 text-body font-semibold">
           {cond do
@@ -37,6 +39,7 @@ defmodule BeatgridWeb.ImportVersions do
           id="playlist-selection"
           type="button"
           phx-click="toggle_playlist_selection"
+          phx-value-review_id={@review_id}
           class="mb-2 inline-flex min-h-9 items-center text-body-sm font-semibold text-primary-soft hover:underline"
         >{if MapSet.size(@selected) == length(@rows),
           do: "Limpar seleção",

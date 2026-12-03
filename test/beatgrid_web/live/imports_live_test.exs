@@ -552,6 +552,44 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert has_element?(reloaded, "#download-activity", "Queijinho do amor")
   end
 
+  test "a late confirmation cannot borrow a shared video from a newer playlist review", %{
+    conn: conn
+  } do
+    first = "https://www.youtube.com/playlist?list=PLfirst"
+    second = "https://www.youtube.com/playlist?list=PLsecond"
+    shared = %{id: "aaaaaaaaaaa", title: "Xote das duas listas"}
+    other = %{id: "bbbbbbbbbbb", title: "Só na segunda lista"}
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn ^first -> {:ok, [shared]} end)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn ^second ->
+      {:ok, [other, shared]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+
+    view |> form("#link-preview", %{urls: first}) |> render_submit()
+    render_async(view)
+    old_form = download_form_data(view, [shared.id])
+
+    view |> form("#link-preview", %{urls: second}) |> render_submit()
+    render_async(view)
+    render_submit(view, "confirm_downloads", old_form)
+    refute_enqueued(worker: DownloadWorker)
+    assert has_element?(view, "#video-preview-bbbbbbbbbbb", other.title)
+
+    render_change(view, "select_downloads", old_form)
+    refute has_element?(view, "#confirm-downloads input[checked]")
+    render_click(view, "toggle_playlist_selection", Map.take(old_form, ["review_id"]))
+    refute has_element?(view, "#confirm-downloads input[checked]")
+
+    view |> form("#confirm-downloads", %{ids: [other.id]}) |> render_submit()
+    assert [job] = all_enqueued(worker: DownloadWorker)
+
+    assert %{"video_id" => "bbbbbbbbbbb", "playlist_url" => ^second, "playlist_index" => 1} =
+             job.args
+  end
+
   test "a reviewed subset preserves its original playlist positions", %{conn: conn} do
     url = "https://www.youtube.com/playlist?list=PLabc"
 
@@ -577,7 +615,13 @@ defmodule BeatgridWeb.ImportsLiveTest do
     refute_enqueued(worker: Beatgrid.Workers.DownloadWorker)
     view |> element("#playlist-selection", "Limpar seleção") |> render_click()
     refute has_element?(view, "#confirm-downloads input[checked]")
-    render_submit(view, "confirm_downloads", %{"ids" => ["bbbbbbbbbbb", "unreviewed"]})
+
+    render_submit(
+      view,
+      "confirm_downloads",
+      download_form_data(view, ["bbbbbbbbbbb", "unreviewed"])
+    )
+
     assert [job] = all_enqueued(worker: Beatgrid.Workers.DownloadWorker)
     assert job.args["playlist_index"] == 2
     assert job.args["video_id"] == "bbbbbbbbbbb"
@@ -647,7 +691,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
     refute_enqueued(worker: DownloadWorker)
     view |> element("#audition-aaaaaaaaaaa") |> render_click()
     assert has_element?(view, "#audition-player-aaaaaaaaaaa")
-    confirmation = %{"ids" => ["bbbbbbbbbbb"]}
+    confirmation = download_form_data(view, ["bbbbbbbbbbb"])
     render_submit(view, "confirm_downloads", confirmation)
     receipt = assert_patch(view)
     render_submit(view, "confirm_downloads", confirmation)
@@ -820,7 +864,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
 
     view |> element("#spotify-version-1") |> render_click()
     render_async(view)
-    render_submit(view, "confirm_downloads", %{"ids" => ["aaaaaaaaaaa"]})
+    view |> form("#confirm-downloads", %{ids: ["aaaaaaaaaaa"]}) |> render_submit()
     assert_patch(view)
     assert has_element?(view, "#spotify-version-1")
     assert has_element?(view, "#link-preview textarea", url)
@@ -921,5 +965,17 @@ defmodule BeatgridWeb.ImportsLiveTest do
     render_click(view, "toggle_filter", %{"key" => "delete"})
 
     assert has_element?(view, "h1", "Importações")
+  end
+
+  defp download_form_data(view, ids) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#confirm-downloads input[type=hidden][name]")
+    |> Enum.into(%{"ids" => ids}, fn input ->
+      [name] = LazyHTML.attribute(input, "name")
+      [value] = LazyHTML.attribute(input, "value")
+      {name, value}
+    end)
   end
 end
