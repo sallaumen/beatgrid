@@ -96,24 +96,28 @@ try {
   await lyrics.getByRole("button", {name: `0:04 ${heard}`, exact: true}).press("Enter")
   await lyrics.locator('[data-lyric-ms="4000"][aria-current=true]').waitFor()
 
-  // Play folds the list. Reopen it and sample the visible words against the media clock.
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll("audio")].every(audio => audio.paused)),
+    "Loading a track and cueing a lyric leave both decks stopped")
+
+  // The record map follows the audible platter even when a decoded buffer owns playback.
+  // Read its position and the visible lyric together on the frames straddling 9 s.
   await page.locator("#dj-play-b").press("Enter")
   await page.locator("#dj-lyrics-b:not([open])").waitFor()
   await lyrics.locator("summary").press("Enter")
-  const activeAt = async seconds => {
-    const sample = await page.waitForFunction(seconds => {
-      const audio = document.querySelector("#dj-audio-b")
-      if (audio.paused || audio.currentTime < seconds) return false
-      const row = document.querySelector("#dj-lyrics-b[open] [aria-current=true]")
-      return {seconds: audio.currentTime, ms: row?.dataset.lyricMs, words: row?.innerText.trim().replace(/\s+/g, " ")}
-    }, seconds)
-    return sample.jsonValue()
-  }
-  const before = await activeAt(8.75)
-  assert.ok(before.seconds < 9, `Expected playback before the second chorus, got ${before.seconds}s`)
+  const frames = await page.evaluateHandle(() => ({}))
+  const crossing = await page.waitForFunction(frames => {
+    const seconds = document.querySelector("#dj-strip-b input").valueAsNumber
+    const row = document.querySelector("#dj-lyrics-b[open] [aria-current=true]")
+    const frame = {seconds, ms: row?.dataset.lyricMs, words: row?.innerText.trim().replace(/\s+/g, " ")}
+    if (seconds < 9) {
+      frames.before = frame
+      return false
+    }
+    return {before: frames.before, after: frame}
+  }, frames, {timeout: 20000})
+  const {before, after} = await crossing.jsonValue()
+  assert.ok(before?.seconds >= 8 && after.seconds < 10, "Observed the playing deck on both sides of 9 s")
   assert.deepEqual([before.ms, before.words], ["4000", `0:04 ${heard}`])
-  const after = await activeAt(9.25)
-  assert.ok(after.seconds < 12, `Expected playback inside the second chorus, got ${after.seconds}s`)
   assert.deepEqual([after.ms, after.words], ["9000", `0:09 ${corrected}`])
   console.log("Deck B before and after the second chorus:", before, after)
   await page.locator("#dj-play-b").press("Enter")
