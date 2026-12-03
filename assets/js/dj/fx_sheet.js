@@ -146,7 +146,25 @@ export function mountFxSheet({doc, read, write}) {
     on(button, "click", () => write(setLevel(read(), button.dataset.level)))
   }
   on(find("[data-sheet-clear]"), "click", () => write(clearTuning(read())))
-  for (const tab of root.querySelectorAll("[data-sheet-tab]")) on(tab, "click", () => showTab(tab.dataset.sheetTab))
+  const tabs = [...root.querySelectorAll("[data-sheet-tab]")]
+  tabs.forEach((tab, index) => {
+    tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1
+    on(tab, "click", () => showTab(tab.dataset.sheetTab))
+    on(tab, "keydown", event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+      let next
+      switch (event.key) {
+        case "ArrowRight": next = (index + 1) % tabs.length; break
+        case "ArrowLeft": next = (index + tabs.length - 1) % tabs.length; break
+        case "Home": next = 0; break
+        case "End": next = tabs.length - 1; break
+        default: return
+      }
+      event.preventDefault()
+      showTab(tabs[next].dataset.sheetTab)
+      tabs[next].focus()
+    })
+  })
   on(find("[data-sheet-close]"), "click", () => close(true))
   on(opener, "click", () => (isOpen() ? close() : open()))
   on(root, "keydown", e => {
@@ -157,7 +175,11 @@ export function mountFxSheet({doc, read, write}) {
   })
 
   function showTab(name) {
-    for (const tab of root.querySelectorAll("[data-sheet-tab]")) tab.setAttribute("aria-selected", String(tab.dataset.sheetTab === name))
+    for (const tab of tabs) {
+      const selected = tab.dataset.sheetTab === name
+      tab.setAttribute("aria-selected", String(selected))
+      tab.tabIndex = selected ? 0 : -1
+    }
     for (const panel of root.querySelectorAll("[data-sheet-panel]")) panel.hidden = panel.dataset.sheetPanel !== name
     closeDetail()
   }
@@ -191,7 +213,8 @@ export function mountFxSheet({doc, read, write}) {
     for (const [key, {input, output, control}] of mixes) {
       const value = rules[key]
       if (String(input.value) !== String(value)) input.value = String(value)
-      output.textContent = mixText(control, value)
+      output.textContent = mixText(control, key === "budget" ? rules.trackLimit : value)
+      input.setAttribute("aria-valuetext", output.textContent)
     }
     for (const [kind, pedal] of pedals) {
       const off = rules.off.has(kind), uses = levelUses(settings.level, kind)

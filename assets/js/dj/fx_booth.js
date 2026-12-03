@@ -4,7 +4,7 @@
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
 import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
-import {readFxSettings, setOn, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
+import {FX_CAPS, readFxSettings, setOn, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
 import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
@@ -148,7 +148,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   // A pilot per deck: the record's roteiro and what became of each move, by id.
-  //   fired    sounded on this load (the count; a move sounds once per load)
+  //   fired    move ID → effect heard on this load (null for the breather's separate finale)
   //   skipped  the DJ took it out (the pauta chip, or a press on the armed button)
   //   dropped  Auto let it go on this pass (said in the feed); a rewind gives it back
   //   blocked  due now but its layer is taken, by which effect: dropped if the window closes
@@ -157,7 +157,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // a pre-listen or a seek spends nothing.
   //   seed     this load's remix: the same roteiro all through the load, another on the next
   function fresh(extra = {}) {
-    return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Set(), skipped: new Set(), dropped: new Set(),
+    return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Map(), skipped: new Set(), dropped: new Set(),
       blocked: new Map(), finale: null, seed: seeds(), ...extra}
   }
 
@@ -168,14 +168,40 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return pilot
   }
 
+  // Adjustments can move an effect to another anchor. Spend only the slots still left
+  // on this load, giving upcoming moves the first choice and leaving any spare for a rewind.
+  function remainingPlan(plan, fired, at) {
+    if (!fired.size) return plan
+    const limits = rules()
+    let slots = limits.trackLimit
+    const perKind = new Map(Object.entries(FX_CAPS).map(([kind, cap]) => [kind, limits[cap.rule]]))
+    for (const kind of fired.values()) {
+      if (kind === null) continue
+      slots--
+      if (perKind.has(kind)) perKind.set(kind, perKind.get(kind) - 1)
+    }
+    const keep = new Set(fired.keys())
+    const next = plan.findIndex(move => move.landMs >= at)
+    const order = next > 0 ? [...plan.slice(next), ...plan.slice(0, next)] : plan
+    for (const move of order) {
+      if (slots <= 0) break
+      if (keep.has(move.id) || perKind.get(move.kind) <= 0) continue
+      keep.add(move.id)
+      slots--
+      if (perKind.has(move.kind)) perKind.set(move.kind, perKind.get(move.kind) - 1)
+    }
+    return plan.filter(move => keep.has(move.id))
+  }
+
   // The roteiro of the deck's record at the current level, rebuilt when any input changes
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
     const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers) {
-      pilot.plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+      const plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded)}) : []
+      pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.planKey = key
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
@@ -247,8 +273,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       log(`copiloto de efeitos ${settings.on ? "ligado" : "desligado"} nos dois decks`)
       if (settings.on) for (const d of DECKS) explainPilot(d)
     } else if (before.level !== settings.level && settings.on) {
-      const {label, budget, fillMax, minGapBeats} = rules()
-      const most = Number.isFinite(fillMax) ? `até ${budget + fillMax} por faixa` : "remix contínuo"
+      const {label, trackLimit, minGapBeats} = rules()
+      const most = Number.isFinite(trackLimit) ? `até ${trackLimit} por faixa` : "remix contínuo"
       for (const d of DECKS) {
         if (!track(d)) continue
         const plan = roteiro(d)
@@ -260,15 +286,21 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // One moment can call for a different throw or block at another level. Only an
   // unchanged move stays armed; what already sounds rings out.
   function release(d) {
-    const plan = script(d)
+    const plan = script(d), effects = Object.values(live[d])
+    const kept = effects.filter(fx => !fx.moveId || fx.state === "on")
     releasing = true
-    for (const fx of Object.values(live[d])) {
+    for (const fx of effects) {
       if (!fx.moveId || fx.state !== "armed") continue
       const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
-      if (!before || !next || next.kind !== fx.kind || next.fromMs !== before.fromMs ||
-          next.landMs !== before.landMs || next.tailMs !== before.tailMs) {
+      const sameSpot = before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
+        next.landMs === before.landMs && next.tailMs === before.tailMs
+      const fits = sameSpot && !blocker(kept, next)
+      if (!fits || next.sliceBeats !== before.sliceBeats) {
         engine.oneClickFx(d, fx.kind, {})
+        // This spot was already armed. Its regular arm window may have closed while the DJ tuned it.
+        if (fits) arm(d, currentPilot(d), next, track(d))
       }
+      if (live[d][fx.kind]) kept.push(live[d][fx.kind])
     }
     releasing = false
   }
@@ -338,12 +370,19 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
   }
 
-  // The effect holding a move back: one driving the same thing (one_click_fx.js FX_GROUP:
-  // one echo, one room, the filters, the dry...), or — where the lanes do not stack —
-  // anything still armed or ringing. How many sound at once the roteiro already planned.
-  function blocker(d, move) {
-    const layered = rules().layered
-    return Object.keys(live[d]).find(kind => FX_GROUP[kind] === FX_GROUP[move.kind] || !layered) ?? null
+  // A replan preserves sounding effects and hand moves. Their actual intervals can differ
+  // from the new roteiro; reserve room for them only where the new move would overlap.
+  function blocker(effects, move) {
+    const {atOnce, layered} = rules()
+    const owner = effects.find(fx => FX_GROUP[fx.kind] === FX_GROUP[move.kind] || !layered)
+    if (owner) return owner.kind
+    if (effects.length < atOnce) return null
+    const overlap = effects.filter(fx => fx.startMs < move.tailMs && move.fromMs < fx.plan.tailEndMs)
+    for (const fx of overlap) {
+      const at = Math.max(move.fromMs, fx.startMs)
+      if (overlap.filter(other => other.startMs <= at && at < other.plan.tailEndMs).length >= atOnce) return fx.kind
+    }
+    return null
   }
 
   function runPilots() {
@@ -386,7 +425,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         continue
       }
       if (armedMove(d, move.id)) continue
-      const holder = blocker(d, move)
+      const holder = blocker(Object.values(live[d]), move)
       if (holder) pilot.blocked.set(move.id, holder)
       else arm(d, pilot, move, loaded)
     }
@@ -588,9 +627,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       }
       // The count pays for what sounded: a move cancelled while armed costs nothing.
       if (state === "on" && moveId && !pilot.fired.has(moveId)) {
-        pilot.fired.add(moveId)
+        const inRoteiro = pilot.plan.some(move => move.id === moveId)
+        pilot.fired.set(moveId, inRoteiro ? kind : null)
         const {used, total} = count(deck)
-        if (settings.on && pilot.plan.some(move => move.id === moveId) && used >= total) {
+        if (settings.on && inRoteiro && used >= total) {
           say(deck, `Auto: roteiro completo nesta faixa (${used} de ${total})`, "auto")
         }
       }

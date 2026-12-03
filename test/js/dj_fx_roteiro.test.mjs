@@ -439,6 +439,19 @@ test("the mix is the DJ's: how many per record, how many at once, the rest a thr
   assert.deepEqual([most(tuned("alta")), most(tuned("alta", {}, {atOnce: 2}))], [3, 2])
 })
 
+test("an explicit per-track limit includes the band beds as well as the chosen moments", () => {
+  const lines = Array.from({length: 20}, (_, i) => sung(18_000 + i * 8_000, `verso ${i}`, 2))
+  const plan = (settings, lyrics = lines) => planRoteiro({settings, lines: lyrics, bpm: 120, durationMs: 480_000, seed: 1})
+  for (const level of ["media", "alta"]) {
+    const base = setLevel(defaultFxSettings(), level)
+    assert.ok(plan(base).length > 4)
+    assert.equal(plan(setMix(base, "budget", 4)).length, 4)
+  }
+  const alta = setLevel(defaultFxSettings(), "alta")
+  assert.ok(plan(alta, []).length > 48, "a preset can fill the full instrumental")
+  assert.equal(plan(setMix(alta, "budget", 48), []).length, 48)
+})
+
 test("a tuned roteiro still keeps the engine's laws, and the same seed plans it the same", () => {
   const settings = tuned("alta", {eco: {amount: "muito"}, dub: {amount: "pouco"}, varredura: {amount: "muito"}, salao: {amount: "pouco"},
     subida: {on: false}}, {atOnce: 2, budget: 32})
