@@ -349,10 +349,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
         refute has_element?(view, ~s(#dj-throw-#{deck}-#{kind}[aria-haspopup]))
       end
 
-      assert has_element?(
-               view,
-               ~s(#dj-throws-#{deck} button#dj-copilot-#{deck}[aria-pressed="false"][aria-label="Auto: copiloto de efeitos do deck #{side}"])
-             )
+      refute has_element?(view, ~s(#dj-throws-#{deck} #dj-copilot-#{deck}))
 
       assert has_element?(
                view,
@@ -365,6 +362,18 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
   test "passage score panels adapt to their own width instead of the viewport", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
+
+    # One Auto for both decks: FX Auto in the header opens the bandeja, closed at first.
+    assert has_element?(view, ~s(#dj-fxauto-group[role=group] button#dj-fxauto[aria-pressed="false"]))
+
+    assert has_element?(
+             view,
+             ~s(#dj-fxsheet-toggle[aria-expanded="false"][aria-controls="dj-fxsheet"])
+           )
+
+    assert has_element?(view, ~s(#dj-fxsheet[hidden][aria-labelledby="dj-fxsheet-title"]))
+    assert has_element?(view, ~s(#dj-fxsheet [data-sheet-pedals="voz"]))
+    assert has_element?(view, ~s(#dj-fxsheet [data-sheet-pedals="banda"]))
 
     for id <- ["dj-room-score", "dj-rehearsal-score"] do
       assert has_element?(view, ~s(##{id}[class~="@container"]))

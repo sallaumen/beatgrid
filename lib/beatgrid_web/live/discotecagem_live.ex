@@ -1700,6 +1700,36 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <span class="dj-play-full-label">Tocar set do início</span>
                 <span class="dj-play-short-label hidden">Do início</span>
               </button>
+              <%!-- Os efeitos automáticos dos dois decks: liga/desliga, e a bandeja de ajustes
+                   (fx_booth.js pinta o estado; fx_sheet.js monta a bandeja). --%>
+              <div
+                id="dj-fxauto-group"
+                role="group"
+                aria-label="Efeitos automáticos dos dois decks"
+                phx-update="ignore"
+                class="booth-fxauto"
+              >
+                <button
+                  id="dj-fxauto"
+                  type="button"
+                  aria-pressed="false"
+                  title="Liga e desliga o Auto de efeitos nos dois decks."
+                  class="booth-feedback booth-fxauto-toggle"
+                >
+                  <span class="booth-fxauto-dot" aria-hidden="true"></span> FX Auto
+                </button>
+                <button
+                  id="dj-fxsheet-toggle"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="dj-fxsheet"
+                  title="Ajustes dos efeitos automáticos"
+                  class="booth-feedback booth-fxauto-open"
+                >
+                  <span data-fxauto-level>Média</span>
+                  <.icon name="hero-chevron-up" class="size-3" />
+                </button>
+              </div>
               <button
                 type="button"
                 phx-click="toggle_auto"
@@ -1809,6 +1839,125 @@ defmodule BeatgridWeb.DiscotecagemLive do
           data-rail-tab={@browse_target}
           class="dj-stage-layout"
         >
+          <%!-- A bandeja dos efeitos automáticos: vale para os dois decks e muda na hora.
+               fx_sheet.js monta os pedais, os controles e o catálogo a partir de fx_catalog.js. --%>
+          <section
+            id="dj-fxsheet"
+            aria-labelledby="dj-fxsheet-title"
+            phx-update="ignore"
+            hidden
+            class="booth-fxsheet"
+          >
+            <header class="booth-fxsheet-head">
+              <button
+                type="button"
+                role="switch"
+                aria-checked="false"
+                data-sheet-on
+                aria-label="Auto ligado nos dois decks"
+                class="booth-fxswitch"
+              >
+              </button>
+              <h2 id="dj-fxsheet-title" class="booth-fxsheet-title">Efeitos automáticos</h2>
+              <span class="booth-fxsheet-note">os dois decks · muda na hora</span>
+              <div class="booth-fxseg" role="group" aria-label="Ponto de partida" data-sheet-levels>
+                <button type="button" data-level="baixa" aria-pressed="false">Baixa</button>
+                <button type="button" data-level="media" aria-pressed="true">Média</button>
+                <button type="button" data-level="alta" aria-pressed="false">Alta</button>
+              </div>
+              <span class="booth-fxsheet-tuning" data-sheet-tuning hidden></span>
+              <button type="button" class="booth-fxsheet-link" data-sheet-clear hidden>
+                Desfazer ajustes
+              </button>
+              <span class="booth-fxsheet-gap"></span>
+              <div class="booth-fxseg" role="tablist" aria-label="Vista da bandeja">
+                <button
+                  type="button"
+                  role="tab"
+                  id="dj-fxsheet-tab-efeitos"
+                  data-sheet-tab="efeitos"
+                  aria-selected="true"
+                  aria-controls="dj-fxsheet-efeitos"
+                >
+                  Efeitos
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="dj-fxsheet-tab-catalogo"
+                  data-sheet-tab="catalogo"
+                  aria-selected="false"
+                  aria-controls="dj-fxsheet-catalogo"
+                >
+                  Catálogo
+                </button>
+              </div>
+              <button
+                type="button"
+                data-sheet-close
+                aria-label="Recolher a bandeja de efeitos"
+                class="booth-fxsheet-close"
+              >
+                <.icon name="hero-chevron-down" class="size-3.5" />
+              </button>
+            </header>
+            <div
+              id="dj-fxsheet-efeitos"
+              role="tabpanel"
+              aria-labelledby="dj-fxsheet-tab-efeitos"
+              data-sheet-panel="efeitos"
+              class="booth-fxsheet-body"
+            >
+              <div class="booth-fxmix" data-sheet-mix></div>
+              <div class="booth-fxpedals">
+                <div class="booth-fxpedal-row">
+                  <span class="booth-fxsheet-label">Voz</span>
+                  <div class="booth-fxpedal-grid" data-sheet-pedals="voz"></div>
+                </div>
+                <div class="booth-fxpedal-row">
+                  <span class="booth-fxsheet-label">Banda</span>
+                  <div class="booth-fxpedal-grid" data-sheet-pedals="banda"></div>
+                </div>
+                <p class="booth-fxsheet-rule">
+                  Travar ou repetir: sempre 2× ou 4×, fechando no um. As barras dizem quanto o Auto procura lugar para o efeito; o teto ≤ conta por faixa.
+                </p>
+              </div>
+            </div>
+            <div
+              id="dj-fxsheet-catalogo"
+              role="tabpanel"
+              aria-labelledby="dj-fxsheet-tab-catalogo"
+              data-sheet-panel="catalogo"
+              hidden
+              class="booth-fxsheet-body booth-fxcatalog"
+            >
+              <table class="booth-fxcatalog-table">
+                <caption class="sr-only">
+                  Catálogo de efeitos: o que cada um faz, onde o Auto o põe e de onde ele vem no código
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Efeito</th>
+                    <th scope="col">Camada</th>
+                    <th scope="col">O que faz</th>
+                    <th scope="col">Onde o Auto põe</th>
+                    <th scope="col">Teto</th>
+                    <th scope="col">Código</th>
+                  </tr>
+                </thead>
+                <tbody data-sheet-catalog></tbody>
+              </table>
+            </div>
+            <div
+              id="dj-fxsheet-detail"
+              role="dialog"
+              aria-label="Detalhes do efeito"
+              data-sheet-detail
+              hidden
+              class="booth-fxdetail"
+            >
+            </div>
+          </section>
           <%!-- Modo Viagem: overlay em tela cheia com o essencial GIGANTE,
           dirigido pelo mesmo engine (o hook pinta; o servidor nunca toca). --%>
           <dialog

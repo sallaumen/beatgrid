@@ -224,7 +224,7 @@
 
 .booth-deck-hotcues {
   display: grid;
-  grid-template-columns: 32px repeat(4, minmax(0, 1fr));
+  grid-template-columns: 32px repeat(3, minmax(0, 1fr));
   align-items: center;
   gap: 4px;
   min-width: 0;
@@ -358,11 +358,6 @@
   border-style: dashed;
 }
 
-.booth-copilot[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
-  background: color-mix(in srgb, var(--primary) 14%, #101218);
-  color: var(--primary-soft);
-}
 
 /* The jog as the effect's clock (concept 07): drawn over the track-progress band. */
 .booth-fx-ring {
@@ -672,21 +667,3 @@
   .booth-deck-meta:has(.booth-deck-voice) .bg-folder-badge { display: none; }
 }
 
-/* Auto's sensitivity: one level for both decks, read at a glance under its caption. */
-.booth-autolevel {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  line-height: 1;
-}
-.booth-autolevel-caption {
-  color: var(--text-muted);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-.booth-autolevel[data-level="baixa"] [data-level-value] { color: var(--text-secondary); }
-.booth-autolevel[data-level="alta"] [data-level-value] { color: var(--amber); }
