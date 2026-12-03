@@ -273,7 +273,39 @@ try {
   assert.deepEqual(errors, [])
   await context.close()
 
-  console.log("booth pauta: empty reasons, tooltips from the levels, next move by clock and by beats, count read, N and Enter skip and restore, focus kept through arming and leaving, no hand duplicate of Auto's moves, two layers and one effect named on the jog, feed stacked, opaque then gone, 2× wave")
+  // Alta remixes the whole record: beds and chops under the throws, up to three at once. Along
+  // the song, at both screens, the pauta stays whole (nothing clipped, overlapped or cut), the
+  // remix's own effects show on it, and the jog names what sounds.
+  const remixKinds = ["Varredura", "Jato", "Picote", "Repete", "Dub"]
+  for (const viewport of [{width: 1280, height: 800}, {width: 1440, height: 900}]) {
+    const size = `${viewport.width}x${viewport.height}`
+    const alta = await booth(viewport)
+    await loadFromLibrary(alta.page, track, "b")
+    await alta.page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+    const level = alta.page.locator("#dj-autolevel-b [data-level-value]")
+    while ((await level.innerText()) !== "Alta") await alta.page.locator("#dj-autolevel-b").click()
+    await alta.page.locator("#dj-copilot-b").click()
+    await alta.page.locator("#dj-play-b").click()
+    await alta.page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
+    const seen = new Set()
+    let widest = 0
+    for (const at of [12, 21, 30, 44, 53, 62, 80, 99]) {
+      await alta.page.evaluate(s => window.__djEngine.decks.b.seek(s), at)
+      await alta.page.waitForTimeout(700)
+      assert.deepEqual(await fxBankProblems(alta.page, "b"), [], `${size}: the Alta pauta at ${at} s`)
+      const names = await alta.page.locator("#dj-pauta-b .booth-pauta-chip .booth-pauta-chip-name").allInnerTexts()
+      for (const name of names) seen.add(name)
+      widest = Math.max(widest, names.length)
+      if (shots && (at === 30 || at === 53)) await alta.page.locator("#dj-padbank-b").screenshot({path: `${shots}/pauta-alta-${size}-${at}s.png`})
+    }
+    assert.ok(remixKinds.filter(name => seen.has(name)).length >= 3, `${size}: the remix effects show on the pauta (${[...seen]})`)
+    assert.ok(widest >= 4, `${size}: the pauta held a busy stretch (${widest} chips at once)`)
+    if (shots) await alta.page.screenshot({path: `${shots}/booth-alta-${size}.png`})
+    assert.deepEqual(alta.errors, [])
+    await alta.context.close()
+  }
+
+  console.log("booth pauta: empty reasons, tooltips from the levels, next move by clock and by beats, count read, N and Enter skip and restore, focus kept through arming and leaving, no hand duplicate of Auto's moves, two layers and one effect named on the jog, feed stacked, opaque then gone, 2× wave, Alta's remix whole on the pauta at 1280 and 1440")
 } catch (error) {
   console.error(diagnose())
   throw error

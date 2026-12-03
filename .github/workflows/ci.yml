@@ -137,6 +137,9 @@ jobs:
       - run: mix ecto.create --quiet && mix ecto.migrate --quiet
       - run: mix assets.setup && mix assets.build
 
+      # The remix effects rendered offline (nothing reaches a speaker) and measured.
+      - name: Remix effects measured offline (WebKit)
+        run: node test/browser/fx_remix_sound.mjs
       # Each check writes generated audio and plays it with the master at zero.
       - name: Booth effects in WebKit
         run: mix run --no-start test/browser/booth_throws.exs
