@@ -85,9 +85,9 @@ async function lab() {
     }
     const out = (await ctx.startRendering()).getChannelData(0)
     if (failure) throw failure
-    const bus = fx?.rack()?.[kind]
+    const bus = fx?.rack()?.[kind === "eco" ? "echo" : kind]
     const end = {dry: dry.gain.value, lpfHz: eq.lpf.frequency.value, q: eq.lpf.Q.value,
-      send: bus?.send.gain.value ?? null, feedback: bus?.feedback.gain.value ?? null, ret: bus?.ret.gain.value ?? null}
+      send: bus?.send?.gain.value ?? null, feedback: bus?.feedback?.gain.value ?? null, ret: bus?.ret?.gain.value ?? null}
     fx?.destroy()
     const on = events.find(e => e.state === "on")
     return {out, end, on: on && {startMs: on.startMs - BASE_MS, endMs: on.endMs - BASE_MS, plan: on.plan}}
@@ -230,8 +230,10 @@ async function lab() {
     const base = {signal: "restless", seconds: 2.6}
     const ref = (await render(base)).out
     const {out, end, on} = await render({...base, kind: "repete", fire: block(2)})
+    // The catch runs one render quantum into the record (the loop adds that quantum on every lap).
+    const quantumS = 128 / SR
     const laps = [1, 2, 3].map(lap => ({
-      vsCaughtSliceDb: round(apart(out, START_S + lap * 0.25 + 0.006, ref, START_S + 0.006, 0.238)),
+      vsCaughtSliceDb: round(apart(out, START_S + lap * 0.25 + 0.006, ref, START_S + quantumS + 0.006, 0.238)),
       vsRecordThereDb: round(apart(out, START_S + lap * 0.25 + 0.006, ref, START_S + lap * 0.25 + 0.006, 0.238)),
     }))
     const cancelled = await render({...base, kind: "repete", fire: block(2), cancelAtS: START_S + 0.6})
@@ -250,6 +252,8 @@ async function lab() {
     const closed = spectrum(out, 2, 4096), plain = spectrum(ref, 2, 4096)
     const cancelled = await render({...base, kind: "varredura", fire: block(8), cancelAtS: 2})
     report.varredura = {centroidHz: centroids, refCentroidHz: Math.round(centroid(ref, 2)),
+      // The noise's own brightness wanders a few hundred hertz: before and after compare at the same instant.
+      refAtHz: {0.5: Math.round(centroid(ref, 0.5)), 5.4: Math.round(centroid(ref, 5.4))},
       // The resonance: the band around the 380 Hz cutoff against the same band of the record.
       resonanceDb: round(bandDb(closed, 4096, 330, 430) - bandDb(plain, 4096, 330, 430)),
       passbandDb: round(bandDb(closed, 4096, 60, 160) - bandDb(plain, 4096, 60, 160)),
@@ -259,7 +263,7 @@ async function lab() {
     draw("varredura", ref, out, [[1, "início"], [2, "fechado"], [3, "7 kHz"], [4, "fechado"], [5, "fim"]], base.seconds)
   }
 
-  // JATO: eight beats; the comb's delay climbs 1.5 → 5 ms to the middle of the block and comes back.
+  // JATO: eight beats; the comb's delay climbs from its base to base + depth at the middle of the block and comes back.
   {
     const base = {signal: "noise", seconds: 5.8}
     const ref = (await render(base)).out
@@ -268,45 +272,53 @@ async function lab() {
       const wantMs = on.plan.baseMs + on.plan.depthMs * (1 - Math.abs(2 * part - 1)), got = combLagMs(out, START_S + 4 * part)
       return {part, wantMs: round(wantMs), gotMs: round(got.ms), r: round(got.r)}
     })
-    // At the middle the delay is 5 ms: notches every 200 Hz from 100 Hz, peaks on the multiples of 200 Hz.
-    const mid = spectrum(out, 3, 8192)
+    // At the middle the delay is base + depth (d): notches on the odd multiples of 1/2d, peaks on the multiples of 1/d.
+    const mid = spectrum(out, 3, 8192), d = (on.plan.baseMs + on.plan.depthMs) / 1000
     const around = f => bandDb(mid, 8192, f - 12, f + 12)
-    const notch = [500, 700, 900, 1100].map(around), peak = [600, 800, 1000, 1200].map(around)
+    const notch = [3, 4, 5, 6].map(k => around((k + 0.5) / d)), peak = [3, 4, 5, 6].map(k => around(k / d))
     const mean = list => list.reduce((a, b) => a + b) / list.length
     const cancelled = await render({...base, kind: "jato", fire: block(8), cancelAtS: 2.5})
     report.jato = {sweep, combDepthDb: round(mean(peak) - mean(notch)), refCombR: round(combLagMs(ref, 3).r),
       loudnessDb: round(db(rms(out, 2, 4) / rms(ref, 2, 4))), peakOut: round(out.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
       peakRef: round(ref.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
       afterDb: round(apart(out, 5.1, ref, 5.1, 0.5)), end, cancelAfter200msDb: round(apart(cancelled.out, 2.7, ref, 2.7, 0.5))}
-    draw("jato", ref, out, [[1, "1,5 ms"], [3, "5 ms"], [5, "1,5 ms"]], base.seconds)
+    const ms = v => `${String(v).replace(".", ",")} ms`
+    draw("jato", ref, out, [[1, ms(on.plan.baseMs)], [3, ms(on.plan.baseMs + on.plan.depthMs)], [5, ms(on.plan.baseMs)]], base.seconds)
   }
 
-  // DUB: a throw on a line's last syllable (voice stops 1.25 s in, back 1.8 s later, at 3.05 s).
-  {
+  // THROWS: Dub, Eco voz and Ping-pong on a line's last syllable (voice stops 1.25 s in, back
+  // 1.8 s later, at 3.05 s). Each repeat of one 30 ms stroke: where its energy sits and how loud.
+  for (const [kind, stepS, marks] of [["dub", 0.375, [[1, "manda"], [3.05, "voz volta"]]], ["eco", 0.5, [[1, "manda"], [3.05, "voz volta"]]],
+    ["pingpong", 0.5, [[1, "manda"], [3.05, "voz volta"]]]]) {
     const base = {signal: "stroke", seconds: 5.2}
     const ref = (await render(base)).out
     const lyrics = [{ms: BASE_MS + 500, end_ms: BASE_MS + 1250, voice_end_ms: BASE_MS + 1250, gap_ms: 1800, label: "evidência"}]
-    const {out, on} = await render({...base, kind: "dub", fire: {lyrics}})
-    // Each stroke: where its energy sits (the centroid in time) and how loud it is.
+    const {out, on} = await render({...base, kind, fire: {lyrics}})
     const stroke = centreS => {
       let energy = 0, moment = 0
-      for (let i = at(centreS - 0.06); i < at(centreS + 0.06); i++) { energy += out[i] ** 2; moment += out[i] ** 2 * i / SR }
-      return {atS: moment / energy, rms: Math.sqrt(energy / at(0.12))}
+      for (let i = at(centreS - 0.08); i < at(centreS + 0.08); i++) { energy += out[i] ** 2; moment += out[i] ** 2 * i / SR }
+      return {atS: moment / energy, rms: Math.sqrt(energy / at(0.16))}
     }
     const source = stroke(START_S + 0.115)
-    const repeats = Array.from({length: 7}, (_, k) => stroke(source.atS + 0.006 + (k + 1) * 0.375))
-    report.dub = {startMs: on.startMs, endMs: on.endMs, delayMs: on.plan.delayMs, duckAtMs: on.plan.duckAtMs - BASE_MS,
+    const count = Math.min(7, Math.floor((base.seconds - source.atS - 0.1) / stepS))
+    const repeats = Array.from({length: count}, (_, k) => stroke(source.atS + (k + 1) * stepS))
+    report[kind] = {startMs: on.startMs, endMs: on.endMs, delayMs: on.plan.delayMs ?? on.plan.beatMs, duckAtMs: on.plan.duckAtMs - BASE_MS,
       firstRepeatAfterMs: round((repeats[0].atS - source.atS) * 1000),
       spacingMs: repeats.slice(1).map((r, k) => round((r.atS - repeats[k].atS) * 1000)),
+      // Where the last repeat sits against the beat grid of the first: the drift a whole tail adds up.
+      driftMs: round((repeats.at(-1).atS - repeats[0].atS - (repeats.length - 1) * stepS) * 1000),
       firstRepeatDb: round(db(repeats[0].rms / source.rms)),
       stepDb: repeats.slice(1).map((r, k) => round(db(r.rms / repeats[k].rms))),
       repeatAtS: repeats.map(r => round(r.atS, 3)), plannedRepeats: on.plan.repeats.length}
-    draw("dub", ref, out, [[1, "manda"], [3.05, "voz volta"]], base.seconds)
+    draw(kind, ref, out, marks, base.seconds)
   }
   return report
 }
 
-const browser = await engines[process.env.BEATGRID_BROWSER || "webkit"].launch()
+// BEATGRID_BROWSER=chromium compares the engine the booth runs in; BEATGRID_BROWSER_PATH points
+// at an installed build when Playwright's own one is missing.
+const browser = await engines[process.env.BEATGRID_BROWSER || "webkit"].launch(
+  process.env.BEATGRID_BROWSER_PATH ? {executablePath: process.env.BEATGRID_BROWSER_PATH} : {})
 try {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}})
   await page.route("http://fx.test/**", async route => {
@@ -319,7 +331,7 @@ try {
   console.log(JSON.stringify(report, null, 1))
   if (shots) for (const name of Object.keys(report)) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
 
-  const {picote, repete, varredura, jato, dub} = report
+  const {picote, repete, varredura, jato, dub, eco, pingpong} = report
   const near = (value, want, tolerance, what) => assert.ok(Math.abs(value - want) <= tolerance, `${what}: ${value}, wanted ${want} ± ${tolerance}`)
   const rested = (end, what) => { near(end.dry, 1, 0.01, `${what}: dry`); near(end.lpfHz, 20_000, 200, `${what}: low-pass`); near(end.q, 1, 0.05, `${what}: Q`) }
 
@@ -349,8 +361,8 @@ try {
   assert.ok(c[2] < 800 && c[4] < 800, `closed at 2 s and 4 s: ${c[2]}, ${c[4]} Hz`)
   assert.ok(c[3] > 2_500 && c[3] < 0.6 * varredura.refCentroidHz, `at 7 kHz between cycles: ${c[3]} Hz`)
   assert.ok(c[1.5] > c[2] && c[2.5] > c[2] && c[3.5] > c[4] && c[4.5] > c[4] && c[3] > c[2.5] && c[3] > c[3.5], `falls and rises: ${JSON.stringify(c)}`)
-  near(c[0.5], varredura.refCentroidHz, 300, "open before")
-  near(c[5.4], varredura.refCentroidHz, 300, "open after")
+  near(c[0.5], varredura.refAtHz[0.5], 50, "open before")
+  near(c[5.4], varredura.refAtHz[5.4], 50, "open after")
   assert.ok(varredura.resonanceDb - varredura.passbandDb > 3, `resonant at the cutoff: ${varredura.resonanceDb} dB over ${varredura.passbandDb} dB`)
   assert.ok(varredura.afterDb < -40 && varredura.cancelAfter300msDb < -30, JSON.stringify(varredura))
   rested(varredura.end, "varredura")
@@ -359,7 +371,9 @@ try {
   // Jato: the comb's delay follows the planned triangle (under the 2.9 ms render quantum too).
   for (const {part, wantMs, gotMs, r} of jato.sweep) {
     near(gotMs, wantMs, 0.15, `jato delay at ${part * 100}% of the block`)
-    assert.ok(r > 0.15 && r > 3 * Math.abs(jato.refCombR), `jato combs at ${part * 100}%: r=${r} (record alone ${jato.refCombR})`)
+    // Over the last beats the send eases out like a knob: the comb fades with it.
+    const fading = part > 0.75
+    assert.ok(r > 0.15 && r > (fading ? 2 : 3) * Math.abs(jato.refCombR), `jato combs at ${part * 100}%: r=${r} (record alone ${jato.refCombR})`)
   }
   assert.ok(jato.combDepthDb > 8, `jato notches at 5 ms: ${jato.combDepthDb} dB under the peaks`)
   assert.ok(jato.afterDb < -40 && jato.cancelAfter200msDb < -40, JSON.stringify(jato))
@@ -367,8 +381,16 @@ try {
 
   // Dub: repeats 375 ms apart, each 4.15 dB under the last (feedback 0.62), 8 dB more when the voice is back.
   near(dub.delayMs, 375, 0, "dub delay")
-  for (const [i, gap] of dub.spacingMs.entries()) near(gap, 375, 3, `dub repeat ${i + 2} after repeat ${i + 1}`)
-  near(dub.firstRepeatAfterMs, 375, 10, "dub first repeat after the stroke")
+  // The repeats keep the beat (they drifted 2.9 ms a lap before the loop gave back its render
+  // quantum). What is left is the group delay of the voice-band filters inside the echo's loop:
+  // about 0.2 ms a lap at 1 kHz, under 2 ms over a whole tail.
+  // Ping-pong's two delays share one quantum, added on a different hop by WebKit and Chromium: a hop may
+  // swing 1.5 ms either way, a pair of hops is the two beats.
+  for (const [name, throwFx, step, swing] of [["dub", dub, 375, 0.5], ["eco", eco, 500, 0.5], ["pingpong", pingpong, 500, 1.6]]) {
+    for (const [i, gap] of throwFx.spacingMs.entries()) near(gap, step, swing, `${name} repeat ${i + 2} after repeat ${i + 1}`)
+    near(throwFx.driftMs, 0, 2, `${name}: the last repeat against the first one's grid`)
+    near(throwFx.firstRepeatAfterMs, step, 6, `${name} first repeat after the stroke`)
+  }
   for (const [i, step] of dub.stepDb.slice(0, 4).entries()) near(step, db(0.62), 1, `dub decay into repeat ${i + 2}`)
   near(dub.stepDb[4], db(0.62 * 0.4), 1.5, "dub ducks under the returning voice (repeat 6)")
   near(dub.stepDb[5], db(0.62), 1, "dub keeps decaying while ducked")

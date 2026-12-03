@@ -11,7 +11,7 @@ const GAP_PX = 4 // the least air between two chips that share a row
 export const VOICE_ROWS = 2
 export const BAND_ROWS = 2 // a remix bed and the chop into its downbeat sound together
 const BAND_ROW_PX = 14 // the least a band row needs for its name
-const MIN_CHIP_PX = 24 // narrower than this a band chip says nothing: it steps out instead
+const CHIP_CHROME_PX = 24 // a band chip's padding (2 × 5 px), border (2 px) and its two column gaps (2 × 4 px), with a margin
 
 const INTO_TURN = Object.freeze(["subida", "repete"]) // band moves that run into a section's "one"
 const tempos = n => `${n} ${n === 1 ? "tempo" : "tempos"}`
@@ -97,6 +97,7 @@ export function mountPauta({root, d, fx}) {
     line: next.querySelector("[data-next-line]")}
   const chips = new Map() // move id → button
   const rows = new Map() // move id → its row in the voice lane, kept while it is on the pauta
+  const needs = new Map() // band move id → the width its whole name and count need (px)
   const aborts = new AbortController()
   let last = {items: [], playhead: 0} // the latest paint, for the skip key
 
@@ -142,6 +143,7 @@ export function mountPauta({root, d, fx}) {
     button.remove()
     chips.delete(id)
     rows.delete(id)
+    needs.delete(id)
   }
 
   function paintNext(view, coming) {
@@ -199,7 +201,8 @@ export function mountPauta({root, d, fx}) {
       // 2. Read the sizes once, 3. then place every chip inside its lane.
       const sizes = items.map(item => [item, chips.get(item.id), lanes[item.layer]?.clientWidth || 0])
         .map(([item, button, lane]) => [item, button, lane, button.offsetWidth || 0])
-      const band = [] // [button, row, left, width] of each band chip, for the pass below
+      const band = [] // [button, row, left, width, x0, need] of each band chip, for the pass below
+      const voice = [] // [button, item, left, width] of each voice chip, for the pass below
       // Two band rows only where each is tall enough to read (BAND_ROW_PX); else one, and a
       // chop inside a bed shortens the bed instead of covering it (the pass below).
       const bandLane = lanes.banda, bandRows = (bandLane?.clientHeight ?? Infinity) >= 2 * BAND_ROW_PX ? BAND_ROWS : 1
@@ -215,7 +218,7 @@ export function mountPauta({root, d, fx}) {
               .map(o => ({row: rows.get(o.id), left: chipLeft(o.x1, lane, width, playhead)}))
             rows.set(item.id, pickRow(left, others, width + GAP_PX))
           }
-          set(button, "row", String(rows.get(item.id)))
+          voice.push([button, item, left, width])
         } else {
           // Band runs overlap (a bed and its chop): each keeps the row it got, so nothing jumps.
           const right = left + Math.max(run ?? 0, own)
@@ -226,7 +229,11 @@ export function mountPauta({root, d, fx}) {
             })
           if (!rows.has(item.id) || rows.get(item.id) >= bandRows) rows.set(item.id, pickBandRow(left, right, placed, bandRows))
           set(button, "row", String(rows.get(item.id)))
-          band.push([button, rows.get(item.id), left, Math.max(run ?? 0, own), item.x0])
+          // What the chip needs for its whole name and count (its run may be longer than that),
+          // read while it is on the pauta: off it, it measures nothing.
+          const [name, count] = button.children, words = (name?.scrollWidth ?? NaN) + (count?.scrollWidth ?? NaN)
+          if (button.parentNode && words > 0) needs.set(item.id, words + CHIP_CHROME_PX)
+          band.push([button, rows.get(item.id), left, Math.max(run ?? 0, own), item.x0, needs.get(item.id) ?? own])
         }
         const moved = `translateX(${Math.round(left)}px)`
         if (button.style.transform !== moved) button.style.transform = moved
@@ -234,19 +241,43 @@ export function mountPauta({root, d, fx}) {
         if (button.style.width !== wide) button.style.width = wide
       }
 
-      // Beds play back to back: a chip that would touch the next one on its row (its name is
-      // longer than its run, or the runs meet) ends a little before it and lets its name trail off.
-      // Two that start at the same place (both began behind the lane's edge) cannot share a
-      // row: the one that started earlier, the bed whose chop is now playing, steps out until
-      // there is room again.
+      // Voice chips, what sounds or comes next first, then the nearest, what already passed last:
+      // each keeps its row, or takes the other one when its own is taken; with both taken (Alta
+      // throws on nearly every line and hands the floor the next one) the rest wait off the pauta
+      // until there is room. The one the keyboard is on stays.
+      const rank = item => ["on", "armed", "next"].includes(item.state) ? 0 : item.state === "past" ? 2 : 1
+      voice.sort((a, b) => rank(a[1]) - rank(b[1]) || a[1].x1 - b[1].x1)
+      const placed = Array.from({length: VOICE_ROWS}, () => [])
+      for (const [button, item, left, width] of voice) {
+        const free = row => placed[row].every(at => Math.abs(at - left) >= width + GAP_PX)
+        let row = rows.get(item.id)
+        if (!free(row)) row = placed.findIndex((_, r) => free(r))
+        if (row < 0) {
+          if (button.ownerDocument?.activeElement !== button) {
+            if (button.parentNode) button.remove()
+            continue
+          }
+          row = rows.get(item.id)
+        }
+        rows.set(item.id, row)
+        set(button, "row", String(row))
+        if (!button.parentNode) lanes.voz.append(button)
+        placed[row].push(left)
+      }
+
+      // Beds play back to back: a chip that would touch the next one on its row ends a little
+      // before it. A name is never cut: when that leaves no room for all of it (two that began
+      // behind the lane's edge, a bed whose chop is now playing), the one that started earlier
+      // steps out until there is room again.
       band.sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[4] - b[4])
-      band.forEach(([button, row, left, width], i) => {
+      band.forEach(([button, row, left, width, , need], i) => {
         const after = band.slice(i + 1).find(o => o[1] === row)
         const next = after ? after[2] : Infinity
         const crowded = left + width > next - GAP_PX
         const room = Math.floor(next - GAP_PX - left)
-        // A chip the keyboard is on stays (narrow): the focus never falls off the pauta.
-        if (crowded && room < MIN_CHIP_PX && button.ownerDocument?.activeElement !== button) {
+        // A name is never cut: without room for all of it the chip steps out. The one the
+        // keyboard is on stays, so the focus never falls off the pauta.
+        if (crowded && room < need && button.ownerDocument?.activeElement !== button) {
           if (button.parentNode) button.remove()
           return
         }
@@ -278,6 +309,7 @@ export function mountPauta({root, d, fx}) {
       for (const button of chips.values()) button.remove()
       chips.clear()
       rows.clear()
+      needs.clear()
     },
   }
 }
