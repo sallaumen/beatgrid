@@ -569,6 +569,20 @@ test("picote is two bars on the marcação: eighths, then sixteenths, the last b
   }
 })
 
+test("Picote keeps the record grid when the file ends before its planned downbeat", () => {
+  const options = {positionMs: 18_900, bpm: 120, gridPhaseMs: 0, durationMs: 23_070}
+  const downbeat = {fromMs: 20_000, landMs: 24_000}
+  const windows = [
+    [20_000, 20_250], [20_500, 20_750], [21_000, 21_250], [21_500, 21_750],
+    [22_000, 22_125], [22_250, 22_375], [22_500, 22_625], [22_750, 22_875], [23_000, 23_070],
+  ]
+  for (const spot of [findSpot("picote", options), plannedSpot("picote", downbeat, options)]) {
+    const plan = planFor(sizeSpot(spot, options), options)
+    assert.deepEqual(plan.steps.map(step => [step.atMs, step.endMs]), windows)
+    assert.equal(plan.tailEndMs, options.durationMs)
+  }
+})
+
 test("repete plays its slice 2 or 4 times in all, whatever block a hand holds", () => {
   assert.equal(BED_BEATS.repete, 4)
   const counted = {}
