@@ -299,6 +299,39 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert hint.transition["to_ms"] == 4_000
     end
 
+    test "saved vocal cuts follow the current opening in both the editor and the booth" do
+      phrase = %{"type" => "vocal", "source" => "manual", "label" => "Vem comigo"}
+      outro = %{"type" => "outro", "source" => "auto", "ms" => 162_000}
+      onset = %{"type" => "intro", "source" => "auto", "ms" => 750}
+      manual = %{"type" => "intro", "ms" => 23_200}
+      vocal = Map.put(phrase, "ms", 12_000)
+
+      a =
+        insert(:track, duration_ms: 180_000, cue_points: [outro, Map.put(phrase, "ms", 168_000)])
+
+      b = insert(:track, duration_ms: 180_000, cue_points: [onset, vocal])
+      {:ok, set} = Sets.create_filled("Corte salvo", [a, b])
+      legacy_row_with_stale_timing(set, b, 60_000, 52_000)
+
+      for {markers, base_ms, from_ms, to_ms} <- [
+            {[onset, vocal], 750, 168_000, 12_000},
+            {[onset, vocal, manual], 23_200, 162_000, 23_200},
+            {[onset, vocal, %{manual | "ms" => 12_000}], 12_000, 168_000, 12_000},
+            {[%{onset | "ms" => 10_000}], 10_000, 162_000, 10_000},
+            {[%{onset | "ms" => 10_001}], 0, 162_000, 0},
+            {[], 0, 162_000, 0}
+          ] do
+        Repo.update!(Ecto.Changeset.change(Repo.reload!(b), cue_points: markers))
+        [_, entry] = Sets.entries(set)
+        hint = Sets.entry_after(set.id, a.id).transition
+
+        assert Sets.derived_timing(a, entry.track) == %{from_ms: 162_000, to_ms: base_ms}
+        assert %{from_ms: ^from_ms, to_ms: ^to_ms} = Sets.pair_timing(a, entry)
+        assert %{"from_ms" => ^from_ms, "to_ms" => ^to_ms} = hint
+        assert %{"from_ms" => 60_000, "to_ms" => 52_000} = entry.transition
+      end
+    end
+
     test "an outro hugging the tail keeps a minimum runway before the end" do
       {:ok, set} = Sets.create("S")
 
