@@ -159,7 +159,9 @@ function createStereoMeter(ctx, source) {
       analyser.getFloatTimeDomainData(samples)
       for (const sample of samples) energy += sample * sample
     }
-    return Math.sqrt(energy / (2 * samples.length))
+    const rms = Math.sqrt(energy / (2 * samples.length))
+    // A stopped filter can leave roundoff far below the precision of a full-scale sample.
+    return rms > Number.EPSILON ? rms : 0
   }
 }
 
