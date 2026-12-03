@@ -25,6 +25,7 @@
 // appears, "quanto" weighs an effect's turns among its equals and the worth of its moments
 // (amountOf), and the ceilings and the mix replace the level's numbers.
 
+import {beatGrid} from "./beat_grid.js"
 import {tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
@@ -108,19 +109,22 @@ export function sections(spans, beat) {
 // pauta survives a change of level or of seed.
 //   seed         picks among equals: which throw on which line, which bed, how long
 //   gridPhaseMs  where the record's phrase grid starts (the beds, Picote and Repete start on it)
+//   beats        the beats the analyzer tracked on the record: bars and phrases follow the band
+//                through its drift (beat_grid.js); without them a steady grid from bpm
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
-  gridPhaseMs = 0, settings = null}) {
+  gridPhaseMs = 0, beats = null, settings = null}) {
   if (!(bpm > 0)) return []
+  const grid = beatGrid({beats, bpm, phaseMs: gridPhaseMs})
   const rules = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
   const beat = 60_000 / bpm, roll = dice(seed)
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
   const sung = spans.filter(span => !filler(span.line.label))
   const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll),
-    ...bandMoments(sung, turns, markers, beat, rules, durationMs, gridPhaseMs, roll)]
+    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll)]
   const chosen = choose(moments, rules, beat, durationMs)
-  if (rules.fillMax) fill(chosen, rules, beat, durationMs, gridPhaseMs, roll)
+  if (rules.fillMax) fill(chosen, rules, beat, durationMs, grid, roll)
   return chosen.sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
     .map(({worth: _worth, options: _options, ...move}) => move)
 }
@@ -211,24 +215,24 @@ function voiceOverlaps(sung, fromMs, toMs) {
 // and, now and then, a roll. The radio from the intro into the first voice; over each passage
 // the band plays alone the jet or the phaser, a Queda on its first phrase's last bar and a
 // Picote into the voice's return.
-function bandMoments(sung, turns, markers, beat, rules, durationMs, gridPhaseMs, roll) {
+function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
     ({id: `${kind}@${Math.round(landMs)}`, fromMs, landMs, label, options: [option(kind, landMs)], worth: jitter(worth, roll)})
   const into = (ms, worth, label = null) =>
-    bed("subida", ms - recommendedBeats({kind: "subida"}, 60_000 / beat) * beat, ms, worth, label)
+    bed("subida", grid.shift(ms, -recommendedBeats({kind: "subida"}, 60_000 / beat)), ms, worth, label)
   // The turn's "one": the bar line its first sung beat is on (an eighth of a beat early at
   // most, a quarter late), or null. Only there may a move cut the record up to the turn.
   const oneOf = span => {
-    const one = gridPhaseMs + Math.round((span.fromMs - gridPhaseMs) / bar) * bar, late = span.fromMs - one
+    const one = grid.line(span.fromMs, BAR_BEATS), late = span.fromMs - one
     return late < -beat / 8 || late > beat / 4 ? null : one
   }
   // Repete: the bar that ends on the turn's "one" (the dry is shut until the bar turns).
   const rolled = ({span}) => {
     const one = oneOf(span)
     if (!rules.repeteMax || one == null || roll() < 1 - amountOf(rules, "repete") / 2) return []
-    return [{...bed("repete", one - bar, one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
+    return [{...bed("repete", grid.shift(one, -BAR_BEATS), one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
   }
   // A turn takes one way in: the climb or, where its "one" is on the bar, the Queda over that
   // bar. The seed says which is tried first; the other stands in when the first does not fit.
@@ -236,7 +240,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, gridPhaseMs,
     const climb = into(turn.span.fromMs, turn.afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, turn.span.line.label)
     const one = rules.quedaMax ? oneOf(turn.span) : null
     if (one == null) return climb
-    const drop = {...option("queda", one), id: `queda@${Math.round(one)}`, fromMs: one - bar, landMs: one}
+    const drop = {...option("queda", one), id: `queda@${Math.round(one)}`, fromMs: grid.shift(one, -BAR_BEATS), landMs: one}
     return {...climb, options: roll() < amountOf(rules, "queda") / 2 ? [drop, ...climb.options] : [...climb.options, drop]}
   }
   const moments = [
@@ -260,12 +264,12 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, gridPhaseMs,
     }
     // Queda: the last bar of the first whole phrase the band plays alone, a bar or more before the voice.
     if (rules.quedaMax) {
-      const phrase = PHRASE_BEATS * beat, landMs = gridPhaseMs + Math.ceil((left + bar - gridPhaseMs) / phrase) * phrase
-      if (landMs <= back - bar) moments.push(bed("queda", landMs - bar, landMs, WORTH.drop))
+      const landMs = grid.line(left + bar, PHRASE_BEATS, "ceil")
+      if (landMs <= back - bar) moments.push(bed("queda", grid.shift(landMs, -BAR_BEATS), landMs, WORTH.drop))
     }
     // Picote: the two bars that end on the last downbeat before the voice is back.
     if (rules.picoteMax) {
-      const landMs = gridPhaseMs + Math.floor((back - gridPhaseMs) / bar) * bar, fromMs = landMs - BED_BEATS.picote * beat
+      const landMs = grid.line(back, BAR_BEATS, "floor"), fromMs = grid.shift(landMs, -BED_BEATS.picote)
       if (fromMs >= left && !voiceOverlaps(sung, fromMs, landMs)) moments.push(bed("picote", fromMs, landMs, WORTH.chop))
     }
   }
@@ -345,11 +349,10 @@ function choose(moments, rules, beat, durationMs) {
 // (whole bars, so the Tremolo ends open on a "one"). Not past the record's last bars, and never
 // more lanes at once than the level stacks. (The Picote is no bed: a chop anywhere is a skipping
 // CD; it only runs into the voice's return, bandMoments.)
-function fill(chosen, rules, beat, durationMs, gridPhaseMs, roll) {
+function fill(chosen, rules, beat, durationMs, grid, roll) {
   if (!rules.beds.length || !Number.isFinite(durationMs)) return
   const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat
-  const phrase = PHRASE_BEATS * beat
-  const downbeat = ms => gridPhaseMs + Math.ceil((ms - gridPhaseMs - 1) / phrase) * phrase
+  const downbeat = ms => grid.line(ms, PHRASE_BEATS, "ceil")
   // Where layers stack, a bed may lie under a throw; elsewhere only silence takes one.
   const counts = c => rules.atOnce === 1 || c.layer === "banda" || c.kind === "plateia"
   const add = (kind, fromMs, landMs) => {
@@ -361,27 +364,28 @@ function fill(chosen, rules, beat, durationMs, gridPhaseMs, roll) {
   }
   let beds = 0
   const trackLimit = rules.trackLimit ?? Infinity
-  for (let at = downbeat(startMs); at + 4 * beat <= endMs && beds < rules.fillMax && chosen.length < trackLimit;) {
+  for (let at = downbeat(startMs); grid.shift(at, 4) <= endMs && beds < rules.fillMax && chosen.length < trackLimit;) {
     const others = chosen.filter(counts)
-    const sounding = others.some(c => c.fromMs - ARM_BEATS * beat < at + 4 * beat && c.tailMs > at)
+    const sounding = others.some(c => c.fromMs - ARM_BEATS * beat < grid.shift(at, 4) && c.tailMs > at)
     // The quiet stretch around this downbeat: from the last thing over to the next one armed.
     const lastEnd = Math.max(startMs, ...others.filter(c => c.tailMs <= at).map(c => c.tailMs))
     const nextStart = Math.min(endMs, ...others.filter(c => c.fromMs >= at).map(c => c.fromMs - ARM_BEATS * beat))
     const room = nextStart - at
-    if (sounding || room < 4 * beat || at - lastEnd < rules.fillBeats * beat) {
-      at += phrase
+    const local = grid.beatMs(at)
+    if (sounding || room < 4 * local || at - lastEnd < rules.fillBeats * beat) {
+      at = grid.shift(at, PHRASE_BEATS)
       continue
     }
-    const beats = Math.min(roll() < 0.5 ? 16 : 8, Math.floor(room / beat / 4) * 4)
+    const beats = Math.min(roll() < 0.5 ? 16 : 8, Math.floor(room / local / 4) * 4)
     let placed = 0
     for (const kind of bedOrder(rules, roll)) {
-      if (add(kind, at, at + beats * beat)) {
+      if (add(kind, at, grid.shift(at, beats))) {
         placed = beats
         break
       }
     }
     if (placed) beds++
-    at += placed ? Math.max(placed * beat, phrase) : phrase
+    at = grid.shift(at, Math.max(placed, PHRASE_BEATS))
   }
 }
 

@@ -27,6 +27,7 @@
 // ahead, after re-reading the deck, so a reload, stop, seek or loop while
 // armed never fires on the wrong word.
 
+import {beatGrid} from "./beat_grid.js"
 import {createRemixHeadroom} from "./remix_headroom.js"
 import {filterCutoffHz} from "./deck_mix.js"
 import {lineSpans} from "./lyrics_lane.js"
@@ -190,9 +191,6 @@ function loopDelayS(seconds, sampleRate) {
   return Math.max(RENDER_QUANTUM, frames) / sampleRate
 }
 
-function nextBeat(ms, beatMs, phaseMs) {
-  return phaseMs + Math.ceil((ms - phaseMs) / beatMs) * beatMs
-}
 
 // How many beats of its line an echo throw catches: the most of CATCH.beats that is sung (from the
 // line's start to where the voice stops) and that the rest after it holds, so the first repeat is
@@ -219,12 +217,13 @@ export const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N
 
 // Where an effect should act, in recording milliseconds, or null.
 // For a refused throw, the booth can look for a measured rest through the rest of the record.
+// beatTimes: the beats the analyzer tracked on the record; the grid follows them (beat_grid.js).
 export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], durationMs = Infinity, beats = null,
-  nextMeasuredRest = false}) {
+  nextMeasuredRest = false, beatTimes = null}) {
   if (!(bpm > 0)) return null
-  const beat = 60_000 / bpm
+  const beat = 60_000 / bpm, grid = beatGrid({beats: beatTimes, bpm, phaseMs: gridPhaseMs})
   const earliest = positionMs + MIN_AHEAD_MS
-  const start = nextBeat(earliest, beat, gridPhaseMs)
+  const start = grid.line(earliest, 1, "ceil")
   const spot = (startMs, endMs, anchor, label = null, gapMs = null) => startMs < durationMs
     ? {kind, startMs, endMs: Math.min(endMs, durationMs), anchor, label, gapMs,
       voiceAtMs: gapMs == null ? null : endMs + gapMs,
@@ -238,9 +237,9 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     // The Queda is always its one bar; the Tremolo takes whole bars only.
     const held = FX_BLOCKS.includes(beats) && kind !== "queda" && (kind !== "tremolo" || beats % BAR_BEATS === 0)
     const block = held ? beats : BED_BEATS[kind]
-    const drop = nextBeat(earliest + block * beat, PHRASE_BEATS * beat, gridPhaseMs)
+    const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
     if (kind === "repete" && drop > durationMs) return null
-    return spot(drop - block * beat, drop, "frase")
+    return spot(grid.shift(drop, -block), drop, "frase")
   }
 
   if (kind === "reverso") {
@@ -265,8 +264,7 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   if (kind === "radio") {
     const voice = lines.find(span => span.fromMs >= start + RADIO_MIN_BEATS * beat)
     if (voice && voice.fromMs <= start + VOICE_WINDOW_BEATS * beat) return spot(start, voice.fromMs, "voz", voice.line.label)
-    const phrase = PHRASE_BEATS * beat
-    return spot(start, nextBeat(start + RADIO_MIN_BEATS * beat, phrase, gridPhaseMs), "frase")
+    return spot(start, grid.line(grid.shift(start, RADIO_MIN_BEATS), PHRASE_BEATS, "ceil"), "frase")
   }
 
   const refined = lines.some(span => span.gapMs != null)
@@ -947,12 +945,16 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   // spot (a scrub that did not pass it) only resets the timer; the booth heard it once.
   function arm(kind, context, previous = null) {
     const durationMs = deck.durationMs ?? Infinity, positionMs = deck.positionMs()
+    // The band's own tempo where the needle is (its tracked beats), not the record's mean: a live
+    // forró drifts, and every repeat, chop and loop counts in that beat.
+    const tracked = context.beatTimes?.length >= 2 && deck.bpm > 0
+    const bpm = tracked ? 60_000 / beatGrid({beats: context.beatTimes, bpm: deck.bpm}).beatMs(positionMs) : deck.bpm
     const found = context.move && PLANNED_FX.includes(kind)
-      ? plannedSpot(kind, context.move, {positionMs, bpm: deck.bpm, durationMs})
-      : findSpot(kind, {positionMs, bpm: deck.bpm, durationMs,
-        gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics, beats: context.beats})
+      ? plannedSpot(kind, context.move, {positionMs, bpm, durationMs})
+      : findSpot(kind, {positionMs, bpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
+        beats: context.beats, beatTimes: context.beatTimes})
     const spot = found && sizeSpot(context.lush ? {...found, lush: true} : found,
-      {bpm: deck.bpm, beats: context.beats, durationMs, earliestMs: positionMs + MIN_AHEAD_MS})
+      {bpm, beats: context.beats, durationMs, earliestMs: positionMs + MIN_AHEAD_MS})
     if (!spot) {
       const reason = !(deck.bpm > 0) ? "sem-bpm"
         : PLANNED_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
@@ -968,7 +970,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "picote") {
       // The chop opens on the record's own hits (hitsOf), read off the decoded record, and the record
       // is whole again on its own "one": the strongest hit near the grid's, when the file goes on past it.
-      const {pcm, sampleRate} = record(deck), slot = 60_000 / deck.bpm / 4
+      const {pcm, sampleRate} = record(deck), slot = 60_000 / bpm / 4
       spot.hits = hitsOf(pcm, sampleRate, {fromMs: spot.startMs - slot, toMs: (spot.downbeatMs ?? spot.endMs) + slot,
         minGapMs: slot * PICOTE.minGapSlots})
       const one = spot.downbeatMs == null && spot.hits
@@ -976,7 +978,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         .sort((a, b) => b.strength - a.strength)[0]
       if (one) spot.endMs = one.atMs
     }
-    const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
+    const plan = planFor(spot, {bpm, rate: rate()})
     if (kind === "repete") {
       const historyS = Math.round(plan.repeats * plan.sliceMs / rate() / 1000 * ctx.sampleRate) / ctx.sampleRate + 1 / ctx.sampleRate
       // DelayNode supports at most 180 seconds of history.

@@ -88,6 +88,14 @@ test("the grid phase is the intro marker, else the first non-outro mark, on the 
   assert.equal(gridPhase({markers: [{type: "intro", ms: 400}], beats: []}), 400, "no beats tracked: the mark")
 })
 
+test("a record with tracked beats hands them to the engine with its grid", t => {
+  const lyrics = [{ms: 1000, end_ms: 2000, label: "vem"}]
+  const {ids, calls, tracks} = booth(t, {lyrics})
+  tracks.a.beats = [130, 645, 1160, 1675]
+  ids["dj-throw-a-eco"].click()
+  assert.deepEqual(calls, [{d: "a", kind: "eco", context: {lyrics, gridPhaseMs: 130, beatTimes: [130, 645, 1160, 1675]}}])
+})
+
 test("a throw button asks the engine with the deck's lyrics and grid; a refusal flashes and explains by the pads", t => {
   const lyrics = [{ms: 1000, end_ms: 2000, label: "vem"}]
   const {ids, calls, feed, refuse, tick} = booth(t, {lyrics})

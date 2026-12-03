@@ -68,3 +68,24 @@ librosa scripts kept outside the repository, because the audio and lyrics are th
 - **A stored beat grid (the beat times, or at least the first beat's phase).** This would give
   every effect, the sync and the transitions the band's real beats, drift included. It needs a
   migration and a re-analysis of the library, both of which are the DJ's call.
+
+## Follow-up: the tracked beats (2026-12-03, approved by the DJ)
+
+- **#715: the beats are stored and the library is re-analysed.**
+  - `analyze.py` also prints the beats it tracked, and `tracks.beat_times_ms` stores them.
+  - A track analysed before that is pending again in Manutenção → "Analisar faltantes".
+  - The booth payload carries `beats`, and the effects' grid phase sits on the tracked beat nearest the intro marker.
+- **Next PR: Auto's roteiro and the effects count on the tracked beats (`assets/js/dj/beat_grid.js`).**
+  - Bars and phrases are every fourth and eighth tracked beat from that phase.
+  - A band block is as many tracked beats as it is long.
+  - Each armed effect counts in the band's own beat where the needle is: the echo period, the Picote's roll, the Tremolo's eighths and the Repete's slice.
+  - Without beats, the grid is the steady one as before; the whole JS suite holds it to the same plans.
+- **Measured** on the five records, with `priv/scripts/analyze.py` run on each and Alta's roteiro over three seeds.
+
+  | Share of band moves' "ones" (Queda, Repete, Tremolo, Picote, Varredura) | Old grid | Tracked beats |
+  |---|---|---|
+  | Strong stroke within 30 ms | 15% | 35% |
+  | Strong stroke within a sixteenth | 55% | 74% |
+
+  - Cabana do Amor's strong strokes sit a sixteenth off its tracked beats (the baião's accent on the "a"). Within 30 ms it reads worse (22% to 9%), within a sixteenth better (76% to 80%).
+  - Snapping a "one" to the nearest strong stroke was not done: in a baião, that stroke is often the "a" a sixteenth before the beat.

@@ -5,7 +5,7 @@
 // and prints a numeric report per move. It asserts nothing about the sound: it is for ears.
 //
 // The input JSON is the track as the booth gets it: {path, bpm, duration_ms, lines, markers,
-// grid_phase_ms?}. It and every output hold real audio or lyrics: keep them out of the repo.
+// grid_phase_ms?, beats?}. It and every output hold real audio or lyrics: keep them out of the repo.
 //
 //   PLAYWRIGHT_MODULE=/path/to/playwright-core nice -n 10 node test/browser/fx_listen.mjs \
 //     track.json --from-s=60 --to-s=115 --out=/tmp/listen/track --tag=before \
@@ -43,10 +43,12 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
   const audio = getDeckAudio("listen")
 
   // The roteiro exactly as fx_booth.js asks for it (roteiro()), then the stretch's share of it.
-  const loaded = {lyrics: track.lines, markers: track.markers || []}
+  // track.beats: the beats the analyzer tracked (priv/scripts/analyze.py), as the booth's payload has them.
+  const loaded = {lyrics: track.lines, markers: track.markers || [], beats: track.beats || null}
   const gridPhaseMs = track.grid_phase_ms ?? gridPhase(loaded)
+  const tracked = loaded.beats?.length >= 2 ? {beatTimes: loaded.beats} : {}
   const plan = planRoteiro({lines: loaded.lyrics, markers: loaded.markers, bpm: track.bpm, durationMs: track.duration_ms,
-    level, seed, gridPhaseMs})
+    level, seed, gridPhaseMs, beats: tracked.beatTimes ?? null})
   const moves = plan.filter(m => m.fromMs - 200 > fromMs && m.fromMs < toMs && (!kinds || kinds.includes(m.kind)))
 
   // moves = [] renders the record alone through the same graph (engine built, nothing fired).
@@ -89,7 +91,7 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
         const asked = []
         for (const move of due) {
           // fx_booth.js arm(): a throw gets its own line, a band move the whole lyric.
-          const answer = fx.fire(move.kind, {lyrics: move.layer === "voz" ? [move.line] : loaded.lyrics, gridPhaseMs,
+          const answer = fx.fire(move.kind, {lyrics: move.layer === "voz" ? [move.line] : loaded.lyrics, gridPhaseMs, ...tracked,
             ...(move.lush ? {lush: true} : {}),
             move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
               ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})

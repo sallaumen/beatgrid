@@ -48,6 +48,9 @@ function beatsText(beats) {
 // Where the effects' grid starts: the intro marker, else the first non-outro mark, moved onto
 // the beat the analyzer tracked nearest it when the record has its beats (a section marker is
 // where a part starts, not where the band strikes).
+// The beats the analyzer tracked on the record, for the engine and the roteiro: only when it has them.
+export const tracked = track => track?.beats?.length >= 2 ? {beatTimes: track.beats} : {}
+
 export function gridPhase(track) {
   const intro = track?.markers?.find(m => m.type === "intro") ||
     track?.markers?.find(m => m.type !== "outro" && m.type !== "vocal")
@@ -139,7 +142,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // beats: the block the DJ picked; without it the engine takes the recommended one.
   function fire(d, button, beats = null) {
     const loaded = track(d)
-    const context = {lyrics: loaded?.lyrics || [], gridPhaseMs: gridPhase(loaded)}
+    const context = {lyrics: loaded?.lyrics || [], gridPhaseMs: gridPhase(loaded), ...tracked(loaded)}
     if (beats) context.beats = beats
     const result = engine.oneClickFx(d, button.dataset.throw, context)
     if (result.ok) {
@@ -206,7 +209,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers) {
       const plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
-        durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded)}) : []
+        durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
+        beats: tracked(loaded).beatTimes ?? null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.planKey = key
       pilot.planLyrics = loaded?.lyrics
@@ -452,7 +456,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function arm(d, pilot, move, loaded) {
     pilot.blocked.delete(move.id)
     const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
-    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...(move.lush ? {lush: true} : {}),
+    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...tracked(loaded), ...(move.lush ? {lush: true} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
@@ -483,7 +487,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (!(deck.bpm > 0)) return null
     const durationMs = lengthMs(deck)
     const spot = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs,
-      gridPhaseMs: gridPhase(loaded), lyrics: loaded?.lyrics || []})
+      gridPhaseMs: gridPhase(loaded), lyrics: loaded?.lyrics || [], ...tracked(loaded)})
     return spot && sizeSpot(spot, {bpm: deck.bpm, durationMs}).recommendedBeats
   }
 
