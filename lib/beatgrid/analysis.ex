@@ -109,12 +109,15 @@ defmodule Beatgrid.Analysis do
   @spec analyze_track(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def analyze_track(%Track{} = track) do
     with {:ok, %{bpm: bpm, key: key, mode: mode}} <-
-           QuietMode.run_analysis(fn -> @adapter.analyze(abs_path(track)) end) do
-      Tracks.update(track, %{
-        bpm_detected: bpm,
-        camelot_detected: Camelot.from_key(key, mode),
-        analyzed_at: DateTime.truncate(DateTime.utc_now(), :second)
-      })
+           QuietMode.run_analysis(fn -> @adapter.analyze(abs_path(track)) end),
+         {:ok, updated} <-
+           Tracks.update(track, %{
+             bpm_detected: bpm,
+             camelot_detected: Camelot.from_key(key, mode),
+             analyzed_at: DateTime.truncate(DateTime.utc_now(), :second)
+           }) do
+      broadcast_tick()
+      {:ok, updated}
     end
   end
 
