@@ -286,15 +286,21 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // One moment can call for a different throw or block at another level. Only an
   // unchanged move stays armed; what already sounds rings out.
   function release(d) {
-    const plan = script(d)
+    const plan = script(d), effects = Object.values(live[d])
+    const kept = effects.filter(fx => !fx.moveId || fx.state === "on")
     releasing = true
-    for (const fx of Object.values(live[d])) {
+    for (const fx of effects) {
       if (!fx.moveId || fx.state !== "armed") continue
       const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
-      if (!before || !next || next.kind !== fx.kind || next.fromMs !== before.fromMs ||
-          next.landMs !== before.landMs || next.tailMs !== before.tailMs) {
+      const sameSpot = before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
+        next.landMs === before.landMs && next.tailMs === before.tailMs
+      const fits = sameSpot && !blocker(kept, next)
+      if (!fits || next.sliceBeats !== before.sliceBeats) {
         engine.oneClickFx(d, fx.kind, {})
+        // This spot was already armed. Its regular arm window may have closed while the DJ tuned it.
+        if (fits) arm(d, currentPilot(d), next, track(d))
       }
+      if (live[d][fx.kind]) kept.push(live[d][fx.kind])
     }
     releasing = false
   }
@@ -364,12 +370,19 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
   }
 
-  // The effect holding a move back: one driving the same thing (one_click_fx.js FX_GROUP:
-  // one echo, one room, the filters, the dry...), or — where the lanes do not stack —
-  // anything still armed or ringing. How many sound at once the roteiro already planned.
-  function blocker(d, move) {
-    const layered = rules().layered
-    return Object.keys(live[d]).find(kind => FX_GROUP[kind] === FX_GROUP[move.kind] || !layered) ?? null
+  // A replan preserves sounding effects and hand moves. Their actual intervals can differ
+  // from the new roteiro; reserve room for them only where the new move would overlap.
+  function blocker(effects, move) {
+    const {atOnce, layered} = rules()
+    const owner = effects.find(fx => FX_GROUP[fx.kind] === FX_GROUP[move.kind] || !layered)
+    if (owner) return owner.kind
+    if (effects.length < atOnce) return null
+    const overlap = effects.filter(fx => fx.startMs < move.tailMs && move.fromMs < fx.plan.tailEndMs)
+    for (const fx of overlap) {
+      const at = Math.max(move.fromMs, fx.startMs)
+      if (overlap.filter(other => other.startMs <= at && at < other.plan.tailEndMs).length >= atOnce) return fx.kind
+    }
+    return null
   }
 
   function runPilots() {
@@ -412,7 +425,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         continue
       }
       if (armedMove(d, move.id)) continue
-      const holder = blocker(d, move)
+      const holder = blocker(Object.values(live[d]), move)
       if (holder) pilot.blocked.set(move.id, holder)
       else arm(d, pilot, move, loaded)
     }

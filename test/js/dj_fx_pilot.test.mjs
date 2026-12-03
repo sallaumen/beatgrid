@@ -55,7 +55,7 @@ const NAMES = {eco: "Eco voz", salao: "Salão", radio: "Rádio", plateia: "Plate
 // and the audio clock move together in run(); seek() is the engine's Deck.seek.
 // The voice-only Baixa by default: most of these tests are about Auto keeping its roteiro,
 // and the remix levels' beds would crowd every timeline (they have their own tests below).
-function world(t, {lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on"} = {}) {
+function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on"} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const ctx = {currentTime: 100, sampleRate: 8000, createGain: () => new Node(), createBiquadFilter: () => new Node(),
     createDelay: () => new Node(), createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(),
@@ -89,7 +89,7 @@ function world(t, {lyrics = [], markers = [], bpm = 120, level = "baixa", durati
   }
   const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
   const storage = new Map([[FX_SETTINGS_KEY, JSON.stringify({on: auto === "on", level})]])
-  fx = mountFxBooth({seeds: () => 1, engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
+  fx = mountFxBooth({seeds: () => seed, engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
     doc: {getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
     log: text => feed.push(text), storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
@@ -391,6 +391,40 @@ test("M9: lowering the sensitivity takes back a move Auto had armed that the new
   w.sense("baixa")
   w.sense("alta")
   assert.equal(w.pauta().some(item => item.state === "skipped"), false, "Auto took it back, the DJ did not skip it")
+})
+
+test("lowering the overlap limit respects tails still playing from the old roteiro", t => {
+  const lyrics = [12_000, 16_000, 20_000, 24_000, 36_000, 40_000, 44_000].map((ms, i) =>
+    line(ms, ms === 24_000 ? 28_000 : ms + 3_000, 1_000, `verse ${i}`))
+  const w = world(t, {lyrics, level: "alta", durationMs: 60_000})
+  w.seek(25_000)
+  w.run(32_350)
+  const state = kind => w.decks.a.fx.state(kind)
+  assert.deepEqual([state("jato"), state("picote")], ["on", "on"])
+  w.decks.b.playing = true
+  w.decks.b.position = 32_350
+  w.fx.key("subida", true) // Shift+U: the DJ's own move on B.
+  assert.equal(w.decks.b.fx.state("subida"), "armed")
+
+  w.fx.setSettings(setMix(w.fx.settings(), "atOnce", 2))
+  w.run(34_500)
+  assert.deepEqual([state("jato"), state("picote"), state("subida")], ["on", "on", "off"])
+  assert.equal(w.decks.b.fx.state("subida"), "on")
+})
+
+test("retuning an armed Repete replaces its slice even after the normal arm window", t => {
+  const lyrics = [line(36_000, 39_000, 200, "vem dançar"), line(96_000, 99_000, 200, "pra gente rodar"),
+    line(100_000, 103_000, 200, "vem dançar")]
+  const w = world(t, {seed: 21, lyrics, level: "alta", durationMs: 200_000})
+  w.seek(94_000)
+  w.run(97_650)
+  const initial = w.events.find(e => e.moveId === "repete@100000" && e.state === "armed")
+  assert.equal(initial.plan.sliceMs, 500)
+
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {amount: "muito"}))
+  w.run(98_250)
+  const heard = w.sounded().filter(e => e.moveId === initial.moveId)
+  assert.deepEqual(heard.map(e => [e.startMs, e.endMs, e.plan.sliceMs, e.plan.plays]), [[98_000, 100_000, 1000, 2]])
 })
 
 test("changing level replaces an armed throw when the same line calls for another effect", t => {
