@@ -72,7 +72,7 @@ test("a new voice chip takes the first row where it clears its neighbours, else 
 })
 
 test("each chip names the move, its count and the line it lands on; the next one is also read standing still", t => {
-  const {fx, paint, lanes, text, next, root} = pauta(t)
+  const {fx, paint, lanes, text, next} = pauta(t)
   paint(14_000) // linha 0 ends at 15 s, linha 1 at 18.6 s
   // Which throw each line got is the seed's choice; the chip says whichever it is.
   const [one, two] = fx.pauta("a", 14_000).items.filter(item => item.layer === "voz").map(item => item.name)
@@ -85,7 +85,7 @@ test("each chip names the move, its count and the line it lands on; the next one
   assert.deepEqual(text(second), [two, "", "“linha 1”"], "only the next move counts down")
   assert.equal(next.hidden, false)
   assert.deepEqual(next.children.map(part => part.textContent), ["Jato", "agora", ""])
-  assert.equal(root.style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
+  assert.equal(lanes[0].style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
 })
 
 test("at Alta no chip overlaps another or leaves its lane, all along the record", t => {
@@ -109,6 +109,36 @@ test("at Alta no chip overlaps another or leaves its lane, all along the record"
   }
   assert.ok(seen >= 3, `the window held several moves at once (${seen})`)
   for (const row of ["banda:0", "banda:1", "voz:0", "voz:1"]) assert.ok(rows.has(row), `busy moves reached ${row}`)
+})
+
+test("the voice lane keeps every move in a crowded window available to the DJ", t => {
+  const dense = Array.from({length: 14}, (_, i) => {
+    const ms = 12_000 + i * 2_400
+    return {ms, end_ms: ms + 1_500, voice_end_ms: ms + 1_500, gap_ms: 900, label: `verso ${i}`}
+  })
+  const {paint, fx, lanes, doc} = pauta(t, {track: {id: "dense", lyrics: dense, markers: [section]}})
+  const voice = lanes[0]
+  let exercised = false
+  for (let ms = 8_000; ms <= 40_000; ms += 150) {
+    paint(ms)
+    const moves = fx.pauta("a", ms).items.filter(item => item.layer === "voz")
+    assert.deepEqual(voice.children.map(chip => chip.dataset.id).sort(), moves.map(item => item.id).sort(), `all moves at ${ms} ms`)
+    const lower = voice.children.find(chip => Number(chip.dataset.row) >= 2 && chip.dataset.state === "later")
+    if (lower && !exercised) {
+      assert.equal(voice.dataset.scroll, "true")
+      lower.focus()
+      lower.click()
+      paint(ms)
+      assert.equal(lower.dataset.state, "skipped")
+      assert.equal(doc.activeElement, lower)
+      lower.click()
+      paint(ms)
+      assert.equal(lower.dataset.state, "later")
+      assert.equal(doc.activeElement, lower)
+      exercised = true
+    }
+  }
+  assert.ok(exercised, "a later word could be skipped and restored below the two visible rows")
 })
 
 test("a one-row band lane keeps both the bed and its chop in the tab order", t => {

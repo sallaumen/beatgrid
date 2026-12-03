@@ -41,6 +41,7 @@ function markNextByLane(items) {
 
 // A chip's second line: its state when it has one to tell, else the line it lands on.
 const STATE_TEXT = {armed: "armado", on: "soando", skipped: "fora do roteiro"}
+const VOICE_PRIORITY = {on: 0, armed: 1, next: 2, past: 4}
 
 // A voice chip's width: a share of its lane, so two rows of them hold a busy Alta.
 export function chipWidth(laneWidth) {
@@ -134,13 +135,16 @@ export function mountPauta({root, d, fx}) {
 
   function drop(id, button) {
     // A focused chip that leaves the pauta hands the focus on, so the keyboard never falls to the page.
+    let focus
     if (doc.activeElement === button) {
       const heir = [...chips.values()].find(other => other !== button && other.getAttribute("aria-disabled") !== "true")
-      ;(heir || root).focus?.({preventScroll: true})
+      focus = heir || root
+      focus.focus?.({preventScroll: true})
     }
     button.remove()
     chips.delete(id)
     rows.delete(id)
+    return focus
   }
 
   function paintNext(view, coming) {
@@ -192,7 +196,10 @@ export function mountPauta({root, d, fx}) {
         attr(button, "title", label)
         attr(button, "aria-disabled", String(locked(item)))
       }
-      for (const [id, button] of chips) if (!seen.has(id)) drop(id, button)
+      let focusedMove
+      for (const [id, button] of chips) {
+        if (!seen.has(id)) focusedMove = drop(id, button) ?? focusedMove
+      }
 
       // 2. Read the sizes once, 3. then place every chip inside its lane.
       const sizes = items.map(item => {
@@ -207,7 +214,8 @@ export function mountPauta({root, d, fx}) {
       for (const [item, button, lane, own] of sizes) {
         if (!(lane > 0)) continue
         const width = chipWidth(lane)
-        if (root.style.getPropertyValue("--chip-w") !== `${width}px`) root.style.setProperty("--chip-w", `${width}px`)
+        const laneStyle = lanes[item.layer].style
+        if (laneStyle.getPropertyValue("--chip-w") !== `${width}px`) laneStyle.setProperty("--chip-w", `${width}px`)
         const {left, width: run} = placeChip(item, lane, width, playhead, item.layer === "banda" ? own : width)
         if (item.layer === "voz") {
           if (!rows.has(item.id)) {
@@ -225,49 +233,42 @@ export function mountPauta({root, d, fx}) {
         if (button.style.width !== wide) button.style.width = wide
       }
 
-      // Voice chips, what sounds or comes next first, then the nearest, what already passed last:
-      // each keeps its row, or takes the other one when its own is taken; with both taken (Alta
-      // throws on nearly every line and hands the floor the next one) the rest wait off the pauta
-      // until there is room. The one the keyboard is on stays.
-      const rank = item => ["on", "armed", "next"].includes(item.state) ? 0 : item.state === "past" ? 2 : 1
+      // Sounding and upcoming words get the first rows. Every other word keeps its button
+      // at the right beat in the same lane, reachable by scrolling or tabbing.
+      const rank = item => VOICE_PRIORITY[item.state] ?? 3
       voice.sort((a, b) => rank(a[1]) - rank(b[1]) || a[1].x1 - b[1].x1)
       const placed = Array.from({length: VOICE_ROWS}, () => [])
-      for (const [button, item, left, width] of voice) {
-        const free = row => placed[row].every(at => Math.abs(at - left) >= width + GAP_PX)
-        let row = rows.get(item.id)
-        if (!free(row)) row = placed.findIndex((_, r) => free(r))
-        if (row < 0) {
-          if (button.ownerDocument?.activeElement !== button) {
-            if (button.parentNode) button.remove()
-            continue
-          }
-          row = rows.get(item.id)
-        }
+      function placeRow(button, item, row) {
+        if (doc.activeElement === button && rows.get(item.id) !== row) focusedMove = button
         rows.set(item.id, row)
         set(button, "row", String(row))
-        if (!button.parentNode) lanes.voz.append(button)
-        placed[row].push(left)
+        const top = row === 0 ? "" : `calc(${row} * (var(--pauta-row-height) + 2px))`
+        if (button.style.top !== top) button.style.top = top
       }
+      for (const [button, item, left, width] of voice) {
+        const free = positions => positions.every(at => Math.abs(at - left) >= width + GAP_PX)
+        const previous = rows.get(item.id)
+        let row = previous < VOICE_ROWS && free(placed[previous]) ? previous : placed.findIndex(free)
+        if (row < 0) row = placed.push([]) - 1
+        placed[row].push(left)
+        placeRow(button, item, row)
+      }
+      if (lanes.voz) set(lanes.voz, "scroll", String(placed.length > VOICE_ROWS))
 
       // Keep the time axis, full names and keyboard targets when a chop falls inside a bed.
       // A bank too short for all the rows can scroll to the other moves at that same beat.
       const rowEnds = Array(bandRows).fill(-Infinity)
-      let focusedMove
       band.sort((a, b) => a.left - b.left || a.item.x0 - b.item.x0)
       for (const {item, button, left, width} of band) {
         const previous = rows.get(item.id)
         const free = rowEnds.findIndex(end => end + GAP_PX <= left)
         let row = free < 0 ? rowEnds.length : free
         if (previous != null && previous < bandRows && rowEnds[previous] + GAP_PX <= left) row = previous
-        rows.set(item.id, row)
         rowEnds[row] = left + width
-        set(button, "row", String(row))
-        const top = row === 0 ? "" : `calc(${row} * (var(--band-row-height) + 2px))`
-        if (button.style.top !== top) button.style.top = top
-        if (doc.activeElement === button && previous !== row) focusedMove = button
+        placeRow(button, item, row)
       }
       if (bandLane) set(bandLane, "scroll", String(rowEnds.length > bandRows))
-      if (rowEnds.length > bandRows) focusedMove?.scrollIntoView?.({block: "nearest", inline: "nearest"})
+      if (focusedMove?.parentNode?.dataset.scroll === "true") focusedMove.scrollIntoView?.({block: "nearest", inline: "nearest"})
 
       const quiet = items.length === 0
       if (empty.hidden !== !quiet) empty.hidden = !quiet

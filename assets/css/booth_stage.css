@@ -477,7 +477,7 @@
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-/* Each chip stays whole on the time axis. Crowded band rows scroll vertically. */
+/* Each chip stays whole on the time axis. Crowded rows scroll vertically. */
 .booth-pauta-lane { position: relative; min-width: 0; border-radius: var(--radius-xs); background: var(--surface-deep); }
 .booth-pauta-lane::before {
   content: "";
@@ -513,11 +513,10 @@
 }
 /* Two rows in the voice lane: moves close together take one each. The band lane gets two
    where it is tall enough (pauta_view.js reads it): a remix bed and the chop into its downbeat. */
-.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip { height: calc(50% - 1px); }
-.booth-pauta-lane[data-lane="voz"] .booth-pauta-chip[data-row="1"] { top: calc(50% + 1px); }
-.booth-pauta-lane[data-lane="banda"] { --band-row-height: var(--pauta-banda); }
-.booth-pauta-lane[data-lane="banda"][data-rows="2"] { --band-row-height: calc(var(--pauta-banda) / 2 - 1px); }
-.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip { height: var(--band-row-height); }
+.booth-pauta-lane[data-lane="voz"] { --pauta-row-height: calc(var(--pauta-voz) / 2 - 1px); }
+.booth-pauta-lane[data-lane="banda"] { --pauta-row-height: var(--pauta-banda); }
+.booth-pauta-lane[data-lane="banda"][data-rows="2"] { --pauta-row-height: calc(var(--pauta-banda) / 2 - 1px); }
+.booth-pauta-lane .booth-pauta-chip { height: var(--pauta-row-height); }
 .booth-pauta-lane[data-scroll="true"] { overflow: hidden auto; scrollbar-width: thin; }
 .booth-pauta-lane[data-scroll="true"]::before {
   position: sticky;
