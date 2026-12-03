@@ -22,6 +22,16 @@ defmodule Beatgrid.Audio.LibrosaCliTest do
     test "errors on non-JSON or unexpected shapes" do
       assert {:error, _} = LibrosaCli.parse("boom")
       assert {:error, _} = LibrosaCli.parse(~s({"bpm":120}))
+      assert {:error, _} = LibrosaCli.parse(~s({"bpm":120,"key":0,"mode":1,"beats":["x"]}))
+    end
+
+    test "reads the beats the record was tracked on, in whole milliseconds" do
+      assert {:ok, %{bpm: 93.96, beats: [370, 1009, 1648]}} =
+               LibrosaCli.parse(~s({"bpm":93.96,"key":0,"mode":1,"beats":[370.2,1008.6,1648]}))
+    end
+
+    test "an older script's line without beats reads as no beats" do
+      assert {:ok, %{beats: []}} = LibrosaCli.parse(~s({"bpm":120,"key":0,"mode":1}))
     end
   end
 
@@ -30,8 +40,9 @@ defmodule Beatgrid.Audio.LibrosaCliTest do
   test "analyzes a real mp3 via the librosa script" do
     # the fixture is a ~1s clip — too short for a real tempo (bpm 0.0) — so this
     # asserts the real pipeline runs and returns the right shape, not exact values.
-    assert {:ok, %{bpm: bpm, key: key, mode: mode}} = LibrosaCli.analyze(@fixture)
+    assert {:ok, %{bpm: bpm, key: key, mode: mode, beats: beats}} = LibrosaCli.analyze(@fixture)
     assert is_float(bpm) and bpm >= 0
+    assert is_list(beats)
     assert key in 0..11
     assert mode in 0..1
   end

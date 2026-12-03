@@ -2,7 +2,7 @@ defmodule Beatgrid.Audio.LibrosaCli do
   @moduledoc """
   Audio-analysis adapter backed by a small `librosa` Python script
   (`priv/scripts/analyze.py`). Runs it through `Beatgrid.Cli` and parses the JSON
-  `{bpm, key, mode}` it prints. Requires `librosa` installed for the `python3` on
+  `{bpm, key, mode, beats}` it prints. Requires `librosa` installed for the `python3` on
   `PATH` (configurable via `:python`).
   """
   @behaviour Beatgrid.Audio.Analyzer
@@ -35,13 +35,17 @@ defmodule Beatgrid.Audio.LibrosaCli do
   end
 
   @doc "Parses the analyzer script's JSON line into the typed result."
-  @spec parse(String.t()) ::
-          {:ok, %{bpm: float(), key: integer(), mode: integer()}} | {:error, term()}
+  @spec parse(String.t()) :: {:ok, Beatgrid.Audio.Analyzer.result()} | {:error, term()}
   def parse(output) do
     case Jason.decode(output) do
-      {:ok, %{"bpm" => bpm, "key" => key, "mode" => mode}}
+      {:ok, %{"bpm" => bpm, "key" => key, "mode" => mode} = result}
       when is_number(bpm) and is_integer(key) and is_integer(mode) ->
-        {:ok, %{bpm: bpm / 1, key: key, mode: mode}}
+        # A line from a script older than the beats has none.
+        beats = Map.get(result, "beats", [])
+
+        if is_list(beats) and Enum.all?(beats, &(is_number(&1) and &1 >= 0)),
+          do: {:ok, %{bpm: bpm / 1, key: key, mode: mode, beats: Enum.map(beats, &round/1)}},
+          else: {:error, {:unexpected_output, result}}
 
       {:ok, other} ->
         {:error, {:unexpected_output, other}}

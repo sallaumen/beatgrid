@@ -81,20 +81,22 @@ defmodule Beatgrid.Analysis do
       Logger.warning("Analysis notification unavailable: #{Exception.message(error)}")
   end
 
+  # A track counts as analysed once its beats were tracked. One analysed before the beats were
+  # stored is pending again: its tempo was librosa's rounded lag step, up to 3% off the band.
   @doc "Analyzed-vs-total counts over present tracks (for the progress bar)."
   @spec progress() :: %{analyzed: non_neg_integer(), total: non_neg_integer()}
   def progress do
     %{
-      analyzed: Tracks.count(status: :present, analyzed: true),
+      analyzed: Tracks.count(status: :present, beats_tracked: true),
       total: Tracks.count(status: :present)
     }
   end
 
-  @doc "Enqueues a background analysis job for every not-yet-analyzed present track."
+  @doc "Enqueues a background analysis job for every present track not yet analysed with its beats."
   @spec enqueue_pending() :: {:ok, non_neg_integer()}
   def enqueue_pending do
     count =
-      [status: :present, analyzed: false]
+      [status: :present, beats_tracked: false]
       |> Tracks.list_by()
       |> Enum.reduce(0, fn track, acc ->
         case AnalyzeWorker.enqueue(track.id) do
@@ -108,12 +110,13 @@ defmodule Beatgrid.Analysis do
 
   @spec analyze_track(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def analyze_track(%Track{} = track) do
-    with {:ok, %{bpm: bpm, key: key, mode: mode}} <-
+    with {:ok, %{bpm: bpm, key: key, mode: mode} = result} <-
            QuietMode.run_analysis(fn -> @adapter.analyze(abs_path(track)) end),
          {:ok, updated} <-
            Tracks.update(track, %{
              bpm_detected: bpm,
              camelot_detected: Camelot.from_key(key, mode),
+             beat_times_ms: Map.get(result, :beats, []),
              analyzed_at: DateTime.truncate(DateTime.utc_now(), :second)
            }) do
       broadcast_tick()

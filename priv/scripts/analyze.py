@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local BPM + key analysis for one audio file. Prints JSON {bpm, key, mode}.
+"""Local BPM + key + beat analysis for one audio file. Prints JSON {bpm, key, mode, beats}.
 
 key is a pitch class (0=C … 11=B), mode is 1=major / 0=minor — matching the
 Beatgrid.Soundcharts.Camelot.from_key/2 convention. Key is estimated with the
@@ -34,36 +34,42 @@ FINE_TIGHTNESS = 400  # hold the coarse tempo's octave and a steady pulse while 
 MIN_BEATS = 16
 
 
-def precise_bpm(y, sr):
-    """The record's tempo to a tenth of a BPM: beats tracked at hop 256 from librosa's coarse tempo,
-    then the mean of their intervals (a dropped or doubled beat left out). Falls back to the coarse
-    tempo when too few beats are found."""
+def tempo_and_beats(y, sr):
+    """The record's tempo to a tenth of a BPM and the beats it was tracked on (seconds): beats
+    tracked at hop 256 from librosa's coarse tempo, the tempo the mean of their intervals (a dropped
+    or doubled beat left out). The beats follow a live band's drift; the booth reads them for its
+    grid. Falls back to the coarse tempo when too few beats are found."""
     coarse, _ = librosa.beat.beat_track(y=y, sr=sr)
     coarse = float(np.atleast_1d(coarse)[0])
     if coarse <= 0:
-        return coarse
+        return coarse, np.array([])
     envelope = librosa.onset.onset_strength(y=y, sr=sr, hop_length=FINE_HOP)
     _, beats = librosa.beat.beat_track(onset_envelope=envelope, sr=sr, hop_length=FINE_HOP,
                                        start_bpm=coarse, tightness=FINE_TIGHTNESS, units="time")
     intervals = np.diff(beats)
     if len(intervals) < MIN_BEATS:
-        return coarse
+        return coarse, beats
     typical = np.median(intervals)
     steady = intervals[(intervals > 0.85 * typical) & (intervals < 1.15 * typical)]
-    return 60.0 / steady.mean() if len(steady) >= MIN_BEATS // 2 else coarse
+    return (60.0 / steady.mean() if len(steady) >= MIN_BEATS // 2 else coarse), beats
+
+
+def precise_bpm(y, sr):
+    return tempo_and_beats(y, sr)[0]
 
 
 def analyze(path):
     y, sr = librosa.load(path, mono=True)
 
-    bpm = round(precise_bpm(y, sr), 2)
+    tempo, beats = tempo_and_beats(y, sr)
+    bpm = round(tempo, 2)
 
     chroma_mean = librosa.feature.chroma_cqt(y=y, sr=sr).mean(axis=1)
     maj_i, maj_c = best_key(MAJOR, chroma_mean)
     min_i, min_c = best_key(MINOR, chroma_mean)
     key, mode = (maj_i, 1) if maj_c >= min_c else (min_i, 0)
 
-    return {"bpm": bpm, "key": key, "mode": mode}
+    return {"bpm": bpm, "key": key, "mode": mode, "beats": [int(round(b * 1000)) for b in beats]}
 
 
 if __name__ == "__main__":
