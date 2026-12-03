@@ -6,16 +6,29 @@ defmodule Beatgrid.Sets.EntryCue do
   @max_intro_skip_ms 10_000
   @max_section_ms 32_000
 
+  @doc "The incoming position before a pair has a transition decision."
+  @spec opening_ms(Library.Track.t()) :: non_neg_integer()
+  def opening_ms(incoming) do
+    {_source, head} = opening(incoming)
+    head || 0
+  end
+
   @spec resolve(Library.Track.t(), Library.Track.t(), {integer() | nil, atom()}, map() | nil) ::
           %{
             required(:to_ms) => non_neg_integer(),
             optional(:entry_source) => :chorus | :recurring
           }
   def resolve(outgoing, incoming, exit, transition) do
-    if authored = Marker.manual(incoming, "intro") do
-      %{to_ms: authored["ms"]}
-    else
-      detected_entry(outgoing, incoming, exit, transition)
+    case opening(incoming) do
+      {:manual, ms} -> %{to_ms: ms}
+      {:auto, head} -> detected_entry(outgoing, incoming, exit, transition, head)
+    end
+  end
+
+  defp opening(incoming) do
+    case Marker.manual(incoming, "intro") do
+      %{"ms" => ms} -> {:manual, ms}
+      nil -> {:auto, intro_head(incoming)}
     end
   end
 
@@ -30,19 +43,23 @@ defmodule Beatgrid.Sets.EntryCue do
     end
   end
 
-  defp detected_entry(%{id: id}, incoming, {_exit, :marker}, %{
-         "type" => "cut",
-         "repeated_entry_from_track_id" => id
-       }) do
-    first_section(incoming, 0) || %{to_ms: intro_head(incoming) || 0}
+  defp detected_entry(
+         %{id: id},
+         incoming,
+         {_exit, :marker},
+         %{
+           "type" => "cut",
+           "repeated_entry_from_track_id" => id
+         },
+         head
+       ) do
+    first_section(incoming, 0) || %{to_ms: head || 0}
   end
 
-  defp detected_entry(outgoing, incoming, exit, transition) do
-    case intro_head(incoming) do
-      nil -> %{to_ms: 0}
-      head -> %{to_ms: blend_entry(outgoing, incoming, exit, transition, head)}
-    end
-  end
+  defp detected_entry(_outgoing, _incoming, _exit, _transition, nil), do: %{to_ms: 0}
+
+  defp detected_entry(outgoing, incoming, exit, transition, head),
+    do: %{to_ms: blend_entry(outgoing, incoming, exit, transition, head)}
 
   defp intro_head(incoming) do
     case Marker.intro(incoming) do

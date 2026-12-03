@@ -1,7 +1,7 @@
 defmodule Beatgrid.Workers.AnalyzeWorker do
   @moduledoc """
-  Runs local audio analysis (BPM + key) for one track in the background, then
-  broadcasts a progress tick. Queued on `:analysis` (small local_limit — librosa
+  Runs local audio analysis (BPM + key) for one track in the background.
+  The analysis context broadcasts progress after saving. Queued on `:analysis` (small local_limit — librosa
   is CPU-heavy), unique per track so a track isn't queued twice.
   """
   use Oban.Worker,
@@ -23,11 +23,8 @@ defmodule Beatgrid.Workers.AnalyzeWorker do
     end
   end
 
+  defp finish({:ok, _track}), do: :ok
   defp finish({:error, :playback_active}), do: {:snooze, 10}
   defp finish({:error, :enoent}), do: {:cancel, :file_missing}
-
-  defp finish(result) do
-    Analysis.broadcast_tick()
-    with {:ok, _track} <- result, do: :ok
-  end
+  defp finish({:error, reason}), do: {:error, reason}
 end

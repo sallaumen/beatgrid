@@ -78,7 +78,7 @@ defmodule Beatgrid.Sets.TransitionTiming do
           %{from_ms: non_neg_integer() | nil, to_ms: non_neg_integer()}
   def derived_timing(outgoing, incoming) do
     {ms, _source} = marker_exit(outgoing)
-    %{from_ms: ms, to_ms: EntryCue.resolve(outgoing, incoming, {ms, :marker}, nil).to_ms}
+    %{from_ms: ms, to_ms: EntryCue.opening_ms(incoming)}
   end
 
   # Uma fronteira de respiro não aprende: o ponto dela é o FIM da música por
