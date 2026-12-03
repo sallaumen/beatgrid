@@ -332,6 +332,36 @@ try {
     assert.ok(remixKinds.filter(name => seen.has(name)).length >= 3, `${size}: the remix effects show on the pauta (${[...seen]})`)
     assert.ok(widest >= 4, `${size}: the pauta held a busy stretch (${widest} chips at once)`)
     if (shots) await alta.page.screenshot({path: `${shots}/booth-alta-${size}.png`})
+
+    // The bandeja: one setting for both decks, tuned while the record plays. Every pedal's
+    // name reads whole, the sheet stays inside the window, and a pedal switched off leaves
+    // the roteiro at once.
+    const sheet = alta.page.locator("#dj-fxsheet")
+    await alta.page.locator("#dj-fxsheet-toggle").click()
+    assert.ok(await sheet.isVisible(), `${size}: the bandeja opens`)
+    const box = await sheet.boundingBox()
+    assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, `${size}: the bandeja fits the window (${JSON.stringify(box)})`)
+    const cut = await alta.page.$$eval("#dj-fxsheet .booth-fxpedal-name", els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))
+    assert.deepEqual(cut, [], `${size}: every pedal name reads whole`)
+    if (shots) await alta.page.screenshot({path: `${shots}/bandeja-${size}.png`})
+    await sheet.locator('[data-sheet-tab="catalogo"]').click()
+    assert.ok(await sheet.locator('[data-catalog-row="picote"]').isVisible(), `${size}: the catálogo lists Picote`)
+    if (shots) await alta.page.screenshot({path: `${shots}/bandeja-catalogo-${size}.png`})
+    await sheet.locator('[data-sheet-tab="efeitos"]').click()
+    await sheet.locator('[data-pedal="jato"] [role="switch"]').click()
+    assert.equal(await levelShown(alta.page), "Alta*", `${size}: the header stars a tuned level`)
+    await sheet.locator('[data-pedal="picote"] [data-pedal-name]').click()
+    assert.ok(await sheet.locator("[data-sheet-detail]").isVisible(), `${size}: the pedal's detail opens`)
+    if (shots) await alta.page.screenshot({path: `${shots}/bandeja-detalhe-${size}.png`})
+    await alta.page.keyboard.press("Escape")
+    await alta.page.keyboard.press("Escape")
+    assert.equal(await sheet.isVisible(), false, `${size}: Escape closes the detail, then the bandeja`)
+    for (const at of [12, 30, 53, 80]) {
+      await alta.page.evaluate(s => window.__djEngine.decks.b.seek(s), at)
+      await alta.page.waitForTimeout(500)
+      const names = await alta.page.locator("#dj-pauta-b .booth-pauta-chip .booth-pauta-chip-name").allInnerTexts()
+      assert.ok(!names.includes("Jato"), `${size}: Jato switched off leaves the pauta at ${at} s (${names})`)
+    }
     assert.deepEqual(alta.errors, [])
     await alta.context.close()
   }

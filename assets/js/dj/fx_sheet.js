@@ -56,10 +56,10 @@ export function mountFxSheet({doc, read, write}) {
       const current = tunedRules(read())
       write(setEffect(read(), entry.kind, {on: current.off.has(entry.kind)}))
     })
-    const name = make("button", {type: "button", class: "booth-fxpedal-name", "aria-expanded": "false",
+    const name = make("button", {type: "button", class: "booth-fxpedal-name", "data-pedal-name": "", "aria-expanded": "false",
       "aria-controls": "dj-fxsheet-detail", "aria-label": `${entry.name}: o que faz e onde entra`}, entry.name)
     on(name, "click", () => (picked === entry.kind ? closeDetail() : openDetail(entry.kind)))
-    const cap = FX_CAPS[entry.kind] ? make("span", {class: "booth-fxcap"}) : null
+    const cap = FX_CAPS[entry.kind] ? make("span", {class: "booth-fxcap", "data-pedal-cap": ""}) : null
     const bars = make("div", {class: "booth-fxbars", role: "radiogroup", "aria-label": `Quanto o Auto usa ${entry.name}`})
     const barButtons = FX_AMOUNTS.map((amount, i) => {
       const bar = make("button", {type: "button", role: "radio", "aria-checked": "false", "aria-label": AMOUNT_NAMES[amount],
@@ -98,6 +98,9 @@ export function mountFxSheet({doc, read, write}) {
     paintDetail()
     if (detail) detail.hidden = false
     for (const [k, pedal] of pedals) pedal.name.setAttribute("aria-expanded", String(k === kind))
+    // Into the dialog: Escape there closes it and gives the focus back to the pedal (Safari never
+    // focuses a clicked button, so the key would otherwise go to the page).
+    detail?.focus?.()
     // Above its pedal, kept inside the sheet.
     const pedal = pedals.get(kind)?.el, sheet = root.getBoundingClientRect?.(), at = pedal?.getBoundingClientRect?.()
     if (detail && sheet?.left != null && at?.left != null) {
@@ -219,7 +222,7 @@ export function mountFxSheet({doc, read, write}) {
 export function mixText(control, value) {
   if (control.key === "budget") return Number.isFinite(value) ? `até ${value}` : "contínuo"
   if (!control.unit) return String(value)
-  return `${value} ${value === 1 ? "tempo" : "tempos"}`
+  return `${String(value).replace(".", ",")} ${value >= 2 || value === 0 ? "tempos" : "tempo"}`
 }
 
 // "one_click_fx.js · PICOTE · fx_roteiro.js · fill()": where the effect lives in the code.

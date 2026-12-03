@@ -1856,8 +1856,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 data-sheet-on
                 aria-label="Auto ligado nos dois decks"
                 class="booth-fxswitch"
-              >
-              </button>
+              ></button>
               <h2 id="dj-fxsheet-title" class="booth-fxsheet-title">Efeitos automáticos</h2>
               <span class="booth-fxsheet-note">os dois decks · muda na hora</span>
               <div class="booth-fxseg" role="group" aria-label="Ponto de partida" data-sheet-levels>
@@ -1953,6 +1952,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               role="dialog"
               aria-label="Detalhes do efeito"
               data-sheet-detail
+              tabindex="-1"
               hidden
               class="booth-fxdetail"
             >

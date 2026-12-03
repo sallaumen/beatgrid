@@ -364,7 +364,10 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     {:ok, view, _html} = live(conn, ~p"/discotecagem")
 
     # One Auto for both decks: FX Auto in the header opens the bandeja, closed at first.
-    assert has_element?(view, ~s(#dj-fxauto-group[role=group] button#dj-fxauto[aria-pressed="false"]))
+    assert has_element?(
+             view,
+             ~s(#dj-fxauto-group[role=group] button#dj-fxauto[aria-pressed="false"])
+           )
 
     assert has_element?(
              view,

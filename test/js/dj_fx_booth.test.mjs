@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
+import {FX_SETTINGS_KEY, setLevel} from "../../assets/js/dj/fx_settings.js"
 
 class El extends EventTarget {
   constructor(attrs = {}, children = []) {
@@ -26,11 +27,12 @@ class El extends EventTarget {
 // level: the sensitivity the booth starts at (as if remembered). The voice-only Baixa keeps
 // the throw mechanics on their own; the remix levels add the band and its beds.
 function booth(t, {lyrics = [], bpm = 120, storage = new Map(), level = null} = {}) {
-  if (level) storage.set("beatgrid:fx-auto-level", level)
+  if (level) storage.set(FX_SETTINGS_KEY, JSON.stringify({level}))
   try {
     t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   } catch { /* a second booth in the same test shares the clock */ }
-  const ids = {}
+  // FX Auto in the header: one switch for both decks.
+  const ids = {"dj-fxauto": new El()}
   for (const d of ["a", "b"]) {
     const buttons = ["eco", "salao", "radio"].map(kind => {
       const button = new El({"data-throw": "", "aria-label": `${kind} no deck ${d.toUpperCase()}`})
@@ -39,10 +41,8 @@ function booth(t, {lyrics = [], bpm = 120, storage = new Map(), level = null} = 
       return (ids[`dj-throw-${d}-${kind}`] = button)
     })
     ids[`dj-throws-${d}`] = new El({}, buttons)
-    ids[`dj-copilot-${d}`] = new El()
     ids[`dj-copilot-count-${d}`] = new El()
     ids[`dj-fxfeed-${d}`] = new El()
-    ids[`dj-autolevel-${d}`] = new El({}, [new El({"data-level-value": ""})])
     const marks = [1, 2, 3, 4].map(n => Object.assign(new El({"data-mark": ""}), {dataset: {mark: String(n), on: "false"}}))
     ids[`dj-fxring-${d}`] = new El({}, [...marks, new El({"data-tail": ""})])
     const cells = [1, 2, 4, 8, 16].map(n => Object.assign(new El({"data-beats": ""}), {dataset: {beats: String(n)}}))
@@ -163,10 +163,10 @@ test("Auto spends its budget per load on fitting rests, marks its own throws, an
   const lyrics = [17_000, 21_000, 25_000, 29_000, 33_000].map((end, i) =>
     ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
   const {fx, ids, calls, decks, tick} = booth(t, {lyrics, level: "baixa"})
-  ids["dj-copilot-a"].click()
-  assert.equal(ids["dj-copilot-a"].getAttribute("aria-pressed"), "true")
+  ids["dj-fxauto"].click()
+  assert.equal(ids["dj-fxauto"].getAttribute("aria-pressed"), "true")
   assert.equal(ids["dj-copilot-count-a"].textContent, "0 de 4")
-  assert.equal(ids["dj-copilot-a"].getAttribute("aria-label"), "Auto: copiloto de efeitos do deck A, tocou 0 de 4")
+  assert.equal(ids["dj-copilot-count-b"].dataset.on, "true", "one switch: the other deck's tally is on too")
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
@@ -192,7 +192,7 @@ test("Auto says by the pads what it armed and what it had to skip", t => {
   const lyrics = [17_000, 21_000, 25_000].map((end, i) =>
     ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
   const {fx, ids, feed, decks, refuse, tick} = booth(t, {lyrics, level: "baixa"})
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   decks.a.position = 14_000
   tick(400)
   // The load and the first move fell in one pass: both stay, one line each.
@@ -226,7 +226,7 @@ test("Auto gets its budget back for a throw cancelled before it sounded", t => {
   const lyrics = [17_000, 21_000, 25_000].map((end, i) =>
     ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
   const {fx, ids, decks, tick} = booth(t, {lyrics, level: "baixa"})
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   decks.a.position = 14_000
   tick(400)
   assert.equal(ids["dj-throw-a-eco"].dataset.state, "armed")
@@ -252,17 +252,30 @@ test("with no deck on air the key goes to the deck that is playing", t => {
   assert.equal(calls.at(-1).d, "b")
 })
 
-test("Auto is remembered per deck between sessions", t => {
+test("Auto is remembered for both decks between sessions, and what the booth stored per deck carries over", t => {
   const storage = new Map()
+  const stored = () => JSON.parse(storage.get(FX_SETTINGS_KEY))
+  const pressed = b => b.ids["dj-fxauto"].getAttribute("aria-pressed")
   const first = booth(t, {storage})
-  first.ids["dj-copilot-b"].click()
-  assert.equal(storage.get("beatgrid:fx-auto:b"), "on")
+  assert.equal(pressed(first), "false")
+  first.ids["dj-fxauto"].click()
+  assert.equal(stored().on, true)
   first.fx.destroy()
   const second = booth(t, {storage})
-  assert.equal(second.ids["dj-copilot-b"].getAttribute("aria-pressed"), "true")
-  assert.equal(second.ids["dj-copilot-a"].getAttribute("aria-pressed"), undefined)
-  second.ids["dj-copilot-b"].click()
-  assert.equal(storage.get("beatgrid:fx-auto:b"), "off")
+  assert.equal(pressed(second), "true")
+  assert.deepEqual(["a", "b"].map(d => second.ids[`dj-copilot-count-${d}`].dataset.on), ["true", "true"], "on for both decks")
+  second.ids["dj-fxauto"].click()
+  assert.equal(stored().on, false)
+  // Before the bandeja: Auto per deck and the night's level, each under its own key.
+  const old = booth(t, {storage: new Map([["beatgrid:fx-auto:a", "off"], ["beatgrid:fx-auto:b", "on"], ["beatgrid:fx-auto-level", "alta"]])})
+  assert.equal(pressed(old), "true", "either deck had it on: it is on")
+  assert.equal(old.fx.settings().level, "alta")
+  const off = booth(t, {storage: new Map([["beatgrid:fx-auto:a", "off"], ["beatgrid:fx-auto:b", "off"]])})
+  assert.equal(pressed(off), "false")
+  // Once the new settings exist the old keys are history.
+  const both = booth(t, {storage: new Map([[FX_SETTINGS_KEY, JSON.stringify({on: false, level: "baixa"})], ["beatgrid:fx-auto:a", "on"],
+    ["beatgrid:fx-auto-level", "alta"]])})
+  assert.deepEqual([pressed(both), both.fx.settings().level], ["false", "baixa"])
 })
 
 test("on a breather boundary the deck on air throws Eco voz on its last sung line, even with Auto off; a cancel stands", t => {
@@ -289,7 +302,7 @@ test("the breather's echo is choreography, not one of Auto's throws", t => {
   const lyrics = [{ms: 9_000, end_ms: 12_000, voice_end_ms: 12_200, label: "luz no salão"}]
   const {fx, ids, calls, decks, engine, tick} = booth(t, {lyrics, level: "baixa"})
   const plan = {beatMs: 500, repeats: [], tailEndMs: 12_500}
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   decks.a.durationMs = 30_000
   decks.a.position = 8_500
   engine.snapshot = () => ({activeDeck: "a", breatherNext: true})
@@ -315,7 +328,7 @@ test("Auto and the wave marks read the deck's real length for the last line", t 
   const {fx, ids, calls, decks, tick} = booth(t, {lyrics})
   decks.a.durationMs = 42_200
   assert.deepEqual(fx.wave("a").suggestions, [], "no mark on a line the file ends right after")
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   decks.a.position = 38_000
   tick(400)
   assert.deepEqual(calls, [], "Auto does not ring the room on 200 ms of tail")
@@ -406,42 +419,50 @@ test("with Auto on, the rests it may take light up and a record it cannot work s
   ]
   const {fx, ids, feed, tracks} = booth(t, {lyrics, level: "baixa"})
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [false, false], "Auto off: no lamps (the short rest holds no repeat: no mark at all)")
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   assert.deepEqual(fx.wave("a").suggestions.map(m => [m.atMs, m.auto]), [[15_500, false], [23_000, true]])
   assert.match(feed("a").textContent, /^Auto do deck A: roteiro com 1 na voz \(sensibilidade baixa\)/, "Auto says what it will work with")
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   tracks.a = {...tracks.a, lyrics: lyrics.slice(0, 2)}
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   assert.match(feed("a").textContent, /^Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro/)
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   tracks.a = {...tracks.a, lyrics: []}
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   assert.match(feed("a").textContent, /faixa sem letra transcrita \(sensibilidade baixa\)/, "Baixa reads only the voice: no word on sections")
 })
 
-test("the sensitivity control steps down (Média, Baixa, then back up to Alta) for both decks and is remembered", t => {
+test("a sensitivity set from the bandeja is the night's on both decks: tallies, feeds and FX Auto's title follow, and it is remembered", t => {
   const lyrics = [{ms: 20_000, end_ms: 21_000, voice_end_ms: 21_000, gap_ms: 800, label: "curta"}]
   const storage = new Map()
-  const {fx, ids, feed, decks} = booth(t, {lyrics, storage})
-  decks.a.durationMs = 120_000 // the beds fill a record whose length is known
-  const value = d => ids[`dj-autolevel-${d}`].children[0].textContent
-  assert.deepEqual([value("a"), value("b")], ["Média", "Média"], "Média by default")
-  ids["dj-copilot-a"].click()
+  const {fx, ids, feed, decks, tracks} = booth(t, {lyrics, storage})
+  decks.a.durationMs = decks.b.durationMs = 120_000 // the beds fill a record whose length is known
+  tracks.b = {...tracks.a}
+  const sense = name => fx.setSettings(setLevel(fx.settings(), name))
+  const title = () => ids["dj-fxauto"].getAttribute("title")
+  assert.equal(fx.settings().level, "media", "Média by default")
+  assert.match(title(), /^Auto desligado nos dois decks\. Sensibilidade Média: /)
+  sense("alta")
+  sense("media")
+  assert.deepEqual([feed("a").textContent, feed("b").textContent], ["", ""], "with Auto off a level is chosen in silence")
+  ids["dj-fxauto"].click()
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "800 ms is 1,6 beats: enough for a repeat")
-  ids["dj-autolevel-a"].click()
-  assert.deepEqual([value("a"), value("b")], ["Baixa", "Baixa"], "one level for the night, shown on both decks")
-  assert.match(feed("a").textContent, /^Sensibilidade Baixa · .*até 4 por faixa, respiro de 1 tempo$/)
+  sense("baixa")
+  assert.match(title(), /^Auto ligado nos dois decks\. Sensibilidade Baixa: /, "one level for the night, named in the header")
+  for (const d of ["a", "b"]) assert.match(feed(d).textContent, /^Sensibilidade Baixa · .*até 4 por faixa, respiro de 1 tempo$/)
   assert.deepEqual(fx.wave("a").suggestions.map(m => m.auto), [true], "every level takes a rest that holds a repeat: the budget is what changes")
-  assert.equal(ids["dj-autolevel-a"].getAttribute("aria-label"), "Sensibilidade do Auto: Baixa. Toque para baixar.")
-  ids["dj-autolevel-b"].click()
-  assert.equal(value("a"), "Alta", "from the lowest level the control wraps back to the top")
-  assert.match(feed("b").textContent, /^Sensibilidade Alta · .*remix contínuo, respiro de 1 tempo$/)
-  // One short line, and Alta still remixes the record around it with its beds.
-  const [, total] = ids["dj-copilot-count-a"].textContent.match(/^0 de (\d+)$/)
-  assert.ok(Number(total) >= 10, `${total} moves at Alta`)
-  assert.equal(storage.get("beatgrid:fx-auto-level"), "alta")
+  sense("alta") // straight to any level: there is no cycle to step through
+  assert.match(title(), /Sensibilidade Alta: /)
+  for (const d of ["a", "b"]) {
+    assert.match(feed(d).textContent, /^Sensibilidade Alta · .*remix contínuo, respiro de 1 tempo$/)
+    // One short line, and Alta still remixes the record around it with its beds.
+    const [, total] = ids[`dj-copilot-count-${d}`].textContent.match(/^0 de (\d+)$/)
+    assert.ok(Number(total) >= 10, `${total} moves at Alta on deck ${d}`)
+  }
+  assert.deepEqual(JSON.parse(storage.get(FX_SETTINGS_KEY)), {on: true, level: "alta", effects: {}, mix: {}})
   const again = booth(t, {lyrics, storage})
-  assert.equal(again.ids["dj-autolevel-a"].children[0].textContent, "Alta", "remembered between sessions")
+  assert.equal(again.fx.settings().level, "alta", "remembered between sessions")
+  assert.match(again.ids["dj-fxauto"].getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Alta: /)
 })
 
 test("at Alta the band lane arms into a section while the voice throw still rings", t => {
@@ -452,7 +473,7 @@ test("at Alta the band lane arms into a section while the voice throw still ring
   const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics, level: "alta"})
   decks.a.durationMs = 90_000
   tracks.a = {...tracks.a, markers: [...tracks.a.markers, ...markers]}
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   decks.a.position = 24_000
   tick(400)
   const thrown = calls.find(c => c.context.move?.label === "luz no céu")
@@ -476,7 +497,7 @@ test("two effects that drive the same thing never meet: the climb waits while th
   const markers = [{type: "cue", source: "auto", role: "repeated_section", ms: 50_000, repeat_ms: 70_000}]
   const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics})
   tracks.a = {...tracks.a, markers: [...tracks.a.markers, ...markers]}
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   fx.event({deck: "a", kind: "radio", state: "on", startMs: 46_000, endMs: 49_000, plan: {beatMs: 500, tailEndMs: 49_000}})
   decks.a.position = 46_500
   tick(400)
@@ -491,7 +512,7 @@ test("at Média an echo the hand threw does not hold the band back: they drive d
   const markers = [{type: "cue", source: "auto", role: "repeated_section", ms: 50_000, repeat_ms: 70_000}]
   const {fx, ids, calls, decks, tracks, tick} = booth(t, {lyrics})
   tracks.a = {...tracks.a, markers: [...tracks.a.markers, ...markers]}
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   fx.event({deck: "a", kind: "eco", state: "on", startMs: 47_000, endMs: 47_500, plan: {beatMs: 500, repeats: [], tailEndMs: 49_000}})
   decks.a.position = 46_500
   tick(400)
@@ -502,7 +523,7 @@ test("a move the DJ takes out of the roteiro is not armed, and can come back", t
   const lyrics = [17_000, 21_000, 25_000].map((end, i) =>
     ({ms: end - 2000, end_ms: end, voice_end_ms: end, gap_ms: 1_500, label: `linha ${i}`}))
   const {fx, ids, calls, decks, feed, tick} = booth(t, {lyrics, level: "baixa"})
-  ids["dj-copilot-a"].click()
+  ids["dj-fxauto"].click()
   decks.a.position = 12_000
   tick(400) // the load registers; nothing is due yet
   const [first] = fx.pauta("a", 12_000).items
