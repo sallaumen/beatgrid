@@ -791,6 +791,23 @@ test("Auto's Repete is one bar: two beats twice or one beat four times, and neve
   assert.equal(fx.state("repete"), "off")
 })
 
+test("a shortened Repete cannot take the dry lane even when the remaining beats divide evenly", t => {
+  const {deck, fx, at} = remixRig(t)
+  const bar = {move: {id: "repete@12000", fromMs: 10_000, landMs: 12_000, sliceBeats: 1}}
+  const refused = {ok: false, reason: "sem-ponto"}
+  deck.durationMs = 11_500
+  fx.fire("picote", block(9_500, 11_500))
+  at(350)
+  assert.equal(fx.state("picote"), "on")
+  assert.deepEqual(fx.fire("repete", {beats: 4}), refused, "three beats left cannot replace the four a hand chose")
+  deck.durationMs = 11_000
+  assert.deepEqual(fx.fire("repete", bar), refused, "the recording ends halfway through Auto's bar")
+  deck.durationMs = 12_000
+  at(1_530)
+  assert.deepEqual(fx.fire("repete", bar), refused, "the needle leaves only the last two beats of Auto's bar")
+  assert.equal(fx.state("picote"), "on")
+})
+
 test("a Repete that cannot fit before the record ends leaves the current Picote playing", t => {
   const {deck, fx, at, events} = remixRig(t)
   deck.durationMs = 11_000

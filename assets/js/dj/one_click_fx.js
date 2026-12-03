@@ -152,6 +152,7 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     // The block ends on the next phrase's downbeat that leaves room for all of it.
     const block = FX_BLOCKS.includes(beats) ? beats : BED_BEATS[kind]
     const drop = nextBeat(earliest + block * beat, PHRASE_BEATS * beat, gridPhaseMs)
+    if (kind === "repete" && drop > durationMs) return null
     return spot(drop - block * beat, drop, "frase")
   }
 
@@ -195,6 +196,8 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
 export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}) {
   if (!(bpm > 0)) return null
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(move.landMs, durationMs)
+  // Repete catches the chosen bar from its first beat and gives the record back on its one.
+  if (kind === "repete" && (startMs > move.fromMs || endMs < move.landMs)) return null
   if (endMs - startMs < 60_000 / bpm) return null
   return {kind, startMs, endMs, anchor: kind === "radio" ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(kind === "picote" && move.landMs > durationMs ? {downbeatMs: move.landMs} : {}),
