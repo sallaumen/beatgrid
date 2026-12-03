@@ -644,10 +644,20 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert has_element?(view, "#audition-player-bbbbbbbbbbb")
     refute has_element?(view, "#confirm-downloads input[checked]")
     refute_enqueued(worker: DownloadWorker)
-    render_submit(view, "confirm_downloads", %{"ids" => ["aaaaaaaaaaa"]})
-    assert_enqueued(worker: DownloadWorker, args: %{video_id: "aaaaaaaaaaa"})
-    refute_enqueued(worker: DownloadWorker, args: %{video_id: "bbbbbbbbbbb"})
+    view |> element("#audition-aaaaaaaaaaa") |> render_click()
+    assert has_element?(view, "#audition-player-aaaaaaaaaaa")
+    confirmation = %{"ids" => ["bbbbbbbbbbb"]}
+    render_submit(view, "confirm_downloads", confirmation)
+    receipt = assert_patch(view)
+    render_submit(view, "confirm_downloads", confirmation)
+
+    assert [job] = all_enqueued(worker: DownloadWorker)
+    assert job.args["video_id"] == "bbbbbbbbbbb"
+    assert has_element?(view, "#download-activity", "Ao vivo")
+    refute has_element?(view, "[role=alert]", "Selecione ao menos uma faixa.")
     refute has_element?(view, "#audition-panel iframe, #spotify-catalog")
+    {:ok, reloaded, _html} = live(conn, receipt)
+    assert has_element?(reloaded, "#download-activity", "Ao vivo")
   end
 
   @tag :tmp_dir
