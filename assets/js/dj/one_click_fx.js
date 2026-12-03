@@ -39,10 +39,10 @@ export const FIT_WINDOW_BEATS = 32 // with refined lyrics, wait this far for a l
 const RADIO_MIN_BEATS = 4
 const PHRASE_BEATS = 8
 
-// returnLevel: measured on three forró records offline (test/browser/fx_listen.mjs), the first
-// repeat at 0.8 came back as loud as the whole record over the words it caught (the bus limiter's
-// own makeup gain lifts it): a second singer, not an echo. At 0.5 it sits about 4 dB under them.
-const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 0.5, tailFloorDb: -24, minFeedback: 0.2,
+// returnLevel: measured offline on five of the DJ's forró records (test/browser/fx_listen.mjs), the
+// first repeat sits 6 dB under the whole record over the words it caught: an echo, not a second
+// singer. Its voice band is inside the loop, flat (FLAT_Q_DB), so it starts lower than Ping-pong's.
+const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 1.4, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.35, audibleDb: -30, maxRepeats: 8})
 // What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
 // the most that is sung and that the rest after the line holds (a long throw may take the bar,
@@ -61,15 +61,16 @@ const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, ref
   lineWindowBeats: 16, releaseBeats: 1 / 2})
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
 const SUBIDA = Object.freeze({fromHz: 80, topHz: 1200, edgeS: 0.001, beats: 4, thinLowHz: 600})
-const PINGPONG = Object.freeze({spread: 0.85})
+// Ping-pong's band is outside its loop: 0.62 puts its first repeat 6 dB under the words, as the echo's.
+const PINGPONG = Object.freeze({spread: 0.85, returnLevel: 0.62})
 // The remix layer (Alta keeps something moving all the time; see fx_roteiro.js):
 //   dub        a throw of the whole band, not just the voice band: dotted-eighth repeats that ring long
 //   jato       a flanger sweeping once across its block: the jet over a band-alone passage
 //   varredura  a resonant low-pass swinging closed and open, one cycle every few beats
-//   picote     the crossfader chop, faster as it goes, into the "one": the first half keeps the
-//              sixteenths the record itself strikes (grooveOf: the zabumba's and the triangle's
-//              hits, read off the decoded record), the second half chops every sixteenth and the
-//              last beat every thirty-second, then the record is whole on the "one". The holes keep
+//   picote     the crossfader chop, faster as it goes, into the "one": it opens on the hits the
+//              record itself strikes (hitsOf: the zabumba's and the triangle's, read off the decoded
+//              record), a sixteenth on each accent, then half a sixteenth on every hit, and the last
+//              beat every thirty-second, then the record is whole on its own "one". The holes keep
 //              `floor` of the record (never digital silence: a dropout is what a skipping CD sounds
 //              like) and the throws keep ringing through them
 //   repete     a slice of the record caught and played 2 or 4 times in all, into the next "one"
@@ -83,12 +84,16 @@ const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedbac
 // the record with no sample at full scale.
 const JATO = Object.freeze({baseMs: 3, depthMs: 3.5, feedback: 0.45, wet: 0.65, beats: 8})
 const VARREDURA = Object.freeze({lowHz: 380, highHz: 7000, cycleBeats: 4, q: 6, beats: 8})
-// grooveOf reads the hits `hopMs` apart over `windowMs`; the record has a groove when, beat after
-// beat, the sixteenth it strikes hardest is struck `contrast` times as hard as the one it strikes
-// least; a sixteenth of that groove counts as struck from `struck` of the hardest. The gate follows the hits when they agree with each other (three in
-// four within `agreeMs` of their median) and sit off the grid by more than `minShiftMs`, by up to `maxShiftMs`.
-const PICOTE = Object.freeze({floor: 0.12, beats: 8, hopMs: 2.5, windowMs: 10, struck: 0.5, contrast: 2, agreeMs: 8,
-  minShiftMs: 6, maxShiftMs: 40})
+// hitsOf reads attacks `hopMs` apart over `windowMs`: a jump of `hitJump` over the level just before
+// (an attack, not a swell), from `hitFloor` of the band's usual hard stroke (its `usual` quantile)
+// and at least
+// `minGapSlots` of a sixteenth apart; the first half of a Picote keeps the hits from `accent` of the
+// strongest. The "one" moves onto the record's own hit when one from `landStrength` lies within
+// `landReach` of a sixteenth of the grid's. A plan follows the hits from one every two beats, and a
+// window opens `leadMs` before its hit: against librosa's backtracked onsets on five of the DJ's
+// records, hitsOf finds a stroke 7-13 ms after it starts, and a late gate eats the stroke.
+const PICOTE = Object.freeze({floor: 0.12, beats: 8, hopMs: 2.5, windowMs: 10, hitFloor: 0.3, usual: 0.8, hitJump: 0.25, minGapSlots: 0.6,
+  accent: 0.4, landStrength: 0.5, landReach: 0.5, leadMs: 8, fine: Object.freeze({hopMs: 0.5, windowMs: 2.5})})
 const REPETE = Object.freeze({beats: 4})
 // Four more moves, none of which takes the step from the couples:
 //   queda    the lows (two high-passes in a row, 24 dB an octave under hz) leave for one bar and
@@ -336,7 +341,13 @@ export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity, earlie
   // Left alone, the radio opens on the voice and the plateia covers its whole line.
   const chosen = FX_BLOCKS.includes(beats) ? beats : ["radio", "plateia"].includes(spot.kind) ? null : recommended
   if (chosen == null) return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
-  return {...spot, endMs: Math.min(spot.startMs + chosen * beat, durationMs), beats: chosen, recommendedBeats: recommended}
+  // A throw Auto sizes lets go before the voice is back: its send would catch the next line's first
+  // word (measured on the DJ's records, a Dub's send was still open as the singer came back in a
+  // third of its rests). A hand's own block is the hand's.
+  const before = THROWS.includes(spot.kind) && spot.voiceAtMs != null && !FX_BLOCKS.includes(beats)
+    ? spot.voiceAtMs - beat * CATCH.closeBeats : Infinity
+  return {...spot, endMs: Math.min(spot.startMs + chosen * beat, durationMs, Math.max(before, spot.startMs + beat * CATCH.closeBeats)),
+    beats: chosen, recommendedBeats: recommended}
 }
 
 // The numbers one spot will sound like, in recording milliseconds.
@@ -363,7 +374,8 @@ export function planFor(spot, {bpm, rate = 1}) {
       const atMs = spot.startMs + k * period
       repeats.push({atMs, endMs: spot.endMs + k * period, level: ducked(atMs) ? level * ECHO.duck : level})
     }
-    return {beatMs: beat, ...send, delayMs: period, catchBeats: spot.catchBeats ?? null, returnLevel: ECHO.returnLevel, feedback, repeats,
+    const returnLevel = spot.kind === "pingpong" ? PINGPONG.returnLevel : ECHO.returnLevel
+    return {beatMs: beat, ...send, delayMs: period, catchBeats: spot.catchBeats ?? null, returnLevel, feedback, repeats,
       duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
   }
   if (spot.kind === "salao") {
@@ -430,102 +442,109 @@ export function planFor(spot, {bpm, rate = 1}) {
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
 }
 
-// The picote's windows (where the dry plays), counted back from the block's end (its "one"), so
-// every edge is on the record's grid even when the block starts late. Faster as it goes:
-//   the first half   the sixteenths the record strikes (spot.groove.profile: the beat's own pattern,
-//                    the same in every beat; without one, the sixteenth on each eighth)
-//   the second half  every sixteenth, half of it open
-//   the last beat    every thirty-second, half of it open
-// and the record is whole on the "one". The record's own hits, when they sit off the grid, move
-// the whole gate onto them (spot.groove.shiftMs): a chop off the beat is a skipping CD.
+// The picote's windows (where the dry plays), up to the block's end (its "one"). Faster as it goes:
+//   the first half   open from each accent the record itself strikes (spot.hits: the zabumba's,
+//                    read off the decoded record), shut for up to a sixteenth before the next one
+//   the second half  the same on every hit the record strikes, shut for up to half a sixteenth
+//   the last beat    every thirty-second, half of it open, into the "one"
+// A forró played live does not sit on any fixed grid (measured on the DJ's records, the phase of
+// the hits wanders 30-50 ms from one phrase to the next): a chop on the grid opens mid-note, and
+// that is the skipping CD. Opening on the record's own hits keeps every chop on the beat the band
+// played. Without a hit every two beats (a pad, a break with no drums), the grid: the sixteenth on
+// each eighth, then every sixteenth.
 function picotePlan(spot, beat) {
-  const downbeatMs = spot.downbeatMs ?? spot.endMs
+  const downbeatMs = spot.downbeatMs ?? spot.endMs, slot = beat / 4
   const beats = Math.max(1, Math.round((downbeatMs - spot.startMs) / beat)), steps = []
-  const shiftMs = spot.groove?.shiftMs ?? 0
-  const open = (from, to) => {
-    const atMs = Math.max(spot.startMs, downbeatMs - (beats - from) * beat + shiftMs)
-    const endMs = Math.min(spot.endMs, downbeatMs - (beats - to) * beat + shiftMs)
+  const lastBeatMs = downbeatMs - beat, halfMs = downbeatMs - (beats - Math.floor(beats / 2)) * beat
+  const open = (atMs, endMs) => {
+    atMs = Math.max(spot.startMs, atMs)
+    endMs = Math.min(spot.endMs, endMs)
     if (!(endMs > atMs)) return
-    // Two struck sixteenths in a row are one window: a hole between them would shut the second.
+    // Two windows that touch are one: a hole between them would shut the second.
     if (steps.length && Math.abs(steps.at(-1).endMs - atMs) < 1e-6) steps.at(-1).endMs = endMs
     else steps.push({atMs, endMs})
   }
-  const half = Math.floor(beats / 2)
-  for (let b = 0; b < beats; b++) {
-    if (b === beats - 1) for (let i = 0; i < 8; i++) open(b + i / 8, b + i / 8 + 1 / 16)
-    else if (b >= half) for (let i = 0; i < 4; i++) open(b + i / 4, b + i / 4 + 1 / 8)
-    else for (const i of struckSixteenths(spot.groove?.profile)) open(b + i / 4, b + (i + 1) / 4)
+  const heard = (spot.hits || []).filter(hit => hit.atMs >= spot.startMs && hit.atMs < lastBeatMs)
+  const followsHits = beats > 1 && heard.length >= Math.ceil(beats / 2)
+  if (followsHits) {
+    const kept = heard.filter(hit => hit.atMs >= halfMs || hit.strength >= PICOTE.accent)
+    kept.forEach((hit, i) => {
+      const next = (kept[i + 1]?.atMs ?? lastBeatMs) - PICOTE.leadMs, cut = hit.atMs >= halfMs ? slot / 2 : slot
+      // A hole before every next hit, however close it comes, and never longer than the cut (a
+      // sixteenth, then half of one): far-apart hits hold the record open and the hole is the breath
+      // into the next one. A longer hole is a dropout, not a chop.
+      open(hit.atMs - PICOTE.leadMs, Math.min(Math.max(hit.atMs + cut, next - cut), next - slot / 8))
+    })
+  } else {
+    for (let b = 0; b < beats - 1; b++) {
+      const beatMs = downbeatMs - (beats - b) * beat
+      if (beatMs >= halfMs) for (let i = 0; i < 4; i++) open(beatMs + i * slot, beatMs + i * slot + slot / 2)
+      else for (const i of [0, 2]) open(beatMs + i * slot, beatMs + (i + 1) * slot)
+    }
   }
-  return {beatMs: beat, floor: PICOTE.floor, steps, shiftMs, tailEndMs: spot.endMs}
+  for (let i = 0; i < 8; i++) open(lastBeatMs + i * slot / 2, lastBeatMs + i * slot / 2 + slot / 4)
+  return {beatMs: beat, floor: PICOTE.floor, steps, followsHits, tailEndMs: spot.endMs}
 }
 
-// Which sixteenths of one beat stay open: the beat's own "one" and every sixteenth struck at least
-// PICOTE.struck as hard as its strongest, but never all four (then it would not chop). Without the
-// record's hits, the two on the eighths.
-function struckSixteenths(strengths) {
-  if (!strengths || strengths.length < 4 || !(Math.max(...strengths) > 0)) return [0, 2]
-  const top = Math.max(...strengths)
-  const kept = [0, 1, 2, 3].filter(i => i === 0 || strengths[i] >= PICOTE.struck * top)
-  if (kept.length < 4) return kept
-  const weakest = [1, 2, 3].reduce((w, i) => strengths[i] < strengths[w] ? i : w, 1)
-  return kept.filter(i => i !== weakest)
-}
-
-// The record's own hits on the sixteenths of [startMs, startMs + slots * slotMs): how hard each
-// sixteenth is struck (the largest rise in RMS near its grid line, 0..1 of the strongest), the
-// beat's pattern (profile: the four sixteenths of a beat, averaged over the beats, 0..1), and how
-// far the hits sit from the grid. The shift is the median offset of the struck sixteenths, kept
-// only when they agree and are off by enough to hear. Null without samples, or without a groove
-// (a pad, a wash of noise: every sixteenth alike).
-export function grooveOf(pcm, sampleRate, {startMs, slotMs, slots}) {
-  if (!pcm?.length || !(sampleRate > 0) || !(slots > 0)) return null
+// The record's own hits over [fromMs, toMs): where an attack starts (the largest rise in RMS from
+// the window before it) and how hard it is struck (0..1 of the strongest), at least minGapMs
+// apart (the stronger wins). A rise counts from PICOTE.hitFloor of the strongest: the zabumba and
+// the triangle's strokes, not the sanfona's swell. Empty without samples.
+export function hitsOf(pcm, sampleRate, {fromMs, toMs, minGapMs = 0}) {
+  if (!pcm?.length || !(sampleRate > 0) || !(toMs > fromMs)) return []
   const hop = Math.max(1, Math.round(PICOTE.hopMs / 1000 * sampleRate)), size = Math.round(PICOTE.windowMs / 1000 * sampleRate)
-  const reachMs = slotMs / 3
-  const fromFrame = Math.floor(((startMs - reachMs) / 1000 * sampleRate) / hop) - 1
-  const toFrame = Math.ceil(((startMs + slots * slotMs + reachMs) / 1000 * sampleRate) / hop) + 1
-  const level = frame => {
-    const first = frame * hop
-    if (first < 0 || first + size > pcm.length) return null
+  const lag = Math.max(1, Math.round(size / hop))
+  const first = Math.max(lag, Math.floor(fromMs / 1000 * sampleRate / hop))
+  const last = Math.min(Math.floor((pcm.length - size) / hop), Math.ceil(toMs / 1000 * sampleRate / hop))
+  if (last <= first) return []
+  // Running sums of the squares: a window's level in two reads.
+  // Read on the record's slope (each sample less the one before), a gentle high-pass: a stroke's
+  // edge stands out and a bass note's own waves (which ripple a short window's level) do not.
+  const from = (first - lag) * hop, sums = new Float64Array(last * hop + size - from + 1)
+  for (let i = 0; i < sums.length - 1; i++) sums[i + 1] = sums[i] + slope(pcm, from + i) ** 2
+  const level = frame => Math.sqrt((sums[frame * hop - from + size] - sums[frame * hop - from]) / size)
+  // A rise counts only as a jump over what was sounding: the sanfona opening its bellows rises too, slowly.
+  const rise = Array.from({length: last - first + 1}, (_, i) => {
+    const now = level(first + i), before = level(first + i - lag)
+    return now - before >= PICOTE.hitJump * before ? now - before : 0
+  })
+  const peaks = []
+  for (let i = 1; i < rise.length - 1; i++) {
+    if (rise[i] > 0 && rise[i] >= rise[i - 1] && rise[i] > rise[i + 1]) peaks.push({atMs: (first + i) * hop / sampleRate * 1000, rise: rise[i]})
+  }
+  const strokes = []
+  for (const peak of peaks.sort((a, b) => b.rise - a.rise)) {
+    if (strokes.every(hit => Math.abs(hit.atMs - peak.atMs) >= minGapMs)) strokes.push(peak)
+  }
+  if (!strokes.length) return []
+  // How hard a stroke is, against the band's usual hard stroke (one in five is harder): one loud
+  // ping does not make every other stroke of the bar a whisper.
+  const usual = strokes[Math.floor((strokes.length - 1) * (1 - PICOTE.usual))].rise
+  return strokes.filter(hit => hit.rise >= PICOTE.hitFloor * usual)
+    .map(hit => ({atMs: attackOf(pcm, sampleRate, hit.atMs), strength: Math.min(1, hit.rise / usual)}))
+    .sort((a, b) => a.atMs - b.atMs)
+}
+
+const slope = (pcm, i) => i > 0 ? pcm[i] - pcm[i - 1] : 0
+
+// Where an attack found within a window really starts: the sharpest rise over a few milliseconds
+// near it (PICOTE.fine), so the gate opens on the stroke and not half a window off it.
+function attackOf(pcm, sampleRate, nearMs) {
+  const {hopMs, windowMs} = PICOTE.fine, hop = Math.max(1, Math.round(hopMs / 1000 * sampleRate))
+  const size = Math.max(1, Math.round(windowMs / 1000 * sampleRate))
+  const energy = at => {
+    if (at < 0 || at + size > pcm.length) return 0
     let sum = 0
-    for (let i = first; i < first + size; i++) sum += pcm[i] * pcm[i]
+    for (let i = at; i < at + size; i++) sum += slope(pcm, i) ** 2
     return Math.sqrt(sum / size)
   }
-  // The rise in level into each frame from the window before it: an attack, not a loud stretch, and
-  // a loud one (the zabumba) far above a soft one (a brush on the triangle).
-  const rise = new Map()
-  const lag = Math.max(1, Math.round(size / hop))
-  for (let f = fromFrame; f <= toFrame; f++) {
-    const now = level(f), before = level(f - lag)
-    if (now != null && before != null) rise.set(f, Math.max(0, now - before))
+  const centre = Math.round(nearMs / 1000 * sampleRate), reach = Math.round(PICOTE.windowMs / 1000 * sampleRate)
+  let best = -Infinity, bestAt = centre
+  for (let at = centre - reach; at <= centre + reach; at += hop) {
+    const rise = energy(at) - energy(at - size)
+    if (rise > best) [best, bestAt] = [rise, at]
   }
-  if (!rise.size) return null
-  const strengths = [], offsets = []
-  for (let k = 0; k < slots; k++) {
-    const gridMs = startMs + k * slotMs
-    let best = 0, bestMs = gridMs
-    for (let f = Math.floor((gridMs - reachMs) / 1000 * sampleRate / hop); f * hop / sampleRate * 1000 <= gridMs + reachMs; f++) {
-      const value = rise.get(f) ?? 0
-      // The level is read over the window from f on: the rise is largest when it starts on the attack.
-      if (value > best) [best, bestMs] = [value, f * hop / sampleRate * 1000]
-    }
-    strengths.push(best)
-    offsets.push(bestMs - gridMs)
-  }
-  const top = Math.max(...strengths)
-  if (!(top > 0)) return null
-  const profile = [0, 1, 2, 3].map(i => {
-    const own = strengths.filter((_, k) => k % 4 === i)
-    return own.reduce((sum, value) => sum + value, 0) / own.length
-  })
-  const hardest = Math.max(...profile)
-  if (hardest < PICOTE.contrast * Math.min(...profile)) return null
-  const quantile = (values, p) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * p)]
-  const struck = offsets.filter((_, k) => strengths[k] >= PICOTE.struck * top)
-  // Three hits in four within agreeMs of the median: one stray hit does not move the gate, two camps do not either.
-  const centre = quantile(struck, 0.5), spread = quantile(struck.map(offset => Math.abs(offset - centre)), 0.75)
-  const shiftMs = spread <= PICOTE.agreeMs && Math.abs(centre) >= PICOTE.minShiftMs
-    ? Math.max(-PICOTE.maxShiftMs, Math.min(PICOTE.maxShiftMs, centre)) : 0
-  return {strengths: strengths.map(value => value / top), profile: profile.map(value => value / hardest), shiftMs: Math.round(shiftMs * 10) / 10}
+  return bestAt / sampleRate * 1000
 }
 
 // The AM band over a stretch of the decoded record: how much quieter it is in dB
@@ -698,25 +717,28 @@ function impulse(ctx) {
   return buffer
 }
 
-function filter(ctx, type, hz) {
+function filter(ctx, type, hz, q = null) {
   const node = ctx.createBiquadFilter()
   node.type = type
   node.frequency.value = hz
+  if (q != null) node.Q.value = q
   return node
 }
+
+// A low- or high-pass with no bump at its corner (Butterworth: Web Audio reads these Q in dB, and
+// its default of 1 dB lifts the corner about 2 dB). Inside a feedback loop a bump is gain the
+// feedback never planned: measured on the DJ's records, the echo's tail fell 6 dB a lap slower.
+const FLAT_Q_DB = -3.01
 
 // Parallel buses from the deck's EQ to its meter tap (they live as long as
 // the deck). The echo's voice-band filters sit INSIDE the feedback loop, so every
 // repeat comes back darker than the last; the room is high-passed and pre-delayed
 // so the word and the zabumba stay dry.
 function echoBus(ctx, from, to, {lowHz, highHz, feedback, returnLevel}) {
-  const echo = {send: ctx.createGain(), delay: ctx.createDelay(CATCH.maxDelayS), low: filter(ctx, "highpass", lowHz),
-    high: filter(ctx, "lowpass", highHz), feedback: ctx.createGain(),
-    limiter: ctx.createDynamicsCompressor(), ret: ctx.createGain()}
+  const echo = {send: ctx.createGain(), delay: ctx.createDelay(CATCH.maxDelayS), low: filter(ctx, "highpass", lowHz, FLAT_Q_DB),
+    high: filter(ctx, "lowpass", highHz, FLAT_Q_DB), feedback: ctx.createGain(), ret: ctx.createGain()}
   echo.send.gain.value = 0
   echo.feedback.gain.value = feedback
-  echo.limiter.threshold.value = -12
-  echo.limiter.ratio.value = 12
   echo.ret.gain.value = returnLevel
   from.connect(echo.send)
   echo.send.connect(echo.delay)
@@ -724,8 +746,9 @@ function echoBus(ctx, from, to, {lowHz, highHz, feedback, returnLevel}) {
   echo.low.connect(echo.high)
   echo.high.connect(echo.feedback)
   echo.feedback.connect(echo.delay)
-  echo.high.connect(echo.limiter)
-  echo.limiter.connect(echo.ret)
+  // No compressor on the return: its makeup gain lifts a quiet repeat over a loud one, so a tail
+  // would not fall as its feedback says. The remix headroom guard (PEAK_FX) keeps the peaks.
+  echo.high.connect(echo.ret)
   echo.ret.connect(to)
   return echo
 }
@@ -790,7 +813,7 @@ function createRack(ctx, from, to) {
   pingpong.toRight.gain.value = pingpong.toLeft.gain.value = ECHO.unknownFeedback
   pingpong.panLeft.pan.value = -PINGPONG.spread
   pingpong.panRight.pan.value = PINGPONG.spread
-  pingpong.ret.gain.value = ECHO.returnLevel
+  pingpong.ret.gain.value = PINGPONG.returnLevel
   from.connect(pingpong.send)
   pingpong.send.connect(pingpong.low)
   pingpong.low.connect(pingpong.high)
@@ -910,6 +933,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   const headroom = createRemixHeadroom(ctx, deck.remixOutput, deck.analyser)
   let rack = null
   let restQ = null // the low-pass's own resonance, read before the first Varredura touches it
+  let firstEar = -1 // the side a Ping-pong's first repeat sounds on: the other one each throw
   const live = {} // kind -> {token, context, spot, plan, timer, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
@@ -941,10 +965,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
     if (kind === "picote") {
-      // The chop follows the record's own hits over its first half (grooveOf), read off the decoded record.
-      const {pcm, sampleRate} = record(deck), beat = 60_000 / deck.bpm, downbeatMs = spot.downbeatMs ?? spot.endMs
-      const beats = Math.max(1, Math.round((downbeatMs - spot.startMs) / beat))
-      spot.groove = grooveOf(pcm, sampleRate, {startMs: downbeatMs - beats * beat, slotMs: beat / 4, slots: beats * 4})
+      // The chop opens on the record's own hits (hitsOf), read off the decoded record, and the record
+      // is whole again on its own "one": the strongest hit near the grid's, when the file goes on past it.
+      const {pcm, sampleRate} = record(deck), slot = 60_000 / deck.bpm / 4
+      spot.hits = hitsOf(pcm, sampleRate, {fromMs: spot.startMs - slot, toMs: (spot.downbeatMs ?? spot.endMs) + slot,
+        minGapMs: slot * PICOTE.minGapSlots})
+      const one = spot.downbeatMs == null && spot.hits
+        .filter(hit => Math.abs(hit.atMs - spot.endMs) <= slot * PICOTE.landReach && hit.strength >= PICOTE.landStrength)
+        .sort((a, b) => b.strength - a.strength)[0]
+      if (one) spot.endMs = one.atMs
     }
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
     if (kind === "repete") {
@@ -1020,10 +1049,16 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         settle(delay.delayTime, (Math.round(hopS * ctx.sampleRate) - RENDER_QUANTUM / 2) / ctx.sampleRate, now)
       }
       for (const hop of [pp.toRight, pp.toLeft]) settle(hop.gain, plan.feedback, now)
-      settle(pp.ret.gain, ECHO.returnLevel, now)
+      settle(pp.ret.gain, PINGPONG.returnLevel, now)
+      // A forró rest lets only the first hop or two through before the voice is back: each throw
+      // starts on the other ear, so over the song the room hears both sides, not always the left.
+      pp.panLeft.pan.setValueAtTime(firstEar * PINGPONG.spread, now)
+      pp.panRight.pan.setValueAtTime(-firstEar * PINGPONG.spread, now)
+      plan.firstEar = firstEar < 0 ? "esquerda" : "direita"
+      firstEar = -firstEar
       send(pp.send.gain)
       if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
-        pp.ret.gain.setTargetAtTime(ECHO.returnLevel * ECHO.duck, at(plan.duckAtMs), 0.02)
+        pp.ret.gain.setTargetAtTime(PINGPONG.returnLevel * ECHO.duck, at(plan.duckAtMs), 0.02)
       }
     } else if (kind === "plateia") {
       const dip = deck.voice.gain

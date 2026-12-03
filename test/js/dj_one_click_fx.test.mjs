@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
 import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
-  catchBeats, grooveOf, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+  catchBeats, hitsOf, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
 // 16 ms at the fake context's 8 kHz): the browser adds it on every lap.
@@ -253,6 +253,22 @@ test("an echo catches the words its rest holds and gives them back that far apar
   assert.deepEqual([ai.startMs, ai.catchBeats], [19_400 - 31.25, 1])
 })
 
+test("a throw Auto sizes lets go before the voice is back; a hand's block is the hand's", () => {
+  const dub = {kind: "dub", anchor: "voz", startMs: 16_150, endMs: 16_400, gapMs: 600, voiceAtMs: 17_000, lush: true}
+  // Two beats from the last syllable would still be open at 17.15 s: it shuts an eighth of a beat before the voice.
+  assert.equal(sizeSpot(dub, {bpm: 120}).endMs, 17_000 - 62.5)
+  assert.equal(sizeSpot({...dub, kind: "salao"}, {bpm: 120}).endMs, 17_000 - 62.5)
+  assert.equal(sizeSpot(dub, {bpm: 120, beats: 4}).endMs, 18_150, "the DJ held four beats")
+  // However short the rest, the send is open on the syllable itself.
+  assert.equal(sizeSpot({...dub, voiceAtMs: 16_160}, {bpm: 120}).endMs, 16_150 + 62.5)
+})
+
+test("the echo's voice band has no bump at its corners: no lap returns more than its feedback", t => {
+  const {fx} = rig(t)
+  fx.fire("eco", {lyrics})
+  for (const corner of [fx.rack().echo.low, fx.rack().echo.high, fx.rack().dub.low, fx.rack().dub.high]) assert.equal(corner.Q.value, -3.01)
+})
+
 test("catchBeats: the most of a bar, half a bar or a beat that is sung and that the rest holds", () => {
   const at = (sungBeats, restBeats, lush = false) =>
     catchBeats({startMs: 0, stopMs: 10_000, lineFromMs: 10_000 - sungBeats * 500, gapMs: restBeats == null ? null : restBeats * 500, lush}, 500)
@@ -271,7 +287,7 @@ test("a sounding throw schedules the duck on its return and resets it for the ne
   fx.fire("eco", {lyrics: located})
   at(6_250) // lands 150 ms before 15 400, where it catches "lua já vem"
   const ret = fx.rack().echo.ret.gain.events
-  assert.deepEqual(ret.at(-1).slice(0, 2), ["target", 0.5 * 0.35])
+  assert.deepEqual(ret.at(-1).slice(0, 2), ["target", 1.4 * 0.35])
   assert.ok(Math.abs(ret.at(-1)[2] - (ctx.currentTime + (18_000 - 15_250) / 1000)) < 1e-9)
   assert.equal(events.at(-1).state, "on")
   assert.equal(events.at(-1).plan.duckAtMs, 18_000)
@@ -473,6 +489,14 @@ test("ping-pong catches the same words as the echo and bounces them that far apa
   const pp = fx.rack().pingpong
   for (const side of [pp.left, pp.right]) assert.equal(side.delayTime.events.at(-1)[1], 1 - QUANTUM_8K / 2, "each hop is the half bar it caught")
   assert.equal(events.at(-1).state, "on")
+  // The next throw starts on the other ear.
+  assert.deepEqual([pp.panLeft.pan.events.at(-1)[1], pp.panRight.pan.events.at(-1)[1]], [-0.85, 0.85])
+  at(4_000) // 19.25 s: the first tail still rings; a press ends it, the next arms on "ai", caught from 19.6 s
+  fx.fire("pingpong", {lyrics: located})
+  fx.fire("pingpong", {lyrics: located})
+  at(300)
+  assert.equal(events.at(-1).state, "on", JSON.stringify(events.at(-1)))
+  assert.deepEqual([pp.panLeft.pan.events.at(-1)[1], pp.panRight.pan.events.at(-1)[1]], [0.85, -0.85])
 })
 
 test("a planned band move sounds where the roteiro put it, moved up to the needle when it is late", () => {
@@ -600,10 +624,10 @@ test("picote chops faster as it goes into the one: the record's sixteenths, ever
   const eighths = [0, 1, 2, 3].flatMap(b => [[20_000 + b * 500, 20_125 + b * 500], [20_250 + b * 500, 20_375 + b * 500]])
   const sixteenths = [4, 5, 6].flatMap(b => [0, 1, 2, 3].map(i => [20_000 + b * 500 + i * 125, 20_062.5 + b * 500 + i * 125]))
   const thirtySeconds = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [23_500 + i * 62.5, 23_531.25 + i * 62.5])
-  // Without the record's hits the first bar keeps the sixteenth on each eighth; then half of every
-  // sixteenth, and the last beat half of every thirty-second, into the one.
+  // Without the record's hits the grid: the first bar keeps the sixteenth on each eighth; then half
+  // of every sixteenth, and the last beat half of every thirty-second, into the one.
   assert.deepEqual(chop.steps.map(step => [step.atMs, step.endMs]), [...eighths, ...sixteenths, ...thirtySeconds])
-  assert.deepEqual([chop.floor, chop.shiftMs, chop.tailEndMs], [0.12, 0, 24_000])
+  assert.deepEqual([chop.floor, chop.followsHits, chop.tailEndMs], [0.12, false, 24_000])
   assert.ok(chop.floor > 0.1, "a hole keeps the record under it: never a dropout")
   // Every edge sits on the record's thirty-seconds, whatever the block: counted from the one it ends on.
   for (const [startMs, endMs] of [[20_000, 20_500], [20_000, 21_000], [20_000, 22_000], [20_000, 28_000], [20_130, 24_000], [20_000, 26_000]]) {
@@ -619,61 +643,56 @@ test("picote chops faster as it goes into the one: the record's sixteenths, ever
   }
 })
 
-test("picote's first half keeps what the record strikes, and the gate moves onto hits off the grid", () => {
-  // The record's beat: the one and the "a" struck hard, the "e" brushed, the "and" silent.
-  const groove = {profile: [1, 0.1, 0, 0.8], shiftMs: 0}
-  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, groove}, {bpm: 120})
-  // The "a" runs into the next one: a single window from the "a" through the next beat's first sixteenth.
-  assert.deepEqual(chop.steps.slice(0, 5).map(step => [step.atMs, step.endMs]),
-    [[20_000, 20_125], [20_375, 20_625], [20_875, 21_125], [21_375, 21_625], [21_875, 22_062.5]])
-  // The one and the "e" struck: one window over both (a hole between them would shut the second).
-  const pair = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, groove: {profile: [1, 0.9, 0.1, 0], shiftMs: 0}}, {bpm: 120})
-  assert.deepEqual(pair.steps.slice(0, 2).map(step => [step.atMs, step.endMs]), [[20_000, 20_250], [20_500, 20_750]])
-  // All four struck alike: the weakest is still dropped, or it would not chop.
-  const even = planFor({kind: "picote", startMs: 20_000, endMs: 24_000,
-    groove: {profile: [1, 0.9, 0.95, 0.92], shiftMs: 0}}, {bpm: 120})
-  assert.deepEqual(even.steps.slice(0, 2).map(step => [step.atMs, step.endMs]), [[20_000, 20_125], [20_250, 20_625]])
-  // The hits sit 20 ms late: every window moves with them, and none leaves the block.
-  const late = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, groove: {...groove, shiftMs: 20}}, {bpm: 120})
-  assert.equal(late.shiftMs, 20)
-  assert.deepEqual(late.steps.slice(0, 2).map(step => [step.atMs, step.endMs]), [[20_020, 20_145], [20_395, 20_645]])
-  assert.deepEqual(late.steps.at(-1).endMs, 23_968.75 + 20)
-  assert.ok(late.steps.every(step => step.atMs >= 20_000 && step.endMs <= 24_000))
+test("picote opens on the record's own hits: the accents first, then every hit, the holes never longer than the cut", () => {
+  // A live band at 120 BPM, never on the grid: the zabumba (strong) and the triangle (soft) a little
+  // early or late, all through the block.
+  const hits = []
+  for (let b = 0; b < 7; b++) {
+    const beat = 20_000 + b * 500, drift = [12, -18, 25, -7, 30, -22, 9][b]
+    hits.push({atMs: beat + drift, strength: 1}, {atMs: beat + 250 + drift, strength: 0.25}, {atMs: beat + 375 + drift, strength: 0.7})
+  }
+  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits}, {bpm: 120})
+  assert.equal(chop.followsHits, true)
+  // Every window opens 8 ms ahead of its hit: the gate is open when the stroke starts.
+  const opens = chop.steps.map(step => step.atMs + 8)
+  // The first half follows the accents only (the soft "and" makes no window); the record is shut
+  // for at most a sixteenth before each accent, and for at least an eighth of one.
+  assert.deepEqual(chop.steps.slice(0, 4).map(step => [step.atMs, step.endMs]),
+    [[20_004, 20_254], [20_379, 20_474 - 15.625], [20_474, 20_724], [20_849, 20_982]])
+  const holes = chop.steps.slice(1).map((step, i) => [chop.steps[i].endMs, step.atMs - chop.steps[i].endMs])
+  for (const [fromMs, hole] of holes.filter(([fromMs]) => fromMs < 23_500)) {
+    assert.ok(hole >= 15.625 - 1e-9 && hole <= (fromMs < 22_000 ? 125 : 62.5) + 1e-9, `a hole of ${hole} ms at ${fromMs}`)
+  }
+  // From the middle, every hit the record strikes opens half a sixteenth.
+  for (const hit of hits.filter(hit => hit.atMs >= 22_000)) assert.ok(opens.includes(hit.atMs), `a window opens on ${hit.atMs}`)
+  // No window opens anywhere but on a hit until the last beat, which rolls on thirty-seconds into the one.
+  assert.ok(opens.filter(at => at < 23_500).every(at => hits.some(hit => hit.atMs === at)))
+  assert.deepEqual(chop.steps.filter(step => step.atMs >= 23_500).map(step => step.endMs - step.atMs), Array(8).fill(31.25))
+  // A hit every two beats is enough to follow; fewer (a pad, a break with no drums): the grid.
+  assert.equal(planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits: hits.filter(hit => hit.strength === 1).slice(0, 4)}, {bpm: 120}).followsHits, true)
+  assert.equal(planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits: hits.slice(0, 3)}, {bpm: 120}).followsHits, false)
 })
 
-test("grooveOf reads how hard the record strikes each sixteenth and how far its hits sit off the grid", () => {
-  const rate = 8_000, pcm = new Float32Array(rate * 8)
+test("hitsOf finds where the record strikes and how hard, the stronger of two that crowd", () => {
+  const rate = 8_000, pcm = new Float32Array(rate * 4)
   let seed = 3
   const noise = () => ((seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647) * 2 - 1
   for (let i = 0; i < pcm.length; i++) pcm[i] = 0.002 * noise()
   const hit = (ms, amp) => { const a = Math.round(ms / 1000 * rate); for (let i = 0; i < 200; i++) pcm[a + i] += amp * Math.exp(-i / 40) * noise() }
-  // 120 BPM from 1 s: the zabumba on each beat's one and "a", a brush on its "e", all 20 ms late.
-  const late = 20
-  for (let b = 0; b < 8; b++) {
-    hit(1_000 + b * 500 + late, 0.8)
-    hit(1_000 + b * 500 + 375 + late, 0.6)
-    hit(1_000 + b * 500 + 125 + late, 0.1)
+  const struck = [[1_013, 0.8], [1_391, 0.5], [1_520, 0.8], [1_880, 0.5], [2_007, 0.8]]
+  for (const [ms, amp] of struck) hit(ms, amp)
+  hit(1_560, 0.3) // crowds the hit at 1 520: the weaker one gives way
+  const found = hitsOf(pcm, rate, {fromMs: 900, toMs: 2_200, minGapMs: 75})
+  assert.equal(found.length, struck.length, JSON.stringify(found))
+  for (const [i, [ms, amp]] of struck.entries()) {
+    assert.ok(Math.abs(found[i].atMs - ms) <= 3, `hit ${i} at ${found[i].atMs}, struck at ${ms}`)
+    assert.ok(amp === 0.8 ? found[i].strength > 0.8 : found[i].strength > 0.4 && found[i].strength < 0.8, `hit ${i}: ${found[i].strength}`)
   }
-  const groove = grooveOf(pcm, rate, {startMs: 1_000, slotMs: 125, slots: 32})
-  assert.ok(Math.abs(groove.shiftMs - 20) <= 3, `shift ${groove.shiftMs} ms`)
-  // The beat's pattern, averaged over its eight beats: what the first half of a Picote keeps.
-  assert.ok(groove.profile[0] === 1 && groove.profile[3] > 0.5 && groove.profile[1] < 0.3 && groove.profile[2] < 0.05, `${groove.profile}`)
-  for (let b = 0; b < 8; b++) {
-    const [one, e, and, a] = groove.strengths.slice(b * 4, b * 4 + 4)
-    assert.ok(one > 0.5 && a > 0.4 && e < 0.2 && and < 0.01, `beat ${b}: ${[one, e, and, a].map(x => x.toFixed(2))}`)
-  }
-  // Hits within a few ms of the grid leave the gate on the grid; hits that disagree with each other too.
-  // (Hits on the eighths: the sixteenths between are the silence that makes them hits.)
-  for (let b = 0; b < 4; b++) hit(5_500 + b * 250 + (b % 2 ? 30 : -30), 0.9)
-  assert.equal(grooveOf(pcm, rate, {startMs: 5_500, slotMs: 125, slots: 8}).shiftMs, 0, "two camps")
-  for (let b = 0; b < 4; b++) hit(6_750 + b * 250 + 3, 0.9)
-  assert.equal(grooveOf(pcm, rate, {startMs: 6_750, slotMs: 125, slots: 8}).shiftMs, 0, "3 ms off: on the grid")
-  // Steady noise strikes nothing: no groove, and the plan falls back to the eighths.
-  const wash = Float32Array.from({length: rate * 2}, () => 0.25 * noise())
-  assert.equal(grooveOf(wash, rate, {startMs: 0, slotMs: 125, slots: 8}), null)
-  // Nothing to read: no groove.
-  assert.equal(grooveOf(null, rate, {startMs: 0, slotMs: 125, slots: 8}), null)
-  assert.equal(grooveOf(new Float32Array(100), rate, {startMs: 10_000, slotMs: 125, slots: 8}), null)
+  // A swell is not a hit: a tone rising over a second strikes nothing after its start.
+  const swell = Float32Array.from({length: rate * 2}, (_, i) => Math.min(1, i / rate) * 0.5 * Math.sin(2 * Math.PI * 300 * i / rate))
+  assert.ok(hitsOf(swell, rate, {fromMs: 200, toMs: 1_800, minGapMs: 75}).length <= 1)
+  assert.deepEqual(hitsOf(null, rate, {fromMs: 0, toMs: 1_000}), [])
+  assert.deepEqual(hitsOf(new Float32Array(100), rate, {fromMs: 10_000, toMs: 11_000}), [])
 })
 
 test("Picote keeps the record grid when the file ends before its planned downbeat", () => {

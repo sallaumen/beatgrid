@@ -65,6 +65,7 @@ async function lab() {
       return pcm
     },
     impulse: n => { const x = new Float32Array(n); x[Math.round(3 * SR)] = 0.2; return x },
+    impulseEarly: n => { const x = new Float32Array(n); x[Math.round(1.2 * SR)] = 0.2; return x },
     // The band plays on quietly and a voice comes in 2 s into the render: a sung vowel (220 Hz
     // and its harmonics, with vibrato) that opens over 30 ms and holds.
     verse: (n, sampleRate) => {
@@ -76,12 +77,12 @@ async function lab() {
         return 0.02 * r() + 0.05 * Math.sin(tau * 55 * t) + (sung >= 0 ? 0.12 * Math.min(1, sung / 0.03) * voice : 0)
       })
     },
-    // A sung phrase: four 40 ms syllables (600 Hz to 1.5 kHz) a quarter second apart from 1.1 s, the
+    // A sung phrase: four 40 ms syllables (800 Hz to 1.5 kHz, inside the echo's band) a quarter second apart from 1.1 s, the
     // voice stopping at 2 s, then the band alone strikes once (2 kHz) at 2.15 s, inside the rest.
     phrase: (n, sampleRate) => Float32Array.from({length: n}, (_, i) => {
       const t = i / sampleRate
       let x = 0
-      for (const [atS, hz] of [[1.1, 600], [1.35, 900], [1.6, 1200], [1.85, 1500], [2.15, 2000]]) {
+      for (const [atS, hz] of [[1.1, 800], [1.35, 1000], [1.6, 1250], [1.85, 1500], [2.15, 2000]]) {
         const u = t - atS
         if (u >= 0 && u < 0.04) x += 0.2 * Math.sin(Math.PI * u / 0.04) ** 2 * Math.sin(2 * Math.PI * hz * u)
       }
@@ -343,15 +344,17 @@ async function lab() {
       edgeMs.push(round((crosses(toS - 0.005, false) - toS) * 1000, 3), round((crosses(nextS - 0.01, true) - nextS) * 1000, 3))
     }
     const cancelled = await render({...base, kind: "picote", fire: block(8), cancelAtS: START_S + 0.16})
-    // The record's own hits: on the grid the gate stays put; 20 ms late, it moves onto them.
+    // The record's own hits: the gate opens on them, wherever they fall.
     const onGrid = await render({signal: "band", seconds: 5.6, kind: "picote", fire: block(8)})
     const late = await render({signal: "lateBand", seconds: 5.6, kind: "picote", fire: block(8)})
     report.picote = {beats: (on.endMs - on.startMs) / 500, floor, windows: windows.map(([a, b]) => [round(a - START_S, 5), round(b - START_S, 5)]),
       openDb: open, holeDb: hole, plannedEdgeOffGridMs: gridMs, closeHalfWayMs: edgeMs.filter((_, i) => i % 2 === 0),
       openHalfWayMs: edgeMs.filter((_, i) => i % 2 === 1), afterDb: round(apart(out, 5.01, ref, 5.01, 0.5)), endDry: end.dry,
       cancelInHoleAfter50msDb: round(apart(cancelled.out, 1.25, ref, 1.25, 0.5)), cancelEndDry: cancelled.end.dry,
-      onGridShiftMs: onGrid.on.plan.shiftMs, lateShiftMs: late.on.plan.shiftMs,
-      lateFirstWindowMs: round((late.on.plan.steps[0].atMs - BASE_MS) - START_S * 1000, 3)}
+      noiseFollows: on.plan.followsHits, bandFollows: onGrid.on.plan.followsHits, lateFollows: late.on.plan.followsHits,
+      // Where the windows open against the grid on a band whose every hit is 20 ms late.
+      lateOpensMs: late.on.plan.steps.filter(step => step.atMs - BASE_MS < (START_S + 3.5) * 1000)
+        .map(step => round(((step.atMs - BASE_MS) - START_S * 1000) % 62.5, 1))}
     draw("picote", ref, out, [[1, "batidas"], [3, "semicolcheias"], [4.5, "fusas"], [5, "um"]], base.seconds)
   }
 
@@ -464,6 +467,25 @@ async function lab() {
       betweenDb: syllables.map(s => round(db(level(s + 1 - 0.125) / level(s)))),
       // The band's hit in the rest, a half bar on: what the send let in after the voice stopped.
       bandRepeatDb: round(db(level(3.15) / level(2.15)))}
+  }
+
+  // THE LOOP'S OWN GAIN: one click caught by Eco voz and by Dub. Their band filters sit inside the
+  // feedback loop, so from one repeat to the next every frequency must come back at most at the
+  // feedback, never above it (a corner bump there made a tail on real records fall 6 dB too slowly).
+  report.loops = {}
+  for (const [kind, periodS] of [["eco", 0.5], ["dub", 0.375]]) {
+    const lyrics = [{ms: BASE_MS + 700, end_ms: BASE_MS + 1_300, voice_end_ms: BASE_MS + 1_300, gap_ms: 3_000, label: "evidência"}]
+    const {out, on} = await render({signal: "impulseEarly", seconds: 3.4, kind, fire: {lyrics}})
+    const bins = spectrum(out, 1.2, 2048).length, hz = k => k * SR / 2048
+    const laps = [1, 2, 3].map(k => spectrum(out, 1.2 + k * periodS + 0.02, 2048, false))
+    let worst = -Infinity
+    for (let lap = 1; lap < laps.length; lap++) {
+      for (let k = 0; k < bins; k++) {
+        if (hz(k) < 300 || hz(k) > 4_000 || laps[lap - 1][k] < 1e-6) continue
+        worst = Math.max(worst, db(laps[lap][k] / laps[lap - 1][k]))
+      }
+    }
+    report.loops[kind] = {feedbackDb: round(db(on.plan.feedback)), worstLapDb: round(worst)}
   }
 
   // THROWS: Dub, Eco voz and Ping-pong on a line's last syllable (voice stops 1.25 s in, back
@@ -759,9 +781,15 @@ try {
   assert.ok(picote.afterDb < -60 && picote.cancelInHoleAfter50msDb < -40, JSON.stringify(picote))
   near(picote.endDry, 1, 0.001, "picote: dry at the end")
   near(picote.cancelEndDry, 1, 0.01, "picote cancelled in a hole: dry")
-  near(picote.onGridShiftMs, 0, 0, "picote on a record whose hits are on the grid: no shift")
-  near(picote.lateShiftMs, 20, 3, "picote on a record whose hits are 20 ms late: the gate follows, ms")
-  near(picote.lateFirstWindowMs, picote.lateShiftMs, 0.001, "picote: the first window opens on the late hit, ms")
+  assert.equal(picote.noiseFollows, false, "steady noise strikes nothing: the grid")
+  assert.ok(picote.bandFollows && picote.lateFollows, "a band with drums: the gate follows its hits")
+  // Every window before the last beat opens 8 ms ahead of its hit, which is 20 ms past a grid line.
+  for (const [i, ms] of picote.lateOpensMs.entries()) near(ms, 12, 4, `picote window ${i} opens just ahead of the late hit, ms past its grid line`)
+
+  // The loop never returns a frequency louder than its feedback (a quarter dB for the measurement).
+  for (const [kind, loop] of Object.entries(report.loops)) {
+    assert.ok(loop.worstLapDb <= loop.feedbackDb + 0.25, `${kind}: a lap returns ${loop.worstLapDb} dB, its feedback is ${loop.feedbackDb} dB`)
+  }
 
   // Phrase catch: the whole half bar comes back (every syllable within 1 dB of the others), on the
   // count, and the band that played after the voice stopped does not.
