@@ -123,15 +123,15 @@ try {
   await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value < -10, null, {timeout: 3_000})
   await page.locator("#dj-throw-b-plateia").click()
   await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value > -1)
-  // Where the climb lets the record back in: the high-pass, read on the audio clock, falls
-  // from most of its way up (over 600 Hz) to open, and the record's position at that moment.
+  // Read the active high-pass while it climbs and the dry gate that takes the beat back.
   const releaseOf = () => page.evaluate(() => new Promise((resolve, reject) => {
     const deck = window.__djEngine.decks.b, started = performance.now()
     let peak = 0
     const read = () => {
-      const hz = deck.hpf.frequency.value
-      peak = Math.max(peak, hz)
-      if (peak > 600 && hz < 150) return resolve({atMs: deck.positionMs(), peak})
+      const climb = deck.fx.rack()?.subida
+      const hz = climb?.filter.frequency.value ?? 0
+      if (climb?.wet.gain.value > 0.9) peak = Math.max(peak, hz)
+      if (peak > 600 && climb.dry.gain.value > 0.9) return resolve({atMs: deck.positionMs(), peak})
       if (performance.now() - started > 15_000) return reject(new Error(`no climb and release (peak ${peak} Hz, now ${hz} Hz)`))
       setTimeout(read, 10)
     }
@@ -141,7 +141,10 @@ try {
   await page.keyboard.press("u")
   const byHand = releaseOf()
   await until("dj-throw-b-subida", "on")
-  await page.waitForFunction(() => window.__djEngine.decks.b.hpf.frequency.value > 200, null, {timeout: 6_000})
+  await page.waitForFunction(() => {
+    const climb = window.__djEngine.decks.b.fx.rack()?.subida
+    return climb?.wet.gain.value > 0.9 && climb.filter.frequency.value > 200
+  }, null, {timeout: 6_000})
   if (shots) await shot("subida")
   const hand = await byHand
   const offPhrase = Math.abs(hand.atMs - phase - Math.round((hand.atMs - phase) / phrase) * phrase)

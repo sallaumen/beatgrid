@@ -18,7 +18,7 @@ const shots = process.env.BEATGRID_SHOT_DIR
 // Runs in the page. 120 BPM, one beat = 0.5 s; every effect starts 1 s into the render.
 async function lab() {
   const {createOneClickFx} = await import("/dj/one_click_fx.js")
-  const {createEq} = await import("/dj/deck_mix.js")
+  const {applyFilter, createEq} = await import("/dj/deck_mix.js")
   const {planRoteiro} = await import("/dj/fx_roteiro.js")
   const SR = 44_100, BASE_MS = 10_000, START_S = 1
 
@@ -72,9 +72,10 @@ async function lab() {
   }
 
   // kind = null renders the record alone (the reference). cancelAtS: fx.reset() there, mid-sound.
-  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, cancelByHand = false, rearm = null, sampleRate = SR, bpm = 120, moves = [], baseMs = BASE_MS}) {
+  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, cancelByHand = false, rearm = null, sampleRate = SR, bpm = 120, moves = [], baseMs = BASE_MS, filter = 0}) {
     const ctx = new OfflineAudioContext(1, Math.round(seconds * sampleRate), sampleRate)
     const eq = createEq(ctx)
+    if (filter) applyFilter(eq, filter, 0, false)
     const input = ctx.createGain(), dry = ctx.createGain(), analyser = ctx.createGain()
     input.connect(eq.hpf)
     eq.toneTreble.connect(dry)
@@ -82,7 +83,7 @@ async function lab() {
     dry.connect(remixOutput)
     remixOutput.connect(analyser)
     analyser.connect(ctx.destination)
-    const deck = {id: "a", loadToken: 1, bpm, durationMs: 600_000, playbackRate: 1, controls: {filter: 0}, trackId: null,
+    const deck = {id: "a", loadToken: 1, bpm, durationMs: 600_000, playbackRate: 1, controls: {filter}, trackId: null,
       ...eq, input, dry, remixOutput, analyser, audible: () => true, positionMs: () => baseMs + ctx.currentTime * 1000}
     const buffer = ctx.createBuffer(1, Math.round(seconds * sampleRate), sampleRate)
     buffer.getChannelData(0).set(signals[signal](buffer.length, sampleRate))
@@ -123,8 +124,12 @@ async function lab() {
     if (failure) throw failure
     const bus = fx?.rack()?.[kind === "eco" ? "echo" : kind]
     const end = {dry: dry.gain.value, lpfHz: eq.lpf.frequency.value, q: eq.lpf.Q.value,
-      send: bus?.send.gain.value ?? null, feedback: bus?.feedback?.gain.value ?? null, ret: bus?.ret.gain.value ?? null}
+      send: bus?.send?.gain.value ?? null, feedback: bus?.feedback?.gain.value ?? null, ret: bus?.ret?.gain.value ?? null}
     fx?.destroy()
+    if (kind === "subida") {
+      fx.reset() // the engine pauses its decks after it removes the effects
+      fx.destroy()
+    }
     const on = events.find(e => e.state === "on")
     return {out, end, on: on && {startMs: on.startMs - BASE_MS, endMs: on.endMs - BASE_MS, plan: on.plan}}
   }
@@ -440,6 +445,22 @@ async function lab() {
     }
     draw(kind, ref, out, marks, base.seconds)
   }
+  // The manual four-beat climb releases on the one. A mastered kick there stays in
+  // range and keeps its attack; the deck returns to the same dry PCM afterwards.
+  {
+    const base = {signal: "band", seconds: 3.8}, downbeat = 3
+    const dry = (await render(base)).out
+    const climb = {kind: "subida", fire: {gridPhaseMs: BASE_MS + downbeat * 1000}}
+    const {out, on} = await render({...base, ...climb})
+    const closed = (await render({...base, filter: 1})).out
+    const held = (await render({...base, ...climb, filter: 1})).out
+    const cancelled = (await render({...base, ...climb, cancelAtS: 2.5})).out
+    const delta = (from, to) => db(rms(out, from, to) / rms(dry, from, to))
+    report.subida = {endMs: on.endMs, thinDb: delta(2.75, 2.95), last10msDb: delta(2.99, 3), first10msDb: delta(3, 3.01), attackDb: delta(3, 3.06),
+      overs: out.subarray(at(2.9), at(3.15)).reduce((sum, sample) => sum + (Math.abs(sample) >= 1), 0),
+      afterDb: apart(out, 3.01, dry, 3.01, 0.4), cancelledDb: apart(cancelled, 2.53, dry, 2.53, 0.9),
+      heldDb: apart(held, 1, closed, 1, 2.45)}
+  }
   // Alta's loudest stretch: Dub's repeats ring over the jet in a solo, and a Picote or a Repete
   // takes the last bars under that jet into the voice's return. Verses, a 16-beat solo from 28 s,
   // the voice back on the bar at 36 s. Measure the whole stretch against the same mastered record.
@@ -572,6 +593,15 @@ try {
   near(dub.cancelledBlockMs, 8_000, 0, "dub: the hand opened a sixteen-beat block")
   assert.ok(dub.cancelledFirstRepeatDb < -60, `cancelling the send changed the captured repeat by ${dub.cancelledFirstRepeatDb} dB`)
   assert.ok(dub.afterCancelledTailDb < -70, `after the cancelled Dub rang out the dry note differed by ${dub.afterCancelledTailDb} dB`)
+  near(report.subida.endMs, 3_000, 0, "Subida lands on the chosen downbeat")
+  assert.ok(report.subida.thinDb < -8, `Subida thinned the band by ${report.subida.thinDb} dB`)
+  assert.equal(report.subida.overs, 0, "releasing Subida must not overload the downbeat")
+  assert.ok(report.subida.last10msDb < -20, "the band stays thin right up to the marked beat")
+  near(report.subida.first10msDb, 0, 1.5, "Subida keeps the first 10 ms of the downbeat, dB")
+  assert.ok(report.subida.cancelledDb < -70, "cancelling restores the dry deck through the original downbeat")
+  near(report.subida.attackDb, 0, 1.5, "Subida downbeat against the dry attack, dB")
+  assert.ok(report.subida.heldDb < -70, `Subida changed the DJ’s closed filter by ${report.subida.heldDb} dB`)
+  assert.ok(report.subida.afterDb < -60, `Subida's released deck differs from dry by ${report.subida.afterDb} dB`)
   for (const [chop, levels] of Object.entries(report.headroom)) {
     near(db(levels.dryPeak), -2, 1, `${chop}: dry band peak after EQ, dBFS`)
     assert.equal(levels.overs, 0, `Jato + Dub + ${chop}: ${levels.overs} full-scale samples, peak ${db(levels.wetPeak)} dBFS`)
