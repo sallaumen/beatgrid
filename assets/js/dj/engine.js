@@ -159,6 +159,7 @@ class Deck {
     this.echoSend = ctx.createGain()
     this.feedback = ctx.createGain()
     this.channel = ctx.createGain() // dry + delay, before PFL and the deck fader
+    this.remixOutput = ctx.createGain() // dry + effects, before the PFL and deck fader
     this.analyser = ctx.createAnalyser()
     this.analyser.fftSize = 256
     this._meterBuf = new Uint8Array(this.analyser.fftSize)
@@ -181,7 +182,8 @@ class Deck {
     this.dry.connect(this.channel)
     this.echoOutput = ctx.createGain()
     this.channel.connect(this.echoOutput)
-    this.echoOutput.connect(this.analyser)
+    this.echoOutput.connect(this.remixOutput)
+    this.remixOutput.connect(this.analyser)
     this.analyser.connect(this.gain) // fader AFTER the cue/meter tap (pre-fader listen)
   }
 
@@ -225,7 +227,7 @@ class Deck {
     this.toneTreble.connect(next.echoSend)
     this.dry.connect(next.channel)
     next.channel.connect(next.echoOutput)
-    next.echoOutput.connect(this.analyser)
+    next.echoOutput.connect(this.remixOutput)
     if (tail || fromCue) {
       next.echoSend.gain.value = 0
       return {...swap, schedule: (when, elapsed = 0) => {
@@ -618,6 +620,7 @@ class Deck {
       this.feedback,
       this.channel,
       this.echoOutput,
+      this.remixOutput,
       this.analyser,
     ]
     for (const node of nodes) {

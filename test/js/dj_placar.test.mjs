@@ -35,9 +35,9 @@ const line = (ms, end, gap, label) => ({ms, end_ms: end, ...(gap == null ? {} : 
 function booth(t, origin = () => "hand") {
   t.mock.timers.enable({apis: ["setTimeout"]})
   const ctx = {currentTime: 100, sampleRate: 8000, createBuffer: (c, l) => ({getChannelData: () => new Float32Array(l)})}
-  for (const make of ["Gain", "BiquadFilter", "Delay", "DynamicsCompressor", "Convolver", "StereoPanner"]) ctx[`create${make}`] = () => new Node()
+  for (const make of ["Gain", "BiquadFilter", "Delay", "DynamicsCompressor", "WaveShaper", "Convolver", "StereoPanner"]) ctx[`create${make}`] = () => new Node()
   const deck = {id: "a", loadToken: 1, bpm: 120, durationMs: 240_000, position: 0, playbackRate: 1, controls: {filter: 0},
-    hpf: new Node(), lpf: new Node(), toneTreble: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
+    hpf: new Node(), lpf: new Node(), toneTreble: new Node(), remixOutput: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
     audible: () => true, positionMs() { return this.position }}
   const score = effectScorer(() => ctx.currentTime * 1000)
   const lances = [], states = []

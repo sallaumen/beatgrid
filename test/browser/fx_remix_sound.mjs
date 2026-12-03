@@ -19,6 +19,7 @@ const shots = process.env.BEATGRID_SHOT_DIR
 async function lab() {
   const {createOneClickFx} = await import("/dj/one_click_fx.js")
   const {createEq} = await import("/dj/deck_mix.js")
+  const {planRoteiro} = await import("/dj/fx_roteiro.js")
   const SR = 44_100, BASE_MS = 10_000, START_S = 1
 
   function seeded(seed) {
@@ -41,6 +42,27 @@ async function lab() {
         return 0.15 * r() * (0.6 + 0.4 * Math.sin(2 * Math.PI * 1.7 * t)) + 0.15 * Math.sin(2 * Math.PI * (200 + 90 * t) * t)
       })
     },
+    // A hot, mastered band at 120 BPM. Leave 3 dB of sample headroom on the record itself.
+    band: (n, sampleRate) => {
+      const noise = seeded(9), tau = 2 * Math.PI
+      let peak = 0
+      const pcm = Float32Array.from({length: n}, (_, i) => {
+        const t = i / sampleRate, beat = t % 0.5
+        const kick = 0.4 * Math.exp(-beat / 0.09) * Math.sin(tau * (51 * beat + 3 * (1 - Math.exp(-beat / 0.026))))
+        const bass = 0.25 * Math.sin(tau * 55 * t) * Math.exp(-(t % 0.25) / 0.19)
+        const chord = 0.1 * (Math.sin(tau * 196 * t) + Math.sin(tau * 247 * t) + Math.sin(tau * 294 * t))
+        const sample = Math.tanh(3 * (kick + bass + chord + 0.08 * noise() * Math.exp(-(t % 0.125) / 0.025)))
+        peak = Math.max(peak, Math.abs(sample))
+        return sample
+      })
+      const gain = 10 ** (-3 / 20) / peak
+      return pcm.map(sample => sample * gain)
+    },
+    afterDub: n => {
+      const pcm = signals.stroke(n)
+      for (let i = Math.round(4.25 * SR); i < Math.round(4.40 * SR); i++) pcm[i] = 0.95 * Math.sin(2 * Math.PI * 1_000 * i / SR)
+      return pcm
+    },
     impulse: n => { const x = new Float32Array(n); x[Math.round(3 * SR)] = 0.2; return x },
     // One 30 ms stroke at 1 kHz, 100 ms into the block, then silence: every later sound is a repeat.
     stroke: n => Float32Array.from({length: n}, (_, i) => {
@@ -50,16 +72,18 @@ async function lab() {
   }
 
   // kind = null renders the record alone (the reference). cancelAtS: fx.reset() there, mid-sound.
-  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, rearm = null, sampleRate = SR, bpm = 120}) {
+  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, cancelByHand = false, rearm = null, sampleRate = SR, bpm = 120, moves = [], baseMs = BASE_MS}) {
     const ctx = new OfflineAudioContext(1, Math.round(seconds * sampleRate), sampleRate)
     const eq = createEq(ctx)
     const input = ctx.createGain(), dry = ctx.createGain(), analyser = ctx.createGain()
     input.connect(eq.hpf)
     eq.toneTreble.connect(dry)
-    dry.connect(analyser)
+    const remixOutput = ctx.createGain()
+    dry.connect(remixOutput)
+    remixOutput.connect(analyser)
     analyser.connect(ctx.destination)
     const deck = {id: "a", loadToken: 1, bpm, durationMs: 600_000, playbackRate: 1, controls: {filter: 0}, trackId: null,
-      ...eq, input, dry, analyser, audible: () => true, positionMs: () => BASE_MS + ctx.currentTime * 1000}
+      ...eq, input, dry, remixOutput, analyser, audible: () => true, positionMs: () => baseMs + ctx.currentTime * 1000}
     const buffer = ctx.createBuffer(1, Math.round(seconds * sampleRate), sampleRate)
     buffer.getChannelData(0).set(signals[signal](buffer.length, sampleRate))
     const source = ctx.createBufferSource()
@@ -68,24 +92,32 @@ async function lab() {
     source.start()
     const events = []
     let fx = null, failure = null
-    if (kind) {
+    if (kind || moves.length) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}))
       // 200 ms before the block the DJ (or Auto) fires; the render waits for the real arm timer to land.
-      const armAt = (time, context) => ctx.suspend(time - 0.2).then(async () => {
+      const armAt = (kind, time, context) => ctx.suspend(time - 0.2).then(async () => {
         try {
           const reports = events.length
           const answer = fx.fire(kind, context)
           if (!answer.ok) throw new Error(`${kind} refused: ${answer.reason}`)
-          for (let i = 0; i < 300 && !events.slice(reports).some(e => e.state === "on"); i++) await new Promise(r => setTimeout(r, 10))
-          if (!events.slice(reports).some(e => e.state === "on")) throw new Error(`${kind} never landed: ${JSON.stringify(events.at(-1))}`)
+          for (let i = 0; i < 300 && !events.slice(reports).some(e => e.kind === kind && e.state === "on"); i++) await new Promise(r => setTimeout(r, 10))
+          const landed = events.slice(reports).find(e => e.kind === kind && e.state === "on")
+          if (!landed) throw new Error(`${kind} never landed: ${JSON.stringify(events.at(-1))}`)
+          if (moves.length && Math.abs(landed.startMs - context.move.fromMs) > 1) throw new Error(`${kind} missed its planned start`)
         } catch (error) {
           failure = error
         }
         ctx.resume()
       })
-      armAt(START_S, fire)
-      if (rearm) armAt(rearm.atS, rearm.fire)
-      if (cancelAtS != null) ctx.suspend(cancelAtS).then(() => { fx.reset(); ctx.resume() })
+      if (kind) armAt(kind, START_S, fire)
+      if (rearm) armAt(kind, rearm.atS, rearm.fire)
+      for (const move of moves) armAt(move.kind, (move.fromMs - baseMs) / 1000,
+        {move, lush: move.lush, lyrics: move.line ? [move.line] : []})
+      if (cancelAtS != null) ctx.suspend(cancelAtS).then(() => {
+        if (cancelByHand) fx.fire(kind)
+        else fx.reset()
+        ctx.resume()
+      })
     }
     const out = (await ctx.startRendering()).getChannelData(0)
     if (failure) throw failure
@@ -352,7 +384,37 @@ async function lab() {
       firstRepeatDb: round(db(repeats[0].rms / source.rms)),
       stepDb: repeats.slice(1).map((r, k) => round(db(r.rms / repeats[k].rms))),
       repeatAtS: repeats.map(r => round(r.atS, 3)), plannedRepeats: on.plan.repeats.length}
+    if (kind === "dub") {
+      // Cancel a 16-beat send after its first stroke. Its eight dotted-eighth repeats
+      // ring out for three seconds; a loud dry note after them must reach the deck unaltered.
+      const long = {signal: "afterDub", seconds: 4.45}
+      const dry = (await render(long)).out
+      const cancelled = await render({...long, kind: "dub", fire: {lyrics, beats: 16}, cancelAtS: 1.15, cancelByHand: true})
+      report.dub.cancelledBlockMs = cancelled.on.endMs - cancelled.on.startMs
+      report.dub.cancelledFirstRepeatDb = round(apart(cancelled.out, 1.47, out, 1.47, 0.05))
+      report.dub.afterCancelledTailDb = round(apart(cancelled.out, 4.3, dry, 4.3, 0.05))
+    }
     draw(kind, ref, out, marks, base.seconds)
+  }
+  // A seeded Alta puts Dub's repeats over a band bed and its chop. Measure the whole
+  // phrase against the same mastered record, including the tail past the downbeat.
+  const lines = Array.from({length: 8}, (_, i) => {
+    const ms = 12_000 + i * 4_000
+    return {ms, end_ms: ms + 3_000, voice_end_ms: ms + 3_000, gap_ms: 1_000, label: `verse ${i}`}
+  })
+  report.headroom = {}
+  for (const [seed, downbeat, bed, chop] of [[1, 32_000, "jato", "repete"], [4, 40_000, "varredura", "picote"]]) {
+    const plan = planRoteiro({lines, bpm: 120, durationMs: 60_000, level: "alta", seed})
+    const moves = [bed, "dub", chop].map(kind => plan.find(m => m.kind === kind && m.fromMs < downbeat && m.tailMs >= downbeat))
+    if (moves.some(m => !m)) throw new Error(`missing Alta overlap: ${bed}, Dub and ${chop}`)
+    const baseMs = Math.min(...moves.map(m => m.fromMs)) - 1_000
+    const seconds = (Math.max(...moves.map(m => m.tailMs)) - baseMs) / 1000 + 0.2
+    const base = {signal: "band", baseMs, seconds}
+    const dry = (await render(base)).out, wet = (await render({...base, moves})).out
+    const peak = pcm => pcm.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0)
+    report.headroom[bed] = {dryPeak: peak(dry), wetPeak: peak(wet),
+      overs: wet.reduce((sum, sample) => sum + (Math.abs(sample) >= 1), 0),
+      rmsDeltaDb: db(rms(wet, 1, seconds) / rms(dry, 1, seconds))}
   }
   return report
 }
@@ -371,7 +433,7 @@ try {
   await page.goto("http://fx.test/")
   const report = await page.evaluate(lab)
   console.log(JSON.stringify(report, null, 1))
-  if (shots) for (const name of Object.keys(report)) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
+  if (shots) for (const name of ["picote", "repete", "varredura", "jato", "dub", "eco", "pingpong"]) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
 
   const {picote, repete, varredura, jato, dub, eco, pingpong} = report
   const near = (value, want, tolerance, what) => assert.ok(Math.abs(value - want) <= tolerance, `${what}: ${value}, wanted ${want} ± ${tolerance}`)
@@ -436,6 +498,14 @@ try {
   for (const [i, step] of dub.stepDb.slice(0, 4).entries()) near(step, db(0.62), 1, `dub decay into repeat ${i + 2}`)
   near(dub.stepDb[4], db(0.62 * 0.4), 1.5, "dub ducks under the returning voice (repeat 6)")
   near(dub.stepDb[5], db(0.62), 1, "dub keeps decaying while ducked")
+  near(dub.cancelledBlockMs, 8_000, 0, "dub: the hand opened a sixteen-beat block")
+  assert.ok(dub.cancelledFirstRepeatDb < -60, `cancelling the send changed the captured repeat by ${dub.cancelledFirstRepeatDb} dB`)
+  assert.ok(dub.afterCancelledTailDb < -70, `after the cancelled Dub rang out the dry note differed by ${dub.afterCancelledTailDb} dB`)
+  for (const [bed, levels] of Object.entries(report.headroom)) {
+    near(db(levels.dryPeak), -2, 1, `${bed}: dry band peak after EQ, dBFS`)
+    assert.equal(levels.overs, 0, `${bed} + Dub + chop: ${levels.overs} full-scale samples, peak ${db(levels.wetPeak)} dBFS`)
+    near(levels.rmsDeltaDb, 0, 1, `${bed} + Dub + chop: band level against the dry record, dB`)
+  }
   console.log("fx_remix_sound: every measurement passed")
 } finally {
   await browser.close()
