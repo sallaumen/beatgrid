@@ -47,7 +47,7 @@ const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeup
 const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
   lineWindowBeats: 16, releaseBeats: 1 / 2})
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
-const SUBIDA = Object.freeze({fromHz: 80, topHz: 1200, snapTau: 0.004, beats: 4, thinLowHz: 600})
+const SUBIDA = Object.freeze({fromHz: 80, topHz: 1200, edgeS: 0.001, beats: 4, thinLowHz: 600})
 const PINGPONG = Object.freeze({spread: 0.85})
 // The remix layer (Alta keeps something moving all the time; see fx_roteiro.js):
 //   dub        a throw of the whole band, not just the voice band: dotted-eighth repeats that ring long
@@ -89,7 +89,7 @@ const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX])
 // Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
 // Effects that sound through a bus of their own beside the dry, and the bus each one owns.
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete"})
-// The slope of a gate's edge: short enough to keep the stroke, long enough not to click.
+// The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
 const BEDS = Object.freeze(["subida", "jato", "varredura", "picote", "repete"])
 const PLANNED_FX = Object.freeze(["radio", ...BEDS])
@@ -417,6 +417,22 @@ function echoBus(ctx, from, to, {lowHz, highHz, feedback, returnLevel}) {
   return echo
 }
 
+// Keep the DJ's high-pass running throughout the climb. Switching between two
+// already-filtered signals on the beat avoids ringing the sweep back down through the bass.
+function createClimb(ctx, deck) {
+  const filter = ctx.createBiquadFilter(), wet = ctx.createGain(), dry = ctx.createGain()
+  filter.type = "highpass"
+  filter.Q.value = deck.hpf.Q.value
+  wet.gain.value = 0
+  deck.input.connect(filter)
+  filter.connect(wet)
+  wet.connect(deck.lpf)
+  deck.hpf.disconnect(deck.lpf)
+  deck.hpf.connect(dry)
+  dry.connect(deck.lpf)
+  return {filter, wet, dry}
+}
+
 function createRack(ctx, from, to) {
   const echo = echoBus(ctx, from, to, {...ECHO, feedback: ECHO.unknownFeedback})
   const dub = echoBus(ctx, from, to, DUB)
@@ -496,14 +512,14 @@ function openSend(param, startS, attackS, fadeS, endS) {
   }
 }
 
-// A gate: `first` from startS, then each [seconds, value] move starts at its time and takes EDGE_S.
-function gate(param, startS, first, moves) {
+// A gate: `first` from startS, then each [seconds, value] move starts at its time and takes edgeS.
+function gate(param, startS, first, moves, edgeS = EDGE_S) {
   param.cancelScheduledValues(startS)
   param.setValueAtTime(first, startS)
   let value = first
   for (const [timeS, next] of moves) {
     param.setValueAtTime(value, timeS)
-    param.linearRampToValueAtTime(value = next, timeS + EDGE_S)
+    param.linearRampToValueAtTime(value = next, timeS + edgeS)
   }
 }
 
@@ -566,7 +582,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
-    if (BUS[kind]) rack ??= createRack(ctx, deck.toneTreble, deck.remixOutput)
+    if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck.toneTreble, deck.remixOutput)}
+    if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
     if (kind === "repete") {
@@ -640,12 +657,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       dip.setValueAtTime(plan.dipDb, endS)
       dip.linearRampToValueAtTime(0, at(plan.tailEndMs))
     } else if (kind === "subida") {
-      // An exponential climb (equal steps per octave) and a snap back on the downbeat.
-      const open = openFilterHz(deck).hpf, cut = deck.hpf.frequency
-      cut.cancelScheduledValues(startS)
-      cut.setValueAtTime(Math.max(open, SUBIDA.fromHz), startS)
-      cut.exponentialRampToValueAtTime(Math.max(plan.topHz, open), endS)
-      cut.setTargetAtTime(open, endS, SUBIDA.snapTau)
+      const climb = rack.subida, open = openFilterHz(deck).hpf, cut = climb.filter.frequency
+      const from = Math.max(open, SUBIDA.fromHz)
+      cut.cancelScheduledValues(now)
+      cut.setValueAtTime(from, now)
+      cut.setValueAtTime(from, startS)
+      cut.exponentialRampToValueAtTime(Math.max(open, plan.topHz), endS)
+      // The buildup stays thin until the downbeat; the DJ's own filter takes the attack.
+      gate(climb.wet.gain, startS, 0, [[startS, 1], [endS, 0]], SUBIDA.edgeS)
+      gate(climb.dry.gain, startS, 1, [[startS, 0], [endS, 1]], SUBIDA.edgeS)
     } else if (kind === "eco" || kind === "dub") {
       const bus = rack[BUS[kind]]
       settle(bus.delay.delayTime, loopDelayS((plan.delayMs ?? plan.beatMs) / rate() / 1000, ctx.sampleRate), now)
@@ -748,7 +768,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (bus) return [[bus.send.gain, 0, 0.01]]
     return {
       plateia: () => [[deck.voice.gain, 0, 0.03]],
-      subida: () => [[deck.hpf.frequency, open.hpf, 0.03]],
+      subida: () => [[rack.subida.wet.gain, 0, SUBIDA.edgeS], [rack.subida.dry.gain, 1, SUBIDA.edgeS]],
       varredura: () => [[deck.lpf.frequency, open.lpf, 0.03], [deck.lpf.Q, restQ, 0.03]],
       picote: () => [[deck.dry.gain, 1, 0.005]],
       radio: () => [[deck.hpf.frequency, open.hpf, RADIO.openTau * 4], [deck.lpf.frequency, open.lpf, RADIO.openTau * 4],
@@ -820,11 +840,20 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       return rack
     },
     destroy() {
-      for (const armed of Object.values(live)) clearTimeout(armed.timer)
+      for (const [kind, armed] of Object.entries(live)) {
+        clearTimeout(armed.timer)
+        delete live[kind]
+      }
       headroom.destroy()
+      if (rack?.subida) {
+        deck.input.disconnect(rack.subida.filter)
+        deck.hpf.disconnect(rack.subida.dry)
+        deck.hpf.connect(deck.lpf)
+      }
       for (const bus of Object.values(rack ?? {})) {
         for (const node of Object.values(bus)) node.disconnect()
       }
+      rack = null
     },
   }
 }

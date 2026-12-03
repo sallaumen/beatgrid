@@ -396,13 +396,17 @@ test("subida climbs the high-pass and snaps open on the one; it takes the filter
   assert.equal(events.at(-1).kind, "subida")
   assert.equal(events.at(-1).plan.topHz, 1200)
   at(850) // lands 150 ms ahead of 10 s
-  const cut = deck.hpf.frequency.events.filter(e => e[0] !== "cancel").slice(-3)
-  const t0 = ctx.currentTime + 0.15
-  // H7: from 10 Hz an exponential climb is inaudible for half the block; it starts at 80 Hz
-  // and still snaps back to the DJ's open filter.
-  assert.deepEqual(cut.map(e => e.slice(0, 2)), [["set", 80], ["exp", 1200], ["target", 10]])
-  assert.ok(Math.abs(cut[1][2] - (t0 + 2)) < 1e-6 && Math.abs(cut[2][2] - (t0 + 2)) < 1e-6)
+  const {filter, dry, wet} = fx.rack().subida, t0 = ctx.currentTime + 0.15
+  assert.deepEqual(filter.frequency.events.slice(-2).map(e => e.slice(0, 2)), [["set", 80], ["exp", 1200]])
+  assert.ok(Math.abs(filter.frequency.events.at(-1)[2] - (t0 + 2)) < 1e-6)
+  for (const [param, on, rest] of [[dry.gain, 0, 1], [wet.gain, 1, 0]]) {
+    const [start, end] = param.events.slice(-2)
+    assert.deepEqual([start[1], end[1]], [on, rest])
+    assert.ok(Math.abs(start[2] - (t0 + 2)) < 1e-6 && end[2] - start[2] <= 0.001001)
+  }
+  assert.deepEqual(deck.hpf.frequency.events, [], "the DJ's high-pass stays warm throughout")
   fx.filterMoved()
+  assert.deepEqual([dry, wet].map(n => n.gain.events.at(-1).slice(0, 2)), [["target", 1], ["target", 0]])
   assert.equal(fx.state("subida"), "off", "the DJ's filter knob takes the band back")
 })
 
