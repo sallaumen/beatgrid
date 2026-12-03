@@ -37,14 +37,18 @@ end)
 
 Mox.stub(Audio.Mock, :read_metadata, fn _path -> {:ok, %Audio.Metadata{duration_ms: 1000}} end)
 
-BrowserFixture.run(fn url ->
+run_browser = fn url, scenario ->
   {_, status} =
-    System.cmd("node", [Path.join(__DIR__, "import_versions.mjs"), url],
+    System.cmd("node", [Path.join(__DIR__, "import_versions.mjs"), url, scenario],
       into: IO.stream(),
       stderr_to_stdout: true
     )
 
   if status != 0, do: raise("Import version review failed with status #{status}")
+end
+
+BrowserFixture.run(fn url ->
+  run_browser.(url, "versions")
 
   [%{args: %{"video_id" => "bbbbbbbbbbb"}}] = Jobs.list_recent(worker: "DownloadWorker")
   %{success: 1, failure: 0} = Oban.drain_queue(queue: :youtube)
@@ -53,4 +57,38 @@ BrowserFixture.run(fn url ->
     Tracks.youtube_imports()
 
   IO.puts("One download job completed; the temporary library contains only the studio recording.")
+end)
+
+Mox.stub(YouTube.DownloaderMock, :list_entries, fn
+  "https://www.youtube.com/playlist?list=PLfirst" ->
+    {:ok, [%{id: "ccccccccccc", title: "Faixa comum", playlist_title: "Primeira lista"}]}
+
+  "https://www.youtube.com/playlist?list=PLsecond" ->
+    {:ok,
+     [
+       %{id: "ccccccccccc", title: "Faixa comum", playlist_title: "Segunda lista"},
+       %{
+         id: "ddddddddddd",
+         title: "Faixa exclusiva da segunda lista",
+         playlist_title: "Segunda lista"
+       }
+     ]}
+end)
+
+BrowserFixture.run(fn url ->
+  run_browser.(url, "replaced-review")
+
+  [
+    %{
+      args: %{
+        "video_id" => "ddddddddddd",
+        "playlist_url" => "https://www.youtube.com/playlist?list=PLsecond",
+        "playlist_index" => 2
+      }
+    }
+  ] = Jobs.list_recent(worker: "DownloadWorker")
+
+  IO.puts(
+    "Only the fresh confirmation queued a download, at position two in the second playlist."
+  )
 end)
