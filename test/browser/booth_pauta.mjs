@@ -241,8 +241,9 @@ try {
     await context.close()
   }
 
-  // One visible band row. This bed and its chop share a downbeat, so Tab must scroll
-  // the same time axis to the other button while the name, beat count and focus stay usable.
+  // One visible band row. The jet over the band alone and the Picote into the voice's return
+  // share a stretch, so Tab must scroll the same time axis to the other button while the name,
+  // beat count and focus stay usable.
   {
     const {context, page} = await booth({width: 1440, height: 865}, 1, 1)
     assert.deepEqual(await fxBankProblems(page, "b"), [], "both lanes fit just below the tall bank")
@@ -254,9 +255,9 @@ try {
     await page.locator("#dj-copilot-b").click()
     await page.locator("#dj-play-b").click()
     await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
-    await page.evaluate(() => window.__djEngine.decks.b.seek(53.5))
+    await page.evaluate(() => window.__djEngine.decks.b.seek(40))
     const lane = page.locator("#dj-pauta-b [data-lane=banda]")
-    const bed = lane.locator('[data-id="jato@62400"]'), chop = lane.locator('[data-id="picote@62400"]')
+    const bed = lane.locator('[data-id="jato@52200"]'), chop = lane.locator('[data-id="picote@52800"]')
     await chop.waitFor()
     assert.equal(await lane.getAttribute("data-rows"), "1")
     await bed.focus()
@@ -270,10 +271,10 @@ try {
         el.children[0].scrollWidth <= el.children[0].clientWidth + 1
     }), "the focused chop and its full name are visible")
     await page.keyboard.press("Enter")
-    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@62400"]').dataset.state === "skipped")
+    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@52800"]').dataset.state === "skipped")
     assert.notEqual(await bed.getAttribute("data-state"), "skipped")
     await chop.click()
-    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@62400"]').dataset.state !== "skipped")
+    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@52800"]').dataset.state !== "skipped")
     await context.close()
   }
 
@@ -308,7 +309,7 @@ try {
   assert.deepEqual(errors, [])
   await context.close()
 
-  // Alta remixes the whole record: beds and chops under the throws, up to three at once. Along
+  // Alta remixes the whole record: beds and cuts under the throws, up to three at once. Along
   // the song, at both screens, the pauta stays whole (nothing clipped, overlapped or cut), the
   // remix's own effects show on it, and the jog names what sounds.
   const remixKinds = ["Varredura", "Jato", "Picote", "Repete", "Dub"]
