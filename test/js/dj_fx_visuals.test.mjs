@@ -33,11 +33,13 @@ test("the copilot and the engine agree on which line can carry a throw", () => {
 })
 
 test("the jog ring counts the last four beats, then drains with the tail", () => {
-  const spot = findSpot("eco", {positionMs: 20_000, bpm: 120, lyrics: lines})
+  // As the engine arms it: "vem dançar" rests 1.2 s, so the echo catches its last two beats from 20.2 s.
+  const spot = sizeSpot(findSpot("eco", {positionMs: 17_000, bpm: 120, lyrics: lines}), {bpm: 120})
+  assert.equal(spot.startMs, 20_200)
   const live = {kind: "eco", state: "armed", startMs: spot.startMs, endMs: spot.endMs, plan: planFor(spot, {bpm: 120})}
-  assert.deepEqual(ringReading([live], 18_000), {mode: "idle"})
-  assert.deepEqual(ringReading([live], 19_000), {mode: "count", kind: "eco", beatsLeft: 4})
-  assert.deepEqual(ringReading([live], 20_350), {mode: "count", kind: "eco", beatsLeft: 2})
+  assert.deepEqual(ringReading([live], 17_500), {mode: "idle"})
+  assert.deepEqual(ringReading([live], 18_200), {mode: "count", kind: "eco", beatsLeft: 4})
+  assert.deepEqual(ringReading([live], 19_350), {mode: "count", kind: "eco", beatsLeft: 2})
   const on = {...live, state: "on"}
   assert.deepEqual(ringReading([on], spot.startMs), {mode: "tail", kind: "eco", left: 1})
   const reading = ringReading([on], (spot.startMs + on.plan.tailEndMs) / 2)
@@ -113,8 +115,9 @@ test("the song's last sung line counts as resting until the end", () => {
 test("the breather's echo goes on the last sung line when the end itself has no voice", () => {
   // 60 s song: the breather washes the last 4 s; the voice stopped at 27.2 s.
   assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 20_000, durationMs: 60_000}), null, "too far: arm within 8 beats")
-  assert.deepEqual(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 60_000}), {index: 1, line: song[1], fromMs: 26_950, landMs: 27_200})
-  assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 26_000, durationMs: 60_000}), null, "too late to count in")
+  // A long throw: the outro holds a whole bar of the last words, caught from 25.2 s.
+  assert.deepEqual(finaleSpot({lines: song, bpm: 120, positionMs: 21_500, durationMs: 60_000}), {index: 1, line: song[1], fromMs: 25_200, landMs: 27_200})
+  assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 24_500, durationMs: 60_000}), null, "too late to count in")
   // Singing into the last 4 s: the breather's own echo already catches the voice.
   assert.equal(finaleSpot({lines: song, bpm: 120, positionMs: 23_500, durationMs: 30_000}), null)
   assert.equal(finaleSpot({lines: [{ms: 1_000, end_ms: 2_000, label: "sem refino"}], bpm: 120, positionMs: 0, durationMs: 60_000}), null)

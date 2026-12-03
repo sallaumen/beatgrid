@@ -12,8 +12,8 @@
 // the last bar of a phrase the band plays alone (rules.quedaMax).
 // Two band moves cut what the couples step to, so they keep a count a dancer can use, on
 // the record's own bars, and stay rare (rules.picoteMax, rules.repeteMax):
-//   Picote  two whole bars from a bar's downbeat, only while the band plays alone: the
-//           eight beats before the voice is back from a break, or a bed in a passage
+//   Picote  two whole bars, faster as they go, into the bar the voice is back on after the
+//           band played alone (never a bed: placed anywhere, a chop sounds like a skipping CD)
 //   Repete  one bar into a section's "one" (a beat four times or two beats twice), only
 //           where that first sung beat is on the bar
 // Sections come from the lyrics (sections below). The sensitivity (fx_visuals.js
@@ -46,7 +46,7 @@ const LAYERED_WORTH = 2 // a move that sounds together with another lane counts 
 const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and the next record have them
 // What each kind of moment is worth when the budget chooses, in beats of rest (a throw
 // is worth the rest it rings into, up to a phrase).
-const WORTH = Object.freeze({rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
+const WORTH = Object.freeze({hook: 3, rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
 // The beds that may take a whole passage the band plays alone.
 const PASSAGE_BEDS = Object.freeze(["jato", "phaser"])
 
@@ -120,7 +120,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll),
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, gridPhaseMs, roll)]
   const chosen = choose(moments, rules, beat, durationMs)
-  if (rules.fillMax) fill(chosen, sung, rules, beat, durationMs, gridPhaseMs, roll)
+  if (rules.fillMax) fill(chosen, rules, beat, durationMs, gridPhaseMs, roll)
   return chosen.sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
     .map(({worth: _worth, options: _options, ...move}) => move)
 }
@@ -128,8 +128,8 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
 // A moment may take one of several effects (a throw: the level's throws, in an order the
 // seed rotates); each option carries its own tail. A band option that stands in for another
 // effect carries its own id too (kind@landing) and, when it sounds elsewhere, its own stretch.
-function option(kind, tailMs) {
-  return {kind, layer: LAYER[kind], group: FX_GROUP[kind], tailMs}
+function option(kind, tailMs, fromMs = null) {
+  return {kind, layer: LAYER[kind], group: FX_GROUP[kind], tailMs, ...(fromMs == null ? {} : {fromMs})}
 }
 
 // How much of an effect the DJ asked for (fx_settings.js tunedRules): 1 unless tuned.
@@ -150,6 +150,9 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
   const intoBreak = new Set(turns.filter(turn => turn.afterBreak).map(turn => turn.left.index))
   const wheel = throwWheel(rules), turn = Math.floor(roll() * wheel.length)
   const roomAmount = amountOf(rules, "salao")
+  // A line the song sings more than once is its hook (the refrão): the words worth repeating.
+  const sungTimes = new Map()
+  for (const span of spans) sungTimes.set(key(span.line.label), (sungTimes.get(key(span.line.label)) ?? 0) + 1)
   const moments = []
   for (const span of spans) {
     // The engine's own floor: a repeat needs a beat of rest whatever the level asks.
@@ -164,14 +167,16 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
     // A room asked for a little gives some of its rests to the throw whose turn it is.
     const kinds = !room ? order : roomAmount >= 1 || roll() < roomAmount ? ["salao", ...order] : [...order, "salao"]
     if (!kinds.length) continue
-    const tail = kind => {
-      const spot = {kind, startMs: fromMs, endMs: landMs, gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs,
-        ...(rules.lush ? {lush: true} : {})}
-      return planFor(sizeSpot(spot, {bpm, durationMs}), {bpm}).tailEndMs
+    // The engine sizes each throw (an echo opens on the words it catches, before the others).
+    const thrown = kind => {
+      const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, located: true,
+        gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs, ...(rules.lush ? {lush: true} : {})}, {bpm, durationMs})
+      return option(kind, planFor(spot, {bpm}).tailEndMs, spot.startMs)
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
-      ...(rules.lush ? {lush: true} : {}), options: kinds.map(kind => option(kind, tail(kind))),
-      worth: jitter(intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest), roll)})
+      ...(rules.lush ? {lush: true} : {}), options: kinds.map(thrown),
+      worth: jitter((intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest)) +
+        (sungTimes.get(key(span.line.label)) > 1 ? WORTH.hook : 0), roll)})
   }
   if (rules.plateia > 0) {
     for (const {span, refrain, repeats} of turns) {
@@ -337,10 +342,10 @@ function choose(moments, rules, beat, durationMs) {
 
 // The remix beds: wherever nothing has sounded for rules.fillBeats (up to rules.fillMax beds),
 // a bed from the next phrase downbeat: Varredura, Jato, Phaser or Tremolo for a phrase or two
-// (whole bars, so the Tremolo ends open on a "one"), or a Picote for its two bars where no line
-// is sung (up to rules.picoteMax a record). Not past the record's last bars, and never more
-// lanes at once than the level stacks.
-function fill(chosen, sung, rules, beat, durationMs, gridPhaseMs, roll) {
+// (whole bars, so the Tremolo ends open on a "one"). Not past the record's last bars, and never
+// more lanes at once than the level stacks. (The Picote is no bed: a chop anywhere is a skipping
+// CD; it only runs into the voice's return, bandMoments.)
+function fill(chosen, rules, beat, durationMs, gridPhaseMs, roll) {
   if (!rules.beds.length || !Number.isFinite(durationMs)) return
   const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat
   const phrase = PHRASE_BEATS * beat
@@ -370,12 +375,8 @@ function fill(chosen, sung, rules, beat, durationMs, gridPhaseMs, roll) {
     const beats = Math.min(roll() < 0.5 ? 16 : 8, Math.floor(room / beat / 4) * 4)
     let placed = 0
     for (const kind of bedOrder(rules, roll)) {
-      // A Picote is always its two bars, and only where no line is sung.
-      const length = kind === "picote" ? BED_BEATS.picote : beats, landMs = at + length * beat
-      const refused = kind === "picote" &&
-        (beats < length || chosen.filter(c => c.kind === "picote").length >= rules.picoteMax || voiceOverlaps(sung, at, landMs))
-      if (!refused && add(kind, at, landMs)) {
-        placed = length
+      if (add(kind, at, at + beats * beat)) {
+        placed = beats
         break
       }
     }

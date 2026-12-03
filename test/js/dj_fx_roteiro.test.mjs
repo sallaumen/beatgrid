@@ -296,13 +296,30 @@ test("the Tremolo is whole bars from a bar's downbeat; Baixa has none of the fou
   assert.deepEqual([fresh("baixa"), fresh("media"), fresh("alta")], [[], ["queda", "phaser"], ["queda", "reverso", "phaser", "tremolo"]])
 })
 
-test("a Picote bed leaves an untimed line alone for as long as the lyric lane shows it", () => {
-  const lines = [{ms: 12_000, label: "esta é a voz"}]
-  const [span] = lineSpans(lines, 96_000)
-  const plan = planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed: 2})
-  const chops = plan.filter(move => move.kind === "picote")
-  assert.ok(chops.length > 0)
-  assert.equal(chops.some(move => move.fromMs < span.toMs && move.landMs > span.fromMs), false)
+test("a throw goes to the refrão first: of two lines with the same rest, the one the song sings again", () => {
+  // Baixa spends 4 throws; eight lines rest alike, and only "ai meu amor" comes back.
+  const at = (ms, label) => ({ms, end_ms: ms + 2_000, voice_end_ms: ms + 2_000, gap_ms: 2_000, label})
+  const lines = [at(20_000, "primeiro verso"), at(26_000, "ai meu amor"), at(32_000, "segundo verso"), at(38_000, "terceiro verso"),
+    at(44_000, "ai meu amor"), at(50_000, "quarto verso"), at(56_000, "quinto verso"), at(62_000, "ai meu amor")]
+  let hooks = 0, loads = 0
+  for (let seed = 0; seed < 30; seed++) {
+    const throws = planRoteiro({lines, bpm: 120, durationMs: 90_000, level: "baixa", seed}).filter(move => move.layer === "voz")
+    hooks += throws.filter(move => move.label === "ai meu amor").length
+    loads += throws.length
+  }
+  // Three refrão lines in eight: by chance a throw would land on one 3 times in 8.
+  assert.ok(hooks / loads > 0.6, `${hooks} of ${loads} throws on the refrão`)
+})
+
+test("the Picote is never a bed: a record the voice does not come back on gets no chop", () => {
+  // Placed anywhere, a chop is a skipping CD: only the bars into a voice's return take one.
+  for (const lines of [[], [{ms: 12_000, label: "esta é a voz"}], [{ms: 12_000, end_ms: 14_000, label: "uma linha só"}]]) {
+    for (let seed = 0; seed < 20; seed++) {
+      const plan = planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed})
+      assert.equal(plan.filter(move => move.kind === "picote").length, 0, `${lines.length} lines, seed ${seed}`)
+      assert.ok(plan.some(move => move.layer === "banda"), "the beds still fill the record")
+    }
+  }
 })
 
 test("a Picote before a return leaves every sustained voice intact", () => {
@@ -369,10 +386,16 @@ test("at every level two moves of one group never meet, no two voice hits land t
 
 test("every voice move is one the engine takes, with the tail the engine will play", () => {
   for (const move of roteiro("alta").filter(m => m.layer === "voz")) {
-    const spot = findSpot(move.kind, {positionMs: move.fromMs - 4 * BEAT, bpm: 120, lyrics: [move.line], durationMs: SONG_MS})
-    assert.equal(spot?.startMs, move.fromMs, `${move.id} starts where the engine starts it`)
-    const sized = sizeSpot(move.lush ? {...spot, lush: true} : spot, {bpm: 120, durationMs: SONG_MS})
+    // Armed as the booth arms it: two beats or more ahead of the move, with only its own line.
+    const positionMs = move.fromMs - 4 * BEAT
+    const spot = findSpot(move.kind, {positionMs, bpm: 120, lyrics: [move.line], durationMs: SONG_MS})
+    const sized = sizeSpot(move.lush ? {...spot, lush: true} : spot, {bpm: 120, durationMs: SONG_MS, earliestMs: positionMs + 120})
+    assert.equal(sized.startMs, move.fromMs, `${move.id} starts where the engine starts it`)
     assert.equal(planFor(sized, {bpm: 120}).tailEndMs, move.tailMs, `${move.id} tail`)
+    // An echo catches whole words, up to the voice's stop: never the last syllable alone.
+    if (["eco", "pingpong"].includes(move.kind)) {
+      assert.ok(sized.catchBeats >= 1 && sized.stopMs === move.landMs, `${move.id} catches ${sized.catchBeats} beats`)
+    }
   }
 })
 
@@ -423,7 +446,7 @@ test("each level says what it does, for the booth to show", () => {
   assert.match(AUTO_LEVELS.media.description, new RegExp(`queda do grave por um compasso, até ${AUTO_LEVELS.media.quedaMax} por faixa`))
   assert.doesNotMatch(AUTO_LEVELS.media.description, /reverso|tremolo/i)
   assert.doesNotMatch(AUTO_LEVELS.baixa.description, /queda|reverso|phaser|tremolo/i)
-  assert.match(description, new RegExp(`picote[^.]*dois compassos[^.]*até ${picoteMax} por faixa`, "i"))
+  assert.match(description, new RegExp(`picote nos 8 tempos antes de a voz voltar[^.]*até ${picoteMax} por faixa`, "i"))
   assert.match(description, new RegExp(`repete[^.]*2 ou 4 vezes[^.]*até ${repeteMax} por faixa`, "i"))
   for (const level of AUTO_LEVEL_ORDER) assert.equal("chop" in AUTO_LEVELS[level], false)
 })

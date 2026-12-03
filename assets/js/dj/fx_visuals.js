@@ -5,6 +5,7 @@
 // opens — never a decoration on top of the sound.
 
 import {lineSpans} from "./lyrics_lane.js"
+import {sizeSpot} from "./one_click_fx.js"
 
 const AMBER = "#ffb020"
 const COUNT_BEATS = 4
@@ -28,7 +29,7 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 //   beds         the remix beds the level may use
 //   fillBeats    after this many quiet beats a bed comes in (0: right away)
 //   fillMax      how many beds may fill a record
-//   picoteMax    how many Picotes a record takes (two bars each, only while the band plays alone)
+//   picoteMax    how many Picotes a record takes (the eight beats into the voice's return)
 //   repeteMax    how many Repetes a record takes (one bar into a section's "one"): the dancers lose
 //                the record's own beat while it loops, so it has to stay a surprise
 //   quedaMax     how many times a record loses its lows for a bar (Queda do grave)
@@ -40,9 +41,9 @@ export const AUTO_LEVELS = Object.freeze({
   media: Object.freeze({label: "Média", description: "Até 15, espalhados, dois ao mesmo tempo no máximo: ecos longos e ping-pong nos respiros, plateia num refrão, rádio na introdução, subida nas viradas, jato ou phaser quando a banda toca sozinha, queda do grave por um compasso, até 1 por faixa, e uma varredura nos trechos parados.",
     budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 1, band: 6, radio: true,
     layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 32, fillMax: 3, picoteMax: 0, repeteMax: 0, quedaMax: 1, reversoMax: 0}),
-  alta: Object.freeze({label: "Alta", description: "Remix a faixa inteira, até três efeitos juntos: eco, ping-pong e dub em quase toda linha, plateia nos refrões, subida nas viradas, e varredura, jato, phaser e tremolo por baixo onde não há outro efeito. Queda do grave por um compasso, de volta no \"um\", até 3 por faixa. Reverso, um eco ao contrário que cresce até a primeira palavra depois de um respiro, até 2 por faixa. Picote em dois compassos, só com a banda sozinha, até 4 por faixa. Repete na entrada de um refrão ou na volta da voz: um compasso, o trecho soa 2 ou 4 vezes, até 2 por faixa. Cada vez que a faixa carrega, um remix diferente.",
+  alta: Object.freeze({label: "Alta", description: "Remix a faixa inteira, até três efeitos juntos: eco, ping-pong e dub em quase toda linha, plateia nos refrões, subida nas viradas, e varredura, jato, phaser e tremolo por baixo onde não há outro efeito. Queda do grave por um compasso, de volta no \"um\", até 3 por faixa. Reverso, um eco ao contrário que cresce até a primeira palavra depois de um respiro, até 2 por faixa. Picote nos 8 tempos antes de a voz voltar, cada vez mais rápido, até 4 por faixa. Repete na entrada de um refrão ou na volta da voz: um compasso, o trecho soa 2 ou 4 vezes, até 2 por faixa. Cada vez que a faixa carrega, um remix diferente.",
     budget: 48, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 3, band: 40, radio: true,
-    layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo", "picote"], fillBeats: 0, fillMax: Infinity, picoteMax: 4, repeteMax: 2,
+    layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 0, fillMax: Infinity, picoteMax: 4, repeteMax: 2,
     quedaMax: 3, reversoMax: 2}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
@@ -84,7 +85,9 @@ export function finaleSpot({lines, bpm, positionMs = null, durationMs}) {
   const beat = beatMs(bpm)
   const span = lineSpans(lines, durationMs).findLast(s => s.voiceEndMs != null)
   if (!span || span.voiceEndMs >= durationMs - BREATHER_TAIL_MS) return null
-  const startMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2)
+  // A long throw: the voice of the end gives back the words its rest holds, as the engine catches them.
+  const {startMs} = sizeSpot({kind: "eco", anchor: "voz", startMs: Math.max(span.fromMs, span.voiceEndMs - beat), endMs: span.voiceEndMs,
+    lineFromMs: span.fromMs, located: true, gapMs: span.gapMs, lush: true}, {bpm, durationMs})
   if (positionMs != null &&
     (startMs < positionMs + AUTO.leadBeats * beat || startMs > positionMs + AUTO.reachBeats * beat)) return null
   return {index: span.index, line: span.line, fromMs: startMs, landMs: span.voiceEndMs}
