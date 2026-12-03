@@ -74,13 +74,13 @@ function rig(t) {
   const ctx = {
     currentTime: 100, sampleRate: 8000,
     createGain: () => new Node(), createBiquadFilter: () => new Node(), createDelay: () => new Node(),
-    createDynamicsCompressor: () => new Node(), createConvolver: () => new Node(), createStereoPanner: () => new Node(),
+    createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(), createStereoPanner: () => new Node(),
     createBuffer: (channels, length) => ({getChannelData: () => new Float32Array(length)}),
   }
   const deck = {
     id: "a", loadToken: 1, bpm: 120, durationMs: 60_000, playing: true, position: 9_000,
     playbackRate: 1, el: {playbackRate: 1}, controls: {filter: 0}, hpf: new Node(), lpf: new Node(),
-    toneTreble: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
+    toneTreble: new Node(), remixOutput: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
     audible() { return this.playing },
     positionMs() { return this.position },
   }
@@ -722,6 +722,23 @@ test("a Repete that cannot fit before the record ends leaves the current Picote 
   at(101)
   assert.equal(fx.state("picote"), "off")
   assert.equal(events.at(-1).reason, "done")
+})
+
+test("unmount disconnects the active peak correction before the deck stops", t => {
+  const {ctx, deck, fx, at} = remixRig(t)
+  const curve = new Node()
+  ctx.createWaveShaper = () => curve
+  const removeInput = t.mock.method(deck.remixOutput, "disconnect")
+  const disconnect = t.mock.method(curve, "disconnect")
+  fx.fire("jato", block(10_000, 12_000))
+  at(850)
+  assert.equal(fx.state("jato"), "on")
+
+  fx.destroy()
+  fx.reset() // The engine pauses the deck after tearing down its effects.
+  assert.equal(fx.state("jato"), "off")
+  assert.equal(removeInput.mock.callCount(), 1)
+  assert.equal(disconnect.mock.callCount(), 1)
 })
 
 test("the dry has one owner: a second dry effect takes it, a transition refuses and cancels all three of its tools", t => {

@@ -24,6 +24,7 @@
 // ahead, after re-reading the deck, so a reload, stop, seek or loop while
 // armed never fires on the wrong word.
 
+import {createRemixHeadroom} from "./remix_headroom.js"
 import {filterCutoffHz} from "./deck_mix.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio, getScratchPcm} from "./waveform.js"
@@ -525,6 +526,7 @@ function hitMs(found) {
 // filterTaken(): a transition owns the filters. onAir(): a scheduled Auto move still reaches the floor.
 export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterTaken = () => false,
   onAir = () => true) {
+  const headroom = createRemixHeadroom(ctx, deck.remixOutput, deck.analyser)
   let rack = null
   let restQ = null // the low-pass's own resonance, read before the first Varredura touches it
   const live = {} // kind -> {token, context, spot, plan, timer, sounding}
@@ -552,7 +554,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
-    if (BUS[kind]) rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
+    if (BUS[kind]) rack ??= createRack(ctx, deck.toneTreble, deck.remixOutput)
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
     if (kind === "repete") {
@@ -598,7 +600,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const now = ctx.currentTime
     const at = ms => now + (ms - position) / rate() / 1000
     const {spot, plan} = armed
-    const startS = at(spot.startMs), endS = at(spot.endMs)
+    const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
+    if (["dub", "jato", "varredura"].includes(kind)) {
+      const tailS = kind === "dub" ? tailEndS - endS : 0
+      armed.releasePeak = headroom.protect(startS, tailEndS, tailS)
+    }
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
     if (kind === "pingpong") {
@@ -708,7 +714,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       }
     }
     armed.sounding = true
-    const tailS = at(plan.tailEndMs) - now
+    const tailS = tailEndS - now
     report(kind, "on", {durationMs: Math.round(tailS * 1000), ...describe(armed)})
     armed.timer = setTimeout(() => {
       delete live[kind]
@@ -749,6 +755,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (!armed) return
     clearTimeout(armed.timer)
     delete live[kind]
+    armed.releasePeak?.()
     if (armed.sounding) for (const [param, value, tau] of resting(kind)) release(param, value, ctx.currentTime, tau)
     report(kind, "off", {reason, moveId: armed.context.move?.id ?? null})
   }
@@ -798,6 +805,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     },
     destroy() {
       for (const armed of Object.values(live)) clearTimeout(armed.timer)
+      headroom.destroy()
       for (const bus of Object.values(rack ?? {})) {
         for (const node of Object.values(bus)) node.disconnect()
       }
