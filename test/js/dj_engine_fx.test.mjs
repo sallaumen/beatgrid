@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {createEngine} from "../../assets/js/dj/engine.js"
+import {FX_SETTINGS_KEY} from "../../assets/js/dj/fx_settings.js"
 
 class Media extends EventTarget {
   paused = true
@@ -162,8 +163,8 @@ test("Auto leaves the only playing deck alone behind the crossfader, then arms i
   const song = {lyrics: [], markers: [{type: "cue", source: "auto", role: "repeated_section", ms: 30_000, repeat_ms: 42_000}]}
   const auto = Object.assign(new EventTarget(), {setAttribute() {}, getAttribute() { return null }})
   const fx = mountFxBooth({engine, seeds: () => 1, track: d => d === "a" ? song : null, accents: {}, log() {},
-    doc: {getElementById: id => id === "dj-copilot-a" ? auto : null},
-    storage: {getItem: key => key === "beatgrid:fx-auto:a" ? "on" : null}})
+    doc: {getElementById: id => id === "dj-fxauto" ? auto : null},
+    storage: {getItem: key => key === FX_SETTINGS_KEY ? JSON.stringify({on: true}) : null}})
   t.after(() => fx.destroy())
   assert.equal(engine.togglePfl("a"), true)
   engine.setCrossfader(1)

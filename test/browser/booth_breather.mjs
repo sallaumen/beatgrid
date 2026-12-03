@@ -1,6 +1,7 @@
 // A breather boundary in a real set: the last sung line gets Eco voz by itself, the song
 // still plays to its real end, and the next one comes in after the silence. Hardware output muted.
 import assert from "node:assert/strict"
+import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {watchPage} from "./diagnostics.mjs"
@@ -49,9 +50,9 @@ try {
   // leave room and the thrownAt range is what proves the timing.
   await page.evaluate(() => window.__djEngine.decks.a.seek(13))
   const state = () => echo.getAttribute("data-state")
-  // Auto is off on this deck, and still the finale is no surprise: it sits in the pauta
+  // Auto is off, and still the finale is no surprise: it sits in the pauta
   // ahead of the needle as the breather's own move, before anything is armed.
-  assert.equal(await page.locator("#dj-copilot-a").getAttribute("aria-pressed"), "false")
+  assert.equal(await page.locator("#dj-fxauto").getAttribute("aria-pressed"), "false")
   const chip = page.locator('#dj-pauta-a .booth-pauta-chip[data-id^="fim@"]')
   await chip.waitFor({timeout: 2_000})
   assert.deepEqual([await chip.getAttribute("data-state"), await chip.getAttribute("data-hand"), await state()], ["next", "false", "off"])

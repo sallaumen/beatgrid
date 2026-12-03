@@ -1,26 +1,26 @@
-// What the booth paints for the effects besides the pads: the legenda no jog, the two
-// tooltips written from Auto's own table, the feed's stacking, and the roteiro on the wave.
+// What the booth paints for the effects besides the pads: the legenda no jog, FX Auto's
+// tooltip written from Auto's own table, the feed's stacking, and the roteiro on the wave.
 import assert from "node:assert/strict"
 import test from "node:test"
 import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
+import {FX_SETTINGS_KEY, setEffect, setLevel} from "../../assets/js/dj/fx_settings.js"
 import {drawRoteiro} from "../../assets/js/dj/waveform.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
 
 function booth(t, {lyrics = [], markers = [], level = "media"} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const doc = fakeDocument()
+  doc.add("dj-fxauto")
   for (const d of ["a", "b"]) {
-    doc.add(`dj-copilot-${d}`)
     doc.add(`dj-copilot-count-${d}`)
     doc.add(`dj-fxfeed-${d}`)
-    doc.add(`dj-autolevel-${d}`, {}, [doc.el({"data-level-value": ""})])
     doc.add(`dj-fxcaption-${d}`, {}, [doc.el({"data-caption-voz": ""}), doc.el({"data-caption-banda": ""})]).hidden = true
   }
   const decks = Object.fromEntries(["a", "b"].map(d => [d, {bpm: 100, loadToken: 1, durationMs: 132_000, position: 0, playing: d === "a",
     audible() { return this.playing }, positionMs() { return this.position }}]))
   const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}), oneClickFx: () => ({ok: true, state: "armed"})}
-  const store = new Map([["beatgrid:fx-auto-level", level]])
+  const store = new Map([[FX_SETTINGS_KEY, JSON.stringify({level})]])
   const fx = mountFxBooth({engine, doc, seeds: () => 1, track: d => d === "a" ? {id: "t1", lyrics, markers} : null,
     accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
   t.after(() => fx.destroy())
@@ -63,18 +63,25 @@ test("layered effects stack on the jog: the voice over the band", t => {
   assert.deepEqual(plates(), ["Ping-pong", null])
 })
 
-test("the two tooltips are the levels' own descriptions, so they follow the table Auto obeys", t => {
-  const {doc} = booth(t)
-  const said = name => `${AUTO_LEVELS[name].label}: ${AUTO_LEVELS[name].description}`
-  const level = doc.ids["dj-autolevel-a"], auto = doc.ids["dj-copilot-a"]
+test("FX Auto's tooltip quotes the level's own description, so it follows the table Auto obeys", t => {
+  const {fx, doc} = booth(t)
+  const auto = doc.ids["dj-fxauto"], title = () => auto.getAttribute("title")
+  const said = name => `Sensibilidade ${AUTO_LEVELS[name].label}: ${AUTO_LEVELS[name].description} `
   for (const name of ["baixa", "media", "alta"]) assert.ok(AUTO_LEVELS[name].description.length > 20, `${name} explains itself`)
-  assert.equal(level.getAttribute("title"), "Sensibilidade do Auto, a mesma nos dois decks. Cada toque baixa um nível. " +
-    ["baixa", "media", "alta"].map(said).join(" "))
-  assert.ok(auto.getAttribute("title").startsWith(`Auto toca o roteiro da faixa sozinho. Na sensibilidade ${said("media")}`))
-  level.click() // Média → Baixa
-  assert.ok(auto.getAttribute("title").includes(`Na sensibilidade ${said("baixa")}`), "Auto's tooltip follows the level in force")
-  assert.ok(doc.ids["dj-copilot-b"].getAttribute("title").includes(`Na sensibilidade ${said("baixa")}`))
-  assert.equal(auto.getAttribute("aria-label"), "Auto: copiloto de efeitos do deck A", "the visible label opens the accessible name")
+  assert.equal(title(), `Auto desligado nos dois decks. ${said("media")}Toque num efeito da pauta, ou tecla N, para tirá-lo do roteiro.`)
+  assert.equal(auto.getAttribute("aria-pressed"), "false")
+  for (const name of ["baixa", "alta", "media"]) {
+    fx.setSettings(setLevel(fx.settings(), name))
+    assert.ok(title().includes(said(name)), `the tooltip follows the level in force (${name})`)
+  }
+  auto.click()
+  assert.ok(title().startsWith(`Auto ligado nos dois decks. ${said("media")}`))
+  assert.equal(auto.getAttribute("aria-pressed"), "true")
+  // What the DJ changed in the bandeja is counted beside the level it deviates from.
+  fx.setSettings(setEffect(fx.settings(), "eco", {on: false}))
+  assert.ok(title().includes(`Sensibilidade Média com 1 ajuste seu: ${AUTO_LEVELS.media.description} `))
+  fx.setSettings(setEffect(fx.settings(), "salao", {amount: "muito"}))
+  assert.ok(title().includes("Sensibilidade Média com 2 ajustes seus: "))
 })
 
 test("what Auto says twice in one pass stays on the feed, one line each; the next pass replaces it", t => {
@@ -82,9 +89,9 @@ test("what Auto says twice in one pass stays on the feed, one line each; the nex
   const lyrics = [{ms: 12_000, end_ms: 15_000, voice_end_ms: 15_000, gap_ms: 600, label: "Acendi o candeeiro"},
     {ms: 24_000, end_ms: 27_000, voice_end_ms: 27_000, gap_ms: 1_800, label: "E a noite inteira era nossa"}]
   const markers = [{type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800, repeat_ms: 69_000}]
-  const {doc, decks, tick} = booth(t, {lyrics, markers, level: "media"})
+  const {fx, doc, decks, tick} = booth(t, {lyrics, markers, level: "media"})
   const feed = doc.ids["dj-fxfeed-a"]
-  doc.ids["dj-copilot-a"].click()
+  doc.ids["dj-fxauto"].click()
   tick(400) // the load registers
   decks.a.position = 24_500
   tick(400)
@@ -96,7 +103,7 @@ test("what Auto says twice in one pass stays on the feed, one line each; the nex
   assert.equal(feed.dataset.show, "true", "two lines stay longer than one")
   tick(3_000)
   assert.equal(feed.dataset.show, "false")
-  doc.ids["dj-autolevel-a"].click()
+  fx.setSettings(setLevel(fx.settings(), "baixa"))
   assert.equal(feed.dataset.show, "true")
   assert.equal(feed.dataset.stack, "false")
   assert.doesNotMatch(feed.textContent, /\n/)

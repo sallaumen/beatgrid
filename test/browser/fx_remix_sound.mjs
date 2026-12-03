@@ -662,6 +662,18 @@ async function lab() {
       overs: wet.reduce((sum, sample) => sum + (Math.abs(sample) >= 1), 0),
       beforeCutDb: db(rms(wet, 1, cutS) / rms(dry, 1, cutS)), wholeDb: db(rms(wet, 1, seconds) / rms(dry, 1, seconds))}
   }
+  // The swept verse is another reachable Alta overlap. Isolate its two moves from the
+  // same roteiro and measure both the whole phrase and the time the Dub actually rings over it.
+  const verse = planRoteiro({lines, bpm: 120, durationMs: 60_000, level: "alta", seed: 1})
+  const sweep = verse.find(m => m.kind === "varredura" && m.fromMs === 20_000)
+  const dub = verse.find(m => m.kind === "dub" && m.fromMs === 18_750)
+  if (!sweep || !dub || dub.tailMs !== 22_750) throw new Error("missing the swept verse under the Dub tail")
+  const base = {signal: "band", baseMs: dub.fromMs - 1_000, seconds: (sweep.tailMs - dub.fromMs) / 1000 + 1.2}
+  const dry = (await render(base)).out, wet = (await render({...base, moves: [dub, sweep]})).out
+  const delta = (a, b) => db(rms(wet, a, b) / rms(dry, a, b))
+  report.sweptVerse = {peak: wet.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0),
+    wholeDb: delta(1, (sweep.tailMs - base.baseMs) / 1000),
+    overlapDb: delta((sweep.fromMs - base.baseMs) / 1000, (dub.tailMs - base.baseMs) / 1000)}
   return report
 }
 
@@ -860,6 +872,9 @@ try {
   near(stack.beforeQuedaDb, 0, 1, "Phaser under the stack, before the Queda: band level against the record, dB")
   near(stack.attackDb, 0, 1, "Phaser + Queda + Eco reverso: the kick on the one, dB")
   assert.ok(stack.oneDb < -60, `Phaser + Queda + Eco reverso: the record after the one differs by ${stack.oneDb} dB`)
+  assert.ok(report.sweptVerse.peak < 1, `Varredura + Dub: peak ${db(report.sweptVerse.peak)} dBFS`)
+  near(report.sweptVerse.wholeDb, 0, 1, "Varredura + Dub: whole phrase against dry, dB")
+  near(report.sweptVerse.overlapDb, 0, 1, "Varredura + Dub: simultaneous effects against dry, dB")
   console.log("fx_remix_sound: every measurement passed")
 } finally {
   await browser.close()

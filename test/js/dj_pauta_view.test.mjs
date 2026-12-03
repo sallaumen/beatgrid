@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {chipLeft, chipWidth, emptyText, mountPauta, pickRow, placeChip, startsIn} from "../../assets/js/dj/pauta_view.js"
+import {FX_SETTINGS_KEY} from "../../assets/js/dj/fx_settings.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
 
 const LANE = 282 // the lane's width on a 1280 notebook
@@ -16,11 +17,10 @@ const section = {type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800
 function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, level = "alta", auto = true} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const doc = fakeDocument({chipWidth: 87})
+  doc.add("dj-fxauto")
   for (const d of ["a", "b"]) {
-    doc.add(`dj-copilot-${d}`)
     doc.add(`dj-copilot-count-${d}`)
     doc.add(`dj-fxfeed-${d}`)
-    doc.add(`dj-autolevel-${d}`, {}, [doc.el({"data-level-value": ""})])
   }
   const lanes = ["voz", "banda"].map(name => Object.assign(doc.el({"data-lane": name}), {clientWidth: LANE}))
   const next = doc.el({"data-pauta-next": ""}, ["name", "count", "line"].map(part => doc.el({[`data-next-${part}`]: ""})))
@@ -30,7 +30,7 @@ function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, le
   const calls = []
   const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}),
     oneClickFx: (d, kind, context) => { calls.push({kind, moveId: context.move?.id}); return {ok: true, state: "armed"} }}
-  const store = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto ? "on" : "off"]])
+  const store = new Map([[FX_SETTINGS_KEY, JSON.stringify({on: auto, level})]])
   const fx = mountFxBooth({engine, doc, seeds: () => 1, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
     log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
   const view = mountPauta({root, d: "a", fx})
@@ -199,7 +199,7 @@ test("the next label and N choose the first band effect to start when its tail l
   const coming = () => fx.pauta("a", 20_250).items.filter(item => item.layer === "banda" && !["past", "skipped"].includes(item.state))
     .sort((a, b) => a.x0 - b.x0)
   const said = item => [item.name, `em ${Math.round((item.x0 - 2 / 18) * 18)} tempos`,
-    item.label ? `“${item.label}”` : ["subida", "repete"].includes(item.kind) ? "até a virada" : ""]
+    item.label ? `“${item.label}”` : ["subida", "repete", "queda"].includes(item.kind) ? "até a virada" : ""]
   const [bed, then] = coming()
   assert.ok(["jato", "phaser"].includes(bed.kind) && then.x0 > bed.x0 && then.x1 < bed.x1, "the bed starts first and lands last")
   assert.deepEqual(header(), said(bed))

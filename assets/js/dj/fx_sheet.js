@@ -1,0 +1,231 @@
+// The bandeja: the bottom sheet where the DJ tunes Auto for both decks while playing.
+// Everything it lists comes from the registry (fx_catalog.js) and every control writes
+// a new settings object (fx_settings.js); fx_booth.js stores it and rebuilds the roteiros,
+// so the pauta of both decks redraws as the DJ moves a control. Nothing here plays sound.
+//   read()       the current settings
+//   write(next)  apply new settings (the booth stores, releases, repaints and calls paint())
+
+import {AUTO_LEVELS} from "./fx_visuals.js"
+import {catalogList} from "./fx_catalog.js"
+import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, levelUses, setEffect, setLevel, setMix, setOn, tunedRules,
+  tuningCount} from "./fx_settings.js"
+
+const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
+const LAYER_NAMES = Object.freeze({voz: "voz", banda: "banda"})
+
+export function mountFxSheet({doc, read, write}) {
+  const byId = id => doc.getElementById(id)
+  const root = byId("dj-fxsheet"), opener = byId("dj-fxsheet-toggle")
+  if (!root) return null
+  const find = selector => root.querySelector(selector)
+  const aborts = new AbortController()
+  const on = (el, type, fn) => el?.addEventListener(type, fn, {signal: aborts.signal})
+  const make = (tag, attrs = {}, text = null) => {
+    const el = doc.createElement(tag)
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value)
+    if (text != null) el.textContent = text
+    return el
+  }
+  const entries = catalogList()
+  const pedals = new Map() // kind → {el, power, name, bars, cap}
+  const mixes = new Map() // key → {input, output}
+  const caps = new Map() // kind → catalog cell
+  let picked = null // the kind whose detail is open
+
+  // The thresholds for the whole night, each a range with its value said beside it.
+  const mixRoot = find("[data-sheet-mix]")
+  for (const control of MIX_CONTROLS) {
+    const label = make("label", {class: "booth-fxmix-control"})
+    const head = make("span", {class: "booth-fxmix-head"}, control.label)
+    const output = make("output", {class: "booth-fxmix-value"})
+    head.append(output)
+    const input = make("input", {type: "range", min: control.min, max: control.max, step: control.step,
+      "data-mix": control.key, "aria-label": control.label})
+    on(input, "input", () => write(setMix(read(), control.key, Number(input.value))))
+    label.append(head, input)
+    mixRoot?.append(label)
+    mixes.set(control.key, {input, output, control})
+  }
+
+  // One pedal per effect: on/off, how much (three bars), the ceiling where the effect is rare.
+  for (const entry of entries) {
+    const el = make("div", {class: "booth-fxpedal", "data-pedal": entry.kind})
+    const power = make("button", {type: "button", role: "switch", class: "booth-fxswitch", "aria-checked": "true",
+      "aria-label": `O Auto usa ${entry.name}`})
+    on(power, "click", () => {
+      const current = tunedRules(read())
+      write(setEffect(read(), entry.kind, {on: current.off.has(entry.kind)}))
+    })
+    const name = make("button", {type: "button", class: "booth-fxpedal-name", "data-pedal-name": "", "aria-expanded": "false",
+      "aria-controls": "dj-fxsheet-detail", "aria-label": `${entry.name}: o que faz e onde entra`}, entry.name)
+    on(name, "click", () => (picked === entry.kind ? closeDetail() : openDetail(entry.kind)))
+    const cap = FX_CAPS[entry.kind] ? make("span", {class: "booth-fxcap", "data-pedal-cap": ""}) : null
+    const bars = make("div", {class: "booth-fxbars", role: "radiogroup", "aria-label": `Quanto o Auto usa ${entry.name}`})
+    const barButtons = FX_AMOUNTS.map((amount, i) => {
+      const bar = make("button", {type: "button", role: "radio", "aria-checked": "false", "aria-label": AMOUNT_NAMES[amount],
+        title: AMOUNT_NAMES[amount], "data-amount": amount, "data-step": i + 1})
+      on(bar, "click", () => write(setEffect(read(), entry.kind, {amount})))
+      on(bar, "keydown", e => {
+        const step = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[e.key]
+        if (!step) return
+        e.preventDefault()
+        const next = FX_AMOUNTS[Math.min(FX_AMOUNTS.length - 1, Math.max(0, i + step))]
+        write(setEffect(read(), entry.kind, {amount: next}))
+        barButtons[FX_AMOUNTS.indexOf(next)]?.focus?.()
+      })
+      bars.append(bar)
+      return bar
+    })
+    el.append(power, name, ...(cap ? [cap] : []), bars)
+    find(`[data-sheet-pedals=${entry.layer}]`)?.append(el)
+    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap})
+  }
+
+  // The catalog: what each effect does, where Auto puts it, its ceiling and where it lives in the code.
+  const table = find("[data-sheet-catalog]")
+  for (const entry of entries) {
+    const row = make("tr", {"data-catalog-row": entry.kind})
+    const cap = make("td", {class: "booth-fxcatalog-cap"})
+    row.append(make("th", {scope: "row"}, entry.name), make("td", {}, LAYER_NAMES[entry.layer]), make("td", {}, entry.what),
+      make("td", {}, entry.where), cap, make("td", {class: "booth-fxcatalog-code"}, citation(entry)))
+    table?.append(row)
+    caps.set(entry.kind, cap)
+  }
+
+  const detail = find("[data-sheet-detail]")
+  function openDetail(kind) {
+    picked = kind
+    paintDetail()
+    if (detail) detail.hidden = false
+    for (const [k, pedal] of pedals) pedal.name.setAttribute("aria-expanded", String(k === kind))
+    // Into the dialog: Escape there closes it and gives the focus back to the pedal (Safari never
+    // focuses a clicked button, so the key would otherwise go to the page).
+    detail?.focus?.()
+    // Above its pedal, kept inside the sheet.
+    const pedal = pedals.get(kind)?.el, sheet = root.getBoundingClientRect?.(), at = pedal?.getBoundingClientRect?.()
+    if (detail && sheet?.left != null && at?.left != null) {
+      const width = detail.offsetWidth || 340
+      detail.style.left = `${Math.max(12, Math.min(at.left - sheet.left, sheet.width - width - 12))}px`
+    }
+  }
+  function closeDetail(focus = false) {
+    const was = picked
+    picked = null
+    if (detail) detail.hidden = true
+    for (const pedal of pedals.values()) pedal.name.setAttribute("aria-expanded", "false")
+    if (focus && was) pedals.get(was)?.name.focus?.()
+  }
+  function paintDetail() {
+    if (!detail || !picked) return
+    const entry = entries.find(e => e.kind === picked), settings = read(), rules = tunedRules(settings)
+    detail.textContent = ""
+    const head = make("p", {class: "booth-fxdetail-head"})
+    head.append(make("strong", {}, entry.name), make("span", {}, `${LAYER_NAMES[entry.layer]} · grupo ${entry.group}`))
+    detail.append(head, make("p", {class: "booth-fxdetail-what"}, entry.what),
+      make("p", {class: "booth-fxdetail-where"}, `Onde: ${entry.where}`))
+    if (!levelUses(settings.level, entry.kind)) {
+      detail.append(make("p", {class: "booth-fxdetail-where"}, `A sensibilidade ${AUTO_LEVELS[settings.level].label} não usa este efeito.`))
+    }
+    const cap = FX_CAPS[entry.kind]
+    if (cap) {
+      const row = make("div", {class: "booth-fxdetail-cap"}, "Por faixa, no máximo")
+      const seg = make("div", {class: "booth-fxseg", role: "group", "aria-label": `Teto de ${entry.name} por faixa`})
+      for (const n of cap.options) {
+        const button = make("button", {type: "button", "aria-pressed": String(rules[cap.rule] === n)}, String(n))
+        on(button, "click", () => write(setEffect(read(), entry.kind, {cap: n})))
+        seg.append(button)
+      }
+      row.append(seg)
+      detail.append(row)
+    }
+    detail.append(make("code", {class: "booth-fxdetail-code"}, citation(entry)))
+  }
+
+  on(find("[data-sheet-on]"), "click", () => write(setOn(read(), !read().on)))
+  for (const button of root.querySelectorAll("[data-level]")) {
+    on(button, "click", () => write(setLevel(read(), button.dataset.level)))
+  }
+  on(find("[data-sheet-clear]"), "click", () => write(clearTuning(read())))
+  for (const tab of root.querySelectorAll("[data-sheet-tab]")) on(tab, "click", () => showTab(tab.dataset.sheetTab))
+  on(find("[data-sheet-close]"), "click", () => close(true))
+  on(opener, "click", () => (isOpen() ? close() : open()))
+  on(root, "keydown", e => {
+    if (e.key !== "Escape") return
+    e.preventDefault()
+    if (picked) closeDetail(true)
+    else close(true)
+  })
+
+  function showTab(name) {
+    for (const tab of root.querySelectorAll("[data-sheet-tab]")) tab.setAttribute("aria-selected", String(tab.dataset.sheetTab === name))
+    for (const panel of root.querySelectorAll("[data-sheet-panel]")) panel.hidden = panel.dataset.sheetPanel !== name
+    closeDetail()
+  }
+
+  const isOpen = () => !root.hidden
+  function open() {
+    root.hidden = false
+    opener?.setAttribute("aria-expanded", "true")
+    paint()
+    find("[data-sheet-on]")?.focus?.()
+  }
+  function close(focus = false) {
+    closeDetail()
+    root.hidden = true
+    opener?.setAttribute("aria-expanded", "false")
+    if (focus) opener?.focus?.()
+  }
+
+  function paint() {
+    const settings = read(), rules = tunedRules(settings), tuned = tuningCount(settings)
+    const power = find("[data-sheet-on]")
+    power?.setAttribute("aria-checked", String(settings.on))
+    for (const button of root.querySelectorAll("[data-level]")) button.setAttribute("aria-pressed", String(button.dataset.level === settings.level))
+    const tuning = find("[data-sheet-tuning]")
+    if (tuning) {
+      tuning.textContent = tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`
+      tuning.hidden = tuned === 0
+    }
+    const clear = find("[data-sheet-clear]")
+    if (clear) clear.hidden = tuned === 0
+    for (const [key, {input, output, control}] of mixes) {
+      const value = rules[key]
+      if (String(input.value) !== String(value)) input.value = String(value)
+      output.textContent = mixText(control, value)
+    }
+    for (const [kind, pedal] of pedals) {
+      const off = rules.off.has(kind), uses = levelUses(settings.level, kind)
+      const amount = settings.effects[kind]?.amount ?? "normal", step = FX_AMOUNTS.indexOf(amount)
+      pedal.el.dataset.on = String(!off)
+      pedal.el.dataset.uses = String(uses)
+      pedal.el.dataset.picked = String(picked === kind)
+      pedal.power.setAttribute("aria-checked", String(!off))
+      pedal.power.setAttribute("title", uses ? "" : `A sensibilidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
+      pedal.bars.forEach((bar, i) => {
+        bar.setAttribute("aria-checked", String(i === step))
+        bar.dataset.lit = String(i <= step)
+      })
+      if (pedal.cap) pedal.cap.textContent = `≤${rules[FX_CAPS[kind].rule]}`
+    }
+    for (const [kind, cell] of caps) cell.textContent = FX_CAPS[kind] ? `até ${rules[FX_CAPS[kind].rule]}` : "—"
+    paintDetail()
+    // The header names the starting level, starred when the DJ tuned it.
+    const level = opener?.querySelector?.("[data-fxauto-level]")
+    if (level) level.textContent = `${AUTO_LEVELS[settings.level].label}${tuned ? "*" : ""}`
+  }
+
+  paint()
+  return {paint, open, close, isOpen, destroy: () => aborts.abort()}
+}
+
+// "16 tempos", "1 tempo", "até 44": a threshold as the DJ reads it.
+export function mixText(control, value) {
+  if (control.key === "budget") return Number.isFinite(value) ? `até ${value}` : "contínuo"
+  if (!control.unit) return String(value)
+  return `${String(value).replace(".", ",")} ${value >= 2 || value === 0 ? "tempos" : "tempo"}`
+}
+
+// "one_click_fx.js · PICOTE · fx_roteiro.js · fill()": where the effect lives in the code.
+export function citation(entry) {
+  return entry.code.map(({file, symbol}) => `${file} · ${/^[a-z]/.test(symbol) ? `${symbol}()` : symbol}`).join("  ·  ")
+}

@@ -12,7 +12,7 @@ export const VOICE_ROWS = 2
 export const BAND_ROWS = 2 // a remix bed and a move into a turn (a climb, a Picote, a Repete) sound together
 const BAND_ROW_PX = 14 // the least a band row needs for its name
 
-const INTO_TURN = Object.freeze(["subida", "repete"]) // band moves that run into a section's "one"
+const INTO_TURN = Object.freeze(["subida", "repete", "queda"]) // band moves that run into a "one": a section's, or a phrase's for the Queda in a solo
 const tempos = n => `${n} ${n === 1 ? "tempo" : "tempos"}`
 
 // Beats until a move starts sounding: a voice move on its word, a band move where its run begins.

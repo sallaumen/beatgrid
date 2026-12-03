@@ -296,6 +296,28 @@ test("the Tremolo is whole bars from a bar's downbeat; Baixa has none of the fou
   assert.deepEqual([fresh("baixa"), fresh("media"), fresh("alta")], [[], ["queda", "phaser"], ["queda", "reverso", "phaser", "tremolo"]])
 })
 
+test("a Picote bed leaves an untimed line alone for as long as the lyric lane shows it", () => {
+  const lines = [{ms: 12_000, label: "esta é a voz"}]
+  const [span] = lineSpans(lines, 96_000)
+  const plan = planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed: 2})
+  const chops = plan.filter(move => move.kind === "picote")
+  assert.ok(chops.length > 0)
+  assert.equal(chops.some(move => move.fromMs < span.toMs && move.landMs > span.fromMs), false)
+})
+
+test("a Picote before a return leaves every sustained voice intact", () => {
+  const lines = [{ms: 30_000, end_ms: 32_000, label: "outro verso"},
+    {ms: 56_000, end_ms: 57_000, label: "volta da voz"}]
+  // Which moves a load gets is the seed's: over ten loads the return gets its Picote, and none cuts the sustained voice.
+  const seeds = Array.from({length: 10}, (_, seed) => seed)
+  const chops = lines => seeds.flatMap(seed => planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed}))
+    .filter(move => move.kind === "picote")
+  assert.ok(chops(lines).some(move => move.landMs === 56_000), "the band has two clear bars before the voice returns")
+  const sustained = {ms: 20_000, end_ms: 65_000, label: "a voz continua"}
+  assert.equal(chops([sustained, ...lines]).some(move => move.fromMs < sustained.end_ms && move.landMs > sustained.ms), false)
+})
+
+
 test("the bars are the record's own: Repete and Picote follow its grid phase", () => {
   // The grid starts 300 ms in and the voice with it.
   for (let seed = 0; seed < 20; seed++) {
@@ -506,6 +528,25 @@ test("a tuned roteiro still keeps the engine's laws, and the same seed plans it 
     }
     for (const m of plan) assert.ok(plan.filter(o => o.fromMs <= m.fromMs && m.fromMs < o.tailMs).length <= 2, `${m.id}: two at once at most`)
   }
+})
+
+test("the export report follows the booth grid and can include records with no lyrics", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "roteiro-")), "export.json")
+  const phase = 300, markers = [{type: "intro", ms: phase}]
+  const lines = Array.from({length: 20}, (_, i) => ({
+    ms: phase + 16_000 + i * 8_000, end_ms: phase + 18_000 + i * 8_000, label: `verso ${i}`,
+  }))
+  writeFileSync(path, JSON.stringify([{bpm: 120, duration_ms: 200_000, markers, lines}, {bpm: 120, duration_ms: 120_000}]))
+  const run = (...args) => execFileSync(process.execPath, [new URL("./support/roteiro_stats.mjs", import.meta.url).pathname, ...args],
+    {env: {...process.env, ROTEIRO_EXPORT: path}, encoding: "utf8"})
+  const transcribed = run()
+  assert.match(transcribed, /^1 tracks with lyrics, tempo and length/)
+  // A Repete needs a turn on the grid's own bar (300 ms in): any at all says the phase was read.
+  assert.match(transcribed, /== alta[^=]*most in one track: picote \d+, repete [12]/)
+  const all = run("--all-tracks")
+  assert.match(all, /^2 tracks with tempo and length/)
+  assert.match(all, /== media\n tracks with no move: 0 \(0%\); with at least one: 100%/)
+  assert.match(all, /== alta[^=]*most in one track: picote \d+, repete [12]/)
 })
 
 test("the measurement harness reads an export and prints counts, never a line", () => {

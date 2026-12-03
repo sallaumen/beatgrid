@@ -3,6 +3,7 @@
 // reads whole at notebook and desktop sizes. The program is measured at its real level, so
 // the master cannot be at zero: instead no node is ever connected to the speakers.
 import assert from "node:assert/strict"
+import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
 import {createRequire} from "node:module"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
@@ -71,7 +72,7 @@ try {
   await until("radio", "off")
 
   // Auto throws the room on the last line by itself, and it rings out.
-  await page.locator("#dj-copilot-a").click()
+  await autoOn(page)
   await page.evaluate(() => window.__djEngine.decks.a.seek(19.4))
   await until("salao", "armed")
   assert.equal(await page.locator("#dj-throw-a-salao").getAttribute("data-origin"), "auto")

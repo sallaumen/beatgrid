@@ -2,6 +2,7 @@
 // standing still, chips that never clip or overlap, the feed, Auto's count, the legenda
 // no jog, the skip key, and the roteiro on a 2× wave. The hardware output stays muted.
 import assert from "node:assert/strict"
+import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
@@ -38,9 +39,8 @@ async function booth(viewport, deviceScaleFactor = 1, seed = 4) {
 
 // Auto at Média on deck B, the record playing from `seconds`.
 async function ride(page, seconds) {
-  const level = page.locator("#dj-autolevel-b [data-level-value]")
-  while ((await level.innerText()) !== "Média") await page.locator("#dj-autolevel-b").click()
-  await page.locator("#dj-copilot-b").click()
+  await autoLevel(page, "media")
+  await autoOn(page)
   await page.locator("#dj-play-b").click()
   await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
   await page.evaluate(s => window.__djEngine.decks.b.seek(s), seconds)
@@ -112,11 +112,8 @@ try {
     assert.match(await empty.innerText(), /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/)
     assert.deepEqual(await sound(), [], `${size}: the bank with Auto off`)
 
-    // The tooltips are the levels' own descriptions, and Auto's name starts with what its button shows.
-    assert.match(await page.locator("#dj-autolevel-b").getAttribute("title"),
-      /^Sensibilidade do Auto, a mesma nos dois decks\. Cada toque baixa um nível\. Baixa: Até 4 .* Média: Até 15.* Alta: Remix a faixa inteira/)
-    assert.match(await page.locator("#dj-copilot-b").getAttribute("title"), /^Auto toca o roteiro da faixa sozinho\. Na sensibilidade Média: Até 15/)
-    assert.match(await page.locator("#dj-copilot-b").getAttribute("aria-label"), /^Auto: copiloto de efeitos do deck B/)
+    // FX Auto's title is the level's own description.
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto desligado nos dois decks\. Sensibilidade Média: Até 15/)
 
     // 14 s in, at Média: the first move is the echo on “E a noite inteira era nossa” (27 s),
     // still beyond the window, so the pauta names it by the clock.
@@ -124,13 +121,12 @@ try {
     const next = pauta.locator("[data-pauta-next]")
     await page.waitForFunction(() => document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent === "Nada nos próximos 16 tempos.")
     assert.match(await next.innerText(), /^PRÓXIMO\s+Eco voz\s+em 0:27\s+“E a noite inteira era nossa”$/i)
-    assert.match(await page.locator("#dj-copilot-b").getAttribute("title"), /Na sensibilidade Média: Até 15/)
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Média: Até 15/)
     await page.waitForFunction(() => /^0 de \d+$/.test(document.getElementById("dj-copilot-count-b").textContent))
     const total = Number((await count.innerText()).split(" de ")[1])
     assert.ok(total >= 8, `Média plans a full roteiro for this song (${total})`)
     assert.ok(await count.isVisible(), "Auto's count reads over the pauta at this width")
     assert.equal(await pauta.locator(".booth-pauta-tally").innerText(), `Auto tocou 0 de ${total}`)
-    assert.equal(await page.locator("#dj-copilot-b").getAttribute("aria-label"), `Auto: copiloto de efeitos do deck B, tocou 0 de ${total}`)
     assert.deepEqual(await sound(), [], `${size}: nothing in the window`)
 
     // 17.5 s: the echo (voice) and the climb into the refrão (band) are on the pauta, each
@@ -250,9 +246,8 @@ try {
     await page.setViewportSize({width: 1280, height: 710})
     await loadFromLibrary(page, track, "b")
     await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
-    const level = page.locator("#dj-autolevel-b [data-level-value]")
-    while ((await level.innerText()) !== "Alta") await page.locator("#dj-autolevel-b").click()
-    await page.locator("#dj-copilot-b").click()
+    await autoLevel(page, "alta")
+    await autoOn(page)
     await page.locator("#dj-play-b").click()
     await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
     await page.evaluate(() => window.__djEngine.decks.b.seek(40))
@@ -318,9 +313,8 @@ try {
     const alta = await booth(viewport)
     await loadFromLibrary(alta.page, track, "b")
     await alta.page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
-    const level = alta.page.locator("#dj-autolevel-b [data-level-value]")
-    while ((await level.innerText()) !== "Alta") await alta.page.locator("#dj-autolevel-b").click()
-    await alta.page.locator("#dj-copilot-b").click()
+    await autoLevel(alta.page, "alta")
+    await autoOn(alta.page)
     await alta.page.locator("#dj-play-b").click()
     await alta.page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
     await checkCrowdedVoice(alta.page)
@@ -338,6 +332,36 @@ try {
     assert.ok(remixKinds.filter(name => seen.has(name)).length >= 3, `${size}: the remix effects show on the pauta (${[...seen]})`)
     assert.ok(widest >= 4, `${size}: the pauta held a busy stretch (${widest} chips at once)`)
     if (shots) await alta.page.screenshot({path: `${shots}/booth-alta-${size}.png`})
+
+    // The bandeja: one setting for both decks, tuned while the record plays. Every pedal's
+    // name reads whole, the sheet stays inside the window, and a pedal switched off leaves
+    // the roteiro at once.
+    const sheet = alta.page.locator("#dj-fxsheet")
+    await alta.page.locator("#dj-fxsheet-toggle").click()
+    assert.ok(await sheet.isVisible(), `${size}: the bandeja opens`)
+    const box = await sheet.boundingBox()
+    assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, `${size}: the bandeja fits the window (${JSON.stringify(box)})`)
+    const cut = await alta.page.$$eval("#dj-fxsheet .booth-fxpedal-name", els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))
+    assert.deepEqual(cut, [], `${size}: every pedal name reads whole`)
+    if (shots) await alta.page.screenshot({path: `${shots}/bandeja-${size}.png`})
+    await sheet.locator('[data-sheet-tab="catalogo"]').click()
+    assert.ok(await sheet.locator('[data-catalog-row="picote"]').isVisible(), `${size}: the catálogo lists Picote`)
+    if (shots) await alta.page.screenshot({path: `${shots}/bandeja-catalogo-${size}.png`})
+    await sheet.locator('[data-sheet-tab="efeitos"]').click()
+    await sheet.locator('[data-pedal="jato"] [role="switch"]').click()
+    assert.equal(await levelShown(alta.page), "Alta*", `${size}: the header stars a tuned level`)
+    await sheet.locator('[data-pedal="picote"] [data-pedal-name]').click()
+    assert.ok(await sheet.locator("[data-sheet-detail]").isVisible(), `${size}: the pedal's detail opens`)
+    if (shots) await alta.page.screenshot({path: `${shots}/bandeja-detalhe-${size}.png`})
+    await alta.page.keyboard.press("Escape")
+    await alta.page.keyboard.press("Escape")
+    assert.equal(await sheet.isVisible(), false, `${size}: Escape closes the detail, then the bandeja`)
+    for (const at of [12, 30, 53, 80]) {
+      await alta.page.evaluate(s => window.__djEngine.decks.b.seek(s), at)
+      await alta.page.waitForTimeout(500)
+      const names = await alta.page.locator("#dj-pauta-b .booth-pauta-chip .booth-pauta-chip-name").allInnerTexts()
+      assert.ok(!names.includes("Jato"), `${size}: Jato switched off leaves the pauta at ${at} s (${names})`)
+    }
     assert.deepEqual(alta.errors, [])
     await alta.context.close()
   }
