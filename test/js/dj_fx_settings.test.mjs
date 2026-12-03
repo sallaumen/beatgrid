@@ -1,0 +1,140 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {FX_AMOUNTS, FX_CAPS, FX_SETTINGS_KEY, MIX_CONTROLS, clearTuning, defaultFxSettings, levelUses, readFxSettings,
+  setEffect, setLevel, setMix, setOn, tunedRules, tuningCount, tuningKey, writeFxSettings} from "../../assets/js/dj/fx_settings.js"
+import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL} from "../../assets/js/dj/fx_visuals.js"
+import {ONE_CLICK_FX} from "../../assets/js/dj/one_click_fx.js"
+
+function fakeStorage(initial = {}) {
+  const data = new Map(Object.entries(initial))
+  return {getItem: key => data.has(key) ? data.get(key) : null, setItem: (key, value) => data.set(key, String(value)), data}
+}
+const refusing = {getItem() { throw new Error("refused") }, setItem() { throw new Error("refused") }}
+const alta = setLevel(defaultFxSettings(), "alta")
+
+test("the defaults: Auto off, the default level, nothing tuned", () => {
+  assert.deepEqual(defaultFxSettings(), {on: false, level: DEFAULT_AUTO_LEVEL, effects: {}, mix: {}})
+  assert.equal(tuningCount(defaultFxSettings()), 0)
+  assert.deepEqual(FX_AMOUNTS, ["pouco", "normal", "muito"])
+})
+
+test("every control names a rule the levels have, and every level's own value is one the control can show", () => {
+  for (const {key, label, min, max, step} of MIX_CONTROLS) {
+    assert.ok(label && step > 0 && max > min, key)
+    for (const level of AUTO_LEVEL_ORDER) {
+      const value = AUTO_LEVELS[level][key]
+      assert.ok(value >= min && value <= max && (value - min) % step === 0, `${key} at ${level}: ${value}`)
+    }
+  }
+  assert.deepEqual(MIX_CONTROLS.map(c => c.key), ["atOnce", "budget", "minGapBeats", "introBeats"])
+  for (const [kind, {rule, options}] of Object.entries(FX_CAPS)) {
+    assert.ok(ONE_CLICK_FX.includes(kind))
+    for (const level of AUTO_LEVEL_ORDER) assert.ok(options.includes(AUTO_LEVELS[level][rule]), `${rule} at ${level}`)
+  }
+})
+
+test("a first read migrates the old keys: the night's level, and Auto on if either deck had it on", () => {
+  const storage = fakeStorage({"beatgrid:fx-auto-level": "alta", "beatgrid:fx-auto:a": "off", "beatgrid:fx-auto:b": "on"})
+  assert.deepEqual(readFxSettings(storage), {on: true, level: "alta", effects: {}, mix: {}})
+  assert.deepEqual(readFxSettings(fakeStorage({"beatgrid:fx-auto-level": "nope", "beatgrid:fx-auto:a": "off"})), defaultFxSettings())
+  // Once written, the new key is the only one read.
+  writeFxSettings(storage, setOn(setLevel(readFxSettings(storage), "baixa"), false))
+  assert.deepEqual(readFxSettings(storage), {on: false, level: "baixa", effects: {}, mix: {}})
+})
+
+test("refused, empty or broken storage reads as the defaults and never throws", () => {
+  for (const storage of [null, undefined, refusing, fakeStorage(), fakeStorage({[FX_SETTINGS_KEY]: "{not json"}),
+    fakeStorage({[FX_SETTINGS_KEY]: "null"}), fakeStorage({[FX_SETTINGS_KEY]: "[1]"})]) {
+    assert.deepEqual(readFxSettings(storage), defaultFxSettings())
+  }
+  assert.doesNotThrow(() => writeFxSettings(refusing, alta))
+  assert.doesNotThrow(() => writeFxSettings(null, alta))
+})
+
+test("what is read is validated: unknown kinds, keys and values go, numbers are clamped to what the controls offer", () => {
+  const stored = {on: "yes", level: "alta", junk: 1,
+    effects: {eco: {on: false, amount: "demais", extra: 1}, laser: {on: false}, dub: {amount: "muito", on: true},
+      picote: {cap: 7}, repete: {cap: 99}, plateia: {cap: "2"}, jato: {cap: 1}},
+    mix: {atOnce: 9, budget: 13, minGapBeats: "2", introBeats: -8, reverb: 3}}
+  assert.deepEqual(readFxSettings(fakeStorage({[FX_SETTINGS_KEY]: JSON.stringify(stored)})), {on: false, level: "alta",
+    effects: {eco: {on: false}, dub: {amount: "muito"}, picote: {cap: 6}},
+    mix: {budget: 12, introBeats: 0}})
+})
+
+test("a round trip through storage keeps the tuning", () => {
+  const storage = fakeStorage()
+  const tuned = setMix(setEffect(setEffect(setOn(alta, true), "eco", {amount: "muito"}), "picote", {on: false, cap: 2}), "budget", 24)
+  writeFxSettings(storage, tuned)
+  assert.deepEqual(readFxSettings(storage), tuned)
+  assert.deepEqual(tuned, {on: true, level: "alta", effects: {eco: {amount: "muito"}, picote: {on: false, cap: 2}}, mix: {budget: 24}})
+})
+
+test("the setters are pure, store only what differs from the level, and a patch back to the default removes the deviation", () => {
+  const base = defaultFxSettings()
+  const off = setEffect(base, "eco", {on: false})
+  assert.deepEqual([base.effects, off.effects], [{}, {eco: {on: false}}])
+  assert.deepEqual(setEffect(off, "eco", {on: true}).effects, {})
+  assert.deepEqual(setEffect(setEffect(off, "eco", {amount: "pouco"}), "eco", {on: true}).effects, {eco: {amount: "pouco"}})
+  assert.deepEqual(setEffect(setEffect(base, "eco", {amount: "muito"}), "eco", {amount: "normal"}).effects, {})
+  assert.deepEqual(setEffect(alta, "picote", {cap: 2}).effects, {picote: {cap: 2}})
+  assert.deepEqual(setEffect(setEffect(alta, "picote", {cap: 2}), "picote", {cap: AUTO_LEVELS.alta.picoteMax}).effects, {})
+  assert.deepEqual(setEffect(base, "laser", {on: false}).effects, {})
+  assert.deepEqual(setMix(base, "budget", 24).mix, {budget: 24})
+  assert.deepEqual(setMix(setMix(base, "budget", 24), "budget", AUTO_LEVELS.media.budget).mix, {})
+  assert.deepEqual(setMix(base, "budget", 999).mix, {budget: 60})
+  assert.deepEqual(setMix(base, "volume", 3).mix, {})
+  assert.throws(() => { off.effects.eco.on = true }, TypeError)
+})
+
+test("a change of level keeps the tuning, and clearing it keeps the level and Auto's switch", () => {
+  const tuned = setMix(setEffect(setOn(defaultFxSettings(), true), "eco", {amount: "muito"}), "introBeats", 8)
+  const moved = setLevel(tuned, "alta")
+  assert.deepEqual(moved, {on: true, level: "alta", effects: {eco: {amount: "muito"}}, mix: {introBeats: 8}})
+  assert.equal(setLevel(tuned, "nope").level, "media")
+  assert.deepEqual(clearTuning(moved), {on: true, level: "alta", effects: {}, mix: {}})
+  assert.equal(tuningCount(moved), 2)
+  assert.equal(tuningCount(setEffect(moved, "picote", {on: false, cap: 2})), 4)
+})
+
+test("tunedRules: the level's rules with the DJ's mix, what is off, how much of each, and the ceilings", () => {
+  assert.deepEqual({...tunedRules(alta), off: null, amount: null}, {...AUTO_LEVELS.alta, off: null, amount: null})
+  const tuned = [["eco", {on: false}], ["dub", {amount: "muito"}], ["pingpong", {amount: "pouco"}], ["repete", {cap: 1}],
+    ["plateia", {cap: 2}], ["varredura", {on: false}], ["radio", {on: false}]]
+    .reduce((settings, [kind, patch]) => setEffect(settings, kind, patch), setMix(setMix(alta, "budget", 24), "introBeats", 0))
+  const rules = tunedRules(tuned)
+  assert.deepEqual([...rules.off].sort(), ["eco", "radio", "varredura"])
+  assert.deepEqual(rules.amount, {dub: 1.6, pingpong: 0.5})
+  assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia, rules.picoteMax], [24, 0, 1, 2, 4])
+  // What is off is already out of what the planner reads.
+  assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "picote"], false])
+  assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 3], "the level's table is untouched")
+  const none = tunedRules(setEffect(setEffect(setEffect(alta, "picote", {on: false}), "repete", {on: false}), "plateia", {on: false}))
+  assert.deepEqual([none.picoteMax, none.repeteMax, none.plateia], [0, 0, 0])
+})
+
+test("how many at once is the DJ's call: one means one at a time, more lets the lanes stack", () => {
+  assert.deepEqual([tunedRules(setMix(alta, "atOnce", 1)).atOnce, tunedRules(setMix(alta, "atOnce", 1)).layered], [1, false])
+  const baixa = setLevel(alta, "baixa")
+  assert.deepEqual([tunedRules(setMix(baixa, "atOnce", 2)).atOnce, tunedRules(setMix(baixa, "atOnce", 2)).layered], [2, true])
+  assert.equal(tunedRules(baixa).layered, false)
+})
+
+test("an effect the level never schedules stays unscheduled: its ceiling is not raised, and the sheet can grey it", () => {
+  const uses = level => ONE_CLICK_FX.filter(kind => levelUses(level, kind))
+  assert.deepEqual(uses("baixa"), ["eco", "salao"])
+  assert.deepEqual(uses("media"), ["eco", "salao", "radio", "plateia", "subida", "pingpong", "jato", "varredura"])
+  assert.deepEqual(uses("alta"), ONE_CLICK_FX)
+  assert.equal(levelUses("nope", "eco"), false)
+  const media = setEffect(setEffect(defaultFxSettings(), "picote", {cap: 2}), "repete", {cap: 1})
+  assert.deepEqual([tunedRules(media).picoteMax, tunedRules(media).repeteMax], [0, 0])
+  assert.equal(tunedRules(setEffect(setLevel(media, "baixa"), "plateia", {cap: 2})).plateia, 0)
+})
+
+test("the cache key changes with the level and the tuning, not with Auto's switch nor the order of the taps", () => {
+  const one = setMix(setEffect(alta, "eco", {amount: "muito"}), "budget", 24)
+  const other = setEffect(setMix(setOn(alta, true), "budget", 24), "eco", {amount: "muito"})
+  assert.equal(tuningKey(one), tuningKey(other))
+  assert.notEqual(tuningKey(one), tuningKey(alta))
+  assert.notEqual(tuningKey(alta), tuningKey(defaultFxSettings()))
+  assert.equal(typeof tuningKey(one), "string")
+})
