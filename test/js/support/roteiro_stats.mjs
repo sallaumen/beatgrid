@@ -1,9 +1,11 @@
 // Measures Auto's roteiro over a library export, per sensitivity level:
-//   ROTEIRO_EXPORT=/path/to/export.json node test/js/support/roteiro_stats.mjs
+//   ROTEIRO_EXPORT=/path/to/export.json node test/js/support/roteiro_stats.mjs [--all-tracks]
+// The default measures transcribed records. --all-tracks also includes records with no timed lyrics.
 // The export is a JSON array of {bpm, duration_ms, markers, lines} (lines as the booth
 // receives them: ms, label, end_ms, voice_end_ms, gap_ms). It holds the DJ's lyrics:
 // keep it out of the repository. Only counts are printed, never a line.
 import {readFileSync} from "node:fs"
+import {gridPhase} from "../../../assets/js/dj/fx_booth.js"
 import * as roteiro from "../../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVEL_ORDER} from "../../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../../assets/js/dj/lyrics_lane.js"
@@ -16,12 +18,13 @@ if (!path) {
   console.error("Set ROTEIRO_EXPORT to the library export (JSON).")
   process.exit(2)
 }
-const tracks = JSON.parse(readFileSync(path, "utf8")).filter(t => t.bpm > 0 && t.duration_ms > 0 && t.lines?.length)
+const allTracks = process.argv.includes("--all-tracks")
+const tracks = JSON.parse(readFileSync(path, "utf8")).filter(t => t.bpm > 0 && t.duration_ms > 0 && (allTracks || t.lines?.length))
 const quantile = (values, p) => {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted.length ? sorted[Math.floor(p * (sorted.length - 1))] : NaN
 }
-const pct = x => `${Math.round(x * 100)}%`
+const pct = x => Number.isFinite(x) ? `${Math.round(x * 100)}%` : "-"
 const fixed = x => Number.isFinite(x) ? x.toFixed(1) : "-"
 
 // Where a move's sound is over, asked of the engine itself (not of the plan under test).
@@ -34,16 +37,16 @@ function tailMs(move, track) {
   return planFor(sizeSpot(spot, {bpm: track.bpm, durationMs: track.duration_ms}), {bpm: track.bpm}).tailEndMs
 }
 
-console.log(`${tracks.length} tracks with lyrics, tempo and length`)
-// Whisper writes a few stray lines over an instrumental: those records have nothing to plan on.
-const sungTracks = roteiro.filler && new Set(tracks.filter(t => t.lines.filter(line => !roteiro.filler(line.label)).length >= 4))
-if (sungTracks) console.log(`${sungTracks.size} of them have 4 sung lines or more (the rest: instrumentals with stray transcription)`)
+console.log(`${tracks.length} tracks with ${allTracks ? "tempo and length" : "lyrics, tempo and length"}`)
+const sungTracks = roteiro.filler && new Set(tracks.filter(t => (t.lines ?? []).filter(line => !roteiro.filler(line.label)).length >= 4))
+if (sungTracks) console.log(`${sungTracks.size} of them have 4 sung lines or more`)
 for (const level of AUTO_LEVEL_ORDER) {
   const counts = [], first = [], last = [], between = [], kinds = {}, thirds = [0, 0, 0]
   const coverage = [], longestQuiet = [], peak = [], sameAcrossSeeds = []
   let lastThird = 0, sungWithMove = 0, layered = 0, groupClash = 0, mostPicote = 0, mostRepete = 0
   for (const t of tracks) {
-    const plan = planRoteiro({lines: t.lines, markers: t.markers || [], bpm: t.bpm, durationMs: t.duration_ms, level, seed: 1})
+    const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), level}
+    const plan = planRoteiro({...inputs, seed: 1})
     counts.push(plan.length)
     mostPicote = Math.max(mostPicote, plan.filter(m => m.kind === "picote").length)
     mostRepete = Math.max(mostRepete, plan.filter(m => m.kind === "repete").length)
@@ -76,7 +79,7 @@ for (const level of AUTO_LEVEL_ORDER) {
     longestQuiet.push(quiet / beat)
     peak.push(Math.max(...plan.map(m => plan.filter(o => o.fromMs <= m.fromMs && m.fromMs < tails.get(o)).length)))
     // Each load its own remix: what share of moves a second seed plans the same way.
-    const other = planRoteiro({lines: t.lines, markers: t.markers || [], bpm: t.bpm, durationMs: t.duration_ms, level, seed: 2})
+    const other = planRoteiro({...inputs, seed: 2})
     const sig = m => `${m.kind}@${Math.round(m.fromMs)}-${Math.round(m.landMs)}`
     const mine = new Set(plan.map(sig))
     sameAcrossSeeds.push(other.filter(m => mine.has(sig(m))).length / Math.max(plan.length, other.length))
@@ -99,7 +102,7 @@ for (const level of AUTO_LEVEL_ORDER) {
   console.log(` tracks layering voice over band: ${layered}; with two moves of one group overlapping (must be 0): ${groupClash}`)
   console.log(` time with an effect sounding (16 beats in to the last 8): median ${pct(quantile(coverage, 0.5))}, p25 ${pct(quantile(coverage, 0.25))}, p75 ${pct(quantile(coverage, 0.75))}`)
   console.log(` longest stretch with no effect: median ${fixed(quantile(longestQuiet, 0.5))} beats, p90 ${fixed(quantile(longestQuiet, 0.9))}`)
-  console.log(` most effects at once: median ${quantile(peak, 0.5)}, max ${Math.max(...peak)}`)
+  console.log(` most effects at once: median ${quantile(peak, 0.5)}, max ${peak.length ? Math.max(...peak) : "-"}`)
   console.log(` moves a second seed plans the same: median ${pct(quantile(sameAcrossSeeds, 0.5))}`)
   console.log(` beats between consecutive moves: p10 ${fixed(quantile(between, 0.1))}, median ${fixed(quantile(between, 0.5))}, p90 ${fixed(quantile(between, 0.9))}`)
 }
