@@ -332,6 +332,24 @@ test("each level says what it does, for the booth to show", () => {
   for (const level of AUTO_LEVEL_ORDER) assert.equal("chop" in AUTO_LEVELS[level], false)
 })
 
+test("the export report follows the booth grid and can include records with no lyrics", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "roteiro-")), "export.json")
+  const phase = 300, markers = [{type: "intro", ms: phase}]
+  const lines = Array.from({length: 10}, (_, i) => ({
+    ms: phase + 16_000 + i * 8_000, end_ms: phase + 18_000 + i * 8_000, label: `verso ${i}`,
+  }))
+  writeFileSync(path, JSON.stringify([{bpm: 120, duration_ms: 120_000, markers, lines}, {bpm: 120, duration_ms: 120_000}]))
+  const run = (...args) => execFileSync(process.execPath, [new URL("./support/roteiro_stats.mjs", import.meta.url).pathname, ...args],
+    {env: {...process.env, ROTEIRO_EXPORT: path}, encoding: "utf8"})
+  const transcribed = run()
+  assert.match(transcribed, /^1 tracks with lyrics, tempo and length/)
+  assert.match(transcribed, /== alta[^=]*most in one track: picote \d+, repete 1/)
+  const all = run("--all-tracks")
+  assert.match(all, /^2 tracks with tempo and length/)
+  assert.match(all, /== media\n tracks with no move: 0 \(0%\); with at least one: 100%/)
+  assert.match(all, /== alta[^=]*most in one track: picote \d+, repete 1/)
+})
+
 test("the measurement harness reads an export and prints counts, never a line", () => {
   const path = join(mkdtempSync(join(tmpdir(), "roteiro-")), "export.json")
   writeFileSync(path, JSON.stringify([{bpm: 120, duration_ms: SONG_MS, markers: [], lines: song}, {bpm: 100, duration_ms: 90_000, lines: []}]))
