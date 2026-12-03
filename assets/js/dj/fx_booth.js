@@ -430,7 +430,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     pilot.blocked.delete(move.id)
     const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
     const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...(move.lush ? {lush: true} : {}),
-      move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label}})
+      move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
+        ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
     say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")
   }

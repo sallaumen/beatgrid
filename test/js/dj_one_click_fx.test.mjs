@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
+import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
   recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
@@ -544,14 +544,45 @@ test("jato sweeps once across its block; varredura swings in whole cycles that e
   assert.ok(sweep.lowHz < 500 && sweep.highHz >= 6_000 && sweep.q > 1)
 })
 
-test("picote opens the dry for the first half of every sixteenth; repete catches half a beat and repeats it", () => {
-  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 21_000}, {bpm: 120})
-  assert.equal(chop.stepMs, 125)
-  assert.equal(chop.steps.length, 8)
-  assert.deepEqual(chop.steps[0], {atMs: 20_000, endMs: 20_062.5})
-  assert.equal(chop.steps.at(-1).atMs, 20_875)
-  const roll = planFor({kind: "repete", startMs: 20_000, endMs: 21_000}, {bpm: 120})
-  assert.deepEqual([roll.sliceMs, roll.captureEndMs, roll.repeats, roll.tailEndMs], [250, 20_250, 3, 21_000])
+test("picote is two bars on the marcação: eighths, then sixteenths, the last beat whole into the one", () => {
+  assert.equal(BED_BEATS.picote, 8)
+  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 24_000}, {bpm: 120})
+  assert.deepEqual(chop.steps.map(step => [step.atMs, step.endMs]), [
+    [20_000, 20_250], [20_500, 20_750], [21_000, 21_250], [21_500, 21_750], // first bar: each beat's on-eighth plays
+    [22_000, 22_125], [22_250, 22_375], [22_500, 22_625], [22_750, 22_875], [23_000, 23_125], [23_250, 23_375], // then the on-sixteenths
+    [23_500, 24_000], // and the last beat is the record's
+  ])
+  assert.equal(chop.tailEndMs, 24_000)
+  // Every edge sits on the record's sixteenths, whatever the block: counted from the one it ends on.
+  for (const [startMs, endMs] of [[20_000, 20_500], [20_000, 21_000], [20_000, 22_000], [20_000, 28_000], [20_130, 24_000], [20_000, 26_000]]) {
+    const {steps} = planFor({kind: "picote", startMs, endMs}, {bpm: 120})
+    assert.ok(steps.length >= 2, `${startMs}-${endMs} has holes`)
+    for (const edge of steps.flatMap(step => [step.atMs, step.endMs])) {
+      assert.ok(edge === startMs || (endMs - edge) % 125 === 0, `${startMs}-${endMs}: an edge at ${edge}`)
+      assert.ok(edge >= startMs && edge <= endMs)
+    }
+    if (endMs - startMs >= 2_000) assert.equal(steps.at(-1).endMs - steps.at(-1).atMs, 500, "a bar or more: the last beat is whole")
+  }
+})
+
+test("repete plays its slice 2 or 4 times in all, whatever block a hand holds", () => {
+  assert.equal(BED_BEATS.repete, 4)
+  const counted = {}
+  for (const beats of FX_BLOCKS) {
+    const spot = sizeSpot(findSpot("repete", {positionMs: 9_000, bpm: 120, beats}), {bpm: 120, beats})
+    const plan = planFor(spot, {bpm: 120})
+    counted[beats] = [plan.sliceMs / 500, plan.plays]
+    assert.ok([2, 4].includes(plan.plays), `${beats} beats: ${plan.plays} plays`)
+    assert.equal(plan.plays * plan.sliceMs, spot.endMs - spot.startMs, "the plays fill the block exactly")
+    assert.deepEqual([plan.captureEndMs, plan.repeats, plan.tailEndMs], [spot.startMs + plan.sliceMs, plan.plays - 1, spot.endMs])
+  }
+  assert.deepEqual(counted, {1: [0.5, 2], 2: [0.5, 4], 4: [1, 4], 8: [2, 4], 16: [4, 4]})
+  // Auto names its slice: one bar as a beat four times, or two beats twice.
+  const bar = slice => planFor(sizeSpot(plannedSpot("repete", {fromMs: 20_000, landMs: 22_000, sliceBeats: slice}, {positionMs: 10_000, bpm: 120}), {bpm: 120}), {bpm: 120})
+  assert.deepEqual([bar(1).sliceMs, bar(1).plays, bar(2).sliceMs, bar(2).plays], [500, 4, 1_000, 2])
+  // A block cut short (the record ends, the needle is already past its start) has no count to keep.
+  assert.equal(planFor({kind: "repete", startMs: 20_100, endMs: 22_000, sliceBeats: 1}, {bpm: 120}).plays, 0)
+  assert.equal(planFor({kind: "repete", startMs: 20_000, endMs: 20_700}, {bpm: 120}).plays, 0)
 })
 
 // The remix layer's sound: what each effect schedules on the deck, and how it lets go.
@@ -658,26 +689,37 @@ test("varredura never opens further than the DJ's own low-pass, and the filter k
   assert.ok(timeline(deck.lpf.frequency, 0).slice(-5).every(e => e[1] === Math.round(closed * 1e6) / 1e6))
 })
 
-test("picote gates the dry on the sixteenths with 3 ms slopes and leaves it open on the block's end", t => {
+test("picote gates the dry on the grid with 3 ms slopes and leaves it open on the block's end", t => {
   const {ctx, deck, events, fx, at} = remixRig(t)
   fx.fire("eco", {lyrics})
   fx.fire("picote", block(10_000, 11_000))
   at(850)
   const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0)
-  assert.deepEqual(dry.slice(0, 5), [["set", 1, 0],
-    ["set", 1, 0.0625], ["ramp", 0, 0.0655], // the first hole, on the off-sixteenth
-    ["set", 0, 0.122], ["ramp", 1, 0.125]]) // open again by the next sixteenth
-  assert.deepEqual(dry.slice(-2), [["set", 0, 0.997], ["ramp", 1, 1]])
-  const ramps = dry.filter(e => e[0] === "ramp")
-  assert.equal(ramps.length, 16, "eight holes in two beats")
-  assert.ok(ramps.every(([, value, time], i) => value === i % 2 && Math.abs(time - (0.0655 + Math.floor(i / 2) * 0.125 + (i % 2) * 0.0595)) < 1e-9))
+  // Two beats: the first on eighths, the second on sixteenths. A hole starts on its grid line
+  // and the dry is whole again by the next one.
+  assert.deepEqual(dry, [["set", 1, 0],
+    ["set", 1, 0.25], ["ramp", 0, 0.253], ["set", 0, 0.497], ["ramp", 1, 0.5],
+    ["set", 1, 0.625], ["ramp", 0, 0.628], ["set", 0, 0.747], ["ramp", 1, 0.75],
+    ["set", 1, 0.875], ["ramp", 0, 0.878], ["set", 0, 0.997], ["ramp", 1, 1]])
   assert.equal(fx.rack().echo.send.gain.events.some(e => e[0] === "target"), false, "the armed echo is untouched")
   assert.deepEqual([events.at(-1).kind, events.at(-1).state], ["picote", "on"])
-  at(250) // inside a hole
+  at(300) // inside a hole
   deck.dry.gain.value = 0
   fx.reset() // a transition takes the deck
   assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0], ["target", 1]])
   assert.equal(fx.state("picote"), "off")
+})
+
+test("picote's two bars: four holes on the eighths, six on the sixteenths, and the last beat untouched", t => {
+  const {ctx, deck, fx, at} = remixRig(t)
+  fx.fire("picote", block(10_000, 14_000))
+  at(850)
+  const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0)
+  const closes = dry.filter(e => e[0] === "ramp" && e[1] === 0).map(e => Math.round((e[2] - 0.003) * 1e4) / 1e4)
+  const opens = dry.filter(e => e[0] === "ramp" && e[1] === 1).map(e => e[2])
+  assert.deepEqual(closes, [0.25, 0.75, 1.25, 1.75, 2.125, 2.375, 2.625, 2.875, 3.125, 3.375])
+  assert.deepEqual(opens, [0.5, 1, 1.5, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5])
+  assert.ok(dry.every(e => e[2] <= 3.5), "nothing touches the last beat")
 })
 
 test("repete catches half a beat on its own bus and loops it, lossless, with the dry shut until the one", t => {
@@ -709,6 +751,26 @@ test("repete's loop is a whole number of samples and follows the deck's rate", t
   // Each turn is rounded from the grid; rounding one slice repeatedly would drift a sample.
   assert.deepEqual(bus.delay.delayTime.events.map(([, seconds]) => Math.round(seconds * 44_100)), [5513, 11025, 16538])
   assert.deepEqual(timeline(deck.dry.gain, t0).at(-1), ["ramp", 1, 0.5])
+})
+
+test("Auto's Repete is one bar: two beats twice or one beat four times, and never a broken count", t => {
+  const {ctx, deck, events, fx, at} = remixRig(t)
+  const bar = (fromMs, sliceBeats) => ({move: {id: `repete@${fromMs + 2_000}`, fromMs, landMs: fromMs + 2_000, label: null, sliceBeats}})
+  assert.equal(fx.fire("repete", bar(10_000, 2)).ok, true)
+  at(850)
+  const bus = fx.rack().repete, t0 = ctx.currentTime + 0.15
+  assert.deepEqual(bus.delay.delayTime.events.map(e => e[1]), [1], "one lap: the two beats play twice in all")
+  assert.deepEqual(timeline(deck.dry.gain, t0), [["set", 1, 0], ["set", 1, 1], ["ramp", 0, 1.003], ["set", 0, 1.997], ["ramp", 1, 2]])
+  assert.equal(events.at(-1).plan.plays, 2)
+  at(2_200)
+  assert.equal(fx.fire("repete", bar(13_000, 1)).ok, true)
+  at(850)
+  assert.deepEqual(fx.rack().repete.delay.delayTime.events.map(e => e[1]), [0.5, 1, 1.5], "three laps: the beat plays four times")
+  assert.equal(events.at(-1).plan.plays, 4)
+  at(2_200)
+  // The needle is already inside the bar: three and a bit beats cannot be counted in twos or fours.
+  assert.deepEqual(fx.fire("repete", bar(deck.position - 300, 1)), {ok: false, reason: "sem-ponto"})
+  assert.equal(fx.state("repete"), "off")
 })
 
 test("a Repete that cannot fit before the record ends leaves the current Picote playing", t => {

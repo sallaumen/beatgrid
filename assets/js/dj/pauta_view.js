@@ -9,7 +9,7 @@ import {clock} from "./one_click_fx.js"
 
 const GAP_PX = 4 // the least air between two chips that share a row
 export const VOICE_ROWS = 2
-export const BAND_ROWS = 2 // a remix bed and the chop into its downbeat sound together
+export const BAND_ROWS = 2 // a remix bed and a move into a turn (a climb, a Picote, a Repete) sound together
 const BAND_ROW_PX = 14 // the least a band row needs for its name
 
 const INTO_TURN = Object.freeze(["subida", "repete"]) // band moves that run into a section's "one"

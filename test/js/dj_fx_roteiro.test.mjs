@@ -7,7 +7,7 @@ import {join} from "node:path"
 import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
-import {FX_GROUP, findSpot, planFor, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, findSpot, planFor, plannedSpot, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms. The voice enters at 10 s; "vem dançar" is the refrão.
 const lines = [
@@ -178,11 +178,77 @@ test("Alta remixes the whole song: three at once, something always sounding, eve
   assert.deepEqual([radio.id, radio.fromMs, radio.landMs], ["radio@20000", 16_000, 20_000])
 })
 
+// What a couple dancing needs from the two effects that stop or cut the record: a count they
+// can use, on the marcação, and seldom. The library: the song, the song a little off the grid
+// (as sung lines are), a crowded one and an instrumental.
+const nudged = ms => song.map(line => ({...line, ms: line.ms + ms, end_ms: line.end_ms + ms, voice_end_ms: line.voice_end_ms + ms}))
+const packed = Array.from({length: 30}, (_, i) => sung(20_000 + i * 4_000, i % 5 ? `verso ${i}` : "vem dançar", 2))
+const library = [song, nudged(40), nudged(200), packed, [sung(30_000, "[Música]", 4), sung(120_000, "[Música]", 4)]]
+const BAR = 4 * BEAT
+const sungOver = (lines, fromMs, toMs) => lineSpans(lines, SONG_MS).some(span => !filler(span.line.label) && span.fromMs < toMs && span.stopMs > fromMs)
+
+test("Repete is rare and countable: at most the level's few, one bar into a section's one, 2 or 4 plays", () => {
+  assert.deepEqual(AUTO_LEVEL_ORDER.map(level => AUTO_LEVELS[level].repeteMax), [0, 0, 2])
+  let seen = 0
+  const slices = new Set()
+  for (const lines of library) for (const level of AUTO_LEVEL_ORDER) for (let seed = 0; seed < 30; seed++) {
+    const plan = roteiro(level, lines, seed), rolls = plan.filter(m => m.kind === "repete")
+    assert.ok(rolls.length <= AUTO_LEVELS[level].repeteMax, `${rolls.length} Repete at ${level}, seed ${seed}`)
+    const turns = sections(lineSpans(lines, SONG_MS), BEAT).map(turn => turn.span.fromMs)
+    for (const move of rolls) {
+      seen++
+      slices.add(move.sliceBeats)
+      assert.deepEqual([move.fromMs % BAR, move.landMs - move.fromMs], [0, BAR], "one bar, from a bar's downbeat")
+      const one = turns.find(ms => Math.abs(ms - move.landMs) <= BEAT / 4)
+      assert.ok(one != null && one - move.landMs >= -BEAT / 8, `${move.id} ends on a section's first sung beat`)
+      // The engine plays it whole from there: the slice 2 or 4 times, the first one the record itself.
+      const spot = sizeSpot(plannedSpot("repete", move, {positionMs: move.fromMs - BAR, bpm: 120, durationMs: SONG_MS}), {bpm: 120})
+      const {plays, sliceMs} = planFor(spot, {bpm: 120})
+      assert.ok([2, 4].includes(plays) && plays * sliceMs === BAR, `${plays} plays of ${sliceMs} ms`)
+    }
+  }
+  assert.ok(seen > 20, "the library does get its Repetes")
+  assert.deepEqual(slices, new Set([1, 2]), "a beat four times or two beats twice, as the seed picks")
+  // A section whose first word is off the bar's one gets none: there is no count to land on.
+  for (let seed = 0; seed < 30; seed++) assert.ok(roteiro("alta", nudged(200), seed).every(m => m.kind !== "repete"))
+})
+
+test("Picote is two whole bars on the marcação, a few per record, only while the band plays alone", () => {
+  assert.deepEqual(AUTO_LEVEL_ORDER.map(level => AUTO_LEVELS[level].picoteMax), [0, 0, 4])
+  let seen = 0, intoReturn = 0
+  for (const lines of library) for (const level of AUTO_LEVEL_ORDER) for (let seed = 0; seed < 30; seed++) {
+    const chops = roteiro(level, lines, seed).filter(m => m.kind === "picote")
+    assert.ok(chops.length <= AUTO_LEVELS[level].picoteMax, `${chops.length} Picote at ${level}, seed ${seed}`)
+    for (const move of chops) {
+      seen++
+      assert.deepEqual([move.fromMs % BAR, move.landMs - move.fromMs], [0, 8 * BEAT], `${move.id}: eight beats from a bar's downbeat`)
+      assert.equal(sungOver(lines, move.fromMs, move.landMs), false, `${move.id} chops no sung line`)
+      if (lines === song && move.landMs === 84_000) intoReturn++
+    }
+  }
+  assert.ok(seen > 100)
+  assert.ok(intoReturn > 0, "the eight beats before the voice is back from the solo")
+})
+
+test("the bars are the record's own: Repete and Picote follow its grid phase", () => {
+  // The grid starts 300 ms in and the voice with it.
+  for (let seed = 0; seed < 20; seed++) {
+    const plan = planRoteiro({lines: nudged(300), bpm: 120, durationMs: SONG_MS, level: "alta", seed, gridPhaseMs: 300})
+    const cut = plan.filter(m => ["picote", "repete"].includes(m.kind))
+    assert.ok(cut.length > 0)
+    for (const move of cut) assert.equal((move.fromMs - 300) % BAR, 0, move.id)
+  }
+})
+
 test("each load its own remix: the same seed plans the same roteiro, another seed another", () => {
   assert.deepEqual(roteiro("alta", song, 7), roteiro("alta", song, 7))
   const sig = m => `${m.kind}@${m.fromMs}`
-  const one = new Set(roteiro("alta", song, 7).map(sig)), other = roteiro("alta", song, 8).map(sig)
-  assert.ok(other.filter(s => one.has(s)).length < other.length * 0.6, "most moves differ from one load to the next")
+  const shared = seed => {
+    const one = new Set(roteiro("alta", song, seed).map(sig)), other = roteiro("alta", song, seed + 1).map(sig)
+    return other.filter(s => one.has(s)).length / other.length
+  }
+  const loads = Array.from({length: 10}, (_, seed) => shared(seed + 1))
+  assert.ok(loads.filter(share => share < 0.6).length >= 8, `most moves differ from one load to the next: ${loads.map(share => share.toFixed(2))}`)
   // What carries the song stays: every rest is thrown and the solo gets its jet, whatever the seed.
   for (const seed of [1, 2, 3]) {
     const plan = roteiro("alta", song, seed)
@@ -259,6 +325,11 @@ test("each level says what it does, for the booth to show", () => {
   assert.match(AUTO_LEVELS.alta.description, /faixa inteira/)
   assert.match(AUTO_LEVELS.alta.description, /três efeitos juntos/)
   assert.match(AUTO_LEVELS.alta.description, /remix diferente/)
+  // What the dancers are promised is on the label, with the numbers the roteiro keeps.
+  const {description, picoteMax, repeteMax} = AUTO_LEVELS.alta
+  assert.match(description, new RegExp(`picote[^.]*dois compassos[^.]*até ${picoteMax} por faixa`, "i"))
+  assert.match(description, new RegExp(`repete[^.]*2 ou 4 vezes[^.]*até ${repeteMax} por faixa`, "i"))
+  for (const level of AUTO_LEVEL_ORDER) assert.equal("chop" in AUTO_LEVELS[level], false)
 })
 
 test("the measurement harness reads an export and prints counts, never a line", () => {
@@ -269,6 +340,9 @@ test("the measurement harness reads an export and prints counts, never a line", 
   assert.match(out, /^1 tracks with lyrics/)
   for (const level of AUTO_LEVEL_ORDER) assert.match(out, new RegExp(`== ${level}\\n tracks with no move: 0 `))
   assert.match(out, /== alta[^=]*with two moves of one group overlapping \(must be 0\): 0/)
+  const [, picotes, repetes] = /== alta[^=]*most in one track: picote (\d+), repete (\d+)/.exec(out)
+  assert.ok(picotes >= 1 && picotes <= AUTO_LEVELS.alta.picoteMax && repetes <= AUTO_LEVELS.alta.repeteMax, `picote ${picotes}, repete ${repetes}`)
+  assert.match(out, /== media[^=]*most in one track: picote 0, repete 0/)
   assert.match(out, /== alta[^=]*time with an effect sounding \(16 beats in to the last 8\): median \d+%/)
   assert.ok(song.every(line => !out.includes(line.label)))
 })

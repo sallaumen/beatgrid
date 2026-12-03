@@ -3,9 +3,15 @@
 // play it. Two lanes, like a guitarist's pedals:
 //   voz    the throws on a line's end (Eco voz, Ping-pong, Dub; Salão where the band
 //          plays alone after it) and Plateia on a refrão the floor already heard
-//   banda  Subida and Repete into a section's first sung beat, Rádio until the first
-//          voice, Jato over a band-alone passage, and the remix beds (Varredura, Jato,
-//          Picote, Repete) that keep something moving wherever nothing else sounds
+//   banda  Subida into a section's first sung beat, Rádio until the first voice, Jato
+//          over a band-alone passage, and the remix beds (Varredura, Jato) that keep
+//          something moving wherever nothing else sounds
+// Two band moves cut what the couples step to, so they keep a count a dancer can use, on
+// the record's own bars, and stay rare (rules.picoteMax, rules.repeteMax):
+//   Picote  two whole bars from a bar's downbeat, only while the band plays alone: the
+//           eight beats before the voice is back from a break, or a bed in a passage
+//   Repete  one bar into a section's "one" (a beat four times or two beats twice), only
+//           where that first sung beat is on the bar
 // Sections come from the lyrics (sections below). The sensitivity (fx_visuals.js
 // AUTO_LEVELS) says how many moves, how many may sound at once and whether the beds
 // fill the song. Two moves that drive the same thing (one_click_fx.js FX_GROUP) never
@@ -25,12 +31,13 @@ const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): th
 const RADIO_BEATS = 8 // the radio's run into the first voice
 const BREAK_BEATS = 8 // the voice away this long: the band plays alone
 const PHRASE_BEATS = 8 // the grid the beds start on
+const BAR_BEATS = 4 // the count a dancer keeps: Picote and Repete start on it and end on its "one"
 const ARM_BEATS = 2 // a move is armed at least this far ahead (fx_booth.js): its group is free by then
 const LAYERED_WORTH = 2 // a move that sounds together with another lane counts double where layering is allowed
 const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and the next record have them
 // What each kind of moment is worth when the budget chooses, in beats of rest (a throw
 // is worth the rest it rings into, up to a phrase).
-const WORTH = Object.freeze({rest: 8, jet: 7, returnClimb: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
+const WORTH = Object.freeze({rest: 8, jet: 7, chop: 7, returnClimb: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
 
 // shared with one_click_fx.js (lineKey): two lines are the same when their words are
 const key = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
@@ -89,7 +96,7 @@ export function sections(spans, beat) {
 // not the effect: a throw is `voz@<line>` whatever effect it got, so taking it out of the
 // pauta survives a change of level or of seed.
 //   seed         picks among equals: which throw on which line, which bed, how long
-//   gridPhaseMs  where the record's phrase grid starts (the beds start on it)
+//   gridPhaseMs  where the record's phrase grid starts (the beds, Picote and Repete start on it)
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0}) {
   if (!(bpm > 0)) return []
@@ -98,7 +105,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
   const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll),
-    ...bandMoments(spans, turns, markers, beat, rules, durationMs, roll)]
+    ...bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs, roll)]
   const chosen = choose(moments, rules, beat, durationMs)
   if (rules.fillMax) fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll)
   return chosen.sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
@@ -150,23 +157,26 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
   return moments
 }
 
-// Into each section's first sung beat: a climb, a roll, or (where layers stack) both. The
-// radio from the intro into the first voice, and the jet over each passage the band plays alone.
-function bandMoments(spans, turns, markers, beat, rules, durationMs, roll) {
+// Into each section's first sung beat: a climb and, now and then, a roll. The radio from the
+// intro into the first voice, the jet over each passage the band plays alone and a Picote
+// into the voice's return.
+function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs, roll) {
   if (rules.band === 0) return []
-  const introMs = rules.introBeats * beat
+  const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
     ({id: `${kind}@${Math.round(landMs)}`, fromMs, landMs, label, options: [option(kind, landMs)], worth: jitter(worth, roll)})
-  const into = (ms, worth, label = null) => {
-    const climb = bed("subida", ms - recommendedBeats({kind: "subida"}, 60_000 / beat) * beat, ms, worth, label)
-    if (!rules.beds.includes("repete")) return [climb]
-    const stutter = bed("repete", ms - BED_BEATS.repete * beat, ms, WORTH.roll, label)
-    const pick = roll()
-    return pick < 0.4 ? [climb] : pick < 0.7 ? [stutter] : [climb, stutter]
+  const into = (ms, worth, label = null) =>
+    bed("subida", ms - recommendedBeats({kind: "subida"}, 60_000 / beat) * beat, ms, worth, label)
+  // Repete: the bar that ends on the turn's "one", only when the first sung beat is on that
+  // downbeat (an eighth of a beat early at most: the dry is shut until the bar turns).
+  const rolled = ({span}) => {
+    const one = gridPhaseMs + Math.round((span.fromMs - gridPhaseMs) / bar) * bar, late = span.fromMs - one
+    if (!rules.repeteMax || late < -beat / 8 || late > beat / 4 || roll() < 0.5) return []
+    return [{...bed("repete", one - bar, one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
   }
   const moments = [
-    ...turns.flatMap(({span, afterBreak}) => into(span.fromMs, afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, span.line.label)),
-    ...markers.filter(m => isSectionCue(m, durationMs)).flatMap(m => into(m.ms, WORTH.markedClimb)),
+    ...turns.flatMap(turn => [into(turn.span.fromMs, turn.afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, turn.span.line.label), ...rolled(turn)]),
+    ...markers.filter(m => isSectionCue(m, durationMs)).map(m => into(m.ms, WORTH.markedClimb)),
   ]
   const sung = spans.filter(span => !filler(span.line.label))
   const first = sung[0]
@@ -174,13 +184,18 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, roll) {
   if (rules.radio && first && first.fromMs >= (RADIO_BEATS + 4) * beat) {
     moments.push(bed("radio", first.fromMs - RADIO_BEATS * beat, first.fromMs, WORTH.radio, first.line.label))
   }
-  // The jet over the band alone: from a bar after the voice leaves to a bar before it comes back.
-  if (rules.beds.includes("jato")) {
-    for (let i = 1; i < sung.length; i++) {
-      const left = sung[i - 1].stopMs, back = sung[i].fromMs
-      if (left == null || back - left < BREAK_BEATS * beat) continue
+  for (let i = 1; i < sung.length; i++) {
+    const left = sung[i - 1].stopMs, back = sung[i].fromMs
+    if (left == null || back - left < BREAK_BEATS * beat) continue
+    // The jet over the band alone: from a bar after the voice leaves to a bar before it comes back.
+    if (rules.beds.includes("jato")) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
       if (landMs - fromMs >= 4 * beat) moments.push(bed("jato", fromMs, landMs, WORTH.jet))
+    }
+    // Picote: the two bars that end on the last downbeat before the voice is back.
+    if (rules.picoteMax) {
+      const landMs = gridPhaseMs + Math.floor((back - gridPhaseMs) / bar) * bar, fromMs = landMs - BED_BEATS.picote * beat
+      if (fromMs >= left) moments.push(bed("picote", fromMs, landMs, WORTH.chop))
     }
   }
   return moments.filter(move => move.fromMs >= introMs && move.landMs <= durationMs)
@@ -220,7 +235,7 @@ function choose(moments, rules, beat, durationMs) {
   const lands = moments.map(m => m.landMs)
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
-  const capped = {plateia: rules.plateia, radio: 1}
+  const capped = {plateia: rules.plateia, radio: 1, picote: rules.picoteMax, repete: rules.repeteMax}
   const chosen = [], taken = new Set()
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
   const place = moment => {
@@ -253,13 +268,11 @@ function choose(moments, rules, beat, durationMs) {
 }
 
 // The remix beds: wherever nothing has sounded for rules.fillBeats (up to rules.fillMax beds),
-// a long bed (Varredura or Jato, a phrase or two) from the next phrase downbeat, and now and
-// then a short chop (Picote or Repete) into the downbeat where that bed ends. Not past the
-// record's last bars, and never more lanes at once than the level stacks.
+// a bed from the next phrase downbeat: Varredura or Jato for a phrase or two, or a Picote for
+// its two bars where no line is sung (up to rules.picoteMax a record). Not past the record's
+// last bars, and never more lanes at once than the level stacks.
 function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
-  const longs = rules.beds.filter(kind => kind === "varredura" || kind === "jato")
-  const chops = rules.beds.filter(kind => kind === "picote" || kind === "repete")
-  if (!longs.length || !Number.isFinite(durationMs)) return
+  if (!rules.beds.length || !Number.isFinite(durationMs)) return
   const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat
   const phrase = PHRASE_BEATS * beat
   const downbeat = ms => gridPhaseMs + Math.ceil((ms - gridPhaseMs - 1) / phrase) * phrase
@@ -272,6 +285,7 @@ function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
     chosen.push(move)
     return true
   }
+  const sungIn = (fromMs, toMs) => spans.some(span => !filler(span.line.label) && span.fromMs < toMs && (span.stopMs ?? span.fromMs) > fromMs)
   let beds = 0
   for (let at = downbeat(startMs); at + 4 * beat <= endMs;) {
     const others = chosen.filter(counts)
@@ -285,14 +299,19 @@ function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
       continue
     }
     const beats = Math.min(roll() < 0.5 ? 16 : 8, Math.floor(room / beat / 4) * 4)
-    const order = shuffle(longs, roll)
-    const placed = order.some(kind => add(kind, at, at + beats * beat))
-    if (placed) beds++
-    if (placed && chops.length && roll() < rules.chop) {
-      const kind = chops[Math.floor(roll() * chops.length)], landMs = at + beats * beat
-      add(kind, landMs - BED_BEATS[kind] * beat, landMs)
+    let placed = 0
+    for (const kind of shuffle(rules.beds, roll)) {
+      // A Picote is always its two bars, and only where no line is sung.
+      const length = kind === "picote" ? BED_BEATS.picote : beats, landMs = at + length * beat
+      const refused = kind === "picote" &&
+        (beats < length || chosen.filter(c => c.kind === "picote").length >= rules.picoteMax || sungIn(at, landMs))
+      if (!refused && add(kind, at, landMs)) {
+        placed = length
+        break
+      }
     }
-    at += placed ? Math.max(beats * beat, phrase) : phrase
+    if (placed) beds++
+    at += placed ? Math.max(placed * beat, phrase) : phrase
   }
 }
 

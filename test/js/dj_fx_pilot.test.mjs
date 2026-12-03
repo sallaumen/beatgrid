@@ -420,17 +420,19 @@ test("changing level resizes the armed echo when the same word gets a shorter ta
   assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.plan.tailEndMs), [after.plan.tailEndMs])
 })
 
+// Alta lays a Varredura from 80 s to 88 s; Média's, into the same downbeat, starts at 84 s.
+const sameDownbeat = () => [20_000, 40_000, 68_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_000, `linha ${i}`))
+
 test("changing level moves an armed band block to the new start before the same downbeat", t => {
-  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
-  const w = world(t, {lyrics, level: "alta"})
-  w.seek(69_500)
-  w.run(70_500)
+  const w = world(t, {lyrics: sameDownbeat(), level: "alta"})
+  w.seek(77_500)
+  w.run(78_500)
   assert.equal(w.decks.a.fx.state("varredura"), "armed")
   w.ids["dj-autolevel-a"].click()
   assert.equal(w.decks.a.fx.state("varredura"), "off")
-  w.run(80_500)
-  const blocks = w.sounded().filter(fx => fx.moveId === "varredura@80000")
-  assert.deepEqual(blocks.map(fx => [fx.startMs, fx.landMs]), [[76_000, 80_000]])
+  w.run(88_500)
+  const blocks = w.sounded().filter(fx => fx.moveId === "varredura@88000")
+  assert.deepEqual(blocks.map(fx => [fx.startMs, fx.landMs]), [[84_000, 88_000]])
 })
 
 test("changing level keeps an unchanged armed throw and lets a sounding throw ring out", t => {
@@ -492,15 +494,14 @@ test("a ringing band block stays on the jog, pauta and wave after its anchor lea
 })
 
 test("a sounding block keeps its actual start when a new roteiro moves the same anchor", t => {
-  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
-  const w = world(t, {lyrics, level: "alta"})
-  w.seek(69_500)
-  w.run(73_000)
-  w.ids["dj-autolevel-a"].click() // Média would start the same Varredura at 76 s.
-  const chips = w.pauta().filter(move => move.id === "varredura@80000")
+  const w = world(t, {lyrics: sameDownbeat(), level: "alta"})
+  w.seek(77_500)
+  w.run(81_000)
+  w.ids["dj-autolevel-a"].click() // Média would start the same Varredura at 84 s.
+  const chips = w.pauta().filter(move => move.id === "varredura@88000")
   assert.deepEqual(chips.map(({state, x0, x1}) => [state, x0, x1]), [["on", 0, 8 / 9]])
-  const marks = w.fx.wave("a").roteiro.filter(move => move.kind === "varredura" && move.landMs === 80_000)
-  assert.deepEqual(marks.map(({fromMs, lit}) => [fromMs, lit]), [[72_000, true]])
+  const marks = w.fx.wave("a").roteiro.filter(move => move.kind === "varredura" && move.landMs === 88_000)
+  assert.deepEqual(marks.map(({fromMs, lit}) => [fromMs, lit]), [[80_000, true]])
 })
 
 test("M9: switching Auto off takes its armed move back too", t => {

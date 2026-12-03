@@ -21,24 +21,26 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 //   lush         long throws: the send stays open a bar and the repeats ring past the rest
 //   plateia      how many refrões the floor is handed
 //   band         band-lane moves from the song's moments: Subida/Repete into a section,
-//                Rádio into the first voice, Jato over the band alone
+//                Rádio into the first voice, Jato over the band alone, Picote into the voice's return
 //   radio        Rádio from the intro into the first voice
 //   layered      lanes may sound together (a filter under an echo)
 //   atOnce       the most moves sounding at one time
 //   beds         the remix beds the level may use
 //   fillBeats    after this many quiet beats a bed comes in (0: right away)
 //   fillMax      how many beds may fill a record
-//   chop         how often a bed ends in a Picote or Repete into the downbeat
+//   picoteMax    how many Picotes a record takes (two bars each, only while the band plays alone)
+//   repeteMax    how many Repetes a record takes (one bar into a section's "one"): the dancers lose
+//                the record's own beat while it loops, so it has to stay a surprise
 export const AUTO_LEVELS = Object.freeze({
   baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
     budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
-    atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, chop: 0}),
+    atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, picoteMax: 0, repeteMax: 0}),
   media: Object.freeze({label: "Média", description: "Até 15, espalhados, dois ao mesmo tempo no máximo: ecos longos e ping-pong nos respiros, plateia num refrão, rádio na introdução, subida nas viradas, jato quando a banda toca sozinha e uma varredura nos trechos parados.",
     budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 1, band: 6, radio: true,
-    layered: true, atOnce: 2, beds: ["jato", "varredura"], fillBeats: 32, fillMax: 3, chop: 0}),
-  alta: Object.freeze({label: "Alta", description: "Remix a faixa inteira, até três efeitos juntos: eco, ping-pong e dub em quase toda linha, plateia nos refrões, subida e repete nas viradas, e varredura, jato e picote por baixo onde não há outro efeito. Cada vez que a faixa carrega, um remix diferente.",
+    layered: true, atOnce: 2, beds: ["jato", "varredura"], fillBeats: 32, fillMax: 3, picoteMax: 0, repeteMax: 0}),
+  alta: Object.freeze({label: "Alta", description: "Remix a faixa inteira, até três efeitos juntos: eco, ping-pong e dub em quase toda linha, plateia nos refrões, subida nas viradas, e varredura e jato por baixo onde não há outro efeito. Picote em dois compassos, só com a banda sozinha, até 4 por faixa. Repete na entrada de um refrão ou na volta da voz: um compasso, o trecho soa 2 ou 4 vezes, até 2 por faixa. Cada vez que a faixa carrega, um remix diferente.",
     budget: 48, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 3, band: 40, radio: true,
-    layered: true, atOnce: 3, beds: ["varredura", "jato", "picote", "repete"], fillBeats: 0, fillMax: Infinity, chop: 0.5}),
+    layered: true, atOnce: 3, beds: ["varredura", "jato", "picote"], fillBeats: 0, fillMax: Infinity, picoteMax: 4, repeteMax: 2}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
 export const DEFAULT_AUTO_LEVEL = "media"
