@@ -4,7 +4,9 @@ import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
   recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
-// 120 BPM: one beat = 500 ms of the recording.
+// 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
+// 16 ms at the fake context's 8 kHz): the browser adds it on every lap.
+const QUANTUM_8K = 128 / 8000
 const lyrics = [
   {ms: 10_000, end_ms: 13_000, label: "Clareia o terreiro"},
   {ms: 14_000, end_ms: 17_200, label: "que a lua já vem"},
@@ -117,7 +119,7 @@ test("an armed echo waits for the word, opens its send like a knob and rings out
   assert.deepEqual(release.at(-1).slice(0, 2), ["ramp", 0])
   assert.ok(near(release.at(-1)[2], t0 + 1))
   assert.ok(release[3][1] > 0.6, "equal-power: still loud halfway down")
-  assert.equal(fx.rack().echo.delay.delayTime.events.at(-1)[1], 0.5)
+  assert.equal(fx.rack().echo.delay.delayTime.events.at(-1)[1], 0.5 - QUANTUM_8K, "a beat less the quantum the loop adds back")
   assert.equal(events.at(-1).state, "on")
   at(10_000)
   assert.equal(events.at(-1).state, "off")
@@ -412,8 +414,8 @@ test("ping-pong throws like the echo, its repeats crossing between two delays a 
   assert.equal(plan.repeats[0].atMs, 13_000)
   at(3_400)
   const pp = fx.rack().pingpong
-  assert.equal(pp.left.delayTime.events.at(-1)[1], 0.5)
-  assert.equal(pp.right.delayTime.events.at(-1)[1], 0.5)
+  assert.equal(pp.left.delayTime.events.at(-1)[1], 0.5 - QUANTUM_8K / 2, "the two hops share the quantum")
+  assert.equal(pp.right.delayTime.events.at(-1)[1], 0.5 - QUANTUM_8K / 2)
   assert.equal(pp.toRight.gain.events.at(-1)[1], 0.45)
   assert.equal(pp.panLeft.pan.value, -0.85)
   assert.equal(pp.panRight.pan.value, 0.85)
@@ -578,7 +580,7 @@ test("dub rings on its own bus: dotted-eighth delay, the whole band in the loop,
   const bus = fx.rack().dub, t0 = ctx.currentTime + 0.1
   assert.notEqual(bus, fx.rack().echo)
   assert.deepEqual([bus.low.frequency.value, bus.high.frequency.value], [250, 4500])
-  assert.deepEqual(timeline(bus.delay.delayTime, t0).at(-1).slice(0, 2), ["set", 0.375])
+  assert.deepEqual(timeline(bus.delay.delayTime, t0).at(-1).slice(0, 2), ["set", 0.375 - QUANTUM_8K])
   assert.deepEqual(timeline(bus.feedback.gain, t0).at(-1).slice(0, 2), ["set", 0.62])
   // Two beats of send from the last syllable: up in an eighth of a beat, down over the second beat.
   const send = timeline(bus.send.gain, t0)
@@ -587,7 +589,7 @@ test("dub rings on its own bus: dotted-eighth delay, the whole band in the loop,
   // The voice is back at 18 s: the return falls to 40% there.
   assert.deepEqual(timeline(bus.ret.gain, t0).slice(-2), [["set", 0.75, -0.1], ["target", 0.3, 1.85]])
   assert.equal(events.at(-1).state, "on")
-  assert.equal(fx.rack().echo.delay.delayTime.events.at(-1)[1], 0.5, "the voice echo keeps its whole beat")
+  assert.equal(fx.rack().echo.delay.delayTime.events.at(-1)[1], 0.5 - QUANTUM_8K, "the voice echo keeps its whole beat")
   at(400)
   bus.send.gain.value = 0.9
   fx.fire("dub", {})
@@ -605,8 +607,8 @@ test("jato combs the band with a delay that sweeps once up and back across the b
   for (const delay of [bus.delay, bus.loop]) {
     assert.deepEqual(timeline(delay.delayTime, t0).slice(-3), [["set", 0.003, 0], ["ramp", 0.0065, 2], ["ramp", 0.003, 4]])
   }
-  assert.equal(bus.feedback.gain.events.at(-1)[1], 0.55)
-  assert.equal(bus.ret.gain.events.at(-1)[1], 0.6)
+  assert.equal(bus.feedback.gain.events.at(-1)[1], 0.45)
+  assert.equal(bus.ret.gain.events.at(-1)[1], 0.65)
   const send = timeline(bus.send.gain, t0)
   assert.deepEqual(send.slice(0, 3), [["set", 0, 0], ["ramp", 1, 0.0625], ["set", 1, 3]])
   assert.deepEqual(send.at(-1), ["ramp", 0, 4])

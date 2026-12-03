@@ -201,6 +201,7 @@ export function mountPauta({root, d, fx}) {
         return [item, button, width, button.getBoundingClientRect().width]
       })
       const band = [] // time spans to fit in rows after every band chip is measured
+      const voice = [] // [button, item, left, width] of each voice chip, for the pass below
       const bandLane = lanes.banda, bandRows = (bandLane?.clientHeight ?? Infinity) >= 2 * BAND_ROW_PX ? BAND_ROWS : 1
       if (bandLane) set(bandLane, "rows", String(bandRows))
       for (const [item, button, lane, own] of sizes) {
@@ -214,7 +215,7 @@ export function mountPauta({root, d, fx}) {
               .map(o => ({row: rows.get(o.id), left: chipLeft(o.x1, lane, width, playhead)}))
             rows.set(item.id, pickRow(left, others, width + GAP_PX))
           }
-          set(button, "row", String(rows.get(item.id)))
+          voice.push([button, item, left, width])
         } else {
           band.push({item, button, left, width: Math.max(run ?? 0, own)})
         }
@@ -222,6 +223,30 @@ export function mountPauta({root, d, fx}) {
         if (button.style.transform !== moved) button.style.transform = moved
         const wide = run == null ? "" : `${Math.round(run)}px`
         if (button.style.width !== wide) button.style.width = wide
+      }
+
+      // Voice chips, what sounds or comes next first, then the nearest, what already passed last:
+      // each keeps its row, or takes the other one when its own is taken; with both taken (Alta
+      // throws on nearly every line and hands the floor the next one) the rest wait off the pauta
+      // until there is room. The one the keyboard is on stays.
+      const rank = item => ["on", "armed", "next"].includes(item.state) ? 0 : item.state === "past" ? 2 : 1
+      voice.sort((a, b) => rank(a[1]) - rank(b[1]) || a[1].x1 - b[1].x1)
+      const placed = Array.from({length: VOICE_ROWS}, () => [])
+      for (const [button, item, left, width] of voice) {
+        const free = row => placed[row].every(at => Math.abs(at - left) >= width + GAP_PX)
+        let row = rows.get(item.id)
+        if (!free(row)) row = placed.findIndex((_, r) => free(r))
+        if (row < 0) {
+          if (button.ownerDocument?.activeElement !== button) {
+            if (button.parentNode) button.remove()
+            continue
+          }
+          row = rows.get(item.id)
+        }
+        rows.set(item.id, row)
+        set(button, "row", String(row))
+        if (!button.parentNode) lanes.voz.append(button)
+        placed[row].push(left)
       }
 
       // Keep the time axis, full names and keyboard targets when a chop falls inside a bed.

@@ -57,9 +57,12 @@ const PINGPONG = Object.freeze({spread: 0.85})
 //   repete     the record's last half beat caught and repeated into the next "one"
 const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedback: 0.62, returnLevel: 0.75, duck: 0.4,
   audibleDb: -30, maxRepeats: 12})
-// The base sits above one render quantum (~2.9 ms), the least a delay inside a feedback loop can be,
-// and the wet stays under the dry: at 0.8 the resonant peaks rose about 9 dB with no limiter on the bus.
-const JATO = Object.freeze({baseMs: 3, depthMs: 3.5, feedback: 0.55, wet: 0.6, beats: 8})
+// The base sits above one render quantum (~2.9 ms), the least a delay inside a feedback loop can be.
+// Measured offline (test/browser/fx_remix_sound.mjs): wet 0.65 with feedback 0.45 notches the
+// comb 10 dB under its peaks (impulse response) and adds 1.2 dB alone; under Alta's loudest
+// overlap (Jato + Dub + a chop) the band stays within 1 dB of the record (0.9). Wet 0.85 was
+// 1.5 dB over there.
+const JATO = Object.freeze({baseMs: 3, depthMs: 3.5, feedback: 0.45, wet: 0.65, beats: 8})
 const VARREDURA = Object.freeze({lowHz: 380, highHz: 7000, cycleBeats: 4, q: 6, beats: 8})
 const PICOTE = Object.freeze({stepBeats: 1 / 4, duty: 0.5, floor: 0, beats: 2})
 const REPETE = Object.freeze({sliceBeats: 1 / 2, beats: 2})
@@ -100,6 +103,15 @@ export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, 
 export const FX_BLOCKS = Object.freeze([1, 2, 4, 8, 16])
 // A knob turned by hand: the send catches the word fast, then lets go over up to two beats.
 const KNOB = Object.freeze({attackBeats: 1 / 8, maxReleaseBeats: 2, releaseSteps: 8})
+
+// Measured in WebKit and Chromium (test/browser/fx_remix_sound.mjs): every lap round a feedback
+// loop takes one render quantum (128 frames) longer than its DelayNode says. A delay inside a
+// loop is that much shorter, so the repeats keep the beat instead of drifting 3 ms a lap.
+const RENDER_QUANTUM = 128
+function loopDelayS(seconds, sampleRate) {
+  const frames = Math.round(seconds * sampleRate) - RENDER_QUANTUM
+  return Math.max(RENDER_QUANTUM, frames) / sampleRate
+}
 
 function nextBeat(ms, beatMs, phaseMs) {
   return phaseMs + Math.ceil((ms - phaseMs) / beatMs) * beatMs
@@ -609,7 +621,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
     if (kind === "pingpong") {
       const pp = rack.pingpong
-      for (const delay of [pp.left, pp.right]) settle(delay.delayTime, beatS, now)
+      // The two delays share the loop's one render quantum: WebKit adds it on one hop, Chromium on
+      // the other, so each gives back half (each hop within 1.5 ms of the beat in both).
+      for (const delay of [pp.left, pp.right]) {
+        settle(delay.delayTime, (Math.round(beatS * ctx.sampleRate) - RENDER_QUANTUM / 2) / ctx.sampleRate, now)
+      }
       for (const hop of [pp.toRight, pp.toLeft]) settle(hop.gain, plan.feedback, now)
       settle(pp.ret.gain, ECHO.returnLevel, now)
       send(pp.send.gain)
@@ -632,7 +648,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       cut.setTargetAtTime(open, endS, SUBIDA.snapTau)
     } else if (kind === "eco" || kind === "dub") {
       const bus = rack[BUS[kind]]
-      settle(bus.delay.delayTime, (plan.delayMs ?? plan.beatMs) / rate() / 1000, now)
+      settle(bus.delay.delayTime, loopDelayS((plan.delayMs ?? plan.beatMs) / rate() / 1000, ctx.sampleRate), now)
       settle(bus.feedback.gain, plan.feedback, now)
       settle(bus.ret.gain, plan.returnLevel, now)
       send(bus.send.gain)

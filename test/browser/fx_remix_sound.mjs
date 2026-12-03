@@ -121,7 +121,7 @@ async function lab() {
     }
     const out = (await ctx.startRendering()).getChannelData(0)
     if (failure) throw failure
-    const bus = fx?.rack()?.[kind]
+    const bus = fx?.rack()?.[kind === "eco" ? "echo" : kind]
     const end = {dry: dry.gain.value, lpfHz: eq.lpf.frequency.value, q: eq.lpf.Q.value,
       send: bus?.send.gain.value ?? null, feedback: bus?.feedback?.gain.value ?? null, ret: bus?.ret.gain.value ?? null}
     fx?.destroy()
@@ -339,7 +339,7 @@ async function lab() {
     draw("varredura", ref, out, [[1, "início"], [2, "fechado"], [3, "7 kHz"], [4, "fechado"], [5, "fim"]], base.seconds)
   }
 
-  // JATO: eight beats; the comb's delay climbs 1.5 → 5 ms to the middle of the block and comes back.
+  // JATO: eight beats; the comb's delay climbs from its base to base + depth at the middle of the block and comes back.
   {
     const base = {signal: "noise", seconds: 5.8}
     const ref = (await render(base)).out
@@ -360,35 +360,41 @@ async function lab() {
     draw("jato", ref, out, [[1, on.plan.baseMs + " ms"], [3, on.plan.baseMs + on.plan.depthMs + " ms"], [5, on.plan.baseMs + " ms"]], base.seconds)
   }
 
-  // DUB: a throw on a line's last syllable (voice stops 1.25 s in, back 1.8 s later, at 3.05 s).
-  {
+  // THROWS: Dub, Eco voz and Ping-pong on a line's last syllable (voice stops 1.25 s in, back
+  // 1.8 s later, at 3.05 s). Each repeat of one 30 ms stroke: where its energy sits and how loud.
+  for (const [kind, stepS, marks] of [["dub", 0.375, [[1, "manda"], [3.05, "voz volta"]]], ["eco", 0.5, [[1, "manda"], [3.05, "voz volta"]]],
+    ["pingpong", 0.5, [[1, "manda"], [3.05, "voz volta"]]]]) {
     const base = {signal: "stroke", seconds: 5.2}
     const ref = (await render(base)).out
     const lyrics = [{ms: BASE_MS + 500, end_ms: BASE_MS + 1250, voice_end_ms: BASE_MS + 1250, gap_ms: 1800, label: "evidência"}]
-    const {out, on} = await render({...base, kind: "dub", fire: {lyrics}})
-    // Each stroke: where its energy sits (the centroid in time) and how loud it is.
+    const {out, on} = await render({...base, kind, fire: {lyrics}})
     const stroke = centreS => {
       let energy = 0, moment = 0
-      for (let i = at(centreS - 0.06); i < at(centreS + 0.06); i++) { energy += out[i] ** 2; moment += out[i] ** 2 * i / SR }
-      return {atS: moment / energy, rms: Math.sqrt(energy / at(0.12))}
+      for (let i = at(centreS - 0.08); i < at(centreS + 0.08); i++) { energy += out[i] ** 2; moment += out[i] ** 2 * i / SR }
+      return {atS: moment / energy, rms: Math.sqrt(energy / at(0.16))}
     }
     const source = stroke(START_S + 0.115)
-    const repeats = Array.from({length: 7}, (_, k) => stroke(source.atS + 0.006 + (k + 1) * 0.375))
-    report.dub = {startMs: on.startMs, endMs: on.endMs, delayMs: on.plan.delayMs, duckAtMs: on.plan.duckAtMs - BASE_MS,
+    const count = Math.min(7, Math.floor((base.seconds - source.atS - 0.1) / stepS))
+    const repeats = Array.from({length: count}, (_, k) => stroke(source.atS + (k + 1) * stepS))
+    report[kind] = {startMs: on.startMs, endMs: on.endMs, delayMs: on.plan.delayMs ?? on.plan.beatMs, duckAtMs: on.plan.duckAtMs - BASE_MS,
       firstRepeatAfterMs: round((repeats[0].atS - source.atS) * 1000),
       spacingMs: repeats.slice(1).map((r, k) => round((r.atS - repeats[k].atS) * 1000)),
+      // Where the last repeat sits against the beat grid of the first: the drift a whole tail adds up.
+      driftMs: round((repeats.at(-1).atS - repeats[0].atS - (repeats.length - 1) * stepS) * 1000),
       firstRepeatDb: round(db(repeats[0].rms / source.rms)),
       stepDb: repeats.slice(1).map((r, k) => round(db(r.rms / repeats[k].rms))),
       repeatAtS: repeats.map(r => round(r.atS, 3)), plannedRepeats: on.plan.repeats.length}
-    // Cancel a 16-beat send after its first stroke. Its eight dotted-eighth repeats
-    // ring out for three seconds; a loud dry note after them must reach the deck unaltered.
-    const long = {signal: "afterDub", seconds: 4.45}
-    const dry = (await render(long)).out
-    const cancelled = await render({...long, kind: "dub", fire: {lyrics, beats: 16}, cancelAtS: 1.15, cancelByHand: true})
-    report.dub.cancelledBlockMs = cancelled.on.endMs - cancelled.on.startMs
-    report.dub.cancelledFirstRepeatDb = round(apart(cancelled.out, 1.47, out, 1.47, 0.05))
-    report.dub.afterCancelledTailDb = round(apart(cancelled.out, 4.3, dry, 4.3, 0.05))
-    draw("dub", ref, out, [[1, "manda"], [3.05, "voz volta"]], base.seconds)
+    if (kind === "dub") {
+      // Cancel a 16-beat send after its first stroke. Its eight dotted-eighth repeats
+      // ring out for three seconds; a loud dry note after them must reach the deck unaltered.
+      const long = {signal: "afterDub", seconds: 4.45}
+      const dry = (await render(long)).out
+      const cancelled = await render({...long, kind: "dub", fire: {lyrics, beats: 16}, cancelAtS: 1.15, cancelByHand: true})
+      report.dub.cancelledBlockMs = cancelled.on.endMs - cancelled.on.startMs
+      report.dub.cancelledFirstRepeatDb = round(apart(cancelled.out, 1.47, out, 1.47, 0.05))
+      report.dub.afterCancelledTailDb = round(apart(cancelled.out, 4.3, dry, 4.3, 0.05))
+    }
+    draw(kind, ref, out, marks, base.seconds)
   }
   // A seeded Alta puts Dub's repeats over a band bed and its chop. Measure the whole
   // phrase against the same mastered record, including the tail past the downbeat.
@@ -413,7 +419,10 @@ async function lab() {
   return report
 }
 
-const browser = await engines[process.env.BEATGRID_BROWSER || "webkit"].launch()
+// BEATGRID_BROWSER=chromium compares the engine the booth runs in; BEATGRID_BROWSER_PATH points
+// at an installed build when Playwright's own one is missing.
+const browser = await engines[process.env.BEATGRID_BROWSER || "webkit"].launch(
+  process.env.BEATGRID_BROWSER_PATH ? {executablePath: process.env.BEATGRID_BROWSER_PATH} : {})
 try {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}})
   await page.route("http://fx.test/**", async route => {
@@ -424,9 +433,9 @@ try {
   await page.goto("http://fx.test/")
   const report = await page.evaluate(lab)
   console.log(JSON.stringify(report, null, 1))
-  if (shots) for (const name of ["picote", "repete", "varredura", "jato", "dub"]) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
+  if (shots) for (const name of ["picote", "repete", "varredura", "jato", "dub", "eco", "pingpong"]) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
 
-  const {picote, repete, varredura, jato, dub} = report
+  const {picote, repete, varredura, jato, dub, eco, pingpong} = report
   const near = (value, want, tolerance, what) => assert.ok(Math.abs(value - want) <= tolerance, `${what}: ${value}, wanted ${want} ± ${tolerance}`)
   const rested = (end, what) => { near(end.dry, 1, 0.01, `${what}: dry`); near(end.lpfHz, 20_000, 200, `${what}: low-pass`); near(end.q, 1, 0.05, `${what}: Q`) }
 
@@ -476,8 +485,16 @@ try {
 
   // Dub: repeats 375 ms apart, each 4.15 dB under the last (feedback 0.62), 8 dB more when the voice is back.
   near(dub.delayMs, 375, 0, "dub delay")
-  for (const [i, gap] of dub.spacingMs.entries()) near(gap, 375, 3, `dub repeat ${i + 2} after repeat ${i + 1}`)
-  near(dub.firstRepeatAfterMs, 375, 10, "dub first repeat after the stroke")
+  // The repeats keep the beat (they drifted 2.9 ms a lap before the loop gave back its render
+  // quantum). What is left is the group delay of the voice-band filters inside the echo's loop:
+  // about 0.2 ms a lap at 1 kHz, under 2 ms over a whole tail.
+  // Ping-pong's two delays share one quantum, added on a different hop by WebKit and Chromium: a hop may
+  // swing 1.5 ms either way, a pair of hops is the two beats.
+  for (const [name, throwFx, step, swing] of [["dub", dub, 375, 0.5], ["eco", eco, 500, 0.5], ["pingpong", pingpong, 500, 1.6]]) {
+    for (const [i, gap] of throwFx.spacingMs.entries()) near(gap, step, swing, `${name} repeat ${i + 2} after repeat ${i + 1}`)
+    near(throwFx.driftMs, 0, 2, `${name}: the last repeat against the first one's grid`)
+    near(throwFx.firstRepeatAfterMs, step, 6, `${name} first repeat after the stroke`)
+  }
   for (const [i, step] of dub.stepDb.slice(0, 4).entries()) near(step, db(0.62), 1, `dub decay into repeat ${i + 2}`)
   near(dub.stepDb[4], db(0.62 * 0.4), 1.5, "dub ducks under the returning voice (repeat 6)")
   near(dub.stepDb[5], db(0.62), 1, "dub keeps decaying while ducked")
