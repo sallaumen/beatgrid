@@ -377,6 +377,10 @@ defmodule BeatgridWeb.ImportsLive do
      )}
   end
 
+  # A successful submit consumes the review. Ignore repeats from the removed form.
+  def handle_event("confirm_downloads", _params, %{assigns: %{rows: []}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("confirm_downloads", params, socket) do
     ids = List.wrap(params["ids"])
     recommendation_id = socket.assigns.recommendation && socket.assigns.recommendation.id
