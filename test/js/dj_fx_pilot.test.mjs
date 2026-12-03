@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
-import {FX_SETTINGS_KEY, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
+import {FX_SETTINGS_KEY, defaultFxSettings, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
 import {FX_NAMES, createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
@@ -117,6 +117,17 @@ const three = () => [20_000, 40_000, 60_000].map((endMs, i) => line(endMs - 2_00
 const roteiro = (lyrics, {level = "baixa", markers = [], durationMs = 240_000} = {}) =>
   planRoteiro({lines: lyrics, markers, bpm: 120, durationMs, level, seed: 1, gridPhaseMs: gridPhase({markers})})
 const starts = moves => moves.map(move => [move.kind, move.fromMs])
+// A load whose roteiro holds the scene a test needs: each load is its own remix, so the test
+// reads the planner's own plans and takes the first seed where the scene happens.
+//   scene(plan) -> what the test needs from that load, or null; plan(settings) is the roteiro the booth would lay
+function loadWhere(lyrics, durationMs, scene) {
+  for (let seed = 1; seed <= 400; seed++) {
+    const found = scene(settings => planRoteiro({lines: lyrics, markers: [], bpm: 120, durationMs, seed, gridPhaseMs: 0, settings}))
+    if (found) return {seed, ...found}
+  }
+  throw new Error("no load in 400 lays this scene: the roteiro's rules changed, pick other lyrics")
+}
+const ALTA = setLevel(defaultFxSettings(), "alta")
 const section = ms => ({type: "cue", source: "auto", role: "repeated_section", ms, repeat_ms: ms + 30_000})
 
 test("the first pilot tick after loading a record keeps the DJ's skip", t => {
@@ -396,26 +407,47 @@ test("M9: lowering the sensitivity takes back a move Auto had armed that the new
 test("lowering the overlap limit respects tails still playing from the old roteiro", t => {
   const lyrics = [12_000, 16_000, 20_000, 24_000, 36_000, 40_000, 44_000].map((ms, i) =>
     line(ms, ms === 24_000 ? 28_000 : ms + 3_000, 1_000, `verse ${i}`))
-  const w = world(t, {lyrics, level: "alta", durationMs: 60_000})
+  // Two moves of the Alta roteiro still sounding where the roteiro for two at once starts a third.
+  // (The reverse echo needs decoded audio, which this world has none of.)
+  const {seed, tails, third} = loadWhere(lyrics, 60_000, plan => {
+    const alta = plan(ALTA)
+    for (const third of plan(setMix(ALTA, "atOnce", 2))) {
+      if (third.kind === "reverso" || third.fromMs < 30_000) continue
+      const tails = alta.filter(m => m.kind !== "reverso" && m.id !== third.id && m.group !== third.group &&
+        m.fromMs >= 26_500 && m.fromMs <= third.fromMs - 700 && m.tailMs >= third.fromMs + 600)
+      if (tails.length === 2 && tails[0].kind !== tails[1].kind && alta.some(m => m.id === third.id)) return {tails, third}
+    }
+    return null
+  })
+  const w = world(t, {seed, lyrics, level: "alta", durationMs: 60_000})
+  const state = kind => w.decks.a.fx.state(kind), kinds = tails.map(m => m.kind)
   w.seek(25_000)
-  w.run(32_350)
-  const state = kind => w.decks.a.fx.state(kind)
-  assert.deepEqual([state("jato"), state("picote")], ["on", "on"])
+  w.run(Math.max(...tails.map(m => m.layer === "voz" ? m.landMs : m.fromMs)) + 350)
+  assert.deepEqual([...kinds.map(state), state(third.kind)], ["on", "on", "armed"], "three at once at Alta: the third is already armed")
   w.decks.b.playing = true
-  w.decks.b.position = 32_350
+  w.decks.b.position = w.decks.a.position
   w.fx.key("subida", true) // Shift+U: the DJ's own move on B.
   assert.equal(w.decks.b.fx.state("subida"), "armed")
 
   w.fx.setSettings(setMix(w.fx.settings(), "atOnce", 2))
-  w.run(34_500)
-  assert.deepEqual([state("jato"), state("picote"), state("subida")], ["on", "on", "off"])
-  assert.equal(w.decks.b.fx.state("subida"), "on")
+  w.run(third.fromMs + 500)
+  assert.deepEqual([...kinds.map(state), state(third.kind)], ["on", "on", "off"], `${kinds} keep sounding, ${third.kind} waits`)
+  assert.equal(w.sounded().some(fx => fx.moveId === third.id), false)
+  w.run(w.decks.b.position + 2_500)
+  assert.notEqual(w.decks.b.fx.state("subida"), "armed", "the hand's move on the other deck went its own way")
+  assert.ok(w.events.some(fx => fx.deck === "b" && fx.kind === "subida" && fx.state === "on"))
 })
 
 test("retuning an armed Repete replaces its slice even after the normal arm window", t => {
   const lyrics = [line(36_000, 39_000, 200, "vem dançar"), line(96_000, 99_000, 200, "pra gente rodar"),
     line(100_000, 103_000, 200, "vem dançar")]
-  const w = world(t, {seed: 21, lyrics, level: "alta", durationMs: 200_000})
+  const more = setEffect(ALTA, "repete", {amount: "muito"})
+  // A load that rolls the refrão a beat four times, and two beats twice once the DJ asks for more Repete.
+  const {seed} = loadWhere(lyrics, 200_000, plan => {
+    const slice = settings => plan(settings).find(m => m.id === "repete@100000")?.sliceBeats
+    return slice(ALTA) === 1 && slice(more) === 2 ? {} : null
+  })
+  const w = world(t, {seed, lyrics, level: "alta", durationMs: 200_000})
   w.seek(94_000)
   w.run(97_650)
   const initial = w.events.find(e => e.moveId === "repete@100000" && e.state === "armed")
@@ -595,31 +627,46 @@ test("M13: Auto names the real reason a record has no roteiro", t => {
     /Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)$/)
 })
 
+// An instrumental at Alta with two Picotes a record, and where they move when the DJ asks for fewer.
+const TWO_PICOTES = setEffect(ALTA, "picote", {cap: 2}), FEWER_PICOTES = setEffect(TWO_PICOTES, "picote", {amount: "pouco"})
+const picotesOf = (plan, settings) => plan(settings).filter(move => move.kind === "picote").map(move => move.fromMs)
+
 test("retuning keeps the rare effects already spent on each load", t => {
-  const w = world(t, {level: "alta"})
+  // Both Picotes over by 30 s, and the retuned roteiro puts its two somewhere else.
+  const {seed, spent} = loadWhere([], 240_000, plan => {
+    const spent = picotesOf(plan, TWO_PICOTES), moved = picotesOf(plan, FEWER_PICOTES)
+    return spent.length === 2 && spent[1] + 4_000 <= 29_000 && moved.length === 2 && moved.every(ms => ms > 30_000) ? {spent} : null
+  })
+  const w = world(t, {seed, level: "alta"})
   const picotes = d => w.fx.wave(d).roteiro.filter(move => move.kind === "picote")
   w.fx.setSettings(setEffect(w.fx.settings(), "picote", {cap: 2}))
   w.run(30_000)
   const sounded = () => w.sounded().filter(fx => fx.kind === "picote").map(fx => fx.startMs)
-  assert.deepEqual(sounded(), [16_000, 24_000])
+  assert.deepEqual(sounded(), spent)
   w.fx.setSettings(setEffect(w.fx.settings(), "picote", {amount: "pouco"}))
   assert.equal(picotes("a").length, 0, "the new roteiro moved its two Picotes, but their slots already sounded")
   assert.equal(picotes("b").length, 2, "the other loaded deck still has its allowance")
   w.run(70_000)
-  assert.deepEqual(sounded(), [16_000, 24_000])
+  assert.deepEqual(sounded(), spent)
   w.decks.a.loadToken++
   assert.equal(picotes("a").length, 2, "a fresh load gets both Picotes")
 })
 
 test("retuning leaves the next move a remaining slot without charging it twice", t => {
-  const w = world(t, {level: "alta"})
+  // One Picote over by 21 s, the other still far; the retuned roteiro has one between there and 66 s.
+  const {seed, first, next} = loadWhere([], 240_000, plan => {
+    const [first, second, ...rest] = picotesOf(plan, TWO_PICOTES), [next, other] = picotesOf(plan, FEWER_PICOTES)
+    return second != null && !rest.length && first + 4_000 <= 20_000 && second > 25_000 && next > 25_000 && next < 66_000 && other != null
+      ? {first, next} : null
+  })
+  const w = world(t, {seed, level: "alta"})
   const tune = patch => w.fx.setSettings(setEffect(w.fx.settings(), "picote", patch))
   tune({cap: 2})
   w.run(21_000)
   tune({amount: "pouco"})
-  assert.deepEqual(w.fx.wave("a").roteiro.filter(move => move.kind === "picote").map(move => move.fromMs), [44_000])
+  assert.deepEqual(w.fx.wave("a").roteiro.filter(move => move.kind === "picote").map(move => move.fromMs), [next])
   w.run(70_000)
-  assert.deepEqual(w.sounded().filter(fx => fx.kind === "picote").map(fx => fx.startMs), [16_000, 44_000])
+  assert.deepEqual(w.sounded().filter(fx => fx.kind === "picote").map(fx => fx.startMs), [first, next])
 })
 
 test("lowering the whole-track limit accounts for sounds outside the new roteiro", t => {
