@@ -693,6 +693,28 @@ async function lab() {
       attackDb: round(db(rms(wet, 5, 5.06) / rms(dry, 5, 5.06)))}
   }
 
+  // The Phaser colours the record that Picote chops. Its parallel return must follow
+  // the same fader as the band, including the quiet part of every chop.
+  {
+    const base = {signal: "noise", seconds: 7}
+    const move = (kind, fromMs, landMs) => ({kind, id: kind, fromMs: BASE_MS + fromMs, landMs: BASE_MS + landMs})
+    const phaser = move("phaser", 1000, 5000), chop = move("picote", 2000, 4000)
+    const next = move("tremolo", 5000, 6500)
+    const dry = (await render(base)).out
+    const colour = (await render({...base, moves: [phaser]})).out
+    const stacked = (await render({...base, moves: [phaser, chop]})).out
+    const cancelled = (await render({...base, moves: [phaser, chop, next], cancelAtS: 2.7})).out
+    const fresh = (await render({...base, moves: [next]})).out
+    report.choppedPhaser = {
+      dryPeak: peakOf(dry, 2, 2.7), activePeak: peakOf(stacked, 2, 2.7),
+      openDb: db(rms(stacked, 2.02, 2.05) / rms(colour, 2.02, 2.05)),
+      holeDb: db(rms(stacked, 2.17, 2.20) / rms(colour, 2.17, 2.20)),
+      cancelDb: apart(cancelled, 3, dry, 3, 1),
+      nextDb: apart(cancelled, 5.05, fresh, 5.05, 1.4),
+      nextVsDryDb: apart(fresh, 5.05, dry, 5.05, 1.4)
+    }
+  }
+
   // Alta's loudest stretch: Dub's repeats ring over the jet in a solo, and a Picote or a Repete
   // takes the last bars under that jet into the voice's return. Verses, a 16-beat solo from 28 s,
   // the voice back on the bar at 36 s. Measure the whole stretch against the same mastered record.
@@ -967,6 +989,11 @@ try {
   assert.ok(report.sweptVerse.peak < 1, `Varredura + Dub: peak ${db(report.sweptVerse.peak)} dBFS`)
   near(report.sweptVerse.wholeDb, 0, 1, "Varredura + Dub: whole phrase against dry, dB")
   near(report.sweptVerse.overlapDb, 0, 1, "Varredura + Dub: simultaneous effects against dry, dB")
+  const chopped = report.choppedPhaser
+  near(chopped.openDb, 0, 0.3, "Phaser + Picote: open stroke, dB")
+  near(chopped.holeDb, db(0.12), 0.3, "Phaser + Picote: chopped stroke, dB")
+  assert.ok(chopped.cancelDb < -60, `Cancelling both restores the dry passage: ${chopped.cancelDb} dB`)
+  assert.ok(chopped.nextDb < -60 && chopped.nextVsDryDb > -30, `Next Tremolo against a fresh passage: ${JSON.stringify(chopped)}`)
   console.log("fx_remix_sound: every measurement passed")
 } finally {
   await browser.close()
