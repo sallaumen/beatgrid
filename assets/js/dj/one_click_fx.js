@@ -789,7 +789,7 @@ function createDrop(ctx, deck) {
   return {first, second, wet, dry}
 }
 
-function createRack(ctx, from, to) {
+function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
   const echo = echoBus(ctx, from, to, {...ECHO, feedback: ECHO.unknownFeedback})
   const dub = echoBus(ctx, from, to, DUB)
 
@@ -869,7 +869,8 @@ function createRack(ctx, from, to) {
   phaser.send.connect(phaser.cancel)
   phaser.wet.connect(phaser.ret)
   phaser.cancel.connect(phaser.ret)
-  phaser.ret.connect(to)
+  // The phaser colours the record itself, so its return follows the deck’s dry fader.
+  phaser.ret.connect(dry)
   return {echo, room, pingpong, dub, jato, repete, reverso, phaser}
 }
 
@@ -960,7 +961,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
-    if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck.toneTreble, deck.remixOutput)}
+    if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck)}
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
