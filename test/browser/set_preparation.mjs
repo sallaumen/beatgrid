@@ -50,6 +50,43 @@ async function moveAndCheck(page, value) {
   }), 'The moved track should remain visible and reachable');
 }
 
+async function reorderFromRow(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  const row = page.locator('#set-track-' + track);
+  const down = row.getByRole('button', { name: /^Descer:/ });
+  const position = row.locator('#set-position-' + track);
+  await down.press('Enter');
+  await page.waitForFunction(id => document.getElementById('set-track-' + id).dataset.position === '2', track);
+  assert(await down.evaluate(el => el === document.activeElement), 'A one-step move must keep the same arrow focused');
+
+  await page.keyboard.press('Tab');
+  const bottom = row.getByRole('button', { name: /^Para o fim:/ });
+  assert(await bottom.evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(id => document.getElementById('set-track-' + id).dataset.position === '38', track);
+  assert(await position.evaluate(el => el === document.activeElement), 'At the boundary, focus must return to the position of the moved track');
+  const title = row.getByRole('link', { name: 'Passagem 1', exact: true });
+  const up = row.getByRole('button', { name: /^Subir:/ });
+  for (const control of [position, title, up]) {
+    assert(await control.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), 'Title, position and reverse move must remain visible at the destination');
+  }
+  const pane = page.locator('#set-track-scroll');
+  assert(await pane.evaluate(el => el.scrollTop > 0 && document.scrollingElement.scrollTop === 0));
+
+  await page.keyboard.press('Enter');
+  const input = page.locator('#set-position-form input[type=number]');
+  await input.waitFor();
+  await input.fill('1');
+  await input.press('Enter');
+  await input.waitFor({ state: 'detached' });
+  assert.equal(await row.getAttribute('data-position'), '1');
+  assert(await position.evaluate(el => el === document.activeElement));
+}
+
 async function reorder(page) {
   await page.goto(base + '/set/' + set);
   await connected(page);
@@ -314,12 +351,13 @@ async function returnToBookmark(page) {
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   const browser = await engine.launch();
   try {
-    for (const [width, height] of [[1280, 720], [3440, 1440], [1024, 576], [375, 812]]) {
+    for (const [width, height] of [[1440, 900], [1280, 720], [3440, 1440], [1024, 576], [375, 812]]) {
       const context = await browser.newContext({ viewport: { width, height } });
       const page = await context.newPage();
       page.setDefaultTimeout(8000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      if (width === 1440 || width === 3440) await reorderFromRow(page);
       if (width === 3440) await compareAtWideDesk(page);
       if (width === 1280 || width === 3440) await mergeSets(page);
       await browseSetList(page);

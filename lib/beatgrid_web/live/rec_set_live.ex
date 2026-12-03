@@ -1584,6 +1584,22 @@ defmodule BeatgridWeb.RecSetLive do
                     };
                     this.el.addEventListener("keydown", this.cancelOnEscape);
                   },
+                  beforeUpdate() {
+                    const control = document.activeElement;
+                    const row = control?.closest("li[data-position]");
+                    this.moveFocus = row && this.el.contains(row) && control.matches("button[phx-value-dir]")
+                      ? {rowId: row.id, position: row.dataset.position, direction: control.getAttribute("phx-value-dir")}
+                      : null;
+                  },
+                  updated() {
+                    if (!this.moveFocus) return;
+                    const {rowId, position, direction} = this.moveFocus;
+                    const row = document.getElementById(rowId);
+                    if (!row || row.dataset.position === position) return;
+                    const button = row.querySelector(`button[phx-value-dir="${direction}"]`);
+                    if (document.activeElement !== document.body && document.activeElement !== button) return;
+                    this.focusControl(button?.disabled ? row.querySelector("button[id^='set-position-']") : button);
+                  },
                   focusControl(target) {
                     if (!target || !this.el.contains(target)) return;
                     target.focus({preventScroll: true});
