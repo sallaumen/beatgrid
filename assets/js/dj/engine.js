@@ -136,6 +136,35 @@ function transportCue(track) {
   return points.length ? Math.min(...points.map(m => m.ms)) : 0
 }
 
+// A side tap expands mono to both speakers before measuring each channel.
+// Opposite polarities carry the same energy as an in-phase stereo pair.
+function createStereoMeter(ctx, source) {
+  const stereo = ctx.createGain()
+  stereo.channelCount = 2
+  stereo.channelCountMode = "explicit"
+  source.connect(stereo)
+  const split = ctx.createChannelSplitter(2)
+  stereo.connect(split)
+  const samples = new Float32Array(256)
+  const meters = [0, 1].map(channel => {
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = samples.length
+    split.connect(analyser, channel)
+    return analyser
+  })
+
+  return () => {
+    let energy = 0
+    for (const analyser of meters) {
+      analyser.getFloatTimeDomainData(samples)
+      for (const sample of samples) energy += sample * sample
+    }
+    const rms = Math.sqrt(energy / (2 * samples.length))
+    // A stopped filter can leave roundoff far below the precision of a full-scale sample.
+    return rms > Number.EPSILON ? rms : 0
+  }
+}
+
 class Deck {
   constructor(id, el, ctx) {
     this.id = id
@@ -161,7 +190,7 @@ class Deck {
     this.channel = ctx.createGain() // dry + delay, before PFL and the deck fader
     this.analyser = ctx.createAnalyser()
     this.analyser.fftSize = 256
-    this._meterBuf = new Uint8Array(this.analyser.fftSize)
+    this.level = createStereoMeter(ctx, this.analyser)
 
     this.echoSend.gain.value = 0
     this.echoTailUntil = 0
@@ -575,16 +604,6 @@ class Deck {
     this.el.playbackRate = 1
   }
 
-  level() {
-    this.analyser.getByteTimeDomainData(this._meterBuf)
-    let sum = 0
-    for (const v of this._meterBuf) {
-      const c = (v - 128) / 128
-      sum += c * c
-    }
-    return Math.sqrt(sum / this._meterBuf.length)
-  }
-
   // Cancel scheduled automation and settle at the CURRENT value — the fix for
   // the stranded-near-zero ramps: interruption never abandons a param mid-air.
   settleParam(param) {
@@ -641,7 +660,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   let masterLevel = master.gain.value
   const masterAnalyser = ctx.createAnalyser()
   masterAnalyser.fftSize = 256
-  const masterBuf = new Uint8Array(masterAnalyser.fftSize)
+  const masterRms = createStereoMeter(ctx, masterAnalyser)
 
   const decks = {
     a: new Deck("a", deckElA, ctx),
@@ -3649,13 +3668,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     levels() {
-      masterAnalyser.getByteTimeDomainData(masterBuf)
-      let sum = 0
-      for (const v of masterBuf) {
-        const c = (v - 128) / 128
-        sum += c * c
-      }
-      return {a: decks.a.level(), b: decks.b.level(), master: Math.sqrt(sum / masterBuf.length)}
+      return {a: decks.a.level(), b: decks.b.level(), master: masterRms()}
     },
 
     destroy() {

@@ -2,6 +2,7 @@
 // line, sounding, then back to rest; a second press cancels. The hardware output stays muted.
 import assert from "node:assert/strict"
 import {muteSpeakers} from "./mute_speakers.mjs"
+import {checkStereoLevels} from "./booth_levels.mjs"
 import {createRequire} from "node:module"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 import {fxBankProblems} from "./fx_geometry.mjs"
@@ -28,6 +29,7 @@ try {
   page.on("pageerror", error => errors.push(error.message))
   await page.goto(new URL("/discotecagem", base).href)
   await page.locator("[data-phx-main].phx-connected").waitFor()
+  await checkStereoLevels(page)
   await loadFromLibrary(page, track, "b")
   await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
 
