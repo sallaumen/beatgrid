@@ -12,25 +12,33 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 
 // How eager Auto is, in one table (the copilot's weights). The roteiro spreads each
 // level's budget over the whole song (fx_roteiro.js); test/js/support/roteiro_stats.mjs
-// measures what a level does to a library. On the DJ's 596 transcribed records (73 of
-// them instrumentals with stray lines): a move on 83% / 88% / 89% of them, a median of
-// 2 / 4 / 9 moves, the last one at 73% / 82% / 86% of the song.
+// measures what a level does to a library (numbers in the descriptions come from it).
 //   description  what the level does, as the booth explains it to the DJ
-//   budget       moves per load, both layers together
+//   budget       moves per load from the song's moments (the beds that fill come on top)
 //   minGapBeats  the rest after a line a throw needs
 //   introBeats   nothing before this many beats
-//   alternate    the kinds a run of plain throws rotates through
+//   alternate    the throws a run of line ends takes turns with
+//   lush         long throws: the send stays open a bar and the repeats ring past the rest
 //   plateia      how many refrões the floor is handed
-//   band         band-layer moves per record: Subida into a section, Rádio into the first voice
+//   band         band-lane moves from the song's moments: Subida/Repete into a section,
+//                Rádio into the first voice, Jato over the band alone
 //   radio        Rádio from the intro into the first voice
-//   layered      the band layer may sound over a voice throw (filter and echo at once)
+//   layered      lanes may sound together (a filter under an echo)
+//   atOnce       the most moves sounding at one time
+//   beds         the remix beds the level may use
+//   fillBeats    after this many quiet beats a bed comes in (0: right away)
+//   fillMax      how many beds may fill a record
+//   chop         how often a bed ends in a Picote or Repete into the downbeat
 export const AUTO_LEVELS = Object.freeze({
-  baixa: Object.freeze({label: "Baixa", description: "Até 2 por faixa, só na voz: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
-    budget: 2, minGapBeats: 1, introBeats: 32, alternate: ["eco"], plateia: 0, band: 0, radio: false, layered: false}),
-  media: Object.freeze({label: "Média", description: "Até 4, espalhados pela faixa, um de cada vez: eco e salão nos respiros, plateia num refrão que já passou, uma subida na volta da voz.",
-    budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], plateia: 1, band: 1, radio: false, layered: false}),
-  alta: Object.freeze({label: "Alta", description: "Até 10: eco e ping-pong se revezam, plateia em dois refrões, rádio na introdução e subidas nas viradas. A banda pode soar junto com um efeito de voz.",
-    budget: 10, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], plateia: 2, band: 3, radio: true, layered: true}),
+  baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
+    budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
+    atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, chop: 0}),
+  media: Object.freeze({label: "Média", description: "Até 15, espalhados, dois ao mesmo tempo no máximo: ecos longos e ping-pong nos respiros, plateia num refrão, rádio na introdução, subida nas viradas, jato quando a banda toca sozinha e uma varredura nos trechos parados.",
+    budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 1, band: 6, radio: true,
+    layered: true, atOnce: 2, beds: ["jato", "varredura"], fillBeats: 32, fillMax: 3, chop: 0}),
+  alta: Object.freeze({label: "Alta", description: "Remix a faixa inteira, até três efeitos juntos: eco, ping-pong e dub em quase toda linha, plateia nos refrões, subida e repete nas viradas, e varredura, jato e picote por baixo onde não há outro efeito. Cada vez que a faixa carrega, um remix diferente.",
+    budget: 48, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 3, band: 40, radio: true,
+    layered: true, atOnce: 3, beds: ["varredura", "jato", "picote", "repete"], fillBeats: 0, fillMax: Infinity, chop: 0.5}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
 export const DEFAULT_AUTO_LEVEL = "media"
@@ -117,7 +125,18 @@ export function effectedTrace(fx, entry) {
   if (to <= from) return null
   const dry = i => peaks[i] || 0
   const values = []
-  if (fx.kind === "radio") {
+  // The filter beds change colour, not level: the wave is the record's own.
+  if (fx.kind === "varredura" || fx.kind === "jato") return null
+  if (fx.kind === "picote") {
+    // The dry is there only inside its open steps.
+    const open = ms => fx.plan.steps.some(step => ms >= step.atMs && ms < step.endMs)
+    for (let i = from; i <= to; i++) values.push(open(i / bps * 1000) ? dry(i) : dry(i) * (fx.plan.floor ?? 0))
+  } else if (fx.kind === "repete") {
+    // After the catch, the caught slice again and again instead of the record.
+    const sliceBins = Math.max(1, Math.round(fx.plan.sliceMs / 1000 * bps)), caught = bin(fx.startMs)
+    const repeatsFrom = bin(fx.plan.captureEndMs)
+    for (let i = from; i <= to; i++) values.push(i < repeatsFrom ? dry(i) : dry(caught + (i - repeatsFrom) % sliceBins))
+  } else if (fx.kind === "radio") {
     const band = fx.plan.bandPeaks
     if (!band?.length) return null
     const gain = 10 ** ((fx.plan.makeupDb ?? 0) / 20)
@@ -149,7 +168,7 @@ export function effectedTrace(fx, entry) {
     let room = 0
     for (let i = from; i <= to; i++) {
       let wet = 0
-      if (fx.kind === "eco" || fx.kind === "pingpong") {
+      if (fx.kind === "eco" || fx.kind === "pingpong" || fx.kind === "dub") {
         for (const repeat of fx.plan.repeats) {
           const k = Math.round((repeat.atMs - fx.startMs) / 1000 * bps)
           wet += repeat.level * ret * sent(i - k)
@@ -179,7 +198,7 @@ export function throwShapes(live, accent, positionMs = null, entry = null) {
     // A throw's send eases out like a knob from fadeFromMs; the radio's band has its own shutters.
     shapes.push({role: "word", fromMs: fx.startMs, toMs: fx.endMs, fadeFromMs: fx.plan.fadeFromMs ?? null, colour,
       alpha: armed ? 0.16 : 0.34, top: 0, bottom: 1})
-    if (fx.kind === "eco" || fx.kind === "pingpong") {
+    if (fx.kind === "eco" || fx.kind === "pingpong" || fx.kind === "dub") {
       for (const repeat of fx.plan.repeats) {
         const height = 0.2 + 0.7 * repeat.level
         const ahead = armed || (positionMs != null && repeat.atMs > positionMs)
@@ -196,8 +215,8 @@ export function throwShapes(live, accent, positionMs = null, entry = null) {
     } else if (fx.kind === "radio") {
       shapes.push({role: "shutter", fromMs: fx.startMs, closedMs: fx.plan.closeEndMs, toMs: fx.endMs, colour, armed})
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
-    } else if (fx.kind === "subida") {
-      // The climb lands on a downbeat: the line where everything comes back in.
+    } else if (["subida", "jato", "varredura", "picote", "repete"].includes(fx.kind)) {
+      // A band block lands on a downbeat: the line where the record comes back whole.
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
     }
   }

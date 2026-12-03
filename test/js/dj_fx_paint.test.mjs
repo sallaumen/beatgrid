@@ -21,7 +21,7 @@ function booth(t, {lyrics = [], markers = [], level = "media"} = {}) {
     audible() { return this.playing }, positionMs() { return this.position }}]))
   const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}), oneClickFx: () => ({ok: true, state: "armed"})}
   const store = new Map([["beatgrid:fx-auto-level", level]])
-  const fx = mountFxBooth({engine, doc, track: d => d === "a" ? {id: "t1", lyrics, markers} : null,
+  const fx = mountFxBooth({engine, doc, seeds: () => 1, track: d => d === "a" ? {id: "t1", lyrics, markers} : null,
     accents: {a: "#8b7bf0", b: "#2d9cff"}, log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
   t.after(() => fx.destroy())
   const caption = doc.ids["dj-fxcaption-a"]
@@ -82,7 +82,7 @@ test("what Auto says twice in one pass stays on the feed, one line each; the nex
   const lyrics = [{ms: 12_000, end_ms: 15_000, voice_end_ms: 15_000, gap_ms: 600, label: "Acendi o candeeiro"},
     {ms: 24_000, end_ms: 27_000, voice_end_ms: 27_000, gap_ms: 1_800, label: "E a noite inteira era nossa"}]
   const markers = [{type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800, repeat_ms: 69_000}]
-  const {doc, decks, tick} = booth(t, {lyrics, markers, level: "alta"})
+  const {doc, decks, tick} = booth(t, {lyrics, markers, level: "media"})
   const feed = doc.ids["dj-fxfeed-a"]
   doc.ids["dj-copilot-a"].click()
   tick(400) // the load registers

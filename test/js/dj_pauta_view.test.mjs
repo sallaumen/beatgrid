@@ -31,13 +31,15 @@ function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, le
   const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}),
     oneClickFx: (d, kind, context) => { calls.push({kind, moveId: context.move?.id}); return {ok: true, state: "armed"} }}
   const store = new Map([["beatgrid:fx-auto-level", level], ["beatgrid:fx-auto:a", auto ? "on" : "off"]])
-  const fx = mountFxBooth({engine, doc, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
+  const fx = mountFxBooth({engine, doc, seeds: () => 1, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
     log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
   const view = mountPauta({root, d: "a", fx})
   t.after(() => { view.destroy(); fx.destroy() })
   const chips = () => lanes.flatMap(lane => lane.children)
   const left = chip => Number(/translateX\((-?\d+)px\)/.exec(chip.style.transform)[1])
-  const box = chip => ({left: left(chip), right: left(chip) + (chip.style.width ? Math.max(CHIP, parseInt(chip.style.width)) : CHIP),
+  // A band chip is at least as wide as its name, unless it gave way to the next one (min-width 0).
+  const box = chip => ({left: left(chip), right: left(chip) + (chip.style.minWidth === "0" ? parseInt(chip.style.width)
+    : chip.style.width ? Math.max(CHIP, parseInt(chip.style.width)) : CHIP),
     row: chip.dataset.row ?? "banda"})
   const text = chip => chip.children.map(part => part.textContent)
   // One frame of the booth: the deck's paint, then its pauta.
@@ -70,26 +72,29 @@ test("a new voice chip takes the first row where it clears its neighbours, else 
 })
 
 test("each chip names the move, its count and the line it lands on; the next one is also read standing still", t => {
-  const {paint, chips, text, next, root} = pauta(t)
+  const {fx, paint, lanes, text, next, root} = pauta(t)
   paint(14_000) // linha 0 ends at 15 s, linha 1 at 18.6 s
-  const [first, second] = chips().filter(chip => chip.dataset.row !== undefined)
-  assert.deepEqual(text(first), ["Eco voz", "2", "“linha 0”"])
+  // Which throw each line got is the seed's choice; the chip says whichever it is.
+  const [one, two] = fx.pauta("a", 14_000).items.filter(item => item.layer === "voz").map(item => item.name)
+  const [first, second] = lanes[0].children
+  assert.deepEqual(text(first), [one, "2", "“linha 0”"])
   assert.equal(first.dataset.state, "next")
-  assert.equal(first.getAttribute("aria-label"), "Eco voz em “linha 0”, em 2 tempos, toque, ou tecla N, para tirar do roteiro")
+  assert.equal(first.getAttribute("aria-label"), `${one} em “linha 0”, em 2 tempos, toque, ou tecla N, para tirar do roteiro`)
   assert.equal(first.getAttribute("title"), first.getAttribute("aria-label"))
   assert.equal(second.dataset.state, "later")
-  assert.deepEqual(text(second), ["Ping-pong", "", "“linha 1”"], "only the next move counts down")
+  assert.deepEqual(text(second), [two, "", "“linha 1”"], "only the next move counts down")
   assert.equal(next.hidden, false)
-  assert.deepEqual(next.children.map(part => part.textContent), ["Eco voz", "em 2 tempos", "“linha 0”"])
+  assert.deepEqual(next.children.map(part => part.textContent), ["Jato", "agora", ""])
   assert.equal(root.style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
 })
 
 test("at Alta no chip overlaps another or leaves its lane, all along the record", t => {
-  const {paint, chips, box, lanes} = pauta(t)
+  const {paint, box, lanes} = pauta(t)
   let seen = 0, rows = new Set()
   for (let ms = 8_000; ms < 45_000; ms += 150) {
     paint(ms)
-    const boxes = chips().map(box)
+    // A row belongs to its lane: VOZ's row 0 and BANDA's row 0 are not the same place.
+    const boxes = lanes.flatMap((lane, i) => lane.children.map(chip => ({...box(chip), row: `${["voz", "banda"][i]}:${chip.dataset.row}`})))
     for (const b of boxes) {
       assert.ok(b.left >= 0 && b.right <= LANE, `a chip stays inside the lane at ${ms} ms (${b.left}–${b.right})`)
       rows.add(b.row)
@@ -103,8 +108,71 @@ test("at Alta no chip overlaps another or leaves its lane, all along the record"
     seen = Math.max(seen, boxes.length)
   }
   assert.ok(seen >= 3, `the window held several moves at once (${seen})`)
-  assert.deepEqual([...rows].sort(), ["0", "1", "banda"], "close voice moves took both rows; the band has its lane")
-  assert.equal(lanes[1].children.every(chip => chip.dataset.row === undefined), true)
+  for (const row of ["banda:0", "banda:1", "voz:0", "voz:1"]) assert.ok(rows.has(row), `busy moves reached ${row}`)
+})
+
+test("a one-row band lane keeps both the bed and its chop in the tab order", t => {
+  const {fx, paint, box, lanes, doc} = pauta(t)
+  const band = lanes[1]
+  band.clientHeight = 14
+  for (let ms = 8_000; ms < 60_000; ms += 150) {
+    paint(ms)
+    assert.equal(band.dataset.rows, "1")
+    const moves = fx.pauta("a", ms).items.filter(item => item.layer === "banda")
+    assert.deepEqual(band.children.map(chip => chip.dataset.id).sort(), moves.map(item => item.id).sort())
+    const chips = band.children.map(box)
+    for (const [i, a] of chips.entries()) {
+      for (const b of chips.slice(i + 1)) {
+        assert.ok(a.row !== b.row || a.right <= b.left || b.right <= a.left, `band chips apart at ${ms} ms`)
+      }
+    }
+  }
+
+  paint(38_400)
+  assert.equal(band.dataset.scroll, "true")
+  const chop = band.children.find(chip => chip.dataset.id === "picote@48000")
+  const bed = band.children.find(chip => chip.dataset.id === "varredura@48000")
+  assert.ok(chop && bed)
+  chop.focus()
+  chop.click()
+  paint(38_500)
+  assert.equal(doc.activeElement, chop)
+  assert.equal(chop.dataset.state, "skipped")
+  assert.notEqual(bed.dataset.state, "skipped")
+  chop.click()
+  paint(38_600)
+  assert.notEqual(chop.dataset.state, "skipped")
+  band.clientHeight = 40
+  paint(38_700)
+  assert.equal(band.dataset.rows, "2")
+  assert.equal(doc.activeElement, chop)
+})
+
+test("the next label and N choose the first band effect to start when its tail lands later", t => {
+  const lyrics = [18_000, 26_000, 34_000, 42_000].map((ms, i) =>
+    ({ms, end_ms: ms + 2_000, voice_end_ms: ms + 2_000, gap_ms: 1_500, label: `verso ${i}`}))
+  const markers = [{type: "intro", ms: 0}, {...section, ms: 31_000, repeat_ms: 76_000}]
+  const {paint, lanes, next, view} = pauta(t, {bpm: 120, track: {id: "t", lyrics, markers}})
+  paint(28_250)
+  const header = () => next.children.map(part => part.textContent)
+  const jet = lanes[1].children.find(chip => chip.dataset.id === "jato@33500")
+  assert.deepEqual(header(), ["Jato", "em 2 tempos", ""])
+  assert.equal(jet.dataset.state, "next")
+
+  assert.equal(view.skipNext(), true)
+  paint(28_250)
+  assert.equal(jet.dataset.state, "skipped")
+  assert.deepEqual(header(), ["Repete", "em 4 tempos", "até a virada"])
+})
+
+test("a band chip stays inside the usable width when the scrollbar takes horizontal space", t => {
+  const {paint, lanes, box} = pauta(t)
+  const band = lanes[1]
+  band.clientHeight = 14
+  band.getBoundingClientRect = () => ({width: LANE + 16})
+  paint(38_400)
+  assert.equal(band.dataset.scroll, "true")
+  for (const chip of band.children) assert.ok(box(chip).right <= band.clientWidth, chip.dataset.id)
 })
 
 test("a band move counts down to where its run starts, not to where it lands", t => {
@@ -145,13 +213,14 @@ test("an armed or sounding chip is aria-disabled, never disabled, and a tap on i
 })
 
 test("a tap takes a move out and puts it back; N does the same to the next one", t => {
-  const {paint, chips, view, count, tick} = pauta(t)
-  paint(12_500)
+  // Baixa: only the voice, so the nearest move ahead is always the one this test touches.
+  const {paint, chips, view, count, tick} = pauta(t, {level: "baixa"})
+  paint(20_000)
   tick(400) // the booth's own pass counts what can still sound from here
   const first = chips().find(chip => chip.dataset.state === "next")
   const total = Number(count().split(" de ")[1])
   first.click()
-  paint(12_500)
+  paint(20_000)
   tick(400)
   assert.equal(first.dataset.state, "skipped")
   assert.equal(first.children[2].textContent, "fora do roteiro")
@@ -159,12 +228,12 @@ test("a tap takes a move out and puts it back; N does the same to the next one",
   assert.equal(first.getAttribute("aria-disabled"), "false")
   assert.equal(count(), `0 de ${total - 1}`, "a move taken out leaves the total")
   assert.equal(view.skipNext(), true, "N: the nearest move ahead is the one taken out, so it comes back")
-  paint(12_500)
+  paint(20_000)
   tick(400)
   assert.equal(first.dataset.state, "next")
   assert.equal(count(), `0 de ${total}`)
   view.skipNext()
-  paint(12_500)
+  paint(20_000)
   assert.equal(first.dataset.state, "skipped")
 })
 
@@ -193,7 +262,7 @@ test("empty lanes say the real reason", t => {
 for (const [name, options, expected] of [
   ["no track", {track: null}, /^Carregue uma faixa/],
   ["no BPM", {bpm: 0}, /^Faixa sem BPM/],
-  ["no lyrics", {track: {id: "t2", lyrics: [], markers: []}}, /^Sem roteiro: faixa sem letra transcrita nem seções marcadas \(sensibilidade alta\)\.$/],
+  ["no lyrics", {level: "baixa", track: {id: "t2", lyrics: [], markers: []}}, /^Sem roteiro: faixa sem letra transcrita \(sensibilidade baixa\)\.$/],
   ["no fitting rest", {level: "baixa", track: {id: "t3", lyrics: lyrics.map(line => ({...line, gap_ms: 300})), markers: []}},
     /^Sem roteiro: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)\.$/],
   ["Auto off", {auto: false}, /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/],

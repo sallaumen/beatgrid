@@ -451,16 +451,21 @@
 .booth-pauta-next { display: flex; align-items: baseline; gap: .375rem; min-width: 0; overflow: hidden; }
 .booth-pauta-next[hidden] { display: none; }
 .booth-pauta-next-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
   color: var(--text-muted);
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-/* The name and the count are never cut; the sung line takes what is left. */
-.booth-pauta-next > :not(.booth-pauta-next-line) { flex: none; }
+/* The name and the count are never cut. The sung line gives way first, then the label
+   (a long name like Varredura and a two-digit tally share a narrow deck's head). */
+.booth-pauta-next > :is(strong, .booth-pauta-next-count) { flex: none; }
 .booth-pauta-next strong { color: var(--text-primary); font-size: var(--text-body-sm); font-weight: 700; }
 .booth-pauta-next-count { color: var(--amber); font-family: var(--font-mono); font-weight: 600; }
-.booth-pauta-next-line { min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; }
+.booth-pauta-next-line { flex: 0 1000 auto; min-width: 0; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; }
 .booth-pauta-tally { flex: none; margin-inline-start: auto; color: var(--text-muted); }
 .booth-pauta-tally span { color: var(--text-secondary); font-family: var(--font-mono); font-weight: 600; }
 .booth-pauta-tally:has([data-on="false"]) { visibility: hidden; }
@@ -472,8 +477,7 @@
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-/* A lane never clips: a chip is placed whole inside it (pauta_view.js), and its focus
-   ring is free to show. */
+/* Each chip stays whole on the time axis. Crowded band rows scroll vertically. */
 .booth-pauta-lane { position: relative; min-width: 0; border-radius: var(--radius-xs); background: var(--surface-deep); }
 .booth-pauta-lane::before {
   content: "";
@@ -507,9 +511,22 @@
   white-space: nowrap;
   cursor: pointer;
 }
-/* Two rows in the voice lane: moves close together take one each (pauta_view.js). */
+/* Two rows in the voice lane: moves close together take one each. The band lane gets two
+   where it is tall enough (pauta_view.js reads it): a remix bed and the chop into its downbeat. */
 .booth-pauta-lane[data-lane="voz"] .booth-pauta-chip { height: calc(50% - 1px); }
 .booth-pauta-lane[data-lane="voz"] .booth-pauta-chip[data-row="1"] { top: calc(50% + 1px); }
+.booth-pauta-lane[data-lane="banda"] { --band-row-height: var(--pauta-banda); }
+.booth-pauta-lane[data-lane="banda"][data-rows="2"] { --band-row-height: calc(var(--pauta-banda) / 2 - 1px); }
+.booth-pauta-lane[data-lane="banda"] .booth-pauta-chip { height: var(--band-row-height); }
+.booth-pauta-lane[data-scroll="true"] { overflow: hidden auto; scrollbar-width: thin; }
+.booth-pauta-lane[data-scroll="true"]::before {
+  position: sticky;
+  display: block;
+  height: 100%;
+  margin-left: calc(var(--needle, 11.11%) - 1px);
+  left: 0;
+}
+.booth-pauta-lane[data-scroll="true"] .booth-pauta-chip:focus-visible { outline-offset: -2px; }
 .booth-pauta-chip:focus-visible { z-index: 1; }
 .booth-pauta-chip-name { overflow: hidden; font-size: var(--text-caption); font-weight: 700; text-overflow: ellipsis; }
 .booth-pauta-chip-count { font-family: var(--font-mono); font-size: var(--text-caption); font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -572,26 +589,38 @@
   text-align: center;
 }
 .booth-pauta-empty[hidden] { display: none; }
+/* Use the free height below the voice for a second band row on short desks. */
+@container fxunder (min-height: 6.75rem) {
+  .booth-pauta { --pauta-banda: 2rem; }
+}
 /* Room for the line each voice move lands on, under its name. */
 @container fxunder (min-height: 9.75rem) {
   .booth-pauta {
-    --pauta-pad: 4px;
-    --pauta-gap: 3px;
+    --pauta-pad: 3px;
+    --pauta-gap: 2px;
     --pauta-head: 1.125rem;
-    --pauta-voz: 3.875rem;
-    --pauta-banda: 1.5rem;
+    --pauta-voz: 3.625rem;
   }
   .booth-pauta-chip-line { display: block; }
   .booth-pauta-chip :is(.booth-pauta-chip-name, .booth-pauta-chip-count) { font-size: var(--text-body-sm); }
   .booth-pauta-empty { font-size: var(--text-body-sm); }
 }
+/* More height gives both band rows and the sung line extra room. */
+@container fxunder (min-height: 10.75rem) {
+  .booth-pauta {
+    --pauta-pad: 4px;
+    --pauta-gap: 3px;
+    --pauta-voz: 3.875rem;
+    --pauta-banda: 2.5rem;
+  }
+}
 /* A tall bank: bigger names, and the sung line on two lines. */
-@container fxunder (min-height: 14rem) {
+@container fxunder (min-height: 14.625rem) {
   .booth-pauta {
     --pauta-gap: 4px;
     --pauta-head: 1.25rem;
     --pauta-voz: 7rem;
-    --pauta-banda: 2rem;
+    --pauta-banda: 3rem;
   }
   .booth-pauta-head { font-size: var(--text-body-sm); }
   .booth-pauta-next strong { font-size: var(--text-body); }

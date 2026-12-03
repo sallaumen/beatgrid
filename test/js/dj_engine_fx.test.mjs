@@ -161,7 +161,7 @@ test("Auto leaves the only playing deck alone behind the crossfader, then arms i
   const {a, engine, reports, tick} = booth(t)
   const song = {lyrics: [], markers: [{type: "cue", source: "auto", role: "repeated_section", ms: 30_000, repeat_ms: 42_000}]}
   const auto = Object.assign(new EventTarget(), {setAttribute() {}, getAttribute() { return null }})
-  const fx = mountFxBooth({engine, track: d => d === "a" ? song : null, accents: {}, log() {},
+  const fx = mountFxBooth({engine, seeds: () => 1, track: d => d === "a" ? song : null, accents: {}, log() {},
     doc: {getElementById: id => id === "dj-copilot-a" ? auto : null},
     storage: {getItem: key => key === "beatgrid:fx-auto:a" ? "on" : null}})
   t.after(() => fx.destroy())
@@ -199,4 +199,21 @@ test("the DJ can still audition a hand throw through PFL with the program fader 
   a.at(9.45)
   tick(400)
   assert.deepEqual(reports.map(event => event.state), ["armed", "on"])
+})
+
+test("a rehearsed bass swap still starts while Auto chops the dry: the chop is the effect's, and it lets go", t => {
+  const {a, engine} = booth(t)
+  a.at(9)
+  const deck = engine.decks.a
+  // The DJ's own mix leaves the dry open; a hole in it with no effect holding it is not neutral.
+  const pair = {from: "a", to: "b"}
+  const neutral = engine.canRecallBass(pair, null)
+  assert.equal(neutral, true, "a fresh deck is clean")
+  deck.dry.gain.value = 0
+  assert.equal(engine.canRecallBass(pair, null), false, "a closed dry the DJ left is not a clean deck")
+  assert.equal(engine.oneClickFx("a", "picote", {}).ok, true)
+  assert.equal(deck.fx.holds("dry"), true)
+  assert.equal(engine.canRecallBass(pair, null), neutral, "Picote's hole reads as open: the passage resets it as it starts")
+  engine.decks.a.fx.reset()
+  assert.equal(deck.fx.holds("dry"), false)
 })

@@ -7,7 +7,7 @@ import {join} from "node:path"
 import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
-import {findSpot, planFor, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, findSpot, planFor, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms. The voice enters at 10 s; "vem dançar" is the refrão.
 const lines = [
@@ -46,7 +46,24 @@ const song = [
   ...refrao(150_000, null),
 ]
 const SONG_MS = 200_000, BEAT = 500
-const roteiro = (level, lines = song) => planRoteiro({lines, bpm: 120, durationMs: SONG_MS, level})
+const roteiro = (level, lines = song, seed = 0) => planRoteiro({lines, bpm: 120, durationMs: SONG_MS, level, seed})
+// How much of the song, from 16 beats in to its last 8, has a move sounding; and the longest stretch with none.
+function coverage(plan, songMs = SONG_MS) {
+  const from = 16 * BEAT, to = songMs - 8 * BEAT
+  let covered = 0, reach = from, quiet = 0
+  for (const m of [...plan].sort((a, b) => a.fromMs - b.fromMs)) {
+    const a = Math.max(from, m.fromMs), b = Math.min(to, m.tailMs)
+    if (b <= a) continue
+    if (a > reach) quiet = Math.max(quiet, a - reach)
+    covered += Math.max(0, b - Math.max(a, reach))
+    reach = Math.max(reach, b)
+  }
+  return {share: covered / (to - from), quietBeats: Math.max(quiet, to - reach) / BEAT}
+}
+// The sung lines whose measured rest holds a repeat (the last one rests until the record ends).
+const restLines = () => lineSpans(song, SONG_MS).filter(s => s.gapMs >= BEAT && !filler(s.line.label)).map(s => s.line)
+// The most moves sounding at one instant.
+const peak = plan => Math.max(0, ...plan.map(m => plan.filter(o => o.fromMs <= m.fromMs && m.fromMs < o.tailMs).length))
 const lineAt = ms => song.find(line => line.ms === ms)
 
 test("sections come from the lyrics: a refrão the floor already heard, and the voice back after a solo", () => {
@@ -72,7 +89,12 @@ test("what Whisper writes over a passage with no singing is never a refrão nor 
   // An instrumental with stray labels: repeated, far apart, even with a located rest.
   const stray = [sung(30_000, "[Música]", 4), sung(70_000, "Se inscreva no canal.", 4), sung(120_000, "[Música]", 4)]
   assert.deepEqual(sections(lineSpans(stray, SONG_MS), BEAT), [])
-  assert.deepEqual(roteiro("alta", stray), [], "nothing to throw on, no voice for the radio to open on")
+  for (const level of AUTO_LEVEL_ORDER) {
+    assert.ok(roteiro(level, stray).every(m => m.layer === "banda" && m.kind !== "radio" && m.label == null),
+      `nothing to throw on, no voice for the radio to open on (${level})`)
+  }
+  assert.deepEqual(roteiro("baixa", stray), [])
+  assert.ok(roteiro("alta", stray).length > 10, "Alta still remixes an instrumental with its beds")
 })
 
 test("a sung refrain stays in the roteiro when it shares a word with a Whisper sign-off", () => {
@@ -84,36 +106,42 @@ test("a sung refrain stays in the roteiro when it shares a word with a Whisper s
   }
 })
 
-test("Baixa: two throws on the voice, where it leaves the band alone, one in each half of the song", () => {
+test("Baixa: four throws on the voice, one at a time, the room where it leaves the band alone", () => {
   const plan = roteiro("baixa")
-  assert.deepEqual(plan.map(m => [m.kind, m.line, m.landMs]), [
-    ["salao", lineAt(64_000), 67_000], // the last word before the solo rings in the room
-    ["salao", lineAt(154_000), 157_000], // and the song's last line, over the outro
+  assert.equal(plan.length, AUTO_LEVELS.baixa.budget)
+  assert.ok(plan.every(m => m.layer === "voz" && ["eco", "salao"].includes(m.kind)))
+  const rooms = plan.filter(m => m.kind === "salao").map(m => [m.line, m.landMs])
+  assert.deepEqual(rooms, [
+    [lineAt(64_000), 67_000], // the last word before the solo rings in the room
+    [lineAt(154_000), 157_000], // and the song's last line, over the outro
   ])
-  assert.ok(plan.every(m => m.layer === "voz"))
+  for (let i = 1; i < plan.length; i++) assert.ok(plan[i].fromMs - 2 * BEAT >= plan[i - 1].tailMs, "one at a time")
+  assert.ok(plan.every(m => !m.lush), "Baixa keeps the short throws")
 })
 
 test("the budget is spread over the song instead of spent on the first rests", () => {
   // Twelve equal rests, ten seconds apart: nothing makes one better than another.
   const even = Array.from({length: 12}, (_, i) => sung(30_000 + i * 12_000, `verso ${i}`, 2))
-  const thirds = level => roteiro(level, even).map(m => Math.floor(m.landMs / (SONG_MS / 3)))
+  const thirds = level => roteiro(level, even).filter(m => m.layer === "voz").map(m => Math.floor(m.landMs / (SONG_MS / 3)))
   assert.deepEqual(new Set(thirds("media")), new Set([0, 1, 2]), "Média reaches every third")
-  assert.equal(roteiro("media", even).length, AUTO_LEVELS.media.budget)
-  const [first, last] = roteiro("baixa", even)
-  assert.ok(last.landMs - first.landMs > SONG_MS / 3, "Baixa's two are far apart")
+  assert.ok(roteiro("media", even).filter(m => m.layer === "voz").length <= AUTO_LEVELS.media.budget)
+  const baixa = roteiro("baixa", even)
+  assert.ok(baixa.at(-1).landMs - baixa[0].landMs > SONG_MS / 3, "Baixa's four are far apart")
   assert.ok(roteiro("alta", even).at(-1).landMs > SONG_MS * 2 / 3)
 })
 
-test("Média: one move at a time, a climb into the voice's return, something in the last third", () => {
+test("Média: two at once at most, long throws, a climb into the voice's return and a jet over the solo", () => {
   const plan = roteiro("media")
-  assert.equal(plan.length, 4)
-  const climb = plan.find(m => m.kind === "subida")
+  assert.ok(plan.length >= 3 * AUTO_LEVELS.baixa.budget / 2 && plan.length <= AUTO_LEVELS.media.budget + AUTO_LEVELS.media.fillMax)
+  const climb = plan.find(m => m.kind === "subida" && m.landMs === 84_000)
   assert.deepEqual([climb.layer, climb.fromMs, climb.landMs, climb.label], ["banda", 82_000, 84_000, "a lua subiu"],
     "four beats up to the first sung beat after the solo, with no marker saying so")
+  const jet = plan.find(m => m.kind === "jato" && m.fromMs >= 67_000 && m.landMs <= 84_000)
+  assert.ok(jet, "the band alone gets the jet: from a bar after the voice leaves to a bar before it is back")
   assert.ok(plan.at(-1).landMs > SONG_MS * 2 / 3)
-  for (let i = 1; i < plan.length; i++) {
-    assert.ok(plan[i].fromMs - 2 * BEAT >= plan[i - 1].tailMs, `${plan[i].id} is armed after ${plan[i - 1].id} is over`)
-  }
+  assert.ok(peak(plan) <= AUTO_LEVELS.media.atOnce)
+  assert.ok(plan.filter(m => ["eco", "pingpong"].includes(m.kind)).every(m => m.lush), "Média's echoes ring long")
+  assert.ok(plan.every(m => !["picote", "repete", "dub"].includes(m.kind)), "the chops and the dub are Alta's")
 })
 
 test("Plateia goes to a refrão the floor already heard, never its first time", () => {
@@ -128,30 +156,55 @@ test("Plateia goes to a refrão the floor already heard, never its first time", 
   assert.equal(roteiro("alta").filter(m => m.kind === "plateia").every(m => m.landMs > 36_000), true)
 })
 
-test("Alta layers: a climb into the refrão while the echo of the line before still rings", () => {
+test("Alta remixes the whole song: three at once, something always sounding, every rest thrown", () => {
   const plan = roteiro("alta")
-  assert.ok(plan.length > roteiro("media").length && plan.length <= AUTO_LEVELS.alta.budget)
-  const climb = plan.find(m => m.id === "subida@60000")
-  const ringing = plan.find(m => m.layer === "voz" && m.landMs < climb.landMs && m.tailMs > climb.fromMs)
-  assert.deepEqual([ringing.line, ringing.landMs], [lineAt(56_000), 59_000], "thrown inside the climb, ringing over the refrão's first beat")
-  assert.deepEqual(new Set(plan.filter(m => m.kind === "eco" || m.kind === "pingpong").map(m => m.kind)), new Set(["eco", "pingpong"]))
-  assert.ok(plan.filter(m => m.layer === "banda").length <= AUTO_LEVELS.alta.band)
+  assert.ok(plan.length >= 3 * roteiro("media").length, `${plan.length} moves at Alta`)
+  const {share, quietBeats} = coverage(plan)
+  assert.ok(share >= 0.75, `an effect sounds through ${Math.round(share * 100)}% of the song`)
+  assert.ok(quietBeats <= 16, `the longest stretch with nothing is ${quietBeats} beats`)
+  assert.equal(peak(plan), AUTO_LEVELS.alta.atOnce)
+  // Every line end with a beat of rest gets a throw, the three taking turns.
+  assert.deepEqual(plan.filter(m => m.id.startsWith("voz@")).map(m => m.line), restLines())
+  assert.deepEqual(new Set(plan.filter(m => m.id.startsWith("voz@") && m.kind !== "salao").map(m => m.kind)), new Set(["eco", "pingpong", "dub"]))
+  // Into the refrão: a climb or a roll lands on its first beat while the line before still rings.
+  const into = plan.filter(m => m.landMs === 60_000 && ["subida", "repete"].includes(m.kind))
+  assert.ok(into.length >= 1)
+  const ringing = plan.find(m => m.layer === "voz" && m.line === lineAt(56_000))
+  assert.ok(ringing.tailMs > into[0].fromMs, "thrown before the roll, ringing over the refrão's first beat")
+  // Every kind of the remix plays somewhere in the song.
+  for (const kind of ["varredura", "jato", "picote", "repete", "dub", "plateia"]) assert.ok(plan.some(m => m.kind === kind), kind)
   // A long intro and few sections: the radio runs eight beats into the first voice.
   const radio = roteiro("alta", song.slice(0, 6)).find(m => m.kind === "radio")
   assert.deepEqual([radio.id, radio.fromMs, radio.landMs], ["radio@20000", 16_000, 20_000])
 })
 
-test("at every level a layer plays one move at a time, tails included, and no two moves hit together", () => {
+test("each load its own remix: the same seed plans the same roteiro, another seed another", () => {
+  assert.deepEqual(roteiro("alta", song, 7), roteiro("alta", song, 7))
+  const sig = m => `${m.kind}@${m.fromMs}`
+  const one = new Set(roteiro("alta", song, 7).map(sig)), other = roteiro("alta", song, 8).map(sig)
+  assert.ok(other.filter(s => one.has(s)).length < other.length * 0.6, "most moves differ from one load to the next")
+  // What carries the song stays: every rest is thrown and the solo gets its jet, whatever the seed.
+  for (const seed of [1, 2, 3]) {
+    const plan = roteiro("alta", song, seed)
+    assert.equal(plan.filter(m => m.id.startsWith("voz@")).length, restLines().length)
+    assert.ok(coverage(plan).share >= 0.7, `seed ${seed}`)
+  }
+})
+
+test("at every level two moves of one group never meet, no two voice hits land together, and no more sound at once than the level stacks", () => {
   // Rests of two beats on every line, four seconds apart: each echo rings past the next line's throw.
   const crowded = Array.from({length: 30}, (_, i) => sung(20_000 + i * 4_000, i % 5 ? `verso ${i}` : "vem dançar", 2))
   for (const lines of [song, crowded]) {
-    for (const level of AUTO_LEVEL_ORDER) {
-      const plan = roteiro(level, lines)
+    for (const level of AUTO_LEVEL_ORDER) for (const seed of [0, 5]) {
+      const plan = roteiro(level, lines, seed), rules = AUTO_LEVELS[level]
       assert.ok(plan.length > 0)
+      assert.ok(peak(plan) <= rules.atOnce, `${level}: at most ${rules.atOnce} at once`)
       for (const [i, early] of plan.entries()) {
         for (const late of plan.slice(i + 1)) {
-          assert.ok(Math.abs(late.landMs - early.landMs) >= BEAT, `${early.id} and ${late.id} hit apart (${level})`)
-          if (early.layer !== late.layer && AUTO_LEVELS[level].layered) continue
+          if (early.layer === "voz" && late.layer === "voz") {
+            assert.ok(Math.abs(late.landMs - early.landMs) >= BEAT, `${early.id} and ${late.id} hit apart (${level})`)
+          }
+          if (FX_GROUP[early.kind] !== FX_GROUP[late.kind] && rules.layered) continue
           const [first, second] = early.fromMs <= late.fromMs ? [early, late] : [late, early]
           assert.ok(second.fromMs - 2 * BEAT >= first.tailMs, `${first.id} is over before ${second.id} is armed (${level})`)
         }
@@ -164,13 +217,16 @@ test("every voice move is one the engine takes, with the tail the engine will pl
   for (const move of roteiro("alta").filter(m => m.layer === "voz")) {
     const spot = findSpot(move.kind, {positionMs: move.fromMs - 4 * BEAT, bpm: 120, lyrics: [move.line], durationMs: SONG_MS})
     assert.equal(spot?.startMs, move.fromMs, `${move.id} starts where the engine starts it`)
-    assert.equal(planFor(sizeSpot(spot, {bpm: 120, durationMs: SONG_MS}), {bpm: 120}).tailEndMs, move.tailMs, `${move.id} tail`)
+    const sized = sizeSpot(move.lush ? {...spot, lush: true} : spot, {bpm: 120, durationMs: SONG_MS})
+    assert.equal(planFor(sized, {bpm: 120}).tailEndMs, move.tailMs, `${move.id} tail`)
   }
 })
 
 test("lyrics the voice step never refined still get the refrão and the return from the solo", () => {
   const raw = song.map(({ms, end_ms, label}) => ({ms, end_ms, label}))
-  assert.deepEqual(roteiro("media", raw).map(m => m.kind).sort(), ["plateia", "subida"])
+  const media = roteiro("media", raw)
+  assert.deepEqual(media.filter(m => m.layer === "voz").map(m => m.kind), ["plateia"], "no measured rest, no throw")
+  assert.ok(media.some(m => m.kind === "subida" && m.landMs === 84_000), "the return from the solo")
   assert.deepEqual(roteiro("baixa", raw), [])
 })
 
@@ -182,23 +238,27 @@ test("a marked section still gets its climb", () => {
   assert.deepEqual([climb.id, climb.fromMs, climb.landMs, climb.label], ["subida@80000", 78_000, 80_000, null])
 })
 
-test("no tempo, no plan; a move keeps its id across re-plans and levels", () => {
+test("no tempo, no plan; a move keeps its id across re-plans, levels and seeds", () => {
   assert.deepEqual(planRoteiro({lines: song, bpm: 0}), [])
   assert.deepEqual(roteiro("alta"), roteiro("alta"))
-  const ids = level => roteiro(level).map(m => m.id)
+  const ids = (level, seed = 0) => roteiro(level, song, seed).map(m => m.id)
   assert.equal(new Set(ids("alta")).size, ids("alta").length)
-  // kind@anchor: the line's index for a voice move, the landing for a band move.
-  assert.ok(roteiro("alta").every(m => m.id === (m.layer === "voz" ? `${m.kind}@${song.indexOf(m.line)}` : `${m.kind}@${m.landMs}`)))
-  assert.ok(ids("baixa").every(id => ids("media").includes(id) && ids("alta").includes(id)), "a skip survives a change of level")
+  // The moment, not the effect: a throw is voz@<line>, a refrão plateia@<line>, a band move kind@<landing>.
+  assert.ok(roteiro("alta").every(m => m.id === (m.layer === "voz"
+    ? `${m.kind === "plateia" ? "plateia" : "voz"}@${song.indexOf(m.line)}` : `${m.kind}@${m.landMs}`)))
+  const throws = level => ids(level).filter(id => id.startsWith("voz@"))
+  assert.ok(throws("baixa").every(id => ids("alta").includes(id) && ids("alta", 9).includes(id)), "a skipped throw stays skipped at Alta, whatever it became")
 })
 
 test("each level says what it does, for the booth to show", () => {
-  for (const level of AUTO_LEVEL_ORDER) {
-    const {label, description, budget} = AUTO_LEVELS[level]
-    assert.ok(label && description.includes(`Até ${budget}`), `${level} states its budget`)
+  for (const level of ["baixa", "media"]) {
+    const {description, budget, fillMax} = AUTO_LEVELS[level]
+    assert.ok(description.includes(`Até ${budget + fillMax}`), `${level} states its most`)
   }
   assert.match(AUTO_LEVELS.baixa.description, /só na voz/)
-  assert.match(AUTO_LEVELS.alta.description, /junto/)
+  assert.match(AUTO_LEVELS.alta.description, /faixa inteira/)
+  assert.match(AUTO_LEVELS.alta.description, /três efeitos juntos/)
+  assert.match(AUTO_LEVELS.alta.description, /remix diferente/)
 })
 
 test("the measurement harness reads an export and prints counts, never a line", () => {
@@ -208,13 +268,18 @@ test("the measurement harness reads an export and prints counts, never a line", 
     {env: {...process.env, ROTEIRO_EXPORT: path}, encoding: "utf8"})
   assert.match(out, /^1 tracks with lyrics/)
   for (const level of AUTO_LEVEL_ORDER) assert.match(out, new RegExp(`== ${level}\\n tracks with no move: 0 `))
-  assert.match(out, /== alta[^=]*tracks layering voice over band: 1; with voice tails overlapping: 0; with band sweeps overlapping: 0/)
+  assert.match(out, /== alta[^=]*with two moves of one group overlapping \(must be 0\): 0/)
+  assert.match(out, /== alta[^=]*time with an effect sounding \(16 beats in to the last 8\): median \d+%/)
   assert.ok(song.every(line => !out.includes(line.label)))
 })
 
 test("the pauta shows the roteiro around the needle: next with its count, later, and what sounds", async () => {
   const {pautaItems} = await import("../../assets/js/dj/fx_roteiro.js")
-  const moves = plan("alta")
+  const moves = [
+    {id: "voz@0", layer: "voz", kind: "eco", fromMs: 23_750, landMs: 24_000, tailMs: 25_000, label: "olha o salão"},
+    {id: "voz@1", layer: "voz", kind: "pingpong", fromMs: 27_750, landMs: 28_000, tailMs: 29_000, label: "luz no céu"},
+    {id: "subida@30000", layer: "banda", kind: "subida", fromMs: 28_000, landMs: 30_000, tailMs: 30_000, label: null},
+  ]
   // 120 BPM: the window runs 1 s behind to 8 s ahead of 23 s.
   const {items, playhead} = pautaItems({plan: moves, positionMs: 23_000, bpm: 120})
   assert.equal(playhead, 2 / 18)
@@ -224,8 +289,12 @@ test("the pauta shows the roteiro around the needle: next with its count, later,
   assert.ok(climb.x0 < climb.x1, "a band move runs from its start to its hit")
 
   const sounding = pautaItems({plan: moves, positionMs: 23_900, bpm: 120,
-    live: {eco: {state: "on", startMs: 23_750, endMs: 24_000, moveId: moves.find(m => m.kind === "eco" && m.fromMs === 23_750).id}}, skipped: new Set(["subida@30000"])})
+    live: {eco: {state: "on", startMs: 23_750, endMs: 24_000, moveId: "voz@0"}}, skipped: new Set(["subida@30000"])})
   assert.deepEqual(sounding.items.map(i => [i.name, i.state]), [["Eco voz", "on"], ["Ping-pong", "next"], ["Subida", "skipped"]])
+  // The remix kinds have their names on the pauta too.
+  const bed = pautaItems({plan: [{id: "varredura@26000", layer: "banda", kind: "varredura", fromMs: 22_000, landMs: 26_000, tailMs: 26_000}],
+    positionMs: 21_000, bpm: 120})
+  assert.deepEqual(bed.items.map(i => [i.name, i.layer]), [["Varredura", "banda"]])
 })
 
 test("an effect a hand armed outside the roteiro still shows on the pauta", async () => {

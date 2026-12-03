@@ -168,8 +168,8 @@ try {
     `Auto's climb releases on the planned section's first beat (${Math.round(planned.atMs)} ms, peak ${Math.round(planned.peak)} Hz)`)
   await until("dj-throw-b-subida", "off")
 
-  // One at a time below Alta: with the climb over, it arms the last sung line's rest in the
-  // room by itself.
+  // With the climb over (the room may already be armed beside it: Média stacks two), Auto
+  // throws the last sung line's rest in the room by itself.
   await page.waitForFunction(() => document.getElementById("dj-throw-b-salao").dataset.state === "armed", null, {timeout: 6_000})
   assert.equal(await page.locator("#dj-throw-b-salao").getAttribute("data-origin"), "auto")
   // Auto's count reads over the pauta, at every width.
@@ -205,7 +205,7 @@ try {
   await page.locator("#dj-autolevel-b").click()
   assert.equal(await level.innerText(), "Baixa")
   assert.equal(await page.locator("#dj-autolevel-a [data-level-value]").innerText(), "Baixa")
-  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade Baixa · .*até 2 por faixa/)
+  assert.match(await page.locator("#dj-fxfeed-b").innerText(), /^Sensibilidade Baixa · .*até 4 por faixa/)
   await honest("Baixa has no band layer: the Subida that sounded is not in its count")
   await page.locator("#dj-autolevel-b").click()
   assert.equal(await level.innerText(), "Alta")

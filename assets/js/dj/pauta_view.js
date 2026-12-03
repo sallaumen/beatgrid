@@ -9,7 +9,10 @@ import {clock} from "./one_click_fx.js"
 
 const GAP_PX = 4 // the least air between two chips that share a row
 export const VOICE_ROWS = 2
+export const BAND_ROWS = 2 // a remix bed and the chop into its downbeat sound together
+const BAND_ROW_PX = 14 // the least a band row needs for its name
 
+const INTO_TURN = Object.freeze(["subida", "repete"]) // band moves that run into a section's "one"
 const tempos = n => `${n} ${n === 1 ? "tempo" : "tempos"}`
 
 // Beats until a move starts sounding: a voice move on its word, a band move where its run begins.
@@ -20,8 +23,21 @@ export function startsIn(item, playhead) {
 
 const when = beats => beats === 0 ? "agora" : `em ${tempos(beats)}`
 
-const firstLater = (items, layer) => items.filter(item => item.layer === layer && item.state === "later")
-  .sort((a, b) => a.x1 - b.x1)[0]
+// x0 is the word for a voice effect and the beginning of the run for a band effect.
+const byStart = (a, b) => a.x0 - b.x0 || a.x1 - b.x1
+
+function markNextByLane(items) {
+  const next = {voz: null, banda: null}
+  for (const item of items) {
+    if (item.state !== "next" && item.state !== "later") continue
+    if (!next[item.layer] || byStart(item, next[item.layer]) < 0) next[item.layer] = item
+  }
+  return items.map(item => {
+    if (item.state === "later" && next[item.layer] === item) return {...item, state: "next"}
+    if (item.state === "next" && next[item.layer] !== item) return {...item, state: "later"}
+    return item
+  })
+}
 
 // A chip's second line: its state when it has one to tell, else the line it lands on.
 const STATE_TEXT = {armed: "armado", on: "soando", skipped: "fora do roteiro"}
@@ -79,7 +95,7 @@ export function mountPauta({root, d, fx}) {
   const nextParts = next && {name: next.querySelector("[data-next-name]"), count: next.querySelector("[data-next-count]"),
     line: next.querySelector("[data-next-line]")}
   const chips = new Map() // move id → button
-  const rows = new Map() // move id → its row in the voice lane, kept while it is on the pauta
+  const rows = new Map() // move id → its last row
   const aborts = new AbortController()
   let last = {items: [], playhead: 0} // the latest paint, for the skip key
 
@@ -134,7 +150,7 @@ export function mountPauta({root, d, fx}) {
     if (coming) {
       write(nextParts.name, coming.name)
       write(nextParts.count, when(startsIn(coming, view.playhead)))
-      write(nextParts.line, coming.label ? `“${coming.label}”` : coming.kind === "subida" ? "até a virada" : "")
+      write(nextParts.line, coming.label ? `“${coming.label}”` : INTO_TURN.includes(coming.kind) ? "até a virada" : "")
     } else if (far) {
       write(nextParts.name, far.name)
       write(nextParts.count, `em ${clock(far.atMs)}`)
@@ -147,8 +163,7 @@ export function mountPauta({root, d, fx}) {
       const view = fx.pauta(d, positionMs)
       const {playhead} = view
       // Each lane has its own next move: the band's climb may start before the voice's word.
-      const items = view.items.map(item => item.state === "later" && item === firstLater(view.items, item.layer) &&
-        !view.items.some(other => other.layer === item.layer && other.state === "next") ? {...item, state: "next"} : item)
+      const items = markNextByLane(view.items)
       last = {items, playhead}
       // Each lane draws the needle behind its moves, so a name stays readable as it crosses.
       const at = `${(playhead * 100).toFixed(2)}%`
@@ -168,11 +183,11 @@ export function mountPauta({root, d, fx}) {
         write(name, item.name)
         const beats = startsIn(item, playhead)
         write(count, counting ? String(beats) : "")
-        write(line, state || (item.label ? `“${item.label}”` : item.kind === "subida" ? "até a virada" : ""))
+        write(line, state || (item.label ? `“${item.label}”` : INTO_TURN.includes(item.kind) ? "até a virada" : ""))
         const action = item.hand ? "armado à mão" : item.state === "skipped" ? "toque para voltar ao roteiro"
           : locked(item) ? "" : "toque, ou tecla N, para tirar do roteiro"
         const label = [`${item.name}${item.label ? ` em “${item.label}”` : ""}`, state,
-          counting && when(beats), action].filter(Boolean).join(", ")
+          (counting || (item.layer === "banda" && item.state === "later")) && when(beats), action].filter(Boolean).join(", ")
         attr(button, "aria-label", label)
         attr(button, "title", label)
         attr(button, "aria-disabled", String(locked(item)))
@@ -180,8 +195,14 @@ export function mountPauta({root, d, fx}) {
       for (const [id, button] of chips) if (!seen.has(id)) drop(id, button)
 
       // 2. Read the sizes once, 3. then place every chip inside its lane.
-      const sizes = items.map(item => [item, chips.get(item.id), lanes[item.layer]?.clientWidth || 0])
-        .map(([item, button, lane]) => [item, button, lane, button.offsetWidth || 0])
+      const sizes = items.map(item => {
+        const button = chips.get(item.id), lane = lanes[item.layer]
+        const width = lane ? Math.min(lane.clientWidth, lane.getBoundingClientRect().width) : 0
+        return [item, button, width, button.getBoundingClientRect().width]
+      })
+      const band = [] // time spans to fit in rows after every band chip is measured
+      const bandLane = lanes.banda, bandRows = (bandLane?.clientHeight ?? Infinity) >= 2 * BAND_ROW_PX ? BAND_ROWS : 1
+      if (bandLane) set(bandLane, "rows", String(bandRows))
       for (const [item, button, lane, own] of sizes) {
         if (!(lane > 0)) continue
         const width = chipWidth(lane)
@@ -194,6 +215,8 @@ export function mountPauta({root, d, fx}) {
             rows.set(item.id, pickRow(left, others, width + GAP_PX))
           }
           set(button, "row", String(rows.get(item.id)))
+        } else {
+          band.push({item, button, left, width: Math.max(run ?? 0, own)})
         }
         const moved = `translateX(${Math.round(left)}px)`
         if (button.style.transform !== moved) button.style.transform = moved
@@ -201,11 +224,31 @@ export function mountPauta({root, d, fx}) {
         if (button.style.width !== wide) button.style.width = wide
       }
 
+      // Keep the time axis, full names and keyboard targets when a chop falls inside a bed.
+      // A bank too short for all the rows can scroll to the other moves at that same beat.
+      const rowEnds = Array(bandRows).fill(-Infinity)
+      let focusedMove
+      band.sort((a, b) => a.left - b.left || a.item.x0 - b.item.x0)
+      for (const {item, button, left, width} of band) {
+        const previous = rows.get(item.id)
+        const free = rowEnds.findIndex(end => end + GAP_PX <= left)
+        let row = free < 0 ? rowEnds.length : free
+        if (previous != null && previous < bandRows && rowEnds[previous] + GAP_PX <= left) row = previous
+        rows.set(item.id, row)
+        rowEnds[row] = left + width
+        set(button, "row", String(row))
+        const top = row === 0 ? "" : `calc(${row} * (var(--band-row-height) + 2px))`
+        if (button.style.top !== top) button.style.top = top
+        if (doc.activeElement === button && previous !== row) focusedMove = button
+      }
+      if (bandLane) set(bandLane, "scroll", String(rowEnds.length > bandRows))
+      if (rowEnds.length > bandRows) focusedMove?.scrollIntoView?.({block: "nearest", inline: "nearest"})
+
       const quiet = items.length === 0
       if (empty.hidden !== !quiet) empty.hidden = !quiet
       if (quiet) write(empty, emptyText(view))
       paintNext(view, items.filter(item => item.state === "next" || item.state === "armed")
-        .sort((a, b) => startsIn(a, playhead) - startsIn(b, playhead))[0])
+        .sort(byStart)[0])
     },
 
     // The skip key: the next move Auto has not armed yet leaves the roteiro; pressed again
@@ -213,7 +256,7 @@ export function mountPauta({root, d, fx}) {
     skipNext() {
       const target = last.items.filter(item => !item.hand && item.x1 > last.playhead &&
         (item.state === "next" || item.state === "later" || item.state === "skipped"))
-        .sort((a, b) => startsIn(a, last.playhead) - startsIn(b, last.playhead) || a.x1 - b.x1)[0]
+        .sort(byStart)[0]
       return target ? fx.skip(d, target.id) : false
     },
 

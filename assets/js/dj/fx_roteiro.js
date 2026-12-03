@@ -1,33 +1,50 @@
 // The roteiro: the whole record's effect plan, worked out at load so the booth can
 // show what is coming (the wave names each move ahead of the needle) and Auto can
-// play it. Two layers, like a guitarist's pedals:
-//   voz    Eco voz / Ping-pong on a line's end, Salão on the line before the band plays
-//          alone (and on the last one), Plateia on a refrão the floor already heard
-//   banda  Subida into a section's first sung beat, Rádio until the first voice enters
+// play it. Two lanes, like a guitarist's pedals:
+//   voz    the throws on a line's end (Eco voz, Ping-pong, Dub; Salão where the band
+//          plays alone after it) and Plateia on a refrão the floor already heard
+//   banda  Subida and Repete into a section's first sung beat, Rádio until the first
+//          voice, Jato over a band-alone passage, and the remix beds (Varredura, Jato,
+//          Picote, Repete) that keep something moving wherever nothing else sounds
 // Sections come from the lyrics (sections below). The sensitivity (fx_visuals.js
-// AUTO_LEVELS) says how many moves; they are spread over the song (choose below), never
-// two on a layer while one still rings, and only Alta lets the band layer sound over a
-// voice throw.
+// AUTO_LEVELS) says how many moves, how many may sound at once and whether the beds
+// fill the song. Two moves that drive the same thing (one_click_fx.js FX_GROUP) never
+// share a stretch. A seed picks among equals, so each load of a record plays its own
+// remix; the same seed always plans the same roteiro.
 
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {planFor, recommendedBeats, sizeSpot} from "./one_click_fx.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, planFor, recommendedBeats, sizeSpot} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
 
-export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", plateia: "voz", subida: "banda", radio: "banda"})
-export const NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio"})
+export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
+  subida: "banda", radio: "banda", jato: "banda", varredura: "banda", picote: "banda", repete: "banda"})
+export const NAMES = FX_NAMES
 
 const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): the rest Salão needs
 const RADIO_BEATS = 8 // the radio's run into the first voice
 const BREAK_BEATS = 8 // the voice away this long: the band plays alone
-const ARM_BEATS = 2 // a move is armed at least this far ahead (fx_booth.js): its layer is free by then
-const LAYERED_WORTH = 2 // at Alta, a move that can sound together with the other layer counts double
+const PHRASE_BEATS = 8 // the grid the beds start on
+const ARM_BEATS = 2 // a move is armed at least this far ahead (fx_booth.js): its group is free by then
+const LAYERED_WORTH = 2 // a move that sounds together with another lane counts double where layering is allowed
+const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and the next record have them
 // What each kind of moment is worth when the budget chooses, in beats of rest (a throw
 // is worth the rest it rings into, up to a phrase).
-const WORTH = Object.freeze({rest: 8, returnClimb: 6, markedClimb: 5, radio: 4, refrainClimb: 3, plateia: 2})
+const WORTH = Object.freeze({rest: 8, jet: 7, returnClimb: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
 
 // shared with one_click_fx.js (lineKey): two lines are the same when their words are
 const key = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
+
+// The seed's dice: a small generator, the same numbers for the same seed.
+function dice(seed) {
+  let state = (seed >>> 0) || 0x9e3779b9
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
 
 // What Whisper writes over a passage with no singing: a label in brackets, a stray
 // syllable, or one of its stock sign-offs. Not lyrics: never a refrão, never a section.
@@ -66,32 +83,40 @@ export function sections(spans, beat) {
   return found
 }
 
-// Events: {id, layer, kind, fromMs, landMs, tailMs, label, line?}, sorted by where they
-// land. fromMs is where the move starts sounding (a climb, the radio), landMs the hit,
-// tailMs where its sound is over (the engine's own plan for it). The id names the kind
-// and its anchor, so the same move keeps it across levels and re-plans.
-export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL}) {
+// Events: {id, layer, kind, fromMs, landMs, tailMs, label, line?, lush?}, sorted by where
+// they land. fromMs is where the move starts sounding (a climb, a bed), landMs the hit,
+// tailMs where its sound is over (the engine's own plan for it). The id names the moment,
+// not the effect: a throw is `voz@<line>` whatever effect it got, so taking it out of the
+// pauta survives a change of level or of seed.
+//   seed         picks among equals: which throw on which line, which bed, how long
+//   gridPhaseMs  where the record's phrase grid starts (the beds start on it)
+export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
+  gridPhaseMs = 0}) {
   if (!(bpm > 0)) return []
   const rules = AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
-  const beat = 60_000 / bpm
+  const beat = 60_000 / bpm, roll = dice(seed)
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
-  const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs), ...bandMoments(spans, turns, markers, beat, rules, durationMs)]
-  const chosen = choose(moments, rules, beat, durationMs).sort((a, b) => a.landMs - b.landMs)
-  // A run of plain throws rotates through the level's kinds, in the order they sound.
-  let plain = 0
-  return chosen.map(({worth: _worth, throwAt, ...move}) => {
-    if (throwAt == null || move.kind === "salao") return move
-    const kind = rules.alternate[plain++ % rules.alternate.length]
-    return {...move, kind, id: `${kind}@${throwAt}`}
-  })
+  const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll),
+    ...bandMoments(spans, turns, markers, beat, rules, durationMs, roll)]
+  const chosen = choose(moments, rules, beat, durationMs)
+  if (rules.fillMax) fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll)
+  return chosen.sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
+    .map(({worth: _worth, options: _options, ...move}) => move)
+}
+
+// A moment may take one of several effects (a throw: the level's throws, in an order the
+// seed rotates); each option carries its own tail.
+function option(kind, tailMs) {
+  return {kind, layer: LAYER[kind], group: FX_GROUP[kind], tailMs}
 }
 
 // Every line end a throw may ring into, and every refrão the floor may sing.
-function voiceMoments(spans, turns, bpm, rules, durationMs) {
+function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
   const beat = 60_000 / bpm, introMs = rules.introBeats * beat
   const lastSung = spans.findLastIndex(located)
   const intoBreak = new Set(turns.filter(turn => turn.afterBreak).map(turn => turn.left.index))
+  const turn = Math.floor(roll() * rules.alternate.length)
   const moments = []
   for (const span of spans) {
     // The engine's own floor: a repeat needs a beat of rest whatever the level asks.
@@ -99,12 +124,18 @@ function voiceMoments(spans, turns, bpm, rules, durationMs) {
     // The voice leaves the band alone before a break and at the end: the throw worth most,
     // and the room's when the rest holds it.
     const leaves = span.index === lastSung || intoBreak.has(span.index)
-    const kind = leaves && span.gapMs >= ROOM_MIN_GAP_MS ? "salao" : "eco"
     const fromMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2), landMs = span.voiceEndMs
-    const spot = {kind, startMs: fromMs, endMs: landMs, gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs}
-    moments.push({...event(kind, fromMs, landMs, span), throwAt: span.index,
-      tailMs: planFor(sizeSpot(spot, {bpm, durationMs}), {bpm}).tailEndMs,
-      worth: intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest)})
+    // Consecutive lines start the rotation one further on: the throws take turns.
+    const order = rules.alternate.map((_, i) => rules.alternate[(span.index + turn + i) % rules.alternate.length])
+    const kinds = leaves && span.gapMs >= ROOM_MIN_GAP_MS ? ["salao", ...order] : order
+    const tail = kind => {
+      const spot = {kind, startMs: fromMs, endMs: landMs, gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs,
+        ...(rules.lush ? {lush: true} : {})}
+      return planFor(sizeSpot(spot, {bpm, durationMs}), {bpm}).tailEndMs
+    }
+    moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
+      ...(rules.lush ? {lush: true} : {}), options: kinds.map(kind => option(kind, tail(kind))),
+      worth: jitter(intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest), roll)})
   }
   if (rules.plateia > 0) {
     for (const {span, refrain, repeats} of turns) {
@@ -112,74 +143,183 @@ function voiceMoments(spans, turns, bpm, rules, durationMs) {
       const fromMs = span.fromMs - beat / 8
       const spot = {kind: "plateia", startMs: fromMs, endMs: span.stopMs}
       // The more the song repeats the line, the surer it is the refrão.
-      moments.push({...event("plateia", fromMs, span.fromMs, span), tailMs: planFor(spot, {bpm}).tailEndMs,
-        worth: WORTH.plateia + Math.min(repeats, 4) / 4})
+      moments.push({id: `plateia@${span.index}`, fromMs, landMs: span.fromMs, label: span.line.label, line: span.line,
+        options: [option("plateia", planFor(spot, {bpm}).tailEndMs)], worth: jitter(WORTH.plateia + Math.min(repeats, 4) / 4, roll)})
     }
   }
   return moments
 }
 
-// A climb into each section's first sung beat, and the radio from the intro into the first voice.
-function bandMoments(spans, turns, markers, beat, rules, durationMs) {
+// Into each section's first sung beat: a climb, a roll, or (where layers stack) both. The
+// radio from the intro into the first voice, and the jet over each passage the band plays alone.
+function bandMoments(spans, turns, markers, beat, rules, durationMs, roll) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat
-  const climbMs = recommendedBeats({kind: "subida"}, 60_000 / beat) * beat
-  const climb = (ms, worth, label = null) => ({id: `subida@${Math.round(ms)}`, layer: "banda", kind: "subida",
-    fromMs: ms - climbMs, landMs: ms, tailMs: ms, label, worth})
+  const bed = (kind, fromMs, landMs, worth, label = null) =>
+    ({id: `${kind}@${Math.round(landMs)}`, fromMs, landMs, label, options: [option(kind, landMs)], worth: jitter(worth, roll)})
+  const into = (ms, worth, label = null) => {
+    const climb = bed("subida", ms - recommendedBeats({kind: "subida"}, 60_000 / beat) * beat, ms, worth, label)
+    if (!rules.beds.includes("repete")) return [climb]
+    const stutter = bed("repete", ms - BED_BEATS.repete * beat, ms, WORTH.roll, label)
+    const pick = roll()
+    return pick < 0.4 ? [climb] : pick < 0.7 ? [stutter] : [climb, stutter]
+  }
   const moments = [
-    ...turns.map(({span, afterBreak}) => climb(span.fromMs, afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, span.line.label)),
-    ...markers.filter(m => isSectionCue(m, durationMs)).map(m => climb(m.ms, WORTH.markedClimb)),
-  ].filter(move => move.fromMs >= introMs)
-  const first = spans.find(span => !filler(span.line.label))
+    ...turns.flatMap(({span, afterBreak}) => into(span.fromMs, afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, span.line.label)),
+    ...markers.filter(m => isSectionCue(m, durationMs)).flatMap(m => into(m.ms, WORTH.markedClimb)),
+  ]
+  const sung = spans.filter(span => !filler(span.line.label))
+  const first = sung[0]
   // Rádio from the intro into the first voice, when the intro leaves room for it.
   if (rules.radio && first && first.fromMs >= (RADIO_BEATS + 4) * beat) {
-    moments.push({id: `radio@${Math.round(first.fromMs)}`, layer: "banda", kind: "radio",
-      fromMs: first.fromMs - RADIO_BEATS * beat, landMs: first.fromMs, tailMs: first.fromMs, label: first.line.label, worth: WORTH.radio})
+    moments.push(bed("radio", first.fromMs - RADIO_BEATS * beat, first.fromMs, WORTH.radio, first.line.label))
   }
-  return moments
+  // The jet over the band alone: from a bar after the voice leaves to a bar before it comes back.
+  if (rules.beds.includes("jato")) {
+    for (let i = 1; i < sung.length; i++) {
+      const left = sung[i - 1].stopMs, back = sung[i].fromMs
+      if (left == null || back - left < BREAK_BEATS * beat) continue
+      const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
+      if (landMs - fromMs >= 4 * beat) moments.push(bed("jato", fromMs, landMs, WORTH.jet))
+    }
+  }
+  return moments.filter(move => move.fromMs >= introMs && move.landMs <= durationMs)
+}
+
+// Equal moments are not equal twice: the seed nudges each worth by up to a quarter.
+function jitter(worth, roll) {
+  return worth * (0.75 + roll() * 0.5)
+}
+
+// Where each lane's moves sound: a move holds its group from a little before it is armed to
+// the end of its tail.
+function holds(move, beat) {
+  return [move.fromMs - ARM_BEATS * beat, move.tailMs]
+}
+
+// Can `move` join `chosen`? Never two moves of one group in one stretch (the engine has one
+// of each), never two hits on the voice at once, and never more lanes at once than the level stacks.
+function fits(move, chosen, rules, beat) {
+  for (const other of chosen) {
+    if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
+    const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
+    if (other.group === move.group || rules.atOnce === 1) {
+      const [early, late] = other.fromMs <= move.fromMs ? [other, move] : [move, other]
+      if (late.fromMs - ARM_BEATS * beat < early.tailMs) return false
+    } else if (together && !rules.layered) return false
+  }
+  // The most moves sounding together inside the new one's stretch, the new one included.
+  const [from, to] = holds(move, beat)
+  const starts = [from, ...chosen.map(c => c.fromMs).filter(ms => ms > from && ms < to)]
+  return starts.every(at => chosen.filter(c => c.fromMs <= at && at < c.tailMs).length + 1 <= rules.atOnce)
 }
 
 // Spend the budget over the whole song: the worthiest moment first, then each time the
-// one that is worth most for how far it lands from what is already chosen.
+// one that is worth most for how far it lands from what is already chosen on its lane.
 function choose(moments, rules, beat, durationMs) {
   const lands = moments.map(m => m.landMs)
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
   const capped = {plateia: rules.plateia, radio: 1}
-  const chosen = []
-  // Two moves on one layer (on any, without layering) never share a stretch: the earlier
-  // one's tail is over before the later one is armed.
-  const clear = (a, b) => {
-    if (Math.abs(a.landMs - b.landMs) < beat) return false // one hit at a time
-    if (rules.layered && a.layer !== b.layer) return true
-    const [early, late] = a.fromMs <= b.fromMs ? [a, b] : [b, a]
-    return late.fromMs - ARM_BEATS * beat >= early.tailMs
+  const chosen = [], taken = new Set()
+  // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
+  const place = moment => {
+    for (const opt of moment.options) {
+      if (capped[opt.kind] != null && chosen.filter(c => c.kind === opt.kind).length >= capped[opt.kind]) continue
+      if (opt.layer === "banda" && chosen.filter(c => c.layer === "banda").length >= rules.band) continue
+      const move = {...moment, ...opt}
+      if (fits(move, chosen, rules, beat)) return move
+    }
+    return null
   }
-  // ...and a climb under a ringing throw is the pedalboard at its best: both are worth more.
-  const together = (a, b) => a.layer !== b.layer && clear(a, b) && a.fromMs < b.tailMs && b.fromMs < a.tailMs
-  const worth = move => move.worth * (rules.layered && moments.some(m => together(m, move)) ? LAYERED_WORTH : 1)
-  const fits = move => !chosen.includes(move) &&
-    (capped[move.kind] == null || chosen.filter(c => c.kind === move.kind).length < capped[move.kind]) &&
-    (move.layer !== "banda" || chosen.filter(c => c.layer === "banda").length < rules.band) &&
-    chosen.every(c => clear(c, move))
+  // ...and a move under one of another lane is the pedalboard at its best: both are worth more.
+  const company = move => rules.layered && chosen.some(c => c.layer !== move.layer && move.fromMs < c.tailMs && c.fromMs < move.tailMs)
   while (chosen.length < rules.budget) {
     let best = null, bestValue = 0
-    for (const move of moments) {
-      if (!fits(move)) continue
-      // With layering, the other layer is company, not a crowd.
+    for (const moment of moments) {
+      if (taken.has(moment.id)) continue
+      const move = place(moment)
+      if (!move) continue
       const crowd = rules.layered ? chosen.filter(c => c.layer === move.layer) : chosen
       const nearest = Math.min(...crowd.map(c => Math.abs(c.landMs - move.landMs)), Infinity)
-      const value = worth(move) * Math.min(1, nearest / apartMs)
+      const value = move.worth * (company(move) ? LAYERED_WORTH : 1) * Math.min(1, nearest / apartMs)
       if (value > bestValue) [best, bestValue] = [move, value]
     }
     if (!best) break
     chosen.push(best)
+    taken.add(best.id)
   }
   return chosen
 }
 
-function event(kind, fromMs, landMs, span) {
-  return {id: `${kind}@${span.index}`, layer: LAYER[kind], kind, fromMs, landMs, label: span.line.label, line: span.line}
+// The remix beds: wherever nothing has sounded for rules.fillBeats (up to rules.fillMax beds),
+// a long bed (Varredura or Jato, a phrase or two) from the next phrase downbeat, and now and
+// then a short chop (Picote or Repete) into the downbeat where that bed ends. Not past the
+// record's last bars, and never more lanes at once than the level stacks.
+function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
+  const longs = rules.beds.filter(kind => kind === "varredura" || kind === "jato")
+  const chops = rules.beds.filter(kind => kind === "picote" || kind === "repete")
+  if (!longs.length || !Number.isFinite(durationMs)) return
+  const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat
+  const phrase = PHRASE_BEATS * beat
+  const downbeat = ms => gridPhaseMs + Math.ceil((ms - gridPhaseMs - 1) / phrase) * phrase
+  // Where layers stack, a bed may lie under a throw; elsewhere only silence takes one.
+  const counts = c => rules.atOnce === 1 || c.layer === "banda" || c.kind === "plateia"
+  const add = (kind, fromMs, landMs) => {
+    const move = {id: `${kind}@${Math.round(landMs)}`, layer: LAYER[kind], group: FX_GROUP[kind], kind, fromMs, landMs,
+      tailMs: landMs, label: null}
+    if (!fits(move, chosen, rules, beat)) return false
+    chosen.push(move)
+    return true
+  }
+  let beds = 0
+  for (let at = downbeat(startMs); at + 4 * beat <= endMs;) {
+    const others = chosen.filter(counts)
+    const sounding = others.some(c => c.fromMs - ARM_BEATS * beat < at + 4 * beat && c.tailMs > at)
+    // The quiet stretch around this downbeat: from the last thing over to the next one armed.
+    const lastEnd = Math.max(startMs, ...others.filter(c => c.tailMs <= at).map(c => c.tailMs))
+    const nextStart = Math.min(endMs, ...others.filter(c => c.fromMs >= at).map(c => c.fromMs - ARM_BEATS * beat))
+    const room = nextStart - at
+    if (sounding || room < 4 * beat || at - lastEnd < rules.fillBeats * beat || beds >= rules.fillMax) {
+      at += phrase
+      continue
+    }
+    const beats = Math.min(roll() < 0.5 ? 16 : 8, Math.floor(room / beat / 4) * 4)
+    const order = shuffle(longs, roll)
+    const placed = order.some(kind => add(kind, at, at + beats * beat))
+    if (placed) beds++
+    if (placed && chops.length && roll() < rules.chop) {
+      const kind = chops[Math.floor(roll() * chops.length)], landMs = at + beats * beat
+      add(kind, landMs - BED_BEATS[kind] * beat, landMs)
+    }
+    at += placed ? Math.max(beats * beat, phrase) : phrase
+  }
+}
+
+function shuffle(list, roll) {
+  const out = [...list]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(roll() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
+
+// A sounding move belongs to the recording until it ends. Keep its actual span on
+// the displays even if another sensitivity moves its start or removes its anchor.
+export function* displayedMoves(plan, reports) {
+  const sounding = new Map()
+  for (const fx of reports) {
+    if (fx.state === "on" && fx.moveId && fx.startMs != null && fx.landMs != null) {
+      sounding.set(fx.moveId, {id: fx.moveId, kind: fx.kind, layer: LAYER[fx.kind], label: fx.label,
+        fromMs: fx.startMs, landMs: fx.landMs})
+    }
+  }
+  for (const move of plan) {
+    yield sounding.get(move.id) ?? move
+    sounding.delete(move.id)
+  }
+  yield* sounding.values()
 }
 
 // The pauta: the stretch of the roteiro around the needle, as the deck's lane shows it.
@@ -201,7 +341,7 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
   const gone = id => skipped.has(id) || done.has(id) || dropped.has(id)
   let next = true
   const items = []
-  for (const move of plan) {
+  for (const move of displayedMoves(plan, reports)) {
     const startMs = move.layer === "banda" ? move.fromMs : move.landMs
     const sounding = reports.find(fx => fx.moveId === move.id)
     if (move.landMs < from || startMs > to) {
@@ -215,7 +355,8 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
     else if (next) state = "next"
     else state = "later"
     if (state === "next") next = false
-    items.push({id: move.id, kind: move.kind, name: NAMES[move.kind], layer: move.layer, label: move.label,
+    const kind = sounding?.kind ?? move.kind
+    items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
       x0: x(startMs), x1: x(move.landMs), state, beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
   }
   for (const [kind, fx] of Object.entries(live)) {

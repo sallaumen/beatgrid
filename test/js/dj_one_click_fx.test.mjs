@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {FX_NAMES, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
+import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
   recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording.
@@ -73,13 +74,13 @@ function rig(t) {
   const ctx = {
     currentTime: 100, sampleRate: 8000,
     createGain: () => new Node(), createBiquadFilter: () => new Node(), createDelay: () => new Node(),
-    createDynamicsCompressor: () => new Node(), createConvolver: () => new Node(), createStereoPanner: () => new Node(),
+    createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(), createStereoPanner: () => new Node(),
     createBuffer: (channels, length) => ({getChannelData: () => new Float32Array(length)}),
   }
   const deck = {
     id: "a", loadToken: 1, bpm: 120, durationMs: 60_000, playing: true, position: 9_000,
     playbackRate: 1, el: {playbackRate: 1}, controls: {filter: 0}, hpf: new Node(), lpf: new Node(),
-    toneTreble: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
+    toneTreble: new Node(), remixOutput: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
     audible() { return this.playing },
     positionMs() { return this.position },
   }
@@ -478,7 +479,311 @@ test("the radio keeps a high-pass the DJ had closed further than its own band", 
 test("the numbers and names the booth and the roteiro share come from here", () => {
   assert.equal(ROOM_MIN_GAP_MS, 1_500)
   assert.equal(SUBIDA_BEATS, 4)
-  assert.deepEqual(Object.keys(FX_NAMES).sort(), ["eco", "pingpong", "plateia", "radio", "salao", "subida"])
+  assert.deepEqual(Object.keys(FX_NAMES).sort(), [...ONE_CLICK_FX].sort())
+  assert.deepEqual(Object.keys(FX_GROUP).sort(), [...ONE_CLICK_FX].sort())
   assert.equal(lineKey("  Vem, DANÇAR!  "), "vem dançar")
   assert.deepEqual([clock(0), clock(65_400), clock(-5), clock(undefined)], ["0:00", "1:05", "0:00", "0:00"])
+})
+
+// The remix layer: where each new effect falls and what it will sound like (120 BPM, beat = 500 ms).
+test("a band block from a hand ends on the next phrase downbeat with room for its whole length", () => {
+  for (const kind of ["jato", "varredura", "picote", "repete"]) {
+    const spot = findSpot(kind, {positionMs: 9_000, bpm: 120, gridPhaseMs: 0})
+    // The phrase grid is 8 beats (4 s): the block's end is the first downbeat that leaves room for it.
+    assert.equal(spot.endMs % 4_000, 0, kind)
+    assert.equal(spot.endMs - spot.startMs, BED_BEATS[kind] * 500, kind)
+    assert.ok(spot.startMs >= 9_120, kind)
+    assert.equal(spot.anchor, "frase")
+  }
+  // A hand can hold the button for another block.
+  const long = findSpot("varredura", {positionMs: 9_000, bpm: 120, beats: 16})
+  assert.equal(long.endMs - long.startMs, 8_000)
+})
+
+test("a planned band block of the roteiro keeps the place and length the roteiro gave it", () => {
+  for (const kind of ["jato", "varredura", "picote", "repete"]) {
+    const spot = sizeSpot(plannedSpot(kind, {fromMs: 20_000, landMs: 26_000}, {positionMs: 10_000, bpm: 120}), {bpm: 120})
+    assert.deepEqual([spot.startMs, spot.endMs, spot.beats], [20_000, 26_000, 12], kind)
+  }
+})
+
+test("dub throws the whole band on dotted eighths and rings longer than the voice echo", () => {
+  const spot = sizeSpot({kind: "dub", startMs: 10_000, endMs: 10_500, gapMs: 1_500, voiceAtMs: 12_000}, {bpm: 120})
+  assert.equal(spot.beats, 2)
+  const plan = planFor(spot, {bpm: 120})
+  assert.equal(plan.delayMs, 375)
+  assert.deepEqual(plan.repeats.slice(0, 3).map(r => r.atMs), [10_375, 10_750, 11_125])
+  // The voice comes back at 12 s: from there the repeats duck under it.
+  assert.ok(plan.repeats.find(r => r.atMs >= 12_000).level < plan.repeats[2].level * 0.62)
+  const eco = planFor(sizeSpot({...spot, kind: "eco"}, {bpm: 120}), {bpm: 120})
+  assert.ok(plan.tailEndMs > eco.tailEndMs, `${plan.tailEndMs} > ${eco.tailEndMs}`)
+  assert.ok(plan.lowHz < 300 && plan.highHz > 4000)
+})
+
+test("a long throw keeps its send open a bar and its repeats ringing past a short rest", () => {
+  const short = {kind: "eco", startMs: 10_000, endMs: 10_500, gapMs: 600, voiceAtMs: 11_100}
+  const roomy = {...short, gapMs: 2_000, voiceAtMs: 12_500}
+  assert.equal(sizeSpot(roomy, {bpm: 120}).beats, 2)
+  assert.equal(sizeSpot({...roomy, lush: true}, {bpm: 120}).beats, 4)
+  assert.equal(sizeSpot({...short, lush: true}, {bpm: 120}).beats, 2)
+  const plain = planFor(sizeSpot(short, {bpm: 120}), {bpm: 120}), lush = planFor(sizeSpot({...short, lush: true}, {bpm: 120}), {bpm: 120})
+  assert.ok(lush.feedback >= 0.45 && lush.feedback > plain.feedback)
+  assert.ok(lush.repeats.length > plain.repeats.length)
+})
+
+test("jato sweeps once across its block; varredura swings in whole cycles that end open", () => {
+  const jato = planFor({kind: "jato", startMs: 20_000, endMs: 24_000}, {bpm: 120})
+  assert.equal(jato.periodMs, 4_000)
+  assert.ok(jato.baseMs > 0 && jato.depthMs > jato.baseMs && jato.feedback < 0.7)
+  assert.equal(jato.tailEndMs, 24_000)
+  const sweep = planFor({kind: "varredura", startMs: 20_000, endMs: 24_000}, {bpm: 120})
+  // Four beats per cycle: two cycles over eight beats.
+  assert.deepEqual([sweep.cycles, sweep.cycleMs], [2, 2_000])
+  assert.ok(sweep.lowHz < 500 && sweep.highHz >= 6_000 && sweep.q > 1)
+})
+
+test("picote opens the dry for the first half of every sixteenth; repete catches half a beat and repeats it", () => {
+  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 21_000}, {bpm: 120})
+  assert.equal(chop.stepMs, 125)
+  assert.equal(chop.steps.length, 8)
+  assert.deepEqual(chop.steps[0], {atMs: 20_000, endMs: 20_062.5})
+  assert.equal(chop.steps.at(-1).atMs, 20_875)
+  const roll = planFor({kind: "repete", startMs: 20_000, endMs: 21_000}, {bpm: 120})
+  assert.deepEqual([roll.sliceMs, roll.captureEndMs, roll.repeats, roll.tailEndMs], [250, 20_250, 3, 21_000])
+})
+
+// The remix layer's sound: what each effect schedules on the deck, and how it lets go.
+function remixRig(t, {taken = () => false, rate = 1} = {}) {
+  const {ctx, deck, at} = rig(t)
+  deck.dry = new Node()
+  deck.dry.gain.value = 1
+  deck.lpf.Q.value = 1
+  deck.playbackRate = rate
+  const events = []
+  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), taken)
+  return {ctx, deck, events, fx, at}
+}
+// [op, value, seconds after t0] without the cancels, rounded to the tenth of a millisecond.
+const timeline = (param, t0) => param.events.filter(e => e[0] !== "cancel")
+  .map(([op, value, time]) => [op, Math.round(value * 1e6) / 1e6, Math.round((time - t0) * 1e4) / 1e4])
+const lastOps = (param, n = 3) => param.events.slice(-n).map(e => e.slice(0, 2))
+const block = (fromMs, landMs) => ({move: {id: `m@${landMs}`, fromMs, landMs, label: null}})
+
+test("dub rings on its own bus: dotted-eighth delay, the whole band in the loop, ducked when the voice returns", t => {
+  const {ctx, events, fx, at} = remixRig(t)
+  fx.fire("eco", {lyrics: located})
+  fx.fire("dub", {lyrics: located})
+  assert.deepEqual([fx.state("eco"), fx.state("dub")], ["armed", "armed"], "the echo and the dub are two buses")
+  at(7_050) // the needle is 100 ms before 16 150
+  const bus = fx.rack().dub, t0 = ctx.currentTime + 0.1
+  assert.notEqual(bus, fx.rack().echo)
+  assert.deepEqual([bus.low.frequency.value, bus.high.frequency.value], [250, 4500])
+  assert.deepEqual(timeline(bus.delay.delayTime, t0).at(-1).slice(0, 2), ["set", 0.375])
+  assert.deepEqual(timeline(bus.feedback.gain, t0).at(-1).slice(0, 2), ["set", 0.62])
+  // Two beats of send from the last syllable: up in an eighth of a beat, down over the second beat.
+  const send = timeline(bus.send.gain, t0)
+  assert.deepEqual(send.slice(0, 3), [["set", 0, 0], ["ramp", 1, 0.0625], ["set", 1, 0.5]])
+  assert.deepEqual(send.at(-1), ["ramp", 0, 1])
+  // The voice is back at 18 s: the return falls to 40% there.
+  assert.deepEqual(timeline(bus.ret.gain, t0).slice(-2), [["set", 0.75, -0.1], ["target", 0.3, 1.85]])
+  assert.equal(events.at(-1).state, "on")
+  assert.equal(fx.rack().echo.delay.delayTime.events.at(-1)[1], 0.5, "the voice echo keeps its whole beat")
+  at(400)
+  bus.send.gain.value = 0.9
+  fx.fire("dub", {})
+  assert.deepEqual(lastOps(bus.send.gain), [["cancel", ctx.currentTime], ["set", 0.9], ["target", 0]])
+  assert.equal(fx.state("eco"), "on", "cancelling the dub leaves the echo ringing")
+})
+
+test("jato combs the band with a delay that sweeps once up and back across the block", t => {
+  const {ctx, events, fx, at} = remixRig(t)
+  assert.equal(fx.fire("jato", block(10_000, 14_000)).ok, true)
+  assert.ok(fx.rack().jato, "the bus is built when armed")
+  at(850)
+  const bus = fx.rack().jato, t0 = ctx.currentTime + 0.15
+  // The comb and the resonance loop move together: 3 ms → 6.5 ms at the middle → 3 ms.
+  for (const delay of [bus.delay, bus.loop]) {
+    assert.deepEqual(timeline(delay.delayTime, t0).slice(-3), [["set", 0.003, 0], ["ramp", 0.0065, 2], ["ramp", 0.003, 4]])
+  }
+  assert.equal(bus.feedback.gain.events.at(-1)[1], 0.55)
+  assert.equal(bus.ret.gain.events.at(-1)[1], 0.6)
+  const send = timeline(bus.send.gain, t0)
+  assert.deepEqual(send.slice(0, 3), [["set", 0, 0], ["ramp", 1, 0.0625], ["set", 1, 3]])
+  assert.deepEqual(send.at(-1), ["ramp", 0, 4])
+  assert.deepEqual([events.at(-1).state, events.at(-1).durationMs], ["on", 4_150])
+  at(2_000)
+  bus.send.gain.value = 1
+  fx.fire("jato", {})
+  assert.deepEqual(lastOps(bus.send.gain), [["cancel", ctx.currentTime], ["set", 1], ["target", 0]])
+  assert.equal(fx.state("jato"), "off")
+})
+
+test("varredura swings the low-pass closed and open in whole cycles, resonant, and gives the filter back", t => {
+  const {ctx, deck, fx, at} = remixRig(t)
+  fx.fire("varredura", {}) // a hand: eight beats ending on the phrase downbeat at 16 s
+  at(2_850)
+  const t0 = ctx.currentTime + 0.15
+  assert.deepEqual(timeline(deck.lpf.frequency, t0),
+    [["set", 20_000, 0], ["exp", 380, 1], ["exp", 7_000, 2], ["exp", 380, 3], ["exp", 20_000, 4]])
+  assert.deepEqual(timeline(deck.lpf.Q, t0), [["target", 6, 0], ["target", 1, 4]])
+  assert.equal(deck.hpf.frequency.events.length, 0, "the high-pass is not its business")
+  at(1_000)
+  deck.lpf.frequency.value = 900
+  deck.lpf.Q.value = 6
+  fx.fire("varredura", {})
+  assert.deepEqual(lastOps(deck.lpf.frequency), [["cancel", ctx.currentTime], ["set", 900], ["target", 20_000]])
+  assert.deepEqual(lastOps(deck.lpf.Q), [["cancel", ctx.currentTime], ["set", 6], ["target", 1]])
+})
+
+test("varredura never opens further than the DJ's own low-pass, and the filter knob takes it back", t => {
+  const {ctx, deck, fx, at} = remixRig(t)
+  deck.controls.filter = -0.3
+  const own = filterCutoffHz(-0.3)
+  assert.ok(own > 380 && own < 7_000, `the knob sits inside the swing: ${own}`)
+  fx.fire("varredura", {})
+  at(2_850)
+  const cut = timeline(deck.lpf.frequency, ctx.currentTime + 0.15).map(e => e[1])
+  assert.deepEqual(cut, [own, 380, own, 380, own].map(hz => Math.round(hz * 1e6) / 1e6))
+  fx.filterMoved()
+  assert.equal(fx.state("varredura"), "off")
+  assert.deepEqual(lastOps(deck.lpf.Q, 1), [["target", 1]])
+  // A knob closed under the swing's floor: nothing moves, nothing opens.
+  deck.controls.filter = -0.95
+  fx.fire("varredura", {})
+  at(8_000)
+  const closed = filterCutoffHz(-0.95)
+  assert.ok(closed < 380)
+  assert.ok(timeline(deck.lpf.frequency, 0).slice(-5).every(e => e[1] === Math.round(closed * 1e6) / 1e6))
+})
+
+test("picote gates the dry on the sixteenths with 3 ms slopes and leaves it open on the block's end", t => {
+  const {ctx, deck, events, fx, at} = remixRig(t)
+  fx.fire("eco", {lyrics})
+  fx.fire("picote", block(10_000, 11_000))
+  at(850)
+  const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0)
+  assert.deepEqual(dry.slice(0, 5), [["set", 1, 0],
+    ["set", 1, 0.0625], ["ramp", 0, 0.0655], // the first hole, on the off-sixteenth
+    ["set", 0, 0.122], ["ramp", 1, 0.125]]) // open again by the next sixteenth
+  assert.deepEqual(dry.slice(-2), [["set", 0, 0.997], ["ramp", 1, 1]])
+  const ramps = dry.filter(e => e[0] === "ramp")
+  assert.equal(ramps.length, 16, "eight holes in two beats")
+  assert.ok(ramps.every(([, value, time], i) => value === i % 2 && Math.abs(time - (0.0655 + Math.floor(i / 2) * 0.125 + (i % 2) * 0.0595)) < 1e-9))
+  assert.equal(fx.rack().echo.send.gain.events.some(e => e[0] === "target"), false, "the armed echo is untouched")
+  assert.deepEqual([events.at(-1).kind, events.at(-1).state], ["picote", "on"])
+  at(250) // inside a hole
+  deck.dry.gain.value = 0
+  fx.reset() // a transition takes the deck
+  assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0], ["target", 1]])
+  assert.equal(fx.state("picote"), "off")
+})
+
+test("repete catches half a beat on its own bus and loops it, lossless, with the dry shut until the one", t => {
+  const {ctx, deck, events, fx, at} = remixRig(t)
+  fx.fire("repete", block(10_000, 11_000))
+  at(850)
+  const bus = fx.rack().repete, t0 = ctx.currentTime + 0.15
+  assert.deepEqual(bus.delay.delayTime.events.map(e => e[1]), [0.25, 0.5, 0.75])
+  // The send is open only while the slice plays dry.
+  assert.deepEqual(timeline(bus.send.gain, t0), [["set", 0, 0], ["set", 0, 0], ["ramp", 1, 0.003], ["set", 1, 0.247], ["ramp", 0, 0.25]])
+  // The return alone plays from the end of the catch through the last lap.
+  assert.deepEqual(timeline(bus.ret.gain, t0), [["set", 0, 0], ["set", 0, 0.247], ["ramp", 1, 0.25], ["set", 1, 0.997], ["ramp", 0, 1]])
+  assert.deepEqual(timeline(deck.dry.gain, t0), [["set", 1, 0], ["set", 1, 0.25], ["ramp", 0, 0.253], ["set", 0, 0.997], ["ramp", 1, 1]])
+  assert.deepEqual([events.at(-1).state, events.at(-1).durationMs], ["on", 1_150])
+  at(600) // mid-loop: dry at 0, loop at 1
+  deck.dry.gain.value = 0
+  bus.ret.gain.value = 1
+  fx.fire("repete", {})
+  assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0], ["target", 1]])
+  for (const param of [bus.ret.gain, bus.send.gain]) assert.deepEqual(lastOps(param, 1), [["target", 0]])
+})
+
+test("repete's loop is a whole number of samples and follows the deck's rate", t => {
+  const {ctx, deck, fx, at} = remixRig(t, {rate: 2})
+  ctx.sampleRate = 44_100
+  fx.fire("repete", block(10_000, 11_000))
+  deck.position += 700; ctx.currentTime += 0.35; t.mock.timers.tick(350) // the record runs twice as fast as the clock
+  const bus = fx.rack().repete, t0 = ctx.currentTime + 0.15
+  // Each turn is rounded from the grid; rounding one slice repeatedly would drift a sample.
+  assert.deepEqual(bus.delay.delayTime.events.map(([, seconds]) => Math.round(seconds * 44_100)), [5513, 11025, 16538])
+  assert.deepEqual(timeline(deck.dry.gain, t0).at(-1), ["ramp", 1, 0.5])
+})
+
+test("a Repete that cannot fit before the record ends leaves the current Picote playing", t => {
+  const {deck, fx, at, events} = remixRig(t)
+  deck.durationMs = 11_000
+  fx.fire("picote", block(10_000, 11_000))
+  at(850)
+  at(1_050) // 100 ms of the record left
+  assert.equal(fx.state("picote"), "on")
+
+  assert.deepEqual(fx.fire("repete"), {ok: false, reason: "sem-ponto"})
+  assert.equal(fx.state("picote"), "on")
+  at(101)
+  assert.equal(fx.state("picote"), "off")
+  assert.equal(events.at(-1).reason, "done")
+})
+
+test("unmount disconnects the active peak correction before the deck stops", t => {
+  const {ctx, deck, fx, at} = remixRig(t)
+  const curve = new Node()
+  ctx.createWaveShaper = () => curve
+  const removeInput = t.mock.method(deck.remixOutput, "disconnect")
+  const disconnect = t.mock.method(curve, "disconnect")
+  fx.fire("jato", block(10_000, 12_000))
+  at(850)
+  assert.equal(fx.state("jato"), "on")
+
+  fx.destroy()
+  fx.reset() // The engine pauses the deck after tearing down its effects.
+  assert.equal(fx.state("jato"), "off")
+  assert.equal(removeInput.mock.callCount(), 1)
+  assert.equal(disconnect.mock.callCount(), 1)
+})
+
+test("the dry has one owner: a second dry effect takes it, a transition refuses and cancels all three of its tools", t => {
+  let taken = false
+  const {deck, events, fx, at} = remixRig(t, {taken: () => taken})
+  fx.fire("picote", block(10_000, 11_000))
+  at(850)
+  assert.equal(fx.state("picote"), "on")
+  deck.dry.gain.value = 0
+  assert.equal(fx.fire("repete", block(12_000, 13_000)).ok, true)
+  assert.equal(fx.state("picote"), "off")
+  assert.deepEqual(lastOps(deck.dry.gain, 1), [["target", 1]], "the gate lets go before the loop is armed")
+  taken = true
+  at(2_000) // repete lands inside a transition
+  assert.deepEqual([events.at(-1).kind, events.at(-1).state, events.at(-1).reason], ["repete", "off", "filter"])
+  for (const kind of ["picote", "repete", "varredura"]) assert.deepEqual(fx.fire(kind, {}), {ok: false, reason: "transicao"}, kind)
+  for (const kind of ["dub", "jato"]) assert.equal(fx.fire(kind, {}).ok, true, `${kind} rings beside a transition`)
+})
+
+test("an effect that runs to its end leaves nothing scheduled past it and reports done", t => {
+  const {ctx, deck, events, fx, at} = remixRig(t)
+  for (const kind of ["picote", "repete", "varredura", "jato"]) {
+    fx.fire(kind, block(deck.position + 1_000, deck.position + 3_000))
+    at(850)
+    const endS = ctx.currentTime + 2.15
+    at(2_200)
+    assert.deepEqual([events.at(-1).kind, events.at(-1).reason], [kind, "done"])
+    const bus = fx.rack()?.[kind] ?? {}
+    for (const param of [deck.dry.gain, deck.lpf.frequency, deck.lpf.Q, ...Object.values(bus).flatMap(n => [n.gain, n.delayTime])]) {
+      assert.ok(param.events.every(e => e.at(-1) <= endS + 1e-9), `${kind} schedules nothing after its block`)
+    }
+    assert.deepEqual(timeline(deck.dry.gain, 0).at(-1)?.[1] ?? 1, 1, `${kind} leaves the dry open`)
+  }
+  assert.deepEqual(lastOps(deck.lpf.frequency, 1), [["exp", 20_000]])
+  assert.deepEqual(lastOps(deck.lpf.Q, 1), [["target", 1]])
+  assert.deepEqual(lastOps(fx.rack().repete.ret.gain, 1), [["ramp", 0]])
+})
+
+test("destroy disconnects every bus, the remix ones too", t => {
+  const {fx} = remixRig(t)
+  fx.fire("jato", {})
+  const rack = fx.rack()
+  assert.deepEqual(Object.keys(rack).sort(), ["dub", "echo", "jato", "pingpong", "repete", "room"])
+  let gone = 0, nodes = 0
+  for (const bus of Object.values(rack)) for (const node of Object.values(bus)) { nodes++; node.disconnect = () => gone++ }
+  fx.destroy()
+  assert.equal(gone, nodes)
 })
