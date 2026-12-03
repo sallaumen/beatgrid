@@ -84,9 +84,7 @@ test("each chip names the move, its count and the line it lands on; the next one
   assert.equal(second.dataset.state, "later")
   assert.deepEqual(text(second), [two, "", "“linha 1”"], "only the next move counts down")
   assert.equal(next.hidden, false)
-  const [name, count, line] = next.children.map(part => part.textContent)
-  assert.ok((name === one && count === "em 2 tempos" && line === "“linha 0”") || next.children[2].textContent === "até a virada" ||
-    lanes[1].children.some(chip => chip.children[0].textContent === name), "the next to start, voice or band, stands over the lanes")
+  assert.deepEqual(next.children.map(part => part.textContent), ["Jato", "agora", ""])
   assert.equal(root.style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
 })
 
@@ -110,30 +108,71 @@ test("at Alta no chip overlaps another or leaves its lane, all along the record"
     seen = Math.max(seen, boxes.length)
   }
   assert.ok(seen >= 3, `the window held several moves at once (${seen})`)
-  assert.deepEqual([...rows].sort(), ["banda:0", "banda:1", "voz:0", "voz:1"],
-    "close voice moves took both rows, and so did a remix bed and the chop into its downbeat")
+  for (const row of ["banda:0", "banda:1", "voz:0", "voz:1"]) assert.ok(rows.has(row), `busy moves reached ${row}`)
 })
 
-test("a band lane too short for two rows keeps one: a chop inside a bed shortens the bed instead of covering it", t => {
-  const {paint, box, lanes} = pauta(t)
-  lanes[1].clientHeight = 14 // the bounded desk's band lane: one row of names
-  let both = false
+test("a one-row band lane keeps both the bed and its chop in the tab order", t => {
+  const {fx, paint, box, lanes, doc} = pauta(t)
+  const band = lanes[1]
+  band.clientHeight = 14
   for (let ms = 8_000; ms < 60_000; ms += 150) {
     paint(ms)
-    assert.equal(lanes[1].dataset.rows, "1")
-    const band = lanes[1].children.map(box)
-    assert.ok(band.every(b => b.row === "0"), `one row at ${ms} ms`)
-    for (const [i, a] of band.entries()) {
-      for (const b of band.slice(i + 1)) {
-        assert.ok(a.right <= b.left || b.right <= a.left, `band chips apart at ${ms} ms (${a.left}–${a.right} and ${b.left}–${b.right})`)
+    assert.equal(band.dataset.rows, "1")
+    const moves = fx.pauta("a", ms).items.filter(item => item.layer === "banda")
+    assert.deepEqual(band.children.map(chip => chip.dataset.id).sort(), moves.map(item => item.id).sort())
+    const chips = band.children.map(box)
+    for (const [i, a] of chips.entries()) {
+      for (const b of chips.slice(i + 1)) {
+        assert.ok(a.row !== b.row || a.right <= b.left || b.right <= a.left, `band chips apart at ${ms} ms`)
       }
     }
-    if (band.length >= 2) both = true
   }
-  assert.ok(both, "the walk crossed a bed and its chop side by side")
-  lanes[1].clientHeight = 40
-  paint(60_000)
-  assert.equal(lanes[1].dataset.rows, "2", "tall again: two rows")
+
+  paint(38_400)
+  assert.equal(band.dataset.scroll, "true")
+  const chop = band.children.find(chip => chip.dataset.id === "picote@48000")
+  const bed = band.children.find(chip => chip.dataset.id === "varredura@48000")
+  assert.ok(chop && bed)
+  chop.focus()
+  chop.click()
+  paint(38_500)
+  assert.equal(doc.activeElement, chop)
+  assert.equal(chop.dataset.state, "skipped")
+  assert.notEqual(bed.dataset.state, "skipped")
+  chop.click()
+  paint(38_600)
+  assert.notEqual(chop.dataset.state, "skipped")
+  band.clientHeight = 40
+  paint(38_700)
+  assert.equal(band.dataset.rows, "2")
+  assert.equal(doc.activeElement, chop)
+})
+
+test("the next label and N choose the first band effect to start when its tail lands later", t => {
+  const lyrics = [18_000, 26_000, 34_000, 42_000].map((ms, i) =>
+    ({ms, end_ms: ms + 2_000, voice_end_ms: ms + 2_000, gap_ms: 1_500, label: `verso ${i}`}))
+  const markers = [{type: "intro", ms: 0}, {...section, ms: 31_000, repeat_ms: 76_000}]
+  const {paint, lanes, next, view} = pauta(t, {bpm: 120, track: {id: "t", lyrics, markers}})
+  paint(28_250)
+  const header = () => next.children.map(part => part.textContent)
+  const jet = lanes[1].children.find(chip => chip.dataset.id === "jato@33500")
+  assert.deepEqual(header(), ["Jato", "em 2 tempos", ""])
+  assert.equal(jet.dataset.state, "next")
+
+  assert.equal(view.skipNext(), true)
+  paint(28_250)
+  assert.equal(jet.dataset.state, "skipped")
+  assert.deepEqual(header(), ["Repete", "em 4 tempos", "até a virada"])
+})
+
+test("a band chip stays inside the usable width when the scrollbar takes horizontal space", t => {
+  const {paint, lanes, box} = pauta(t)
+  const band = lanes[1]
+  band.clientHeight = 14
+  band.getBoundingClientRect = () => ({width: LANE + 16})
+  paint(38_400)
+  assert.equal(band.dataset.scroll, "true")
+  for (const chip of band.children) assert.ok(box(chip).right <= band.clientWidth, chip.dataset.id)
 })
 
 test("a band move counts down to where its run starts, not to where it lands", t => {

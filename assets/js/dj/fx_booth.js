@@ -5,7 +5,7 @@
 
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, located, ringReading, suggestions,
   throwShapes} from "./fx_visuals.js"
-import {LAYER, pautaItems, planRoteiro} from "./fx_roteiro.js"
+import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
 
@@ -266,13 +266,18 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     for (const deck of DECKS) if (deck !== d && pilots[deck].on) explainPilot(deck)
   }
 
-  // A move Auto armed that is no longer in what it plays (a lower sensitivity, Auto
-  // switched off) goes back to rest. What already sounds rings out.
+  // One moment can call for a different throw or block at another level. Only an
+  // unchanged move stays armed; what already sounds rings out.
   function release(d) {
-    const ids = new Set(script(d).map(move => move.id))
+    const plan = script(d)
     releasing = true
     for (const fx of Object.values(live[d])) {
-      if (fx.moveId && fx.state === "armed" && !ids.has(fx.moveId)) engine.oneClickFx(d, fx.kind, {})
+      if (!fx.moveId || fx.state !== "armed") continue
+      const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
+      if (!before || !next || next.kind !== fx.kind || next.fromMs !== before.fromMs ||
+          next.landMs !== before.landMs || next.tailMs !== before.tailMs) {
+        engine.oneClickFx(d, fx.kind, {})
+      }
     }
     releasing = false
   }
@@ -434,15 +439,14 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // lit moves: the wave asks every frame, and nothing changes between most of them.
   function waveRoteiro(d) {
     const pilot = pilots[d], plan = script(d)
-    let lit = 0
-    plan.forEach((move, i) => {
-      if (armedMove(d, move.id)) lit |= 1 << i
+    if (pilot.wave?.plan === plan) return pilot.wave.list
+    const reports = Object.values(live[d])
+    const active = new Map(reports.map(fx => [fx.moveId, fx.kind]))
+    const list = Array.from(displayedMoves(plan, reports), move => {
+      const kind = active.get(move.id) ?? move.kind
+      return {kind, layer: move.layer, name: NAMES[kind], fromMs: move.fromMs, landMs: move.landMs, lit: active.has(move.id)}
     })
-    const cache = pilot.wave
-    if (cache?.plan === plan && cache.lit === lit) return cache.list
-    const list = plan.map((move, i) => ({kind: move.kind, layer: move.layer, name: NAMES[move.kind],
-      fromMs: move.fromMs, landMs: move.landMs, lit: Boolean(lit & (1 << i))}))
-    pilot.wave = {plan, lit, list}
+    pilot.wave = {plan, list}
     return list
   }
 
@@ -590,6 +594,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const {deck, kind, state, waitMs, durationMs, label, moveId = null, reason} = report
       const button = byId(`dj-throw-${deck}-${kind}`)
       const pilot = pilots[deck]
+      const nextMoveId = state === "off" ? null : moveId
+      if ((live[deck][kind]?.moveId ?? null) !== nextMoveId) pilot.wave = null
       if (state === "off") {
         delete live[deck][kind]
         // The DJ's hand on a move still armed takes it out of the roteiro (its chip puts
@@ -599,8 +605,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
           else if (reason === "filter") pilot.dropped.add(moveId)
         }
       } else {
+        const planned = state === "armed" && moveId ? script(deck).find(move => move.id === moveId) : null
         // Where the record was when it armed: the wait bar measures from there.
-        live[deck][kind] = {...report, fromMs: state === "armed"
+        live[deck][kind] = {...report, planned, fromMs: state === "armed"
           ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
           : live[deck][kind]?.fromMs}
       }

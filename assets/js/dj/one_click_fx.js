@@ -274,7 +274,7 @@ export function planFor(spot, {bpm, rate = 1}) {
     // The first slice plays dry and is caught; from its end to the block's end only the catch repeats.
     const sliceMs = beat * REPETE.sliceBeats
     return {beatMs: beat, sliceMs, captureEndMs: spot.startMs + sliceMs,
-      repeats: Math.max(0, Math.floor(length / sliceMs) - 1), tailEndMs: spot.endMs}
+      repeats: Math.max(0, Math.ceil(length / sliceMs - 1e-9) - 1), tailEndMs: spot.endMs}
   }
   if (spot.kind === "subida") return {beatMs: beat, topHz: SUBIDA.topHz, tailEndMs: spot.endMs}
   // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
@@ -461,14 +461,10 @@ function createRack(ctx, from, to) {
   jato.delay.connect(jato.ret)
   jato.ret.connect(to)
 
-  // Repete: a delay one slice long; with its feedback at 1 it is a loop that keeps what it caught.
-  const repete = {send: ctx.createGain(), delay: ctx.createDelay(2), feedback: ctx.createGain(), ret: ctx.createGain()}
-  for (const node of [repete.send, repete.feedback, repete.ret]) node.gain.value = 0
+  // Repete captures just the first half-beat. Its delay is sized to the selected block when armed.
+  const repete = {send: ctx.createGain(), ret: ctx.createGain()}
+  repete.send.gain.value = repete.ret.gain.value = 0
   from.connect(repete.send)
-  repete.send.connect(repete.delay)
-  repete.delay.connect(repete.feedback)
-  repete.feedback.connect(repete.delay)
-  repete.delay.connect(repete.ret)
   repete.ret.connect(to)
   return {echo, room, pingpong, dub, jato, repete}
 }
@@ -559,11 +555,27 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (BUS[kind]) rack ??= createRack(ctx, deck.toneTreble, deck.analyser)
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
+    if (kind === "repete") {
+      const historyS = Math.round(plan.repeats * plan.sliceMs / rate() / 1000 * ctx.sampleRate) / ctx.sampleRate + 1 / ctx.sampleRate
+      // DelayNode supports at most 180 seconds of history.
+      if (!plan.repeats || historyS >= 180) {
+        report(kind, "off", {reason: "sem-ponto", moveId: context.move?.id ?? null})
+        return {ok: false, reason: "sem-ponto"}
+      }
+      const bus = rack.repete
+      bus.send.disconnect()
+      bus.delay?.disconnect()
+      bus.delay = ctx.createDelay(historyS)
+      bus.send.connect(bus.delay)
+      bus.delay.connect(bus.ret)
+    }
     if (MEASURED_BAND[kind]) {
       const band = measure(deck, spot.startMs, spot.endMs, MEASURED_BAND[kind])
       if (kind === "radio") plan.makeupDb = Math.round(band.db * 10) / 10
       plan.bandPeaks = band.peaks
     }
+    // A new effect takes the group's controls only once it has a playable spot.
+    for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
     live[kind] = {token: deck.loadToken, context, spot, plan, landMs: context.move?.landMs ?? hitMs(found),
       timer: setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))}
@@ -661,12 +673,16 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       gate(deck.dry.gain, startS, 1, moves)
     } else if (kind === "repete") {
       const bus = rack.repete, caughtS = at(plan.captureEndMs)
-      // A whole number of samples: a fractional delay is interpolated, and every lap would dull the slice.
-      settle(bus.delay.delayTime, Math.round(plan.sliceMs / rate() / 1000 * ctx.sampleRate) / ctx.sampleRate, now)
-      // The slice plays dry while the send catches it. The loop only feeds itself from the slice's
-      // end, so nothing an earlier catch left in the delay comes round with it.
+      // Re-read the original capture at each turn. Feeding the delay back into itself adds
+      // a render quantum on every lap. Round each beat from the grid, so fractional samples
+      // do not accumulate when the BPM and sample rate do not divide evenly.
+      const turn = bus.delay.delayTime
+      for (let lap = 1; lap <= plan.repeats; lap++) {
+        const offset = Math.round(lap * plan.sliceMs / rate() / 1000 * ctx.sampleRate) / ctx.sampleRate
+        turn.setValueAtTime(offset, lap === 1 ? now : startS + offset)
+      }
       gate(bus.send.gain, startS, 0, [[startS, 1], [caughtS - EDGE_S, 0]])
-      for (const param of [bus.feedback.gain, bus.ret.gain]) gate(param, startS, 0, [[caughtS - EDGE_S, 1], [endS - EDGE_S, 0]])
+      gate(bus.ret.gain, startS, 0, [[caughtS - EDGE_S, 1], [endS - EDGE_S, 0]])
       gate(deck.dry.gain, startS, 1, [[caughtS, 0], [endS - EDGE_S, 1]])
     } else if (kind === "salao") {
       settle(rack.room.preDelay.delayTime, plan.preDelayMs / rate() / 1000, now)
@@ -705,7 +721,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   function resting(kind) {
     const open = openFilterHz(deck), bus = rack?.[BUS[kind]]
     if (kind === "repete") {
-      return [[bus.send.gain, 0, 0.005], [bus.feedback.gain, 0, 0.005], [bus.ret.gain, 0, 0.005], [deck.dry.gain, 1, 0.005]]
+      return [[bus.send.gain, 0, 0.005], [bus.ret.gain, 0, 0.005], [deck.dry.gain, 1, 0.005]]
     }
     if (bus) return [[bus.send.gain, 0, 0.01]]
     return {
@@ -749,8 +765,6 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       }
       if (!deck.audible()) return {ok: false, reason: "parado"}
       if (TRANSITION_FX.includes(kind) && filterTaken()) return {ok: false, reason: "transicao"}
-      // Two effects of one group drive the same thing (the filters, the dry): the new one takes it.
-      for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
       return arm(kind, context)
     },
     state(kind) {

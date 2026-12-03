@@ -305,6 +305,23 @@ function shuffle(list, roll) {
   return out
 }
 
+// A sounding move belongs to the recording until it ends. Keep its actual span on
+// the displays even if another sensitivity moves its start or removes its anchor.
+export function* displayedMoves(plan, reports) {
+  const sounding = new Map()
+  for (const fx of reports) {
+    if (fx.state === "on" && fx.moveId && fx.startMs != null && fx.landMs != null) {
+      sounding.set(fx.moveId, {id: fx.moveId, kind: fx.kind, layer: LAYER[fx.kind], label: fx.label,
+        fromMs: fx.startMs, landMs: fx.landMs})
+    }
+  }
+  for (const move of plan) {
+    yield sounding.get(move.id) ?? move
+    sounding.delete(move.id)
+  }
+  yield* sounding.values()
+}
+
 // The pauta: the stretch of the roteiro around the needle, as the deck's lane shows it.
 // x0/x1 are 0-1 across the window (2 beats behind, 16 ahead); a voice move sits at its
 // word, a band move runs from its start to its hit. States, in the order a move lives:
@@ -324,7 +341,7 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
   const gone = id => skipped.has(id) || done.has(id) || dropped.has(id)
   let next = true
   const items = []
-  for (const move of plan) {
+  for (const move of displayedMoves(plan, reports)) {
     const startMs = move.layer === "banda" ? move.fromMs : move.landMs
     const sounding = reports.find(fx => fx.moveId === move.id)
     if (move.landMs < from || startMs > to) {
@@ -338,7 +355,8 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
     else if (next) state = "next"
     else state = "later"
     if (state === "next") next = false
-    items.push({id: move.id, kind: move.kind, name: NAMES[move.kind], layer: move.layer, label: move.label,
+    const kind = sounding?.kind ?? move.kind
+    items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
       x0: x(startMs), x1: x(move.landMs), state, beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
   }
   for (const [kind, fx] of Object.entries(live)) {
