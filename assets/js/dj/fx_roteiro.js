@@ -17,7 +17,11 @@
 // fill the song. Two moves that drive the same thing (one_click_fx.js FX_GROUP) never
 // share a stretch. A seed picks among equals, so each load of a record plays its own
 // remix; the same seed always plans the same roteiro.
+// The DJ's own tuning (fx_settings.js) plans over a level's rules: an effect turned off never
+// appears, "quanto" weighs an effect's turns among its equals and the worth of its moments
+// (amountOf), and the ceilings and the mix replace the level's numbers.
 
+import {tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, planFor, recommendedBeats, sizeSpot} from "./one_click_fx.js"
@@ -97,10 +101,11 @@ export function sections(spans, beat) {
 // pauta survives a change of level or of seed.
 //   seed         picks among equals: which throw on which line, which bed, how long
 //   gridPhaseMs  where the record's phrase grid starts (the beds, Picote and Repete start on it)
+//   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
-  gridPhaseMs = 0}) {
+  gridPhaseMs = 0, settings = null}) {
   if (!(bpm > 0)) return []
-  const rules = AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
+  const rules = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
   const beat = 60_000 / bpm, roll = dice(seed)
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
@@ -118,12 +123,24 @@ function option(kind, tailMs) {
   return {kind, layer: LAYER[kind], group: FX_GROUP[kind], tailMs}
 }
 
+// How much of an effect the DJ asked for (fx_settings.js tunedRules): 1 unless tuned.
+const amountOf = (rules, kind) => rules.amount?.[kind] ?? 1
+
+// The throws a run of line ends takes turns with. One asked for a lot holds more places on the
+// wheel than one asked for a little (3, 2 or 1); untuned, the wheel is the level's own list.
+function throwWheel(rules) {
+  if (rules.alternate.every(kind => amountOf(rules, kind) === 1)) return rules.alternate
+  const places = rules.alternate.map(kind => Math.round(amountOf(rules, kind) * 2))
+  return Array.from({length: Math.max(0, ...places)}, (_, lap) => rules.alternate.filter((_, i) => places[i] > lap)).flat()
+}
+
 // Every line end a throw may ring into, and every refrão the floor may sing.
 function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
   const beat = 60_000 / bpm, introMs = rules.introBeats * beat
   const lastSung = spans.findLastIndex(located)
   const intoBreak = new Set(turns.filter(turn => turn.afterBreak).map(turn => turn.left.index))
-  const turn = Math.floor(roll() * rules.alternate.length)
+  const wheel = throwWheel(rules), turn = Math.floor(roll() * wheel.length)
+  const roomAmount = amountOf(rules, "salao")
   const moments = []
   for (const span of spans) {
     // The engine's own floor: a repeat needs a beat of rest whatever the level asks.
@@ -133,8 +150,11 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
     const leaves = span.index === lastSung || intoBreak.has(span.index)
     const fromMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2), landMs = span.voiceEndMs
     // Consecutive lines start the rotation one further on: the throws take turns.
-    const order = rules.alternate.map((_, i) => rules.alternate[(span.index + turn + i) % rules.alternate.length])
-    const kinds = leaves && span.gapMs >= ROOM_MIN_GAP_MS ? ["salao", ...order] : order
+    const order = [...new Set(wheel.map((_, i) => wheel[(span.index + turn + i) % wheel.length]))]
+    const room = leaves && span.gapMs >= ROOM_MIN_GAP_MS && !rules.off?.has("salao")
+    // A room asked for a little gives some of its rests to the throw whose turn it is.
+    const kinds = !room ? order : roomAmount >= 1 || roll() < roomAmount ? ["salao", ...order] : [...order, "salao"]
+    if (!kinds.length) continue
     const tail = kind => {
       const spot = {kind, startMs: fromMs, endMs: landMs, gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs,
         ...(rules.lush ? {lush: true} : {})}
@@ -171,7 +191,7 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs
   // downbeat (an eighth of a beat early at most: the dry is shut until the bar turns).
   const rolled = ({span}) => {
     const one = gridPhaseMs + Math.round((span.fromMs - gridPhaseMs) / bar) * bar, late = span.fromMs - one
-    if (!rules.repeteMax || late < -beat / 8 || late > beat / 4 || roll() < 0.5) return []
+    if (!rules.repeteMax || late < -beat / 8 || late > beat / 4 || roll() < 1 - amountOf(rules, "repete") / 2) return []
     return [{...bed("repete", one - bar, one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
   }
   const moments = [
@@ -198,7 +218,7 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs
       if (fromMs >= left) moments.push(bed("picote", fromMs, landMs, WORTH.chop))
     }
   }
-  return moments.filter(move => move.fromMs >= introMs && move.landMs <= durationMs)
+  return moments.filter(move => move.fromMs >= introMs && move.landMs <= durationMs && !rules.off?.has(move.options[0].kind))
 }
 
 // Equal moments are not equal twice: the seed nudges each worth by up to a quarter.
@@ -257,7 +277,7 @@ function choose(moments, rules, beat, durationMs) {
       if (!move) continue
       const crowd = rules.layered ? chosen.filter(c => c.layer === move.layer) : chosen
       const nearest = Math.min(...crowd.map(c => Math.abs(c.landMs - move.landMs)), Infinity)
-      const value = move.worth * (company(move) ? LAYERED_WORTH : 1) * Math.min(1, nearest / apartMs)
+      const value = move.worth * amountOf(rules, move.kind) * (company(move) ? LAYERED_WORTH : 1) * Math.min(1, nearest / apartMs)
       if (value > bestValue) [best, bestValue] = [move, value]
     }
     if (!best) break
@@ -300,7 +320,7 @@ function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
     }
     const beats = Math.min(roll() < 0.5 ? 16 : 8, Math.floor(room / beat / 4) * 4)
     let placed = 0
-    for (const kind of shuffle(rules.beds, roll)) {
+    for (const kind of bedOrder(rules, roll)) {
       // A Picote is always its two bars, and only where no line is sung.
       const length = kind === "picote" ? BED_BEATS.picote : beats, landMs = at + length * beat
       const refused = kind === "picote" &&
@@ -313,6 +333,13 @@ function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
     if (placed) beds++
     at += placed ? Math.max(placed * beat, phrase) : phrase
   }
+}
+
+// Which bed is tried first: any order alike, unless the DJ asked for more of one than another
+// (then each draws a ticket that favours its amount, and the best ticket goes first).
+function bedOrder(rules, roll) {
+  if (rules.beds.every(kind => amountOf(rules, kind) === 1)) return shuffle(rules.beds, roll)
+  return rules.beds.map(kind => [kind, roll() ** (1 / amountOf(rules, kind))]).sort((a, b) => b[1] - a[1]).map(([kind]) => kind)
 }
 
 function shuffle(list, roll) {

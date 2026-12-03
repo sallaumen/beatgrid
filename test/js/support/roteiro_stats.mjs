@@ -3,13 +3,16 @@
 // The export is a JSON array of {bpm, duration_ms, markers, lines} (lines as the booth
 // receives them: ms, label, end_ms, voice_end_ms, gap_ms). It holds the DJ's lyrics:
 // keep it out of the repository. Only counts are printed, never a line.
+// ROTEIRO_SETTINGS='{"effects":{"eco":{"amount":"muito"}},"mix":{"budget":24}}' measures that
+// tuning (fx_settings.js) over each level instead of the bare level.
 import {readFileSync} from "node:fs"
 import * as roteiro from "../../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVEL_ORDER} from "../../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../../assets/js/dj/lyrics_lane.js"
 import {FX_GROUP, planFor, sizeSpot} from "../../../assets/js/dj/one_click_fx.js"
 
-const {planRoteiro} = roteiro
+const tuning = process.env.ROTEIRO_SETTINGS ? JSON.parse(process.env.ROTEIRO_SETTINGS) : null
+const planRoteiro = args => roteiro.planRoteiro(tuning ? {...args, settings: {...tuning, level: args.level}} : args)
 
 const path = process.env.ROTEIRO_EXPORT
 if (!path) {
