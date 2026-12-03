@@ -200,13 +200,14 @@ test("H2: Auto's Subida climbs into its planned section, not into the grid's nex
   w.run(31_900)
   const [on] = w.sounded().filter(e => e.kind === "subida")
   assert.deepEqual([on.kind, on.startMs, on.endMs, on.moveId], ["subida", 32_000, 34_000, "subida@34000"])
-  // On the audio clock: the high-pass climbs until the section's first beat and snaps open there.
-  const cut = w.decks.a.hpf.frequency.events.filter(e => e[0] !== "cancel")
+  const {filter, dry} = w.decks.a.fx.rack().subida
+  const [start, top] = filter.frequency.events.slice(-2)
+  const [release, open] = dry.gain.events.slice(-2)
   const clockAt = ms => w.ctx.currentTime + (ms - w.decks.a.position) / 1000
-  assert.deepEqual(cut.map(e => e[0]), ["set", "exp", "target"])
-  assert.ok(Math.abs(cut[0][2] - clockAt(32_000)) < 1e-6, "the climb starts four beats before the section")
-  assert.ok(Math.abs(cut[1][2] - clockAt(34_000)) < 1e-6 && Math.abs(cut[2][2] - clockAt(34_000)) < 1e-6,
-    "and lets the record back in on the section's first beat")
+  assert.deepEqual([start[0], top[0], release[1], open[1]], ["set", "exp", 0, 1])
+  assert.ok(Math.abs(start[2] - clockAt(32_000)) < 1e-6, "the climb starts four beats before the section")
+  assert.ok(Math.abs(top[2] - clockAt(34_000)) < 1e-6 && Math.abs(release[2] - top[2]) < 1e-6,
+    "the DJ's filter takes the deck back on the section's first beat")
 })
 
 test("H3: a planned move that loses its whole window to a busy deck is said as skipped, and the count closes", t => {
