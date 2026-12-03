@@ -24,6 +24,8 @@ export const FX_CAPS = Object.freeze({
   repete: Object.freeze({rule: "repeteMax", options: Object.freeze([0, 1, 2])}),
   picote: Object.freeze({rule: "picoteMax", options: Object.freeze([0, 2, 4, 6])}),
   plateia: Object.freeze({rule: "plateia", options: Object.freeze([0, 1, 2, 3])}),
+  queda: Object.freeze({rule: "quedaMax", options: Object.freeze([0, 1, 2, 3])}),
+  reverso: Object.freeze({rule: "reversoMax", options: Object.freeze([0, 1, 2])}),
 })
 // The level's numbers the DJ may change; `key` is the rule's name in AUTO_LEVELS.
 export const MIX_CONTROLS = Object.freeze([
@@ -118,7 +120,9 @@ export function levelUses(level, kind) {
     case "plateia": return rules.plateia > 0
     case "subida": return rules.band > 0
     case "radio": return rules.band > 0 && rules.radio
-    case "jato": case "varredura": return rules.beds.includes(kind)
+    case "jato": case "varredura": case "phaser": case "tremolo": return rules.beds.includes(kind)
+    case "queda": return rules.quedaMax > 0
+    case "reverso": return rules.reversoMax > 0
     case "picote": return rules.picoteMax > 0
     case "repete": return rules.repeteMax > 0
     default: return false

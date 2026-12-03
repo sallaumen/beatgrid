@@ -237,9 +237,9 @@ try {
     await context.close()
   }
 
-  // One visible band row. The jet over the band alone and the Picote into the voice's return
-  // share a stretch, so Tab must scroll the same time axis to the other button while the name,
-  // beat count and focus stay usable.
+  // One visible band row. Two band moves ahead of the needle share the lane (which two is this
+  // load's remix: the walk reads them from the pauta), so Tab must scroll the same time axis to
+  // the other button while the name, beat count and focus stay usable.
   {
     const {context, page} = await booth({width: 1440, height: 865}, 1, 1)
     assert.deepEqual(await fxBankProblems(page, "b"), [], "both lanes fit just below the tall bank")
@@ -250,26 +250,36 @@ try {
     await autoOn(page)
     await page.locator("#dj-play-b").click()
     await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
-    await page.evaluate(() => window.__djEngine.decks.b.seek(40))
     const lane = page.locator("#dj-pauta-b [data-lane=banda]")
-    const bed = lane.locator('[data-id="jato@52200"]'), chop = lane.locator('[data-id="picote@52800"]')
+    let ahead = []
+    for (const at of [40, 34, 46, 52, 58, 64, 70, 76, 82, 88, 94]) {
+      await page.evaluate(s => window.__djEngine.decks.b.seek(s), at)
+      await page.waitForTimeout(700)
+      ahead = await lane.evaluate(el => [...el.children].filter(chip => ["next", "later"].includes(chip.dataset.state))
+        .map(chip => ({id: chip.dataset.id, name: chip.children[0].textContent})))
+      if (ahead.length >= 2) break
+    }
+    assert.ok(ahead.length >= 2, `two band moves ahead of the needle somewhere in the song (${JSON.stringify(ahead)})`)
+    const bed = lane.locator(`[data-id="${ahead[0].id}"]`), chop = lane.locator(`[data-id="${ahead[1].id}"]`)
+    const chopState = value => page.waitForFunction(([id, value]) =>
+      (document.querySelector(`#dj-pauta-b [data-id="${id}"]`).dataset.state === "skipped") === value, [ahead[1].id, value])
     await chop.waitFor()
     assert.equal(await lane.getAttribute("data-rows"), "1")
     await bed.focus()
     // WebKit on macOS uses Option-Tab for all controls with the default keyboard preference.
     await page.keyboard.press(engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab")
     assert.ok(await chop.evaluate(el => el === document.activeElement))
-    assert.match(await chop.getAttribute("aria-label"), /^Picote, em \d+ tempos/)
+    assert.ok((await chop.getAttribute("aria-label")).startsWith(`${ahead[1].name}, em `), await chop.getAttribute("aria-label"))
     assert.ok(await chop.evaluate(el => {
       const chip = el.getBoundingClientRect(), lane = el.parentElement.getBoundingClientRect()
       return chip.top >= lane.top - 1 && chip.bottom <= lane.bottom + 1 &&
         el.children[0].scrollWidth <= el.children[0].clientWidth + 1
     }), "the focused chop and its full name are visible")
     await page.keyboard.press("Enter")
-    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@52800"]').dataset.state === "skipped")
+    await chopState(true)
     assert.notEqual(await bed.getAttribute("data-state"), "skipped")
     await chop.click()
-    await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="picote@52800"]').dataset.state !== "skipped")
+    await chopState(false)
     await context.close()
   }
 

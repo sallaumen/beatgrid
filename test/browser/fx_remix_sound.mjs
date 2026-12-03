@@ -1,4 +1,5 @@
-// What the remix effects (Dub, Jato, Varredura, Picote, Repete) really sound like: each one is
+// What the remix effects (Dub, Jato, Varredura, Picote, Repete, Queda do grave, Eco reverso,
+// Phaser, Tremolo) really sound like: each one is
 // rendered OFFLINE (OfflineAudioContext: nothing reaches the speakers) through the real
 // one_click_fx.js on the deck's real EQ chain, then measured. Exits non-zero on a failed
 // measurement. No server: the modules are served to a blank page straight from assets/js/dj.
@@ -64,6 +65,17 @@ async function lab() {
       return pcm
     },
     impulse: n => { const x = new Float32Array(n); x[Math.round(3 * SR)] = 0.2; return x },
+    // The band plays on quietly and a voice comes in 2 s into the render: a sung vowel (220 Hz
+    // and its harmonics, with vibrato) that opens over 30 ms and holds.
+    verse: (n, sampleRate) => {
+      const r = seeded(13), tau = 2 * Math.PI
+      return Float32Array.from({length: n}, (_, i) => {
+        const t = i / sampleRate, sung = t - 2, vibrato = 0.004 * Math.sin(tau * 5.5 * t)
+        let voice = 0
+        if (sung >= 0) for (let h = 1; h <= 8; h++) voice += Math.sin(tau * 220 * h * (t + vibrato)) / h
+        return 0.02 * r() + 0.05 * Math.sin(tau * 55 * t) + (sung >= 0 ? 0.12 * Math.min(1, sung / 0.03) * voice : 0)
+      })
+    },
     // One 30 ms stroke at 1 kHz, 100 ms into the block, then silence: every later sound is a repeat.
     stroke: n => Float32Array.from({length: n}, (_, i) => {
       const t = i / SR - (START_S + 0.1)
@@ -93,8 +105,14 @@ async function lab() {
     source.start()
     const events = []
     let fx = null, failure = null
+    // The decoded record as the engine reads it: its sample k is the record's k-th, and the render starts baseMs in.
+    const record = () => {
+      const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
+      pcm.set(buffer.getChannelData(0), lead)
+      return {pcm, sampleRate}
+    }
     if (kind || moves.length) {
-      fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}))
+      fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), undefined, undefined, record)
       // 200 ms before the block the DJ (or Auto) fires; the render waits for the real arm timer to land.
       const armAt = (kind, time, context) => ctx.suspend(time - 0.2).then(async () => {
         try {
@@ -461,6 +479,159 @@ async function lab() {
       afterDb: apart(out, 3.01, dry, 3.01, 0.4), cancelledDb: apart(cancelled, 2.53, dry, 2.53, 0.9),
       heldDb: apart(held, 1, closed, 1, 2.45)}
   }
+  // What the DJ's ear would call a click: the largest step between two samples near an edge,
+  // against the largest the record alone makes there.
+  const stepNear = (x, s, spanS = 0.01) => {
+    let most = 0
+    for (let i = at(s - spanS) + 1; i < at(s + spanS); i++) most = Math.max(most, Math.abs(x[i] - x[i - 1]))
+    return most
+  }
+  const peakOf = (x, fromS, toS) => x.subarray(at(fromS), at(toS)).reduce((max, sample) => Math.max(max, Math.abs(sample)), 0)
+  const oversOf = x => x.reduce((sum, sample) => sum + (Math.abs(sample) >= 1), 0)
+  // The gain a block of the dry got, by least squares over a short window (out = gain * ref).
+  const gainAt = (out, ref, centreS, halfS = 0.001) => {
+    let cross = 0, power = 0
+    for (let i = at(centreS - halfS); i < at(centreS + halfS); i++) { cross += out[i] * ref[i]; power += ref[i] ** 2 }
+    return cross / power
+  }
+
+  // QUEDA DO GRAVE: one bar (four beats, 1 s to 3 s). Steady noise shows what leaves and what
+  // stays, band by band; the mastered band shows the "one" (a kick at 3 s) and the headroom.
+  {
+    const base = {signal: "noise", seconds: 4.2}, size = 8192
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "queda", fire: block(4)})
+    const bands = centreS => {
+      const wet = spectrum(out, centreS, size), dry = spectrum(ref, centreS, size)
+      const delta = (lowHz, highHz) => round(bandDb(wet, size, lowHz, highHz) - bandDb(dry, size, lowHz, highHz))
+      return {lowDb: delta(30, 150), at150Db: delta(140, 160), at300Db: delta(285, 315), midDb: delta(600, 2000), highDb: delta(2000, 8000)}
+    }
+    // Where the record stops being the record's own samples, and where it is them again.
+    const differs = i => Math.abs(out[i] - ref[i]) > 1e-4
+    let first = at(0.5), last = at(4)
+    while (first < at(4) && !differs(first)) first++
+    while (last > first && !differs(last)) last--
+    const music = {signal: "band", seconds: 4.2}
+    const dry = (await render(music)).out, wet = (await render({...music, kind: "queda", fire: block(4)})).out
+    const cancelled = (await render({...base, kind: "queda", fire: block(4), cancelAtS: 2})).out
+    report.queda = {beats: (on.endMs - on.startMs) / 500, hz: on.plan.hz, inside: [1.5, 2, 2.5].map(bands),
+      firstChangedMs: round((first / SR - START_S) * 1000, 3), lastChangedMs: round((last / SR - 3) * 1000, 3),
+      beforeDb: round(apart(out, 0.5, ref, 0.5, 0.45)), afterDb: round(apart(out, 3.001, ref, 3.001, 0.5)),
+      // The bar before the one against the one itself, on the band: the lows of the kick at 3 s.
+      lowsInBarDb: round(db(rms(wet, 1.5, 2.5) / rms(dry, 1.5, 2.5))), first10msDb: round(db(rms(wet, 3, 3.01) / rms(dry, 3, 3.01))),
+      attackDb: round(db(rms(wet, 3, 3.06) / rms(dry, 3, 3.06))), oneDb: round(apart(wet, 3, dry, 3, 0.5)),
+      stepAtStart: round(stepNear(wet, 1) / stepNear(dry, 1), 3), stepAtOne: round(stepNear(wet, 3) / stepNear(dry, 3), 3),
+      dryPeak: round(peakOf(dry, 1, 3), 3), wetPeak: round(peakOf(wet, 1, 3.2), 3), overs: oversOf(wet),
+      cancelAfter50msDb: round(apart(cancelled, 2.05, ref, 2.05, 0.5))}
+    draw("queda", dry, wet, [[1, "sai o grave"], [3, "um"]], music.seconds)
+  }
+
+  // ECO REVERSO: the voice comes in 2 s into the render; the swell rises from 1 s. The dry path
+  // is untouched, so out - ref IS the swell, sample by sample.
+  {
+    const base = {signal: "verse", seconds: 3.2}
+    const fire = {move: {id: "evidence", fromMs: BASE_MS + 1_000, landMs: BASE_MS + 2_000, label: "evidência"}}
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "reverso", fire})
+    const swell = out.map((sample, i) => sample - ref[i])
+    // The loudest 10 ms of it, looked for every millisecond: where its energy peaks.
+    let loudest = 0, loudestS = 0
+    for (let s = 1; s <= 2.2; s += 0.001) {
+      const level = rms(swell, s - 0.005, s + 0.005)
+      if (level > loudest) { loudest = level; loudestS = s }
+    }
+    let lastSample = at(2.5)
+    while (lastSample > 0 && Math.abs(swell[lastSample]) < 1e-6) lastSample--
+    let firstSample = 0
+    while (firstSample < swell.length && Math.abs(swell[firstSample]) < 1e-6) firstSample++
+    // The voice band of the word itself (550 Hz to 2.2 kHz), from its spectrum.
+    const size = 16_384, word = spectrum(ref, 2.25, size), tail = spectrum(swell, 1.8, size)
+    const cancelled = (await render({...base, kind: "reverso", fire, cancelAtS: 1.6})).out
+    report.reverso = {startMs: on.startMs, endMs: on.endMs, swellMs: on.plan.swellMs,
+      peakBeforeLineMs: round((2 - loudestS) * 1000, 1), endsBeforeLineMs: round((2 - lastSample / SR) * 1000, 3),
+      startsAfterBlockStartMs: round((firstSample / SR - 1) * 1000, 3),
+      afterLineRms: rms(swell, 2.0005, 3), beforeBlockRms: rms(swell, 0.1, 0.999),
+      riseDb: round(db(rms(swell, 1.9, 2) / rms(swell, 1, 1.1))),
+      tenthsDb: Array.from({length: 10}, (_, k) => round(db(rms(swell, 1 + k / 10, 1.1 + k / 10) / rms(ref, 2, 2.5)))),
+      loudest10msVsWordDb: round(db(loudest / rms(ref, 2, 2.5))), last100msVsWordDb: round(db(rms(swell, 1.9, 2) / rms(ref, 2, 2.5))),
+      peakVsWordPeakDb: round(db(peakOf(swell, 1, 2) / peakOf(ref, 2, 2.5))),
+      // How much of the swell is voice band, against how much of the word is.
+      swellVoiceBandShareDb: round(bandDb(tail, size, 550, 2200) - bandDb(tail, size, 60, 300)),
+      wordVoiceBandShareDb: round(bandDb(word, size, 550, 2200) - bandDb(word, size, 60, 300)),
+      lastStep: round(stepNear(swell, 2, 0.002), 5), overs: oversOf(out),
+      cancelAfter60msRms: rms(cancelled.map((sample, i) => sample - ref[i]), 1.66, 2.1)}
+    draw("reverso", ref, out, [[1, "cresce"], [2, "primeira palavra"]], base.seconds)
+  }
+
+  // PHASER: eight beats (1 s to 5 s), one sweep 400 Hz -> 2.4 kHz -> 400 Hz. On steady noise
+  // out / ref per frequency is what the phaser does: where it takes away (the notches) and how much.
+  {
+    const base = {signal: "noise", seconds: 5.8}, size = 4096
+    const ref = (await render(base)).out
+    const {out, on, end} = await render({...base, kind: "phaser", fire: block(8)})
+    const response = centreS => {
+      const wet = spectrum(out, centreS, size), dry = spectrum(ref, centreS, size), points = []
+      // A third of an octave at a time, 100 Hz to 10 kHz.
+      for (let f = 100; f < 10_000; f *= 2 ** (1 / 6)) points.push([f * 2 ** (1 / 12), bandDb(wet, size, f, f * 2 ** (1 / 6)) - bandDb(dry, size, f, f * 2 ** (1 / 6))])
+      let weight = 0, moment = 0
+      for (const [f, level] of points) { const loss = Math.max(0, 1 - 10 ** (level / 10)); weight += loss; moment += loss * Math.log(f) }
+      return {centreHz: Math.round(Math.exp(moment / weight)), deepestDb: round(Math.min(...points.map(p => p[1]))), highestDb: round(Math.max(...points.map(p => p[1]))),
+        bassDb: round(bandDb(wet, size, 40, 120) - bandDb(dry, size, 40, 120))}
+    }
+    const sweep = [0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9].map(part => {
+      const centreHz = on.plan.lowHz * (on.plan.highHz / on.plan.lowHz) ** (1 - Math.abs(2 * part - 1))
+      return {part, plannedHz: Math.round(centreHz), ...response(START_S + 4 * part)}
+    })
+    const music = {signal: "band", seconds: 5.8}
+    const dry = (await render(music)).out, wet = (await render({...music, kind: "phaser", fire: block(8)})).out
+    const cancelled = (await render({...base, kind: "phaser", fire: block(8), cancelAtS: 2.5})).out
+    report.phaser = {sweep, cycles: on.plan.cycles, noiseLevelDb: round(db(rms(out, 1.2, 4) / rms(ref, 1.2, 4))),
+      bandLevelDb: round(db(rms(wet, 1.2, 4) / rms(dry, 1.2, 4))), dryPeak: round(peakOf(dry, 1, 5), 3), wetPeak: round(peakOf(wet, 1, 5), 3),
+      overs: oversOf(wet), afterDb: round(apart(out, 5.001, ref, 5.001, 0.5)), bandAfterDb: round(apart(wet, 5.001, dry, 5.001, 0.5)),
+      beforeDb: round(apart(out, 0.5, ref, 0.5, 0.45)), end, cancelAfter100msDb: round(apart(cancelled, 2.6, ref, 2.6, 0.5))}
+    draw("phaser", ref, out, [[1, on.plan.lowHz + " Hz"], [3, on.plan.highHz + " Hz"], [5, on.plan.lowHz + " Hz"]], base.seconds)
+  }
+
+  // TREMOLO: eight beats (1 s to 5 s) on steady noise. The dry is a gain on the record, so
+  // out / ref IS the tremolo: its depth, its period and where it is whole.
+  {
+    const base = {signal: "noise", seconds: 5.8}
+    const ref = (await render(base)).out
+    const {out, on, end} = await render({...base, kind: "tremolo", fire: block(8)})
+    const eighthS = 0.25, dips = [], dipAtMs = [], onEighth = []
+    for (let k = 0; k < 16; k++) {
+      // The least gain inside each eighth, looked for every half millisecond.
+      let least = Infinity, leastS = 0
+      for (let s = START_S + k * eighthS + 0.002; s < START_S + (k + 1) * eighthS - 0.002; s += 0.0005) {
+        const gain = gainAt(out, ref, s)
+        if (gain < least) { least = gain; leastS = s }
+      }
+      dips.push(round(least, 3))
+      dipAtMs.push(round((leastS - START_S - k * eighthS) * 1000, 1))
+      onEighth.push(round(gainAt(out, ref, START_S + (k + 1) * eighthS, 0.0005), 4))
+    }
+    const cancelled = await render({...base, kind: "tremolo", fire: block(8), cancelAtS: START_S + 0.125})
+    report.tremolo = {beats: (on.endMs - on.startMs) / 500, stepMs: on.plan.stepMs, dips, dipAtMs, onEighth,
+      periodMs: dipAtMs.slice(1).map((ms, k) => round(250 + ms - dipAtMs[k], 1)),
+      quarterDb: round(db(gainAt(out, ref, START_S + eighthS / 4))), levelDb: round(db(rms(out, 1, 5) / rms(ref, 1, 5))),
+      beforeDb: round(apart(out, 0.5, ref, 0.5, 0.499)), afterDb: round(apart(out, 5, ref, 5, 0.5)), endDry: end.dry,
+      cancelGains: [0.118, 0.124, 0.127, 0.13, 0.135, 0.145, 0.16].map(s => round(gainAt(cancelled.out, ref, START_S + s, 0.0005), 4)),
+      cancelAtDipAfter50msDb: round(apart(cancelled.out, START_S + 0.175, ref, START_S + 0.175, 0.5)), cancelEndDry: cancelled.end.dry}
+    draw("tremolo", ref, out, [[1, "colcheias"], [5, "um"]], base.seconds)
+  }
+
+  // Three of the new moves at once on the mastered band (Alta stacks three): the phaser over
+  // eight beats, the Queda on its last bar and the reverse echo rising into the same "one".
+  {
+    const base = {signal: "band", seconds: 5.8}
+    const move = (kind, fromS, landS) => ({id: `${kind}@stack`, kind, fromMs: BASE_MS + fromS * 1000, landMs: BASE_MS + landS * 1000, label: null})
+    const dry = (await render(base)).out
+    const wet = (await render({...base, moves: [move("phaser", 1, 5), move("queda", 3, 5), move("reverso", 4, 5)]})).out
+    report.stack = {dryPeak: round(peakOf(dry, 1, 5.2), 3), wetPeak: round(peakOf(wet, 1, 5.2), 3), overs: oversOf(wet),
+      beforeQuedaDb: round(db(rms(wet, 1.2, 3) / rms(dry, 1.2, 3))), oneDb: round(apart(wet, 5.001, dry, 5.001, 0.5)),
+      attackDb: round(db(rms(wet, 5, 5.06) / rms(dry, 5, 5.06)))}
+  }
+
   // Alta's loudest stretch: Dub's repeats ring over the jet in a solo, and a Picote or a Repete
   // takes the last bars under that jet into the voice's return. Verses, a 16-beat solo from 28 s,
   // the voice back on the bar at 36 s. Measure the whole stretch against the same mastered record.
@@ -520,7 +691,7 @@ try {
   await page.goto("http://fx.test/")
   const report = await page.evaluate(lab)
   console.log(JSON.stringify(report, null, 1))
-  if (shots) for (const name of ["picote", "repete", "varredura", "jato", "dub", "eco", "pingpong"]) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
+  if (shots) for (const name of ["picote", "repete", "varredura", "jato", "dub", "eco", "pingpong", "queda", "reverso", "phaser", "tremolo"]) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
 
   const {picote, repete, varredura, jato, dub, eco, pingpong} = report
   const near = (value, want, tolerance, what) => assert.ok(Math.abs(value - want) <= tolerance, `${what}: ${value}, wanted ${want} ± ${tolerance}`)
@@ -622,6 +793,85 @@ try {
     near(levels.wholeDb, 0, 1.5, `Jato + Dub + ${chop}: band level against the dry record, dB`)
     assert.ok(levels.beforeCutDb < 2, `Jato + Dub before the ${chop}: ${levels.beforeCutDb} dB over the record`)
   }
+  // Queda do grave: one bar; under 150 Hz the record is 20 dB down or more all through it while
+  // the rest is untouched; the record's own samples up to the bar and again from the "one".
+  const {queda, reverso, phaser, tremolo, stack} = report
+  near(queda.beats, 4, 0, "queda: one bar")
+  for (const [i, bands] of queda.inside.entries()) {
+    assert.ok(bands.lowDb < -20 && bands.at150Db < -20, `queda, window ${i}: the lows are ${bands.lowDb} dB (30-150 Hz), ${bands.at150Db} dB at 150 Hz`)
+    near(bands.midDb, 0, 0.5, `queda, window ${i}: 600 Hz-2 kHz`)
+    near(bands.highDb, 0, 0.5, `queda, window ${i}: 2-8 kHz`)
+  }
+  assert.ok(queda.firstChangedMs >= 0 && queda.firstChangedMs < 1, `queda starts on the bar's downbeat: ${queda.firstChangedMs} ms`)
+  assert.ok(queda.lastChangedMs <= 0.05 && queda.lastChangedMs > -1, `queda's last changed sample against the one: ${queda.lastChangedMs} ms`)
+  assert.ok(queda.beforeDb < -100 && queda.afterDb < -100 && queda.oneDb < -100, `queda leaves the record's own samples outside its bar: ${JSON.stringify(queda)}`)
+  near(queda.first10msDb, 0, 1, "queda: the first 10 ms of the one against the record, dB")
+  near(queda.attackDb, 0, 1, "queda: the kick on the one against the record, dB")
+  assert.ok(queda.lowsInBarDb < -3, `queda takes the band's lows: ${queda.lowsInBarDb} dB over the bar`)
+  for (const edge of ["stepAtStart", "stepAtOne"]) assert.ok(queda[edge] <= 1.2, `queda ${edge}: ${queda[edge]} times the record's own largest step (a click)`)
+  assert.equal(queda.overs, 0, "queda: full-scale samples")
+  assert.ok(queda.wetPeak <= queda.dryPeak * 1.06, `queda: peak ${queda.wetPeak} against the record's ${queda.dryPeak}`)
+  assert.ok(queda.cancelAfter50msDb < -60, `queda cancelled mid-bar: ${queda.cancelAfter50msDb} dB`)
+
+  // Eco reverso: a second of swell that is loudest in its last 10 ms and silent from the word on.
+  near(reverso.startMs, 1_000, 0, "reverso starts where it was planned")
+  near(reverso.endMs, 2_000, 0, "reverso ends on the line")
+  assert.ok(reverso.peakBeforeLineMs >= 3 && reverso.peakBeforeLineMs <= 12, `reverso's loudest 10 ms are centred ${reverso.peakBeforeLineMs} ms before the line`)
+  assert.ok(reverso.endsBeforeLineMs >= 0 && reverso.endsBeforeLineMs < 1, `reverso's last sample: ${reverso.endsBeforeLineMs} ms before the line`)
+  assert.ok(reverso.startsAfterBlockStartMs >= 0, `reverso's first sample: ${reverso.startsAfterBlockStartMs} ms after its start`)
+  assert.ok(reverso.afterLineRms < 1e-6 && reverso.beforeBlockRms < 1e-6, `reverso is silent outside its swell: ${reverso.beforeBlockRms}, ${reverso.afterLineRms}`)
+  assert.ok(reverso.riseDb > 25, `reverso rises ${reverso.riseDb} dB from its first tenth to its last`)
+  for (const [i, level] of reverso.tenthsDb.entries()) assert.ok(i === 0 || level > reverso.tenthsDb[i - 1], `reverso tenth ${i}: ${reverso.tenthsDb}`)
+  assert.ok(reverso.loudest10msVsWordDb < -6 && reverso.peakVsWordPeakDb < -6, `reverso stays under the word: ${reverso.loudest10msVsWordDb} dB, peak ${reverso.peakVsWordPeakDb} dB`)
+  assert.ok(reverso.swellVoiceBandShareDb > reverso.wordVoiceBandShareDb + 6, `reverso is the voice band: ${reverso.swellVoiceBandShareDb} dB against the word's ${reverso.wordVoiceBandShareDb} dB`)
+  assert.ok(reverso.lastStep < 0.01, `reverso ends without a step: ${reverso.lastStep}`)
+  assert.equal(reverso.overs, 0, "reverso: full-scale samples")
+  assert.ok(reverso.cancelAfter60msRms < 1e-5, `reverso cancelled while rising: ${reverso.cancelAfter60msRms}`)
+
+  // Phaser: the notches follow the planned sweep up and back, deep, never louder than the record
+  // at any frequency, the lows left alone, the level within a dB and nothing after the block.
+  near(phaser.cycles, 1, 0, "phaser: one sweep over eight beats")
+  for (const point of phaser.sweep) {
+    near(point.centreHz / point.plannedHz, 1, 0.2, `phaser notches at ${point.part * 100}% of the block: ${point.centreHz} Hz, planned ${point.plannedHz}`)
+    assert.ok(point.highestDb < 0.5, `phaser at ${point.part * 100}%: ${point.highestDb} dB over the record somewhere`)
+    assert.ok(point.bassDb > -1, `phaser at ${point.part * 100}%: 40-120 Hz ${point.bassDb} dB`)
+    if (point.part <= 0.75) assert.ok(point.deepestDb < -12, `phaser at ${point.part * 100}%: deepest third of an octave ${point.deepestDb} dB`)
+  }
+  const centre = part => phaser.sweep.find(point => point.part === part).centreHz
+  assert.ok(centre(0.5) > 3 * centre(0.1), `phaser notches move: ${centre(0.1)} Hz to ${centre(0.5)} Hz`)
+  for (const part of [0.1, 0.25, 0.4]) near(centre(1 - part) / centre(part), 1, 0.05, `phaser comes back the way it went, ${part * 100}%`)
+  near(phaser.noiseLevelDb, 0, 1, "phaser: noise level against the record, dB")
+  near(phaser.bandLevelDb, 0, 1, "phaser: band level against the record, dB")
+  assert.equal(phaser.overs, 0, "phaser: full-scale samples")
+  assert.ok(phaser.wetPeak <= phaser.dryPeak * 1.06, `phaser: peak ${phaser.wetPeak} against the record's ${phaser.dryPeak}`)
+  assert.ok(phaser.beforeDb < -100 && phaser.afterDb < -60 && phaser.bandAfterDb < -60, `phaser ends with its block: ${phaser.afterDb} dB, ${phaser.bandAfterDb} dB`)
+  near(phaser.end.send, 0, 0.001, "phaser: send at the end")
+  assert.ok(phaser.cancelAfter100msDb < -60, `phaser cancelled: ${phaser.cancelAfter100msDb} dB`)
+
+  // Tremolo: an eighth at the record's tempo, 35% down half way, whole on every eighth and on the one.
+  near(tremolo.beats, 8, 0, "tremolo block, beats")
+  near(tremolo.stepMs, 250, 0, "tremolo: an eighth at 120 BPM")
+  for (const [i, dip] of tremolo.dips.entries()) {
+    assert.ok(1 - dip >= 0.30 && 1 - dip <= 0.40, `tremolo depth in eighth ${i}: ${Math.round((1 - dip) * 100)}%`)
+    near(tremolo.dipAtMs[i], 125, 1, `tremolo: eighth ${i} is lowest half way, ms`)
+    assert.ok(tremolo.onEighth[i] > 0.995, `tremolo is whole on eighth ${i + 1}: ${tremolo.onEighth[i]}`)
+  }
+  for (const [i, ms] of tremolo.periodMs.entries()) near(ms, 250, 1, `tremolo period ${i}, ms`)
+  assert.ok(tremolo.beforeDb < -100 && tremolo.afterDb < -100, `tremolo leaves the record alone outside its block: ${tremolo.beforeDb}, ${tremolo.afterDb}`)
+  near(tremolo.endDry, 1, 0.001, "tremolo: dry at the end")
+  assert.ok(tremolo.cancelAtDipAfter50msDb < -40, `tremolo cancelled at its lowest: ${tremolo.cancelAtDipAfter50msDb} dB`)
+  near(tremolo.cancelEndDry, 1, 0.01, "tremolo cancelled: dry")
+  // Cancelled at its lowest, the level eases back up from there (no step up to the record).
+  const eased = tremolo.cancelGains.slice(1)
+  assert.ok(eased[0] < 0.7 && eased.at(-1) > 0.99 && eased.every((gain, i) => i === 0 || (gain >= eased[i - 1] && gain - eased[i - 1] < 0.2)),
+    `tremolo cancelled at its lowest: ${tremolo.cancelGains}`)
+
+  // The three together on the mastered band: no sample at full scale, and the record whole on the one.
+  assert.equal(stack.overs, 0, `Phaser + Queda + Eco reverso: ${stack.overs} full-scale samples, peak ${stack.wetPeak}`)
+  assert.ok(stack.wetPeak <= stack.dryPeak * 1.12, `Phaser + Queda + Eco reverso: peak ${stack.wetPeak} against the record's ${stack.dryPeak}`)
+  near(stack.beforeQuedaDb, 0, 1, "Phaser under the stack, before the Queda: band level against the record, dB")
+  near(stack.attackDb, 0, 1, "Phaser + Queda + Eco reverso: the kick on the one, dB")
+  assert.ok(stack.oneDb < -60, `Phaser + Queda + Eco reverso: the record after the one differs by ${stack.oneDb} dB`)
   assert.ok(report.sweptVerse.peak < 1, `Varredura + Dub: peak ${db(report.sweptVerse.peak)} dBFS`)
   near(report.sweptVerse.wholeDb, 0, 1, "Varredura + Dub: whole phrase against dry, dB")
   near(report.sweptVerse.overlapDb, 0, 1, "Varredura + Dub: simultaneous effects against dry, dB")

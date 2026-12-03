@@ -48,6 +48,18 @@ const ENTRIES = {
   repete: {key: null, code: [engine("REPETE"), roteiro("bandMoments")],
     what: "Prende um trecho e toca de novo, um tempo 4 vezes ou dois tempos 2 vezes, até o \"um\" da virada.",
     where: "No compasso antes de um refrão ou da volta da voz, quando a primeira sílaba cai no \"um\"; até o limite por faixa."},
+  queda: {key: null, code: [engine("QUEDA"), engine("createDrop"), roteiro("bandMoments")],
+    what: "Tira o grave, abaixo de uns 150 Hz, por um compasso inteiro e devolve tudo de uma vez no \"um\" seguinte.",
+    where: "No compasso antes de um refrão ou da volta da voz que cai no \"um\", no lugar da subida, ou no fim da primeira frase de um solo; até o limite por faixa."},
+  reverso: {key: null, code: [engine("REVERSO"), engine("reverseSwell"), roteiro("voiceMoments")],
+    what: "Um eco ao contrário: o começo da linha que vem, só na faixa da voz, cresce por 2 tempos e para na primeira palavra.",
+    where: "Na entrada de uma linha cantada depois de pelo menos 2 tempos sem voz, os silêncios maiores primeiro; até o limite por faixa."},
+  phaser: {key: null, code: [engine("PHASER"), engine("createRack"), roteiro("bandMoments"), roteiro("fill")],
+    what: "Um primo mais suave do jato: quatro filtros giram a fase e abrem vales que sobem e descem uma vez a cada 8 tempos.",
+    where: "Sobre a banda sozinha num solo, revezando com o jato, e por 8 ou 16 tempos onde nenhum outro efeito soa."},
+  tremolo: {key: null, code: [engine("TREMOLO"), roteiro("fill")],
+    what: "O volume da faixa respira em colcheias: inteiro em cada colcheia, 35% mais baixo no meio, nunca em silêncio.",
+    where: "Por 8 ou 16 tempos, em compassos inteiros a partir do começo de uma frase, onde nenhum outro efeito soa."},
 }
 
 export const FX_CATALOG = Object.freeze(Object.fromEntries(Object.entries(ENTRIES).map(([kind, entry]) =>

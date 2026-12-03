@@ -476,7 +476,7 @@ test("at Alta the band lane arms into a section while the voice throw still ring
   ids["dj-fxauto"].click()
   decks.a.position = 24_000
   tick(400)
-  const thrown = calls.find(c => c.context.move?.label === "luz no céu")
+  const thrown = calls.find(c => c.context.move?.id === "voz@0")
   assert.ok(thrown && ["eco", "pingpong", "dub"].includes(thrown.kind), "a throw on the line's end")
   assert.equal(thrown.context.lush, true, "Alta's throws ring long")
   // The scripted engine never ends what it armed: everything else is over by now.
@@ -486,7 +486,7 @@ test("at Alta the band lane arms into a section while the voice throw still ring
   decks.a.position = 31_200
   tick(400)
   const into = calls.filter(c => c.context.move?.landMs === 34_000)
-  assert.ok(into.length >= 1 && into.every(c => ["subida", "repete"].includes(c.kind)), "a climb or a roll arms over the ringing throw")
+  assert.ok(into.length >= 1 && into.every(c => ["subida", "repete", "queda"].includes(c.kind)), "a climb, a drop or a roll arms over the ringing throw")
   const wave = fx.wave("a", 31_200)
   assert.ok(wave.roteiro.some(m => m.layer === "voz" && m.lit), "the throw sounding now is lit on the wave")
   assert.ok(wave.roteiro.some(m => m.layer === "banda" && m.landMs === 34_000))

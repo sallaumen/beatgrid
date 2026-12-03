@@ -47,7 +47,7 @@
   left: 0;
   display: flex;
   flex-direction: column;
-  max-height: min(17rem, 60vh);
+  max-height: min(21.5rem, 64vh);
   border: 1px solid var(--border-strong);
   border-bottom: 0;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
@@ -173,7 +173,7 @@
 .booth-fxpedal-grid {
   display: grid;
   flex: 1;
-  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); /* the longest pedal: "Queda do grave" beside its ceiling, bars and switch */
   gap: .375rem;
 }
 .booth-fxpedal {

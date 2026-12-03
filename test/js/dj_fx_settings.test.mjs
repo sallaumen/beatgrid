@@ -119,10 +119,13 @@ test("tunedRules: the level's rules with the DJ's mix, what is off, how much of 
   assert.deepEqual(rules.amount, {dub: 1.6, pingpong: 0.5})
   assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia, rules.picoteMax], [24, 0, 1, 2, 4])
   // What is off is already out of what the planner reads.
-  assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "picote"], false])
-  assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 3], "the level's table is untouched")
-  const none = tunedRules(setEffect(setEffect(setEffect(alta, "picote", {on: false}), "repete", {on: false}), "plateia", {on: false}))
-  assert.deepEqual([none.picoteMax, none.repeteMax, none.plateia], [0, 0, 0])
+  assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "phaser", "tremolo", "picote"], false])
+  assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 5], "the level's table is untouched")
+  const none = tunedRules(["picote", "repete", "plateia", "queda", "reverso"].reduce((settings, kind) => setEffect(settings, kind, {on: false}), alta))
+  assert.deepEqual([none.picoteMax, none.repeteMax, none.plateia, none.quedaMax, none.reversoMax], [0, 0, 0, 0, 0])
+  // The new ceilings are the DJ's too, and a bed turned off leaves the beds.
+  const fewer = tunedRules(setEffect(setEffect(setEffect(alta, "queda", {cap: 1}), "reverso", {cap: 1}), "tremolo", {on: false}))
+  assert.deepEqual([fewer.quedaMax, fewer.reversoMax, fewer.beds], [1, 1, ["varredura", "jato", "phaser", "picote"]])
 })
 
 test("how many at once is the DJ's call: one means one at a time, more lets the lanes stack", () => {
@@ -135,12 +138,14 @@ test("how many at once is the DJ's call: one means one at a time, more lets the 
 test("an effect the level never schedules stays unscheduled: its ceiling is not raised, and the sheet can grey it", () => {
   const uses = level => ONE_CLICK_FX.filter(kind => levelUses(level, kind))
   assert.deepEqual(uses("baixa"), ["eco", "salao"])
-  assert.deepEqual(uses("media"), ["eco", "salao", "radio", "plateia", "subida", "pingpong", "jato", "varredura"])
+  assert.deepEqual(uses("media"), ["eco", "salao", "radio", "plateia", "subida", "pingpong", "jato", "varredura", "queda", "phaser"])
   assert.deepEqual(uses("alta"), ONE_CLICK_FX)
   assert.equal(levelUses("nope", "eco"), false)
   const media = setEffect(setEffect(defaultFxSettings(), "picote", {cap: 2}), "repete", {cap: 1})
   assert.deepEqual([tunedRules(media).picoteMax, tunedRules(media).repeteMax], [0, 0])
   assert.equal(tunedRules(setEffect(setLevel(media, "baixa"), "plateia", {cap: 2})).plateia, 0)
+  // The reverse echo is Alta's: a ceiling at Média raises nothing; the Queda's ceiling is Média's to change.
+  assert.deepEqual([tunedRules(setEffect(media, "reverso", {cap: 2})).reversoMax, tunedRules(setEffect(media, "queda", {cap: 3})).quedaMax], [0, 3])
 })
 
 test("the cache key changes with the level and the tuning, not with Auto's switch nor the order of the taps", () => {

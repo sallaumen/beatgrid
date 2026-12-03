@@ -12,7 +12,7 @@ import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpo
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "picote", "repete"])
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "picote", "repete", "queda", "phaser", "tremolo"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -28,6 +28,7 @@ const REASONS = {
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
   transicao: "a transição está com o filtro deste deck",
   ocupado: "esse efeito já está armado",
+  "sem-audio": "o áudio da faixa ainda não foi decodificado, ou não há voz no começo da linha",
 }
 
 function safeStorage() {
@@ -432,7 +433,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   const who = move => move.finale ? "Respiro" : "Auto"
-  const where = move => move.label ? ` · “${move.label}”` : ["subida", "repete"].includes(move.kind) ? " · até a virada" : ""
+  const where = move => move.label ? ` · “${move.label}”` : ["subida", "repete", "queda"].includes(move.kind) ? " · até a virada" : ""
 
   // A move Auto will not play on this pass, said where the DJ is looking.
   function drop(d, pilot, move, why) {
