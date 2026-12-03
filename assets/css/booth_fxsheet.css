@@ -47,7 +47,7 @@
   left: 0;
   display: flex;
   flex-direction: column;
-  max-height: min(17rem, 60vh);
+  max-height: min(21.5rem, 64vh);
   border: 1px solid var(--border-strong);
   border-bottom: 0;
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
