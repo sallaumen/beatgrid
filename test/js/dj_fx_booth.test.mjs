@@ -77,10 +77,15 @@ function booth(t, {lyrics = [], bpm = 120, storage = new Map(), level = null} = 
     tick: ms => t.mock.timers.tick(ms)}
 }
 
-test("the grid phase is the intro marker, else the first non-outro mark", () => {
+test("the grid phase is the intro marker, else the first non-outro mark, on the nearest tracked beat", () => {
   assert.equal(gridPhase({markers: [{type: "cue", ms: 900}, {type: "intro", ms: 400}]}), 400)
   assert.equal(gridPhase({markers: [{type: "outro", ms: 50}, {type: "cue", ms: 900}]}), 900)
   assert.equal(gridPhase(null), 0)
+  // With the beats the analyzer tracked, the grid starts on the beat nearest that mark.
+  assert.equal(gridPhase({markers: [{type: "intro", ms: 400}], beats: [130, 769, 1408]}), 130)
+  assert.equal(gridPhase({markers: [{type: "intro", ms: 600}], beats: [130, 769, 1408]}), 769)
+  assert.equal(gridPhase({markers: [], beats: [130, 769]}), 130)
+  assert.equal(gridPhase({markers: [{type: "intro", ms: 400}], beats: []}), 400, "no beats tracked: the mark")
 })
 
 test("a throw button asks the engine with the deck's lyrics and grid; a refusal flashes and explains by the pads", t => {

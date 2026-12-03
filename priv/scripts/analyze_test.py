@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from analyze import precise_bpm
+from analyze import precise_bpm, tempo_and_beats
 
 SR = 22050
 # librosa's coarse tempo at hop 512 can only be 60 * SR / 512 / lag.
@@ -34,6 +34,14 @@ class PreciseTempoTest(unittest.TestCase):
     def test_it_is_not_stuck_on_the_coarse_steps(self):
         found = precise_bpm(band(93.96), SR)
         self.assertGreater(min(abs(found - step) for step in COARSE_STEPS), 0.5)
+
+    def test_the_beats_follow_the_record(self):
+        bpm, beats = tempo_and_beats(band(93.96), SR)
+        period = 60 / 93.96
+        self.assertGreater(len(beats), 0.9 * 58 / period)
+        # Each tracked beat is on a drum stroke: 0.37 s plus whole beats, within a hop or two.
+        offsets = [(b - 0.37) / period for b in beats]
+        self.assertLess(max(abs(o - round(o)) * period for o in offsets), 0.03)
 
 
 if __name__ == "__main__":

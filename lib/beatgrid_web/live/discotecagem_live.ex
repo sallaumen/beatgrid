@@ -980,6 +980,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
       rel_path: track.rel_path,
       identity_key: Tuple.to_list(TrackIdentity.display_key(track)),
       bpm: Library.effective(track).bpm,
+      # The beats the analyzer tracked on the record (nil until it is analysed again).
+      beats: track.beat_times_ms,
       duration_ms: track.duration_ms,
       markers: track.cue_points || [],
       lyrics: Lyrics.lines(track),

@@ -451,7 +451,9 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
              "#maintenance-analysis [role=progressbar][aria-valuenow='0'][aria-valuemax='1']"
            )
 
-    {:ok, _} = Tracks.update(track, %{analyzed_at: ~U[2026-01-01 00:00:00Z]})
+    {:ok, _} =
+      Tracks.update(track, %{analyzed_at: ~U[2026-01-01 00:00:00Z], beat_times_ms: [500, 1000]})
+
     send(view.pid, {:analysis_tick})
 
     assert has_element?(

@@ -73,6 +73,9 @@ defmodule Beatgrid.Library.Track do
     field :camelot_detected, :string
     field :analyzed_at, :utc_datetime
 
+    # The beats the analyzer tracked, ms from the start; nil until tracked, [] when none were found.
+    field :beat_times_ms, {:array, :integer}
+
     field :loudness_lufs, :float
     field :true_peak_dbtp, :float
     field :loudness_attempted_at, :utc_datetime
@@ -112,7 +115,7 @@ defmodule Beatgrid.Library.Track do
                source_playlist genre_folder status quality_issues
                integrity_status integrity_error integrity_checked_at sacred_ending
                rating personal_note tags cue_points last_scanned_at sc_match_confidence
-               sc_art_trusted bpm_detected camelot_detected analyzed_at
+               sc_art_trusted bpm_detected camelot_detected analyzed_at beat_times_ms
                loudness_lufs true_peak_dbtp loudness_attempted_at
                original_loudness_lufs original_true_peak_dbtp original_loudness_measured_at
                loudness_measurement_origin
