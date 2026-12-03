@@ -127,7 +127,7 @@ function loadWhere(lyrics, durationMs, scene) {
   }
   throw new Error("no load in 400 lays this scene: the roteiro's rules changed, pick other lyrics")
 }
-const ALTA = setLevel(defaultFxSettings(), "alta")
+const ALTA = setLevel(defaultFxSettings(), "alta"), MEDIA = setLevel(defaultFxSettings(), "media")
 const section = ms => ({type: "cue", source: "auto", role: "repeated_section", ms, repeat_ms: ms + 30_000})
 
 test("the first pilot tick after loading a record keeps the DJ's skip", t => {
@@ -307,14 +307,15 @@ test("a room at a slow tempo needs a whole beat of rest", t => {
   assert.match(w.feed.at(-1), /nenhuma linha deixa 1 tempo de pausa nos próximos 32 tempos · a próxima pausa que serve é em 1:20$/)
 })
 
-test("H6: a jump ahead while armed keeps the throw on the line it was armed for", t => {
+test("H6: a jump ahead while armed keeps the throw on the line it was armed for, on the words it catches", t => {
   const lyrics = [line(18_000, 20_000, 1_500, "um"), line(28_000, 30_000, 1_500, "dois")]
   const w = world(t, {lyrics, auto: "off"})
   w.run(12_000)
   w.ids["dj-throw-a-eco"].click()
   w.seek(17_000) // five seconds ahead: "um" is still to come
   w.run(31_000)
-  assert.deepEqual(w.sounded().map(e => [e.label, e.startMs]), [["um", 19_750]])
+  // Two beats of "um" (a hand's throw is short: half a bar at most), closed an eighth after the voice stops.
+  assert.deepEqual(w.sounded().map(e => [e.label, e.startMs, e.endMs, e.plan.catchBeats, e.plan.delayMs]), [["um", 19_000, 20_062.5, 2, 1_000]])
 })
 
 test("H6: a scrub that does not pass the spot re-arms in silence; one past it says the new line", t => {
@@ -344,7 +345,8 @@ test("M8: the breather's finale is in the pauta ahead of time, said in the feed,
   assert.equal(w.pauta().find(item => item.id === "fim@1").state, "armed")
   assert.deepEqual(w.pauta().filter(item => item.hand), [], "not a hand's throw")
   w.run(52_000)
-  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs, e.moveId]), [["eco", 49_750, "fim@1"]])
+  // A long catch: the whole bar the last line sings, given back a bar apart into the rest.
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs, e.moveId, e.plan.catchBeats, e.plan.delayMs]), [["eco", 48_000, "fim@1", 4, 2_000]])
   assert.equal(w.count(), "", "Auto is off: nothing is counted")
 })
 
@@ -492,21 +494,23 @@ test("changing level resizes the armed echo when the same word gets a shorter ta
   assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.plan.tailEndMs), [after.plan.tailEndMs])
 })
 
-// Alta and Média lay the same bed into the same downbeat, and Média's starts later: which bed
-// and where is the planner's (a Varredura into 96 s as this is written, from 88 s and from 92 s).
+// Alta and Média lay the same bed into the same downbeat, and Média's starts later: which bed,
+// where and on which load is the planner's (each load is its own remix).
 const sameDownbeat = () => [20_000, 40_000, 75_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_000, `linha ${i}`))
 function sharedBlock() {
-  const media = roteiro(sameDownbeat(), {level: "media"})
-  for (const early of roteiro(sameDownbeat(), {level: "alta"})) {
-    const late = media.find(move => move.id === early.id && move.layer === "banda" && move.fromMs > early.fromMs)
-    if (late) return {id: early.id, kind: early.kind, earlyMs: early.fromMs, lateMs: late.fromMs, landMs: early.landMs}
-  }
-  throw new Error("no bed that Alta and Média lay into the same downbeat from different starts: pick other lyrics")
+  return loadWhere(sameDownbeat(), 240_000, plan => {
+    const media = plan(MEDIA)
+    for (const early of plan(ALTA)) {
+      const late = media.find(move => move.id === early.id && move.layer === "banda" && move.fromMs > early.fromMs)
+      if (late) return {id: early.id, kind: early.kind, earlyMs: early.fromMs, lateMs: late.fromMs, landMs: early.landMs}
+    }
+    return null
+  })
 }
 
 test("changing level moves an armed band block to the new start before the same downbeat", t => {
-  const {id, kind, earlyMs, lateMs, landMs} = sharedBlock()
-  const w = world(t, {lyrics: sameDownbeat(), level: "alta"})
+  const {seed, id, kind, earlyMs, lateMs, landMs} = sharedBlock()
+  const w = world(t, {seed, lyrics: sameDownbeat(), level: "alta"})
   w.seek(earlyMs - 2_500)
   w.run(earlyMs - 1_500)
   assert.equal(w.decks.a.fx.state(kind), "armed")
@@ -531,7 +535,7 @@ test("changing level keeps an unchanged armed throw and lets a sounding throw ri
   assert.deepEqual([chip.kind, chip.name, chip.state], ["pingpong", "Ping-pong", "on"])
   const mark = w.fx.wave("a", 20_100).roteiro.find(move => move.lit && move.landMs === 20_000)
   assert.deepEqual([mark.kind, mark.name], ["pingpong", "Ping-pong"], "the wave names the sounding throw at its word")
-  w.run(24_000)
+  w.run(25_500) // the long catch repeats two beats apart: its tail is out at 25 s
   const played = w.events.filter(fx => fx.moveId === "voz@0")
   assert.deepEqual(played.map(fx => fx.kind), ["pingpong", "pingpong", "pingpong"])
   assert.equal(played.at(-1).reason, "done")
@@ -576,8 +580,8 @@ test("a ringing band block stays on the jog, pauta and wave after its anchor lea
 })
 
 test("a sounding block keeps its actual start when a new roteiro moves the same anchor", t => {
-  const {id, kind, earlyMs, landMs} = sharedBlock()
-  const w = world(t, {lyrics: sameDownbeat(), level: "alta"})
+  const {seed, id, kind, earlyMs, landMs} = sharedBlock()
+  const w = world(t, {seed, lyrics: sameDownbeat(), level: "alta"})
   w.seek(earlyMs - 2_500)
   w.run(earlyMs + 1_000)
   w.sense("media") // Média would start the same bed later.
@@ -627,17 +631,22 @@ test("M13: Auto names the real reason a record has no roteiro", t => {
     /Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)$/)
 })
 
-// An instrumental at Alta with two Picotes a record, and where they move when the DJ asks for fewer.
+// A Picote only runs into the voice's return after the band played alone (never a bed, so an
+// instrumental has none): a record whose voice comes back ten times, each off the bar line so
+// no Queda or Repete wants the same bars. At Alta with two Picotes a record, and where they
+// move when the DJ asks for fewer.
+const voiceReturns = () => [4_500, 14_500, 24_500, 40_500, 56_500, 72_500, 88_500, 104_500, 120_500, 136_500].map((ms, i, all) =>
+  line(ms, ms + 2_000, (all[i + 1] ?? 240_000) - ms - 2_000, `volta ${i}`))
 const TWO_PICOTES = setEffect(ALTA, "picote", {cap: 2}), FEWER_PICOTES = setEffect(TWO_PICOTES, "picote", {amount: "pouco"})
 const picotesOf = (plan, settings) => plan(settings).filter(move => move.kind === "picote").map(move => move.fromMs)
 
 test("retuning keeps the rare effects already spent on each load", t => {
   // Both Picotes over by 30 s, and the retuned roteiro puts its two somewhere else.
-  const {seed, spent} = loadWhere([], 240_000, plan => {
+  const {seed, spent} = loadWhere(voiceReturns(), 240_000, plan => {
     const spent = picotesOf(plan, TWO_PICOTES), moved = picotesOf(plan, FEWER_PICOTES)
     return spent.length === 2 && spent[1] + 4_000 <= 29_000 && moved.length === 2 && moved.every(ms => ms > 30_000) ? {spent} : null
   })
-  const w = world(t, {seed, level: "alta"})
+  const w = world(t, {seed, lyrics: voiceReturns(), level: "alta"})
   const picotes = d => w.fx.wave(d).roteiro.filter(move => move.kind === "picote")
   w.fx.setSettings(setEffect(w.fx.settings(), "picote", {cap: 2}))
   w.run(30_000)
@@ -654,12 +663,12 @@ test("retuning keeps the rare effects already spent on each load", t => {
 
 test("retuning leaves the next move a remaining slot without charging it twice", t => {
   // One Picote over by 21 s, the other still far; the retuned roteiro has one between there and 66 s.
-  const {seed, first, next} = loadWhere([], 240_000, plan => {
+  const {seed, first, next} = loadWhere(voiceReturns(), 240_000, plan => {
     const [first, second, ...rest] = picotesOf(plan, TWO_PICOTES), [next, other] = picotesOf(plan, FEWER_PICOTES)
     return second != null && !rest.length && first + 4_000 <= 20_000 && second > 25_000 && next > 25_000 && next < 66_000 && other != null
       ? {first, next} : null
   })
-  const w = world(t, {seed, level: "alta"})
+  const w = world(t, {seed, lyrics: voiceReturns(), level: "alta"})
   const tune = patch => w.fx.setSettings(setEffect(w.fx.settings(), "picote", patch))
   tune({cap: 2})
   w.run(21_000)

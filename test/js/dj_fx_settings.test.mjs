@@ -119,13 +119,13 @@ test("tunedRules: the level's rules with the DJ's mix, what is off, how much of 
   assert.deepEqual(rules.amount, {dub: 1.6, pingpong: 0.5})
   assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia, rules.picoteMax], [24, 0, 1, 2, 4])
   // What is off is already out of what the planner reads.
-  assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "phaser", "tremolo", "picote"], false])
-  assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 5], "the level's table is untouched")
+  assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "phaser", "tremolo"], false])
+  assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 4], "the level's table is untouched")
   const none = tunedRules(["picote", "repete", "plateia", "queda", "reverso"].reduce((settings, kind) => setEffect(settings, kind, {on: false}), alta))
   assert.deepEqual([none.picoteMax, none.repeteMax, none.plateia, none.quedaMax, none.reversoMax], [0, 0, 0, 0, 0])
   // The new ceilings are the DJ's too, and a bed turned off leaves the beds.
   const fewer = tunedRules(setEffect(setEffect(setEffect(alta, "queda", {cap: 1}), "reverso", {cap: 1}), "tremolo", {on: false}))
-  assert.deepEqual([fewer.quedaMax, fewer.reversoMax, fewer.beds], [1, 1, ["varredura", "jato", "phaser", "picote"]])
+  assert.deepEqual([fewer.quedaMax, fewer.reversoMax, fewer.beds], [1, 1, ["varredura", "jato", "phaser"]])
 })
 
 test("how many at once is the DJ's call: one means one at a time, more lets the lanes stack", () => {

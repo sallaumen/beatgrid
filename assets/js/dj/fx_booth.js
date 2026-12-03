@@ -360,7 +360,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (!spot || (settings.on && roteiro(d).some(move => move.line === spot.line))) return null
     const id = `fim@${spot.index}`
     return pilot.finale?.id === id ? pilot.finale
-      : {id, layer: "voz", kind: "eco", fromMs: spot.fromMs, landMs: spot.landMs, label: spot.line.label, line: spot.line, finale: true}
+      : {id, layer: "voz", kind: "eco", fromMs: spot.fromMs, landMs: spot.landMs, label: spot.line.label, line: spot.line, finale: true, lush: true}
   }
 
   // When a planned move should be armed, from where the needle is (beats ahead):

@@ -4,8 +4,11 @@
 // Studies behind it (docs/superpowers/specs/2026-12-01-one-click-fx*.md): forró
 // DJs leave the body of a song untouched — the couples step to the zabumba. So
 // these effects never replace the dry signal for long:
-//   - eco / salao are THROWS: a parallel send opens on the last syllable of a
-//     sung line; only the repeats (or the room) ring into the singer's rest.
+//   - eco / salao are THROWS: a parallel send opens on the end of a sung line;
+//     only the repeats (or the room) ring into the singer's rest. Eco voz and
+//     Ping-pong catch the WORDS that fit that rest (catchBeats: the line's last
+//     bar, half bar or beat) and give them back that far apart, so the first
+//     repeat sings the whole phrase in the rest, on the record's count.
 //   - radio thins the deck to an AM band until the voice comes in (or the
 //     phrase turns), level-matched, then snaps open on the beat.
 //   - pingpong is the echo throw with its repeats bouncing left and right.
@@ -36,8 +39,18 @@ export const FIT_WINDOW_BEATS = 32 // with refined lyrics, wait this far for a l
 const RADIO_MIN_BEATS = 4
 const PHRASE_BEATS = 8
 
-const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 0.8, tailFloorDb: -24, minFeedback: 0.2,
+// returnLevel: measured on three forró records offline (test/browser/fx_listen.mjs), the first
+// repeat at 0.8 came back as loud as the whole record over the words it caught (the bus limiter's
+// own makeup gain lifts it): a second singer, not an echo. At 0.5 it sits about 4 dB under them.
+const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 0.5, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.35, audibleDb: -30, maxRepeats: 8})
+// What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
+// the most that is sung and that the rest after the line holds (a long throw may take the bar,
+// a short one half of it). `slackBeats` forgives the measured stop and gap a sixteenth either
+// way; the catch opens `preBeats` before its words (the consonant) and lets go `closeBeats`
+// after the voice stops, so the band in the rest never rings in the repeats.
+const CATCH = Object.freeze({beats: [4, 2, 1], shortMax: 2, slackBeats: 1 / 4, preBeats: 1 / 16, closeBeats: 1 / 8,
+  attackBeats: 1 / 32, maxDelayS: 6})
 // A salão, not a noise burst: discrete early reflections, then a diffuse tail that falls
 // 60 dB over rt60 while it darkens (air and walls eat the highs first).
 const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 900, lowHz: 300, returnLevel: 0.7,
@@ -53,8 +66,12 @@ const PINGPONG = Object.freeze({spread: 0.85})
 //   dub        a throw of the whole band, not just the voice band: dotted-eighth repeats that ring long
 //   jato       a flanger sweeping once across its block: the jet over a band-alone passage
 //   varredura  a resonant low-pass swinging closed and open, one cycle every few beats
-//   picote     the dry record gated on its own beat grid for two bars: eighths, then sixteenths,
-//              the last beat whole (the throws keep ringing through the holes)
+//   picote     the crossfader chop, faster as it goes, into the "one": the first half keeps the
+//              sixteenths the record itself strikes (grooveOf: the zabumba's and the triangle's
+//              hits, read off the decoded record), the second half chops every sixteenth and the
+//              last beat every thirty-second, then the record is whole on the "one". The holes keep
+//              `floor` of the record (never digital silence: a dropout is what a skipping CD sounds
+//              like) and the throws keep ringing through them
 //   repete     a slice of the record caught and played 2 or 4 times in all, into the next "one"
 // Both cut what the couples step to, so both keep a count a dancer can use (the roteiro keeps them rare).
 const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedback: 0.62, returnLevel: 0.75, duck: 0.4,
@@ -66,7 +83,12 @@ const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedbac
 // the record with no sample at full scale.
 const JATO = Object.freeze({baseMs: 3, depthMs: 3.5, feedback: 0.45, wet: 0.65, beats: 8})
 const VARREDURA = Object.freeze({lowHz: 380, highHz: 7000, cycleBeats: 4, q: 6, beats: 8})
-const PICOTE = Object.freeze({floor: 0, beats: 8})
+// grooveOf reads the hits `hopMs` apart over `windowMs`; the record has a groove when, beat after
+// beat, the sixteenth it strikes hardest is struck `contrast` times as hard as the one it strikes
+// least; a sixteenth of that groove counts as struck from `struck` of the hardest. The gate follows the hits when they agree with each other (three in
+// four within `agreeMs` of their median) and sit off the grid by more than `minShiftMs`, by up to `maxShiftMs`.
+const PICOTE = Object.freeze({floor: 0.12, beats: 8, hopMs: 2.5, windowMs: 10, struck: 0.5, contrast: 2, agreeMs: 8,
+  minShiftMs: 6, maxShiftMs: 40})
 const REPETE = Object.freeze({beats: 4})
 // Four more moves, none of which takes the step from the couples:
 //   queda    the lows (two high-passes in a row, 24 dB an octave under hz) leave for one bar and
@@ -121,6 +143,8 @@ export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "
   "dub", "jato", "varredura", "picote", "repete", "queda", "reverso", "phaser", "tremolo"])
 // Effects that hang on a line's last syllable and ring into the rest.
 const THROWS = Object.freeze(["eco", "salao", "pingpong", "dub"])
+// The throws that catch the line's last words and repeat them (catchBeats).
+const CATCHES = Object.freeze(["eco", "pingpong"])
 // Effects that drive the deck's own filters (high-pass, low-pass): one at a time.
 const FILTER_FX = Object.freeze(["radio", "subida", "varredura"])
 // Effects that drive the deck's dry signal (the throws ring on beside it): one at a time.
@@ -132,7 +156,7 @@ const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX])
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura"])
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
 const BEDS = Object.freeze(["subida", "jato", "varredura", "picote", "repete", "queda", "phaser", "tremolo"])
@@ -163,6 +187,16 @@ function loopDelayS(seconds, sampleRate) {
 
 function nextBeat(ms, beatMs, phaseMs) {
   return phaseMs + Math.ceil((ms - phaseMs) / beatMs) * beatMs
+}
+
+// How many beats of its line an echo throw catches: the most of CATCH.beats that is sung (from the
+// line's start to where the voice stops) and that the rest after it holds, so the first repeat is
+// whole before the voice is back. Unmeasured, one beat. Half a bar at most unless the throw is long.
+export function catchBeats(spot, beat) {
+  if (spot.gapMs == null) return 1
+  const stopMs = spot.stopMs ?? spot.endMs, slack = CATCH.slackBeats
+  const sung = (stopMs - (spot.lineFromMs ?? spot.startMs)) / beat + slack, room = spot.gapMs / beat + slack
+  return CATCH.beats.find(b => (spot.lush || b <= CATCH.shortMax) && b <= sung && b <= room) ?? 1
 }
 
 export function minGapMs(kind, beat) {
@@ -235,12 +269,13 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   for (const {line, fromMs, stopMs: end, voiceEndMs, gapMs} of lines) {
     // Refined lyrics without a located stop mean the singer carries on: not a rest.
     if ((refined && voiceEndMs == null) || (nextMeasuredRest && gapMs == null)) continue
-    // A located end is the last syllable; Whisper's own end gets a whole beat of slack.
+    // A located end is the last syllable; Whisper's own end gets a whole beat of slack. A located
+    // echo throw opens earlier, on the words it catches (sizeSpot), as far as the needle allows.
     const from = Math.max(fromMs, end - (voiceEndMs == null ? beat : beat / 2))
     if (from < earliest) continue
     if (!nextMeasuredRest && end - positionMs > window) break
     if (gapMs != null && gapMs < minGapMs(kind, beat)) continue
-    return spot(from, end, "voz", line.label, gapMs)
+    return {...spot(from, end, "voz", line.label, gapMs), lineFromMs: fromMs, located: voiceEndMs != null}
   }
   return refined || nextMeasuredRest ? null : spot(start, start + beat, "batida")
 }
@@ -264,6 +299,7 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
 export function recommendedBeats(spot, bpm) {
   const beat = 60_000 / bpm
   const rest = spot.gapMs == null ? null : spot.gapMs / beat
+  if (CATCHES.includes(spot.kind) && spot.located) return catchBeats(spot, beat)
   if (spot.kind === "eco" || spot.kind === "pingpong" || spot.kind === "dub") {
     // A long throw keeps its send open over a whole bar when the rest holds the repeats.
     if (spot.lush) return rest == null || rest >= 3 ? 4 : 2
@@ -278,11 +314,25 @@ export function recommendedBeats(spot, bpm) {
 
 // How long a spot sounds. A throw opens on the last syllable and stays open for its
 // block; the radio, left alone, still opens where the voice comes in.
-export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity}) {
+export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity, earliestMs = -Infinity}) {
   const beat = 60_000 / bpm
   const recommended = recommendedBeats(spot, bpm)
   // A band block was already sized to end on its downbeat (findSpot, plannedSpot), the swell on its word.
   if (BEDS.includes(spot.kind) || spot.kind === "reverso") return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
+  // An echo throw catches whole words: from `catch` beats before the voice stops (a hand's block,
+  // up to a bar) to just after it, and repeats them `catch` beats apart.
+  // Only where the voice's stop was located: Whisper's own end is a beat loose, so a throw there
+  // keeps the knob (opens a beat before it and lets go through the rest).
+  if (CATCHES.includes(spot.kind) && spot.anchor === "voz" && spot.located) {
+    const want = FX_BLOCKS.includes(beats) ? Math.min(beats, CATCH.beats[0]) : recommended
+    const stopMs = spot.stopMs ?? spot.endMs
+    // Fired with the line already under way: the most of it still ahead of the needle. Under a beat
+    // left, it catches what is (the last syllable) and still repeats on the beat.
+    const caught = CATCH.beats.find(b => b <= want && stopMs - b * beat >= earliestMs) ?? 1
+    const startMs = Math.max((spot.lineFromMs ?? spot.startMs) - CATCH.preBeats * beat, stopMs - caught * beat, Math.min(earliestMs, spot.startMs))
+    return {...spot, startMs, endMs: Math.min(stopMs + CATCH.closeBeats * beat, durationMs), stopMs, catchBeats: caught,
+      beats: caught, recommendedBeats: recommended}
+  }
   // Left alone, the radio opens on the voice and the plateia covers its whole line.
   const chosen = FX_BLOCKS.includes(beats) ? beats : ["radio", "plateia"].includes(spot.kind) ? null : recommended
   if (chosen == null) return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
@@ -298,17 +348,23 @@ export function planFor(spot, {bpm, rate = 1}) {
     fadeFromMs: spot.endMs - Math.min(length / 2, beat * KNOB.maxReleaseBeats)}
   const ducked = atMs => spot.voiceAtMs != null && atMs >= spot.voiceAtMs
   if (spot.kind === "eco" || spot.kind === "pingpong") {
-    const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / beat)
+    // A caught phrase repeats its own length apart; the send is open on the words and shut as the
+    // voice stops (no knob release through the rest). A throw on the beat grid (no line) repeats on the beat.
+    const period = beat * (spot.catchBeats ?? 1)
+    const caught = spot.catchBeats != null
+    const send = caught ? {attackMs: Math.min(beat * CATCH.attackBeats, length / 4), fadeFromMs: spot.stopMs} : knob
+    const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / period)
     const minFeedback = spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback
     const feedback = rests == null
       ? ECHO.unknownFeedback
       : Math.min(ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
     const repeats = []
     for (let k = 1, level = 1; k <= ECHO.maxRepeats && 20 * Math.log10(level) > ECHO.audibleDb; k++, level *= feedback) {
-      const atMs = spot.startMs + k * beat
-      repeats.push({atMs, endMs: spot.endMs + k * beat, level: ducked(atMs) ? level * ECHO.duck : level})
+      const atMs = spot.startMs + k * period
+      repeats.push({atMs, endMs: spot.endMs + k * period, level: ducked(atMs) ? level * ECHO.duck : level})
     }
-    return {beatMs: beat, ...knob, returnLevel: ECHO.returnLevel, feedback, repeats, duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
+    return {beatMs: beat, ...send, delayMs: period, catchBeats: spot.catchBeats ?? null, returnLevel: ECHO.returnLevel, feedback, repeats,
+      duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
   }
   if (spot.kind === "salao") {
     const preDelayMs = beat / 4
@@ -339,25 +395,7 @@ export function planFor(spot, {bpm, rate = 1}) {
     return {beatMs: beat, lowHz: VARREDURA.lowHz, highHz: VARREDURA.highHz, cycleMs: length / cycles, cycles, q: VARREDURA.q,
       tailEndMs: spot.endMs}
   }
-  if (spot.kind === "picote") {
-    // The windows where the dry plays, counted back from the block's end (its "one"), so every edge
-    // is on the record's sixteenths even when the block starts late. The first half plays each
-    // beat's on-eighth, the rest its on-sixteenths, and a block of a bar or more gives its last
-    // beat back whole: a build the floor can count.
-    const downbeatMs = spot.downbeatMs ?? spot.endMs
-    const beats = Math.max(1, Math.round((downbeatMs - spot.startMs) / beat)), steps = []
-    const open = (from, to) => {
-      const atMs = Math.max(spot.startMs, downbeatMs - (beats - from) * beat)
-      const endMs = Math.min(spot.endMs, downbeatMs - (beats - to) * beat)
-      if (endMs > atMs) steps.push({atMs, endMs})
-    }
-    for (let b = 0; b < beats; b++) {
-      if (beats >= 4 && b === beats - 1) open(b, b + 1)
-      else if (b < Math.floor(beats / 2)) open(b, b + 1 / 2)
-      else { open(b, b + 1 / 4); open(b + 1 / 2, b + 3 / 4) }
-    }
-    return {beatMs: beat, floor: PICOTE.floor, steps, tailEndMs: spot.endMs}
-  }
+  if (spot.kind === "picote") return picotePlan(spot, beat)
   if (spot.kind === "repete") {
     // The first slice plays dry and is caught; the catch then plays to the block's end. A dancer
     // needs a count: the slice sounds 2 or 4 times in all. Auto names its slice (spot.sliceBeats);
@@ -390,6 +428,104 @@ export function planFor(spot, {bpm, rate = 1}) {
   // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
   const sweep = Math.min(beat, length / 4)
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
+}
+
+// The picote's windows (where the dry plays), counted back from the block's end (its "one"), so
+// every edge is on the record's grid even when the block starts late. Faster as it goes:
+//   the first half   the sixteenths the record strikes (spot.groove.profile: the beat's own pattern,
+//                    the same in every beat; without one, the sixteenth on each eighth)
+//   the second half  every sixteenth, half of it open
+//   the last beat    every thirty-second, half of it open
+// and the record is whole on the "one". The record's own hits, when they sit off the grid, move
+// the whole gate onto them (spot.groove.shiftMs): a chop off the beat is a skipping CD.
+function picotePlan(spot, beat) {
+  const downbeatMs = spot.downbeatMs ?? spot.endMs
+  const beats = Math.max(1, Math.round((downbeatMs - spot.startMs) / beat)), steps = []
+  const shiftMs = spot.groove?.shiftMs ?? 0
+  const open = (from, to) => {
+    const atMs = Math.max(spot.startMs, downbeatMs - (beats - from) * beat + shiftMs)
+    const endMs = Math.min(spot.endMs, downbeatMs - (beats - to) * beat + shiftMs)
+    if (!(endMs > atMs)) return
+    // Two struck sixteenths in a row are one window: a hole between them would shut the second.
+    if (steps.length && Math.abs(steps.at(-1).endMs - atMs) < 1e-6) steps.at(-1).endMs = endMs
+    else steps.push({atMs, endMs})
+  }
+  const half = Math.floor(beats / 2)
+  for (let b = 0; b < beats; b++) {
+    if (b === beats - 1) for (let i = 0; i < 8; i++) open(b + i / 8, b + i / 8 + 1 / 16)
+    else if (b >= half) for (let i = 0; i < 4; i++) open(b + i / 4, b + i / 4 + 1 / 8)
+    else for (const i of struckSixteenths(spot.groove?.profile)) open(b + i / 4, b + (i + 1) / 4)
+  }
+  return {beatMs: beat, floor: PICOTE.floor, steps, shiftMs, tailEndMs: spot.endMs}
+}
+
+// Which sixteenths of one beat stay open: the beat's own "one" and every sixteenth struck at least
+// PICOTE.struck as hard as its strongest, but never all four (then it would not chop). Without the
+// record's hits, the two on the eighths.
+function struckSixteenths(strengths) {
+  if (!strengths || strengths.length < 4 || !(Math.max(...strengths) > 0)) return [0, 2]
+  const top = Math.max(...strengths)
+  const kept = [0, 1, 2, 3].filter(i => i === 0 || strengths[i] >= PICOTE.struck * top)
+  if (kept.length < 4) return kept
+  const weakest = [1, 2, 3].reduce((w, i) => strengths[i] < strengths[w] ? i : w, 1)
+  return kept.filter(i => i !== weakest)
+}
+
+// The record's own hits on the sixteenths of [startMs, startMs + slots * slotMs): how hard each
+// sixteenth is struck (the largest rise in RMS near its grid line, 0..1 of the strongest), the
+// beat's pattern (profile: the four sixteenths of a beat, averaged over the beats, 0..1), and how
+// far the hits sit from the grid. The shift is the median offset of the struck sixteenths, kept
+// only when they agree and are off by enough to hear. Null without samples, or without a groove
+// (a pad, a wash of noise: every sixteenth alike).
+export function grooveOf(pcm, sampleRate, {startMs, slotMs, slots}) {
+  if (!pcm?.length || !(sampleRate > 0) || !(slots > 0)) return null
+  const hop = Math.max(1, Math.round(PICOTE.hopMs / 1000 * sampleRate)), size = Math.round(PICOTE.windowMs / 1000 * sampleRate)
+  const reachMs = slotMs / 3
+  const fromFrame = Math.floor(((startMs - reachMs) / 1000 * sampleRate) / hop) - 1
+  const toFrame = Math.ceil(((startMs + slots * slotMs + reachMs) / 1000 * sampleRate) / hop) + 1
+  const level = frame => {
+    const first = frame * hop
+    if (first < 0 || first + size > pcm.length) return null
+    let sum = 0
+    for (let i = first; i < first + size; i++) sum += pcm[i] * pcm[i]
+    return Math.sqrt(sum / size)
+  }
+  // The rise in level into each frame from the window before it: an attack, not a loud stretch, and
+  // a loud one (the zabumba) far above a soft one (a brush on the triangle).
+  const rise = new Map()
+  const lag = Math.max(1, Math.round(size / hop))
+  for (let f = fromFrame; f <= toFrame; f++) {
+    const now = level(f), before = level(f - lag)
+    if (now != null && before != null) rise.set(f, Math.max(0, now - before))
+  }
+  if (!rise.size) return null
+  const strengths = [], offsets = []
+  for (let k = 0; k < slots; k++) {
+    const gridMs = startMs + k * slotMs
+    let best = 0, bestMs = gridMs
+    for (let f = Math.floor((gridMs - reachMs) / 1000 * sampleRate / hop); f * hop / sampleRate * 1000 <= gridMs + reachMs; f++) {
+      const value = rise.get(f) ?? 0
+      // The level is read over the window from f on: the rise is largest when it starts on the attack.
+      if (value > best) [best, bestMs] = [value, f * hop / sampleRate * 1000]
+    }
+    strengths.push(best)
+    offsets.push(bestMs - gridMs)
+  }
+  const top = Math.max(...strengths)
+  if (!(top > 0)) return null
+  const profile = [0, 1, 2, 3].map(i => {
+    const own = strengths.filter((_, k) => k % 4 === i)
+    return own.reduce((sum, value) => sum + value, 0) / own.length
+  })
+  const hardest = Math.max(...profile)
+  if (hardest < PICOTE.contrast * Math.min(...profile)) return null
+  const quantile = (values, p) => [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * p)]
+  const struck = offsets.filter((_, k) => strengths[k] >= PICOTE.struck * top)
+  // Three hits in four within agreeMs of the median: one stray hit does not move the gate, two camps do not either.
+  const centre = quantile(struck, 0.5), spread = quantile(struck.map(offset => Math.abs(offset - centre)), 0.75)
+  const shiftMs = spread <= PICOTE.agreeMs && Math.abs(centre) >= PICOTE.minShiftMs
+    ? Math.max(-PICOTE.maxShiftMs, Math.min(PICOTE.maxShiftMs, centre)) : 0
+  return {strengths: strengths.map(value => value / top), profile: profile.map(value => value / hardest), shiftMs: Math.round(shiftMs * 10) / 10}
 }
 
 // The AM band over a stretch of the decoded record: how much quieter it is in dB
@@ -574,7 +710,7 @@ function filter(ctx, type, hz) {
 // repeat comes back darker than the last; the room is high-passed and pre-delayed
 // so the word and the zabumba stay dry.
 function echoBus(ctx, from, to, {lowHz, highHz, feedback, returnLevel}) {
-  const echo = {send: ctx.createGain(), delay: ctx.createDelay(2), low: filter(ctx, "highpass", lowHz),
+  const echo = {send: ctx.createGain(), delay: ctx.createDelay(CATCH.maxDelayS), low: filter(ctx, "highpass", lowHz),
     high: filter(ctx, "lowpass", highHz), feedback: ctx.createGain(),
     limiter: ctx.createDynamicsCompressor(), ret: ctx.createGain()}
   echo.send.gain.value = 0
@@ -648,7 +784,7 @@ function createRack(ctx, from, to) {
 
   // Ping-pong: two crossed delays, one per side; each repeat hops to the other ear.
   const pingpong = {send: ctx.createGain(), low: filter(ctx, "highpass", ECHO.lowHz), high: filter(ctx, "lowpass", ECHO.highHz),
-    left: ctx.createDelay(2), right: ctx.createDelay(2), toRight: ctx.createGain(), toLeft: ctx.createGain(),
+    left: ctx.createDelay(CATCH.maxDelayS), right: ctx.createDelay(CATCH.maxDelayS), toRight: ctx.createGain(), toLeft: ctx.createGain(),
     panLeft: ctx.createStereoPanner(), panRight: ctx.createStereoPanner(), ret: ctx.createGain()}
   pingpong.send.gain.value = 0
   pingpong.toRight.gain.value = pingpong.toLeft.gain.value = ECHO.unknownFeedback
@@ -759,7 +895,7 @@ function openFilterHz(deck) {
 // Where a spot hits, for the screen: a throw on its word's end (before the block is sized,
 // the spot ends there), the plateia as its line opens, a band move where the record comes back.
 function hitMs(found) {
-  if (THROWS.includes(found.kind)) return found.anchor === "voz" ? found.endMs : found.startMs
+  if (THROWS.includes(found.kind)) return found.anchor === "voz" ? found.stopMs ?? found.endMs : found.startMs
   return found.kind === "plateia" ? found.startMs : found.endMs
 }
 
@@ -790,7 +926,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       ? plannedSpot(kind, context.move, {positionMs, bpm: deck.bpm, durationMs})
       : findSpot(kind, {positionMs, bpm: deck.bpm, durationMs,
         gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics, beats: context.beats})
-    const spot = found && sizeSpot(context.lush ? {...found, lush: true} : found, {bpm: deck.bpm, beats: context.beats, durationMs})
+    const spot = found && sizeSpot(context.lush ? {...found, lush: true} : found,
+      {bpm: deck.bpm, beats: context.beats, durationMs, earliestMs: positionMs + MIN_AHEAD_MS})
     if (!spot) {
       const reason = !(deck.bpm > 0) ? "sem-bpm"
         : PLANNED_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
@@ -803,6 +940,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
+    if (kind === "picote") {
+      // The chop follows the record's own hits over its first half (grooveOf), read off the decoded record.
+      const {pcm, sampleRate} = record(deck), beat = 60_000 / deck.bpm, downbeatMs = spot.downbeatMs ?? spot.endMs
+      const beats = Math.max(1, Math.round((downbeatMs - spot.startMs) / beat))
+      spot.groove = grooveOf(pcm, sampleRate, {startMs: downbeatMs - beats * beat, slotMs: beat / 4, slots: beats * 4})
+    }
     const plan = planFor(spot, {bpm: deck.bpm, rate: rate()})
     if (kind === "repete") {
       const historyS = Math.round(plan.repeats * plan.sliceMs / rate() / 1000 * ctx.sampleRate) / ctx.sampleRate + 1 / ctx.sampleRate
@@ -862,7 +1005,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
     if (PEAK_FX.includes(kind)) {
-      const tailS = kind === "dub" ? tailEndS - endS : 0
+      // A delay rings on after its send shuts: the guard stays until its last repeat.
+      const tailS = ["dub", "eco", "pingpong"].includes(kind) ? tailEndS - endS : 0
       armed.releasePeak = headroom.protect(startS, tailEndS, tailS)
     }
     const beatS = plan.beatMs / rate() / 1000
@@ -871,8 +1015,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const pp = rack.pingpong
       // The two delays share the loop's one render quantum: WebKit adds it on one hop, Chromium on
       // the other, so each gives back half (each hop within 1.5 ms of the beat in both).
+      const hopS = plan.delayMs / rate() / 1000
       for (const delay of [pp.left, pp.right]) {
-        settle(delay.delayTime, (Math.round(beatS * ctx.sampleRate) - RENDER_QUANTUM / 2) / ctx.sampleRate, now)
+        settle(delay.delayTime, (Math.round(hopS * ctx.sampleRate) - RENDER_QUANTUM / 2) / ctx.sampleRate, now)
       }
       for (const hop of [pp.toRight, pp.toLeft]) settle(hop.gain, plan.feedback, now)
       settle(pp.ret.gain, ECHO.returnLevel, now)
