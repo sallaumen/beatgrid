@@ -569,6 +569,20 @@ test("picote is two bars on the marcação: eighths, then sixteenths, the last b
   }
 })
 
+test("Picote keeps the record grid when the file ends before its planned downbeat", () => {
+  const options = {positionMs: 18_900, bpm: 120, gridPhaseMs: 0, durationMs: 23_070}
+  const downbeat = {fromMs: 20_000, landMs: 24_000}
+  const windows = [
+    [20_000, 20_250], [20_500, 20_750], [21_000, 21_250], [21_500, 21_750],
+    [22_000, 22_125], [22_250, 22_375], [22_500, 22_625], [22_750, 22_875], [23_000, 23_070],
+  ]
+  for (const spot of [findSpot("picote", options), plannedSpot("picote", downbeat, options)]) {
+    const plan = planFor(sizeSpot(spot, options), options)
+    assert.deepEqual(plan.steps.map(step => [step.atMs, step.endMs]), windows)
+    assert.equal(plan.tailEndMs, options.durationMs)
+  }
+})
+
 test("repete plays its slice 2 or 4 times in all, whatever block a hand holds", () => {
   assert.equal(BED_BEATS.repete, 4)
   const counted = {}
@@ -775,6 +789,23 @@ test("Auto's Repete is one bar: two beats twice or one beat four times, and neve
   // The needle is already inside the bar: three and a bit beats cannot be counted in twos or fours.
   assert.deepEqual(fx.fire("repete", bar(deck.position - 300, 1)), {ok: false, reason: "sem-ponto"})
   assert.equal(fx.state("repete"), "off")
+})
+
+test("a shortened Repete cannot take the dry lane even when the remaining beats divide evenly", t => {
+  const {deck, fx, at} = remixRig(t)
+  const bar = {move: {id: "repete@12000", fromMs: 10_000, landMs: 12_000, sliceBeats: 1}}
+  const refused = {ok: false, reason: "sem-ponto"}
+  deck.durationMs = 11_500
+  fx.fire("picote", block(9_500, 11_500))
+  at(350)
+  assert.equal(fx.state("picote"), "on")
+  assert.deepEqual(fx.fire("repete", {beats: 4}), refused, "three beats left cannot replace the four a hand chose")
+  deck.durationMs = 11_000
+  assert.deepEqual(fx.fire("repete", bar), refused, "the recording ends halfway through Auto's bar")
+  deck.durationMs = 12_000
+  at(1_530)
+  assert.deepEqual(fx.fire("repete", bar), refused, "the needle leaves only the last two beats of Auto's bar")
+  assert.equal(fx.state("picote"), "on")
 })
 
 test("a Repete that cannot fit before the record ends leaves the current Picote playing", t => {

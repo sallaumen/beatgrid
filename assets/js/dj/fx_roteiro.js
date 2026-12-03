@@ -109,10 +109,11 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const beat = 60_000 / bpm, roll = dice(seed)
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
+  const sung = spans.filter(span => !filler(span.line.label))
   const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll),
-    ...bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs, roll)]
+    ...bandMoments(sung, turns, markers, beat, rules, durationMs, gridPhaseMs, roll)]
   const chosen = choose(moments, rules, beat, durationMs)
-  if (rules.fillMax) fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll)
+  if (rules.fillMax) fill(chosen, sung, rules, beat, durationMs, gridPhaseMs, roll)
   return chosen.sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
     .map(({worth: _worth, options: _options, ...move}) => move)
 }
@@ -177,10 +178,15 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
   return moments
 }
 
+// A line with no measured stop still occupies the span shown on the lyric lane.
+function voiceOverlaps(sung, fromMs, toMs) {
+  return sung.some(span => span.fromMs < toMs && (span.stopMs ?? span.toMs) > fromMs)
+}
+
 // Into each section's first sung beat: a climb and, now and then, a roll. The radio from the
 // intro into the first voice, the jet over each passage the band plays alone and a Picote
 // into the voice's return.
-function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs, roll) {
+function bandMoments(sung, turns, markers, beat, rules, durationMs, gridPhaseMs, roll) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
@@ -198,7 +204,6 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs
     ...turns.flatMap(turn => [into(turn.span.fromMs, turn.afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, turn.span.line.label), ...rolled(turn)]),
     ...markers.filter(m => isSectionCue(m, durationMs)).map(m => into(m.ms, WORTH.markedClimb)),
   ]
-  const sung = spans.filter(span => !filler(span.line.label))
   const first = sung[0]
   // Rádio from the intro into the first voice, when the intro leaves room for it.
   if (rules.radio && first && first.fromMs >= (RADIO_BEATS + 4) * beat) {
@@ -215,7 +220,7 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs
     // Picote: the two bars that end on the last downbeat before the voice is back.
     if (rules.picoteMax) {
       const landMs = gridPhaseMs + Math.floor((back - gridPhaseMs) / bar) * bar, fromMs = landMs - BED_BEATS.picote * beat
-      if (fromMs >= left) moments.push(bed("picote", fromMs, landMs, WORTH.chop))
+      if (fromMs >= left && !voiceOverlaps(sung, fromMs, landMs)) moments.push(bed("picote", fromMs, landMs, WORTH.chop))
     }
   }
   return moments.filter(move => move.fromMs >= introMs && move.landMs <= durationMs && !rules.off?.has(move.options[0].kind))
@@ -291,7 +296,7 @@ function choose(moments, rules, beat, durationMs) {
 // a bed from the next phrase downbeat: Varredura or Jato for a phrase or two, or a Picote for
 // its two bars where no line is sung (up to rules.picoteMax a record). Not past the record's
 // last bars, and never more lanes at once than the level stacks.
-function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
+function fill(chosen, sung, rules, beat, durationMs, gridPhaseMs, roll) {
   if (!rules.beds.length || !Number.isFinite(durationMs)) return
   const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat
   const phrase = PHRASE_BEATS * beat
@@ -305,7 +310,6 @@ function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
     chosen.push(move)
     return true
   }
-  const sungIn = (fromMs, toMs) => spans.some(span => !filler(span.line.label) && span.fromMs < toMs && (span.stopMs ?? span.fromMs) > fromMs)
   let beds = 0
   for (let at = downbeat(startMs); at + 4 * beat <= endMs;) {
     const others = chosen.filter(counts)
@@ -324,7 +328,7 @@ function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
       // A Picote is always its two bars, and only where no line is sung.
       const length = kind === "picote" ? BED_BEATS.picote : beats, landMs = at + length * beat
       const refused = kind === "picote" &&
-        (beats < length || chosen.filter(c => c.kind === "picote").length >= rules.picoteMax || sungIn(at, landMs))
+        (beats < length || chosen.filter(c => c.kind === "picote").length >= rules.picoteMax || voiceOverlaps(sung, at, landMs))
       if (!refused && add(kind, at, landMs)) {
         placed = length
         break

@@ -146,7 +146,8 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   const start = nextBeat(earliest, beat, gridPhaseMs)
   const spot = (startMs, endMs, anchor, label = null, gapMs = null) => startMs < durationMs
     ? {kind, startMs, endMs: Math.min(endMs, durationMs), anchor, label, gapMs,
-      voiceAtMs: gapMs == null ? null : endMs + gapMs}
+      voiceAtMs: gapMs == null ? null : endMs + gapMs,
+      ...(kind === "picote" && endMs > durationMs ? {downbeatMs: endMs} : {})}
     : null
   // A throw hangs on a line's own stop (lyrics_lane.js lineSpans), never on a stand-in.
   const lines = lineSpans(lyrics, durationMs).filter(span => span.stopMs != null)
@@ -155,6 +156,7 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     // The block ends on the next phrase's downbeat that leaves room for all of it.
     const block = FX_BLOCKS.includes(beats) ? beats : BED_BEATS[kind]
     const drop = nextBeat(earliest + block * beat, PHRASE_BEATS * beat, gridPhaseMs)
+    if (kind === "repete" && drop > durationMs) return null
     return spot(drop - block * beat, drop, "frase")
   }
 
@@ -198,8 +200,11 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
 export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}) {
   if (!(bpm > 0)) return null
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(move.landMs, durationMs)
+  // Repete catches the chosen bar from its first beat and gives the record back on its one.
+  if (kind === "repete" && (startMs > move.fromMs || endMs < move.landMs)) return null
   if (endMs - startMs < 60_000 / bpm) return null
   return {kind, startMs, endMs, anchor: kind === "radio" ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
+    ...(kind === "picote" && move.landMs > durationMs ? {downbeatMs: move.landMs} : {}),
     ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}
 }
 
@@ -287,9 +292,11 @@ export function planFor(spot, {bpm, rate = 1}) {
     // is on the record's sixteenths even when the block starts late. The first half plays each
     // beat's on-eighth, the rest its on-sixteenths, and a block of a bar or more gives its last
     // beat back whole: a build the floor can count.
-    const beats = Math.max(1, Math.round(length / beat)), steps = []
+    const downbeatMs = spot.downbeatMs ?? spot.endMs
+    const beats = Math.max(1, Math.round((downbeatMs - spot.startMs) / beat)), steps = []
     const open = (from, to) => {
-      const atMs = Math.max(spot.startMs, spot.endMs - (beats - from) * beat), endMs = spot.endMs - (beats - to) * beat
+      const atMs = Math.max(spot.startMs, downbeatMs - (beats - from) * beat)
+      const endMs = Math.min(spot.endMs, downbeatMs - (beats - to) * beat)
       if (endMs > atMs) steps.push({atMs, endMs})
     }
     for (let b = 0; b < beats; b++) {
