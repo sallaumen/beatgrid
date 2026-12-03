@@ -590,6 +590,31 @@ defmodule BeatgridWeb.ImportsLiveTest do
              job.args
   end
 
+  test "an online confirmation cannot take the DJ out of the local import tab", %{conn: conn} do
+    video = "aaaaaaaaaaa"
+    url = "https://www.youtube.com/watch?v=" <> video
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn ^url ->
+      {:ok, [%{id: video, title: "Baião de abertura"}]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    view |> form("#link-preview", %{urls: url}) |> render_submit()
+    render_async(view)
+    confirmation = download_form_data(view, [video])
+
+    render_patch(view, ~p"/importados?origem=local")
+    render_submit(view, "confirm_downloads", confirmation)
+    refute_enqueued(worker: DownloadWorker)
+    render_change(view, "select_downloads", %{confirmation | "ids" => []})
+
+    render_patch(view, ~p"/importados")
+    assert has_element?(view, "#confirm-downloads input[value=aaaaaaaaaaa][checked]")
+    view |> form("#confirm-downloads") |> render_submit()
+    assert [job] = all_enqueued(worker: DownloadWorker)
+    assert job.args["video_id"] == video
+  end
+
   test "a reviewed subset preserves its original playlist positions", %{conn: conn} do
     url = "https://www.youtube.com/playlist?list=PLabc"
 

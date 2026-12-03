@@ -344,7 +344,7 @@ defmodule BeatgridWeb.ImportsLive do
   def handle_event(
         "toggle_playlist_selection",
         %{"review_id" => id},
-        %{assigns: %{review_id: id, rows: rows, selected: selected}} = socket
+        %{assigns: %{mode: :online, review_id: id, rows: rows, selected: selected}} = socket
       ) do
     next =
       if MapSet.size(selected) == length(rows), do: MapSet.new(), else: MapSet.new(rows, & &1.id)
@@ -368,7 +368,7 @@ defmodule BeatgridWeb.ImportsLive do
   def handle_event(
         "select_downloads",
         %{"review_id" => id} = params,
-        %{assigns: %{review_id: id}} = socket
+        %{assigns: %{mode: :online, review_id: id}} = socket
       ) do
     {:noreply,
      assign(socket,
@@ -383,7 +383,7 @@ defmodule BeatgridWeb.ImportsLive do
   def handle_event(
         "confirm_downloads",
         %{"review_id" => id} = params,
-        %{assigns: %{review_id: id, rows: [_ | _]}} = socket
+        %{assigns: %{mode: :online, review_id: id, rows: [_ | _]}} = socket
       ) do
     ids = List.wrap(params["ids"])
     recommendation_id = socket.assigns.recommendation && socket.assigns.recommendation.id
