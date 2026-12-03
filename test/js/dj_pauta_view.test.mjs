@@ -84,7 +84,7 @@ test("each chip names the move, its count and the line it lands on; the next one
   assert.equal(second.dataset.state, "later")
   assert.deepEqual(text(second), [two, "", "“linha 1”"], "only the next move counts down")
   assert.equal(next.hidden, false)
-  assert.deepEqual(next.children.map(part => part.textContent), ["Jato", "agora", ""])
+  assert.deepEqual(next.children.map(part => part.textContent), ["Varredura", "agora", ""])
   assert.equal(lanes[0].style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
 })
 
@@ -143,7 +143,7 @@ test("the voice lane keeps every move in a crowded window available to the DJ", 
   assert.ok(exercised, "a later word could be skipped and restored below the two visible rows")
 })
 
-test("a one-row band lane keeps both the bed and its chop in the tab order", t => {
+test("a one-row band lane keeps every band move that shares its stretch in the tab order", t => {
   const {fx, paint, box, lanes, doc} = pauta(t)
   const band = lanes[1]
   band.clientHeight = 14
@@ -160,22 +160,23 @@ test("a one-row band lane keeps both the bed and its chop in the tab order", t =
     }
   }
 
-  paint(38_400)
+  // The Varredura into 62.4 s and the Picote that follows it: their names do not fit one row.
+  paint(58_850)
   assert.equal(band.dataset.scroll, "true")
-  const chop = band.children.find(chip => chip.dataset.id === "picote@48000")
-  const bed = band.children.find(chip => chip.dataset.id === "varredura@48000")
+  const chop = band.children.find(chip => chip.dataset.id === "picote@67200")
+  const bed = band.children.find(chip => chip.dataset.id === "varredura@62400")
   assert.ok(chop && bed)
   chop.focus()
   chop.click()
-  paint(38_500)
+  paint(58_950)
   assert.equal(doc.activeElement, chop)
   assert.equal(chop.dataset.state, "skipped")
   assert.notEqual(bed.dataset.state, "skipped")
   chop.click()
-  paint(38_600)
+  paint(59_050)
   assert.notEqual(chop.dataset.state, "skipped")
   band.clientHeight = 40
-  paint(38_700)
+  paint(59_150)
   assert.equal(band.dataset.rows, "2")
   assert.equal(doc.activeElement, chop)
 })
@@ -183,18 +184,20 @@ test("a one-row band lane keeps both the bed and its chop in the tab order", t =
 test("the next label and N choose the first band effect to start when its tail lands later", t => {
   const lyrics = [18_000, 26_000, 34_000, 42_000].map((ms, i) =>
     ({ms, end_ms: ms + 2_000, voice_end_ms: ms + 2_000, gap_ms: 1_500, label: `verso ${i}`}))
-  const markers = [{type: "intro", ms: 0}, {...section, ms: 31_000, repeat_ms: 76_000}]
+  const markers = [{type: "intro", ms: 0}, {...section, ms: 40_000, repeat_ms: 76_000}]
   const {paint, lanes, next, view} = pauta(t, {bpm: 120, track: {id: "t", lyrics, markers}})
-  paint(28_250)
+  // The jet over the band alone starts at 37 s and runs to 41.5 s; the climb into the marked
+  // section starts a second later and lands first, at 40 s.
+  paint(36_250)
   const header = () => next.children.map(part => part.textContent)
-  const jet = lanes[1].children.find(chip => chip.dataset.id === "jato@33500")
+  const jet = lanes[1].children.find(chip => chip.dataset.id === "jato@41500")
   assert.deepEqual(header(), ["Jato", "em 2 tempos", ""])
   assert.equal(jet.dataset.state, "next")
 
   assert.equal(view.skipNext(), true)
-  paint(28_250)
+  paint(36_250)
   assert.equal(jet.dataset.state, "skipped")
-  assert.deepEqual(header(), ["Repete", "em 4 tempos", "até a virada"])
+  assert.deepEqual(header(), ["Subida", "em 4 tempos", "até a virada"])
 })
 
 test("a band chip stays inside the usable width when the scrollbar takes horizontal space", t => {
@@ -213,8 +216,8 @@ test("a band move counts down to where its run starts, not to where it lands", t
   assert.equal(startsIn({layer: "banda", beatsLeft: 3, x0: 0, x1: 5 / 18}, 2 / 18), 0, "already running")
   // The climb into 28.8 s starts at 26.4 s; at 24 s that is four beats away, its hit eight.
   const {paint, lanes, next} = pauta(t)
-  paint(24_000)
-  const [climb] = lanes[1].children
+  paint(24_050) // the jet that ran into 24 s is behind the needle
+  const climb = lanes[1].children.find(chip => chip.dataset.id === "subida@28800")
   assert.deepEqual(climb.children.map(part => part.textContent), ["Subida", "4", "até a virada"])
   assert.match(climb.getAttribute("aria-label"), /^Subida, em 4 tempos, /)
   assert.deepEqual(next.children.map(part => part.textContent).slice(0, 2), ["Subida", "em 4 tempos"], "the climb starts before the voice move lands")

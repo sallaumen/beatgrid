@@ -53,19 +53,21 @@ const PINGPONG = Object.freeze({spread: 0.85})
 //   dub        a throw of the whole band, not just the voice band: dotted-eighth repeats that ring long
 //   jato       a flanger sweeping once across its block: the jet over a band-alone passage
 //   varredura  a resonant low-pass swinging closed and open, one cycle every few beats
-//   picote     the dry record chopped on the sixteenths (the throws keep ringing through the holes)
-//   repete     the record's last half beat caught and repeated into the next "one"
+//   picote     the dry record gated on its own beat grid for two bars: eighths, then sixteenths,
+//              the last beat whole (the throws keep ringing through the holes)
+//   repete     a slice of the record caught and played 2 or 4 times in all, into the next "one"
+// Both cut what the couples step to, so both keep a count a dancer can use (the roteiro keeps them rare).
 const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedback: 0.62, returnLevel: 0.75, duck: 0.4,
   audibleDb: -30, maxRepeats: 12})
 // The base sits above one render quantum (~2.9 ms), the least a delay inside a feedback loop can be.
 // Measured offline (test/browser/fx_remix_sound.mjs): wet 0.65 with feedback 0.45 notches the
 // comb 10 dB under its peaks (impulse response) and adds 1.2 dB alone; under Alta's loudest
-// overlap (Jato + Dub + a chop) the band stays within 1 dB of the record (0.9). Wet 0.85 was
-// 1.5 dB over there.
+// stretch (Dub over a Jato that runs into a Picote or a Repete) the band stays within 1.3 dB of
+// the record with no sample at full scale.
 const JATO = Object.freeze({baseMs: 3, depthMs: 3.5, feedback: 0.45, wet: 0.65, beats: 8})
 const VARREDURA = Object.freeze({lowHz: 380, highHz: 7000, cycleBeats: 4, q: 6, beats: 8})
-const PICOTE = Object.freeze({stepBeats: 1 / 4, duty: 0.5, floor: 0, beats: 2})
-const REPETE = Object.freeze({sliceBeats: 1 / 2, beats: 2})
+const PICOTE = Object.freeze({floor: 0, beats: 8})
+const REPETE = Object.freeze({beats: 4})
 // A long throw (Alta asks for it): the repeats keep at least this feedback, so they ring past a short rest.
 const LUSH_MIN_FEEDBACK = 0.45
 // How long the room rings, for the plan and the screen.
@@ -193,7 +195,8 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
   if (!(bpm > 0)) return null
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(move.landMs, durationMs)
   if (endMs - startMs < 60_000 / bpm) return null
-  return {kind, startMs, endMs, anchor: kind === "radio" ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null}
+  return {kind, startMs, endMs, anchor: kind === "radio" ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
+    ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}
 }
 
 // The block that suits a spot: a short rest takes a short throw, and the radio
@@ -276,18 +279,31 @@ export function planFor(spot, {bpm, rate = 1}) {
       tailEndMs: spot.endMs}
   }
   if (spot.kind === "picote") {
-    // The dry is open for the first `duty` of every sixteenth; the holes fall on the off-sixteenth.
-    const stepMs = beat * PICOTE.stepBeats, steps = []
-    for (let atMs = spot.startMs; atMs < spot.endMs - 1; atMs += stepMs) {
-      steps.push({atMs, endMs: Math.min(atMs + stepMs * PICOTE.duty, spot.endMs)})
+    // The windows where the dry plays, counted back from the block's end (its "one"), so every edge
+    // is on the record's sixteenths even when the block starts late. The first half plays each
+    // beat's on-eighth, the rest its on-sixteenths, and a block of a bar or more gives its last
+    // beat back whole: a build the floor can count.
+    const beats = Math.max(1, Math.round(length / beat)), steps = []
+    const open = (from, to) => {
+      const atMs = Math.max(spot.startMs, spot.endMs - (beats - from) * beat), endMs = spot.endMs - (beats - to) * beat
+      if (endMs > atMs) steps.push({atMs, endMs})
     }
-    return {beatMs: beat, stepMs, duty: PICOTE.duty, floor: PICOTE.floor, steps, tailEndMs: spot.endMs}
+    for (let b = 0; b < beats; b++) {
+      if (beats >= 4 && b === beats - 1) open(b, b + 1)
+      else if (b < Math.floor(beats / 2)) open(b, b + 1 / 2)
+      else { open(b, b + 1 / 4); open(b + 1 / 2, b + 3 / 4) }
+    }
+    return {beatMs: beat, floor: PICOTE.floor, steps, tailEndMs: spot.endMs}
   }
   if (spot.kind === "repete") {
-    // The first slice plays dry and is caught; from its end to the block's end only the catch repeats.
-    const sliceMs = beat * REPETE.sliceBeats
-    return {beatMs: beat, sliceMs, captureEndMs: spot.startMs + sliceMs,
-      repeats: Math.max(0, Math.ceil(length / sliceMs - 1e-9) - 1), tailEndMs: spot.endMs}
+    // The first slice plays dry and is caught; the catch then plays to the block's end. A dancer
+    // needs a count: the slice sounds 2 or 4 times in all. Auto names its slice (spot.sliceBeats);
+    // a hand's block is four plays of a quarter of it (one beat: two halves). A block that is not
+    // whole beats (the record ends, the needle is past its start) has no count: plays 0.
+    const blockBeats = Math.round(length / beat * 1e6) / 1e6
+    const sliceBeats = spot.sliceBeats ?? (blockBeats <= 1 ? blockBeats / 2 : blockBeats / 4)
+    const sliceMs = beat * sliceBeats, plays = Number.isInteger(blockBeats) ? blockBeats / sliceBeats : 0
+    return {beatMs: beat, sliceMs, plays, captureEndMs: spot.startMs + sliceMs, repeats: Math.max(0, plays - 1), tailEndMs: spot.endMs}
   }
   if (spot.kind === "subida") return {beatMs: beat, topHz: SUBIDA.topHz, tailEndMs: spot.endMs}
   // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
@@ -490,7 +506,7 @@ function createRack(ctx, from, to) {
   jato.delay.connect(jato.ret)
   jato.ret.connect(to)
 
-  // Repete captures just the first half-beat. Its delay is sized to the selected block when armed.
+  // Repete captures just its first slice. Its delay is sized to the selected block when armed.
   const repete = {send: ctx.createGain(), ret: ctx.createGain()}
   repete.send.gain.value = repete.ret.gain.value = 0
   from.connect(repete.send)
@@ -589,7 +605,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "repete") {
       const historyS = Math.round(plan.repeats * plan.sliceMs / rate() / 1000 * ctx.sampleRate) / ctx.sampleRate + 1 / ctx.sampleRate
       // DelayNode supports at most 180 seconds of history.
-      if (!plan.repeats || historyS >= 180) {
+      if (![2, 4].includes(plan.plays) || historyS >= 180) {
         report(kind, "off", {reason: "sem-ponto", moveId: context.move?.id ?? null})
         return {ok: false, reason: "sem-ponto"}
       }
@@ -704,8 +720,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       q.setTargetAtTime(plan.q, startS, 0.01)
       q.setTargetAtTime(restQ, endS, 0.01)
     } else if (kind === "picote") {
-      // Each window is whole: it opens just before its sixteenth (the stroke on the grid passes)
-      // and closes just after its end. The dry is open again on the block's last beat.
+      // Each window is whole: it opens just before its grid line (the stroke on it passes) and
+      // closes just after its end. The dry is open again on the block's last beat.
       const moves = []
       for (const step of plan.steps) {
         if (step.atMs > spot.startMs) moves.push([at(step.atMs) - EDGE_S, 1])
