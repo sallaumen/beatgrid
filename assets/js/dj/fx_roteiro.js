@@ -2,10 +2,14 @@
 // show what is coming (the wave names each move ahead of the needle) and Auto can
 // play it. Two lanes, like a guitarist's pedals:
 //   voz    the throws on a line's end (Eco voz, Ping-pong, Dub; Salão where the band
-//          plays alone after it) and Plateia on a refrão the floor already heard
-//   banda  Subida into a section's first sung beat, Rádio until the first voice, Jato
-//          over a band-alone passage, and the remix beds (Varredura, Jato) that keep
-//          something moving wherever nothing else sounds
+//          plays alone after it), Plateia on a refrão the floor already heard, and the
+//          Eco reverso that rises out of a rest into a line's first word
+//   banda  Subida into a section's first sung beat, Rádio until the first voice, Jato or
+//          Phaser over a band-alone passage, and the remix beds (Varredura, Jato, Phaser,
+//          Tremolo) that keep something moving wherever nothing else sounds
+// The Queda do grave takes the lows for one bar and gives them back on a "one": the bar into
+// a section whose first sung beat is on the bar (instead of the Subida there, never both), or
+// the last bar of a phrase the band plays alone (rules.quedaMax).
 // Two band moves cut what the couples step to, so they keep a count a dancer can use, on
 // the record's own bars, and stay rare (rules.picoteMax, rules.repeteMax):
 //   Picote  two whole bars from a bar's downbeat, only while the band plays alone: the
@@ -24,11 +28,12 @@
 import {tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, planFor, recommendedBeats, sizeSpot} from "./one_click_fx.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, planFor, recommendedBeats, sizeSpot} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
-  subida: "banda", radio: "banda", jato: "banda", varredura: "banda", picote: "banda", repete: "banda"})
+  subida: "banda", radio: "banda", jato: "banda", varredura: "banda", picote: "banda", repete: "banda",
+  queda: "banda", reverso: "voz", phaser: "banda", tremolo: "banda"})
 export const NAMES = FX_NAMES
 
 const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): the rest Salão needs
@@ -41,7 +46,9 @@ const LAYERED_WORTH = 2 // a move that sounds together with another lane counts 
 const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and the next record have them
 // What each kind of moment is worth when the budget chooses, in beats of rest (a throw
 // is worth the rest it rings into, up to a phrase).
-const WORTH = Object.freeze({rest: 8, jet: 7, chop: 7, returnClimb: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
+const WORTH = Object.freeze({rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
+// The beds that may take a whole passage the band plays alone.
+const PASSAGE_BEDS = Object.freeze(["jato", "phaser"])
 
 // shared with one_click_fx.js (lineKey): two lines are the same when their words are
 const key = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
@@ -118,7 +125,8 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
 }
 
 // A moment may take one of several effects (a throw: the level's throws, in an order the
-// seed rotates); each option carries its own tail.
+// seed rotates); each option carries its own tail. A band option that stands in for another
+// effect carries its own id too (kind@landing) and, when it sounds elsewhere, its own stretch.
 function option(kind, tailMs) {
   return {kind, layer: LAYER[kind], group: FX_GROUP[kind], tailMs}
 }
@@ -174,12 +182,24 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
         options: [option("plateia", planFor(spot, {bpm}).tailEndMs)], worth: jitter(WORTH.plateia + Math.min(repeats, 4) / 4, roll)})
     }
   }
+  if (rules.reversoMax > 0) {
+    // Eco reverso: into a line the voice comes back on after a rest that holds the whole swell
+    // (the hole in the lyrics). The longer the voice was away, the more the swell is worth.
+    const sung = spans.filter(span => !filler(span.line.label)), swellMs = REVERSO_BEATS * beat
+    for (const [i, span] of sung.entries()) {
+      const restMs = i === 0 ? span.fromMs : sung[i - 1].stopMs == null ? 0 : span.fromMs - sung[i - 1].stopMs
+      if (restMs < swellMs || span.fromMs - swellMs < introMs) continue
+      moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,
+        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(Math.min(restMs / beat, WORTH.swell), roll)})
+    }
+  }
   return moments
 }
 
-// Into each section's first sung beat: a climb and, now and then, a roll. The radio from the
-// intro into the first voice, the jet over each passage the band plays alone and a Picote
-// into the voice's return.
+// Into each section's first sung beat: a climb (or, on the bar, the lows dropped for that bar)
+// and, now and then, a roll. The radio from the intro into the first voice; over each passage
+// the band plays alone the jet or the phaser, a Queda on its first phrase's last bar and a
+// Picote into the voice's return.
 function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs, roll) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
@@ -187,15 +207,29 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs
     ({id: `${kind}@${Math.round(landMs)}`, fromMs, landMs, label, options: [option(kind, landMs)], worth: jitter(worth, roll)})
   const into = (ms, worth, label = null) =>
     bed("subida", ms - recommendedBeats({kind: "subida"}, 60_000 / beat) * beat, ms, worth, label)
-  // Repete: the bar that ends on the turn's "one", only when the first sung beat is on that
-  // downbeat (an eighth of a beat early at most: the dry is shut until the bar turns).
-  const rolled = ({span}) => {
+  // The turn's "one": the bar line its first sung beat is on (an eighth of a beat early at
+  // most, a quarter late), or null. Only there may a move cut the record up to the turn.
+  const oneOf = span => {
     const one = gridPhaseMs + Math.round((span.fromMs - gridPhaseMs) / bar) * bar, late = span.fromMs - one
-    if (!rules.repeteMax || late < -beat / 8 || late > beat / 4 || roll() < 1 - amountOf(rules, "repete") / 2) return []
+    return late < -beat / 8 || late > beat / 4 ? null : one
+  }
+  // Repete: the bar that ends on the turn's "one" (the dry is shut until the bar turns).
+  const rolled = ({span}) => {
+    const one = oneOf(span)
+    if (!rules.repeteMax || one == null || roll() < 1 - amountOf(rules, "repete") / 2) return []
     return [{...bed("repete", one - bar, one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
   }
+  // A turn takes one way in: the climb or, where its "one" is on the bar, the Queda over that
+  // bar. The seed says which is tried first; the other stands in when the first does not fit.
+  const turned = turn => {
+    const climb = into(turn.span.fromMs, turn.afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, turn.span.line.label)
+    const one = rules.quedaMax ? oneOf(turn.span) : null
+    if (one == null) return climb
+    const drop = {...option("queda", one), id: `queda@${Math.round(one)}`, fromMs: one - bar, landMs: one}
+    return {...climb, options: roll() < amountOf(rules, "queda") / 2 ? [drop, ...climb.options] : [...climb.options, drop]}
+  }
   const moments = [
-    ...turns.flatMap(turn => [into(turn.span.fromMs, turn.afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, turn.span.line.label), ...rolled(turn)]),
+    ...turns.flatMap(turn => [turned(turn), ...rolled(turn)]),
     ...markers.filter(m => isSectionCue(m, durationMs)).map(m => into(m.ms, WORTH.markedClimb)),
   ]
   const sung = spans.filter(span => !filler(span.line.label))
@@ -207,10 +241,17 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs
   for (let i = 1; i < sung.length; i++) {
     const left = sung[i - 1].stopMs, back = sung[i].fromMs
     if (left == null || back - left < BREAK_BEATS * beat) continue
-    // The jet over the band alone: from a bar after the voice leaves to a bar before it comes back.
-    if (rules.beds.includes("jato")) {
+    // The jet (or its softer cousin, in the seed's order) over the band alone: from a bar after
+    // the voice leaves to a bar before it comes back.
+    const over = bedOrder(rules, roll).filter(kind => PASSAGE_BEDS.includes(kind))
+    if (over.length) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
-      if (landMs - fromMs >= 4 * beat) moments.push(bed("jato", fromMs, landMs, WORTH.jet))
+      if (landMs - fromMs >= 4 * beat) moments.push({...bed("jato", fromMs, landMs, WORTH.jet), options: over.map(kind => ({...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}))})
+    }
+    // Queda: the last bar of the first whole phrase the band plays alone, a bar or more before the voice.
+    if (rules.quedaMax) {
+      const phrase = PHRASE_BEATS * beat, landMs = gridPhaseMs + Math.ceil((left + bar - gridPhaseMs) / phrase) * phrase
+      if (landMs <= back - bar) moments.push(bed("queda", landMs - bar, landMs, WORTH.drop))
     }
     // Picote: the two bars that end on the last downbeat before the voice is back.
     if (rules.picoteMax) {
@@ -218,7 +259,8 @@ function bandMoments(spans, turns, markers, beat, rules, durationMs, gridPhaseMs
       if (fromMs >= left) moments.push(bed("picote", fromMs, landMs, WORTH.chop))
     }
   }
-  return moments.filter(move => move.fromMs >= introMs && move.landMs <= durationMs && !rules.off?.has(move.options[0].kind))
+  return moments.map(move => ({...move, options: move.options.filter(opt => !rules.off?.has(opt.kind))}))
+    .filter(move => move.options.length && move.fromMs >= introMs && move.landMs <= durationMs)
 }
 
 // Equal moments are not equal twice: the seed nudges each worth by up to a quarter.
@@ -255,7 +297,8 @@ function choose(moments, rules, beat, durationMs) {
   const lands = moments.map(m => m.landMs)
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
-  const capped = {plateia: rules.plateia, radio: 1, picote: rules.picoteMax, repete: rules.repeteMax}
+  const capped = {plateia: rules.plateia, radio: 1, picote: rules.picoteMax, repete: rules.repeteMax, queda: rules.quedaMax,
+    reverso: rules.reversoMax}
   const chosen = [], taken = new Set()
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
   const place = moment => {
@@ -270,7 +313,7 @@ function choose(moments, rules, beat, durationMs) {
   // ...and a move under one of another lane is the pedalboard at its best: both are worth more.
   const company = move => rules.layered && chosen.some(c => c.layer !== move.layer && move.fromMs < c.tailMs && c.fromMs < move.tailMs)
   while (chosen.length < rules.budget) {
-    let best = null, bestValue = 0
+    let best = null, bestValue = 0, from = null
     for (const moment of moments) {
       if (taken.has(moment.id)) continue
       const move = place(moment)
@@ -278,18 +321,18 @@ function choose(moments, rules, beat, durationMs) {
       const crowd = rules.layered ? chosen.filter(c => c.layer === move.layer) : chosen
       const nearest = Math.min(...crowd.map(c => Math.abs(c.landMs - move.landMs)), Infinity)
       const value = move.worth * amountOf(rules, move.kind) * (company(move) ? LAYERED_WORTH : 1) * Math.min(1, nearest / apartMs)
-      if (value > bestValue) [best, bestValue] = [move, value]
+      if (value > bestValue) [best, bestValue, from] = [move, value, moment]
     }
     if (!best) break
     chosen.push(best)
-    taken.add(best.id)
+    taken.add(from.id) // the moment is spent, whichever of its effects took it
   }
   return chosen
 }
 
 // The remix beds: wherever nothing has sounded for rules.fillBeats (up to rules.fillMax beds),
-// a bed from the next phrase downbeat: Varredura or Jato for a phrase or two, or a Picote for
-// its two bars where no line is sung (up to rules.picoteMax a record). Not past the record's
+// a bed from the next phrase downbeat: Varredura, Jato, Phaser or Tremolo for a phrase or two
+// (whole bars, so the Tremolo ends open on a "one"), or a Picote for its two bars where no line is sung (up to rules.picoteMax a record). Not past the record's
 // last bars, and never more lanes at once than the level stacks.
 function fill(chosen, spans, rules, beat, durationMs, gridPhaseMs, roll) {
   if (!rules.beds.length || !Number.isFinite(durationMs)) return

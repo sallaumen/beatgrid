@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
-import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
-  recommendedBeats, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
+  recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
 // 16 ms at the fake context's 8 kHz): the browser adds it on every lap.
@@ -849,9 +849,193 @@ test("destroy disconnects every bus, the remix ones too", t => {
   const {fx} = remixRig(t)
   fx.fire("jato", {})
   const rack = fx.rack()
-  assert.deepEqual(Object.keys(rack).sort(), ["dub", "echo", "jato", "pingpong", "repete", "room"])
+  assert.deepEqual(Object.keys(rack).sort(), ["dub", "echo", "jato", "phaser", "pingpong", "repete", "reverso", "room"])
   let gone = 0, nodes = 0
-  for (const bus of Object.values(rack)) for (const node of Object.values(bus)) { nodes++; node.disconnect = () => gone++ }
+  for (const bus of Object.values(rack)) for (const node of Object.values(bus).flat()) { nodes++; node.disconnect = () => gone++ }
   fx.destroy()
   assert.equal(gone, nodes)
+})
+
+// Queda do grave, Eco reverso, Phaser and Tremolo (120 BPM: a beat is 500 ms, a bar 2 s).
+test("the four new moves keep a count: one bar, whole bars, whole sweeps, the swell into its word", () => {
+  assert.deepEqual([BED_BEATS.queda, BED_BEATS.phaser, BED_BEATS.tremolo, REVERSO_BEATS], [4, 8, 8, 2])
+  assert.deepEqual(["queda", "reverso", "phaser", "tremolo"].map(kind => FX_GROUP[kind]), ["grave", "reverso", "phaser", "seco"])
+  // A hand: the Queda is always its one bar into a phrase downbeat; the Tremolo takes whole bars only.
+  for (const beats of [null, 1, 8, 16]) {
+    const drop = findSpot("queda", {positionMs: 9_000, bpm: 120, beats})
+    assert.deepEqual([drop.startMs, drop.endMs], [10_000, 12_000], `a hand holding ${beats}`)
+  }
+  const tremolo = beats => { const spot = findSpot("tremolo", {positionMs: 9_000, bpm: 120, beats}); return (spot.endMs - spot.startMs) / 500 }
+  assert.deepEqual([null, 1, 2, 4, 8, 16].map(tremolo), [8, 8, 8, 4, 8, 16])
+  assert.deepEqual(planFor({kind: "queda", startMs: 10_000, endMs: 12_000}, {bpm: 120}), {beatMs: 500, hz: 300, tailEndMs: 12_000})
+  // Phaser: one sweep up and back every eight beats, ending where it started.
+  const phaser = planFor({kind: "phaser", startMs: 8_000, endMs: 16_000}, {bpm: 120})
+  assert.deepEqual([phaser.lowHz, phaser.highHz, phaser.cycles, phaser.cycleMs, phaser.mix, phaser.tailEndMs], [400, 2400, 2, 4_000, 0.5, 16_000])
+  assert.equal(planFor({kind: "phaser", startMs: 8_000, endMs: 10_000}, {bpm: 120}).cycles, 1)
+  // Tremolo: eighths counted back from the one; a block that starts late waits for the next eighth.
+  const whole = planFor({kind: "tremolo", startMs: 8_000, endMs: 12_000}, {bpm: 120})
+  assert.deepEqual([whole.depth, whole.stepMs, whole.steps, whole.fromMs, whole.tailEndMs], [0.35, 250, 16, 8_000, 12_000])
+  const late = planFor({kind: "tremolo", startMs: 8_100, endMs: 12_000}, {bpm: 120})
+  assert.deepEqual([late.steps, late.fromMs], [15, 8_250])
+})
+
+test("a reverse echo is found on the next line the voice comes back on after two beats of rest", () => {
+  const verses = [{ms: 10_000, end_ms: 13_000, label: "um"}, {ms: 13_400, end_ms: 15_000, label: "dois"}, {ms: 17_000, end_ms: 19_000, label: "três"}]
+  const spot = findSpot("reverso", {positionMs: 9_500, bpm: 120, lyrics: verses})
+  assert.deepEqual([spot.startMs, spot.endMs, spot.anchor, spot.label], [16_000, 17_000, "voz", "três"], "not 'dois': the voice rested 400 ms before it")
+  assert.deepEqual([findSpot("reverso", {positionMs: 8_000, bpm: 120, lyrics: verses}).label, findSpot("reverso", {positionMs: 16_500, bpm: 120, lyrics: verses})], ["um", null])
+  const sized = sizeSpot(spot, {bpm: 120, beats: 8})
+  assert.deepEqual([sized.startMs, sized.endMs, sized.beats, sized.recommendedBeats], [16_000, 17_000, 2, 2], "its length is the swell's, whatever block is held")
+  assert.deepEqual(planFor(sized, {bpm: 120}), {beatMs: 500, swellMs: 1_000, takeMs: 500, level: 0.5, riseDb: 36, tailEndMs: 17_000})
+})
+
+// A record at 8 kHz that is silent until a 1 kHz voice starts at 2 s.
+const sungAt2s = () => Float32Array.from({length: 4 * 8000}, (_, i) => i >= 16_000 ? 0.3 * Math.sin(2 * Math.PI * 1000 * i / 8000) * (0.6 + 0.4 * Math.sin(i / 300)) : 0)
+const rms = (x, from, to) => Math.sqrt(x.subarray(from, to).reduce((sum, v) => sum + v * v, 0) / (to - from))
+
+test("the swell is made of the line's own first beat, rises to its end and stays under the voice", () => {
+  const pcm = sungAt2s(), swell = reverseSwell(pcm, 8000, {atMs: 2_000, swellMs: 1_000, takeMs: 500})
+  assert.equal(swell.length, 8000)
+  const word = rms(pcm, 16_000, 20_000), end = rms(swell, 7_200, 8_000), start = rms(swell, 0, 800)
+  assert.ok(Math.abs(20 * Math.log10(end / word) + 6) < 1.5, `its last 100 ms are 6 dB under the word: ${20 * Math.log10(end / word)} dB`)
+  assert.ok(20 * Math.log10(end / start) > 20, `it rises: ${20 * Math.log10(end / start)} dB from its first 100 ms to its last`)
+  const tenths = Array.from({length: 10}, (_, k) => rms(swell, k * 800, (k + 1) * 800))
+  assert.ok(tenths.every((level, k) => k === 0 || level > tenths[k - 1]), `every tenth is louder than the one before: ${tenths.map(v => v.toFixed(4))}`)
+  assert.ok(Math.max(...swell.map(Math.abs)) < 0.3, "no sample over the word's own peak")
+  assert.deepEqual([Math.abs(swell[0]), Math.abs(swell.at(-1))], [0, 0], "it starts and ends on zero: no click")
+  // The same sound from the same record: nothing random in it.
+  assert.deepEqual(reverseSwell(pcm, 8000, {atMs: 2_000, swellMs: 1_000, takeMs: 500}), swell)
+  // Nothing sung there, a line past the record's end, or no record: no swell.
+  assert.equal(reverseSwell(pcm, 8000, {atMs: 500, swellMs: 1_000, takeMs: 500}), null)
+  assert.equal(reverseSwell(pcm, 8000, {atMs: 3_800, swellMs: 1_000, takeMs: 500}), null)
+  assert.equal(reverseSwell(null, 8000, {atMs: 2_000, swellMs: 1_000, takeMs: 500}), null)
+})
+
+function newRig(t, {pcm = null} = {}) {
+  const {ctx, deck, at} = rig(t)
+  deck.dry = new Node()
+  deck.dry.gain.value = 1
+  const sources = []
+  ctx.createBuffer = (channels, length, sampleRate) => {
+    const data = new Float32Array(length)
+    return {length, sampleRate, duration: length / sampleRate, getChannelData: () => data}
+  }
+  ctx.createBufferSource = () => {
+    const source = Object.assign(new Node(), {playbackRate: new Param(), started: [], stopped: [], start(when) { this.started.push(when) }, stop(when) { this.stopped.push(when) }})
+    sources.push(source)
+    return source
+  }
+  const events = []
+  let taken = false
+  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: [0.1, 0.1]}), () => taken, () => true,
+    () => ({pcm, sampleRate: 8000}))
+  return {ctx, deck, events, fx, at, sources, take: () => { taken = true }}
+}
+
+test("queda switches to its own pair of high-passes for the bar and is whole again on the one", t => {
+  const {ctx, deck, events, fx, at} = newRig(t)
+  fx.fire("varredura", block(10_000, 14_000))
+  assert.equal(fx.fire("queda", block(10_000, 12_000)).ok, true)
+  assert.equal(fx.state("varredura"), "armed", "the lows are their own group: the filter's sweep carries on")
+  const drop = fx.rack().queda
+  assert.deepEqual([drop.first.frequency.value, drop.second.frequency.value], [300, 300])
+  assert.ok(Math.abs(10 ** (drop.first.Q.value / 20) - 0.5412) < 1e-3 && Math.abs(10 ** (drop.second.Q.value / 20) - 1.3066) < 1e-3, "a Butterworth pair")
+  at(850)
+  const t0 = ctx.currentTime + 0.15
+  assert.deepEqual(timeline(drop.wet.gain, t0), [["set", 0, 0], ["set", 0, 0], ["ramp", 1, 0.003], ["set", 1, 1.997], ["ramp", 0, 2]])
+  assert.deepEqual(timeline(drop.dry.gain, t0), [["set", 1, 0], ["set", 1, 0], ["ramp", 0, 0.003], ["set", 0, 1.997], ["ramp", 1, 2]])
+  assert.deepEqual([deck.hpf.frequency.events.length, deck.dry.gain.events.length], [0, 0], "neither the DJ's high-pass nor the dry is its business")
+  assert.deepEqual(events.filter(e => e.kind === "queda").at(-1).plan.bandPeaks, [0.1, 0.1], "the wave gets what is left without the lows")
+  at(1_000) // half way through the bar a transition takes the deck
+  drop.wet.gain.value = 1
+  drop.dry.gain.value = 0
+  fx.reset()
+  assert.deepEqual([lastOps(drop.wet.gain), lastOps(drop.dry.gain)], [[["cancel", ctx.currentTime], ["set", 1], ["target", 0]], [["cancel", ctx.currentTime], ["set", 0], ["target", 1]]])
+})
+
+test("tremolo breathes on the eighths, 35% down between them, whole on every eighth and on the one", t => {
+  const {ctx, deck, events, fx, at, take} = newRig(t)
+  fx.fire("picote", block(10_000, 14_000))
+  assert.equal(fx.fire("tremolo", block(10_000, 12_000)).ok, true)
+  assert.equal(fx.state("picote"), "off", "the dry has one owner")
+  assert.equal(fx.holds("dry"), true)
+  at(850)
+  const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0).slice(-66)
+  assert.deepEqual(dry.slice(0, 2), [["set", 1, 0], ["set", 1, 0]])
+  const ramps = dry.slice(2)
+  assert.equal(ramps.length, 8 * 8, "four beats: eight eighths, eight short lines each")
+  for (const [k, [op, value, time]] of ramps.entries()) {
+    const part = (k % 8 + 1) / 8
+    assert.deepEqual([op, time], ["ramp", Math.round((Math.floor(k / 8) + part) * 0.25 * 1e4) / 1e4])
+    assert.ok(Math.abs(value - (1 - 0.35 * (1 - Math.cos(2 * Math.PI * part)) / 2)) < 1e-6, `line ${k}: ${value}`)
+  }
+  assert.deepEqual([Math.min(...ramps.map(e => e[1])), ramps[3][2], ramps[7].slice(1), ramps.at(-1).slice(1)], [0.65, 0.125, [1, 0.25], [1, 2]])
+  at(300)
+  deck.dry.gain.value = 0.7
+  fx.reset()
+  assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0.7], ["target", 1]])
+  take()
+  assert.deepEqual(fx.fire("tremolo", {}), {ok: false, reason: "transicao"}, "the dry is a transition's tool")
+  for (const kind of ["queda", "phaser"]) assert.equal(fx.fire(kind, {}).ok, true, `${kind} sounds beside a transition`)
+  assert.equal(events.some(e => e.kind === "tremolo" && e.state === "on"), true)
+})
+
+test("phaser sweeps four all-pass stages up and back, half record and half turned, on a bus of its own", t => {
+  const {ctx, deck, fx, at} = newRig(t)
+  fx.fire("jato", block(10_000, 14_000))
+  assert.equal(fx.fire("phaser", block(10_000, 14_000)).ok, true)
+  assert.equal(fx.state("jato"), "armed", "the jet and the phaser are two buses")
+  at(850)
+  const bus = fx.rack().phaser, t0 = ctx.currentTime + 0.15
+  assert.equal(bus.stages.length, 4)
+  for (const stage of bus.stages) {
+    assert.deepEqual([stage.type, stage.Q.value], ["allpass", 2])
+    assert.deepEqual(timeline(stage.frequency, t0), [["set", 400, 0], ["exp", 2400, 2], ["exp", 400, 4]])
+  }
+  assert.deepEqual([bus.wet.gain.value, bus.cancel.gain.value], [0.5, -0.5], "with the dry: half the record, half the stages")
+  const send = timeline(bus.send.gain, t0)
+  assert.deepEqual(send.slice(0, 3), [["set", 0, 0], ["ramp", 1, 0.0625], ["set", 1, 3]])
+  assert.deepEqual(send.at(-1), ["ramp", 0, 4], "the send is shut on the block's end: nothing rings past it")
+  assert.equal(deck.dry.gain.events.length, 0, "the record's own path is untouched")
+  at(1_000)
+  bus.send.gain.value = 1
+  fx.fire("phaser")
+  assert.deepEqual(lastOps(bus.send.gain), [["cancel", ctx.currentTime], ["set", 1], ["target", 0]])
+})
+
+test("the reverse echo plays a swell made from the record so that it ends on the line's first word", t => {
+  const verse = [{ms: 11_000, end_ms: 12_500, label: "vem"}]
+  const {ctx, deck, events, fx, at, sources} = newRig(t, {pcm: Float32Array.from({length: 13 * 8000}, (_, i) => i >= 88_000 ? 0.3 * Math.sin(2 * Math.PI * 1000 * i / 8000) : 0)})
+  deck.playbackRate = 1.25
+  assert.equal(fx.fire("reverso", {lyrics: verse}).ok, true)
+  const armed = events.at(-1)
+  assert.deepEqual([armed.state, armed.startMs, armed.endMs, armed.landMs, armed.label], ["armed", 10_000, 11_000, 11_000, "vem"])
+  assert.equal(armed.plan.swellPeaks.length, 50, "the wave gets the swell's own envelope, 50 bins a second")
+  assert.ok(armed.plan.swellPeaks.at(-2) > 4 * armed.plan.swellPeaks[5])
+  at(700) // the needle is at 9 700: at 1.25x the swell starts 240 ms of clock from now, the word 1 040
+  const [source] = sources, t0 = ctx.currentTime
+  assert.equal(events.at(-1).state, "on")
+  assert.deepEqual([source.buffer.length, source.buffer.sampleRate, source.playbackRate.value], [8000, 8000, 1.25])
+  // A second of swell at 1.25x is 800 ms of clock: it ends on the word.
+  assert.ok(Math.abs(source.started[0] - (t0 + 0.24)) < 1e-9 && Math.abs(source.started[0] + source.buffer.duration / 1.25 - (t0 + 1.04)) < 1e-9, `${source.started[0] - t0}`)
+  assert.deepEqual(lastOps(fx.rack().reverso.ret.gain, 1), [["set", 1]])
+  at(400)
+  fx.rack().reverso.ret.gain.value = 1
+  fx.moved() // a seek while it rises
+  assert.deepEqual(lastOps(fx.rack().reverso.ret.gain), [["cancel", ctx.currentTime], ["set", 1], ["target", 0]])
+  assert.deepEqual(source.stopped, [ctx.currentTime + 0.05], "let go by the bus, then stopped")
+})
+
+test("a reverse echo with no decoded record, or nothing sung where the line starts, is refused", t => {
+  const verse = [{ms: 11_000, end_ms: 12_500, label: "vem"}]
+  for (const pcm of [null, new Float32Array(13 * 8000)]) {
+    const {events, fx, sources} = newRig(t, {pcm})
+    assert.deepEqual(fx.fire("reverso", {lyrics: verse}), {ok: false, reason: "sem-audio"})
+    assert.deepEqual([events.at(-1).state, events.at(-1).reason, fx.state("reverso"), sources.length], ["off", "sem-audio", "off", 0])
+    t.mock.timers.reset()
+  }
+  // Auto's own swell sounds where the roteiro put it, shorter when the needle is already past its start.
+  const {events, fx} = newRig(t, {pcm: Float32Array.from({length: 13 * 8000}, (_, i) => Math.sin(i))})
+  assert.equal(fx.fire("reverso", {move: {id: "reverso@0", fromMs: 8_400, landMs: 9_800, label: "vem"}}).ok, true)
+  assert.deepEqual([events.at(-1).startMs, events.at(-1).endMs, events.at(-1).plan.swellMs, events.at(-1).moveId], [9_120, 9_800, 680, "reverso@0"])
 })

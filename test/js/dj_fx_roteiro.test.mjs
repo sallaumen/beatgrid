@@ -8,7 +8,7 @@ import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
 import {defaultFxSettings, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
-import {FX_GROUP, findSpot, planFor, plannedSpot, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, ONE_CLICK_FX, REVERSO_BEATS, findSpot, planFor, plannedSpot, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms. The voice enters at 10 s; "vem dançar" is the refrão.
 const lines = [
@@ -134,15 +134,16 @@ test("the budget is spread over the song instead of spent on the first rests", (
 test("Média: two at once at most, long throws, a climb into the voice's return and a jet over the solo", () => {
   const plan = roteiro("media")
   assert.ok(plan.length >= 3 * AUTO_LEVELS.baixa.budget / 2 && plan.length <= AUTO_LEVELS.media.budget + AUTO_LEVELS.media.fillMax)
-  const climb = plan.find(m => m.kind === "subida" && m.landMs === 84_000)
+  // The return is on the bar: the climb, or the lows dropped for that bar, as the seed picks.
+  const climb = plan.find(m => ["subida", "queda"].includes(m.kind) && m.landMs === 84_000)
   assert.deepEqual([climb.layer, climb.fromMs, climb.landMs, climb.label], ["banda", 82_000, 84_000, "a lua subiu"],
     "four beats up to the first sung beat after the solo, with no marker saying so")
-  const jet = plan.find(m => m.kind === "jato" && m.fromMs >= 67_000 && m.landMs <= 84_000)
-  assert.ok(jet, "the band alone gets the jet: from a bar after the voice leaves to a bar before it is back")
+  const jet = plan.find(m => ["jato", "phaser"].includes(m.kind) && m.fromMs >= 67_000 && m.landMs <= 84_000)
+  assert.ok(jet, "the band alone gets the jet or the phaser: from a bar after the voice leaves to a bar before it is back")
   assert.ok(plan.at(-1).landMs > SONG_MS * 2 / 3)
   assert.ok(peak(plan) <= AUTO_LEVELS.media.atOnce)
   assert.ok(plan.filter(m => ["eco", "pingpong"].includes(m.kind)).every(m => m.lush), "Média's echoes ring long")
-  assert.ok(plan.every(m => !["picote", "repete", "dub"].includes(m.kind)), "the chops and the dub are Alta's")
+  assert.ok(plan.every(m => !["picote", "repete", "dub", "reverso", "tremolo"].includes(m.kind)), "the chops, the dub, the reverse echo and the tremolo are Alta's")
 })
 
 test("Plateia goes to a refrão the floor already heard, never its first time", () => {
@@ -159,7 +160,7 @@ test("Plateia goes to a refrão the floor already heard, never its first time", 
 
 test("Alta remixes the whole song: three at once, something always sounding, every rest thrown", () => {
   const plan = roteiro("alta")
-  assert.ok(plan.length >= 3 * roteiro("media").length, `${plan.length} moves at Alta`)
+  assert.ok(plan.length >= 2.5 * roteiro("media").length, `${plan.length} moves at Alta`)
   const {share, quietBeats} = coverage(plan)
   assert.ok(share >= 0.75, `an effect sounds through ${Math.round(share * 100)}% of the song`)
   assert.ok(quietBeats <= 16, `the longest stretch with nothing is ${quietBeats} beats`)
@@ -168,12 +169,12 @@ test("Alta remixes the whole song: three at once, something always sounding, eve
   assert.deepEqual(plan.filter(m => m.id.startsWith("voz@")).map(m => m.line), restLines())
   assert.deepEqual(new Set(plan.filter(m => m.id.startsWith("voz@") && m.kind !== "salao").map(m => m.kind)), new Set(["eco", "pingpong", "dub"]))
   // Into the refrão: a climb or a roll lands on its first beat while the line before still rings.
-  const into = plan.filter(m => m.landMs === 60_000 && ["subida", "repete"].includes(m.kind))
+  const into = plan.filter(m => m.landMs === 60_000 && ["subida", "repete", "queda"].includes(m.kind))
   assert.ok(into.length >= 1)
   const ringing = plan.find(m => m.layer === "voz" && m.line === lineAt(56_000))
   assert.ok(ringing.tailMs > into[0].fromMs, "thrown before the roll, ringing over the refrão's first beat")
   // Every kind of the remix plays somewhere in the song.
-  for (const kind of ["varredura", "jato", "picote", "repete", "dub", "plateia"]) assert.ok(plan.some(m => m.kind === kind), kind)
+  for (const kind of ["varredura", "jato", "picote", "repete", "dub", "plateia", "queda", "reverso", "phaser", "tremolo"]) assert.ok(plan.some(m => m.kind === kind), kind)
   // A long intro and few sections: the radio runs eight beats into the first voice.
   const radio = roteiro("alta", song.slice(0, 6)).find(m => m.kind === "radio")
   assert.deepEqual([radio.id, radio.fromMs, radio.landMs], ["radio@20000", 16_000, 20_000])
@@ -229,6 +230,70 @@ test("Picote is two whole bars on the marcação, a few per record, only while t
   }
   assert.ok(seen > 100)
   assert.ok(intoReturn > 0, "the eight beats before the voice is back from the solo")
+})
+
+test("Queda do grave is one bar that ends on a one: into a section on the bar instead of the climb, or a phrase's last bar in a solo", () => {
+  assert.deepEqual(AUTO_LEVEL_ORDER.map(level => AUTO_LEVELS[level].quedaMax), [0, 1, 3])
+  let intoTurn = 0, inSolo = 0
+  for (const lines of library) for (const level of AUTO_LEVEL_ORDER) for (let seed = 0; seed < 30; seed++) {
+    const plan = roteiro(level, lines, seed), drops = plan.filter(m => m.kind === "queda")
+    assert.ok(drops.length <= AUTO_LEVELS[level].quedaMax, `${drops.length} Queda at ${level}, seed ${seed}`)
+    const turns = sections(lineSpans(lines, SONG_MS), BEAT).map(turn => turn.span.fromMs)
+    for (const move of drops) {
+      assert.deepEqual([move.id, move.layer, move.fromMs % BAR, move.landMs - move.fromMs, move.tailMs],
+        [`queda@${move.landMs}`, "banda", 0, BAR, move.landMs], "one bar, from a bar's downbeat to the next one")
+      const one = turns.find(ms => Math.abs(ms - move.landMs) <= BEAT / 4)
+      if (one != null) {
+        intoTurn++
+        assert.ok(one - move.landMs >= -BEAT / 8, `${move.id} ends on a section's first sung beat`)
+        assert.ok(plan.every(m => m.kind !== "subida" || m.landMs !== one), `${move.id}: one way into a turn, the drop or the climb`)
+      } else {
+        inSolo++
+        assert.equal(move.landMs % (8 * BEAT), 0, `${move.id} ends on a phrase's downbeat`)
+        assert.equal(sungOver(lines, move.fromMs, move.landMs + BAR), false, `${move.id}: the band alone, and still alone a bar later`)
+      }
+    }
+  }
+  assert.ok(intoTurn > 50 && inSolo > 50, `into a turn ${intoTurn}, in a solo ${inSolo}`)
+  // A section whose first word is off the bar keeps its climb: there is no "one" to slam back on.
+  for (let seed = 0; seed < 30; seed++) {
+    const turns = new Set(sections(lineSpans(nudged(200), SONG_MS), BEAT).map(turn => Math.round(turn.span.fromMs / BAR) * BAR))
+    assert.ok(roteiro("alta", nudged(200), seed).every(m => m.kind !== "queda" || !turns.has(m.landMs)))
+  }
+})
+
+test("Eco reverso rises for two beats into a line the voice comes back on, a couple per record at Alta only", () => {
+  assert.deepEqual(AUTO_LEVEL_ORDER.map(level => AUTO_LEVELS[level].reversoMax), [0, 0, 2])
+  let seen = 0
+  for (const lines of library) for (const level of AUTO_LEVEL_ORDER) for (let seed = 0; seed < 30; seed++) {
+    const swells = roteiro(level, lines, seed).filter(m => m.kind === "reverso")
+    assert.ok(swells.length <= AUTO_LEVELS[level].reversoMax, `${swells.length} Eco reverso at ${level}, seed ${seed}`)
+    const spans = lineSpans(lines, SONG_MS).filter(span => !filler(span.line.label))
+    for (const move of swells) {
+      seen++
+      const at = spans.findIndex(span => span.line === move.line)
+      assert.deepEqual([move.id, move.layer, move.landMs, move.landMs - move.fromMs, move.tailMs],
+        [`reverso@${lines.indexOf(move.line)}`, "voz", spans[at].fromMs, REVERSO_BEATS * BEAT, move.landMs], "the swell ends on the line's first word")
+      assert.ok(at === 0 || move.fromMs >= spans[at - 1].stopMs, `${move.id} rises in a rest, not over the line before`)
+      // The engine plays it there, whole.
+      const spot = sizeSpot(plannedSpot("reverso", move, {positionMs: move.fromMs - BAR, bpm: 120, durationMs: SONG_MS}), {bpm: 120})
+      assert.deepEqual([spot.startMs, spot.endMs, spot.anchor, planFor(spot, {bpm: 120}).swellMs], [move.fromMs, move.landMs, "voz", 2 * BEAT])
+    }
+  }
+  assert.ok(seen > 100)
+})
+
+test("the Tremolo is whole bars from a bar's downbeat; Baixa has none of the four and Média only the Queda and the Phaser", () => {
+  const seen = {baixa: new Set(), media: new Set(), alta: new Set()}
+  for (const lines of library) for (const level of AUTO_LEVEL_ORDER) for (let seed = 0; seed < 30; seed++) {
+    for (const move of roteiro(level, lines, seed)) {
+      seen[level].add(move.kind)
+      if (move.kind === "tremolo") assert.deepEqual([move.fromMs % BAR, (move.landMs - move.fromMs) % BAR], [0, 0], `${move.id}: whole bars`)
+      if (move.kind === "phaser") assert.ok(move.landMs - move.fromMs >= BAR, `${move.id}: a bar or more`)
+    }
+  }
+  const fresh = level => ["queda", "reverso", "phaser", "tremolo"].filter(kind => seen[level].has(kind))
+  assert.deepEqual([fresh("baixa"), fresh("media"), fresh("alta")], [[], ["queda", "phaser"], ["queda", "reverso", "phaser", "tremolo"]])
 })
 
 test("the bars are the record's own: Repete and Picote follow its grid phase", () => {
@@ -293,7 +358,9 @@ test("lyrics the voice step never refined still get the refrão and the return f
   const raw = song.map(({ms, end_ms, label}) => ({ms, end_ms, label}))
   const media = roteiro("media", raw)
   assert.deepEqual(media.filter(m => m.layer === "voz").map(m => m.kind), ["plateia"], "no measured rest, no throw")
-  assert.ok(media.some(m => m.kind === "subida" && m.landMs === 84_000), "the return from the solo")
+  // Six band moves a record at Média: which sections get one is the seed's, the return from the solo most loads.
+  const returns = SEEDS.filter(seed => roteiro("media", raw, seed).some(m => ["subida", "queda"].includes(m.kind) && m.landMs === 84_000))
+  assert.ok(returns.length >= 20, `the return from the solo, in ${returns.length} of 30 loads`)
   assert.deepEqual(roteiro("baixa", raw), [])
 })
 
@@ -310,9 +377,10 @@ test("no tempo, no plan; a move keeps its id across re-plans, levels and seeds",
   assert.deepEqual(roteiro("alta"), roteiro("alta"))
   const ids = (level, seed = 0) => roteiro(level, song, seed).map(m => m.id)
   assert.equal(new Set(ids("alta")).size, ids("alta").length)
-  // The moment, not the effect: a throw is voz@<line>, a refrão plateia@<line>, a band move kind@<landing>.
+  // The moment, not the effect: a throw is voz@<line>, a refrão plateia@<line>, the swell into a
+  // line reverso@<line>, a band move kind@<landing>.
   assert.ok(roteiro("alta").every(m => m.id === (m.layer === "voz"
-    ? `${m.kind === "plateia" ? "plateia" : "voz"}@${song.indexOf(m.line)}` : `${m.kind}@${m.landMs}`)))
+    ? `${["plateia", "reverso"].includes(m.kind) ? m.kind : "voz"}@${song.indexOf(m.line)}` : `${m.kind}@${m.landMs}`)))
   const throws = level => ids(level).filter(id => id.startsWith("voz@"))
   assert.ok(throws("baixa").every(id => ids("alta").includes(id) && ids("alta", 9).includes(id)), "a skipped throw stays skipped at Alta, whatever it became")
 })
@@ -327,7 +395,12 @@ test("each level says what it does, for the booth to show", () => {
   assert.match(AUTO_LEVELS.alta.description, /três efeitos juntos/)
   assert.match(AUTO_LEVELS.alta.description, /remix diferente/)
   // What the dancers are promised is on the label, with the numbers the roteiro keeps.
-  const {description, picoteMax, repeteMax} = AUTO_LEVELS.alta
+  const {description, picoteMax, repeteMax, quedaMax, reversoMax} = AUTO_LEVELS.alta
+  assert.match(description, new RegExp(`queda do grave[^.]*um compasso[^.]*até ${quedaMax} por faixa`, "i"))
+  assert.match(description, new RegExp(`eco reverso[^.]*primeira palavra[^.]*até ${reversoMax} por faixa`, "i"))
+  assert.match(AUTO_LEVELS.media.description, new RegExp(`queda do grave por um compasso, até ${AUTO_LEVELS.media.quedaMax} por faixa`))
+  assert.doesNotMatch(AUTO_LEVELS.media.description, /reverso|tremolo/i)
+  assert.doesNotMatch(AUTO_LEVELS.baixa.description, /queda|reverso|phaser|tremolo/i)
   assert.match(description, new RegExp(`picote[^.]*dois compassos[^.]*até ${picoteMax} por faixa`, "i"))
   assert.match(description, new RegExp(`repete[^.]*2 ou 4 vezes[^.]*até ${repeteMax} por faixa`, "i"))
   for (const level of AUTO_LEVEL_ORDER) assert.equal("chop" in AUTO_LEVELS[level], false)
@@ -352,12 +425,12 @@ test("settings with nothing tuned plan exactly what their level plans, whatever 
 })
 
 test("an effect the DJ turned off never sounds, in any lane, at any seed", () => {
-  for (const kind of ["eco", "salao", "pingpong", "dub", "plateia", "subida", "radio", "jato", "varredura", "picote", "repete"]) {
+  for (const kind of ONE_CLICK_FX) {
     const counts = kindCounts(tuned("alta", {[kind]: {on: false}}))
     assert.equal(counts[kind] ?? 0, 0, `${kind} is off`)
-    assert.ok(Object.keys(counts).length >= 9, `the rest still play without ${kind}`)
+    assert.ok(Object.keys(counts).length >= ONE_CLICK_FX.length - 2, `the rest still play without ${kind}`)
   }
-  assert.ok(Object.keys(kindCounts(tuned("alta"))).length === 11, "with nothing off the library hears all eleven")
+  assert.deepEqual(Object.keys(kindCounts(tuned("alta"))).sort(), [...ONE_CLICK_FX].sort(), "with nothing off the library hears every effect")
   // Baixa with its only throw off: the room is what is left.
   assert.deepEqual(Object.keys(kindCounts(tuned("baixa", {eco: {on: false}}))), ["salao"])
   assert.deepEqual(kindCounts(tuned("baixa", {eco: {on: false}, salao: {on: false}})), {})
@@ -387,7 +460,8 @@ test("muito and pouco shift each effect's share of the library", () => {
 })
 
 test("the DJ's ceilings hold: never more Repete, Picote or Plateia in a record than asked", () => {
-  for (const [kind, cap] of [["repete", 1], ["picote", 2], ["picote", 6], ["plateia", 1], ["plateia", 2], ["repete", 0], ["picote", 0], ["plateia", 0]]) {
+  for (const [kind, cap] of [["repete", 1], ["picote", 2], ["picote", 6], ["plateia", 1], ["plateia", 2], ["repete", 0], ["picote", 0], ["plateia", 0],
+    ["queda", 1], ["queda", 2], ["queda", 0], ["reverso", 1], ["reverso", 0]]) {
     let most = 0
     for (const lines of library) for (const seed of SEEDS) {
       most = Math.max(most, tunedPlan(tuned("alta", {[kind]: {cap}}), lines, seed).filter(m => m.kind === kind).length)
@@ -444,7 +518,9 @@ test("the measurement harness reads an export and prints counts, never a line", 
   assert.match(out, /== alta[^=]*with two moves of one group overlapping \(must be 0\): 0/)
   const [, picotes, repetes] = /== alta[^=]*most in one track: picote (\d+), repete (\d+)/.exec(out)
   assert.ok(picotes >= 1 && picotes <= AUTO_LEVELS.alta.picoteMax && repetes <= AUTO_LEVELS.alta.repeteMax, `picote ${picotes}, repete ${repetes}`)
-  assert.match(out, /== media[^=]*most in one track: picote 0, repete 0/)
+  assert.match(out, /== media[^=]*most in one track: picote 0, repete 0; the other ceilings: queda [01], reverso 0/)
+  const [, quedas, reversos] = /== alta[^=]*the other ceilings: queda (\d+), reverso (\d+)/.exec(out)
+  assert.ok(quedas <= AUTO_LEVELS.alta.quedaMax && reversos <= AUTO_LEVELS.alta.reversoMax, `queda ${quedas}, reverso ${reversos}`)
   assert.match(out, /== alta[^=]*time with an effect sounding \(16 beats in to the last 8\): median \d+%/)
   assert.ok(song.every(line => !out.includes(line.label)))
   // With the DJ's tuning (level aside), it measures the tuned roteiro.

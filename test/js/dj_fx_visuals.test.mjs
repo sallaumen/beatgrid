@@ -207,3 +207,33 @@ test("ping-pong's trace and repeats read like the echo's", () => {
   assert.deepEqual(effectedTrace(fx, wave()), effectedTrace(echo, wave()))
   assert.equal(throwShapes([fx], "#2d9cff").filter(s => s.role === "repeat").length, fx.plan.repeats.length)
 })
+
+test("the new moves draw what they sound like: the lows gone for a bar, the eighths breathing, the swell rising into its word", () => {
+  // 50 bins a second, the record flat at 0.8; the block is 1 s to 3 s (120 BPM: one bar).
+  const entry = {peaks: new Array(250).fill(0.8), bps: 50}
+  const spot = kind => ({kind, state: "armed", startMs: 1_000, endMs: 3_000})
+  const drop = effectedTrace({...spot("queda"), plan: {...planFor(spot("queda"), {bpm: 120}), bandPeaks: new Array(101).fill(0.3)}}, entry)
+  assert.deepEqual([drop.fromMs, drop.values[0], drop.values[50], drop.values[99], drop.values[100]], [1_000, 0.3, 0.3, 0.3, 0.8],
+    "what is left without the lows through the bar, the whole record from the one")
+  assert.equal(effectedTrace({...spot("queda"), plan: planFor(spot("queda"), {bpm: 120})}, entry), null, "nothing measured, nothing drawn")
+  // Tremolo: whole on each eighth (250 ms), 35% down half way to the next.
+  const tremolo = effectedTrace({...spot("tremolo"), plan: planFor(spot("tremolo"), {bpm: 120})}, entry)
+  const at = ms => tremolo.values[(ms - 1_000) / 20]
+  assert.deepEqual([at(1_000), at(1_500), at(2_000), at(3_000)], [0.8, 0.8, 0.8, 0.8])
+  assert.ok(Math.abs(at(1_120) - 0.8 * 0.65) < 0.01 && Math.abs(at(2_620) - 0.8 * 0.65) < 0.01, `${at(1_120)}`)
+  assert.ok(tremolo.values.every(v => v >= 0.8 * 0.65 - 1e-9), "never to silence")
+  // The phaser changes colour, not level.
+  assert.equal(effectedTrace({...spot("phaser"), plan: planFor(spot("phaser"), {bpm: 120})}, entry), null)
+  // Eco reverso: the engine's own swell on top of the rest it rises out of.
+  const rest = {peaks: entry.peaks.map((v, i) => i >= 150 ? 0.8 : 0.1), bps: 50}
+  const swellPeaks = Array.from({length: 100}, (_, i) => 0.4 * (i / 99) ** 2)
+  const swell = effectedTrace({...spot("reverso"), plan: {...planFor(spot("reverso"), {bpm: 120}), swellPeaks}}, rest)
+  assert.ok(Math.abs(swell.values[0] - 0.1) < 0.002 && Math.abs(swell.values[99] - Math.hypot(0.1, 0.4)) < 0.002 && swell.values[100] === 0.8)
+  assert.ok(swell.values.slice(0, 100).every((v, i, all) => i === 0 || v >= all[i - 1]), "it only rises until the word")
+  assert.equal(effectedTrace({...spot("reverso"), plan: planFor(spot("reverso"), {bpm: 120})}, rest), null)
+  // Each of them marks where the record (or the voice) is back.
+  for (const kind of ["queda", "phaser", "tremolo", "reverso"]) {
+    const shapes = throwShapes([{...spot(kind), plan: planFor(spot(kind), {bpm: 120})}], "#8b7bf0", null, entry)
+    assert.deepEqual(shapes.filter(s => s.role === "open").map(s => s.atMs), [3_000], kind)
+  }
+})

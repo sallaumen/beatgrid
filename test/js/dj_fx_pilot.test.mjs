@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
-import {createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
+import {FX_NAMES, createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
 import {mountPauta} from "../../assets/js/dj/pauta_view.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
@@ -421,19 +421,29 @@ test("changing level resizes the armed echo when the same word gets a shorter ta
   assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.plan.tailEndMs), [after.plan.tailEndMs])
 })
 
-// Alta lays a Varredura from 80 s to 88 s; Média's, into the same downbeat, starts at 84 s.
-const sameDownbeat = () => [20_000, 40_000, 68_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_000, `linha ${i}`))
+// Alta and Média lay the same bed into the same downbeat, and Média's starts later: which bed
+// and where is the planner's (a Varredura into 96 s as this is written, from 88 s and from 92 s).
+const sameDownbeat = () => [20_000, 40_000, 75_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_000, `linha ${i}`))
+function sharedBlock() {
+  const media = roteiro(sameDownbeat(), {level: "media"})
+  for (const early of roteiro(sameDownbeat(), {level: "alta"})) {
+    const late = media.find(move => move.id === early.id && move.layer === "banda" && move.fromMs > early.fromMs)
+    if (late) return {id: early.id, kind: early.kind, earlyMs: early.fromMs, lateMs: late.fromMs, landMs: early.landMs}
+  }
+  throw new Error("no bed that Alta and Média lay into the same downbeat from different starts: pick other lyrics")
+}
 
 test("changing level moves an armed band block to the new start before the same downbeat", t => {
+  const {id, kind, earlyMs, lateMs, landMs} = sharedBlock()
   const w = world(t, {lyrics: sameDownbeat(), level: "alta"})
-  w.seek(77_500)
-  w.run(78_500)
-  assert.equal(w.decks.a.fx.state("varredura"), "armed")
+  w.seek(earlyMs - 2_500)
+  w.run(earlyMs - 1_500)
+  assert.equal(w.decks.a.fx.state(kind), "armed")
   w.ids["dj-autolevel-a"].click()
-  assert.equal(w.decks.a.fx.state("varredura"), "off")
-  w.run(88_500)
-  const blocks = w.sounded().filter(fx => fx.moveId === "varredura@88000")
-  assert.deepEqual(blocks.map(fx => [fx.startMs, fx.landMs]), [[84_000, 88_000]])
+  assert.equal(w.decks.a.fx.state(kind), "off")
+  w.run(landMs + 500)
+  const blocks = w.sounded().filter(fx => fx.moveId === id)
+  assert.deepEqual(blocks.map(fx => [fx.startMs, fx.landMs]), [[lateMs, landMs]])
 })
 
 test("changing level keeps an unchanged armed throw and lets a sounding throw ring out", t => {
@@ -459,23 +469,24 @@ test("changing level keeps an unchanged armed throw and lets a sounding throw ri
 test("a ringing band block stays on the jog, pauta and wave after its anchor leaves the roteiro", t => {
   const w = world(t, {level: "alta"})
   w.run(10_000)
-  const [block] = w.sounded()
-  assert.deepEqual([block.kind, block.startMs, block.landMs], ["varredura", 8_000, 16_000])
+  // The first bed of an instrumental at Alta, whichever the seed laid: eight beats from 8 s.
+  const [block] = w.sounded(), [bed] = roteiro([], {level: "alta"}), name = FX_NAMES[bed.kind]
+  assert.deepEqual([block.kind, block.startMs, block.landMs], [bed.kind, 8_000, 16_000])
 
   w.ids["dj-autolevel-a"].click()
   w.ids["dj-autolevel-a"].click() // The instrumental has an empty roteiro at Baixa.
   w.fx.paint("a", 10_000)
   const caption = w.ids["dj-fxcaption-a"].querySelector("[data-caption-banda]")
-  assert.equal(caption.textContent, "Varredura")
+  assert.equal(caption.textContent, name)
   const view = w.fx.pauta("a", 10_000)
   assert.equal(view.total, 0)
   assert.equal(view.ahead, null)
   assert.equal(w.count(), "0 de 0")
   const [chip] = view.items
   assert.equal(chip?.id, block.moveId)
-  assert.deepEqual([chip.name, chip.state, chip.x0, chip.x1], ["Varredura", "on", -1 / 9, 7 / 9])
+  assert.deepEqual([chip.name, chip.state, chip.x0, chip.x1], [name, "on", -1 / 9, 7 / 9])
   assert.deepEqual(w.fx.wave("a").roteiro, [
-    {kind: "varredura", layer: "banda", name: "Varredura", fromMs: 8_000, landMs: 16_000, lit: true},
+    {kind: bed.kind, layer: "banda", name, fromMs: 8_000, landMs: 16_000, lit: true},
   ])
 
   const doc = fakeDocument(), band = doc.el({"data-lane": "banda"})
@@ -495,14 +506,15 @@ test("a ringing band block stays on the jog, pauta and wave after its anchor lea
 })
 
 test("a sounding block keeps its actual start when a new roteiro moves the same anchor", t => {
+  const {id, kind, earlyMs, landMs} = sharedBlock()
   const w = world(t, {lyrics: sameDownbeat(), level: "alta"})
-  w.seek(77_500)
-  w.run(81_000)
-  w.ids["dj-autolevel-a"].click() // Média would start the same Varredura at 84 s.
-  const chips = w.pauta().filter(move => move.id === "varredura@88000")
-  assert.deepEqual(chips.map(({state, x0, x1}) => [state, x0, x1]), [["on", 0, 8 / 9]])
-  const marks = w.fx.wave("a").roteiro.filter(move => move.kind === "varredura" && move.landMs === 88_000)
-  assert.deepEqual(marks.map(({fromMs, lit}) => [fromMs, lit]), [[80_000, true]])
+  w.seek(earlyMs - 2_500)
+  w.run(earlyMs + 1_000)
+  w.ids["dj-autolevel-a"].click() // Média would start the same bed later.
+  const chips = w.pauta().filter(move => move.id === id)
+  assert.deepEqual(chips.map(({state, x0, x1}) => [state, x0, x1]), [["on", 0, (landMs - earlyMs) / 9_000]])
+  const marks = w.fx.wave("a").roteiro.filter(move => move.kind === kind && move.landMs === landMs)
+  assert.deepEqual(marks.map(({fromMs, lit}) => [fromMs, lit]), [[earlyMs, true]])
 })
 
 test("M9: switching Auto off takes its armed move back too", t => {
