@@ -12,6 +12,9 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Workers.ImportWorker
 
+  # A local preview reads and hashes the source files and checks the catalog.
+  @preview_timeout 2_000
+
   setup :set_mox_global
 
   setup :isolate_library_root
@@ -79,7 +82,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     |> form("#import-source", %{source: src})
     |> render_submit()
 
-    html = render_async(view)
+    html = render_async(view, @preview_timeout)
     assert html =~ "1 nova, 0 duplicadas"
 
     assert has_element?(
@@ -105,7 +108,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     |> form("#import-source", %{source: Path.join(root, "nope")})
     |> render_submit()
 
-    html = render_async(view)
+    html = render_async(view, @preview_timeout)
     assert html =~ "Caminho não encontrado"
   end
 
@@ -130,7 +133,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     |> form("#import-source", %{source: src, soundcharts: "on"})
     |> render_submit()
 
-    render_async(view)
+    render_async(view, @preview_timeout)
 
     # Edit the proposed title before committing.
     view
@@ -193,7 +196,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
     |> form("#import-source", %{source: src})
     |> render_submit()
 
-    html = render_async(view)
+    html = render_async(view, @preview_timeout)
     assert html =~ "parecida já existe"
     # it is NOT the hard exact-skip tag — the row stays importable
     refute html =~ "duplicada — será pulada"
@@ -218,7 +221,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     {:ok, view, _html} = live(conn, ~p"/importados?origem=local")
     view |> form("#import-source", %{source: file}) |> render_submit()
-    render_async(view)
+    render_async(view, @preview_timeout)
 
     assert has_element?(
              view,
@@ -231,7 +234,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     insert(:track, content_sha256: hash, tag_title: "Outra cópia")
     view |> form("#import-source", %{source: file}) |> render_submit()
-    render_async(view)
+    render_async(view, @preview_timeout)
     assert has_element?(view, "#import-run", "Mais de uma faixa com este conteúdo")
     refute has_element?(view, "#import-run a[href^='/track/#{exact.id}']")
   end
@@ -253,7 +256,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
     {:ok, view, _html} = live(conn, ~p"/importados?origem=local")
     view |> form("#import-source", %{source: src}) |> render_submit()
-    render_async(view)
+    render_async(view, @preview_timeout)
     view |> form("#import-run") |> render_submit()
     assert [job] = all_enqueued(worker: ImportWorker)
 
@@ -425,7 +428,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
   defp confirm_local_batch(view, source) do
     view |> form("#import-source", %{source: source}) |> render_submit()
-    render_async(view)
+    render_async(view, @preview_timeout)
     view |> form("#import-run") |> render_submit()
     path = assert_patch(view)
     batch = URI.parse(path).query |> URI.decode_query() |> Map.fetch!("lote")
@@ -527,7 +530,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
 
       view |> form("#import-source", %{ai: "on", soundcharts: "on"}) |> render_change()
       render_click(with_target(view, "#local-import"), "browse_pick", %{"file" => file})
-      html = render_async(view)
+      html = render_async(view, @preview_timeout)
       assert html =~ "1 nova, 0 duplicadas"
       assert html =~ "Savinho"
       assert html =~ "+ Soundcharts"
@@ -546,7 +549,7 @@ defmodule BeatgridWeb.ImportsLiveLocalTest do
       render_click(with_target(view, "#local-import"), "browse_to", %{"dir" => root})
 
       render_click(with_target(view, "#local-import"), "browse_import_here", %{})
-      html = render_async(view)
+      html = render_async(view, @preview_timeout)
       assert html =~ "2 novas, 0 duplicadas"
     end
 
