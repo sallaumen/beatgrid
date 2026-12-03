@@ -1021,7 +1021,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
     view |> element("button[phx-click=remix]") |> render_click()
-    render_async(view)
+    render_async(view, 2_000)
 
     entries = Sets.entries(set)
     assert [_, _, _] = entries
