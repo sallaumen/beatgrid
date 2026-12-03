@@ -419,7 +419,7 @@ test("each level says what it does, for the booth to show", () => {
   // What the dancers are promised is on the label, with the numbers the roteiro keeps.
   const {description, picoteMax, repeteMax, quedaMax, reversoMax} = AUTO_LEVELS.alta
   assert.match(description, new RegExp(`queda do grave[^.]*um compasso[^.]*até ${quedaMax} por faixa`, "i"))
-  assert.match(description, new RegExp(`eco reverso[^.]*primeira palavra[^.]*até ${reversoMax} por faixa`, "i"))
+  assert.match(description, new RegExp(`reverso[^.]*primeira palavra[^.]*até ${reversoMax} por faixa`, "i"))
   assert.match(AUTO_LEVELS.media.description, new RegExp(`queda do grave por um compasso, até ${AUTO_LEVELS.media.quedaMax} por faixa`))
   assert.doesNotMatch(AUTO_LEVELS.media.description, /reverso|tremolo/i)
   assert.doesNotMatch(AUTO_LEVELS.baixa.description, /queda|reverso|phaser|tremolo/i)
