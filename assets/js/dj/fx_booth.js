@@ -5,7 +5,7 @@
 
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER, DEFAULT_AUTO_LEVEL, finaleSpot, located, ringReading, suggestions,
   throwShapes} from "./fx_visuals.js"
-import {LAYER, pautaItems, planRoteiro} from "./fx_roteiro.js"
+import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
 
@@ -440,8 +440,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function waveRoteiro(d) {
     const pilot = pilots[d], plan = script(d)
     if (pilot.wave?.plan === plan) return pilot.wave.list
-    const active = new Map(Object.values(live[d]).map(fx => [fx.moveId, fx.kind]))
-    const list = plan.map(move => {
+    const reports = Object.values(live[d])
+    const active = new Map(reports.map(fx => [fx.moveId, fx.kind]))
+    const list = Array.from(displayedMoves(plan, reports), move => {
       const kind = active.get(move.id) ?? move.kind
       return {kind, layer: move.layer, name: NAMES[kind], fromMs: move.fromMs, landMs: move.landMs, lit: active.has(move.id)}
     })

@@ -6,6 +6,8 @@ import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
+import {mountPauta} from "../../assets/js/dj/pauta_view.js"
+import {fakeDocument} from "./fixtures/fake_dom.mjs"
 
 class Param {
   value = 0
@@ -82,6 +84,7 @@ function world(t, {lyrics = [], markers = [], bpm = 120, level = "baixa", durati
     ids[`dj-copilot-${d}`] = new El()
     ids[`dj-copilot-count-${d}`] = new El()
     ids[`dj-fxfeed-${d}`] = new El()
+    ids[`dj-fxcaption-${d}`] = new El({}, [new El({"data-caption-voz": ""}), new El({"data-caption-banda": ""})])
     ids[`dj-autolevel-${d}`] = new El({}, [new El({"data-level-value": ""})])
   }
   const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
@@ -448,6 +451,56 @@ test("changing level keeps an unchanged armed throw and lets a sounding throw ri
   const played = w.events.filter(fx => fx.moveId === "voz@0")
   assert.deepEqual(played.map(fx => fx.kind), ["pingpong", "pingpong", "pingpong"])
   assert.equal(played.at(-1).reason, "done")
+})
+
+test("a ringing band block stays on the jog, pauta and wave after its anchor leaves the roteiro", t => {
+  const w = world(t, {level: "alta"})
+  w.run(10_000)
+  const [block] = w.sounded()
+  assert.deepEqual([block.kind, block.startMs, block.landMs], ["varredura", 8_000, 16_000])
+
+  w.ids["dj-autolevel-a"].click()
+  w.ids["dj-autolevel-a"].click() // The instrumental has an empty roteiro at Baixa.
+  w.fx.paint("a", 10_000)
+  const caption = w.ids["dj-fxcaption-a"].querySelector("[data-caption-banda]")
+  assert.equal(caption.textContent, "Varredura")
+  const view = w.fx.pauta("a", 10_000)
+  assert.equal(view.total, 0)
+  assert.equal(view.ahead, null)
+  assert.equal(w.count(), "0 de 0")
+  const [chip] = view.items
+  assert.equal(chip?.id, block.moveId)
+  assert.deepEqual([chip.name, chip.state, chip.x0, chip.x1], ["Varredura", "on", -1 / 9, 7 / 9])
+  assert.deepEqual(w.fx.wave("a").roteiro, [
+    {kind: "varredura", layer: "banda", name: "Varredura", fromMs: 8_000, landMs: 16_000, lit: true},
+  ])
+
+  const doc = fakeDocument(), band = doc.el({"data-lane": "banda"})
+  const root = doc.add("pauta", {}, [band, doc.el({"data-pauta-empty": ""})])
+  const pauta = mountPauta({root, fx: w.fx, d: "a"})
+  t.after(() => pauta.destroy())
+  pauta.paint(10_000)
+  assert.equal(band.children[0].getAttribute("aria-disabled"), "true")
+  assert.equal(pauta.skipNext(), false)
+
+  w.run(16_500)
+  w.fx.paint("a", 16_500)
+  assert.equal(w.ids["dj-fxcaption-a"].hidden, true)
+  assert.deepEqual(w.pauta(), [])
+  assert.deepEqual(w.fx.wave("a").roteiro, [])
+  assert.deepEqual(w.sounded().map(fx => fx.moveId), [block.moveId])
+})
+
+test("a sounding block keeps its actual start when a new roteiro moves the same anchor", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
+  const w = world(t, {lyrics, level: "alta"})
+  w.seek(69_500)
+  w.run(73_000)
+  w.ids["dj-autolevel-a"].click() // Média would start the same Varredura at 76 s.
+  const chips = w.pauta().filter(move => move.id === "varredura@80000")
+  assert.deepEqual(chips.map(({state, x0, x1}) => [state, x0, x1]), [["on", 0, 8 / 9]])
+  const marks = w.fx.wave("a").roteiro.filter(move => move.kind === "varredura" && move.landMs === 80_000)
+  assert.deepEqual(marks.map(({fromMs, lit}) => [fromMs, lit]), [[72_000, true]])
 })
 
 test("M9: switching Auto off takes its armed move back too", t => {
