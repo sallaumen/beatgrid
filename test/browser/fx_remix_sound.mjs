@@ -451,6 +451,16 @@ async function lab() {
     draw("jato", ref, out, [[1, on.plan.baseMs + " ms"], [3, on.plan.baseMs + on.plan.depthMs + " ms"], [5, on.plan.baseMs + " ms"]], base.seconds)
   }
 
+  // The first two beats last 500 ms each, the next two last 600. The same stroke
+  // must arrive at 2.115 s and 3.315 s, even though the deck still advertises 120 BPM.
+  report.trackedReturns = {}
+  for (const kind of ["eco", "pingpong"]) {
+    const beatTimes = [0, 500, 1000, 1500, 2000, 2600, 3200, 3800, 4400, 5000].map(ms => BASE_MS + ms)
+    const lyrics = [{ms: BASE_MS + 1000, voice_end_ms: BASE_MS + 2000, gap_ms: 2500, label: "x"}]
+    const {out} = await render({kind, signal: "stroke", seconds: 4, fire: {lyrics, beatTimes}})
+    report.trackedReturns[kind] = [2.1, 3.3].map(at => db(rms(out, at, at + 0.03)))
+  }
+
   // PHRASE CATCH: Eco voz and Ping-pong on a line sung for two beats (1 s to 2 s) with 1.5 s of
   // rest: each catches the whole half bar and gives it back a half bar later, every syllable alike,
   // and nothing of the band that plays in the rest after the voice stops.
@@ -811,6 +821,10 @@ try {
   // The loop never returns a frequency louder than its feedback (a quarter dB for the measurement).
   for (const [kind, loop] of Object.entries(report.loops)) {
     assert.ok(loop.worstLapDb <= loop.feedbackDb + 0.25, `${kind}: a lap returns ${loop.worstLapDb} dB, its feedback is ${loop.feedbackDb} dB`)
+  }
+
+  for (const [kind, levels] of Object.entries(report.trackedReturns)) {
+    assert.ok(levels.every(level => level > -55), `${kind}: audible strokes on both tracked returns: ${levels}`)
   }
 
   // Phrase catch: the whole half bar comes back (every syllable within 1 dB of the others), on the
