@@ -451,6 +451,16 @@ async function lab() {
     draw("jato", ref, out, [[1, on.plan.baseMs + " ms"], [3, on.plan.baseMs + on.plan.depthMs + " ms"], [5, on.plan.baseMs + " ms"]], base.seconds)
   }
 
+  // Rádio adds its AM band while the low skin of the zabumba keeps its weight.
+  {
+    const base = {signal: "band", seconds: 4}
+    const dry = (await render(base)).out
+    const {out} = await render({...base, kind: "radio", fire: {move: {id: "radio", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}})
+    const size = 8192, ref = spectrum(dry, 2, size), mix = spectrum(out, 2, size)
+    report.radioBassDb = bandDb(mix, size, 40, 120) - bandDb(ref, size, 40, 120)
+    report.radioMidDb = bandDb(mix, size, 750, 2000) - bandDb(ref, size, 750, 2000)
+  }
+
   // The first two beats last 500 ms each, the next two last 600. The same stroke
   // must arrive at 2.115 s and 3.315 s, even though the deck still advertises 120 BPM.
   report.trackedReturns = {}
@@ -831,6 +841,8 @@ try {
     assert.ok(loop.worstLapDb <= loop.feedbackDb + 0.25, `${kind}: a lap returns ${loop.worstLapDb} dB, its feedback is ${loop.feedbackDb} dB`)
   }
 
+  assert.ok(Math.abs(report.radioBassDb) < 1, `Rádio keeps the zabumba: ${report.radioBassDb} dB`)
+  assert.ok(report.radioMidDb > 1, `Rádio colours the voice band: ${report.radioMidDb} dB`)
   for (const [kind, levels] of Object.entries(report.trackedReturns)) {
     assert.ok(levels.every(level => level > -55), `${kind}: audible strokes on both tracked returns: ${levels}`)
   }
