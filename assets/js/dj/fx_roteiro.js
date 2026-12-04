@@ -121,7 +121,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
   const sung = spans.filter(span => !filler(span.line.label))
-  const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll),
+  const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll, grid),
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll)]
   const chosen = choose(moments, rules, beat, durationMs)
   if (rules.fillMax) fill(chosen, rules, beat, durationMs, grid, roll)
@@ -148,7 +148,7 @@ function throwWheel(rules) {
 }
 
 // Every line end a throw may ring into, and every refrão the floor may sing.
-function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
+function voiceMoments(spans, turns, bpm, rules, durationMs, roll, grid) {
   const beat = 60_000 / bpm, introMs = rules.introBeats * beat
   const lastSung = spans.findLastIndex(located)
   const intoBreak = new Set(turns.filter(turn => turn.afterBreak).map(turn => turn.left.index))
@@ -171,7 +171,9 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
     // The voice leaves the band alone before a break and at the end: the throw worth most,
     // and the room's when the rest holds it.
     const leaves = span.index === lastSung || intoBreak.has(span.index)
-    const fromMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2), landMs = span.voiceEndMs
+    const landMs = span.voiceEndMs, localBeat = grid.beatMs(landMs)
+    const timing = {bpm: 60_000 / localBeat, grid, durationMs}
+    const fromMs = Math.max(span.fromMs, landMs - localBeat / 2)
     // Consecutive lines start the rotation one further on: the throws take turns.
     const order = [...new Set(wheel.map((_, i) => wheel[(span.index + turn + i) % wheel.length]))]
     const room = leaves && span.gapMs >= ROOM_MIN_GAP_MS && !rules.off?.has("salao")
@@ -180,14 +182,14 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
     if (!kinds.length) continue
     // Save the first measured two- or four-beat catch of this refrain for a phrase echo.
     const phraseKinds = seekingPhrase && !room && recommendedBeats({kind: "eco", located: true, lush: rules.lush,
-      lineFromMs: span.fromMs, endMs: landMs, gapMs: span.gapMs}, bpm) >= 2
+      lineFromMs: span.fromMs, endMs: landMs, gapMs: span.gapMs}, timing.bpm, grid) >= 2
       ? kinds.filter(kind => kind === "eco" || kind === "pingpong") : []
     if (phraseKinds.length) seekingPhrase = false
     // The engine sizes each throw (an echo opens on the words it catches, before the others).
     const thrown = kind => {
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, located: true,
-        gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs, ...(rules.lush ? {lush: true} : {})}, {bpm, durationMs})
-      return option(kind, planFor(spot, {bpm}).tailEndMs, spot.startMs)
+        gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs, ...(rules.lush ? {lush: true} : {})}, timing)
+      return option(kind, planFor(spot, timing).tailEndMs, spot.startMs)
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
       ...(rules.lush ? {lush: true} : {}), options: [...new Set([...phraseKinds, ...kinds])].map(thrown),
