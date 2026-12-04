@@ -25,8 +25,11 @@ const repo = fileURLToPath(new URL("../../", import.meta.url))
 // "before" of a change that is still being edited in this checkout.
 const sources = resolve(process.env.BEATGRID_DJ_SOURCES || repo + "assets/js/dj") + "/"
 
+// With --probe the input also specifies probe: {kind, fromMs, landMs, lineIndex?, lush?}.
+// Render just that move, in isolation, irrespective of the random roteiro. The mix and dry
+// are float WAVs (over-range samples survive metering). Throws also export the stereo return.
 // Runs in the page.
-async function lab({track, fromS, toS, kinds, level, seed}) {
+async function lab({track, fromS, toS, kinds, level, seed, probe}) {
   const {createOneClickFx} = await import("/dj/one_click_fx.js")
   const {createEq} = await import("/dj/deck_mix.js")
   const {planRoteiro} = await import("/dj/fx_roteiro.js")
@@ -47,20 +50,32 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
   const loaded = {lyrics: track.lines, markers: track.markers || [], beats: track.beats || null}
   const gridPhaseMs = track.grid_phase_ms ?? gridPhase(loaded)
   const tracked = loaded.beats?.length >= 2 ? {beatTimes: loaded.beats} : {}
-  const plan = planRoteiro({lines: loaded.lyrics, markers: loaded.markers, bpm: track.bpm, durationMs: track.duration_ms,
+  const plan = probe ? [] : planRoteiro({lines: loaded.lyrics, markers: loaded.markers, bpm: track.bpm, durationMs: track.duration_ms,
     level, seed, gridPhaseMs, beats: tracked.beatTimes ?? null})
-  const moves = plan.filter(m => m.fromMs - 200 > fromMs && m.fromMs < toMs && (!kinds || kinds.includes(m.kind)))
+  const moves = probe ? [{...probe, id: "probe", line: track.lines[probe.lineIndex],
+    layer: ["radio", "picote"].includes(probe.kind) ? "banda" : "voz"}] : plan.filter(m => m.fromMs - 200 > fromMs && m.fromMs < toMs && (!kinds || kinds.includes(m.kind)))
 
   // moves = [] renders the record alone through the same graph (engine built, nothing fired).
   async function render(moves) {
-    const ctx = new OfflineAudioContext(2, frames, SR)
+    const returnBus = probe && moves.length && {eco: "echo", salao: "room", pingpong: "pingpong"}[probe.kind]
+    const ctx = new OfflineAudioContext(returnBus ? 4 : 2, frames, SR)
     const eq = createEq(ctx)
     const input = ctx.createGain(), dry = ctx.createGain(), analyser = ctx.createGain(), remixOutput = ctx.createGain()
     input.connect(eq.hpf)
     eq.toneTreble.connect(dry)
     dry.connect(remixOutput)
     remixOutput.connect(analyser)
-    analyser.connect(ctx.destination)
+    const output = returnBus && ctx.createChannelMerger(4)
+    function stereoPair(node, first) {
+      const split = ctx.createChannelSplitter(2)
+      node.connect(split)
+      split.connect(output, 0, first)
+      split.connect(output, 1, first + 1)
+    }
+    if (output) {
+      stereoPair(analyser, 0)
+      output.connect(ctx.destination)
+    } else analyser.connect(ctx.destination)
     const deck = {id: "a", loadToken: 1, bpm: track.bpm, durationMs: track.duration_ms, playbackRate: 1, controls: {filter: 0},
       trackId: "listen", ...eq, input, dry, remixOutput, analyser, audible: () => true,
       positionMs: () => fromMs + ctx.currentTime * 1000}
@@ -95,8 +110,18 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
             ...(move.lush ? {lush: true} : {}),
             move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
               ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
-          if (answer.ok) asked.push(move)
-          else refused.set(move.id, answer.reason)
+          if (answer.ok) {
+            asked.push(move)
+            if (returnBus) stereoPair(fx.rack()[returnBus].ret, 2)
+            // An isolated throw can be armed several beats before its words. Let the
+            // offline audio clock reach the landing window before waiting on the wall timer.
+            if (probe && answer.spot.startMs - nowMs > 300) {
+              const landing = (answer.spot.startMs - fromMs - 150) / 1000
+              const paused = ctx.suspend(landing)
+              await ctx.resume()
+              await paused
+            }
+          } else refused.set(move.id, answer.reason)
         }
         const settled = move => events.some(e => e.moveId === move.id && e.state !== "armed")
         for (let i = 0; i < 300 && !asked.every(settled); i++) await sleep(10)
@@ -107,7 +132,8 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
     })
     const out = await ctx.startRendering()
     if (failure) throw failure
-    return {channels: [out.getChannelData(0), out.getChannelData(1)], events, refused}
+    return {channels: [out.getChannelData(0), out.getChannelData(1)], events, refused,
+      returns: returnBus ? [out.getChannelData(2), out.getChannelData(3)] : null}
   }
 
   const dry = await render([]), wet = await render(moves)
@@ -132,7 +158,7 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
       tailMs: round(move.tailMs)}
     if (!on) { sounded.push({...entry, sounded: false, why: wet.refused.get(move.id) ?? ended ?? "never landed"}); continue }
     const {plan} = on
-    Object.assign(entry, {sounded: true, startMs: round(on.startMs), endMs: round(on.endMs), beats: round(on.beats, 2),
+    Object.assign(entry, {sounded: true, ...(probe ? {plan} : {}), startMs: round(on.startMs), endMs: round(on.endMs), beats: round(on.beats, 2),
       tailEndMs: round(plan.tailEndMs), startOffBeatMs: offBeat(on.startMs), ...(ended ? {cutShort: ended} : {})})
     if (["eco", "pingpong", "dub"].includes(move.kind)) {
       // Everything relative to the last syllable: the send should open on it and the repeats
@@ -161,9 +187,9 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
 
   // Until the first move starts the two renders must be the same samples, or the A/B is off.
   const firstMs = Math.min(toMs, ...sounded.filter(e => e.sounded).map(e => e.startMs))
-  const pcm16 = channels => {
-    const pcm = new Int16Array(frames * 2)
-    for (let i = 0; i < frames; i++) for (let c = 0; c < 2; c++) pcm[2 * i + c] = Math.round(Math.max(-1, Math.min(1, channels[c][i])) * 32_767)
+  const encode = channels => {
+    const pcm = probe ? new Float32Array(frames * 2) : new Int16Array(frames * 2)
+    for (let i = 0; i < frames; i++) for (let c = 0; c < 2; c++) pcm[2 * i + c] = probe ? channels[c][i] : Math.round(Math.max(-1, Math.min(1, channels[c][i])) * 32_767)
     const bytes = new Uint8Array(pcm.buffer)
     let text = ""
     for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
@@ -174,25 +200,26 @@ async function lab({track, fromS, toS, kinds, level, seed}) {
   for (const channel of wet.channels) for (let i = 0; i < frames; i++) if (Math.abs(channel[i]) > loudest.peak) loudest = {peak: Math.abs(channel[i]), i}
   return {
     report: {sampleRate: SR, bpm: track.bpm, beatMs: round(beat, 2), gridPhaseMs, fromS, toS, level, seed, kinds,
-      planned: plan.length, peakDb: peak(wet.channels), peakAtS: round(fromS + loudest.i / SR, 2), dryPeakDb: peak(dry.channels),
+      planned: probe ? 1 : plan.length, peakDb: peak(wet.channels), peakAtS: round(fromS + loudest.i / SR, 2), dryPeakDb: peak(dry.channels),
       overs: wet.channels.reduce((sum, channel) => sum + channel.reduce((n, s) => n + (Math.abs(s) >= 1), 0), 0),
       beforeFirstMoveDb: rmsDb(diff, fromMs, firstMs - 10), moves: sounded},
-    wet: pcm16(wet.channels), dry: pcm16(dry.channels),
+    wet: encode(wet.channels), dry: encode(dry.channels), returns: wet.returns && encode(wet.returns),
   }
 }
 
-function wav(pcm, sampleRate) {
+function wav(pcm, sampleRate, float = false) {
+  const frameBytes = float ? 8 : 4
   const head = Buffer.alloc(44)
   head.write("RIFF", 0); head.writeUInt32LE(36 + pcm.length, 4); head.write("WAVEfmt ", 8)
-  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22)
-  head.writeUInt32LE(sampleRate, 24); head.writeUInt32LE(sampleRate * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34)
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(float ? 3 : 1, 20); head.writeUInt16LE(2, 22)
+  head.writeUInt32LE(sampleRate, 24); head.writeUInt32LE(sampleRate * frameBytes, 28); head.writeUInt16LE(frameBytes, 32); head.writeUInt16LE(frameBytes * 4, 34)
   head.write("data", 36); head.writeUInt32LE(pcm.length, 40)
   return Buffer.concat([head, pcm])
 }
 
 const {values: flags, positionals: [inputPath]} = parseArgs({allowPositionals: true, options: {
   "from-s": {type: "string", default: "0"}, "to-s": {type: "string"}, kinds: {type: "string"},
-  level: {type: "string", default: "alta"}, seed: {type: "string", default: "1"}, out: {type: "string"}, tag: {type: "string", default: "before"}}})
+  probe: {type: "boolean"}, level: {type: "string", default: "alta"}, seed: {type: "string", default: "1"}, out: {type: "string"}, tag: {type: "string", default: "before"}}})
 assert.ok(inputPath && flags.out, "usage: fx_listen.mjs track.json --out=/dir/name [--from-s --to-s --kinds --level --seed --tag]")
 // Real audio and lyrics never land in the checkout.
 assert.ok(relative(repo, resolve(flags.out)).startsWith(".."), "--out must be outside the repository")
@@ -200,6 +227,12 @@ const track = JSON.parse(await readFile(inputPath, "utf8"))
 const fromS = Number(flags["from-s"]), toS = Math.min(Number(flags["to-s"] ?? fromS + 60), track.duration_ms / 1000)
 assert.ok(toS > fromS, "nothing to render between --from-s and --to-s")
 
+if (flags.probe) {
+  const p = track.probe
+  assert.ok(p && ["eco", "salao", "pingpong", "plateia", "radio", "picote"].includes(p.kind), "missing probe kind")
+  assert.ok(p.fromMs > fromS * 1000 + 200 && p.fromMs < toS * 1000 && p.landMs <= toS * 1000, "probe outside render")
+  if (!["radio", "picote"].includes(p.kind)) assert.ok(track.lines[p.lineIndex], "missing probe line")
+}
 const started = Date.now()
 // Playwright's WebKit has no MP3 decoder: ffmpeg (the app's own tool) hands the page a WAV.
 const audio = execFileSync("ffmpeg", ["-v", "error", "-i", track.path, "-f", "wav", "-c:a", "pcm_f32le", "-ac", "2", "-ar", "44100", "-"],
@@ -216,10 +249,13 @@ try {
     await route.fulfill({contentType: "text/javascript", body: await readFile(sources + path.slice(4))})
   })
   await page.goto("http://fx.test/")
-  const {report, wet, dry} = await page.evaluate(lab, {track, fromS, toS, level: flags.level, seed: Number(flags.seed),
+  const {report, wet, dry, returns} = await page.evaluate(lab, {track, probe: flags.probe && track.probe, fromS, toS, level: flags.level, seed: Number(flags.seed),
     kinds: flags.kinds ? flags.kinds.split(",") : null})
-  await writeFile(`${flags.out}-${flags.tag}.wav`, wav(Buffer.from(wet, "base64"), report.sampleRate))
-  await writeFile(`${flags.out}-dry.wav`, wav(Buffer.from(dry, "base64"), report.sampleRate))
+  if (flags.probe) assert.ok(report.moves[0]?.sounded, `probe did not sound: ${report.moves[0]?.why}`)
+  const asWav = pcm => wav(Buffer.from(pcm, "base64"), report.sampleRate, flags.probe)
+  if (returns) await writeFile(`${flags.out}-${flags.tag}-return.wav`, asWav(returns))
+  await writeFile(`${flags.out}-${flags.tag}.wav`, asWav(wet))
+  await writeFile(`${flags.out}-dry.wav`, asWav(dry))
   await writeFile(`${flags.out}-${flags.tag}.json`, JSON.stringify(report, null, 1))
 
   const s = ms => (ms / 1000).toFixed(2), signed = ms => `${ms >= 0 ? "+" : ""}${Math.round(ms)}`
