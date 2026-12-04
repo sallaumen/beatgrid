@@ -9,8 +9,7 @@
 //     Ping-pong catch the WORDS that fit that rest (catchBeats: the line's last
 //     bar, half bar or beat) and give them back that far apart, so the first
 //     repeat sings the whole phrase in the rest, on the record's count.
-//   - radio thins the deck to an AM band until the voice comes in (or the
-//     phrase turns), level-matched, then snaps open on the beat.
+//   - radio brings an AM band up beside the dry deck and lets it go on the voice.
 //   - pingpong is the echo throw with its repeats bouncing left and right.
 //   - plateia dips the voice band through one sung line (a chorus line first)
 //     so the floor sings it; the zabumba and the sanfona carry on.
@@ -57,7 +56,7 @@ const CATCH = Object.freeze({beats: [4, 2, 1], shortMax: 2, slackBeats: 1 / 4, p
 const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 900, lowHz: 300, returnLevel: 0.7,
   duck: 0.5, minGapMs: 1500,
   reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
-const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9})
+const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9, returnLevel: 0.42})
 const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
   lineWindowBeats: 16, releaseBeats: 1 / 2})
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
@@ -964,6 +963,17 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
     if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck)}
+    if (kind === "radio" && !rack?.radio) {
+      const low = filter(ctx, "highpass", RADIO.lowHz, FLAT_Q_DB)
+      const high = filter(ctx, "lowpass", RADIO.highHz, FLAT_Q_DB)
+      const wet = ctx.createGain()
+      wet.gain.value = 0
+      deck.toneTreble.connect(low)
+      low.connect(high)
+      high.connect(wet)
+      wet.connect(deck.remixOutput)
+      rack = {...rack, radio: {low, high, wet}}
+    }
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
@@ -1184,20 +1194,21 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         rack.room.ret.gain.setTargetAtTime(ROOM.returnLevel * ROOM.duck, at(plan.duckAtMs), 0.03)
       }
     } else {
-      const open = openFilterHz(deck), close = (plan.closeEndMs - spot.startMs) / rate() / 1000 / 5 // ~99% closed
-      const openS = at(plan.openFromMs)
-      const makeup = 10 ** ((plan.makeupDb ?? 0) / 20)
-      // The band never opens a filter the DJ had closed further than the radio does.
-      for (const [param, hz, back, ramp] of [
-        [deck.hpf.frequency, Math.max(RADIO.lowHz, open.hpf), open.hpf, "exponentialRampToValueAtTime"],
-        [deck.lpf.frequency, Math.min(RADIO.highHz, open.lpf), open.lpf, "exponentialRampToValueAtTime"],
-        [deck.input.gain, makeup, 1, "linearRampToValueAtTime"]]) {
-        param.cancelScheduledValues(startS)
-        param.setTargetAtTime(hz, startS, close)
-        // The door swings open over the last beat (a frequency sweep, not a snap) and lands on the voice.
-        param.setValueAtTime(hz, openS)
-        param[ramp](back, endS)
-      }
+      const gain = rack.radio.wet.gain
+      const level = RADIO.returnLevel * 10 ** ((plan.makeupDb ?? 0) / 20)
+      const close = (plan.closeEndMs - spot.startMs) / rate() / 1000 / 5
+      gain.cancelScheduledValues(startS)
+      gain.setValueAtTime(0, startS)
+      gain.setTargetAtTime(level, startS, close)
+      gain.setValueAtTime(level, at(plan.openFromMs))
+      gain.linearRampToValueAtTime(0, endS)
+      // Roll the top off the record for the AM colour. Its low skin stays on the dry path.
+      const cutoff = deck.lpf.frequency, open = openFilterHz(deck).lpf
+      const thin = Math.min(open, RADIO.highHz)
+      cutoff.cancelScheduledValues(startS)
+      cutoff.setTargetAtTime(thin, startS, close)
+      cutoff.setValueAtTime(thin, at(plan.openFromMs))
+      cutoff.exponentialRampToValueAtTime(open, endS)
     }
     armed.sounding = true
     const tailS = tailEndS - now
@@ -1224,8 +1235,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       subida: () => [[rack.subida.wet.gain, 0, SUBIDA.edgeS], [rack.subida.dry.gain, 1, SUBIDA.edgeS]],
       varredura: () => [[deck.lpf.frequency, open.lpf, 0.03], [deck.lpf.Q, restQ, 0.03]],
       picote: () => [[deck.dry.gain, 1, 0.005]],
-      radio: () => [[deck.hpf.frequency, open.hpf, RADIO.openTau * 4], [deck.lpf.frequency, open.lpf, RADIO.openTau * 4],
-        [deck.input.gain, 1, RADIO.openTau * 4]],
+      radio: () => [[rack.radio.wet.gain, 0, RADIO.openTau * 4], [deck.lpf.frequency, open.lpf, RADIO.openTau * 4]],
     }[kind]()
   }
 
@@ -1299,6 +1309,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         delete live[kind]
       }
       headroom.destroy()
+      if (rack?.radio) deck.toneTreble.disconnect(rack.radio.low)
       if (rack?.subida) {
         deck.input.disconnect(rack.subida.filter)
         deck.hpf.disconnect(rack.subida.dry)

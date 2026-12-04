@@ -451,6 +451,16 @@ async function lab() {
     draw("jato", ref, out, [[1, on.plan.baseMs + " ms"], [3, on.plan.baseMs + on.plan.depthMs + " ms"], [5, on.plan.baseMs + " ms"]], base.seconds)
   }
 
+  // Rádio adds its AM band while the low skin of the zabumba keeps its weight.
+  {
+    const base = {signal: "band", seconds: 4}
+    const dry = (await render(base)).out
+    const {out} = await render({...base, kind: "radio", fire: {move: {id: "radio", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}})
+    const size = 8192, ref = spectrum(dry, 2, size), mix = spectrum(out, 2, size)
+    report.radioBassDb = bandDb(mix, size, 40, 120) - bandDb(ref, size, 40, 120)
+    report.radioMidDb = bandDb(mix, size, 750, 2000) - bandDb(ref, size, 750, 2000)
+  }
+
   // PHRASE CATCH: Eco voz and Ping-pong on a line sung for two beats (1 s to 2 s) with 1.5 s of
   // rest: each catches the whole half bar and gives it back a half bar later, every syllable alike,
   // and nothing of the band that plays in the rest after the voice stops.
@@ -812,6 +822,9 @@ try {
   for (const [kind, loop] of Object.entries(report.loops)) {
     assert.ok(loop.worstLapDb <= loop.feedbackDb + 0.25, `${kind}: a lap returns ${loop.worstLapDb} dB, its feedback is ${loop.feedbackDb} dB`)
   }
+
+  assert.ok(Math.abs(report.radioBassDb) < 1, `Rádio keeps the zabumba: ${report.radioBassDb} dB`)
+  assert.ok(report.radioMidDb > 1, `Rádio colours the voice band: ${report.radioMidDb} dB`)
 
   // Phrase catch: the whole half bar comes back (every syllable within 1 dB of the others), on the
   // count, and the band that played after the voice stopped does not.
