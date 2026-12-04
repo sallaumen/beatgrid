@@ -184,10 +184,10 @@ test("a second press cancels, and the radio restores the filter the DJ had", t =
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   at(350)
   assert.equal(events.at(-1).state, "on")
-  assert.deepEqual(deck.hpf.frequency.events.find(e => e[0] === "target").slice(0, 2), ["target", 500])
+  assert.deepEqual(deck.hpf.frequency.events, [])
   assert.deepEqual(fx.fire("radio", {}), {ok: true, state: "off"})
   assert.equal(events.at(-1).state, "off")
-  assert.deepEqual(deck.hpf.frequency.events.at(-1).slice(0, 2), ["target", 10])
+  assert.deepEqual(fx.rack().radio.wet.gain.events.at(-1).slice(0, 2), ["target", 0])
   assert.deepEqual(deck.lpf.frequency.events.at(-1).slice(0, 2), ["target", 20_000])
 })
 
@@ -293,7 +293,7 @@ test("a sounding throw schedules the duck on its return and resets it for the ne
   assert.equal(events.at(-1).plan.duckAtMs, 18_000)
 })
 
-test("the radio closes over one beat with the measured level back, and sweeps open onto the voice", t => {
+test("the radio brings in the measured AM band and fades it out onto the voice", t => {
   const {ctx, deck, events, fx, at} = rig(t)
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   assert.equal(events.at(-1).plan.makeupDb, 3.8)
@@ -301,19 +301,15 @@ test("the radio closes over one beat with the measured level back, and sweeps op
   assert.equal(events.at(-1).plan.openFromMs, 11_500)
   at(350)
   const near = (a, b) => Math.abs(a - b) < 1e-9
-  const gain = deck.input.gain.events
+  const gain = fx.rack().radio.wet.gain.events
   const thin = gain.find(e => e[0] === "target")
-  assert.ok(near(thin[1], 10 ** (3.8 / 20)), "level-matched while thin")
+  assert.ok(near(thin[1], 0.42 * 10 ** (3.8 / 20)))
   assert.ok(near(thin[2], ctx.currentTime + 0.15))
-  // The door swings open across the last beat and lands, at unity, on the voice.
   const [hold, back] = gain.slice(-2)
-  assert.deepEqual(hold.slice(0, 2), ["set", 10 ** (3.8 / 20)])
   assert.ok(near(hold[2], ctx.currentTime + 2.15))
-  assert.deepEqual(back.slice(0, 2), ["ramp", 1])
+  assert.deepEqual(back.slice(0, 2), ["ramp", 0])
   assert.ok(near(back[2], ctx.currentTime + 2.65))
-  const [, sweep] = deck.lpf.frequency.events.slice(-2)
-  assert.deepEqual(sweep.slice(0, 2), ["exp", 20_000])
-  assert.ok(near(sweep[2], ctx.currentTime + 2.65))
+  assert.deepEqual(deck.input.gain.events, [])
 })
 
 test("the AM band loses what the recording keeps outside 500 Hz-2.8 kHz", () => {
@@ -355,7 +351,7 @@ test("moving the filter knob hands the band back to the DJ and drops the radio's
   assert.equal(fx.state("radio"), "on")
   fx.filterMoved()
   assert.equal(fx.state("radio"), "off")
-  assert.deepEqual(deck.input.gain.events.at(-1).slice(0, 2), ["target", 1])
+  assert.deepEqual(fx.rack().radio.wet.gain.events.at(-1).slice(0, 2), ["target", 0])
 })
 
 test("a cancel mid-fade holds where the knob is instead of jumping back up a step", t => {
@@ -375,13 +371,12 @@ test("a cancel during the radio's opening sweep eases on from where the band is"
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   at(350) // lands
   at(2_050) // into the last beat's sweep
-  deck.input.gain.value = 1.2
-  deck.hpf.frequency.value = 120
+  const wet = fx.rack().radio.wet.gain
+  wet.value = 0.23
   fx.fire("radio", {})
-  for (const [param, value, back] of [[deck.input.gain, 1.2, 1], [deck.hpf.frequency, 120, 10]]) {
-    assert.deepEqual(param.events.slice(-3).map(e => e.slice(0, 3)),
-      [["cancel", ctx.currentTime], ["set", value, ctx.currentTime], ["target", back, ctx.currentTime]])
-  }
+  assert.deepEqual(wet.events.slice(-3).map(e => e.slice(0, 3)),
+    [["cancel", ctx.currentTime], ["set", 0.23, ctx.currentTime], ["target", 0, ctx.currentTime]])
+  assert.deepEqual(deck.hpf.frequency.events, [])
 })
 
 test("the room's decay is measured on the record, so it stretches with the deck's rate", () => {
@@ -548,8 +543,8 @@ test("the radio keeps a high-pass the DJ had closed further than its own band", 
   deck.controls.filter = 0.9 // the knob deep into the high-pass, above the radio's 500 Hz
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   at(500)
-  const hpf = deck.hpf.frequency.events.filter(e => e[0] !== "cancel").map(e => e[1])
-  assert.ok(hpf.length >= 3 && hpf.every(hz => hz === hpf.at(-1) && hz > 500), `stays at the DJ's cutoff: ${hpf}`)
+  assert.deepEqual(deck.hpf.frequency.events, [], "the return is fed downstream of the DJ's filter")
+  assert.equal(deck.controls.filter, 0.9)
 })
 
 test("the numbers and names the booth and the roteiro share come from here", () => {
