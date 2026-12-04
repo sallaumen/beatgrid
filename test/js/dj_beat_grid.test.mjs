@@ -93,3 +93,28 @@ test("an armed effect counts in the band's beat where the needle is: the echo re
   // Two beats of words caught and given back two of the band's 480 ms beats later.
   assert.equal(events.at(-1).plan.delayMs, 960)
 })
+
+test("an off-phrase section resets eight and sixteen tracked beats at the same bar", () => {
+  const beats = Array.from({length: 100}, (_, i) => 100 + i * 510)
+  const section = beats[20] + 60
+  const grid = beatGrid({beats, bpm: 120, phaseMs: beats[0], sectionsMs: [section]})
+  for (const every of [8, 16]) {
+    assert.equal(grid.line(beats[19], every, "ceil"), beats[20], "the upcoming section is a phrase edge")
+    assert.equal(grid.line(beats[21], every, "floor"), beats[20])
+    assert.equal(grid.line(beats[21], every, "ceil"), beats[20 + every])
+  }
+  assert.equal(grid.line(beats[16] + 10, 16, "floor"), beats[16], "the preceding section keeps its own count")
+  assert.equal(grid.line(beats[18], 4, "floor"), beats[16], "the four-beat phase is preserved")
+})
+
+test("Rádio opens before the sung pickup and Subida lands on the band's tracked one", () => {
+  const beats = Array.from({length: 320}, (_, i) => 100 + i * 510)
+  const lines = [verse(beats[40] + 160, beats[46]), verse(beats[76] + 75, beats[82])]
+  const moves = Array.from({length: 16}, (_, seed) => planRoteiro({
+    beats, lines, bpm: 120, durationMs: 150_000, level: "alta", seed, gridPhaseMs: beats[0],
+  })).flat()
+  const radio = moves.find(m => m.kind === "radio")
+  assert.deepEqual([radio?.fromMs, radio?.landMs], [beats[32], beats[40]])
+  const climb = moves.find(m => m.kind === "subida" && m.label === lines[1].label)
+  assert.deepEqual([climb?.fromMs, climb?.landMs], [beats[72], beats[76]])
+})

@@ -456,7 +456,12 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function arm(d, pilot, move, loaded) {
     pilot.blocked.delete(move.id)
     const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
-    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...tracked(loaded), ...(move.lush ? {lush: true} : {}),
+    // The fixed-length loop must divide this particular tracked bar into equal slices.
+    // The beat at arming time can be shorter or longer than one quarter of that bar.
+    const timing = move.kind === "repete" && loaded.beats?.length >= 2
+      ? {beatTimes: [move.fromMs, move.fromMs + (move.landMs - move.fromMs) / 4]}
+      : tracked(loaded)
+    const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...timing, ...(move.lush ? {lush: true} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
