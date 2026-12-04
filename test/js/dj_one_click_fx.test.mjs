@@ -1238,3 +1238,10 @@ test("a tracked Repete with uneven beats plays its four slices and lands on the 
   assert.equal(plan.plays, 4)
   assert.equal(plan.captureEndMs + 3 * plan.sliceMs, 14860)
 })
+
+test("a manual or scheduled Picote refuses a sung pickup inside the chop", () => {
+  const context = {positionMs: 9000, bpm: 120, lyrics: [{ms: 15550, voice_end_ms: 16600, label: "x"}]}
+  assert.equal(findSpot("picote", context), null)
+  assert.equal(plannedSpot("picote", {fromMs: 12000, landMs: 16000}, context), null)
+  assert.ok(plannedSpot("picote", {fromMs: 12000, landMs: 15550}, context))
+})
