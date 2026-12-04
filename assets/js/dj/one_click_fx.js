@@ -225,6 +225,10 @@ export function clock(ms) {
 // Two sung lines are the same line when their words are (case and punctuation aside).
 export const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
 
+function singingDuring(lyrics, durationMs, fromMs, toMs) {
+  return lineSpans(lyrics, durationMs).some(span => span.fromMs < toMs && (span.stopMs ?? span.toMs) > fromMs)
+}
+
 // Where an effect should act, in recording milliseconds, or null.
 // For a refused throw, the booth can look for a measured rest through the rest of the record.
 // beatTimes: the beats the analyzer tracked on the record; the grid follows them (beat_grid.js).
@@ -249,7 +253,9 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     const block = held ? beats : BED_BEATS[kind]
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
     if (kind === "repete" && drop > durationMs) return null
-    return spot(grid.shift(drop, -block), drop, "frase")
+    const from = grid.shift(drop, -block)
+    if (kind === "picote" && singingDuring(lyrics, durationMs, from, drop)) return null
+    return spot(from, drop, "frase")
   }
 
   if (kind === "reverso") {
@@ -296,12 +302,12 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
 // A band move of the roteiro (Subida into a section, Rádio into the first voice) sounds
 // where it was planned, not on the next phrase of the grid. A start already behind the
 // needle moves up to it; under a beat of room there is nothing left to play.
-export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}) {
+export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity, lyrics = []}) {
   if (!(bpm > 0)) return null
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(move.landMs, durationMs)
   // Repete catches the chosen bar from its first beat and gives the record back on its one.
   if (kind === "repete" && (startMs > move.fromMs || endMs < move.landMs)) return null
-  if (endMs - startMs < 60_000 / bpm) return null
+  if (endMs - startMs < 60_000 / bpm || (kind === "picote" && singingDuring(lyrics, durationMs, startMs, endMs))) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(kind === "picote" && move.landMs > durationMs ? {downbeatMs: move.landMs} : {}),
     ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}
@@ -1021,7 +1027,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const grid = beatGrid({beats: context.beatTimes, bpm: deck.bpm, phaseMs: context.gridPhaseMs ?? 0})
     const lookupBpm = grid.tracked && deck.bpm > 0 ? 60_000 / grid.beatMs(positionMs) : deck.bpm
     const found = context.move && PLANNED_FX.includes(kind)
-      ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs})
+      ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs, lyrics: context.lyrics})
       : findSpot(kind, {positionMs, bpm: lookupBpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
         beats: context.beats, beatTimes: context.beatTimes})
     const bpm = found && grid.tracked ? 60_000 / grid.beatMs(found.endMs) : lookupBpm
@@ -1048,7 +1054,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const one = !grid.tracked && spot.downbeatMs == null && spot.hits
         .filter(hit => Math.abs(hit.atMs - spot.endMs) <= slot * PICOTE.landReach && hit.strength >= PICOTE.landStrength)
         .sort((a, b) => b.strength - a.strength)[0]
-      if (one) spot.endMs = one.atMs
+      if (one && !singingDuring(context.lyrics, durationMs, spot.startMs, one.atMs)) spot.endMs = one.atMs
     }
     const plan = planFor(spot, {bpm, rate: rate(), grid})
     const trackedEcho = grid.tracked && CATCHES.includes(kind)
