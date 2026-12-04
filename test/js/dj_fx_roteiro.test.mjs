@@ -29,7 +29,7 @@ const brief = events => events.map(e => [e.kind, e.landMs])
 // measures them. Verse, refrão, verse, refrão, a sanfona solo (which Whisper labels and
 // the voice step reads as a voice within a beat), verse, refrão, verse, a second solo,
 // and the refrão to the end.
-const sung = (ms, label, gapBeats) => ({ms, end_ms: ms + 3_000, voice_end_ms: ms + 3_000, label,
+const sung = (ms, label, gapBeats, duration = 3_000) => ({ms, end_ms: ms + duration, voice_end_ms: ms + duration, label,
   ...(gapBeats == null ? {} : {gap_ms: gapBeats * 500})})
 const refrao = (ms, lastGap) => [sung(ms, "vem dançar", 0.4), sung(ms + 4_000, "Até o sol raiar!", lastGap)]
 const song = [
@@ -41,7 +41,7 @@ const song = [
   ...refrao(60_000, 3.2),
   sung(72_000, "[Música]", 0.4), sung(76_000, "[Música]", 0.4),
   sung(84_000, "a lua subiu", 0.4), sung(88_000, "o candeeiro acendeu", 0.4), sung(92_000, "e o trio tocou", 2),
-  sung(96_000, "pra gente rodar", 0.4),
+  sung(96_000, "pra gente rodar", 0.4, 1_500),
   ...refrao(100_000, 1.6),
   sung(108_000, "a poeira subiu", 1.5), sung(112_000, "do chão do terreiro", 0.4), sung(116_000, "e o dia nasceu", 2.4),
   ...refrao(150_000, null),
@@ -184,7 +184,7 @@ test("Alta remixes the whole song: three at once, something always sounding, eve
 // can use, on the marcação, and seldom. The library: the song, the song a little off the grid
 // (as sung lines are), a crowded one and an instrumental.
 const nudged = ms => song.map(line => ({...line, ms: line.ms + ms, end_ms: line.end_ms + ms, voice_end_ms: line.voice_end_ms + ms}))
-const packed = Array.from({length: 30}, (_, i) => sung(20_000 + i * 4_000, i % 5 ? `verso ${i}` : "vem dançar", 2))
+const packed = Array.from({length: 30}, (_, i) => sung(20_000 + i * 4_000, i % 5 ? `verso ${i}` : "vem dançar", 2, i % 5 === 4 ? 1_500 : 3_000))
 const library = [song, nudged(40), nudged(200), packed, [sung(30_000, "[Música]", 4), sung(120_000, "[Música]", 4)]]
 const BAR = 4 * BEAT
 const sungOver = (lines, fromMs, toMs) => lineSpans(lines, SONG_MS).some(span => !filler(span.line.label) && span.fromMs < toMs && span.stopMs > fromMs)
@@ -364,7 +364,7 @@ test("each load its own remix: the same seed plans the same roteiro, another see
 
 test("at every level two moves of one group never meet, no two voice hits land together, and no more sound at once than the level stacks", () => {
   // Rests of two beats on every line, four seconds apart: each echo rings past the next line's throw.
-  const crowded = Array.from({length: 30}, (_, i) => sung(20_000 + i * 4_000, i % 5 ? `verso ${i}` : "vem dançar", 2))
+  const crowded = Array.from({length: 30}, (_, i) => sung(20_000 + i * 4_000, i % 5 ? `verso ${i}` : "vem dançar", 2, i % 5 === 4 ? 1_500 : 3_000))
   for (const lines of [song, crowded]) {
     for (const level of AUTO_LEVEL_ORDER) for (const seed of [0, 5]) {
       const plan = roteiro(level, lines, seed), rules = AUTO_LEVELS[level]
@@ -637,4 +637,12 @@ test("an effect a hand armed outside the roteiro still shows on the pauta", asyn
   const {items} = pautaItems({plan: [], positionMs: 10_000, bpm: 120,
     live: {radio: {state: "armed", startMs: 11_000, endMs: 14_000, label: null}}})
   assert.deepEqual(items.map(i => [i.name, i.layer, i.state, i.hand]), [["Rádio", "banda", "armed", true]])
+})
+
+test("Repete leaves sustained vocals and the singer's pickup intact until the band returns", () => {
+  const spans = lineSpans(song, SONG_MS).filter(s => !filler(s.line.label))
+  const rolls = SEEDS.flatMap(seed => roteiro("alta", song, seed)).filter(m => m.kind === "repete")
+  assert.ok(rolls.length > 0, "a clean instrumental bar can still repeat")
+  for (const m of rolls) assert.ok(!spans.some(s => s.fromMs < m.landMs && s.stopMs > m.fromMs),
+    `the repeated bar at ${m.fromMs} must leave the singer intact`)
 })
