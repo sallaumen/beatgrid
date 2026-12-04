@@ -461,6 +461,16 @@ async function lab() {
     report.radioMidDb = bandDb(mix, size, 750, 2000) - bandDb(ref, size, 750, 2000)
   }
 
+  // The first two beats last 500 ms each, the next two last 600. The same stroke
+  // must arrive at 2.115 s and 3.315 s, even though the deck still advertises 120 BPM.
+  report.trackedReturns = {}
+  for (const kind of ["eco", "pingpong"]) {
+    const beatTimes = [0, 500, 1000, 1500, 2000, 2600, 3200, 3800, 4400, 5000].map(ms => BASE_MS + ms)
+    const lyrics = [{ms: BASE_MS + 1000, voice_end_ms: BASE_MS + 2000, gap_ms: 2500, label: "x"}]
+    const {out} = await render({kind, signal: "stroke", seconds: 4, fire: {lyrics, beatTimes}})
+    report.trackedReturns[kind] = [2.1, 3.3].map(at => db(rms(out, at, at + 0.03)))
+  }
+
   // PHRASE CATCH: Eco voz and Ping-pong on a line sung for two beats (1 s to 2 s) with 1.5 s of
   // rest: each catches the whole half bar and gives it back a half bar later, every syllable alike,
   // and nothing of the band that plays in the rest after the voice stops.
@@ -825,6 +835,9 @@ try {
 
   assert.ok(Math.abs(report.radioBassDb) < 1, `Rádio keeps the zabumba: ${report.radioBassDb} dB`)
   assert.ok(report.radioMidDb > 1, `Rádio colours the voice band: ${report.radioMidDb} dB`)
+  for (const [kind, levels] of Object.entries(report.trackedReturns)) {
+    assert.ok(levels.every(level => level > -55), `${kind}: audible strokes on both tracked returns: ${levels}`)
+  }
 
   // Phrase catch: the whole half bar comes back (every syllable within 1 dB of the others), on the
   // count, and the band that played after the voice stopped does not.

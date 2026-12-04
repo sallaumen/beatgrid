@@ -1201,3 +1201,35 @@ test("a reverse echo with no decoded record, or nothing sung where the line star
   assert.equal(fx.fire("reverso", {move: {id: "reverso@0", fromMs: 8_400, landMs: 9_800, label: "vem"}}).ok, true)
   assert.deepEqual([events.at(-1).startMs, events.at(-1).endMs, events.at(-1).plan.swellMs, events.at(-1).moveId], [9_120, 9_800, 680, "reverso@0"])
 })
+
+test("a throw counts the captured words and each return from their offbeat position on a changing grid", t => {
+  const {fx, events} = rig(t)
+  const beatTimes = [9000, 9500, 10000, 10500, 11000, 11500, 12000, 12400, 12800, 13280, 13840, 14400, 15000, 15600, 16200]
+  for (const kind of ["eco", "pingpong"]) {
+    fx.fire(kind, {beatTimes, lyrics: [{ms: 11000, voice_end_ms: 13040, gap_ms: 2600, label: "x"}]})
+    const {startMs, endMs, plan} = events.at(-1)
+    assert.equal(startMs, 12200) // halfway through the beat two beats before the stop
+    assert.equal(endMs, 13100) // one eighth of the 480 ms beat following the catch
+    assert.equal(plan.delayMs, 840)
+    assert.deepEqual(plan.repeats.slice(0, 2).map(r => r.atMs), [13040, 14120])
+  }
+})
+
+test("the Picote subdivides the actual last beat and returns the record on the tracked one", t => {
+  const {fx, events} = rig(t)
+  const beatTimes = [9000, 9500, 10000, 10500, 11000, 11500, 12000, 12500, 13000, 13500, 13900, 14300, 14860, 15420]
+  fx.fire("picote", {beatTimes, move: {id: "chop", fromMs: 13000, landMs: 14860}})
+  const {plan} = events.at(-1)
+  assert.deepEqual(plan.steps.slice(-8).map(s => s.atMs), [14300, 14370, 14440, 14510, 14580, 14650, 14720, 14790])
+  assert.equal(plan.tailEndMs, 14860)
+})
+
+test("a tracked Repete with uneven beats plays its four slices and lands on the one", t => {
+  const {fx, events} = rig(t)
+  const beatTimes = [9000, 9500, 10000, 10500, 11000, 11500, 12000, 12500, 13000, 13500, 13900, 14300, 14860, 15420]
+  const result = fx.fire("repete", {beatTimes, move: {id: "repeat", fromMs: 13000, landMs: 14860, sliceBeats: 1}})
+  assert.ok(result.ok)
+  const {plan} = events.at(-1)
+  assert.equal(plan.plays, 4)
+  assert.equal(plan.captureEndMs + 3 * plan.sliceMs, 14860)
+})
