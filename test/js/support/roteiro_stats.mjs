@@ -10,7 +10,7 @@ import {readFileSync} from "node:fs"
 import {gridPhase} from "../../../assets/js/dj/fx_booth.js"
 import * as roteiro from "../../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVEL_ORDER} from "../../../assets/js/dj/fx_visuals.js"
-import {evaluateVoice} from "./roteiro_audit.mjs"
+import {evaluateVoice, soundingMoves} from "./roteiro_audit.mjs"
 import {FX_GROUP} from "../../../assets/js/dj/one_click_fx.js"
 
 const tuning = process.env.ROTEIRO_SETTINGS ? JSON.parse(process.env.ROTEIRO_SETTINGS) : null
@@ -43,11 +43,12 @@ for (const level of AUTO_LEVEL_ORDER) {
     const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), beats: t.beats, level}
     const plan = planRoteiro({...inputs, seed: 1})
     counts.push(plan.length)
-    const voice = evaluateVoice(t, plan)
+    const sounding = soundingMoves(t, plan)
+    const voice = evaluateVoice(t, plan, sounding)
     for (const key of Object.keys(vocals)) vocals[key] += voice[key]
     totalMs += t.duration_ms
     let wetEnd = 0
-    for (const move of [...plan].sort((a, b) => a.fromMs - b.fromMs)) {
+    for (const move of [...sounding].sort((a, b) => a.fromMs - b.fromMs)) {
       const end = Math.min(t.duration_ms, move.tailMs)
       wetMs += Math.max(0, end - Math.max(wetEnd, move.fromMs))
       wetEnd = Math.max(wetEnd, end)
@@ -75,7 +76,7 @@ for (const level of AUTO_LEVEL_ORDER) {
     // How much of the record, from 16 beats in to its last 8, has an effect sounding; the
     // longest stretch with none; the most at once.
     const from = 16 * beat, to = t.duration_ms - 8 * beat
-    const spans = plan.map(m => [Math.max(from, m.fromMs), Math.min(to, tails.get(m))]).filter(([a, b]) => b > a)
+    const spans = sounding.map(m => [Math.max(from, m.fromMs), Math.min(to, m.tailMs)]).filter(([a, b]) => b > a)
       .sort((a, b) => a[0] - b[0])
     let covered = 0, reach = from, quiet = 0
     for (const [a, b] of spans) {
