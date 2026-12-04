@@ -506,10 +506,18 @@ async function lab() {
     const ref = (await render(base)).out
     const lyrics = [{ms: BASE_MS + 500, end_ms: BASE_MS + 1250, voice_end_ms: BASE_MS + 1250, gap_ms: 1800, label: "evidência"}]
     const {out, on} = await render({...base, kind, fire: {lyrics}})
+    // A falling return shifts an energy centroid towards the start of the stroke.
+    // Meter the actual ducked levels, and measure latency on an otherwise identical
+    // throw whose next phrase is beyond the render. A delay error shifts both.
+    const timing = kind === "dub" ? out : (await render({...base, kind,
+      fire: {lyrics: [{...lyrics[0], gap_ms: 8000}]}})).out
     const stroke = centreS => {
       let energy = 0, moment = 0
-      for (let i = at(centreS - 0.08); i < at(centreS + 0.08); i++) { energy += out[i] ** 2; moment += out[i] ** 2 * i / SR }
-      return {atS: moment / energy, rms: Math.sqrt(energy / at(0.16))}
+      for (let i = at(centreS - 0.08); i < at(centreS + 0.08); i++) {
+        energy += timing[i] ** 2
+        moment += timing[i] ** 2 * i / SR
+      }
+      return {atS: moment / energy, rms: rms(out, centreS - 0.08, centreS + 0.08)}
     }
     const source = stroke(START_S + 0.115)
     const count = Math.min(7, Math.floor((base.seconds - source.atS - 0.1) / stepS))
@@ -833,6 +841,7 @@ try {
     const phrase = report[`${kind}Phrase`]
     assert.deepEqual([phrase.catchBeats, phrase.delayMs, phrase.startMs], [2, 1_000, 1_000], `${kind}: catches the half bar from the line's first word`)
     near(phrase.endMs, 2_062.5, 0, `${kind}: lets go an eighth of a beat after the voice stops, ms`)
+    assert.ok(Math.max(...phrase.repeatDb) < -4, `${kind}: the captured phrase stays under its original words: ${phrase.repeatDb}`)
     const spread = Math.max(...phrase.repeatDb) - Math.min(...phrase.repeatDb)
     assert.ok(spread <= 1, `${kind}: every syllable comes back alike: ${phrase.repeatDb} dB`)
     assert.ok(Math.min(...phrase.repeatDb) > -12, `${kind}: the repeat is heard: ${phrase.repeatDb} dB`)
