@@ -638,3 +638,16 @@ test("an effect a hand armed outside the roteiro still shows on the pauta", asyn
     live: {radio: {state: "armed", startMs: 11_000, endMs: 14_000, label: null}}})
   assert.deepEqual(items.map(i => [i.name, i.layer, i.state, i.hand]), [["Rádio", "banda", "armed", true]])
 })
+
+test("a refrain with room for a whole phrase gets a vocal echo within the same budget", () => {
+  const lyrics = [
+    sung(20_000, "silver spiral", 3), sung(24_000, "under the lantern", 3),
+    sung(36_000, "silver spiral", 3), sung(40_000, "a different verse", 3),
+  ]
+  for (const seed of SEEDS) {
+    const move = roteiro("alta", lyrics, seed).find(m => m.id === "voz@2")
+    assert.ok(["eco", "pingpong"].includes(move?.kind), "a repeated phrase with room for two beats")
+  }
+  const onlyDub = tuned("alta", {eco: {on: false}, pingpong: {on: false}})
+  assert.ok(tunedPlan(onlyDub, lyrics).every(m => !["eco", "pingpong"].includes(m.kind)))
+})

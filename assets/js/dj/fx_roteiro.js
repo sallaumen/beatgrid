@@ -157,10 +157,17 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
   // A line the song sings more than once is its hook (the refrão): the words worth repeating.
   const sungTimes = new Map()
   for (const span of spans) sungTimes.set(key(span.line.label), (sungTimes.get(key(span.line.label)) ?? 0) + 1)
+  const openings = new Set(turns.filter(t => t.refrain).map(t => t.span))
+  const heard = new Set()
+  let seekingPhrase = false
   const moments = []
   for (const span of spans) {
+    if (filler(span.line.label)) continue
+    const words = key(span.line.label)
+    seekingPhrase = openings.has(span) || (seekingPhrase && heard.has(words))
+    heard.add(words)
     // The engine's own floor: a repeat needs a beat of rest whatever the level asks.
-    if (!autoEligible(span, beat, rules) || span.gapMs < beat || filler(span.line.label)) continue
+    if (!autoEligible(span, beat, rules) || span.gapMs < beat) continue
     // The voice leaves the band alone before a break and at the end: the throw worth most,
     // and the room's when the rest holds it.
     const leaves = span.index === lastSung || intoBreak.has(span.index)
@@ -171,6 +178,11 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
     // A room asked for a little gives some of its rests to the throw whose turn it is.
     const kinds = !room ? order : roomAmount >= 1 || roll() < roomAmount ? ["salao", ...order] : [...order, "salao"]
     if (!kinds.length) continue
+    // Save the first measured two- or four-beat catch of this refrain for a phrase echo.
+    const phraseKinds = seekingPhrase && !room && recommendedBeats({kind: "eco", located: true, lush: rules.lush,
+      lineFromMs: span.fromMs, endMs: landMs, gapMs: span.gapMs}, bpm) >= 2
+      ? kinds.filter(kind => kind === "eco" || kind === "pingpong") : []
+    if (phraseKinds.length) seekingPhrase = false
     // The engine sizes each throw (an echo opens on the words it catches, before the others).
     const thrown = kind => {
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, located: true,
@@ -178,9 +190,9 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
       return option(kind, planFor(spot, {bpm}).tailEndMs, spot.startMs)
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
-      ...(rules.lush ? {lush: true} : {}), options: kinds.map(thrown),
+      ...(rules.lush ? {lush: true} : {}), options: [...new Set([...phraseKinds, ...kinds])].map(thrown),
       worth: jitter((intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest)) +
-        (sungTimes.get(key(span.line.label)) > 1 ? WORTH.hook : 0), roll)})
+        (sungTimes.get(words) > 1 ? WORTH.hook : 0) + (phraseKinds.length ? WORTH.hook : 0), roll)})
   }
   if (rules.plateia > 0) {
     for (const {span, refrain, repeats} of turns) {
