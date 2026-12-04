@@ -1280,3 +1280,10 @@ test("when both timings are available a throw respects the earlier next sung lin
   assert.equal(findSpot("eco", context).voiceAtMs, 13000)
   assert.equal(findSpot("salao", context), null, "the room needs a longer rest")
 })
+
+test("a manual or scheduled Picote refuses a sung pickup inside the chop", () => {
+  const context = {positionMs: 9000, bpm: 120, lyrics: [{ms: 15550, voice_end_ms: 16600, label: "x"}]}
+  assert.equal(findSpot("picote", context), null)
+  assert.equal(plannedSpot("picote", {fromMs: 12000, landMs: 16000}, context), null)
+  assert.ok(plannedSpot("picote", {fromMs: 12000, landMs: 15550}, context))
+})
