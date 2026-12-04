@@ -10,8 +10,8 @@ import {readFileSync} from "node:fs"
 import {gridPhase} from "../../../assets/js/dj/fx_booth.js"
 import * as roteiro from "../../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVEL_ORDER} from "../../../assets/js/dj/fx_visuals.js"
-import {lineSpans} from "../../../assets/js/dj/lyrics_lane.js"
-import {FX_GROUP, planFor, sizeSpot} from "../../../assets/js/dj/one_click_fx.js"
+import {evaluateVoice} from "./roteiro_audit.mjs"
+import {FX_GROUP} from "../../../assets/js/dj/one_click_fx.js"
 
 const tuning = process.env.ROTEIRO_SETTINGS ? JSON.parse(process.env.ROTEIRO_SETTINGS) : null
 const planRoteiro = args => roteiro.planRoteiro(tuning ? {...args, settings: {...tuning, level: args.level}} : args)
@@ -30,33 +30,37 @@ const quantile = (values, p) => {
 const pct = x => Number.isFinite(x) ? `${Math.round(x * 100)}%` : "-"
 const fixed = x => Number.isFinite(x) ? x.toFixed(1) : "-"
 
-// Where a move's sound is over, asked of the engine itself (not of the plan under test).
-function tailMs(move, track) {
-  if (move.layer !== "voz") return move.landMs
-  const span = lineSpans(track.lines, track.duration_ms).find(s => s.line === move.line)
-  const spot = move.kind === "plateia" ? {kind: move.kind, startMs: move.fromMs, endMs: span.stopMs}
-    : {kind: move.kind, startMs: move.fromMs, endMs: move.landMs, gapMs: span.gapMs,
-      voiceAtMs: span.gapMs == null ? null : move.landMs + span.gapMs, ...(move.lush ? {lush: true} : {})}
-  return planFor(sizeSpot(spot, {bpm: track.bpm, durationMs: track.duration_ms}), {bpm: track.bpm}).tailEndMs
-}
-
 console.log(`${tracks.length} tracks with ${allTracks ? "tempo and length" : "lyrics, tempo and length"}`)
 const sungTracks = roteiro.filler && new Set(tracks.filter(t => (t.lines ?? []).filter(line => !roteiro.filler(line.label)).length >= 4))
 if (sungTracks) console.log(`${sungTracks.size} of them have 4 sung lines or more`)
 for (const level of AUTO_LEVEL_ORDER) {
   const counts = [], first = [], last = [], between = [], kinds = {}, thirds = [0, 0, 0]
   const coverage = [], longestQuiet = [], peak = [], sameAcrossSeeds = []
+  const vocals = {overlaps: 0, picotes: 0, echoed: 0, refrains: 0}
+  let wetMs = 0, totalMs = 0
   let lastThird = 0, sungWithMove = 0, layered = 0, groupClash = 0, mostPicote = 0, mostRepete = 0, mostQueda = 0, mostReverso = 0
   for (const t of tracks) {
-    const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), level}
+    const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), beats: t.beats, level}
     const plan = planRoteiro({...inputs, seed: 1})
     counts.push(plan.length)
+    const voice = evaluateVoice(t, plan)
+    for (const key of Object.keys(vocals)) vocals[key] += voice[key]
+    totalMs += t.duration_ms
+    let wetEnd = 0
+    for (const move of [...plan].sort((a, b) => a.fromMs - b.fromMs)) {
+      const end = Math.min(t.duration_ms, move.tailMs)
+      wetMs += Math.max(0, end - Math.max(wetEnd, move.fromMs))
+      wetEnd = Math.max(wetEnd, end)
+    }
     mostPicote = Math.max(mostPicote, plan.filter(m => m.kind === "picote").length)
     mostRepete = Math.max(mostRepete, plan.filter(m => m.kind === "repete").length)
     mostQueda = Math.max(mostQueda, plan.filter(m => m.kind === "queda").length)
     mostReverso = Math.max(mostReverso, plan.filter(m => m.kind === "reverso").length)
     if (plan.length && sungTracks?.has(t)) sungWithMove++
-    if (!plan.length) continue
+    if (!plan.length) {
+      if (t.duration_ms > 24 * 60_000 / t.bpm) coverage.push(0)
+      continue
+    }
     const beat = 60_000 / t.bpm, at = m => m.landMs / t.duration_ms
     first.push(at(plan[0]))
     last.push(at(plan.at(-1)))
@@ -67,7 +71,7 @@ for (const level of AUTO_LEVEL_ORDER) {
     }
     for (let i = 1; i < plan.length; i++) between.push((plan[i].landMs - plan[i - 1].landMs) / beat)
     // A move occupies its start to the end of its tail.
-    const tails = new Map(plan.map(m => [m, tailMs(m, t)]))
+    const tails = new Map(plan.map(m => [m, m.tailMs]))
     // How much of the record, from 16 beats in to its last 8, has an effect sounding; the
     // longest stretch with none; the most at once.
     const from = 16 * beat, to = t.duration_ms - 8 * beat
@@ -80,7 +84,7 @@ for (const level of AUTO_LEVEL_ORDER) {
       reach = Math.max(reach, b)
     }
     quiet = Math.max(quiet, to - reach)
-    coverage.push(covered / (to - from))
+    if (to > from) coverage.push(covered / (to - from))
     longestQuiet.push(quiet / beat)
     peak.push(Math.max(...plan.map(m => plan.filter(o => o.fromMs <= m.fromMs && m.fromMs < tails.get(o)).length)))
     // Each load its own remix: what share of moves a second seed plans the same way.
@@ -106,6 +110,7 @@ for (const level of AUTO_LEVEL_ORDER) {
   console.log(` the cuts the dancers feel, most in one track: picote ${mostPicote}, repete ${mostRepete}; the other ceilings: queda ${mostQueda}, reverso ${mostReverso}`)
   console.log(` tracks layering voice over band: ${layered}; with two moves of one group overlapping (must be 0): ${groupClash}`)
   console.log(` time with an effect sounding (16 beats in to the last 8): median ${pct(quantile(coverage, 0.5))}, p25 ${pct(quantile(coverage, 0.25))}, p75 ${pct(quantile(coverage, 0.75))}`)
+  console.log(` whole-record effect time: ${(wetMs * 100 / totalMs).toFixed(2)}%; unwanted voice overlaps: ${vocals.overlaps} (Picote: ${vocals.picotes}); refrains with a phrase echo: ${vocals.echoed}/${vocals.refrains}`)
   console.log(` longest stretch with no effect: median ${fixed(quantile(longestQuiet, 0.5))} beats, p90 ${fixed(quantile(longestQuiet, 0.9))}`)
   console.log(` most effects at once: median ${quantile(peak, 0.5)}, max ${peak.length ? Math.max(...peak) : "-"}`)
   console.log(` moves a second seed plans the same: median ${pct(quantile(sameAcrossSeeds, 0.5))}`)
