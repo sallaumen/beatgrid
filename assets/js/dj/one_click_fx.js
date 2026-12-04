@@ -9,8 +9,7 @@
 //     Ping-pong catch the WORDS that fit that rest (catchBeats: the line's last
 //     bar, half bar or beat) and give them back that far apart, so the first
 //     repeat sings the whole phrase in the rest, on the record's count.
-//   - radio thins the deck to an AM band until the voice comes in (or the
-//     phrase turns), level-matched, then snaps open on the beat.
+//   - radio brings an AM band up beside the dry deck and lets it go on the voice.
 //   - pingpong is the echo throw with its repeats bouncing left and right.
 //   - plateia dips the voice band through one sung line (a chorus line first)
 //     so the floor sings it; the zabumba and the sanfona carry on.
@@ -57,7 +56,7 @@ const CATCH = Object.freeze({beats: [4, 2, 1], shortMax: 2, slackBeats: 1 / 4, p
 const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 900, lowHz: 300, returnLevel: 0.7,
   duck: 0.5, minGapMs: 1500,
   reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
-const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9})
+const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9, returnLevel: 0.42})
 const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
   lineWindowBeats: 16, releaseBeats: 1 / 2})
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
@@ -225,6 +224,10 @@ export function clock(ms) {
 // Two sung lines are the same line when their words are (case and punctuation aside).
 export const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
 
+function singingDuring(lyrics, durationMs, fromMs, toMs) {
+  return lineSpans(lyrics, durationMs).some(span => span.fromMs < toMs && (span.stopMs ?? span.toMs) > fromMs)
+}
+
 // Where an effect should act, in recording milliseconds, or null.
 // For a refused throw, the booth can look for a measured rest through the rest of the record.
 // beatTimes: the beats the analyzer tracked on the record; the grid follows them (beat_grid.js).
@@ -249,7 +252,9 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     const block = held ? beats : BED_BEATS[kind]
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
     if (kind === "repete" && drop > durationMs) return null
-    return spot(grid.shift(drop, -block), drop, "frase")
+    const from = grid.shift(drop, -block)
+    if (kind === "picote" && singingDuring(lyrics, durationMs, from, drop)) return null
+    return spot(from, drop, "frase")
   }
 
   if (kind === "reverso") {
@@ -296,12 +301,12 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
 // A band move of the roteiro (Subida into a section, Rádio into the first voice) sounds
 // where it was planned, not on the next phrase of the grid. A start already behind the
 // needle moves up to it; under a beat of room there is nothing left to play.
-export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}) {
+export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity, lyrics = []}) {
   if (!(bpm > 0)) return null
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(move.landMs, durationMs)
   // Repete catches the chosen bar from its first beat and gives the record back on its one.
   if (kind === "repete" && (startMs > move.fromMs || endMs < move.landMs)) return null
-  if (endMs - startMs < 60_000 / bpm) return null
+  if (endMs - startMs < 60_000 / bpm || (kind === "picote" && singingDuring(lyrics, durationMs, startMs, endMs))) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(kind === "picote" && move.landMs > durationMs ? {downbeatMs: move.landMs} : {}),
     ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}
@@ -1021,7 +1026,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const grid = beatGrid({beats: context.beatTimes, bpm: deck.bpm, phaseMs: context.gridPhaseMs ?? 0})
     const lookupBpm = grid.tracked && deck.bpm > 0 ? 60_000 / grid.beatMs(positionMs) : deck.bpm
     const found = context.move && PLANNED_FX.includes(kind)
-      ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs})
+      ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs, lyrics: context.lyrics})
       : findSpot(kind, {positionMs, bpm: lookupBpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
         beats: context.beats, beatTimes: context.beatTimes})
     const bpm = found && grid.tracked ? 60_000 / grid.beatMs(found.endMs) : lookupBpm
@@ -1036,6 +1041,17 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
     if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck)}
+    if (kind === "radio" && !rack?.radio) {
+      const low = filter(ctx, "highpass", RADIO.lowHz, FLAT_Q_DB)
+      const high = filter(ctx, "lowpass", RADIO.highHz, FLAT_Q_DB)
+      const wet = ctx.createGain()
+      wet.gain.value = 0
+      deck.toneTreble.connect(low)
+      low.connect(high)
+      high.connect(wet)
+      wet.connect(deck.remixOutput)
+      rack = {...rack, radio: {low, high, wet}}
+    }
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
@@ -1048,7 +1064,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const one = !grid.tracked && spot.downbeatMs == null && spot.hits
         .filter(hit => Math.abs(hit.atMs - spot.endMs) <= slot * PICOTE.landReach && hit.strength >= PICOTE.landStrength)
         .sort((a, b) => b.strength - a.strength)[0]
-      if (one) spot.endMs = one.atMs
+      if (one && !singingDuring(context.lyrics, durationMs, spot.startMs, one.atMs)) spot.endMs = one.atMs
     }
     const plan = planFor(spot, {bpm, rate: rate(), grid})
     const trackedEcho = grid.tracked && CATCHES.includes(kind)
@@ -1273,20 +1289,21 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         rack.room.ret.gain.setTargetAtTime(ROOM.returnLevel * ROOM.duck, at(plan.duckAtMs), 0.03)
       }
     } else {
-      const open = openFilterHz(deck), close = (plan.closeEndMs - spot.startMs) / rate() / 1000 / 5 // ~99% closed
-      const openS = at(plan.openFromMs)
-      const makeup = 10 ** ((plan.makeupDb ?? 0) / 20)
-      // The band never opens a filter the DJ had closed further than the radio does.
-      for (const [param, hz, back, ramp] of [
-        [deck.hpf.frequency, Math.max(RADIO.lowHz, open.hpf), open.hpf, "exponentialRampToValueAtTime"],
-        [deck.lpf.frequency, Math.min(RADIO.highHz, open.lpf), open.lpf, "exponentialRampToValueAtTime"],
-        [deck.input.gain, makeup, 1, "linearRampToValueAtTime"]]) {
-        param.cancelScheduledValues(startS)
-        param.setTargetAtTime(hz, startS, close)
-        // The door swings open over the last beat (a frequency sweep, not a snap) and lands on the voice.
-        param.setValueAtTime(hz, openS)
-        param[ramp](back, endS)
-      }
+      const gain = rack.radio.wet.gain
+      const level = RADIO.returnLevel * 10 ** ((plan.makeupDb ?? 0) / 20)
+      const close = (plan.closeEndMs - spot.startMs) / rate() / 1000 / 5
+      gain.cancelScheduledValues(startS)
+      gain.setValueAtTime(0, startS)
+      gain.setTargetAtTime(level, startS, close)
+      gain.setValueAtTime(level, at(plan.openFromMs))
+      gain.linearRampToValueAtTime(0, endS)
+      // Roll the top off the record for the AM colour. Its low skin stays on the dry path.
+      const cutoff = deck.lpf.frequency, open = openFilterHz(deck).lpf
+      const thin = Math.min(open, RADIO.highHz)
+      cutoff.cancelScheduledValues(startS)
+      cutoff.setTargetAtTime(thin, startS, close)
+      cutoff.setValueAtTime(thin, at(plan.openFromMs))
+      cutoff.exponentialRampToValueAtTime(open, endS)
     }
     armed.sounding = true
     const tailS = tailEndS - now
@@ -1313,8 +1330,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       subida: () => [[rack.subida.wet.gain, 0, SUBIDA.edgeS], [rack.subida.dry.gain, 1, SUBIDA.edgeS]],
       varredura: () => [[deck.lpf.frequency, open.lpf, 0.03], [deck.lpf.Q, restQ, 0.03]],
       picote: () => [[deck.dry.gain, 1, 0.005]],
-      radio: () => [[deck.hpf.frequency, open.hpf, RADIO.openTau * 4], [deck.lpf.frequency, open.lpf, RADIO.openTau * 4],
-        [deck.input.gain, 1, RADIO.openTau * 4]],
+      radio: () => [[rack.radio.wet.gain, 0, RADIO.openTau * 4], [deck.lpf.frequency, open.lpf, RADIO.openTau * 4]],
     }[kind]()
   }
 
@@ -1389,6 +1405,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         delete live[kind]
       }
       headroom.destroy()
+      if (rack?.radio) deck.toneTreble.disconnect(rack.radio.low)
       for (const bus of Object.values(trackedBuses)) bus.destroy()
       if (rack?.subida) {
         deck.input.disconnect(rack.subida.filter)
