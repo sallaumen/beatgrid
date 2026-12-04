@@ -108,7 +108,7 @@ export function sections(spans, beat) {
 // not the effect: a throw is `voz@<line>` whatever effect it got, so taking it out of the
 // pauta survives a change of level or of seed.
 //   seed         picks among equals: which throw on which line, which bed, how long
-//   gridPhaseMs  where the record's phrase grid starts (the beds, Picote and Repete start on it)
+//   gridPhaseMs  the initial bar phase; sung sections restart the longer phrase counts
 //   beats        the beats the analyzer tracked on the record: bars and phrases follow the band
 //                through its drift (beat_grid.js); without them a steady grid from bpm
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored

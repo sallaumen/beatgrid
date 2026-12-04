@@ -8,8 +8,8 @@
 //   line(ms, every, mode) the grid line `every` beats apart (1 beat, 4 a bar, 8 a phrase) that is
 //                         nearest ("round"), at or before ("floor") or at or after ("ceil") ms
 //   shift(ms, n)          the beat n beats after (n < 0: before) the beat nearest ms
-// Bars and phrases count from the beat nearest `phaseMs` (the intro marker). Past the tracked beats,
-// the grid carries on at the last tracked beat's pace.
+// Bars count from the beat nearest `phaseMs`. A lyric section in `sectionsMs` starts a new
+// phrase count on its nearest bar. Beyond the tracked beats the grid uses the last interval.
 
 const NEAR_BEATS = 4 // the beats on each side that say how long a beat is around a moment
 
