@@ -1,6 +1,7 @@
 defmodule Beatgrid.YouTube.Preview do
   @moduledoc "Read-only video selection. Confirmation queues exactly the displayed video IDs."
   alias Beatgrid.Error
+  alias Beatgrid.Imports.PlaylistMatches
   alias Beatgrid.Workers.DownloadWorker
   alias Beatgrid.YouTube.{Downloader, Link}
 
@@ -81,33 +82,51 @@ defmodule Beatgrid.YouTube.Preview do
   defp match_source?(_, _), do: true
 
   @spec confirm([map()], [String.t()], String.t() | nil) ::
-          {:ok, String.t()} | {:error, term()}
+          {:ok, String.t() | :already_present} | {:error, term()}
   def confirm(rows, ids, recommendation_id) do
     selected = MapSet.new(ids)
     entries = Enum.filter(rows, &MapSet.member?(selected, &1.id))
 
-    if entries == [] do
-      {:error, :empty_selection}
-    else
-      batch = Uniq.UUID.uuid7()
-      bulk? = length(entries) > 1
+    confirm_entries(entries, recommendation_id)
+  end
 
-      requests =
-        Enum.map(entries, fn entry ->
-          {entry.url,
-           [
-             batch_id: batch,
-             bulk: bulk?,
-             recommendation_id: recommendation_id,
-             video_id: entry.id,
-             title: entry.title,
-             playlist_index: entry.playlist_index,
-             playlist_url: entry.playlist_url,
-             playlist_title: entry.playlist_title
-           ]}
-        end)
+  defp confirm_entries([], _recommendation_id), do: {:error, :empty_selection}
 
-      with {:ok, _jobs} <- DownloadWorker.enqueue_many(requests), do: {:ok, batch}
+  defp confirm_entries(entries, recommendation_id) do
+    existing = entries |> Enum.filter(& &1.playlist_url) |> PlaylistMatches.videos()
+    missing = Enum.reject(entries, &Map.has_key?(existing, &1.id))
+
+    case missing do
+      [] ->
+        {:ok, :already_present}
+
+      rows ->
+        batch = Uniq.UUID.uuid7()
+
+        with {:ok, _} <- enqueue_rows(rows, batch, length(entries) > 1, recommendation_id),
+             do: {:ok, batch}
     end
+  end
+
+  @doc "Queues reviewed videos under the same import receipt."
+  @spec enqueue_rows([map()], String.t(), boolean(), Ecto.UUID.t() | nil) ::
+          {:ok, [Oban.Job.t()]} | {:error, term()}
+  def enqueue_rows(rows, batch, bulk?, recommendation_id) do
+    requests =
+      Enum.map(rows, fn entry ->
+        {entry.url,
+         [
+           batch_id: batch,
+           bulk: bulk?,
+           recommendation_id: recommendation_id,
+           video_id: entry.id,
+           title: entry.title,
+           playlist_index: entry.playlist_index,
+           playlist_url: entry.playlist_url,
+           playlist_title: entry.playlist_title
+         ]}
+      end)
+
+    DownloadWorker.enqueue_many(requests)
   end
 end
