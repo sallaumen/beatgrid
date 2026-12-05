@@ -68,7 +68,7 @@ const lengthMs = deck => deck.durationMs ?? Infinity
 // storage remembers Auto's settings between sessions, one for both decks (localStorage in the booth).
 // seeds() gives each load its own remix (the roteiro's seed); a test passes a fixed one.
 export function mountFxBooth({engine, doc, track, accents, log, timers = globalThis, storage = safeStorage(),
-  seeds = () => Math.floor(Math.random() * 2 ** 32)}) {
+  seeds = () => Math.floor(Math.random() * 2 ** 32), compose = planRoteiro}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
   const pilots = Object.fromEntries(DECKS.map(d => [d, fresh()]))
@@ -207,14 +207,17 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
     const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
-    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers) {
-      const plan = loaded ? planRoteiro({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats) {
+      if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
+          pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
+      const plan = loaded ? compose({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
         beats: tracked(loaded).beatTimes ?? null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.planKey = key
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
+      pilot.planBeats = loaded?.beats
     }
     return pilot.plan
   }
@@ -295,15 +298,17 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // One moment can call for a different throw or block at another level. Only an
   // unchanged move stays armed; what already sounds rings out.
-  function release(d) {
+  function release(d, timingChanged = false) {
     const plan = script(d), effects = Object.values(live[d])
     const kept = effects.filter(fx => !fx.moveId || fx.state === "on")
     releasing = true
     for (const fx of effects) {
-      if (!fx.moveId || fx.state !== "armed") continue
+      if (!fx.moveId || (fx.state !== "armed" && !timingChanged)) continue
       const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
       const sameSpot = before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
-        next.landMs === before.landMs && next.tailMs === before.tailMs
+        next.landMs === before.landMs && next.tailMs === before.tailMs &&
+        next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
+      if (fx.state === "on" && sameSpot) continue
       const fits = sameSpot && !blocker(kept, next)
       if (!fits || next.sliceBeats !== before.sliceBeats) {
         engine.oneClickFx(d, fx.kind, {})
@@ -338,8 +343,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function emptyReason(loaded, deck) {
     const spans = lineSpans(loaded.lyrics || [], lengthMs(deck))
     // Only a level with a band layer looks at the record's sections.
-    const sections = rules().band > 0 ? " nem seções marcadas" : ""
-    if (spans.length === 0) return `faixa sem letra transcrita${sections}`
+    if (spans.length === 0) return "faixa sem letra transcrita"
     if (!spans.some(located)) return `a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha`
     return `nenhuma linha desta letra deixa ${beatsText(rules().minGapBeats)} de respiro`
   }
@@ -368,8 +372,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, durationMs: lengthMs(deck)})
     if (!spot || (settings.on && roteiro(d).some(move => move.line === spot.line))) return null
     const id = `fim@${spot.index}`
-    return pilot.finale?.id === id ? pilot.finale
-      : {id, layer: "voz", kind: "eco", fromMs: spot.fromMs, landMs: spot.landMs, label: spot.line.label, line: spot.line, finale: true, lush: true}
+    return pilot.finale?.id === id && pilot.finale.line === spot.line ? pilot.finale
+      : {id, layer: "voz", kind: "eco", fromMs: spot.fromMs, landMs: spot.landMs, label: spot.line.label, line: spot.line, finale: true, lush: true,
+        rest: {fromMs: Math.max(spot.landMs, spot.line.end_ms ?? spot.landMs),
+          toMs: Math.min(lengthMs(deck), spot.landMs + (spot.line.gap_ms ?? Infinity))}}
   }
 
   // When a planned move should be armed, from where the needle is (beats ahead):
@@ -410,6 +416,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const onAir = Boolean(loaded) && air === d
       pilot.finale = onAir && snap.breatherNext ? finaleOf(d, pilot, deck, loaded) : null
       // A transition owns both decks (and their filters) until it is over.
+      if ((settings.on || snap.breatherNext) && loaded) roteiro(d)
+      if (pilot.newTiming) {
+        pilot.newTiming = false
+        release(d, true)
+      }
       if (onAir && !snap.transitioning) play(d, pilot, deck, loaded)
       paintPilot(d)
     }
@@ -455,9 +466,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // sounds where the roteiro planned it.
   function arm(d, pilot, move, loaded) {
     pilot.blocked.delete(move.id)
-    const lyrics = move.layer === "voz" ? [move.line] : loaded.lyrics || []
+    const lyrics = move.rest ? [{...move.line, gap_ms: move.rest.toMs - move.landMs}]
+      : move.layer === "voz" ? [move.line] : loaded.lyrics || []
     const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...tracked(loaded), ...(move.lush ? {lush: true} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
+        ...(move.rest ? {rest: move.rest} : {}),
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
     say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")
@@ -629,7 +642,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
           else if (reason === "filter") pilot.dropped.add(moveId)
         }
       } else {
-        const planned = state === "armed" && moveId ? script(deck).find(move => move.id === moveId) : null
+        const planned = state === "armed" && moveId ? script(deck).find(move => move.id === moveId) : live[deck][kind]?.planned
         // Where the record was when it armed: the wait bar measures from there.
         live[deck][kind] = {...report, planned, fromMs: state === "armed"
           ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)

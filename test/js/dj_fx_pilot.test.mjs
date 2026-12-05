@@ -6,7 +6,7 @@ import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {FX_SETTINGS_KEY, defaultFxSettings, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
-import {FX_NAMES, createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, FX_NAMES, createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
 import {mountPauta} from "../../assets/js/dj/pauta_view.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
@@ -55,7 +55,7 @@ const NAMES = {eco: "Eco voz", salao: "Salão", radio: "Rádio", plateia: "Plate
 // and the audio clock move together in run(); seek() is the engine's Deck.seek.
 // The voice-only Baixa by default: most of these tests are about Auto keeping its roteiro,
 // and the remix levels' beds would crowd every timeline (they have their own tests below).
-function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on"} = {}) {
+function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on", compose = planRoteiro} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const ctx = {currentTime: 100, sampleRate: 8000, createGain: () => new Node(), createBiquadFilter: () => new Node(),
     createDelay: () => new Node(), createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(),
@@ -89,7 +89,7 @@ function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baix
   }
   const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
   const storage = new Map([[FX_SETTINGS_KEY, JSON.stringify({on: auto === "on", level})]])
-  fx = mountFxBooth({seeds: () => seed, engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
+  fx = mountFxBooth({compose, seeds: () => seed, engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
     doc: {getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
     log: text => feed.push(text), storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
@@ -111,6 +111,11 @@ function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baix
 }
 
 const line = (ms, endMs, gapMs, label) => ({ms, end_ms: endMs, voice_end_ms: endMs, gap_ms: gapMs, label})
+// Script exact timing conflicts when testing the pilot independently of which
+// arrangements the current musical policy happens to draw.
+const block = (kind, fromMs, landMs) => ({kind, layer: "banda", group: FX_GROUP[kind],
+  id: kind + "@" + landMs, fromMs, landMs, tailMs: landMs, label: null})
+
 const three = () => [20_000, 40_000, 60_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_500, `linha ${i}`))
 // What Auto is expected to play is what the real planner planned: these tests are about
 // Auto following its roteiro, whatever the roteiro's rules are (dj_fx_roteiro.test.mjs).
@@ -209,8 +214,9 @@ test("H2: Auto's Subida climbs into its planned section, not into the grid's nex
   // The beat ruler starts at the intro marker (250 ms): its 8-beat phrases turn at
   // 32 250 and 36 250. The section the roteiro marked starts at 34 000.
   const markers = [{type: "intro", ms: 250}, section(34_000)]
-  const w = world(t, {markers, level: "media"})
-  const plan = planRoteiro({markers, bpm: 120, durationMs: 240_000, level: "media", seed: 1, gridPhaseMs: 250})
+  const lyrics = [line(18000, 20000, 500, "earlier verse")]
+  const w = world(t, {markers, lyrics, level: "media"})
+  const plan = planRoteiro({markers, lines: lyrics, bpm: 120, durationMs: 240_000, level: "media", seed: 1, gridPhaseMs: 250})
   assert.deepEqual(plan.filter(m => m.kind === "subida").map(m => [m.id, m.fromMs, m.landMs]), [["subida@34000", 32_000, 34_000]])
   w.run(31_900)
   const [on] = w.sounded().filter(e => e.kind === "subida")
@@ -407,21 +413,11 @@ test("M9: lowering the sensitivity takes back a move Auto had armed that the new
 })
 
 test("lowering the overlap limit respects tails still playing from the old roteiro", t => {
-  const lyrics = [12_000, 16_000, 20_000, 24_000, 36_000, 40_000, 44_000].map((ms, i) =>
-    line(ms, ms === 24_000 ? 28_000 : ms + 3_000, 1_000, `verse ${i}`))
   // Two moves of the Alta roteiro still sounding where the roteiro for two at once starts a third.
   // (The reverse echo needs decoded audio, which this world has none of.)
-  const {seed, tails, third} = loadWhere(lyrics, 60_000, plan => {
-    const alta = plan(ALTA)
-    for (const third of plan(setMix(ALTA, "atOnce", 2))) {
-      if (third.kind === "reverso" || third.fromMs < 30_000) continue
-      const tails = alta.filter(m => m.kind !== "reverso" && m.id !== third.id && m.group !== third.group &&
-        m.fromMs >= 26_500 && m.fromMs <= third.fromMs - 700 && m.tailMs >= third.fromMs + 600)
-      if (tails.length === 2 && tails[0].kind !== tails[1].kind && alta.some(m => m.id === third.id)) return {tails, third}
-    }
-    return null
-  })
-  const w = world(t, {seed, lyrics, level: "alta", durationMs: 60_000})
+  const tails = [block("jato", 29000, 35500), block("phaser", 28500, 34500)]
+  const third = block("picote", 31000, 35000)
+  const w = world(t, {lyrics: [], level: "alta", durationMs: 60000, compose: () => [...tails, third]})
   const state = kind => w.decks.a.fx.state(kind), kinds = tails.map(m => m.kind)
   w.seek(25_000)
   w.run(Math.max(...tails.map(m => m.layer === "voz" ? m.landMs : m.fromMs)) + 350)
@@ -441,15 +437,10 @@ test("lowering the overlap limit respects tails still playing from the old rotei
 })
 
 test("retuning an armed Repete replaces its slice even after the normal arm window", t => {
-  const lyrics = [line(36_000, 39_000, 200, "vem dançar"), line(96_000, 99_000, 200, "pra gente rodar"),
+  const lyrics = [line(36_000, 39_000, 200, "vem dançar"), line(92_000, 94_000, 200, "pra gente rodar"),
     line(100_000, 103_000, 200, "vem dançar")]
-  const more = setEffect(ALTA, "repete", {amount: "muito"})
-  // A load that rolls the refrão a beat four times, and two beats twice once the DJ asks for more Repete.
-  const {seed} = loadWhere(lyrics, 200_000, plan => {
-    const slice = settings => plan(settings).find(m => m.id === "repete@100000")?.sliceBeats
-    return slice(ALTA) === 1 && slice(more) === 2 ? {} : null
-  })
-  const w = world(t, {seed, lyrics, level: "alta", durationMs: 200_000})
+  const compose = ({settings}) => [{...block("repete", 98000, 100000), sliceBeats: settings.effects.repete ? 2 : 1}]
+  const w = world(t, {compose, lyrics, level: "alta", durationMs: 200000})
   w.seek(94_000)
   w.run(97_650)
   const initial = w.events.find(e => e.moveId === "repete@100000" && e.state === "armed")
@@ -477,7 +468,7 @@ test("changing level replaces an armed throw when the same line calls for anothe
   assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.kind), ["eco"])
 })
 
-test("changing level resizes the armed echo when the same word gets a shorter tail", t => {
+test("changing level keeps both versions of the echo within the same vocal rest", t => {
   const lyrics = three().map(line => ({...line, gap_ms: 1_000}))
   const w = world(t, {lyrics, level: "media"})
   w.seek(35_500)
@@ -487,11 +478,10 @@ test("changing level resizes the armed echo when the same word gets a shorter ta
   assert.equal(before.kind, "eco")
   w.sense("baixa") // Eco stays, its lush tail does not.
   w.run(37_000)
-  const [after] = echoes().slice(1)
-  assert.ok(after, "the engine re-arms the shorter echo")
-  assert.ok(after.plan.tailEndMs < before.plan.tailEndMs)
+  assert.ok(echoes().every(fx => fx.plan.tailEndMs <= 41000), "both levels respect the same next entry")
   w.run(41_000)
-  assert.deepEqual(w.sounded().filter(fx => fx.moveId === "voz@1").map(fx => fx.plan.tailEndMs), [after.plan.tailEndMs])
+  assert.equal(w.sounded().filter(fx => fx.moveId === "voz@1").length, 1)
+
 })
 
 // Alta and Média lay the same bed into the same downbeat, and Média's starts later: which bed,
@@ -542,10 +532,10 @@ test("changing level keeps an unchanged armed throw and lets a sounding throw ri
 })
 
 test("a ringing band block stays on the jog, pauta and wave after its anchor leaves the roteiro", t => {
-  const w = world(t, {level: "alta"})
-  w.run(10_000)
-  // The first bed of an instrumental at Alta, whichever the seed laid: eight beats from 8 s.
-  const [block] = w.sounded(), [bed] = roteiro([], {level: "alta"}), name = FX_NAMES[bed.kind]
+  const bed = {id: "jato@16000", kind: "jato", group: FX_GROUP.jato, layer: "banda", fromMs: 8000, landMs: 16000, tailMs: 16000}
+  const w = world(t, {level: "alta", compose: ({level}) => level === "alta" ? [bed] : []})
+  w.run(10000)
+  const [block] = w.sounded(), name = FX_NAMES[bed.kind]
   assert.deepEqual([block.kind, block.startMs, block.landMs], [bed.kind, 8_000, 16_000])
 
   w.sense("baixa") // The instrumental has an empty roteiro at Baixa.
@@ -603,7 +593,7 @@ test("M9: switching Auto off takes its armed move back too", t => {
 })
 
 test("M12: a section marked mid-song reaches the roteiro without a reload", t => {
-  const w = world(t, {level: "media"})
+  const w = world(t, {level: "media", lyrics: [line(18000, 20000, 500, "early verse")]})
   w.run(10_000)
   const before = Number(w.count().split(" de ")[1])
   w.tracks.a.markers = [section(34_000)] // the booth swaps the array on "dj_markers"
@@ -626,7 +616,7 @@ test("M13: Auto names the real reason a record has no roteiro", t => {
     /Auto do deck A: a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha \(sensibilidade baixa\)$/)
   assert.match(explained({level: "baixa"}), /Auto do deck A: faixa sem letra transcrita \(sensibilidade baixa\)$/)
   // From Média up an instrumental is not empty: the beds still lay over it.
-  assert.match(explained({level: "media"}), /Auto do deck A: roteiro com \d+ na banda \(sensibilidade média\)$/)
+  assert.match(explained({level: "media"}), /Auto do deck A: faixa sem letra transcrita \(sensibilidade média\)$/)
   assert.match(explained({lyrics: [line(20_000, 22_000, 300, "sem pausa")]}),
     /Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)$/)
 })
@@ -637,16 +627,11 @@ test("M13: Auto names the real reason a record has no roteiro", t => {
 // move when the DJ asks for fewer.
 const voiceReturns = () => [4_500, 14_500, 24_500, 40_500, 56_500, 72_500, 88_500, 104_500, 120_500, 136_500].map((ms, i, all) =>
   line(ms, ms + 2_000, (all[i + 1] ?? 240_000) - ms - 2_000, `volta ${i}`))
-const TWO_PICOTES = setEffect(ALTA, "picote", {cap: 2}), FEWER_PICOTES = setEffect(TWO_PICOTES, "picote", {amount: "pouco"})
-const picotesOf = (plan, settings) => plan(settings).filter(move => move.kind === "picote").map(move => move.fromMs)
-
 test("retuning keeps the rare effects already spent on each load", t => {
   // Both Picotes over by 30 s, and the retuned roteiro puts its two somewhere else.
-  const {seed, spent} = loadWhere(voiceReturns(), 240_000, plan => {
-    const spent = picotesOf(plan, TWO_PICOTES), moved = picotesOf(plan, FEWER_PICOTES)
-    return spent.length === 2 && spent[1] + 4_000 <= 29_000 && moved.length === 2 && moved.every(ms => ms > 30_000) ? {spent} : null
-  })
-  const w = world(t, {seed, lyrics: voiceReturns(), level: "alta"})
+  const spent = [10000, 20000]
+  const compose = ({settings}) => (settings.effects.picote?.amount ? [46000, 62000] : spent).map(at => block("picote", at, at + 4000))
+  const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
   const picotes = d => w.fx.wave(d).roteiro.filter(move => move.kind === "picote")
   w.fx.setSettings(setEffect(w.fx.settings(), "picote", {cap: 2}))
   w.run(30_000)
@@ -663,12 +648,9 @@ test("retuning keeps the rare effects already spent on each load", t => {
 
 test("retuning leaves the next move a remaining slot without charging it twice", t => {
   // One Picote over by 21 s, the other still far; the retuned roteiro has one between there and 66 s.
-  const {seed, first, next} = loadWhere(voiceReturns(), 240_000, plan => {
-    const [first, second, ...rest] = picotesOf(plan, TWO_PICOTES), [next, other] = picotesOf(plan, FEWER_PICOTES)
-    return second != null && !rest.length && first + 4_000 <= 20_000 && second > 25_000 && next > 25_000 && next < 66_000 && other != null
-      ? {first, next} : null
-  })
-  const w = world(t, {seed, lyrics: voiceReturns(), level: "alta"})
+  const first = 10000, next = 46000
+  const compose = ({settings}) => (settings.effects.picote?.amount ? [next, 90000] : [first, 106000]).map(at => block("picote", at, at + 4000))
+  const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
   const tune = patch => w.fx.setSettings(setEffect(w.fx.settings(), "picote", patch))
   tune({cap: 2})
   w.run(21_000)
@@ -681,11 +663,11 @@ test("retuning leaves the next move a remaining slot without charging it twice",
 test("lowering the whole-track limit accounts for sounds outside the new roteiro", t => {
   const lyrics = Array.from({length: 10}, (_, i) => line(16_000 + i * 12_000, 18_000 + i * 12_000, 2_000, `verso ${i}`))
   const w = world(t, {level: "alta", lyrics})
-  w.run(42_000)
+  w.run(110_000)
   const played = w.sounded().map(fx => fx.moveId)
   assert.ok(played.length > 4)
   w.fx.setSettings(setMix(w.fx.settings(), "budget", 4))
-  assert.equal(w.fx.pauta("a", 42_000).ahead, null)
+  assert.equal(w.fx.pauta("a", 110_000).ahead, null)
   assert.equal(w.fx.wave("b").roteiro.length, 4)
   w.run(140_000)
   assert.deepEqual(w.sounded().map(fx => fx.moveId), played)
@@ -763,7 +745,8 @@ test("L24: no feed or refusal timer outlives the booth", t => {
 
 test("the wave highlights only the armed move on a long remix", t => {
   const durationMs = 480_000, level = "alta"
-  const w = world(t, {level, durationMs}), plan = roteiro([], {level, durationMs})
+  const plan = Array.from({length: 72}, (_, i) => block("jato", 8000 + i * 5000, 12000 + i * 5000))
+  const w = world(t, {level, durationMs, compose: () => plan})
   const wave = () => w.fx.wave("a", 0).roteiro
   const lit = () => wave().flatMap((move, index) => move.lit ? [index] : [])
   assert.ok(plan.length > 64)
@@ -790,4 +773,25 @@ test("L24: the wave gets the same roteiro array until something in it changes", 
   const lit = w.fx.wave("a", 17_000).roteiro
   assert.notEqual(lit, first)
   assert.deepEqual(lit.map(move => move.lit), roteiro(three()).map((_, i) => i === 0))
+})
+
+test("the booth ends an automatic return before an early vocal pickup even if the measured rest says otherwise", t => {
+  const lyrics = [line(18000, 20000, 4200, "first sung phrase"), line(21000, 23500, 0, "a new pickup")]
+  const w = world(t, {lyrics})
+  w.run(24000)
+  const echo = w.sounded().find(m => m.moveId === "voz@0")
+  assert.ok(echo)
+  assert.ok(echo.plan.tailEndMs <= 21000, "the actual return finishes before the next voice")
+})
+
+test("a vocal pickup arriving after arming takes the scheduled filter back before the downbeat", t => {
+  const initial = [line(16000, 18500, 500, "earlier verse")]
+  const w = world(t, {markers: [section(34000)], lyrics: initial, level: "media"})
+  w.seek(29000)
+  w.run(30600)
+  assert.ok(w.events.some(e => e.kind === "subida" && e.state === "armed"))
+  w.tracks.a.lyrics = [...initial, line(31800, 34000, 250, "pickup")]
+  w.run(34500)
+  assert.ok(w.events.some(e => e.kind === "subida" && e.state === "off"))
+  assert.ok(!w.sounded().some(e => e.kind === "subida"))
 })

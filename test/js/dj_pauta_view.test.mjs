@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import {LAYER, planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
+import {FX_GROUP} from "../../assets/js/dj/one_click_fx.js"
 import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {chipLeft, chipWidth, emptyText, mountPauta, pickRow, placeChip, startsIn} from "../../assets/js/dj/pauta_view.js"
 import {FX_SETTINGS_KEY} from "../../assets/js/dj/fx_settings.js"
@@ -12,6 +14,22 @@ const CHIP = chipWidth(LANE)
 const lyrics = [12_000, 15_600, 20_400, 24_000, 28_800, 32_400].map((ms, i) =>
   ({ms, end_ms: ms + 3_000, voice_end_ms: ms + 3_000, gap_ms: [600, 1_800, 600, 1_800, 600, 9_000][i], label: `linha ${i}`}))
 const section = {type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800, repeat_ms: 69_000}
+
+// Crowded display cases deliberately exercise more controls than a regular Auto
+// arrangement. Keep their positions fixed so layout coverage is independent of taste.
+function layoutScore(args) {
+  if (args.level !== "alta" || !args.bpm || (args.lines !== lyrics && args.bpm !== 120)) return planRoteiro(args)
+  const band = (kind, fromMs, landMs) => ({id: kind + "@" + landMs, kind, fromMs, landMs, tailMs: landMs})
+  const bandMoves = args.bpm === 120 ? [band("jato", 21000, 29000), band("subida", 24000, 26000)] :
+    [band("tremolo", 9600, 19200), band("phaser", 19200, 24000), band("subida", 26400, 28800),
+      band("jato", 33600, 38400), band("varredura", 38400, 43200), band("tremolo", 43200, 48000)]
+  const voices = args.bpm === 120 ? [] : args.lines.map((line, index) => ({
+    id: "voz@" + index, kind: index % 2 ? "dub" : "eco", line, label: line.label,
+    fromMs: line.end_ms - 600, landMs: line.end_ms, tailMs: line.end_ms + 1800,
+  }))
+  return [...bandMoves, ...voices].sort((a,b) => a.landMs - b.landMs)
+    .map(move => ({...move, layer: LAYER[move.kind], group: FX_GROUP[move.kind]}))
+}
 
 // The real booth and the real roteiro behind the pauta; only the engine and the DOM are stand-ins.
 function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, level = "alta", auto = true} = {}) {
@@ -31,7 +49,7 @@ function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, le
   const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}),
     oneClickFx: (d, kind, context) => { calls.push({kind, moveId: context.move?.id}); return {ok: true, state: "armed"} }}
   const store = new Map([[FX_SETTINGS_KEY, JSON.stringify({on: auto, level})]])
-  const fx = mountFxBooth({engine, doc, seeds: () => 1, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
+  const fx = mountFxBooth({engine, doc, compose: layoutScore, seeds: () => 1, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
     log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
   const view = mountPauta({root, d: "a", fx})
   t.after(() => { view.destroy(); fx.destroy() })

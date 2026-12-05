@@ -32,6 +32,7 @@ const fixed = x => Number.isFinite(x) ? x.toFixed(1) : "-"
 
 // Where a move's sound is over, asked of the engine itself (not of the plan under test).
 function tailMs(move, track) {
+  if (move.rest) return move.tailMs
   if (move.layer !== "voz") return move.landMs
   const span = lineSpans(track.lines, track.duration_ms).find(s => s.line === move.line)
   const spot = move.kind === "plateia" ? {kind: move.kind, startMs: move.fromMs, endMs: span.stopMs}
@@ -48,7 +49,7 @@ for (const level of AUTO_LEVEL_ORDER) {
   const coverage = [], longestQuiet = [], peak = [], sameAcrossSeeds = []
   let lastThird = 0, sungWithMove = 0, layered = 0, groupClash = 0, mostPicote = 0, mostRepete = 0, mostQueda = 0, mostReverso = 0
   for (const t of tracks) {
-    const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), level}
+    const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), beats: t.beats, level}
     const plan = planRoteiro({...inputs, seed: 1})
     counts.push(plan.length)
     mostPicote = Math.max(mostPicote, plan.filter(m => m.kind === "picote").length)
@@ -71,7 +72,7 @@ for (const level of AUTO_LEVEL_ORDER) {
     // How much of the record, from 16 beats in to its last 8, has an effect sounding; the
     // longest stretch with none; the most at once.
     const from = 16 * beat, to = t.duration_ms - 8 * beat
-    const spans = plan.map(m => [Math.max(from, m.fromMs), Math.min(to, tails.get(m))]).filter(([a, b]) => b > a)
+    const spans = plan.map(m => [Math.max(from, m.rest?.fromMs ?? m.fromMs), Math.min(to, tails.get(m))]).filter(([a, b]) => b > a)
       .sort((a, b) => a[0] - b[0])
     let covered = 0, reach = from, quiet = 0
     for (const [a, b] of spans) {

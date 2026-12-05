@@ -1068,7 +1068,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const bpm = found && grid.tracked ? 60_000 / grid.beatMs(found.endMs) : lookupBpm
     const spot = found && sizeSpot(context.lush ? {...found, lush: true} : found,
       {bpm, grid, beats: context.beats, durationMs, earliestMs: positionMs + MIN_AHEAD_MS})
-    if (!spot) {
+    const rest = context.move?.rest
+    if (!spot || (rest && (found.anchor !== "voz" || found.endMs !== context.move.landMs))) {
       const reason = !(deck.bpm > 0) ? "sem-bpm"
         : PLANNED_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
       report(kind, "off", {reason, moveId: context.move?.id ?? null})
@@ -1103,6 +1104,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (one && !singingDuring(context.lyrics, durationMs, spot.startMs, one.atMs)) spot.endMs = one.atMs
     }
     const plan = planFor(spot, {bpm, rate: rate(), grid})
+    if (rest) plan.tailEndMs = Math.min(plan.tailEndMs, rest.toMs)
     if (CATCHES.includes(kind) && spot.catchBeats != null) {
       plan.returnLevel = wordReturnLevel(kind, spot, plan.returnLevel, record(deck), rate())
     }
@@ -1178,6 +1180,20 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // Close the return into the measured re-entry. Starting a duck on the first
     // consonant leaves the loudest part of the tail on top of that consonant.
     const voiceReturn = param => {
+      const rest = armed.context.move?.rest
+      if (rest) {
+        // Capture the words silently. Only the parallel return opens in the rest.
+        // Schedule closure on the audio clock, independent of the next pilot tick.
+        const open = at(rest.fromMs), close = at(plan.tailEndMs)
+        settle(param, 0, now)
+        if (close <= open) return
+        const edge = Math.min(0.012, (close - open) / 4)
+        param.setValueAtTime(0, open)
+        param.linearRampToValueAtTime(plan.returnLevel, open + edge)
+        param.setValueAtTime(plan.returnLevel, close - Math.min(beatS / 2, (close - open) / 2))
+        param.linearRampToValueAtTime(0, close)
+        return
+      }
       settle(param, plan.returnLevel, now)
       if (plan.duckAtMs == null || plan.duckAtMs >= plan.tailEndMs) return
       if (kind === "salao" && !spot.located) {
@@ -1234,7 +1250,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const bus = rack[BUS[kind]]
       settle(bus.delay.delayTime, loopDelayS((plan.delayMs ?? plan.beatMs) / rate() / 1000, ctx.sampleRate), now)
       settle(bus.feedback.gain, plan.feedback, now)
-      if (kind === "eco") voiceReturn(bus.ret.gain)
+      if (kind === "eco" || armed.context.move?.rest) voiceReturn(bus.ret.gain)
       else {
         settle(bus.ret.gain, plan.returnLevel, now)
         if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
@@ -1395,6 +1411,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     clearTimeout(armed.timer)
     delete live[kind]
     armed.releasePeak?.()
+    if (armed.sounding && armed.context.move?.rest) release(rack[BUS[kind]].ret.gain, 0, ctx.currentTime, 0.005)
     if (armed.sounding && armed.trackedEcho) release(trackedBuses[kind].capture.gain, 0, ctx.currentTime, 0.01)
     if (armed.sounding) for (const [param, value, tau] of resting(kind)) release(param, value, ctx.currentTime, tau)
     armed.source?.stop(ctx.currentTime + 0.05) // after the bus has let it go
