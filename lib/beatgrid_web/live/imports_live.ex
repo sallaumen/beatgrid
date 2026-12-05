@@ -392,6 +392,10 @@ defmodule BeatgridWeb.ImportsLive do
       {:error, :empty_selection} ->
         {:noreply, assign(socket, error: "Selecione ao menos uma faixa.")}
 
+      {:ok, :already_present} ->
+        {:noreply,
+         put_flash(socket, :info, "Todas as faixas selecionadas já estão na biblioteca.")}
+
       {:ok, batch} ->
         catalog = socket.assigns.spotify
         playlist = if catalog && is_nil(catalog[:track_url]), do: catalog

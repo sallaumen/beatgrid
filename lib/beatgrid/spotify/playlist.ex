@@ -1,7 +1,6 @@
 defmodule Beatgrid.Spotify.Playlist do
   @moduledoc "Read-only metadata and local matches for public Spotify tracks and playlists."
-  alias Beatgrid.Library
-  alias Beatgrid.Library.{Normalize, Tracks}
+  alias Beatgrid.Imports.PlaylistMatches
 
   @type tracks :: %{title: String.t(), tracks: [%{title: String.t(), artist: String.t()}]}
   @type catalog_ref :: String.t() | {:track, String.t()}
@@ -42,17 +41,11 @@ defmodule Beatgrid.Spotify.Playlist do
   @spec preview(catalog_ref()) :: {:ok, map()} | {:error, Beatgrid.Error.t()}
   def preview(id) do
     with {:ok, catalog} <- @adapter.fetch(id) do
-      titles = Enum.map(catalog.tracks, &Normalize.normalize(&1.title))
-
-      matches =
-        titles
-        |> Tracks.present_title_matches()
-        |> Enum.filter(&File.regular?(Path.join(Library.library_root(), &1.rel_path)))
-        |> Enum.group_by(&{&1.norm_artist, &1.norm_title}, & &1.id)
+      matches = PlaylistMatches.credits(catalog.tracks)
 
       tracks =
         Enum.map(catalog.tracks, fn track ->
-          signature = {Normalize.normalize(track.artist), Normalize.normalize(track.title)}
+          signature = PlaylistMatches.signature(track)
 
           ids = Map.get(matches, signature, [])
           Map.merge(track, %{library_id: unique_match(ids), library_match_count: length(ids)})
