@@ -232,7 +232,9 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) 
   const rolled = ({span}) => {
     const one = oneOf(span)
     if (!rules.repeteMax || one == null || roll() < 1 - amountOf(rules, "repete") / 2) return []
-    return [{...bed("repete", grid.shift(one, -BAR_BEATS), one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
+    const fromMs = grid.shift(one, -BAR_BEATS)
+    if (voiceOverlaps(sung, fromMs, one)) return []
+    return [{...bed("repete", fromMs, one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
   }
   // A turn takes one way in: the climb or, where its "one" is on the bar, the Queda over that
   // bar. The seed says which is tried first; the other stands in when the first does not fit.

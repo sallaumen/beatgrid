@@ -441,7 +441,7 @@ test("lowering the overlap limit respects tails still playing from the old rotei
 })
 
 test("retuning an armed Repete replaces its slice even after the normal arm window", t => {
-  const lyrics = [line(36_000, 39_000, 200, "vem dançar"), line(96_000, 99_000, 200, "pra gente rodar"),
+  const lyrics = [line(36_000, 39_000, 200, "vem dançar"), line(96_000, 97_900, 200, "pra gente rodar"),
     line(100_000, 103_000, 200, "vem dançar")]
   const more = setEffect(ALTA, "repete", {amount: "muito"})
   // A load that rolls the refrão a beat four times, and two beats twice once the DJ asks for more Repete.
