@@ -21,7 +21,12 @@ async function booth(viewport, deviceScaleFactor = 1, seed = 5) {
   const page = await context.newPage()
   await page.addInitScript(muteSpeakers)
   // The roteiro this walk reads (each load is its own remix; seed 5 at Média, test/js/dj_fx_roteiro).
-  await page.addInitScript(seed => { window.__djFxSeed = seed }, seed)
+  // This walkthrough follows the echo chips in a DJ profile with the room pedal off.
+  // The verse-room arrangement runs through the real pilot in dj_fx_pilot.test.mjs.
+  await page.addInitScript(seed => {
+    window.__djFxSeed = seed
+    localStorage.setItem("beatgrid:fx-auto-settings", JSON.stringify({level: "media", effects: {salao: {on: false}}}))
+  }, seed)
   diagnose = watchPage(page)
   // The app's own origin, plus its web fonts: chips are measured in the real typeface.
   const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
@@ -113,7 +118,7 @@ try {
     assert.deepEqual(await sound(), [], `${size}: the bank with Auto off`)
 
     // FX Auto's title is the level's own description.
-    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto desligado nos dois decks\. Sensibilidade Média: Até 10/)
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto desligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 10/)
 
     // 14 s in, at Média: the first move is the echo on “E a noite inteira era nossa” (27 s),
     // still beyond the window, so the pauta names it by the clock.
@@ -121,7 +126,7 @@ try {
     const next = pauta.locator("[data-pauta-next]")
     await page.waitForFunction(() => document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent === "Nada nos próximos 16 tempos.")
     assert.match(await next.innerText(), /^PRÓXIMO\s+Eco voz\s+em 0:27\s+“E a noite inteira era nossa”$/i)
-    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Média: Até 10/)
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 10/)
     await page.waitForFunction(() => /^0 de \d+$/.test(document.getElementById("dj-copilot-count-b").textContent))
     const total = Number((await count.innerText()).split(" de ")[1])
     assert.ok(total > 0 && total <= 10, `Média respects the song budget (${total})`)

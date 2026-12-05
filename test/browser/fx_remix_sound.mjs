@@ -472,6 +472,29 @@ async function lab() {
 
   // The return opens only after the recorded word and closes before the pickup.
   // A dry subtraction catches a forgotten wet bus as well as a late timer.
+  // A verse room carries the dry performance across several lines; the chorus starts dry again.
+  const verseRoom = {kind: "salao", verse: true, id: "verso@0", fromMs: BASE_MS + 1000, landMs: BASE_MS + 1000, tailMs: BASE_MS + 9500}
+  const verseSignal = {signal: "restless", seconds: 10.2}
+  const verseDry = (await render(verseSignal)).out
+  const verseMix = (await render({...verseSignal, moves: [verseRoom]})).out
+  const verseWet = verseMix.map((v, i) => v - verseDry[i])
+  report.verseRoom = [1.7, 3.7, 5.7, 7.7, 9.55].map(s => db(rms(verseWet, s, s + 0.45) / rms(verseDry, s, s + 0.45)))
+
+  const versePeak = pcm => pcm.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
+  // A loud lead traverses the room's resonances. Calibrate against the actual
+  // dry deck output, including its filters, before comparing whole-record peaks.
+  signals.verseLead = (n, sr) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / sr
+    return Math.min(1, t / 0.05) * Math.sin(2 * Math.PI * (420 * t + 75 * t * t))
+  })
+  const reference = await render({...verseSignal, signal: "verseLead"})
+  const masterGain = 0.995 / versePeak(reference.out)
+  signals.verseMaster = (n, sampleRate) => signals.verseLead(n, sampleRate).map(sample => sample * masterGain)
+  const hotVerse = {...verseSignal, signal: "verseMaster"}
+  const hotDry = (await render(hotVerse)).out
+  const hotRoom = (await render({...hotVerse, moves: [verseRoom]})).out
+  report.versePeak = {dry: versePeak(hotDry), mix: versePeak(hotRoom)}
+
   report.autoRest = {}
   for (const kind of ["eco", "pingpong", "salao", "dub"]) {
     const line = {ms: BASE_MS + 900, voice_end_ms: BASE_MS + 1800, gap_ms: 2000, label: "verse"}
@@ -1029,6 +1052,11 @@ try {
   near(chopped.holeDb, db(0.12), 0.3, "Phaser + Picote: chopped stroke, dB")
   assert.ok(chopped.cancelDb < -60, `Cancelling both restores the dry passage: ${chopped.cancelDb} dB`)
   assert.ok(chopped.nextDb < -60 && chopped.nextVsDryDb > -30, `Next Tremolo against a fresh passage: ${JSON.stringify(chopped)}`)
+  near(report.versePeak.dry, 0.995, 0.001, "hot dry reference at the deck output")
+  assert.ok(report.versePeak.mix < 1, "the parallel room on a hot master stays below full scale: " + JSON.stringify(report.versePeak))
+  const verseLevels = report.verseRoom
+  assert.ok(verseLevels.slice(0, 4).every(level => level > -30 && level < -5), "room across all four verse windows: " + verseLevels)
+  assert.ok(verseLevels[4] < -75, "dry chorus after the verse: " + verseLevels)
   for (const [kind, [during, rest, after]] of Object.entries(report.autoRest)) {
     assert.ok(during < -80 && rest > -65 && after < -80, kind + " automatic return in and around the rest: " + [during, rest, after])
   }

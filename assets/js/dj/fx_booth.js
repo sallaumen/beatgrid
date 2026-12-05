@@ -381,7 +381,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // When a planned move should be armed, from where the needle is (beats ahead):
   // a throw 2-8 beats before its word, a band block as it starts, the radio at its start.
   function armWindow(move, beat) {
-    if (BAND_BLOCKS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
+    if (move.verse || BAND_BLOCKS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
     if (move.kind === "radio") return {from: move.fromMs - 2 * beat, to: move.landMs - 5 * beat}
     return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
   }
@@ -470,7 +470,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       : move.layer === "voz" ? [move.line] : loaded.lyrics || []
     const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...tracked(loaded), ...(move.lush ? {lush: true} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
-        ...(move.rest ? {rest: move.rest} : {}),
+        ...(move.rest ? {rest: move.rest} : {}), ...(move.verse ? {verse: true, tailMs: move.tailMs} : {}),
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
     say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")

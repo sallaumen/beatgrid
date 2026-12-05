@@ -795,3 +795,20 @@ test("a vocal pickup arriving after arming takes the scheduled filter back befor
   assert.ok(w.events.some(e => e.kind === "subida" && e.state === "off"))
   assert.ok(!w.sounded().some(e => e.kind === "subida"))
 })
+
+test("the pilot arms the verse room on the first phrase, keeps it through the middle and closes it on the last", t => {
+  const lyrics = [line(14400, 17000, 1200, "first image"), line(18200, 22000, 1000, "second image"),
+    line(23400, 27900, 300, "third image"), line(28200, 31000, 1000, "the refrain"),
+    line(32000, 35000, 5000, "the refrain")]
+  const w = world(t, {lyrics, level: "media", seed: 13})
+  w.run(10000)
+  const chip = w.pauta().find(m => m.id === "verso@0")
+  assert.ok(chip && chip.beatsLeft <= 9, "the upcoming word appears at the verse entrance")
+  w.run(22000)
+  const played = w.sounded().filter(m => m.moveId === "verso@0")
+  assert.equal(played.length, 1)
+  assert.deepEqual([played[0].startMs, played[0].landMs, played[0].endMs, played[0].plan.tailEndMs], [14400, 14400, 27900, 27900])
+  assert.equal(w.pauta().find(m => m.id === "verso@0")?.state, "on")
+  w.run(28500)
+  assert.ok(w.events.some(e => e.moveId === "verso@0" && e.state === "off" && e.reason === "done"))
+})

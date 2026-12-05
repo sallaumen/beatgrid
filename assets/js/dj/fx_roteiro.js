@@ -101,6 +101,49 @@ function vocalAndChorusWindows(spans, markers, durationMs, beat) {
   return windows
 }
 
+// A verse needs evidence on both sides: located, distinct sung lines followed
+// by a hook or an instrumental break. An uninterrupted transcript alone gives
+// no indication where the arrangement should change.
+function verseRooms(spans, windows, rules, beat, grid) {
+  if (!rules.verseRoom || rules.off?.has("salao")) return []
+  const hooks = windows.filter(([, , hook]) => hook)
+  const touchesHook = (start, end) => hooks.some(([a, b]) => a < end && b > start)
+  const rooms = []
+  let first = null, endMs = null, lines = 0, complete = true
+  const finish = () => {
+    if (complete && lines >= 2 && first.fromMs >= rules.introBeats * beat &&
+        endMs >= grid.shift(first.fromMs, 8)) {
+      const fromMs = first.fromMs
+      // The return is muted at the boundary. Let the convolver empty before
+      // another Salão opens that same bus, even if the next phrase is close.
+      const decayMs = planFor({kind: "salao", startMs: fromMs, endMs}, {bpm: 60000 / beat, grid}).tailEndMs
+      rooms.push({id: `verso@${first.index}`, verse: true, fromMs, landMs: fromMs, line: first.line, label: first.line.label,
+        worth: WORTH.rest * 2, options: [{...option("salao", endMs, fromMs), decayMs}]})
+    }
+    first = null
+    endMs = null
+    lines = 0
+    complete = true
+  }
+  for (const span of spans) {
+    const end = Math.max(span.voiceEndMs ?? 0, span.endMs ?? 0)
+    if (endMs != null && (span.fromMs >= grid.shift(endMs, BREAK_BEATS) || touchesHook(endMs, span.fromMs))) finish()
+    if (touchesHook(span.fromMs, Math.max(end, span.toMs))) {
+      finish()
+      continue
+    }
+    if (span.voiceEndMs == null || filler(span.line.label)) {
+      complete = false
+      endMs = end > span.fromMs ? Math.max(endMs ?? 0, end) : null
+      continue
+    }
+    first ??= span
+    endMs = Math.max(end, endMs ?? 0)
+    lines++
+  }
+  return rooms
+}
+
 // Events: {id, layer, kind, fromMs, landMs, tailMs, label, line?, lush?}, sorted by where
 // they land. fromMs is where the move starts sounding (a climb, a bed), landMs the hit,
 // tailMs where its sound is over (the engine's own plan for it). The id names the moment,
@@ -126,10 +169,11 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const sung = spans.filter(span => !filler(span.line.label))
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
-  const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll),
+  const moments = [...verseRooms(spans, protectedSpans, rules, beat, grid),
+    ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll),
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll)]
   for (const moment of moments) {
-    moment.options = moment.options.filter(opt => opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs))
+    moment.options = moment.options.filter(opt => moment.verse || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs))
   }
   const chosen = choose(moments, rules, beat, durationMs)
   if (rules.fillMax && sung.length > 1) {
@@ -306,6 +350,10 @@ function fits(move, chosen, rules, beat) {
   for (const other of chosen) {
     if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
     const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
+    if (together && (move.verse || other.verse)) {
+      const verse = move.verse ? move : other, answer = move.verse ? other : move
+      if (!["eco", "pingpong"].includes(answer.kind) || !answer.rest || answer.rest.fromMs < verse.tailMs) return false
+    }
     if (other.group === move.group || rules.atOnce === 1) {
       const [early, late] = other.fromMs <= move.fromMs ? [other, move] : [move, other]
       if (late.fromMs - ARM_BEATS * beat < (early.decayMs ?? early.tailMs)) return false
@@ -424,7 +472,7 @@ export function* displayedMoves(plan, reports) {
   for (const fx of reports) {
     if (fx.state === "on" && fx.moveId && fx.startMs != null && fx.landMs != null) {
       sounding.set(fx.moveId, {id: fx.moveId, kind: fx.kind, layer: LAYER[fx.kind], label: fx.label,
-        fromMs: fx.startMs, landMs: fx.landMs})
+        fromMs: fx.startMs, landMs: fx.landMs, ...(fx.verse ? {verse: true, tailMs: fx.endMs} : {})})
     }
   }
   for (const move of plan) {
@@ -455,8 +503,9 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
   const items = []
   for (const move of displayedMoves(plan, reports)) {
     const startMs = move.layer === "banda" ? move.fromMs : move.landMs
+    const endMs = move.verse ? move.tailMs : move.landMs
     const sounding = reports.find(fx => fx.moveId === move.id)
-    if (move.landMs < from || startMs > to) {
+    if (endMs < from || startMs > to) {
       if (move.landMs >= positionMs && !gone(move.id)) next = false
       continue
     }
@@ -469,7 +518,8 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
     if (state === "next") next = false
     const kind = sounding?.kind ?? move.kind
     items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
-      x0: x(startMs), x1: x(move.landMs), state, beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
+      x0: x(startMs), x1: x(move.verse ? Math.max(startMs, Math.min(positionMs, endMs)) : move.landMs), state,
+      beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
   }
   for (const [kind, fx] of Object.entries(live)) {
     if (fx.moveId != null || !(fx.endMs >= from) || fx.startMs > to) continue

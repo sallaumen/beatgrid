@@ -404,9 +404,13 @@ test("no tempo, no plan; a move keeps its id across re-plans, levels and seeds",
   // The moment, not the effect: a throw is voz@<line>, a refrão plateia@<line>, the swell into a
   // line reverso@<line>, a band move kind@<landing>.
   assert.ok(roteiro("alta").every(m => m.id === (m.layer === "voz"
-    ? `${["plateia", "reverso"].includes(m.kind) ? m.kind : "voz"}@${song.indexOf(m.line)}` : `${m.kind}@${m.landMs}`)))
+    ? `${m.verse ? "verso" : ["plateia", "reverso"].includes(m.kind) ? m.kind : "voz"}@${song.indexOf(m.line)}` : `${m.kind}@${m.landMs}`)))
   const throws = level => ids(level).filter(id => id.startsWith("voz@"))
-  assert.ok(throws("baixa").every(id => ids("alta").includes(id) && ids("alta", 9).includes(id)), "a skipped throw stays skipped at Alta, whatever it became")
+  for (const seed of [0, 9]) {
+    const shared = roteiro("alta", song, seed).filter(m => !m.verse && throws("baixa").includes(m.id))
+    assert.ok(shared.length > 0, "the levels share a vocal anchor")
+    for (const move of shared) assert.equal(move.id, `voz@${song.indexOf(move.line)}`)
+  }
 })
 
 test("each level says what it does, for the booth to show", () => {
@@ -575,7 +579,7 @@ test("the measurement harness reads an export and prints counts, never a line", 
     {env: {...process.env, ROTEIRO_EXPORT: path, ROTEIRO_SETTINGS: JSON.stringify({effects: {eco: {on: false}}})}, encoding: "utf8"})
   assert.match(out, /== alta[^=]*kinds: [^\n]*\beco \d/)
   assert.doesNotMatch(noEcho, /kinds: [^\n]*\beco \d/)
-  assert.match(noEcho, /== alta[^=]*kinds: [^\n]*\bdub \d/)
+  assert.match(noEcho, /== alta[^=]*kinds: [^\n]*\b(?:dub|pingpong) \d/)
 })
 
 test("the pauta shows the roteiro around the needle: next with its count, later, and what sounds", async () => {
@@ -642,4 +646,41 @@ test("High Auto leaves room for the record, including loading before the lyrics 
   const counts = Array.from({length: 48}, (_, seed) => roteiro("alta", packed, seed).length)
   assert.ok(Math.max(...counts) <= 20, "a three-minute record cannot become a continuous remix")
   assert.ok(Math.min(...counts) <= Math.max(...counts) / 2 + 1, "some loads give the same recording a quieter arrangement")
+})
+
+test("a verse gets a continuous room through its sung lines and hands the chorus back dry", () => {
+  const lines = [
+    [14400, 17000, "first picture"], [18200, 22000, "second picture"], [23400, 27900, "third picture"],
+    [28200, 31000, "shared words"], [32000, 35000, "shared ending"],
+    [48000, 51000, "shared words"], [52000, 55000, "shared ending"],
+  ].map(([ms, end_ms, label], i, rows) => ({ms, end_ms, voice_end_ms: end_ms,
+    gap_ms: (rows[i + 1]?.[0] ?? 60000) - end_ms, label}))
+  const score = settings => planRoteiro({lines, bpm: 120, durationMs: 60000, level: "media", seed: 13, settings})
+  const moves = score(), verse = moves.find(m => m.verse)
+  assert.ok(verse, "the arrangement has one room for the verse")
+  assert.deepEqual([verse.kind, verse.fromMs, verse.tailMs], ["salao", 14400, 27900])
+  assert.equal(moves.filter(m => m.fromMs < verse.tailMs && m.tailMs > verse.fromMs && m.id !== verse.id &&
+    !(m.rest?.fromMs >= verse.tailMs)).length, 0, "one sustained idea across these lines")
+  assert.ok(!score(tuned("media", {salao: {on: false}})).some(m => m.verse))
+  // A missing location inside this same verse cannot turn its remaining lines into a new verse.
+  const partial = [{ms: 10500, end_ms: 13800, label: "unresolved verse entrance"}, ...lines]
+  assert.ok(!planRoteiro({lines: partial, bpm: 120, durationMs: 60000, level: "media"}).some(m => m.verse),
+    "the first located line after an unresolved opening is not a musical entry")
+  const markers = [{type: "cue", role: "chorus", source: "manual", ms: 19000}]
+  assert.ok(!planRoteiro({lines, markers, bpm: 120, durationMs: 60000, level: "alta"}).some(m => m.verse &&
+    m.fromMs < 27000 && m.tailMs > 19000), "a manual chorus mark inside the stanza splits it")
+})
+
+test("a full verse can hand off to one answering echo when the last word leaves room", () => {
+  const lines = [[14500, 18000], [19100, 22900], [24000, 27700], [37500, 39200], [42000, 44700]]
+    .map(([ms, end_ms], i, all) => ({ms, end_ms, voice_end_ms: end_ms, gap_ms: (all[i + 1]?.[0] ?? 50000) - end_ms,
+      label: i < 3 ? `image number ${i}` : "hook line"}))
+  const plan = planRoteiro({lines, bpm: 120, level: "media", durationMs: 50000, seed: 13})
+  const verse = plan.find(m => m.verse)
+  assert.ok(verse)
+  const answers = plan.filter(m => m.line === lines[2] && m.rest)
+  assert.equal(answers.length, 1, "one response to the last line of the verse")
+  assert.ok(["eco", "pingpong"].includes(answers[0].kind))
+  assert.ok(answers[0].rest.fromMs >= verse.tailMs && answers[0].tailMs <= lines[3].ms)
+  assert.ok(planRoteiro({lines, bpm: 120, durationMs: 50000, settings: tuned("media", {}, {atOnce: 1})}).some(m => m.verse))
 })
