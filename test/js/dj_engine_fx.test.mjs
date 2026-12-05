@@ -160,7 +160,7 @@ test("H4: a breather is a transition until the next record enters, and not after
 
 test("Auto leaves the only playing deck alone behind the crossfader, then arms it on the floor", t => {
   const {a, engine, reports, tick} = booth(t)
-  const song = {lyrics: [], markers: [{type: "cue", source: "auto", role: "repeated_section", ms: 30_000, repeat_ms: 42_000}]}
+  const song = {lyrics: [{ms: 16000, end_ms: 18500, label: "earlier verse"}], markers: [{type: "cue", source: "auto", role: "repeated_section", ms: 30_000, repeat_ms: 42_000}]}
   const auto = Object.assign(new EventTarget(), {setAttribute() {}, getAttribute() { return null }})
   const fx = mountFxBooth({engine, seeds: () => 1, track: d => d === "a" ? song : null, accents: {}, log() {},
     doc: {getElementById: id => id === "dj-fxauto" ? auto : null},

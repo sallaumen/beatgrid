@@ -18,9 +18,8 @@ const shots = process.env.BEATGRID_SHOT_DIR
 
 // Runs in the page. 120 BPM, one beat = 0.5 s; every effect starts 1 s into the render.
 async function lab() {
-  const {createOneClickFx} = await import("/dj/one_click_fx.js")
+  const {createOneClickFx, findSpot, sizeSpot} = await import("/dj/one_click_fx.js")
   const {applyFilter, createEq} = await import("/dj/deck_mix.js")
-  const {planRoteiro} = await import("/dj/fx_roteiro.js")
   const SR = 44_100, BASE_MS = 10_000, START_S = 1
 
   function seeded(seed) {
@@ -471,6 +470,21 @@ async function lab() {
     report.trackedReturns[kind] = [2.1, 3.3].map(at => db(rms(out, at, at + 0.03)))
   }
 
+  // The return opens only after the recorded word and closes before the pickup.
+  // A dry subtraction catches a forgotten wet bus as well as a late timer.
+  report.autoRest = {}
+  for (const kind of ["eco", "pingpong", "salao", "dub"]) {
+    const line = {ms: BASE_MS + 900, voice_end_ms: BASE_MS + 1800, gap_ms: 2000, label: "verse"}
+    const rest = {fromMs: BASE_MS + 1800, toMs: BASE_MS + 2360}
+    const base = {signal: "restless", seconds: 3.3}
+    const dry = (await render(base)).out
+    const spot = findSpot(kind, {positionMs: BASE_MS, bpm: 120, lyrics: [line]})
+    const {startMs} = sizeSpot(spot, {bpm: 120})
+    const {out} = await render({...base, moves: [{kind, id: "voz@0", line, fromMs: startMs, landMs: line.voice_end_ms, rest}]})
+    const residual = out.map((sample, i) => sample - dry[i])
+    report.autoRest[kind] = [db(rms(residual, 1.15, 1.79)), db(rms(residual, 1.85, 2.22)), db(rms(residual, 2.37, 2.7))]
+  }
+
   // PHRASE CATCH: Eco voz and Ping-pong on a line sung for two beats (1 s to 2 s) with 1.5 s of
   // rest: each catches the whole half bar and gives it back a half bar later, every syllable alike,
   // and nothing of the band that plays in the rest after the voice stops.
@@ -752,15 +766,10 @@ async function lab() {
   })
   report.headroom = {}
   for (const chop of ["picote", "repete"]) {
-    let moves = null, seed = 0
-    while (!moves && ++seed <= 200) {
-      const plan = planRoteiro({lines, bpm: 120, durationMs: 60_000, level: "alta", seed})
-      const cut = plan.find(m => m.kind === chop && m.landMs === 36_000)
-      const over = (kind, other) => other && plan.find(m => m.kind === kind && m.fromMs < other.tailMs && m.tailMs > other.fromMs)
-      const jet = over("jato", cut), dub = over("dub", jet)
-      if (dub) moves = [jet, dub, cut]
-    }
-    if (!moves) throw new Error(`no Alta roteiro in 200 seeds lays Dub over a Jato that runs into a ${chop}`)
+    // Deliberate worst case for the physical rack, including a hand over Auto.
+    const bandMove = (kind, fromMs, landMs) => ({kind, id: kind, fromMs, landMs, tailMs: landMs})
+    const dub = {kind: "dub", id: "dub", line: lines[3], fromMs: 27750, landMs: 28000, tailMs: 33500}
+    const moves = [bandMove("jato", 29000, 35500), dub, bandMove(chop, chop === "picote" ? 32000 : 34000, 36000)]
     const baseMs = Math.min(...moves.map(m => m.fromMs)) - 1_000
     const seconds = (Math.max(...moves.map(m => m.tailMs)) - baseMs) / 1000 + 0.2
     const base = {signal: "band", baseMs, seconds}
@@ -769,22 +778,13 @@ async function lab() {
     // The cut takes the record away for a while (that is the effect); the level that matters is
     // the stretch before it, where the jet and the dub ring on the whole record.
     const cutS = (moves[2].fromMs - baseMs) / 1000
-    report.headroom[chop] = {seed, moves: moves.map(m => `${m.kind} ${m.fromMs}-${Math.round(m.tailMs)}`), dryPeak: peak(dry), wetPeak: peak(wet),
+    report.headroom[chop] = {moves: moves.map(m => `${m.kind} ${m.fromMs}-${Math.round(m.tailMs)}`), dryPeak: peak(dry), wetPeak: peak(wet),
       overs: wet.reduce((sum, sample) => sum + (Math.abs(sample) >= 1), 0),
       beforeCutDb: db(rms(wet, 1, cutS) / rms(dry, 1, cutS)), wholeDb: db(rms(wet, 1, seconds) / rms(dry, 1, seconds))}
   }
-  // The swept verse is another reachable Alta overlap. Isolate its two moves from the
-  // same roteiro and measure both the whole phrase and the time the Dub actually rings over it.
-  // Which load lays them so is the seed's: the first whose Dub still rings when a Varredura starts.
-  let sweep = null, dub = null
-  for (let seed = 0; !sweep && seed < 200; seed++) {
-    const verse = planRoteiro({lines, bpm: 120, durationMs: 60_000, level: "alta", seed})
-    for (const bed of verse.filter(m => m.kind === "varredura")) {
-      const ringing = verse.find(m => m.kind === "dub" && m.fromMs < bed.fromMs && m.tailMs > bed.fromMs + 500)
-      if (ringing) [sweep, dub] = [bed, ringing]
-    }
-  }
-  if (!sweep) throw new Error("no Alta roteiro in 200 seeds lays a Varredura under a ringing Dub")
+  // A manual sweep can still cross a Dub. Keep the original headroom stress case.
+  const dub = {kind: "dub", id: "dub", line: lines[3], fromMs: 27750, landMs: 28000, tailMs: 33000}
+  const sweep = {kind: "varredura", id: "sweep", fromMs: 30000, landMs: 38000, tailMs: 38000}
   const base = {signal: "band", baseMs: dub.fromMs - 1_000, seconds: (sweep.tailMs - dub.fromMs) / 1000 + 1.2}
   const dry = (await render(base)).out, wet = (await render({...base, moves: [dub, sweep]})).out
   const delta = (a, b) => db(rms(wet, a, b) / rms(dry, a, b))
@@ -1029,6 +1029,9 @@ try {
   near(chopped.holeDb, db(0.12), 0.3, "Phaser + Picote: chopped stroke, dB")
   assert.ok(chopped.cancelDb < -60, `Cancelling both restores the dry passage: ${chopped.cancelDb} dB`)
   assert.ok(chopped.nextDb < -60 && chopped.nextVsDryDb > -30, `Next Tremolo against a fresh passage: ${JSON.stringify(chopped)}`)
+  for (const [kind, [during, rest, after]] of Object.entries(report.autoRest)) {
+    assert.ok(during < -80 && rest > -65 && after < -80, kind + " automatic return in and around the rest: " + [during, rest, after])
+  }
   console.log("fx_remix_sound: every measurement passed")
 } finally {
   await browser.close()

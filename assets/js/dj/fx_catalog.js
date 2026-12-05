@@ -17,7 +17,7 @@ const roteiro = symbol => ({file: "fx_roteiro.js", symbol})
 const ENTRIES = {
   eco: {key: "E", code: [engine("ECHO"), engine("catchBeats"), engine("echoBus"), roteiro("voiceMoments")],
     what: "Repete as últimas palavras da linha (um tempo, meio compasso ou um compasso, o que o respiro comporta), sempre na mesma distância, só na faixa da voz, e baixa quando o cantor volta.",
-    where: "No fim de uma linha seguida de respiro, revezando com os outros ecos; os respiros maiores e os versos do refrão primeiro."},
+    where: "No fim de uma linha seguida de respiro, revezando com os outros ecos; uma resposta curta pode destacar o fim do refrão."},
   salao: {key: "S", code: [engine("ROOM"), engine("roomImpulse"), roteiro("voiceMoments")],
     what: "Joga a última sílaba num salão: uma reverberação de uns dois segundos que escurece enquanto cai.",
     where: "Quando a voz deixa a banda sozinha, antes de um solo ou na última linha, com pelo menos 1,5 s de respiro."},
@@ -26,7 +26,7 @@ const ENTRIES = {
     where: "Nos 8 tempos antes da primeira voz, quando a introdução tem pelo menos 12 tempos; uma vez por faixa."},
   plateia: {key: "P", code: [engine("PLATEIA"), roteiro("voiceMoments"), roteiro("sections")],
     what: "Abaixa a faixa da voz durante uma linha para o salão cantar; a zabumba e a sanfona seguem.",
-    where: "Num refrão que a pista já ouviu, nunca na primeira vez que ele é cantado; até o limite por faixa."},
+    where: "Acionado pelo DJ. O Auto preserva a voz do refrão."},
   subida: {key: "U", code: [engine("SUBIDA"), engine("createClimb"), roteiro("bandMoments")],
     what: "Tira os graves aos poucos por 4 tempos e devolve a faixa inteira no \"um\".",
     where: "Na entrada de uma seção: a volta da voz depois de um solo, um refrão já ouvido ou uma seção marcada."},
@@ -38,10 +38,10 @@ const ENTRIES = {
     where: "No fim de uma linha seguida de respiro, revezando com os outros ecos."},
   jato: {key: null, code: [engine("JATO"), roteiro("bandMoments"), roteiro("fill")],
     what: "Um flanger que atravessa o trecho uma vez: o som de jato passando pela banda.",
-    where: "Sobre a banda sozinha num solo, por até 16 tempos, e por 8 ou 16 tempos onde nenhum outro efeito soa."},
+    where: "Sobre a banda sozinha num solo, por até 16 tempos, e por 8 ou 16 tempos nos intervalos sem canto, fora do refrão."},
   varredura: {key: null, code: [engine("VARREDURA"), roteiro("fill")],
     what: "Um filtro ressonante que fecha e abre os agudos, um ciclo a cada 4 tempos.",
-    where: "Por 8 ou 16 tempos, a partir do começo de uma frase, onde nenhum outro efeito soa."},
+    where: "Por 8 ou 16 tempos, a partir do começo de uma frase, nos intervalos sem canto, fora do refrão."},
   picote: {key: null, code: [engine("PICOTE"), engine("hitsOf"), roteiro("bandMoments")],
     what: "Picota a faixa por 8 tempos, cada vez mais rápido, abrindo sempre em cima de uma batida que a própria banda tocou (lida do áudio, não de uma grade): primeiro só nas batidas fortes, depois em todas, mais curto, e o último tempo em fusas; abre inteira na batida do \"um\". O corte nunca chega ao silêncio.",
     where: "Só nos 8 tempos antes de a voz voltar depois de a banda tocar sozinha; até o limite por faixa."},
@@ -56,10 +56,10 @@ const ENTRIES = {
     where: "Na entrada de uma linha cantada depois de pelo menos 2 tempos sem voz, os silêncios maiores primeiro; até o limite por faixa."},
   phaser: {key: null, code: [engine("PHASER"), engine("createRack"), roteiro("bandMoments"), roteiro("fill")],
     what: "Um primo mais suave do jato: quatro filtros giram a fase e abrem vales que sobem e descem uma vez a cada 8 tempos.",
-    where: "Sobre a banda sozinha num solo, revezando com o jato, e por 8 ou 16 tempos onde nenhum outro efeito soa."},
+    where: "Sobre a banda sozinha num solo, revezando com o jato, e por 8 ou 16 tempos nos intervalos sem canto, fora do refrão."},
   tremolo: {key: null, code: [engine("TREMOLO"), roteiro("fill")],
     what: "O volume da faixa respira em colcheias: inteiro em cada colcheia, 35% mais baixo no meio, nunca em silêncio.",
-    where: "Por 8 ou 16 tempos, em compassos inteiros a partir do começo de uma frase, onde nenhum outro efeito soa."},
+    where: "Por 8 ou 16 tempos, em compassos inteiros a partir do começo de uma frase, nos intervalos sem canto, fora do refrão."},
 }
 
 export const FX_CATALOG = Object.freeze(Object.fromEntries(Object.entries(ENTRIES).map(([kind, entry]) =>
