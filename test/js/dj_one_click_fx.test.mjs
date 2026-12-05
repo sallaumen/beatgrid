@@ -1282,3 +1282,9 @@ test("a manual or scheduled Picote refuses a sung pickup inside the chop", () =>
   assert.equal(plannedSpot("picote", {fromMs: 12000, landMs: 16000}, context), null)
   assert.ok(plannedSpot("picote", {fromMs: 12000, landMs: 15550}, context))
 })
+
+test("arming late cannot turn a planned full verse into its last two seconds", () => {
+  const move = {verse: true, fromMs: 10000, landMs: 10000, tailMs: 24000}
+  assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 21900}), null)
+  assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 8000, durationMs: 16100}), null)
+})

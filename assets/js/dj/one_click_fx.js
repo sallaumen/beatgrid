@@ -53,7 +53,7 @@ const CATCH = Object.freeze({beats: [4, 2, 1], shortMax: 2, slackBeats: 1 / 4, p
 // A salão, not a noise burst: discrete early reflections, then a diffuse tail that falls
 // 60 dB over rt60 while it darkens (air and walls eat the highs first).
 const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 900, lowHz: 300, returnLevel: 0.7,
-  duck: 0.5, minGapMs: 1500,
+  verseReturnLevel: 0.32, duck: 0.5, minGapMs: 1500,
   reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
 const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9, returnLevel: 0.42})
 const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
@@ -305,12 +305,15 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
 // needle moves up to it; under a beat of room there is nothing left to play.
 export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity, lyrics = []}) {
   if (!(bpm > 0)) return null
-  const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(move.landMs, durationMs)
-  // Repete catches the chosen bar from its first beat and gives the record back on its one.
-  if (kind === "repete" && (startMs > move.fromMs || endMs < move.landMs)) return null
-  if (endMs - startMs < 60_000 / bpm || (kind === "picote" && singingDuring(lyrics, durationMs, startMs, endMs))) return null
+  const verse = kind === "salao" && move.verse
+  const plannedEnd = verse ? move.tailMs : move.landMs
+  const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(plannedEnd, durationMs)
+  // Both gestures need the whole passage. Seeking into a verse cannot trigger a fragment.
+  if ((verse || kind === "repete") && (startMs > move.fromMs || endMs < plannedEnd)) return null
+  if (!(endMs - startMs >= 60_000 / bpm) || (kind === "picote" && singingDuring(lyrics, durationMs, startMs, endMs))) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(kind === "picote" && move.landMs > durationMs ? {downbeatMs: move.landMs} : {}),
+    ...(verse ? {verse: true} : {}),
     ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}
 }
 
@@ -338,7 +341,7 @@ export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity, earlie
   const beat = 60_000 / bpm
   const recommended = recommendedBeats(spot, bpm, grid)
   // A band block was already sized to end on its downbeat (findSpot, plannedSpot), the swell on its word.
-  if (BEDS.includes(spot.kind) || spot.kind === "reverso") return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
+  if (spot.verse || BEDS.includes(spot.kind) || spot.kind === "reverso") return {...spot, beats: (spot.endMs - spot.startMs) / beat, recommendedBeats: recommended}
   // An echo throw catches whole words: from `catch` beats before the voice stops (a hand's block,
   // up to a bar) to just after it, and repeats them `catch` beats apart.
   // Only where the voice's stop was located: Whisper's own end is a beat loose, so a throw there
@@ -397,8 +400,8 @@ export function planFor(spot, {bpm, rate = 1, grid}) {
   }
   if (spot.kind === "salao") {
     const preDelayMs = beat / 4
-    return {beatMs: beat, ...knob, returnLevel: ROOM.returnLevel, duckLevel: spot.located ? ECHO.duck : ROOM.duck, rt60Ms: ROOM_TAIL_MS * rate, preDelayMs,
-      duckAtMs: spot.voiceAtMs, tailEndMs: spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
+    return {beatMs: beat, ...knob, returnLevel: spot.verse ? ROOM.verseReturnLevel : ROOM.returnLevel, duckLevel: spot.located ? ECHO.duck : ROOM.duck, rt60Ms: ROOM_TAIL_MS * rate, preDelayMs,
+      duckAtMs: spot.voiceAtMs, tailEndMs: spot.verse ? spot.endMs : spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
   }
   if (spot.kind === "plateia") {
     const releaseMs = beat * PLATEIA.releaseBeats
@@ -1051,7 +1054,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   const rate = () => deck.playbackRate || 1
   const describe = ({spot, plan, context, landMs}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
     label: spot.label, gapMs: spot.gapMs, beats: spot.beats, recommendedBeats: spot.recommendedBeats, plan,
-    landMs, moveId: context.move?.id ?? null})
+    landMs, moveId: context.move?.id ?? null, ...(spot.verse ? {verse: true} : {})})
 
   // previous: the spot this effect was already armed on. A re-arm that lands on the same
   // spot (a scrub that did not pass it) only resets the timer; the booth heard it once.
@@ -1061,7 +1064,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // forró drifts, and every repeat, chop and loop counts in that beat.
     const grid = beatGrid({beats: context.beatTimes, bpm: deck.bpm, phaseMs: context.gridPhaseMs ?? 0})
     const lookupBpm = grid.tracked && deck.bpm > 0 ? 60_000 / grid.beatMs(positionMs) : deck.bpm
-    const found = context.move && PLANNED_FX.includes(kind)
+    const found = context.move && (PLANNED_FX.includes(kind) || (kind === "salao" && context.move.verse))
       ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs, lyrics: context.lyrics})
       : findSpot(kind, {positionMs, bpm: lookupBpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
         beats: context.beats, beatTimes: context.beatTimes})
@@ -1170,7 +1173,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const at = ms => now + (ms - position) / rate() / 1000
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
-    if (PEAK_FX.includes(kind)) {
+    if (spot.verse || PEAK_FX.includes(kind)) {
       // A delay rings on after its send shuts: the guard stays until its last repeat.
       const tailS = ["dub", "eco", "pingpong"].includes(kind) ? tailEndS - endS : 0
       armed.releasePeak = headroom.protect(startS, tailEndS, tailS)
@@ -1347,7 +1350,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       }
     } else if (kind === "salao") {
       settle(rack.room.preDelay.delayTime, plan.preDelayMs / rate() / 1000, now)
-      voiceReturn(rack.room.ret.gain)
+      if (spot.verse) {
+        const gain = rack.room.ret.gain
+        settle(gain, 0, now)
+        gain.setValueAtTime(0, startS)
+        gain.linearRampToValueAtTime(plan.returnLevel, startS + beatS / 2)
+        gain.setValueAtTime(plan.returnLevel, endS - beatS / 2)
+        gain.linearRampToValueAtTime(0, endS)
+      } else voiceReturn(rack.room.ret.gain)
       send(rack.room.send.gain)
     } else {
       const gain = rack.radio.wet.gain
@@ -1411,7 +1421,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     clearTimeout(armed.timer)
     delete live[kind]
     armed.releasePeak?.()
-    if (armed.sounding && armed.context.move?.rest) release(rack[BUS[kind]].ret.gain, 0, ctx.currentTime, 0.005)
+    if (armed.sounding && (armed.context.move?.rest || armed.spot.verse)) release(rack[BUS[kind]].ret.gain, 0, ctx.currentTime, 0.005)
     if (armed.sounding && armed.trackedEcho) release(trackedBuses[kind].capture.gain, 0, ctx.currentTime, 0.01)
     if (armed.sounding) for (const [param, value, tau] of resting(kind)) release(param, value, ctx.currentTime, tau)
     armed.source?.stop(ctx.currentTime + 0.05) // after the bus has let it go
