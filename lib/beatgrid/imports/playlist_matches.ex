@@ -16,7 +16,7 @@ defmodule Beatgrid.Imports.PlaylistMatches do
     Enum.zip(missing, credits)
     |> Enum.reduce(exact, fn {row, credit}, acc ->
       case Map.get(by_credit, signature(credit), []) do
-        [id | _] -> Map.put(acc, row.id, id)
+        [file | _] -> Map.put(acc, row.id, file.id)
         [] -> acc
       end
     end)
@@ -29,25 +29,37 @@ defmodule Beatgrid.Imports.PlaylistMatches do
     ids
     |> Tracks.present_youtube_files()
     |> Enum.reduce(%{}, fn {video, file}, found ->
-      if playable?(file), do: Map.put_new(found, video, file.id), else: found
+      if audio_present?(file), do: Map.put_new(found, video, file.id), else: found
     end)
   end
 
-  @spec credits([map()]) :: %{tuple() => [Ecto.UUID.t()]}
+  @spec credits([map()]) :: %{tuple() => [map()]}
   def credits(rows) do
     rows
     |> Enum.map(&Normalize.normalize(&1.title))
     |> Enum.uniq()
     |> Tracks.present_title_matches()
     |> Enum.filter(
-      &(&1.norm_artist not in [nil, ""] and &1.norm_title not in [nil, ""] and playable?(&1))
+      &(&1.norm_artist not in [nil, ""] and &1.norm_title not in [nil, ""] and audio_present?(&1))
     )
-    |> Enum.group_by(&{&1.norm_artist, &1.norm_title}, & &1.id)
+    |> Enum.group_by(&{&1.norm_artist, &1.norm_title})
   end
 
   @spec signature(map()) :: {String.t(), String.t()}
   def signature(%{artist: artist, title: title}),
     do: {Normalize.normalize(artist), Normalize.normalize(title)}
 
-  defp playable?(track), do: File.regular?(Path.join(Library.library_root(), track.rel_path))
+  @doc "A reusable library track must still point to a nonempty regular audio file."
+  @spec audio_present?(map() | nil) :: boolean()
+  def audio_present?(nil), do: false
+
+  def audio_present?(%{integrity_status: status}) when status in [:missing_file, :corrupt],
+    do: false
+
+  def audio_present?(track) do
+    match?(
+      {:ok, %{type: :regular, size: size}} when size > 0,
+      File.stat(Path.join(Library.library_root(), track.rel_path))
+    )
+  end
 end
