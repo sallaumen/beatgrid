@@ -47,14 +47,14 @@ defmodule Beatgrid.Spotify.Playlist do
         Enum.map(catalog.tracks, fn track ->
           signature = PlaylistMatches.signature(track)
 
-          ids = Map.get(matches, signature, [])
-          Map.merge(track, %{library_id: unique_match(ids), library_match_count: length(ids)})
+          files = Map.get(matches, signature, [])
+          Map.merge(track, %{library_id: unique_match(files), library_match_count: length(files)})
         end)
 
       {:ok, %{catalog | tracks: tracks}}
     end
   end
 
-  defp unique_match([id]), do: id
+  defp unique_match([file]), do: file.id
   defp unique_match(_ids), do: nil
 end
