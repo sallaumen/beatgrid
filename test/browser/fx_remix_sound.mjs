@@ -481,9 +481,15 @@ async function lab() {
   report.verseRoom = [1.7, 3.7, 5.7, 7.7, 9.55].map(s => db(rms(verseWet, s, s + 0.45) / rms(verseDry, s, s + 0.45)))
 
   const versePeak = pcm => pcm.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
-  const reference = await render({...verseSignal, signal: "band"})
+  // A loud lead traverses the room's resonances. Calibrate against the actual
+  // dry deck output, including its filters, before comparing whole-record peaks.
+  signals.verseLead = (n, sr) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / sr
+    return Math.min(1, t / 0.05) * Math.sin(2 * Math.PI * (420 * t + 75 * t * t))
+  })
+  const reference = await render({...verseSignal, signal: "verseLead"})
   const masterGain = 0.995 / versePeak(reference.out)
-  signals.verseMaster = (n, sampleRate) => signals.band(n, sampleRate).map(sample => sample * masterGain)
+  signals.verseMaster = (n, sampleRate) => signals.verseLead(n, sampleRate).map(sample => sample * masterGain)
   const hotVerse = {...verseSignal, signal: "verseMaster"}
   const hotDry = (await render(hotVerse)).out
   const hotRoom = (await render({...hotVerse, moves: [verseRoom]})).out
