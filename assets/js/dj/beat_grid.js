@@ -8,12 +8,12 @@
 //   line(ms, every, mode) the grid line `every` beats apart (1 beat, 4 a bar, 8 a phrase) that is
 //                         nearest ("round"), at or before ("floor") or at or after ("ceil") ms
 //   shift(ms, n)          the beat n beats after (n < 0: before) the beat nearest ms
-// Bars and phrases count from the beat nearest `phaseMs` (the intro marker). Past the tracked beats,
-// the grid carries on at the last tracked beat's pace.
+// Bars count from the beat nearest `phaseMs`. A lyric section in `sectionsMs` starts a new
+// phrase count on its nearest bar. Beyond the tracked beats the grid uses the last interval.
 
 const NEAR_BEATS = 4 // the beats on each side that say how long a beat is around a moment
 
-export function beatGrid({beats = null, bpm, phaseMs = 0}) {
+export function beatGrid({beats = null, bpm, phaseMs = 0, sectionsMs = []}) {
   const steady = 60_000 / bpm
   const times = Array.isArray(beats) && beats.length >= 2 ? beats : null
   if (!times) return steadyGrid(steady, phaseMs)
@@ -39,7 +39,10 @@ export function beatGrid({beats = null, bpm, phaseMs = 0}) {
     return times[lo] + (index - lo) * (times[lo + 1] - times[lo])
   }
   const anchor = Math.round(indexOf(phaseMs))
-  const round = {round: Math.round, floor: Math.floor, ceil: Math.ceil}
+  // Restart eight- and sixteen-beat counts at the bar nearest each sung section.
+  // The bar phase still belongs to the intro until a better one is demonstrated.
+  const sectionBars = [...new Set(sectionsMs.filter(Number.isFinite).map(ms =>
+    anchor + 4 * Math.round((indexOf(ms) - anchor) / 4)))].sort((a, b) => a - b)
   return {
     tracked: true,
     beatMs(at) {
@@ -52,10 +55,22 @@ export function beatGrid({beats = null, bpm, phaseMs = 0}) {
     },
     line(ms, every = 1, mode = "round") {
       // Within a hair of a line counts as on it: the tracked beats are whole milliseconds.
-      const at = (indexOf(ms) - anchor) / every
+      const position = indexOf(ms)
+      let base = anchor, ceiling = Infinity
+      if (every >= 8) {
+        for (const section of sectionBars) {
+          if (section > position + 1e-6) { ceiling = section; break }
+          base = section
+        }
+      }
+      const at = (position - base) / every
       const near = Math.round(at)
-      const step = Math.abs(at - near) < 1e-6 ? near : round[mode](at)
-      return timeOf(anchor + step * every)
+      if (Math.abs(at - near) < 1e-6) return timeOf(base + near * every)
+      const previous = base + Math.floor(at) * every
+      const following = Math.min(previous + every, ceiling)
+      if (mode === "floor") return timeOf(previous)
+      if (mode === "ceil") return timeOf(following)
+      return timeOf(position - previous < following - position ? previous : following)
     },
     shift(ms, n) {
       return timeOf(Math.round(indexOf(ms)) + n)
