@@ -662,6 +662,10 @@ test("a verse gets a continuous room through its sung lines and hands the chorus
   assert.equal(moves.filter(m => m.fromMs < verse.tailMs && m.tailMs > verse.fromMs && m.id !== verse.id &&
     !(m.rest?.fromMs >= verse.tailMs)).length, 0, "one sustained idea across these lines")
   assert.ok(!score(tuned("media", {salao: {on: false}})).some(m => m.verse))
+  // A missing location inside this same verse cannot turn its remaining lines into a new verse.
+  const partial = [{ms: 10500, end_ms: 13800, label: "unresolved verse entrance"}, ...lines]
+  assert.ok(!planRoteiro({lines: partial, bpm: 120, durationMs: 60000, level: "media"}).some(m => m.verse),
+    "the first located line after an unresolved opening is not a musical entry")
   const markers = [{type: "cue", role: "chorus", source: "manual", ms: 19000}]
   assert.ok(!planRoteiro({lines, markers, bpm: 120, durationMs: 60000, level: "alta"}).some(m => m.verse &&
     m.fromMs < 27000 && m.tailMs > 19000), "a manual chorus mark inside the stanza splits it")

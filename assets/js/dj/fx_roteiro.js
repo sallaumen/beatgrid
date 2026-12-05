@@ -109,9 +109,9 @@ function verseRooms(spans, windows, rules, beat, grid) {
   const hooks = windows.filter(([, , hook]) => hook)
   const touchesHook = (start, end) => hooks.some(([a, b]) => a < end && b > start)
   const rooms = []
-  let first = null, endMs = null, lines = 0
+  let first = null, endMs = null, lines = 0, complete = true
   const finish = () => {
-    if (lines >= 2 && first.fromMs >= rules.introBeats * beat &&
+    if (complete && lines >= 2 && first.fromMs >= rules.introBeats * beat &&
         endMs >= grid.shift(first.fromMs, 8)) {
       const fromMs = first.fromMs
       // The return is muted at the boundary. Let the convolver empty before
@@ -123,6 +123,7 @@ function verseRooms(spans, windows, rules, beat, grid) {
     first = null
     endMs = null
     lines = 0
+    complete = true
   }
   for (const span of spans) {
     const end = Math.max(span.voiceEndMs ?? 0, span.endMs ?? 0)
@@ -132,9 +133,8 @@ function verseRooms(spans, windows, rules, beat, grid) {
       continue
     }
     if (span.voiceEndMs == null || filler(span.line.label)) {
-      first = null
-      endMs = null
-      lines = 0
+      complete = false
+      endMs = end > span.fromMs ? Math.max(endMs ?? 0, end) : null
       continue
     }
     first ??= span
