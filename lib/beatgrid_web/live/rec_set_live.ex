@@ -5,6 +5,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   import BeatgridWeb.UI
 
+  alias Beatgrid.Imports.PlaylistSets
   alias Beatgrid.Library.{GenreFolders, Tracks}
   alias Beatgrid.Mixing
   alias Beatgrid.Mixing.StyleAffinity
@@ -128,6 +129,7 @@ defmodule BeatgridWeb.RecSetLive do
     socket
     |> assign(search_query: "", search_results: [], name_input: nil, name_error: nil, toast: nil)
     |> assign(:position_track, nil)
+    |> assign(:playlist_source, set && PlaylistSets.get(set.id))
     |> subscribe_selection(set)
     |> load_set(set)
   end
@@ -1323,6 +1325,11 @@ defmodule BeatgridWeb.RecSetLive do
                   </p>
                 </form>
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
+                  <.link
+                    :if={@playlist_source && @playlist_source.set_id == @set.id}
+                    navigate={~p"/importados?lote=#{@set.id}"}
+                    class="inline-flex min-h-8 items-center text-body-sm text-primary-soft underline"
+                  >Ver importação da playlist</.link>
                   <.link
                     navigate={~p"/discotecagem?set=#{@set.id}"}
                     class="rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"

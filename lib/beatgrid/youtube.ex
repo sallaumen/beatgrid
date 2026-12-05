@@ -119,14 +119,18 @@ defmodule Beatgrid.YouTube do
   @spec download_and_ingest(String.t(), playlist() | nil) ::
           {:ok, non_neg_integer()} | {:error, term()}
   def download_and_ingest(url, playlist \\ nil) do
+    with {:ok, _track} <- download_track(url, playlist), do: {:ok, 1}
+  end
+
+  @doc "Downloads and ingests a single recording, returning the library track for its consumers."
+  @spec download_track(String.t(), playlist() | nil) :: {:ok, Track.t()} | {:error, term()}
+  def download_track(url, playlist) do
     dest = Path.join(Library.library_root(), "_Inbox")
 
     case @adapter.download(url, dest) do
       {:ok, [%{path: path} = item]} ->
-        with {:ok, %{type: :regular, size: size}} when size > 0 <- File.stat(path),
-             {:ok, _track} <- ingest(item, playlist) do
-          {:ok, 1}
-        else
+        case File.stat(path) do
+          {:ok, %{type: :regular, size: size}} when size > 0 -> ingest(item, playlist)
           {:error, reason} -> {:error, reason}
           _ -> missing_audio()
         end

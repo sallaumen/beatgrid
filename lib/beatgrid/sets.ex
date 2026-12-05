@@ -94,7 +94,9 @@ defmodule Beatgrid.Sets do
 
   # Every mutation of a set's structure notifies live listeners (the Discotecagem
   # console re-pulls its next-track hint), keeping lookahead revocable.
-  defp broadcast_set_changed(set_id),
+  @doc "Notify the booth after committing a change to set membership."
+  @spec broadcast_set_changed(Ecto.UUID.t()) :: :ok
+  def broadcast_set_changed(set_id),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, "sets:#{set_id}", {:set_changed, set_id})
 
   @spec list() :: [RecSet.t()]
@@ -460,14 +462,26 @@ defmodule Beatgrid.Sets do
           {:ok, RecSet.t()} | {:error, term()}
   def create_filled(name, tracks) do
     with {:ok, set} <- Repo.transact(fn -> insert_filled(name, tracks) end) do
-      broadcast_set_changed(set.id)
-      notify_picker({:ok, set})
+      announce_created(set)
     end
   end
 
+  @doc "Announce the new set after its enclosing transaction commits."
+  @spec announce_created(RecSet.t()) :: {:ok, RecSet.t()}
+  def announce_created(set) do
+    broadcast_set_changed(set.id)
+    notify_picker({:ok, set})
+  end
+
+  @doc "Insert an ordered set inside an enclosing transaction; its owner announces it after commit."
+  @spec insert_with_tracks_quiet(String.t(), [Library.Track.t()]) ::
+          {:ok, RecSet.t()} | {:error, term()}
+  def insert_with_tracks_quiet(name, tracks) do
+    with {:ok, set} <- insert_set(name), :ok <- append_all_quiet(set, tracks), do: {:ok, set}
+  end
+
   defp insert_filled(name, tracks) do
-    with {:ok, set} <- insert_set(name),
-         :ok <- append_all_quiet(set, tracks),
+    with {:ok, set} <- insert_with_tracks_quiet(name, tracks),
          {:ok, _count} <- connect_all_quiet(set) do
       {:ok, set}
     end
@@ -728,6 +742,23 @@ defmodule Beatgrid.Sets do
 
   # One-based place right after the on-air record, counted once the moving track
   # has left the list. Nothing of the set on air: the Próxima opens the set.
+  @doc "Insert a newly available recording after its nearest surviving playlist predecessor. Caller holds the set lock."
+  @spec insert_playlist_member(RecSet.t(), Library.Track.t(), [Ecto.UUID.t()]) ::
+          {:ok, term()} | {:error, term()}
+  def insert_playlist_member(set, track, earlier) do
+    rows = RecSetQuery.lock_rows(set.id)
+    positions = rows |> Enum.with_index(1) |> Map.new(fn {row, pos} -> {row.track_id, pos} end)
+    after_position = Enum.find_value(Enum.reverse(earlier), 0, &positions[&1])
+
+    if Map.has_key?(positions, track.id) do
+      {:ok, :unchanged}
+    else
+      with {:ok, added} <- append_locked(set.id, track, nil, nil) do
+        apply_order_edit(rows ++ [added], length(rows), {:position, after_position + 1})
+      end
+    end
+  end
+
   defp next_position(_index, nil), do: 1
   defp next_position(index, on_air) when index > on_air, do: on_air + 2
   defp next_position(_index, on_air), do: on_air + 1

@@ -100,7 +100,7 @@ defmodule Beatgrid.Library.TrackQuery do
     from(t in Track,
       where: t.status == :present and t.norm_title in ^titles,
       order_by: t.rel_path,
-      select: map(t, [:id, :rel_path, :norm_artist, :norm_title])
+      select: map(t, [:id, :rel_path, :norm_artist, :norm_title, :integrity_status])
     )
     |> Repo.all()
   end
@@ -154,7 +154,8 @@ defmodule Beatgrid.Library.TrackQuery do
             type(^patterns, {:array, :string})
           ),
         order_by: t.rel_path,
-        select: {fragment("?->>'youtube_url'", t.raw_tags), map(t, [:id, :rel_path])}
+        select:
+          {fragment("?->>'youtube_url'", t.raw_tags), map(t, [:id, :rel_path, :integrity_status])}
       )
       |> Repo.all()
 

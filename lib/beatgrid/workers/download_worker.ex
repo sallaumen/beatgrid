@@ -15,7 +15,9 @@ defmodule Beatgrid.Workers.DownloadWorker do
     max_attempts: 10,
     unique: [period: :infinity, keys: [:url], states: :incomplete]
 
+  alias Beatgrid.Imports.{PlaylistMatches, PlaylistSets}
   alias Beatgrid.{Jobs, Repo, YouTube}
+  alias Beatgrid.Library.Tracks
   alias Beatgrid.YouTube.{DownloadRecommendations, Link}
 
   @spec enqueue(String.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
@@ -77,9 +79,10 @@ defmodule Beatgrid.Workers.DownloadWorker do
         :invalid -> url
       end
 
-    case YouTube.download_and_ingest(url, playlist(args)) do
-      {:ok, _count} ->
-        with {:ok, _} <- DownloadRecommendations.complete(job) do
+    case acquire_track(url, args) do
+      {:ok, track} ->
+        with :ok <- PlaylistSets.complete(url, track),
+             {:ok, _} <- DownloadRecommendations.complete(job) do
           YouTube.broadcast_tick()
         end
 
@@ -92,6 +95,16 @@ defmodule Beatgrid.Workers.DownloadWorker do
 
       {:error, reason} ->
         {:error, reason}
+    end
+  end
+
+  defp acquire_track(url, args) do
+    with {:video, video} <- Link.parse(url),
+         id when is_binary(id) <- PlaylistMatches.by_video([video])[video],
+         %{} = track <- Tracks.get(id) do
+      {:ok, track}
+    else
+      _ -> YouTube.download_track(url, playlist(args))
     end
   end
 
