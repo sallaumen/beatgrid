@@ -146,6 +146,28 @@ test("Média: two at once at most, long throws, a climb into the voice's return 
   assert.ok(plan.every(m => !["picote", "repete", "dub", "reverso", "tremolo"].includes(m.kind)), "the chops, the dub, the reverse echo and the tremolo are Alta's")
 })
 
+test("a phrase echo opens two local beats before the singer stops", () => {
+  const beats = Array.from({length: 120}, (_, i) => i * 650)
+  const lyrics = [{ms: 25000, voice_end_ms: 29000, end_ms: 29000, gap_ms: 2000, label: "silver turn"}]
+  const settings = tuned("baixa", {salao: {on: false}})
+  const plan = planRoteiro({lines: lyrics, beats, bpm: 120, durationMs: 70000, settings})
+  assert.equal(plan[0].kind, "eco")
+  assert.equal(plan[0].fromMs, 27700)
+})
+
+test("a refrain with room for a whole phrase gets a vocal echo within the same budget", () => {
+  const lyrics = [
+    sung(20_000, "silver spiral", 3), sung(24_000, "under the lantern", 3),
+    sung(36_000, "silver spiral", 3), sung(40_000, "a different verse", 3),
+  ]
+  for (const seed of SEEDS) {
+    const move = roteiro("alta", lyrics, seed).find(m => m.id === "voz@2")
+    assert.ok(["eco", "pingpong"].includes(move?.kind), "a repeated phrase with room for two beats")
+  }
+  const onlyDub = tuned("alta", {eco: {on: false}, pingpong: {on: false}})
+  assert.ok(tunedPlan(onlyDub, lyrics).every(m => !["eco", "pingpong"].includes(m.kind)))
+})
+
 test("Plateia goes to a refrão the floor already heard, never its first time", () => {
   // No rest anywhere: only the refrão is left to play with.
   const tight = song.filter(line => !filler(line.label)).map(line => ({...line, gap_ms: 100}))
