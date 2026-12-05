@@ -591,6 +591,7 @@ test("the measurement harness reads an export and prints counts, never a line", 
   const out = execFileSync(process.execPath, [new URL("./support/roteiro_stats.mjs", import.meta.url).pathname],
     {env: {...process.env, ROTEIRO_EXPORT: path}, encoding: "utf8"})
   assert.match(out, /^1 tracks with lyrics/)
+  assert.match(out, /whole-record effect time: [\d.]+%; unwanted voice overlaps: \d+ \(Picote: 0\); refrains with a phrase echo: \d+\/[1-9]\d*/)
   for (const level of AUTO_LEVEL_ORDER) assert.match(out, new RegExp(`== ${level}\\n tracks with no move: 0 `))
   assert.match(out, /== alta[^=]*with two moves of one group overlapping \(must be 0\): 0/)
   const [, picotes, repetes] = /== alta[^=]*most in one track: picote (\d+), repete (\d+)/.exec(out)
