@@ -945,7 +945,12 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   end
 
   test "opening the armed pair explains waiting beyond a detected outro", %{conn: conn} do
-    {set, _tracks} = set_with_tracks([{"Primeira", 120.0}, {"Segunda", 120.0}])
+    {set, [_a, b]} = set_with_tracks([{"Primeira", 120.0}, {"Segunda", 120.0}])
+
+    {:ok, _} =
+      Tracks.update(b, %{cue_points: [%{"type" => "intro", "source" => "auto", "ms" => 250}]})
+
+    {:ok, _} = Sets.connect_all(set)
     view = open_console(conn, set)
     render_click(view, "play_set", %{})
 
@@ -955,8 +960,18 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(
              view,
              "#dj-next-card .dj-mix-next-detail [data-alternative-type]",
-             "CORTE"
+             "XFADE"
            )
+
+    assert has_element?(view, "#dj-next-kind", "CORTE")
+
+    assert has_element?(
+             view,
+             "#dj-technique-options [data-suggested]",
+             "Alternativa pelos sinais deste par · XFADE"
+           )
+
+    refute has_element?(view, ~s(#dj-technique-options [data-techniques~="cut"]))
   end
 
   test "the armed next card says when the two voices cross, and follows new lyrics",
