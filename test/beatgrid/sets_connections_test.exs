@@ -46,6 +46,7 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert Sets.pair_timing(a, List.last(Sets.entries(set))).source == :record_end
 
       late = %{a | cue_points: [%{"ms" => 194_000, "type" => "outro", "source" => "auto"}]}
+
       assert %{"type" => "crossfade", "from_ms" => 194_000} =
                Sets.retime_hint(Sets.entry_after(set.id, a.id), late, b).transition
 
@@ -102,8 +103,13 @@ defmodule Beatgrid.SetsConnectionsTest do
 
     test "a third record can ring to its actual end while the two internal links keep flowing" do
       {:ok, set} = Sets.create("Trio")
-      opening = mixable(120.0)
-      middle = mixable(122.0)
+      late = [
+        %{"ms" => 194_000, "type" => "outro", "source" => "auto"},
+        %{"ms" => 600, "type" => "intro", "source" => "auto"}
+      ]
+
+      opening = mixable(120.0, cue_points: late)
+      middle = mixable(122.0, cue_points: late)
       closing = mixable(121.0, sacred_ending: true)
       next = mixable(123.0)
       for t <- [opening, middle, closing, next], do: Sets.append(set, t)
@@ -176,7 +182,8 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert reason =~ "refrão marcado pelo DJ"
 
       :ok = Sets.remove(set, a)
-      assert %{"type" => "brake", "to_ms" => 600} = Sets.entry_after(set.id, c.id).transition
+      assert %{"type" => "cut", "finish_at_end" => true, "to_ms" => 600} =
+               Sets.entry_after(set.id, c.id).transition
       assert {:error, %{code: :stale_transition}} = Sets.connect_suggested_pair(set, b.id, d.id)
 
       assert {:error, %{code: :stale_transition}} =

@@ -951,7 +951,12 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert has_element?(view, "#dj-next-card .dj-mix-next-detail [data-timing-reason]", "50 s")
     assert has_element?(view, "#dj-next-card .dj-mix-next-detail [data-timing-reason]", "fim")
-    assert has_element?(view, "#dj-next-card .dj-mix-next-detail [data-alternative-type]", "CORTE")
+
+    assert has_element?(
+             view,
+             "#dj-next-card .dj-mix-next-detail [data-alternative-type]",
+             "CORTE"
+           )
   end
 
   test "the armed next card says when the two voices cross, and follows new lyrics",
