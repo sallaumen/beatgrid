@@ -25,9 +25,23 @@ defmodule Beatgrid.Audio.MarkerDetectorCliTest do
       data = ~s({"markers":{"outro_ms":16000,"outro_drop_db":7.4,"sections":[]}})
       assert {:ok, outcome} = MarkerDetectorCli.parse(data)
       track = %{cue_points: [], raw_tags: %{}, duration_ms: 20_000}
-      assert [%{"ms" => 16_000, "drop_db" => 7.4}] = Markers.auto_markers(outcome, track)
+      early = %{"ms" => 9_000, "voice_end_ms" => 12_000}
+      assert [%{"ms" => 16_000, "drop_db" => 7.4}] = Markers.auto_markers(outcome, track, [early])
       line = %{"ms" => 14_000, "voice_end_ms" => 15_800}
       assert [] == Markers.auto_markers(outcome, track, [line])
+    end
+
+    test "an early exit needs a transcript and a located end of the last sung line" do
+      data = ~s({"markers":{"outro_ms":16000,"outro_drop_db":7.4,"sections":[]}})
+      assert {:ok, outcome} = MarkerDetectorCli.parse(data)
+      track = %{cue_points: [], raw_tags: %{}, duration_ms: 20_000}
+      assert [] == Markers.auto_markers(outcome, track)
+      # Whisper closed the line at 13 s, yet no pause of the voice was found after it.
+      held = %{"ms" => 9_000, "end_ms" => 13_000}
+      assert [] == Markers.auto_markers(outcome, track, [held])
+
+      assert [%{"drop_db" => 7.4}] =
+               Markers.auto_markers(outcome, track, [%{held | "end_ms" => 10_400}])
     end
 
     test "errors when no markers line exists" do
