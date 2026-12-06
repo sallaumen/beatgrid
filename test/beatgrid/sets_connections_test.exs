@@ -342,11 +342,11 @@ defmodule Beatgrid.SetsConnectionsTest do
 
       for {markers, base_ms, from_ms, to_ms} <- [
             {[onset, vocal], 750, 168_000, 12_000},
-            {[onset, vocal, manual], 23_200, 162_000, 23_200},
+            {[onset, vocal, manual], 23_200, 180_000, 23_200},
             {[onset, vocal, %{manual | "ms" => 12_000}], 12_000, 168_000, 12_000},
-            {[%{onset | "ms" => 10_000}], 10_000, 162_000, 10_000},
-            {[%{onset | "ms" => 10_001}], 0, 162_000, 0},
-            {[], 0, 162_000, 0}
+            {[%{onset | "ms" => 10_000}], 10_000, 180_000, 10_000},
+            {[%{onset | "ms" => 10_001}], 0, 180_000, 0},
+            {[], 0, 180_000, 0}
           ] do
         Repo.update!(Ecto.Changeset.change(Repo.reload!(b), cue_points: markers))
         [_, entry] = Sets.entries(set)
@@ -355,6 +355,7 @@ defmodule Beatgrid.SetsConnectionsTest do
         assert Sets.derived_timing(a, entry.track) == %{from_ms: 162_000, to_ms: base_ms}
         assert %{from_ms: ^from_ms, to_ms: ^to_ms} = Sets.pair_timing(a, entry)
         assert %{"from_ms" => ^from_ms, "to_ms" => ^to_ms} = hint
+        assert (hint["vocal_unavailable"] == true) == (from_ms == 180_000)
         assert %{"from_ms" => 60_000, "to_ms" => 52_000} = entry.transition
       end
     end
