@@ -7,8 +7,18 @@ defmodule Beatgrid.Library do
   primitives (relocate, quarantine) that back the organization workflow.
   """
   alias Beatgrid.{Gold, Operations, Repo, Tagging}
-  alias Beatgrid.Library.{FileInfo, Filename, GenreFolders, MetadataAI, Normalize, Track, Tracks}
-  alias Beatgrid.Workers.{AnalyzeWorker, LoudnessWorker, MarkerAnalyzeWorker}
+
+  alias Beatgrid.Library.{
+    FileInfo,
+    Filename,
+    GenreFolders,
+    MetadataAI,
+    Normalize,
+    Preparation,
+    Track,
+    Tracks
+  }
+
   alias Beatgrid.YouTube.TitleParser
 
   @structural_dirs ["_Inbox", "_Quarantine"]
@@ -153,20 +163,10 @@ defmodule Beatgrid.Library do
       |> overlay_names(item)
 
     with {:ok, track} <- Tracks.upsert_by_path(attrs),
-         :ok <- enqueue_track_analysis(track),
+         :ok <- Preparation.start(track),
          :ok <- File.rename(stage, abs_path(dest_rel)) do
       {:ok, :imported}
     end
-  end
-
-  # An import is only playable once BPM/loudness/markers exist — queue the whole
-  # suite right away (same contract as the YouTube download flow) instead of
-  # waiting for a manual Painel sweep.
-  defp enqueue_track_analysis(track) do
-    with {:ok, _} <- AnalyzeWorker.enqueue(track.id),
-         {:ok, _} <- LoudnessWorker.enqueue(track.id),
-         {:ok, _} <- MarkerAnalyzeWorker.enqueue(track.id),
-         do: :ok
   end
 
   # A source with a lying extension (a .mpeg that is an mp3, an .mp4 that is an

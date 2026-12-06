@@ -280,13 +280,11 @@ defmodule Beatgrid.Library.ImportTest do
       assert %{imported: 1, skipped: 1} = Library.import_files(items, "b4")
 
       t = Tracks.get_by_path("_Inbox/nova.mp3")
-      assert_enqueued(worker: Beatgrid.Workers.AnalyzeWorker, args: %{track_id: t.id})
-      assert_enqueued(worker: Beatgrid.Workers.LoudnessWorker, args: %{track_id: t.id})
-      assert_enqueued(worker: Beatgrid.Workers.MarkerAnalyzeWorker, args: %{track_id: t.id})
+      # The skipped duplicate starts NO preparation: its library twin is already prepared.
+      assert [%{args: %{"track_id" => id, "prepare" => true}}] =
+               all_enqueued(worker: Beatgrid.Workers.IntegrityCheckWorker)
 
-      # The skipped duplicate gets NO jobs — its library twin is already analyzed.
-      refute_enqueued(worker: Beatgrid.Workers.AnalyzeWorker, args: %{track_id: nil})
-      assert length(all_enqueued(worker: Beatgrid.Workers.AnalyzeWorker)) == 1
+      assert id == t.id
     end
   end
 end

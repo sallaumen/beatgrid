@@ -10,25 +10,26 @@ defmodule Beatgrid.Workers.MarkerAnalyzeWorker do
     max_attempts: 2,
     unique: [period: 300, keys: [:track_id], states: :incomplete]
 
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{Preparation, Tracks}
   alias Beatgrid.Markers
 
-  @spec enqueue(Ecto.UUID.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
-  def enqueue(track_id), do: %{track_id: track_id} |> new() |> Oban.insert()
+  @spec enqueue(Ecto.UUID.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
+  def enqueue(track_id, opts \\ []),
+    do: Preparation.insert(__MODULE__, %{track_id: track_id}, opts)
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"track_id" => track_id}}) do
-    case Tracks.get(track_id) do
-      nil ->
-        {:cancel, :track_not_found}
+  def perform(%Oban.Job{args: %{"track_id" => track_id}} = job) do
+    result =
+      case Tracks.get(track_id) do
+        nil -> {:cancel, :track_not_found}
+        track -> finish(Markers.detect(track))
+      end
 
-      track ->
-        case Markers.detect(track) do
-          {:ok, _track} -> :ok
-          {:error, :playback_active} -> {:snooze, 10}
-          {:error, :enoent} -> {:cancel, :file_missing}
-          {:error, reason} -> {:error, reason}
-        end
-    end
+    Preparation.advance(job, :markers, result)
   end
+
+  defp finish({:ok, _track}), do: :ok
+  defp finish({:error, :playback_active}), do: {:snooze, 10}
+  defp finish({:error, :enoent}), do: {:cancel, :file_missing}
+  defp finish({:error, reason}), do: {:error, reason}
 end

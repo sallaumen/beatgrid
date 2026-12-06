@@ -12,16 +12,14 @@ defmodule Beatgrid.YouTube do
   require Logger
 
   alias Beatgrid.{Library, Review, Soundcharts}
-  alias Beatgrid.Library.{FileInfo, NameSync, Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, NameSync, Preparation, Track, Tracks}
   alias Beatgrid.Library.MetadataAI
   alias Beatgrid.Organization.ClassificationAI
 
   alias Beatgrid.Workers.{
     AnalyzeWorker,
     DownloadWorker,
-    ExpandWorker,
-    LoudnessWorker,
-    MarkerAnalyzeWorker
+    ExpandWorker
   }
 
   alias Beatgrid.YouTube.{Link, TitleParser}
@@ -365,20 +363,13 @@ defmodule Beatgrid.YouTube do
            |> put_source(item, playlist)
          end) do
       {:ok, track} ->
-        enqueue_track_analysis(track)
+        # The file can play immediately; its preparation waits for an idle period.
+        :ok = Preparation.start(track)
         Tracks.maybe_mark_gold_candidate(track)
 
       error ->
         error
     end
-  end
-
-  # The file can play immediately. Queue its measurements for the next idle period.
-  defp enqueue_track_analysis(track) do
-    {:ok, _} = AnalyzeWorker.enqueue(track.id)
-    {:ok, _} = LoudnessWorker.enqueue(track.id)
-    {:ok, _} = MarkerAnalyzeWorker.enqueue(track.id)
-    :ok
   end
 
   defp ingest_attrs(file, parsed, %{path: path} = item) do
