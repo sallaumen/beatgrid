@@ -777,6 +777,32 @@ test("L24: the wave gets the same roteiro array until something in it changes", 
   assert.deepEqual(lit.map(move => move.lit), roteiro(three()).map((_, i) => i === 0))
 })
 
+for (const plays of [2, 4]) {
+  test(`a ${plays}× roll closes on the downbeat of a drifting bar`, t => {
+    const beats = Array.from({length: 401}, (_, i) => i * 500 + (i >= 200 ? 48 : 0))
+    const landing = beats[200]
+    const lyrics = [line(36_000, 39_000, 200, "silver turn"), line(96_000, 97_900, 200, "short pickup"),
+      line(landing, landing + 3000, 200, "silver turn")]
+    const settings = setEffect(ALTA, "repete", {amount: "muito"})
+    let scene
+    for (let seed = 1; seed <= 100 && !scene; seed++) {
+      const move = planRoteiro({lines: lyrics, bpm: 120, durationMs: 200_000, beats, settings, seed})
+        .find(m => m.kind === "repete" && m.landMs === landing && m.sliceBeats === 4 / plays)
+      if (move) scene = {move, seed}
+    }
+    assert.ok(scene, "an instrumental bar leads back to this refrain")
+    const w = world(t, {lyrics, seed: scene.seed, level: "alta", durationMs: 200_000})
+    w.tracks.a.beats = beats
+    w.fx.setSettings({...settings, on: true})
+    w.seek(94_000)
+    w.run(landing)
+    const event = w.sounded().find(e => e.moveId === scene.move.id)
+    assert.ok(event, w.feed.filter(text => text.includes("Repete")).join(" / ") || "the engine actually started the scheduled roll")
+    assert.equal(event.endMs, landing)
+    assert.equal(event.plan.plays, plays)
+    assert.equal(event.startMs + event.plan.plays * event.plan.sliceMs, landing)
+  })
+}
 test("the booth ends an automatic return before an early vocal pickup even if the measured rest says otherwise", t => {
   const lyrics = [line(18000, 20000, 4200, "first sung phrase"), line(21000, 23500, 0, "a new pickup")]
   const w = world(t, {lyrics})
