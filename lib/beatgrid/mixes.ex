@@ -13,14 +13,11 @@ defmodule Beatgrid.Mixes do
   alias Beatgrid.Error
   alias Beatgrid.Integrations
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Filename, GenreFolders, Normalize, Tracks}
+  alias Beatgrid.Library.{Filename, GenreFolders, Normalize, Preparation, Tracks}
   alias Beatgrid.Mixes.{DjPart, DjTimestamps, Mix, MixQuery, Segment}
   alias Beatgrid.Repo
 
   alias Beatgrid.Workers.{
-    AnalyzeWorker,
-    LoudnessWorker,
-    MarkerAnalyzeWorker,
     MixAnalyzeWorker,
     MixCutWorker,
     MixDjAudioWorker,
@@ -819,7 +816,7 @@ defmodule Beatgrid.Mixes do
 
   defp register_recorte(mix, cut, rel, abs) do
     with {:ok, track} <- Tracks.upsert_by_path(recorte_attrs(mix, cut, rel, abs)),
-         :ok <- enqueue_recorte_analysis(track),
+         :ok <- Preparation.start(track),
          :ok <- link_segment(mix, cut, track) do
       {:ok, track}
     end
@@ -882,14 +879,6 @@ defmodule Beatgrid.Mixes do
 
   defp presence(""), do: nil
   defp presence(value), do: value
-
-  defp enqueue_recorte_analysis(track) do
-    with {:ok, _} <- AnalyzeWorker.enqueue(track.id),
-         {:ok, _} <- LoudnessWorker.enqueue(track.id),
-         {:ok, _} <- MarkerAnalyzeWorker.enqueue(track.id) do
-      :ok
-    end
-  end
 
   @spec detect_djs_by_audio(Mix.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def detect_djs_by_audio(%Mix{} = mix), do: MixDjAudioWorker.enqueue(mix)

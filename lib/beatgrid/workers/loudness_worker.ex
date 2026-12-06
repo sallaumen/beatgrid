@@ -11,21 +11,22 @@ defmodule Beatgrid.Workers.LoudnessWorker do
     max_attempts: 3,
     unique: [period: 30, keys: [:track_id], states: :incomplete]
 
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{Preparation, Tracks}
   alias Beatgrid.Loudness
 
-  @spec enqueue(Ecto.UUID.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
-  def enqueue(track_id), do: %{track_id: track_id} |> new() |> Oban.insert()
+  @spec enqueue(Ecto.UUID.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
+  def enqueue(track_id, opts \\ []),
+    do: Preparation.insert(__MODULE__, %{track_id: track_id}, opts)
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"track_id" => id}}) do
-    case Tracks.get(id) do
-      nil ->
-        {:cancel, :track_not_found}
+  def perform(%Oban.Job{args: %{"track_id" => id}} = job) do
+    result =
+      case Tracks.get(id) do
+        nil -> {:cancel, :track_not_found}
+        track -> track |> Loudness.measure_track(background: true) |> finish()
+      end
 
-      track ->
-        track |> Loudness.measure_track(background: true) |> finish()
-    end
+    Preparation.advance(job, :loudness, result)
   end
 
   defp finish({:ok, _track}) do
