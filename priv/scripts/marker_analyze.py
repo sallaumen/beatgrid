@@ -3,8 +3,9 @@
 repeated arrangement launches.
 
   intro_ms  first audible opening on the beat grid.
-  outro_ms  a tracked beat after a sustained drop in the closing bars. No
-            early exit is suggested for a full-level ending or a late reprise.
+  outro_ms  a tracked beat inside a steady fade in the closing bars. No early
+            exit is suggested for a full-level ending, a held chord, a soft
+            closing phrase or a late reprise.
   outro_drop_db  smallest measured RMS drop across the closing stretch.
   repeats   matched entrances into recurring beat-synchronous timbre/harmony.
             These identify an arrangement repeat; its vocal role is unknown.
