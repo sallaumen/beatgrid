@@ -173,7 +173,14 @@ defmodule Beatgrid.SetsConnectionsTest do
       {:ok, set} = Sets.create("Virada")
       a = mixable(120.0)
       b = mixable(121.0)
-      c = mixable(120.0)
+
+      c =
+        mixable(120.0,
+          cue_points: [
+            %{"ms" => 194_000, "type" => "outro", "source" => "auto", "drop_db" => 8.0},
+            %{"ms" => 4_000, "type" => "intro", "source" => "auto"}
+          ]
+        )
 
       d =
         mixable(139.0,
@@ -193,13 +200,33 @@ defmodule Beatgrid.SetsConnectionsTest do
 
       :ok = Sets.remove(set, a)
 
-      assert %{"type" => "cut", "finish_at_end" => true, "to_ms" => 600} =
-               Sets.entry_after(set.id, c.id).transition
+      lost = Sets.entry_after(set.id, c.id).transition
+      assert lost["to_ms"] == 600
+      refute lost["reason"] =~ "refrão"
 
       assert {:error, %{code: :stale_transition}} = Sets.connect_suggested_pair(set, b.id, d.id)
 
       assert {:error, %{code: :stale_transition}} =
                Sets.play_sequential_pair(set, c.id, "missing")
+    end
+
+    test "an unmeasured exit lets the outgoing record finish before the next group's chorus" do
+      {:ok, set} = Sets.create("Virada sem queda")
+      [a, b, c] = for bpm <- [120.0, 121.0, 120.0], do: mixable(bpm)
+
+      d =
+        mixable(139.0,
+          cue_points: [
+            %{"type" => "intro", "source" => "auto", "ms" => 600},
+            %{"type" => "cue", "role" => "chorus", "source" => "manual", "ms" => 18_000}
+          ]
+        )
+
+      for t <- [a, b, c, d], do: Sets.append(set, t)
+      {:ok, _} = Sets.connect_all(set)
+
+      assert %{"type" => "cut", "finish_at_end" => true, "to_ms" => 600} =
+               Sets.entry_after(set.id, c.id).transition
     end
 
     test "a bulk suggestion keeps hand-picked effects and a DJ's explicit sequential ending" do
