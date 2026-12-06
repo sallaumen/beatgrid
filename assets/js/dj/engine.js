@@ -38,10 +38,10 @@ import {createPassage} from "./passage.js"
 import {createProgramMeter, observeRoomPassage} from "./passage_meter.js"
 import {scheduleBlend} from "./blend_curve.js"
 import {createRehearsal, CUT_OVERLAP_S, rehearsalOverlap, scheduleRehearsalBass} from "./rehearsal.js"
-import {audioDecodeFailed, getDeckAudio, getScratchPcm, getTrackPeak, loadPeaks, pendingAudioDecode, retainScratch} from "./waveform.js"
+import {audioDecodeFailed, getDeckAudio, getRecordedEnding, getScratchPcm, getTrackPeak, loadPeaks, pendingAudioDecode, retainScratch} from "./waveform.js"
 import {ensureScratchModule, scratchDivisions, scratchGroove, scratchPhrase, scratchPosition, scratchPulse} from "./scratch.js"
 import {connectEchoDelay, ECHO_FEEDBACK, pendingEchoAttack, releaseEchoTail, setManualEcho} from "./manual_echo.js"
-import {createOneClickFx} from "./one_click_fx.js"
+import {createOneClickFx, ONE_CLICK_FX} from "./one_click_fx.js"
 
 const RAMP = Object.freeze({
   manualFaderTau: 0.01, // s — smoothing for hand moves (kills zipper noise)
@@ -1379,10 +1379,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // silent) deck must never be the source of an automatic transition. Nor may
     // AUTO fire while a scratch is in the DJ's hands (it steers the crossfader).
     if (!deck.audible() || deck.cueState || jog[deck.id].held || autoScratch.a || autoScratch.b) return
-    if (!hint.transition || hint.transition.finish_at_end || deck.waitForTrackEnd) return // the media ended event owns this handoff
+    if (!hint.transition || deck.waitForTrackEnd) return
     if (!hintFireable(hint)) return // waits; the ended fallback still covers it
 
     const fromMs = firePoint(hint.transition, deck)
+    // A natural cut needs a verified long suffix; ordinary endings still belong to EOF.
+    if (hint.transition.finish_at_end && fromMs >= deck.duration * 1000) return
     const pos = deck.positionMs()
     if (deck._seekGuard) {
       if (pos >= fromMs) return // landed at/past the point: re-enter or let `ended` cut
@@ -1390,7 +1392,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     // Inside the window only: toggling AUTO on far past the mark must not slam
     // an instant transition — the ended fallback covers the overshoot.
-    if (deck.loop.on || pos > fromMs + RAMP.autoFireSlackMs) return
+    if (deck.loop.on || (!hint.transition.finish_at_end && pos > fromMs + RAMP.autoFireSlackMs)) return
     if (pos < fromMs) {
       // Media progress events are coarse. Wake at the marked beat, then check
       // the playing head again because buffering can stop the record mid-phrase.
@@ -1407,9 +1409,22 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     boundaryOnce(deck.trackId, () => fireTransition(deck, decks[hint.deck], hint.transition, "auto", "window", hint.set_id))
   }
 
+  function naturalFirePoint(transition, deck) {
+    const end = deck.duration > 0 ? deck.duration * 1000 : Infinity
+    const audio = getRecordedEnding(deck.trackId)
+    if (!audio || Math.abs(audio.durationS - deck.duration) > 0.1 || programDeck() !== deck.id) return end
+    if (transition.type !== "cut" || transition.breather || !(transition.ending_gap_ms > 0)) return end
+    const rate = deck.playbackRate
+    // Keep short recorded breaths intact. A long suffix contributes the requested rest at room speed.
+    if ((audio.durationS - audio.lastSoundS) / rate < 2) return end
+    if (deck.echoSend.gain.value >= 0.0001 || deck.echoTailUntil > ctx.currentTime ||
+        ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on")) return end
+    return Math.min(end, audio.lastSoundS * 1000 + transition.ending_gap_ms * rate + state.postponeMs)
+  }
+
   function firePoint(transition, deck) {
     const duration = deck.duration
-    if (transition.finish_at_end) return duration > 0 ? duration * 1000 : Infinity
+    if (transition.finish_at_end) return naturalFirePoint(transition, deck)
     const mark = transition.breather && Number.isFinite(duration) && duration > 0
       ? (duration - RAMP.breatherMaxTailS) * 1000
       : transition.from_ms
