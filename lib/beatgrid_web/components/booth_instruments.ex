@@ -767,11 +767,14 @@ defmodule BeatgridWeb.BoothInstruments do
               <button
                 type="button"
                 data-decision-open
+                aria-label="Por que aqui? Ver a decisão do Auto neste trecho"
+                title="Por que aqui? Ver a decisão do Auto neste trecho"
                 aria-haspopup="dialog"
                 aria-controls={"dj-pauta-decision-#{@d}"}
-                class="shrink-0 rounded-sm px-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+                class="booth-pauta-inspect shrink-0 rounded-sm font-semibold text-ink-secondary hover:text-ink"
               >
-                Por que aqui?
+                <span class="hero-information-circle size-4" aria-hidden="true"></span>
+                <span class="booth-pauta-inspect-label">Por que aqui?</span>
               </button>
               <p class="booth-pauta-tally">
                 Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
