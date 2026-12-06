@@ -282,7 +282,8 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, located: true,
         gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm, durationMs, grid})
       const decayMs = planFor(spot, {bpm, grid}).tailEndMs
-      return {...option(kind, Math.min(rest.toMs, decayMs), spot.startMs), decayMs, rest}
+      const whyRoom = kind === "salao" ? `${intoBreak.has(span.index) ? "A voz dá lugar a uma passagem instrumental" : "A última linha com fim de voz medido termina aqui"}. Há ${durationText(rest.toMs - rest.fromMs)} de respiro para o Salão.` : null
+      return {...option(kind, Math.min(rest.toMs, decayMs), spot.startMs), decayMs, rest, ...(whyRoom ? {reason: whyRoom} : {})}
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
       reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido${hook ? " no refrão" : ""}. O retorno fecha até a próxima entrada cantada ou o fim da faixa.`,
@@ -339,14 +340,18 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) 
   // bar. The seed says which is tried first; the other stands in when the first does not fit.
   const turned = turn => {
     const climb = into(turn.span.fromMs, turn.afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, turn.span.line.label)
+    climb.reason = turn.afterBreak ? "A voz volta depois da passagem instrumental. A Subida prepara essa entrada." :
+      "Uma sequência de linhas cantadas volta na faixa. A Subida prepara a primeira entrada dessa repetição."
     const one = rules.quedaMax ? oneOf(turn.span) : null
     if (one == null) return climb
-    const drop = {...option("queda", one), id: `queda@${Math.round(one)}`, fromMs: grid.shift(one, -BAR_BEATS), landMs: one}
+    const drop = {...option("queda", one), reason: bandReason({kind: "queda"}), id: `queda@${Math.round(one)}`, fromMs: grid.shift(one, -BAR_BEATS), landMs: one}
     return {...climb, options: roll() < amountOf(rules, "queda") / 2 ? [drop, ...climb.options] : [...climb.options, drop]}
   }
   const moments = [
     ...turns.flatMap(turn => [turned(turn), ...rolled(turn)]),
-    ...markers.filter(m => isSectionCue(m, durationMs)).map(m => into(m.ms, WORTH.markedClimb)),
+    ...markers.filter(m => isSectionCue(m, durationMs)).map(m => ({...into(m.ms, WORTH.markedClimb),
+      reason: m.source === "manual" ? "O DJ marcou a entrada do refrão. A Subida chega a essa marca." :
+        "A análise marcou uma seção que se repete na faixa. A Subida chega à primeira ocorrência."})),
   ]
   const first = sung[0]
   // Rádio from the intro into the first voice, when the intro leaves room for it.

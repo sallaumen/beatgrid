@@ -29,3 +29,13 @@ test("a continuing harmony records its own refusal even when the previous line a
   planRoteiro({lines: voices, bpm: 120, durationMs: 40_000, level: "alta", decisions})
   assert.ok(decisions.some(d => d.status === "rejected" && /outra voz/.test(d.reason)))
 })
+
+test("a room at a musical boundary says whether the band takes over or the measured vocal map ends", () => {
+  const decisions = []
+  planRoteiro({lines: [line(21_000, 2000, "primeira linha"), line(43_000, 2500, "última linha")],
+    bpm: 120, durationMs: 60_000, level: "baixa", seed: 4, decisions})
+  const rooms = decisions.filter(row => row.kind === "salao" && row.status === "planned")
+  assert.equal(rooms.length, 2)
+  assert.match(rooms[0].reason + rooms[1].reason, /passagem instrumental/)
+  assert.match(rooms[0].reason + rooms[1].reason, /última linha com fim de voz medido/)
+})
