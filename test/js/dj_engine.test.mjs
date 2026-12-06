@@ -5961,3 +5961,14 @@ test("the natural pause credits silence already recorded in both channels", asyn
   await Promise.resolve()
   assert.equal(b.plays, 1)
 })
+
+test("turning AUTO off during the natural rest releases the ended record without starting the next", t => {
+  const {engine, a, b, hint, ends, tick} = booth(t)
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  a.end()
+  tick(200)
+  engine.setAuto(false)
+  tick(500)
+  assert.equal(b.plays, 0)
+  assert.equal(ends.length, 1)
+})

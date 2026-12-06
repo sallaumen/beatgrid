@@ -2127,6 +2127,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // Keep the outgoing track as the set pointer through its tail and the gap.
     // A set edit may replace the receiving track while the room is silent.
     const gap = {
+      naturalEnding: Boolean(naturalGap),
       fromTrackId: event.fromTrackId,
       durationMs: naturalGap ? remainingEndingGap(from, transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 5000, 0),
       deadline: null,
@@ -3208,7 +3209,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setAuto(on) {
       if (on && !state.autoOn && state.activeDeck) decks[state.activeDeck].waitForTrackEnd = false
       state.autoOn = on
-      if (!on && state.waitingForNext) {
+      if (!on && state.breatherGap?.naturalEnding) {
+        const endedId = state.breatherGap.fromTrackId
+        interruptTransition()
+        state.firedForTrack = null
+        handleEnded(decks[state.activeDeck], endedId)
+      } else if (!on && state.waitingForNext) {
         state.waitingForNext = false
         handleEnded(decks[state.activeDeck])
       }
