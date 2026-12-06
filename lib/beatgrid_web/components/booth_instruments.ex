@@ -792,7 +792,11 @@ defmodule BeatgridWeb.BoothInstruments do
             >
               <header class="booth-placar-head">
                 <h3 id={"dj-pauta-decision-title-#{@d}"} data-decision-title></h3>
-                <button type="button" data-decision-close class="rounded-sm px-2 py-1 text-ink-secondary">
+                <button
+                  type="button"
+                  data-decision-close
+                  class="rounded-sm px-2 py-1 text-ink-secondary"
+                >
                   Fechar
                 </button>
               </header>
