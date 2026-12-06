@@ -937,6 +937,12 @@ defmodule BeatgridWeb.BoothInstruments do
           {@hint.transition["timing_reason"]}
         </p>
         <p
+          :if={@hint.transition && @hint.transition["vocal_unavailable"]}
+          class="text-body-sm text-ink-muted"
+        >
+          O corte vocal salvo perdeu o encaixe. Ele precisa da mesma frase nos pontos atuais deste par.
+        </p>
+        <p
           :if={@hint.transition && @hint.transition["alternative_type"]}
           data-alternative-type
           class="text-body-sm text-ink-muted"

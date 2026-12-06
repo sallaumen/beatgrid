@@ -305,7 +305,11 @@ defmodule Beatgrid.Sets do
 
   defp effective_transition(%{transition: transition} = entry, outgoing) do
     breathes? = breather?(entry)
-    transition = resolve_closing(transition, entry, outgoing, breathes?)
+
+    transition =
+      transition
+      |> resolve_closing(entry, outgoing, breathes?)
+      |> refresh_vocal_cut(outgoing, entry.track)
 
     if breathes? do
       arm_breather(transition, entry)
@@ -315,6 +319,21 @@ defmodule Beatgrid.Sets do
       |> AutomaticEnding.resolve(outgoing, entry.track)
     end
   end
+
+  # A saved vocal cut expresses a match between the two records. A removed
+  # phrase or a new predecessor must earn another early handoff from today's cues.
+  defp refresh_vocal_cut(%{"vocal_from_track_id" => id} = decision, outgoing, incoming) do
+    if outgoing.id == id and not is_nil(TransitionTiming.vocal_handoff(outgoing, incoming)) do
+      decision
+    else
+      decision
+      |> Map.delete("vocal_from_track_id")
+      |> Map.merge(suggest_mix(outgoing, incoming))
+      |> Map.put("vocal_unavailable", true)
+    end
+  end
+
+  defp refresh_vocal_cut(decision, _outgoing, _incoming), do: decision
 
   defp arm_breather(transition, entry) do
     proposed = transition["type"]
