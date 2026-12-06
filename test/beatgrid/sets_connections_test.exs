@@ -27,6 +27,32 @@ defmodule Beatgrid.SetsConnectionsTest do
       insert(:track, Keyword.merge(base, attrs)) |> with_song()
     end
 
+    test "an existing automatic suggestion preserves a long outro and explains the earlier mix" do
+      a = mixable(120.0)
+      b = mixable(121.0)
+      {:ok, set} = Sets.create_filled("Final inteiro", [a, b])
+      hint = Sets.entry_after(set.id, a.id).transition
+
+      assert %{
+               "type" => "cut",
+               "finish_at_end" => true,
+               "from_ms" => 200_000,
+               "ending_gap_ms" => 500,
+               "alternative_type" => "crossfade"
+             } = hint
+
+      assert hint["timing_reason"] =~ "50 s"
+      assert hint["timing_reason"] =~ "fim"
+      assert Sets.pair_timing(a, List.last(Sets.entries(set))).source == :record_end
+
+      late = %{a | cue_points: [%{"ms" => 194_000, "type" => "outro", "source" => "auto"}]}
+      assert %{"type" => "crossfade", "from_ms" => 194_000} =
+               Sets.retime_hint(Sets.entry_after(set.id, a.id), late, b).transition
+
+      {:ok, _} = Sets.connect(set, b, %{"type" => "echo"})
+      assert %{"type" => "echo", "from_ms" => 150_000} = Sets.entry_after(set.id, a.id).transition
+    end
+
     test "cut when a marker is missing" do
       a = mixable(128.0)
       c = insert(:track, status: :present, bpm_detected: 130.0, cue_points: []) |> with_song()
