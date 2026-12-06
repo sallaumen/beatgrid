@@ -169,7 +169,7 @@ defmodule Beatgrid.Sets.Trio do
   end
 
   defp natural_chorus?(prev, incoming, outgoing, next) do
-    is_integer(prev.duration_ms) and prev.duration_ms > 0 and is_nil(Marker.outro(prev)) and
+    is_integer(prev.duration_ms) and prev.duration_ms > 0 and not is_nil(Marker.outro(prev)) and
       TransitionChooser.musical_turn?(outgoing, next) and
       match?(%{entry_source: :chorus}, EntryCue.direct_opening(incoming))
   end
