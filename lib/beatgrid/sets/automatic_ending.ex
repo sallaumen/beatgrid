@@ -2,23 +2,26 @@ defmodule Beatgrid.Sets.AutomaticEnding do
   @moduledoc "Decides whether a suggested mix has enough evidence to interrupt the natural ending."
 
   alias Beatgrid.Library
-  alias Beatgrid.Library.Marker
+  alias Beatgrid.Library.{EndingVoice, Marker}
+  alias Beatgrid.Lyrics
   alias Beatgrid.Sets.TransitionTiming
 
   @rest_ms 500
   @phrase_beats 16
   @max_mix_window_ms 8_000
 
-  @spec resolve(map(), Library.Track.t(), Library.Track.t()) :: map()
-  def resolve(%{"finish_at_end" => true} = decision, _from, _into) do
+  @spec resolve(map(), Library.Track.t(), Library.Track.t(), list() | nil) :: map()
+  def resolve(decision, from, into, lines \\ nil)
+
+  def resolve(%{"finish_at_end" => true} = decision, _from, _into, _lines) do
     Map.merge(decision, %{
       "ending_gap_ms" => @rest_ms,
       "timing_reason" =>
-        "O trio fecha no fim real da gravação. O espaço breve inclui o silêncio já gravado."
+        "O trio espera o último som. O meio segundo de respiro inclui o silêncio já gravado."
     })
   end
 
-  def resolve(%{"enabled" => true, "reason" => reason} = decision, from, into)
+  def resolve(%{"enabled" => true, "reason" => reason} = decision, from, into, lines)
       when is_binary(reason) do
     exit = TransitionTiming.exit_point(from, decision)
     ms = from.duration_ms
@@ -33,37 +36,59 @@ defmodule Beatgrid.Sets.AutomaticEnding do
       from.sacred_ending ->
         finish(decision, "O DJ protegeu este final. A próxima faixa espera o fim da gravação.")
 
-      short_mix?(exit, from, into) ->
-        Map.put(
-          decision,
-          "timing_reason",
-          "A saída está nos últimos 16 tempos, a até 8 s do fim, e a próxima gravação tem entrada marcada. O Auto usa esse trecho curto para fazer a passagem."
-        )
+      short_mix?(exit, from, into, decision) ->
+        verify_ending(decision, from, exit, lines)
 
       true ->
         finish(decision, later_reason(from))
     end
   end
 
-  def resolve(decision, _from, _into), do: decision
+  def resolve(decision, _from, _into, _lines), do: decision
 
   defp pinned?(decision, from, exit) do
     match?({_, :learned}, exit) or not is_nil(Marker.manual(from, "outro")) or
-      decision["vocal_from_track_id"] == from.id or
-      decision["repeated_entry_from_track_id"] == from.id
+      decision["vocal_from_track_id"] == from.id
   end
 
-  defp short_mix?({exit, :marker}, from, into) when is_integer(exit) do
-    with bpm when is_number(bpm) and bpm > 0 <- Library.effective(from).bpm,
-         %{"ms" => intro} when is_integer(intro) and intro >= 0 and intro <= 10_000 <-
-           Marker.intro(into) do
+  defp short_mix?({exit, :marker}, from, into, decision) when is_integer(exit) do
+    intro = Marker.intro(into)
+
+    opening? =
+      decision["repeated_entry_from_track_id"] == from.id or
+        match?(%{"ms" => ms} when is_integer(ms) and ms >= 0 and ms <= 10_000, intro)
+
+    bpm = Library.effective(from).bpm
+
+    opening? and is_number(bpm) and bpm > 0 and
       from.duration_ms - exit <= min(@phrase_beats * 60_000 / bpm, @max_mix_window_ms)
-    else
-      _missing -> false
+  end
+
+  defp short_mix?(_exit, _from, _into, _decision), do: false
+
+  defp verify_ending(decision, from, {ms, :marker}, lines) do
+    case Marker.outro(from) do
+      %{"ms" => ^ms, "drop_db" => drop} when is_number(drop) and drop >= 6 ->
+        if EndingVoice.protected?(from, lines || Lyrics.lines(from.id), ms) do
+          finish(
+            decision,
+            "Ainda há uma frase marcada neste final. A próxima espera o último som."
+          )
+        else
+          Map.put(
+            decision,
+            "timing_reason",
+            "A onda já caiu #{String.replace(to_string(drop), ".", ",")} dB e segue baixa até o fim. O Auto conferiu as frases marcadas antes de abrir a passagem."
+          )
+        end
+
+      _ ->
+        finish(
+          decision,
+          "A marca de saída não tem uma queda de volume medida. A próxima espera o último som."
+        )
     end
   end
-
-  defp short_mix?(_exit, _from, _into), do: false
 
   defp later_reason(from) do
     case Marker.outro(from) do

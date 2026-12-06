@@ -301,9 +301,10 @@ defmodule Beatgrid.Sets do
   # so the engine and every 🤝 chip read one truth. A positional breather over
   # a blend decision still ends the forró way — eco esticando a voz (fade/cut
   # endings keep their own character).
-  defp effective_transition(%{transition: nil}, _outgoing), do: nil
+  defp effective_transition(entry, outgoing, lines \\ nil)
+  defp effective_transition(%{transition: nil}, _outgoing, _lines), do: nil
 
-  defp effective_transition(%{transition: transition} = entry, outgoing) do
+  defp effective_transition(%{transition: transition} = entry, outgoing, lines) do
     breathes? = breather?(entry)
 
     transition =
@@ -316,7 +317,7 @@ defmodule Beatgrid.Sets do
     else
       transition
       |> Map.delete("breather")
-      |> AutomaticEnding.resolve(outgoing, entry.track)
+      |> AutomaticEnding.resolve(outgoing, entry.track, lines)
     end
   end
 
@@ -487,7 +488,11 @@ defmodule Beatgrid.Sets do
     entries
     |> Enum.chunk_every(2, 1, :discard)
     |> Map.new(fn [%{track: outgoing}, %{track: incoming} = entry] ->
-      transition = entry |> effective_transition(outgoing) |> hint_transition(outgoing, incoming)
+      transition =
+        entry
+        |> effective_transition(outgoing, Map.get(lines, outgoing.id, []))
+        |> hint_transition(outgoing, incoming)
+
       {incoming.id, clash(outgoing, incoming, transition, lines)}
     end)
   end

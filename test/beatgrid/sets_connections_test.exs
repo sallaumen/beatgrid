@@ -46,6 +46,15 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert Sets.pair_timing(a, List.last(Sets.entries(set))).source == :record_end
 
       late = %{a | cue_points: [%{"ms" => 194_000, "type" => "outro", "source" => "auto"}]}
+      unverified = Sets.retime_hint(Sets.entry_after(set.id, a.id), late, b).transition
+      assert unverified["finish_at_end"]
+      assert unverified["timing_reason"] =~ "queda de volume"
+
+      late = %{late | cue_points: [Map.put(hd(late.cue_points), "drop_db", 7.1)]}
+      vocal = %{late | raw_tags: %{"lyrics" => "[03:15.00]Última frase inventada"}}
+      protected = Sets.retime_hint(Sets.entry_after(set.id, a.id), vocal, b).transition
+      assert protected["finish_at_end"]
+      assert protected["timing_reason"] =~ "frase"
 
       assert %{"type" => "crossfade", "from_ms" => 194_000} =
                Sets.retime_hint(Sets.entry_after(set.id, a.id), late, b).transition
@@ -105,7 +114,7 @@ defmodule Beatgrid.SetsConnectionsTest do
       {:ok, set} = Sets.create("Trio")
 
       late = [
-        %{"ms" => 194_000, "type" => "outro", "source" => "auto"},
+        %{"ms" => 194_000, "type" => "outro", "source" => "auto", "drop_db" => 8.0},
         %{"ms" => 600, "type" => "intro", "source" => "auto"}
       ]
 
