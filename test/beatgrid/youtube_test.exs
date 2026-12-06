@@ -64,10 +64,11 @@ defmodule Beatgrid.YouTubeTest do
     assert t.status == :present
     assert t.raw_tags["youtube_url"] == "https://y/abc"
 
-    # a fresh download queues its whole analysis suite — no manual Painel sweep
-    assert_enqueued(worker: Beatgrid.Workers.AnalyzeWorker, args: %{track_id: t.id})
-    assert_enqueued(worker: Beatgrid.Workers.LoudnessWorker, args: %{track_id: t.id})
-    assert_enqueued(worker: Beatgrid.Workers.MarkerAnalyzeWorker, args: %{track_id: t.id})
+    # a fresh download starts its whole preparation: no manual Manutenção sweep
+    assert_enqueued(
+      worker: Beatgrid.Workers.IntegrityCheckWorker,
+      args: %{track_id: t.id, prepare: true}
+    )
   end
 
   @tag :tmp_dir

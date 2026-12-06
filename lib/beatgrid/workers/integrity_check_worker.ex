@@ -8,15 +8,18 @@ defmodule Beatgrid.Workers.IntegrityCheckWorker do
     max_attempts: 2,
     unique: [period: 300, keys: [:track_id], states: :incomplete]
 
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{Preparation, Tracks}
   alias Beatgrid.Rescue
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"track_id" => track_id}}) do
-    case Tracks.get(track_id) do
-      nil -> :ok
-      track -> check(track)
-    end
+  def perform(%Oban.Job{args: %{"track_id" => track_id}} = job) do
+    result =
+      case Tracks.get(track_id) do
+        nil -> :ok
+        track -> check(track)
+      end
+
+    Preparation.advance(job, :integrity, result)
   end
 
   defp check(track) do
@@ -29,6 +32,7 @@ defmodule Beatgrid.Workers.IntegrityCheckWorker do
     end
   end
 
-  @spec enqueue(Ecto.UUID.t()) :: {:ok, Oban.Job.t()} | {:error, term()}
-  def enqueue(track_id), do: %{track_id: track_id} |> new() |> Oban.insert()
+  @spec enqueue(Ecto.UUID.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
+  def enqueue(track_id, opts \\ []),
+    do: Preparation.insert(__MODULE__, %{track_id: track_id}, opts)
 end

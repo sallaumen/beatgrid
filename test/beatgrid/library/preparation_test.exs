@@ -1,0 +1,188 @@
+defmodule Beatgrid.Library.PreparationTest do
+  use Beatgrid.DataCase, async: false, oban: true
+
+  alias Beatgrid.Audio.{
+    AnalyzerMock,
+    GainApplierMock,
+    IntegrityCheckerMock,
+    LoudnessMock,
+    LyricTranscriberMock,
+    MarkerDetectorMock
+  }
+
+  alias Beatgrid.Library.{Preparation, Tracks}
+  alias Beatgrid.{Lyrics, Operations}
+  alias Beatgrid.Playback.QuietMode
+
+  alias Beatgrid.Workers.{
+    AnalyzeWorker,
+    GainApplyWorker,
+    IntegrityCheckWorker,
+    LoudnessWorker,
+    MarkerAnalyzeWorker,
+    VocalReviewWorker
+  }
+
+  @moduletag :tmp_dir
+  setup :verify_on_exit!
+  setup :isolate_library_root
+
+  @later [LoudnessWorker, GainApplyWorker, AnalyzeWorker, VocalReviewWorker, MarkerAnalyzeWorker]
+
+  setup %{tmp_dir: root} do
+    track = insert(:track, status: :present, rel_path: "_Inbox/nova.mp3", duration_ms: 90_000)
+    path = Path.join(root, track.rel_path)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, "imported audio")
+    %{track: track, path: path}
+  end
+
+  defp drain(queue), do: Oban.drain_queue(queue: queue, with_recursion: true)
+  defp step(track), do: %{track_id: track.id, prepare: true}
+
+  test "an import queues only the integrity check; the rest waits for its verdict", %{
+    track: track
+  } do
+    assert :ok = Preparation.start(track)
+
+    assert_enqueued(worker: IntegrityCheckWorker, args: step(track))
+    for worker <- @later, do: refute_enqueued(worker: worker)
+  end
+
+  test "a quiet file is checked, corrected, measured, transcribed and only then marked", %{
+    track: track,
+    path: path
+  } do
+    line = %{"ms" => 9_000, "label" => "Luz no salão"}
+
+    expect(IntegrityCheckerMock, :check, fn ^path ->
+      assert File.read!(path) == "imported audio"
+      :ok
+    end)
+
+    # The import measurement, then the gain writer's own before and after.
+    expect(LoudnessMock, :measure, 2, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 5.0}} end)
+
+    expect(GainApplierMock, :apply, fn stage, 6.0 -> File.write!(stage, "corrected audio") end)
+    expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -14.0, true_peak: -2.0, lra: 5.0}} end)
+
+    expect(AnalyzerMock, :analyze, fn ^path ->
+      assert File.read!(path) == "corrected audio"
+      {:ok, %{bpm: 90.0, key: 0, mode: 1}}
+    end)
+
+    # The transcript is keyed on the file's bytes: it must hear the corrected file.
+    expect(LyricTranscriberMock, :transcribe, fn ^path ->
+      assert File.read!(path) == "corrected audio"
+      {:ok, [line]}
+    end)
+
+    expect(MarkerDetectorMock, :detect, fn ^path ->
+      assert Lyrics.lines(track.id) == [line]
+      {:ok, %{intro_ms: 1_000, outro_ms: 80_000, beat_ms: 500, bpm: 90.0, sections: []}}
+    end)
+
+    assert :ok = Preparation.start(track)
+    assert %{success: 1} = drain(:analysis)
+    assert %{success: 2} = drain(:loudness)
+    assert %{success: 1} = drain(:analysis)
+    assert %{success: 1} = drain(:lyrics)
+    assert %{success: 1} = drain(:analysis)
+    for queue <- [:analysis, :loudness, :lyrics], do: assert(%{success: 0} = drain(queue))
+
+    ready = Tracks.get(track.id)
+    assert ready.integrity_status == :ok
+    assert ready.loudness_lufs == -14.0
+    assert ready.gain_applied_db == 6.0
+    assert ready.bpm_detected == 90.0
+    assert Enum.any?(ready.cue_points, &(&1["ms"] == 1_000))
+
+    assert [gain] = Operations.list_by(track_id: track.id, kind: :gain)
+    assert File.read!(Path.join(Beatgrid.Library.library_root(), gain.to)) == "imported audio"
+  end
+
+  test "a corrupt file stops there", %{track: track} do
+    expect(IntegrityCheckerMock, :check, fn _ -> {:error, {:corrupt, "bad frame"}} end)
+
+    assert :ok = perform_job(IntegrityCheckWorker, step(track))
+
+    assert Tracks.get(track.id).integrity_status == :corrupt
+    for worker <- @later, do: refute_enqueued(worker: worker)
+  end
+
+  test "a file the checker could not judge is still prepared", %{track: track} do
+    expect(IntegrityCheckerMock, :check, fn _ -> {:error, {:unchecked, :tool_missing}} end)
+
+    assert {:cancel, :tool_missing} = perform_job(IntegrityCheckWorker, step(track))
+    assert_enqueued(worker: LoudnessWorker, args: step(track))
+  end
+
+  test "a file already within tolerance is never handed to the gain writer", %{track: track} do
+    expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -14.4, true_peak: -3.0, lra: 5.0}} end)
+
+    assert :ok = perform_job(LoudnessWorker, step(track))
+
+    refute_enqueued(worker: GainApplyWorker)
+    assert_enqueued(worker: AnalyzeWorker, args: step(track))
+  end
+
+  test "a gain the tool cannot apply leaves the file alone and the chain moving", %{track: track} do
+    expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 5.0}} end)
+    expect(GainApplierMock, :apply, fn _stage, _gain -> {:error, :unsupported_format} end)
+
+    assert {:cancel, :unsupported_format} =
+             perform_job(GainApplyWorker, Map.put(step(track), :batch_id, Ecto.UUID.generate()))
+
+    assert_enqueued(worker: AnalyzeWorker, args: step(track))
+  end
+
+  test "a failing step holds the chain until its last attempt", %{track: track} do
+    stub(AnalyzerMock, :analyze, fn _ -> {:error, :librosa_crashed} end)
+
+    assert {:error, :librosa_crashed} = perform_job(AnalyzeWorker, step(track), attempt: 1)
+    refute_enqueued(worker: VocalReviewWorker)
+
+    assert {:error, :librosa_crashed} = perform_job(AnalyzeWorker, step(track), attempt: 2)
+    assert_enqueued(worker: VocalReviewWorker, args: step(track))
+  end
+
+  test "a step interrupted by playback does not advance", %{track: track} do
+    :ok = QuietMode.activate()
+
+    try do
+      assert {:snooze, _} = perform_job(IntegrityCheckWorker, step(track))
+      refute_enqueued(worker: LoudnessWorker)
+    after
+      QuietMode.deactivate()
+    end
+  end
+
+  test "a vanished file ends the preparation", %{track: track, path: path} do
+    File.rm!(path)
+    expect(AnalyzerMock, :analyze, fn _ -> {:error, :enoent} end)
+
+    assert {:cancel, :file_missing} = perform_job(AnalyzeWorker, step(track))
+    refute_enqueued(worker: VocalReviewWorker)
+  end
+
+  test "Manutenção's own jobs never start a chain", %{track: track} do
+    expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 5.0}} end)
+
+    assert :ok = perform_job(LoudnessWorker, %{track_id: track.id})
+
+    refute_enqueued(worker: GainApplyWorker)
+    refute_enqueued(worker: AnalyzeWorker)
+  end
+
+  test "a step already waiting from a Manutenção sweep carries the preparation on", %{
+    track: track
+  } do
+    {:ok, waiting} = LoudnessWorker.enqueue(track.id)
+    {:ok, _same} = LoudnessWorker.enqueue(track.id, prepare: true)
+    # A later sweep must not strip it again.
+    {:ok, _same} = LoudnessWorker.enqueue(track.id)
+
+    assert [%{id: id, args: %{"prepare" => true}}] = all_enqueued(worker: LoudnessWorker)
+    assert id == waiting.id
+  end
+end

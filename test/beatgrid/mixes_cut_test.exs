@@ -8,7 +8,7 @@ defmodule Beatgrid.MixesCutTest do
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Mixes
   alias Beatgrid.Repo
-  alias Beatgrid.Workers.{AnalyzeWorker, LoudnessWorker, MarkerAnalyzeWorker, MixCutWorker}
+  alias Beatgrid.Workers.{IntegrityCheckWorker, MixCutWorker}
 
   @moduletag :tmp_dir
 
@@ -117,7 +117,7 @@ defmodule Beatgrid.MixesCutTest do
       root = Path.join(Beatgrid.Library.library_root(), "_Inbox")
       assert File.ls!(root) == ["Zé - Perdida no Set.mp3"]
       assert Tracks.count(status: :present) == 1
-      assert [_one] = all_enqueued(worker: AnalyzeWorker)
+      assert [_one] = all_enqueued(worker: IntegrityCheckWorker)
 
       # A deliberate request after the double-submit window still gets a fresh job.
       job
@@ -143,7 +143,7 @@ defmodule Beatgrid.MixesCutTest do
       assert {:error, :enoent} = MixCutWorker.perform(job)
       refute Repo.get!(Oban.Job, job.id).meta["cut_published"]
       assert Tracks.count(status: :present) == 0
-      refute_enqueued(worker: AnalyzeWorker)
+      refute_enqueued(worker: IntegrityCheckWorker)
 
       expect(Beatgrid.Audio.MixCutterMock, :cut, fn _, dest, _ -> File.write!(dest, "retry") end)
       assert :ok = MixCutWorker.perform(job)
@@ -178,7 +178,7 @@ defmodule Beatgrid.MixesCutTest do
       send(second_attempt, :finish_cut)
       assert :ok = Task.await(second)
       assert Tracks.count(status: :present) == 1
-      assert [_one] = all_enqueued(worker: AnalyzeWorker)
+      assert [_one] = all_enqueued(worker: IntegrityCheckWorker)
       assert [_one] = File.ls!(Path.join(Beatgrid.Library.library_root(), "_Inbox"))
     end
   end
@@ -206,9 +206,7 @@ defmodule Beatgrid.MixesCutTest do
       assert track.raw_tags["recorte_mix_id"] == mix.id
       assert track.raw_tags["recorte_start_ms"] == 43_000
 
-      assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
-      assert_enqueued(worker: LoudnessWorker, args: %{track_id: track.id})
-      assert_enqueued(worker: MarkerAnalyzeWorker, args: %{track_id: track.id})
+      assert_enqueued(worker: IntegrityCheckWorker, args: %{track_id: track.id, prepare: true})
       assert_receive {:mix_progress, %{stage: "cut_done", track_id: _}}
     end
 
@@ -228,7 +226,7 @@ defmodule Beatgrid.MixesCutTest do
         assert File.read!(Path.join(Beatgrid.Library.library_root(), track.rel_path)) ==
                  "published audio"
 
-        assert_enqueued(worker: AnalyzeWorker, args: %{track_id: track.id})
+        assert_enqueued(worker: IntegrityCheckWorker, args: %{track_id: track.id})
       after
         Registry.put_meta(Beatgrid.PubSub, :pubsub, metadata)
       end
@@ -362,7 +360,7 @@ defmodule Beatgrid.MixesCutTest do
       assert File.ls!(Path.dirname(cut_file)) == []
       assert File.exists?(mix.audio_path)
       assert Tracks.count(status: :present) == 0
-      refute_enqueued(worker: AnalyzeWorker)
+      refute_enqueued(worker: IntegrityCheckWorker)
       refute_receive {:mix_progress, %{stage: "cut_done"}}, 20
     end
   end
