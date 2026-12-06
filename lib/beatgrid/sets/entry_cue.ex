@@ -92,18 +92,22 @@ defmodule Beatgrid.Sets.EntryCue do
         %{to_ms: ms, entry_source: :chorus}
 
       nil ->
-        repeats = Enum.filter(sorted, &recurrence?(&1, duration))
-
-        cue =
-          if mode == :blend,
-            do: List.first(repeats),
-            else: RepeatedCue.vocal_opening(repeats, incoming)
-
-        if cue, do: %{to_ms: cue["ms"], entry_source: :recurring}
+        recurring_entry(incoming, sorted, mode)
     end
   end
 
   defp first_section(_incoming, _head, _mode), do: nil
+
+  defp recurring_entry(incoming, sorted, mode) do
+    repeats = Enum.filter(sorted, &recurrence?(&1, incoming.duration_ms))
+
+    cue =
+      if mode == :blend,
+        do: List.first(repeats),
+        else: RepeatedCue.vocal_opening(repeats, incoming)
+
+    if cue, do: %{to_ms: cue["ms"], entry_source: :recurring}
+  end
 
   defp recurrence?(
          %{"source" => "auto", "role" => role, "ms" => ms, "repeat_ms" => later},
