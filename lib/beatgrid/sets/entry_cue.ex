@@ -53,7 +53,7 @@ defmodule Beatgrid.Sets.EntryCue do
          },
          head
        )
-       when exit_source in [:marker, :record_end] do
+       when exit_source == :marker do
     first_section(incoming, 0, :direct) || %{to_ms: head || 0}
   end
 
@@ -96,7 +96,7 @@ defmodule Beatgrid.Sets.EntryCue do
         cue =
           if mode == :blend,
             do: List.first(repeats),
-            else: RepeatedCue.vocal_opening(repeats, incoming)
+            else: RepeatedCue.vocal_opening(repeats, incoming) || List.first(repeats)
 
         if cue, do: %{to_ms: cue["ms"], entry_source: :recurring}
     end
