@@ -158,14 +158,13 @@ function verseRooms(spans, windows, rules, beat, grid) {
 // not the effect: a throw is `voz@<line>` whatever effect it got, so taking it out of the
 // pauta survives a change of level or of seed.
 //   seed         picks among equals: which throw on which line, which bed, how long
-//   gridPhaseMs  where the record's phrase grid starts (the beds, Picote and Repete start on it)
+//   gridPhaseMs  the initial bar phase; sung sections restart the longer phrase counts
 //   beats        the beats the analyzer tracked on the record: bars and phrases follow the band
 //                through its drift (beat_grid.js); without them a steady grid from bpm
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null}) {
   if (!(bpm > 0)) return []
-  const grid = beatGrid({beats, bpm, phaseMs: gridPhaseMs})
   const preset = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
   const beat = 60_000 / bpm, roll = dice(seed)
   // Pick the arrangement once per load. A quiet draw spends at most half the
@@ -175,6 +174,8 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
   const sung = spans.filter(span => !filler(span.line.label))
+  const sectionsMs = sung.length ? [sung[0].fromMs, ...turns.map(turn => turn.span.fromMs)] : []
+  const grid = beatGrid({beats, bpm, phaseMs: gridPhaseMs, sectionsMs})
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   if (protectedWindows) protectedWindows.push(...protectedSpans)
   const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
@@ -322,8 +323,10 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) 
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
     ({id: `${kind}@${Math.round(landMs)}`, fromMs, landMs, label, options: [option(kind, landMs)], worth: jitter(worth, roll)})
-  const into = (ms, worth, label = null) =>
-    bed("subida", grid.shift(ms, -recommendedBeats({kind: "subida"}, 60_000 / beat)), ms, worth, label)
+  const into = (ms, worth, label = null) => {
+    const one = grid.tracked ? grid.line(ms, BAR_BEATS) : ms
+    return bed("subida", grid.shift(one, -recommendedBeats({kind: "subida"}, 60_000 / beat)), one, worth, label)
+  }
   // The turn's "one": the bar line its first sung beat is on (an eighth of a beat early at
   // most, a quarter late), or null. Only there may a move cut the record up to the turn.
   const oneOf = span => {
@@ -356,7 +359,8 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) 
   const first = sung[0]
   // Rádio from the intro into the first voice, when the intro leaves room for it.
   if (rules.radio && first && first.fromMs >= (RADIO_BEATS + 4) * beat) {
-    moments.push(bed("radio", first.fromMs - RADIO_BEATS * beat, first.fromMs, WORTH.radio, first.line.label))
+    const one = grid.tracked ? grid.line(first.fromMs, BAR_BEATS, "floor") : first.fromMs
+    moments.push(bed("radio", grid.shift(one, -RADIO_BEATS), one, WORTH.radio, first.line.label))
   }
   for (let i = 1; i < sung.length; i++) {
     const left = sung[i - 1].stopMs, back = sung[i].fromMs
@@ -514,11 +518,19 @@ function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
     const nextStart = Math.min(endMs, ...others.filter(c => c.fromMs >= at).map(c => c.fromMs - ARM_BEATS * beat))
     const room = nextStart - at
     const local = grid.beatMs(at)
+    const nextPhrase = downbeat(grid.shift(at, 1))
     if (sounding || room < 4 * local || at - lastEnd < rules.fillBeats * beat) {
-      at = grid.shift(at, PHRASE_BEATS)
+      at = nextPhrase
       continue
     }
-    const beats = Math.min(roll() < 0.5 ? 16 : 8, Math.floor(room / local / 4) * 4)
+    const long = roll() < 0.5 && (!grid.tracked || grid.line(at, 16) === at)
+    const length = long ? 16 : 8
+    const limit = grid.tracked ? Math.min(nextStart, grid.line(grid.shift(at, 1), length, "ceil")) : nextStart
+    const beats = [16, 12, 8, 4].find(n => n <= length && grid.shift(at, n) <= limit)
+    if (!beats) {
+      at = nextPhrase
+      continue
+    }
     let placed = 0
     for (const kind of bedOrder(rules, roll)) {
       if (add(kind, at, grid.shift(at, beats))) {
@@ -527,7 +539,7 @@ function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
       }
     }
     if (placed) beds++
-    at = grid.shift(at, Math.max(placed, PHRASE_BEATS))
+    at = placed ? downbeat(grid.shift(at, placed)) : nextPhrase
   }
 }
 
