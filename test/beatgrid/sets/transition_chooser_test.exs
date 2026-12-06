@@ -96,8 +96,11 @@ defmodule Beatgrid.Sets.TransitionChooserTest do
       assert Enum.sort([options.type | Enum.flat_map(options.groups, & &1.types)]) == automatic
     end
 
-    unknown = TransitionChooser.options(eff(120, nil), eff(122, "8A"), marker, marker)
-    keys = Enum.find(unknown.groups, &("bass_swap" in &1.types))
-    assert keys.reason =~ "Falta tonalidade"
+    for key <- [nil, "99A"] do
+      unknown = TransitionChooser.options(eff(120, key), eff(122, "8A"), marker, marker)
+      keys = Enum.find(unknown.groups, &("bass_swap" in &1.types))
+      assert keys.reason =~ "Falta tonalidade"
+      refute unknown.reason =~ "compatíveis"
+    end
   end
 end

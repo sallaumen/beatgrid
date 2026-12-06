@@ -14,6 +14,7 @@ defmodule Beatgrid.Sets.TransitionChooser do
   """
 
   alias Beatgrid.Mixing
+  alias Beatgrid.Soundcharts.Camelot
 
   @type eff :: %{bpm: number() | nil, camelot: String.t() | nil, energy: number() | nil}
 
@@ -97,7 +98,7 @@ defmodule Beatgrid.Sets.TransitionChooser do
 
   defp rejected("bass_swap", :unknown_key, _a, _b),
     do:
-      "Falta tonalidade em uma das faixas. Sem choque harmônico verificado, a troca de graves ficou de fora."
+      "Falta tonalidade válida em uma das faixas. Sem choque harmônico verificado, a troca de graves ficou de fora."
 
   defp rejected("bass_swap", :harmonic, a, b),
     do:
@@ -150,7 +151,7 @@ defmodule Beatgrid.Sets.TransitionChooser do
       is_number(d_energy) and d_energy < -0.12 ->
         {:energy_down, "fade", "Baixando a energia — fade suave entre as faixas."}
 
-      is_nil(a.camelot) or is_nil(b.camelot) ->
+      is_nil(Camelot.wheel_distance(a.camelot, b.camelot)) ->
         {:unknown_key, "crossfade", "Mix casado pelo BPM. Tom desconhecido em uma das faixas."}
 
       harm >= 0.5 ->
