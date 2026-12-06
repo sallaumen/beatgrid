@@ -68,6 +68,8 @@ defmodule Beatgrid.Markers do
     measured =
       cond do
         is_nil(outro) or not is_number(detection[:outro_drop_db]) -> outro
+        # An untranscribed recording gives no evidence that its ending is free of voice.
+        not EndingVoice.heard?(track, lines) -> nil
         EndingVoice.protected?(track, lines, outro["ms"]) -> nil
         true -> Map.put(outro, "drop_db", detection.outro_drop_db)
       end

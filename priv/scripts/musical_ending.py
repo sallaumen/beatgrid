@@ -28,6 +28,13 @@ def mix_out(levels, peaks, start_ms, duration_ms, beats_ms, intro_ms=0):
         at_cue = max(levels[block:block+4])
         if at_cue < -50 or at_cue - max(levels[-4:]) < 3:
             continue
+        # Only a fade is mixed over: while the record is audible, each second is
+        # at least 1 dB below the one before. A held last chord, a soft closing
+        # phrase and a fade the file cuts short keep their ending.
+        after = levels[block:]
+        seconds = [max(after[i:i+4]) for i in range(len(after)-3)]
+        if any(now > -50 and now > before - 1 for before, now in zip(seconds, seconds[4:])):
+            continue
         # Ignore gaps between individual hits. Protect a quiet coda that returns
         # after a full second's lull, even if it stays below the earlier verse.
         floor = math.inf

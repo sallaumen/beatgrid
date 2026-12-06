@@ -26,6 +26,12 @@ class MusicalEndingTest(unittest.TestCase):
         peaks[-5] = -6
         self.assertEqual(self.select(fade, peaks), (None, None))
 
+    def test_a_held_chord_and_a_fade_cut_short_keep_their_ending(self):
+        held = [-12] * 52 + [-18, -24] + [-28] * 22 + [-60] * 4
+        self.assertEqual(self.select(held), (None, None))
+        cut_short = [-12] * 52 + [hit - 3*second/4 for second in range(7) for hit in (-20, -24, -22, -26)]
+        self.assertEqual(self.select(cut_short), (None, None))
+
     def test_no_beat_no_early_launch(self):
         levels = [-12] * 52 + [-12 - i for i in range(28)]
         self.assertEqual(mix_out(levels, levels, 0, 20_000, []), (None, None))
