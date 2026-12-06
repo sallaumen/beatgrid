@@ -116,6 +116,32 @@ defmodule Beatgrid.Sets.PassageEntryTest do
     refute hint["reason"] =~ "refrão"
   end
 
+  test "a trio can wait for an unmarked ending and open on a confirmed chorus at a musical turn" do
+    outro = record([])
+    intro = marker("intro", 250)
+    chorus = Map.put(marker("cue", 19_000, "manual"), "role", "chorus")
+    into = record([intro, chorus], bpm_detected: 144.0)
+    {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, into])
+    hint = Sets.entry_after(set.id, outro.id).transition
+
+    assert {hint["type"], hint["from_ms"], hint["to_ms"], hint["ending_gap_ms"]} ==
+             {"cut", 180_000, 19_000, 500}
+
+    assert hint["reason"] =~ "refrão marcado pelo DJ"
+
+    for track <- [
+          record([intro, chorus]),
+          record([intro, section(19_000, 63_000)], bpm_detected: 144.0),
+          record([marker("intro", 300, "manual"), chorus], bpm_detected: 144.0)
+        ] do
+      {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, track])
+      hint = Sets.entry_after(set.id, outro.id).transition
+      assert hint["from_ms"] == 180_000
+      refute hint["repeated_entry_from_track_id"]
+      refute hint["to_ms"] == 19_000
+    end
+  end
+
   test "a trio may finish its last record, including a sacred ending, unless the DJ chose an exit" do
     outgoing = record([marker("outro", 171_000)], sacred_ending: true)
     incoming = record([marker("intro", 250)])
