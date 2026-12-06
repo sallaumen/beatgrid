@@ -67,10 +67,12 @@ defmodule Beatgrid.Sets.TransitionChooserTest do
 
     assert tempo_reason =~ "BPM"
 
-    assert {"crossfade", key_reason} =
-             TransitionChooser.choose(eff(120, nil), eff(120, "8A"), marker, marker)
+    for key <- [nil, "99A"] do
+      assert {"crossfade", key_reason} =
+               TransitionChooser.choose(eff(120, key), eff(120, "8A"), marker, marker)
 
-    refute key_reason =~ "tons compatíveis"
+      assert key_reason =~ "Tom desconhecido"
+    end
   end
 
   test "every choice explains all other automatic techniques against this pair" do
