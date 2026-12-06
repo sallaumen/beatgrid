@@ -210,7 +210,7 @@ defmodule Beatgrid.SetsConnectionsTest do
                Sets.play_sequential_pair(set, c.id, "missing")
     end
 
-    test "an unmeasured exit lets the outgoing record finish before the next group's chorus" do
+    test "an unmeasured exit lets the outgoing record finish, then opens the next group on its chorus" do
       {:ok, set} = Sets.create("Virada sem queda")
       [a, b, c] = for bpm <- [120.0, 121.0, 120.0], do: mixable(bpm)
 
@@ -225,7 +225,7 @@ defmodule Beatgrid.SetsConnectionsTest do
       for t <- [a, b, c, d], do: Sets.append(set, t)
       {:ok, _} = Sets.connect_all(set)
 
-      assert %{"type" => "cut", "finish_at_end" => true, "to_ms" => 600} =
+      assert %{"type" => "cut", "finish_at_end" => true, "from_ms" => 200_000, "to_ms" => 18_000} =
                Sets.entry_after(set.id, c.id).transition
     end
 
