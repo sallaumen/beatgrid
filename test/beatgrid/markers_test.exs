@@ -122,6 +122,45 @@ defmodule Beatgrid.MarkersTest do
              updated.cue_points
   end
 
+  test "with a transcript only a repeat sung with the same words at both launches is offered" do
+    track = insert(:track, duration_ms: 120_000)
+
+    heard =
+      for {ms, label} <- [
+            {10_000, "Primeiro verso"},
+            {15_000, "Chama meu bem"},
+            {19_000, "A roda girou"},
+            {40_000, "Segundo verso"},
+            {62_000, "Terceiro verso"},
+            {65_300, "Chama meu bem"},
+            {69_200, "A roda girou"}
+          ],
+          do: %{"ms" => ms, "end_ms" => ms + 2_000, "label" => label}
+
+    {:ok, _} =
+      Beatgrid.Lyrics.save_transcript(
+        %{track_id: track.id, sha256: "abc", file: %{}, lines: heard},
+        origin: :transcription
+      )
+
+    expect(Beatgrid.Audio.MarkerDetectorMock, :detect, fn _ ->
+      {:ok,
+       %{
+         beat_ms: 500,
+         repeats: [
+           # Same accompaniment under two different verses.
+           %{"ms" => 10_200, "repeat_ms" => 40_100},
+           %{"ms" => 19_200, "repeat_ms" => 69_400}
+         ]
+       }}
+    end)
+
+    {:ok, updated} = Markers.detect(track)
+
+    assert [%{"ms" => 15_000, "repeat_ms" => 65_300, "role" => "repeated_vocal"}] =
+             updated.cue_points
+  end
+
   test "one matching timestamp and an untimed lyric cannot turn a structural repeat into a vocal cue" do
     track =
       insert(:track,

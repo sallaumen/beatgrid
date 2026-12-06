@@ -5,29 +5,40 @@ defmodule Beatgrid.Library.RepeatedCue do
   @max_line_gap_ms 8_000
   @line_drift_ms 1_000
 
-  @doc "Builds playable cues from the detector's two source positions for each repeated passage."
-  @spec from_detection(map(), map()) :: [map()]
-  def from_detection(%{repeats: []}, _track), do: []
+  @doc """
+  Builds playable cues from the detector's two source positions for each repeated passage.
 
-  def from_detection(detection, track) do
+  With a transcript, a repeat is kept only where the same line is sung at both
+  positions: an arrangement repeat under different words is not offered as a cue.
+  """
+  @spec from_detection(map(), map(), [map()]) :: [map()]
+  def from_detection(detection, track, transcript \\ [])
+  def from_detection(%{repeats: []}, _track, _transcript), do: []
+
+  def from_detection(detection, track, transcript) do
     beat = detection[:beat_ms]
     tolerance = if is_integer(beat) and beat > 0, do: min(2 * beat, 1_500), else: 0
-    lines = vocal_lines(track)
+    lines = vocal_lines(track, transcript)
 
     previous =
       lines |> Enum.chunk_every(2, 1, :discard) |> Map.new(fn [line, {ms, _}] -> {ms, line} end)
 
     for %{"ms" => ms, "repeat_ms" => later} <- detection[:repeats] || [],
-        playable_pair?(ms, later, track.duration_ms) do
-      case aligned_lyric(lines, ms, later, tolerance) do
-        nil ->
-          cue(ms, later, "repeated_section", "Entrada de seção repetida")
+        playable_pair?(ms, later, track.duration_ms),
+        cue <-
+          entrance(aligned_lyric(lines, ms, later, tolerance), ms, later, previous, transcript),
+        do: cue
+  end
 
-        {first, second} ->
-          {entry, reprise} = passage_start(first, second, previous)
-          cue(entry, reprise, "repeated_vocal", "Entrada de frase repetida")
-      end
-    end
+  defp entrance(nil, ms, later, _previous, []),
+    do: [cue(ms, later, "repeated_section", "Entrada de seção repetida")]
+
+  # The transcript has other words, or none, at one of the two positions.
+  defp entrance(nil, _ms, _later, _previous, _transcript), do: []
+
+  defp entrance({first, second}, _ms, _later, previous, _transcript) do
+    {entry, reprise} = passage_start(first, second, previous)
+    [cue(entry, reprise, "repeated_vocal", "Entrada de frase repetida")]
   end
 
   @doc "First arrangement repeat in source order where two distinct adjacent vocal lines recur."
@@ -74,15 +85,21 @@ defmodule Beatgrid.Library.RepeatedCue do
       "label" => label
     }
 
-  defp vocal_lines(track) do
+  defp vocal_lines(track, transcript \\ []) do
     reviewed =
       for %{"ms" => ms} = cue <- track.cue_points || [],
           phrase = Marker.vocal_label(cue),
           do: {ms, phrase, :reviewed}
 
-    # A reviewed line supersedes an embedded line at the same position.
+    # A reviewed line supersedes an embedded or transcribed line at the same position.
     embedded = for {ms, text} <- TimedLyrics.lines(track.raw_tags), do: {ms, text, :embedded}
-    lines = reviewed ++ embedded
+
+    heard =
+      for %{"ms" => ms, "label" => text} <- transcript,
+          is_integer(ms) and is_binary(text),
+          do: {ms, text, :transcript}
+
+    lines = reviewed ++ embedded ++ heard
 
     for(
       {ms, text, source} <- Enum.uniq_by(lines, &elem(&1, 0)),
