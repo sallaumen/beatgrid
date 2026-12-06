@@ -67,11 +67,49 @@ async function confirmReplacedReview(browser) {
   await page.close();
 }
 
+// After a playlist becomes a set, closing its receipt hands back an empty, focused link field.
+async function closeSetReceipt(browser, first) {
+  const page = await browser.newPage();
+  await page.goto(new URL('/importados', base).href);
+  await page.locator('[data-phx-main].phx-connected').waitFor();
+  const links = page.getByLabel('Link do Spotify ou do YouTube');
+  await links.fill('https://open.spotify.com/playlist/' + first);
+  await page.getByRole('button', { name: 'Conferir músicas' }).click();
+  await page.getByRole('button', { name: 'Montar set da playlist' }).click();
+  await page.getByRole('button', { name: 'Criar set e baixar as que faltam' }).click();
+  const receipt = page.locator('#playlist-set-receipt');
+  await receipt.getByText('Set do baile').waitFor();
+  if (process.env.BEATGRID_IMPORT_EVIDENCE) {
+    await page.screenshot({ path: join(process.env.BEATGRID_IMPORT_EVIDENCE, 'set-receipt.png') });
+  }
+
+  await receipt.getByRole('button', { name: 'Importar outra playlist' }).press('Enter');
+  await receipt.waitFor({ state: 'detached' });
+  await page.waitForURL(url => url.pathname === '/importados' && url.search === '');
+  await page.waitForFunction(() => document.activeElement?.id === 'import-urls');
+  assert.equal(await links.inputValue(), '');
+  assert.ok(await links.isVisible());
+
+  await page.keyboard.type('https://open.spotify.com/playlist/3rr0JHZ3xzT6YNlVAWIr74');
+  await page.getByRole('button', { name: 'Conferir músicas' }).click();
+  await page.locator('#online-import-title', { hasText: 'Segundo baile' }).waitFor();
+  await page.getByRole('button', { name: 'Montar set da playlist' }).waitFor();
+  if (process.env.BEATGRID_IMPORT_EVIDENCE) {
+    await page.screenshot({ path: join(process.env.BEATGRID_IMPORT_EVIDENCE, 'next-playlist.png') });
+  }
+  await page.close();
+}
+
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
     if (process.argv[3] === 'replaced-review') {
       await test(engine.name() + ' ignores a submission from the previous playlist', () => confirmReplacedReview(browser));
+      continue;
+    }
+    if (process.argv[3] === 'next-playlist') {
+      const first = engine === webkit ? '2qq0JHZ3xzT6YNlVAWIr7W' : '2qq0JHZ3xzT6YNlVAWIr7C';
+      await test(engine.name() + ' closes a set receipt for the next playlist', () => closeSetReceipt(browser, first));
       continue;
     }
     for (const viewport of [{ width: 1280, height: 720 }, { width: 3440, height: 1440 }]) {

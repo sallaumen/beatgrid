@@ -92,3 +92,23 @@ BrowserFixture.run(fn url ->
     "Only the fresh confirmation queued a download, at position two in the second playlist."
   )
 end)
+
+Mox.stub(Spotify.PlaylistMock, :fetch, fn
+  "3rr0JHZ3xzT6YNlVAWIr74" ->
+    {:ok, %{title: "Segundo baile", tracks: [%{title: "Outra", artist: "Trio"}]}}
+
+  # One first playlist per browser engine, so each run creates its own set.
+  "2qq0JHZ3xzT6YNlVAWIr7" <> engine ->
+    {:ok, %{title: "Set do baile #{engine}", tracks: [%{title: "Nova", artist: "Trio"}]}}
+end)
+
+Mox.stub(YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Nova" ->
+  {:ok, [%{id: "eeeeeeeeeee", title: "Nova (estúdio)", channel: "Trio Oficial"}]}
+end)
+
+BrowserFixture.run(fn url ->
+  run_browser.(url, "next-playlist")
+  [_ | _] = jobs = Jobs.list_recent(worker: "DownloadWorker")
+  true = Enum.all?(jobs, &(&1.args["video_id"] == "eeeeeeeeeee"))
+  IO.puts("Closing the receipt kept the queued download and reopened an empty link field.")
+end)

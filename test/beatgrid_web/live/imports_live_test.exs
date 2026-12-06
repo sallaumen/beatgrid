@@ -658,6 +658,50 @@ defmodule BeatgridWeb.ImportsLiveTest do
     refute has_element?(reloaded, "#prepare-playlist-set")
   end
 
+  test "closing a playlist set receipt returns an empty, focused link field for the next playlist",
+       %{conn: conn} do
+    first = "https://open.spotify.com/playlist/2qq0JHZ3xzT6YNlVAWIr73"
+    next = "https://open.spotify.com/playlist/3rr0JHZ3xzT6YNlVAWIr74"
+
+    stub(Beatgrid.Spotify.PlaylistMock, :fetch, fn
+      "2qq0JHZ3xzT6YNlVAWIr73" ->
+        {:ok, %{title: "Set do baile", tracks: [%{artist: "Trio", title: "Nova"}]}}
+
+      "3rr0JHZ3xzT6YNlVAWIr74" ->
+        {:ok, %{title: "Segundo baile", tracks: [%{artist: "Trio", title: "Outra"}]}}
+    end)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Nova" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Estúdio"}]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    view |> form("#link-preview", %{urls: first}) |> render_submit()
+    render_async(view)
+    view |> element("#prepare-playlist-set") |> render_click()
+    render_async(view)
+
+    view
+    |> form("#playlist-set-versions", %{versions: %{"0" => "aaaaaaaaaaa"}})
+    |> render_submit()
+
+    assert_patch(view)
+    assert has_element?(view, "#playlist-set-receipt", "Set do baile")
+
+    view |> element("#close-playlist-result") |> render_click()
+
+    assert_patch(view, ~p"/importados")
+    refute has_element?(view, "#playlist-set-receipt")
+    assert has_element?(view, "#playlist-source[open] #import-urls[data-focus-request='1']")
+    assert view |> element("#import-urls") |> render() =~ ~r{></textarea>}
+    assert [%{args: %{"video_id" => "aaaaaaaaaaa"}}] = all_enqueued(worker: DownloadWorker)
+
+    view |> form("#link-preview", %{urls: next}) |> render_submit()
+    render_async(view)
+    assert has_element?(view, "#online-import-title", "Segundo baile")
+    assert has_element?(view, "#prepare-playlist-set")
+  end
+
   test "the YouTube playlist button includes every entry while ordinary downloads follow checkboxes",
        %{conn: conn} do
     url = "https://www.youtube.com/playlist?list=PLbutton"
