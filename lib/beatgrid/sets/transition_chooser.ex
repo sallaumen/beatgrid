@@ -28,6 +28,13 @@ defmodule Beatgrid.Sets.TransitionChooser do
     {type, reason}
   end
 
+  @doc "Whether tempo, energy or harmony supports a marked change between trios."
+  @spec musical_turn?(eff(), eff()) :: boolean()
+  def musical_turn?(a, b) do
+    {rule, _type, _reason} = choose_by_signal(a, b)
+    rule in [:tempo_up, :energy_up, :key_clash]
+  end
+
   defp decision(_a, _b, out, intro) when is_nil(out) or is_nil(intro) do
     {:missing_marks, "cut", "Sem marcadores de saída/entrada — corte seco no tempo."}
   end
