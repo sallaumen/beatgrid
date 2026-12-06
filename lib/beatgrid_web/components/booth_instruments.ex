@@ -935,8 +935,7 @@ defmodule BeatgridWeb.BoothInstruments do
         <details :if={@hint[:transition_options]} id="dj-technique-options" class="text-body-sm">
           <summary class="cursor-pointer text-ink-secondary">Outras transições</summary>
           <p data-suggested class="mt-1 text-ink-secondary">
-            Pelos sinais deste par · {transition_label(@hint.transition_options.type)}.
-            {@hint.transition_options.reason}
+            Pelos sinais deste par · {transition_label(@hint.transition_options.type)}. {@hint.transition_options.reason}
           </p>
           <ul class="mt-1 space-y-1">
             <li
