@@ -290,11 +290,9 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert hint.duration_ms == 180_000
       assert [%{"type" => "intro"}] = hint.markers
 
-      # 100→130 BPM is a +30% jump → brake (the big-jump case); a mid-song outro
-      # (30s of 200s — the old "salto no meio") is noise, not a mix-out point, so
-      # the hint falls back to the end window instead of firing mid-music
-      assert hint.transition["type"] == "brake"
-      assert hint.transition["from_ms"] == 192_000
+      # The 30 s marker on a 200 s record cannot support the proposed tempo jump.
+      assert %{"type" => "cut", "alternative_type" => "brake", "from_ms" => 200_000} =
+               hint.transition
     end
 
     test "no outro marker on the outgoing track → end window, clear of the tail" do

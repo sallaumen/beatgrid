@@ -93,6 +93,8 @@ defmodule Beatgrid.SetsPreflightTest do
       end
 
     {:ok, set} = Sets.create_filled("Baile", [a, b])
+    assert Sets.preflight(set).issues == []
+    {:ok, _} = Sets.connect(set, b, %{"type" => "crossfade"})
     assert [%{position: 1, problems: [:sem_saida]}] = Sets.preflight(set).issues
     assert {:ok, 120_000} = Sets.learn_fire_point(set.id, b.id, a.id, 120_000)
     assert Sets.preflight(set).issues == []

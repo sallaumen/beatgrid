@@ -1441,7 +1441,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert render(view) =~ "Dois"
     refute_push_event(view, "dj_hint_clear", %{})
     :ok = Sets.remove(set, b)
-    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 150_000}})
+    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 200_000}})
     assert id == c.id
   end
 
@@ -1790,6 +1790,9 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   } do
     {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
 
+    {:ok, marked} = Tracks.add_marker(a, 150_500, "Saída")
+    {:ok, _} = Tracks.set_marker_type(marked, 150_500, "outro")
+
     b
     |> Ecto.Changeset.change(
       cue_points: [%{"ms" => 185_000, "type" => "outro", "source" => "auto"}]
@@ -1800,7 +1803,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
     render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id})
-    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 150_000}})
+    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 150_500}})
     assert id == c.id
   end
 
@@ -1835,7 +1838,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert_push_event(view, "dj_hint", %{
       track: %{id: ^receiver_id},
-      transition: %{"from_ms" => 150_000, "to_ms" => 6_700}
+      transition: %{"from_ms" => 200_000, "to_ms" => 6_700}
     })
 
     # A late error for the replacement cannot skip the recovered record.
