@@ -500,7 +500,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         end
       end)
 
-    socket = if socket.assigns.hint, do: update(socket, :hint, &read_voices/1), else: socket
+    socket = if socket.assigns.hint, do: update(socket, :hint, &read_pair_evidence/1), else: socket
     {:noreply, push_event(socket, "dj_lyrics", %{track_id: id, lyrics: lines})}
   end
 
