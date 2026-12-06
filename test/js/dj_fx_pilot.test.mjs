@@ -240,6 +240,8 @@ test("H3: a planned move that loses its whole window to a busy deck is said as s
   w.run(64_000)
   const mine = w.sounded().filter(e => e.moveId), skipped = w.said(/Auto pulou (Eco voz|Salão): ocupado, Rádio ainda soava · “linha 0”$/)
   assert.equal(skipped.length, 1, "said once, where the DJ is looking")
+  assert.match(w.fx.inspect("a", 64000, plan[0].id).entries[0].status, /Não executado · ocupado, Rádio ainda soava/)
+  assert.equal(w.fx.inspect("a", 64000, plan[1].id).entries[0].status, "Executado")
   assert.deepEqual(mine.map(e => [e.kind, e.startMs]), starts(plan.slice(1)), "everything else of the roteiro sounded")
   assert.equal(mine.length + skipped.length, plan.length, "planned = sounded + said: nothing dropped in silence")
   assert.equal(w.count(), `${mine.length} de ${mine.length}`, "what Auto let go left the count")
@@ -558,7 +560,7 @@ test("a ringing band block stays on the jog, pauta and wave after its anchor lea
   const pauta = mountPauta({root, fx: w.fx, d: "a"})
   t.after(() => pauta.destroy())
   pauta.paint(10_000)
-  assert.equal(band.children[0].getAttribute("aria-disabled"), "true")
+  assert.equal(band.children[0].getAttribute("aria-haspopup"), "dialog")
   assert.equal(pauta.skipNext(), false)
 
   w.run(16_500)

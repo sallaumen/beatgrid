@@ -68,7 +68,7 @@ test("FX Auto's tooltip quotes the level's own description, so it follows the ta
   const auto = doc.ids["dj-fxauto"], title = () => auto.getAttribute("title")
   const said = name => `Sensibilidade ${AUTO_LEVELS[name].label}: ${AUTO_LEVELS[name].description} `
   for (const name of ["baixa", "media", "alta"]) assert.ok(AUTO_LEVELS[name].description.length > 20, `${name} explains itself`)
-  assert.equal(title(), `Auto desligado nos dois decks. ${said("media")}Toque num efeito da pauta, ou tecla N, para tirá-lo do roteiro.`)
+  assert.equal(title(), `Auto desligado nos dois decks. ${said("media")}Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
   assert.equal(auto.getAttribute("aria-pressed"), "false")
   for (const name of ["baixa", "alta", "media"]) {
     fx.setSettings(setLevel(fx.settings(), name))

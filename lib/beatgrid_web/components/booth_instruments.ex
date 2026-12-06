@@ -764,6 +764,18 @@ defmodule BeatgridWeb.BoothInstruments do
                 <span class="booth-pauta-next-count" data-next-count></span>
                 <span class="booth-pauta-next-line" data-next-line></span>
               </p>
+              <button
+                type="button"
+                data-decision-open
+                aria-label="Por que aqui? Ver a decisão do Auto neste trecho"
+                title="Por que aqui? Ver a decisão do Auto neste trecho"
+                aria-haspopup="dialog"
+                aria-controls={"dj-pauta-decision-#{@d}"}
+                class="booth-pauta-inspect shrink-0 rounded-sm font-semibold text-ink-secondary hover:text-ink"
+              >
+                <span class="hero-information-circle size-4" aria-hidden="true"></span>
+                <span class="booth-pauta-inspect-label">Por que aqui?</span>
+              </button>
               <p class="booth-pauta-tally">
                 Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
               </p>
@@ -773,6 +785,34 @@ defmodule BeatgridWeb.BoothInstruments do
             <span class="booth-pauta-name" aria-hidden="true">Banda</span>
             <div class="booth-pauta-lane" data-lane="banda"></div>
             <p class="booth-pauta-empty" data-pauta-empty>Carregue uma faixa para ver o roteiro.</p>
+            <section
+              id={"dj-pauta-decision-#{@d}"}
+              popover="manual"
+              role="dialog"
+              aria-labelledby={"dj-pauta-decision-title-#{@d}"}
+              data-decision-panel
+              class="booth-placar overflow-y-auto text-body text-ink"
+            >
+              <header class="booth-placar-head">
+                <h3 id={"dj-pauta-decision-title-#{@d}"} data-decision-title></h3>
+                <button
+                  type="button"
+                  data-decision-close
+                  class="rounded-sm px-2 py-1 text-ink-secondary"
+                >
+                  Fechar
+                </button>
+              </header>
+              <div data-decision-body class="space-y-2 text-body-sm text-ink-secondary"></div>
+              <button
+                type="button"
+                data-decision-action
+                hidden
+                class="self-start rounded-sm border border-strong px-2 py-1 font-semibold text-ink"
+              >
+                Retirar do roteiro
+              </button>
+            </section>
           </div>
         </div>
       </div>
