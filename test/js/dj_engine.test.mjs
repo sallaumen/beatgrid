@@ -5972,3 +5972,137 @@ test("turning AUTO off during the natural rest releases the ended record without
   assert.equal(b.plays, 0)
   assert.equal(ends.length, 1)
 })
+
+async function paddedRecording(t, id, {duration = 60, channels = 2, lastSound = 30} = {}) {
+  const rig = booth(t, {}, id)
+  const rate = 8000
+  const samples = Array.from({length: channels}, () => new Float32Array(duration * rate))
+  samples[0].fill(.2, 0, 12 * rate)
+  // A final syllable and its decay only on the last channel, after a long internal rest.
+  samples[channels - 1].fill(.0004, (lastSound - 2) * rate, (lastSound - 1) * rate)
+  samples[channels - 1].fill(.0002, (lastSound - 1) * rate, lastSound * rate)
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => ({
+    length: samples[0].length, sampleRate: rate, duration, numberOfChannels: channels,
+    getChannelData: ch => samples[ch]
+  })})
+  return rig
+}
+
+test("AUTO plays the right-channel coda and leaves half a second before skipping terminal padding", async t => {
+  const id = "late-quiet-coda"
+  const {engine, a, b, hint, advances} = await paddedRecording(t, id)
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500, to_ms: 1250}, "two", "set")
+  a.at(20)
+  a.at(29.9)
+  a.at(30.499)
+  assert.equal(b.plays, 0)
+  a.at(30.5)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 1.25)
+  assert.equal(engine.firePointMs(), null)
+  assert.deepEqual(advances.map(({fromTrackId, atMs}) => [fromTrackId, atMs]), [[id, 30_500]])
+})
+
+
+test("an outgoing record routed only to CUE cannot cut the other deck on its silent tail", async t => {
+  const {engine, a, b, hint} = await paddedRecording(t, "cue-only-padded-ending")
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  engine.togglePfl("a")
+  engine.setCrossfader(1)
+  a.at(29)
+  a.at(31)
+  await Promise.resolve()
+  assert.equal(b.plays, 0)
+  assert.equal(engine.firePointMs(), 60_000)
+})
+
+test("terminal padding keeps a wall-clock breath at an edited rate and waits for the receiver", async t => {
+  const {engine, a, b, hint, advances} = await paddedRecording(t, "rate-padded-record")
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  a.playbackRate = 1.25
+  assert.equal(engine.firePointMs(), 30_625)
+  b.readyState = 1
+  a.at(30.625)
+  assert.equal(b.plays, 0)
+  b.ready()
+  a.at(37)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  a.end()
+  assert.equal(advances.length, 1)
+})
+
+test("brief breaths, unmatched durations and unmeasured channels keep the physical ending", async t => {
+  for (const [id, settings] of [
+    ["recorded-breath", {lastSound: 59}],
+    ["different-length", {duration: 59}],
+    ["surround-coda", {channels: 3}]
+  ]) {
+    await t.test(id, async t => {
+      const {engine, a, b, hint} = await paddedRecording(t, id, settings)
+      hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+      assert.equal(engine.firePointMs(), 60_000)
+      a.at(59.75)
+      assert.equal(b.plays, 0)
+    })
+  }
+})
+
+test("a long silent suffix respects manual timing, a ringing echo and an explicit room breather", async t => {
+  const {engine, a, b, hint, breath} = await paddedRecording(t, "protected-padding")
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  engine.setAuto(false)
+  a.at(32)
+  assert.equal(b.plays, 0)
+  engine.setAuto(true)
+  engine.setEchoSend("a", .6)
+  a.at(34)
+  assert.equal(b.plays, 0)
+  assert.equal(engine.firePointMs(), 60_000)
+  hint(breath)
+  assert.equal(engine.firePointMs(), 56_000)
+  a.at(40)
+  assert.equal(b.plays, 0)
+  hint({type: "cut", from_ms: 49_000, to_ms: 500})
+  assert.equal(engine.firePointMs(), 49_000)
+  a.at(49)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+})
+
+test("a sounding booth effect keeps its own ending on a padded record", async t => {
+  const {engine, a, b, hint, tick} = await paddedRecording(t, "padded-live-effect")
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  a.at(27)
+  const armed = engine.oneClickFx("a", "plateia", {
+    lyrics: [{ms: 28_000, voice_end_ms: 31_000, gap_ms: 2000, label: "Frase marcada"}]
+  })
+  assert.equal(armed.ok, true)
+  const start = armed.spot.startMs
+  a.at((start - 100) / 1000)
+  tick(start - 27_100)
+  assert.equal(engine.decks.a.fx.state("plateia"), "on")
+  a.at(30.5)
+  assert.equal(b.plays, 0)
+})
+
+test("the decoded deck clock reaches the padded cut even while its muted media head is parked", async t => {
+  const {engine, a, b, hint, tick, advances} = await paddedRecording(t, "decoded-padded-clock")
+  const clock = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = clock })
+  engine.playPause("a")
+  engine.cueTo("a", 28_000)
+  engine.playPause("a")
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  engine.ctx.currentTime = clock + 2
+  tick(100)
+  assert.equal(b.plays, 0)
+  engine.ctx.currentTime += .5
+  tick(100)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(advances[0].atMs, 30_500)
+  assert.ok(a.currentTime < 30.5)
+})
