@@ -73,7 +73,7 @@ function waveformLabel(engine, id) {
   return readout.textContent
 }
 
-function booth(t, callbacks = {}) {
+function booth(t, callbacks = {}, firstTrackId = "one") {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval", "Date"], now: 1000})
   t.mock.method(performance, "now", () => Date.now())
   globalThis.window = {AudioContext: Context}
@@ -88,7 +88,7 @@ function booth(t, callbacks = {}) {
   }})
   t.after(() => engine.destroy())
   const track = id => ({id, src: id, duration_ms: 60_000, bpm: 120})
-  engine.loadDeck("a", track("one"), {autoplay: true})
+  engine.loadDeck("a", track(firstTrackId), {autoplay: true})
   engine.setAuto(true)
   const hint = (transition, id = "two", setId) => engine.armHint({track: track(id), transition, set_id: setId})
   const breath = {type: "echo", breather: true, from_ms: 56_000, to_ms: 500, gap_ms: 2500}
@@ -5925,4 +5925,50 @@ test("a machine with no audio output (0 channels) still mounts the booth", async
   globalThis.cancelAnimationFrame ??= () => {}
   const engine = freshEngine({deckElA: new Media(), deckElB: new Media()})
   engine.destroy()
+})
+
+test("a natural ending leaves half a second after the real media end without an early fade", async t => {
+  const {engine, a, b, hint, advances, tick} = booth(t)
+  hint({type: "cut", from_ms: 56_000, finish_at_end: true, ending_gap_ms: 500, to_ms: 1250})
+  a.at(59.99)
+  assert.equal(b.plays, 0)
+  assert.equal(engine.decks.a.dry.gain.value, 1)
+  a.end()
+  tick(499)
+  assert.equal(b.plays, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 1.25)
+  assert.equal(advances.length, 1)
+})
+
+test("the natural pause credits silence already recorded in both channels", async t => {
+  const id = "right-channel-natural-ending"
+  const {a, b, hint, tick} = booth(t, {}, id)
+  const samples = Array.from({length: 2}, () => new Float32Array(60 * 8000))
+  samples[1][samples[1].length - 1 - 2000] = 0.25 // 250 ms of quiet after the last right-channel note
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => ({
+    length: samples[0].length, sampleRate: 8000, duration: 60, numberOfChannels: 2,
+    getChannelData: ch => samples[ch]
+  })})
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  a.end()
+  tick(249)
+  assert.equal(b.plays, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+})
+
+test("turning AUTO off during the natural rest releases the ended record without starting the next", t => {
+  const {engine, a, b, hint, ends, tick} = booth(t)
+  hint({type: "cut", finish_at_end: true, ending_gap_ms: 500})
+  a.end()
+  tick(200)
+  engine.setAuto(false)
+  tick(500)
+  assert.equal(b.plays, 0)
+  assert.equal(ends.length, 1)
 })
