@@ -228,6 +228,21 @@ try {
   if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-pauta.png`})
   // Taking a move out and bringing it back is checked on a full song in booth_pauta.mjs.
   assert.ok(await pauta.locator(".booth-pauta-chip").first().isVisible())
+  const inspectChip = pauta.locator(".booth-pauta-chip").first()
+  const inspectedState = await inspectChip.getAttribute("data-state")
+  await inspectChip.focus()
+  await inspectChip.press("Enter")
+  const decision = page.locator("#dj-pauta-decision-b")
+  assert.ok(await decision.isVisible())
+  assert.match(await decision.locator("[data-decision-title]").innerText(), /Deck B · decisão em \d+:\d{2}/)
+  assert.ok((await decision.locator("[data-decision-body]").innerText()).length > 30)
+  assert.equal(await inspectChip.getAttribute("data-state"), inspectedState, "reading leaves the parked move alone")
+  await decision.locator("[data-decision-close]").press("Escape")
+  assert.ok(await decision.isHidden())
+  await pauta.locator("[data-decision-open]").click()
+  assert.ok(await decision.isVisible(), "an explanation is accessible even without picking a chip")
+  await decision.locator("[data-decision-close]").click()
+
   assert.deepEqual(await fxBankProblems(page, "b"), [], "the bank under Auto at Alta")
   await shot("level")
 

@@ -764,6 +764,15 @@ defmodule BeatgridWeb.BoothInstruments do
                 <span class="booth-pauta-next-count" data-next-count></span>
                 <span class="booth-pauta-next-line" data-next-line></span>
               </p>
+              <button
+                type="button"
+                data-decision-open
+                aria-haspopup="dialog"
+                aria-controls={"dj-pauta-decision-#{@d}"}
+                class="shrink-0 rounded-sm px-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              >
+                Por que aqui?
+              </button>
               <p class="booth-pauta-tally">
                 Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
               </p>
@@ -773,6 +782,30 @@ defmodule BeatgridWeb.BoothInstruments do
             <span class="booth-pauta-name" aria-hidden="true">Banda</span>
             <div class="booth-pauta-lane" data-lane="banda"></div>
             <p class="booth-pauta-empty" data-pauta-empty>Carregue uma faixa para ver o roteiro.</p>
+            <section
+              id={"dj-pauta-decision-#{@d}"}
+              popover="manual"
+              role="dialog"
+              aria-labelledby={"dj-pauta-decision-title-#{@d}"}
+              data-decision-panel
+              class="booth-placar overflow-y-auto text-body text-ink"
+            >
+              <header class="booth-placar-head">
+                <h3 id={"dj-pauta-decision-title-#{@d}"} data-decision-title></h3>
+                <button type="button" data-decision-close class="rounded-sm px-2 py-1 text-ink-secondary">
+                  Fechar
+                </button>
+              </header>
+              <div data-decision-body class="space-y-2 text-body-sm text-ink-secondary"></div>
+              <button
+                type="button"
+                data-decision-action
+                hidden
+                class="self-start rounded-sm border border-strong px-2 py-1 font-semibold text-ink"
+              >
+                Retirar do roteiro
+              </button>
+            </section>
           </div>
         </div>
       </div>

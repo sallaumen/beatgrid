@@ -440,7 +440,9 @@ test("with Auto on, the rests it may take light up and a record it cannot work s
   ids["dj-fxauto"].click()
   tracks.a = {...tracks.a, lyrics: lyrics.slice(0, 2)}
   ids["dj-fxauto"].click()
-  assert.match(feed("a").textContent, /^Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro/)
+  assert.match(feed("a").textContent, /nenhum lance foi selecionado/, "the early phrase really had a long rest")
+  assert.match(fx.inspect("a", 15500).entries[0].reason, /introdução/)
+  assert.match(fx.inspect("a", 21100).entries[0].reason, /0,40 s/)
   ids["dj-fxauto"].click()
   tracks.a = {...tracks.a, lyrics: []}
   ids["dj-fxauto"].click()
