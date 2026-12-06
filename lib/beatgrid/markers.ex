@@ -40,18 +40,18 @@ defmodule Beatgrid.Markers do
     with {:ok, detection} <- QuietMode.run_analysis(fn -> @adapter.detect(abs_path(track)) end),
          {:ok, updated} <-
            Tracks.replace_auto_markers(track, fn cues ->
-             lines =
-               if is_number(detection[:outro_drop_db]),
-                 do: Lyrics.lines(track.id),
-                 else: []
-
-             auto_markers(detection, %{track | cue_points: cues}, lines)
+             auto_markers(detection, %{track | cue_points: cues}, closing_lines(detection, track))
            end) do
       Playback.broadcast_markers_changed(updated.id)
       broadcast_tick()
       {:ok, updated}
     end
   end
+
+  defp closing_lines(%{outro_drop_db: drop}, track) when is_number(drop),
+    do: Lyrics.lines(track.id)
+
+  defp closing_lines(_detection, _track), do: []
 
   @doc "Builds auto-marker maps from a detection (intro/outro + section cues)."
   @spec auto_markers(MarkerDetector.detection(), map(), list()) :: [map()]
