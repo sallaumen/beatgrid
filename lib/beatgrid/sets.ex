@@ -396,7 +396,8 @@ defmodule Beatgrid.Sets do
   end
 
   defp exit_reason(:learned, _track),
-    do: "O DJ ensinou o instante de saída deste par. Esse ponto tem prioridade sobre o marcador detectado."
+    do:
+      "O DJ ensinou o instante de saída deste par. Esse ponto tem prioridade sobre o marcador detectado."
 
   defp exit_reason(:vocal, _track),
     do: "A frase foi marcada nas duas gravações. O corte troca as vozes no começo da frase."

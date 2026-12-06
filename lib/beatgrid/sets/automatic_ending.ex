@@ -13,7 +13,8 @@ defmodule Beatgrid.Sets.AutomaticEnding do
   def resolve(%{"finish_at_end" => true} = decision, _from, _into) do
     Map.merge(decision, %{
       "ending_gap_ms" => @rest_ms,
-      "timing_reason" => "O trio fecha no fim real da gravação. O espaço breve inclui o silêncio já gravado."
+      "timing_reason" =>
+        "O trio fecha no fim real da gravação. O espaço breve inclui o silêncio já gravado."
     })
   end
 
