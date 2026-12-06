@@ -460,9 +460,12 @@ defmodule Beatgrid.Sets do
   @spec pair_timing(Library.Track.t(), map()) :: map()
   def pair_timing(outgoing, %{track: incoming} = entry) do
     decision =
-      if Map.has_key?(entry, :position),
-        do: effective_transition(entry, outgoing),
-        else: entry.transition
+      if Map.has_key?(entry, :position) do
+        [from, into] = Repo.preload([outgoing, incoming], :soundcharts_song)
+        effective_transition(%{entry | track: into}, from)
+      else
+        entry.transition
+      end
 
     timing = TransitionTiming.resolve(outgoing, incoming, decision)
 

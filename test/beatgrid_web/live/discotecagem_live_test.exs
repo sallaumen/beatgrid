@@ -1571,13 +1571,14 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     {:ok, _} = Tracks.remove_marker(b, 7_250)
     Playback.broadcast_markers_changed(b.id)
-    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 92_000, "to_ms" => 0}})
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 100_000, "to_ms" => 0}})
+    assert has_element?(view, "#dj-next-card", "O corte vocal salvo perdeu o encaixe")
     {:ok, _} = Tracks.update(b, %{cue_points: [cue.(8_200)]})
     Playback.broadcast_markers_changed(b.id)
     assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 95_000, "to_ms" => 8_200}})
     {:ok, _} = Tracks.remove_marker(a, 95_000)
     Playback.broadcast_markers_changed(a.id)
-    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 92_000, "to_ms" => 0}})
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 100_000, "to_ms" => 0}})
   end
 
   test "editing the planned record cannot reclaim a deck loaded by hand", %{conn: conn} do
