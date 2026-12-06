@@ -186,14 +186,32 @@ defmodule Beatgrid.Sets do
   from both tracks' current markers; the row only stores the decision), and the
   playback facts a deck needs (effective BPM, duration, markers). Nil when current
   is last or not a member. Fresh-read every call: a pointer, never a plan.
+
+  With `loop: true` the last entry leads back into the first (see `loop_around/3`).
   """
-  @spec entry_after(Ecto.UUID.t(), Ecto.UUID.t(), Library.Track.t() | nil) :: map() | nil
-  def entry_after(set_id, current_track_id, outgoing \\ nil) when is_binary(set_id) do
-    set_id
-    |> RecSetQuery.ordered_entries()
+  @spec entry_after(Ecto.UUID.t(), Ecto.UUID.t(), Library.Track.t() | nil, keyword()) ::
+          map() | nil
+  def entry_after(set_id, current_track_id, outgoing \\ nil, opts \\ [])
+      when is_binary(set_id) do
+    entries = RecSetQuery.ordered_entries(set_id)
+
+    entries
     |> Enum.drop_while(&(&1.track.id != current_track_id))
+    |> loop_around(entries, opts)
     |> following_hint(outgoing)
   end
+
+  # A looping set starts over after its last record. The pair last → first was
+  # never connected (an opener's stored decision, if any, belongs to another
+  # predecessor), so it gets the same automatic suggestion as any new pair. A
+  # one-record set never arms itself.
+  defp loop_around([last], [first | _], opts) do
+    if opts[:loop] && first.track.id != last.track.id,
+      do: [last, %{first | transition: suggest_transition(last.track, first.track)}],
+      else: [last]
+  end
+
+  defp loop_around(rest, _entries, _opts), do: rest
 
   defp following_hint([current, next | _], nil), do: build_hint(current.track, next)
 
@@ -211,17 +229,20 @@ defmodule Beatgrid.Sets do
   for timing. If it was removed, resume after its nearest surviving predecessor.
   An empty predecessor list identifies a removed opener.
   """
-  @spec live_hint(list(), Library.Track.t(), [Ecto.UUID.t()] | nil) :: map() | nil
-  def live_hint(entries, outgoing, predecessors) do
+  @spec live_hint(list(), Library.Track.t(), [Ecto.UUID.t()] | nil, keyword()) :: map() | nil
+  def live_hint(entries, outgoing, predecessors, opts \\ []) do
     case Enum.drop_while(entries, &(&1.track.id != outgoing.id)) do
       [] when is_list(predecessors) ->
         positions = Map.new(entries, &{&1.track.id, &1.position})
         prior_position = Enum.find_value(predecessors, 0, &positions[&1])
 
-        if next = Enum.at(entries, prior_position), do: build_hint(outgoing, next)
+        case Enum.at(entries, prior_position) do
+          nil -> [%{track: outgoing}] |> loop_around(entries, opts) |> following_hint(nil)
+          next -> build_hint(outgoing, next)
+        end
 
       current_and_rest ->
-        following_hint(current_and_rest, nil)
+        current_and_rest |> loop_around(entries, opts) |> following_hint(nil)
     end
   end
 

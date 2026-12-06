@@ -66,6 +66,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
        active_deck: nil,
        playing?: false,
        auto?: true,
+       # Ao fim da última faixa o set recomeça pela primeira. O navegador guarda a
+       # escolha (localStorage) e a reporta no mount e na reconexão.
+       loop_set?: true,
        pointer_id: nil,
        predecessors: nil,
        room_available?: true,
@@ -145,7 +148,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
            set_id: set.id,
            at_ms: 0
          })
-         |> push_hint(Sets.entry_after(set.id, first.track.id))}
+         |> push_hint(Sets.entry_after(set.id, first.track.id, nil, loop_opts(socket)))}
     end
   end
 
@@ -346,6 +349,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
     {:noreply, socket |> assign(auto?: auto) |> push_event("dj_auto", %{on: auto})}
   end
 
+  def handle_event("toggle_loop", _params, socket) do
+    loop = not socket.assigns.loop_set?
+    {:noreply, socket |> set_loop(loop) |> push_event("dj_loop", %{on: loop})}
+  end
+
+  def handle_event("set_loop", %{"on" => loop}, socket) when is_boolean(loop),
+    do: {:noreply, set_loop(socket, loop)}
+
   def handle_event("stop_all", _params, socket) do
     Playback.release_now_playing()
     Playback.deactivate_quiet_mode()
@@ -438,6 +449,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       |> reconcile_resync_set(params["set_id"])
       |> assign(
         auto?: params["auto"] == true,
+        loop_set?: Map.get(params, "loop", socket.assigns.loop_set?) != false,
         room_available?:
           Map.get(params, "room_available", socket.assigns.room_available?) != false
       )
@@ -592,7 +604,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp next_after_failed(socket, id) do
     set = socket.assigns.set
-    set && Sets.entry_after(set.id, id, active_track(socket))
+    set && Sets.entry_after(set.id, id, active_track(socket), loop_opts(socket))
   end
 
   defp restore_paused_session(socket, deck, decks, manual) do
@@ -600,7 +612,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     track = if deck == "a", do: socket.assigns.deck_a, else: socket.assigns.deck_b
 
     if track do
-      hint = Sets.live_hint(socket.assigns.entries, track, nil)
+      hint = Sets.live_hint(socket.assigns.entries, track, nil, loop_opts(socket))
       socket = assign(socket, active_deck: deck, pointer_id: track.id, playing?: false)
       restore_resynced_hint(socket, hint, manual, true)
     else
@@ -627,7 +639,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
       if track = active_track(socket) do
         Playback.update_now_playing_set(track.id, in_set_entry(socket, track.id) && id)
-        push_hint(socket, Sets.live_hint(entries, track, nil))
+        push_hint(socket, Sets.live_hint(entries, track, nil, loop_opts(socket)))
       else
         socket
       end
@@ -666,6 +678,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
     |> push_hint(nil)
   end
 
+  defp loop_opts(socket), do: [loop: socket.assigns.loop_set?]
+
+  # Re-reads the next record for the one on air: switching the loop at the last
+  # record arms the opener or clears it, like any queue edit.
+  defp set_loop(socket, loop),
+    do: socket |> assign(loop_set?: loop) |> refresh_queue(socket.assigns.entries)
+
   defp refresh_queue(socket, entries) do
     old_entries = socket.assigns.entries
     report = socket.assigns.preflight && Sets.preflight(entries)
@@ -680,7 +699,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           {before, _} -> Enum.map(Enum.reverse(before), & &1.track.id)
         end
 
-      hint = Sets.live_hint(entries, outgoing, predecessors)
+      hint = Sets.live_hint(entries, outgoing, predecessors, loop_opts(socket))
       socket |> assign(predecessors: predecessors) |> push_hint(hint)
     else
       socket
@@ -888,7 +907,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         set = socket.assigns.set
         Playback.set_now_playing(%{track_id: id, set_id: set.id})
 
-        {assign(socket, pointer_id: id, predecessors: nil), Sets.entry_after(set.id, id)}
+        {assign(socket, pointer_id: id, predecessors: nil),
+         Sets.entry_after(set.id, id, nil, loop_opts(socket))}
     end
   end
 
@@ -1133,7 +1153,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp resumed_removed_source_hint(%{assigns: %{set: %{}}} = socket, true) do
     if track = active_track(socket),
-      do: Sets.live_hint(Sets.entries(socket.assigns.set), track, socket.assigns.predecessors)
+      do:
+        Sets.live_hint(
+          Sets.entries(socket.assigns.set),
+          track,
+          socket.assigns.predecessors,
+          loop_opts(socket)
+        )
   end
 
   defp resumed_removed_source_hint(_socket, _resuming), do: nil
@@ -1762,6 +1788,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
               >
                 <span class={["size-1.5 rounded-full", (@auto? && "bg-amber") || "bg-ink-faint"]}></span>
                 Auto
+              </button>
+              <button
+                id="dj-set-loop"
+                type="button"
+                phx-click="toggle_loop"
+                aria-pressed={to_string(@loop_set?)}
+                title="Quando a última faixa termina, o set recomeça pela primeira."
+                class="booth-press inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-muted hover:bg-white/5 hover:text-ink"
+              >
+                <span class={[
+                  "size-1.5 rounded-full",
+                  (@loop_set? && "bg-amber") || "bg-ink-faint"
+                ]}></span>
+                <.icon name="hero-arrow-path" class="size-3.5" /> Repetir set
               </button>
               <button
                 type="button"
@@ -2560,6 +2600,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
           return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`
         }
 
+        const SET_LOOP_KEY = "beatgrid:set-loop"
+
         export default {
           mounted() {
             this.setId = this.el.dataset.setId || null
@@ -2956,6 +2998,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.toast(on ? "AUTO ligado" : "AUTO desligado")
               }
             })
+            this.handleEvent("dj_loop", ({on}) => {
+              try {
+                this.loopStorage?.setItem(SET_LOOP_KEY, on ? "on" : "off")
+              } catch { /* refused storage: the choice lasts this page */ }
+              this.log(on ? "repetir set ligado" : "repetir set desligado")
+            })
             this.handleEvent("dj_stop", () => {
               this.engine.stopAll()
               this.programScore.clear()
@@ -3074,6 +3122,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
               padStorage = window.localStorage
             } catch { /* a private window may refuse storage */ }
             this.padModes = mountPadModes({doc: document, storage: padStorage})
+            // Repetir set: ligado salvo se o DJ desligou neste navegador. O servidor
+            // decide a próxima faixa, então a escolha guardada vai a ele no mount.
+            this.loopStorage = padStorage
+            this.pushEvent("set_loop", {on: this.storedLoop()})
             byId("dj-punch").addEventListener("input", (e) =>
               this.engine.setPunch(Number(e.target.value) / 100)
             )
@@ -3380,6 +3432,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               has_hint: !!(this.hint || this.pendingHint),
               playing_track_id: snap.breather?.fromTrackId ?? (deck ? snap[deck].trackId : null),
               auto: snap.auto,
+              loop: this.storedLoop(),
               set_id: this.setId || null,
             })
           },
@@ -3457,6 +3510,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
               return
             }
             if (!this.engine.cancelTransition().ok) this.notice("nada para cancelar")
+          },
+
+          storedLoop() {
+            try {
+              return this.loopStorage?.getItem(SET_LOOP_KEY) !== "off"
+            } catch {
+              return true
+            }
           },
 
           actAuto() {
