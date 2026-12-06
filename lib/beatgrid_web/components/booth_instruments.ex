@@ -995,6 +995,27 @@ defmodule BeatgridWeb.BoothInstruments do
           id="dj-next-voices"
           expanded
         />
+        <details :if={@hint[:transition_options]} id="dj-technique-options" class="text-body-sm">
+          <summary class="cursor-pointer text-ink-secondary">Outras transições</summary>
+          <p data-suggested class="mt-1 text-ink-secondary">
+            {technique_caption(@hint)} · {transition_label(@hint.transition_options.type)}. {@hint.transition_options.reason}
+          </p>
+          <ul class="mt-1 space-y-1">
+            <li
+              :for={group <- other_techniques(@hint)}
+              data-techniques={Enum.join(group.types, " ")}
+              class="text-ink-muted"
+            >
+              <span class="font-semibold text-ink-secondary">
+                {Enum.map_join(group.types, " · ", &transition_label/1)}
+              </span>
+              {group.reason}
+            </li>
+            <li data-manual-techniques class="text-ink-muted">
+              Rasgo, rebobina, chirp, transforma e risca dependem de disparo do DJ.
+            </li>
+          </ul>
+        </details>
       </div>
     </details>
     <div
@@ -1006,6 +1027,22 @@ defmodule BeatgridWeb.BoothInstruments do
       {@empty_hint_label}
     </div>
     """
+  end
+
+  defp technique_caption(hint) do
+    if hint.transition && !hint.transition["finish_at_end"] &&
+         hint.transition["type"] == hint.transition_options.type,
+       do: "Sugestão pelos sinais deste par",
+       else: "Alternativa pelos sinais deste par"
+  end
+
+  defp other_techniques(hint) do
+    current = hint.transition && hint.transition["type"]
+
+    for group <- hint.transition_options.groups,
+        remaining = List.delete(group.types, current),
+        remaining != [],
+        do: %{group | types: remaining}
   end
 
   @doc "Renders the mixer: channel knobs and faders, master, crossfader and compressor."
