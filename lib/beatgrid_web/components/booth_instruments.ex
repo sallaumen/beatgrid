@@ -764,6 +764,18 @@ defmodule BeatgridWeb.BoothInstruments do
                 <span class="booth-pauta-next-count" data-next-count></span>
                 <span class="booth-pauta-next-line" data-next-line></span>
               </p>
+              <button
+                type="button"
+                data-decision-open
+                aria-label="Por que aqui? Ver a decisão do Auto neste trecho"
+                title="Por que aqui? Ver a decisão do Auto neste trecho"
+                aria-haspopup="dialog"
+                aria-controls={"dj-pauta-decision-#{@d}"}
+                class="booth-pauta-inspect shrink-0 rounded-sm font-semibold text-ink-secondary hover:text-ink"
+              >
+                <span class="hero-information-circle size-4" aria-hidden="true"></span>
+                <span class="booth-pauta-inspect-label">Por que aqui?</span>
+              </button>
               <p class="booth-pauta-tally">
                 Auto tocou <span id={"dj-copilot-count-#{@d}"} data-on="false"></span>
               </p>
@@ -773,6 +785,34 @@ defmodule BeatgridWeb.BoothInstruments do
             <span class="booth-pauta-name" aria-hidden="true">Banda</span>
             <div class="booth-pauta-lane" data-lane="banda"></div>
             <p class="booth-pauta-empty" data-pauta-empty>Carregue uma faixa para ver o roteiro.</p>
+            <section
+              id={"dj-pauta-decision-#{@d}"}
+              popover="manual"
+              role="dialog"
+              aria-labelledby={"dj-pauta-decision-title-#{@d}"}
+              data-decision-panel
+              class="booth-placar overflow-y-auto text-body text-ink"
+            >
+              <header class="booth-placar-head">
+                <h3 id={"dj-pauta-decision-title-#{@d}"} data-decision-title></h3>
+                <button
+                  type="button"
+                  data-decision-close
+                  class="rounded-sm px-2 py-1 text-ink-secondary"
+                >
+                  Fechar
+                </button>
+              </header>
+              <div data-decision-body class="space-y-2 text-body-sm text-ink-secondary"></div>
+              <button
+                type="button"
+                data-decision-action
+                hidden
+                class="self-start rounded-sm border border-strong px-2 py-1 font-semibold text-ink"
+              >
+                Retirar do roteiro
+              </button>
+            </section>
           </div>
         </div>
       </div>
@@ -923,8 +963,31 @@ defmodule BeatgridWeb.BoothInstruments do
           <span :if={@hint.transition && @hint.transition["breather"]}>Respiro ·</span>
           {transition_label(@hint.transition && @hint.transition["type"])}
         </p>
-        <p :if={@hint.transition && @hint.transition["reason"]} class="text-body-sm text-ink-muted">
-          {@hint.transition["reason"]}
+        <p :if={!@hint.transition} class="text-body-sm text-ink-muted">
+          Em sequência. A próxima faixa entra no fim da gravação, sem mistura antecipada.
+        </p>
+        <p :if={@hint.transition} class="text-body-sm text-ink-muted">
+          {@hint.transition["reason"] || "O DJ escolheu esta transição para o par."}
+        </p>
+        <p
+          :if={@hint.transition && @hint.transition["timing_reason"]}
+          data-timing-reason
+          class="text-body-sm text-ink-secondary"
+        >
+          {@hint.transition["timing_reason"]}
+        </p>
+        <p
+          :if={@hint.transition && @hint.transition["vocal_unavailable"]}
+          class="text-body-sm text-ink-muted"
+        >
+          O corte vocal salvo perdeu o encaixe. Ele precisa da mesma frase nos pontos atuais deste par.
+        </p>
+        <p
+          :if={@hint.transition && @hint.transition["alternative_type"]}
+          data-alternative-type
+          class="text-body-sm text-ink-muted"
+        >
+          Alternativa descartada · {transition_label(@hint.transition["alternative_type"])} antes do fim.
         </p>
         <SetPassages.voice_clash
           :if={@hint[:voice_clash]}
@@ -932,6 +995,27 @@ defmodule BeatgridWeb.BoothInstruments do
           id="dj-next-voices"
           expanded
         />
+        <details :if={@hint[:transition_options]} id="dj-technique-options" class="text-body-sm">
+          <summary class="cursor-pointer text-ink-secondary">Outras transições</summary>
+          <p data-suggested class="mt-1 text-ink-secondary">
+            {technique_caption(@hint)} · {transition_label(@hint.transition_options.type)}. {@hint.transition_options.reason}
+          </p>
+          <ul class="mt-1 space-y-1">
+            <li
+              :for={group <- other_techniques(@hint)}
+              data-techniques={Enum.join(group.types, " ")}
+              class="text-ink-muted"
+            >
+              <span class="font-semibold text-ink-secondary">
+                {Enum.map_join(group.types, " · ", &transition_label/1)}
+              </span>
+              {group.reason}
+            </li>
+            <li data-manual-techniques class="text-ink-muted">
+              Rasgo, rebobina, chirp, transforma e risca dependem de disparo do DJ.
+            </li>
+          </ul>
+        </details>
       </div>
     </details>
     <div
@@ -943,6 +1027,22 @@ defmodule BeatgridWeb.BoothInstruments do
       {@empty_hint_label}
     </div>
     """
+  end
+
+  defp technique_caption(hint) do
+    if hint.transition && !hint.transition["finish_at_end"] &&
+         hint.transition["type"] == hint.transition_options.type,
+       do: "Sugestão pelos sinais deste par",
+       else: "Alternativa pelos sinais deste par"
+  end
+
+  defp other_techniques(hint) do
+    current = hint.transition && hint.transition["type"]
+
+    for group <- hint.transition_options.groups,
+        remaining = List.delete(group.types, current),
+        remaining != [],
+        do: %{group | types: remaining}
   end
 
   @doc "Renders the mixer: channel knobs and faders, master, crossfader and compressor."

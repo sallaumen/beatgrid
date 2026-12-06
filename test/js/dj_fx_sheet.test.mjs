@@ -106,7 +106,7 @@ test("the level buttons and the mix ranges write new settings; the ranges read t
   assert.equal(tunedRules(now()).atOnce, 1)
 })
 
-test("the per-track control announces the effective limit, including the continuous preset", () => {
+test("the per-track control announces the effective limit, including instrumental fills", () => {
   const {find} = mount()
   const input = find("[data-mix=budget]")
   const output = input.parentNode.children[0].children[0]
@@ -114,14 +114,14 @@ test("the per-track control announces the effective limit, including the continu
     assert.equal(output.textContent, expected)
     assert.equal(input.getAttribute("aria-valuetext"), expected)
   }
-  reads("até 15")
+  reads("até 10")
   find("[data-level=alta]").click()
-  reads("contínuo")
+  reads("até 20")
   input.value = "48"
   input.dispatchEvent(new Event("input"))
   reads("até 48")
   find("[data-sheet-clear]").click()
-  reads("contínuo")
+  reads("até 20")
 })
 
 test("open, Escape and the close button: the opener says whether the sheet is open", () => {

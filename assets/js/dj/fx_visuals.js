@@ -38,12 +38,12 @@ export const AUTO_LEVELS = Object.freeze({
   baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
     budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
     atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, picoteMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0}),
-  media: Object.freeze({label: "Média", description: "Até 15, espalhados, dois ao mesmo tempo no máximo: ecos longos e ping-pong nos respiros, plateia num refrão, rádio na introdução, subida nas viradas, jato ou phaser quando a banda toca sozinha, queda do grave por um compasso, até 1 por faixa, e uma varredura nos trechos parados.",
-    budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 1, band: 6, radio: true,
-    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 32, fillMax: 3, picoteMax: 0, repeteMax: 0, quedaMax: 1, reversoMax: 0}),
-  alta: Object.freeze({label: "Alta", description: "Remix a faixa inteira, até três efeitos juntos: eco, ping-pong e dub em quase toda linha, plateia nos refrões, subida nas viradas, e varredura, jato, phaser e tremolo por baixo onde não há outro efeito. Queda do grave por um compasso, de volta no \"um\", até 3 por faixa. Reverso, um eco ao contrário que cresce até a primeira palavra depois de um respiro, até 2 por faixa. Picote nos 8 tempos antes de a voz voltar, cada vez mais rápido, até 4 por faixa. Repete na entrada de um refrão ou na volta da voz: um compasso, o trecho soa 2 ou 4 vezes, até 2 por faixa. Cada vez que a faixa carrega, um remix diferente.",
-    budget: 48, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 3, band: 40, radio: true,
-    layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 0, fillMax: Infinity, picoteMax: 4, repeteMax: 2,
+  media: Object.freeze({label: "Média", description: "Até 10 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
+    verseRoom: true, budget: 8, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 6, radio: true,
+    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, picoteMax: 0, repeteMax: 0, quedaMax: 1, reversoMax: 0}),
+  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar picote, repete e filtros fora do canto e do refrão. Alguns roteiros usam metade do limite.",
+    verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
+    layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, picoteMax: 4, repeteMax: 2,
     quedaMax: 3, reversoMax: 2}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
@@ -83,8 +83,8 @@ export function autoEligible(span, beat, rules) {
 export function finaleSpot({lines, bpm, positionMs = null, durationMs}) {
   if (!(bpm > 0) || !(durationMs > 0)) return null
   const beat = beatMs(bpm)
-  const span = lineSpans(lines, durationMs).findLast(s => s.voiceEndMs != null)
-  if (!span || span.voiceEndMs >= durationMs - BREATHER_TAIL_MS) return null
+  const span = lineSpans(lines, durationMs).at(-1)
+  if (span?.voiceEndMs == null || span.gapMs == null || span.gapMs < beat || span.voiceEndMs >= durationMs - BREATHER_TAIL_MS) return null
   // A long throw: the voice of the end gives back the words its rest holds, as the engine catches them.
   const {startMs} = sizeSpot({kind: "eco", anchor: "voz", startMs: Math.max(span.fromMs, span.voiceEndMs - beat), endMs: span.voiceEndMs,
     lineFromMs: span.fromMs, located: true, gapMs: span.gapMs, lush: true}, {bpm, durationMs})

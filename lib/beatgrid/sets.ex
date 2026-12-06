@@ -19,6 +19,7 @@ defmodule Beatgrid.Sets do
   alias Beatgrid.Settings
 
   alias Beatgrid.Sets.{
+    AutomaticEnding,
     Breather,
     M3u,
     PlanConfig,
@@ -94,7 +95,9 @@ defmodule Beatgrid.Sets do
 
   # Every mutation of a set's structure notifies live listeners (the Discotecagem
   # console re-pulls its next-track hint), keeping lookahead revocable.
-  defp broadcast_set_changed(set_id),
+  @doc "Notify the booth after committing a change to set membership."
+  @spec broadcast_set_changed(Ecto.UUID.t()) :: :ok
+  def broadcast_set_changed(set_id),
     do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, "sets:#{set_id}", {:set_changed, set_id})
 
   @spec list() :: [RecSet.t()]
@@ -298,18 +301,63 @@ defmodule Beatgrid.Sets do
   # so the engine and every 🤝 chip read one truth. A positional breather over
   # a blend decision still ends the forró way — eco esticando a voz (fade/cut
   # endings keep their own character).
-  defp effective_transition(%{transition: nil}, _outgoing), do: nil
+  defp effective_transition(entry, outgoing, lines \\ nil)
+  defp effective_transition(%{transition: nil}, _outgoing, _lines), do: nil
 
-  defp effective_transition(%{transition: transition} = entry, outgoing) do
+  defp effective_transition(%{transition: transition} = entry, outgoing, lines) do
     breathes? = breather?(entry)
-    transition = resolve_closing(transition, entry, outgoing, breathes?)
+
+    transition =
+      transition
+      |> resolve_closing(entry, outgoing, breathes?)
+      |> refresh_vocal_cut(outgoing, entry.track)
 
     if breathes? do
-      transition
-      |> Map.put("breather", true)
-      |> Map.update("type", "echo", &if(&1 in ["fade", "cut"], do: &1, else: "echo"))
+      arm_breather(transition, entry)
     else
-      Map.delete(transition, "breather")
+      transition
+      |> Map.delete("breather")
+      |> AutomaticEnding.resolve(outgoing, entry.track, lines)
+    end
+  end
+
+  # A saved vocal cut expresses a match between the two records. A removed
+  # phrase or a new predecessor must earn another early handoff from today's cues.
+  defp refresh_vocal_cut(%{"vocal_from_track_id" => id} = decision, outgoing, incoming) do
+    if outgoing.id == id and not is_nil(TransitionTiming.vocal_handoff(outgoing, incoming)) do
+      decision
+    else
+      decision
+      |> Map.delete("vocal_from_track_id")
+      |> Map.merge(suggest_mix(outgoing, incoming))
+      |> Map.put("vocal_unavailable", true)
+    end
+  end
+
+  defp refresh_vocal_cut(decision, _outgoing, _incoming), do: decision
+
+  defp arm_breather(transition, entry) do
+    proposed = transition["type"]
+    timing_reason = breather_reason(entry)
+
+    if proposed in ["fade", "cut"] do
+      Map.merge(transition, %{"breather" => true, "timing_reason" => timing_reason})
+    else
+      Map.merge(transition, %{
+        "type" => "echo",
+        "breather" => true,
+        "alternative_type" => if(proposed != "echo", do: proposed),
+        "reason" => "O eco acompanha o fim da faixa. A próxima entra depois do respiro.",
+        "timing_reason" => timing_reason
+      })
+    end
+  end
+
+  defp breather_reason(entry) do
+    if entry.transition["breather"] == true do
+      "O DJ marcou um respiro neste par. A próxima faixa aguarda o fim da gravação e a pausa do salão."
+    else
+      "Esta posição do set marca o respiro da cadência do salão. A próxima faixa aguarda o fim da gravação e a pausa do salão."
     end
   end
 
@@ -360,11 +408,33 @@ defmodule Beatgrid.Sets do
       transition
       |> Map.merge(%{"from_ms" => timing.from_ms, "to_ms" => timing.to_ms})
       |> refresh_vocal_reason(timing)
+      |> Map.put_new_lazy("timing_reason", fn -> exit_reason(timing.source, outgoing) end)
 
     if transition["breather"],
       do: Map.put(hint, "gap_ms", round(breather_gap_s() * 1000)),
       else: hint
   end
+
+  defp exit_reason(:learned, _track),
+    do:
+      "O DJ ensinou o instante de saída deste par. Esse ponto tem prioridade sobre o marcador detectado."
+
+  defp exit_reason(:vocal, _track),
+    do: "A frase foi marcada nas duas gravações. O corte troca as vozes no começo da frase."
+
+  defp exit_reason(:protected, _track),
+    do: "O final protegido leva o disparo aos últimos 1,5 s da faixa."
+
+  defp exit_reason(:marker, outgoing) do
+    if Marker.manual(outgoing, "outro"),
+      do: "O DJ marcou esta saída. O Auto respeita o ponto escolhido.",
+      else: "A passagem usa o marcador de saída detectado na faixa."
+  end
+
+  defp exit_reason(:fallback, _track),
+    do: "Sem saída confiável, a passagem usa a janela de segurança antes do fim."
+
+  defp exit_reason(_source, _track), do: "A próxima faixa aguarda o fim da gravação."
 
   defp refresh_vocal_reason(hint, %{source: :vocal, phrase: phrase}),
     do: Map.put(hint, "reason", TransitionChooser.vocal_reason(phrase))
@@ -376,7 +446,7 @@ defmodule Beatgrid.Sets do
     reason =
       case Map.get(timing, :entry_source) do
         :chorus -> "O trio fecha com um corte para o refrão marcado pelo DJ."
-        :recurring -> "O trio fecha com um corte na entrada de uma passagem que se repete."
+        :recurring -> "O arranjo volta com as mesmas duas linhas cantadas seguidas."
         _ -> "A passagem segue os pontos atuais deste par."
       end
 
@@ -391,9 +461,12 @@ defmodule Beatgrid.Sets do
   @spec pair_timing(Library.Track.t(), map()) :: map()
   def pair_timing(outgoing, %{track: incoming} = entry) do
     decision =
-      if Map.has_key?(entry, :position),
-        do: effective_transition(entry, outgoing),
-        else: entry.transition
+      if Map.has_key?(entry, :position) do
+        [from, into] = Repo.preload([outgoing, incoming], :soundcharts_song)
+        effective_transition(%{entry | track: into}, from)
+      else
+        entry.transition
+      end
 
     timing = TransitionTiming.resolve(outgoing, incoming, decision)
 
@@ -415,7 +488,11 @@ defmodule Beatgrid.Sets do
     entries
     |> Enum.chunk_every(2, 1, :discard)
     |> Map.new(fn [%{track: outgoing}, %{track: incoming} = entry] ->
-      transition = entry |> effective_transition(outgoing) |> hint_transition(outgoing, incoming)
+      transition =
+        entry
+        |> effective_transition(outgoing, Map.get(lines, outgoing.id, []))
+        |> hint_transition(outgoing, incoming)
+
       {incoming.id, clash(outgoing, incoming, transition, lines)}
     end)
   end
@@ -460,14 +537,26 @@ defmodule Beatgrid.Sets do
           {:ok, RecSet.t()} | {:error, term()}
   def create_filled(name, tracks) do
     with {:ok, set} <- Repo.transact(fn -> insert_filled(name, tracks) end) do
-      broadcast_set_changed(set.id)
-      notify_picker({:ok, set})
+      announce_created(set)
     end
   end
 
+  @doc "Announce the new set after its enclosing transaction commits."
+  @spec announce_created(RecSet.t()) :: {:ok, RecSet.t()}
+  def announce_created(set) do
+    broadcast_set_changed(set.id)
+    notify_picker({:ok, set})
+  end
+
+  @doc "Insert an ordered set inside an enclosing transaction; its owner announces it after commit."
+  @spec insert_with_tracks_quiet(String.t(), [Library.Track.t()]) ::
+          {:ok, RecSet.t()} | {:error, term()}
+  def insert_with_tracks_quiet(name, tracks) do
+    with {:ok, set} <- insert_set(name), :ok <- append_all_quiet(set, tracks), do: {:ok, set}
+  end
+
   defp insert_filled(name, tracks) do
-    with {:ok, set} <- insert_set(name),
-         :ok <- append_all_quiet(set, tracks),
+    with {:ok, set} <- insert_with_tracks_quiet(name, tracks),
          {:ok, _count} <- connect_all_quiet(set) do
       {:ok, set}
     end
@@ -728,6 +817,23 @@ defmodule Beatgrid.Sets do
 
   # One-based place right after the on-air record, counted once the moving track
   # has left the list. Nothing of the set on air: the Próxima opens the set.
+  @doc "Insert a newly available recording after its nearest surviving playlist predecessor. Caller holds the set lock."
+  @spec insert_playlist_member(RecSet.t(), Library.Track.t(), [Ecto.UUID.t()]) ::
+          {:ok, term()} | {:error, term()}
+  def insert_playlist_member(set, track, earlier) do
+    rows = RecSetQuery.lock_rows(set.id)
+    positions = rows |> Enum.with_index(1) |> Map.new(fn {row, pos} -> {row.track_id, pos} end)
+    after_position = Enum.find_value(Enum.reverse(earlier), 0, &positions[&1])
+
+    if Map.has_key?(positions, track.id) do
+      {:ok, :unchanged}
+    else
+      with {:ok, added} <- append_locked(set.id, track, nil, nil) do
+        apply_order_edit(rows ++ [added], length(rows), {:position, after_position + 1})
+      end
+    end
+  end
+
   defp next_position(_index, nil), do: 1
   defp next_position(index, on_air) when index > on_air, do: on_air + 2
   defp next_position(_index, on_air), do: on_air + 1
@@ -896,6 +1002,17 @@ defmodule Beatgrid.Sets do
     else
       ordinary
     end
+  end
+
+  @doc "Which automatic techniques the markers and measured signals support on this pair."
+  @spec transition_options(Library.Track.t(), Library.Track.t()) :: map()
+  def transition_options(outgoing, incoming) do
+    TransitionChooser.options(
+      Library.effective(outgoing),
+      Library.effective(incoming),
+      Marker.outro(outgoing),
+      Marker.intro(incoming)
+    )
   end
 
   defp suggest_mix(prev, this) do

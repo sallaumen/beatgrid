@@ -2,6 +2,9 @@ defmodule Beatgrid.Library.RepeatedCue do
   @moduledoc "Refines matched arrangement entrances with source-timed, repeated lyric lines."
   alias Beatgrid.Library.{Marker, TimedLyrics, VocalCue}
 
+  @max_line_gap_ms 8_000
+  @line_drift_ms 1_000
+
   @doc "Builds playable cues from the detector's two source positions for each repeated passage."
   @spec from_detection(map(), map()) :: [map()]
   def from_detection(%{repeats: []}, _track), do: []
@@ -24,6 +27,32 @@ defmodule Beatgrid.Library.RepeatedCue do
           {entry, reprise} = passage_start(first, second, previous)
           cue(entry, reprise, "repeated_vocal", "Entrada de frase repetida")
       end
+    end
+  end
+
+  @doc "First arrangement repeat in source order where two distinct adjacent vocal lines recur."
+  @spec vocal_opening([map()], map()) :: map() | nil
+  def vocal_opening(cues, track) do
+    case Enum.filter(cues, &(&1["role"] == "repeated_vocal")) do
+      [] ->
+        nil
+
+      vocal ->
+        pairs =
+          for [{a, line}, {b, next}] <- Enum.chunk_every(vocal_lines(track), 2, 1, :discard),
+              line != next and b - a <= @max_line_gap_ms,
+              into: %{},
+              do: {a, {line, next, b - a}}
+
+        Enum.find(vocal, &same_passage?(pairs, &1["ms"], &1["repeat_ms"]))
+    end
+  end
+
+  defp same_passage?(pairs, a, b) do
+    with {line, next, span} <- pairs[a], {^line, ^next, other_span} <- pairs[b] do
+      a + span < b and abs(span - other_span) <= @line_drift_ms
+    else
+      _ -> false
     end
   end
 
@@ -78,8 +107,8 @@ defmodule Beatgrid.Library.RepeatedCue do
   defp passage_start(first, second, previous) do
     with {a, key} <- previous[first],
          {b, ^key} <- previous[second],
-         true <- first - a <= 8_000 and second - b <= 8_000,
-         true <- abs(first - a - (second - b)) <= 1_000 do
+         true <- first - a <= @max_line_gap_ms and second - b <= @max_line_gap_ms,
+         true <- abs(first - a - (second - b)) <= @line_drift_ms do
       passage_start(a, b, previous)
     else
       _ -> {first, second}

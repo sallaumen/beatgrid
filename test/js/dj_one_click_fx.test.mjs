@@ -72,7 +72,7 @@ class Node {
   disconnect() {}
 }
 
-function rig(t) {
+function rig(t, record) {
   t.mock.timers.enable({apis: ["setTimeout"]})
   const ctx = {
     currentTime: 100, sampleRate: 8000,
@@ -88,7 +88,7 @@ function rig(t) {
     positionMs() { return this.position },
   }
   const events = []
-  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 3.8, peaks: [0.2, 0.3]}))
+  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 3.8, peaks: [0.2, 0.3]}), undefined, undefined, record)
   // The recording and the audio clock move together.
   const at = ms => { deck.position += ms; ctx.currentTime += ms / 1000; t.mock.timers.tick(ms) }
   return {ctx, deck, events, fx, at}
@@ -287,7 +287,7 @@ test("a sounding throw schedules the duck on its return and resets it for the ne
   fx.fire("eco", {lyrics: located})
   at(6_250) // lands 150 ms before 15 400, where it catches "lua já vem"
   const ret = fx.rack().echo.ret.gain.events
-  assert.deepEqual(ret.at(-1).slice(0, 2), ["target", 1.4 * 0.35])
+  assert.deepEqual(ret.at(-1).slice(0, 2), ["exp", 1.4 * 0.01])
   assert.ok(Math.abs(ret.at(-1)[2] - (ctx.currentTime + (18_000 - 15_250) / 1000)) < 1e-9)
   assert.equal(events.at(-1).state, "on")
   assert.equal(events.at(-1).plan.duckAtMs, 18_000)
@@ -1234,9 +1234,57 @@ test("a tracked Repete with uneven beats plays its four slices and lands on the 
   assert.equal(plan.captureEndMs + 3 * plan.sliceMs, 14860)
 })
 
+test("voice returns are already quiet at the measured onset of the next phrase", t => {
+  const {fx, at} = rig(t)
+  for (const kind of ["eco", "pingpong", "salao"]) fx.fire(kind, {lyrics: located})
+  at(6250)
+  at(800)
+  const rack = fx.rack()
+  for (const bus of [rack.echo, rack.pingpong, rack.room]) {
+    const envelope = bus.ret.gain.events
+    const end = envelope.find(e => e[0] === "exp")
+    assert.ok(end && end[1] <= 0.02, "the voice return is down at least 34 dB")
+    assert.ok(Math.abs(end[2] - 109) < 0.001, "fade finishes when the next phrase begins")
+  }
+})
+
+test("voice throws use less return when the actual stereo words already fill the AM band", t => {
+  const sampleRate = 8000
+  const pcm = new Float32Array(sampleRate * 17)
+  const audio = {numberOfChannels: 2, getChannelData: () => pcm}
+  const {fx, events} = rig(t, () => ({pcm, audio, sampleRate}))
+  for (const kind of ["eco", "pingpong"]) {
+    const level = bass => {
+      for (let i = 0; i < pcm.length; i++) {
+        const phase = 2 * Math.PI * i / sampleRate
+        pcm[i] = 0.12 * Math.sin(1000 * phase) + bass * Math.sin(70 * phase)
+      }
+      fx.fire(kind, {lyrics: located})
+      const gain = events.at(-1).plan.returnLevel
+      fx.fire(kind)
+      return gain
+    }
+    assert.ok(level(0) < level(0.2) * 0.8, kind)
+  }
+})
+
+test("when both timings are available a throw respects the earlier next sung line", () => {
+  const lyrics = [{ms: 10000, voice_end_ms: 12000, gap_ms: 1800, label: "a"},
+    {ms: 13000, end_ms: 14000, label: "b"}]
+  const context = {positionMs: 9000, bpm: 120, lyrics}
+  assert.equal(findSpot("eco", context).voiceAtMs, 13000)
+  assert.equal(findSpot("salao", context), null, "the room needs a longer rest")
+})
+
 test("a manual or scheduled Picote refuses a sung pickup inside the chop", () => {
   const context = {positionMs: 9000, bpm: 120, lyrics: [{ms: 15550, voice_end_ms: 16600, label: "x"}]}
   assert.equal(findSpot("picote", context), null)
   assert.equal(plannedSpot("picote", {fromMs: 12000, landMs: 16000}, context), null)
   assert.ok(plannedSpot("picote", {fromMs: 12000, landMs: 15550}, context))
+})
+
+test("arming late cannot turn a planned full verse into its last two seconds", () => {
+  const move = {verse: true, fromMs: 10000, landMs: 10000, tailMs: 24000}
+  assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 21900}), null)
+  assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 8000, durationMs: 16100}), null)
 })

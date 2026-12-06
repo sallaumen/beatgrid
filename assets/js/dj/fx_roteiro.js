@@ -1,30 +1,7 @@
-// The roteiro: the whole record's effect plan, worked out at load so the booth can
-// show what is coming (the wave names each move ahead of the needle) and Auto can
-// play it. Two lanes, like a guitarist's pedals:
-//   voz    the throws on a line's end (Eco voz, Ping-pong, Dub; Salão where the band
-//          plays alone after it), Plateia on a refrão the floor already heard, and the
-//          Eco reverso that rises out of a rest into a line's first word
-//   banda  Subida into a section's first sung beat, Rádio until the first voice, Jato or
-//          Phaser over a band-alone passage, and the remix beds (Varredura, Jato, Phaser,
-//          Tremolo) that keep something moving wherever nothing else sounds
-// The Queda do grave takes the lows for one bar and gives them back on a "one": the bar into
-// a section whose first sung beat is on the bar (instead of the Subida there, never both), or
-// the last bar of a phrase the band plays alone (rules.quedaMax).
-// Two band moves cut what the couples step to, so they keep a count a dancer can use, on
-// the record's own bars, and stay rare (rules.picoteMax, rules.repeteMax):
-//   Picote  two whole bars, faster as they go, into the bar the voice is back on after the
-//           band played alone (never a bed: placed anywhere, a chop sounds like a skipping CD)
-//   Repete  one bar into a section's "one" (a beat four times or two beats twice), only
-//           where that first sung beat is on the bar
-// Sections come from the lyrics (sections below). The sensitivity (fx_visuals.js
-// AUTO_LEVELS) says how many moves, how many may sound at once and whether the beds
-// fill the song. Two moves that drive the same thing (one_click_fx.js FX_GROUP) never
-// share a stretch. A seed picks among equals, so each load of a record plays its own
-// remix; the same seed always plans the same roteiro.
-// The DJ's own tuning (fx_settings.js) plans over a level's rules: an effect turned off never
-// appears, "quanto" weighs an effect's turns among its equals and the worth of its moments
-// (amountOf), and the ceilings and the mix replace the level's numbers.
-
+// Plan each load once. Parallel vocal returns answer in measured rests. Band
+// gestures stay outside sung spans and known choruses, including their first entry.
+// The same recording, settings and seed produce the same score on both displays
+// and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
 import {tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
@@ -47,7 +24,7 @@ const LAYERED_WORTH = 2 // a move that sounds together with another lane counts 
 const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and the next record have them
 // What each kind of moment is worth when the budget chooses, in beats of rest (a throw
 // is worth the rest it rings into, up to a phrase).
-const WORTH = Object.freeze({hook: 3, rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3, plateia: 2})
+const WORTH = Object.freeze({hook: 3, rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3})
 // The beds that may take a whole passage the band plays alone.
 const PASSAGE_BEDS = Object.freeze(["jato", "phaser"])
 
@@ -102,6 +79,79 @@ export function sections(spans, beat) {
   return found
 }
 
+// Short interjections such as "ô" can be audible without being good lyric anchors.
+const vocalEvidence = ({line}) => !filler(line.label) || /^\p{L}{1,2}$/u.test(line.label?.trim())
+
+// A cue marks an entry, not an end. Reserve at least a musical phrase at both
+// occurrences. Consecutive repeated lines protect the space between hook lines too.
+function vocalAndChorusWindows(spans, markers, durationMs, beat) {
+  const vocals = spans.filter(vocalEvidence)
+  const counts = new Map()
+  for (const {line} of vocals) counts.set(key(line.label), (counts.get(key(line.label)) ?? 0) + 1)
+  const windows = vocals.map((span, i) => {
+    const end = Math.max(span.stopMs ?? span.toMs, span.endMs ?? 0)
+    const next = vocals[i + 1]
+    const hook = counts.get(key(span.line.label)) > 1
+    const connected = hook && next && counts.get(key(next.line.label)) > 1 && next.fromMs - end <= 4 * beat
+    return [span.fromMs, connected ? Math.max(end, next.fromMs) : end, hook]
+  })
+  for (const cue of markers.filter(marker => isSectionCue(marker, durationMs))) {
+    for (const at of [cue.ms, cue.repeat_ms].filter(Number.isFinite)) windows.push([at, at + 16 * beat, true])
+  }
+  return windows
+}
+
+const durationText = ms => `${(ms / 1000).toFixed(2).replace(".", ",")} s`
+
+function decision(moment, status, reason, alternatives = []) {
+  return {id: moment.id, fromMs: moment.fromMs, atMs: moment.landMs, toMs: moment.tailMs ?? moment.landMs,
+    kind: moment.kind ?? null, status, reason, alternatives}
+}
+
+// A verse needs evidence on both sides: located, distinct sung lines followed
+// by a hook or an instrumental break. An uninterrupted transcript alone gives
+// no indication where the arrangement should change.
+function verseRooms(spans, windows, rules, beat, grid) {
+  if (!rules.verseRoom || rules.off?.has("salao")) return []
+  const hooks = windows.filter(([, , hook]) => hook)
+  const touchesHook = (start, end) => hooks.some(([a, b]) => a < end && b > start)
+  const rooms = []
+  let first = null, endMs = null, lines = 0, complete = true
+  const finish = () => {
+    if (complete && lines >= 2 && first.fromMs >= rules.introBeats * beat &&
+        endMs >= grid.shift(first.fromMs, 8)) {
+      const fromMs = first.fromMs
+      // The return is muted at the boundary. Let the convolver empty before
+      // another Salão opens that same bus, even if the next phrase is close.
+      const decayMs = planFor({kind: "salao", startMs: fromMs, endMs}, {bpm: 60000 / beat, grid}).tailEndMs
+      rooms.push({id: `verso@${first.index}`, verse: true, fromMs, landMs: fromMs, line: first.line, label: first.line.label,
+        reason: `O Salão acompanha ${lines} linhas com fim de voz medido. O retorno fecha no fim do verso, antes da mudança de seção.`,
+        worth: WORTH.rest * 2, options: [{...option("salao", endMs, fromMs), decayMs}]})
+    }
+    first = null
+    endMs = null
+    lines = 0
+    complete = true
+  }
+  for (const span of spans) {
+    const end = Math.max(span.voiceEndMs ?? 0, span.endMs ?? 0)
+    if (endMs != null && (span.fromMs >= grid.shift(endMs, BREAK_BEATS) || touchesHook(endMs, span.fromMs))) finish()
+    if (touchesHook(span.fromMs, Math.max(end, span.toMs))) {
+      finish()
+      continue
+    }
+    if (span.voiceEndMs == null || filler(span.line.label)) {
+      complete = false
+      endMs = end > span.fromMs ? Math.max(endMs ?? 0, end) : null
+      continue
+    }
+    first ??= span
+    endMs = Math.max(end, endMs ?? 0)
+    lines++
+  }
+  return rooms
+}
+
 // Events: {id, layer, kind, fromMs, landMs, tailMs, label, line?, lush?}, sorted by where
 // they land. fromMs is where the move starts sounding (a climb, a bed), landMs the hit,
 // tailMs where its sound is over (the engine's own plan for it). The id names the moment,
@@ -113,21 +163,49 @@ export function sections(spans, beat) {
 //                through its drift (beat_grid.js); without them a steady grid from bpm
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
-  gridPhaseMs = 0, beats = null, settings = null}) {
+  gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null}) {
   if (!(bpm > 0)) return []
-  const rules = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
+  const preset = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
   const beat = 60_000 / bpm, roll = dice(seed)
+  // Pick the arrangement once per load. A quiet draw spends at most half the
+  // slots in both passes; looking at the wave or ticking the pilot never rerolls.
+  const quiet = preset.band > 0 && dice(seed ^ 0x31d89a7)() < 1 / 3
+  const rules = quiet ? {...preset, budget: Math.ceil(preset.budget / 2), fillMax: Math.floor(preset.fillMax / 2)} : preset
   const spans = lineSpans(lines, durationMs)
   const turns = sections(spans, beat)
   const sung = spans.filter(span => !filler(span.line.label))
   const sectionsMs = sung.length ? [sung[0].fromMs, ...turns.map(turn => turn.span.fromMs)] : []
   const grid = beatGrid({beats, bpm, phaseMs: gridPhaseMs, sectionsMs})
-  const moments = [...voiceMoments(spans, turns, bpm, rules, durationMs, roll),
+  const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
+  if (protectedWindows) protectedWindows.push(...protectedSpans)
+  const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
+  const moments = [...verseRooms(spans, protectedSpans, rules, beat, grid),
+    ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions),
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll)]
-  const chosen = choose(moments, rules, beat, durationMs)
-  if (rules.fillMax) fill(chosen, rules, beat, durationMs, grid, roll)
+  for (const moment of moments) {
+    moment.options = moment.options.filter(opt => {
+      if (moment.verse || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs)) return true
+      if (decisions) {
+        const chorus = protectedSpans.some(([a, b, hook]) => hook && a < opt.tailMs && b > (opt.fromMs ?? moment.fromMs))
+        const reason = !sung.length ? "Sem frases transcritas para confirmar que a banda toca sozinha." :
+          chorus ? "O efeito alcançaria um trecho protegido de refrão." : "O efeito alcançaria uma linha cantada."
+        moment.refused ??= []
+        moment.refused.push({kind: opt.kind, reason})
+      }
+      return false
+    })
+  }
+  const chosen = choose(moments, rules, beat, durationMs, decisions)
+  if (rules.fillMax && sung.length > 1) {
+    // Untranscribed intros/outros are unknown. Place filler only between two sung entries.
+    const first = sung[0].fromMs, last = sung.at(-1).fromMs, beforeFill = chosen.length
+    fill(chosen, rules, beat, durationMs, grid, roll, (from, to) => from >= first && to <= last && clear(from, to))
+    if (decisions) for (const move of chosen.slice(beforeFill)) {
+      decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
+    }
+  }
   return chosen.sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
-    .map(({worth: _worth, options: _options, ...move}) => move)
+    .map(({worth: _worth, options: _options, reason: _reason, refused: _refused, ...move}) => move)
 }
 
 // A moment may take one of several effects (a throw: the level's throws, in an order the
@@ -149,7 +227,7 @@ function throwWheel(rules) {
 }
 
 // Every line end a throw may ring into, and every refrão the floor may sing.
-function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
+function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions) {
   const beat = 60_000 / bpm, introMs = rules.introBeats * beat
   const lastSung = spans.findLastIndex(located)
   const intoBreak = new Set(turns.filter(turn => turn.afterBreak).map(turn => turn.left.index))
@@ -161,7 +239,18 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
   const moments = []
   for (const span of spans) {
     // The engine's own floor: a repeat needs a beat of rest whatever the level asks.
-    if (!autoEligible(span, beat, rules) || span.gapMs < beat || filler(span.line.label)) continue
+    const reject = reason => decisions?.push(decision({id: `voz@${span.index}`, fromMs: span.fromMs,
+      landMs: span.voiceEndMs ?? span.fromMs,
+      tailMs: Math.min(durationMs, (span.voiceEndMs ?? span.toMs) + (span.gapMs ?? 0), spans[span.index + 1]?.fromMs ?? Infinity)}, "rejected", reason))
+    if (!autoEligible(span, beat, rules) || span.gapMs < beat || filler(span.line.label)) {
+      if (decisions) {
+        if (!located(span)) reject("O fim da voz ou o respiro desta linha ainda não tem medição.")
+        else if (filler(span.line.label)) reject("Esta marcação não fornece palavras suficientes para uma resposta vocal.")
+        else if (span.voiceEndMs < introMs) reject("A frase termina dentro da introdução reservada pelo Auto.")
+        else reject(`A pausa medida tem ${durationText(span.gapMs)}. A resposta precisa de pelo menos ${durationText(Math.max(beat, rules.minGapBeats * beat))}.`)
+      }
+      continue
+    }
     // The voice leaves the band alone before a break and at the end: the throw worth most,
     // and the room's when the rest holds it.
     const leaves = span.index === lastSung || intoBreak.has(span.index)
@@ -171,27 +260,39 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
     const room = leaves && span.gapMs >= ROOM_MIN_GAP_MS && !rules.off?.has("salao")
     // A room asked for a little gives some of its rests to the throw whose turn it is.
     const kinds = !room ? order : roomAmount >= 1 || roll() < roomAmount ? ["salao", ...order] : [...order, "salao"]
-    if (!kinds.length) continue
+    const hook = protectedSpans.some(([a, b, chorus]) => chorus && a < landMs && b > span.fromMs)
+    const nextVoice = spans.find(other => other.index > span.index && vocalEvidence(other))
+    const rest = {fromMs: Math.max(landMs, span.endMs ?? landMs),
+      toMs: Math.min(landMs + span.gapMs, nextVoice?.fromMs ?? durationMs, durationMs)}
+    // An overlapping harmony may continue past the line whose echo we caught.
+    const otherVoice = spans.some(other => other !== span && other.fromMs <= rest.fromMs &&
+      Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > rest.fromMs && vocalEvidence(other))
+    if (otherVoice || rest.toMs - rest.fromMs < Math.max(beat, rules.minGapBeats * beat)) {
+      if (decisions) reject(otherVoice ? "Uma outra voz continua cantando quando esta linha termina." :
+        `A próxima voz deixa só ${durationText(Math.max(0, rest.toMs - rest.fromMs))} livres para a resposta.`)
+      continue
+    }
+    const allowed = hook ? kinds.filter(kind => kind === "eco" || kind === "pingpong") : kinds
+    if (!allowed.length) {
+      if (decisions) reject(hook ? "O refrão admite Eco ou Ping-pong no respiro e nenhum deles está habilitado aqui." :
+        "Os ajustes do Auto não oferecem um efeito vocal para esta pausa.")
+      continue
+    }
     // The engine sizes each throw (an echo opens on the words it catches, before the others).
     const thrown = kind => {
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, located: true,
-        gapMs: span.gapMs, voiceAtMs: landMs + span.gapMs, ...(rules.lush ? {lush: true} : {})}, {bpm, durationMs})
-      return option(kind, planFor(spot, {bpm}).tailEndMs, spot.startMs)
+        gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm, durationMs, grid})
+      const decayMs = planFor(spot, {bpm, grid}).tailEndMs
+      const whyRoom = kind === "salao" ? `${intoBreak.has(span.index) ? "A voz dá lugar a uma passagem instrumental" : "A última linha com fim de voz medido termina aqui"}. Há ${durationText(rest.toMs - rest.fromMs)} de respiro para o Salão.` : null
+      return {...option(kind, Math.min(rest.toMs, decayMs), spot.startMs), decayMs, rest, ...(whyRoom ? {reason: whyRoom} : {})}
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
-      ...(rules.lush ? {lush: true} : {}), options: kinds.map(thrown),
+      reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido${hook ? " no refrão" : ""}. O retorno fecha até a próxima entrada cantada ou o fim da faixa.`,
+      ...(decisions && hook ? {refused: kinds.filter(kind => !allowed.includes(kind)).map(kind => ({kind,
+        reason: "O refrão admite apenas Eco ou Ping-pong no respiro."}))} : {}),
+      ...(rules.lush ? {lush: true} : {}), options: allowed.map(thrown),
       worth: jitter((intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest)) +
         (sungTimes.get(key(span.line.label)) > 1 ? WORTH.hook : 0), roll)})
-  }
-  if (rules.plateia > 0) {
-    for (const {span, refrain, repeats} of turns) {
-      if (!refrain || span.stopMs == null || span.fromMs < introMs) continue
-      const fromMs = span.fromMs - beat / 8
-      const spot = {kind: "plateia", startMs: fromMs, endMs: span.stopMs}
-      // The more the song repeats the line, the surer it is the refrão.
-      moments.push({id: `plateia@${span.index}`, fromMs, landMs: span.fromMs, label: span.line.label, line: span.line,
-        options: [option("plateia", planFor(spot, {bpm}).tailEndMs)], worth: jitter(WORTH.plateia + Math.min(repeats, 4) / 4, roll)})
-    }
   }
   if (rules.reversoMax > 0) {
     // Eco reverso: into a line the voice comes back on after a rest that holds the whole swell
@@ -201,6 +302,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, roll) {
       const restMs = i === 0 ? span.fromMs : sung[i - 1].stopMs == null ? 0 : span.fromMs - sung[i - 1].stopMs
       if (restMs < swellMs || span.fromMs - swellMs < introMs) continue
       moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,
+        reason: `Há ${durationText(restMs)} entre o canto anterior ou o início da faixa e esta entrada vocal. O Eco reverso cresce até a entrada.`,
         line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(Math.min(restMs / beat, WORTH.swell), roll)})
     }
   }
@@ -241,14 +343,18 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) 
   // bar. The seed says which is tried first; the other stands in when the first does not fit.
   const turned = turn => {
     const climb = into(turn.span.fromMs, turn.afterBreak ? WORTH.returnClimb : WORTH.refrainClimb, turn.span.line.label)
+    climb.reason = turn.afterBreak ? "A voz volta depois da passagem instrumental. A Subida prepara essa entrada." :
+      "Uma sequência de linhas cantadas volta na faixa. A Subida prepara a primeira entrada dessa repetição."
     const one = rules.quedaMax ? oneOf(turn.span) : null
     if (one == null) return climb
-    const drop = {...option("queda", one), id: `queda@${Math.round(one)}`, fromMs: grid.shift(one, -BAR_BEATS), landMs: one}
+    const drop = {...option("queda", one), reason: bandReason({kind: "queda"}), id: `queda@${Math.round(one)}`, fromMs: grid.shift(one, -BAR_BEATS), landMs: one}
     return {...climb, options: roll() < amountOf(rules, "queda") / 2 ? [drop, ...climb.options] : [...climb.options, drop]}
   }
   const moments = [
     ...turns.flatMap(turn => [turned(turn), ...rolled(turn)]),
-    ...markers.filter(m => isSectionCue(m, durationMs)).map(m => into(m.ms, WORTH.markedClimb)),
+    ...markers.filter(m => isSectionCue(m, durationMs)).map(m => ({...into(m.ms, WORTH.markedClimb),
+      reason: m.source === "manual" ? "O DJ marcou a entrada do refrão. A Subida chega a essa marca." :
+        "A análise marcou uma seção que se repete na faixa. A Subida chega à primeira ocorrência."})),
   ]
   const first = sung[0]
   // Rádio from the intro into the first voice, when the intro leaves room for it.
@@ -281,6 +387,17 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) 
     .filter(move => move.options.length && move.fromMs >= introMs && move.landMs <= durationMs)
 }
 
+function bandReason(move) {
+  switch (move.kind) {
+    case "radio": return "Há uma introdução instrumental antes da primeira entrada cantada. O Rádio abre até essa entrada."
+    case "picote": return "O intervalo instrumental permite terminar o Picote antes da volta da voz."
+    case "repete": return "A virada identificada coincide com o primeiro tempo do compasso. O Repete fecha nessa virada."
+    case "queda": return "Há um compasso de banda livre que termina no primeiro tempo da frase."
+    case "subida": return "A mudança de seção identificada dá um ponto de chegada para a Subida."
+    default: return "Há espaço instrumental entre o fim de uma linha cantada e a volta da voz."
+  }
+}
+
 // Equal moments are not equal twice: the seed nudges each worth by up to a quarter.
 function jitter(worth, roll) {
   return worth * (0.75 + roll() * 0.5)
@@ -298,9 +415,13 @@ function fits(move, chosen, rules, beat) {
   for (const other of chosen) {
     if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
     const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
+    if (together && (move.verse || other.verse)) {
+      const verse = move.verse ? move : other, answer = move.verse ? other : move
+      if (!["eco", "pingpong"].includes(answer.kind) || !answer.rest || answer.rest.fromMs < verse.tailMs) return false
+    }
     if (other.group === move.group || rules.atOnce === 1) {
       const [early, late] = other.fromMs <= move.fromMs ? [other, move] : [move, other]
-      if (late.fromMs - ARM_BEATS * beat < early.tailMs) return false
+      if (late.fromMs - ARM_BEATS * beat < (early.decayMs ?? early.tailMs)) return false
     } else if (together && !rules.layered) return false
   }
   // The most moves sounding together inside the new one's stretch, the new one included.
@@ -311,22 +432,30 @@ function fits(move, chosen, rules, beat) {
 
 // Spend the budget over the whole song: the worthiest moment first, then each time the
 // one that is worth most for how far it lands from what is already chosen on its lane.
-function choose(moments, rules, beat, durationMs) {
+function choose(moments, rules, beat, durationMs, decisions) {
   const lands = moments.map(m => m.landMs)
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
-  const capped = {plateia: rules.plateia, radio: 1, picote: rules.picoteMax, repete: rules.repeteMax, queda: rules.quedaMax,
+  const capped = {radio: 1, picote: rules.picoteMax, repete: rules.repeteMax, queda: rules.quedaMax,
     reverso: rules.reversoMax}
   const chosen = [], taken = new Set()
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
-  const place = moment => {
+  const place = (moment, alternatives = null) => {
+    let winner = null
     for (const opt of moment.options) {
-      if (capped[opt.kind] != null && chosen.filter(c => c.kind === opt.kind).length >= capped[opt.kind]) continue
-      if (opt.layer === "banda" && chosen.filter(c => c.layer === "banda").length >= rules.band) continue
       const move = {...moment, ...opt}
-      if (fits(move, chosen, rules, beat)) return move
+      let reason
+      if (winner) reason = "Outra opção desta rotação já coube no mesmo ponto."
+      else if (capped[opt.kind] != null && chosen.filter(c => c.kind === opt.kind).length >= capped[opt.kind]) reason = "O efeito atingiu seu limite nesta faixa."
+      else if (opt.layer === "banda" && chosen.filter(c => c.layer === "banda").length >= rules.band) reason = "A banda atingiu o limite de lances desta sensibilidade."
+      else if (!fits(move, chosen, rules, beat)) reason = "A entrada ou a cauda disputaria espaço com um efeito já escolhido."
+      else {
+        winner = move
+        if (!alternatives) break
+      }
+      if (reason) alternatives?.push({kind: opt.kind, reason})
     }
-    return null
+    return winner
   }
   // ...and a move under one of another lane is the pedalboard at its best: both are worth more.
   const company = move => rules.layered && chosen.some(c => c.layer !== move.layer && move.fromMs < c.tailMs && c.fromMs < move.tailMs)
@@ -342,8 +471,21 @@ function choose(moments, rules, beat, durationMs) {
       if (value > bestValue) [best, bestValue, from] = [move, value, moment]
     }
     if (!best) break
+    if (decisions) {
+      const alternatives = [...(from.refused ?? [])]
+      place(from, alternatives)
+      decisions.push(decision(best, "planned", best.reason ?? bandReason(best), alternatives))
+    }
     chosen.push(best)
     taken.add(from.id) // the moment is spent, whichever of its effects took it
+  }
+  if (decisions) for (const moment of moments) {
+    if (taken.has(moment.id)) continue
+    const alternatives = [...(moment.refused ?? [])]
+    const fitting = place(moment, alternatives)
+    const reason = fitting ? "Outros momentos ficaram com os lances disponíveis, pela prioridade e pelo espaçamento no roteiro." :
+      alternatives[0]?.reason ?? "Nenhuma opção disponível para este ponto."
+    decisions.push(decision(moment, "rejected", reason, alternatives))
   }
   return chosen
 }
@@ -353,16 +495,16 @@ function choose(moments, rules, beat, durationMs) {
 // (whole bars, so the Tremolo ends open on a "one"). Not past the record's last bars, and never
 // more lanes at once than the level stacks. (The Picote is no bed: a chop anywhere is a skipping
 // CD; it only runs into the voice's return, bandMoments.)
-function fill(chosen, rules, beat, durationMs, grid, roll) {
+function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
   if (!rules.beds.length || !Number.isFinite(durationMs)) return
   const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat
   const downbeat = ms => grid.line(ms, PHRASE_BEATS, "ceil")
   // Where layers stack, a bed may lie under a throw; elsewhere only silence takes one.
-  const counts = c => rules.atOnce === 1 || c.layer === "banda" || c.kind === "plateia"
+  const counts = c => rules.atOnce === 1 || c.layer === "banda"
   const add = (kind, fromMs, landMs) => {
     const move = {id: `${kind}@${Math.round(landMs)}`, layer: LAYER[kind], group: FX_GROUP[kind], kind, fromMs, landMs,
       tailMs: landMs, label: null}
-    if (!fits(move, chosen, rules, beat)) return false
+    if (!clear(fromMs, landMs) || !fits(move, chosen, rules, beat)) return false
     chosen.push(move)
     return true
   }
@@ -424,7 +566,7 @@ export function* displayedMoves(plan, reports) {
   for (const fx of reports) {
     if (fx.state === "on" && fx.moveId && fx.startMs != null && fx.landMs != null) {
       sounding.set(fx.moveId, {id: fx.moveId, kind: fx.kind, layer: LAYER[fx.kind], label: fx.label,
-        fromMs: fx.startMs, landMs: fx.landMs})
+        fromMs: fx.startMs, landMs: fx.landMs, ...(fx.verse ? {verse: true, tailMs: fx.endMs} : {})})
     }
   }
   for (const move of plan) {
@@ -455,8 +597,9 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
   const items = []
   for (const move of displayedMoves(plan, reports)) {
     const startMs = move.layer === "banda" ? move.fromMs : move.landMs
+    const endMs = move.verse ? move.tailMs : move.landMs
     const sounding = reports.find(fx => fx.moveId === move.id)
-    if (move.landMs < from || startMs > to) {
+    if (endMs < from || startMs > to) {
       if (move.landMs >= positionMs && !gone(move.id)) next = false
       continue
     }
@@ -469,7 +612,8 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
     if (state === "next") next = false
     const kind = sounding?.kind ?? move.kind
     items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
-      x0: x(startMs), x1: x(move.landMs), state, beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
+      x0: x(startMs), x1: x(move.verse ? Math.max(startMs, Math.min(positionMs, endMs)) : move.landMs), state,
+      beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
   }
   for (const [kind, fx] of Object.entries(live)) {
     if (fx.moveId != null || !(fx.endMs >= from) || fx.startMs > to) continue

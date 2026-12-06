@@ -442,6 +442,7 @@
 }
 .booth-pauta-head {
   grid-column: 1 / -1;
+  container-type: inline-size;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -450,6 +451,11 @@
   font-size: var(--text-caption);
   line-height: var(--pauta-head);
   white-space: nowrap;
+}
+.booth-pauta-inspect { display: inline-flex; align-items: center; gap: .25rem; align-self: center; }
+.booth-pauta-inspect-label { display: none; }
+@container (min-width: 25rem) {
+  .booth-pauta-inspect-label { display: inline; }
 }
 .booth-pauta-next { display: flex; align-items: baseline; gap: .375rem; min-width: 0; overflow: hidden; }
 .booth-pauta-next[hidden] { display: none; }
@@ -575,9 +581,8 @@
 .booth-pauta-chip[data-state="skipped"] .booth-pauta-chip-name { text-decoration: line-through; }
 .booth-pauta-chip:is([data-state="past"], [data-state="skipped"]) .booth-pauta-chip-line { color: var(--text-faint); }
 .booth-pauta-chip[data-hand="true"] { border-style: solid; border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
-/* A move Auto already took, or one that passed, is not a button any more. */
-.booth-pauta-chip[aria-disabled="true"] { cursor: default; }
-.booth-pauta-chip:not([aria-disabled="true"]):hover { border-color: var(--text-primary); color: var(--text-primary); }
+/* A chip can be inspected in every state, including after it sounded. */
+.booth-pauta-chip:hover { border-color: var(--text-primary); color: var(--text-primary); }
 .booth-pauta-empty {
   position: absolute;
   inset: calc(var(--pauta-pad) + var(--pauta-head) + var(--pauta-gap)) 0 auto var(--lane-label);

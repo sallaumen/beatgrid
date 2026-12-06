@@ -27,6 +27,42 @@ defmodule Beatgrid.SetsConnectionsTest do
       insert(:track, Keyword.merge(base, attrs)) |> with_song()
     end
 
+    test "an existing automatic suggestion preserves a long outro and explains the earlier mix" do
+      a = mixable(120.0)
+      b = mixable(121.0)
+      {:ok, set} = Sets.create_filled("Final inteiro", [a, b])
+      hint = Sets.entry_after(set.id, a.id).transition
+
+      assert %{
+               "type" => "cut",
+               "finish_at_end" => true,
+               "from_ms" => 200_000,
+               "ending_gap_ms" => 500,
+               "alternative_type" => "crossfade"
+             } = hint
+
+      assert hint["timing_reason"] =~ "50 s"
+      assert hint["timing_reason"] =~ "fim"
+      assert Sets.pair_timing(a, List.last(Sets.entries(set))).source == :record_end
+
+      late = %{a | cue_points: [%{"ms" => 194_000, "type" => "outro", "source" => "auto"}]}
+      unverified = Sets.retime_hint(Sets.entry_after(set.id, a.id), late, b).transition
+      assert unverified["finish_at_end"]
+      assert unverified["timing_reason"] =~ "queda de volume"
+
+      late = %{late | cue_points: [Map.put(hd(late.cue_points), "drop_db", 7.1)]}
+      vocal = %{late | raw_tags: %{"lyrics" => "[03:15.00]Última frase inventada"}}
+      protected = Sets.retime_hint(Sets.entry_after(set.id, a.id), vocal, b).transition
+      assert protected["finish_at_end"]
+      assert protected["timing_reason"] =~ "frase"
+
+      assert %{"type" => "crossfade", "from_ms" => 194_000} =
+               Sets.retime_hint(Sets.entry_after(set.id, a.id), late, b).transition
+
+      {:ok, _} = Sets.connect(set, b, %{"type" => "echo"})
+      assert %{"type" => "echo", "from_ms" => 150_000} = Sets.entry_after(set.id, a.id).transition
+    end
+
     test "cut when a marker is missing" do
       a = mixable(128.0)
       c = insert(:track, status: :present, bpm_detected: 130.0, cue_points: []) |> with_song()
@@ -76,8 +112,14 @@ defmodule Beatgrid.SetsConnectionsTest do
 
     test "a third record can ring to its actual end while the two internal links keep flowing" do
       {:ok, set} = Sets.create("Trio")
-      opening = mixable(120.0)
-      middle = mixable(122.0)
+
+      late = [
+        %{"ms" => 194_000, "type" => "outro", "source" => "auto", "drop_db" => 8.0},
+        %{"ms" => 600, "type" => "intro", "source" => "auto"}
+      ]
+
+      opening = mixable(120.0, cue_points: late)
+      middle = mixable(122.0, cue_points: late)
       closing = mixable(121.0, sacred_ending: true)
       next = mixable(123.0)
       for t <- [opening, middle, closing, next], do: Sets.append(set, t)
@@ -131,7 +173,14 @@ defmodule Beatgrid.SetsConnectionsTest do
       {:ok, set} = Sets.create("Virada")
       a = mixable(120.0)
       b = mixable(121.0)
-      c = mixable(120.0)
+
+      c =
+        mixable(120.0,
+          cue_points: [
+            %{"ms" => 194_000, "type" => "outro", "source" => "auto", "drop_db" => 8.0},
+            %{"ms" => 4_000, "type" => "intro", "source" => "auto"}
+          ]
+        )
 
       d =
         mixable(139.0,
@@ -150,11 +199,34 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert reason =~ "refrão marcado pelo DJ"
 
       :ok = Sets.remove(set, a)
-      assert %{"type" => "brake", "to_ms" => 600} = Sets.entry_after(set.id, c.id).transition
+
+      lost = Sets.entry_after(set.id, c.id).transition
+      assert lost["to_ms"] == 600
+      refute lost["reason"] =~ "refrão"
+
       assert {:error, %{code: :stale_transition}} = Sets.connect_suggested_pair(set, b.id, d.id)
 
       assert {:error, %{code: :stale_transition}} =
                Sets.play_sequential_pair(set, c.id, "missing")
+    end
+
+    test "an unmeasured exit lets the outgoing record finish, then opens the next group on its chorus" do
+      {:ok, set} = Sets.create("Virada sem queda")
+      [a, b, c] = for bpm <- [120.0, 121.0, 120.0], do: mixable(bpm)
+
+      d =
+        mixable(139.0,
+          cue_points: [
+            %{"type" => "intro", "source" => "auto", "ms" => 600},
+            %{"type" => "cue", "role" => "chorus", "source" => "manual", "ms" => 18_000}
+          ]
+        )
+
+      for t <- [a, b, c, d], do: Sets.append(set, t)
+      {:ok, _} = Sets.connect_all(set)
+
+      assert %{"type" => "cut", "finish_at_end" => true, "from_ms" => 200_000, "to_ms" => 18_000} =
+               Sets.entry_after(set.id, c.id).transition
     end
 
     test "a bulk suggestion keeps hand-picked effects and a DJ's explicit sequential ending" do
@@ -254,11 +326,9 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert hint.duration_ms == 180_000
       assert [%{"type" => "intro"}] = hint.markers
 
-      # 100→130 BPM is a +30% jump → brake (the big-jump case); a mid-song outro
-      # (30s of 200s — the old "salto no meio") is noise, not a mix-out point, so
-      # the hint falls back to the end window instead of firing mid-music
-      assert hint.transition["type"] == "brake"
-      assert hint.transition["from_ms"] == 192_000
+      # The 30 s marker on a 200 s record cannot support the proposed tempo jump.
+      assert %{"type" => "cut", "alternative_type" => "brake", "from_ms" => 200_000} =
+               hint.transition
     end
 
     test "no outro marker on the outgoing track → end window, clear of the tail" do
@@ -315,11 +385,11 @@ defmodule Beatgrid.SetsConnectionsTest do
 
       for {markers, base_ms, from_ms, to_ms} <- [
             {[onset, vocal], 750, 168_000, 12_000},
-            {[onset, vocal, manual], 23_200, 162_000, 23_200},
+            {[onset, vocal, manual], 23_200, 180_000, 23_200},
             {[onset, vocal, %{manual | "ms" => 12_000}], 12_000, 168_000, 12_000},
-            {[%{onset | "ms" => 10_000}], 10_000, 162_000, 10_000},
-            {[%{onset | "ms" => 10_001}], 0, 162_000, 0},
-            {[], 0, 162_000, 0}
+            {[%{onset | "ms" => 10_000}], 10_000, 180_000, 10_000},
+            {[%{onset | "ms" => 10_001}], 0, 180_000, 0},
+            {[], 0, 180_000, 0}
           ] do
         Repo.update!(Ecto.Changeset.change(Repo.reload!(b), cue_points: markers))
         [_, entry] = Sets.entries(set)
@@ -328,6 +398,7 @@ defmodule Beatgrid.SetsConnectionsTest do
         assert Sets.derived_timing(a, entry.track) == %{from_ms: 162_000, to_ms: base_ms}
         assert %{from_ms: ^from_ms, to_ms: ^to_ms} = Sets.pair_timing(a, entry)
         assert %{"from_ms" => ^from_ms, "to_ms" => ^to_ms} = hint
+        assert hint["vocal_unavailable"] == true == (from_ms == 180_000)
         assert %{"from_ms" => 60_000, "to_ms" => 52_000} = entry.transition
       end
     end

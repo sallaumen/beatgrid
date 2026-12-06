@@ -100,7 +100,7 @@ defmodule Beatgrid.Library.TrackQuery do
     from(t in Track,
       where: t.status == :present and t.norm_title in ^titles,
       order_by: t.rel_path,
-      select: map(t, [:id, :rel_path, :norm_artist, :norm_title])
+      select: map(t, [:id, :rel_path, :norm_artist, :norm_title, :integrity_status])
     )
     |> Repo.all()
   end
@@ -125,13 +125,21 @@ defmodule Beatgrid.Library.TrackQuery do
   @doc "Present YouTube import IDs grouped by canonical video ID, including ambiguous copies."
   @spec present_youtube_track_ids([String.t()]) :: %{String.t() => [Ecto.UUID.t()]}
   def present_youtube_track_ids(video_ids) do
-    ids = for id <- Enum.uniq(video_ids), Link.video(id) != :invalid, do: id
-    youtube_track_ids(ids)
+    video_ids
+    |> present_youtube_files()
+    |> Enum.group_by(&elem(&1, 0), fn {_, file} -> file.id end)
   end
 
-  defp youtube_track_ids([]), do: %{}
+  @doc "Present YouTube candidates in stable library path order for on-disk verification."
+  @spec present_youtube_files([String.t()]) :: [{String.t(), map()}]
+  def present_youtube_files(video_ids) do
+    ids = for id <- Enum.uniq(video_ids), Link.video(id) != :invalid, do: id
+    youtube_files(ids)
+  end
 
-  defp youtube_track_ids(ids) do
+  defp youtube_files([]), do: []
+
+  defp youtube_files(ids) do
     # Prefilter candidate provenance URLs in one query; parse them afterwards to
     # accept URL variants without mistaking another query parameter for a video ID.
     patterns = Enum.map(ids, &"%#{&1}%")
@@ -145,17 +153,18 @@ defmodule Beatgrid.Library.TrackQuery do
             t.raw_tags,
             type(^patterns, {:array, :string})
           ),
-        select: {fragment("?->>'youtube_url'", t.raw_tags), t.id}
+        order_by: t.rel_path,
+        select:
+          {fragment("?->>'youtube_url'", t.raw_tags), map(t, [:id, :rel_path, :integrity_status])}
       )
       |> Repo.all()
 
-    for(
-      {url, track_id} <- candidates,
-      {:video, id} <- [Link.parse(url)],
-      id in ids,
-      do: {id, track_id}
-    )
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    ids = MapSet.new(ids)
+
+    for {url, file} <- candidates,
+        {:video, id} <- [Link.parse(url)],
+        MapSet.member?(ids, id),
+        do: {id, file}
   end
 
   @spec get(Ecto.UUID.t()) :: Track.t() | nil

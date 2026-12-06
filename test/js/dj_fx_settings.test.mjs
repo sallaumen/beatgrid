@@ -71,7 +71,7 @@ test("a round trip through storage keeps the tuning", () => {
 
 test("an explicit budget at the preset selection still limits added beds after a reload", () => {
   const storage = fakeStorage()
-  for (const [level, chosen, preset] of [["media", 12, 15], ["alta", 48, Infinity]]) {
+  for (const [level, chosen, preset] of [["media", 8, 10], ["alta", 16, 20]]) {
     const base = setLevel(defaultFxSettings(), level)
     writeFxSettings(storage, setMix(base, "budget", chosen))
     const loaded = readFxSettings(storage)
@@ -110,14 +110,14 @@ test("a change of level keeps the tuning, and clearing it keeps the level and Au
 })
 
 test("tunedRules: the level's rules with the DJ's mix, what is off, how much of each, and the ceilings", () => {
-  assert.deepEqual({...tunedRules(alta), off: null, amount: null}, {...AUTO_LEVELS.alta, trackLimit: Infinity, off: null, amount: null})
+  assert.deepEqual({...tunedRules(alta), off: null, amount: null}, {...AUTO_LEVELS.alta, trackLimit: 20, off: null, amount: null})
   const tuned = [["eco", {on: false}], ["dub", {amount: "muito"}], ["pingpong", {amount: "pouco"}], ["repete", {cap: 1}],
     ["plateia", {cap: 2}], ["varredura", {on: false}], ["radio", {on: false}]]
     .reduce((settings, [kind, patch]) => setEffect(settings, kind, patch), setMix(setMix(alta, "budget", 24), "introBeats", 0))
   const rules = tunedRules(tuned)
   assert.deepEqual([...rules.off].sort(), ["eco", "radio", "varredura"])
   assert.deepEqual(rules.amount, {dub: 1.6, pingpong: 0.5})
-  assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia, rules.picoteMax], [24, 0, 1, 2, 4])
+  assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia, rules.picoteMax], [24, 0, 1, 0, 4])
   // What is off is already out of what the planner reads.
   assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "phaser", "tremolo"], false])
   assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 4], "the level's table is untouched")
@@ -138,8 +138,8 @@ test("how many at once is the DJ's call: one means one at a time, more lets the 
 test("an effect the level never schedules stays unscheduled: its ceiling is not raised, and the sheet can grey it", () => {
   const uses = level => ONE_CLICK_FX.filter(kind => levelUses(level, kind))
   assert.deepEqual(uses("baixa"), ["eco", "salao"])
-  assert.deepEqual(uses("media"), ["eco", "salao", "radio", "plateia", "subida", "pingpong", "jato", "varredura", "queda", "phaser"])
-  assert.deepEqual(uses("alta"), ONE_CLICK_FX)
+  assert.deepEqual(uses("media"), ["eco", "salao", "radio", "subida", "pingpong", "jato", "varredura", "queda", "phaser"])
+  assert.deepEqual(uses("alta"), ONE_CLICK_FX.filter(kind => kind !== "plateia"))
   assert.equal(levelUses("nope", "eco"), false)
   const media = setEffect(setEffect(defaultFxSettings(), "picote", {cap: 2}), "repete", {cap: 1})
   assert.deepEqual([tunedRules(media).picoteMax, tunedRules(media).repeteMax], [0, 0])

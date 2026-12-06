@@ -529,7 +529,7 @@ defmodule BeatgridWeb.SetPassages do
   defp exit_label(%{from_ms: ms}), do: "sai #{format_ms(ms)}"
 
   defp entry_label(:chorus), do: "entra no refrão"
-  defp entry_label(:recurring), do: "entra no trecho que se repete"
+  defp entry_label(:recurring), do: "entra no trecho cantado que se repete"
   defp entry_label(:vocal), do: "entra na frase marcada"
   defp entry_label(_source), do: "entra"
 

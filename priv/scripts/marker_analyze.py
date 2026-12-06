@@ -2,23 +2,16 @@
 """Detect DJ cue markers for ONE track: entry point, mix-out point, beat grid,
 repeated arrangement launches.
 
-v1 marked the outro where the ENERGY DIES (start of the final fade) and the
-intro where the head first grows loud; transitions fired over a dying track
-and skipped long real intros. v2 thinks like a DJ:
-
-  intro_ms  first REAL sound (silence bound, Mixxx-style) — the incoming
-            track enters from the top of the music, never mid-verse.
-  outro_ms  where the LAST SECTION begins: the latest structural boundary
-            that still leaves runway before the energy end. This is where a
-            DJ starts mixing OUT, so the blend rides the outro instead of
-            firing after the music is already gone.
+  intro_ms  first audible opening on the beat grid.
+  outro_ms  a tracked beat after a sustained drop in the closing bars. No
+            early exit is suggested for a full-level ending or a late reprise.
+  outro_drop_db  smallest measured RMS drop across the closing stretch.
   repeats   matched entrances into recurring beat-synchronous timbre/harmony.
             These identify an arrangement repeat; its vocal role is unknown.
   sections  first source positions of the retained repeats.
 
-Decoding is ffmpeg-driven (mono, low SR) so any container works and memory
-stays small. Tracks the beat tracker can't grid (tiny clips, rubato) degrade
-to the v1 energy heuristics instead of failing.
+The beat and arrangement analysis decodes to low-rate mono. The closing
+levels use the original channels. Without tracked beats, no mix-out is marked.
 
 Usage: marker_analyze.py <audio_path>
 
@@ -34,13 +27,12 @@ import subprocess
 import numpy as np
 import librosa
 
+from musical_ending import recorded_mix_out
+
 SR = 11025            # mono analysis rate — plenty for energy/beat/structure
 HOP = 512             # RMS/feature hop
 PHRASE_BEATS = 16     # compare multi-bar passages on the estimated beat grid
 SOUND_DB = -50.0      # "there is music here" bound, dBFS-ish on mono RMS
-MIN_TAIL_MS = 3000    # never mark past the final runway the console needs
-OUTRO_FLOOR = 0.70    # a boundary in the front 70% is not an outro
-OUTRO_RUNWAY_MS = 4000  # the outro must leave this much before the energy end
 
 
 def emit(obj):
@@ -117,21 +109,6 @@ def sound_bounds(rms, times):
     return first_ms, last_ms
 
 
-def energy_end_ms(rms, times):
-    """Where the track stops PLAYING properly: end of the last sustained-loud
-    stretch (the v1 outro). Serves as the ceiling for the mix-out point."""
-    if rms.size < 8:
-        return None
-    win = max(1, int(SR / HOP))
-    s = np.convolve(rms, np.ones(win) / win, mode="same")
-    thr = 0.5 * np.percentile(s, 75)
-    hold = max(1, int(2 * SR / HOP))
-    from_tail = first_sustained((s >= thr)[::-1], hold)
-    if from_tail is None:
-        return None
-    return int(times[rms.size - 1 - from_tail] * 1000)
-
-
 def beat_features(y, beat_frames):
     """One timbre/harmony column per interval beginning at the corresponding beat."""
     if beat_frames.size < 3 * PHRASE_BEATS:
@@ -141,69 +118,6 @@ def beat_features(y, beat_frames):
     feat = np.vstack([librosa.util.normalize(block, norm=2, axis=0) for block in (mfcc, chroma)])
     # Padding adds a column BEFORE the first tracked beat and shifts every cue.
     return librosa.util.sync(feat, beat_frames, pad=False)
-
-
-def structure_boundaries(features, beat_times):
-    """Local novelty boundaries are used for the outro only."""
-    if features.shape[1] == 0:
-        return []
-    sync = librosa.util.normalize(features, norm=2, axis=0)
-    ssm = sync.T @ sync
-
-    k = PHRASE_BEATS
-    taper = np.outer(np.hanning(2 * k), np.hanning(2 * k))
-    checker = np.kron(np.array([[1.0, -1.0], [-1.0, 1.0]]), np.ones((k, k)))
-    kernel = taper * checker
-    n = ssm.shape[0]
-    padded = np.pad(ssm, k, mode="edge")
-    novelty = np.array([np.sum(padded[i:i + 2 * k, i:i + 2 * k] * kernel) for i in range(n)])
-    novelty = np.maximum(novelty, 0.0)
-    positive = novelty[novelty > 0]
-    if positive.size == 0:
-        return []
-    thr = np.percentile(positive, 70)
-
-    peaks = [i for i in range(1, n - 1)
-             if novelty[i] >= thr and novelty[i] >= novelty[i - 1] and novelty[i] >= novelty[i + 1]]
-    kept = []
-    for p in sorted(peaks, key=lambda i: -novelty[i]):
-        if all(abs(p - q) >= PHRASE_BEATS // 2 for q in kept):
-            kept.append(p)
-    return sorted((int(round(beat_times[p] * 1000)), float(novelty[p])) for p in kept)
-
-
-def phrase_len_ms(beat_times):
-    """One phrase in ms from the median beat gap (8 s when unknowable)."""
-    if beat_times.size < 2:
-        return 8000
-    return int(round(float(np.median(np.diff(beat_times))) * 1000)) * PHRASE_BEATS
-
-
-def choose_outro(bounds, dur_ms, energy_end, intro_ms, beat_times):
-    """The mix-out point: the LAST section start that still leaves runway
-    before the energy end; without one, ride the final phrase out."""
-    base_end = energy_end if energy_end is not None else dur_ms
-    phrase = phrase_len_ms(beat_times)
-    # A boundary further back than ~2 phrases before the energy end is a last
-    # CHORUS start, not an outro — firing there steals the payoff (the sin
-    # every automix gets hated for). Ride at most two phrases under the blend.
-    floor = max(int(dur_ms * OUTRO_FLOOR), base_end - 2 * phrase - OUTRO_RUNWAY_MS)
-    ceiling = base_end - OUTRO_RUNWAY_MS
-    candidates = [ms for ms, _strength in bounds if floor <= ms <= ceiling]
-
-    if candidates:
-        outro = candidates[-1]
-    else:
-        outro = snap_ms(max(floor, base_end - phrase), beat_times)
-
-    if outro is None:
-        return None
-    outro = min(outro, dur_ms - MIN_TAIL_MS)
-    if outro <= 0:
-        return None
-    if intro_ms is not None and outro <= intro_ms:
-        return None
-    return outro
 
 
 def repeated_sections(features, beat_times):
@@ -292,15 +206,11 @@ def main():
 
     rms, times = rms_envelope(y)
     first_sound, _last_sound = sound_bounds(rms, times)
-    energy_end = energy_end_ms(rms, times)
     intro_ms = snap_ms(first_sound, beat_times)
 
     features = beat_features(y, beat_frames)
-    bounds = structure_boundaries(features, beat_times)
-    outro_ms = choose_outro(bounds, dur, energy_end, intro_ms, beat_times)
-    if outro_ms is None and energy_end is not None:
-        rescue = min(snap_ms(energy_end, beat_times), dur - MIN_TAIL_MS)
-        outro_ms = rescue if rescue > 0 else None
+    beats_ms = [round(float(t) * 1000) for t in beat_times]
+    outro_ms, drop_db = recorded_mix_out(path, dur, beats_ms, intro_ms)
     repeats = [r for r in repeated_sections(features, beat_times)
                if r["ms"] >= (intro_ms or 0) + 3000 and r["repeat_ms"] < (outro_ms or dur)]
     secs = [r["ms"] for r in repeats]
@@ -309,7 +219,7 @@ def main():
     beat_ms = None
     if beat_times.size >= 2:
         beat_ms = int(round(float(np.median(np.diff(beat_times))) * 1000))
-    emit({"markers": {"intro_ms": intro_ms, "outro_ms": outro_ms,
+    emit({"markers": {"intro_ms": intro_ms, "outro_ms": outro_ms, "outro_drop_db": drop_db,
                       "beat_ms": beat_ms, "bpm": bpm, "sections": secs, "repeats": repeats}})
 
 

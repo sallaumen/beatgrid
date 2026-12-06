@@ -9,7 +9,8 @@ defmodule Beatgrid.Markers do
 
   alias Beatgrid.Audio.MarkerDetector
   alias Beatgrid.Library
-  alias Beatgrid.Library.{RepeatedCue, Track, Tracks}
+  alias Beatgrid.Library.{EndingVoice, RepeatedCue, Track, Tracks}
+  alias Beatgrid.Lyrics
   alias Beatgrid.Playback
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repo
@@ -39,7 +40,7 @@ defmodule Beatgrid.Markers do
     with {:ok, detection} <- QuietMode.run_analysis(fn -> @adapter.detect(abs_path(track)) end),
          {:ok, updated} <-
            Tracks.replace_auto_markers(track, fn cues ->
-             auto_markers(detection, %{track | cue_points: cues})
+             auto_markers(detection, %{track | cue_points: cues}, closing_lines(detection, track))
            end) do
       Playback.broadcast_markers_changed(updated.id)
       broadcast_tick()
@@ -47,9 +48,18 @@ defmodule Beatgrid.Markers do
     end
   end
 
+  defp closing_lines(%{outro_drop_db: drop}, track) when is_number(drop),
+    do: Lyrics.lines(track.id)
+
+  defp closing_lines(_detection, _track), do: []
+
   @doc "Builds auto-marker maps from a detection (intro/outro + section cues)."
-  @spec auto_markers(MarkerDetector.detection(), map()) :: [map()]
-  def auto_markers(detection, track \\ %{raw_tags: %{}, cue_points: [], duration_ms: nil}) do
+  @spec auto_markers(MarkerDetector.detection(), map(), list()) :: [map()]
+  def auto_markers(
+        detection,
+        track \\ %{raw_tags: %{}, cue_points: [], duration_ms: nil},
+        lines \\ []
+      ) do
     sections =
       if Map.has_key?(detection, :repeats) do
         RepeatedCue.from_detection(detection, track)
@@ -57,7 +67,16 @@ defmodule Beatgrid.Markers do
         for ms <- detection[:sections] || [], do: marker(ms, "cue")
       end
 
-    [marker(detection[:intro_ms], "intro"), marker(detection[:outro_ms], "outro") | sections]
+    outro = marker(detection[:outro_ms], "outro")
+
+    measured =
+      cond do
+        is_nil(outro) or not is_number(detection[:outro_drop_db]) -> outro
+        EndingVoice.protected?(track, lines, outro["ms"]) -> nil
+        true -> Map.put(outro, "drop_db", detection.outro_drop_db)
+      end
+
+    [marker(detection[:intro_ms], "intro"), measured | sections]
     |> Enum.reject(&is_nil/1)
   end
 

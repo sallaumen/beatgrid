@@ -353,7 +353,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     b = track_with("8A", 113.0, cue_points: [])
     {:ok, set} = Sets.create_filled("Fim de baile", [a, b])
     {:ok, _view, html} = live(conn, ~p"/set/#{set.id}")
-    assert html =~ "sai 3:18"
+    assert html =~ "toca até o fim"
     refute html =~ "sai perto do fim"
   end
 

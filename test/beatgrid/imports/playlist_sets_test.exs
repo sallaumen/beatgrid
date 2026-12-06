@@ -1,0 +1,94 @@
+defmodule Beatgrid.Imports.PlaylistSetsTest do
+  use Beatgrid.DataCase, async: false, oban: true
+  import Beatgrid.Factory
+  alias Beatgrid.{Audio, Sets, YouTube}
+  alias Beatgrid.Imports.PlaylistSets
+  alias Beatgrid.Workers.DownloadWorker
+
+  setup :isolate_library_root
+  setup :verify_on_exit!
+
+  @source "https://www.youtube.com/playlist?list=PLtest"
+
+  @tag :tmp_dir
+  test "reuses files, fills shared downloads in playlist order, and deleting a set keeps the audio",
+       %{tmp_dir: root} do
+    saved = insert(:track, rel_path: "saved.mp3", norm_artist: "trio", norm_title: "local")
+    File.write!(Path.join(root, saved.rel_path), "audio")
+    first = video("aaaaaaaaaaa", "Trio - Nova")
+    local = video("bbbbbbbbbbb", "Trio - Local")
+    last = video("ccccccccccc", "Trio - Ultima")
+    rows = [first, local, last, first]
+
+    assert {:ok, set} = PlaylistSets.import(@source, "Festa", rows)
+    assert {:ok, same} = PlaylistSets.import(@source, "Festa", rows)
+    assert same.id == set.id
+    assert Enum.map(Sets.entries(set), & &1.track.id) == [saved.id]
+
+    other = "https://www.youtube.com/playlist?list=PLother"
+    assert {:ok, shared} = PlaylistSets.import(other, "Festa", [first])
+    assert [_, _] = jobs = all_enqueued(worker: DownloadWorker)
+
+    stub(Audio.Mock, :read_metadata, fn _ -> {:ok, %Audio.Metadata{duration_ms: 1000}} end)
+
+    expect(YouTube.DownloaderMock, :download, 2, fn url, dir ->
+      id = URI.decode_query(URI.parse(url).query)["v"]
+      File.mkdir_p!(dir)
+      path = Path.join(dir, id <> ".mp3")
+      File.cp!(Path.join(__DIR__, "../../support/fixtures/sample.mp3"), path)
+      {:ok, [%{path: path, title: "Faixa " <> id, url: url}]}
+    end)
+
+    for row <- [last, first] do
+      job = Enum.find(jobs, &(&1.args["video_id"] == row.id))
+      assert :ok = DownloadWorker.perform(job)
+    end
+
+    assert [a, b, c] = Enum.map(Sets.entries(set), & &1.track)
+    assert b.id == saved.id
+    assert [a.raw_tags["youtube_url"], c.raw_tags["youtube_url"]] == [first.url, last.url]
+    assert [%{track: %{id: id}}] = Sets.entries(shared)
+    assert id == a.id
+
+    assert {:ok, _} = Sets.delete(set)
+    refute PlaylistSets.for_source(@source)
+    assert Enum.all?([a, b, c], &File.regular?(Path.join(root, &1.rel_path)))
+    assert {:ok, again} = PlaylistSets.import(@source, "Festa", rows)
+    refute again.id == set.id
+    assert Enum.map(Sets.entries(again), & &1.track.id) == [a.id, b.id, c.id]
+    assert length(all_enqueued(worker: DownloadWorker)) == 2
+  end
+
+  @tag :tmp_dir
+  test "a download completing after deletion only updates surviving sets" do
+    row = video("aaaaaaaaaaa", "Trio - Nova")
+    {:ok, removed} = PlaylistSets.import(@source, "Removido", [row])
+
+    {:ok, kept} =
+      PlaylistSets.import("https://www.youtube.com/playlist?list=PLkept", "Mantido", [row])
+
+    assert {:ok, _} = Sets.delete(removed)
+
+    track = insert(:track)
+    assert :ok = PlaylistSets.complete(row.url, track)
+    assert :ok = PlaylistSets.complete(row.url, track)
+    refute Sets.get(removed.id)
+    refute PlaylistSets.for_source(@source)
+    assert Enum.map(Sets.entries(kept), & &1.track.id) == [track.id]
+  end
+
+  @tag :tmp_dir
+  test "a local file that disappears during Spotify review leaves no partial set or downloads" do
+    removed = insert(:track)
+    rows = [%{library_id: removed.id}, video("aaaaaaaaaaa", "Nova")]
+
+    assert {:error, %Beatgrid.Error{code: :missing_audio}} =
+             PlaylistSets.import(@source, "Festa", rows)
+
+    assert [] = Sets.list()
+    refute_enqueued(worker: DownloadWorker)
+  end
+
+  defp video(id, title),
+    do: %{id: id, title: title, url: "https://www.youtube.com/watch?v=" <> id}
+end
