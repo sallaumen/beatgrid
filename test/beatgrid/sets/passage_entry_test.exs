@@ -61,6 +61,10 @@ defmodule Beatgrid.Sets.PassageEntryTest do
     timing = &TransitionTiming.resolve/3
 
     assert %{to_ms: 19_000, entry_source: :chorus} = timing.(outgoing, incoming, decision)
+
+    assert %{from_ms: 180_000, to_ms: 19_000, entry_source: :chorus} =
+             timing.(outgoing, incoming, Map.put(decision, "finish_at_end", true))
+
     later = %{incoming | cue_points: [repeated]}
     assert %{to_ms: 0} = timing.(outgoing, later, decision)
     assert %{to_ms: 250} = timing.(record([marker("outro", 165_000)]), incoming, decision)

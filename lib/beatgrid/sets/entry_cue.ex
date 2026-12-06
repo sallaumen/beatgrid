@@ -1,7 +1,7 @@
 defmodule Beatgrid.Sets.EntryCue do
   @moduledoc "Selects the incoming record position for a prepared pair, in source milliseconds."
   alias Beatgrid.Library
-  alias Beatgrid.Library.Marker
+  alias Beatgrid.Library.{Marker, RepeatedCue}
 
   @max_intro_skip_ms 10_000
   @max_section_ms 32_000
@@ -36,7 +36,7 @@ defmodule Beatgrid.Sets.EntryCue do
   @spec repeated_opening(Library.Track.t()) :: non_neg_integer() | nil
   def repeated_opening(incoming) do
     with nil <- Marker.manual(incoming, "intro"),
-         %{to_ms: ms} <- first_section(incoming, 0) do
+         %{to_ms: ms} <- first_section(incoming, 0, :direct) do
       ms
     else
       _ -> nil
@@ -46,14 +46,15 @@ defmodule Beatgrid.Sets.EntryCue do
   defp detected_entry(
          %{id: id},
          incoming,
-         {_exit, :marker},
+         {_exit, exit_source},
          %{
            "type" => "cut",
            "repeated_entry_from_track_id" => id
          },
          head
-       ) do
-    first_section(incoming, 0) || %{to_ms: head || 0}
+       )
+       when exit_source in [:marker, :record_end] do
+    first_section(incoming, 0, :direct) || %{to_ms: head || 0}
   end
 
   defp detected_entry(_outgoing, _incoming, _exit, _transition, nil), do: %{to_ms: 0}
@@ -74,38 +75,49 @@ defmodule Beatgrid.Sets.EntryCue do
   end
 
   # A confirmed chorus takes precedence over a detected recurrence within the opening fifth.
-  defp first_section(%{duration_ms: duration, cue_points: cues}, head)
+  defp first_section(%{duration_ms: duration, cue_points: cues} = incoming, head, mode)
        when is_integer(duration) and duration > 0 do
     ceiling = min(@max_section_ms, div(duration, 5))
 
-    candidates =
+    early =
       for %{"type" => "cue", "ms" => ms} = cue <- cues || [],
           is_integer(ms) and ms >= head and ms <= ceiling,
-          source = section_source(cue, duration),
-          do: %{to_ms: ms, entry_source: source}
+          do: cue
 
-    Enum.min_by(candidates, &{&1.entry_source != :chorus, &1.to_ms}, fn -> nil end)
+    sorted = Enum.sort_by(early, & &1["ms"])
+
+    case Enum.find(sorted, &match?(%{"source" => "manual", "role" => "chorus"}, &1)) do
+      %{"ms" => ms} ->
+        %{to_ms: ms, entry_source: :chorus}
+
+      nil ->
+        repeats = Enum.filter(sorted, &recurrence?(&1, duration))
+
+        cue =
+          if mode == :blend,
+            do: List.first(repeats),
+            else: RepeatedCue.vocal_opening(repeats, incoming)
+
+        if cue, do: %{to_ms: cue["ms"], entry_source: :recurring}
+    end
   end
 
-  defp first_section(_incoming, _head), do: nil
+  defp first_section(_incoming, _head, _mode), do: nil
 
-  defp section_source(%{"source" => "manual", "role" => "chorus"}, _duration), do: :chorus
-
-  defp section_source(
+  defp recurrence?(
          %{"source" => "auto", "role" => role, "ms" => ms, "repeat_ms" => later},
          duration
        )
-       when role in ["repeated_section", "repeated_vocal"] and is_integer(later) and
-              later > ms and later < duration,
-       do: :recurring
+       when role in ["repeated_section", "repeated_vocal"] and is_integer(later),
+       do: later > ms and later < duration
 
-  defp section_source(_cue, _duration), do: nil
+  defp recurrence?(_cue, _duration), do: false
 
   # SYNC holds B at A's tempo during these two transitions. Count the beats
   # available on A, then reserve that many source beats before B changes section.
   defp blend_entry(outgoing, incoming, {exit, :marker}, %{"type" => type}, head)
        when type in ["crossfade", "bass_swap"] and is_integer(outgoing.duration_ms) do
-    with %{to_ms: section} <- first_section(incoming, head),
+    with %{to_ms: section} <- first_section(incoming, head, :blend),
          a when is_number(a) and a >= 45 and a <= 240 <- Library.effective(outgoing).bpm,
          b when is_number(b) and b >= 45 and b <= 240 and abs(a - b) <= a * 0.08 <-
            Library.effective(incoming).bpm,
