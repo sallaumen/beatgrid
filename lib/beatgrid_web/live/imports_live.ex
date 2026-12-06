@@ -38,7 +38,8 @@ defmodule BeatgridWeb.ImportsLive do
        batch: nil,
        download_filter: "all",
        downloads: [],
-       video_matches: %{}
+       video_matches: %{},
+       link_focus_request: 0
      )
      |> reset_preview(nil)
      |> load()}
@@ -391,6 +392,16 @@ defmodule BeatgridWeb.ImportsLive do
       do: {:noreply, assign(socket, spotify_filter: filter)}
 
   def handle_event("filter_spotify", _params, socket), do: {:noreply, socket}
+
+  # Queued downloads keep running: this only leaves the receipt for the next link.
+  def handle_event("close_playlist_result", _, socket) do
+    {:noreply,
+     socket
+     |> cancel_async(:preview)
+     |> reset_preview(nil)
+     |> update(:link_focus_request, &(&1 + 1))
+     |> push_patch(to: ~p"/importados")}
+  end
 
   def handle_event("back_to_spotify", _, socket) do
     {:noreply,
@@ -991,6 +1002,12 @@ defmodule BeatgridWeb.ImportsLive do
             rel="noopener"
             class="inline-flex min-h-8 items-center text-body-sm text-ink-muted underline"
           >Playlist original</a>
+          <button
+            id="close-playlist-result"
+            type="button"
+            phx-click="close_playlist_result"
+            class="booth-feedback booth-press min-h-8 rounded-md border border-white/10 bg-input px-3 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+          >Importar outra playlist</button>
         </div>
       </div>
       <div class="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -1254,6 +1271,8 @@ defmodule BeatgridWeb.ImportsLive do
               <div class="flex flex-col items-end gap-2">
                 <textarea
                   id="import-urls"
+                  phx-hook=".FocusOnRequest"
+                  data-focus-request={@link_focus_request}
                   name="urls"
                   rows="2"
                   aria-describedby="link-hint"
@@ -1581,6 +1600,20 @@ defmodule BeatgridWeb.ImportsLive do
         </div>
       </section>
     </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".FocusOnRequest">
+      // The link field survives patches as the same element, so phx-mounted cannot refocus it.
+      export default {
+        mounted() {
+          this.request = this.el.dataset.focusRequest
+        },
+        updated() {
+          if (this.el.dataset.focusRequest !== this.request) {
+            this.request = this.el.dataset.focusRequest
+            this.el.focus()
+          }
+        }
+      }
+    </script>
     """
   end
 
