@@ -19,6 +19,7 @@ defmodule Beatgrid.Sets do
   alias Beatgrid.Settings
 
   alias Beatgrid.Sets.{
+    AutomaticEnding,
     Breather,
     M3u,
     PlanConfig,
@@ -307,11 +308,36 @@ defmodule Beatgrid.Sets do
     transition = resolve_closing(transition, entry, outgoing, breathes?)
 
     if breathes? do
-      transition
-      |> Map.put("breather", true)
-      |> Map.update("type", "echo", &if(&1 in ["fade", "cut"], do: &1, else: "echo"))
+      arm_breather(transition, entry)
     else
-      Map.delete(transition, "breather")
+      transition
+      |> Map.delete("breather")
+      |> AutomaticEnding.resolve(outgoing, entry.track)
+    end
+  end
+
+  defp arm_breather(transition, entry) do
+    proposed = transition["type"]
+    timing_reason = breather_reason(entry)
+
+    if proposed in ["fade", "cut"] do
+      Map.merge(transition, %{"breather" => true, "timing_reason" => timing_reason})
+    else
+      Map.merge(transition, %{
+        "type" => "echo",
+        "breather" => true,
+        "alternative_type" => if(proposed != "echo", do: proposed),
+        "reason" => "O eco acompanha o fim da faixa. A próxima entra depois do respiro.",
+        "timing_reason" => timing_reason
+      })
+    end
+  end
+
+  defp breather_reason(entry) do
+    if entry.transition["breather"] == true do
+      "O DJ marcou um respiro neste par. A próxima faixa aguarda o fim da gravação e a pausa do salão."
+    else
+      "Esta posição do set marca o respiro da cadência do salão. A próxima faixa aguarda o fim da gravação e a pausa do salão."
     end
   end
 
@@ -362,11 +388,32 @@ defmodule Beatgrid.Sets do
       transition
       |> Map.merge(%{"from_ms" => timing.from_ms, "to_ms" => timing.to_ms})
       |> refresh_vocal_reason(timing)
+      |> Map.put_new_lazy("timing_reason", fn -> exit_reason(timing.source, outgoing) end)
 
     if transition["breather"],
       do: Map.put(hint, "gap_ms", round(breather_gap_s() * 1000)),
       else: hint
   end
+
+  defp exit_reason(:learned, _track),
+    do: "O DJ ensinou o instante de saída deste par. Esse ponto tem prioridade sobre o marcador detectado."
+
+  defp exit_reason(:vocal, _track),
+    do: "A frase foi marcada nas duas gravações. O corte troca as vozes no começo da frase."
+
+  defp exit_reason(:protected, _track),
+    do: "O final protegido leva o disparo aos últimos 1,5 s da faixa."
+
+  defp exit_reason(:marker, outgoing) do
+    if Marker.manual(outgoing, "outro"),
+      do: "O DJ marcou esta saída. O Auto respeita o ponto escolhido.",
+      else: "A passagem usa o marcador de saída detectado na faixa."
+  end
+
+  defp exit_reason(:fallback, _track),
+    do: "Sem saída confiável, a passagem usa a janela de segurança antes do fim."
+
+  defp exit_reason(_source, _track), do: "A próxima faixa aguarda o fim da gravação."
 
   defp refresh_vocal_reason(hint, %{source: :vocal, phrase: phrase}),
     do: Map.put(hint, "reason", TransitionChooser.vocal_reason(phrase))

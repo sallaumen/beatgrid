@@ -923,8 +923,25 @@ defmodule BeatgridWeb.BoothInstruments do
           <span :if={@hint.transition && @hint.transition["breather"]}>Respiro ·</span>
           {transition_label(@hint.transition && @hint.transition["type"])}
         </p>
-        <p :if={@hint.transition && @hint.transition["reason"]} class="text-body-sm text-ink-muted">
-          {@hint.transition["reason"]}
+        <p :if={!@hint.transition} class="text-body-sm text-ink-muted">
+          Em sequência. A próxima faixa entra no fim da gravação, sem mistura antecipada.
+        </p>
+        <p :if={@hint.transition} class="text-body-sm text-ink-muted">
+          {@hint.transition["reason"] || "O DJ escolheu esta transição para o par."}
+        </p>
+        <p
+          :if={@hint.transition && @hint.transition["timing_reason"]}
+          data-timing-reason
+          class="text-body-sm text-ink-secondary"
+        >
+          {@hint.transition["timing_reason"]}
+        </p>
+        <p
+          :if={@hint.transition && @hint.transition["alternative_type"]}
+          data-alternative-type
+          class="text-body-sm text-ink-muted"
+        >
+          Alternativa descartada · {transition_label(@hint.transition["alternative_type"])} antes do fim.
         </p>
         <SetPassages.voice_clash
           :if={@hint[:voice_clash]}

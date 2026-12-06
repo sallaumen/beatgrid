@@ -1331,7 +1331,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const other = decks[otherId(deck.id)]
     if (state.autoOn && hint) {
       const breather = hint.transition?.breather
-      if (!breather && !hintFireable(hint)) {
+      const naturalGap = hint.transition?.finish_at_end && hint.transition.ending_gap_ms > 0
+      if (!breather && !naturalGap && !hintFireable(hint)) {
         state.waitingForNext = true
         return
       }
@@ -1339,7 +1340,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       boundaryOnce(deck.trackId, () => {
         const planned = hint.transition?.type
         if (!breather && planned && planned !== "cut") emit("planDowngraded", {planned})
-        const transition = breather ? hint.transition : {type: "cut", to_ms: hint.transition?.to_ms ?? 0}
+        const transition = breather || naturalGap ? hint.transition : {type: "cut", to_ms: hint.transition?.to_ms ?? 0}
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
     } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
@@ -1486,8 +1487,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // sliders don't lie over transparent audio.
     emit("fxReset", {deck: to.id})
 
-    if (breather) {
-      breatherOut(from, to, transition, event, token)
+    const naturalGap = origin === "ended" && transition.finish_at_end && transition.ending_gap_ms > 0
+    if (breather || naturalGap) {
+      breatherOut(from, to, transition, event, token, naturalGap)
       return
     }
     const wasPlaying = to.audible()
@@ -2077,10 +2079,30 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.stopScratchDrop = stop
   }
 
+  // Read at most the requested half-second of room silence. The louder channel
+  // owns the last sounding sample; a quiet left channel cannot hide a right-side note.
+  function remainingEndingGap(from, requestedMs) {
+    const pcm = getDeckAudio(from.trackId)
+    if (!pcm || Math.abs(pcm.duration - from.duration) > 0.1) return requestedMs
+    const rate = pcm.sampleRate * from.playbackRate
+    const count = Math.min(pcm.length, Math.floor(requestedMs * rate / 1000))
+    let quiet = count
+    for (let ch = 0; ch < pcm.numberOfChannels; ch++) {
+      const samples = pcm.getChannelData(ch)
+      for (let i = 0; i < quiet; i++) {
+        if (Math.abs(samples[samples.length - 1 - i]) > 0.001) {
+          quiet = i
+          break
+        }
+      }
+    }
+    return Math.max(0, requestedMs - Math.floor(quiet * 1000 / rate))
+  }
+
   // Respiro do salão: a música que sai toca até o FIM DE VERDADE — o eco
   // estica a última frase, a pista fica em silêncio para agradecer e trocar
   // de par, e só então a próxima entra. A regra do forró, não do rádio.
-  function breatherOut(from, to, transition, event, token) {
+  function breatherOut(from, to, transition, event, token, naturalGap) {
     const style = transition["type"] || "echo"
     const now = ctx.currentTime
 
@@ -2106,7 +2128,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A set edit may replace the receiving track while the room is silent.
     const gap = {
       fromTrackId: event.fromTrackId,
-      durationMs: Math.max(transition.gap_ms ?? 5000, 0),
+      durationMs: naturalGap ? remainingEndingGap(from, transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 5000, 0),
       deadline: null,
       timer: null,
       mutedSide: null,
@@ -2140,6 +2162,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         state.pendingEntry = to.id
         receiveEntry(from, to, state.hint.transition?.to_ms ?? 0, cue => {
           state.breatherGap = null
+          if (naturalGap) return cut(from, to, cue, event)
           if (ownsOutgoing(from, token)) resetChain(from)
           playCachedCue(to, cue)
           riseIncoming(to, 0.4, cue === null)
