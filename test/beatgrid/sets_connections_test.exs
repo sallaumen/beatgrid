@@ -355,7 +355,7 @@ defmodule Beatgrid.SetsConnectionsTest do
         assert Sets.derived_timing(a, entry.track) == %{from_ms: 162_000, to_ms: base_ms}
         assert %{from_ms: ^from_ms, to_ms: ^to_ms} = Sets.pair_timing(a, entry)
         assert %{"from_ms" => ^from_ms, "to_ms" => ^to_ms} = hint
-        assert (hint["vocal_unavailable"] == true) == (from_ms == 180_000)
+        assert hint["vocal_unavailable"] == true == (from_ms == 180_000)
         assert %{"from_ms" => 60_000, "to_ms" => 52_000} = entry.transition
       end
     end
