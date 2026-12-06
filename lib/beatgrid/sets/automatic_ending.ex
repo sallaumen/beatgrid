@@ -24,14 +24,7 @@ defmodule Beatgrid.Sets.AutomaticEnding do
     ms = from.duration_ms
 
     cond do
-      match?({_, :learned}, exit) ->
-        decision
-
-      Marker.manual(from, "outro") ->
-        decision
-
-      decision["vocal_from_track_id"] == from.id or
-          decision["repeated_entry_from_track_id"] == from.id ->
+      pinned?(decision, from, exit) ->
         decision
 
       not is_integer(ms) or ms <= 0 ->
@@ -53,6 +46,12 @@ defmodule Beatgrid.Sets.AutomaticEnding do
   end
 
   def resolve(decision, _from, _into), do: decision
+
+  defp pinned?(decision, from, exit) do
+    match?({_, :learned}, exit) or not is_nil(Marker.manual(from, "outro")) or
+      decision["vocal_from_track_id"] == from.id or
+      decision["repeated_entry_from_track_id"] == from.id
+  end
 
   defp short_mix?({exit, :marker}, from, into) when is_integer(exit) do
     with bpm when is_number(bpm) and bpm > 0 <- Library.effective(from).bpm,
