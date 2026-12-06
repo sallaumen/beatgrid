@@ -166,7 +166,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // a pre-listen or a seek spends nothing.
   //   seed     this load's remix: the same roteiro all through the load, another on the next
   function fresh(extra = {}) {
-    return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Map(), skipped: new Set(), dropped: new Set(),
+    return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Map(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
       blocked: new Map(), finale: null, seed: seeds(), ...extra}
   }
 
@@ -210,10 +210,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats) {
       if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
-      const plan = loaded ? compose({lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+      const decisions = [], protectedWindows = []
+      const plan = loaded ? compose({decisions, protectedWindows,lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
         beats: tracked(loaded).beatTimes ?? null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
+      pilot.decisions = decisions
+      pilot.protectedWindows = protectedWindows
       pilot.planKey = key
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
@@ -266,7 +269,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (toggle) {
       toggle.setAttribute("aria-pressed", String(settings.on))
       toggle.setAttribute("title", `Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. Sensibilidade ${label}${
-        tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${description} Toque num efeito da pauta, ou tecla N, para tirá-lo do roteiro.`)
+        tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${description} Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
     }
     sheet?.paint()
   }
@@ -345,7 +348,65 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // Only a level with a band layer looks at the record's sections.
     if (spans.length === 0) return "faixa sem letra transcrita"
     if (!spans.some(located)) return `a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha`
-    return `nenhuma linha desta letra deixa ${beatsText(rules().minGapBeats)} de respiro`
+    if (spans.filter(located).every(span => span.gapMs < Math.max(1, rules().minGapBeats) * 60_000 / deck.bpm)) {
+      return `nenhuma linha desta letra deixa ${beatsText(Math.max(1, rules().minGapBeats))} de respiro`
+    }
+    return "nenhum lance foi selecionado com estes ajustes"
+  }
+
+  function inspect(d, positionMs, id = null) {
+    const deck = engine.decks[d], loaded = track(d), pilot = currentPilot(d)
+    const plan = loaded ? roteiro(d) : NOTHING
+    const heard = Object.values(live[d])
+    const confirmed = new Map(pilot.playedDecision)
+    for (const current of heard) if (current.decision) confirmed.set(current.moveId, current.decision)
+    const evidence = confirmed.size ? [...pilot.decisions.filter(row => !confirmed.has(row.id)), ...confirmed.values()] : pilot.decisions
+    const at = id == null ? evidence.filter(row => row.fromMs <= positionMs && positionMs <= row.toMs) : []
+    let rows = id == null ? at : evidence.filter(row => row.id === id)
+    const scripted = script(d)
+    const moves = id ? scripted.filter(move => move.id === id) :
+      scripted.filter(move => move.fromMs <= positionMs && positionMs <= move.tailMs)
+    // A breather, a manually fired pedal or a previously armed version can exist outside the current plan.
+    rows = [...rows]
+    for (const fx of heard) {
+      const key = fx.moveId ?? `mao:${fx.kind}`
+      if ((id ? key !== id : positionMs < fx.startMs || positionMs > (fx.plan?.tailEndMs ?? fx.endMs)) || rows.some(row => row.id === key)) continue
+      rows.push({id: key, kind: fx.kind, atMs: fx.startMs, reason: fx.moveId ? "O motor conservou o lance que já estava armado." : "O DJ acionou o pedal à mão.", alternatives: []})
+    }
+    for (const move of moves) {
+      if (!rows.some(row => row.id === move.id)) rows.push({id: move.id, kind: move.kind, atMs: move.landMs,
+        reason: move.finale ? "O Respiro marcou a última frase para um eco de despedida." : "O roteiro marcou este ponto; os motivos do arranjo não estão disponíveis.", alternatives: []})
+    }
+    let context = null
+    if (!loaded) context = "Carregue uma faixa neste deck."
+    else if (!(deck.bpm > 0)) context = "A faixa ainda não tem BPM para planejar os lances."
+    else if (!settings.on) context = "O Auto está desligado neste deck."
+    else if (engine.snapshot().transitioning) context = "A transição tem prioridade sobre novas entradas de efeitos."
+    else if (engine.programDeck() !== d) context = "O Auto só dispara no deck que está na pista."
+    if (!context && !rows.length) {
+      const vocals = pilot.protectedWindows.filter(([start, end]) => start <= positionMs && positionMs < end)
+      if (vocals.length) context = vocals.some(([, , hook]) => hook) ? "Refrão protegido neste trecho. O Auto reserva os efeitos de banda para fora dele." :
+        "Há canto marcado aqui. O Auto preserva a voz ao escolher onde entram os efeitos de banda."
+      else if (!plan.length) context = emptyReason(loaded, deck)
+      else context = "Nenhum candidato registrado neste instante."
+    }
+    const entries = rows.map(row => {
+      const move = moves.find(m => m.id === row.id) ?? scripted.find(m => m.id === row.id)
+      const fx = heard.find(fx => (fx.moveId ?? `mao:${fx.kind}`) === row.id)
+      const pastWindow = move && positionMs > armWindow(move, 60_000 / deck.bpm).to
+      let status
+      if (fx) status = fx.state === "on" ? "Soando" : "Armado"
+      else if (pilot.fired.has(row.id)) status = "Executado"
+      else if (pilot.skipped.has(row.id)) status = "Retirado pelo DJ"
+      else if (pilot.dropped.has(row.id)) status = `Não executado · ${pilot.dropped.get(row.id)}`
+      else if (row.status === "rejected") status = "Ficou de fora"
+      else if (!move && settings.on) status = "Fora do roteiro atual"
+      else if (pastWindow) status = "Janela passou sem confirmação de execução"
+      else status = "Previsto"
+      return {...row, status, kind: fx?.kind ?? row.kind, canSkip: Boolean(move && !move.finale && !fx && !pastWindow &&
+        !pilot.fired.has(row.id) && !pilot.dropped.has(row.id) && row.status !== "rejected"), skipped: pilot.skipped.has(row.id)}
+    })
+    return {load: deck.loadToken, atMs: positionMs, context, entries}
   }
 
   // While an effect sounds its name stands in the jog's centre, the voice over the band;
@@ -458,7 +519,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // A move Auto will not play on this pass, said where the DJ is looking.
   function drop(d, pilot, move, why) {
     pilot.blocked.delete(move.id)
-    pilot.dropped.add(move.id)
+    pilot.dropped.set(move.id, why)
     say(d, `${who(move)} pulou ${NAMES[move.kind]}: ${why}${where(move)}`, "refused")
   }
 
@@ -639,12 +700,14 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         // it back); the filter knob taking the band only lets it go for this pass.
         if (moveId && !releasing && !pilot.fired.has(moveId)) {
           if (reason === "hand") pilot.skipped.add(moveId)
-          else if (reason === "filter") pilot.dropped.add(moveId)
+          else if (reason === "filter") pilot.dropped.set(moveId, "O DJ assumiu o filtro antes da entrada do efeito.")
         }
       } else {
         const planned = state === "armed" && moveId ? script(deck).find(move => move.id === moveId) : live[deck][kind]?.planned
         // Where the record was when it armed: the wait bar measures from there.
-        live[deck][kind] = {...report, planned, fromMs: state === "armed"
+        const decision = state === "armed" ? pilot.decisions.find(row => row.id === moveId && row.status === "planned") :
+          live[deck][kind]?.decision
+        live[deck][kind] = {...report, planned, decision, fromMs: state === "armed"
           ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
           : live[deck][kind]?.fromMs}
       }
@@ -652,6 +715,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (state === "on" && moveId && !pilot.fired.has(moveId)) {
         const inRoteiro = pilot.plan.some(move => move.id === moveId)
         pilot.fired.set(moveId, inRoteiro ? kind : null)
+        if (live[deck][kind]?.decision) pilot.playedDecision.set(moveId, live[deck][kind].decision)
         const {used, total} = count(deck)
         if (settings.on && inRoteiro && used >= total) {
           say(deck, `Auto: roteiro completo nesta faixa (${used} de ${total})`, "auto")
@@ -722,10 +786,12 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const gone = id => pilot.fired.has(id) || pilot.skipped.has(id) || pilot.dropped.has(id)
       const coming = script(d).find(move => move.landMs > positionMs && !gone(move.id))
       return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
-        live: live[d], positionMs, bpm: deck.bpm}), on: settings.on, why, total: plan.length,
+        live: live[d], positionMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.length,
         reason: why === "vazio" ? `${emptyReason(loaded, deck)} (sensibilidade ${rules().label.toLowerCase()})` : null,
         ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: coming.landMs} : null}
     },
+
+    inspect,
 
     // The DJ takes a move out of the roteiro (or puts it back) before Auto reaches it.
     skip(d, id) {

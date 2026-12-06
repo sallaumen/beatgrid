@@ -1,10 +1,10 @@
 // The pauta under a deck's pads: the roteiro sliding toward the needle, in two lanes
-// (VOZ, BANDA), read like a pedal score. Each move is a button: tapping takes it out of
-// the roteiro (or puts it back) before Auto gets there. Above the lanes, standing still,
+// (VOZ, BANDA), read like a pedal score. Each move opens an explanation without changing
+// playback. A separate action removes or restores it before Auto gets there. Above the lanes, standing still,
 // the next move with its count and the line it lands on. The booth's frame loop calls
 // paint(positionMs).
 
-import {PAUTA} from "./fx_roteiro.js"
+import {NAMES, PAUTA} from "./fx_roteiro.js"
 import {clock} from "./one_click_fx.js"
 
 const GAP_PX = 4 // the least air between two chips that share a row
@@ -109,7 +109,57 @@ export function mountPauta({root, d, fx}) {
   const attr = (el, name, value) => {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value)
   }
-  const locked = item => Boolean(item.hand) || item.state === "past" || item.state === "on" || item.state === "armed"
+  const panel = root.querySelector("[data-decision-panel]")
+  const title = panel?.querySelector("[data-decision-title]")
+  const body = panel?.querySelector("[data-decision-body]")
+  const action = panel?.querySelector("[data-decision-action]")
+  const closeButton = panel?.querySelector("[data-decision-close]")
+  const opener = root.querySelector("[data-decision-open]")
+  let selection = null
+  const onClick = (button, fn) => button?.addEventListener("click", fn, {signal: aborts.signal})
+  const part = (tag, text) => {
+    const node = doc.createElement(tag)
+    node.textContent = text
+    return node
+  }
+  function openDecision(id, trigger) {
+    if (!panel) return
+    const view = fx.inspect(d, last.positionMs, id)
+    selection = {id, trigger, load: view.load}
+    write(title, `Deck ${d.toUpperCase()} · decisão em ${clock(id && view.entries.length ? view.entries[0].atMs : view.atMs)}`)
+    body.replaceChildren()
+    if (view.context) body.append(part("p", view.context))
+    for (const row of view.entries) {
+      const entry = doc.createElement("div")
+      entry.append(part("strong", `${row.kind ? NAMES[row.kind] : "Trecho"} · ${row.status}`), part("p", row.reason))
+      for (const other of row.alternatives) entry.append(part("p", `${NAMES[other.kind]} · ${other.reason}`))
+      body.append(entry)
+    }
+    const move = id && view.entries.find(row => row.id === id && row.canSkip)
+    action.hidden = !move
+    if (move) write(action, move.skipped ? "Devolver ao roteiro" : "Retirar do roteiro")
+    panel.showPopover()
+    closeButton.focus({preventScroll: true})
+  }
+  function closeDecision() {
+    if (!selection) return
+    const trigger = selection.trigger
+    selection = null
+    panel.hidePopover()
+    const target = trigger === opener || trigger.parentNode ? trigger : opener
+    target?.focus({preventScroll: true})
+  }
+  onClick(opener, () => openDecision(null, opener))
+  onClick(closeButton, closeDecision)
+  panel?.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeDecision() }
+  }, {signal: aborts.signal})
+  onClick(action, () => {
+    if (!selection?.id) return
+    const view = fx.inspect(d, last.positionMs, selection.id)
+    if (view.load === selection.load && view.entries.some(row => row.id === selection.id && row.canSkip)) fx.skip(d, selection.id)
+    closeDecision()
+  })
 
   function chip(item) {
     let button = chips.get(item.id)
@@ -123,10 +173,9 @@ export function mountPauta({root, d, fx}) {
         span.className = `booth-pauta-chip-${part}`
         button.append(span)
       }
-      // aria-disabled, never disabled: a chip that arms under the DJ's finger keeps the focus.
-      button.addEventListener("click", () => {
-        if (button.getAttribute("aria-disabled") !== "true") fx.skip(d, button.dataset.id)
-      }, {signal: aborts.signal})
+      button.setAttribute("aria-haspopup", "dialog")
+      button.setAttribute("aria-controls", `dj-pauta-decision-${d}`)
+      onClick(button, () => openDecision(button.dataset.id, button))
       chips.set(item.id, button)
       lanes[item.layer]?.append(button)
     }
@@ -168,7 +217,8 @@ export function mountPauta({root, d, fx}) {
       const {playhead} = view
       // Each lane has its own next move: the band's climb may start before the voice's word.
       const items = markNextByLane(view.items)
-      last = {items, playhead}
+      last = {items, playhead, positionMs}
+      if (selection && selection.load !== view.load) closeDecision()
       // Each lane draws the needle behind its moves, so a name stays readable as it crosses.
       const at = `${(playhead * 100).toFixed(2)}%`
       if (root.style.getPropertyValue("--needle") !== at) root.style.setProperty("--needle", at)
@@ -188,13 +238,11 @@ export function mountPauta({root, d, fx}) {
         const beats = startsIn(item, playhead)
         write(count, counting ? String(beats) : "")
         write(line, state || (item.label ? `“${item.label}”` : INTO_TURN.includes(item.kind) ? "até a virada" : ""))
-        const action = item.hand ? "armado à mão" : item.state === "skipped" ? "toque ou pressione Enter para voltar ao roteiro"
-          : locked(item) ? "" : "toque ou pressione Enter para tirar do roteiro"
         const label = [`${item.name}${item.label ? ` em “${item.label}”` : ""}`, state,
-          (counting || (item.layer === "banda" && item.state === "later")) && when(beats), action].filter(Boolean).join(", ")
+          (counting || (item.layer === "banda" && item.state === "later")) && when(beats),
+          item.hand && "armado à mão", "ver decisão"].filter(Boolean).join(", ")
         attr(button, "aria-label", label)
         attr(button, "title", label)
-        attr(button, "aria-disabled", String(locked(item)))
       }
       let focusedMove
       for (const [id, button] of chips) {
@@ -287,6 +335,7 @@ export function mountPauta({root, d, fx}) {
     },
 
     destroy() {
+      closeDecision()
       aborts.abort()
       for (const button of chips.values()) button.remove()
       chips.clear()
