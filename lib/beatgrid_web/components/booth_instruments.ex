@@ -932,6 +932,28 @@ defmodule BeatgridWeb.BoothInstruments do
           id="dj-next-voices"
           expanded
         />
+        <details :if={@hint[:transition_options]} id="dj-technique-options" class="text-body-sm">
+          <summary class="cursor-pointer text-ink-secondary">Outras transições</summary>
+          <p data-suggested class="mt-1 text-ink-secondary">
+            Pelos sinais deste par · {transition_label(@hint.transition_options.type)}.
+            {@hint.transition_options.reason}
+          </p>
+          <ul class="mt-1 space-y-1">
+            <li
+              :for={group <- @hint.transition_options.groups}
+              data-techniques={Enum.join(group.types, " ")}
+              class="text-ink-muted"
+            >
+              <span class="font-semibold text-ink-secondary">
+                {Enum.map_join(group.types, " · ", &transition_label/1)}
+              </span>
+              {group.reason}
+            </li>
+            <li data-manual-techniques class="text-ink-muted">
+              Rasgo, rebobina, chirp, transforma e risca dependem de disparo do DJ.
+            </li>
+          </ul>
+        </details>
       </div>
     </details>
     <div

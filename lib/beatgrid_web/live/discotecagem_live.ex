@@ -275,7 +275,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             {:noreply, restore_planned_hint(socket, hint, track)}
 
           %{track: %{id: ^previous}} = hint ->
-            hint = hint |> replace_hint_track(track) |> read_voices()
+            hint = hint |> replace_hint_track(track) |> read_pair_evidence()
             {:noreply, assign(socket, hint: hint, hint_deck: deck)}
 
           _ ->
@@ -1011,7 +1011,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp push_effective_hint(socket, hint) do
-    hint = read_voices(hint)
+    hint = read_pair_evidence(hint)
 
     if same_hint?(socket.assigns.hint, hint) do
       assign(socket, hint: hint)
@@ -1033,14 +1033,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   # Read on the server at arming time and when either record's lyrics change:
   # the card warns before the fire, at the reference length of the transition.
-  defp read_voices(hint) do
-    clash =
-      case get_track(hint.source_track_id) do
-        nil -> nil
-        outgoing -> Sets.voice_clash(outgoing, hint)
-      end
+  defp read_pair_evidence(hint) do
+    case get_track(hint.source_track_id) do
+      nil ->
+        Map.merge(hint, %{voice_clash: nil, transition_options: nil})
 
-    Map.put(hint, :voice_clash, clash)
+      outgoing ->
+        Map.merge(hint, %{
+          voice_clash: Sets.voice_clash(outgoing, hint),
+          transition_options: Sets.transition_options(outgoing, hint.track)
+        })
+    end
   end
 
   defp clear_client_hint(socket),
@@ -1070,8 +1073,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
     do: %{
       hint
       | track: track,
-        transition: hint.transition && Map.put(hint.transition, "to_ms", nil)
+        transition: replacement_transition(hint.transition)
     }
+
+  defp replacement_transition(nil), do: nil
+
+  defp replacement_transition(transition) do
+    Map.merge(transition, %{
+      "to_ms" => nil,
+      "alternative_type" => nil,
+      "reason" => "O DJ substituiu a faixa que estava armada.",
+      "timing_reason" =>
+        "A saída segue o ponto armado. A substituta entra da posição escolhida no deck."
+    })
+  end
 
   defp restore_resynced_hint(socket, nil, _manual, client_has_hint?) do
     if client_has_hint?, do: clear_client_hint(socket), else: push_hint(socket, nil)

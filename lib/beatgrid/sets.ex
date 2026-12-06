@@ -929,6 +929,17 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  @doc "Which automatic techniques the markers and measured signals support on this pair."
+  @spec transition_options(Library.Track.t(), Library.Track.t()) :: map()
+  def transition_options(outgoing, incoming) do
+    TransitionChooser.options(
+      Library.effective(outgoing),
+      Library.effective(incoming),
+      Marker.outro(outgoing),
+      Marker.intro(incoming)
+    )
+  end
+
   defp suggest_mix(prev, this) do
     out = Marker.outro(prev)
     intro = Marker.intro(this)

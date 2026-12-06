@@ -72,4 +72,32 @@ defmodule Beatgrid.Sets.TransitionChooserTest do
 
     refute key_reason =~ "tons compatíveis"
   end
+
+  test "every choice explains all other automatic techniques against this pair" do
+    marker = %{"ms" => 100}
+    automatic = ~w(bass_swap brake crossfade cut echo fade filter lowpass)
+
+    for {a, b, out} <- [
+          {eff(100, "8A"), eff(120, "8A"), nil},
+          {eff(nil, "8A"), eff(120, "8A"), marker},
+          {eff(60, "8A"), eff(120, "8A"), marker},
+          {eff(100, "8A"), eff(120, "8A"), marker},
+          {eff(120, "8A"), eff(100, "8A"), marker},
+          {eff(120, "8A"), eff(132, "8A"), marker},
+          {eff(120, "8A", 0.4), eff(122, "8A", 0.7), marker},
+          {eff(120, "8A", 0.7), eff(122, "8A", 0.4), marker},
+          {eff(120, nil), eff(122, "8A"), marker},
+          {eff(120, "8A"), eff(122, "8A"), marker},
+          {eff(120, "8A"), eff(122, "3B"), marker}
+        ] do
+      options = TransitionChooser.options(a, b, out, marker)
+      assert {options.type, options.reason} == TransitionChooser.choose(a, b, out, marker)
+      assert Enum.all?(options.groups, &(is_binary(&1.reason) and &1.reason != ""))
+      assert Enum.sort([options.type | Enum.flat_map(options.groups, & &1.types)]) == automatic
+    end
+
+    unknown = TransitionChooser.options(eff(120, nil), eff(122, "8A"), marker, marker)
+    keys = Enum.find(unknown.groups, &("bass_swap" in &1.types))
+    assert keys.reason =~ "Falta tonalidade"
+  end
 end
