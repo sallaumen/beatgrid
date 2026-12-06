@@ -8,6 +8,9 @@ defmodule Beatgrid.Sets.PassageEntryTest do
 
   defp marker(type, ms, source \\ "auto"), do: %{"type" => type, "ms" => ms, "source" => source}
 
+  # An automatic exit near the end may only interrupt a record whose level was measured falling.
+  defp measured_outro(ms), do: Map.put(marker("outro", ms), "drop_db", 8.0)
+
   defp section(ms, repeat_ms) do
     Map.merge(marker("cue", ms), %{"role" => "repeated_section", "repeat_ms" => repeat_ms})
   end
@@ -26,8 +29,8 @@ defmodule Beatgrid.Sets.PassageEntryTest do
 
   test "a connected blend reserves a phrase before the first mapped section on the incoming record" do
     incoming = record([marker("intro", 0), section(16_000, 64_000)])
-    {_set, full} = connected(record([marker("outro", 172_000)]), incoming)
-    {_set, short} = connected(record([marker("outro", 176_000)]), incoming)
+    {_set, full} = connected(record([measured_outro(172_000)]), incoming)
+    {_set, short} = connected(record([measured_outro(176_000)]), incoming)
 
     assert {full["type"], full["from_ms"], full["to_ms"]} == {"crossfade", 172_000, 8_000}
     assert {short["from_ms"], short["to_ms"]} == {176_000, 12_000}
@@ -36,7 +39,7 @@ defmodule Beatgrid.Sets.PassageEntryTest do
   test "a DJ-confirmed chorus supplies the opening for a blend before a machine suggestion" do
     chorus = Map.put(marker("cue", 18_000, "manual"), "role", "chorus")
     incoming = record([marker("intro", 250), section(12_000, 44_000), chorus])
-    {set, hint} = connected(record([marker("outro", 172_000)]), incoming)
+    {set, hint} = connected(record([measured_outro(172_000)]), incoming)
 
     assert hint["to_ms"] == 10_000
     assert List.last(Sets.entries(set)).track.cue_points == incoming.cue_points
@@ -179,7 +182,7 @@ defmodule Beatgrid.Sets.PassageEntryTest do
   end
 
   test "an octave-ambiguous tempo estimate on a connected pair asks for a cut instead of a pitch stunt" do
-    outgoing = record([marker("outro", 172_000)], bpm_detected: 82.0)
+    outgoing = record([measured_outro(172_000)], bpm_detected: 82.0)
     incoming = record([marker("intro", 0), section(16_000, 64_000)], bpm_detected: 163.0)
     {_set, hint} = connected(outgoing, incoming)
     assert {hint["type"], hint["to_ms"]} == {"cut", 0}

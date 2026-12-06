@@ -2,6 +2,7 @@ defmodule Beatgrid.Audio.MarkerDetectorCliTest do
   use ExUnit.Case, async: true
 
   alias Beatgrid.Audio.MarkerDetectorCli
+  alias Beatgrid.Markers
 
   @fixture Path.expand(Path.join([__DIR__, "..", "..", "support", "fixtures", "sample.mp3"]))
 
@@ -18,6 +19,15 @@ defmodule Beatgrid.Audio.MarkerDetectorCliTest do
       assert detection.outro_ms == 150_000
       assert detection.sections == [30_000]
       assert detection.repeats == [%{"ms" => 30_000, "repeat_ms" => 72_000}]
+    end
+
+    test "stores the measured drop only when the vocal release leaves the ending free" do
+      data = ~s({"markers":{"outro_ms":16000,"outro_drop_db":7.4,"sections":[]}})
+      assert {:ok, outcome} = MarkerDetectorCli.parse(data)
+      track = %{cue_points: [], raw_tags: %{}, duration_ms: 20_000}
+      assert [%{"ms" => 16_000, "drop_db" => 7.4}] = Markers.auto_markers(outcome, track)
+      line = %{"ms" => 14_000, "voice_end_ms" => 15_800}
+      assert [] == Markers.auto_markers(outcome, track, [line])
     end
 
     test "errors when no markers line exists" do
