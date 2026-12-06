@@ -153,6 +153,55 @@ defmodule Beatgrid.SetsTest do
     assert Sets.entry_after(set.id, opening.id).transition["from_ms"] == 120_000
   end
 
+  describe "a looping set" do
+    setup do
+      {:ok, set} = Sets.create("Volta")
+      tracks = for bpm <- [120.0, 121.0, 122.0], do: track_with("8A", bpm, duration_ms: 200_000)
+      for track <- tracks, do: {:ok, _} = Sets.append(set, track)
+      %{set: set, tracks: tracks}
+    end
+
+    test "the last entry leads back into the first with an automatic passage", %{
+      set: set,
+      tracks: [first, second, last]
+    } do
+      assert Sets.entry_after(set.id, last.id) == nil
+
+      first_id = first.id
+
+      assert %{track: %{id: ^first_id}, position: 1, transition: %{"enabled" => true} = passage} =
+               Sets.entry_after(set.id, last.id, nil, loop: true)
+
+      assert passage["type"] == Sets.suggest_transition(last, first)["type"]
+      assert is_integer(passage["from_ms"])
+      assert Sets.entry_after(set.id, first.id, nil, loop: true).track.id == second.id
+    end
+
+    test "a refreshed queue loops too, also after the playing record left the set", %{
+      set: set,
+      tracks: [first, _second, last]
+    } do
+      entries = Sets.entries(set)
+      assert Sets.live_hint(entries, last, nil) == nil
+      assert Sets.live_hint(entries, last, nil, loop: true).track.id == first.id
+
+      :ok = Sets.remove(set, last)
+      survivors = Sets.entries(set)
+      predecessors = survivors |> Enum.map(& &1.track.id) |> Enum.reverse()
+      assert Sets.live_hint(survivors, last, predecessors) == nil
+      assert Sets.live_hint(survivors, last, predecessors, loop: true).track.id == first.id
+    end
+
+    test "a one-record set never arms itself as its own next record" do
+      {:ok, solo} = Sets.create("Solo")
+      only = track_with("8A", 120.0)
+      {:ok, _} = Sets.append(solo, only)
+
+      assert Sets.entry_after(solo.id, only.id, nil, loop: true) == nil
+      assert Sets.live_hint(Sets.entries(solo), only, nil, loop: true) == nil
+    end
+  end
+
   test "remix varies the order across clicks" do
     {:ok, set} = Sets.create("Vary")
     for i <- 0..9, do: Sets.append(set, track_with("8A", 118.0 + i))

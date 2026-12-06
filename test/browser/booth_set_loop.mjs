@@ -1,0 +1,79 @@
+// Repetir set in a real booth: when the last record of the set ends, the first one loads on
+// the other deck and plays, with its media clock running. Switched off, the choice survives
+// a reload. Hardware output muted.
+import assert from "node:assert/strict"
+import {muteSpeakers} from "./mute_speakers.mjs"
+import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
+
+const require = createRequire(import.meta.url)
+const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {
+  BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set,
+  BEATGRID_FIRST_TRACK: first, BEATGRID_LAST_TRACK: last, BEATGRID_SHOT_DIR: shots,
+} = process.env
+assert.ok(base && set && first && last, "Start through the SQL sandbox in booth_set_loop.exs")
+const browser = await webkit.launch()
+let diagnose = () => ""
+
+// The deck holding `trackId` plays it with its clock past `fromS`: returns the deck and time.
+const playing = (page, trackId, fromS = 0, timeout = 30_000) => page.waitForFunction(([id, from]) => {
+  const snap = window.__djEngine.snapshot()
+  const deck = ["a", "b"].find(d => snap[d].trackId === id)
+  const el = deck && document.querySelector(`#dj-audio-${deck}`)
+  return el && !el.paused && el.currentTime > from ? {deck, at: el.currentTime} : null
+}, [trackId, fromS], {timeout, polling: 100}).then(handle => handle.jsonValue())
+
+try {
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+  await page.addInitScript(muteSpeakers)
+  diagnose = watchPage(page)
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.goto(new URL(`/discotecagem?set=${set}`, base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.waitForFunction(() => window.__djEngine)
+
+  const loop = page.locator("#dj-set-loop")
+  assert.equal(await loop.getAttribute("aria-pressed"), "true", "on by default")
+
+  await page.getByRole("button", {name: "Tocar set do início"}).click()
+  const opening = await playing(page, first)
+  assert.equal(opening.deck, "a")
+
+  // Near the opener's end: the passage hands over to the last record on B.
+  await page.evaluate(() => window.__djEngine.decks.a.seek(10))
+  const closing = await playing(page, last)
+  assert.equal(closing.deck, "b")
+
+  // The opener is armed again on the free deck before the last record ends.
+  await page.waitForFunction(id => window.__djEngine.snapshot().a.trackId === id &&
+    document.querySelector("#dj-audio-a").paused, first, {timeout: 20_000, polling: 100})
+
+  // Near the end of the set: the first record comes back on A and its clock advances.
+  await page.evaluate(() => window.__djEngine.decks.b.seek(10))
+  const again = await playing(page, first)
+  assert.equal(again.deck, "a", "the opener plays on the other deck")
+  const later = await playing(page, first, again.at + 0.5, 10_000)
+  assert.ok(later.at > again.at, `the media clock runs (${again.at} → ${later.at} s)`)
+  if (shots) await page.screenshot({path: `${shots}/booth-set-loop.png`})
+
+  // Off by hand: stored in this browser, and still off after a reload.
+  await loop.click()
+  await page.waitForFunction(() => document.querySelector("#dj-set-loop").getAttribute("aria-pressed") === "false")
+  assert.equal(await page.evaluate(() => localStorage.getItem("beatgrid:set-loop")), "off")
+  await page.reload()
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.waitForFunction(() => document.querySelector("#dj-set-loop").getAttribute("aria-pressed") === "false",
+    null, {timeout: 5_000})
+
+  assert.deepEqual(errors, [])
+  console.log("booth set loop: the last record handed over to the first on the other deck; off survives a reload")
+} catch (error) {
+  console.error(diagnose())
+  throw error
+} finally {
+  await browser.close()
+}

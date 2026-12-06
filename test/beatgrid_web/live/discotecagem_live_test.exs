@@ -1286,6 +1286,53 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert Sets.entry_after(set.id, b.id).track.id == c.id
   end
 
+  test "the set starts over after its last record unless the DJ switches the loop off", %{
+    conn: conn
+  } do
+    {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    view = open_console(conn, set)
+    assert has_element?(view, "#dj-set-loop[aria-pressed=true]")
+    render_click(view, "play_set", %{})
+    assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
+
+    render_hook(view, "transition_started", %{
+      "from_track_id" => a.id,
+      "to_track_id" => b.id,
+      "type" => "echo",
+      "deck" => "b"
+    })
+
+    assert_push_event(view, "dj_hint", %{track: %{title: "Um"}, position: 1, transition: passage})
+    assert passage["enabled"]
+
+    render_click(view, "toggle_loop", %{})
+    assert_push_event(view, "dj_loop", %{on: false})
+    assert_push_event(view, "dj_hint_clear", %{})
+    assert has_element?(view, "#dj-set-loop[aria-pressed=false]")
+
+    # The browser's stored choice arrives on mount and on reconnect.
+    render_hook(view, "set_loop", %{"on" => true})
+    assert_push_event(view, "dj_hint", %{track: %{title: "Um"}})
+    assert has_element?(view, "#dj-set-loop[aria-pressed=true]")
+  end
+
+  test "a reconnect keeps the loop the browser reports", %{conn: conn} do
+    {set, [_a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
+    {:ok, view, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+
+    render_hook(view, "console_resync", %{
+      "deck" => "b",
+      "decks" => %{"a" => nil, "b" => b.id},
+      "playing_track_id" => b.id,
+      "set_id" => set.id,
+      "auto" => true,
+      "loop" => false
+    })
+
+    refute_push_event(view, "dj_hint", %{})
+    assert has_element?(view, "#dj-set-loop[aria-pressed=false]")
+  end
+
   test "a hand fire (T/viagem) teaches the pair its REAL point; palette and ended don't",
        %{conn: conn} do
     {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
@@ -1454,6 +1501,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   } do
     {set, [_a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
     view = open_console(conn, set)
+    render_hook(view, "set_loop", %{"on" => false})
     render_hook(view, "deck_started", %{"deck" => "b", "track_id" => b.id})
     assert_push_event(view, "dj_hint", %{track: %{title: "Tres"}})
     :ok = Sets.remove(set, c)
@@ -1802,6 +1850,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   test "deck_error on the last playing track releases the idle state", %{conn: conn} do
     {set, [a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
     view = open_console(conn, set)
+    render_hook(view, "set_loop", %{"on" => false})
     render_click(view, "play_set", %{})
 
     # advance to the last track, then it errors: no next → clean idle
