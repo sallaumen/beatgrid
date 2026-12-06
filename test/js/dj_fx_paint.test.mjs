@@ -68,7 +68,7 @@ test("FX Auto's tooltip quotes the level's own description, so it follows the ta
   const auto = doc.ids["dj-fxauto"], title = () => auto.getAttribute("title")
   const said = name => `Sensibilidade ${AUTO_LEVELS[name].label}: ${AUTO_LEVELS[name].description} `
   for (const name of ["baixa", "media", "alta"]) assert.ok(AUTO_LEVELS[name].description.length > 20, `${name} explains itself`)
-  assert.equal(title(), `Auto desligado nos dois decks. ${said("media")}Toque num efeito da pauta, ou tecla N, para tirá-lo do roteiro.`)
+  assert.equal(title(), `Auto desligado nos dois decks. ${said("media")}Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
   assert.equal(auto.getAttribute("aria-pressed"), "false")
   for (const name of ["baixa", "alta", "media"]) {
     fx.setSettings(setLevel(fx.settings(), name))
@@ -88,12 +88,12 @@ test("what Auto says twice in one pass stays on the feed, one line each; the nex
   // 100 BPM: the climb into 28.8 s starts while the echo of the line ending at 27 s is due.
   const lyrics = [{ms: 12_000, end_ms: 15_000, voice_end_ms: 15_000, gap_ms: 600, label: "Acendi o candeeiro"},
     {ms: 24_000, end_ms: 27_000, voice_end_ms: 27_000, gap_ms: 1_800, label: "E a noite inteira era nossa"}]
-  const markers = [{type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800, repeat_ms: 69_000}]
+  const markers = [{type: "cue", source: "auto", role: "repeated_vocal", ms: 30_000, repeat_ms: 69_000}]
   const {fx, doc, decks, tick} = booth(t, {lyrics, markers, level: "media"})
   const feed = doc.ids["dj-fxfeed-a"]
   doc.ids["dj-fxauto"].click()
   tick(400) // the load registers
-  decks.a.position = 24_500
+  decks.a.position = 25_250
   tick(400)
   assert.equal(feed.textContent, "Auto armou Salão · “E a noite inteira era nossa”\nAuto armou Subida · até a virada")
   assert.equal(feed.dataset.stack, "true")

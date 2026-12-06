@@ -615,6 +615,73 @@ defmodule BeatgridWeb.ImportsLiveTest do
     assert job.args["video_id"] == video
   end
 
+  @tag :tmp_dir
+  test "Spotify creates an ordered set from local audio and the missing version the DJ chooses",
+       %{conn: conn, tmp_dir: root} do
+    saved = insert(:track, rel_path: "local.mp3", norm_artist: "trio", norm_title: "local")
+    File.write!(Path.join(root, saved.rel_path), "audio")
+    url = "https://open.spotify.com/playlist/2qq0JHZ3xzT6YNlVAWIr73"
+
+    stub(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->
+      {:ok,
+       %{
+         title: "Set do baile",
+         tracks: [%{artist: "Trio", title: "Nova"}, %{artist: "Trio", title: "Local"}]
+       }}
+    end)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Nova" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Estúdio"}, %{id: "bbbbbbbbbbb", title: "Ao vivo"}]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    view |> form("#link-preview", %{urls: url}) |> render_submit()
+    render_async(view)
+    view |> element("#prepare-playlist-set") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#playlist-set-versions", "Usar faixa da biblioteca")
+
+    view
+    |> form("#playlist-set-versions", %{versions: %{"0" => "bbbbbbbbbbb"}})
+    |> render_submit()
+
+    receipt = assert_patch(view)
+    assert [set] = Sets.list()
+    assert Enum.map(Sets.entries(set), & &1.track.id) == [saved.id]
+    assert [%{args: %{"video_id" => "bbbbbbbbbbb"}}] = all_enqueued(worker: DownloadWorker)
+
+    {:ok, reloaded, _} = live(conn, receipt)
+    assert has_element?(reloaded, "#playlist-set-receipt a[href='/set/#{set.id}']", "Abrir set")
+    reloaded |> form("#link-preview", %{urls: url <> "?si=shared"}) |> render_submit()
+    render_async(reloaded)
+    assert has_element?(reloaded, "#open-playlist-set[href='/set/#{set.id}']")
+    refute has_element?(reloaded, "#prepare-playlist-set")
+  end
+
+  test "the YouTube playlist button includes every entry while ordinary downloads follow checkboxes",
+       %{conn: conn} do
+    url = "https://www.youtube.com/playlist?list=PLbutton"
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn ^url ->
+      {:ok,
+       [
+         %{id: "aaaaaaaaaaa", title: "A", playlist_title: "Baile"},
+         %{id: "bbbbbbbbbbb", title: "B", playlist_title: "Baile"}
+       ]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+    view |> form("#link-preview", %{urls: url}) |> render_submit()
+    render_async(view)
+    refute has_element?(view, "#confirm-downloads input[checked]")
+    view |> element("#prepare-playlist-set") |> render_click()
+    assert_patch(view)
+    assert [set] = Sets.list()
+    assert set.name == "Baile"
+    assert length(all_enqueued(worker: DownloadWorker)) == 2
+    assert has_element?(view, "#playlist-set-receipt", "0 de 2")
+  end
+
   test "a reviewed subset preserves its original playlist positions", %{conn: conn} do
     url = "https://www.youtube.com/playlist?list=PLabc"
 

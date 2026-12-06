@@ -72,7 +72,7 @@ class Node {
   disconnect() {}
 }
 
-function rig(t) {
+function rig(t, record) {
   t.mock.timers.enable({apis: ["setTimeout"]})
   const ctx = {
     currentTime: 100, sampleRate: 8000,
@@ -88,7 +88,7 @@ function rig(t) {
     positionMs() { return this.position },
   }
   const events = []
-  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 3.8, peaks: [0.2, 0.3]}))
+  const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 3.8, peaks: [0.2, 0.3]}), undefined, undefined, record)
   // The recording and the audio clock move together.
   const at = ms => { deck.position += ms; ctx.currentTime += ms / 1000; t.mock.timers.tick(ms) }
   return {ctx, deck, events, fx, at}
@@ -184,10 +184,10 @@ test("a second press cancels, and the radio restores the filter the DJ had", t =
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   at(350)
   assert.equal(events.at(-1).state, "on")
-  assert.deepEqual(deck.hpf.frequency.events.find(e => e[0] === "target").slice(0, 2), ["target", 500])
+  assert.deepEqual(deck.hpf.frequency.events, [])
   assert.deepEqual(fx.fire("radio", {}), {ok: true, state: "off"})
   assert.equal(events.at(-1).state, "off")
-  assert.deepEqual(deck.hpf.frequency.events.at(-1).slice(0, 2), ["target", 10])
+  assert.deepEqual(fx.rack().radio.wet.gain.events.at(-1).slice(0, 2), ["target", 0])
   assert.deepEqual(deck.lpf.frequency.events.at(-1).slice(0, 2), ["target", 20_000])
 })
 
@@ -287,13 +287,13 @@ test("a sounding throw schedules the duck on its return and resets it for the ne
   fx.fire("eco", {lyrics: located})
   at(6_250) // lands 150 ms before 15 400, where it catches "lua já vem"
   const ret = fx.rack().echo.ret.gain.events
-  assert.deepEqual(ret.at(-1).slice(0, 2), ["target", 1.4 * 0.35])
+  assert.deepEqual(ret.at(-1).slice(0, 2), ["exp", 1.4 * 0.01])
   assert.ok(Math.abs(ret.at(-1)[2] - (ctx.currentTime + (18_000 - 15_250) / 1000)) < 1e-9)
   assert.equal(events.at(-1).state, "on")
   assert.equal(events.at(-1).plan.duckAtMs, 18_000)
 })
 
-test("the radio closes over one beat with the measured level back, and sweeps open onto the voice", t => {
+test("the radio brings in the measured AM band and fades it out onto the voice", t => {
   const {ctx, deck, events, fx, at} = rig(t)
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   assert.equal(events.at(-1).plan.makeupDb, 3.8)
@@ -301,19 +301,15 @@ test("the radio closes over one beat with the measured level back, and sweeps op
   assert.equal(events.at(-1).plan.openFromMs, 11_500)
   at(350)
   const near = (a, b) => Math.abs(a - b) < 1e-9
-  const gain = deck.input.gain.events
+  const gain = fx.rack().radio.wet.gain.events
   const thin = gain.find(e => e[0] === "target")
-  assert.ok(near(thin[1], 10 ** (3.8 / 20)), "level-matched while thin")
+  assert.ok(near(thin[1], 0.42 * 10 ** (3.8 / 20)))
   assert.ok(near(thin[2], ctx.currentTime + 0.15))
-  // The door swings open across the last beat and lands, at unity, on the voice.
   const [hold, back] = gain.slice(-2)
-  assert.deepEqual(hold.slice(0, 2), ["set", 10 ** (3.8 / 20)])
   assert.ok(near(hold[2], ctx.currentTime + 2.15))
-  assert.deepEqual(back.slice(0, 2), ["ramp", 1])
+  assert.deepEqual(back.slice(0, 2), ["ramp", 0])
   assert.ok(near(back[2], ctx.currentTime + 2.65))
-  const [, sweep] = deck.lpf.frequency.events.slice(-2)
-  assert.deepEqual(sweep.slice(0, 2), ["exp", 20_000])
-  assert.ok(near(sweep[2], ctx.currentTime + 2.65))
+  assert.deepEqual(deck.input.gain.events, [])
 })
 
 test("the AM band loses what the recording keeps outside 500 Hz-2.8 kHz", () => {
@@ -355,7 +351,7 @@ test("moving the filter knob hands the band back to the DJ and drops the radio's
   assert.equal(fx.state("radio"), "on")
   fx.filterMoved()
   assert.equal(fx.state("radio"), "off")
-  assert.deepEqual(deck.input.gain.events.at(-1).slice(0, 2), ["target", 1])
+  assert.deepEqual(fx.rack().radio.wet.gain.events.at(-1).slice(0, 2), ["target", 0])
 })
 
 test("a cancel mid-fade holds where the knob is instead of jumping back up a step", t => {
@@ -375,13 +371,12 @@ test("a cancel during the radio's opening sweep eases on from where the band is"
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   at(350) // lands
   at(2_050) // into the last beat's sweep
-  deck.input.gain.value = 1.2
-  deck.hpf.frequency.value = 120
+  const wet = fx.rack().radio.wet.gain
+  wet.value = 0.23
   fx.fire("radio", {})
-  for (const [param, value, back] of [[deck.input.gain, 1.2, 1], [deck.hpf.frequency, 120, 10]]) {
-    assert.deepEqual(param.events.slice(-3).map(e => e.slice(0, 3)),
-      [["cancel", ctx.currentTime], ["set", value, ctx.currentTime], ["target", back, ctx.currentTime]])
-  }
+  assert.deepEqual(wet.events.slice(-3).map(e => e.slice(0, 3)),
+    [["cancel", ctx.currentTime], ["set", 0.23, ctx.currentTime], ["target", 0, ctx.currentTime]])
+  assert.deepEqual(deck.hpf.frequency.events, [])
 })
 
 test("the room's decay is measured on the record, so it stretches with the deck's rate", () => {
@@ -548,8 +543,8 @@ test("the radio keeps a high-pass the DJ had closed further than its own band", 
   deck.controls.filter = 0.9 // the knob deep into the high-pass, above the radio's 500 Hz
   fx.fire("radio", {lyrics: [{ms: 12_000, end_ms: 13_000, label: "x"}]})
   at(500)
-  const hpf = deck.hpf.frequency.events.filter(e => e[0] !== "cancel").map(e => e[1])
-  assert.ok(hpf.length >= 3 && hpf.every(hz => hz === hpf.at(-1) && hz > 500), `stays at the DJ's cutoff: ${hpf}`)
+  assert.deepEqual(deck.hpf.frequency.events, [], "the return is fed downstream of the DJ's filter")
+  assert.equal(deck.controls.filter, 0.9)
 })
 
 test("the numbers and names the booth and the roteiro share come from here", () => {
@@ -1237,4 +1232,59 @@ test("a tracked Repete with uneven beats plays its four slices and lands on the 
   const {plan} = events.at(-1)
   assert.equal(plan.plays, 4)
   assert.equal(plan.captureEndMs + 3 * plan.sliceMs, 14860)
+})
+
+test("voice returns are already quiet at the measured onset of the next phrase", t => {
+  const {fx, at} = rig(t)
+  for (const kind of ["eco", "pingpong", "salao"]) fx.fire(kind, {lyrics: located})
+  at(6250)
+  at(800)
+  const rack = fx.rack()
+  for (const bus of [rack.echo, rack.pingpong, rack.room]) {
+    const envelope = bus.ret.gain.events
+    const end = envelope.find(e => e[0] === "exp")
+    assert.ok(end && end[1] <= 0.02, "the voice return is down at least 34 dB")
+    assert.ok(Math.abs(end[2] - 109) < 0.001, "fade finishes when the next phrase begins")
+  }
+})
+
+test("voice throws use less return when the actual stereo words already fill the AM band", t => {
+  const sampleRate = 8000
+  const pcm = new Float32Array(sampleRate * 17)
+  const audio = {numberOfChannels: 2, getChannelData: () => pcm}
+  const {fx, events} = rig(t, () => ({pcm, audio, sampleRate}))
+  for (const kind of ["eco", "pingpong"]) {
+    const level = bass => {
+      for (let i = 0; i < pcm.length; i++) {
+        const phase = 2 * Math.PI * i / sampleRate
+        pcm[i] = 0.12 * Math.sin(1000 * phase) + bass * Math.sin(70 * phase)
+      }
+      fx.fire(kind, {lyrics: located})
+      const gain = events.at(-1).plan.returnLevel
+      fx.fire(kind)
+      return gain
+    }
+    assert.ok(level(0) < level(0.2) * 0.8, kind)
+  }
+})
+
+test("when both timings are available a throw respects the earlier next sung line", () => {
+  const lyrics = [{ms: 10000, voice_end_ms: 12000, gap_ms: 1800, label: "a"},
+    {ms: 13000, end_ms: 14000, label: "b"}]
+  const context = {positionMs: 9000, bpm: 120, lyrics}
+  assert.equal(findSpot("eco", context).voiceAtMs, 13000)
+  assert.equal(findSpot("salao", context), null, "the room needs a longer rest")
+})
+
+test("a manual or scheduled Picote refuses a sung pickup inside the chop", () => {
+  const context = {positionMs: 9000, bpm: 120, lyrics: [{ms: 15550, voice_end_ms: 16600, label: "x"}]}
+  assert.equal(findSpot("picote", context), null)
+  assert.equal(plannedSpot("picote", {fromMs: 12000, landMs: 16000}, context), null)
+  assert.ok(plannedSpot("picote", {fromMs: 12000, landMs: 15550}, context))
+})
+
+test("arming late cannot turn a planned full verse into its last two seconds", () => {
+  const move = {verse: true, fromMs: 10000, landMs: 10000, tailMs: 24000}
+  assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 21900}), null)
+  assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 8000, durationMs: 16100}), null)
 })

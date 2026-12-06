@@ -66,6 +66,11 @@ export function getScratchPcm(trackId) {
   return clips.get(trackId)?.pcm || null
 }
 
+// The last sounding stereo bucket is measured once, before any CUE or mixer routing.
+export function getRecordedEnding(trackId) {
+  return clips.get(trackId)?.recordedEnding ?? null
+}
+
 export function getTrackPeak(trackId) {
   return clips.get(trackId)?.peak ?? 0
 }
@@ -108,6 +113,7 @@ async function decode(clip, src, ctx) {
   const total = Math.ceil(audio.duration * bps)
   const peaks = new Float32Array(total)
   clip.peak = 0
+  let lastSoundS = 0
   for (let i = 0; i < total; i++) {
     let max = 0
     const start = Math.ceil(i * audio.sampleRate / bps)
@@ -119,9 +125,14 @@ async function decode(clip, src, ctx) {
       if (b > max) max = b
     }
     peaks[i] = max
+    if (max > 0.0001) lastSoundS = end / audio.sampleRate // −80 dBFS in either channel
     clip.peak = Math.max(clip.peak, max)
   }
 
+  if (lastSoundS && audio.numberOfChannels <= 2 && ch0.length === ch1.length &&
+      Math.abs(ch0.length - audio.duration * audio.sampleRate) <= 1) {
+    clip.recordedEnding = {durationS: audio.duration, lastSoundS}
+  }
   return {peaks, bps, durationS: audio.duration, sampleRate: audio.sampleRate}
 }
 

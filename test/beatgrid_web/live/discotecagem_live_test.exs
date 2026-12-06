@@ -944,6 +944,36 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Segunda"}})
   end
 
+  test "opening the armed pair explains waiting beyond a detected outro", %{conn: conn} do
+    {set, [_a, b]} = set_with_tracks([{"Primeira", 120.0}, {"Segunda", 120.0}])
+
+    {:ok, _} =
+      Tracks.update(b, %{cue_points: [%{"type" => "intro", "source" => "auto", "ms" => 250}]})
+
+    {:ok, _} = Sets.connect_all(set)
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    assert has_element?(view, "#dj-next-card .dj-mix-next-detail [data-timing-reason]", "50 s")
+    assert has_element?(view, "#dj-next-card .dj-mix-next-detail [data-timing-reason]", "fim")
+
+    assert has_element?(
+             view,
+             "#dj-next-card .dj-mix-next-detail [data-alternative-type]",
+             "XFADE"
+           )
+
+    assert has_element?(view, "#dj-next-kind", "CORTE")
+
+    assert has_element?(
+             view,
+             "#dj-technique-options [data-suggested]",
+             "Alternativa pelos sinais deste par · XFADE"
+           )
+
+    refute has_element?(view, ~s(#dj-technique-options [data-techniques~="cut"]))
+  end
+
   test "the armed next card says when the two voices cross, and follows new lyrics",
        %{conn: conn} do
     {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
@@ -975,6 +1005,21 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert has_element?(view, "#dj-next-card summary #dj-next-voices-glance", "0:06")
     assert has_element?(view, "#dj-next-voices li", "«Cheguei agora»")
+  end
+
+  test "the next card explains every automatic technique against the current pair", %{conn: conn} do
+    {set, _tracks} = set_with_tracks([{"Saída", 120.0}, {"Entrada", 122.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    assert has_element?(view, "#dj-technique-options summary", "Outras transições")
+    assert has_element?(view, "#dj-technique-options [data-suggested]", "CORTE")
+
+    for kind <- ~w(brake lowpass echo filter fade crossfade bass_swap) do
+      assert has_element?(view, "#dj-technique-options [data-techniques~=\"#{kind}\"]", "marcas")
+    end
+
+    assert has_element?(view, "#dj-technique-options [data-manual-techniques]", "disparo do DJ")
   end
 
   test "travel mode receives the same transition label as the booth and starts without playback",
@@ -1426,7 +1471,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert render(view) =~ "Dois"
     refute_push_event(view, "dj_hint_clear", %{})
     :ok = Sets.remove(set, b)
-    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 150_000}})
+    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 200_000}})
     assert id == c.id
   end
 
@@ -1556,13 +1601,14 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     {:ok, _} = Tracks.remove_marker(b, 7_250)
     Playback.broadcast_markers_changed(b.id)
-    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 92_000, "to_ms" => 0}})
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 100_000, "to_ms" => 0}})
+    assert has_element?(view, "#dj-next-card", "O corte vocal salvo perdeu o encaixe")
     {:ok, _} = Tracks.update(b, %{cue_points: [cue.(8_200)]})
     Playback.broadcast_markers_changed(b.id)
     assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 95_000, "to_ms" => 8_200}})
     {:ok, _} = Tracks.remove_marker(a, 95_000)
     Playback.broadcast_markers_changed(a.id)
-    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 92_000, "to_ms" => 0}})
+    assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 100_000, "to_ms" => 0}})
   end
 
   test "editing the planned record cannot reclaim a deck loaded by hand", %{conn: conn} do
@@ -1775,6 +1821,9 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   } do
     {set, [a, b, c]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}, {"Tres", 108.0}])
 
+    {:ok, marked} = Tracks.add_marker(a, 150_500, "Saída")
+    {:ok, _} = Tracks.set_marker_type(marked, 150_500, "outro")
+
     b
     |> Ecto.Changeset.change(
       cue_points: [%{"ms" => 185_000, "type" => "outro", "source" => "auto"}]
@@ -1785,7 +1834,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
     render_hook(view, "deck_error", %{"deck" => "b", "track_id" => b.id})
-    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 150_000}})
+    assert_push_event(view, "dj_hint", %{track: %{id: id}, transition: %{"from_ms" => 150_500}})
     assert id == c.id
   end
 
@@ -1820,7 +1869,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     assert_push_event(view, "dj_hint", %{
       track: %{id: ^receiver_id},
-      transition: %{"from_ms" => 150_000, "to_ms" => 6_700}
+      transition: %{"from_ms" => 200_000, "to_ms" => 6_700}
     })
 
     # A late error for the replacement cannot skip the recovered record.
@@ -2085,7 +2134,16 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
   test "the next card follows a manual replacement on the armed deck", %{conn: conn} do
     {set, [_a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
-    track = insert(:track, status: :present, tag_title: "Avulsa", duration_ms: 90_000)
+
+    track =
+      insert(:track,
+        status: :present,
+        tag_title: "Avulsa",
+        duration_ms: 90_000,
+        bpm_detected: 125.0,
+        cue_points: [%{"ms" => 100, "type" => "intro", "source" => "auto"}]
+      )
+
     view = open_console(conn, set)
     render_click(view, "play_set", %{})
     render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
@@ -2102,6 +2160,8 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute has_element?(view, "#dj-queue-cue button")
     assert has_element?(view, "#dj-next-card > summary", "Avulsa")
     assert has_element?(view, "#dj-next-card [data-version-path]", track.rel_path)
+    assert has_element?(view, "#dj-next-card", "O DJ substituiu")
+    assert has_element?(view, "#dj-technique-options [data-suggested]", "FREIO")
   end
 
   test "the biblioteca tab searches the whole library and loads onto a deck", %{conn: conn} do

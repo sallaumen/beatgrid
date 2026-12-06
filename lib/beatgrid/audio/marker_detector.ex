@@ -8,6 +8,7 @@ defmodule Beatgrid.Audio.MarkerDetector do
   ("repeat_ms"). Audio alone cannot identify a vocal chorus.
   """
   @type detection :: %{
+          optional(:outro_drop_db) => number(),
           optional(:repeats) => [%{required(String.t()) => non_neg_integer()}],
           intro_ms: non_neg_integer() | nil,
           outro_ms: non_neg_integer() | nil,

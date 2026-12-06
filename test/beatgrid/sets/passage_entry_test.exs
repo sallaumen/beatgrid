@@ -8,6 +8,9 @@ defmodule Beatgrid.Sets.PassageEntryTest do
 
   defp marker(type, ms, source \\ "auto"), do: %{"type" => type, "ms" => ms, "source" => source}
 
+  # An automatic exit near the end may only interrupt a record whose level was measured falling.
+  defp measured_outro(ms), do: Map.put(marker("outro", ms), "drop_db", 8.0)
+
   defp section(ms, repeat_ms) do
     Map.merge(marker("cue", ms), %{"role" => "repeated_section", "repeat_ms" => repeat_ms})
   end
@@ -26,8 +29,8 @@ defmodule Beatgrid.Sets.PassageEntryTest do
 
   test "a connected blend reserves a phrase before the first mapped section on the incoming record" do
     incoming = record([marker("intro", 0), section(16_000, 64_000)])
-    {_set, full} = connected(record([marker("outro", 172_000)]), incoming)
-    {_set, short} = connected(record([marker("outro", 176_000)]), incoming)
+    {_set, full} = connected(record([measured_outro(172_000)]), incoming)
+    {_set, short} = connected(record([measured_outro(176_000)]), incoming)
 
     assert {full["type"], full["from_ms"], full["to_ms"]} == {"crossfade", 172_000, 8_000}
     assert {short["from_ms"], short["to_ms"]} == {176_000, 12_000}
@@ -36,7 +39,7 @@ defmodule Beatgrid.Sets.PassageEntryTest do
   test "a DJ-confirmed chorus supplies the opening for a blend before a machine suggestion" do
     chorus = Map.put(marker("cue", 18_000, "manual"), "role", "chorus")
     incoming = record([marker("intro", 250), section(12_000, 44_000), chorus])
-    {set, hint} = connected(record([marker("outro", 172_000)]), incoming)
+    {set, hint} = connected(record([measured_outro(172_000)]), incoming)
 
     assert hint["to_ms"] == 10_000
     assert List.last(Sets.entries(set)).track.cue_points == incoming.cue_points
@@ -61,8 +64,12 @@ defmodule Beatgrid.Sets.PassageEntryTest do
     timing = &TransitionTiming.resolve/3
 
     assert %{to_ms: 19_000, entry_source: :chorus} = timing.(outgoing, incoming, decision)
+
+    assert %{from_ms: 180_000, to_ms: 19_000, entry_source: :chorus} =
+             timing.(outgoing, incoming, Map.put(decision, "finish_at_end", true))
+
     later = %{incoming | cue_points: [repeated]}
-    assert %{to_ms: 16_000, entry_source: :recurring} = timing.(outgoing, later, decision)
+    assert %{to_ms: 0} = timing.(outgoing, later, decision)
     assert %{to_ms: 250} = timing.(record([marker("outro", 165_000)]), incoming, decision)
     assert %{to_ms: 250} = timing.(%{outgoing | cue_points: []}, incoming, decision)
     assert %{to_ms: 0} = timing.(outgoing, %{incoming | cue_points: []}, decision)
@@ -72,6 +79,69 @@ defmodule Beatgrid.Sets.PassageEntryTest do
 
     for override <- [%{"breather" => true}, %{"learned_from_ms" => 163_000}] do
       assert %{to_ms: 250} = timing.(outgoing, incoming, Map.merge(decision, override))
+    end
+  end
+
+  test "a direct trio cut needs a confirmed chorus or two distinct sung lines repeated with the arrangement" do
+    outro = Repo.preload(record([marker("outro", 172_000)]), :soundcharts_song)
+    intro = marker("intro", 250)
+    repeated = %{section(16_000, 64_000) | "role" => "repeated_vocal"}
+    incoming = Repo.preload(record([intro, repeated], bpm_detected: 144.0), :soundcharts_song)
+    choice = &Sets.suggest_transition(outro, &1, 4)
+    decision = %{"type" => "cut", "repeated_entry_from_track_id" => outro.id}
+
+    first_line = "[00:16][01:04]Fixture alpha"
+    two_lines = first_line <> "\n[00:19][01:07]Fixture beta"
+    reviewed = %{"type" => "vocal", "source" => "manual", "ms" => 67_000, "label" => "Other"}
+    tags = fn lines -> %{"lyrics" => lines} end
+
+    for {marks, lines} <- [
+          {[intro, section(16_000, 64_000)], two_lines},
+          {[intro, repeated], first_line},
+          {[intro, repeated], first_line <> "\n[00:19][01:07]Fixture alpha"},
+          {[intro, repeated], first_line <> "\n[00:19][01:10]Fixture beta"},
+          {[intro, repeated], first_line <> "\n[00:25][01:13]Fixture beta"},
+          {[intro, repeated, reviewed], two_lines}
+        ] do
+      track = %{incoming | cue_points: marks, raw_tags: tags.(lines)}
+      refute choice.(track)["repeated_entry_from_track_id"]
+      assert %{to_ms: 250} = TransitionTiming.resolve(outro, track, decision)
+    end
+
+    {:ok, track} = incoming |> Ecto.Changeset.change(raw_tags: tags.(two_lines)) |> Repo.update()
+    {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, track])
+    hint = Sets.entry_after(set.id, outro.id).transition
+
+    assert {hint["type"], hint["to_ms"], hint["repeated_entry_from_track_id"]} ==
+             {"cut", 16_000, outro.id}
+
+    assert hint["reason"] =~ "duas linhas"
+    refute hint["reason"] =~ "refrão"
+  end
+
+  test "a trio can wait for an unmarked ending and open on a confirmed chorus at a musical turn" do
+    outro = record([])
+    intro = marker("intro", 250)
+    chorus = Map.put(marker("cue", 19_000, "manual"), "role", "chorus")
+    into = record([intro, chorus], bpm_detected: 144.0)
+    {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, into])
+    hint = Sets.entry_after(set.id, outro.id).transition
+
+    assert {hint["type"], hint["from_ms"], hint["to_ms"], hint["ending_gap_ms"]} ==
+             {"cut", 180_000, 19_000, 500}
+
+    assert hint["reason"] =~ "refrão marcado pelo DJ"
+
+    for track <- [
+          record([intro, chorus]),
+          record([intro, section(19_000, 63_000)], bpm_detected: 144.0),
+          record([marker("intro", 300, "manual"), chorus], bpm_detected: 144.0)
+        ] do
+      {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, track])
+      hint = Sets.entry_after(set.id, outro.id).transition
+      assert hint["from_ms"] == 180_000
+      refute hint["repeated_entry_from_track_id"]
+      refute hint["to_ms"] == 19_000
     end
   end
 
@@ -112,7 +182,7 @@ defmodule Beatgrid.Sets.PassageEntryTest do
   end
 
   test "an octave-ambiguous tempo estimate on a connected pair asks for a cut instead of a pitch stunt" do
-    outgoing = record([marker("outro", 172_000)], bpm_detected: 82.0)
+    outgoing = record([measured_outro(172_000)], bpm_detected: 82.0)
     incoming = record([marker("intro", 0), section(16_000, 64_000)], bpm_detected: 163.0)
     {_set, hint} = connected(outgoing, incoming)
     assert {hint["type"], hint["to_ms"]} == {"cut", 0}

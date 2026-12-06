@@ -106,9 +106,9 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
         const asked = []
         for (const move of due) {
           // fx_booth.js arm(): a throw gets its own line, a band move the whole lyric.
-          const answer = fx.fire(move.kind, {lyrics: move.layer === "voz" ? [move.line] : loaded.lyrics, gridPhaseMs, ...tracked,
+          const answer = fx.fire(move.kind, {lyrics: move.layer === "voz" ? [move.rest ? {...move.line, gap_ms: move.rest.toMs - move.landMs} : move.line] : loaded.lyrics, gridPhaseMs, ...tracked,
             ...(move.lush ? {lush: true} : {}),
-            move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
+            move: {id: move.id, ...(move.rest ? {rest: move.rest} : {}), ...(move.verse ? {verse: true, tailMs: move.tailMs} : {}), fromMs: move.fromMs, landMs: move.landMs, label: move.label,
               ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
           if (answer.ok) {
             asked.push(move)

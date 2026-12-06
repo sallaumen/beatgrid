@@ -7,6 +7,7 @@ defmodule BeatgridWeb.ImportsLive do
 
   import BeatgridWeb.UI
 
+  alias Beatgrid.Imports.{PlaylistSets, SpotifySetPreview}
   alias Beatgrid.{Jobs, Library, Repertoire}
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Spotify.Playlist
@@ -93,6 +94,8 @@ defmodule BeatgridWeb.ImportsLive do
   defp reset_preview(socket, recommendation) do
     assign(socket,
       recommendation: recommendation,
+      set_offer: nil,
+      set_versions: nil,
       review_id: nil,
       urls: "",
       rows: [],
@@ -140,6 +143,7 @@ defmodule BeatgridWeb.ImportsLive do
 
     socket
     |> assign(
+      set_receipt: socket.assigns.batch && PlaylistSets.receipt(socket.assigns.batch),
       downloads: jobs,
       completed: Enum.count(jobs, &(&1.state == "completed")),
       failed: failed
@@ -199,7 +203,8 @@ defmodule BeatgridWeb.ImportsLive do
     %{playlists: playlists, singles: singles} =
       Playlists.group(Tracks.youtube_imports(filters))
 
-    assign(socket, playlists: playlists, singles: singles)
+    linked = PlaylistSets.linked_sources(Enum.map(playlists, & &1.url))
+    assign(socket, playlists: playlists, singles: singles, linked_sets: linked)
   end
 
   @impl true
@@ -261,6 +266,8 @@ defmodule BeatgridWeb.ImportsLive do
      |> cancel_async(:preview)
      |> assign(
        urls: urls,
+       set_offer: nil,
+       set_versions: nil,
        audition_id: nil,
        rows: [],
        spotify: nil,
@@ -279,6 +286,7 @@ defmodule BeatgridWeb.ImportsLive do
       |> leave_recommendation()
       |> assign(
         urls: urls,
+        set_offer: nil,
         search: nil,
         spotify: nil,
         spotify_filter: "all",
@@ -291,12 +299,76 @@ defmodule BeatgridWeb.ImportsLive do
         {:noreply, start_review(socket, {:spotify_track, id}, fn -> Playlist.preview(track) end)}
 
       {:playlist, id} ->
-        {:noreply, start_review(socket, :spotify, fn -> Playlist.preview(id) end)}
+        {:noreply, start_review(socket, {:spotify, id}, fn -> Playlist.preview(id) end)}
 
       :invalid ->
         {:noreply, start_review(socket, :videos, fn -> Preview.list(urls) end)}
     end
   end
+
+  def handle_event(
+        "prepare_playlist_set",
+        %{"review_id" => token},
+        %{
+          assigns: %{
+            mode: :online,
+            review_id: token,
+            set_offer: %{provider: :youtube},
+            loading: false,
+            rows: [_ | _] = rows
+          }
+        } = socket
+      ) do
+    save_playlist_set(socket, rows)
+  end
+
+  def handle_event(
+        "prepare_playlist_set",
+        %{"review_id" => token},
+        %{
+          assigns: %{
+            mode: :online,
+            review_id: token,
+            set_offer: %{provider: :spotify},
+            search: nil,
+            loading: false,
+            spotify: %{tracks: tracks}
+          }
+        } = socket
+      ) do
+    if Enum.all?(tracks, & &1.library_id) do
+      save_playlist_set(socket, tracks)
+    else
+      {:noreply,
+       socket
+       |> assign(loading: true, error: nil)
+       |> start_async(:preview, fn ->
+         {:set_versions, {:ok, SpotifySetPreview.prepare(tracks)}}
+       end)}
+    end
+  end
+
+  def handle_event(
+        "confirm_playlist_set",
+        %{"review_id" => token} = params,
+        %{
+          assigns: %{
+            mode: :online,
+            review_id: token,
+            set_offer: %{provider: :spotify},
+            set_versions: [_ | _] = rows,
+            loading: false
+          }
+        } = socket
+      ) do
+    case SpotifySetPreview.select(rows, Map.get(params, "versions", %{})) do
+      {:ok, entries} -> save_playlist_set(socket, entries)
+      {:error, error} -> {:noreply, assign(socket, error: error.message)}
+    end
+  end
+
+  def handle_event(event, _, socket) when event in ~w(prepare_playlist_set confirm_playlist_set),
+    do: {:noreply, socket}
 
   def handle_event("find_version", %{"index" => index}, socket) do
     tracks = if socket.assigns.spotify, do: socket.assigns.spotify.tracks, else: []
@@ -326,6 +398,7 @@ defmodule BeatgridWeb.ImportsLive do
      |> cancel_async(:preview)
      |> assign(
        search: nil,
+       review_id: Uniq.UUID.uuid7(),
        audition_id: nil,
        rows: [],
        selected: MapSet.new(),
@@ -392,23 +465,12 @@ defmodule BeatgridWeb.ImportsLive do
       {:error, :empty_selection} ->
         {:noreply, assign(socket, error: "Selecione ao menos uma faixa.")}
 
-      {:ok, batch} ->
-        catalog = socket.assigns.spotify
-        playlist = if catalog && is_nil(catalog[:track_url]), do: catalog
-
+      {:ok, :already_present} ->
         {:noreply,
-         socket
-         |> assign(
-           rows: [],
-           audition_id: nil,
-           spotify: playlist,
-           urls: if(playlist, do: socket.assigns.urls, else: ""),
-           search: nil,
-           selected: MapSet.new(),
-           error: nil,
-           recommendation: nil
-         )
-         |> push_patch(to: ~p"/importados?lote=#{batch}")}
+         put_flash(socket, :info, "Todas as faixas selecionadas já estão na biblioteca.")}
+
+      {:ok, batch} ->
+        show_download_batch(socket, batch)
 
       {:error, _} ->
         {:noreply, assign(socket, error: "Falha ao colocar as faixas na fila. Tente novamente.")}
@@ -430,21 +492,9 @@ defmodule BeatgridWeb.ImportsLive do
         {:noreply, put_flash(socket, :error, "Playlist não encontrada — atualize a página.")}
 
       playlist ->
-        case Playlists.create_set(playlist) do
-          {:ok, set} ->
-            {:noreply,
-             socket
-             |> put_flash(
-               :info,
-               "Set “#{set.name}” criado com #{playlist.count} faixas e transições sugeridas."
-             )
-             |> push_navigate(to: ~p"/set/#{set.id}")}
-
-          {:error, _reason} ->
-            {:noreply,
-             socket
-             |> put_flash(:error, "Não deu pra criar o set desta playlist — tente de novo.")
-             |> load()}
+        case PlaylistSets.for_source(playlist.url) do
+          nil -> create_history_set(socket, playlist)
+          set -> {:noreply, push_navigate(socket, to: ~p"/set/#{set.id}")}
         end
     end
   end
@@ -475,6 +525,73 @@ defmodule BeatgridWeb.ImportsLive do
     {:noreply, load(socket)}
   end
 
+  defp show_download_batch(socket, batch) do
+    catalog = socket.assigns.spotify
+    playlist = if catalog && is_nil(catalog[:track_url]), do: catalog
+
+    {:noreply,
+     socket
+     |> assign(
+       rows: [],
+       audition_id: nil,
+       spotify: playlist,
+       set_offer: playlist && socket.assigns.set_offer,
+       set_versions: nil,
+       review_id: Uniq.UUID.uuid7(),
+       urls: if(playlist, do: socket.assigns.urls, else: ""),
+       search: nil,
+       selected: MapSet.new(),
+       error: nil,
+       recommendation: nil
+     )
+     |> push_patch(to: ~p"/importados?lote=#{batch}")}
+  end
+
+  defp create_history_set(socket, playlist) do
+    case Playlists.create_set(playlist) do
+      {:ok, set} ->
+        {:noreply,
+         socket
+         |> put_flash(
+           :info,
+           "Set “#{set.name}” criado com #{playlist.count} faixas e transições sugeridas."
+         )
+         |> push_navigate(to: ~p"/set/#{set.id}")}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "Não deu pra criar o set desta playlist — tente de novo.")
+         |> load()}
+    end
+  end
+
+  defp save_playlist_set(socket, entries) do
+    offer = socket.assigns.set_offer
+
+    case PlaylistSets.import(offer.url, offer.title, entries) do
+      {:ok, set} ->
+        {:noreply, socket |> reset_preview(nil) |> push_patch(to: ~p"/importados?lote=#{set.id}")}
+
+      {:error, %Beatgrid.Error{message: message}} ->
+        {:noreply, assign(socket, error: message)}
+
+      {:error, _} ->
+        {:noreply, assign(socket, error: "Não foi possível criar o set. Tente novamente.")}
+    end
+  end
+
+  defp offer_set(socket, provider, url, title) do
+    assign(socket,
+      set_offer: %{
+        provider: provider,
+        url: url,
+        title: title,
+        existing: PlaylistSets.for_source(url)
+      }
+    )
+  end
+
   defp leave_recommendation(%{assigns: %{recommendation: nil}} = socket), do: socket
 
   defp leave_recommendation(socket) do
@@ -488,7 +605,15 @@ defmodule BeatgridWeb.ImportsLive do
 
   defp start_review(socket, kind, fun) do
     socket
-    |> assign(loading: true, error: nil, audition_id: nil, rows: [], selected: MapSet.new())
+    |> assign(
+      loading: true,
+      error: nil,
+      review_id: nil,
+      set_versions: nil,
+      audition_id: nil,
+      rows: [],
+      selected: MapSet.new()
+    )
     |> start_async(:preview, fn -> {kind, fun.()} end)
   end
 
@@ -508,11 +633,30 @@ defmodule BeatgridWeb.ImportsLive do
      |> search_versions(track.artist <> " " <> track.title)}
   end
 
-  def handle_async(:preview, {:ok, {:spotify, {:ok, catalog}}}, socket),
-    do: {:noreply, assign(socket, loading: false, spotify: catalog)}
+  def handle_async(:preview, {:ok, {:set_versions, {:ok, rows}}}, socket) do
+    {:noreply, assign(socket, loading: false, set_versions: rows, review_id: Uniq.UUID.uuid7())}
+  end
+
+  def handle_async(:preview, {:ok, {{:spotify, id}, {:ok, catalog}}}, socket) do
+    {:noreply,
+     socket
+     |> assign(loading: false, spotify: catalog, review_id: Uniq.UUID.uuid7())
+     |> offer_set(:spotify, "https://open.spotify.com/playlist/" <> id, catalog.title)}
+  end
 
   def handle_async(:preview, {:ok, {kind, {:ok, rows}}}, socket) do
     socket = socket |> assign(rows: rows, review_id: Uniq.UUID.uuid7()) |> load_video_matches()
+
+    socket =
+      with :videos <- kind,
+           {:playlist, _} = source <- Link.parse(socket.assigns.urls),
+           [%{playlist_url: url} | _] when is_binary(url) <- rows,
+           true <- url == Link.url(source) and Enum.all?(rows, &(&1.playlist_url == url)) do
+        title = Enum.find_value(rows, "Playlist do YouTube", & &1.playlist_title)
+        offer_set(socket, :youtube, url, title)
+      else
+        _ -> socket
+      end
 
     selected =
       for row <- rows,
@@ -831,6 +975,24 @@ defmodule BeatgridWeb.ImportsLive do
           class="text-body-sm text-primary-soft underline"
         >Ver recentes</.link>
       </div>
+      <div :if={@set_receipt} id="playlist-set-receipt" class="mt-2 space-y-1">
+        <p class="break-words text-body font-semibold">{@set_receipt.name}</p>
+        <p role="status" class="text-body-sm text-ink-muted">
+          {@set_receipt.ready} de {@set_receipt.total} faixas localizadas
+        </p>
+        <div class="flex flex-wrap gap-x-4">
+          <.link
+            navigate={~p"/set/#{@set_receipt.id}"}
+            class="inline-flex min-h-8 items-center text-body-sm font-semibold text-primary-soft underline"
+          >Abrir set</.link>
+          <a
+            href={@set_receipt.url}
+            target="_blank"
+            rel="noopener"
+            class="inline-flex min-h-8 items-center text-body-sm text-ink-muted underline"
+          >Playlist original</a>
+        </div>
+      </div>
       <div class="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <div class="min-w-0 space-y-1">
           <p
@@ -841,7 +1003,7 @@ defmodule BeatgridWeb.ImportsLive do
             <span class={["font-mono text-ink tabular-nums", @batch && "text-title font-semibold"]}>{@completed}/{@total}</span>
             {if @batch, do: "importados", else: "concluídos"}
           </p>
-          <p :if={@downloads == []} class="text-body-sm text-ink-muted">
+          <p :if={@downloads == [] && !@set_receipt} class="text-body-sm text-ink-muted">
             {if @batch,
               do: "Nenhum download encontrado neste lote.",
               else: "Nenhum download recente."}
@@ -1113,8 +1275,43 @@ defmodule BeatgridWeb.ImportsLive do
             </form>
           </details>
 
+          <div
+            :if={@set_offer && !@search && !@loading && !@set_versions}
+            class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1"
+          >
+            <.link
+              :if={@set_offer.existing}
+              id="open-playlist-set"
+              navigate={~p"/set/#{@set_offer.existing.id}"}
+              class="inline-flex min-h-9 items-center text-body font-semibold text-primary-soft underline"
+            >Abrir set da playlist</.link>
+            <button
+              :if={!@set_offer.existing}
+              id="prepare-playlist-set"
+              type="button"
+              phx-click="prepare_playlist_set"
+              phx-value-review_id={@review_id}
+              disabled={@spotify && @spotify.tracks == []}
+              class="booth-feedback booth-press min-h-9 rounded-sm bg-primary-deep px-4 py-2 text-body-sm font-semibold text-white disabled:opacity-50"
+            >
+              {if @set_offer.provider == :spotify,
+                do: "Montar set da playlist",
+                else: "Criar set da playlist inteira"}
+            </button>
+            <p :if={!@set_offer.existing} class="text-body-sm text-ink-muted">
+              {if @set_offer.provider == :spotify,
+                do: "Use as faixas locais e confira as versões que faltam.",
+                else: "Mantém a ordem e baixa só as faixas que faltam."}
+            </p>
+          </div>
+          <BeatgridWeb.PlaylistSetReview.versions
+            :if={@set_versions}
+            rows={@set_versions}
+            review_id={@review_id}
+          />
+
           <.spotify_catalog
-            :if={@spotify && is_nil(@search)}
+            :if={@spotify && is_nil(@search) && !@set_versions && !@loading}
             tracks={@spotify.tracks}
             batch={@batch}
             filter={@spotify_filter}
@@ -1163,7 +1360,16 @@ defmodule BeatgridWeb.ImportsLive do
             </div>
           </div>
           <p :if={@loading} role="status" class="mt-3 text-body-sm text-ink-muted">
-            {if @search, do: "Buscando versões no YouTube…", else: "Consultando o link…"}
+            {cond do
+              @search ->
+                "Buscando versões no YouTube…"
+
+              @set_offer && @set_offer.provider == :spotify ->
+                "Buscando versões para as faixas que faltam…"
+
+              true ->
+                "Consultando o link…"
+            end}
           </p>
           <p :if={@error} role="alert" class="mt-3 text-body-sm text-coral-soft">{@error}</p>
 
@@ -1334,7 +1540,13 @@ defmodule BeatgridWeb.ImportsLive do
                                                                                                                              else:
                                                                                                                                "faixas"}</span>
                 </button>
+                <.link
+                  :if={set_id = @linked_sets[pl.url]}
+                  navigate={~p"/set/#{set_id}"}
+                  class="inline-flex min-h-9 shrink-0 items-center text-body-sm font-semibold text-primary-soft underline"
+                >Abrir set</.link>
                 <button
+                  :if={!@linked_sets[pl.url]}
                   phx-click="create_set"
                   phx-value-key={pl.key}
                   class="booth-feedback booth-press shrink-0 rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body-sm font-semibold text-primary hover:bg-primary/25"

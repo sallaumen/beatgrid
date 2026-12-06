@@ -185,7 +185,7 @@ test("Auto spends its budget per load on fitting rests, marks its own throws, an
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
-  assert.deepEqual(calls[0].context.move, {id: "voz@0", fromMs: 16_000, landMs: 17_000, label: "linha 0"},
+  assert.deepEqual(calls[0].context.move, {id: "voz@0", fromMs: 16_000, landMs: 17_000, label: "linha 0", rest: {fromMs: 17_000, toMs: 18_500}},
     "the engine gets the planned move, from the two beats of words the echo catches, so its reports carry the id")
   const plan = {beatMs: 500, repeats: [], tailEndMs: 17_000}
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")
@@ -440,7 +440,9 @@ test("with Auto on, the rests it may take light up and a record it cannot work s
   ids["dj-fxauto"].click()
   tracks.a = {...tracks.a, lyrics: lyrics.slice(0, 2)}
   ids["dj-fxauto"].click()
-  assert.match(feed("a").textContent, /^Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro/)
+  assert.match(feed("a").textContent, /nenhum lance foi selecionado/, "the early phrase really had a long rest")
+  assert.match(fx.inspect("a", 15500).entries[0].reason, /introdução/)
+  assert.match(fx.inspect("a", 21100).entries[0].reason, /0,40 s/)
   ids["dj-fxauto"].click()
   tracks.a = {...tracks.a, lyrics: []}
   ids["dj-fxauto"].click()
@@ -469,10 +471,10 @@ test("a sensitivity set from the bandeja is the night's on both decks: tallies, 
   sense("alta") // straight to any level: there is no cycle to step through
   assert.match(title(), /Sensibilidade Alta: /)
   for (const d of ["a", "b"]) {
-    assert.match(feed(d).textContent, /^Sensibilidade Alta · .*remix contínuo, respiro de 1 tempo$/)
+    assert.match(feed(d).textContent, /^Sensibilidade Alta · .*até 20 por faixa, respiro de 1 tempo$/)
     // One short line, and Alta still remixes the record around it with its beds.
     const [, total] = ids[`dj-copilot-count-${d}`].textContent.match(/^0 de (\d+)$/)
-    assert.ok(Number(total) >= 10, `${total} moves at Alta on deck ${d}`)
+    assert.ok(Number(total) > 0 && Number(total) <= 20, `${total} moves at Alta on deck ${d}`)
   }
   assert.deepEqual(JSON.parse(storage.get(FX_SETTINGS_KEY)), {on: true, level: "alta", effects: {}, mix: {}})
   const again = booth(t, {lyrics, storage})
@@ -480,7 +482,7 @@ test("a sensitivity set from the bandeja is the night's on both decks: tallies, 
   assert.match(again.ids["dj-fxauto"].getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Alta: /)
 })
 
-test("at Alta the band lane arms into a section while the voice throw still rings", t => {
+test("at Alta a ringing throw never grants the band permission to filter a sung pickup", t => {
   // 120 BPM. The line ends at 28 s with a long rest; a section enters at 34 s.
   const lyrics = [{ms: 26_000, end_ms: 28_000, voice_end_ms: 28_000, gap_ms: 3_500, label: "luz no céu"},
     {ms: 31_500, end_ms: 33_000, voice_end_ms: 33_000, gap_ms: 400, label: "fim"}]
@@ -501,10 +503,9 @@ test("at Alta the band lane arms into a section while the voice throw still ring
   decks.a.position = 31_200
   tick(400)
   const into = calls.filter(c => c.context.move?.landMs === 34_000)
-  assert.ok(into.length >= 1 && into.every(c => ["subida", "repete", "queda"].includes(c.kind)), "a climb, a drop or a roll arms over the ringing throw")
-  const wave = fx.wave("a", 31_200)
-  assert.ok(wave.roteiro.some(m => m.layer === "voz" && m.lit), "the throw sounding now is lit on the wave")
-  assert.ok(wave.roteiro.some(m => m.layer === "banda" && m.landMs === 34_000))
+  assert.deepEqual(into, [], "the pickup starts before the filter could close")
+  assert.ok(fx.wave("a", 31_200).roteiro.some(m => m.layer === "voz" && m.lit))
+
 })
 
 test("two effects that drive the same thing never meet: the climb waits while the hand's radio holds the filters", t => {
