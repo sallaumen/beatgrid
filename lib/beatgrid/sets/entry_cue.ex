@@ -35,12 +35,13 @@ defmodule Beatgrid.Sets.EntryCue do
   @doc "First credible opening for a direct launch, giving the DJ's marked chorus priority."
   @spec repeated_opening(Library.Track.t()) :: non_neg_integer() | nil
   def repeated_opening(incoming) do
-    with nil <- Marker.manual(incoming, "intro"),
-         %{to_ms: ms} <- first_section(incoming, 0, :direct) do
-      ms
-    else
-      _ -> nil
-    end
+    with %{to_ms: ms} <- direct_opening(incoming), do: ms
+  end
+
+  @doc "The supported direct entry and its evidence, unless the DJ has marked the intro."
+  @spec direct_opening(Library.Track.t()) :: %{to_ms: integer(), entry_source: atom()} | nil
+  def direct_opening(incoming) do
+    if is_nil(Marker.manual(incoming, "intro")), do: first_section(incoming, 0, :direct)
   end
 
   defp detected_entry(
