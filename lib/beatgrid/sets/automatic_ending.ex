@@ -7,6 +7,7 @@ defmodule Beatgrid.Sets.AutomaticEnding do
 
   @rest_ms 500
   @phrase_beats 16
+  @max_mix_window_ms 8_000
 
   @spec resolve(map(), Library.Track.t(), Library.Track.t()) :: map()
   def resolve(%{"finish_at_end" => true} = decision, _from, _into) do
@@ -42,7 +43,7 @@ defmodule Beatgrid.Sets.AutomaticEnding do
         Map.put(
           decision,
           "timing_reason",
-          "A saída está nos últimos 16 tempos e a próxima gravação tem entrada marcada. O Auto usa esse trecho curto para fazer a passagem."
+          "A saída está nos últimos 16 tempos, a até 8 s do fim, e a próxima gravação tem entrada marcada. O Auto usa esse trecho curto para fazer a passagem."
         )
 
       true ->
@@ -56,7 +57,7 @@ defmodule Beatgrid.Sets.AutomaticEnding do
     with bpm when is_number(bpm) and bpm > 0 <- Library.effective(from).bpm,
          %{"ms" => intro} when is_integer(intro) and intro >= 0 and intro <= 10_000 <-
            Marker.intro(into) do
-      from.duration_ms - exit <= @phrase_beats * 60_000 / bpm
+      from.duration_ms - exit <= min(@phrase_beats * 60_000 / bpm, @max_mix_window_ms)
     else
       _missing -> false
     end
@@ -70,7 +71,7 @@ defmodule Beatgrid.Sets.AutomaticEnding do
         seconds = Float.round((from.duration_ms - ms) / 1000, 1)
         time = if seconds == trunc(seconds), do: trunc(seconds), else: seconds
 
-        "O marcador de saída fica a #{time} s do fim. O par não reúne as marcas e o BPM para um encaixe nos últimos 16 tempos. A próxima faixa espera o fim."
+        "O marcador de saída fica a #{time} s do fim. O par não reúne saída e entrada para um encaixe de até 16 tempos nos últimos 8 s. A próxima faixa espera o fim."
 
       _ ->
         "Sem uma saída detectada utilizável, o Auto espera o fim da gravação."
