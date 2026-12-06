@@ -944,6 +944,21 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Segunda"}})
   end
 
+  test "opening the armed pair explains waiting beyond a detected outro", %{conn: conn} do
+    {set, _tracks} = set_with_tracks([{"Primeira", 120.0}, {"Segunda", 120.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    assert has_element?(view, "#dj-next-card .dj-mix-next-detail [data-timing-reason]", "50 s")
+    assert has_element?(view, "#dj-next-card .dj-mix-next-detail [data-timing-reason]", "fim")
+
+    assert has_element?(
+             view,
+             "#dj-next-card .dj-mix-next-detail [data-alternative-type]",
+             "CORTE"
+           )
+  end
+
   test "the armed next card says when the two voices cross, and follows new lyrics",
        %{conn: conn} do
     {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
