@@ -80,10 +80,10 @@ defmodule Beatgrid.Sets.PassageEntryTest do
   end
 
   test "a direct trio cut needs a confirmed chorus or two distinct sung lines repeated with the arrangement" do
-    outro = record([marker("outro", 172_000)])
+    outro = Repo.preload(record([marker("outro", 172_000)]), :soundcharts_song)
     intro = marker("intro", 250)
     repeated = %{section(16_000, 64_000) | "role" => "repeated_vocal"}
-    incoming = record([intro, repeated], bpm_detected: 144.0)
+    incoming = Repo.preload(record([intro, repeated], bpm_detected: 144.0), :soundcharts_song)
     choice = &Sets.suggest_transition(outro, &1, 4)
     decision = %{"type" => "cut", "repeated_entry_from_track_id" => outro.id}
 

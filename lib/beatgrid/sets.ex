@@ -445,7 +445,7 @@ defmodule Beatgrid.Sets do
     reason =
       case Map.get(timing, :entry_source) do
         :chorus -> "O trio fecha com um corte para o refrão marcado pelo DJ."
-        :recurring -> "O trio entra no trecho cantado porque o arranjo volta com as mesmas duas linhas seguidas."
+        :recurring -> "O arranjo volta com as mesmas duas linhas cantadas seguidas."
         _ -> "A passagem segue os pontos atuais deste par."
       end
 
