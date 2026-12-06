@@ -977,6 +977,21 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(view, "#dj-next-voices li", "«Cheguei agora»")
   end
 
+  test "the next card explains every automatic technique against the current pair", %{conn: conn} do
+    {set, _tracks} = set_with_tracks([{"Saída", 120.0}, {"Entrada", 122.0}])
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+
+    assert has_element?(view, "#dj-technique-options summary", "Outras transições")
+    assert has_element?(view, "#dj-technique-options [data-suggested]", "CORTE")
+
+    for kind <- ~w(brake lowpass echo filter fade crossfade bass_swap) do
+      assert has_element?(view, "#dj-technique-options [data-technique=#{kind}]", "marcas")
+    end
+
+    assert has_element?(view, "#dj-technique-options [data-manual-techniques]", "disparo do DJ")
+  end
+
   test "travel mode receives the same transition label as the booth and starts without playback",
        %{conn: conn} do
     {set, [_a, b]} = set_with_tracks([{"Um", 100.0}, {"Dois", 104.0}])
