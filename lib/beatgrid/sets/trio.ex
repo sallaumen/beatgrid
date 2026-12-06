@@ -6,7 +6,7 @@ defmodule Beatgrid.Sets.Trio do
   """
   alias Beatgrid.Library
   alias Beatgrid.Library.{Marker, Normalize}
-  alias Beatgrid.Sets.{EntryCue, TransitionTiming}
+  alias Beatgrid.Sets.{EntryCue, TransitionChooser, TransitionTiming}
 
   @intents %{
     "rise" => "Subida",
@@ -154,9 +154,24 @@ defmodule Beatgrid.Sets.Trio do
           "reason" => "O trio fecha com um corte na passagem marcada da próxima faixa."
         }
 
+      natural_chorus?(prev, incoming, outgoing, next) ->
+        %{
+          "enabled" => true,
+          "type" => "cut",
+          "reason" => "O trio espera o fim da gravação e entra no refrão marcado pelo DJ.",
+          "finish_from_track_id" => prev.id,
+          "repeated_entry_from_track_id" => prev.id
+        }
+
       true ->
         ordinary
     end
+  end
+
+  defp natural_chorus?(prev, incoming, outgoing, next) do
+    is_integer(prev.duration_ms) and prev.duration_ms > 0 and is_nil(Marker.outro(prev)) and
+      TransitionChooser.musical_turn?(outgoing, next) and
+      match?(%{entry_source: :chorus}, EntryCue.direct_opening(incoming))
   end
 
   defp full_end?(prev, a, b) do
