@@ -67,20 +67,16 @@ defmodule Beatgrid.Sets.AutomaticEnding do
   defp short_mix?(_exit, _from, _into, _decision), do: false
 
   defp verify_ending(decision, from, {ms, :marker}, lines) do
-    case Marker.outro(from) do
-      %{"ms" => ^ms, "drop_db" => drop} when is_number(drop) and drop >= 6 ->
-        if EndingVoice.protected?(from, lines || Lyrics.lines(from.id), ms) do
-          finish(
-            decision,
-            "Ainda há uma frase marcada neste final. A próxima espera o último som."
-          )
-        else
-          Map.put(
-            decision,
-            "timing_reason",
-            "A onda já caiu #{String.replace(to_string(drop), ".", ",")} dB e segue baixa até o fim. O Auto conferiu as frases marcadas antes de abrir a passagem."
-          )
-        end
+    case EndingVoice.verdict(from, lines || Lyrics.lines(from.id)) do
+      {:clear, %{outro_ms: ^ms, drop_db: drop}} when is_number(drop) ->
+        Map.put(
+          decision,
+          "timing_reason",
+          "A onda já caiu #{String.replace(to_string(drop), ".", ",")} dB e segue baixa até o fim. O Auto conferiu as frases marcadas antes de abrir a passagem."
+        )
+
+      {:cuts_phrase, %{outro_ms: ^ms, drop_db: drop}} when is_number(drop) ->
+        finish(decision, "Ainda há uma frase marcada neste final. A próxima espera o último som.")
 
       _ ->
         finish(

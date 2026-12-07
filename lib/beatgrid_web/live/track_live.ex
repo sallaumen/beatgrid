@@ -3,19 +3,34 @@ defmodule BeatgridWeb.TrackLive do
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
+  import BeatgridWeb.UI.Format, only: [timecode: 1]
   import BeatgridWeb.RecommendationComponents, only: [rec_row: 1]
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, Track, Tracks}
+  alias Beatgrid.Library.{EndingVoice, GenreFolders, Health, Marker, Track, Tracks}
   alias Beatgrid.Loudness
+  alias Beatgrid.Lyrics
+  alias Beatgrid.Markers.ChorusReview
   alias Beatgrid.Mixes
   alias Beatgrid.Mixing
   alias Beatgrid.Operations
   alias Beatgrid.Playback
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repertoire
   alias Beatgrid.Sets
-  alias Beatgrid.Workers.{AnalyzeWorker, EnrichWorker, MarkerAnalyzeWorker, RecommendWorker}
+  alias Beatgrid.VocalReview
+
+  alias Beatgrid.Workers.{
+    AnalyzeWorker,
+    EnrichWorker,
+    GainApplyWorker,
+    IntegrityCheckWorker,
+    LoudnessWorker,
+    MarkerAnalyzeWorker,
+    RecommendWorker
+  }
+
   alias Beatgrid.YouTube
   alias BeatgridWeb.{LibraryNavigation, TrackNavigation}
   import BeatgridWeb.MarkerEvents, only: [is_edit: 1]
@@ -25,6 +40,10 @@ defmodule BeatgridWeb.TrackLive do
   # The only fields the inline pencils may edit. `phx-value-field` is client-supplied,
   # so edit_field whitelists against this before any String.to_existing_atom.
   @editable_fields ~w(title artist album year genre bpm key filename)
+  @header_fields ~w(title artist bpm key)a
+
+  # Work the health strip can start on this one track, by the queue step it waits on.
+  @health_steps ~w(integrity loudness gain lyrics)
 
   # Extensions we treat as a "real" audio extension when the user renames a file —
   # anything else (or a name with no extension) keeps the original extension.
@@ -62,9 +81,15 @@ defmodule BeatgridWeb.TrackLive do
            recs: load_recs(track.id),
            recommending?: false,
            toast: nil,
+           queued: MapSet.new(),
+           markers_tab: :markers,
+           reviewing: nil,
+           review_done?: false,
+           marker_error: nil,
            playing_track_id: Playback.now_playing().track_id,
            page_title: title(track)
          )
+         |> assign_preparation(track)
          |> maybe_auto_analyze()}
     end
   end
@@ -126,6 +151,20 @@ defmodule BeatgridWeb.TrackLive do
       :error ->
         {:noreply,
          assign(socket, :rating_error, "Nota inválida. Escolha um valor de 0 a 10 ou Sem nota.")}
+    end
+  end
+
+  def handle_event("toggle_sacred_ending", _params, socket) do
+    track = socket.assigns.track
+
+    case Tracks.set_sacred_ending(track, not track.sacred_ending, origin: :track_detail) do
+      {:ok, _} ->
+        # The booth plans its exits from this flag.
+        Playback.broadcast_markers_changed(track.id)
+        {:noreply, reload(socket)}
+
+      {:error, _changeset} ->
+        {:noreply, assign(socket, toast: {:error, "Não foi possível salvar o final sagrado."})}
     end
   end
 
@@ -265,10 +304,81 @@ defmodule BeatgridWeb.TrackLive do
     case MarkerEvents.apply_edit(track, event, params) do
       {:ok, _} ->
         Playback.broadcast_markers_changed(track.id)
-        {:noreply, reload(socket)}
+        {:noreply, socket |> assign(marker_error: nil, reviewing: nil) |> reload()}
+
+      {:error, %Beatgrid.Error{message: message}} ->
+        {:noreply, assign(socket, marker_error: message)}
 
       _ ->
         {:noreply, socket}
+    end
+  end
+
+  def handle_event("confirm_chorus", %{"marker_key" => key}, socket) do
+    {:noreply, socket |> assign(reviewing: nil) |> confirm_chorus(find_marker(socket, key))}
+  end
+
+  # Move the exit just past the last heard phrase: the position the verdict offered.
+  def handle_event("move_exit_past_voice", _params, socket) do
+    track = socket.assigns.track
+
+    with {:cuts_phrase, %{suggested_ms: ms}} when is_integer(ms) <- socket.assigns.verdict,
+         %{} = outro <- Marker.outro(track),
+         {:ok, _} <- Tracks.move_marker(track, {outro["ms"], Marker.edit_key(outro)}, ms) do
+      Playback.broadcast_markers_changed(track.id)
+      {:noreply, socket |> assign(marker_error: nil) |> reload()}
+    else
+      _ -> {:noreply, assign(socket, marker_error: "A saída mudou. Confira a marca de novo.")}
+    end
+  end
+
+  def handle_event("set_markers_tab", %{"tab" => tab}, socket) when tab in ~w(markers lyrics),
+    do: {:noreply, assign(socket, markers_tab: String.to_existing_atom(tab))}
+
+  # --- sequence review: one detected marker at a time, by keyboard ---
+
+  def handle_event("start_review", _params, socket) do
+    case pending_markers(socket.assigns.track) do
+      [first | _] -> {:noreply, socket |> assign(markers_tab: :markers) |> audition(first)}
+      [] -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("review_key", %{"key" => key}, %{assigns: %{reviewing: current}} = socket)
+      when is_binary(current) do
+    case find_marker(socket, current) do
+      nil -> {:noreply, assign(socket, reviewing: nil)}
+      point -> {:noreply, review_step(socket, point, key)}
+    end
+  end
+
+  def handle_event("review_key", _params, socket), do: {:noreply, socket}
+
+  def handle_event("health_action", %{"step" => step}, socket) when step in @health_steps do
+    track = socket.assigns.track
+
+    case enqueue_step(step, track) do
+      {:ok, _job} ->
+        {:noreply, assign(socket, queued: MapSet.put(socket.assigns.queued, step))}
+
+      {:error, _reason} ->
+        {:noreply,
+         assign(socket, toast: {:error, "Não foi possível colocar este trabalho na fila."})}
+    end
+  end
+
+  # Reversible removal: the file moves to _Quarantine and comes back from Resgate.
+  def handle_event("quarantine_track", _params, socket) do
+    case Library.quarantine(socket.assigns.track) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(toast: {:ok, "Faixa movida para a quarentena. Ela volta pelo Resgate."})}
+
+      {:error, _reason} ->
+        {:noreply,
+         assign(socket, toast: {:error, "Não foi possível mover a faixa para a quarentena."})}
     end
   end
 
@@ -414,6 +524,92 @@ defmodule BeatgridWeb.TrackLive do
 
   def handle_info({:markers_changed, _id}, socket), do: {:noreply, socket}
 
+  defp enqueue_step("integrity", track), do: IntegrityCheckWorker.enqueue(track.id)
+  defp enqueue_step("loudness", track), do: LoudnessWorker.enqueue(track.id)
+  # The same job the Manutenção batch runs, as a batch of one: backup first, undoable there.
+  defp enqueue_step("gain", track), do: GainApplyWorker.enqueue(track.id, Uniq.UUID.uuid7())
+  defp enqueue_step("lyrics", track), do: VocalReview.enqueue(track)
+
+  defp find_marker(socket, key),
+    do: Enum.find(socket.assigns.track.cue_points || [], &(Marker.edit_key(&1) == key))
+
+  defp pending_markers(track), do: Enum.filter(track.cue_points || [], &Marker.auto?/1)
+
+  defp confirm_chorus(socket, nil),
+    do: assign(socket, marker_error: "O marcador mudou. Confira a lista de novo.")
+
+  defp confirm_chorus(socket, point) do
+    case ChorusReview.confirm(socket.assigns.track, point, point["ms"], origin: :user) do
+      {:ok, _} -> socket |> assign(marker_error: nil) |> reload()
+      {:error, error} -> assign(socket, marker_error: error.message)
+    end
+  end
+
+  defp audition(socket, point) do
+    socket
+    |> assign(reviewing: Marker.edit_key(point), review_done?: false, marker_error: nil)
+    |> push_event("track:audition", %{at_ms: max(point["ms"] - 4_000, 0)})
+  end
+
+  defp review_step(socket, _point, "Escape"), do: assign(socket, reviewing: nil)
+
+  defp review_step(socket, point, "Enter") do
+    track = socket.assigns.track
+
+    socket =
+      cond do
+        # A repeated section the DJ kept (even after a nudge) is the chorus.
+        point["role"] in ["repeated_vocal", "repeated_section"] ->
+          confirm_chorus(socket, point)
+
+        not Marker.auto?(point) ->
+          socket
+
+        true ->
+          {:ok, _} = Tracks.confirm_marker(track, {point["ms"], Marker.edit_key(point)})
+          Playback.broadcast_markers_changed(track.id)
+          reload(socket)
+      end
+
+    review_next(socket, point["ms"])
+  end
+
+  defp review_step(socket, point, "Backspace") do
+    track = socket.assigns.track
+    {:ok, _} = Tracks.remove_marker(track, {point["ms"], Marker.edit_key(point)})
+    Playback.broadcast_markers_changed(track.id)
+    socket |> reload() |> review_next(point["ms"])
+  end
+
+  defp review_step(socket, point, key) when key in ["ArrowLeft", "ArrowRight"] do
+    track = socket.assigns.track
+    ms = max(point["ms"] + if(key == "ArrowLeft", do: -100, else: 100), 0)
+
+    with {:ok, updated} <- Tracks.move_marker(track, {point["ms"], Marker.edit_key(point)}, ms),
+         %{} = moved <-
+           Enum.find(
+             updated.cue_points,
+             &(&1["ms"] == ms and Marker.type(&1) == Marker.type(point))
+           ) do
+      Playback.broadcast_markers_changed(track.id)
+      socket |> reload() |> audition(moved)
+    else
+      _ -> assign(socket, marker_error: "Use uma posição dentro da faixa.")
+    end
+  end
+
+  defp review_step(socket, _point, _key), do: socket
+
+  # The next detected marker after the one just handled, wrapping to any still pending.
+  defp review_next(socket, after_ms) do
+    pending = pending_markers(socket.assigns.track)
+
+    case Enum.find(pending, &(&1["ms"] > after_ms)) || List.first(pending) do
+      nil -> assign(socket, reviewing: nil, review_done?: true)
+      point -> audition(socket, point)
+    end
+  end
+
   defp enrich_done_toast(%{budget_exhausted: true}), do: {:error, "Cota Soundcharts esgotada."}
 
   defp enrich_done_toast(%{resolved: r}) when is_integer(r) and r > 0,
@@ -545,13 +741,28 @@ defmodule BeatgridWeb.TrackLive do
         |> push_navigate(to: socket.assigns.origin.path)
 
       track ->
-        assign(socket,
+        socket
+        |> assign(
           track: track,
           neighbors: library_neighbors(socket.assigns.origin, track.id),
           versions: Tracks.same_song_versions_of(track),
           gain_backup: Operations.latest_gain_backup(track.id)
         )
+        |> assign_preparation(track)
     end
+  end
+
+  # What the bench shows about readiness, read fresh with the track: the stored
+  # lyric timing, the exit verdict the set engine would reach, and the shared health.
+  defp assign_preparation(socket, track) do
+    lines = Lyrics.lines(track.id)
+
+    assign(socket,
+      lines: lines,
+      verdict: EndingVoice.verdict(track, lines),
+      health: Health.for_track(track),
+      quiet?: QuietMode.active?()
+    )
   end
 
   defp fetch_track(id) do
@@ -664,13 +875,22 @@ defmodule BeatgridWeb.TrackLive do
   @impl true
   def render(assigns) do
     {imported, pending} = Enum.split_with(assigns.recs, &(&1.status == :imported))
-    assigns = assign(assigns, pending_recs: pending, imported_recs: imported)
+
+    assigns =
+      assign(assigns,
+        pending_recs: pending,
+        imported_recs: imported,
+        pending_markers: pending_markers(assigns.track)
+      )
 
     ~H"""
     <.app_shell viewport flash={@flash} active={@origin.active} socket={@socket}>
       <div
         id="track-workspace"
         phx-hook=".TrackPanelNavigation"
+        data-track-id={@track.id}
+        data-audio-src={~p"/audio/#{@track.id}"}
+        data-reviewing={@reviewing}
         class="mx-auto w-full max-w-[1280px] px-3 py-4 sm:px-5 lg:px-6 lg:py-5 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:overflow-hidden desk:px-4 desk:py-3"
       >
         <div
@@ -724,20 +944,34 @@ defmodule BeatgridWeb.TrackLive do
             </div>
 
             <div class="min-w-0 flex-1">
-              <h1 class="min-w-0 break-words text-[24px] font-semibold leading-tight [overflow-wrap:anywhere] sm:text-[28px]">
-                {title(@track)}
-              </h1>
-              <p class={[
-                "mt-1 break-words text-body-lg [overflow-wrap:anywhere]",
-                if(@track.tag_artist in [nil, ""], do: "text-ink-muted", else: "text-ink-secondary")
-              ]}>
-                {if @track.tag_artist in [nil, ""],
-                  do: "Artista não informado",
-                  else: @track.tag_artist}
-              </p>
+              <div class="flex min-w-0 items-start gap-1">
+                <h1 class="min-w-0 break-words text-[24px] font-semibold leading-tight [overflow-wrap:anywhere] sm:text-[28px]">
+                  {title(@track)}
+                </h1>
+                <.edit_trigger field={:title} label="Título" />
+              </div>
+              <div class="mt-1 flex min-w-0 items-center gap-1">
+                <p class={[
+                  "min-w-0 break-words text-body-lg [overflow-wrap:anywhere]",
+                  if(@track.tag_artist in [nil, ""], do: "text-ink-muted", else: "text-ink-secondary")
+                ]}>
+                  {if @track.tag_artist in [nil, ""],
+                    do: "Artista não informado",
+                    else: @track.tag_artist}
+                </p>
+                <.edit_trigger field={:artist} label="Artista" />
+              </div>
 
               <div class="mt-2 flex min-w-0 flex-wrap items-center gap-2">
                 <.track_gold_toggle track={@track} />
+                <span
+                  :if={@track.sacred_ending}
+                  id="track-sacred-badge"
+                  class="inline-flex shrink-0 items-center rounded-md border border-white/10 px-2 py-1 text-body-sm font-semibold text-ink"
+                  title="A próxima faixa espera o último som"
+                >
+                  Final sagrado
+                </span>
                 <span
                   :if={@track.id == @playing_track_id}
                   class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary"
@@ -753,21 +987,38 @@ defmodule BeatgridWeb.TrackLive do
               aria-label="Dados para mixagem"
               class="col-span-2 flex min-w-0 flex-wrap items-end gap-x-5 gap-y-2 md:col-span-1 md:col-start-2 md:row-start-2"
             >
-              <.stat label="BPM" value={bpm(@track)} class="text-primary" />
+              <div class="space-y-1">
+                <dt class="text-caption font-semibold uppercase tracking-wider text-ink-faint">
+                  BPM
+                </dt>
+                <dd class="flex min-h-8 items-center gap-1 font-mono text-body-lg font-semibold text-primary">
+                  {bpm(@track)}
+                  <.edit_trigger field={:bpm} label="BPM" />
+                </dd>
+              </div>
               <div class="space-y-1">
                 <dt class="text-caption font-semibold uppercase tracking-wider text-ink-faint">
                   Tom
                 </dt>
-                <dd class="flex min-h-6 items-center">
+                <dd class="flex min-h-8 items-center gap-1">
                   <.camelot_seal value={camelot(@track)} />
+                  <.edit_trigger field={:key} label="Tom" />
                 </dd>
               </div>
               <.stat
-                :if={@track.loudness_lufs}
-                label="Ganho recomendado"
-                value={format_gain(Loudness.gain_db(@track.loudness_lufs, @track.true_peak_dbtp))}
+                :if={is_integer(@track.duration_ms) and @track.duration_ms > 0}
+                label="Duração"
+                value={format_ms(@track.duration_ms)}
               />
             </dl>
+
+            <div
+              :if={@editing_field in header_fields()}
+              id="track-header-edit"
+              class="col-span-2 md:col-span-1 md:col-start-2"
+            >
+              <.header_edit track={@track} field={@editing_field} />
+            </div>
 
             <div
               :if={not needs_recovery?(@track)}
@@ -797,18 +1048,11 @@ defmodule BeatgridWeb.TrackLive do
             </div>
           </div>
 
-          <div
-            :if={needs_recovery?(@track)}
-            class="mt-3 flex flex-wrap items-center gap-2 border-t border-white/6 pt-3 text-body-sm"
-          >
-            <span class="text-amber">{file_status(@track)}</span>
-            <.link
-              navigate={~p"/resgate" <> "#arquivo-#{@track.id}"}
-              class="text-primary hover:underline"
-            >
-              Ver recuperação do arquivo
-            </.link>
-          </div>
+          <.health_strip
+            items={health_items(assigns)}
+            queued={@queued}
+            quiet?={@quiet?}
+          />
 
           <.link
             :if={is_binary((@track.raw_tags || %{})["recorte_mix_id"])}
@@ -826,185 +1070,232 @@ defmodule BeatgridWeb.TrackLive do
           <nav
             id="track-sections-nav"
             aria-label="Seções da ficha"
-            class="space-y-2 rounded-xl border border-white/6 bg-surface p-3 text-body-sm desk:min-h-0 desk:space-y-4 desk:overflow-y-auto desk:overscroll-contain"
+            class="flex flex-wrap items-baseline gap-x-4 gap-y-1.5 rounded-xl border border-white/6 bg-surface p-3 text-body-sm desk:min-h-0 desk:flex-col desk:flex-nowrap desk:items-stretch desk:gap-1 desk:overflow-y-auto desk:overscroll-contain"
           >
-            <div class="grid items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_minmax(0,1fr)] desk:block">
-              <span class="font-semibold text-ink-muted desk:mb-1.5 desk:block desk:px-2">Preparar</span>
-              <div class="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5 desk:flex-col desk:items-stretch desk:gap-1">
-                <.track_section_link target="track-edit">Editar faixa</.track_section_link>
-                <.track_section_link target="track-curation">Nota e tags</.track_section_link>
-                <.track_section_link target="track-markers">Marcadores</.track_section_link>
-                <.track_section_link target="track-loudness">Volume</.track_section_link>
-              </div>
-            </div>
-            <div class="grid items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_minmax(0,1fr)] desk:block">
-              <span class="font-semibold text-ink-muted desk:mb-1.5 desk:block desk:px-2">Consultar</span>
-              <div class="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1.5 desk:flex-col desk:items-stretch desk:gap-1">
-                <.track_section_link target="track-analysis">Análise</.track_section_link>
-                <.track_section_link target="track-origin">Origem</.track_section_link>
-                <.track_section_link target="track-versions">Versões</.track_section_link>
-                <.track_section_link target="track-next">Compatíveis</.track_section_link>
-                <.track_section_link target="track-matches">Parecidas (IA)</.track_section_link>
-              </div>
-            </div>
+            <.track_section_link target="track-prepare">Preparar</.track_section_link>
+            <.track_section_link target="track-file">Arquivo</.track_section_link>
+            <.track_section_link target="track-analysis">Análise e origem</.track_section_link>
+            <.track_section_link target="track-versions">Versões</.track_section_link>
+            <.track_section_link target="track-next">Combina com</.track_section_link>
           </nav>
           <div
             id="track-panel-scroll"
-            class="min-w-0 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:p-1"
+            class="mt-4 min-w-0 space-y-4 desk:mt-0 desk:min-h-0 desk:space-y-0 desk:overflow-y-auto desk:overscroll-contain desk:p-1"
           >
-            <div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)] xl:grid-cols-[minmax(0,1fr)_380px] desk:contents">
-              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
-                <section
-                  id="track-edit"
-                  data-track-panel="true"
-                  data-current="true"
-                  aria-label="Editar faixa"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
-                >
-                  <.section_label major>Editar faixa</.section_label>
-                  <p class="mt-1 text-body-sm text-ink-muted">Use o lápis para corrigir um campo.</p>
-                  <div class="mt-2 desk:grid desk:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] desk:items-start desk:gap-4">
-                    <div class="min-w-0 divide-y divide-white/4">
-                      <.editable_row
-                        field={:title}
-                        label="Título"
-                        value={@track.tag_title}
-                        display={@track.tag_title}
-                        editing={@editing_field}
-                        edited?={edited?(@track, "title")}
-                        placeholder={@track.filename}
-                      />
-                      <.editable_row
-                        field={:artist}
-                        label="Artista"
-                        value={@track.tag_artist}
-                        display={@track.tag_artist}
-                        editing={@editing_field}
-                        edited?={edited?(@track, "artist")}
-                      />
-                      <.editable_row
-                        field={:album}
-                        label="Álbum"
-                        value={@track.tag_album}
-                        display={@track.tag_album}
-                        editing={@editing_field}
-                        edited?={edited?(@track, "album")}
-                      />
-                      <.editable_row
-                        field={:year}
-                        label="Ano"
-                        type="number"
-                        value={@track.tag_year}
-                        display={@track.tag_year}
-                        editing={@editing_field}
-                        edited?={edited?(@track, "year")}
-                      />
-                      <.editable_row
-                        field={:genre}
-                        label="Tag de gênero"
-                        value={@track.tag_genre}
-                        display={@track.tag_genre}
-                        editing={@editing_field}
-                        edited?={edited?(@track, "genre")}
-                      />
-                      <.editable_row
-                        field={:bpm}
-                        label="BPM"
-                        type="number"
-                        value={@track.bpm_manual}
-                        display={bpm(@track)}
-                        editing={@editing_field}
-                        edited?={not is_nil(@track.bpm_manual)}
-                        placeholder="auto"
-                      />
-                      <.editable_row
-                        field={:key}
-                        label="Tom"
-                        value={@track.camelot_manual}
-                        display={camelot(@track)}
-                        editing={@editing_field}
-                        edited?={not is_nil(@track.camelot_manual)}
-                        placeholder="ex. 8A"
-                      />
-                    </div>
-                    <div class="mt-4 min-w-0 border-t border-white/6 pt-3 desk:mt-0 desk:border-t-0 desk:border-l desk:pt-0 desk:pl-4">
-                      <.section_label>Arquivo no disco</.section_label>
-                      <.editable_row
-                        field={:filename}
-                        label="Nome"
-                        value={@track.filename}
-                        display={@track.filename}
-                        editing={@editing_field}
-                      />
-                      <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
-                        <form
-                          id="track-folder"
-                          phx-change="change_folder"
-                          class="flex min-w-0 flex-wrap items-center gap-2"
-                        >
-                          <label for="track-folder-select" class="text-body-sm text-ink-secondary">
-                            Mover para outra pasta
-                          </label>
-                          <select
-                            id="track-folder-select"
-                            name="folder"
-                            class="h-8 min-w-0 max-w-full rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm text-ink focus:border-primary/50 sm:max-w-48"
-                            title="Mover a faixa para outra pasta (move o arquivo no disco)"
-                          >
-                            <option :if={is_nil(@track.genre_folder)} value="" selected>
-                              — sem pasta —
-                            </option>
-                            <option
-                              :for={f <- @folders}
-                              value={f.key}
-                              selected={f.key == @track.genre_folder}
-                            >
-                              {f.display_name}
-                            </option>
-                          </select>
-                        </form>
-                        <button
-                          phx-click="delete_track"
-                          data-confirm="Apagar esta faixa de vez? O arquivo sai do disco e não tem volta."
-                          class="rounded-md border border-coral/40 px-2.5 py-1 text-[11px] font-semibold text-coral hover:bg-coral/10"
-                          title="Apagar faixa"
-                        >
-                          Apagar faixa
-                        </button>
-                      </div>
-                    </div>
+            <div
+              id="track-prepare"
+              data-track-panel="true"
+              data-current="true"
+              role="region"
+              aria-label="Preparar"
+              tabindex="-1"
+              class="min-w-0 scroll-mt-4 space-y-4 desk:hidden desk:grid-cols-[minmax(0,1fr)_340px] desk:items-start desk:gap-3 desk:space-y-0 desk:data-[current=true]:grid"
+            >
+              <section
+                id="track-markers"
+                aria-label="Marcadores"
+                class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <.section_label major>Marcadores</.section_label>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span
+                      :if={@pending_markers != []}
+                      id="track-review-count"
+                      class="font-mono text-body-sm text-amber"
+                    >
+                      {length(@pending_markers)} de {length(@track.cue_points || [])} por conferir
+                    </span>
+                    <button
+                      :if={@pending_markers != [] and not needs_recovery?(@track)}
+                      id="track-review-start"
+                      type="button"
+                      phx-click="start_review"
+                      class="booth-feedback rounded-md bg-primary-deep px-3 py-1.5 text-body font-semibold text-white"
+                      title="Toca 4 s antes de cada marcador detectado para você confirmar ou descartar"
+                    >
+                      Conferir em sequência
+                    </button>
+                    <button
+                      type="button"
+                      phx-click="detect_markers"
+                      aria-describedby="track-detect-help"
+                      class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink"
+                    >
+                      Detectar
+                    </button>
                   </div>
-                  <div
-                    :if={@rename_undo}
-                    class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-green/30 bg-green/10 px-3 py-2 text-body-sm"
-                  >
-                    <span class="truncate">Arquivo renomeado no disco.</span>
-                    <div class="flex shrink-0 items-center gap-3">
-                      <button
-                        phx-click="undo_rename"
-                        class="font-semibold text-primary hover:underline"
-                      >
-                        Desfazer
-                      </button>
-                      <button
-                        phx-click="dismiss_rename"
-                        class="text-ink-muted hover:text-ink"
-                        title="Dispensar"
-                        aria-label="Dispensar aviso de renomeação"
-                      >
-                        <span class="hero-x-mark-mini size-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </div>
-                </section>
+                </div>
+                <p id="track-detect-help" class="mt-1 text-body-sm text-ink-muted">
+                  Detectar refaz entrada e saída automáticas. Marcadores conferidos ficam.
+                </p>
 
+                <.ruler
+                  :if={is_integer(@track.duration_ms) and @track.duration_ms > 0}
+                  track={@track}
+                  lines={@lines}
+                />
+
+                <fieldset
+                  id="track-add-marker"
+                  data-track-id={@track.id}
+                  disabled
+                  aria-describedby="track-add-marker-help"
+                  title="Toque esta faixa antes de adicionar um marcador"
+                  class="mt-3 flex min-w-0 flex-wrap items-center gap-2 disabled:opacity-40"
+                >
+                  <legend class="sr-only">Marcar a posição atual do player</legend>
+                  <span class="text-caption font-semibold uppercase tracking-wider text-ink-faint">
+                    Marcar em
+                    <span
+                      id="track-mark-position"
+                      phx-update="ignore"
+                      class="font-mono text-ink-secondary"
+                    >—</span>
+                  </span>
+                  <button
+                    :for={{type, label, key} <- mark_buttons()}
+                    type="button"
+                    data-mark-type={type}
+                    aria-keyshortcuts={key}
+                    phx-click={
+                      JS.dispatch("beatgrid:add-marker",
+                        to: "#player-audio",
+                        detail: %{track_id: @track.id, type: type}
+                      )
+                    }
+                    class="inline-flex min-h-7 items-center gap-1.5 rounded-md border border-white/10 bg-input px-2.5 text-body font-semibold hover:bg-white/5 disabled:cursor-not-allowed"
+                    style={"color:#{Marker.color(%{"type" => type})}"}
+                  >
+                    {label}
+                    <kbd class="rounded-sm border border-white/10 px-1 font-mono text-caption font-normal text-ink-muted">{key}</kbd>
+                  </button>
+                </fieldset>
+                <p id="track-add-marker-help" class="mt-2 text-body-sm text-ink-muted">
+                  Toque esta faixa no player desta aba e avance até a posição do marcador.
+                </p>
+
+                <.exit_verdict verdict={@verdict} track={@track} />
+
+                <p
+                  :if={@reviewing}
+                  id="track-review-status"
+                  role="status"
+                  class="mt-3 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-body-sm text-ink"
+                >
+                  Conferindo em sequência. <kbd class="font-mono">Enter</kbd>
+                  confirma, <kbd class="font-mono">Backspace</kbd>
+                  descarta, <kbd class="font-mono">←</kbd> <kbd class="font-mono">→</kbd>
+                  ajustam 0,1 s, <kbd class="font-mono">Esc</kbd>
+                  encerra.
+                </p>
+                <p
+                  :if={@review_done?}
+                  id="track-review-done"
+                  role="status"
+                  class="mt-3 flex flex-wrap items-center gap-3 text-body-sm text-ink-secondary"
+                >
+                  Nenhum marcador detectado ficou por conferir.
+                  <.link
+                    :if={@neighbors && @neighbors.next}
+                    navigate={@neighbors.next}
+                    class="font-semibold text-primary hover:underline"
+                  >
+                    Faixa seguinte
+                  </.link>
+                </p>
+                <p
+                  :if={@marker_error}
+                  id="track-marker-error"
+                  role="alert"
+                  class="mt-2 text-body-sm text-coral"
+                >
+                  {@marker_error}
+                </p>
+
+                <div
+                  role="tablist"
+                  aria-label="Marcadores e letra"
+                  class="mt-3 flex gap-4 border-b border-white/8"
+                >
+                  <button
+                    :for={
+                      {tab, label, count} <- [
+                        {:markers, "Marcadores", length(@track.cue_points || [])},
+                        {:lyrics, "Letra", length(@lines)}
+                      ]
+                    }
+                    id={"track-tab-#{tab}"}
+                    type="button"
+                    role="tab"
+                    aria-selected={to_string(@markers_tab == tab)}
+                    aria-controls={"track-tabpanel-#{tab}"}
+                    phx-click="set_markers_tab"
+                    phx-value-tab={tab}
+                    class="-mb-px min-h-7 border-b-2 border-transparent px-0.5 text-body font-semibold text-ink-muted hover:text-ink aria-selected:border-primary aria-selected:text-ink"
+                  >
+                    {label}
+                    <span class="font-mono text-caption font-normal text-ink-muted">{count}</span>
+                  </button>
+                </div>
+                <div
+                  id="track-tabpanel-markers"
+                  role="tabpanel"
+                  aria-labelledby="track-tab-markers"
+                  hidden={@markers_tab != :markers}
+                  class="mt-3"
+                >
+                  <.marker_list
+                    markers={@track.cue_points || []}
+                    track_id={@track.id}
+                    play_src={~p"/audio/#{@track.id}"}
+                    seekable={false}
+                    id_prefix="track"
+                    review
+                    reviewing={@reviewing}
+                    sacred={@track.sacred_ending}
+                    empty_hint="Nenhum marcador ainda. Toque a faixa e marque entrada, cue, voz ou saída."
+                  />
+                  <div class="mt-3 flex items-start gap-3 border-t border-white/6 pt-3">
+                    <button
+                      id="track-sacred-toggle"
+                      type="button"
+                      role="switch"
+                      aria-checked={to_string(@track.sacred_ending)}
+                      aria-labelledby="track-sacred-label"
+                      aria-describedby="track-sacred-help"
+                      phx-click="toggle_sacred_ending"
+                      class="booth-fxswitch mt-0.5"
+                    ></button>
+                    <div class="min-w-0">
+                      <p id="track-sacred-label" class="text-body font-semibold text-ink">
+                        Final sagrado
+                      </p>
+                      <p id="track-sacred-help" class="text-body-sm text-ink-muted">
+                        A próxima faixa espera o último som. O Auto não abre passagem antes.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div
+                  id="track-tabpanel-lyrics"
+                  role="tabpanel"
+                  aria-labelledby="track-tab-lyrics"
+                  hidden={@markers_tab != :lyrics}
+                >
+                  <.live_component
+                    module={BeatgridWeb.VocalReviewComponent}
+                    id={"vocal-review-#{@track.id}"}
+                    track={@track}
+                  />
+                </div>
+              </section>
+
+              <div class="min-w-0 space-y-4 desk:space-y-3">
                 <section
                   id="track-curation"
-                  data-track-panel="true"
                   aria-label="Nota e tags"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
                 >
                   <.section_label major>Minha nota e tags</.section_label>
                   <div class="mt-3"><.rating_control value={@track.rating} /></div>
@@ -1064,75 +1355,10 @@ defmodule BeatgridWeb.TrackLive do
                     >{@track.personal_note}</textarea>
                   </form>
                 </section>
-              </div>
-              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
-                <section
-                  id="track-markers"
-                  data-track-panel="true"
-                  aria-label="Marcadores"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
-                >
-                  <div class="flex flex-wrap items-center justify-between gap-3">
-                    <.section_label major>Marcadores</.section_label>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        phx-click="detect_markers"
-                        class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink"
-                        title="Detectar intro/saída automaticamente por análise de áudio"
-                      >
-                        Detectar
-                      </button>
-                      <button
-                        id="track-add-marker"
-                        type="button"
-                        data-track-id={@track.id}
-                        phx-click={
-                          JS.dispatch("beatgrid:add-marker",
-                            to: "#player-audio",
-                            detail: %{track_id: @track.id}
-                          )
-                        }
-                        disabled
-                        aria-describedby="track-add-marker-help"
-                        class="rounded-md border border-amber/40 bg-amber/10 px-2.5 py-1 text-[11px] font-semibold text-amber hover:bg-amber/20 disabled:cursor-not-allowed disabled:opacity-40"
-                        title="Toque esta faixa antes de adicionar um marcador"
-                      >
-                        Adicionar marcador
-                      </button>
-                    </div>
-                  </div>
-                  <p id="track-add-marker-help" class="mt-2 text-body-sm text-ink-muted">
-                    Toque esta faixa no player desta aba e avance até a posição do marcador.
-                  </p>
-                  <div class="mt-3">
-                    <.marker_list
-                      markers={@track.cue_points || []}
-                      track_id={@track.id}
-                      play_src={~p"/audio/#{@track.id}"}
-                      seekable={false}
-                      id_prefix="track"
-                    />
-                  </div>
-                  <.live_component
-                    module={BeatgridWeb.ChorusReviewComponent}
-                    id={"chorus-review-#{@track.id}"}
-                    track={@track}
-                  />
-                  <.live_component
-                    module={BeatgridWeb.VocalReviewComponent}
-                    id={"vocal-review-#{@track.id}"}
-                    track={@track}
-                  />
-                </section>
-
                 <section
                   id="track-loudness"
-                  data-track-panel="true"
                   aria-label="Volume"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
                 >
                   <div class="flex items-center justify-between gap-3">
                     <.section_label major>Volume (loudness)</.section_label>
@@ -1225,256 +1451,402 @@ defmodule BeatgridWeb.TrackLive do
               </div>
             </div>
 
-            <div class="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)] xl:grid-cols-[minmax(0,1fr)_380px] desk:contents">
-              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
-                <section
-                  id="track-analysis"
-                  data-track-panel="true"
-                  aria-label="Análise"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+            <div
+              id="track-file"
+              data-track-panel="true"
+              role="region"
+              aria-label="Arquivo"
+              tabindex="-1"
+              class="min-w-0 scroll-mt-4 space-y-4 desk:hidden desk:space-y-3 desk:data-[current=true]:block"
+            >
+              <section
+                id="track-edit"
+                aria-label="Arquivo e tags"
+                class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
+              >
+                <.section_label major>Arquivo e tags</.section_label>
+                <p class="mt-1 text-body-sm text-ink-muted">
+                  Use o lápis para corrigir um campo. Título, artista, BPM e tom ficam no cabeçalho.
+                </p>
+                <div class="mt-2 desk:grid desk:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] desk:items-start desk:gap-4">
+                  <div class="min-w-0 divide-y divide-white/4">
+                    <.editable_row
+                      field={:album}
+                      label="Álbum"
+                      value={@track.tag_album}
+                      display={@track.tag_album}
+                      editing={@editing_field}
+                      edited?={edited?(@track, "album")}
+                    />
+                    <.editable_row
+                      field={:year}
+                      label="Ano"
+                      type="number"
+                      value={@track.tag_year}
+                      display={@track.tag_year}
+                      editing={@editing_field}
+                      edited?={edited?(@track, "year")}
+                    />
+                    <.editable_row
+                      field={:genre}
+                      label="Tag de gênero"
+                      value={@track.tag_genre}
+                      display={@track.tag_genre}
+                      editing={@editing_field}
+                      edited?={edited?(@track, "genre")}
+                    />
+                  </div>
+                  <div class="mt-4 min-w-0 border-t border-white/6 pt-3 desk:mt-0 desk:border-t-0 desk:border-l desk:pt-0 desk:pl-4">
+                    <.section_label>Arquivo no disco</.section_label>
+                    <.editable_row
+                      field={:filename}
+                      label="Nome"
+                      value={@track.filename}
+                      display={@track.filename}
+                      editing={@editing_field}
+                    />
+                    <div class="mt-2">
+                      <form
+                        id="track-folder"
+                        phx-change="change_folder"
+                        class="flex min-w-0 flex-wrap items-center gap-2"
+                      >
+                        <label for="track-folder-select" class="text-body-sm text-ink-secondary">
+                          Mover para outra pasta
+                        </label>
+                        <select
+                          id="track-folder-select"
+                          name="folder"
+                          class="h-8 min-w-0 max-w-full rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm text-ink focus:border-primary/50 sm:max-w-48"
+                          title="Mover a faixa para outra pasta (move o arquivo no disco)"
+                        >
+                          <option :if={is_nil(@track.genre_folder)} value="" selected>
+                            — sem pasta —
+                          </option>
+                          <option
+                            :for={f <- @folders}
+                            value={f.key}
+                            selected={f.key == @track.genre_folder}
+                          >
+                            {f.display_name}
+                          </option>
+                        </select>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+                <div
+                  :if={@rename_undo}
+                  class="mt-2 flex items-center justify-between gap-3 rounded-lg border border-green/30 bg-green/10 px-3 py-2 text-body-sm"
                 >
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <.section_label major>Análise de BPM e tom</.section_label>
+                  <span class="truncate">Arquivo renomeado no disco.</span>
+                  <div class="flex shrink-0 items-center gap-3">
                     <button
-                      phx-click="reanalyze"
-                      disabled={not is_nil(@analysis_job)}
-                      class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink disabled:opacity-50"
+                      phx-click="undo_rename"
+                      class="font-semibold text-primary hover:underline"
                     >
-                      {if @analysis_job, do: "Analisando…", else: "Reanalisar áudio local"}
+                      Desfazer
+                    </button>
+                    <button
+                      phx-click="dismiss_rename"
+                      class="text-ink-muted hover:text-ink"
+                      title="Dispensar"
+                      aria-label="Dispensar aviso de renomeação"
+                    >
+                      <span class="hero-x-mark-mini size-3.5" aria-hidden="true" />
                     </button>
                   </div>
-                  <div class="mt-3 grid grid-cols-2 gap-4">
-                    <div>
-                      <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-                        Soundcharts
-                      </p>
-                      <div class="mt-1 flex items-center gap-2 text-body-sm">
-                        <span class="font-mono text-primary">{sc_bpm(@track) || "—"}</span>
-                        <span class="text-ink-faint">BPM</span>
-                        <.camelot_seal value={sc_camelot(@track)} />
-                      </div>
-                    </div>
-                    <div>
-                      <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
-                        Detectado (local)
-                      </p>
-                      <div class="mt-1 flex items-center gap-2 text-body-sm">
-                        <span class="font-mono text-amber">
-                          {(@track.bpm_detected && round(@track.bpm_detected)) ||
-                            if(@analysis_job, do: "…", else: "—")}
-                        </span>
-                        <span class="text-ink-faint">BPM</span>
-                        <.camelot_seal value={@track.camelot_detected} />
-                      </div>
-                    </div>
-                  </div>
-                  <p :if={bpm_discrepancy?(@track)} class="mt-2 text-caption text-amber">
-                    Os BPMs divergem bastante (possível erro de dobro/metade) — confira ouvindo na onda.
-                  </p>
-                </section>
+                </div>
+              </section>
 
-                <section
-                  id="track-origin"
-                  data-track-panel="true"
-                  aria-label="Origem"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
-                >
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <.section_label major>Metadados de origem</.section_label>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <button
-                        phx-click="enrich_track"
-                        data-confirm="Atualizar metadados consulta o Soundcharts (gasta cota). Continuar?"
-                        disabled={@enriching? or not Beatgrid.Integrations.configured?(:soundcharts)}
-                        class="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {if @enriching?, do: "Atualizando…", else: "Atualizar metadados"}
-                      </button>
-                      <.integration_gate key={:soundcharts} />
+              <section
+                id="track-remove"
+                aria-label="Tirar da biblioteca"
+                class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
+              >
+                <.section_label major>Tirar da biblioteca</.section_label>
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <p class="min-w-0 flex-1 basis-64 text-body-sm text-ink-muted">
+                    A quarentena tira a faixa da biblioteca e guarda o arquivo em _Quarantine. Ela volta pelo Resgate.
+                  </p>
+                  <button
+                    :if={@track.status == :present}
+                    id="track-quarantine"
+                    type="button"
+                    phx-click="quarantine_track"
+                    phx-disable-with="Movendo…"
+                    class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body font-semibold text-ink-secondary hover:text-ink"
+                  >
+                    Mover para a quarentena
+                  </button>
+                </div>
+                <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/6 pt-3">
+                  <p class="min-w-0 flex-1 basis-64 text-body-sm text-ink-muted">
+                    Apagar remove o arquivo do disco. Não tem volta.
+                  </p>
+                  <button
+                    type="button"
+                    phx-click="delete_track"
+                    data-confirm="Apagar esta faixa de vez? O arquivo sai do disco e não tem volta."
+                    class="rounded-md border border-coral/40 px-2.5 py-1 text-[11px] font-semibold text-coral hover:bg-coral/10"
+                  >
+                    Apagar definitivamente
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            <div
+              id="track-analysis"
+              data-track-panel="true"
+              role="region"
+              aria-label="Análise e origem"
+              tabindex="-1"
+              class="min-w-0 scroll-mt-4 space-y-4 desk:hidden desk:space-y-3 desk:data-[current=true]:block"
+            >
+              <section
+                aria-label="Análise"
+                class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <.section_label major>Análise de BPM e tom</.section_label>
+                  <button
+                    phx-click="reanalyze"
+                    disabled={not is_nil(@analysis_job)}
+                    class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-[11px] text-ink-secondary hover:text-ink disabled:opacity-50"
+                  >
+                    {if @analysis_job, do: "Analisando…", else: "Reanalisar áudio local"}
+                  </button>
+                </div>
+                <div class="mt-3 grid grid-cols-2 gap-4">
+                  <div>
+                    <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+                      Soundcharts
+                    </p>
+                    <div class="mt-1 flex items-center gap-2 text-body-sm">
+                      <span class="font-mono text-primary">{sc_bpm(@track) || "—"}</span>
+                      <span class="text-ink-faint">BPM</span>
+                      <.camelot_seal value={sc_camelot(@track)} />
                     </div>
                   </div>
-                  <dl class="mt-3 space-y-1.5">
-                    <div
-                      :for={{k, v} <- meta_rows(@track)}
-                      class="flex justify-between gap-4 text-body-sm"
-                    >
-                      <dt class="text-ink-faint">{k}</dt>
-                      <dd class={[
-                        "min-w-0 break-words text-right text-ink-secondary [overflow-wrap:anywhere]",
-                        k in ["Duração", "Bitrate", "ISRC", "Ano", "Compasso"] &&
-                          "font-mono tabular-nums"
-                      ]}>
-                        {v}
-                      </dd>
-                    </div>
-                    <div
-                      :if={is_binary((@track.raw_tags || %{})["youtube_url"])}
-                      class="flex justify-between gap-4 text-body-sm"
-                    >
-                      <dt class="text-ink-faint">YouTube</dt>
-                      <dd class="truncate text-right">
-                        <a
-                          href={@track.raw_tags["youtube_url"]}
-                          target="_blank"
-                          rel="noopener"
-                          class="text-primary hover:underline"
-                        >
-                          Abrir vídeo
-                        </a>
-                      </dd>
-                    </div>
-                    <div
-                      :if={is_binary((@track.raw_tags || %{})["youtube_playlist_url"])}
-                      class="flex justify-between gap-4 text-body-sm"
-                    >
-                      <dt class="text-ink-faint">Playlist</dt>
-                      <dd class="truncate text-right">
-                        <a
-                          href={@track.raw_tags["youtube_playlist_url"]}
-                          target="_blank"
-                          rel="noopener"
-                          class="text-primary hover:underline"
-                        >
-                          Abrir playlist
-                        </a>
-                      </dd>
-                    </div>
-                  </dl>
-                  <.audio_profile :if={@track.soundcharts_song} song={@track.soundcharts_song} />
-                </section>
-              </div>
-              <div class="min-w-0 space-y-4 desk:contents desk:space-y-0">
-                <section
-                  id="track-versions"
-                  data-track-panel="true"
-                  aria-label="Outras versões"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
-                >
-                  <div class="flex items-center justify-between gap-3">
-                    <.section_label major>
-                      Outras versões desta música
-                      <span
-                        :if={@versions != []}
-                        class="font-mono text-body font-normal text-ink-muted"
-                      >
-                        ({length(@versions)})
+                  <div>
+                    <p class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+                      Detectado (local)
+                    </p>
+                    <div class="mt-1 flex items-center gap-2 text-body-sm">
+                      <span class="font-mono text-amber">
+                        {(@track.bpm_detected && round(@track.bpm_detected)) ||
+                          if(@analysis_job, do: "…", else: "—")}
                       </span>
-                    </.section_label>
+                      <span class="text-ink-faint">BPM</span>
+                      <.camelot_seal value={@track.camelot_detected} />
+                    </div>
                   </div>
-                  <.version_comparison
-                    :if={@versions != []}
-                    track={@track}
-                    versions={@versions}
-                    origin_params={@origin.params}
-                  />
-                  <p :if={@versions == []} class="mt-3 text-body-sm text-ink-faint">
-                    Nenhuma outra versão encontrada.
-                  </p>
-                </section>
-
-                <section
-                  id="track-next"
-                  data-track-panel="true"
-                  aria-label="Próxima faixa compatível"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
-                >
-                  <.section_label major>Próxima faixa compatível (harmônica)</.section_label>
-                  <div :if={@next != []} class="mt-3 space-y-1">
-                    <.link
-                      :for={s <- @next}
-                      navigate={~p"/track/#{s.track.id}?#{@origin.params}"}
-                      class="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2"
+                </div>
+                <p :if={bpm_discrepancy?(@track)} class="mt-2 text-caption text-amber">
+                  Os BPMs divergem bastante (possível erro de dobro/metade) — confira ouvindo na onda.
+                </p>
+              </section>
+              <section
+                id="track-origin"
+                aria-label="Origem"
+                class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <.section_label major>Metadados de origem</.section_label>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button
+                      phx-click="enrich_track"
+                      data-confirm="Atualizar metadados consulta o Soundcharts (gasta cota). Continuar?"
+                      disabled={@enriching? or not Beatgrid.Integrations.configured?(:soundcharts)}
+                      class="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <.cover src={cover_src(s.track)} artist={s.track.tag_artist} size={34} />
-                      <div class="min-w-0 flex-1">
-                        <p
-                          class="line-clamp-2 break-words text-body font-medium [overflow-wrap:anywhere]"
-                          title={title(s.track)}
-                        >
-                          {title(s.track)}
-                        </p>
-                        <p class="truncate text-caption text-ink-muted">
-                          {s.track.tag_artist || "—"}
-                        </p>
-                      </div>
-                      <.camelot_seal value={s.camelot} />
-                      <span class="w-12 text-right font-mono text-body text-primary">{round(s.bpm)}</span>
-                    </.link>
+                      {if @enriching?, do: "Atualizando…", else: "Atualizar metadados"}
+                    </button>
+                    <.integration_gate key={:soundcharts} />
                   </div>
-                  <p :if={@next == []} class="mt-3 text-body-sm text-ink-faint">
-                    Sem sugestões harmônicas (faixa sem tom/BPM, ou nada compatível).
-                  </p>
-                </section>
+                </div>
+                <dl class="mt-3 space-y-1.5">
+                  <div
+                    :for={{k, v} <- meta_rows(@track)}
+                    class="flex justify-between gap-4 text-body-sm"
+                  >
+                    <dt class="text-ink-faint">{k}</dt>
+                    <dd class={[
+                      "min-w-0 break-words text-right text-ink-secondary [overflow-wrap:anywhere]",
+                      k in ["Duração", "Bitrate", "ISRC", "Ano", "Compasso"] &&
+                        "font-mono tabular-nums"
+                    ]}>
+                      {v}
+                    </dd>
+                  </div>
+                  <div
+                    :if={is_binary((@track.raw_tags || %{})["youtube_url"])}
+                    class="flex justify-between gap-4 text-body-sm"
+                  >
+                    <dt class="text-ink-faint">YouTube</dt>
+                    <dd class="truncate text-right">
+                      <a
+                        href={@track.raw_tags["youtube_url"]}
+                        target="_blank"
+                        rel="noopener"
+                        class="text-primary hover:underline"
+                      >
+                        Abrir vídeo
+                      </a>
+                    </dd>
+                  </div>
+                  <div
+                    :if={is_binary((@track.raw_tags || %{})["youtube_playlist_url"])}
+                    class="flex justify-between gap-4 text-body-sm"
+                  >
+                    <dt class="text-ink-faint">Playlist</dt>
+                    <dd class="truncate text-right">
+                      <a
+                        href={@track.raw_tags["youtube_playlist_url"]}
+                        target="_blank"
+                        rel="noopener"
+                        class="text-primary hover:underline"
+                      >
+                        Abrir playlist
+                      </a>
+                    </dd>
+                  </div>
+                </dl>
+                <.audio_profile :if={@track.soundcharts_song} song={@track.soundcharts_song} />
+              </section>
+            </div>
 
-                <section
-                  id="track-matches"
-                  data-track-panel="true"
-                  aria-label="Sugestões parecidas (IA)"
-                  tabindex="-1"
-                  class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
-                >
-                  <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                    <div class="min-w-0 flex-1 basis-48">
-                      <.section_label major>Sugestões parecidas (IA)</.section_label>
-                      <p class="mt-1 text-caption text-ink-faint">
-                        Faixas de outra origem que combinam com esta — mesmo clima, época e energia.
+            <section
+              id="track-versions"
+              data-track-panel="true"
+              aria-label="Outras versões"
+              tabindex="-1"
+              class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4 desk:hidden desk:data-[current=true]:block"
+            >
+              <div class="flex items-center justify-between gap-3">
+                <.section_label major>
+                  Outras versões desta música
+                  <span
+                    :if={@versions != []}
+                    class="font-mono text-body font-normal text-ink-muted"
+                  >
+                    ({length(@versions)})
+                  </span>
+                </.section_label>
+              </div>
+              <.version_comparison
+                :if={@versions != []}
+                track={@track}
+                versions={@versions}
+                origin_params={@origin.params}
+              />
+              <p :if={@versions == []} class="mt-3 text-body-sm text-ink-faint">
+                Nenhuma outra versão encontrada.
+              </p>
+            </section>
+
+            <div
+              id="track-next"
+              data-track-panel="true"
+              role="region"
+              aria-label="Combina com"
+              tabindex="-1"
+              class="min-w-0 scroll-mt-4 space-y-4 desk:hidden desk:space-y-3 desk:data-[current=true]:block"
+            >
+              <section
+                aria-label="Próxima faixa compatível"
+                class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
+              >
+                <.section_label major>Próxima faixa compatível (harmônica)</.section_label>
+                <div :if={@next != []} class="mt-3 space-y-1">
+                  <.link
+                    :for={s <- @next}
+                    navigate={~p"/track/#{s.track.id}?#{@origin.params}"}
+                    class="flex items-center gap-3 rounded-lg px-2 py-2 hover:bg-surface-2"
+                  >
+                    <.cover src={cover_src(s.track)} artist={s.track.tag_artist} size={34} />
+                    <div class="min-w-0 flex-1">
+                      <p
+                        class="line-clamp-2 break-words text-body font-medium [overflow-wrap:anywhere]"
+                        title={title(s.track)}
+                      >
+                        {title(s.track)}
+                      </p>
+                      <p class="truncate text-caption text-ink-muted">
+                        {s.track.tag_artist || "—"}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      phx-click="fetch_matches"
-                      disabled={@recommending?}
-                      class="booth-feedback inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
-                    >
-                      <span
-                        :if={@recommending?}
-                        class="size-2 motion-safe:animate-pulse rounded-full bg-white/90"
-                        aria-hidden="true"
-                      ></span>
-                      {if @recommending?, do: "Gerando…", else: "Buscar parecidas"}
-                    </button>
+                    <.camelot_seal value={s.camelot} />
+                    <span class="w-12 text-right font-mono text-body text-primary">{round(s.bpm)}</span>
+                  </.link>
+                </div>
+                <p :if={@next == []} class="mt-3 text-body-sm text-ink-faint">
+                  Sem sugestões harmônicas (faixa sem tom/BPM, ou nada compatível).
+                </p>
+              </section>
+              <section
+                id="track-matches"
+                aria-label="Sugestões parecidas (IA)"
+                class="min-w-0 scroll-mt-4 rounded-xl border border-white/6 bg-surface p-4"
+              >
+                <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  <div class="min-w-0 flex-1 basis-48">
+                    <.section_label major>Sugestões parecidas (IA)</.section_label>
+                    <p class="mt-1 text-caption text-ink-faint">
+                      Faixas de outra origem que combinam com esta — mesmo clima, época e energia.
+                    </p>
                   </div>
+                  <button
+                    type="button"
+                    phx-click="fetch_matches"
+                    disabled={@recommending?}
+                    class="booth-feedback inline-flex shrink-0 items-center gap-2 rounded-md bg-primary-deep px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
+                  >
+                    <span
+                      :if={@recommending?}
+                      class="size-2 motion-safe:animate-pulse rounded-full bg-white/90"
+                      aria-hidden="true"
+                    ></span>
+                    {if @recommending?, do: "Gerando…", else: "Buscar parecidas"}
+                  </button>
+                </div>
 
-                  <div :if={@pending_recs != []} id="track-matches-pending" class="mt-3 space-y-1.5">
-                    <.rec_row :for={rec <- @pending_recs} rec={rec} />
+                <div :if={@pending_recs != []} id="track-matches-pending" class="mt-3 space-y-1.5">
+                  <.rec_row :for={rec <- @pending_recs} rec={rec} />
+                </div>
+
+                <details
+                  :if={@imported_recs != []}
+                  id="track-matches-imported"
+                  class="mt-4 border-t border-white/8 pt-3"
+                >
+                  <summary class="cursor-pointer rounded-md py-2 text-body-lg font-semibold text-ink-secondary hover:text-ink">
+                    Já importadas
+                    <span class="font-mono text-body font-normal text-ink-muted">({length(
+                      @imported_recs
+                    )})</span>
+                  </summary>
+                  <div class="booth-panel mt-2 space-y-1.5">
+                    <.rec_row :for={rec <- @imported_recs} rec={rec} />
                   </div>
+                </details>
 
-                  <details
-                    :if={@imported_recs != []}
-                    id="track-matches-imported"
-                    class="mt-4 border-t border-white/8 pt-3"
-                  >
-                    <summary class="cursor-pointer rounded-md py-2 text-body-lg font-semibold text-ink-secondary hover:text-ink">
-                      Já importadas
-                      <span class="font-mono text-body font-normal text-ink-muted">({length(
-                        @imported_recs
-                      )})</span>
-                    </summary>
-                    <div class="booth-panel mt-2 space-y-1.5">
-                      <.rec_row :for={rec <- @imported_recs} rec={rec} />
-                    </div>
-                  </details>
+                <div
+                  :if={@recs == [] and @recommending?}
+                  role="status"
+                  class="mt-3 text-body-sm text-ink-secondary"
+                >
+                  Gerando sugestões com a IA… isso pode levar alguns segundos.
+                </div>
 
-                  <div
-                    :if={@recs == [] and @recommending?}
-                    role="status"
-                    class="mt-3 text-body-sm text-ink-secondary"
-                  >
-                    Gerando sugestões com a IA… isso pode levar alguns segundos.
-                  </div>
-
-                  <p
-                    :if={@recs == [] and not @recommending?}
-                    class="mt-3 text-body-sm text-ink-faint"
-                  >
-                    Nenhuma sugestão salva para esta faixa.
-                  </p>
-                </section>
-              </div>
+                <p
+                  :if={@recs == [] and not @recommending?}
+                  class="mt-3 text-body-sm text-ink-faint"
+                >
+                  Nenhuma sugestão salva para esta faixa.
+                </p>
+              </section>
             </div>
           </div>
         </div>
@@ -1490,7 +1862,9 @@ defmodule BeatgridWeb.TrackLive do
               const panels = [...this.el.querySelectorAll("[data-track-panel]")];
               if (!panels.length) return;
               const hash = window.location.hash.slice(1);
-              const exact = panels.find(panel => panel.id === hash);
+              // A panel answers to its own id and to the blocks inside it, so links
+              // to #track-markers, #track-loudness or #track-edit keep working.
+              const exact = hash && panels.find(panel => panel.id === hash || panel.querySelector("#" + CSS.escape(hash)));
               const current = exact || (hash && panels.find(panel => panel.id === this.currentPanel)) || panels[0];
               const changed = this.currentPanel && this.currentPanel !== current.id;
               this.currentPanel = current.id;
@@ -1503,7 +1877,7 @@ defmodule BeatgridWeb.TrackLive do
                 else link.removeAttribute("aria-current");
               }
               // Reopen the same explicit section when comparing adjacent tracks.
-              const sectionHash = exact ? "#" + exact.id : "";
+              const sectionHash = exact ? "#" + hash : "";
               for (const link of this.el.querySelectorAll("#track-library-neighbors a")) {
                 if (link.hash !== sectionHash) link.setAttribute("href", link.pathname + link.search + sectionHash);
               }
@@ -1511,8 +1885,8 @@ defmodule BeatgridWeb.TrackLive do
               const planner = this.el.querySelector("#track-use-in-set");
               if (planner) {
                 const url = new URL(planner.href);
-                if (url.searchParams.get("section") !== (exact?.id || null)) {
-                  if (exact) url.searchParams.set("section", exact.id);
+                if (url.searchParams.get("section") !== (exact ? hash : null)) {
+                  if (exact) url.searchParams.set("section", hash);
                   else url.searchParams.delete("section");
                   planner.setAttribute("href", url.pathname + url.search);
                 }
@@ -1523,6 +1897,7 @@ defmodule BeatgridWeb.TrackLive do
               if (moveFocus && (!hash || exact) && getComputedStyle(scroll).overflowY === "auto") {
                 scroll.scrollTop = 0;
                 current.focus({preventScroll: true});
+                if (exact && hash !== current.id) document.getElementById(hash)?.scrollIntoView({block: "nearest"});
                 // A fragment switch changes task context; patches to the same
                 // section and direct entry update quietly. Focus never waits.
                 if (changed && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -1533,12 +1908,90 @@ defmodule BeatgridWeb.TrackLive do
             this.onHashChange = () => this.syncPanels(true);
             window.addEventListener("hashchange", this.onHashChange);
             this.syncPanels(Boolean(window.location.hash));
+
+            // The bench: the ruler follows this tab's player, and the keyboard marks.
+            const audio = () => document.getElementById("player-audio");
+            const marks = () => this.el.querySelector("#track-add-marker");
+            const play = at_ms => audio()?.dispatchEvent(new CustomEvent("beatgrid:play", {
+              detail: {src: this.el.dataset.audioSrc, id: this.el.dataset.trackId, at_ms}
+            }));
+            // Only a press or a click on this page ever starts playback.
+            this.handleEvent("track:audition", ({at_ms}) => play(at_ms));
+            this.onTime = () => {
+              const a = audio(), ruler = this.el.querySelector("#track-ruler");
+              // The marking controls are enabled only while this tab plays this track.
+              const live = Boolean(a && marks() && !marks().disabled);
+              const cursor = this.el.querySelector("#track-ruler-cursor");
+              if (cursor && ruler) {
+                cursor.hidden = !live;
+                if (live) cursor.style.left = Math.min(100, a.currentTime * 100000 / ruler.dataset.durationMs) + "%";
+              }
+              const position = this.el.querySelector("#track-mark-position");
+              if (position) {
+                const s = live ? a.currentTime : null;
+                position.textContent = s === null ? "—"
+                  : Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") + "," + Math.floor(s * 10 % 10);
+              }
+            };
+            this.player = audio();
+            this.player?.addEventListener("timeupdate", this.onTime);
+            const remember = type => {
+              const a = audio();
+              if (a) this.focusMarker = {type, ms: Math.round(a.currentTime * 1000), at: Date.now()};
+            };
+            this.onClick = event => {
+              const mark = event.target.closest("[data-mark-type]");
+              if (mark) return remember(mark.dataset.markType);
+              const ruler = event.target.closest("#track-ruler");
+              if (!ruler) return;
+              const box = ruler.getBoundingClientRect();
+              play(Math.round((event.clientX - box.left) / box.width * ruler.dataset.durationMs));
+            };
+            this.el.addEventListener("click", this.onClick);
+            this.onKey = event => {
+              if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+              const field = event.target.closest?.("input, textarea, select, [contenteditable]");
+              if (this.el.dataset.reviewing) {
+                if (!field && ["Enter", "Backspace", "ArrowLeft", "ArrowRight", "Escape"].includes(event.key)) {
+                  event.preventDefault();
+                  this.pushEvent("review_key", {key: event.key});
+                }
+                return;
+              }
+              if (field) return;
+              if (event.key === "[" || event.key === "]") {
+                this.el.querySelector(event.key === "[" ? "#track-library-previous" : "#track-library-next")?.click();
+                return;
+              }
+              const type = {i: "intro", c: "cue", v: "vocal", o: "outro"}[event.key.toLowerCase()];
+              const control = marks();
+              if (!type || !control || control.disabled) return;
+              event.preventDefault();
+              remember(type);
+              audio()?.dispatchEvent(new CustomEvent("beatgrid:add-marker", {
+                detail: {track_id: control.dataset.trackId, type}
+              }));
+            };
+            window.addEventListener("keydown", this.onKey);
           },
           updated() {
             this.syncPanels();
+            // Keyboard-Leaves-a-Mark: the row just created takes the focus.
+            const made = this.focusMarker;
+            if (!made) return;
+            if (Date.now() - made.at > 3000) { this.focusMarker = null; return; }
+            const row = [...this.el.querySelectorAll(`[data-marker-type="${made.type}"]`)]
+              .find(el => Math.abs(Number(el.dataset.markerMs) - made.ms) <= 100);
+            if (row) {
+              this.focusMarker = null;
+              row.querySelector("input[name=position]")?.focus();
+            }
           },
           destroyed() {
             window.removeEventListener("hashchange", this.onHashChange);
+            window.removeEventListener("keydown", this.onKey);
+            this.player?.removeEventListener("timeupdate", this.onTime);
+            this.el.removeEventListener("click", this.onClick);
             this.el.removeEventListener("animationend", this.endMotion);
           }
         }
@@ -1638,7 +2091,7 @@ defmodule BeatgridWeb.TrackLive do
     ~H"""
     <a
       href={"#" <> @target}
-      aria-current={if @target == "track-edit", do: "location"}
+      aria-current={if @target == "track-prepare", do: "location"}
       class="booth-feedback booth-press rounded-md text-ink-secondary hover:text-ink hover:underline desk:px-2 desk:py-2 desk:hover:bg-white/5 desk:hover:no-underline desk:aria-[current=location]:bg-primary/15 desk:aria-[current=location]:font-semibold desk:aria-[current=location]:text-primary"
     >
       {render_slot(@inner_block)}
@@ -1680,7 +2133,7 @@ defmodule BeatgridWeb.TrackLive do
     ~H"""
     <div class="space-y-1">
       <dt class="text-caption font-semibold uppercase tracking-wider text-ink-faint">{@label}</dt>
-      <dd class={["flex min-h-6 items-center font-mono text-body-lg font-semibold", @class]}>
+      <dd class={["flex min-h-8 items-center font-mono text-body-lg font-semibold", @class]}>
         {@value}
       </dd>
     </div>
@@ -1702,47 +2155,14 @@ defmodule BeatgridWeb.TrackLive do
       <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
         {@label}
       </span>
-      <form
+      <.edit_form
         :if={@editing == @field}
-        id={"track-edit-field-#{@field}"}
-        phx-submit="save_field"
-        phx-remove={
-          JS.focus(
-            to:
-              "#track-edit:has(#track-edit-field-#{@field}:focus-within) #track-edit-trigger-#{@field}"
-          )
-        }
-        class="booth-disclosure col-span-2 flex min-w-0 items-center gap-1.5 sm:col-span-1"
-      >
-        <input type="hidden" name="field" value={@field} />
-        <input
-          type={@type}
-          name="value"
-          value={@value}
-          aria-label={@label}
-          placeholder={@placeholder}
-          phx-mounted={JS.focus()}
-          phx-keydown="cancel_edit"
-          phx-key="Escape"
-          class={[
-            "min-w-0 flex-1 rounded-md border border-primary/50 bg-input px-2 py-1 text-body-sm",
-            @field in [:year, :bpm, :key] && "font-mono tabular-nums"
-          ]}
-        />
-        <button
-          type="submit"
-          class="booth-feedback booth-press rounded-md px-2 py-1 text-body-sm font-semibold text-green hover:bg-green/10"
-          aria-label={"Salvar #{@label}"}
-        >Salvar</button>
-        <button
-          type="button"
-          phx-click={JS.focus() |> JS.push("cancel_edit")}
-          class="booth-feedback booth-press rounded-md px-2 py-1 text-body-sm text-ink-muted hover:text-ink"
-          aria-label={"Cancelar #{@label}"}
-        >
-          <.icon name="hero-x-mark" class="size-4" />
-        </button>
-      </form>
+        field={@field}
+        label={@label}
+        value={@value}
+        type={@type}
+        placeholder={@placeholder}
+      />
       <span :if={@editing != @field} class="flex min-w-0 items-center gap-1.5">
         <span class={[
           "min-w-0 break-words text-body-sm [overflow-wrap:anywhere]",
@@ -1754,20 +2174,535 @@ defmodule BeatgridWeb.TrackLive do
         <span :if={@edited?} class="shrink-0 text-[11px] text-primary" title="editado manualmente">
           •
         </span>
-        <button
-          type="button"
-          id={"track-edit-trigger-#{@field}"}
-          phx-click="edit_field"
-          phx-value-field={@field}
-          class="booth-feedback booth-press ml-auto inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink focus-visible:outline-primary"
-          aria-label={"Editar #{@label}"}
-          title={"Editar #{@label}"}
-        >
-          <span class="hero-pencil-square size-4" aria-hidden="true" />
-        </button>
+        <.edit_trigger field={@field} label={@label} class="ml-auto" />
       </span>
     </div>
     """
+  end
+
+  attr :track, :map, required: true
+  attr :field, :atom, required: true
+
+  # The header shows title, artist, BPM and key; their pencils open this one form.
+  defp header_edit(assigns) do
+    {label, value, type, placeholder} =
+      case assigns.field do
+        :title -> {"Título", assigns.track.tag_title, "text", assigns.track.filename}
+        :artist -> {"Artista", assigns.track.tag_artist, "text", ""}
+        :bpm -> {"BPM", assigns.track.bpm_manual, "number", "auto"}
+        :key -> {"Tom", assigns.track.camelot_manual, "text", "ex. 8A"}
+      end
+
+    assigns = assign(assigns, label: label, value: value, type: type, placeholder: placeholder)
+
+    ~H"""
+    <div class="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
+      <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+        {@label}
+      </span>
+      <.edit_form
+        field={@field}
+        label={@label}
+        value={@value}
+        type={@type}
+        placeholder={@placeholder}
+      />
+    </div>
+    """
+  end
+
+  attr :field, :atom, required: true
+  attr :label, :string, required: true
+  attr :value, :any, default: nil
+  attr :type, :string, default: "text"
+  attr :placeholder, :string, default: ""
+
+  defp edit_form(assigns) do
+    ~H"""
+    <form
+      id={"track-edit-field-#{@field}"}
+      phx-submit="save_field"
+      phx-remove={
+        JS.focus(
+          to:
+            "#track-workspace:has(#track-edit-field-#{@field}:focus-within) #track-edit-trigger-#{@field}"
+        )
+      }
+      class="booth-disclosure col-span-2 flex min-w-0 items-center gap-1.5 sm:col-span-1"
+    >
+      <input type="hidden" name="field" value={@field} />
+      <input
+        type={@type}
+        name="value"
+        value={@value}
+        step={@type == "number" && "any"}
+        aria-label={@label}
+        placeholder={@placeholder}
+        phx-mounted={JS.focus()}
+        phx-keydown="cancel_edit"
+        phx-key="Escape"
+        class={[
+          "min-w-0 flex-1 rounded-md border border-primary/50 bg-input px-2 py-1 text-body-sm",
+          @field in [:year, :bpm, :key] && "font-mono tabular-nums"
+        ]}
+      />
+      <button
+        type="submit"
+        class="booth-feedback booth-press rounded-md px-2 py-1 text-body-sm font-semibold text-green hover:bg-green/10"
+        aria-label={"Salvar #{@label}"}
+      >Salvar</button>
+      <button
+        type="button"
+        phx-click={JS.focus() |> JS.push("cancel_edit")}
+        class="booth-feedback booth-press rounded-md px-2 py-1 text-body-sm text-ink-muted hover:text-ink"
+        aria-label={"Cancelar #{@label}"}
+      >
+        <.icon name="hero-x-mark" class="size-4" />
+      </button>
+    </form>
+    """
+  end
+
+  attr :field, :atom, required: true
+  attr :label, :string, required: true
+  attr :class, :string, default: nil
+
+  defp edit_trigger(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={"track-edit-trigger-#{@field}"}
+      phx-click="edit_field"
+      phx-value-field={@field}
+      class={[
+        "booth-feedback booth-press inline-flex size-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink focus-visible:outline-primary",
+        @class
+      ]}
+      aria-label={"Editar #{@label}"}
+      title={"Editar #{@label}"}
+    >
+      <span class="hero-pencil-square size-4" aria-hidden="true" />
+    </button>
+    """
+  end
+
+  defp header_fields, do: @header_fields
+
+  defp mark_buttons,
+    do: [
+      {"intro", "Entrada", "I"},
+      {"cue", "Cue", "C"},
+      {"vocal", "Voz", "V"},
+      {"outro", "Saída", "O"}
+    ]
+
+  attr :track, :map, required: true
+  attr :lines, :list, required: true
+
+  # The whole recording at a glance: markers in their type color and the stretches
+  # with transcribed voice as bars. Positions only; the words stay in the Letra tab.
+  defp ruler(assigns) do
+    ~H"""
+    <div class="mt-3">
+      <div
+        id="track-ruler"
+        aria-hidden="true"
+        data-duration-ms={@track.duration_ms}
+        title="Clique para ouvir a partir deste ponto"
+        class="relative h-9 cursor-pointer overflow-hidden rounded-sm border border-white/8 bg-input"
+      >
+        <span
+          :for={%{"ms" => ms} = line <- @lines}
+          :if={ms < @track.duration_ms}
+          class="absolute bottom-1.5 h-1 rounded-full bg-primary/50"
+          style={"left:#{percent(ms, @track)}%;width:#{percent(line_length(line), @track)}%"}
+        />
+        <span
+          :for={m <- @track.cue_points || []}
+          :if={is_integer(m["ms"]) and m["ms"] < @track.duration_ms}
+          class="absolute inset-y-0 w-0.5"
+          style={"left:#{percent(m["ms"], @track)}%;background:#{Marker.color(m)}"}
+        />
+        <span
+          id="track-ruler-cursor"
+          phx-update="ignore"
+          hidden
+          class="absolute inset-y-0 w-px bg-ink"
+        />
+      </div>
+      <div class="mt-0.5 flex justify-between font-mono text-caption text-ink-faint">
+        <span>0:00</span>
+        <span>{format_ms(@track.duration_ms)}</span>
+      </div>
+    </div>
+    """
+  end
+
+  defp percent(ms, %{duration_ms: duration}), do: Float.round(ms / duration * 100, 2)
+
+  defp line_length(%{"ms" => ms, "end_ms" => stop}) when is_integer(stop) and stop > ms,
+    do: stop - ms
+
+  defp line_length(_line), do: 1_500
+
+  attr :verdict, :any, required: true
+  attr :track, :map, required: true
+
+  defp exit_verdict(assigns) do
+    {kind, details} = assigns.verdict
+    {tone, headline, sentence} = verdict_copy(kind, details)
+
+    assigns =
+      assign(assigns,
+        kind: kind,
+        details: details,
+        tone: tone,
+        headline: headline,
+        sentence: sentence
+      )
+
+    ~H"""
+    <section
+      id="track-exit"
+      aria-label="Saída"
+      data-verdict={@kind}
+      class="mt-3 rounded-md border border-white/8 bg-white/3 px-3 py-2"
+    >
+      <p class="flex items-baseline gap-2 text-body text-ink-secondary">
+        <span
+          class="size-1.5 shrink-0 self-center rounded-full"
+          style={"background:#{tone_color(@tone)}"}
+          aria-hidden="true"
+        />
+        <span><strong class="font-semibold text-ink">{@headline}</strong> {@sentence}</span>
+      </p>
+      <p :if={@details[:outro_ms]} class="mt-1 font-mono text-caption text-ink-muted">
+        saída {timecode(@details.outro_ms)}
+        <span :if={is_number(@details.drop_db)}>· queda {decimal(@details.drop_db)} dB</span>
+        · restam {decimal(@details.remaining_ms / 1000)} s · origem {if @details.source == "auto",
+          do: "auto",
+          else: "sua"}
+      </p>
+      <div
+        :if={@kind in [:cuts_phrase, :clear, :no_drop, :no_outro]}
+        class="mt-2 flex flex-wrap items-center gap-2"
+      >
+        <button
+          :if={is_integer(@details[:suggested_ms])}
+          id="track-exit-move"
+          type="button"
+          phx-click="move_exit_past_voice"
+          class="min-h-7 rounded-md bg-primary-deep px-2.5 text-body font-semibold text-white"
+        >
+          Mover saída para {timecode(@details.suggested_ms)}
+        </button>
+        <button
+          :if={@details[:outro_ms] && @track.status == :present}
+          id="track-exit-listen"
+          type="button"
+          phx-click={
+            JS.dispatch("beatgrid:play",
+              to: "#player-audio",
+              detail: %{
+                src: ~p"/audio/#{@track.id}",
+                id: @track.id,
+                at_ms: max(@details.outro_ms - 4_000, 0)
+              }
+            )
+          }
+          class="min-h-7 rounded-md border border-white/10 bg-input px-2.5 text-body text-ink-secondary hover:text-ink"
+        >
+          Ouvir a saída
+        </button>
+        <button
+          :if={@kind in [:no_drop, :no_outro]}
+          type="button"
+          phx-click="detect_markers"
+          class="min-h-7 rounded-md border border-white/10 bg-input px-2.5 text-body text-ink-secondary hover:text-ink"
+        >
+          Detectar
+        </button>
+        <span :if={@kind == :no_outro} class="text-body-sm text-ink-muted">
+          Ou marque com Saída na posição do player.
+        </span>
+      </div>
+    </section>
+    """
+  end
+
+  defp verdict_copy(:sacred, _details),
+    do: {:idle, "Final sagrado.", "A saída é ignorada: a próxima faixa espera o último som."}
+
+  defp verdict_copy(:no_outro, _details),
+    do: {:idle, "Sem saída marcada.", "O Auto espera o último som."}
+
+  defp verdict_copy(:no_drop, _details),
+    do: {:idle, "Sem queda medida.", "O Auto espera o último som."}
+
+  defp verdict_copy(:cuts_phrase, details) do
+    after_cut =
+      if details.source == "auto",
+        do: "Enquanto isso, o Auto espera o último som.",
+        else: "A marca é sua: o Auto sai nela mesmo assim."
+
+    {:warn, "Corta frase.",
+     "Há voz até #{timecode(details.voice_end_ms)} e a saída está em #{timecode(details.outro_ms)}. #{after_cut}"}
+  end
+
+  defp verdict_copy(:clear, %{heard?: false}),
+    do:
+      {:idle, "Sem letra para conferir.", "A saída é sua; transcreva a faixa para checar a voz."}
+
+  defp verdict_copy(:clear, details) do
+    voice =
+      case details.voice_end_ms do
+        nil ->
+          "Nenhuma frase soa depois da marca."
+
+        stop ->
+          gap = max(details.outro_ms - stop, 0)
+          "A última frase termina em #{timecode(stop)}, #{round(gap / 1000)} s antes da saída."
+      end
+
+    auto =
+      if details.source == "auto",
+        do: "O Auto pode abrir a passagem aqui quando o par encaixa.",
+        else: "A marca é sua: o Auto sai nela."
+
+    {:ok, "Livre.", "#{voice} #{auto}"}
+  end
+
+  defp tone_color(:ok), do: "var(--color-green)"
+  defp tone_color(:warn), do: "var(--color-amber)"
+  defp tone_color(:bad), do: "var(--color-coral)"
+  defp tone_color(:idle), do: "var(--color-ink-muted)"
+
+  defp decimal(number),
+    do: (number * 1.0) |> Float.round(1) |> to_string() |> String.replace(".", ",")
+
+  attr :items, :list, required: true
+  attr :queued, :any, required: true
+  attr :quiet?, :boolean, required: true
+
+  # Is this recording ready for the floor: one line, five answers, each with the
+  # one thing to do about it. State is text; the dot only repeats it.
+  defp health_strip(assigns) do
+    ~H"""
+    <dl
+      id="track-health"
+      aria-label="Saúde da faixa"
+      class="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-white/6 pt-3 sm:grid-cols-3 lg:grid-cols-5"
+    >
+      <div :for={item <- @items} id={"track-health-#{item.id}"} class="min-w-0">
+        <dt class="text-caption font-semibold uppercase tracking-wider text-ink-faint">
+          {item.label}
+        </dt>
+        <dd class="mt-1 min-w-0">
+          <.link
+            href={item.href}
+            class="flex min-w-0 items-baseline gap-1.5 text-body font-semibold text-ink hover:underline"
+          >
+            <span
+              class="size-1.5 shrink-0 self-center rounded-full"
+              style={"background:#{tone_color(item.tone)}"}
+              aria-hidden="true"
+            />
+            <span class="min-w-0 break-words">{item.state}</span>
+          </.link>
+          <p :if={item[:detail]} class="font-mono text-caption text-ink-muted">{item.detail}</p>
+          <p
+            :if={item[:step] in @queued}
+            role="status"
+            class="text-body-sm text-ink-secondary"
+          >
+            Na fila{if @quiet?, do: ": roda quando o set parar"}.
+          </p>
+          <button
+            :if={item[:step] && item.step not in @queued}
+            type="button"
+            phx-click="health_action"
+            phx-value-step={item.step}
+            data-confirm={item[:confirm]}
+            class="min-h-7 text-body-sm font-semibold text-primary hover:underline"
+          >
+            {item.action}
+          </button>
+          <.link
+            :if={item[:recovery]}
+            navigate={item.recovery}
+            class="text-body-sm font-semibold text-primary hover:underline"
+          >
+            Ver recuperação do arquivo
+          </.link>
+        </dd>
+      </div>
+    </dl>
+    """
+  end
+
+  defp health_items(%{track: track, health: health} = assigns) do
+    [
+      file_health(track, health),
+      quality_health(track, health),
+      volume_health(track, health, assigns.gain_backup),
+      lyrics_health(health, assigns.lines),
+      markers_health(track, health)
+    ]
+  end
+
+  defp file_health(track, health) do
+    item = %{id: "file", label: "Arquivo", href: "#track-file", detail: file_facts(track)}
+
+    cond do
+      Enum.any?(health, &(&1 in [:not_in_library, :missing_file, :corrupt])) ->
+        Map.merge(item, %{
+          tone: :bad,
+          state: file_status(track),
+          recovery: ~p"/resgate" <> "#arquivo-#{track.id}"
+        })
+
+      track.integrity_status == :ok ->
+        Map.merge(item, %{tone: :ok, state: "Íntegro"})
+
+      true ->
+        Map.merge(item, %{
+          tone: :idle,
+          state: "Não verificado",
+          step: "integrity",
+          action: "Verificar agora"
+        })
+    end
+  end
+
+  defp file_facts(track) do
+    [
+      track.format,
+      track.bitrate_kbps && "#{track.bitrate_kbps} kbps"
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" · ")
+  end
+
+  @quality_notes [
+    truncated: {"Truncada", "#track-versions"},
+    low_bitrate: {"Bitrate baixo", "#track-versions"},
+    too_short: {"Curta demais", "#track-versions"},
+    silent: {"Silenciosa", "#track-versions"},
+    not_audio: {"Não é áudio", "#track-file"},
+    missing_tags: {"Sem tags", "#track-file"}
+  ]
+
+  # The shared health module leaves low bitrate and missing tags out on purpose;
+  # this page is where the DJ fixes them, so it reads `quality_issues` too.
+  defp quality_health(track, health) do
+    issues = for {issue, note} <- @quality_notes, issue in (track.quality_issues || []), do: note
+
+    waiting =
+      for problem <- health,
+          problem in [:defective, :no_bpm, :move_pending, :rename_pending, :duplicate_suspect],
+          do: {health_label(problem), "#track-file"}
+
+    item = %{id: "quality", label: "Qualidade"}
+
+    case issues ++ waiting do
+      [] ->
+        Map.merge(item, %{tone: :ok, state: "Sem pendências", href: "#track-file"})
+
+      [{_first, href} | _] = notes ->
+        Map.merge(item, %{
+          tone: :warn,
+          state: Enum.map_join(notes, " · ", &elem(&1, 0)),
+          href: href
+        })
+    end
+  end
+
+  defp volume_health(track, health, backup) do
+    item = %{id: "volume", label: "Volume", href: "#track-loudness"}
+
+    cond do
+      is_nil(track.loudness_lufs) ->
+        Map.merge(item, %{tone: :idle, state: "Não medido", step: "loudness", action: "Medir"})
+
+      :gain_pending in health ->
+        gain = Loudness.gain_db(track.loudness_lufs, track.true_peak_dbtp)
+
+        Map.merge(item, %{
+          tone: :warn,
+          state: "Falta #{format_gain(gain)}",
+          detail: format_lufs(track.loudness_lufs),
+          step: "gain",
+          action: "Aplicar ganho",
+          confirm: "Aplicar o ganho a esta faixa? O original é guardado antes da alteração."
+        })
+
+      track.gain_applied_at ->
+        Map.merge(item, %{
+          tone: :ok,
+          state: "No alvo",
+          detail:
+            "#{format_lufs(track.loudness_lufs)} · #{format_gain(track.gain_applied_db)} aplicado" <>
+              if(backup, do: " · backup", else: "")
+        })
+
+      true ->
+        Map.merge(item, %{tone: :ok, state: "No alvo", detail: format_lufs(track.loudness_lufs)})
+    end
+  end
+
+  defp lyrics_health(health, lines) do
+    item = %{id: "lyrics", label: "Letra", href: "#track-markers"}
+
+    cond do
+      :no_lyrics in health ->
+        Map.merge(item, %{
+          tone: :warn,
+          state: "Sem transcrição",
+          step: "lyrics",
+          action: "Transcrever"
+        })
+
+      lines == [] ->
+        Map.merge(item, %{tone: :idle, state: "Sem voz transcrita"})
+
+      true ->
+        Map.merge(item, %{tone: :ok, state: "#{length(lines)} linhas"})
+    end
+  end
+
+  defp markers_health(track, health) do
+    cues = track.cue_points || []
+    pending = Enum.count(cues, &Marker.auto?/1)
+
+    item = %{
+      id: "markers",
+      label: "Marcadores",
+      href: "#track-markers",
+      detail: marker_summary(cues)
+    }
+
+    cond do
+      :no_exit in health -> Map.merge(item, %{tone: :warn, state: "Sem saída"})
+      pending > 0 -> Map.merge(item, %{tone: :warn, state: "#{pending} por conferir"})
+      true -> Map.merge(item, %{tone: :ok, state: "Conferidos"})
+    end
+  end
+
+  defp marker_summary([]), do: nil
+
+  defp marker_summary(cues) do
+    counts = Enum.frequencies_by(cues, &Marker.type/1)
+
+    for {type, one, many} <- [
+          {"intro", "entrada", "entradas"},
+          {"outro", "saída", "saídas"},
+          {"cue", "cue", "cues"},
+          {"vocal", "voz", "vozes"}
+        ],
+        n = counts[type] do
+      if n == 1, do: one, else: "#{n} #{many}"
+    end
+    |> Enum.join(" · ")
   end
 
   attr :major, :boolean, default: false
