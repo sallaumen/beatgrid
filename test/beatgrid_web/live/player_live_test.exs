@@ -377,6 +377,16 @@ defmodule BeatgridWeb.PlayerLiveTest do
       assert_push_event(view, "player_markers", %{markers: [%{"ms" => 12_345}]})
     end
 
+    test "add_marker from the track page stores the pressed type", %{conn: conn} do
+      track = insert(:track, tag_title: "M")
+      {:ok, view, _html} = live_isolated(conn, BeatgridWeb.PlayerLive)
+      render_hook(view, "now_playing", %{"id" => track.id})
+
+      render_hook(view, "add_marker", %{"track_id" => track.id, "ms" => 9_000, "type" => "outro"})
+
+      assert [%{"ms" => 9_000, "type" => "outro"}] = Tracks.get(track.id).cue_points
+    end
+
     test "reviewed vocal edits stay on their recording and preserve its structural marker", %{
       conn: conn
     } do

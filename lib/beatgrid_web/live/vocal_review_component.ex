@@ -157,7 +157,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
     <section
       id="track-vocal-review"
       aria-labelledby="track-vocal-heading"
-      class="mt-4 border-t border-white/10 pt-3"
+      class="mt-3"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 id="track-vocal-heading" class="text-body font-semibold text-ink">Transcrição vocal</h3>
@@ -188,13 +188,10 @@ defmodule BeatgridWeb.VocalReviewComponent do
       </p>
       <%= case @status do %>
         <% {:ready, [_ | _] = lines} -> %>
-          <details id="track-vocal-lines" phx-mounted={JS.ignore_attributes("open")} class="mt-2">
-            <summary class="w-fit cursor-pointer rounded-sm py-1 text-body-sm font-semibold text-primary-soft">
-              Revisar trechos <span class="font-mono text-caption">({length(lines)})</span>
-            </summary>
+          <div id="track-vocal-lines" class="mt-2">
             <ol
               aria-label="Trechos reconhecidos"
-              class="mt-1 max-h-64 overflow-y-auto overscroll-contain"
+              class="max-h-80 overflow-y-auto overscroll-contain"
             >
               <li
                 :for={line <- lines}
@@ -304,11 +301,11 @@ defmodule BeatgridWeb.VocalReviewComponent do
                         phx-click="confirm_vocal_line"
                         phx-value-ms={line["ms"]}
                         phx-value-label={line["label"]}
-                        aria-label={"Confirmar marcador vocal em #{timecode(line["ms"])}: #{line["label"]}"}
-                        phx-disable-with="Confirmando…"
+                        aria-label={"Marcar como voz em #{timecode(line["ms"])}: #{line["label"]}"}
+                        phx-disable-with="Marcando…"
                         class="min-h-7 shrink-0 rounded-md border border-white/10 px-2 font-medium text-ink-secondary hover:text-ink focus-visible:-outline-offset-2"
                       >
-                        Confirmar
+                        Marcar como voz
                       </button>
                     <% :confirmed -> %>
                       <span class="text-caption text-green">Confirmado</span>
@@ -318,7 +315,7 @@ defmodule BeatgridWeb.VocalReviewComponent do
                 <% end %>
               </li>
             </ol>
-          </details>
+          </div>
         <% _ -> %>
       <% end %>
       <p :if={@feedback} role="status" class="mt-2 text-body-sm text-ink-secondary">{@feedback}</p>

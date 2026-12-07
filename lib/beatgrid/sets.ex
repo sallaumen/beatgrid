@@ -779,6 +779,9 @@ defmodule Beatgrid.Sets do
   @spec cross_set_track_ids([Ecto.UUID.t()]) :: [Ecto.UUID.t()]
   defdelegate cross_set_track_ids(set_ids), to: RecSetQuery
 
+  @doc "Names of the sets each track sits in: `%{track_id => [name]}`."
+  defdelegate names_by_track(track_ids), to: RecSetQuery
+
   @doc "Removes a track from the set and re-numbers the remaining positions."
   @spec remove(RecSet.t(), Library.Track.t()) :: :ok
   def remove(%RecSet{id: id}, track), do: edit_order(id, track.id, :remove)

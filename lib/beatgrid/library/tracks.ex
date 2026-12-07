@@ -267,12 +267,57 @@ defmodule Beatgrid.Library.Tracks do
   @spec delete(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def delete(%Track{} = track), do: Repo.delete(track)
 
-  @doc "Adds a cue-point marker at `position_ms` (optional label), kept sorted by position."
-  @spec add_marker(Track.t(), non_neg_integer(), String.t() | nil) ::
+  @doc "Protects (or releases) the ending the floor waits for; Auto never mixes out of it early."
+  @spec set_sacred_ending(Track.t(), boolean(), origin: :track_detail) ::
           {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
-  def add_marker(track, position_ms, label \\ nil) do
-    marker = %{"ms" => position_ms, "label" => label}
+  def set_sacred_ending(%Track{} = track, sacred?, origin: :track_detail)
+      when is_boolean(sacred?),
+      do: update(track, %{sacred_ending: sacred?})
+
+  @doc """
+  Adds a manual marker of `type` at `position_ms` (optional label), kept sorted
+  by position. A plain cue keeps the legacy shape without a `type` key.
+  """
+  @spec add_marker(Track.t(), non_neg_integer(), String.t() | nil, String.t()) ::
+          {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  def add_marker(track, position_ms, label \\ nil, type \\ "cue") do
+    marker =
+      case Marker.normalize_type(type) do
+        "cue" -> %{"ms" => position_ms, "label" => label}
+        known -> %{"ms" => position_ms, "label" => label, "type" => known}
+      end
+
     edit_cues(track, fn cues -> Enum.sort_by([marker | cues], & &1["ms"]) end)
+  end
+
+  @doc """
+  Moves the selected marker to `ms`, keeping its name and phrase. The marker
+  becomes the DJ's: a later detection neither replaces it nor restores the
+  position it was detected at. Measurements taken at the old position are dropped.
+  """
+  @spec move_marker(Track.t(), Marker.target(), non_neg_integer()) ::
+          {:ok, Track.t()} | {:error, Ecto.Changeset.t() | Error.t()}
+  def move_marker(%Track{duration_ms: duration} = track, target, ms)
+      when is_integer(ms) and ms >= 0 and (is_nil(duration) or ms < duration) do
+    edit_marker(track, target, fn
+      %{"ms" => ^ms} = marker -> marker
+      marker -> marker |> confirmed() |> Map.drop(["drop_db", "repeat_ms"]) |> Map.put("ms", ms)
+    end)
+  end
+
+  def move_marker(%Track{}, _target, _ms),
+    do: {:error, Error.new(:invalid_position, "Use uma posição dentro da faixa.")}
+
+  @doc "Marks a detected marker as heard and kept by the DJ, without moving it."
+  @spec confirm_marker(Track.t(), Marker.target()) ::
+          {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  def confirm_marker(track, target), do: edit_marker(track, target, &confirmed/1)
+
+  # `detected_ms` records where the detector put it, so a remap does not bring it back.
+  defp confirmed(marker) do
+    if Marker.auto?(marker),
+      do: marker |> Map.put("source", "manual") |> Map.put_new("detected_ms", marker["ms"]),
+      else: marker
   end
 
   @doc "Removes the selected marker. An old position-only selection must be unambiguous."
@@ -347,7 +392,7 @@ defmodule Beatgrid.Library.Tracks do
   defp update_marker_at(cues, index, change) do
     case change.(Enum.at(cues, index)) do
       nil -> List.delete_at(cues, index)
-      updated -> List.replace_at(cues, index, updated)
+      updated -> cues |> List.replace_at(index, updated) |> Enum.sort_by(& &1["ms"])
     end
   end
 
@@ -366,9 +411,7 @@ defmodule Beatgrid.Library.Tracks do
         end)
 
       relocated =
-        for %{"type" => "cue", "role" => "chorus", "detected_ms" => ms} <- manual,
-            is_integer(ms),
-            do: {ms, "cue"}
+        for %{"detected_ms" => ms} = cue <- manual, is_integer(ms), do: {ms, Marker.type(cue)}
 
       edited = MapSet.new(manual, &{&1["ms"], Marker.type(&1)})
       suppressed = MapSet.union(edited, MapSet.new(relocated))
