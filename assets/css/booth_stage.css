@@ -454,7 +454,8 @@
 }
 .booth-pauta-inspect { display: inline-flex; align-items: center; gap: .25rem; align-self: center; }
 .booth-pauta-inspect-label { display: none; }
-@container (min-width: 25rem) {
+/* Below this the label would take the room of the sung line the next move lands on. */
+@container (min-width: 34rem) {
   .booth-pauta-inspect-label { display: inline; }
 }
 .booth-pauta-next { display: flex; align-items: baseline; gap: .375rem; min-width: 0; overflow: hidden; }

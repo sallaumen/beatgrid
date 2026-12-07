@@ -230,7 +230,9 @@ try {
     // After the final hook line, its echo and an instrumental phaser can share the break.
     await page.evaluate(() => window.__djEngine.decks.b.seek(37))
     await until("dj-throw-b-eco", "on")
-    await until("dj-throw-b-phaser", "on")
+    // The Phaser has no pad: its chip on the band lane is what says it runs.
+    await page.waitForFunction(() => [...document.querySelectorAll('#dj-pauta-b [data-lane=banda] [data-state="on"]')]
+      .some(chip => chip.children[0].textContent === "Phaser"))
     await page.waitForFunction(() => {
       const [voz, banda] = document.getElementById("dj-fxcaption-b").children
       return !voz.hidden && !banda.hidden
