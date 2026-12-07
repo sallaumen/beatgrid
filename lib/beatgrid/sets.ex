@@ -12,7 +12,7 @@ defmodule Beatgrid.Sets do
 
   alias Beatgrid.Error
   alias Beatgrid.Library
-  alias Beatgrid.Library.Marker
+  alias Beatgrid.Library.{Health, Marker}
   alias Beatgrid.Lyrics
   alias Beatgrid.Mixing
   alias Beatgrid.Repo
@@ -113,6 +113,41 @@ defmodule Beatgrid.Sets do
   """
   @spec set_health() :: %{Ecto.UUID.t() => non_neg_integer()}
   defdelegate set_health, to: RecSetQuery, as: :broken_seat_counts
+
+  @type summary :: %{
+          count: non_neg_integer(),
+          duration_ms: non_neg_integer(),
+          blocking: non_neg_integer(),
+          preparation: non_neg_integer()
+        }
+
+  @doc """
+  Size, audio length and how many seats block or need preparation, for every
+  set with tracks. No file I/O: `Beatgrid.Library.Health` only, so the exit is
+  judged per track (the pair-aware verdict needs the set open, `readiness/1`).
+  """
+  @spec summaries() :: %{Ecto.UUID.t() => summary()}
+  def summaries do
+    seats = RecSetQuery.seats()
+    health = seats |> Enum.map(& &1.track_id) |> Enum.uniq() |> Health.for_tracks()
+
+    seats
+    |> Enum.group_by(& &1.rec_set_id)
+    |> Map.new(fn {id, rows} ->
+      severities = for row <- rows, do: gravest(Map.get(health, row.track_id, []))
+
+      {id,
+       %{
+         count: length(rows),
+         duration_ms: rows |> Enum.map(&(&1.duration_ms || 0)) |> Enum.sum(),
+         blocking: Enum.count(severities, &(&1 == :blocking)),
+         preparation: Enum.count(severities, &(&1 == :preparation))
+       }}
+    end)
+  end
+
+  defp gravest([problem | _]), do: Health.severity(problem)
+  defp gravest([]), do: nil
 
   @spec get(Ecto.UUID.t()) :: RecSet.t() | nil
   defdelegate get(id), to: RecSetQuery
@@ -289,6 +324,90 @@ defmodule Beatgrid.Sets do
 
   defp missing_exit?(outgoing, next) do
     pair_timing(outgoing, next).source == :fallback
+  end
+
+  @preflight_problems [
+    arquivo_sumido: :missing_file,
+    fora_da_biblioteca: :not_in_library,
+    sem_saida: :no_exit,
+    sem_bpm: :no_bpm
+  ]
+
+  @doc """
+  What stands between each entry and the floor, keyed by track id and gravest
+  first: `Beatgrid.Library.Health` for the recording itself plus what only the
+  running order knows from `preflight/1` (the file on disk right now, and an
+  exit judged against the next boundary, so a track that plays to its real
+  end or closes the set is not "sem saída").
+  """
+  @spec readiness([entry()]) :: %{Ecto.UUID.t() => [Health.problem()]}
+  def readiness(entries) do
+    health = Health.for_tracks(Enum.map(entries, & &1.track))
+    flagged = Map.new(preflight(entries).issues, &{&1.position, &1.problems})
+
+    entries
+    |> Enum.with_index(1)
+    |> Map.new(fn {%{track: track}, pos} ->
+      found = Map.get(flagged, pos, [])
+      in_order = for {issue, problem} <- @preflight_problems, issue in found, do: problem
+      problems = (Map.get(health, track.id, []) -- [:no_exit]) ++ in_order
+      {track.id, Enum.filter(Health.problems(), &(&1 in problems))}
+    end)
+  end
+
+  # A passage is worth hearing before the gig past these jumps.
+  @loudness_jump_lu 3.0
+  @tempo_jump_ratio 0.08
+
+  @type passage_risk :: :fallback_exit | :voice_clash | :loudness_jump | :tempo_jump
+  @type passage_reading :: %{
+          bpm_delta: float() | nil,
+          harmony: :same | :neighbor | :far | nil,
+          loudness_delta: float() | nil,
+          risks: [passage_risk()]
+        }
+
+  @doc """
+  What changes across one boundary — tempo, key and loudness from `outgoing`
+  into `entry` — and which of those deserve the DJ's ear. A tempo jump does
+  not count across a respiro: the floor resets there.
+  """
+  @spec passage_reading(Library.Track.t(), entry(), map(), VoiceClash.t() | nil) ::
+          passage_reading()
+  def passage_reading(outgoing, %{track: incoming} = entry, timing, clash) do
+    from = Library.effective(outgoing)
+    into = Library.effective(incoming)
+    bpm_delta = delta(into.bpm, from.bpm)
+    loudness_delta = delta(incoming.loudness_lufs, outgoing.loudness_lufs)
+
+    risks = [
+      fallback_exit: timing.source == :fallback,
+      voice_clash: match?(%{status: :clash}, clash),
+      loudness_jump: is_number(loudness_delta) and abs(loudness_delta) >= @loudness_jump_lu,
+      tempo_jump:
+        is_number(bpm_delta) and not breather?(entry) and
+          abs(bpm_delta) > from.bpm * @tempo_jump_ratio
+    ]
+
+    %{
+      bpm_delta: bpm_delta,
+      harmony: harmony_relation(from.camelot, into.camelot),
+      loudness_delta: loudness_delta,
+      risks: for({risk, true} <- risks, do: risk)
+    }
+  end
+
+  defp delta(to, from) when is_number(to) and is_number(from), do: Float.round(to - from, 1)
+  defp delta(_to, _from), do: nil
+
+  defp harmony_relation(a, b) when is_nil(a) or is_nil(b), do: nil
+
+  defp harmony_relation(a, b) do
+    case Mixing.harmony(a, b) do
+      1.0 -> :same
+      0.8 -> :neighbor
+      _ -> :far
+    end
   end
 
   @doc "Refreshes the already armed pair after a marker edit, including a receiver reached after skipping a broken preload."
@@ -783,6 +902,44 @@ defmodule Beatgrid.Sets do
   @spec remove(RecSet.t(), Library.Track.t()) :: :ok
   def remove(%RecSet{id: id}, track), do: edit_order(id, track.id, :remove)
 
+  # What a seat keeps when another recording takes it: the DJ's choices, not measurements.
+  @seat_choices ~w(enabled type breather trio)
+
+  @doc """
+  Hands the seat of `old` to `new`, another recording, at the same position.
+  The seat keeps its section role, the transition type and the DJ's pause and
+  trio choices. The reason and the timings measured on the old recording are
+  dropped, so the booth derives them again from the new one. Both recordings
+  stay in the library; nothing moves on disk.
+  """
+  @spec replace(RecSet.t(), Library.Track.t(), Library.Track.t()) ::
+          {:ok, SetTrack.t()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def replace(%RecSet{id: id}, old, new) do
+    result =
+      with_locked_set(id, fn _set ->
+        rows = RecSetQuery.lock_rows(id)
+        seat = Enum.find(rows, &(&1.track_id == old.id))
+
+        cond do
+          is_nil(seat) ->
+            {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+
+          Enum.any?(rows, &(&1.track_id == new.id)) ->
+            {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
+
+          true ->
+            decision = seat.transition && Map.take(seat.transition, @seat_choices)
+
+            seat
+            |> SetTrack.changeset(%{track_id: new.id, transition: decision})
+            |> Repo.update()
+        end
+      end)
+
+    with {:ok, _seat} <- result, do: broadcast_set_changed(id)
+    result
+  end
+
   @doc """
   Reorders a track in the set. Up and down move one place, top and bottom move
   to the ends. A track already removed from the set is a no-op.
@@ -851,6 +1008,107 @@ defmodule Beatgrid.Sets do
     else
       with {:ok, added} <- append_locked(set.id, track, nil, nil) do
         apply_order_edit(rows ++ [added], length(rows), {:position, after_position + 1})
+      end
+    end
+  end
+
+  @doc """
+  Moves several members as one block: they keep their relative order and the
+  first lands on the one-based `position` of the resulting order. One locked
+  transaction and one broadcast. Ids that already left the set are ignored;
+  with none left the move is a `:track_not_in_set` error.
+  """
+  @spec move_block(RecSet.t(), [Ecto.UUID.t()], integer()) ::
+          {:ok, pos_integer()} | {:error, Error.t()}
+  def move_block(%RecSet{id: id}, track_ids, position) do
+    with {:ok, _change} <- edit_block(id, track_ids, {:position, position}), do: {:ok, position}
+  end
+
+  @doc "Removes several members in one locked transaction and one broadcast. Stale ids are ignored."
+  @spec remove_block(RecSet.t(), [Ecto.UUID.t()]) :: :ok | {:error, Error.t()}
+  def remove_block(%RecSet{id: id}, track_ids) do
+    case edit_block(id, track_ids, :remove) do
+      {:ok, _change} -> :ok
+      {:error, %Error{code: :track_not_in_set}} -> :ok
+      {:error, _} = error -> error
+    end
+  end
+
+  defp edit_block(set_id, track_ids, action) do
+    result =
+      with_locked_set(set_id, fn _set ->
+        rows = RecSetQuery.lock_rows(set_id)
+        {block, rest} = Enum.split_with(rows, &(&1.track_id in track_ids))
+        apply_block_edit(rows, block, rest, action)
+      end)
+
+    if result == {:ok, :changed}, do: broadcast_set_changed(set_id)
+    result
+  end
+
+  defp apply_block_edit(_rows, [], _rest, _action),
+    do: {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+
+  defp apply_block_edit(rows, block, rest, :remove) do
+    Enum.each(block, &Repo.delete!/1)
+    persist_order(rows, Enum.map(rest, &{&1.track_id, &1.role}))
+    {:ok, :changed}
+  end
+
+  defp apply_block_edit(_rows, _block, rest, {:position, position})
+       when not is_integer(position) or position < 1 or position > length(rest) + 1 do
+    {:error,
+     Error.new(:invalid_position, "Position is outside the set", %{
+       max_position: length(rest) + 1
+     })}
+  end
+
+  defp apply_block_edit(rows, block, rest, {:position, position}) do
+    {before, later} = Enum.split(rest, position - 1)
+    ordered = before ++ block ++ later
+
+    if ordered == rows do
+      {:ok, :unchanged}
+    else
+      persist_order(rows, Enum.map(ordered, &{&1.track_id, &1.role}))
+      {:ok, :changed}
+    end
+  end
+
+  @doc """
+  Puts removed entries back where they were, each with its section and the
+  transition that led into it: the undo of `remove/2` and `remove_block/2`.
+  An entry that is a member again is left alone.
+  """
+  @spec restore(RecSet.t(), [entry()]) :: :ok | {:error, term()}
+  def restore(%RecSet{id: id}, seats) do
+    result =
+      with_locked_set(id, fn _set ->
+        seats
+        |> Enum.sort_by(& &1.position)
+        |> Enum.reduce_while({:ok, :restored}, fn seat, done ->
+          case restore_seat(id, seat) do
+            {:ok, _} -> {:cont, done}
+            {:error, _} = error -> {:halt, error}
+          end
+        end)
+      end)
+
+    with {:ok, :restored} <- result do
+      broadcast_set_changed(id)
+      :ok
+    end
+  end
+
+  defp restore_seat(id, %{track: track} = seat) do
+    rows = RecSetQuery.lock_rows(id)
+
+    if Enum.any?(rows, &(&1.track_id == track.id)) do
+      {:ok, :unchanged}
+    else
+      with {:ok, added} <- append_locked(id, track, seat.role, seat.transition) do
+        position = min(seat.position, length(rows) + 1)
+        apply_order_edit(rows ++ [added], length(rows), {:position, position})
       end
     end
   end

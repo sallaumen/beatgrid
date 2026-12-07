@@ -6,13 +6,17 @@ defmodule BeatgridWeb.RecSetLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Imports.PlaylistSets
-  alias Beatgrid.Library.{GenreFolders, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Health, Tracks}
+  alias Beatgrid.Loudness
+  alias Beatgrid.Lyrics
   alias Beatgrid.Mixing
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Sets
   alias Beatgrid.Sets.VocalPreview
   alias Beatgrid.VocalReview
+  alias Beatgrid.Workers.{AnalyzeWorker, GainApplyWorker, MarkerAnalyzeWorker}
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.SetEditor
   alias BeatgridWeb.SetPassages
@@ -25,6 +29,8 @@ defmodule BeatgridWeb.RecSetLive do
       Playback.subscribe()
       Playback.subscribe_markers()
       Playback.subscribe_show_start()
+      Loudness.subscribe()
+      Lyrics.subscribe()
     end
 
     np = Playback.now_playing()
@@ -58,6 +64,16 @@ defmodule BeatgridWeb.RecSetLive do
        plan_prefill: Sets.preset_fields("custom"),
        planning_sets: MapSet.new(),
        subscribed_sets: MapSet.new()
+     )
+     |> assign(
+       selected: MapSet.new(),
+       open_passage: nil,
+       removed: [],
+       replacing: nil,
+       list_filter: nil,
+       set_query: "",
+       set_sort: "recent",
+       empties_open: false
      )}
   end
 
@@ -70,7 +86,7 @@ defmodule BeatgridWeb.RecSetLive do
       {:noreply,
        socket
        |> assign_new(:sets, &Sets.list/0)
-       |> assign_new(:set_health, &Sets.set_health/0)
+       |> assign_new(:set_summaries, &Sets.summaries/0)
        |> ensure_set_details()
        |> load_selection(set)}
     else
@@ -122,13 +138,14 @@ defmodule BeatgridWeb.RecSetLive do
   defp ensure_set_details(socket), do: SetChoices.refresh(socket)
 
   defp refresh_sets(socket) do
-    socket |> assign(sets: Sets.list(), set_health: Sets.set_health()) |> SetChoices.refresh()
+    socket |> assign(sets: Sets.list(), set_summaries: Sets.summaries()) |> SetChoices.refresh()
   end
 
   defp load_selection(socket, set) do
     socket
     |> assign(search_query: "", search_results: [], name_input: nil, name_error: nil, toast: nil)
-    |> assign(:position_track, nil)
+    |> assign(position_track: nil, removed: [], replacing: nil, list_filter: nil)
+    |> assign(open_passage: nil, selected: MapSet.new())
     |> assign(:playlist_source, set && PlaylistSets.get(set.id))
     |> subscribe_selection(set)
     |> load_set(set)
@@ -148,6 +165,15 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_info({:markers_changed, id}, socket) do
     if Enum.any?(socket.assigns.entries, &(&1.track.id == id)),
+      do: {:noreply, reload(socket)},
+      else: {:noreply, socket}
+  end
+
+  def handle_info({:loudness_tick}, socket),
+    do: {:noreply, reload_if_pending(socket, :gain_pending)}
+
+  def handle_info({:lyrics_changed, id}, socket) do
+    if :no_lyrics in Map.get(socket.assigns.readiness, id, []),
       do: {:noreply, reload(socket)},
       else: {:noreply, socket}
   end
@@ -199,7 +225,9 @@ defmodule BeatgridWeb.RecSetLive do
       set: nil,
       entries: [],
       playback_opener: nil,
-      loudness_jumps: %{},
+      readiness: %{},
+      pending: %{blocking: 0, preparation: 0},
+      risky: MapSet.new(),
       passages: %{},
       vocal_preview: nil,
       trio_starts: %{},
@@ -211,21 +239,93 @@ defmodule BeatgridWeb.RecSetLive do
   defp load_set(socket, set), do: load_set(socket, set, Sets.entries(set))
 
   defp load_set(socket, set, entries) do
+    passages = passages(entries)
+
+    readiness =
+      Map.new(Sets.readiness(entries), fn {id, found} -> {id, floor_problems(found)} end)
+
+    ids = MapSet.new(entries, & &1.track.id)
+
     socket
     |> cancel_vocal_preview()
     |> assign(
       set: set,
       entries: entries,
       playback_opener: Enum.find(entries, &(&1.track.status == :present)),
-      loudness_jumps: loudness_jumps(entries),
-      passages: passages(entries),
+      readiness: readiness,
+      pending: pending_counts(entries, readiness),
+      risky: risky_ids(passages),
+      passages: passages,
       vocal_preview: nil,
       trio_starts: Map.new(Sets.trios(entries), &{hd(&1.positions), &1}),
       arc: Sets.arc_series(entries)
     )
+    |> update(:selected, &MapSet.intersection(&1, ids))
+    |> update(:open_passage, &if(MapSet.member?(ids, &1), do: &1))
+    |> update(:replacing, &if(MapSet.member?(ids, &1), do: &1))
+    |> summarize_open_set()
+    |> keep_useful_filter()
     |> reconcile_position_editor(entries)
     |> assign_candidates()
   end
+
+  # This screen marks what bites on the floor; decisions waiting in Revisão stay there.
+  defp floor_problems(problems),
+    do: Enum.filter(problems, &(Health.severity(&1) in [:blocking, :preparation]))
+
+  defp pending_counts(entries, readiness) do
+    found =
+      for %{track: %{id: id}} <- entries, [gravest | _] <- [readiness[id]] do
+        Health.severity(gravest)
+      end
+
+    counts = Enum.frequencies(found)
+    %{blocking: Map.get(counts, :blocking, 0), preparation: Map.get(counts, :preparation, 0)}
+  end
+
+  defp risky_ids(passages) do
+    for {id, %{reading: %{risks: [_ | _]}, previous: previous}} <- passages,
+        risky <- [id, previous.id],
+        into: MapSet.new(),
+        do: risky
+  end
+
+  # The open set's line in Meus sets follows the edit without re-reading every set.
+  defp summarize_open_set(%{assigns: %{set: set, entries: entries, pending: pending}} = socket) do
+    summary =
+      Map.merge(pending, %{
+        count: length(entries),
+        duration_ms: entries |> Enum.map(&(&1.track.duration_ms || 0)) |> Enum.sum()
+      })
+
+    update(socket, :set_summaries, fn summaries ->
+      if entries == [],
+        do: Map.delete(summaries, set.id),
+        else: Map.put(summaries, set.id, summary)
+    end)
+  end
+
+  defp keep_useful_filter(socket) do
+    shown = shown_ids(socket.assigns)
+    if shown && MapSet.size(shown) == 0, do: assign(socket, :list_filter, nil), else: socket
+  end
+
+  defp shown_ids(%{list_filter: nil}), do: nil
+  defp shown_ids(%{list_filter: :passages, risky: risky}), do: risky
+
+  defp shown_ids(%{list_filter: :pending, readiness: readiness}),
+    do: for({id, [_ | _]} <- readiness, into: MapSet.new(), do: id)
+
+  defp shown_ids(%{list_filter: {:problem, problem}, readiness: readiness}),
+    do: for({id, found} <- readiness, problem in found, into: MapSet.new(), do: id)
+
+  defp reload_if_pending(%{assigns: %{set: %{}, readiness: readiness}} = socket, problem) do
+    if Enum.any?(readiness, fn {_id, found} -> problem in found end),
+      do: reload(socket),
+      else: socket
+  end
+
+  defp reload_if_pending(socket, _problem), do: socket
 
   defp reconcile_position_editor(%{assigns: %{position_track: nil}} = socket, _entries),
     do: socket
@@ -248,11 +348,15 @@ defmodule BeatgridWeb.RecSetLive do
     entries
     |> Enum.chunk_every(2, 1, :discard)
     |> Map.new(fn [prev, this] ->
+      timing = Sets.pair_timing(prev.track, this)
+      clash = clashes[this.track.id]
+
       {this.track.id,
        %{
          previous: prev.track,
-         timing: Sets.pair_timing(prev.track, this),
-         clash: clashes[this.track.id]
+         timing: timing,
+         clash: clash,
+         reading: Sets.passage_reading(prev.track, this, timing, clash)
        }}
     end)
   end
@@ -440,6 +544,44 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("delete_set", _params, socket), do: {:noreply, socket}
 
+  def handle_event("filter_sets", %{"q" => query}, socket) when is_binary(query),
+    do: {:noreply, assign(socket, :set_query, query)}
+
+  def handle_event("sort_sets", %{"by" => by}, socket) when by in ~w(recent name),
+    do: {:noreply, assign(socket, :set_sort, by)}
+
+  def handle_event("toggle_empties", _params, socket),
+    do: {:noreply, update(socket, :empties_open, &(!&1))}
+
+  def handle_event("duplicate_listed", %{"id" => id}, socket) do
+    with %{} = set <- Enum.find(socket.assigns.sets, &(&1.id == id)),
+         {:ok, copy} <- Sets.duplicate(set) do
+      {:noreply, socket |> refresh_sets() |> put_flash(:info, "Cópia criada: “#{copy.name}”.")}
+    else
+      _ ->
+        {:noreply,
+         socket |> refresh_sets() |> put_flash(:error, "Não foi possível duplicar o set.")}
+    end
+  end
+
+  def handle_event("delete_listed", %{"id" => id}, %{assigns: %{set: %{id: id}}} = socket),
+    do: handle_event("delete_set", %{"id" => id}, socket)
+
+  def handle_event("delete_listed", %{"id" => id}, socket) do
+    with %{} = set <- Enum.find(socket.assigns.sets, &(&1.id == id)), do: Sets.delete(set)
+    {:noreply, refresh_sets(socket)}
+  end
+
+  def handle_event("delete_empty_sets", _params, socket) do
+    # Checked again here: a set filled in another tab since this list was drawn stays.
+    emptied = for set <- socket.assigns.sets, Sets.entries(set) == [], do: set
+    Enum.each(emptied, &Sets.delete/1)
+
+    if socket.assigns.set && Enum.any?(emptied, &(&1.id == socket.assigns.set.id)),
+      do: {:noreply, select_remaining_set(socket)},
+      else: {:noreply, refresh_sets(socket)}
+  end
+
   # --- members ---
 
   def handle_event(
@@ -464,14 +606,195 @@ defmodule BeatgridWeb.RecSetLive do
         %{"track" => track_id, "set_id" => set_id},
         %{assigns: %{set: %{id: set_id}}} = socket
       ) do
-    {:noreply,
-     with_track(socket, track_id, fn track ->
-       :ok = Sets.remove(socket.assigns.set, track)
-       reload(socket)
-     end)}
+    {:noreply, remove_tracks(socket, [track_id])}
   end
 
   def handle_event("remove", _params, socket), do: {:noreply, socket}
+
+  def handle_event("remove_selected", %{"set_id" => id}, %{assigns: %{set: %{id: id}}} = socket),
+    do: {:noreply, remove_tracks(socket, MapSet.to_list(socket.assigns.selected))}
+
+  def handle_event(
+        "undo_remove",
+        %{"set_id" => id},
+        %{assigns: %{set: %{id: id} = set, removed: [_ | _] = removed}} = socket
+      ) do
+    case Sets.restore(set, removed) do
+      :ok ->
+        {:noreply, socket |> assign(:removed, []) |> reload()}
+
+      {:error, %Beatgrid.Error{code: :set_not_found}} ->
+        {:noreply, missing_set(socket)}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:removed, [])
+         |> reload()
+         |> put_flash(:error, "Não foi possível desfazer: a faixa saiu da biblioteca.")}
+    end
+  end
+
+  def handle_event("dismiss_removed", _params, socket),
+    do: {:noreply, assign(socket, :removed, [])}
+
+  def handle_event(event, _params, socket) when event in ~w(remove_selected undo_remove),
+    do: {:noreply, socket}
+
+  # --- selection and block moves ---
+
+  def handle_event("toggle_select", %{"track" => id}, socket) do
+    selected = socket.assigns.selected
+
+    selected =
+      cond do
+        MapSet.member?(selected, id) -> MapSet.delete(selected, id)
+        Enum.any?(socket.assigns.entries, &(&1.track.id == id)) -> MapSet.put(selected, id)
+        true -> selected
+      end
+
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("select_range", %{"from" => from, "to" => to}, socket) do
+    positions = Map.new(socket.assigns.entries, &{&1.track.id, &1.position})
+
+    case {positions[from], positions[to]} do
+      {a, b} when is_integer(a) and is_integer(b) ->
+        {:noreply, select_positions(socket, Enum.to_list(min(a, b)..max(a, b)))}
+
+      _stale ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("select_trio", %{"number" => number}, socket) do
+    trio = Enum.find(Map.values(socket.assigns.trio_starts), &(to_string(&1.number) == number))
+    {:noreply, select_positions(socket, (trio && trio.positions) || [])}
+  end
+
+  def handle_event("clear_selection", _params, socket),
+    do: {:noreply, assign(socket, :selected, MapSet.new())}
+
+  def handle_event(
+        "move_selected",
+        %{"set_id" => id, "position" => value},
+        %{assigns: %{set: %{id: id}}} = socket
+      )
+      when is_binary(value) do
+    case Integer.parse(String.trim(value)) do
+      {position, ""} ->
+        {:noreply, move_block(socket, MapSet.to_list(socket.assigns.selected), position)}
+
+      _not_a_number ->
+        {:noreply, put_flash(socket, :error, "Informe a posição com um número.")}
+    end
+  end
+
+  def handle_event(
+        "drop",
+        %{"set_id" => id, "track" => track, "anchor" => anchor, "after" => after?},
+        %{assigns: %{set: %{id: id}, entries: entries, selected: selected}} = socket
+      ) do
+    block = if MapSet.member?(selected, track), do: MapSet.to_list(selected), else: [track]
+
+    case Enum.find(entries, &(&1.track.id == anchor)) do
+      nil ->
+        {:noreply, stale_reference(socket)}
+
+      %{position: line} ->
+        # The place the block takes once it has left the list: every other
+        # record above the drop line stays above it.
+        above =
+          Enum.count(entries, fn e ->
+            e.track.id not in block and
+              (e.position < line or (after? == true and e.position == line))
+          end)
+
+        {:noreply, move_block(socket, block, above + 1)}
+    end
+  end
+
+  def handle_event(event, _params, socket) when event in ~w(move_selected drop),
+    do: {:noreply, socket}
+
+  # --- readiness: filter, bulk fixes, replacing a recording ---
+
+  def handle_event("filter_list", %{"by" => by}, socket) do
+    filter =
+      case by do
+        "pending" -> :pending
+        "passages" -> :passages
+        _ -> Enum.find_value(Health.problems(), &(to_string(&1) == by && {:problem, &1}))
+      end
+
+    filter = if filter == socket.assigns.list_filter, do: nil, else: filter
+    {:noreply, socket |> assign(:list_filter, filter) |> keep_useful_filter()}
+  end
+
+  def handle_event(
+        "fix",
+        %{"set_id" => id, "problem" => problem},
+        %{assigns: %{set: %{id: id}, entries: entries, readiness: readiness}} = socket
+      )
+      when problem in ~w(gain_pending no_exit no_bpm no_lyrics) do
+    problem = String.to_existing_atom(problem)
+    tracks = for %{track: track} <- entries, problem in readiness[track.id], do: track
+    {:noreply, fix_flash(socket, problem, enqueue_fix(problem, tracks))}
+  end
+
+  def handle_event("fix", _params, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "replace_start",
+        %{"set_id" => id, "track" => track_id},
+        %{assigns: %{set: %{id: id}, entries: entries}} = socket
+      ) do
+    if Enum.any?(entries, &(&1.track.id == track_id)) do
+      {:noreply,
+       socket
+       |> assign(replacing: track_id, focus_search?: true)
+       |> update(:open_panels, &MapSet.put(&1, "search"))}
+    else
+      {:noreply, stale_reference(socket)}
+    end
+  end
+
+  def handle_event("replace_cancel", _params, socket),
+    do: {:noreply, assign(socket, :replacing, nil)}
+
+  def handle_event(
+        "replace",
+        %{"set_id" => id, "track" => track_id},
+        %{assigns: %{set: %{id: id} = set, replacing: seat}} = socket
+      )
+      when is_binary(seat) do
+    # `load_set/3` drops `replacing` when its seat leaves, so the entry is there.
+    %{track: old} = Enum.find(socket.assigns.entries, &(&1.track.id == seat))
+
+    {:noreply,
+     with_track(socket, track_id, fn track ->
+       case Sets.replace(set, old, track) do
+         {:ok, _row} ->
+           socket
+           |> assign(:replacing, nil)
+           |> reload()
+           |> put_flash(:info, "Gravação trocada. Posição, seção e passagem foram mantidas.")
+
+         {:error, %Beatgrid.Error{code: :already_in_set}} ->
+           put_flash(socket, :error, "Essa gravação já está neste set.")
+
+         {:error, %Beatgrid.Error{code: :set_not_found}} ->
+           missing_set(socket)
+
+         {:error, _reason} ->
+           socket |> assign(:replacing, nil) |> stale_reference()
+       end
+     end)}
+  end
+
+  def handle_event(event, _params, socket) when event in ~w(replace_start replace),
+    do: {:noreply, socket}
 
   def handle_event(
         "move",
@@ -591,11 +914,9 @@ defmodule BeatgridWeb.RecSetLive do
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
     {:noreply,
-     connected(
-       socket,
-       Sets.connect_suggested_pair(set, previous, id),
-       "set-transition-type-#{id}"
-     )}
+     socket
+     |> assign(:open_passage, id)
+     |> connected(Sets.connect_suggested_pair(set, previous, id), "set-transition-type-#{id}")}
   end
 
   def handle_event(
@@ -609,6 +930,11 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event(event, _params, socket) when event in ~w(connect_pair disconnect_pair),
     do: {:noreply, socket}
+
+  def handle_event("open_passage", %{"track" => id}, socket) do
+    open = if socket.assigns.open_passage == id, do: nil, else: id
+    {:noreply, assign(socket, :open_passage, open)}
+  end
 
   def handle_event(
         "set_transition_type",
@@ -851,6 +1177,80 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event("dismiss_toast", _params, socket), do: {:noreply, assign(socket, toast: nil)}
 
+  defp select_positions(socket, positions) do
+    ids = for e <- socket.assigns.entries, e.position in positions, do: e.track.id
+    update(socket, :selected, &MapSet.union(&1, MapSet.new(ids)))
+  end
+
+  defp remove_tracks(socket, ids) do
+    removed = Enum.filter(socket.assigns.entries, &(&1.track.id in ids))
+
+    case removed != [] && Sets.remove_block(socket.assigns.set, ids) do
+      false -> stale_reference(socket)
+      :ok -> socket |> assign(:removed, removed) |> reload()
+      {:error, %Beatgrid.Error{code: :set_not_found}} -> missing_set(socket)
+    end
+  end
+
+  defp move_block(socket, ids, position) do
+    case Sets.move_block(socket.assigns.set, ids, position) do
+      {:ok, _position} ->
+        reload(socket)
+
+      {:error, %Beatgrid.Error{code: :invalid_position, details: %{max_position: max}}} ->
+        put_flash(socket, :error, "Escolha uma posição de 1 a #{max}.")
+
+      {:error, %Beatgrid.Error{code: :set_not_found}} ->
+        missing_set(socket)
+
+      {:error, _stale} ->
+        stale_reference(socket)
+    end
+  end
+
+  # Every fix is the ordinary worker on its ordinary queue; the gain writer
+  # backs the file up under _Backups/Gain and the batch is undone in Manutenção.
+  defp enqueue_fix(:no_lyrics, tracks), do: VocalReview.enqueue_tracks(tracks)
+
+  defp enqueue_fix(:gain_pending, tracks) do
+    batch_id = Uniq.UUID.uuid7()
+    {:ok, count_queued(tracks, &GainApplyWorker.enqueue(&1.id, batch_id))}
+  end
+
+  defp enqueue_fix(:no_exit, tracks),
+    do: {:ok, count_queued(tracks, &MarkerAnalyzeWorker.enqueue(&1.id))}
+
+  defp enqueue_fix(:no_bpm, tracks),
+    do: {:ok, count_queued(tracks, &AnalyzeWorker.enqueue(&1.id))}
+
+  defp count_queued(tracks, enqueue),
+    do: Enum.count(tracks, &match?({:ok, %Oban.Job{conflict?: false}}, enqueue.(&1)))
+
+  defp fix_flash(socket, _problem, {:error, error}), do: put_flash(socket, :error, error.message)
+
+  defp fix_flash(socket, _problem, {:ok, 0}),
+    do: put_flash(socket, :info, "Nada novo para a fila: essas faixas já estão sendo preparadas.")
+
+  defp fix_flash(socket, problem, {:ok, n}) do
+    waiting =
+      if QuietMode.active?(),
+        do: " Com um set tocando, o trabalho começa quando a reprodução terminar.",
+        else: ""
+
+    put_flash(socket, :info, "#{n} faixa(s) na fila de #{fix_queue(problem)}.#{waiting}")
+  end
+
+  defp fix_queue(:gain_pending), do: "ganho"
+  defp fix_queue(:no_exit), do: "marcadores"
+  defp fix_queue(:no_bpm), do: "BPM e tom"
+  defp fix_queue(:no_lyrics), do: "letras"
+
+  defp fix_action(:gain_pending, n), do: "Aplicar ganho (#{n})"
+  defp fix_action(:no_exit, n), do: "Analisar marcadores (#{n})"
+  defp fix_action(:no_bpm, n), do: "Detectar BPM (#{n})"
+  defp fix_action(:no_lyrics, n), do: "Transcrever letras (#{n})"
+  defp fix_action(_problem, _n), do: nil
+
   defp start_set_operation(socket, {_action, id, _verb} = task, fun) do
     if MapSet.member?(socket.assigns.planning_sets, id) do
       socket
@@ -1068,7 +1468,7 @@ defmodule BeatgridWeb.RecSetLive do
     count = length(entries)
     lengths = for %{track: %{duration_ms: ms}} <- entries, is_integer(ms) and ms > 0, do: ms
     total = Enum.sum(lengths)
-    time = if total >= 60_000, do: "#{div(total, 60_000)} min", else: "#{div(total, 1000)} s"
+    time = if total >= 60_000, do: clock(total), else: "#{div(total, 1000)} s"
 
     duration =
       cond do
@@ -1080,6 +1480,75 @@ defmodule BeatgridWeb.RecSetLive do
     "#{count} #{if count == 1, do: "faixa", else: "faixas"} · #{duration}"
   end
 
+  # Meus sets: the name filter and order, then sets with tracks apart from the
+  # empty ones. The open set stays in the main list even while it is empty.
+  defp listed_sets(%{sets: sets, set: current, set_summaries: summaries} = assigns) do
+    needle = fold(assigns.set_query)
+
+    sets
+    |> Enum.filter(&String.contains?(fold(&1.name), needle))
+    |> then(
+      &if(assigns.set_sort == "name", do: Enum.sort_by(&1, fn s -> fold(s.name) end), else: &1)
+    )
+    |> Enum.split_with(
+      &(is_map_key(summaries, &1.id) or (current != nil and current.id == &1.id))
+    )
+  end
+
+  defp fold(text) do
+    text
+    |> String.normalize(:nfd)
+    |> String.replace(~r/\p{Mn}/u, "")
+    |> String.downcase()
+    |> String.trim()
+  end
+
+  defp problem_counts(readiness) do
+    found = readiness |> Map.values() |> List.flatten() |> Enum.frequencies()
+    for problem <- Health.problems(), n = found[problem], do: {problem, n}
+  end
+
+  defp trio_duration(trio, durations) do
+    case for position <- trio.positions, ms = durations[position], do: ms do
+      [] -> nil
+      known -> Enum.sum(known)
+    end
+  end
+
+  # Asked before leaving for the booth with records that will not play.
+  defp booth_warning(entries, readiness) do
+    blocked =
+      for %{track: track, position: position} <- entries,
+          Enum.any?(readiness[track.id], &(Health.severity(&1) == :blocking)),
+          do: "#{position} · #{title(track)}"
+
+    case blocked do
+      [] ->
+        nil
+
+      _ ->
+        more = if length(blocked) > 8, do: "\n… e mais #{length(blocked) - 8}", else: ""
+
+        "#{length(blocked)} faixa(s) deste set não vão tocar:\n" <>
+          Enum.join(Enum.take(blocked, 8), "\n") <> more <> "\n\nAbrir na cabine assim mesmo?"
+    end
+  end
+
+  defp manual_fix(problem) when problem in [:not_in_library, :missing_file, :corrupt],
+    do: "Sem conserto automático. Use Trocar gravação no menu da faixa."
+
+  defp manual_fix(_problem),
+    do: "Ouça antes do baile; se preciso, troque a gravação no menu da faixa."
+
+  # Set-length reading: minutes under an hour, then 6h08.
+  defp clock(ms) when ms >= 3_600_000 do
+    minutes = div(ms, 60_000)
+
+    "#{div(minutes, 60)}h#{minutes |> rem(60) |> Integer.to_string() |> String.pad_leading(2, "0")}"
+  end
+
+  defp clock(ms), do: "#{div(ms, 60_000)} min"
+
   defp bpm(track), do: effective_bpm(track)
   defp camelot(track), do: effective_camelot(track)
 
@@ -1087,23 +1556,6 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp last_track_title([]), do: nil
   defp last_track_title(entries), do: entries |> List.last() |> Map.fetch!(:track) |> title()
-
-  # Loudness jumps (LU) between consecutive entries, keyed by the displayed
-  # ordinal of the LOWER row — one pass at load time, so the render reads that key
-  # instead of re-scanning the list per row. Unmeasured pairs get no key.
-  defp loudness_jumps(entries) do
-    entries
-    |> Enum.chunk_every(2, 1, :discard)
-    |> Enum.reduce(%{}, fn [prev, cur], acc ->
-      case {prev.track.loudness_lufs, cur.track.loudness_lufs} do
-        {p, c} when is_number(p) and is_number(c) ->
-          Map.put(acc, cur.position, Float.round(c - p, 1))
-
-        _ ->
-          acc
-      end
-    end)
-  end
 
   defp fader_label(:style), do: "Estilo"
   defp fader_label(:harmony), do: "Tom"
@@ -1137,10 +1589,19 @@ defmodule BeatgridWeb.RecSetLive do
         Enum.map(assigns.candidates, & &1.track) ++
         assigns.search_results ++ List.wrap(assigns.proposed_track)
 
+    {listed_sets, empty_sets} = listed_sets(assigns)
+
     assigns =
       assign(assigns,
         ambiguous_ids: TrackIdentity.ambiguous_ids(displayed_tracks),
-        entry_count: length(assigns.entries)
+        entry_count: length(assigns.entries),
+        shown: shown_ids(assigns),
+        problem_counts: problem_counts(assigns.readiness),
+        pending_tracks: Enum.count(assigns.readiness, fn {_id, found} -> found != [] end),
+        durations: Map.new(assigns.entries, &{&1.position, &1.track.duration_ms}),
+        selecting?: MapSet.size(assigns.selected) > 0,
+        listed_sets: listed_sets,
+        empty_sets: empty_sets
       )
 
     ~H"""
@@ -1237,33 +1698,94 @@ defmodule BeatgridWeb.RecSetLive do
             tabindex="0"
             class="hidden min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 desk:relative desk:block"
           >
-            <.link
-              :for={s <- @sets}
-              id={"set-choice-#{s.id}"}
-              patch={set_path(s, @proposal_query)}
-              aria-current={@set && @set.id == s.id && "page"}
-              class={[
-                "booth-feedback flex w-full items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-body-sm",
-                @set && @set.id == s.id && "bg-primary/15 text-primary",
-                !(@set && @set.id == s.id) && "text-ink-secondary hover:bg-white/5"
-              ]}
+            <form
+              :if={@sets != []}
+              id="set-filter"
+              phx-change="filter_sets"
+              phx-submit="filter_sets"
+              class="px-0.5 pb-1.5"
             >
-              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                {s.name}
-                <span :if={@set_details[s.id]} class="block text-caption text-ink-muted">{@set_details[
-                  s.id
-                ]}</span>
-              </span>
-              <span
-                :if={@set_health[s.id]}
-                class="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber/15 px-1 text-[10px] font-bold text-amber"
-                title={"#{@set_health[s.id]} faixa(s) fora da biblioteca — abra o set para trocar, ou use Conferir na Discotecagem"}
+              <label for="set-filter-input" class="sr-only">Filtrar sets pelo nome</label>
+              <input
+                id="set-filter-input"
+                type="search"
+                name="q"
+                value={@set_query}
+                phx-debounce="150"
+                autocomplete="off"
+                placeholder="Filtrar sets"
+                class="h-7 w-full rounded-md border border-white/8 bg-input px-2 text-body-sm text-ink focus:border-primary/50 focus:outline-none"
+              />
+            </form>
+            <div
+              :if={@sets != []}
+              role="group"
+              aria-label="Ordenar sets"
+              class="flex gap-1 px-0.5 pb-1.5"
+            >
+              <button
+                :for={{by, label} <- [{"recent", "Recentes"}, {"name", "Nome"}]}
+                type="button"
+                phx-click="sort_sets"
+                phx-value-by={by}
+                aria-pressed={to_string(@set_sort == by)}
+                class="booth-feedback rounded-sm px-1.5 py-0.5 text-caption font-semibold text-ink-muted hover:text-ink aria-pressed:bg-white/8 aria-pressed:text-ink"
               >
-                <span class="hero-exclamation-triangle size-3 shrink-0" aria-hidden="true" /> {@set_health[
-                  s.id
-                ]}
-              </span>
-            </.link>
+                {label}
+              </button>
+            </div>
+            <.set_choice
+              :for={s <- @listed_sets}
+              set={s}
+              current?={@set && @set.id == s.id}
+              path={set_path(s, @proposal_query)}
+              detail={@set_details[s.id]}
+              summary={@set_summaries[s.id]}
+            />
+            <p
+              :if={@sets != [] and @listed_sets == [] and @empty_sets == []}
+              role="status"
+              class="px-2.5 py-2 text-body-sm text-ink-muted"
+            >
+              Nenhum set com esse nome.
+            </p>
+            <section
+              :if={@empty_sets != []}
+              id="set-empties"
+              class="mt-2 border-t border-white/6 pt-1.5"
+            >
+              <div class="flex items-center justify-between gap-2 px-2.5">
+                <button
+                  type="button"
+                  id="set-empties-toggle"
+                  phx-click="toggle_empties"
+                  aria-expanded={to_string(@empties_open)}
+                  aria-controls="set-empties-list"
+                  class="booth-feedback rounded-sm py-1 text-caption font-semibold text-ink-muted hover:text-ink"
+                >
+                  Vazios · <span class="font-mono tabular-nums">{length(@empty_sets)}</span>
+                </button>
+                <button
+                  :if={@empties_open}
+                  type="button"
+                  id="set-delete-empties"
+                  phx-click="delete_empty_sets"
+                  data-confirm="Excluir todos os sets sem faixas?"
+                  class="booth-feedback rounded-sm py-1 text-caption text-coral-soft hover:text-coral"
+                >
+                  Excluir vazios
+                </button>
+              </div>
+              <div id="set-empties-list" hidden={!@empties_open}>
+                <.set_choice
+                  :for={s <- @empty_sets}
+                  set={s}
+                  current?={false}
+                  path={set_path(s, @proposal_query)}
+                  detail={@set_details[s.id]}
+                />
+              </div>
+            </section>
             <p :if={@sets == []} class="px-2.5 py-2 text-body-sm text-ink-faint">Nenhum set ainda.</p>
           </div>
         </aside>
@@ -1325,17 +1847,6 @@ defmodule BeatgridWeb.RecSetLive do
                   </p>
                 </form>
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <.link
-                    :if={@playlist_source && @playlist_source.set_id == @set.id}
-                    navigate={~p"/importados?lote=#{@set.id}"}
-                    class="inline-flex min-h-8 items-center text-body-sm text-primary-soft underline"
-                  >Ver importação da playlist</.link>
-                  <.link
-                    navigate={~p"/discotecagem?set=#{@set.id}"}
-                    class="rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
-                  >
-                    Abrir na discotecagem
-                  </.link>
                   <button
                     :if={@playback_opener}
                     phx-click={
@@ -1359,6 +1870,43 @@ defmodule BeatgridWeb.RecSetLive do
                   >
                     Nenhuma faixa deste set está disponível para ouvir.
                   </span>
+                  <.link
+                    id="set-open-booth"
+                    navigate={~p"/discotecagem?set=#{@set.id}"}
+                    data-confirm={booth_warning(@entries, @readiness)}
+                    class="rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
+                  >
+                    Abrir na cabine
+                  </.link>
+                  <span
+                    :if={@entries != [] and @pending_tracks == 0}
+                    id="set-readiness-state"
+                    class="inline-flex items-center gap-1.5 text-body-sm text-green"
+                  >
+                    <span class="size-1.5 rounded-full bg-green" aria-hidden="true" /> pronto
+                  </span>
+                  <button
+                    :if={@pending_tracks > 0}
+                    type="button"
+                    id="set-readiness-state"
+                    phx-click="filter_list"
+                    phx-value-by="pending"
+                    aria-pressed={to_string(@list_filter == :pending)}
+                    title="Mostrar só as faixas com pendência"
+                    class="booth-feedback rounded-sm px-1 py-0.5 font-mono text-body-sm tabular-nums hover:bg-white/5 aria-pressed:bg-white/8"
+                  >
+                    <span class={if @pending.blocking > 0, do: "text-coral", else: "text-ink-muted"}>
+                      {@pending.blocking} {if @pending.blocking == 1,
+                        do: "bloqueia",
+                        else: "bloqueiam"}
+                    </span>
+                    <span class="text-ink-muted">·</span>
+                    <span class={
+                      if @pending.preparation > 0, do: "text-amber", else: "text-ink-muted"
+                    }>
+                      {@pending.preparation} atenção
+                    </span>
+                  </button>
                 </div>
               </header>
 
@@ -1385,6 +1933,11 @@ defmodule BeatgridWeb.RecSetLive do
                 <span id="set-length" class="font-mono text-caption text-ink-muted">
                   {set_length(@entries)}
                 </span>
+                <.link
+                  :if={@playlist_source && @playlist_source.set_id == @set.id}
+                  navigate={~p"/importados?lote=#{@set.id}"}
+                  class="inline-flex min-h-8 items-center text-body-sm text-primary-soft underline"
+                >Ver importação da playlist</.link>
                 <SetEditor.tools
                   set={@set}
                   sets={@sets}
@@ -1415,13 +1968,25 @@ defmodule BeatgridWeb.RecSetLive do
                 class="booth-feedback booth-press inline-flex min-h-9 items-center gap-1.5 rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-white/8"
               >
                 <span class="hero-magnifying-glass size-4" aria-hidden="true" /> Buscar para adicionar
+                <kbd class="font-mono text-caption text-ink-muted">/</kbd>
               </button>
             </div>
+            <.readiness_bar
+              :if={@entries != []}
+              set_id={@set.id}
+              counts={@problem_counts}
+              pending={@pending_tracks}
+              filter={@list_filter}
+              shown={@shown && MapSet.size(@shown)}
+              total={@entry_count}
+            />
             <SetPassages.map
               :if={@entry_count > 1}
               entries={@entries}
               trio_starts={@trio_starts}
               passages_by_track={@passages}
+              readiness={@readiness}
+              filter={@list_filter}
             />
             <div
               id="set-track-scroll"
@@ -1440,6 +2005,9 @@ defmodule BeatgridWeb.RecSetLive do
                   :for={e <- @entries}
                   id={"set-track-#{e.track.id}"}
                   data-position={e.position}
+                  data-track={e.track.id}
+                  data-readiness={Enum.join(@readiness[e.track.id], " ")}
+                  hidden={@shown && not MapSet.member?(@shown, e.track.id)}
                   class="group/entry space-y-0.5"
                 >
                   <SetPassages.controls
@@ -1448,16 +2016,48 @@ defmodule BeatgridWeb.RecSetLive do
                     timing={@passages[e.track.id].timing}
                     clash={@passages[e.track.id].clash}
                     previous={@passages[e.track.id].previous}
+                    reading={@passages[e.track.id].reading}
+                    open?={@open_passage == e.track.id}
                     next_trio={@trio_starts[e.position]}
-                    loudness_jump={@loudness_jumps[e.position]}
                     set_id={@set.id}
                   />
-                  <SetPassages.trio :if={trio = @trio_starts[e.position]} trio={trio} />
-                  <div class={[
-                    "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2.5 py-2 group-focus-within/entry:bg-surface-2 @min-[40rem]:flex-nowrap",
-                    (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
-                      "bg-surface"
-                  ]}>
+                  <SetPassages.trio
+                    :if={trio = @trio_starts[e.position]}
+                    trio={trio}
+                    duration_ms={trio_duration(trio, @durations)}
+                  />
+                  <div
+                    data-set-row
+                    draggable="true"
+                    class={[
+                      "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2.5 py-2 group-focus-within/entry:bg-surface-2 @min-[40rem]:flex-nowrap",
+                      "data-[drop=before]:shadow-[inset_0_2px_0_0_var(--color-primary)] data-[drop=after]:shadow-[inset_0_-2px_0_0_var(--color-primary)]",
+                      (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
+                        (MapSet.member?(@selected, e.track.id) &&
+                           "bg-surface-2 ring-1 ring-primary/40") ||
+                        "bg-surface"
+                    ]}
+                  >
+                    <span
+                      class="hero-bars-2 size-4 shrink-0 cursor-grab text-ink-disabled group-hover/entry:text-ink-muted"
+                      title="Arraste para reordenar. No teclado: Alt+↑ e Alt+↓."
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="checkbox"
+                      id={"set-select-#{e.track.id}"}
+                      data-select={e.track.id}
+                      phx-click="toggle_select"
+                      phx-value-track={e.track.id}
+                      checked={MapSet.member?(@selected, e.track.id)}
+                      aria-label={"Selecionar faixa #{e.position}, #{title(e.track)}"}
+                      title="Selecionar. Shift+clique seleciona o intervalo."
+                      class={[
+                        "size-3.5 shrink-0 accent-primary",
+                        !@selecting? &&
+                          "opacity-0 focus-visible:opacity-100 group-hover/entry:opacity-100"
+                      ]}
+                    />
                     <button
                       id={"set-position-#{e.track.id}"}
                       type="button"
@@ -1497,6 +2097,18 @@ defmodule BeatgridWeb.RecSetLive do
                       <.recording_path track={e.track} ambiguous_ids={@ambiguous_ids} />
                     </div>
                     <div class="flex w-full flex-wrap items-center gap-2 border-t border-white/6 pt-1 @min-[40rem]:w-auto @min-[40rem]:border-0 @min-[40rem]:pt-0">
+                      <.health_chips
+                        problems={@readiness[e.track.id]}
+                        max={2}
+                        id={"set-health-#{e.track.id}"}
+                      />
+                      <span
+                        :if={@readiness[e.track.id] == []}
+                        class="size-1.5 shrink-0 rounded-full bg-green/70"
+                        title="Pronta para a cabine"
+                      >
+                        <span class="sr-only">Pronta</span>
+                      </span>
                       <span
                         :if={role_label(e.role)}
                         class="shrink-0 rounded-full bg-primary/15 px-2 py-px text-[10px] font-semibold text-primary"
@@ -1507,56 +2119,17 @@ defmodule BeatgridWeb.RecSetLive do
                       <span class="shrink-0 font-mono text-body text-primary"><span class="sr-only">BPM </span>{bpm(
                         e.track
                       )}</span>
-                      <div class="ml-auto flex shrink-0 items-center gap-1 text-body [&>button]:inline-grid [&>button]:min-h-7 [&>button]:min-w-7 [&>button]:place-items-center">
-                        <button
-                          phx-click="move"
-                          phx-value-set_id={@set.id}
-                          phx-value-track={e.track.id}
-                          phx-value-dir="top"
-                          disabled={e.position == 1}
-                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                          title="Para o topo"
-                          aria-label={"Para o topo: faixa #{e.position}, #{title(e.track)}"}
-                        ><span class="hero-chevron-double-up size-4" aria-hidden="true" /></button>
-                        <button
-                          phx-click="move"
-                          phx-value-set_id={@set.id}
-                          phx-value-track={e.track.id}
-                          phx-value-dir="up"
-                          disabled={e.position == 1}
-                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                          title="Subir"
-                          aria-label={"Subir: faixa #{e.position}, #{title(e.track)}"}
-                        ><span class="hero-chevron-up size-4" aria-hidden="true" /></button>
-                        <button
-                          phx-click="move"
-                          phx-value-set_id={@set.id}
-                          phx-value-track={e.track.id}
-                          phx-value-dir="down"
-                          disabled={e.position == @entry_count}
-                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                          title="Descer"
-                          aria-label={"Descer: faixa #{e.position}, #{title(e.track)}"}
-                        ><span class="hero-chevron-down size-4" aria-hidden="true" /></button>
-                        <button
-                          phx-click="move"
-                          phx-value-set_id={@set.id}
-                          phx-value-track={e.track.id}
-                          phx-value-dir="bottom"
-                          disabled={e.position == @entry_count}
-                          class="text-ink-faint hover:text-ink disabled:cursor-not-allowed disabled:opacity-30"
-                          title="Para o fim"
-                          aria-label={"Para o fim: faixa #{e.position}, #{title(e.track)}"}
-                        ><span class="hero-chevron-double-down size-4" aria-hidden="true" /></button>
-                        <button
-                          phx-click="remove"
-                          phx-value-set_id={@set.id}
-                          phx-value-track={e.track.id}
-                          class="ml-1 text-ink-muted hover:text-coral"
-                          title="Remover"
-                          aria-label={"Remover do set: faixa #{e.position}, #{title(e.track)}"}
-                        ><span class="hero-x-mark size-4" aria-hidden="true" /></button>
-                      </div>
+                      <span class="shrink-0 font-mono text-body tabular-nums text-ink-muted">
+                        <span class="sr-only">Duração </span>{if e.track.duration_ms,
+                          do: format_ms(e.track.duration_ms),
+                          else: "—"}
+                      </span>
+                      <.row_menu
+                        entry={e}
+                        set_id={@set.id}
+                        last?={e.position == @entry_count}
+                        missing_file?={:missing_file in @readiness[e.track.id]}
+                      />
                     </div>
                   </div>
                   <p
@@ -1575,6 +2148,84 @@ defmodule BeatgridWeb.RecSetLive do
                   />
                 </li>
               </ol>
+              <div
+                :if={@removed != [] or @selecting?}
+                id="set-list-actions"
+                class="sticky bottom-0 z-10 mt-2 space-y-1.5 border-t border-white/10 bg-rail px-2.5 py-2 text-body-sm"
+              >
+                <div
+                  :if={@removed != []}
+                  id="set-removed"
+                  role="status"
+                  class="flex items-center gap-3"
+                >
+                  <span>
+                    {if length(@removed) == 1,
+                      do: "Faixa removida do set.",
+                      else: "#{length(@removed)} faixas removidas do set."}
+                  </span>
+                  <button
+                    type="button"
+                    id="set-undo-remove"
+                    phx-click="undo_remove"
+                    phx-value-set_id={@set.id}
+                    class="booth-feedback rounded-sm font-semibold text-primary-soft underline"
+                  >
+                    Desfazer
+                  </button>
+                  <button
+                    type="button"
+                    phx-click="dismiss_removed"
+                    aria-label="Fechar aviso de remoção"
+                    class="ml-auto grid size-7 place-items-center rounded-sm text-ink-muted hover:text-ink"
+                  ><span class="hero-x-mark size-4" aria-hidden="true" /></button>
+                </div>
+                <form
+                  :if={@selecting?}
+                  id="set-selection"
+                  phx-submit="move_selected"
+                  class="flex flex-wrap items-center gap-2"
+                >
+                  <input type="hidden" name="set_id" value={@set.id} />
+                  <span class="font-semibold">
+                    <span class="font-mono tabular-nums">{MapSet.size(@selected)}</span>
+                    {if MapSet.size(@selected) == 1, do: "selecionada", else: "selecionadas"}
+                  </span>
+                  <label for="set-selection-position" class="text-ink-muted">Mover para a posição</label>
+                  <input
+                    id="set-selection-position"
+                    name="position"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    max={@entry_count - MapSet.size(@selected) + 1}
+                    required
+                    class="h-7 w-16 rounded-sm border border-white/10 bg-input px-1.5 font-mono text-body-sm tabular-nums text-ink"
+                  />
+                  <button
+                    type="submit"
+                    class="rounded-md bg-input px-2.5 py-1 font-semibold text-primary-soft hover:bg-white/8"
+                  >
+                    Mover
+                  </button>
+                  <button
+                    type="button"
+                    id="set-remove-selected"
+                    phx-click="remove_selected"
+                    phx-value-set_id={@set.id}
+                    class="ml-auto rounded-md px-2 py-1 font-semibold text-coral-soft hover:text-coral"
+                  >
+                    Remover do set
+                  </button>
+                  <button
+                    type="button"
+                    phx-click="clear_selection"
+                    class="rounded-md px-2 py-1 text-ink-muted hover:text-ink"
+                  >
+                    Limpar seleção
+                  </button>
+                </form>
+              </div>
               <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSequenceFocus">
                 export default {
                   mounted() {
@@ -1590,6 +2241,80 @@ defmodule BeatgridWeb.RecSetLive do
                       form.querySelector("#set-position-cancel").click();
                     };
                     this.el.addEventListener("keydown", this.cancelOnEscape);
+                    this.editOrder();
+                  },
+                  // Drag a row, Alt+arrows / Alt+Home / Alt+End or Delete on a focused row,
+                  // Shift+click on a checkbox for a range. The server computes every place.
+                  editOrder() {
+                    this.orderEvents = new AbortController();
+                    const options = {signal: this.orderEvents.signal};
+                    const setId = () => this.el.closest("#set-workspace").dataset.selectedSet;
+                    const entry = target => target.closest?.("li[data-track]");
+                    const unmark = () => {
+                      this.marked?.removeAttribute("data-drop");
+                      this.marked = null;
+                    };
+                    const spot = event => {
+                      const row = this.dragged && entry(event.target)?.querySelector("[data-set-row]");
+                      if (!row) return null;
+                      const box = row.getBoundingClientRect();
+                      return {row, track: entry(row).dataset.track, after: event.clientY > box.top + box.height / 2};
+                    };
+                    this.el.addEventListener("click", event => {
+                      const box = event.target.closest?.("input[data-select]");
+                      if (!box) return;
+                      const from = this.lastSelected;
+                      this.lastSelected = box.dataset.select;
+                      if (!event.shiftKey || !from || from === box.dataset.select) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      this.pushEvent("select_range", {from, to: box.dataset.select});
+                    }, {...options, capture: true});
+                    this.el.addEventListener("keydown", event => {
+                      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey) return;
+                      if (event.target.matches("input:not([type=checkbox]), select, textarea")) return;
+                      const row = entry(event.target);
+                      if (!row) return;
+                      const move = {ArrowUp: "up", ArrowDown: "down", Home: "top", End: "bottom"}[event.key];
+                      const params = {set_id: setId(), track: row.dataset.track};
+                      if (event.altKey && move) {
+                        event.preventDefault();
+                        this.keptRow = row.id;
+                        this.pushEvent("move", {...params, dir: move});
+                      } else if (!event.altKey && !event.shiftKey && event.key === "Delete") {
+                        event.preventDefault();
+                        this.keptRow = (row.nextElementSibling || row.previousElementSibling)?.id;
+                        this.pushEvent("remove", params);
+                      }
+                    }, options);
+                    this.el.addEventListener("dragstart", event => {
+                      const row = event.target.closest?.("[data-set-row]");
+                      if (!row) return;
+                      this.dragged = entry(row).dataset.track;
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", row.querySelector("a")?.textContent.trim() ?? "");
+                    }, options);
+                    this.el.addEventListener("dragover", event => {
+                      const place = spot(event);
+                      if (!place) return unmark();
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      if (this.marked !== place.row) unmark();
+                      this.marked = place.row;
+                      place.row.dataset.drop = place.after ? "after" : "before";
+                    }, options);
+                    this.el.addEventListener("drop", event => {
+                      const place = spot(event);
+                      const track = this.dragged;
+                      unmark();
+                      this.dragged = null;
+                      if (!place) return;
+                      event.preventDefault();
+                      if (place.track !== track) {
+                        this.pushEvent("drop", {set_id: setId(), track, anchor: place.track, after: place.after});
+                      }
+                    }, options);
+                    this.el.addEventListener("dragend", () => { unmark(); this.dragged = null; }, options);
                   },
                   beforeUpdate() {
                     const control = document.activeElement;
@@ -1599,6 +2324,10 @@ defmodule BeatgridWeb.RecSetLive do
                       : null;
                   },
                   updated() {
+                    if (this.keptRow && document.activeElement === document.body) {
+                      this.focusControl(document.getElementById(this.keptRow)?.querySelector("button[id^='set-position-']"));
+                    }
+                    this.keptRow = null;
                     if (!this.moveFocus) return;
                     const {rowId, position, direction} = this.moveFocus;
                     const row = document.getElementById(rowId);
@@ -1614,6 +2343,7 @@ defmodule BeatgridWeb.RecSetLive do
                     if (target instanceof HTMLInputElement) target.select();
                   },
                   destroyed() {
+                    this.orderEvents.abort();
                     this.el.removeEventListener("beatgrid:locate-set-position", this.locate);
                     this.el.removeEventListener("keydown", this.cancelOnEscape);
                   }
@@ -1629,16 +2359,33 @@ defmodule BeatgridWeb.RecSetLive do
               rail_width(@open_panels)
             ]}
           >
-            <h2 class="shrink-0 px-3 pt-3 text-body-lg font-semibold text-ink-secondary">Montagem</h2>
+            <% compact? = MapSet.size(@open_panels) == 0 %>
+            <h2 class={[
+              "shrink-0 px-3 pt-3 text-body-lg font-semibold text-ink-secondary",
+              compact? && "desk:sr-only"
+            ]}>
+              Montagem
+            </h2>
             <div
               id="set-tools-scroll"
               role="region"
               aria-label="Ferramentas de montagem"
               tabindex="0"
-              class="space-y-2 p-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain"
+              class={[
+                "desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain",
+                if(compact?,
+                  do: "flex flex-wrap gap-1 p-2 desk:flex-col desk:items-center desk:px-1",
+                  else: "space-y-2 p-3"
+                )
+              ]}
             >
-              <div id="set-planning-tools" class="space-y-2">
-                <.collapsible id="plan" title="Planejar set" open_panels={@open_panels}>
+              <div id="set-planning-tools" class={if compact?, do: "contents", else: "space-y-2"}>
+                <.collapsible
+                  id="plan"
+                  title="Planejar set"
+                  icon="hero-presentation-chart-line"
+                  open_panels={@open_panels}
+                >
                   <.plan_form
                     set_id={@set.id}
                     presets={@plan_presets}
@@ -1652,13 +2399,19 @@ defmodule BeatgridWeb.RecSetLive do
                   />
                 </.collapsible>
 
-                <.collapsible id="fill" title="Preencher seção" open_panels={@open_panels}>
+                <.collapsible
+                  id="fill"
+                  title="Preencher seção"
+                  icon="hero-queue-list"
+                  open_panels={@open_panels}
+                >
                   <.section_fill active={@active_section} set_id={@set.id} />
                 </.collapsible>
 
                 <.collapsible
                   id="console"
                   title="Mesa de mixagem"
+                  icon="hero-adjustments-horizontal"
                   subtitle={console_subtitle(last_track_title(@entries))}
                   open_panels={@open_panels}
                 >
@@ -1679,8 +2432,13 @@ defmodule BeatgridWeb.RecSetLive do
                   />
                 </.collapsible>
               </div>
-              <div id="set-catalog-tools" class="space-y-2">
-                <.collapsible id="search" title="Buscar faixa" open_panels={@open_panels}>
+              <div id="set-catalog-tools" class={if compact?, do: "contents", else: "space-y-2"}>
+                <.collapsible
+                  id="search"
+                  title="Buscar faixa"
+                  icon="hero-magnifying-glass"
+                  open_panels={@open_panels}
+                >
                   <.search_box
                     focus?={@focus_search?}
                     query={@search_query}
@@ -1689,9 +2447,15 @@ defmodule BeatgridWeb.RecSetLive do
                     results={@search_results}
                     positions={Map.new(@entries, &{&1.track.id, &1.position})}
                     playing_id={@playing_track_id}
+                    replacing={@replacing && Enum.find(@entries, &(&1.track.id == @replacing))}
                   />
                 </.collapsible>
-                <.collapsible id="candidates" title="Próximas faixas" open_panels={@open_panels}>
+                <.collapsible
+                  id="candidates"
+                  title="Próximas faixas"
+                  icon="hero-forward"
+                  open_panels={@open_panels}
+                >
                   <.candidate_list
                     candidates={@candidates}
                     ambiguous_ids={@ambiguous_ids}
@@ -1731,6 +2495,15 @@ defmodule BeatgridWeb.RecSetLive do
               try { sessionStorage.setItem("beatgrid:set-panel:" + key, open ? "open" : "closed"); }
               catch { /* A restricted storage context still has functional panels. */ }
             };
+            this.findTrack = event => {
+              const typing = event.target.matches?.("input, textarea, select") || event.target.isContentEditable;
+              if (event.key !== "/" || typing || event.ctrlKey || event.metaKey || event.altKey) return;
+              const find = this.el.querySelector("#set-find-track");
+              if (!find) return;
+              event.preventDefault();
+              find.click();
+            };
+            window.addEventListener("keydown", this.findTrack);
             this.el.addEventListener("click", this.remember, true);
             this.wide.addEventListener("change", this.openCatalog);
             this.openCatalog();
@@ -1746,6 +2519,7 @@ defmodule BeatgridWeb.RecSetLive do
           },
           reconnected() { this.openCatalog(); },
           destroyed() {
+            window.removeEventListener("keydown", this.findTrack);
             this.el.removeEventListener("click", this.remember, true);
             this.wide.removeEventListener("change", this.openCatalog);
           }
@@ -1753,6 +2527,272 @@ defmodule BeatgridWeb.RecSetLive do
       </script>
       <.criteria_modal :if={@show_criteria} folders={@folders} />
     </.app_shell>
+    """
+  end
+
+  attr :set, :map, required: true
+  attr :current?, :boolean, required: true
+  attr :path, :string, required: true
+  attr :detail, :string, default: nil
+  attr :summary, :map, default: nil
+
+  defp set_choice(assigns) do
+    ~H"""
+    <div class="group/set relative">
+      <.link
+        id={"set-choice-#{@set.id}"}
+        patch={@path}
+        aria-current={@current? && "page"}
+        class={[
+          "booth-feedback flex w-full items-center gap-1.5 rounded-md px-2.5 py-2 text-left text-body-sm",
+          if(@current?,
+            do: "bg-primary/15 text-primary",
+            else: "text-ink-secondary hover:bg-white/5"
+          )
+        ]}
+      >
+        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          {@set.name}
+          <span :if={@detail} class="block text-caption text-ink-muted">{@detail}</span>
+          <span
+            :if={@summary}
+            data-set-size
+            class="block font-mono text-[10px] tabular-nums text-ink-muted"
+          >
+            {@summary.count} · {clock(@summary.duration_ms)}
+          </span>
+        </span>
+        <span
+          :if={@summary && @summary.blocking > 0}
+          data-set-pending="blocking"
+          class="shrink-0 rounded-xs bg-coral/15 px-1 font-mono text-[10px] font-bold tabular-nums text-coral"
+          title={"#{@summary.blocking} faixa(s) que não vão tocar: fora da biblioteca, arquivo ausente ou corrompido"}
+        >
+          {@summary.blocking}
+        </span>
+        <span
+          :if={@summary && @summary.blocking == 0 && @summary.preparation > 0}
+          data-set-pending="preparation"
+          class="shrink-0 rounded-xs bg-amber/15 px-1 font-mono text-[10px] font-bold tabular-nums text-amber"
+          title={"#{@summary.preparation} faixa(s) pedem preparo antes do baile"}
+        >
+          {@summary.preparation}
+        </span>
+      </.link>
+      <div class="absolute bottom-1 right-1 hidden gap-px rounded-sm bg-pill group-focus-within/set:flex group-hover/set:flex">
+        <button
+          type="button"
+          phx-click="duplicate_listed"
+          phx-value-id={@set.id}
+          aria-label={"Duplicar o set #{@set.name}"}
+          title="Duplicar"
+          class="booth-feedback grid size-6 place-items-center rounded-sm text-ink-muted hover:text-ink"
+        ><span class="hero-document-duplicate-mini size-3.5" aria-hidden="true" /></button>
+        <button
+          type="button"
+          phx-click="delete_listed"
+          phx-value-id={@set.id}
+          data-confirm={"Excluir o set “#{@set.name}”? As faixas continuam na biblioteca."}
+          aria-label={"Excluir o set #{@set.name}"}
+          title="Excluir"
+          class="booth-feedback grid size-6 place-items-center rounded-sm text-ink-muted hover:text-coral"
+        ><span class="hero-trash-mini size-3.5" aria-hidden="true" /></button>
+      </div>
+    </div>
+    """
+  end
+
+  attr :set_id, :string, required: true
+  attr :counts, :list, required: true
+  attr :pending, :integer, required: true
+  attr :filter, :any, required: true
+  attr :shown, :any, required: true
+  attr :total, :integer, required: true
+
+  defp readiness_bar(assigns) do
+    problem =
+      case assigns.filter do
+        {:problem, problem} -> problem
+        _other -> nil
+      end
+
+    assigns = assign(assigns, :problem, problem)
+
+    ~H"""
+    <div
+      id="set-readiness"
+      class="flex flex-wrap items-center gap-1.5 pb-2 text-body-sm desk:shrink-0 desk:px-4"
+    >
+      <span class="text-caption font-semibold text-ink-muted">Prontidão</span>
+      <span :if={@counts == []} class="inline-flex items-center gap-1.5 text-ink-muted">
+        <span class="size-1.5 rounded-full bg-green" aria-hidden="true" />
+        nenhuma pendência nas faixas
+      </span>
+      <button
+        :for={{problem, n} <- @counts}
+        type="button"
+        id={"set-problem-#{problem}"}
+        phx-click="filter_list"
+        phx-value-by={problem}
+        aria-pressed={to_string(@filter == {:problem, problem})}
+        title={health_hint(problem)}
+        class="bg-token-chip booth-feedback inline-flex items-center gap-1.5 rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide aria-pressed:ring-1 aria-pressed:ring-current"
+        style={"--c:#{health_color(Health.severity(problem))}"}
+      >
+        <span class="font-mono tabular-nums">{n}</span> {health_label(problem)}
+      </button>
+      <button
+        :if={@counts != []}
+        type="button"
+        id="set-only-pending"
+        phx-click="filter_list"
+        phx-value-by="pending"
+        aria-pressed={to_string(@filter == :pending)}
+        class="booth-feedback ml-auto rounded-sm px-1.5 py-0.5 text-caption font-semibold text-ink-secondary hover:bg-white/5 aria-pressed:bg-white/8 aria-pressed:text-ink"
+      >
+        Só pendências · <span class="font-mono tabular-nums">{@pending}</span>
+      </button>
+      <div
+        :if={@problem}
+        id="set-problem-detail"
+        class="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-ink-secondary"
+      >
+        <span>{health_hint(@problem)}</span>
+        <button
+          :if={action = fix_action(@problem, @shown)}
+          type="button"
+          id="set-fix"
+          phx-click="fix"
+          phx-value-set_id={@set_id}
+          phx-value-problem={@problem}
+          data-confirm={
+            @problem == :gain_pending &&
+              "Aplicar o ganho em #{@shown} faixa(s)? O arquivo é regravado. O original fica em _Backups/Gain e o lote pode ser desfeito em Manutenção."
+          }
+          class="booth-feedback rounded-md bg-input px-2.5 py-1 font-semibold text-primary-soft hover:bg-white/8"
+        >
+          {action}
+        </button>
+        <span :if={is_nil(fix_action(@problem, @shown))} class="text-ink-muted">
+          {manual_fix(@problem)}
+        </span>
+        <.link
+          :if={@problem == :missing_file}
+          navigate={~p"/resgate"}
+          class="text-primary-soft underline"
+        >
+          Abrir Recuperação
+        </.link>
+      </div>
+      <p
+        :if={@filter}
+        id="set-filter-status"
+        role="status"
+        class="basis-full text-caption text-ink-muted"
+      >
+        Mostrando <span class="font-mono tabular-nums">{@shown}</span>
+        de <span class="font-mono tabular-nums">{@total}</span>
+        faixas. As posições não mudam.
+        <button
+          type="button"
+          phx-click="filter_list"
+          phx-value-by=""
+          class="booth-feedback rounded-sm font-semibold text-primary-soft underline"
+        >
+          Mostrar todas
+        </button>
+      </p>
+    </div>
+    """
+  end
+
+  attr :entry, :map, required: true
+  attr :set_id, :string, required: true
+  attr :last?, :boolean, required: true
+  attr :missing_file?, :boolean, required: true
+
+  defp row_menu(assigns) do
+    assigns =
+      assign(assigns,
+        id: assigns.entry.track.id,
+        name: "faixa #{assigns.entry.position}, #{title(assigns.entry.track)}",
+        item:
+          "booth-feedback flex min-h-7 w-full items-center justify-between gap-3 rounded-sm px-2 text-left hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-30"
+      )
+
+    ~H"""
+    <div class="relative ml-auto shrink-0">
+      <button
+        type="button"
+        id={"set-row-menu-toggle-#{@id}"}
+        aria-haspopup="true"
+        aria-expanded="false"
+        aria-controls={"set-row-menu-#{@id}"}
+        aria-label={"Mais ações: #{@name}"}
+        title="Mais ações"
+        phx-click={
+          JS.toggle(to: "#set-row-menu-#{@id}")
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+        }
+        class="booth-feedback grid size-7 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-ink"
+      ><span class="hero-ellipsis-horizontal size-4" aria-hidden="true" /></button>
+      <div
+        id={"set-row-menu-#{@id}"}
+        phx-click-away={
+          JS.hide()
+          |> JS.set_attribute({"aria-expanded", "false"}, to: "#set-row-menu-toggle-#{@id}")
+        }
+        class="absolute right-0 z-20 mt-1 hidden w-56 rounded-md border border-white/10 bg-pill p-1 text-body-sm text-ink-secondary"
+      >
+        <button
+          type="button"
+          phx-click="move"
+          phx-value-set_id={@set_id}
+          phx-value-track={@id}
+          phx-value-dir="top"
+          disabled={@entry.position == 1}
+          aria-label={"Para o topo: #{@name}"}
+          class={@item}
+        >
+          Para o topo <kbd class="font-mono text-caption text-ink-muted">Alt Home</kbd>
+        </button>
+        <button
+          type="button"
+          phx-click="move"
+          phx-value-set_id={@set_id}
+          phx-value-track={@id}
+          phx-value-dir="bottom"
+          disabled={@last?}
+          aria-label={"Para o fim: #{@name}"}
+          class={@item}
+        >
+          Para o fim <kbd class="font-mono text-caption text-ink-muted">Alt End</kbd>
+        </button>
+        <button
+          type="button"
+          phx-click="replace_start"
+          phx-value-set_id={@set_id}
+          phx-value-track={@id}
+          aria-label={"Trocar gravação: #{@name}"}
+          class={@item}
+        >
+          Trocar gravação
+        </button>
+        <.link :if={@missing_file?} navigate={~p"/resgate"} class={@item}>
+          Abrir Recuperação
+        </.link>
+        <button
+          type="button"
+          phx-click="remove"
+          phx-value-set_id={@set_id}
+          phx-value-track={@id}
+          aria-label={"Remover do set: #{@name}"}
+          class={[@item, "mt-1 border-t border-white/8 text-coral-soft"]}
+        >
+          Remover do set <kbd class="font-mono text-caption text-ink-muted">Delete</kbd>
+        </button>
+      </div>
+    </div>
     """
   end
 
@@ -1894,7 +2934,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   defp rail_width(open_panels) do
     if MapSet.size(open_panels) == 0,
-      do: "w-full desk:w-56",
+      do: "w-full desk:w-11",
       else: "w-full desk:w-80 2xl:desk:w-[clamp(25rem,18vw,35rem)]"
   end
 
@@ -1904,15 +2944,36 @@ defmodule BeatgridWeb.RecSetLive do
   attr :id, :string, required: true
   attr :title, :string, required: true
   attr :subtitle, :string, default: nil
+  attr :icon, :string, required: true
   attr :open_panels, :any, required: true
   slot :action
   slot :inner_block, required: true
 
+  # With every panel closed the rail is a strip of icons; opening one widens it.
   defp collapsible(assigns) do
-    assigns = assign(assigns, :open, MapSet.member?(assigns.open_panels, assigns.id))
+    assigns =
+      assign(assigns,
+        open: MapSet.member?(assigns.open_panels, assigns.id),
+        compact?: MapSet.size(assigns.open_panels) == 0
+      )
 
     ~H"""
-    <section class="overflow-hidden rounded-xl border border-white/8 bg-surface">
+    <button
+      :if={@compact?}
+      id={"set-panel-toggle-#{@id}"}
+      type="button"
+      phx-click="toggle_panel"
+      phx-value-panel={@id}
+      aria-expanded="false"
+      aria-controls={"set-panel-#{@id}"}
+      title={@title}
+      class="booth-feedback booth-press inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink desk:size-9 desk:justify-center desk:px-0"
+    >
+      <span class={[@icon, "size-4 shrink-0"]} aria-hidden="true" />
+      <span class="desk:sr-only">{@title}</span>
+    </button>
+    <div :if={@compact?} id={"set-panel-#{@id}"} hidden></div>
+    <section :if={!@compact?} class="overflow-hidden rounded-xl border border-white/8 bg-surface">
       <header class={[
         "flex items-center justify-between gap-2 bg-surface-2",
         @open && "border-b border-white/6"
@@ -2638,10 +3699,30 @@ defmodule BeatgridWeb.RecSetLive do
   attr :results, :list, required: true
   attr :positions, :map, required: true
   attr :playing_id, :string, default: nil
+  attr :replacing, :any, default: nil
 
   defp search_box(assigns) do
     ~H"""
     <div class="p-4">
+      <div
+        :if={@replacing}
+        id="set-replacing"
+        role="status"
+        class="mb-3 flex items-start justify-between gap-2 rounded-md border border-amber/30 bg-amber/10 px-2 py-1.5 text-body-sm text-ink-secondary"
+      >
+        <span class="min-w-0 [overflow-wrap:anywhere]">
+          Trocando a gravação da posição
+          <span class="font-mono tabular-nums">{@replacing.position}</span>
+          · {title(@replacing.track)}. A escolhida entra no mesmo lugar, com a mesma seção e passagem.
+        </span>
+        <button
+          type="button"
+          phx-click="replace_cancel"
+          class="booth-feedback shrink-0 rounded-sm font-semibold text-primary-soft underline"
+        >
+          Cancelar
+        </button>
+      </div>
       <form id="track-search" phx-change="search" phx-submit="search">
         <label for="track-search-input" class="mb-2 block text-body-sm text-ink-secondary">
           Título ou artista
@@ -2721,17 +3802,31 @@ defmodule BeatgridWeb.RecSetLive do
               id={"set-search-action-#{t.id}"}
               type="button"
               phx-click={
-                if position,
-                  do: JS.dispatch("beatgrid:locate-set-position", to: "#set-position-#{t.id}"),
-                  else: "append"
+                cond do
+                  position ->
+                    JS.dispatch("beatgrid:locate-set-position", to: "#set-position-#{t.id}")
+
+                  @replacing ->
+                    "replace"
+
+                  true ->
+                    "append"
+                end
               }
               phx-value-set_id={@set_id}
               phx-value-track={t.id}
               aria-controls={position && "set-position-#{t.id}"}
               aria-label={
-                if position,
-                  do: "Ver no set, posição #{position}, #{recording_label(t, @ambiguous_ids)}",
-                  else: "Adicionar #{recording_label(t, @ambiguous_ids)}"
+                cond do
+                  position ->
+                    "Ver no set, posição #{position}, #{recording_label(t, @ambiguous_ids)}"
+
+                  @replacing ->
+                    "Trocar por #{recording_label(t, @ambiguous_ids)}"
+
+                  true ->
+                    "Adicionar #{recording_label(t, @ambiguous_ids)}"
+                end
               }
               class={[
                 "booth-feedback ml-auto inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-body font-semibold",
@@ -2746,7 +3841,7 @@ defmodule BeatgridWeb.RecSetLive do
                 <span class="text-ink-muted">Ver no set</span>
                 <span class="font-mono tabular-nums">{position}</span>
               <% else %>
-                Adicionar
+                {if @replacing, do: "Trocar por esta", else: "Adicionar"}
               <% end %>
             </button>
           </div>

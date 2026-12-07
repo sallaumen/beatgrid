@@ -36,6 +36,10 @@ defmodule BeatgridWeb.RecSetLiveTest do
   defp open_panel(view, id),
     do: view |> element("button[phx-value-panel='#{id}']") |> render_click()
 
+  # Transition, Respiro and Desconectar render for the passage the DJ opened.
+  defp open_passage(view, track),
+    do: view |> element("#set-passage-#{track.id}") |> render_click()
+
   defp append_from_search(view, query, track) do
     open_panel(view, "search")
     view |> form("#track-search", %{q: query}) |> render_change()
@@ -52,7 +56,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, second} = Sets.create_filled("Baile", [b])
     {:ok, view, _} = live(conn, ~p"/set/#{first.id}")
 
-    assert has_element?(view, "#set-tools-#{first.id} summary", "Editar set")
+    assert has_element?(view, "#set-tools-#{first.id} summary", "Mais")
     assert has_element?(view, "#set-merge option[value='#{second.id}']", "Abertura de sábado")
     refute has_element?(view, "#set-merge option[value='#{first.id}']")
     view |> form("#set-merge", other_id: second.id) |> render_submit()
@@ -152,7 +156,12 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     assert has_element?(view, "#set-track-#{a.id} h3", "Trio 1")
     assert has_element?(view, "#set-trio-1", "Acelera e volta")
+    assert has_element?(view, "#set-passage-#{b.id}[aria-expanded=false]", "Crossfade")
+    refute has_element?(view, "#set-track-#{b.id} select")
+    open_passage(view, b)
     assert has_element?(view, "#set-track-#{b.id} option[value=crossfade][selected]")
+    open_passage(view, c)
+    refute has_element?(view, "#set-track-#{b.id} select")
     assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
     assert has_element?(view, "#set-track-#{c.id}", "Fim do set")
 
@@ -170,7 +179,9 @@ defmodule BeatgridWeb.RecSetLiveTest do
     view |> element(exit) |> render_click()
     view |> element("button[phx-click=connect_all]") |> render_click()
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "a próxima entra após o fim")
+    open_passage(view, b)
     assert has_element?(view, "#set-track-#{b.id} option[value=crossfade][selected]")
+    open_passage(view, c)
     assert has_element?(view, "#set-track-#{c.id} option[value=cut][selected]")
   end
 
@@ -216,6 +227,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     [_, _, outgoing, incoming] = tracks
     {:ok, set} = Sets.create_filled("Ensaio", tracks)
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    open_passage(view, incoming)
     button = "#set-track-#{incoming.id} button[phx-click=disconnect_pair]"
     assert has_element?(view, "#{button}[phx-value-previous='#{outgoing.id}']")
 
@@ -409,7 +421,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     |> render_click()
 
     assert Enum.map(Sets.tracks(second), & &1.id) == [proposed.id, original.id]
-    assert has_element?(view, "a[href='/discotecagem?set=#{second.id}']", "Abrir na discotecagem")
+    assert has_element?(view, "a[href='/discotecagem?set=#{second.id}']", "Abrir na cabine")
   end
 
   test "homonymous recordings retain their exact path in order, catalogue and candidates", %{
@@ -494,15 +506,15 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     assert has_element?(
              view,
-             "#set-track-#{first.id}[data-position='1'] button[phx-value-dir=up][disabled]"
+             "#set-track-#{first.id}[data-position='1'] button[phx-value-dir=top][disabled]"
            )
 
     assert has_element?(
              view,
-             "#set-track-#{last.id}[data-position='2'] button[phx-value-dir=down][disabled]"
+             "#set-track-#{last.id}[data-position='2'] button[phx-value-dir=bottom][disabled]"
            )
 
-    refute has_element?(view, "#set-track-#{last.id} button[phx-value-dir=up][disabled]")
+    refute has_element?(view, "#set-track-#{last.id} button[phx-value-dir=top][disabled]")
 
     open_panel(view, "search")
     view |> form("#track-search", %{q: "Última"}) |> render_change()
@@ -510,12 +522,12 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     assert has_element?(
              view,
-             "#set-track-#{last.id}[data-position='1'] button[phx-value-dir=up][disabled]"
+             "#set-track-#{last.id}[data-position='1'] button[phx-value-dir=top][disabled]"
            )
 
     assert has_element?(
              view,
-             "#set-track-#{first.id}[data-position='2'] button[phx-value-dir=down][disabled]"
+             "#set-track-#{first.id}[data-position='2'] button[phx-value-dir=bottom][disabled]"
            )
 
     assert has_element?(view, "#track-search-input[value='Última']")
@@ -524,7 +536,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "#set-track-#{first.id}[data-position='1']")
     assert has_element?(view, "#set-track-#{last.id}[data-position='2']")
     assert Enum.map(Sets.tracks(set), & &1.id) == [first.id, last.id]
-    assert has_element?(view, "a[href='/discotecagem?set=#{set.id}']", "Abrir na discotecagem")
+    assert has_element?(view, "a[href='/discotecagem?set=#{set.id}']", "Abrir na cabine")
   end
 
   test "delayed order controls cannot alter a different set after selection changes", %{
@@ -720,9 +732,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
 
     {:ok, view, html} = live(conn, ~p"/set")
 
-    assert has_element?(view, "span[title*='fora da biblioteca']", "1")
-    assert has_element?(view, "span[title*='fora da biblioteca'] .hero-exclamation-triangle")
-    assert html =~ "fora da biblioteca"
+    assert has_element?(view, "#set-choice-#{sick.id} [data-set-pending=blocking]", "1")
+    assert html =~ "não vão tocar"
   end
 
   test "choosing a target style anchors the set", %{conn: conn} do
@@ -1506,7 +1517,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute Map.has_key?(entry_b.transition, "from_ms")
 
     # the pair row shows the DERIVED mix points (a's outro, b's intro)
-    html = render(view)
+    html = open_passage(view, b)
     select = "#set-transition-#{b.id}"
 
     assert has_element?(
@@ -1544,6 +1555,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, _} = Sets.append_quiet(set, next, nil, decision)
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
     :ok = Sets.subscribe_set(set.id)
+    open_passage(view, next)
 
     view |> form("#set-transition-#{next.id}", type: "echo") |> render_change()
     assert RecSetQuery.row!(set.id, next.id).transition == decision
@@ -1565,6 +1577,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, set} = Sets.create_filled("Troca de ordem", [first, receiver, replacement])
     {:ok, _} = Sets.connect(set, receiver, %{"type" => "echo"})
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    open_passage(view, receiver)
 
     old_selection = %{
       "set_id" => set.id,
@@ -1618,8 +1631,9 @@ defmodule BeatgridWeb.RecSetLiveTest do
     Sets.append(set, b)
     {:ok, _} = Sets.connect(set, b, %{"type" => "crossfade"})
 
-    {:ok, view, html} = live(conn, ~p"/set/#{set.id}")
-    assert html =~ "toggle_breather"
+    {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
+    refute has_element?(view, "button[phx-click=toggle_breather]")
+    assert open_passage(view, b) =~ "toggle_breather"
     assert has_element?(view, "button[phx-click=toggle_breather][aria-pressed=false] .hero-pause")
 
     view |> element("button[phx-click=toggle_breather]") |> render_click()
@@ -1642,6 +1656,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
     {:ok, set} = Sets.create_filled("Salão", [a, b])
     {:ok, _} = Sets.set_breather(set, b, true)
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    assert has_element?(view, "[data-passage-controls='#{b.id}']", "Respiro")
+    open_passage(view, b)
 
     for {type, label} <- [
           {"scratch_cut", "Rasgo"},
@@ -1665,6 +1681,7 @@ defmodule BeatgridWeb.RecSetLiveTest do
     b = track_with("8A", 121.0, tag_title: "B")
     {:ok, set} = Sets.create_filled("Salão", [a, b])
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
+    open_passage(view, b)
     set.id |> RecSetQuery.rows() |> Enum.find(&(&1.track_id == b.id)) |> Repo.delete!()
 
     html =
