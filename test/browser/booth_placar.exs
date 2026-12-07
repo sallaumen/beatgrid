@@ -3,7 +3,9 @@ alias Beatgrid.{BrowserFixture, Factory, Library, Repo}
 alias Beatgrid.Library.TrackLyrics
 
 BrowserFixture.run(fn url ->
-  rate = 8_000
+  # 6 kHz keeps each 40 s record at 480 kB. At 8 kHz (640 kB) Linux WebKit stalled the
+  # download at canplay in about 1 CI run in 25, and PLAY then held the clock at 0 s.
+  rate = 6_000
   seconds = 40
 
   # A kick on every beat at 120 BPM over a quiet bed, so a transition has a program to
