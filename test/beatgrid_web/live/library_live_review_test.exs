@@ -80,6 +80,9 @@ defmodule BeatgridWeb.LibraryLiveReviewTest do
         healthy(
           tag_title: "Sina",
           tag_artist: "Djavan",
+          # The factory skips the changeset, so the sort key is set by hand; without it
+          # both rows tie on a nil artist and the order falls to same-millisecond UUIDs.
+          norm_artist: "djavan",
           soundcharts_song: build(:soundcharts_song, energy: 0.63)
         )
 
