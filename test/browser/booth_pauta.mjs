@@ -314,6 +314,10 @@ try {
       if (ahead.length >= 2) break
     }
     assert.ok(ahead.length >= 2, `two band moves ahead of the needle somewhere in the song (${JSON.stringify(ahead)})`)
+    // Park the record: a chip that slides every frame is never still for the pointer on a slow
+    // runner, and the click would land after the move's window had closed.
+    await page.locator("#dj-play-b").click()
+    await page.waitForFunction(() => !window.__djEngine.decks.b.audible())
     const bed = lane.locator(`[data-id="${ahead[0].id}"]`), chop = lane.locator(`[data-id="${ahead[1].id}"]`)
     const chopState = value => page.waitForFunction(([id, value]) =>
       (document.querySelector(`#dj-pauta-b [data-id="${id}"]`).dataset.state === "skipped") === value, [ahead[1].id, value])
