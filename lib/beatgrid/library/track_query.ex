@@ -16,11 +16,25 @@ defmodule Beatgrid.Library.TrackQuery do
           | {:resolved, boolean()}
           | {:analyzed, boolean()}
           | {:beats_tracked, boolean()}
+          | {:playable, boolean()}
           | {:loudness, boolean()}
           | {:loudness_attempted, boolean()}
           | {:sc_attempted, boolean()}
           | {:inserted_after, DateTime.t()}
           | {:order_by, term()}
+
+  defmacrop has_cue(points, marker) do
+    quote do
+      fragment(
+        "EXISTS (SELECT 1 FROM unnest(?) AS cue WHERE cue @> ?)",
+        unquote(points),
+        type(^unquote(marker), :map)
+      )
+    end
+  end
+
+  # The file is gone or does not decode: no audio job can do anything with it.
+  @unplayable [:missing_file, :corrupt]
 
   @spec list_by([list_opt()]) :: [Track.t()]
   def list_by(opts \\ []) do
@@ -87,13 +101,63 @@ defmodule Beatgrid.Library.TrackQuery do
   def gain_candidates(projection) do
     candidates =
       from t in Track,
-        where: t.status == :present and not is_nil(t.loudness_lufs) and is_nil(t.gain_applied_at)
+        where: t.status == :present and not is_nil(t.loudness_lufs) and is_nil(t.gain_applied_at),
+        where: t.integrity_status not in ^@unplayable
 
     case projection do
       :tracks -> order_by(candidates, [t], asc: t.rel_path)
       :readings -> select(candidates, [t], map(t, [:loudness_lufs, :true_peak_dbtp]))
     end
     |> Repo.all()
+  end
+
+  @doc """
+  The measured library: loudness readings of every measured present track whose
+  file can be read. Every loudness census (Ajustes, Manutenção) counts these rows.
+  """
+  @spec loudness_readings() :: [map()]
+  def loudness_readings do
+    from(t in Track,
+      where: t.status == :present and not is_nil(t.loudness_lufs),
+      where: t.integrity_status not in ^@unplayable,
+      order_by: t.rel_path,
+      select:
+        map(
+          t,
+          ~w(id rel_path filename tag_title tag_artist genre_folder loudness_lufs true_peak_dbtp gain_applied_at gain_applied_db)a
+        )
+    )
+    |> Repo.all()
+  end
+
+  @doc "How many present recordings carry each kind of automatic cue, and how many a manual one."
+  @spec marker_coverage() :: %{
+          intro: non_neg_integer(),
+          section: non_neg_integer(),
+          outro: non_neg_integer(),
+          manual: non_neg_integer(),
+          total: non_neg_integer()
+        }
+  def marker_coverage do
+    from(t in Track,
+      where: t.status == :present,
+      select: %{
+        intro: filter(count(), has_cue(t.cue_points, %{"source" => "auto", "type" => "intro"})),
+        section: filter(count(), has_cue(t.cue_points, %{"source" => "auto", "type" => "cue"})),
+        outro: filter(count(), has_cue(t.cue_points, %{"source" => "auto", "type" => "outro"})),
+        manual:
+          filter(
+            count(),
+            fragment(
+              "EXISTS (SELECT 1 FROM unnest(?) AS cue WHERE NOT cue @> ?)",
+              t.cue_points,
+              type(^Marker.auto_origin(), :map)
+            )
+          ),
+        total: count()
+      }
+    )
+    |> Repo.one()
   end
 
   @spec present_title_matches([String.t()]) :: [map()]
@@ -506,7 +570,8 @@ defmodule Beatgrid.Library.TrackQuery do
     where(
       q,
       [t],
-      ^target - t.loudness_lufs >= ^tolerance and
+      t.integrity_status not in ^@unplayable and
+        ^target - t.loudness_lufs >= ^tolerance and
         (is_nil(t.true_peak_dbtp) or ^ceiling - t.true_peak_dbtp >= ^tolerance)
     )
   end
@@ -689,22 +754,6 @@ defmodule Beatgrid.Library.TrackQuery do
     Track
     |> where([t], t.status == :present and is_nil(t.soundcharts_song_id))
     |> Repo.all()
-  end
-
-  @doc "Every measured present track's reading, with whether gain was already written to the file."
-  @spec loudness_readings() :: [
-          %{loudness_lufs: float(), true_peak_dbtp: float() | nil, gain_applied: boolean()}
-        ]
-  def loudness_readings do
-    Repo.all(
-      from t in Track,
-        where: t.status == :present and not is_nil(t.loudness_lufs),
-        select: %{
-          loudness_lufs: t.loudness_lufs,
-          true_peak_dbtp: t.true_peak_dbtp,
-          gain_applied: not is_nil(t.gain_applied_at)
-        }
-    )
   end
 
   @doc "How many present tracks the “Menos vozes” floor `min` lets through, of those with an analysis."
@@ -988,6 +1037,11 @@ defmodule Beatgrid.Library.TrackQuery do
   defp reduce_opt({:analyzed, false}, q), do: where(q, [t], is_nil(t.analyzed_at))
   defp reduce_opt({:beats_tracked, true}, q), do: where(q, [t], not is_nil(t.beat_times_ms))
   defp reduce_opt({:beats_tracked, false}, q), do: where(q, [t], is_nil(t.beat_times_ms))
+
+  defp reduce_opt({:playable, true}, q),
+    do: where(q, [t], t.integrity_status not in ^@unplayable)
+
+  defp reduce_opt({:playable, false}, q), do: where(q, [t], t.integrity_status in ^@unplayable)
   defp reduce_opt({:loudness, true}, q), do: where(q, [t], not is_nil(t.loudness_lufs))
   defp reduce_opt({:loudness, false}, q), do: where(q, [t], is_nil(t.loudness_lufs))
 

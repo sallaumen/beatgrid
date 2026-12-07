@@ -119,6 +119,26 @@ defmodule Beatgrid.LoudnessTest do
       assert Loudness.gain_pending_count() == before
     end
 
+    test "counts the same measured library as the Manutenção overview" do
+      insert(:track, loudness_lufs: -14.2, true_peak_dbtp: -6.0)
+      insert(:track, loudness_lufs: -18.0, true_peak_dbtp: -6.0)
+      insert(:track, loudness_lufs: -18.0, true_peak_dbtp: -1.2)
+      insert(:track, loudness_lufs: -9.0, true_peak_dbtp: -1.0)
+      # Measured before the file went bad: neither screen counts them.
+      insert(:track, loudness_lufs: -14.1, true_peak_dbtp: -6.0, integrity_status: :corrupt)
+      insert(:track, loudness_lufs: -19.0, true_peak_dbtp: -6.0, integrity_status: :missing_file)
+
+      reach = Loudness.target_reach()
+      overview = Loudness.overview()
+
+      assert reach.on_target == 1
+      assert overview.measured == 4
+      assert overview.on_target == reach.on_target
+      assert overview.above == reach.above
+      assert overview.below == reach.below_with_headroom + reach.at_ceiling
+      assert reach.queued == Loudness.gain_pending_count()
+    end
+
     test "queued equals the gain queue at the values in effect" do
       insert(:track, loudness_lufs: -15.2, true_peak_dbtp: -6.0)
       insert(:track, loudness_lufs: -14.5, true_peak_dbtp: -6.0)
@@ -879,5 +899,59 @@ defmodule Beatgrid.LoudnessTest do
     path = Path.join(root, rel_path)
     File.mkdir_p!(Path.dirname(path))
     File.write!(path, contents)
+  end
+
+  describe "unplayable files and the distance to the target" do
+    defp measured(lufs, attrs \\ []) do
+      insert(
+        :track,
+        [
+          status: :present,
+          loudness_lufs: lufs,
+          true_peak_dbtp: -8.0,
+          loudness_attempted_at: ~U[2026-01-01 00:00:00Z]
+        ] ++ attrs
+      )
+    end
+
+    test "a present track without a usable file leaves loudness and gain counts" do
+      measured(-20.0)
+      measured(-20.0, integrity_status: :missing_file)
+      insert(:track, status: :present, integrity_status: :corrupt)
+
+      assert Loudness.progress() == %{measured: 1, total: 1}
+      assert Loudness.gain_pending_count() == 1
+      assert Loudness.pending() == []
+      assert {:ok, 1, _batch} = Loudness.enqueue_apply_pending()
+    end
+
+    test "overview counts each track against the target of -14 LUFS, within 1 dB" do
+      applied = [gain_applied_at: ~U[2026-01-01 00:00:00Z], gain_applied_db: 2.0]
+      measured(-14.4, applied)
+      # levelled for an older target: one would rise, one would fall
+      measured(-18.0, applied)
+      measured(-9.0, applied)
+      # the boost stops at the peak ceiling, under the tolerance
+      measured(-20.0, true_peak_dbtp: -1.5)
+      measured(-30.0)
+      measured(-20.0, integrity_status: :missing_file)
+
+      overview = Loudness.overview()
+
+      assert %{measured: 5, on_target: 1, below: 3, above: 1, lowest: -30.0, highest: -9.0} =
+               overview
+
+      assert %{at_limit: 1, stale: 2, stale_up: 1, no_useful_gain: 1} = overview
+
+      # twelve 1 dB bars ending above the tolerance band; the quietest track lands in the first...
+      assert length(overview.bars) == 12
+      assert {-25, 1} = hd(overview.bars)
+      # ...and the loudest one in the last
+      assert {-14, 1} = List.last(overview.bars)
+      assert {-15, 1} in overview.bars
+
+      assert [%{loudness_lufs: -20.0}] = Loudness.tracks_in_situation(:no_useful_gain)
+      assert [%{loudness_lufs: -30.0}] = Loudness.tracks_in_situation(:eligible)
+    end
   end
 end

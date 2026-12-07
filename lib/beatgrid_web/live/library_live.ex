@@ -318,14 +318,8 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_event("remove_tag", %{"track_id" => id, "tag" => tag}, socket),
     do: {:noreply, retag(socket, id, &(&1 -- [tag]))}
 
-  def handle_event("toggle_defect", %{"id" => id}, socket) do
-    {:noreply,
-     retag(socket, id, fn tags ->
-       if Enum.any?(tags, &defect?/1),
-         do: Enum.reject(tags, &defect?/1),
-         else: tags ++ [Health.defect_tag()]
-     end)}
-  end
+  def handle_event("toggle_defect", %{"id" => id}, socket),
+    do: {:noreply, mark(socket, id, &Tracks.toggle_defect/1)}
 
   # --- a pending suggestion decided on its row (same apply path as Revisão) ---
 
@@ -343,7 +337,7 @@ defmodule BeatgridWeb.LibraryLive do
 
       suggestion ->
         {:ok, _rejected} = Review.reject(suggestion)
-        {:noreply, socket |> refresh_counts() |> refresh_rating_window()}
+        {:noreply, socket |> refresh_counts() |> refresh_scope() |> refresh_rating_window()}
     end
   end
 
@@ -553,7 +547,7 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply,
      socket
      |> assign(all_tags: Tracks.all_tags())
-     |> put_flash(:info, "Tag “#{String.trim(tag)}” em #{total_label(tagged)}.")
+     |> put_flash(:info, "Tag “#{String.trim(tag)}” em #{track_count(tagged)}.")
      |> load_tracks()}
   end
 
@@ -738,10 +732,10 @@ defmodule BeatgridWeb.LibraryLive do
     do: Tracks.list_by(ids: MapSet.to_list(socket.assigns.selected), status: :present)
 
   defp quarantine_notice(moved, 0),
-    do: "#{total_label(moved)} em _Quarantine. Nada foi apagado."
+    do: "#{track_count(moved)} em _Quarantine. Nada foi apagado."
 
   defp quarantine_notice(moved, failed),
-    do: "#{total_label(moved)} em _Quarantine; #{failed} não saíram do lugar. Nada foi apagado."
+    do: "#{track_count(moved)} em _Quarantine; #{failed} não saíram do lugar. Nada foi apagado."
 
   defp selecting?(socket), do: MapSet.size(socket.assigns.selected) > 0
 
@@ -775,10 +769,13 @@ defmodule BeatgridWeb.LibraryLive do
   end
 
   # One curation write on a loaded row, then the window as the filters now see it.
+  # The write starts from the track as stored: the row may predate a change made
+  # in the booth or on the track page.
   defp mark(socket, id, change) do
-    with %{} = track <- Enum.find(socket.assigns.tracks, &(&1.id == id)),
-         {:ok, _track} <- change.(track) do
-      socket |> refresh_counts() |> refresh_rating_window()
+    with %{} <- Enum.find(socket.assigns.tracks, &(&1.id == id)),
+         %{} = track <- Tracks.get(id),
+         {:ok, marked} <- change.(track) do
+      socket |> refresh_health(track, marked) |> refresh_rating_window()
     else
       nil -> socket
       {:error, _reason} -> put_flash(socket, :error, "Não foi possível salvar a marcação.")
@@ -791,7 +788,15 @@ defmodule BeatgridWeb.LibraryLive do
     |> assign(all_tags: Tracks.all_tags())
   end
 
-  defp defect?(tag), do: tag |> String.trim() |> String.downcase() == Health.defect_tag()
+  # Of everything a row mark writes, only the defect tag is a health fact. Ratings,
+  # Ouro and other tags reuse the counts and the filter scope of the last load.
+  defp refresh_health(socket, before, marked) do
+    if defect_marked?(before) == defect_marked?(marked),
+      do: socket,
+      else: socket |> refresh_counts() |> refresh_scope()
+  end
+
+  defp defect_marked?(track), do: Enum.any?(track.tags || [], &Health.defect_tag?/1)
 
   defp refresh_counts(socket), do: assign(socket, health_counts: Health.counts())
 
@@ -857,7 +862,6 @@ defmodule BeatgridWeb.LibraryLive do
   end
 
   defp refresh_rating_window(socket) do
-    socket = refresh_scope(socket)
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
     last_page = div(max(total - 1, 0), @per_page) + 1
@@ -967,9 +971,6 @@ defmodule BeatgridWeb.LibraryLive do
         "#{n} faixas saíram da seleção por não estarem mais nos resultados."
       )
 
-  defp total_label(1), do: "1 faixa"
-  defp total_label(n), do: "#{n} faixas"
-
   # Replacing the list location keeps the current result shareable and restores
   # it after opening a track without putting every keystroke in browser history.
   defp patch_library(socket) do
@@ -994,7 +995,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp update_filter(socket, key, val),
     do: assign(socket, filters: put_filter(socket.assigns.filters, key, val))
 
-  defp quality_issue_label("truncated"), do: "Truncadas"
+  defp quality_issue_label("truncated"), do: health_label(:truncated)
   defp quality_issue_label("low_bitrate"), do: "Bitrate baixo"
   defp quality_issue_label(_none), do: nil
 
@@ -1119,7 +1120,7 @@ defmodule BeatgridWeb.LibraryLive do
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 sm:gap-x-3">
             <h1 class="text-title font-semibold">Biblioteca</h1>
             <span role="status" class="font-mono text-body-sm text-ink-muted tabular-nums">
-              {total_label(@total)}
+              {track_count(@total)}
             </span>
           </div>
 
@@ -1295,6 +1296,7 @@ defmodule BeatgridWeb.LibraryLive do
             />
           </aside>
 
+          <%!-- relative: sr-only text is absolute and must scroll with this pane, or it stretches the page. --%>
           <section
             id="library-rows"
             phx-hook=".LibraryReturnPosition"
@@ -1303,7 +1305,7 @@ defmodule BeatgridWeb.LibraryLive do
             data-previous-version={@previous_version}
             aria-label="Faixas da biblioteca"
             tabindex="0"
-            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
+            class="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
           >
             <button
               :if={@first_page > 1}
@@ -1671,7 +1673,7 @@ defmodule BeatgridWeb.LibraryLive do
     <form
       id="library-compact-sort"
       phx-change="sort"
-      class={["mt-3 flex items-center gap-2", @section != "mix" && "wide:hidden"]}
+      class={["mt-3 flex items-center gap-2", @section != "mix" && "min-[95rem]:hidden"]}
     >
       <label for="library-sort-field" class="text-body-sm text-ink-muted">Ordenar por</label>
       <select
@@ -1979,7 +1981,7 @@ defmodule BeatgridWeb.LibraryLive do
         </div>
         <.sort_header field={:bpm} label="BPM" sort={@sort} align="right" />
         <.sort_header field={:key} label="Tom" sort={@sort} />
-        <span class={if @mixing?, do: "lib-mix-energy", else: "hidden wide:block"}>
+        <span class={if @mixing?, do: "lib-mix-energy", else: "hidden libwide:block"}>
           <.sort_header
             field={:energy}
             label={if @mixing?, do: "Energia", else: "En."}
@@ -1990,7 +1992,7 @@ defmodule BeatgridWeb.LibraryLive do
         <div :if={!@mixing?} class="hidden lg:block">
           <.sort_header field={:rating} label="Nota" sort={@sort} align="right" />
         </div>
-        <span class="hidden wide:block">
+        <span class="hidden libwide:block">
           <.sort_header field={:loudness} label="Vol. dB" sort={@sort} align="right" />
         </span>
         <div :if={!@mixing?} class="hidden lg:block">
@@ -2071,10 +2073,12 @@ defmodule BeatgridWeb.LibraryLive do
               <span class="hero-scissors size-3" aria-hidden="true" />
             </span>
           </div>
+          <%!-- The artist keeps its width up to the line, less the room of "+ tag";
+          the tags take what is left (`.lib-tags`). --%>
           <div class="flex min-w-0 items-center gap-1.5">
             <p
               :if={track.tag_artist not in [nil, ""]}
-              class="min-w-0 truncate text-body-sm text-ink-muted"
+              class="max-w-[calc(100%-2.75rem)] shrink-0 truncate text-body-sm text-ink-muted"
               title={track.tag_artist}
             >
               {track.tag_artist}
@@ -2082,19 +2086,21 @@ defmodule BeatgridWeb.LibraryLive do
             <p :if={track.tag_artist in [nil, ""]} class="shrink-0 text-body-sm text-amber">
               sem artista
             </p>
-            <span
-              :for={tag <- track.tags || []}
-              class={[
-                "max-w-28 shrink-0 truncate rounded-xs px-1 text-caption",
-                if(defect?(tag),
-                  do: "bg-coral/15 text-coral-soft",
-                  else: "bg-white/6 text-ink-secondary"
-                )
-              ]}
-              title={"Tag #{tag}"}
-            >
-              {tag}
-            </span>
+            <div :if={track.tags not in [nil, []]} class="lib-tags">
+              <span
+                :for={tag <- track.tags}
+                class={[
+                  "max-w-28 truncate rounded-xs px-1 text-caption",
+                  if(Health.defect_tag?(tag),
+                    do: "bg-coral/15 text-coral-soft",
+                    else: "bg-white/6 text-ink-secondary"
+                  )
+                ]}
+                title={"Tag #{tag}"}
+              >
+                {tag}
+              </span>
+            </div>
             <button
               type="button"
               id={"library-tag-trigger-#{track.id}"}
@@ -2106,6 +2112,19 @@ defmodule BeatgridWeb.LibraryLive do
             >
               + tag
             </button>
+          </div>
+          <%!-- Rows under the desk width have no state column: the gravest problem
+          takes a line of its own so a flagged track never looks healthy. --%>
+          <div
+            :if={Map.get(@health, track.id, []) != []}
+            class="mt-0.5 flex lg:hidden"
+            data-health-compact
+          >
+            <.health_chips
+              problems={Map.get(@health, track.id, [])}
+              max={1}
+              click="toggle_problem"
+            />
           </div>
           <.tag_menu :if={@tag_menu == track.id} track={track} title={title} />
           <.suggestion_offer
@@ -2159,7 +2178,7 @@ defmodule BeatgridWeb.LibraryLive do
             </span>
           </button>
         </div>
-        <div class="hidden text-right wide:block">
+        <div class="hidden text-right libwide:block">
           <span
             :if={track.loudness_lufs}
             class="text-ink-secondary font-mono text-caption tabular-nums"
@@ -2169,10 +2188,10 @@ defmodule BeatgridWeb.LibraryLive do
           </span>
         </div>
         <%!-- One line of chips keeps the row at its height: one chip where the
-        column is narrow, two from 1400px. --%>
+        column is narrow, two in the wide list. --%>
         <div :if={!@mixing?} class="lib-state hidden min-w-0 justify-end lg:flex">
           <span
-            :for={{max, shown} <- [{1, "wide:hidden"}, {2, "hidden wide:inline-flex"}]}
+            :for={{max, shown} <- [{1, "libwide:hidden"}, {2, "hidden libwide:inline-flex"}]}
             class={shown}
           >
             <.health_chips
@@ -2695,7 +2714,7 @@ defmodule BeatgridWeb.LibraryLive do
     {label, undoable} =
       case assigns.toast do
         {:moving, n} ->
-          {"Movimentação solicitada · #{total_label(n)}", false}
+          {"Movimentação solicitada · #{track_count(n)}", false}
 
         {:undoing, _batch_id} ->
           {"Desfazendo o último lote…", false}
@@ -2758,7 +2777,7 @@ defmodule BeatgridWeb.LibraryLive do
     text =
       case assigns.toast.queued do
         0 -> "#{work}: nada novo para enfileirar nesta seleção."
-        n -> "#{work} na fila para #{total_label(n)}." <> quiet_note()
+        n -> "#{work} na fila para #{track_count(n)}." <> quiet_note()
       end
 
     assigns = assign(assigns, text: text, gain?: assigns.toast.action == "gain")
@@ -2842,7 +2861,7 @@ defmodule BeatgridWeb.LibraryLive do
         class="mb-2 rounded-md border border-coral/30 bg-surface p-3"
       >
         <p id="library-quarantine-title" class="text-body font-semibold text-ink">
-          Mover {total_label(length(@confirm))} para a quarentena?
+          Mover {track_count(length(@confirm))} para a quarentena?
         </p>
         <p class="mt-1 text-body-sm text-ink-secondary">
           Os arquivos vão para _Quarantine e saem da Biblioteca. Nada é apagado.
@@ -2926,7 +2945,7 @@ defmodule BeatgridWeb.LibraryLive do
               phx-disable-with="Enfileirando…"
               class="booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md bg-primary-deep px-2.5 text-body-sm font-semibold text-white"
             >
-              <.icon name="hero-folder-arrow-down" class="size-4" /> Mover {total_label(@count)}
+              <.icon name="hero-folder-arrow-down" class="size-4" /> Mover {track_count(@count)}
             </button>
           </form>
           <form id="batch-tag" phx-submit="tag_selected" class="flex items-center gap-1.5">
@@ -3160,7 +3179,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp row_energy(assigns) do
     ~H"""
     <div
-      class={if @mixing?, do: "lib-mix-energy", else: "hidden text-right wide:block"}
+      class={if @mixing?, do: "lib-mix-energy", else: "hidden text-right libwide:block"}
       aria-label={if @value, do: "Energia #{@value}%", else: "Energia indisponível"}
     >
       <%= if is_integer(@value) do %>

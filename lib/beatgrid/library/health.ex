@@ -64,6 +64,10 @@ defmodule Beatgrid.Library.Health do
   @spec defect_tag() :: String.t()
   def defect_tag, do: @defect_tag
 
+  @doc "Whether a tag is the defect mark, however the DJ typed its case and spacing."
+  @spec defect_tag?(String.t()) :: boolean()
+  def defect_tag?(tag), do: tag |> String.trim() |> String.downcase() == @defect_tag
+
   @doc """
   The problems of each track, gravest first, read fresh in one query. Accepts
   tracks or ids; a healthy track maps to `[]` and an unknown id is absent.
@@ -118,8 +122,6 @@ defmodule Beatgrid.Library.Health do
 
     for {problem, true} <- checks, do: problem
   end
-
-  defp defect_tag?(tag), do: tag |> String.trim() |> String.downcase() == @defect_tag
 
   # The only instrumental the model knows: a version label in the title or filename.
   defp instrumental?(facts),

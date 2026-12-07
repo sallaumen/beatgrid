@@ -41,10 +41,32 @@ async function layout(page, width) {
   assert.equal(layout.length, 'block');
   assert.equal(layout.box, '0');
   assert.equal(layout.stateFont, '10px');
-  assert.equal(layout.chips, width < 1400 ? 1 : 2);
+  // Beside the open filter panel the list is wide enough for two chips from 1520px.
+  assert.equal(layout.chips, width < 1520 ? 1 : 2);
 
   // The artistless track sorts last and says so.
   await rows.last().getByText('sem artista').waitFor();
+}
+
+// A phone row has no state column: the gravest problem still shows, on its own line.
+async function phone(page) {
+  await open(page);
+  const seen = await page.evaluate(() => {
+    const pane = document.getElementById('library-rows');
+    const rows = Array.from(document.querySelectorAll('[data-row]'));
+    const shown = row => Array.from(row.querySelectorAll('[data-problem]')).filter(el => el.getClientRects().length);
+    return {
+      overflow: pane.scrollWidth - pane.clientWidth,
+      flagged: rows.filter(row => row.querySelector('[data-problem]')).length,
+      marked: rows.filter(row => shown(row).length === 1).length,
+      clipped: rows.flatMap(shown).filter(el => el.getBoundingClientRect().right > pane.getBoundingClientRect().right).length,
+    };
+  });
+  assert(seen.overflow <= 0, `phone rows overflow by ${seen.overflow}px`);
+  assert(seen.flagged > 0, 'the fixture has no flagged track');
+  assert.equal(seen.marked, seen.flagged);
+  assert.equal(seen.clipped, 0);
+  if (shots) await page.screenshot({ path: `${shots}/library-390.png` });
 }
 
 // The marks change the fixture, so they run once.
@@ -101,12 +123,16 @@ async function marks(page, width) {
 
 const browser = await webkit.launch();
 try {
-  for (const [width, height] of [[1024, 768], [1280, 800], [1600, 1000]]) {
+  for (const [width, height] of [[1024, 768], [1280, 800], [1440, 900], [1600, 1000]]) {
     const page = await browser.newPage({ viewport: { width, height } });
     await layout(page, width);
     await page.close();
     console.log(width + '×' + height, 'dense rows passed');
   }
+  const narrow = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await phone(narrow);
+  await narrow.close();
+  console.log('390×844 health marks passed');
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await marks(page, 1280);
   await page.close();

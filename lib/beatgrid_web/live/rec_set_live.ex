@@ -2061,6 +2061,7 @@ defmodule BeatgridWeb.RecSetLive do
                         ]
                       }
                     />
+                    <%!-- scroll-mt: on the phone the page scrolls, and a moved row must clear the notice at the top. --%>
                     <button
                       id={"set-position-#{e.track.id}"}
                       type="button"
@@ -2073,7 +2074,7 @@ defmodule BeatgridWeb.RecSetLive do
                       aria-expanded={to_string(@position_track == e.track.id)}
                       aria-controls={if @position_track == e.track.id, do: "set-position-form"}
                       title="Mover para posição"
-                      class="booth-feedback booth-press inline-grid min-h-8 min-w-7 shrink-0 place-items-center rounded-sm font-mono text-body tabular-nums text-ink-secondary underline decoration-dotted underline-offset-4 hover:bg-white/5 hover:text-ink aria-expanded:text-primary-soft"
+                      class="scroll-mt-20 desk:scroll-mt-0 booth-feedback booth-press inline-grid min-h-8 min-w-7 shrink-0 place-items-center rounded-sm font-mono text-body tabular-nums text-ink-secondary underline decoration-dotted underline-offset-4 hover:bg-white/5 hover:text-ink aria-expanded:text-primary-soft"
                     >{e.position}</button>
                     <.play_button
                       src={~p"/audio/#{e.track.id}"}

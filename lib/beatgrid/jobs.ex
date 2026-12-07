@@ -9,13 +9,18 @@ defmodule Beatgrid.Jobs do
   import Beatgrid.Jobs.Query, only: [errors?: 1]
 
   alias Beatgrid.{Error, Repo}
-  alias Beatgrid.Jobs.Query
+  alias Beatgrid.Jobs.{Failure, Query}
 
   # Keep incomplete phases in the order the DJ reads them in the task queue.
   @active_states ~w(available scheduled executing retryable suspended)
   # The two terminal give-up states — what "failed" means across the UI.
   @failed_states ~w(discarded cancelled)
   @retryable_states ["retryable" | @failed_states]
+  # Not started yet: cancelling these never interrupts a write in progress.
+  @waiting_states ~w(available scheduled retryable suspended)
+  # shortcut: Oban jobs carry no run id, so an idle worker's last run is every job
+  # inserted within this window of its newest one; store a run id if that misgroups.
+  @run_window_s 120
   @max_job_id 9_223_372_036_854_775_807
   # Workers whose every run may spend AudD or Soundcharts calls. A bulk retry
   # skips them; the DJ retries those one job at a time.
@@ -248,12 +253,140 @@ defmodule Beatgrid.Jobs do
   @doc "How many jobs of `worker` gave up (discarded or cancelled)."
   @spec failed_count(module()) :: non_neg_integer()
   def failed_count(worker) do
-    name = worker |> Module.split() |> Enum.join(".")
-
     Oban.Job
-    |> where([j], j.worker == ^name and j.state in ^@failed_states)
+    |> where([j], j.worker == ^worker_name(worker) and j.state in ^@failed_states)
     |> Repo.aggregate(:count, :id)
   end
+
+  @type run :: %{
+          active: non_neg_integer(),
+          done: non_neg_integer(),
+          failed: non_neg_integer(),
+          total: non_neg_integer(),
+          started_at: DateTime.t() | nil,
+          finished_at: DateTime.t() | nil,
+          reasons: [{Failure.code(), pos_integer()}],
+          eta_ms: non_neg_integer() | nil
+        }
+
+  @doc """
+  The current run of `worker` while any of its jobs is unfinished, otherwise its
+  last one, read from the job table so a reload shows the same thing. `nil` when
+  the table holds no job of that worker (never ran, or already pruned).
+  """
+  @spec run(module()) :: run() | nil
+  def run(worker) do
+    jobs = where(Oban.Job, [j], j.worker == ^worker_name(worker))
+
+    bounds =
+      Repo.one(
+        from j in jobs,
+          select: %{
+            active_since:
+              type(filter(min(j.inserted_at), j.state in ^@active_states), :utc_datetime_usec),
+            newest: type(max(j.inserted_at), :utc_datetime_usec)
+          }
+      )
+
+    case bounds do
+      %{newest: nil} -> nil
+      %{active_since: nil, newest: newest} -> summarize(worker, jobs, shift(newest))
+      %{active_since: since} -> summarize(worker, jobs, since)
+    end
+  end
+
+  defp shift(newest), do: DateTime.add(newest, -@run_window_s, :second)
+
+  defp summarize(worker, jobs, since) do
+    rows =
+      Repo.all(
+        from j in jobs,
+          where: j.inserted_at >= ^since,
+          group_by: j.state,
+          select: %{
+            state: j.state,
+            count: count(),
+            started_at: type(min(j.attempted_at), :utc_datetime_usec),
+            finished_at:
+              type(
+                max(coalesce(j.completed_at, coalesce(j.cancelled_at, j.discarded_at))),
+                :utc_datetime_usec
+              )
+          }
+      )
+
+    count = fn states -> rows |> Enum.filter(&(&1.state in states)) |> Enum.sum_by(& &1.count) end
+    active = count.(@active_states)
+    stamps = fn key -> rows |> Enum.map(&Map.fetch!(&1, key)) |> Enum.reject(&is_nil/1) end
+
+    %{
+      active: active,
+      done: count.(["completed"]),
+      failed: count.(@failed_states),
+      total: Enum.sum_by(rows, & &1.count),
+      started_at: Enum.min(stamps.(:started_at), DateTime, fn -> nil end),
+      finished_at: if(active == 0, do: Enum.max(stamps.(:finished_at), DateTime, fn -> nil end)),
+      reasons: failure_reasons(jobs, since),
+      eta_ms: if(active > 0, do: estimate_ms(worker, active))
+    }
+  end
+
+  defp failure_reasons(jobs, since) do
+    from(j in jobs,
+      where: j.inserted_at >= ^since and j.state in ^@failed_states,
+      order_by: [desc: j.id],
+      limit: 500,
+      select: map(j, [:errors, :meta])
+    )
+    |> Repo.all()
+    |> Enum.frequencies_by(&Failure.cause(&1).code)
+    |> Enum.sort_by(fn {_reason, count} -> -count end)
+  end
+
+  @doc """
+  How long `count` jobs of `worker` should take, from the mean run time of its
+  last 200 completed jobs and its queue's concurrency. `nil` without history.
+  The mean includes time a job spent waiting for playback to stop.
+  """
+  @spec estimate_ms(module(), non_neg_integer()) :: non_neg_integer() | nil
+  def estimate_ms(worker, count) do
+    recent =
+      from j in Oban.Job,
+        where: j.worker == ^worker_name(worker) and j.state == "completed",
+        where: not is_nil(j.attempted_at) and not is_nil(j.completed_at),
+        order_by: [desc: j.id],
+        limit: 200,
+        select: %{
+          seconds: fragment("EXTRACT(EPOCH FROM (? - ?))", j.completed_at, j.attempted_at)
+        }
+
+    case Repo.one(from r in subquery(recent), select: type(avg(r.seconds), :float)) do
+      nil -> nil
+      seconds -> round(seconds * 1000 * count / queue_limit(worker))
+    end
+  end
+
+  defp queue_limit(worker) do
+    queues = Application.get_env(:beatgrid, Oban, [])[:queues] || []
+
+    case queues[worker.__opts__()[:queue]] do
+      limit when is_integer(limit) and limit > 0 -> limit
+      _unset -> 1
+    end
+  end
+
+  @doc "Cancels the jobs of `worker` that have not started; the ones executing finish."
+  @spec cancel_waiting(module()) :: non_neg_integer()
+  def cancel_waiting(worker) do
+    {:ok, count} =
+      Oban.Job
+      |> where([j], j.worker == ^worker_name(worker) and j.state in ^@waiting_states)
+      |> Oban.cancel_all_jobs()
+
+    count
+  end
+
+  defp worker_name(worker), do: worker |> Module.split() |> Enum.join(".")
 
   @doc "Re-queue a retryable or failed job, reporting when that state is no longer eligible."
   @spec retry(term()) :: :ok | {:error, Error.t()}

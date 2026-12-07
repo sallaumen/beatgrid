@@ -2,6 +2,8 @@ defmodule BeatgridWeb.LocalImportComponent do
   @moduledoc "Handles preview, confirmation, and live progress for local file imports."
   use BeatgridWeb, :live_component
 
+  import BeatgridWeb.UI.Format, only: [counted: 3]
+
   alias Beatgrid.Library
   alias Beatgrid.Library.{SourceBrowser, Tracks}
   alias Beatgrid.Workers.ImportWorker
@@ -799,9 +801,6 @@ defmodule BeatgridWeb.LocalImportComponent do
     </div>
     """
   end
-
-  defp counted(1, singular, _plural), do: "1 #{singular}"
-  defp counted(n, _singular, plural), do: "#{n} #{plural}"
 
   defp progress_label(%{status: :queued}), do: "Importando — na fila…"
   defp progress_label(%{done: d, total: t}), do: "Importando #{d}/#{t}…"

@@ -108,7 +108,7 @@ defmodule Beatgrid.DashboardTest do
     assert {:ok, patch} = Dashboard.run(:apply_gain)
 
     assert patch.gain_pending == 1
-    assert patch.gain_undo_batch
+    assert patch.run_gain.active == 1
     assert patch.gain_note == "1 faixa(s) na fila para ajuste de ganho."
     assert_enqueued(worker: GainApplyWorker, args: %{track_id: eligible.id})
   end
@@ -219,7 +219,7 @@ defmodule Beatgrid.DashboardTest do
 
     assert {:ok, patch} = Dashboard.refresh({:batch_undone, result})
     assert patch.gain_note == "Áudio original restaurado em 1 faixa(s)."
-    assert patch.gain_undo_batch == nil
+    assert [%{applied: 0}] = patch.gain_batches
     assert File.read!(Path.join(root, rel_path)) == "original-audio"
     assert Tracks.get(track.id).gain_applied_at == nil
   end

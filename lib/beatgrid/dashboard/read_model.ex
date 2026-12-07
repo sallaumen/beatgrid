@@ -17,7 +17,26 @@ defmodule Beatgrid.Dashboard.ReadModel do
     YouTube
   }
 
+  alias Beatgrid.Dashboard.Preview
   alias Beatgrid.Library.{GenreFolders, Health, Tracks}
+  alias Beatgrid.Playback.QuietMode
+
+  alias Beatgrid.Workers.{
+    AnalyzeWorker,
+    GainApplyWorker,
+    LoudnessWorker,
+    MarkerAnalyzeWorker,
+    VocalReviewWorker
+  }
+
+  # The maintenance operations whose progress is read from their worker's jobs.
+  @run_workers %{
+    run_analysis: AnalyzeWorker,
+    run_markers: MarkerAnalyzeWorker,
+    run_lyrics: VocalReviewWorker,
+    run_loudness: LoudnessWorker,
+    run_gain: GainApplyWorker
+  }
 
   @doc "Subscribes the repertoire to tempo, recommendation and enrichment updates."
   @spec subscribe() :: :ok
@@ -96,8 +115,6 @@ defmodule Beatgrid.Dashboard.ReadModel do
       analysis: Analysis.progress(),
       analysis_note: nil,
       loudness: Loudness.progress(),
-      gain_pending: Loudness.gain_pending_count(),
-      gain_undo_batch: Loudness.latest_gain_batch(),
       gain_note: nil,
       pending_gain_undo: nil,
       loudness_note: nil,
@@ -112,9 +129,42 @@ defmodule Beatgrid.Dashboard.ReadModel do
       youtube_note: nil,
       enrich: nil,
       rare_pending: YouTube.rare_unfiled_count(),
-      enrich_rare: nil
+      enrich_rare: nil,
+      preview: nil,
+      preview_query: "",
+      unplayable:
+        for track <- Tracks.list_by(status: :present, playable: false) do
+          track
+          |> Preview.row([], Preview.unplayable_reason(track.integrity_status))
+          |> Map.put(:rel_path, track.rel_path)
+        end
     }
     |> Map.merge(markers_patch())
+    |> Map.merge(volume_patch())
+    |> Map.merge(Map.new(@run_workers, fn {key, _worker} -> run_patch(key) end))
+  end
+
+  @doc "The job-table run of one maintenance operation, with the pause playback imposes on it."
+  @spec run_patch(atom()) :: {atom(), map() | nil}
+  def run_patch(key) do
+    run = Jobs.run(Map.fetch!(@run_workers, key))
+    {key, run && Map.put(run, :paused?, run.active > 0 and QuietMode.active?())}
+  end
+
+  @doc "The worker behind a run assign, for the commands that act on its jobs."
+  @spec run_worker(String.t()) :: {atom(), module()} | nil
+  def run_worker(name), do: Enum.find(@run_workers, fn {key, _worker} -> "#{key}" == name end)
+
+  @doc "Everything the Volume group shows: coverage, eligible tracks, distribution and batches."
+  @spec volume_patch() :: map()
+  def volume_patch do
+    Map.new([run_patch(:run_loudness), run_patch(:run_gain)])
+    |> Map.merge(%{
+      loudness: Loudness.progress(),
+      gain_pending: Loudness.gain_pending_count(),
+      volume: Loudness.overview(),
+      gain_batches: Operations.gain_batches()
+    })
   end
 
   @doc "Returns the selected folder's recommendation gaps plus per-folder counts."
@@ -137,12 +187,20 @@ defmodule Beatgrid.Dashboard.ReadModel do
   @spec markers_patch() :: map()
   def markers_patch do
     %{mapped: mapped, total: total} = progress = Markers.progress()
-    %{markers: progress, markers_queue: Markers.queued_count(), markers_unmapped: total - mapped}
+
+    Map.new([run_patch(:run_markers)])
+    |> Map.merge(%{
+      markers: progress,
+      marker_coverage: Tracks.marker_coverage(),
+      markers_queue: Markers.queued_count(),
+      markers_unmapped: total - mapped
+    })
   end
 
   @doc "Returns assign patches for PubSub progress events consumed by the dashboard."
   @spec refresh(term()) :: {:ok, map()} | :ignore
-  def refresh(:analysis_tick), do: {:ok, %{analysis: Analysis.progress()}}
+  def refresh(:analysis_tick),
+    do: {:ok, Map.new([run_patch(:run_analysis), {:analysis, Analysis.progress()}])}
 
   def refresh(:backup_tick) do
     backups = Backup.list()
@@ -151,14 +209,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
 
   def refresh(:markers_tick), do: {:ok, markers_patch()}
 
-  def refresh(:loudness_tick) do
-    {:ok,
-     %{
-       loudness: Loudness.progress(),
-       gain_pending: Loudness.gain_pending_count(),
-       gain_undo_batch: Loudness.latest_gain_batch()
-     }}
-  end
+  def refresh(:loudness_tick), do: {:ok, volume_patch()}
 
   def refresh({:batch_undone, %{undone: undone, failed: failed}}) do
     note =
@@ -166,26 +217,20 @@ defmodule Beatgrid.Dashboard.ReadModel do
         do: "Áudio original restaurado em #{undone} faixa(s).",
         else: "Áudio original restaurado em #{undone} faixa(s). Falha em #{failed}."
 
-    {:ok,
-     %{
-       loudness: Loudness.progress(),
-       gain_pending: Loudness.gain_pending_count(),
-       gain_undo_batch: Loudness.latest_gain_batch(),
-       gain_note: note
-     }}
+    {:ok, Map.put(volume_patch(), :gain_note, note)}
   end
 
   def refresh({:batch_undo_failed, _failure}) do
     {:ok,
-     %{
-       loudness: Loudness.progress(),
-       gain_pending: Loudness.gain_pending_count(),
-       gain_undo_batch: Loudness.latest_gain_batch(),
-       gain_note: "A restauração parou antes de terminar. Veja a fila de tarefas e tente de novo."
-     }}
+     Map.put(
+       volume_patch(),
+       :gain_note,
+       "A restauração parou antes de terminar. Veja a fila de tarefas e tente de novo."
+     )}
   end
 
-  def refresh({:lyrics_changed, _track_id}), do: {:ok, %{lyrics: VocalReview.progress()}}
+  def refresh({:lyrics_changed, _track_id}),
+    do: {:ok, Map.new([run_patch(:run_lyrics), {:lyrics, VocalReview.progress()}])}
 
   def refresh(:youtube_tick), do: {:ok, %{youtube_pending: YouTube.pending_count()}}
 

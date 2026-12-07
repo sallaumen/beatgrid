@@ -5,7 +5,12 @@ defmodule BeatgridWeb.MaintenanceLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.{Backup, Dashboard, Integrations}
-  alias BeatgridWeb.MaintenanceNavigation
+  alias Beatgrid.Dashboard.Preview
+  alias Beatgrid.Jobs.Failure
+  alias BeatgridWeb.{MaintenanceNavigation, TrackNavigation}
+
+  # A longer list is narrowed by the search field instead of being rendered whole.
+  @preview_rows 200
 
   @commands %{
     "analyze_library" => :analyze_library,
@@ -27,13 +32,48 @@ defmodule BeatgridWeb.MaintenanceLive do
   end
 
   @impl true
-  def handle_event("restore_gain_backup", _params, socket) do
+  def handle_event("preview", %{"action" => action} = params, socket) do
     {:noreply,
-     apply_result(socket, Dashboard.run({:restore_gain_backup, socket.assigns.gain_undo_batch}))}
+     assign(socket, preview: Dashboard.preview(action, params["key"]), preview_query: "")}
   end
 
+  def handle_event("close_preview", _params, socket),
+    do: {:noreply, assign(socket, preview: nil)}
+
+  def handle_event("search_preview", %{"q" => query}, socket),
+    do: {:noreply, assign(socket, preview_query: query)}
+
+  # The batch comes from the panel the DJ is reading, never from the click.
+  def handle_event(
+        "restore_gain_backup",
+        _params,
+        %{assigns: %{preview: %{action: "gain_batch", key: batch_id, commit: %{}}}} = socket
+      ) do
+    {:noreply,
+     socket
+     |> assign(preview: nil)
+     |> apply_result(Dashboard.run({:restore_gain_backup, batch_id}))}
+  end
+
+  def handle_event("restore_gain_backup", _params, socket), do: {:noreply, socket}
+
+  def handle_event("restore_gain_track", %{"op" => operation_id}, socket) do
+    %{action: action, key: key} = socket.assigns.preview
+
+    {:noreply,
+     socket
+     |> apply_result(Dashboard.run({:restore_gain_operation, operation_id}))
+     |> assign(preview: Dashboard.preview(action, key))}
+  end
+
+  def handle_event("cancel_waiting", %{"run" => run}, socket),
+    do: {:noreply, apply_result(socket, Dashboard.run({:cancel_waiting, run}))}
+
   def handle_event(event, _params, socket) when is_map_key(@commands, event) do
-    {:noreply, apply_result(socket, Dashboard.run(Map.fetch!(@commands, event)))}
+    {:noreply,
+     socket
+     |> assign(preview: nil)
+     |> apply_result(Dashboard.run(Map.fetch!(@commands, event)))}
   end
 
   @impl true
@@ -51,16 +91,9 @@ defmodule BeatgridWeb.MaintenanceLive do
      socket |> assign(pending_gain_undo: nil) |> apply_result(Dashboard.refresh(outcome))}
   end
 
-  def handle_info(
-        {event, %{batch_id: batch_id}},
-        %{assigns: %{gain_undo_batch: batch_id}} = socket
-      )
-      when event in [:batch_undone, :batch_undo_failed] do
-    {:noreply, apply_result(socket, Dashboard.refresh(:loudness_tick))}
-  end
-
+  # An undo asked from another screen still changes the batches listed here.
   def handle_info({event, _other}, socket) when event in [:batch_undone, :batch_undo_failed],
-    do: {:noreply, socket}
+    do: {:noreply, apply_result(socket, Dashboard.refresh(:loudness_tick))}
 
   def handle_info({:lyrics_changed, _track_id} = event, socket) do
     {:noreply, apply_result(socket, Dashboard.refresh(event))}
@@ -118,7 +151,8 @@ defmodule BeatgridWeb.MaintenanceLive do
             · Letras <span class="font-mono tabular-nums">{@lyrics.transcribed}/{@lyrics.total}</span>
           </.section_link>
           <.section_link id="maintenance-volume" title="Volume">
-            <span class="font-mono tabular-nums">{@gain_pending}</span> faixas elegíveis para ganho
+            <span class="font-mono tabular-nums">{@gain_pending}</span>
+            {if @gain_pending == 1, do: "faixa elegível", else: "faixas elegíveis"} para ganho
           </.section_link>
           <.section_link id="maintenance-enrichment" title="Metadados">
             <span class="font-mono tabular-nums">{@youtube_pending}</span>
@@ -137,6 +171,7 @@ defmodule BeatgridWeb.MaintenanceLive do
           tabindex="0"
           class="min-w-0 space-y-5 desk:min-h-0 desk:overflow-y-auto desk:overscroll-y-contain desk:space-y-0 desk:p-1 desk:min-[120rem]:grid desk:min-[120rem]:grid-cols-2 desk:min-[120rem]:content-start desk:min-[120rem]:items-start desk:min-[120rem]:gap-4"
         >
+          <.unplayable_notice :if={@unplayable != []} tracks={@unplayable} />
           <.group id="maintenance-audio" title="Preparação de áudio">
             <.operation
               title="Análise de áudio local (BPM, tom e batidas)"
@@ -151,17 +186,26 @@ defmodule BeatgridWeb.MaintenanceLive do
                 BPM exato e as batidas de cada faixa, para os efeitos caírem no tempo da banda. Faixas analisadas antes
                 disso voltam a contar como faltantes.
               </p>
+              <.run_status run={@run_analysis} key="run_analysis" section="maintenance-analysis" />
               <p :if={@analysis_note} role="status" class="text-body-sm text-ink-muted">
                 {@analysis_note}
               </p>
               <:actions>
                 <.action
-                  event="analyze_library"
+                  preview="analyze_library"
+                  open={@preview}
                   disabled={@analysis.analyzed >= @analysis.total}
                 >
                   Analisar faltantes ({max(@analysis.total - @analysis.analyzed, 0)})
                 </.action>
               </:actions>
+              <:detail>
+                <.preview_panel
+                  :if={preview_in?(@preview, "maintenance-analysis")}
+                  preview={@preview}
+                  query={@preview_query}
+                />
+              </:detail>
             </.operation>
 
             <.operation title="Marcadores de entrada, saída e seção" id="maintenance-markers">
@@ -169,25 +213,46 @@ defmodule BeatgridWeb.MaintenanceLive do
                 value={@markers.mapped}
                 total={@markers.total}
                 label="com marcadores"
+                complete_label={false}
               />
-              <p :if={@markers_queue > 0} class="text-body-sm text-ink-secondary">
-                <span class="font-mono tabular-nums">{@markers_queue}</span> na fila
-              </p>
+              <dl
+                id="marker-coverage"
+                class="flex flex-wrap gap-x-4 gap-y-1 text-body-sm text-ink-muted"
+              >
+                <div
+                  :for={
+                    {label, count} <- [
+                      {"Entrada", @marker_coverage.intro},
+                      {"Seção", @marker_coverage.section},
+                      {"Saída", @marker_coverage.outro},
+                      {"Com manual", @marker_coverage.manual}
+                    ]
+                  }
+                  class="flex items-baseline gap-1.5"
+                >
+                  <dt>{label}</dt>
+                  <dd class="font-mono tabular-nums text-ink-secondary">{count}</dd>
+                </div>
+              </dl>
+              <.run_status run={@run_markers} key="run_markers" section="maintenance-markers" />
               <p :if={@markers_note} role="status" class="text-body-sm text-ink-muted">
                 {@markers_note}
               </p>
               <:actions>
-                <.action event="map_markers" disabled={@markers_unmapped == 0}>
+                <.action preview="map_markers" open={@preview} disabled={@markers_unmapped == 0}>
                   Mapear faltantes ({@markers_unmapped})
                 </.action>
-                <.action
-                  event="remap_markers"
-                  disabled={@markers_queue > 0}
-                  data-confirm="Remapear todas as faixas? Os marcadores manuais serão preservados e os automáticos serão recalculados."
-                >
+                <.action preview="remap_markers" open={@preview} disabled={@markers_queue > 0}>
                   {if @markers_queue > 0, do: "Mapeamento em andamento…", else: "Remapear tudo"}
                 </.action>
               </:actions>
+              <:detail>
+                <.preview_panel
+                  :if={preview_in?(@preview, "maintenance-markers")}
+                  preview={@preview}
+                  query={@preview_query}
+                />
+              </:detail>
             </.operation>
 
             <.operation title="Letras (transcrição local)" id="maintenance-lyrics">
@@ -199,31 +264,53 @@ defmodule BeatgridWeb.MaintenanceLive do
               <p class="max-w-prose text-body-sm text-ink-muted">
                 O Whisper roda no computador, uma faixa por vez, e pausa enquanto algo toca. A letra fica pronta para a cabine.
               </p>
+              <.run_status run={@run_lyrics} key="run_lyrics" section="maintenance-lyrics" />
               <p :if={@lyrics_note} role="status" class="text-body-sm text-ink-muted">
                 {@lyrics_note}
               </p>
               <:actions>
                 <.action
-                  event="transcribe_lyrics"
+                  preview="transcribe_lyrics"
+                  open={@preview}
                   disabled={@lyrics.transcribed >= @lyrics.total}
                 >
                   Transcrever faltantes ({max(@lyrics.total - @lyrics.transcribed, 0)})
                 </.action>
               </:actions>
+              <:detail>
+                <.preview_panel
+                  :if={preview_in?(@preview, "maintenance-lyrics")}
+                  preview={@preview}
+                  query={@preview_query}
+                />
+              </:detail>
             </.operation>
           </.group>
 
           <.group id="maintenance-volume" title="Normalização de volume">
             <.operation title="Loudness (LUFS)" id="maintenance-loudness">
               <.coverage_progress value={@loudness.measured} total={@loudness.total} label="medidas" />
+              <.run_status run={@run_loudness} key="run_loudness" section="maintenance-loudness" />
               <p :if={@loudness_note} role="status" class="text-body-sm text-ink-muted">
                 {@loudness_note}
               </p>
               <:actions>
-                <.action event="analyze_loudness" disabled={@loudness.measured >= @loudness.total}>
+                <.action
+                  preview="analyze_loudness"
+                  open={@preview}
+                  disabled={@loudness.measured >= @loudness.total}
+                >
                   Medir loudness ({max(@loudness.total - @loudness.measured, 0)})
                 </.action>
               </:actions>
+              <:detail>
+                <.loudness_overview :if={@volume.measured > 0} volume={@volume} open={@preview} />
+                <.preview_panel
+                  :if={preview_in?(@preview, "maintenance-loudness")}
+                  preview={@preview}
+                  query={@preview_query}
+                />
+              </:detail>
             </.operation>
 
             <.operation title="Ajuste de ganho" id="maintenance-gain">
@@ -239,27 +326,38 @@ defmodule BeatgridWeb.MaintenanceLive do
               >
                 Alterar alvo de loudness <.icon name="hero-arrow-right-mini" class="size-4" />
               </.link>
+              <.run_status run={@run_gain} key="run_gain" section="maintenance-gain" />
               <p :if={@gain_note} role="status" class="text-body-sm text-ink-muted">
                 {@gain_note}
               </p>
               <:actions>
                 <.action
-                  event="apply_gain"
+                  preview="apply_gain"
+                  open={@preview}
                   tone={:caution}
                   disabled={@gain_pending == 0}
-                  data-confirm={"Aplicar ganho às #{@gain_pending} faixas elegíveis? Os originais serão guardados antes da alteração."}
                 >
                   Aplicar ganho ({@gain_pending})
                 </.action>
-                <.action
-                  :if={@gain_undo_batch}
-                  event="restore_gain_backup"
-                  pending_label="Restaurando…"
-                  data-confirm="Restaurar as faixas do último lote de ganho que ainda têm backup disponível?"
-                >
-                  Desfazer último ajuste de ganho
-                </.action>
               </:actions>
+              <:detail>
+                <.preview_panel
+                  :if={preview_in?(@preview, "maintenance-gain") and @preview.action == "apply_gain"}
+                  preview={@preview}
+                  query={@preview_query}
+                />
+                <.gain_batches
+                  :if={@gain_batches != []}
+                  batches={@gain_batches}
+                  open={@preview}
+                  pending={@pending_gain_undo}
+                />
+                <.preview_panel
+                  :if={preview_in?(@preview, "maintenance-gain") and @preview.action == "gain_batch"}
+                  preview={@preview}
+                  query={@preview_query}
+                />
+              </:detail>
             </.operation>
           </.group>
 
@@ -453,22 +551,22 @@ defmodule BeatgridWeb.MaintenanceLive do
   attr :title, :string, required: true
   slot :inner_block, required: true
   slot :actions, required: true
+  slot :detail, doc: "full-width content under the operation: lists, batches, the preview"
 
   defp operation(assigns) do
     ~H"""
-    <div
-      id={@id}
-      tabindex="-1"
-      class="grid grid-cols-1 gap-3 py-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:items-start xl:gap-4 desk:scroll-mt-1"
-    >
-      <div class="min-w-0 space-y-1">
-        <h3 class="text-body-lg font-semibold">{@title}</h3>
-        {render_slot(@inner_block)}
+    <div id={@id} tabindex="-1" class="py-3 desk:scroll-mt-1">
+      <div class="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:items-start xl:gap-4">
+        <div class="min-w-0 space-y-1">
+          <h3 class="text-body-lg font-semibold">{@title}</h3>
+          {render_slot(@inner_block)}
+        </div>
+        <div class="flex min-w-0 flex-wrap items-start gap-2 xl:justify-end desk:min-[120rem]:justify-start">
+          {render_slot(@actions)}
+          <.tasks_link section={@id} title={@title} />
+        </div>
       </div>
-      <div class="flex min-w-0 flex-wrap items-start gap-2 xl:justify-end desk:min-[120rem]:justify-start">
-        {render_slot(@actions)}
-        <.tasks_link section={@id} title={@title} />
-      </div>
+      {render_slot(@detail)}
     </div>
     """
   end
@@ -491,19 +589,28 @@ defmodule BeatgridWeb.MaintenanceLive do
     """
   end
 
-  attr :event, :string, required: true
+  attr :event, :string, default: "preview"
+  attr :preview, :string, default: nil, doc: "the action whose conference panel this opens"
+  attr :key, :string, default: nil
+  attr :open, :map, default: nil, doc: "the preview on screen, if any"
   attr :pending_label, :string, default: "Enfileirando…"
   attr :disabled, :boolean, default: false
   attr :tone, :atom, default: :normal
   attr :rest, :global
   slot :inner_block, required: true
 
+  # A button that runs something says so while the request travels; one that only
+  # opens the conference panel says it is expanded.
   defp action(assigns) do
     ~H"""
     <button
       type="button"
       phx-click={@event}
-      phx-disable-with={@pending_label}
+      phx-value-action={@preview}
+      phx-value-key={@key}
+      phx-disable-with={if @preview, do: nil, else: @pending_label}
+      aria-expanded={@preview && to_string(preview_open?(@open, @preview, @key))}
+      aria-controls={@preview && "maintenance-preview"}
       disabled={@disabled}
       class={[
         "booth-feedback booth-press rounded-md border px-3 py-2 text-body-sm font-semibold disabled:opacity-40",
@@ -518,6 +625,12 @@ defmodule BeatgridWeb.MaintenanceLive do
     </button>
     """
   end
+
+  defp preview_in?(nil, _section), do: false
+  defp preview_in?(preview, section), do: preview.section == section
+
+  defp preview_open?(%{action: action, key: key}, action, key), do: true
+  defp preview_open?(_preview, _action, _key), do: false
 
   attr :value, :integer, required: true
 
@@ -535,13 +648,16 @@ defmodule BeatgridWeb.MaintenanceLive do
   attr :value, :integer, required: true
   attr :total, :integer, required: true
   attr :label, :string, required: true
+  attr :complete_label, :boolean, default: true
 
   defp coverage_progress(assigns) do
     ~H"""
     <p class="flex flex-wrap items-baseline gap-x-2 text-body-sm text-ink-muted">
       <span class="font-mono tabular-nums text-ink-secondary">{@value}/{@total}</span>
       {@label}
-      <span :if={@total > 0 && @value == @total} class="text-green">Completo</span>
+      <span :if={@complete_label && @total > 0 && @value == @total} class="text-green">
+        Completo
+      </span>
       <span :if={@total == 0}> · Sem faixas</span>
     </p>
     <div
@@ -564,6 +680,529 @@ defmodule BeatgridWeb.MaintenanceLive do
     </div>
     """
   end
+
+  attr :tracks, :list, required: true
+
+  defp unplayable_notice(assigns) do
+    assigns =
+      assign(assigns,
+        count: length(assigns.tracks),
+        missing?: Enum.all?(assigns.tracks, &(&1.note == "arquivo ausente")),
+        rescue_path:
+          case assigns.tracks do
+            [track] -> TrackNavigation.rescue_path("", "all", track.title)
+            _many -> ~p"/resgate"
+          end
+      )
+
+    ~H"""
+    <section
+      id="maintenance-unplayable"
+      aria-labelledby="maintenance-unplayable-title"
+      class="rounded-xl border border-white/8 bg-surface px-3 py-3 sm:px-4 desk:mb-4 desk:min-[120rem]:col-span-2 desk:min-[120rem]:mb-0"
+    >
+      <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="maintenance-unplayable-title" class="text-body-lg font-semibold">
+          <span class="font-mono tabular-nums text-coral">{@count}</span>
+          {if @count == 1, do: "faixa", else: "faixas"}
+          {if @missing?, do: "com arquivo ausente", else: "com arquivo ausente ou corrompido"}
+          <span class="font-normal text-ink-muted">
+            · fora de análise, letra, loudness e ganho
+          </span>
+        </h2>
+        <.link
+          navigate={@rescue_path}
+          class="inline-flex min-h-9 items-center gap-1 text-body-sm text-primary underline-offset-2 hover:underline"
+        >
+          Abrir em Recuperação <.icon name="hero-arrow-right-mini" class="size-4" />
+        </.link>
+      </div>
+      <.unplayable_track :if={@count == 1} track={hd(@tracks)} />
+      <details :if={@count > 1} phx-mounted={JS.ignore_attributes("open")} class="mt-1">
+        <summary class="inline-flex min-h-8 cursor-pointer items-center rounded-sm text-body-sm font-semibold text-primary-soft">
+          Ver as {@count} faixas
+        </summary>
+        <ul class="divide-y divide-white/8">
+          <li :for={track <- @tracks} :key={track.id}><.unplayable_track track={track} /></li>
+        </ul>
+      </details>
+    </section>
+    """
+  end
+
+  attr :track, :map, required: true
+
+  defp unplayable_track(assigns) do
+    ~H"""
+    <p class="flex flex-wrap items-baseline gap-x-2 py-1 text-body-sm">
+      <.link navigate={~p"/track/#{@track.id}"} class="font-semibold text-ink hover:underline">
+        {@track.title}
+      </.link>
+      <span :if={@track.artist} class="text-ink-secondary">{@track.artist}</span>
+      <span class="break-all font-mono text-ink-muted">{@track.rel_path}</span>
+      <span class="text-coral">{@track.note}</span>
+    </p>
+    """
+  end
+
+  attr :run, :map, default: nil
+  attr :key, :string, required: true
+  attr :section, :string, required: true
+
+  # Read from the job table on every tick, so a reload shows the same line.
+  defp run_status(%{run: nil} = assigns), do: ~H""
+
+  defp run_status(%{run: %{active: active}} = assigns) when active > 0 do
+    ~H"""
+    <div
+      id={"#{@key}-status"}
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 text-body-sm text-ink-secondary"
+    >
+      <span>
+        <span class="font-mono tabular-nums text-ink">{@run.done}/{@run.total}</span> feitas
+      </span>
+      <span :if={@run.failed > 0}>
+        <span class="font-mono tabular-nums text-coral-soft">{@run.failed}</span>
+        {if @run.failed == 1, do: "falhou", else: "falharam"}
+      </span>
+      <span :if={@run.eta_ms && not @run.paused?} class="text-ink-muted">
+        restam cerca de <span class="font-mono tabular-nums">{Preview.duration(@run.eta_ms)}</span>
+      </span>
+      <span :if={@run.paused?} class="text-amber">
+        Pausada: um set está tocando. Continua quando o player parar.
+      </span>
+      <button
+        type="button"
+        phx-click="cancel_waiting"
+        phx-value-run={@key}
+        phx-disable-with="Cancelando…"
+        class="booth-feedback booth-press min-h-8 rounded-md border border-white/10 bg-input px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+      >
+        Cancelar restantes
+      </button>
+    </div>
+    """
+  end
+
+  defp run_status(assigns) do
+    assigns =
+      assign(assigns, :failed_path, MaintenanceNavigation.failed_jobs_path(assigns.section))
+
+    ~H"""
+    <p
+      id={"#{@key}-status"}
+      class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-body-sm text-ink-muted"
+    >
+      Última execução
+      <span class="font-mono tabular-nums text-ink-secondary">{run_window(@run)}</span>
+      <span>
+        <span class="font-mono tabular-nums text-ink-secondary">{@run.done}</span>
+        {if @run.done == 1, do: "concluída", else: "concluídas"}
+      </span>
+      <span :if={@run.failed == 0}>sem falhas</span>
+      <span :if={@run.failed > 0}>
+        <span class="font-mono tabular-nums text-coral-soft">{@run.failed}</span>
+        {if @run.failed == 1, do: "falha", else: "falhas"} ({failure_summary(@run.reasons)})
+      </span>
+      <.link
+        :if={@run.failed > 0 and @failed_path}
+        navigate={@failed_path}
+        class="text-primary underline-offset-2 hover:underline"
+      >
+        Ver falhas
+      </.link>
+    </p>
+    """
+  end
+
+  defp run_window(%{started_at: nil, finished_at: nil}), do: "—"
+  defp run_window(%{started_at: nil, finished_at: finished}), do: stamp(finished)
+  defp run_window(%{started_at: started, finished_at: nil}), do: stamp(started)
+
+  defp run_window(%{started_at: started, finished_at: finished}) do
+    elapsed = max(DateTime.diff(finished, started, :millisecond), 0)
+    "#{stamp(started)} · #{Preview.duration(elapsed)}"
+  end
+
+  defp stamp(at), do: local_time(at)
+
+  defp failure_summary(reasons) do
+    Enum.map_join(reasons, ", ", fn {reason, count} ->
+      "#{count} #{Failure.label(reason)}"
+    end)
+  end
+
+  attr :preview, :map, required: true
+  attr :query, :string, required: true
+
+  defp preview_panel(assigns) do
+    matches = filter_rows(assigns.preview.rows, assigns.query)
+
+    assigns =
+      assign(assigns,
+        shown: Enum.take(matches, @preview_rows),
+        hidden: max(length(matches) - @preview_rows, 0),
+        excluded: Enum.take(assigns.preview.excluded, @preview_rows),
+        total: length(assigns.preview.rows)
+      )
+
+    ~H"""
+    <section
+      id="maintenance-preview"
+      aria-labelledby="maintenance-preview-title"
+      tabindex="-1"
+      phx-mounted={JS.focus()}
+      phx-remove={JS.focus(to: "##{@preview.section}")}
+      class="booth-panel mt-3 rounded-lg border border-white/10 bg-deep p-3"
+    >
+      <h4 id="maintenance-preview-title" class="text-body-lg font-semibold">
+        {@preview.title}
+        <span :if={@preview.commit} class="font-normal text-ink-muted">· conferência</span>
+      </h4>
+      <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
+        <%= for {label, text} <- @preview.facts do %>
+          <dt class="font-semibold text-ink-muted">{label}</dt>
+          <dd class="text-ink-secondary">{text}</dd>
+        <% end %>
+      </dl>
+
+      <form
+        :if={@total > 8}
+        id="maintenance-preview-search"
+        phx-change="search_preview"
+        phx-submit="search_preview"
+        class="mt-3"
+      >
+        <input
+          type="search"
+          name="q"
+          value={@query}
+          phx-debounce="200"
+          autocomplete="off"
+          aria-label={"Buscar entre as #{@total} faixas"}
+          placeholder={"Buscar entre as #{@total} faixas"}
+          class="w-full rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm text-ink placeholder:text-ink-muted"
+        />
+      </form>
+
+      <div
+        :if={@total > 0}
+        role="region"
+        aria-label="Faixas atingidas"
+        tabindex="0"
+        class="mt-2 max-h-72 overflow-y-auto overscroll-y-contain rounded-md border border-white/8"
+      >
+        <.track_table columns={@preview.columns} rows={@shown} />
+      </div>
+      <p :if={@total > 0 and @shown == []} class="mt-2 text-body-sm text-ink-muted">
+        Nenhuma faixa com esse nome.
+      </p>
+      <p :if={@hidden > 0} class="mt-1 text-body-sm text-ink-muted">
+        Mais <span class="font-mono tabular-nums">{@hidden}</span>
+        faixas fora da lista. Use a busca para chegar nelas.
+      </p>
+
+      <div :if={@preview.excluded != []} id="maintenance-preview-excluded" class="mt-3">
+        <h5 class="text-body-sm font-semibold text-ink-secondary">
+          Ficam de fora
+          <span class="font-mono tabular-nums text-ink-muted">{length(@preview.excluded)}</span>
+        </h5>
+        <div class="mt-1 max-h-40 overflow-y-auto overscroll-y-contain rounded-md border border-white/8">
+          <.track_table columns={@preview.columns} rows={@excluded} />
+        </div>
+      </div>
+
+      <div class="mt-3 flex flex-wrap justify-end gap-2">
+        <.action event="close_preview">{if @preview.commit, do: "Cancelar", else: "Fechar"}</.action>
+        <.action
+          :if={@preview.commit}
+          event={@preview.commit.event}
+          tone={@preview.commit.tone}
+          id="maintenance-preview-commit"
+        >
+          {@preview.commit.label}
+        </.action>
+      </div>
+    </section>
+    """
+  end
+
+  defp filter_rows(rows, ""), do: rows
+
+  defp filter_rows(rows, query) do
+    needle = String.downcase(query)
+
+    Enum.filter(rows, fn row ->
+      [row.title, row.artist, row.folder]
+      |> Enum.any?(&(is_binary(&1) and String.contains?(String.downcase(&1), needle)))
+    end)
+  end
+
+  attr :columns, :list, required: true
+  attr :rows, :list, required: true
+
+  # The title is the flexible column; measures keep their width (Title-Never-Yields).
+  defp track_table(assigns) do
+    ~H"""
+    <table class="w-full text-left text-body-sm">
+      <thead class="text-ink-muted">
+        <tr class="border-b border-white/8">
+          <th scope="col" class="px-2 py-1.5 font-medium">Faixa</th>
+          <th scope="col" class="hidden px-2 py-1.5 font-medium sm:table-cell">Pasta</th>
+          <th
+            :for={column <- @columns}
+            scope="col"
+            class="whitespace-nowrap px-2 py-1.5 text-right font-medium"
+          >
+            {column}
+          </th>
+          <th scope="col" class="px-2 py-1.5"><span class="sr-only">Situação</span></th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-white/6">
+        <tr :for={row <- @rows} :key={row.id}>
+          <td class="w-full px-2 py-1.5">
+            <.link navigate={~p"/track/#{row.id}"} class="font-semibold text-ink hover:underline">
+              {row.title}
+            </.link>
+            <span :if={row.artist} class="text-ink-muted">{row.artist}</span>
+          </td>
+          <td class="hidden whitespace-nowrap px-2 py-1.5 text-ink-muted sm:table-cell">
+            {row.folder || "—"}
+          </td>
+          <td
+            :for={cell <- row.cells}
+            class="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums text-ink-secondary"
+          >
+            {cell}
+          </td>
+          <td class="whitespace-nowrap px-2 py-1.5 text-right">
+            <span :if={row.note} class="text-amber">{row.note}</span>
+            <button
+              :if={row.restore}
+              type="button"
+              phx-click="restore_gain_track"
+              phx-value-op={row.restore}
+              phx-disable-with="Restaurando…"
+              aria-label={"Restaurar o original de #{row.title}"}
+              class="booth-feedback ms-2 min-h-8 rounded-sm px-1 text-primary underline-offset-2 hover:underline"
+            >
+              Restaurar original
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    """
+  end
+
+  attr :batches, :list, required: true
+  attr :open, :map, default: nil
+  attr :pending, :string, default: nil
+
+  defp gain_batches(assigns) do
+    assigns = assign(assigns, :applied, Enum.sum_by(assigns.batches, & &1.applied))
+
+    ~H"""
+    <div id="gain-batches" class="mt-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h4 class="text-body-lg font-semibold">Lotes de ganho</h4>
+        <p class="text-body-sm text-ink-muted">
+          <span class="font-mono tabular-nums text-ink-secondary">{@applied}</span>
+          {if @applied == 1, do: "ajuste em vigor", else: "ajustes em vigor"}
+        </p>
+      </div>
+      <div
+        role="region"
+        aria-label="Lotes de ganho, do mais recente ao mais antigo"
+        tabindex="0"
+        class="mt-1 max-h-64 overflow-y-auto overscroll-y-contain rounded-md border border-white/8"
+      >
+        <table class="w-full text-left text-body-sm">
+          <thead class="text-ink-muted">
+            <tr class="border-b border-white/8">
+              <th scope="col" class="px-2 py-1.5 font-medium">Quando</th>
+              <th scope="col" class="px-2 py-1.5 text-right font-medium">Faixas</th>
+              <th scope="col" class="px-2 py-1.5 text-right font-medium">Variação</th>
+              <th scope="col" class="px-2 py-1.5"><span class="sr-only">Abrir</span></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-white/6">
+            <tr :for={batch <- @batches} :key={batch.key} id={"gain-batch-#{batch.key}"}>
+              <td class="w-full px-2 py-1.5">
+                <span class="font-mono tabular-nums text-ink-secondary">{batch_when(batch)}</span>
+                <span :if={length(batch.batch_ids) > 1} class="text-ink-muted">
+                  ajustes de uma faixa
+                </span>
+                <span :if={batch.applied == 0} class="text-ink-muted">desfeito</span>
+                <span :if={@pending == batch.key} class="text-amber">restaurando…</span>
+              </td>
+              <td class="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums text-ink-secondary">
+                {batch.count}
+              </td>
+              <td class="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums text-ink-secondary">
+                {gain_range(batch)}
+              </td>
+              <td class="whitespace-nowrap px-2 py-1.5 text-right">
+                <button
+                  type="button"
+                  phx-click="preview"
+                  phx-value-action="gain_batch"
+                  phx-value-key={batch.key}
+                  aria-expanded={to_string(preview_open?(@open, "gain_batch", batch.key))}
+                  aria-controls="maintenance-preview"
+                  aria-label={"Abrir o lote de #{batch_when(batch)}"}
+                  class="booth-feedback min-h-8 rounded-sm px-1 text-primary underline-offset-2 hover:underline"
+                >
+                  Abrir
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    """
+  end
+
+  defp batch_when(%{batch_ids: [_single], at: at}), do: stamp(at)
+
+  defp batch_when(%{since: since, at: at}) do
+    days = Enum.uniq([local_time(since, "%d/%m"), local_time(at, "%d/%m")])
+    Enum.join(days, " a ")
+  end
+
+  defp gain_range(%{min_db: nil}), do: "—"
+  defp gain_range(%{min_db: db, max_db: db}), do: format_gain(db)
+  defp gain_range(%{min_db: low, max_db: high}), do: "#{format_gain(low)} a #{format_gain(high)}"
+
+  attr :volume, :map, required: true
+  attr :open, :map, default: nil
+
+  defp loudness_overview(assigns) do
+    %{target: target, tolerance: tolerance, bars: bars} = assigns.volume
+    {low, _count} = hd(bars)
+    span = length(bars)
+    peak = bars |> Enum.map(&elem(&1, 1)) |> Enum.max()
+
+    assigns =
+      assign(assigns,
+        peak: max(peak, 1),
+        target_left: percent(target - low, span),
+        situations: [
+          {"at_limit", "Ajustadas, no limite possível", "no alvo ou no teto de pico",
+           assigns.volume.at_limit},
+          {"stale", "Ajustadas para outro alvo", stale_hint(assigns.volume),
+           assigns.volume.stale},
+          {"no_useful_gain", "Sem ganho útil",
+           "menos de #{decimal(tolerance)} dB até o alvo ou o teto",
+           assigns.volume.no_useful_gain}
+        ]
+      )
+
+    ~H"""
+    <div id="loudness-overview" class="mt-3 grid gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,1fr)_14rem]">
+      <div class="min-w-0">
+        <p class="text-body-sm text-ink-muted">
+          Alvo
+          <span class="font-mono tabular-nums text-ink-secondary">
+            {decimal(@volume.target)} LUFS ± {decimal(@volume.tolerance)}
+          </span>
+          · faixas por dB de loudness integrado; em verde, as barras que tocam a tolerância
+        </p>
+        <div class="relative mt-2 h-24">
+          <ol class="flex h-full items-end gap-px">
+            <li :for={{db, count} <- @volume.bars} class="flex h-full flex-1 items-end">
+              <span class="sr-only">{db} a {db + 1} LUFS: {track_count(count)}</span>
+              <span
+                aria-hidden="true"
+                class={[
+                  "block w-full rounded-t-xs",
+                  if(in_band?(db, @volume), do: "bg-green", else: "bg-primary")
+                ]}
+                style={"height:#{bar_height(count, @peak)}%"}
+              ></span>
+            </li>
+          </ol>
+          <div
+            aria-hidden="true"
+            class="absolute inset-y-0 w-px bg-ink"
+            style={"left:#{@target_left}%"}
+          >
+          </div>
+        </div>
+        <div aria-hidden="true" class="mt-1 flex font-mono text-caption tabular-nums text-ink-muted">
+          <span :for={{db, _} <- @volume.bars} class="flex-1">{db}</span>
+        </div>
+      </div>
+      <dl class="grid grid-cols-[minmax(0,1fr)_auto] content-start gap-x-3 gap-y-1 text-body-sm">
+        <dt class="text-ink-muted">No alvo (± {decimal(@volume.tolerance)} dB)</dt>
+        <dd class="text-right font-mono tabular-nums text-green">{@volume.on_target}</dd>
+        <dt class="text-ink-muted">Abaixo do alvo</dt>
+        <dd class="text-right font-mono tabular-nums text-ink-secondary">{@volume.below}</dd>
+        <dt class="text-ink-muted">Acima do alvo</dt>
+        <dd class="text-right font-mono tabular-nums text-ink-secondary">{@volume.above}</dd>
+        <dt class="text-ink-muted">Mais baixa</dt>
+        <dd class="text-right font-mono tabular-nums text-ink-secondary">
+          {decimal(@volume.lowest)}
+        </dd>
+        <dt class="text-ink-muted">Mais alta</dt>
+        <dd class="text-right font-mono tabular-nums text-ink-secondary">
+          {decimal(@volume.highest)}
+        </dd>
+      </dl>
+      <table id="gain-situations" class="w-full text-left text-body-sm lg:col-span-2">
+        <caption class="pb-1 text-left font-semibold text-ink-secondary">Situação do ganho</caption>
+        <tbody class="divide-y divide-white/6 border-t border-white/8">
+          <tr :for={{key, label, hint, count} <- @situations} :key={key} id={"gain-situation-#{key}"}>
+            <th scope="row" class="w-full px-2 py-1.5 font-normal">
+              <span class={if key == "stale" and count > 0, do: "text-amber", else: "text-ink"}>
+                {label}
+              </span>
+              <span class="text-ink-muted">{hint}</span>
+            </th>
+            <td class="whitespace-nowrap px-2 py-1.5 text-right font-mono tabular-nums text-ink-secondary">
+              {count}
+            </td>
+            <td class="whitespace-nowrap px-2 py-1.5 text-right">
+              <button
+                type="button"
+                phx-click="preview"
+                phx-value-action="gain_situation"
+                phx-value-key={key}
+                disabled={count == 0}
+                aria-expanded={to_string(preview_open?(@open, "gain_situation", key))}
+                aria-controls="maintenance-preview"
+                aria-label={"Ver faixas: #{label}"}
+                class="booth-feedback min-h-8 rounded-sm px-1 text-primary underline-offset-2 hover:underline disabled:text-ink-muted disabled:no-underline"
+              >
+                Ver faixas
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    """
+  end
+
+  defp stale_hint(%{stale: 0}), do: "nenhuma defasada pelo alvo de hoje"
+
+  defp stale_hint(%{stale: stale, stale_up: up, tolerance: tolerance}),
+    do: "hoje #{up} subiriam e #{stale - up} desceriam #{decimal(tolerance)} dB ou mais"
+
+  defp in_band?(db, %{target: target, tolerance: tolerance}),
+    do: db < target + tolerance and db + 1 > target - tolerance
+
+  defp percent(value, span), do: (value / span * 100) |> max(0.0) |> min(100.0) |> Float.round(2)
+
+  # A bar with a single track still shows: two percent of the tallest one.
+  defp bar_height(0, _peak), do: 0
+  defp bar_height(count, peak), do: max(round(count / peak * 100), 2)
+
+  defp decimal(nil), do: "—"
+
+  defp decimal(value), do: to_string(Float.round(value * 1.0, 1))
 
   attr :progress, :map, required: true
 
@@ -636,10 +1275,7 @@ defmodule BeatgridWeb.MaintenanceLive do
           class="row-span-2 size-3.5 text-ink-muted group-open:rotate-180 motion-safe:transition-transform"
         />
         <span class="flex flex-wrap items-baseline gap-x-2 font-mono text-caption tabular-nums text-ink-muted">
-          <time datetime={DateTime.to_iso8601(@copy.at)}>{Calendar.strftime(
-            @copy.at,
-            "%d/%m/%Y %H:%M UTC"
-          )}</time>
+          <time datetime={DateTime.to_iso8601(@copy.at)}>{local_time(@copy.at, "%d/%m/%Y %H:%M")}</time>
           <span>{backup_size(@copy.size)}</span>
         </span>
       </summary>

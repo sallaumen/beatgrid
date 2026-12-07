@@ -3,7 +3,38 @@ defmodule BeatgridWeb.UITest do
 
   import Phoenix.LiveViewTest
 
+  alias Beatgrid.Dashboard.Preview
   alias Beatgrid.Library.GenreFolders
+  alias BeatgridWeb.UI.Format
+
+  describe "shared formatters" do
+    test "a count agrees with its noun" do
+      assert Format.track_count(0) == "0 faixas"
+      assert Format.track_count(1) == "1 faixa"
+      assert Format.track_count(2) == "2 faixas"
+      assert Format.counted(1, "consulta", "consultas") == "1 consulta"
+    end
+
+    test "a stored instant is written on the machine's wall clock, never as UTC" do
+      at = ~U[2026-12-07 14:57:00Z]
+
+      {{_, month, day}, {hour, minute, _}} =
+        :calendar.universal_time_to_local_time({{2026, 12, 7}, {14, 57, 0}})
+
+      pad = &String.pad_leading(Integer.to_string(&1), 2, "0")
+
+      assert Format.local_time(at) == "#{pad.(day)}/#{pad.(month)} #{pad.(hour)}:#{pad.(minute)}"
+      assert Format.local_time(DateTime.to_naive(at), "%d/%m/%Y") =~ ~r/\A\d\d\/12\/2026\z/
+    end
+
+    test "the domain's reason for an unplayable file uses the health chip's wording" do
+      assert Preview.unplayable_reason(:corrupt) ==
+               String.downcase(BeatgridWeb.UI.health_label(:corrupt))
+
+      assert Preview.unplayable_reason(:missing_file) ==
+               String.downcase(BeatgridWeb.UI.health_label(:missing_file))
+    end
+  end
 
   describe "play_button/1" do
     test "both score layouts express one choice, including zero and no rating" do

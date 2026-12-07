@@ -31,6 +31,19 @@ defmodule BeatgridWeb.LibraryNavigationTest do
              path
   end
 
+  test "an old truncated-file link reads as the Pendências filter for the same tracks" do
+    assert Navigation.filters(%{"quality_issue" => "truncated"}) == %{problema: "truncated"}
+    assert Navigation.return_path("/?quality_issue=truncated") == "/?problema=truncated"
+
+    assert Navigation.filters(%{"quality_issue" => "low_bitrate"}) == %{
+             quality_issue: "low_bitrate"
+           }
+
+    # A link that already names another Pendência keeps both conditions.
+    both = %{"problema" => "no_bpm", "quality_issue" => "truncated"}
+    assert Navigation.filters(both) == %{problema: "no_bpm", quality_issue: "truncated"}
+  end
+
   test "retains an encoded fragment character when it belongs to a search term" do
     assert Navigation.return_path("/?search=Forr%C3%B3+%231") == "/?search=Forr%C3%B3+%231"
   end
