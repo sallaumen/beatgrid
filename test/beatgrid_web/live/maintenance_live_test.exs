@@ -7,6 +7,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Operations
+  alias Beatgrid.Playback.QuietMode
 
   alias Beatgrid.Workers.{
     DbBackupWorker,
@@ -22,6 +23,17 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
   setup :set_mox_global
   setup :isolate_library_root
 
+  defp confer(view, action),
+    do: view |> element("button[phx-value-action=#{action}]") |> render_click()
+
+  defp run_action(view, action) do
+    confer(view, action)
+    view |> element("#maintenance-preview-commit[phx-click=#{action}]") |> render_click()
+  end
+
+  defp open_batch(view, batch_id),
+    do: view |> element("#gain-batch-#{batch_id} button", "Abrir") |> render_click()
+
   test "the repertoire links to a separate maintenance workspace", %{conn: conn} do
     {:ok, repertoire, _html} = live(conn, ~p"/painel")
 
@@ -35,7 +47,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
     {:ok, maintenance, _html} = live(conn, ~p"/manutencao")
     assert has_element?(maintenance, "h1", "Manutenção")
-    assert has_element?(maintenance, "button[phx-click=analyze_library]")
+    assert has_element?(maintenance, "button[phx-value-action=analyze_library]")
     refute has_element?(maintenance, "#dashboard-gaps")
     assert has_element?(maintenance, "header a[href='/jobs']", "Ver fila de tarefas")
 
@@ -98,9 +110,11 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
              "#maintenance-markers [role=progressbar][aria-valuenow='0'][aria-valuemax='2']"
            )
 
-    assert has_element?(view, "button[phx-click=remap_markers][data-confirm]")
+    refute has_element?(view, "button[data-confirm][phx-value-action]")
 
-    html = view |> element("button", "Mapear faltantes") |> render_click()
+    html = confer(view, "map_markers")
+    assert html =~ "2 faixas sem marcador automático"
+    html = view |> element("#maintenance-preview-commit", "Mapear 2 faixas") |> render_click()
 
     assert html =~ "Mapeando marcadores de 2 faixa"
     # both queued → the remap button flips to its busy state
@@ -119,7 +133,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     {:ok, view, html} = live(conn, ~p"/manutencao")
     assert html =~ "Transcrever faltantes (1)"
 
-    html = view |> element("button[phx-click=transcribe_lyrics]") |> render_click()
+    html = run_action(view, "transcribe_lyrics")
 
     assert html =~ "1 faixa(s) na fila de letras"
     assert_enqueued(worker: VocalReviewWorker, args: %{track_id: track.id})
@@ -137,7 +151,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     Mimic.stub(VocalReviewWorker, :enqueue, fn _ -> {:error, :refused} end)
     Mimic.allow(VocalReviewWorker, self(), view.pid)
 
-    html = view |> element("button[phx-click=transcribe_lyrics]") |> render_click()
+    html = run_action(view, "transcribe_lyrics")
 
     assert html =~ "1 faixa(s) não entraram na fila de letras"
     refute html =~ "já têm letra transcrita"
@@ -171,11 +185,11 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
              "#maintenance-analysis [role=progressbar][aria-valuenow='0'][aria-valuemax='1']"
            )
 
-    html = view |> element("button[phx-click=analyze_library]") |> render_click()
+    html = run_action(view, "analyze_library")
     assert html =~ "1 faixa(s) enfileirada(s)"
 
     # nothing new is created while that job waits, and the note says why
-    html = view |> element("button[phx-click=analyze_library]") |> render_click()
+    html = run_action(view, "analyze_library")
     assert html =~ "As faixas sem análise já estão na fila."
     refute html =~ "enfileirada(s)"
   end
@@ -186,7 +200,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     {:ok, view, html} = live(conn, ~p"/manutencao")
     assert html =~ "Loudness (LUFS)"
 
-    view |> element("button[phx-click=analyze_loudness]") |> render_click()
+    run_action(view, "analyze_loudness")
     assert_enqueued(worker: LoudnessWorker)
   end
 
@@ -209,10 +223,19 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
     {:ok, view, html} = live(conn, ~p"/manutencao")
     assert html =~ "Aplicar ganho (1)"
-    assert has_element?(view, "button[phx-click=apply_gain][data-confirm*='1']")
-    assert has_element?(view, "button[phx-click=apply_gain][phx-disable-with='Enfileirando…']")
+    html = confer(view, "apply_gain")
+    assert html =~ "-20.0"
+    assert html =~ "+6.0 dB"
+    assert html =~ "_Backups/Gain"
 
-    html = view |> element("button[phx-click=apply_gain]") |> render_click()
+    assert has_element?(
+             view,
+             "#maintenance-preview-commit[phx-click=apply_gain][phx-disable-with='Enfileirando…']",
+             "Aplicar ganho em 1 faixa"
+           )
+
+    html = view |> element("#maintenance-preview-commit") |> render_click()
+    refute has_element?(view, "#maintenance-preview")
 
     assert html =~ "1 faixa(s) na fila para ajuste de ganho"
     assert_enqueued(worker: GainApplyWorker, args: %{track_id: eligible.id})
@@ -264,15 +287,15 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       {:ok, %{lufs: -20.0, true_peak: -8.0, lra: 4.0}}
     end)
 
-    {:ok, view, html} = live(conn, ~p"/manutencao")
-    assert html =~ "Desfazer último ajuste de ganho"
+    {:ok, view, _html} = live(conn, ~p"/manutencao")
+    assert has_element?(view, "#gain-batch-#{batch_id} td", "+4.0 dB a +6.0 dB")
 
-    assert has_element?(
-             view,
-             "button[phx-click=restore_gain_backup][data-confirm*='ainda têm backup']"
-           )
+    html = open_batch(view, batch_id)
+    assert html =~ "1 de 2 originais ainda no disco"
+    assert has_element?(view, "#maintenance-preview-excluded td", "backup removido")
 
-    html = view |> element("button[phx-click=restore_gain_backup]") |> render_click()
+    html =
+      view |> element("#maintenance-preview-commit", "Desfazer lote (1 faixa)") |> render_click()
 
     assert html =~ "Restaurando os originais em segundo plano"
     assert File.read!(Path.join(root, rel_path)) == "gain-applied-audio"
@@ -285,14 +308,16 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
     send(view.pid, {:batch_undo_failed, %{batch_id: job.args["batch_id"], reason: "boom"}})
     assert render(view) =~ "A restauração parou antes de terminar"
-    view |> element("button[phx-click=restore_gain_backup]") |> render_click()
+    open_batch(view, batch_id)
+    view |> element("#maintenance-preview-commit") |> render_click()
 
     assert :ok = perform_job(UndoBatchWorker, job.args)
 
     assert render(view) =~ "Áudio original restaurado em 1 faixa(s). Falha em 1."
     assert File.read!(Path.join(root, missing.rel_path)) == "keep this audio"
     assert File.read!(Path.join(root, rel_path)) == "original-audio"
-    refute has_element?(view, "button[phx-click=restore_gain_backup]")
+    open_batch(view, batch_id)
+    refute has_element?(view, "#maintenance-preview-commit")
   end
 
   @tag :tmp_dir
@@ -314,7 +339,8 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     |> Beatgrid.Repo.update!()
 
     {:ok, view, _html} = live(conn, ~p"/manutencao")
-    view |> element("button[phx-click=restore_gain_backup]") |> render_click()
+    open_batch(view, first)
+    view |> element("#maintenance-preview-commit") |> render_click()
     assert_enqueued(worker: UndoBatchWorker, args: %{batch_id: first})
 
     rel = "_Backups/Gain/#{second}/track.mp3"
@@ -533,5 +559,269 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     path = Path.join(root, rel_path)
     File.mkdir_p!(Path.dirname(path))
     File.write!(path, contents)
+  end
+
+  describe "a present track without a usable file" do
+    test "leaves the counts and points to the rescue screen", %{conn: conn} do
+      insert(:track, status: :present, tag_title: "Tem Arquivo")
+
+      insert(:track,
+        status: :present,
+        integrity_status: :missing_file,
+        tag_title: "Agora Vou Dançar",
+        tag_artist: "Edmilson Sanfoneiro",
+        rel_path: "Forró Roots/Agora Vou Dançar.mp3",
+        loudness_lufs: -20.0,
+        true_peak_dbtp: -8.0
+      )
+
+      {:ok, view, html} = live(conn, ~p"/manutencao")
+
+      assert html =~ "Analisar faltantes (1)"
+      assert html =~ "Medir loudness (1)"
+      assert html =~ "Aplicar ganho (0)"
+      assert has_element?(view, "button[phx-value-action=apply_gain][disabled]")
+
+      assert has_element?(
+               view,
+               "#maintenance-analysis [role=progressbar][aria-valuenow='0'][aria-valuemax='1']"
+             )
+
+      assert has_element?(view, "#maintenance-lyrics [role=progressbar][aria-valuemax='1']")
+      assert has_element?(view, "#maintenance-unplayable h2", "sem arquivo no disco")
+      assert has_element?(view, "#maintenance-unplayable", "Forró Roots/Agora Vou Dançar.mp3")
+
+      assert has_element?(
+               view,
+               "#maintenance-unplayable a[href='/resgate?damaged=Agora+Vou+Dan%C3%A7ar']",
+               "Abrir em Recuperação"
+             )
+
+      confer(view, "analyze_library")
+      assert has_element?(view, "#maintenance-preview td a", "Tem Arquivo")
+      refute has_element?(view, "#maintenance-preview [role=region] a", "Agora Vou Dançar")
+
+      assert has_element?(view, "#maintenance-preview-excluded tr", "Agora Vou Dançar")
+      assert has_element?(view, "#maintenance-preview-excluded td", "arquivo ausente")
+    end
+
+    test "nothing is announced while every file is usable", %{conn: conn} do
+      insert(:track, status: :present)
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+      refute has_element?(view, "#maintenance-unplayable")
+    end
+  end
+
+  describe "the conference before an action" do
+    test "remapping lists what is recalculated and what is kept, then runs on confirmation", %{
+      conn: conn
+    } do
+      auto = %{"ms" => 0, "type" => "intro", "source" => "auto", "label" => nil}
+      manual = %{"ms" => 9000, "type" => "cue", "label" => "virada"}
+
+      insert(:track, status: :present, tag_title: "Capoeira", cue_points: [auto, manual])
+      insert(:track, status: :present, tag_title: "Baião", genre_folder: "roots", cue_points: [])
+
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+      refute has_element?(view, "#maintenance-preview")
+
+      html = confer(view, "remap_markers")
+
+      assert html =~ "2 faixas · 1 marcador automático será recalculado"
+      assert html =~ "Marcadores manuais em 1 faixa"
+      assert html =~ "Sem histórico para estimar"
+      assert html =~ "Não há. Os automáticos atuais são substituídos."
+      assert has_element?(view, "button[phx-value-action=remap_markers][aria-expanded=true]")
+      assert has_element?(view, "#maintenance-markers #maintenance-preview td a", "Capoeira")
+      refute_enqueued(worker: MarkerAnalyzeWorker)
+
+      view |> element("#maintenance-preview button", "Cancelar") |> render_click()
+      refute has_element?(view, "#maintenance-preview")
+      refute_enqueued(worker: MarkerAnalyzeWorker)
+
+      confer(view, "remap_markers")
+      html = view |> element("#maintenance-preview-commit", "Remapear 2 faixas") |> render_click()
+
+      assert html =~ "Remapeando 2 faixa(s)"
+      refute has_element?(view, "#maintenance-preview")
+      assert length(all_enqueued(worker: MarkerAnalyzeWorker)) == 2
+    end
+
+    test "a long list is searched by title, artist or folder", %{conn: conn} do
+      for n <- 1..9, do: insert(:track, status: :present, tag_title: "Faixa #{n}")
+      insert(:track, status: :present, tag_title: "Asa Branca", tag_artist: "Luiz Gonzaga")
+
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+      confer(view, "analyze_loudness")
+      assert has_element?(view, "#maintenance-preview td a", "Faixa 3")
+
+      view |> form("#maintenance-preview-search", %{q: "gonzaga"}) |> render_change()
+
+      assert has_element?(view, "#maintenance-preview td a", "Asa Branca")
+      refute has_element?(view, "#maintenance-preview td a", "Faixa 3")
+      assert has_element?(view, "#maintenance-preview-commit", "Medir 10 faixas")
+    end
+  end
+
+  describe "progress and result on the operation" do
+    defp marker_job(attrs) do
+      %{track_id: Ecto.UUID.generate()}
+      |> MarkerAnalyzeWorker.new()
+      |> Ecto.Changeset.change(attrs)
+      |> Beatgrid.Repo.insert!()
+    end
+
+    test "markers show their coverage by kind and the last run with its failures", %{conn: conn} do
+      cue = fn type -> %{"ms" => 0, "type" => type, "source" => "auto", "label" => nil} end
+      insert(:track, status: :present, cue_points: [cue.("intro"), cue.("outro")])
+      insert(:track, status: :present, cue_points: [cue.("intro"), %{"ms" => 5, "label" => "eu"}])
+
+      now = DateTime.utc_now()
+      marker_job(state: "completed", attempted_at: now, completed_at: DateTime.add(now, 65))
+
+      marker_job(
+        state: "cancelled",
+        cancelled_at: now,
+        errors: [%{"attempt" => 1, "error" => "{:cancel, :file_missing}"}]
+      )
+
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+
+      coverage = view |> element("#marker-coverage") |> render()
+      assert coverage =~ ~r/Entrada.*>2<.*Seção.*>0<.*Saída.*>1<.*Com manual.*>1</s
+      refute has_element?(view, "#maintenance-markers", "Completo")
+
+      status = view |> element("#run_markers-status") |> render()
+      assert status =~ "Última execução"
+      assert status =~ "1 min 5 s"
+      assert status =~ "concluída"
+      assert status =~ "(1 arquivo ausente)"
+
+      assert has_element?(
+               view,
+               "#run_markers-status a[href='/jobs?state=failed&worker=MarkerAnalyzeWorker']",
+               "Ver falhas"
+             )
+
+      refute has_element?(view, "#run_analysis-status")
+    end
+
+    test "a running operation counts its jobs and can drop the ones not started", %{conn: conn} do
+      insert(:track, status: :present, cue_points: [])
+      insert(:track, status: :present, cue_points: [])
+
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+      run_action(view, "map_markers")
+
+      status = view |> element("#run_markers-status") |> render()
+      assert status =~ "0/2"
+      assert status =~ "feitas"
+
+      html = view |> element("#run_markers-status button", "Cancelar restantes") |> render_click()
+
+      assert html =~ "2 tarefa(s) cancelada(s) antes de começar."
+      assert all_enqueued(worker: MarkerAnalyzeWorker) == []
+      assert view |> element("#run_markers-status") |> render() =~ "2 cancelada antes de começar"
+
+      # a reload reads the same state from the job table
+      {:ok, reloaded, _html} = live(conn, ~p"/manutencao")
+      assert reloaded |> element("#run_markers-status") |> render() =~ "Última execução"
+    end
+
+    test "a paused run says a set is playing", %{conn: conn} do
+      insert(:track, status: :present, cue_points: [])
+      marker_job(state: "available")
+      :ok = QuietMode.activate()
+      on_exit(fn -> QuietMode.deactivate() end)
+
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+      assert has_element?(view, "#run_markers-status", "Pausada: um set está tocando.")
+    end
+  end
+
+  describe "the distance to the loudness target" do
+    test "draws the measured library against the target and lists each gain situation", %{
+      conn: conn
+    } do
+      applied = [gain_applied_at: ~U[2026-01-01 00:00:00Z], gain_applied_db: 2.0]
+      reading = [status: :present, true_peak_dbtp: -8.0]
+      insert(:track, reading ++ applied ++ [loudness_lufs: -14.2, tag_title: "No Alvo"])
+      insert(:track, reading ++ applied ++ [loudness_lufs: -18.0, tag_title: "Defasada"])
+
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+
+      overview = view |> element("#loudness-overview") |> render()
+      assert overview =~ "-14.0 LUFS ± 1.0"
+      assert overview =~ "-18 a -17 LUFS: 1 faixas"
+      assert has_element?(view, "#gain-situation-at_limit td", "1")
+      assert has_element?(view, "#gain-situation-stale th", "hoje 1 subiriam e 0 desceriam")
+      assert has_element?(view, "#gain-situation-no_useful_gain button[disabled]")
+      # the eligibility rule is untouched: a levelled track is not offered again
+      assert render(view) =~ "Aplicar ganho (0)"
+
+      view |> element("#gain-situation-stale button", "Ver faixas") |> render_click()
+
+      assert has_element?(view, "#maintenance-loudness #maintenance-preview td a", "Defasada")
+      assert has_element?(view, "#maintenance-preview td", "+4.0 dB")
+      refute has_element?(view, "#maintenance-preview td a", "No Alvo")
+      refute has_element?(view, "#maintenance-preview-commit")
+    end
+  end
+
+  describe "gain batches" do
+    @tag :tmp_dir
+    test "an open batch restores one track from its row", %{conn: conn, tmp_dir: root} do
+      rel_path = "_Inbox/levelled.mp3"
+      backup_rel = "_Backups/Gain/batch/_Inbox/levelled.mp3"
+      write_file(root, rel_path, "gain-applied-audio")
+      write_file(root, backup_rel, "original-audio")
+
+      track =
+        insert(:track,
+          status: :present,
+          rel_path: rel_path,
+          tag_title: "Oh! Chuva",
+          loudness_lufs: -12.4,
+          true_peak_dbtp: -1.0,
+          original_loudness_lufs: -9.2,
+          gain_applied_db: -2.8,
+          gain_applied_at: ~U[2026-01-01 00:00:00Z]
+        )
+
+      batch_id = Ecto.UUID.generate()
+
+      {:ok, _op} =
+        Operations.record(%{
+          track_id: track.id,
+          kind: :gain,
+          from: "-2.8",
+          to: backup_rel,
+          batch_id: batch_id
+        })
+
+      expect(Beatgrid.Audio.LoudnessMock, :measure, fn _path ->
+        {:ok, %{lufs: -9.2, true_peak: -0.5, lra: 4.0}}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/manutencao")
+      assert has_element?(view, "#gain-batches", "1 ajuste em vigor")
+
+      html = open_batch(view, batch_id)
+      assert html =~ "1 de 1 originais ainda no disco"
+
+      row = view |> element("#maintenance-preview tbody tr", "Oh! Chuva") |> render()
+      assert row =~ ~r/-9\.2.*-2\.8 dB.*-12\.4.*-1\.0/s
+
+      html =
+        view
+        |> element("#maintenance-preview button", "Restaurar original")
+        |> render_click()
+
+      assert html =~ "Áudio original restaurado em 1 faixa."
+      assert File.read!(Path.join(root, rel_path)) == "original-audio"
+      assert has_element?(view, "#maintenance-preview-excluded td", "já desfeito")
+      assert has_element?(view, "#gain-batch-#{batch_id} td", "desfeito")
+      refute_enqueued(worker: UndoBatchWorker)
+    end
   end
 end

@@ -6,6 +6,7 @@ defmodule BeatgridWeb.MaintenanceNavigation do
   @worker_sections %{
     "AnalyzeWorker" => "maintenance-analysis",
     "MarkerAnalyzeWorker" => "maintenance-markers",
+    "VocalReviewWorker" => "maintenance-lyrics",
     "LoudnessWorker" => "maintenance-loudness",
     "GainApplyWorker" => "maintenance-gain",
     "DbBackupWorker" => "maintenance-database",
@@ -17,6 +18,12 @@ defmodule BeatgridWeb.MaintenanceNavigation do
   @spec jobs_path(String.t()) :: String.t() | nil
   def jobs_path(section) do
     if worker = @section_workers[section], do: ~p"/jobs?worker=#{worker}"
+  end
+
+  @doc "The failed tasks of a known operation; nil for other sections."
+  @spec failed_jobs_path(String.t()) :: String.t() | nil
+  def failed_jobs_path(section) do
+    if worker = @section_workers[section], do: ~p"/jobs?#{[state: "failed", worker: worker]}"
   end
 
   @doc "The precise maintenance anchor for a known worker; nil for other task families."

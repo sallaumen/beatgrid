@@ -180,6 +180,90 @@ defmodule Beatgrid.JobsTest do
     assert only.id == live.id
   end
 
+  describe "run/1" do
+    alias Beatgrid.Workers.MarkerAnalyzeWorker
+
+    defp marker_job(attrs) do
+      %{track_id: Ecto.UUID.generate()}
+      |> MarkerAnalyzeWorker.new()
+      |> Ecto.Changeset.change(attrs)
+      |> Repo.insert!()
+    end
+
+    test "is nil for a worker without jobs" do
+      assert Jobs.run(MarkerAnalyzeWorker) == nil
+    end
+
+    test "an idle worker reports its last run and why jobs gave up" do
+      now = DateTime.utc_now()
+      old = DateTime.add(now, -3600, :second)
+
+      marker_job(state: "completed", inserted_at: old, attempted_at: old, completed_at: old)
+
+      marker_job(
+        state: "completed",
+        inserted_at: now,
+        attempted_at: DateTime.add(now, 2, :second),
+        completed_at: DateTime.add(now, 12, :second)
+      )
+
+      marker_job(
+        state: "cancelled",
+        inserted_at: now,
+        cancelled_at: DateTime.add(now, 20, :second),
+        errors: [%{"attempt" => 1, "error" => "** (Oban.PerformError) {:cancel, :file_missing}"}]
+      )
+
+      marker_job(state: "cancelled", inserted_at: now, cancelled_at: now)
+
+      assert %{active: 0, done: 1, failed: 2, total: 3, eta_ms: nil} =
+               run = Jobs.run(MarkerAnalyzeWorker)
+
+      assert DateTime.diff(run.finished_at, run.started_at, :second) == 18
+      assert Enum.sort(run.reasons) == [cancelled: 1, file_missing: 1]
+    end
+
+    test "an active run counts from its oldest unfinished job and estimates what is left" do
+      now = DateTime.utc_now()
+      before = DateTime.add(now, -3600, :second)
+      start = DateTime.add(now, -30, :second)
+
+      # five jobs at a time on the analysis queue, ten seconds each
+      marker_job(
+        state: "completed",
+        inserted_at: before,
+        attempted_at: before,
+        completed_at: DateTime.add(before, 10, :second)
+      )
+
+      marker_job(
+        state: "completed",
+        inserted_at: now,
+        attempted_at: now,
+        completed_at: DateTime.add(now, 10, :second)
+      )
+
+      marker_job(state: "available", inserted_at: start)
+      marker_job(state: "executing", inserted_at: now, attempted_at: now)
+
+      assert %{active: 2, done: 1, failed: 0, total: 3, finished_at: nil, eta_ms: 4000} =
+               Jobs.run(MarkerAnalyzeWorker)
+
+      assert Jobs.estimate_ms(MarkerAnalyzeWorker, 50) == 100_000
+      assert Jobs.estimate_ms(DedupWorker, 50) == nil
+    end
+
+    test "cancel_waiting stops what has not started and leaves the executing job" do
+      marker_job(state: "available")
+      marker_job(state: "scheduled")
+      running = marker_job(state: "executing", attempted_at: DateTime.utc_now())
+
+      assert Jobs.cancel_waiting(MarkerAnalyzeWorker) == 2
+      assert Repo.reload!(running).state == "executing"
+      assert %{active: 1, failed: 2} = Jobs.run(MarkerAnalyzeWorker)
+    end
+  end
+
   describe "the task queue page reads" do
     alias Beatgrid.Jobs.Failure
 

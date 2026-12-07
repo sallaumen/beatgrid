@@ -8,6 +8,8 @@ defmodule Beatgrid.Operations.OperationQuery do
 
   @type list_opt ::
           {:batch_id, Ecto.UUID.t()}
+          | {:batch_ids, [Ecto.UUID.t()]}
+          | {:ids, [Ecto.UUID.t()]}
           | {:track_id, Ecto.UUID.t()}
           | {:status, atom()}
           | {:kind, atom()}
@@ -83,6 +85,17 @@ defmodule Beatgrid.Operations.OperationQuery do
     outstanding_gains()
     |> latest_by_track(track_ids)
     |> Map.filter(fn {_track, op} -> op.status == :applied end)
+  end
+
+  @doc "Every gain operation, newest first, with only what a batch summary needs."
+  @spec gain_history() :: [Operation.t()]
+  def gain_history do
+    from(o in Operation,
+      where: o.kind == :gain,
+      order_by: [desc: o.inserted_at, desc: o.id],
+      select: struct(o, [:id, :batch_id, :from, :status, :inserted_at])
+    )
+    |> Repo.all()
   end
 
   @doc "The newest gain still reflected in the operation history."
@@ -169,6 +182,8 @@ defmodule Beatgrid.Operations.OperationQuery do
   end
 
   defp reduce_opt({:batch_id, batch_id}, q), do: where(q, [o], o.batch_id == ^batch_id)
+  defp reduce_opt({:batch_ids, ids}, q), do: where(q, [o], o.batch_id in ^ids)
+  defp reduce_opt({:ids, ids}, q), do: where(q, [o], o.id in ^ids)
   defp reduce_opt({:track_id, track_id}, q), do: where(q, [o], o.track_id == ^track_id)
   defp reduce_opt({:status, status}, q), do: where(q, [o], o.status == ^status)
   defp reduce_opt({:kind, kind}, q), do: where(q, [o], o.kind == ^kind)

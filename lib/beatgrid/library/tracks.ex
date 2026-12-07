@@ -31,6 +31,8 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate instrumental_counts(min), to: TrackQuery
   defdelegate view_counts(threshold), to: TrackQuery
   defdelegate marker_progress(), to: TrackQuery
+  defdelegate marker_coverage(), to: TrackQuery
+  defdelegate loudness_reach_readings(), to: TrackQuery
   defdelegate marker_track_ids(scope), to: TrackQuery
 
   @doc "Present library tracks with their song preloaded, filtered, sorted and optionally paginated."

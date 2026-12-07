@@ -109,7 +109,7 @@ defmodule Beatgrid.Loudness do
       queued: 0
     }
 
-    Enum.reduce(Tracks.loudness_readings(), empty, fn reading, acc ->
+    Enum.reduce(Tracks.loudness_reach_readings(), empty, fn reading, acc ->
       %{loudness_lufs: lufs, true_peak_dbtp: peak, gain_applied: applied?} = reading
       band = reach_band(target - lufs, peak, tolerance)
       queued? = not applied? and abs(gain_db(lufs, peak, target)) >= tolerance
@@ -134,7 +134,11 @@ defmodule Beatgrid.Loudness do
   defp bump(acc, _key, false), do: acc
 
   @doc "Returns true when a measured track is outside the gain tolerance band."
-  @spec needs_gain?(%{loudness_lufs: float() | nil, true_peak_dbtp: float() | nil}) :: boolean()
+  @spec needs_gain?(%{
+          :loudness_lufs => float() | nil,
+          :true_peak_dbtp => float() | nil,
+          optional(atom()) => term()
+        }) :: boolean()
   def needs_gain?(%{loudness_lufs: lufs, true_peak_dbtp: peak}) do
     case gain_db(lufs, peak) do
       nil -> false
@@ -154,6 +158,65 @@ defmodule Beatgrid.Loudness do
     Enum.count(Tracks.gain_candidates(:readings), &needs_gain?/1)
   end
 
+  @type situation :: :at_limit | :stale | :no_useful_gain | :eligible
+
+  @doc """
+  Where a measured track stands against today's target. `:stale` was levelled for
+  another target and would move again; `:at_limit` was levelled and sits at the
+  target or at the peak ceiling; `:no_useful_gain` was never levelled and has less
+  than the tolerance to gain; `:eligible` is what "Aplicar ganho" takes.
+  """
+  @spec gain_situation(map()) :: situation()
+  def gain_situation(%{gain_applied_at: applied} = reading) do
+    case {applied, needs_gain?(reading)} do
+      {nil, true} -> :eligible
+      {nil, false} -> :no_useful_gain
+      {_applied, true} -> :stale
+      {_applied, false} -> :at_limit
+    end
+  end
+
+  @doc "Measured present tracks in one gain situation, in library path order."
+  @spec tracks_in_situation(situation()) :: [map()]
+  def tracks_in_situation(situation),
+    do: Enum.filter(Tracks.loudness_readings(), &(gain_situation(&1) == situation))
+
+  @histogram_bars 12
+
+  @doc """
+  How far the measured library sits from the target: one bar per dB of integrated
+  loudness (the outer bars also hold what lies beyond them), the counts on, below
+  and above the tolerance band, and how many tracks are in each gain situation.
+  """
+  @spec overview() :: map()
+  def overview do
+    target = target_lufs()
+    tolerance = gain_tolerance_db()
+    readings = Tracks.loudness_readings()
+    levels = Enum.map(readings, & &1.loudness_lufs)
+    top = ceil(target + tolerance)
+    low = top - @histogram_bars
+    bars = Enum.frequencies_by(levels, &(&1 |> floor() |> max(low) |> min(top - 1)))
+    situations = Enum.group_by(readings, &gain_situation/1)
+    stale = Map.get(situations, :stale, [])
+
+    %{
+      target: target,
+      tolerance: tolerance,
+      measured: length(levels),
+      on_target: Enum.count(levels, &(abs(target - &1) < tolerance)),
+      below: Enum.count(levels, &(target - &1 >= tolerance)),
+      above: Enum.count(levels, &(&1 - target >= tolerance)),
+      lowest: Enum.min(levels, fn -> nil end),
+      highest: Enum.max(levels, fn -> nil end),
+      bars: for(db <- low..(top - 1), do: {db, Map.get(bars, db, 0)}),
+      at_limit: length(Map.get(situations, :at_limit, [])),
+      no_useful_gain: length(Map.get(situations, :no_useful_gain, [])),
+      stale: length(stale),
+      stale_up: Enum.count(stale, &(gain_db(&1.loudness_lufs, &1.true_peak_dbtp) > 0))
+    }
+  end
+
   @doc "Subscribe to live loudness-analysis progress ticks."
   @spec subscribe() :: :ok
   def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @topic)
@@ -170,17 +233,20 @@ defmodule Beatgrid.Loudness do
   @spec progress() :: %{measured: non_neg_integer(), total: non_neg_integer()}
   def progress do
     %{
-      measured: Tracks.count(status: :present, loudness_attempted: true),
-      total: Tracks.count(status: :present)
+      measured: Tracks.count(status: :present, playable: true, loudness_attempted: true),
+      total: Tracks.count(status: :present, playable: true)
     }
   end
+
+  @doc "Present tracks with a readable file whose loudness was never attempted."
+  @spec pending() :: [Track.t()]
+  def pending, do: Tracks.list_by(status: :present, playable: true, loudness_attempted: false)
 
   @doc "Enqueues a background loudness job for every not-yet-attempted present track."
   @spec enqueue_pending() :: {:ok, non_neg_integer()}
   def enqueue_pending do
     count =
-      [status: :present, loudness_attempted: false]
-      |> Tracks.list_by()
+      pending()
       |> Enum.reduce(0, fn track, acc ->
         case LoudnessWorker.enqueue(track.id) do
           {:ok, %Oban.Job{conflict?: false}} -> acc + 1
