@@ -4,11 +4,19 @@ defmodule BeatgridWeb.LibraryLive do
 
   import BeatgridWeb.UI
 
-  alias Beatgrid.{Analysis, Library, Loudness, Markers, Operations, Organization, Playback}
-  alias Beatgrid.{Rescue, Review, VocalReview}
+  alias Beatgrid.Analysis
+  alias Beatgrid.Library
   alias Beatgrid.Library.{GenreFolders, Health, NameSync, Tracks}
+  alias Beatgrid.Loudness
+  alias Beatgrid.Markers
+  alias Beatgrid.Operations
+  alias Beatgrid.Organization
+  alias Beatgrid.Playback
   alias Beatgrid.Playback.QuietMode
+  alias Beatgrid.Rescue
+  alias Beatgrid.Review
   alias Beatgrid.Soundcharts.Camelot
+  alias Beatgrid.VocalReview
   alias Beatgrid.Workers.{MoveBatchWorker, ReviewApplyWorker, UndoBatchWorker}
   alias BeatgridWeb.LibraryNavigation
 
@@ -384,23 +392,7 @@ defmodule BeatgridWeb.LibraryLive do
         {:noreply, apply_suggestions(socket, [edited.id])}
 
       track ->
-        case Library.move_to_folder(track, folder_key) do
-          {:ok, _moved, batch_id} ->
-            {:noreply, socket |> assign(move_toast: {:moved, 1, 0, batch_id}) |> load_tracks()}
-
-          {:error, :already_there} ->
-            {:noreply, socket}
-
-          {:error, :unsafe_folder} ->
-            {:noreply,
-             put_flash(socket, :error, "A pasta deste gênero é inválida. Escolha outro gênero.")}
-
-          {:error, :unknown_folder} ->
-            {:noreply, put_flash(socket, :error, "Pasta desconhecida.")}
-
-          {:error, _reason} ->
-            {:noreply, put_flash(socket, :error, "Não foi possível mover o arquivo.")}
-        end
+        {:noreply, move_now(socket, track, folder_key)}
     end
   end
 
@@ -687,6 +679,25 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_info({event, _payload}, socket)
       when event in [:reevaluate_progress, :re_resolve_done],
       do: {:noreply, socket}
+
+  defp move_now(socket, track, folder_key) do
+    case Library.move_to_folder(track, folder_key) do
+      {:ok, _moved, batch_id} ->
+        socket |> assign(move_toast: {:moved, 1, 0, batch_id}) |> load_tracks()
+
+      {:error, :already_there} ->
+        socket
+
+      {:error, :unsafe_folder} ->
+        put_flash(socket, :error, "A pasta deste gênero é inválida. Escolha outro gênero.")
+
+      {:error, :unknown_folder} ->
+        put_flash(socket, :error, "Pasta desconhecida.")
+
+      {:error, _reason} ->
+        put_flash(socket, :error, "Não foi possível mover o arquivo.")
+    end
+  end
 
   defp apply_suggestions(socket, []), do: socket
 
