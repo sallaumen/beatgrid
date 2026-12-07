@@ -82,28 +82,30 @@ defmodule BeatgridWeb.MixLiveTest do
     last = insert(:mix_segment, mix: mix, position: 2, start_ms: 120_000, end_ms: 180_000)
 
     {:ok, view, _html} = live(conn, ~p"/sets-online/#{mix.id}")
-    assert has_element?(view, "#mix-review-next[href='#segment-metadata-#{unknown.id}']", "2")
+    assert has_element?(view, "#mix-filter-sem_titulo", "2")
     assert has_element?(view, "#mix-segments [data-review-position='1']")
-    assert has_element?(view, "#mix-timeline", "Sem título")
+    # An artist typed earlier is kept in the one-line field.
+    assert has_element?(view, "#segment-name-#{unknown.id}[value='Marinês - ']")
 
     view
     |> form("#seg-form-#{unknown.id}", artist: "", title: "Feira de Mangaio")
     |> render_submit()
 
-    assert has_element?(view, "#mix-review-next[href='#segment-metadata-#{last.id}']", "1")
+    assert has_element?(view, "#mix-filter-sem_titulo", "1")
     refute has_element?(view, "#mix-segments [data-review-position='1']")
 
     view
     |> form("#seg-form-#{last.id}", artist: "Sivuca", title: "")
     |> render_submit()
 
-    assert has_element?(view, "#mix-review-next", "1")
+    assert has_element?(view, "#mix-filter-sem_titulo", "1")
 
     view
     |> form("#seg-form-#{last.id}", artist: "Sivuca", title: "Baião da feira")
     |> render_submit()
 
-    refute has_element?(view, "#mix-review-next")
+    assert has_element?(view, "#mix-filter-sem_titulo", "0")
+    refute has_element?(view, "[data-seg-name]")
     assert has_element?(view, "#mix-review-complete", "Todas as faixas têm título")
   end
 
@@ -680,7 +682,7 @@ defmodule BeatgridWeb.MixLiveTest do
       })
 
       assert render(view) =~ "3 reconhecida"
-      assert render(view) =~ "34 sem match"
+      assert render(view) =~ "34 sem resultado"
     end
   end
 
