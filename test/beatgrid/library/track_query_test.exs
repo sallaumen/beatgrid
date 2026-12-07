@@ -4,6 +4,32 @@ defmodule Beatgrid.Library.TrackQueryTest do
   alias Beatgrid.Library.{TrackLyrics, TrackQuery}
   alias Beatgrid.Repo
 
+  test "the below-target filter keeps quieter tracks that still have peak headroom" do
+    # Defaults: target -14 LUFS, tolerance 1 dB, ceiling -1 dBTP.
+    room = insert(:track, loudness_lufs: -18.0, true_peak_dbtp: -6.0)
+    no_peak = insert(:track, loudness_lufs: -18.0, true_peak_dbtp: nil)
+    _at_ceiling = insert(:track, loudness_lufs: -18.0, true_peak_dbtp: -1.5)
+    _on_target = insert(:track, loudness_lufs: -14.5, true_peak_dbtp: -6.0)
+    _louder = insert(:track, loudness_lufs: -9.0, true_peak_dbtp: -1.0)
+    _unmeasured = insert(:track, loudness_lufs: nil)
+
+    ids = TrackQuery.library_ids(%{gain: "below_target"})
+    assert Enum.sort(ids) == Enum.sort([room.id, no_peak.id])
+    assert length(ids) == Beatgrid.Loudness.target_reach().below_with_headroom
+    assert length(TrackQuery.library_ids(%{gain: "anything-else"})) == 6
+  end
+
+  test "instrumental and view counts cover present tracks only" do
+    song = &build(:soundcharts_song, instrumentalness: &1)
+    insert(:track, soundcharts_song: song.(0.7), youtube_views: 2_000_000)
+    insert(:track, soundcharts_song: song.(0.2), youtube_views: 10)
+    insert(:track, soundcharts_song: song.(nil))
+    insert(:track, status: :missing, soundcharts_song: song.(0.9), youtube_views: 9_000_000)
+
+    assert TrackQuery.instrumental_counts(0.6) == %{present: 3, analyzed: 2, pass: 1}
+    assert TrackQuery.view_counts(1_000_000) == %{present: 3, with_views: 2, popular: 1}
+  end
+
   test "library positions and adjacent IDs follow the same filtered ordering and ties as library pages" do
     tracks = [
       insert(:track,

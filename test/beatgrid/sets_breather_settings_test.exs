@@ -5,6 +5,7 @@ defmodule Beatgrid.SetsBreatherSettingsTest do
   import Beatgrid.Factory
 
   alias Beatgrid.Sets
+  alias Beatgrid.Sets.Breather
   alias Beatgrid.Settings
 
   setup do
@@ -25,6 +26,19 @@ defmodule Beatgrid.SetsBreatherSettingsTest do
 
     {:ok, set} = Sets.create_filled("Ajustável", tracks)
     {set, tracks}
+  end
+
+  test "the census counts the boundaries that breathe across saved sets at any cadence" do
+    {set, _} = breather_set(9)
+    breather_set(3)
+
+    live =
+      Enum.count(Sets.entries(set), &Sets.breather?/1) +
+        Enum.count(2..3, &Breather.at_position?(&1, Sets.breather_every()))
+
+    assert Sets.breather_census() == %{sets: 2, breathers: live}
+    assert Sets.breather_census(2).breathers > Sets.breather_census(4).breathers
+    assert Sets.breather_every() == 4
   end
 
   test "an appended track beyond the cadence gap gets no timed vocal handoff bonus" do

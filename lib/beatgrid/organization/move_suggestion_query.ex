@@ -10,6 +10,7 @@ defmodule Beatgrid.Organization.MoveSuggestionQuery do
           {:status, atom()}
           | {:statuses, [atom()]}
           | {:source, atom()}
+          | {:confidence_min, number()}
           | {:ids, [Ecto.UUID.t()]}
           | {:to_genre_folder, String.t()}
           | {:batch_id, Ecto.UUID.t()}
@@ -43,6 +44,7 @@ defmodule Beatgrid.Organization.MoveSuggestionQuery do
   defp reduce_opt({:status, status}, q), do: where(q, [s], s.status == ^status)
   defp reduce_opt({:statuses, statuses}, q), do: where(q, [s], s.status in ^statuses)
   defp reduce_opt({:source, source}, q), do: where(q, [s], s.source == ^source)
+  defp reduce_opt({:confidence_min, min}, q), do: where(q, [s], s.confidence >= ^min)
 
   # A selection id that is not a UUID matches nothing instead of failing the cast.
   defp reduce_opt({:ids, ids}, q) do

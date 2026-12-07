@@ -645,6 +645,7 @@ defmodule BeatgridWeb.LibraryLive do
           {"genre_folder", [:genre_folder], named_filter_label("Pasta", folder_name)},
           {"unclassified", [:unclassified], filters[:unclassified] && "Não classificadas"},
           {"gold", [:gold], filters[:gold] && "Ouro"},
+          {"gain", [:gain], filters[:gain] && "Abaixo do alvo, com folga"},
           {"tag", [:tag], named_filter_label("Tag", filters[:tag])},
           {"confidence", [:confidence], confidence && "Confiança #{confidence}"},
           {"camelot", [:camelot, :camelot_compatible], camelot_filter_label(filters)},

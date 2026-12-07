@@ -361,6 +361,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> camelot_filter(filters)
     |> gold_filter(filters)
     |> filter(:unclassified, filters)
+    |> filter(:gain, filters)
     |> search(filters)
   end
 
@@ -435,6 +436,24 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   defp apply_filter(q, :unclassified, _v), do: where(q, [t], is_nil(t.genre_folder))
+
+  # Mirrors Beatgrid.Loudness.target_reach/2's `below_with_headroom`: quieter than
+  # the target by the tolerance or more, with that much room under the peak
+  # ceiling. Read-only; whether a track is eligible for gain is decided elsewhere.
+  defp apply_filter(q, :gain, "below_target") do
+    target = Beatgrid.Loudness.target_lufs()
+    tolerance = Beatgrid.Loudness.gain_tolerance_db()
+    ceiling = Beatgrid.Loudness.ceiling_dbtp()
+
+    where(
+      q,
+      [t],
+      ^target - t.loudness_lufs >= ^tolerance and
+        (is_nil(t.true_peak_dbtp) or ^ceiling - t.true_peak_dbtp >= ^tolerance)
+    )
+  end
+
+  defp apply_filter(q, :gain, _other), do: q
 
   defp apply_filter(q, :search, v) do
     term = String.trim(v)
@@ -609,6 +628,59 @@ defmodule Beatgrid.Library.TrackQuery do
     Track
     |> where([t], t.status == :present and is_nil(t.soundcharts_song_id))
     |> Repo.all()
+  end
+
+  @doc "Every measured present track's reading, with whether gain was already written to the file."
+  @spec loudness_readings() :: [
+          %{loudness_lufs: float(), true_peak_dbtp: float() | nil, gain_applied: boolean()}
+        ]
+  def loudness_readings do
+    Repo.all(
+      from t in Track,
+        where: t.status == :present and not is_nil(t.loudness_lufs),
+        select: %{
+          loudness_lufs: t.loudness_lufs,
+          true_peak_dbtp: t.true_peak_dbtp,
+          gain_applied: not is_nil(t.gain_applied_at)
+        }
+    )
+  end
+
+  @doc "How many present tracks the “Menos vozes” floor `min` lets through, of those with an analysis."
+  @spec instrumental_counts(number()) :: %{
+          present: non_neg_integer(),
+          analyzed: non_neg_integer(),
+          pass: non_neg_integer()
+        }
+  def instrumental_counts(min) do
+    Repo.one(
+      from t in Track,
+        left_join: s in assoc(t, :soundcharts_song),
+        where: t.status == :present,
+        select: %{
+          present: count(t.id),
+          analyzed: count(s.instrumentalness),
+          pass: filter(count(t.id), s.instrumentalness >= ^min)
+        }
+    )
+  end
+
+  @doc "How many present tracks reach `threshold` YouTube views, of those with a view count."
+  @spec view_counts(integer()) :: %{
+          present: non_neg_integer(),
+          with_views: non_neg_integer(),
+          popular: non_neg_integer()
+        }
+  def view_counts(threshold) do
+    Repo.one(
+      from t in Track,
+        where: t.status == :present,
+        select: %{
+          present: count(t.id),
+          with_views: count(t.youtube_views),
+          popular: filter(count(t.id), t.youtube_views >= ^threshold)
+        }
+    )
   end
 
   @doc """

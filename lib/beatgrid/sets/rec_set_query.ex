@@ -160,6 +160,17 @@ defmodule Beatgrid.Sets.RecSetQuery do
     end)
   end
 
+  @doc "Every set's incoming-transition decisions in playing order, keyed by set id."
+  @spec transitions_by_set() :: %{Ecto.UUID.t() => [map() | nil]}
+  def transitions_by_set do
+    from(st in SetTrack,
+      order_by: [asc: st.rec_set_id, asc: st.position],
+      select: {st.rec_set_id, st.transition}
+    )
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
   @doc "Set-track rows in position order."
   @spec rows(Ecto.UUID.t()) :: [SetTrack.t()]
   def rows(set_id), do: set_id |> ordered_rows() |> Repo.all()
