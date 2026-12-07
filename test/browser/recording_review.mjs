@@ -23,15 +23,18 @@ async function enterReviewFromIndex(page, name) {
   await page.waitForURL('**/sets-online?revisao=sem_titulo');
   await complete.waitFor({state: 'detached'});
   assert.equal(await page.locator('#recorded-mixes article').count(), 3);
-  assert.match(await review.innerText(), /Revisar 2 faixas sem título/);
+  assert.match(await review.getAttribute('aria-label'), /^Revisar 2 faixas sem título/);
+  assert.equal((await review.innerText()).trim(), '2');
   if (evidence) await page.screenshot({ path: join(evidence, name + '-queue.png') });
 
   await review.press('Enter');
   await page.waitForURL(route + '?revisao=sem_titulo');
-  const title = page.locator('[data-seg]').nth(7).locator('input[name=title]');
-  await page.waitForFunction(() => document.activeElement?.matches('details[open] input[name=title]'));
+  // The review link opens the list already filtered, with the first name field focused.
+  const title = page.locator('[data-seg-name]').first();
+  await page.waitForFunction(() => document.activeElement?.matches('[data-seg-name]'));
   assert.ok(await focused(title));
-  assert.equal(await page.locator('[data-seg] details[open]').count(), 1);
+  assert.equal(await page.locator('[data-seg]').count(), 2);
+  assert.equal(await page.locator('#mix-filter-sem_titulo').getAttribute('aria-current'), 'true');
   assert.ok(await page.locator('#mix-audio').evaluate(el => el.paused));
   assert.ok(await title.evaluate(el => {
     const r = el.getBoundingClientRect();
@@ -47,13 +50,13 @@ async function review(page, name) {
   await page.goto(route);
   await page.locator('[data-phx-main].phx-connected').waitFor();
   await page.evaluate(() => document.fonts.ready);
-  const next = page.locator('#mix-review-next');
+  const pending = page.locator('#mix-filter-sem_titulo');
   const cues = page.locator('[data-segment-marker]');
   const rows = page.locator('[data-seg]');
   const target = rows.nth(7);
   const audio = page.locator('#mix-audio');
 
-  assert.match(await next.innerText(), /Revisar 2 faixas sem título/);
+  assert.match(await pending.innerText(), /Sem título\s+2/);
   assert.equal(await cues.count(), 24);
   assert.equal(await cues.evaluateAll(items => items.filter(el => el.tabIndex === 0).length), 1);
   await cues.first().focus();
@@ -74,22 +77,21 @@ async function review(page, name) {
   });
   await audio.evaluate(player => player.pause());
   const time = await audio.evaluate(player => player.currentTime);
-  await next.focus();
-  await page.keyboard.press('Enter');
-  assert.ok(await focused(target.locator('summary')));
-  await page.keyboard.press('Tab');
-  assert.ok(await focused(target.locator('input[name=artist]')));
+  // Naming is one line in the row. Focusing it leaves the paused player alone.
+  const field = target.locator('[data-seg-name]');
+  await field.focus();
+  await page.waitForFunction(() => document.getElementById('mix-review-progress').textContent === 'revisando 1 de 2');
   assert.ok(await audio.evaluate(player => player.paused));
   assert.ok(Math.abs(time - await audio.evaluate(player => player.currentTime)) < 0.2);
   if (evidence) await page.screenshot({ path: join(evidence, name + '-review.png') });
 
-  await target.locator('input[name=title]').fill('Resfulego');
-  await target.locator('button[type=submit]').press('Enter');
-  await page.getByRole('link', { name: 'Revisar 1 faixa sem título' }).waitFor();
-  assert.equal(await cues.nth(7).evaluate(el => el.tabIndex === 0 && el.getAttribute('aria-current') === 'location'), true);
-  await next.focus();
-  await page.keyboard.press('Enter');
-  assert.ok(await focused(rows.nth(20).locator('summary')));
+  // Enter saves and takes focus and the paused player to the next untitled track.
+  await field.fill('Sivuca - Resfulego');
+  await field.press('Enter');
+  await page.waitForFunction(() => /Sem título\s+1/.test(document.getElementById('mix-filter-sem_titulo').innerText));
+  assert.ok(await focused(rows.nth(20).locator('[data-seg-name]')));
+  assert.equal(await cues.nth(20).evaluate(el => el.tabIndex === 0 && el.getAttribute('aria-current') === 'location'), true);
+  assert.ok(await audio.evaluate(player => player.paused && Math.abs(player.currentTime - 100) < 0.5));
   await page.reload();
   await page.locator('[data-phx-main].phx-connected').waitFor();
   assert.match(await target.locator('summary').innerText(), /Resfulego/);
@@ -99,7 +101,7 @@ async function review(page, name) {
   await target.locator('summary').click();
   await target.locator('input[name=title]').fill('');
   await target.locator('button[type=submit]').click();
-  await page.getByRole('link', { name: 'Revisar 2 faixas sem título' }).waitFor();
+  await page.waitForFunction(() => /Sem título\s+2/.test(document.getElementById('mix-filter-sem_titulo').innerText));
 }
 
 async function replaceCutBeforeSubmittingTheOldDraft(page, engine) {

@@ -43,4 +43,45 @@ defmodule BeatgridWeb.MixPresentationTest do
     assert MixPresentation.coverage_percent([matched, matched, unmatched]) == 67
     assert MixPresentation.coverage_percent([matched]) == 100
   end
+
+  test "a segment is in the library, missing from it, or still untitled" do
+    owned = %Segment{title: "Mossoró", matched_track_id: "track"}
+    missing = %Segment{title: "Taieiras"}
+    untitled = %Segment{artist: "Marinês", title: " "}
+
+    assert Enum.map([owned, missing, untitled], &MixPresentation.segment_state/1) ==
+             [:in_library, :missing, :untitled]
+
+    assert MixPresentation.state_counts([owned, missing, missing]) ==
+             %{in_library: 1, missing: 2, untitled: 0}
+
+    for state <- MixPresentation.states() do
+      assert state |> MixPresentation.state_param() |> MixPresentation.state_from_param() == state
+    end
+
+    assert MixPresentation.state_from_param("outra") == nil
+    assert MixPresentation.state_from_param(nil) == nil
+  end
+
+  test "AudD counts are the queries paid and the queries a batch click would make" do
+    paid = ~U[2026-11-01 10:00:00Z]
+
+    segments = [
+      %Segment{title: "Via AudD", name_source: :fingerprint, audd_attempted_at: paid},
+      %Segment{title: "Digitada depois", name_source: :manual, audd_attempted_at: paid},
+      %Segment{audd_attempted_at: paid},
+      %Segment{},
+      %Segment{title: "Digitada, nunca consultada", name_source: :manual}
+    ]
+
+    assert MixPresentation.audd_counts(segments) ==
+             %{consulted: 3, named: 1, no_result: 2, fresh: 1, repeat: 1}
+  end
+
+  test "a BPM change reads as a signed pt-BR measurement" do
+    assert MixPresentation.bpm_delta_label(-30.8) == "−30,8"
+    assert MixPresentation.bpm_delta_label(4.0) == "+4,0"
+    assert MixPresentation.bpm_delta_label(0.0) == nil
+    assert MixPresentation.bpm_delta_label(nil) == nil
+  end
 end
