@@ -3,7 +3,7 @@ defmodule Beatgrid.Library.TrackQuery do
 
   import Ecto.Query
 
-  alias Beatgrid.Library.{Marker, Normalize, Track, TrackLyricsQuery}
+  alias Beatgrid.Library.{Health, Marker, Normalize, Track, TrackLyricsQuery}
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts.Camelot
   alias Beatgrid.YouTube.Link
@@ -342,6 +342,60 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Map.new()
   end
 
+  @doc """
+  What `Beatgrid.Library.Health` contributes to a library read: `:problem_ids`, the
+  tracks behind the `:problema` filter, and `:state_order`, the unhealthy tracks
+  gravest first for the `:state` sort. Health judges the present library in memory,
+  so a screen that pages resolves this once per load and merges it into its filters;
+  a read without it resolves its own.
+  """
+  @spec health_scope(map()) :: %{
+          optional(:problem_ids) => [Ecto.UUID.t()],
+          optional(:state_order) => [Ecto.UUID.t()]
+        }
+  def health_scope(filters) do
+    %{}
+    |> put_problem_ids(filters)
+    |> put_state_order(filters)
+  end
+
+  defp put_problem_ids(scope, %{problem_ids: ids}) when is_list(ids),
+    do: Map.put(scope, :problem_ids, ids)
+
+  defp put_problem_ids(scope, filters) do
+    wanted = filters[:problema] || filters["problema"]
+
+    case Enum.find(Health.problems(), &(Atom.to_string(&1) == wanted)) do
+      nil -> scope
+      problem -> Map.put(scope, :problem_ids, Health.track_ids(problem))
+    end
+  end
+
+  defp put_state_order(scope, %{state_order: ids}) when is_list(ids),
+    do: Map.put(scope, :state_order, ids)
+
+  defp put_state_order(scope, filters) do
+    case filters[:sort] || filters["sort"] do
+      {:state, _dir} -> Map.put(scope, :state_order, state_order())
+      _ -> scope
+    end
+  end
+
+  defp state_order do
+    rank = Health.problems() |> Enum.with_index() |> Map.new()
+
+    health =
+      Track
+      |> where([t], t.status == :present)
+      |> select([t], t.id)
+      |> Repo.all()
+      |> Health.for_tracks()
+
+    for({id, [gravest | _] = problems} <- health, do: {rank[gravest], -length(problems), id})
+    |> Enum.sort()
+    |> Enum.map(&elem(&1, 2))
+  end
+
   # The shared filtered base (join + WHERE chain), without sort/pagination/preload —
   # so list, count, and ids all share one filter definition.
   defp library_base(filters) do
@@ -349,6 +403,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> join(:left, [t], s in assoc(t, :soundcharts_song), as: :song)
     |> where([t], t.status == :present)
     |> filter(:ids, filters)
+    |> filter(:problem_ids, health_scope(filters))
     |> filter(:genre_folder, filters)
     |> filter(:artist, filters)
     |> filter(:rating_min, filters)
@@ -362,6 +417,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> camelot_filter(filters)
     |> gold_filter(filters)
     |> filter(:unclassified, filters)
+    |> filter(:gain, filters)
     |> filter(:quality_issue, filters)
     |> search(filters)
   end
@@ -388,6 +444,7 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   defp apply_filter(q, :ids, ids) when is_list(ids), do: where(q, [t], t.id in ^ids)
+  defp apply_filter(q, :problem_ids, ids) when is_list(ids), do: where(q, [t], t.id in ^ids)
   defp apply_filter(q, :artist, v), do: where(q, [t], t.tag_artist == ^v)
   defp apply_filter(q, :genre_folder, v), do: where(q, [t], t.genre_folder == ^v)
 
@@ -437,6 +494,24 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   defp apply_filter(q, :unclassified, _v), do: where(q, [t], is_nil(t.genre_folder))
+
+  # Mirrors Beatgrid.Loudness.target_reach/2's `below_with_headroom`: quieter than
+  # the target by the tolerance or more, with that much room under the peak
+  # ceiling. Read-only; whether a track is eligible for gain is decided elsewhere.
+  defp apply_filter(q, :gain, "below_target") do
+    target = Beatgrid.Loudness.target_lufs()
+    tolerance = Beatgrid.Loudness.gain_tolerance_db()
+    ceiling = Beatgrid.Loudness.ceiling_dbtp()
+
+    where(
+      q,
+      [t],
+      ^target - t.loudness_lufs >= ^tolerance and
+        (is_nil(t.true_peak_dbtp) or ^ceiling - t.true_peak_dbtp >= ^tolerance)
+    )
+  end
+
+  defp apply_filter(q, :gain, _other), do: q
 
   defp apply_filter(q, :quality_issue, v) when is_binary(v),
     do: where(q, [t], fragment("? = ANY(?)", ^v, t.quality_issues))
@@ -616,6 +691,59 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
+  @doc "Every measured present track's reading, with whether gain was already written to the file."
+  @spec loudness_readings() :: [
+          %{loudness_lufs: float(), true_peak_dbtp: float() | nil, gain_applied: boolean()}
+        ]
+  def loudness_readings do
+    Repo.all(
+      from t in Track,
+        where: t.status == :present and not is_nil(t.loudness_lufs),
+        select: %{
+          loudness_lufs: t.loudness_lufs,
+          true_peak_dbtp: t.true_peak_dbtp,
+          gain_applied: not is_nil(t.gain_applied_at)
+        }
+    )
+  end
+
+  @doc "How many present tracks the “Menos vozes” floor `min` lets through, of those with an analysis."
+  @spec instrumental_counts(number()) :: %{
+          present: non_neg_integer(),
+          analyzed: non_neg_integer(),
+          pass: non_neg_integer()
+        }
+  def instrumental_counts(min) do
+    Repo.one(
+      from t in Track,
+        left_join: s in assoc(t, :soundcharts_song),
+        where: t.status == :present,
+        select: %{
+          present: count(t.id),
+          analyzed: count(s.instrumentalness),
+          pass: filter(count(t.id), s.instrumentalness >= ^min)
+        }
+    )
+  end
+
+  @doc "How many present tracks reach `threshold` YouTube views, of those with a view count."
+  @spec view_counts(integer()) :: %{
+          present: non_neg_integer(),
+          with_views: non_neg_integer(),
+          popular: non_neg_integer()
+        }
+  def view_counts(threshold) do
+    Repo.one(
+      from t in Track,
+        where: t.status == :present,
+        select: %{
+          present: count(t.id),
+          with_views: count(t.youtube_views),
+          popular: filter(count(t.id), t.youtube_views >= ^threshold)
+        }
+    )
+  end
+
   @doc """
   Candidates for the set scorer: present, not in `exclude`, carrying at least one
   mixing signal (Soundcharts match, manual or detected key/BPM), optionally gated
@@ -748,6 +876,7 @@ defmodule Beatgrid.Library.TrackQuery do
   defp library_order(filters) do
     terms =
       case filters[:sort] || filters["sort"] do
+        {:state, dir} -> state_terms(health_scope(filters)[:state_order], dir)
         {field, dir} -> order_terms(field, dir)
         _ -> order_terms(:artist, :asc)
       end
@@ -755,8 +884,22 @@ defmodule Beatgrid.Library.TrackQuery do
     terms ++ [asc: dynamic([t], t.id)]
   end
 
+  # Gravest problem first; a healthy track has no rank and stays last either way.
+  defp state_terms(ids, d) do
+    [
+      {nulls(d),
+       dynamic([t], fragment("array_position(?, ?)", type(^ids, {:array, Ecto.UUID}), t.id))}
+      | order_terms(:artist, :asc)
+    ]
+  end
+
+  # A track without an artist goes last in both directions, so the first screen
+  # is never a run of rows with half their identity missing.
   defp order_terms(:artist, d),
-    do: [{d, dynamic([t], t.norm_artist)}, {d, dynamic([t], t.norm_title)}]
+    do: [
+      {nulls(d), dynamic([t], fragment("nullif(?, '')", t.norm_artist))},
+      {d, dynamic([t], t.norm_title)}
+    ]
 
   defp order_terms(:folder, d), do: [{nulls(d), dynamic([t], t.genre_folder)}]
   defp order_terms(:rating, d), do: [{nulls(d), dynamic([t], t.rating)}]

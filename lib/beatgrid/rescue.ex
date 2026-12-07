@@ -64,11 +64,15 @@ defmodule Beatgrid.Rescue do
   @doc "Enqueues an integrity check for every present track; `{:ok, count}`."
   @spec enqueue_check_all() :: {:ok, non_neg_integer()}
   def enqueue_check_all do
+    [status: :present] |> Tracks.list_by() |> Enum.map(& &1.id) |> enqueue_checks()
+  end
+
+  @doc "Enqueues an integrity check for the given tracks; `{:ok, count}`."
+  @spec enqueue_checks([Ecto.UUID.t()]) :: {:ok, non_neg_integer()}
+  def enqueue_checks(ids) when is_list(ids) do
     count =
-      [status: :present]
-      |> Tracks.list_by()
-      |> Enum.reduce(0, fn track, acc ->
-        case IntegrityCheckWorker.enqueue(track.id) do
+      Enum.reduce(ids, 0, fn id, acc ->
+        case IntegrityCheckWorker.enqueue(id) do
           {:ok, %Oban.Job{conflict?: false}} -> acc + 1
           _conflict_or_error -> acc
         end

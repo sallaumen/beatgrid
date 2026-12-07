@@ -75,4 +75,10 @@ defmodule BeatgridWeb.LibraryNavigationTest do
       assert Navigation.return_path(value) == "/"
     end
   end
+
+  test "the gain filter accepts only its one known value" do
+    assert Navigation.filters(%{"gain" => "below_target"}) == %{gain: "below_target"}
+    assert Navigation.filters(%{"gain" => "drop table"}) == %{}
+    assert Navigation.path(%{gain: "below_target"}, {:artist, :asc}) == "/?gain=below_target"
+  end
 end

@@ -15,7 +15,6 @@ defmodule BeatgridWeb.RatingSyncTest do
     last = track(8)
     path = "/?dir=desc&rating_min=8&sort=rating"
     {:ok, library, _} = live(conn, path)
-    render_click(library, "toggle_select_mode")
     render_click(library, "toggle_select", %{"id" => next.id})
     assert has_element?(library, "#library-batch-bar")
 
@@ -35,7 +34,6 @@ defmodule BeatgridWeb.RatingSyncTest do
     other = track(1)
     {:ok, observer, _} = live(conn, ~p"/track/#{current.id}")
     {:ok, editor, _} = live(conn, "/")
-    render_click(editor, "toggle_select_mode")
     render_click(editor, "select_all")
     render_click(editor, "rate_selected", %{"rating" => "10"})
     assert has_element?(observer, "#track-score button[phx-value-n='10'][aria-pressed=true]")
@@ -56,7 +54,6 @@ defmodule BeatgridWeb.RatingSyncTest do
     {:ok, mover, _} = live(conn, ~p"/?rating_min=8")
 
     for view <- [rater, mover] do
-      render_click(view, "toggle_select_mode")
       render_click(view, "select_all")
       assert has_element?(view, "#library-batch-bar", "2 selecionadas")
     end

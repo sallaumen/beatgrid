@@ -91,6 +91,43 @@ defmodule Beatgrid.LoudnessTest do
     end
   end
 
+  describe "target_reach/2" do
+    test "sorts every measured present track into one band and never changes eligibility" do
+      applied = [gain_applied_at: ~U[2026-01-01 00:00:01Z], gain_applied_db: 1.0]
+      # Target -10, tolerance 0.7.
+      insert(:track, [loudness_lufs: -10.4, true_peak_dbtp: -1.0] ++ applied)
+      insert(:track, loudness_lufs: -7.0, true_peak_dbtp: -0.5)
+      # 3.7 dB under the ceiling: reachable, and already gained once.
+      insert(:track, [loudness_lufs: -14.0, true_peak_dbtp: -4.7] ++ applied)
+      insert(:track, loudness_lufs: -14.0, true_peak_dbtp: nil)
+      # Only 0.5 dB of headroom: stuck below.
+      insert(:track, [loudness_lufs: -14.0, true_peak_dbtp: -1.5] ++ applied)
+      insert(:track, loudness_lufs: nil)
+      insert(:track, status: :missing, loudness_lufs: -20.0)
+
+      before = Loudness.gain_pending_count()
+
+      assert Loudness.target_reach(-10.0, 0.7) == %{
+               on_target: 1,
+               above: 1,
+               below_with_headroom: 2,
+               below_unapplied: 1,
+               at_ceiling: 1,
+               queued: 2
+             }
+
+      assert Loudness.gain_pending_count() == before
+    end
+
+    test "queued equals the gain queue at the values in effect" do
+      insert(:track, loudness_lufs: -15.2, true_peak_dbtp: -6.0)
+      insert(:track, loudness_lufs: -14.5, true_peak_dbtp: -6.0)
+      insert(:track, loudness_lufs: -14.96, true_peak_dbtp: nil)
+
+      assert Loudness.target_reach().queued == Loudness.gain_pending_count()
+    end
+  end
+
   describe "FfmpegLoudness.parse/1" do
     test "reads input_i / input_tp / input_lra" do
       out = """

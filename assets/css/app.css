@@ -276,40 +276,55 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
   height: 0.875rem;
 }
 
-/* Library table columns, shared by the header row and every track row. The title
-   is the one thing you actually read, so it never collapses: it keeps a floor
-   (minmax) and, below 1400px, the two most expendable columns leave instead —
-   the energy bar and the gain hint, both marked `hidden wide:block` in the
-   markup so the grid item disappears with the column. Two earlier one-line attempts
-   were measured and rejected: `overflow-x` here forces `overflow-y: auto` and
-   clips the row menu, and a minmax alone pushes the last column past a
-   clipping ancestor. */
-.lib-grid { grid-template-columns: 38px minmax(160px, 1fr) 118px 46px 52px 46px 92px 28px; }
-.lib-grid.is-selecting { grid-template-columns: 24px 38px minmax(160px, 1fr) 118px 46px 52px 46px 92px 28px; }
+/* Library table columns, shared by the header row and every track row: the
+   selection box, the cover, the title, then the data. The title is the one thing
+   you actually read, so it never collapses: it keeps a floor (minmax) and, below
+   1400px, the two most expendable columns leave instead: energy and the gain
+   hint, both marked `hidden wide:block` in the markup so the grid item
+   disappears with the column. Two earlier one-line attempts were measured and
+   rejected: `overflow-x` here forces `overflow-y: auto` and clips the row menu,
+   and a minmax alone pushes the last column past a clipping ancestor.
+   Order at desk width: box, cover, title, duration, folder, BPM, key, rating,
+   state, menu. */
+.lib-grid { grid-template-columns: 24px 28px minmax(160px, 1fr) 40px 118px 46px 52px 46px 142px 28px; }
 
 /* In compact rows the track, tempo, key and action menu stay within reach.
    The filter drawer also offers every sort key. */
 @media (width < 64rem) {
-  .lib-grid { grid-template-columns: 38px minmax(0, 1fr) 38px 34px 28px; }
-  .lib-grid.is-selecting { grid-template-columns: 22px 38px minmax(0, 1fr) 38px 34px 28px; }
+  .lib-grid { grid-template-columns: 22px 28px minmax(0, 1fr) 38px 34px 28px; }
 }
 
 @media (min-width: 1400px) {
-  /* Leave space for the selection checkbox even beside the expanded rail and
-     filters. Shorten the energy meter and gain hint, not the title. */
-  .lib-grid { grid-template-columns: 38px minmax(200px, 1fr) 130px 52px 56px 64px 52px 56px 100px 28px; }
-  .lib-grid.is-selecting { grid-template-columns: 24px 38px minmax(200px, 1fr) 130px 52px 56px 64px 52px 56px 100px 28px; }
+  /* Energy (a number) and the gain hint join; the title keeps its floor. */
+  .lib-grid { grid-template-columns: 24px 28px minmax(200px, 1fr) 44px 130px 52px 56px 34px 52px 52px 224px 28px; }
 }
 
-/* Even with navigation, filters and selection open, these columns fit at 1920px. */
+/* Duration tells two takes of one song apart, so it shows from desk width up.
+   The album waits for 1920px, where a full release column fits. */
 .lib-release, .lib-length { display: none; }
+@media (min-width: 64rem) { .lib-length { display: block; } }
 @media (min-width: 1920px) {
-  .lib-grid {
-    --record-columns: 38px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 56px 130px 52px 56px 64px 52px 56px 100px 28px;
-    grid-template-columns: var(--record-columns);
-  }
-  .lib-grid.is-selecting { grid-template-columns: 24px var(--record-columns); }
-  .lib-release, .lib-length { display: block; }
+  .lib-grid { grid-template-columns: 24px 28px minmax(18rem, 1.8fr) minmax(12rem, 1fr) 56px 130px 52px 56px 34px 52px 56px 232px 28px; }
+  .lib-release { display: block; }
+}
+
+/* The keyboard cursor (J/K) marks its row. */
+.lib-row[data-cursor] {
+  background: var(--color-surface-2);
+  outline: 1px solid color-mix(in srgb, var(--color-primary) 55%, transparent);
+  outline-offset: -1px;
+}
+
+/* With a pointer that hovers, the selection box and the empty-cell prompts wait
+   for the row: hover, keyboard focus, the cursor, or a selection in progress. */
+@media (min-width: 64rem) and (hover: hover) {
+  .lib-check, .lib-reveal { opacity: 0; }
+  .lib-row:hover :is(.lib-check, .lib-reveal),
+  .lib-row:focus-within :is(.lib-check, .lib-reveal),
+  .lib-row[data-cursor] :is(.lib-check, .lib-reveal),
+  .lib-check[aria-pressed="true"],
+  .lib-reveal[aria-expanded="true"],
+  .has-selection .lib-check { opacity: 1; }
 }
 
 /* Now-playing disc: uses Tailwind's `animate-spin`, but only actually spins while

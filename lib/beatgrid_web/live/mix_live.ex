@@ -34,8 +34,6 @@ defmodule BeatgridWeb.MixLive do
            recordings_path:
              if(review?, do: ~p"/sets-online?revisao=sem_titulo", else: ~p"/sets-online"),
            page_title: mix.title || "Set",
-           mix: mix,
-           candidates: Mixes.title_candidates(mix.segments),
            filter: nil,
            start_at: nil,
            suggest: nil,
@@ -48,7 +46,8 @@ defmodule BeatgridWeb.MixLive do
            recorte_version: 0,
            latest_cut: nil,
            folders: GenreFolders.list()
-         )}
+         )
+         |> assign_mix(mix)}
     end
   end
 
@@ -60,7 +59,13 @@ defmodule BeatgridWeb.MixLive do
       MixPresentation.state_from_param(params["situacao"]) ||
         if(params["revisao"] == "sem_titulo", do: :untitled)
 
-    socket = assign(socket, filter: filter, start_at: parse_start(params["t"]))
+    socket =
+      assign(socket,
+        filter: filter,
+        start_at: parse_start(params["t"]),
+        rows: segment_rows(mix.segments, filter)
+      )
+
     segment = Enum.find(mix.segments, &(&1.id == params["recortar"]))
 
     if segment && playable?(mix) && is_nil(socket.assigns.recorte),
@@ -587,17 +592,6 @@ defmodule BeatgridWeb.MixLive do
 
   @impl true
   def render(assigns) do
-    segments = assigns.mix.segments
-
-    assigns =
-      assign(assigns,
-        state_counts: MixPresentation.state_counts(segments),
-        audd: MixPresentation.audd_counts(segments),
-        audd?: Beatgrid.Integrations.configured?(:audd),
-        rows: segment_rows(segments, assigns.filter),
-        split_segment: assigns.split && Enum.find(segments, &(&1.id == assigns.split.segment_id))
-      )
-
     ~H"""
     <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
       <div
@@ -924,74 +918,7 @@ defmodule BeatgridWeb.MixLive do
                 configured?={@audd?}
                 recognition={@recognition}
               />
-              <div
-                :if={@split && @split_segment}
-                id="mix-split-confirm"
-                role="group"
-                aria-labelledby="mix-split-title"
-                class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/25 bg-surface px-3 py-2 text-body-sm"
-              >
-                <p id="mix-split-title" class="text-ink-secondary">
-                  Dividir a {segment_title(@split_segment)} em
-                  <span class="font-mono font-semibold tabular-nums text-ink">{format_clock(
-                    @split.at_ms
-                  )}</span>
-                </p>
-                <div class="flex items-center gap-1">
-                  <button
-                    :for={
-                      {delta, label} <- [
-                        {-5000, "−5 s"},
-                        {-1000, "−1 s"},
-                        {1000, "+1 s"},
-                        {5000, "+5 s"}
-                      ]
-                    }
-                    type="button"
-                    phx-click="nudge_split"
-                    phx-value-delta={delta}
-                    aria-label={"Mover a divisão #{label}"}
-                    class="booth-feedback booth-press h-8 rounded-md border border-white/12 px-2 font-mono text-caption text-ink-secondary hover:border-primary/50 hover:text-ink"
-                  >
-                    {label}
-                  </button>
-                </div>
-                <audio
-                  :if={split_valid?(@split, @split_segment, @mix)}
-                  id="mix-split-preview"
-                  controls
-                  preload="none"
-                  aria-label="Prévia: os primeiros segundos da segunda metade"
-                  src={split_preview_src(@mix, @split, @split_segment)}
-                  class="h-8 w-56 max-w-full"
-                />
-                <div class="ml-auto flex items-center gap-2">
-                  <button
-                    type="button"
-                    id="mix-split-apply"
-                    phx-click="confirm_split"
-                    disabled={not split_valid?(@split, @split_segment, @mix)}
-                    phx-disable-with="Dividindo…"
-                    class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
-                  >
-                    Dividir em {format_clock(@split.at_ms)}
-                  </button>
-                  <button
-                    type="button"
-                    phx-click="cancel_split"
-                    class="booth-feedback booth-press rounded-md border border-white/10 px-2.5 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-                <p class="basis-full text-caption text-ink-muted">
-                  {if split_valid?(@split, @split_segment, @mix),
-                    do:
-                      "O relógio da gravação inteira pode se deslocar em MP3 longos. A prévia é cortada no servidor e começa exatamente onde a segunda metade vai começar: ouça antes de dividir. O arquivo de áudio não é alterado.",
-                    else:
-                      "A divisão precisa ficar a pelo menos 5 s do início e do fim da faixa (#{format_clock(@split_segment.start_ms)}–#{format_clock(segment_end(@split_segment, @mix))})."}
-                </p>
-              </div>
+              <.split_confirm :if={@split} split={@split} mix={@mix} />
               <div
                 :if={@undo}
                 id="mix-segment-undo"
@@ -1956,8 +1883,22 @@ defmodule BeatgridWeb.MixLive do
         socket |> put_flash(:error, "Set não encontrado.") |> push_navigate(to: ~p"/sets-online")
 
       mix ->
-        assign(socket, mix: mix, candidates: Mixes.title_candidates(mix.segments))
+        assign_mix(socket, mix)
     end
+  end
+
+  # Everything the list derives from the segments is assigned here, once per
+  # read or filter change. Building it in render/1 would mark it changed on
+  # every event and re-send all rows, overwriting a field the DJ is correcting.
+  defp assign_mix(socket, mix) do
+    assign(socket,
+      mix: mix,
+      candidates: Mixes.title_candidates(mix.segments),
+      state_counts: MixPresentation.state_counts(mix.segments),
+      audd: MixPresentation.audd_counts(mix.segments),
+      audd?: Beatgrid.Integrations.configured?(:audd),
+      rows: segment_rows(mix.segments, socket.assigns.filter)
+    )
   end
 
   defp timeline_available?(mix),
@@ -2276,6 +2217,86 @@ defmodule BeatgridWeb.MixLive do
     <kbd class="rounded-xs bg-white/8 px-1 font-mono text-caption text-ink-secondary">{render_slot(
       @inner_block
     )}</kbd>
+    """
+  end
+
+  attr :split, :map, required: true
+  attr :mix, :map, required: true
+
+  # The time the split will store, shown and adjustable before anything is written.
+  defp split_confirm(assigns) do
+    assigns =
+      assign(assigns,
+        segment: Enum.find(assigns.mix.segments, &(&1.id == assigns.split.segment_id))
+      )
+
+    ~H"""
+    <div
+      :if={@segment}
+      id="mix-split-confirm"
+      role="group"
+      aria-labelledby="mix-split-title"
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/25 bg-surface px-3 py-2 text-body-sm"
+    >
+      <p id="mix-split-title" class="text-ink-secondary">
+        Dividir a {segment_title(@segment)} em
+        <span class="font-mono font-semibold tabular-nums text-ink">{format_clock(@split.at_ms)}</span>
+      </p>
+      <div class="flex items-center gap-1">
+        <button
+          :for={
+            {delta, label} <- [
+              {-5000, "−5 s"},
+              {-1000, "−1 s"},
+              {1000, "+1 s"},
+              {5000, "+5 s"}
+            ]
+          }
+          type="button"
+          phx-click="nudge_split"
+          phx-value-delta={delta}
+          aria-label={"Mover a divisão #{label}"}
+          class="booth-feedback booth-press h-8 rounded-md border border-white/12 px-2 font-mono text-caption text-ink-secondary hover:border-primary/50 hover:text-ink"
+        >
+          {label}
+        </button>
+      </div>
+      <audio
+        :if={split_valid?(@split, @segment, @mix)}
+        id="mix-split-preview"
+        controls
+        preload="none"
+        aria-label="Prévia: os primeiros segundos da segunda metade"
+        src={split_preview_src(@mix, @split, @segment)}
+        class="h-8 w-56 max-w-full"
+      />
+      <div class="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          id="mix-split-apply"
+          phx-click="confirm_split"
+          disabled={not split_valid?(@split, @segment, @mix)}
+          phx-disable-with="Dividindo…"
+          class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+        >
+          Dividir em {format_clock(@split.at_ms)}
+        </button>
+        <button
+          type="button"
+          phx-click="cancel_split"
+          class="booth-feedback booth-press rounded-md border border-white/10 px-2.5 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
+        >
+          Cancelar
+        </button>
+      </div>
+      <p class="basis-full text-caption text-ink-muted">
+        {if split_valid?(@split, @segment, @mix),
+          do:
+            "O relógio da gravação inteira pode se deslocar em MP3 longos. A prévia é cortada no servidor e começa exatamente onde a segunda metade vai começar: ouça antes de dividir. O arquivo de áudio não é alterado.",
+          else:
+            "A divisão precisa ficar a pelo menos 5 s do início e do fim da faixa (#{format_clock(@segment.start_ms)}–#{format_clock(segment_end(@segment, @mix))})."}
+      </p>
+    </div>
     """
   end
 

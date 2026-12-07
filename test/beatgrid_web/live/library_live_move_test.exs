@@ -178,14 +178,19 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
       assert html =~ "Desfazer"
     end
 
-    test "an unfiled track shows a 'sem pasta' affordance that still opens the picker", %{
+    test "an unfiled track keeps an empty folder cell that still opens the picker", %{
       conn: conn
     } do
       track =
         insert(:track, status: :present, genre_folder: nil, tag_title: "Sem", tag_artist: "P")
 
       {:ok, view, html} = live(conn, ~p"/")
-      assert html =~ "sem pasta"
+      refute html =~ "sem pasta"
+
+      assert has_element?(
+               view,
+               "#library-folder-trigger-#{track.id}[title='Sem pasta. Escolher uma.']"
+             )
 
       view
       |> element("button[phx-click='folder_menu_toggle'][phx-value-id='#{track.id}']")
@@ -227,8 +232,6 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
 
       {:ok, view, _html} = live(conn, ~p"/")
 
-      view |> element("button[phx-click='toggle_select_mode']") |> render_click()
-
       view
       |> element("button[phx-click='toggle_select'][phx-value-id='#{a.id}']")
       |> render_click()
@@ -265,8 +268,6 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
 
       {:ok, view, _html} = live(conn, ~p"/")
 
-      view |> element("button[phx-click='toggle_select_mode']") |> render_click()
-
       view
       |> element("button[phx-click='toggle_select'][phx-value-id='#{a.id}']")
       |> render_click()
@@ -275,9 +276,7 @@ defmodule BeatgridWeb.LibraryLiveMoveTest do
       |> element("button[phx-click='toggle_select'][phx-value-id='#{b.id}']")
       |> render_click()
 
-      view
-      |> element("button[phx-click='rate_selected'][phx-value-rating='8']")
-      |> render_click()
+      view |> form("#batch-rate", %{rating: "8"}) |> render_change()
 
       assert Tracks.get(a.id).rating == 8
       assert Tracks.get(b.id).rating == 8

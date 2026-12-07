@@ -68,10 +68,12 @@ defmodule Beatgrid.Sets do
           required(:transition) => map() | nil,
           optional(any()) => any()
         }) :: boolean()
-  def breather?(%{position: 1}), do: false
-  def breather?(%{transition: %{"enabled" => false}}), do: false
+  def breather?(entry), do: breather?(entry, breather_every())
 
-  def breather?(%{position: pos, transition: transition}) do
+  defp breather?(%{position: 1}, _every), do: false
+  defp breather?(%{transition: %{"enabled" => false}}, _every), do: false
+
+  defp breather?(%{position: pos, transition: transition}, every) do
     t = transition || %{}
 
     case t["breather"] do
@@ -81,8 +83,26 @@ defmodule Beatgrid.Sets do
       _cadence ->
         # The first entry has no incoming boundary (its stale transition row can
         # survive a reorder) — only positions 2+ can breathe by cadence.
-        t["enabled"] == true and Breather.at_position?(pos, breather_every())
+        t["enabled"] == true and Breather.at_position?(pos, every)
     end
+  end
+
+  @doc "How many boundaries breathe across the saved sets at a cadence (Ajustes preview; read-only)."
+  @spec breather_census(pos_integer()) :: %{
+          sets: non_neg_integer(),
+          breathers: non_neg_integer()
+        }
+  def breather_census(every \\ breather_every()) do
+    by_set = RecSetQuery.transitions_by_set()
+
+    breathers =
+      for {_set_id, transitions} <- by_set,
+          {transition, position} <- Enum.with_index(transitions, 1),
+          breather?(%{position: position, transition: transition}, every),
+          reduce: 0,
+          do: (count -> count + 1)
+
+    %{sets: map_size(by_set), breathers: breathers}
   end
 
   @doc "Subscribes to one set's queue and target style changes."
