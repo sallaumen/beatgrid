@@ -469,8 +469,10 @@ defmodule BeatgridWeb.DedupLive do
   defp gold_rank(track), do: if(elem(Library.gold(track), 0), do: 1, else: 0)
 
   defp integrity_part(:ok), do: "ok"
-  defp integrity_part(:corrupt), do: "corrompida"
-  defp integrity_part(:missing_file), do: "arquivo ausente"
+
+  defp integrity_part(problem) when problem in [:corrupt, :missing_file],
+    do: problem |> health_label() |> String.downcase()
+
   defp integrity_part(_), do: "não verificada"
 
   defp integrity_rank(%{integrity_status: :ok}), do: 2
@@ -774,7 +776,7 @@ defmodule BeatgridWeb.DedupLive do
     """
   end
 
-  defp scan_date(at), do: Calendar.strftime(at, "%d/%m/%Y %H:%M UTC")
+  defp scan_date(at), do: local_time(at, "%d/%m/%Y %H:%M")
 
   defp track_label(1), do: "faixa"
   defp track_label(_), do: "faixas"

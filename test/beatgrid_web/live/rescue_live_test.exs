@@ -112,6 +112,24 @@ defmodule BeatgridWeb.RescueLiveTest do
     refute has_element?(view, "#arquivo-#{quarantined.id} input[type=checkbox]")
   end
 
+  test "a damaged file carries the same name and colour as the health chips", %{conn: conn} do
+    corrupt = insert(:track, status: :present, integrity_status: :corrupt)
+    missing = insert(:track, status: :present, integrity_status: :missing_file)
+
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+
+    for {track, problem} <- [{corrupt, :corrupt}, {missing, :missing_file}] do
+      assert has_element?(
+               view,
+               "#arquivo-#{track.id} [data-problem=#{problem}][data-severity=blocking]",
+               BeatgridWeb.UI.health_label(problem)
+             )
+    end
+
+    refute render(view) =~ "Áudio corrompido"
+    assert has_element?(view, ".beatgrid-shell[data-workspace=viewport] #rescue-workspace")
+  end
+
   test "searching damaged files preserves both lists and excludes the library-wide restore", %{
     conn: conn
   } do

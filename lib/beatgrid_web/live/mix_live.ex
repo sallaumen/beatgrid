@@ -2207,9 +2207,6 @@ defmodule BeatgridWeb.MixLive do
   defp name_value(_seg, %{query: query}), do: query
   defp name_value(%{artist: artist}, nil), do: if(present?(artist), do: "#{artist} - ", else: "")
 
-  defp plural(1, one, _many), do: "1 #{one}"
-  defp plural(count, _one, many), do: "#{count} #{many}"
-
   slot :inner_block, required: true
 
   defp key(assigns) do
@@ -2315,7 +2312,7 @@ defmodule BeatgridWeb.MixLive do
     >
       <span class="text-caption font-semibold uppercase tracking-wide text-ink-faint">AudD</span>
       <p id="mix-audd-counts" class="font-mono tabular-nums text-ink-secondary">
-        {plural(@audd.consulted, "consultada", "consultadas")} · {@audd.named} com nome · {@audd.no_result} sem resultado · {plural(
+        {counted(@audd.consulted, "consultada", "consultadas")} · {@audd.named} com nome · {@audd.no_result} sem resultado · {counted(
           @audd.fresh,
           "nunca consultada",
           "nunca consultadas"
@@ -2328,12 +2325,12 @@ defmodule BeatgridWeb.MixLive do
           id="mix-audd-fresh"
           phx-click="recognize_all"
           disabled={@audd.fresh == 0 or not @configured?}
-          data-confirm={"Consultar #{plural(@audd.fresh, "faixa", "faixas")} no AudD? Cada consulta gera cobrança."}
+          data-confirm={"Consultar #{counted(@audd.fresh, "faixa", "faixas")} no AudD? Cada consulta gera cobrança."}
           class="booth-feedback booth-press rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-body-sm font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
         >
           {if @audd.fresh == 0,
             do: "Nada novo para consultar",
-            else: "Consultar #{plural(@audd.fresh, "faixa nova", "faixas novas")}"}
+            else: "Consultar #{counted(@audd.fresh, "faixa nova", "faixas novas")}"}
         </button>
         <button
           :if={@audd.repeat > 0}
@@ -2344,7 +2341,7 @@ defmodule BeatgridWeb.MixLive do
           data-confirm={repeat_confirm(@audd)}
           class="booth-feedback booth-press rounded-md border border-coral/35 bg-coral/10 px-2.5 py-1 text-body-sm font-semibold text-coral-soft hover:bg-coral/15 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Repetir {plural(@audd.repeat, "consulta já paga", "consultas já pagas")}
+          Repetir {counted(@audd.repeat, "consulta já paga", "consultas já pagas")}
         </button>
       </div>
       <p
@@ -2354,7 +2351,7 @@ defmodule BeatgridWeb.MixLive do
         class="flex basis-full flex-wrap items-center justify-between gap-2 border-t border-white/8 pt-1.5 font-mono tabular-nums text-ink-secondary"
       >
         <span>
-          Último lote: {plural(@recognition.matched, "reconhecida", "reconhecidas")} · {@recognition.no_match} sem resultado · {plural(
+          Último lote: {counted(@recognition.matched, "reconhecida", "reconhecidas")} · {@recognition.no_match} sem resultado · {counted(
             @recognition.error,
             "erro",
             "erros"
@@ -2378,10 +2375,10 @@ defmodule BeatgridWeb.MixLive do
     fresh =
       if audd.fresh > 0,
         do:
-          " O mesmo lote inclui #{plural(audd.fresh, "faixa nunca consultada", "faixas nunca consultadas")}: #{audd.repeat + audd.fresh} consultas no total.",
+          " O mesmo lote inclui #{counted(audd.fresh, "faixa nunca consultada", "faixas nunca consultadas")}: #{audd.repeat + audd.fresh} consultas no total.",
         else: ""
 
-    "Repetir #{plural(audd.repeat, "consulta", "consultas")} ao AudD? Estas faixas já foram consultadas e não tiveram resultado. " <>
+    "Repetir #{counted(audd.repeat, "consulta", "consultas")} ao AudD? Estas faixas já foram consultadas e não tiveram resultado. " <>
       "Cada consulta gera cobrança de novo.#{fresh} Nesta gravação o AudD acertou #{audd.named} de #{audd.consulted}."
   end
 
@@ -2680,7 +2677,7 @@ defmodule BeatgridWeb.MixLive do
       title="O título bate com uma faixa da biblioteca. Confira e vincule."
       class="booth-feedback booth-press shrink-0 whitespace-nowrap rounded-md border border-green/30 bg-green/10 px-2 py-0.5 text-body-sm font-semibold text-green hover:bg-green/15"
     >
-      {plural(@candidates, "possível", "possíveis")} na biblioteca
+      {counted(@candidates, "possível", "possíveis")} na biblioteca
     </button>
     <a
       :if={@state == :missing and @candidates == 0}

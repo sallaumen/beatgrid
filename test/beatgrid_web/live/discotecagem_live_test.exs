@@ -780,7 +780,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     view |> element("button[phx-click=preflight]") |> render_click()
     assert has_element?(view, ~s(button[aria-expanded=true][aria-controls=dj-preflight]))
-    assert has_element?(view, "#dj-preflight", "arquivo sumido do disco")
+    assert has_element?(view, "#dj-preflight", "Arquivo ausente")
 
     view |> element("button[aria-controls=dj-preflight]") |> render_click()
     refute has_element?(view, "#dj-preflight")
@@ -876,7 +876,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     html = render_click(view, "preflight", %{})
     # fixture tracks have no files on disk, so the check flags them
     assert html =~ "faixas com pendência"
-    assert html =~ "arquivo sumido do disco"
+    assert html =~ "Arquivo ausente"
 
     html = render_click(view, "close_preflight", %{})
     refute html =~ "faixas com pendência"

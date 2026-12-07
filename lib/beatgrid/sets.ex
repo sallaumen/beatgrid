@@ -353,6 +353,10 @@ defmodule Beatgrid.Sets do
     sem_bpm: :no_bpm
   ]
 
+  @doc "The `Beatgrid.Library.Health` problem a `preflight/1` issue stands for."
+  @spec preflight_problem(atom()) :: Health.problem()
+  def preflight_problem(issue), do: Keyword.fetch!(@preflight_problems, issue)
+
   @doc """
   What stands between each entry and the floor, keyed by track id and gravest
   first: `Beatgrid.Library.Health` for the recording itself plus what only the

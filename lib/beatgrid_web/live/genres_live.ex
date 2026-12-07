@@ -544,7 +544,7 @@ defmodule BeatgridWeb.GenresLive do
                   <th scope="col" class="px-2 py-2 text-right font-semibold">Entrando</th>
                   <th scope="col" class="px-2 py-2 text-right font-semibold">Saindo</th>
                   <th scope="col" class={[extra_col(@selected), "px-2 py-2 text-right font-semibold"]}>
-                    Truncadas
+                    {health_label(:truncated)}
                   </th>
                   <th scope="col" class={[extra_col(@selected), "px-2 py-2 text-right font-semibold"]}>
                     Bitrate baixo
@@ -592,7 +592,7 @@ defmodule BeatgridWeb.GenresLive do
               </tbody>
             </table>
             <p class="border-t border-white/8 px-3 py-2 font-mono text-body-sm tabular-nums text-ink-muted">
-              {@filed} arquivadas · {@inbox.tracks} sem gênero · {count_label(@filed + @inbox.tracks)}
+              {@filed} arquivadas · {@inbox.tracks} sem gênero · {track_count(@filed + @inbox.tracks)}
             </p>
             <p :if={@folders == []} class="px-3 pb-3 text-body text-ink-secondary">
               Nenhum gênero cadastrado.
@@ -863,7 +863,7 @@ defmodule BeatgridWeb.GenresLive do
           </select>
         </label>
         <button class="booth-feedback booth-press rounded-md border border-primary/40 bg-primary/15 px-3 py-1.5 text-body font-semibold text-primary hover:bg-primary/25">
-          Mover {count_label(@picked_count)}
+          Mover {track_count(@picked_count)}
         </button>
         <button
           type="button"
@@ -990,10 +990,10 @@ defmodule BeatgridWeb.GenresLive do
         <.link
           :if={@tracks > 0}
           navigate={~p"/?#{[genre_folder: @folder.key]}"}
-          aria-label={"Abrir #{@folder.display_name} na Biblioteca, #{count_label(@tracks)}"}
+          aria-label={"Abrir #{@folder.display_name} na Biblioteca, #{track_count(@tracks)}"}
           class="booth-feedback inline-flex min-h-7 shrink-0 items-center gap-1 rounded-sm px-1 text-body-sm text-primary-soft hover:underline"
         >
-          <span class="font-mono tabular-nums">{count_label(@tracks)}</span>
+          <span class="font-mono tabular-nums">{track_count(@tracks)}</span>
           <.icon name="hero-arrow-right-mini" class="size-3.5" />
         </.link>
         <span
@@ -1158,7 +1158,7 @@ defmodule BeatgridWeb.GenresLive do
             disabled={@checkable == 0 or @busy}
             class="booth-feedback booth-press ml-auto rounded-md border border-white/10 bg-input px-3 py-2 text-body font-medium text-ink-secondary hover:text-ink disabled:opacity-40"
           >
-            Conferir {count_label(@checkable)} com IA
+            Conferir {track_count(@checkable)} com IA
           </button>
         </div>
         <p class="mt-2 max-w-prose text-body-sm text-ink-muted">
@@ -1239,9 +1239,6 @@ defmodule BeatgridWeb.GenresLive do
 
   defp confidence(_none), do: ""
 
-  defp count_label(1), do: "1 faixa"
-  defp count_label(n), do: "#{n} faixas"
-
   attr :toast, :any, default: nil
   attr :checkable, :any, default: false
 
@@ -1254,7 +1251,7 @@ defmodule BeatgridWeb.GenresLive do
           :if={@checkable not in [false, 0]}
           class="flex flex-wrap items-center gap-2 text-body text-ink-secondary"
         >
-          Conferir {count_label(@checkable)} com o texto novo?
+          Conferir {track_count(@checkable)} com o texto novo?
           <button
             id="check-after-save"
             type="button"
@@ -1288,7 +1285,7 @@ defmodule BeatgridWeb.GenresLive do
   defp move_toast(assigns) do
     {label, undoable} =
       case assigns.toast do
-        {:moving, n} -> {"Movimentação solicitada · #{count_label(n)}", false}
+        {:moving, n} -> {"Movimentação solicitada · #{track_count(n)}", false}
         {:undoing, _batch_id} -> {"Desfazendo o último lote…", false}
         {:moved, 0, _failed, _batch_id} -> {"Nada foi movido.", false}
         {:moved, 1, _failed, _batch_id} -> {"1 faixa movida.", true}
