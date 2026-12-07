@@ -213,13 +213,7 @@ try {
   console.log(`booth placar: hand echo +1 only after it rang out, cancelled radio and Auto's room scored nothing, cut measured ${passage.source} ${passage.points}, panel whole at 1280 and 1440, session restored`)
 } catch (error) {
   console.error(diagnose())
-  if (page) {
-    console.error(await boothState(page))
-    console.error(await page.evaluate(() => ["eco", "radio", "salao"].map(kind => {
-      const el = document.getElementById(`dj-throw-a-${kind}`)
-      return `${kind}: ${el?.dataset.state} (${el?.dataset.origin})`
-    }).join(", ") + " | feed: " + document.getElementById("dj-fxfeed-a")?.innerText).catch(error => error.message))
-  }
+  if (page) console.error(await boothState(page))
   throw error
 } finally {
   await browser.close()
