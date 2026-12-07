@@ -588,7 +588,8 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
              )
 
       assert has_element?(view, "#maintenance-lyrics [role=progressbar][aria-valuemax='1']")
-      assert has_element?(view, "#maintenance-unplayable h2", "sem arquivo no disco")
+      assert has_element?(view, "#maintenance-unplayable h2", "com arquivo ausente")
+      assert has_element?(view, "#maintenance-unplayable h2 .text-coral", "1")
       assert has_element?(view, "#maintenance-unplayable", "Forró Roots/Agora Vou Dançar.mp3")
 
       assert has_element?(
@@ -739,6 +740,15 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     end
   end
 
+  test "the volume section link counts one eligible track in the singular", %{conn: conn} do
+    insert(:track, status: :present, loudness_lufs: -20.0, true_peak_dbtp: -8.0)
+
+    {:ok, view, _html} = live(conn, ~p"/manutencao")
+
+    assert view |> element("nav[aria-label='Seções de manutenção']") |> render() =~
+             ~r/1<\/span>\s+faixa elegível para ganho/
+  end
+
   describe "the distance to the loudness target" do
     test "draws the measured library against the target and lists each gain situation", %{
       conn: conn
@@ -752,7 +762,7 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
 
       overview = view |> element("#loudness-overview") |> render()
       assert overview =~ "-14.0 LUFS ± 1.0"
-      assert overview =~ "-18 a -17 LUFS: 1 faixas"
+      assert overview =~ "-18 a -17 LUFS: 1 faixa<"
       assert has_element?(view, "#gain-situation-at_limit td", "1")
       assert has_element?(view, "#gain-situation-stale th", "hoje 1 subiriam e 0 desceriam")
       assert has_element?(view, "#gain-situation-no_useful_gain button[disabled]")

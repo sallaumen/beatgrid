@@ -153,6 +153,30 @@ defmodule BeatgridWeb.UI.Format do
     end
   end
 
+  @doc "A count with its noun in the right number: `1 faixa`, `2 faixas`."
+  @spec counted(integer(), String.t(), String.t()) :: String.t()
+  def counted(1, one, _many), do: "1 #{one}"
+  def counted(count, _one, many), do: "#{count} #{many}"
+
+  @doc "A count of tracks: `1 faixa`, `2 faixas`."
+  @spec track_count(integer()) :: String.t()
+  def track_count(count), do: counted(count, "faixa", "faixas")
+
+  @doc """
+  A stored UTC instant on the wall clock of the machine running Beatgrid, which
+  is the DJ's own. Every screen stamps time through this, never with "UTC".
+  """
+  # shortcut: reads the operating system's zone, so it follows the server, not
+  # the browser; move to a tz database if another machine ever opens the app.
+  @spec local_time(DateTime.t() | NaiveDateTime.t(), String.t()) :: String.t()
+  def local_time(at, format \\ "%d/%m %H:%M") do
+    at
+    |> NaiveDateTime.to_erl()
+    |> :calendar.universal_time_to_local_time()
+    |> NaiveDateTime.from_erl!()
+    |> Calendar.strftime(format)
+  end
+
   @doc "Formats milliseconds as `m:ss` (cue-point display)."
   @spec format_ms(integer() | any()) :: String.t()
   def format_ms(ms) when is_integer(ms) do
