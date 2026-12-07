@@ -283,7 +283,7 @@ defmodule Beatgrid.Audio.WhisperCliTest do
         case "$1" in -of) prefix="$2"; shift ;; esac
         shift
       done
-      printf '%s' '{"transcription":[{"offsets":{"from":0,"to":2000},"text":" A CIDADE NO BRASIL"},{"offsets":{"from":2000,"to":4000},"text":" Legenda por Sônia Ruberti"},{"offsets":{"from":4000,"to":6000},"text":" Transcrição e Legendas Pedro Negri"},{"offsets":{"from":6000,"to":7000},"text":" Música"},{"offsets":{"from":8000,"to":10000},"text":" Música boa no salão"},{"offsets":{"from":10000,"to":12000},"text":" Vem pra cidade, morena"}]}' > "$prefix.json"
+      printf '%s' '{"transcription":[{"offsets":{"from":0,"to":2000},"text":" A CIDADE NO BRASIL"},{"offsets":{"from":2000,"to":4000},"text":" Legenda por Sônia Ruberti"},{"offsets":{"from":4000,"to":6000},"text":" Transcrição e Legendas Pedro Negri"},{"offsets":{"from":6000,"to":7000},"text":" Música"},{"offsets":{"from":8000,"to":10000},"text":" Música boa no salão"},{"offsets":{"from":10000,"to":12000},"text":" Vem pra cidade, morena"},{"offsets":{"from":14000,"to":16000},"text":" Se inscreva no canal e ative o sininho."},{"offsets":{"from":18000,"to":20000},"text":" Acesse o nosso site www.mesmerism.info"},{"offsets":{"from":22000,"to":23000},"text":" Inscreva no canal"}]}' > "$prefix.json"
       """)
 
     Application.put_env(:beatgrid, WhisperCli,
