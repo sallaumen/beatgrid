@@ -824,6 +824,15 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       refute has_element?(fila, "#failure-#{job.id}", "Erro não classificado")
       # The track row is gone, so running the job again can only cancel again.
       refute has_element?(fila, "#failure-#{job.id} button", "Tentar novamente")
+
+      fila |> element("#failure-#{job.id} button", "Detalhes") |> render_click()
+      assert has_element?(fila, "#failure-details-#{job.id} #job-#{job.id}")
+      refute has_element?(fila, "#job-#{job.id} button", "Tentar esta")
+
+      # The plain job list follows the same rule.
+      {:ok, list, _html} = live(conn, ~p"/jobs?state=all&worker=LoudnessWorker")
+      assert has_element?(list, "#job-#{job.id}", "Faixa removida.")
+      refute has_element?(list, "#job-#{job.id} button", "Tentar novamente")
     end
   end
 

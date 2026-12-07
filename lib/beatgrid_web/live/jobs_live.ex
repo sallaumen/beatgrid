@@ -983,9 +983,8 @@ defmodule BeatgridWeb.JobsLive do
         newest: newest,
         cause_text: cause_text(cause, track_status(newest, assigns.tracks)),
         action: cause_action(cause.code),
-        # A removed track has no row to run on: the retry would only cancel again.
         retryable?:
-          cause.code != :track_not_found and
+          retry_offered?(cause) and
             Enum.any?(jobs, &(not Jobs.paid_worker?(worker_name(&1.worker))))
       )
 
@@ -1059,6 +1058,7 @@ defmodule BeatgridWeb.JobsLive do
               <.technical job={j} current?={true} />
             </div>
             <button
+              :if={retry_offered?(@group.cause)}
               type="button"
               phx-click="retry"
               phx-value-id={j.id}
@@ -1078,6 +1078,9 @@ defmodule BeatgridWeb.JobsLive do
   defp track_status(job, tracks) do
     with [id | _] <- job_track_ids(job), %{status: status} <- tracks[id], do: status
   end
+
+  # A removed track has no row to run on: a retry would only cancel again.
+  defp retry_offered?(%{code: code}), do: code != :track_not_found
 
   defp cause_action(:file_missing), do: {~p"/resgate", "Recuperação de arquivos"}
   defp cause_action(:track_unavailable), do: {~p"/resgate", "Recuperação de arquivos"}
@@ -1176,7 +1179,7 @@ defmodule BeatgridWeb.JobsLive do
             {if @open?, do: "Ocultar", else: @details_label}
           </button>
           <button
-            :if={Jobs.retryable_state?(@job.state)}
+            :if={Jobs.retryable_state?(@job.state) and retry_offered?(Jobs.Failure.cause(@job))}
             phx-click="retry"
             phx-disable-with="Solicitando…"
             phx-value-id={@job.id}
