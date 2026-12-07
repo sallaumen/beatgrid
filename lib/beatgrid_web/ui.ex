@@ -6,7 +6,7 @@ defmodule BeatgridWeb.UI do
   """
   use Phoenix.Component
 
-  alias Beatgrid.Library.Marker
+  alias Beatgrid.Library.{Health, Marker}
   alias BeatgridWeb.UI.Format
   alias Phoenix.LiveView.JS
 
@@ -478,6 +478,79 @@ defmodule BeatgridWeb.UI do
       data-confidence={if @level in [:high, :medium, :low], do: @level, else: :none}
     >
       {confidence_label(@level)}
+    </span>
+    """
+  end
+
+  @health_labels %{
+    not_in_library: {"Fora da biblioteca", "A faixa está em quarentena ou saiu da biblioteca."},
+    missing_file: {"Arquivo ausente", "O arquivo não está mais no disco."},
+    corrupt: {"Corrompido", "O arquivo não decodifica até o fim."},
+    truncated: {"Mais curta", "A gravação é mais curta que a do catálogo."},
+    defective: {"Com defeito", "Você marcou esta gravação com a tag “com defeito”."},
+    gain_pending:
+      {"Ganho pendente", "O volume medido está fora da tolerância e o ganho não foi aplicado."},
+    no_lyrics: {"Sem letra", "A faixa não tem letra transcrita."},
+    no_exit:
+      {"Sem saída", "Não há marcador de saída confiável; a passagem usa a janela de segurança."},
+    no_bpm: {"Sem BPM", "Nenhum BPM manual, de catálogo ou detectado."},
+    move_pending: {"Sugestão de pasta", "Há uma sugestão de pasta esperando sua decisão."},
+    rename_pending: {"Renomear", "Há uma sugestão de nome de arquivo esperando sua decisão."},
+    duplicate_suspect: {"Duplicata", "A faixa está num grupo de duplicatas ainda não resolvido."}
+  }
+
+  @doc "The pt-BR name of a `Beatgrid.Library.Health` problem, as the chips and filters write it."
+  @spec health_label(Health.problem()) :: String.t()
+  def health_label(problem), do: @health_labels |> Map.fetch!(problem) |> elem(0)
+
+  @doc "One sentence saying what a `Beatgrid.Library.Health` problem means for the DJ."
+  @spec health_hint(Health.problem()) :: String.t()
+  def health_hint(problem), do: @health_labels |> Map.fetch!(problem) |> elem(1)
+
+  @doc "The colour token of a health severity: coral blocks, amber prepares, muted ink waits."
+  @spec health_color(Health.severity()) :: String.t()
+  def health_color(:blocking), do: "var(--color-coral)"
+  def health_color(:preparation), do: "var(--color-amber)"
+  def health_color(:curation), do: "var(--color-ink-muted)"
+
+  @doc """
+  The problems of a track (`Beatgrid.Library.Health.for_tracks/1`) as chips,
+  gravest first: at most `max`, then "+N". Renders nothing for a healthy track.
+  Pass `severities` to keep a dense row to the serious ones.
+  """
+  attr :problems, :list, required: true
+  attr :max, :integer, default: 2
+  attr :severities, :list, default: [:blocking, :preparation, :curation]
+  attr :rest, :global
+
+  def health_chips(assigns) do
+    {shown, hidden} =
+      Health.problems()
+      |> Enum.filter(&(&1 in assigns.problems and Health.severity(&1) in assigns.severities))
+      |> Enum.split(assigns.max)
+
+    assigns =
+      assign(assigns,
+        shown: shown,
+        hidden: Enum.map_join(hidden, ", ", &health_label/1),
+        more: length(hidden)
+      )
+
+    ~H"""
+    <span :if={@shown != []} class="inline-flex min-w-0 items-center gap-1" data-health {@rest}>
+      <span
+        :for={problem <- @shown}
+        class="bg-token-chip inline-flex items-center whitespace-nowrap rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide"
+        style={"--c:#{health_color(Health.severity(problem))}"}
+        data-problem={problem}
+        data-severity={Health.severity(problem)}
+        title={health_hint(problem)}
+      >
+        {health_label(problem)}
+      </span>
+      <span :if={@more > 0} class="font-mono text-caption text-ink-muted" title={@hidden}>
+        +{@more}<span class="sr-only">: {@hidden}</span>
+      </span>
     </span>
     """
   end
