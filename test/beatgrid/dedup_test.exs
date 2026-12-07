@@ -169,6 +169,118 @@ defmodule Beatgrid.DedupTest do
       assert [reopened] = Dedup.list_pending()
       assert length(reopened.members) == 3
     end
+
+    test "groups copies with the same title and duration when the artist differs or is blank" do
+      insert(:track,
+        content_sha256: "t1",
+        norm_artist: "edson duarte",
+        norm_title: "cha de aroeira",
+        duration_ms: 154_000,
+        rel_path: "x/a.mp3"
+      )
+
+      insert(:track,
+        content_sha256: "t2",
+        norm_artist: "",
+        norm_title: "cha de aroeira",
+        duration_ms: 155_200,
+        rel_path: "_Inbox/b.mp3"
+      )
+
+      # Same title, another length: a different recording stays out.
+      insert(:track,
+        content_sha256: "t3",
+        norm_artist: "luiz gonzaga",
+        norm_title: "cha de aroeira",
+        duration_ms: 190_000,
+        rel_path: "y/c.mp3"
+      )
+
+      assert {:ok, %{exact: 0, fuzzy: 0, near: 0, title_duration: 1, tracks: 3}} =
+               Dedup.detect()
+
+      assert [%{match_type: :title_duration, members: [_, _]}] = Dedup.list_groups()
+    end
+
+    test "the title pass only sees tracks the stricter passes left over" do
+      for {sha, path} <- [{"s1", "x/a.mp3"}, {"s2", "y/b.mp3"}] do
+        insert(:track,
+          content_sha256: sha,
+          norm_artist: "chico buarque",
+          norm_title: "sabia",
+          duration_ms: 180_000,
+          rel_path: path
+        )
+      end
+
+      assert {:ok, %{fuzzy: 1, title_duration: 0}} = Dedup.detect()
+    end
+  end
+
+  describe "obvious?/1" do
+    defp pair(keeper_attrs, other_attrs) do
+      base = [norm_artist: "a", norm_title: "t", duration_ms: 180_000, bpm_detected: 96.0]
+
+      insert(
+        :track,
+        base ++
+          [content_sha256: "k", bitrate_kbps: 320, rel_path: "MPB/k.mp3", genre_folder: "mpb"] ++
+          keeper_attrs
+      )
+
+      insert(
+        :track,
+        base ++ [content_sha256: "o", bitrate_kbps: 128, rel_path: "_Inbox/o.mp3"] ++ other_attrs
+      )
+
+      {:ok, _} = Dedup.detect()
+      [group] = Dedup.list_pending()
+      group
+    end
+
+    test "same length and tempo, better keeper, nothing curated on the copy that leaves" do
+      assert Dedup.obvious?(pair([], []))
+    end
+
+    test "an identical file is obvious without tempo" do
+      assert Dedup.obvious?(
+               pair([content_sha256: "same", bpm_detected: nil],
+                 content_sha256: "same",
+                 bpm_detected: nil
+               )
+             )
+    end
+
+    test "a different tempo is not obvious" do
+      refute Dedup.obvious?(pair([], bpm_detected: 99.0))
+    end
+
+    test "a length more than a second apart is not obvious" do
+      refute Dedup.obvious?(pair([], duration_ms: 182_000))
+    end
+
+    test "an unmeasured tempo is not obvious" do
+      refute Dedup.obvious?(pair([], bpm_detected: nil))
+    end
+
+    test "curation only on the copy that leaves is not obvious" do
+      refute Dedup.obvious?(pair([], rating: 8))
+    end
+
+    test "a DJ marker on the copy that leaves is not obvious" do
+      manual = %{"ms" => 1000, "label" => "entra", "type" => "cue", "source" => "manual"}
+      refute Dedup.obvious?(pair([], cue_points: [manual]))
+    end
+
+    test "an automatic marker on the copy that leaves stays obvious" do
+      auto = %{"ms" => 1000, "label" => nil, "type" => "intro", "source" => "auto"}
+      assert Dedup.obvious?(pair([], cue_points: [auto]))
+    end
+
+    test "a Soundcharts link only on the copy that leaves is not obvious" do
+      song = insert(:soundcharts_song)
+      refute Dedup.obvious?(pair([], soundcharts_song_id: song.id))
+    end
   end
 
   describe "resolve_group/2 stale references" do
