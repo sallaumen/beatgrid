@@ -64,13 +64,24 @@ jobs:
       - run: mix compile --warnings-as-errors
       - run: mix ecto.create --quiet && mix ecto.migrate --quiet
       - run: mix assets.setup && mix assets.build
+      - name: Probe the opening record started at canplay (the old check)
+        run: |
+          for i in $(seq 1 14); do
+            if BEATGRID_PROBE_UNBUFFERED=1 mix run --no-start test/browser/live_song_request.exs > out.log 2>&1; then
+              echo "OLD PASS $i $(grep -m1 'PROBE at play' out.log)"
+            else
+              echo "OLD FAIL $i $(grep -m1 'PROBE at play' out.log)"
+              grep -m1 -E "Timeout|Error" out.log
+              grep -A12 "media events" out.log
+            fi
+          done
       - name: Repeat the two checks
         run: |
           failed=0
-          for i in $(seq 1 12); do
+          for i in $(seq 1 20); do
             for check in live_song_request booth_throws; do
               if mix run --no-start "test/browser/$check.exs" > out.log 2>&1; then
-                echo "PASS $check $i"
+                echo "PASS $check $i $(grep -m1 'PROBE at play' out.log)"
               else
                 failed=$((failed + 1))
                 echo "FAIL $check $i"
