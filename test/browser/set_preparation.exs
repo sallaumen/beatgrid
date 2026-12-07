@@ -16,6 +16,8 @@ BrowserFixture.run(fn url ->
     )
 
   Factory.insert(:mix_segment, mix: recording, position: 0, start_ms: 0, title: "Faixa do ensaio")
+  # Untitled: the DJ names it in the row's one-line field.
+  Factory.insert(:mix_segment, mix: recording, position: 1, start_ms: 60_000, title: nil)
 
   tracks =
     for position <- 1..38 do
