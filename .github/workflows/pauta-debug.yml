@@ -28,7 +28,6 @@ jobs:
       PLAYWRIGHT_VERSION: 1.65.1
       PLAYWRIGHT_MODULE: ${{ github.workspace }}/../playwright/node_modules/playwright
       BEATGRID_SHOT_DIR: ${{ github.workspace }}/pauta-debug
-      BEATGRID_TRACE_DIR: ${{ github.workspace }}/pauta-debug
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,9 +55,12 @@ jobs:
       - run: mix compile
       - run: mix ecto.create --quiet && mix ecto.migrate --quiet
       - run: mix assets.setup && mix assets.build
-      - run: mkdir -p pauta-debug && mix run --no-start test/browser/booth_pauta.exs
-        env:
-          BEATGRID_DEBUG_LOOP: 40
+      - run: |
+          mkdir -p pauta-debug
+          for round in 1 2 3 4 5 6; do
+            mix run --no-start test/browser/booth_pauta.exs > "pauta-debug/round-$round.log" 2>&1 && echo "round $round ok" || { echo "round $round FAILED"; tail -40 "pauta-debug/round-$round.log"; failed=1; }
+          done
+          test -z "${failed:-}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
