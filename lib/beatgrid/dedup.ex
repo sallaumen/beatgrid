@@ -198,7 +198,7 @@ defmodule Beatgrid.Dedup do
   defp recorded_scan(_), do: nil
 
   @doc "Stores the outcome of a finished `detect/0` as the last search."
-  @spec record_scan(%{tracks: non_neg_integer()}) :: :ok
+  @spec record_scan(%{:tracks => non_neg_integer(), optional(atom()) => term()}) :: :ok
   def record_scan(%{tracks: tracks}) do
     {:ok, _} =
       Settings.put(@last_scan_key, %{
