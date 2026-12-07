@@ -16,6 +16,41 @@ defmodule Beatgrid.OrganizationTest do
     :ok
   end
 
+  describe "pending suggestions by folder" do
+    test "pending_flow/1 counts what enters and leaves each folder" do
+      inbox = insert(:track, genre_folder: nil)
+      filed = insert(:track, genre_folder: "forro_roots")
+      done = insert(:track, genre_folder: nil)
+
+      for {track, to, status} <- [
+            {inbox, "forro", :pending},
+            {filed, "forro", :pending},
+            {done, "mpb", :applied}
+          ] do
+        {:ok, _} =
+          Organization.create_suggestion(%{
+            track_id: track.id,
+            from_rel_path: track.rel_path,
+            to_genre_folder: to,
+            source: :claude,
+            status: status
+          })
+      end
+
+      assert Organization.pending_flow(:claude) == %{
+               entering: %{"forro" => 2},
+               leaving: %{nil => 1, "forro_roots" => 1}
+             }
+
+      assert [%{track_id: id}] =
+               Organization.list_by(status: :pending, from_genre_folder: "forro_roots")
+
+      assert id == filed.id
+      assert [%{track_id: id}] = Organization.list_by(status: :pending, from_genre_folder: nil)
+      assert id == inbox.id
+    end
+  end
+
   describe "apply_batch/1 and undo/1" do
     @tag :tmp_dir
     test "an old reserved destination leaves the approved track in place", %{tmp_dir: root} do

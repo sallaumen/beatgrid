@@ -1,13 +1,15 @@
 defmodule BeatgridWeb.GenresLiveTest do
   # async: false — "Preencher com IA" runs a start_async task that talks to the
   # (globally stubbed) AI mock and the shared sandbox.
-  use BeatgridWeb.ConnCase, async: false
+  use BeatgridWeb.ConnCase, async: false, oban: true
 
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
   import Mox
 
-  alias Beatgrid.Library.GenreFolders
+  alias Beatgrid.Library.{GenreFolders, Tracks}
+  alias Beatgrid.Organization
+  alias Beatgrid.Workers.{ClassifyWorker, MoveBatchWorker, UndoBatchWorker}
 
   setup :set_mox_global
   setup :isolate_library_root
@@ -30,7 +32,7 @@ defmodule BeatgridWeb.GenresLiveTest do
     refute has_element?(view, "#folder-mpb textarea")
 
     view
-    |> element("#genre-mpb button[phx-click=edit_description]", "Editar descrição")
+    |> element("#genre-mpb button[phx-click=edit_description]", "Editar critério")
     |> render_click()
 
     assert has_element?(view, "#folder-mpb textarea", "old")
@@ -101,6 +103,7 @@ defmodule BeatgridWeb.GenresLiveTest do
     insert(:track, genre_folder: "samba", status: :present)
 
     {:ok, view, _html} = live(conn, ~p"/generos")
+    assert has_element?(view, "#genre-row-samba a[href='/?genre_folder=samba']", "1")
     assert has_element?(view, "#genre-samba a[href='/?genre_folder=samba']", "1 faixa")
 
     # the delete control is disabled while in use; drive the event directly
@@ -126,7 +129,7 @@ defmodule BeatgridWeb.GenresLiveTest do
     File.write!(Path.join(root, track.rel_path), "fixture")
     stub(Beatgrid.Tagging.Mock, :write_genre, fn _path, _genre -> :ok end)
     {:ok, genres, _html} = live(conn, ~p"/generos")
-    assert has_element?(genres, "#genre-baiao a[href='/?genre_folder=baiao']", "1 faixa")
+    assert has_element?(genres, "#genre-row-baiao a[href='/?genre_folder=baiao']", "1")
     genres |> element("#genre-baiao button[phx-click=edit_description]") |> render_click()
     genres |> form("#folder-baiao", %{description: "Meu critério em edição"}) |> render_change()
 
@@ -135,8 +138,8 @@ defmodule BeatgridWeb.GenresLiveTest do
     library |> element("#library-track-#{track.id} button[phx-value-to=xote]") |> render_click()
     assert File.exists?(Path.join(root, "Xote/ensaio.mp3"))
     genres |> element("#genres-workspace") |> render_hook("refresh_folders")
-    refute has_element?(genres, "#genre-baiao a[href='/?genre_folder=baiao']")
-    assert has_element?(genres, "#genre-xote a[href='/?genre_folder=xote']", "1 faixa")
+    refute has_element?(genres, "#genre-row-baiao a[href='/?genre_folder=baiao']")
+    assert has_element?(genres, "#genre-row-xote a[href='/?genre_folder=xote']", "1")
     assert has_element?(genres, "#folder-baiao textarea", "Meu critério em edição")
     assert is_nil(GenreFolders.get_by_key("baiao").description)
   end
@@ -283,5 +286,230 @@ defmodule BeatgridWeb.GenresLiveTest do
     refute has_element?(view, "#suggestion-mpb")
     assert has_element?(view, "#folder-mpb textarea", "Novo rascunho")
     assert GenreFolders.get_by_key("mpb").description == "old"
+  end
+
+  describe "folder table" do
+    setup do
+      insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB", sort_order: 1)
+      insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró", sort_order: 2)
+      :ok
+    end
+
+    test "shows each folder's count and problems as links to the matching tracks", %{conn: conn} do
+      insert(:track, genre_folder: "mpb", tag_genre: "MPB", quality_issues: [:truncated])
+      insert(:track, genre_folder: "mpb", tag_genre: nil, quality_issues: [:low_bitrate])
+      leaving = insert(:track, genre_folder: "mpb", tag_genre: "MPB")
+      suggest(leaving, "forro", 0.74)
+
+      {:ok, view, _html} = live(conn, ~p"/generos")
+
+      assert has_element?(view, "#genre-row-mpb a[href='/?genre_folder=mpb']", "3")
+
+      assert has_element?(
+               view,
+               "#genre-row-mpb a[href='/?genre_folder=mpb&quality_issue=truncated']",
+               "1"
+             )
+
+      assert has_element?(
+               view,
+               "#genre-row-mpb a[href='/?genre_folder=mpb&quality_issue=low_bitrate']",
+               "1"
+             )
+
+      assert has_element?(
+               view,
+               "#genre-row-mpb a[href='/revisao?aba=classifications&pasta=mpb']",
+               "1"
+             )
+
+      assert has_element?(view, "#genre-row-forro a[href='/revisao?aba=classifications']", "1")
+      assert has_element?(view, "#genres-workspace", "3 arquivadas · 0 sem gênero · 3 faixas")
+
+      {:ok, library, _html} = live(conn, ~p"/?genre_folder=mpb&quality_issue=truncated")
+      assert render(library) =~ "Truncadas"
+
+      {:ok, review, _html} = live(conn, ~p"/revisao?aba=classifications&pasta=forro")
+      assert has_element?(review, "#review-origin-filter", "Só as que saem de")
+      refute render(review) =~ leaving.filename
+      {:ok, review, _html} = live(conn, ~p"/revisao?aba=classifications&pasta=mpb")
+      assert render(review) =~ leaving.filename
+    end
+
+    test "selecting a row opens that folder's criterion", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/generos")
+      assert has_element?(view, "#genre-mpb")
+      assert has_element?(view, "#genre-row-mpb-link[aria-current=true]")
+
+      view |> element("#genre-row-forro-link") |> render_click()
+      assert_patch(view, ~p"/generos?pasta=forro")
+      assert has_element?(view, "#genre-forro")
+      refute has_element?(view, "#genre-mpb")
+    end
+  end
+
+  describe "unfiled tracks" do
+    setup do
+      insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+      :ok
+    end
+
+    test "open first, with what is waiting and what the AI already suggested", %{conn: conn} do
+      fresh = insert(:track, genre_folder: nil, tag_title: "Carolina", tag_artist: "Seu Jorge")
+      waiting = insert(:track, genre_folder: nil, tag_title: "Faroleiro")
+      suggest(waiting, "mpb", 0.55)
+
+      {:ok, view, _html} = live(conn, ~p"/generos")
+
+      assert has_element?(view, "#genre-row-inbox a[href='/?unclassified=true']", "2")
+
+      assert has_element?(
+               view,
+               "#triage",
+               "2 sem pasta · 1 com sugestão · 1 nunca classificadas"
+             )
+
+      assert has_element?(view, "#triage-#{fresh.id}", "Seu Jorge")
+      assert has_element?(view, "#triage-#{waiting.id}", "0,55")
+      assert has_element?(view, "#classify-inbox", "Classificar 1 com IA")
+      assert has_element?(view, "#triage a[href='/revisao?aba=classifications']", "Revisar 1")
+    end
+
+    test "the AI runs only from the button and never files on its own", %{conn: conn} do
+      File.mkdir_p!(Path.join(Beatgrid.Library.library_root(), "_Inbox"))
+      track = insert(:track, genre_folder: nil, rel_path: "_Inbox/a.mp3", filename: "a.mp3")
+      File.write!(Path.join(Beatgrid.Library.library_root(), track.rel_path), "x")
+
+      stub(Beatgrid.AI.Mock, :complete, fn _prompt, _schema, _opts ->
+        {:ok,
+         %{
+           "classifications" => [
+             %{"index" => 1, "folder" => "mpb", "confidence" => 0.99, "rationale" => "claro"}
+           ]
+         }}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/generos")
+      refute_enqueued(worker: ClassifyWorker)
+
+      view |> element("#classify-inbox") |> render_click()
+      assert_enqueued(worker: ClassifyWorker, queue: :ai, args: %{folder: nil})
+      assert has_element?(view, "#classify-status-inbox", "Na fila da IA.")
+      assert has_element?(view, "#classify-inbox[disabled]")
+
+      assert :ok = perform_job(ClassifyWorker, %{folder: nil})
+
+      assert has_element?(
+               view,
+               "#classify-status-inbox",
+               "1 classificadas · 1 sugestões na Revisão"
+             )
+
+      assert is_nil(Tracks.get(track.id).genre_folder)
+      assert File.exists?(Path.join(Beatgrid.Library.library_root(), track.rel_path))
+      assert has_element?(view, "#triage-#{track.id}", "0,99")
+      assert has_element?(view, "#classify-inbox[disabled]", "Classificar 0 com IA")
+    end
+
+    test "picked tracks move as one batch that can be undone", %{conn: conn} do
+      a = insert(:track, genre_folder: nil)
+      b = insert(:track, genre_folder: nil)
+
+      {:ok, view, _html} = live(conn, ~p"/generos")
+      refute has_element?(view, "#move-picked")
+
+      view |> element("#pick-all") |> render_click()
+      assert has_element?(view, "#move-picked", "2")
+      view |> form("#move-picked", %{folder: "mpb"}) |> render_submit()
+
+      assert_enqueued(worker: MoveBatchWorker, args: %{folder: "mpb"})
+      assert [%{args: %{"ids" => ids}}] = all_enqueued(worker: MoveBatchWorker)
+      assert Enum.sort(ids) == Enum.sort([a.id, b.id])
+      assert has_element?(view, "#move-toast", "Movimentação solicitada · 2 faixas")
+
+      batch_id = Uniq.UUID.uuid7()
+      Beatgrid.Library.broadcast_moved(%{moved: 2, failed: 0, batch_id: batch_id})
+      assert has_element?(view, "#move-toast", "2 faixas movidas.")
+
+      view |> element("#move-toast button", "Desfazer") |> render_click()
+      assert_enqueued(worker: UndoBatchWorker, args: %{batch_id: batch_id})
+    end
+  end
+
+  describe "folder check" do
+    setup do
+      insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB", description: "old")
+      insert(:genre_folder, key: "forro", display_name: "Forró", dir_name: "Forró")
+      :ok
+    end
+
+    test "saving a criterion offers to check the folder with the new text", %{conn: conn} do
+      insert(:track, genre_folder: "mpb")
+
+      {:ok, view, _html} = live(conn, ~p"/generos")
+      view |> element("#edit-description-mpb") |> render_click()
+      view |> form("#folder-mpb", %{description: "novo"}) |> render_submit()
+
+      assert has_element?(view, "[role=status]", "Critério salvo.")
+      assert has_element?(view, "[role=status]", "Conferir 1 faixa com o texto novo?")
+
+      view |> element("#check-after-save") |> render_click()
+      assert_enqueued(worker: ClassifyWorker, queue: :ai, args: %{folder: "mpb"})
+      refute has_element?(view, "#check-after-save")
+    end
+
+    test "lists the tracks the AI would take out and leaves them where they are", %{conn: conn} do
+      stays = insert(:track, genre_folder: "mpb", tag_title: "Fica")
+      leaves = insert(:track, genre_folder: "mpb", tag_title: "Paraíba")
+
+      stub(Beatgrid.AI.Mock, :complete, fn _prompt, _schema, _opts ->
+        {:ok,
+         %{
+           "classifications" => [
+             %{"index" => 1, "folder" => "mpb", "confidence" => 0.9, "rationale" => "ok"},
+             %{"index" => 2, "folder" => "forro", "confidence" => 0.95, "rationale" => "sanfona"}
+           ]
+         }}
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/generos?pasta=mpb")
+      assert has_element?(view, "#check-folder-mpb", "Conferir 2 faixas com IA")
+
+      view |> element("#check-folder-mpb") |> render_click()
+      assert_enqueued(worker: ClassifyWorker, args: %{folder: "mpb"})
+      assert :ok = perform_job(ClassifyWorker, %{folder: "mpb"})
+
+      assert has_element?(
+               view,
+               "#classify-status-mpb",
+               "2 conferidas · 1 de acordo · 1 sugestões de saída"
+             )
+
+      assert [%{track_id: moved_id}] = Organization.list_by(status: :pending, source: :claude)
+      moved = Enum.find([stays, leaves], &(&1.id == moved_id))
+      assert has_element?(view, "#misfiled-mpb li", moved.tag_title)
+      assert has_element?(view, "#misfiled-mpb li", "0,95")
+
+      assert has_element?(
+               view,
+               "#misfiled-mpb a[href='/revisao?aba=classifications&pasta=mpb']",
+               "Revisar e aplicar"
+             )
+
+      assert Enum.all?([stays, leaves], &(Tracks.get(&1.id).genre_folder == "mpb"))
+    end
+  end
+
+  defp suggest(track, folder, confidence) do
+    {:ok, suggestion} =
+      Organization.create_suggestion(%{
+        track_id: track.id,
+        from_rel_path: track.rel_path,
+        to_genre_folder: folder,
+        source: :claude,
+        confidence: confidence
+      })
+
+    suggestion
   end
 end
