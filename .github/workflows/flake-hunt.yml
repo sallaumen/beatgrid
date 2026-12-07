@@ -7,14 +7,13 @@ on:
 
 jobs:
   hunt:
-    name: hunt ${{ matrix.variant }} ${{ matrix.shard }}
+    name: hunt ${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
-        variant: [baseline, no-wave-fetch, short-record]
+        shard: [1, 2, 3, 4, 5, 6]
 
     services:
       db:
@@ -64,25 +63,20 @@ jobs:
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: mix ecto.create --quiet && mix ecto.migrate --quiet
-      - name: Variant without the waveform fetch of the same file
-        if: matrix.variant == 'no-wave-fetch'
-        run: |
-          perl -0pi -e 's/(this\.renderDeckStatics\(deck, track\)\n\s*)this\.loadWave\(deck, track\)\n/$1/' lib/beatgrid_web/live/discotecagem_live.ex
-          git diff --quiet && exit 1 || git diff --stat
-      - name: Variant with a 30 s opening record
-        if: matrix.variant == 'short-record'
-        run: |
-          sed -i 's/:binary.copy(second, 90)/:binary.copy(second, 30)/; s/duration_ms: 90_000/duration_ms: 30_000/' test/browser/live_song_request.exs
-          git diff --quiet && exit 1 || git diff --stat
       - run: mix assets.setup && mix assets.build
-      - name: Probe the opening record started at canplay
+      - name: Repeat the two checks
         run: |
-          for i in $(seq 1 36); do
-            if BEATGRID_PROBE_UNBUFFERED=1 mix run --no-start test/browser/live_song_request.exs > out.log 2>&1; then
-              echo "PROBE-PASS $i $(grep -m1 'PROBE at play' out.log)"
-            else
-              echo "PROBE-FAIL $i $(grep -m1 'PROBE at play' out.log)"
-              grep -m1 -E "Timeout|AssertionError" out.log
-              grep -E "requestfailed.*audio|^[0-9]+ ms [ab] " out.log
-            fi
+          failed=0
+          for i in $(seq 1 30); do
+            for check in live_song_request booth_throws; do
+              if mix run --no-start "test/browser/$check.exs" > out.log 2>&1; then
+                echo "PASS $check $i $(grep -m1 'Deck B ready' out.log | cut -c1-120)"
+              else
+                failed=$((failed + 1))
+                echo "FAIL $check $i"
+                cat out.log
+              fi
+            done
           done
+          echo "failures: $failed"
+          test "$failed" -eq 0

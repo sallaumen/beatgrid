@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
-import {boothState, bufferedDeck, watchDecks, watchPage} from "./diagnostics.mjs"
+import {boothState, watchDecks, watchPage} from "./diagnostics.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 
 const {webkit} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -23,11 +23,6 @@ try {
   const opening = booth.locator("#dj-queue-list [data-dj-entry]", {hasText: "Abertura"})
   await opening.locator('button[phx-value-deck="a"]').click()
   await booth.locator('#dj-media-status-a[data-state="ready"]').waitFor()
-  if (!process.env.BEATGRID_PROBE_UNBUFFERED) await bufferedDeck(booth, "a")
-  console.error("PROBE at play: " + await booth.evaluate(() => {
-    const el = document.querySelector("#dj-audio-a")
-    return `readyState ${el.readyState} networkState ${el.networkState} | ` + window.__deckEvents.join(" | ")
-  }))
   await booth.locator("#dj-play-a").click()
   const deckA = booth.locator("#dj-audio-a")
   await booth.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0.1)

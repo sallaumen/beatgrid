@@ -11,7 +11,9 @@ Mox.set_mox_global()
 BrowserFixture.run(fn base ->
   root = Library.library_root()
   filename = "opening.wav"
-  # One second of tone, repeated so the opening record outlasts the test.
+  # One second of tone, repeated so the opening record outlasts the test. Keep the file
+  # under 500 kB: Linux WebKit stalled a 90 s (1.4 MB) record's download at canplay in
+  # about 7% of CI runs, and PLAY then reported "playing" with the clock held at 0 s.
   rate = 8_000
 
   second =
@@ -19,7 +21,7 @@ BrowserFixture.run(fn base ->
         into: <<>>,
         do: <<round(4_000 * :math.sin(2 * :math.pi() * 110 * n / rate))::signed-little-16>>
 
-  pcm = :binary.copy(second, 90)
+  pcm = :binary.copy(second, 30)
 
   File.write!(
     Path.join(root, filename),
@@ -34,7 +36,7 @@ BrowserFixture.run(fn base ->
       filename: filename,
       format: :wav,
       tag_title: "Abertura",
-      duration_ms: 90_000
+      duration_ms: 30_000
     )
 
   {:ok, set} = Sets.create_filled("Baile", [opening])

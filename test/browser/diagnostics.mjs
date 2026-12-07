@@ -23,13 +23,6 @@ export async function loadFromLibrary(page, trackId, deck) {
   if (hidden) await page.locator("#dj-mix-focus").click()
 }
 
-// Waits until a loaded deck's media element has buffered its record. The booth lets PLAY
-// through at canplay; on Linux WebKit (GStreamer) a record started then, before its
-// buffering has begun, can stay at 0 s with the download stalled.
-export function bufferedDeck(page, deck) {
-  return page.waitForFunction(deck => document.querySelector(`#dj-audio-${deck}`).readyState === 4, deck)
-}
-
 // Records what each deck's media element went through (play, seeks, stalls), for boothState.
 export function watchDecks(page) {
   return page.evaluate(() => {
