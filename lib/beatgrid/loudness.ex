@@ -73,7 +73,11 @@ defmodule Beatgrid.Loudness do
     do: Float.round(min(target_lufs() - lufs, @ceiling_dbtp - true_peak), 1)
 
   @doc "Returns true when a measured track is outside the gain tolerance band."
-  @spec needs_gain?(%{loudness_lufs: float() | nil, true_peak_dbtp: float() | nil}) :: boolean()
+  @spec needs_gain?(%{
+          :loudness_lufs => float() | nil,
+          :true_peak_dbtp => float() | nil,
+          optional(atom()) => term()
+        }) :: boolean()
   def needs_gain?(%{loudness_lufs: lufs, true_peak_dbtp: peak}) do
     case gain_db(lufs, peak) do
       nil -> false
