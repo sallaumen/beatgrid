@@ -234,6 +234,23 @@ defmodule Beatgrid.Sets.RecSetQuery do
   def rows_for_track(track_id),
     do: SetTrack |> where([st], st.track_id == ^track_id) |> Repo.all()
 
+  @doc "Every seat of every set with its track's length: what the set list summarizes."
+  @spec seats() :: [
+          %{rec_set_id: Ecto.UUID.t(), track_id: Ecto.UUID.t(), duration_ms: integer() | nil}
+        ]
+  def seats do
+    # shortcut: every seat is read and grouped in memory (about a thousand rows);
+    # aggregate in SQL if the set list ever becomes slow.
+    SetTrack
+    |> join(:inner, [st], t in assoc(st, :track))
+    |> select([st, t], %{
+      rec_set_id: st.rec_set_id,
+      track_id: st.track_id,
+      duration_ms: t.duration_ms
+    })
+    |> Repo.all()
+  end
+
   @doc "Names of the sets each track sits in: `%{track_id => [name]}` (absent when in none)."
   @spec names_by_track([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [String.t()]}
   def names_by_track([]), do: %{}

@@ -2,14 +2,17 @@ defmodule BeatgridWeb.SetPassages do
   @moduledoc "Passage navigation and inline transition controls for the set planner."
   use BeatgridWeb, :html
 
-  import BeatgridWeb.UI, only: [format_ms: 1, loudness_delta_class: 1, transition_label: 1]
+  import BeatgridWeb.UI, only: [format_ms: 1, health_color: 1, transition_label: 1]
 
+  alias Beatgrid.Library.Health
   alias Beatgrid.Sets
   alias BeatgridWeb.UI.Format
 
   attr :entries, :list, required: true
   attr :trio_starts, :map, required: true
   attr :passages_by_track, :map, required: true
+  attr :readiness, :map, default: %{}
+  attr :filter, :any, default: nil
 
   def map(assigns) do
     [opening | incoming] = assigns.entries
@@ -47,7 +50,8 @@ defmodule BeatgridWeb.SetPassages do
         order: order,
         landmarks: landmarks,
         total: length(incoming),
-        automatic: Enum.count(incoming, &transition_on?/1)
+        automatic: Enum.count(incoming, &transition_on?/1),
+        risky: Enum.count(incoming, &risky?(assigns.passages_by_track[&1.track.id]))
       )
 
     ~H"""
@@ -70,6 +74,18 @@ defmodule BeatgridWeb.SetPassages do
             de <span class="font-mono tabular-nums">{@total}</span>
             {if @total == 1, do: "automática", else: "automáticas"}
           </span>
+          <button
+            :if={@risky > 0}
+            type="button"
+            id="set-risky-passages"
+            phx-click="filter_list"
+            phx-value-by="passages"
+            aria-pressed={to_string(@filter == :passages)}
+            title="Mostrar só as faixas das passagens que pedem escuta: salto de volume ou de andamento, vozes que se cruzam ou saída sem marcador"
+            class="booth-feedback rounded-sm px-1 text-caption font-semibold text-amber hover:bg-white/5 aria-pressed:bg-amber/15"
+          >
+            <span class="font-mono tabular-nums">{@risky}</span> de atenção
+          </button>
         </div>
         <div
           id="set-passage-strip"
@@ -84,11 +100,26 @@ defmodule BeatgridWeb.SetPassages do
               "h-1 min-w-0 flex-1 data-selected:h-2 data-selected:border-t-2 data-selected:border-ink",
               cond do
                 entry.position == 1 -> "bg-ink-muted"
+                risky?(@passages_by_track[entry.track.id]) -> "bg-amber"
                 breather? -> "bg-green"
                 transition_on?(entry) -> "bg-primary"
                 true -> "bg-ink-disabled"
               end
             ]}
+          />
+        </div>
+        <div
+          id="set-readiness-strip"
+          aria-hidden="true"
+          class={["flex h-0.5", @total <= 64 && "gap-px"]}
+        >
+          <span
+            :for={%{entry: entry} <- @order}
+            class="min-w-0 flex-1"
+            style={
+              if problem = List.first(@readiness[entry.track.id] || []),
+                do: "background:#{health_color(Health.severity(problem))}"
+            }
           />
         </div>
       </div>
@@ -260,6 +291,7 @@ defmodule BeatgridWeb.SetPassages do
   end
 
   attr :trio, :map, required: true
+  attr :duration_ms, :integer, default: nil
 
   def trio(assigns) do
     ~H"""
@@ -274,6 +306,24 @@ defmodule BeatgridWeb.SetPassages do
       <span class="text-body-sm text-ink-muted">
         <span :if={@trio.intent}>Nas faixas · </span>{@trio.contour}
       </span>
+      <span
+        :if={@duration_ms}
+        class="ml-auto font-mono text-body-sm tabular-nums text-ink-muted"
+        title="Soma das durações de arquivo do trio"
+      >
+        {format_ms(@duration_ms)}
+      </span>
+      <button
+        type="button"
+        phx-click="select_trio"
+        phx-value-number={@trio.number}
+        class={[
+          "booth-feedback rounded-sm px-1 text-body-sm text-ink-muted hover:text-primary-soft",
+          is_nil(@duration_ms) && "ml-auto"
+        ]}
+      >
+        Selecionar trio
+      </button>
     </div>
     """
   end
@@ -283,29 +333,61 @@ defmodule BeatgridWeb.SetPassages do
   attr :previous, :map, required: true
   attr :timing, :map, default: nil
   attr :clash, :map, default: nil
-  attr :loudness_jump, :float, default: nil
+  attr :reading, :map, required: true
+  attr :open?, :boolean, default: false
   attr :set_id, :string, required: true
 
+  @doc """
+  One boundary as a line to read: how it leaves and enters, and what changes
+  in tempo, key and loudness. A calm passage stays faint; one that deserves a
+  listen is lit with its reason in amber. The transition picker, Respiro and
+  Desconectar render only for the passage the DJ opened.
+  """
   def controls(assigns) do
-    assigns = assign(assigns, :automatic?, transition_on?(assigns.entry))
+    assigns =
+      assign(assigns,
+        automatic?: transition_on?(assigns.entry),
+        risks: assigns.reading.risks,
+        breather?: Sets.breather?(assigns.entry)
+      )
 
     ~H"""
     <div
       data-passage-controls={@entry.track.id}
-      class="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 pl-3 pr-2 text-body-sm"
+      data-risk={@risks != [] && "true"}
+      class={[
+        "flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 pl-3 pr-2 text-body-sm",
+        if(@risks != [] or @open?, do: "text-ink-secondary", else: "text-ink-faint")
+      ]}
     >
       <span :if={@next_trio} class="font-semibold text-ink-secondary">
         Saída do trio {@next_trio.number - 1}
       </span>
-      <span class="hero-arrow-turn-down-right size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-      <span class="whitespace-nowrap font-mono tabular-nums text-ink-muted">{@entry.position - 1} → {@entry.position}</span>
+      <span class="hero-arrow-turn-down-right size-3.5 shrink-0" aria-hidden="true" />
+      <span class="whitespace-nowrap font-mono tabular-nums">{@entry.position - 1} → {@entry.position}</span>
       <%= if @automatic? do %>
-        <.transition_picker
-          previous_id={@previous.id}
-          set_id={@set_id}
-          track={@entry.track}
-          type={@entry.transition["type"] || "cut"}
-        />
+        <button
+          type="button"
+          id={"set-passage-#{@entry.track.id}"}
+          data-passage-target={!@open?}
+          phx-click="open_passage"
+          phx-value-track={@entry.track.id}
+          aria-expanded={to_string(@open?)}
+          aria-label={"Passagem #{@entry.position - 1} → #{@entry.position}: #{transition_name(@entry.transition["type"] || "cut")}. #{if @open?, do: "Fechar", else: "Abrir"} controles"}
+          title={
+            if @open?, do: "Fechar os controles", else: "Trocar a transição, o respiro ou desconectar"
+          }
+          class="booth-feedback inline-flex min-h-6 items-center gap-1 rounded-sm px-1 font-semibold hover:bg-white/5 hover:text-ink aria-expanded:text-primary-soft"
+        >
+          {transition_name(@entry.transition["type"] || "cut")}
+          <span
+            class={[
+              "size-3.5",
+              if(@open?, do: "hero-chevron-up-mini", else: "hero-chevron-down-mini")
+            ]}
+            aria-hidden="true"
+          />
+        </button>
         <span
           :if={
             @timing && @timing[:effective_type] && @timing.effective_type != @entry.transition["type"]
@@ -323,51 +405,54 @@ defmodule BeatgridWeb.SetPassages do
         />
         <span
           :if={@timing && @timing.source != :vocal}
-          class={[
-            "font-mono tabular-nums",
-            if(@timing.source == :fallback, do: "text-amber", else: "text-ink-muted")
-          ]}
+          class={["font-mono tabular-nums", :fallback_exit in @risks && "text-amber"]}
           title="Saída da faixa anterior e entrada desta faixa."
         >
           {pair_summary(@timing)}
         </span>
-        <button
-          type="button"
-          phx-click="toggle_breather"
-          phx-value-track={@entry.track.id}
-          class={[
-            "booth-feedback inline-flex min-h-6 shrink-0 items-center gap-1 rounded-sm px-1",
-            if(Sets.breather?(@entry),
-              do: "bg-green/15 text-green",
-              else: "text-ink-muted hover:text-ink"
-            ),
-            is_boolean(breather_override(@entry)) && "ring-1 ring-green/50"
-          ]}
-          title={breather_title(@entry)}
-          aria-label={breather_title(@entry)}
-          aria-pressed={to_string(Sets.breather?(@entry))}
-        >
-          <span class="hero-pause size-3.5" aria-hidden="true" />
-          <span :if={Sets.breather?(@entry)}>Respiro</span>
-        </button>
-        <button
-          type="button"
-          phx-click="disconnect_pair"
-          phx-value-set_id={@set_id}
-          phx-value-previous={@previous.id}
-          phx-value-track={@entry.track.id}
-          class="booth-feedback inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 text-ink-muted hover:text-ink"
-          title="Desconectar (volta a tocar em sequência)"
-          aria-label={
-            if @next_trio, do: "Tocar até o fim em sequência", else: "Desconectar transição"
-          }
-        >
-          <span class="hero-link-slash size-3.5" aria-hidden="true" />
-          <span :if={@next_trio}>Tocar até o fim</span>
-        </button>
+        <span :if={@breather? and not @open?} class="text-green">Respiro</span>
+        <div :if={@open?} class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <.transition_picker
+            previous_id={@previous.id}
+            set_id={@set_id}
+            track={@entry.track}
+            type={@entry.transition["type"] || "cut"}
+          />
+          <button
+            type="button"
+            phx-click="toggle_breather"
+            phx-value-track={@entry.track.id}
+            class={[
+              "booth-feedback inline-flex min-h-6 shrink-0 items-center gap-1 rounded-sm px-1",
+              if(@breather?, do: "bg-green/15 text-green", else: "text-ink-muted hover:text-ink"),
+              is_boolean(breather_override(@entry)) && "ring-1 ring-green/50"
+            ]}
+            title={breather_title(@entry)}
+            aria-label={breather_title(@entry)}
+            aria-pressed={to_string(@breather?)}
+          >
+            <span class="hero-pause size-3.5" aria-hidden="true" />
+            <span>Respiro</span>
+          </button>
+          <button
+            type="button"
+            phx-click="disconnect_pair"
+            phx-value-set_id={@set_id}
+            phx-value-previous={@previous.id}
+            phx-value-track={@entry.track.id}
+            class="booth-feedback inline-flex min-h-6 min-w-6 items-center justify-center gap-1 rounded-sm px-1 text-ink-muted hover:text-ink"
+            title="Desconectar (volta a tocar em sequência)"
+            aria-label={
+              if @next_trio, do: "Tocar até o fim em sequência", else: "Desconectar transição"
+            }
+          >
+            <span class="hero-link-slash size-3.5" aria-hidden="true" />
+            <span>{if @next_trio, do: "Tocar até o fim", else: "Desconectar"}</span>
+          </button>
+        </div>
         <.voice_clash :if={@clash} clash={@clash} id={"set-voices-#{@entry.track.id}"} />
       <% else %>
-        <span class="text-ink-muted">
+        <span>
           Em sequência<span :if={@next_trio}> · a próxima entra após o fim</span>
         </span>
         <button
@@ -384,11 +469,28 @@ defmodule BeatgridWeb.SetPassages do
           <span class="hero-link size-3.5" aria-hidden="true" /> Conectar
         </button>
       <% end %>
-      <span
-        :if={@loudness_jump}
-        class={["whitespace-nowrap font-mono", loudness_delta_class(@loudness_jump)]}
-      >
-        {loudness_jump_label(@loudness_jump)}
+      <span class="ml-auto flex items-center gap-3 whitespace-nowrap font-mono tabular-nums">
+        <span
+          :if={@reading.bpm_delta}
+          class={:tempo_jump in @risks && "text-amber"}
+          title="Diferença de andamento para a faixa que entra"
+        >
+          {@reading.bpm_delta |> signed() |> String.trim_trailing(".0")} BPM
+        </span>
+        <span
+          :if={@reading.harmony}
+          class={["font-sans", @reading.harmony != :far && "text-green"]}
+          title="Relação de tom entre as duas faixas (Camelot)"
+        >
+          {harmony_label(@reading.harmony)}
+        </span>
+        <span
+          :if={@reading.loudness_delta}
+          class={:loudness_jump in @risks && "text-amber"}
+          title="Diferença de volume medido para a faixa que entra"
+        >
+          {loudness_jump_label(@reading.loudness_delta, :loudness_jump in @risks)}
+        </span>
       </span>
     </div>
     """
@@ -533,11 +635,17 @@ defmodule BeatgridWeb.SetPassages do
   defp entry_label(:vocal), do: "entra na frase marcada"
   defp entry_label(_source), do: "entra"
 
-  defp loudness_jump_label(delta) do
-    sign = if delta >= 0, do: "+", else: ""
-    prefix = if abs(delta) >= 3, do: "salto · ", else: ""
-    "#{prefix}#{sign}#{delta} LU"
-  end
+  defp loudness_jump_label(delta, jump?),
+    do: "#{if jump?, do: "salto · "}#{signed(delta)} LU"
+
+  defp signed(delta), do: "#{if delta >= 0, do: "+"}#{delta}"
+
+  defp harmony_label(:same), do: "mesmo tom"
+  defp harmony_label(:neighbor), do: "tom vizinho"
+  defp harmony_label(:far), do: "tom fora"
+
+  defp risky?(%{reading: %{risks: [_ | _]}}), do: true
+  defp risky?(_passage), do: false
 
   defp breather_override(%{transition: %{"breather" => value}}) when is_boolean(value), do: value
   defp breather_override(_entry), do: nil
@@ -587,6 +695,7 @@ defmodule BeatgridWeb.SetPassages do
         id={"set-transition-type-#{@track.id}"}
         name="type"
         data-passage-target
+        phx-mounted={JS.focus()}
         aria-label={"Transição para #{title(@track)}"}
         title={transition_title(@type)}
         class="booth-feedback h-7 rounded-sm border border-white/10 bg-rail px-1.5 text-body-sm font-semibold text-ink-secondary hover:border-primary/40 hover:text-ink"

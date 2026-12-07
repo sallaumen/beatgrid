@@ -23,7 +23,7 @@ try {
   page.on("pageerror", error => errors.push(error.message))
   await page.goto(new URL("/set/" + set, base).href)
   await page.locator("[data-phx-main].phx-connected").waitFor()
-  await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
+  await page.getByRole("link", {name: "Abrir na cabine"}).click()
   await page.locator("[data-phx-main].phx-connected").waitFor()
   await page.waitForFunction(() => window.__djEngine)
 

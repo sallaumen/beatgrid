@@ -54,25 +54,21 @@ async function reorderFromRow(page) {
   await page.goto(base + '/set/' + set);
   await connected(page);
   const row = page.locator('#set-track-' + track);
-  const down = row.getByRole('button', { name: /^Descer:/ });
   const position = row.locator('#set-position-' + track);
-  await down.press('Enter');
+  await position.focus();
+  await page.keyboard.press('Alt+ArrowDown');
   await page.waitForFunction(id => document.getElementById('set-track-' + id).dataset.position === '2', track);
-  assert(await down.evaluate(el => el === document.activeElement), 'A one-step move must keep the same arrow focused');
+  await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);
 
-  await page.keyboard.press('Tab');
-  const bottom = row.getByRole('button', { name: /^Para o fim:/ });
-  assert(await bottom.evaluate(el => el === document.activeElement));
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Alt+End');
   await page.waitForFunction(id => document.getElementById('set-track-' + id).dataset.position === '38', track);
-  assert(await position.evaluate(el => el === document.activeElement), 'At the boundary, focus must return to the position of the moved track');
+  await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);
   const title = row.getByRole('link', { name: 'Passagem 1', exact: true });
-  const up = row.getByRole('button', { name: /^Subir:/ });
-  for (const control of [position, title, up]) {
+  for (const control of [position, title]) {
     assert(await control.evaluate(el => {
       const rect = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-    }), 'Title, position and reverse move must remain visible at the destination');
+    }), 'Title and position must remain visible at the destination');
   }
   const pane = page.locator('#set-track-scroll');
   assert(await pane.evaluate(el => el.scrollTop > 0 && document.scrollingElement.scrollTop === 0));
@@ -122,7 +118,7 @@ async function mergeSets(page) {
   await connected(page);
   const tools = page.locator('#set-tools-' + set);
   const edit = tools.locator('summary');
-  assert.equal((await edit.innerText()).trim(), 'Editar set');
+  assert.equal((await edit.innerText()).trim(), 'Mais');
   await edit.press('Enter');
   await tools.getByRole('button', { name: 'Ajustar ordem' }).press('Enter');
   await page.waitForFunction(id => document.activeElement?.id === 'set-position-' + id, track);
@@ -202,7 +198,13 @@ async function chooseTransition(page) {
   const row = page.locator('ol[aria-label="Ordem das faixas"] > li').nth(1);
   const connect = row.locator('button[phx-click="connect_pair"]');
   const newlyConnected = await connect.isVisible();
+  // The picker renders for the passage the DJ opened; connecting opens it.
+  const open = async () => {
+    const closed = row.locator('button[phx-click="open_passage"][aria-expanded="false"]');
+    if (await closed.count()) await closed.press('Enter');
+  };
   if (newlyConnected) await connect.press('Enter');
+  else await open();
   const technique = row.getByRole('combobox', { name: /Transição para/ });
   await technique.waitFor();
   const original = await technique.inputValue();
@@ -217,6 +219,7 @@ async function chooseTransition(page) {
   assert(await technique.evaluate(el => el === document.activeElement));
   await page.reload();
   await connected(page);
+  await open();
   assert.equal(await technique.inputValue(), alternative[1]);
   if (newlyConnected) {
     await row.locator('button[phx-click="disconnect_pair"]').press('Enter');
