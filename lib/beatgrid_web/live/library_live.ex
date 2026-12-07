@@ -625,6 +625,10 @@ defmodule BeatgridWeb.LibraryLive do
   defp update_filter(socket, key, val),
     do: assign(socket, filters: put_filter(socket.assigns.filters, key, val))
 
+  defp quality_issue_label("truncated"), do: "Truncadas"
+  defp quality_issue_label("low_bitrate"), do: "Bitrate baixo"
+  defp quality_issue_label(_none), do: nil
+
   defp toggle(current, val), do: if(current == val, do: nil, else: val)
   defp put_filter(filters, key, val) when val in [nil, ""], do: Map.delete(filters, key)
   defp put_filter(filters, key, val), do: Map.put(filters, key, val)
@@ -644,6 +648,7 @@ defmodule BeatgridWeb.LibraryLive do
           {"artist", [:artist], named_filter_label("Artista", filters[:artist])},
           {"genre_folder", [:genre_folder], named_filter_label("Pasta", folder_name)},
           {"unclassified", [:unclassified], filters[:unclassified] && "Não classificadas"},
+          {"quality_issue", [:quality_issue], quality_issue_label(filters[:quality_issue])},
           {"gold", [:gold], filters[:gold] && "Ouro"},
           {"tag", [:tag], named_filter_label("Tag", filters[:tag])},
           {"confidence", [:confidence], confidence && "Confiança #{confidence}"},

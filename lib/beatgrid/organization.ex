@@ -22,6 +22,20 @@ defmodule Beatgrid.Organization do
   @spec pending_to_folder_keys() :: [String.t()]
   defdelegate pending_to_folder_keys, to: MoveSuggestionQuery, as: :pending_to_folders
 
+  @doc "Pending suggestions of a source, counted per folder entered and per folder left."
+  defdelegate pending_flow(source), to: MoveSuggestionQuery
+
+  @classify_topic "classify"
+
+  @doc "Subscribes the caller to genre-classification run progress."
+  @spec subscribe_classify() :: :ok | {:error, term()}
+  def subscribe_classify, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, @classify_topic)
+
+  @doc "Broadcasts classification run progress (contract: `Beatgrid.Events`)."
+  @spec broadcast_classify(Beatgrid.Events.classify_progress()) :: :ok
+  def broadcast_classify(payload),
+    do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @classify_topic, {:classify_progress, payload})
+
   @spec get(Ecto.UUID.t()) :: MoveSuggestion.t() | nil
   def get(id), do: Repo.get(MoveSuggestion, id)
 

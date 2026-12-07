@@ -1284,6 +1284,7 @@ defmodule BeatgridWeb.JobsLive do
     "ResolveSongWorker" => "Resolver no Soundcharts",
     "ReResolveWorker" => "Re-resolver match",
     "ReevaluateWorker" => "Re-avaliar com IA",
+    "ClassifyWorker" => "Classificar gênero com IA",
     "RecommendWorker" => "Sugerir repertório",
     "DedupWorker" => "Procurar duplicatas",
     "ScanWorker" => "Escanear biblioteca",
@@ -1371,6 +1372,8 @@ defmodule BeatgridWeb.JobsLive do
   defp summarize("EnrichWorker", args), do: enrich_summary(args)
   defp summarize("ReResolveWorker", args), do: "sugestão ##{args["suggestion_id"]}"
   defp summarize("ReevaluateWorker", args), do: reeval_summary(args)
+  defp summarize("ClassifyWorker", %{"folder" => nil}), do: "faixas sem gênero"
+  defp summarize("ClassifyWorker", %{"folder" => key}), do: "pasta #{folder_label(key)}"
   defp summarize("RecommendWorker", args), do: recommend_summary(args)
   defp summarize("ImportWorker", args), do: import_summary(args)
   defp summarize("DedupWorker", _args), do: "biblioteca inteira"

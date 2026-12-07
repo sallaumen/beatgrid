@@ -15,6 +15,7 @@ defmodule Beatgrid.Events do
   | `backup`          | `Beatgrid.Backup`                 | `{:backup_tick}`                                    | Manutenção                     |
   | `youtube`         | `Beatgrid.YouTube`                | `{:youtube_tick}`                                   | Manutenção, Importações                         |
   | `enrich`          | `Beatgrid.YouTube` (`_enrich`)    | `{:enrich_progress, enrich_progress()}`             | Manutenção, Detalhe da faixa, Repertório |
+  | `classify`        | `Beatgrid.Organization` (`_classify`) | `{:classify_progress, classify_progress()}`      | Gêneros                        |
   | `reevaluate`      | `Beatgrid.Review`                 | `{:reevaluate_progress, reevaluate_progress()}`, `{:re_resolve_done, re_resolve_done()}`, `{:review_applied, batch_result()}`, `{:review_apply_failed, job_failure()}` | Revisão de sugestões |
   | `operations`      | `Beatgrid.Operations`             | `{:batch_undone, undo_result()}`, `{:batch_undo_failed, undo_failure()}` | Revisão de sugestões, Biblioteca, Manutenção |
   | `import`          | `Beatgrid.Library` (`_import`)    | `{:import_progress, import_progress()}`, `{:tracks_moved, move_result()}` | Importações, Biblioteca |
@@ -69,6 +70,24 @@ defmodule Beatgrid.Events do
           :total => non_neg_integer(),
           optional(:resolved) => non_neg_integer(),
           optional(:budget_exhausted) => boolean(),
+          optional(:classified) => non_neg_integer(),
+          optional(:suggested) => non_neg_integer(),
+          optional(:auto_filed) => non_neg_integer(),
+          optional(:agreed) => non_neg_integer(),
+          optional(:errors) => non_neg_integer()
+        }
+
+  @typedoc """
+  Progress of a genre-classification run over one scope: `folder` is the genre
+  key being checked, or `nil` for the tracks with no folder yet. The final tick
+  carries the run's counts; a run started from Gêneros never files on its own,
+  so its `auto_filed` is always 0.
+  """
+  @type classify_progress :: %{
+          :folder => String.t() | nil,
+          :status => :running | :done,
+          :done => non_neg_integer(),
+          :total => non_neg_integer(),
           optional(:classified) => non_neg_integer(),
           optional(:suggested) => non_neg_integer(),
           optional(:auto_filed) => non_neg_integer(),
