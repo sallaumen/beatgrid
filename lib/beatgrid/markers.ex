@@ -128,6 +128,10 @@ defmodule Beatgrid.Markers do
   @spec enqueue_all() :: {:ok, non_neg_integer()}
   def enqueue_all, do: enqueue_ids(Tracks.marker_track_ids(:all))
 
+  @doc "Enqueues marker analysis for the given tracks; manual markers survive."
+  @spec enqueue_tracks([Ecto.UUID.t()]) :: {:ok, non_neg_integer()}
+  def enqueue_tracks(ids) when is_list(ids), do: enqueue_ids(ids)
+
   defp enqueue_ids(ids) do
     count =
       Enum.reduce(ids, 0, fn id, acc ->

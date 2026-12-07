@@ -1,6 +1,7 @@
 defmodule BeatgridWeb.LibraryNavigation do
   @moduledoc "Canonical, shareable Biblioteca filters and safe return paths for track details."
 
+  alias Beatgrid.Library.Health
   alias Beatgrid.Soundcharts.Camelot
 
   @text_filters ~w(search artist genre_folder tag)a
@@ -8,8 +9,11 @@ defmodule BeatgridWeb.LibraryNavigation do
   @integer_filters ~w(rating_min rating_max)a
   @number_filters ~w(bpm_min bpm_max energy_min energy_max)a
   @filter_keys @text_filters ++
-                 @flag_filters ++ @integer_filters ++ @number_filters ++ ~w(confidence camelot)a
-  @sort_fields ~w(artist folder bpm key energy rating loudness confidence)a
+                 @flag_filters ++
+                 @integer_filters ++ @number_filters ++ ~w(confidence camelot problema)a
+  @sort_fields ~w(artist folder bpm key energy rating loudness confidence state)a
+  # `:not_in_library` cannot happen to a row of the Library, which lists present tracks.
+  @problems Map.new(Health.problems() -- [:not_in_library], &{Atom.to_string(&1), &1})
   @default_sort {:artist, :asc}
 
   @doc "Extracts only recognized filters from a URL or current view state."
@@ -27,6 +31,8 @@ defmodule BeatgridWeb.LibraryNavigation do
 
   defp normalize(key, value) when key in @flag_filters and value in [true, "true"], do: true
   defp normalize(:confidence, value) when value in ~w(high medium low), do: value
+
+  defp normalize(:problema, value) when is_map_key(@problems, value), do: value
 
   defp normalize(:camelot, value) when is_binary(value) do
     if Camelot.neighbors(value) != [], do: value
@@ -53,6 +59,17 @@ defmodule BeatgridWeb.LibraryNavigation do
   end
 
   defp normalize(_key, _value), do: nil
+
+  @doc """
+  The `Beatgrid.Library.Health` problems the `problema` URL parameter accepts, gravest
+  first: `/?problema=missing_file` lists the tracks with that problem.
+  """
+  @spec problems() :: [Health.problem()]
+  def problems, do: Health.problems() -- [:not_in_library]
+
+  @doc "The problem a `problema` filter value names, or nil."
+  @spec problem(term()) :: Health.problem() | nil
+  def problem(value), do: Map.get(@problems, value)
 
   @doc "Maps a displayed sort field to its whitelisted atom."
   def sort_field(value), do: Enum.find(@sort_fields, &(Atom.to_string(&1) == value))
