@@ -23,11 +23,12 @@ defmodule BeatgridWeb.MixesLiveTest do
     refute has_element?(view, "#recorded-mixes article", "Em análise")
 
     link = "#review-recording-#{mix.id}"
-    assert has_element?(view, link, "Revisar 2 faixas sem título")
+    assert has_element?(view, "#{link}[aria-label^='Revisar 2 faixas sem título']", "2")
     review_path = ~p"/sets-online/#{mix.id}?revisao=sem_titulo"
     assert has_element?(view, "#{link}[href='#{review_path}']")
     {:ok, detail, _} = live(recycle(conn), review_path)
-    assert has_element?(detail, "#segment-metadata-#{first.id}[open] input[name=title]")
+    assert has_element?(detail, "#segment-name-#{first.id}[phx-mounted]")
+    assert has_element?(detail, "#mix-filter-sem_titulo[aria-current=true]")
     assert has_element?(detail, "#mix-back-recordings[href='/sets-online?revisao=sem_titulo']")
     view |> form("#mix-search", query: "Sem correspondência") |> render_change()
     refute has_element?(view, link)
@@ -36,10 +37,10 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     first |> Ecto.Changeset.change(title: "Xote da Aurora") |> Beatgrid.Repo.update!()
     send(view.pid, {:mix_progress, %{mix_id: mix.id}})
-    assert has_element?(view, link, "Revisar 1 faixa sem título")
+    assert has_element?(view, "#{link}[aria-label^='Revisar 1 faixa sem título']", "1")
     {:ok, updated_detail, _} = live(recycle(conn), review_path)
-    refute has_element?(updated_detail, "#segment-metadata-#{first.id}[open]")
-    assert has_element?(updated_detail, "[data-seg] details[open] input[name=title]")
+    refute has_element?(updated_detail, "#segment-name-#{first.id}")
+    assert has_element?(updated_detail, "[data-seg] input[data-seg-name][phx-mounted]")
     view |> element("#recordings-all-filter") |> render_click()
     assert_patch(view, ~p"/sets-online")
     assert has_element?(view, "#recorded-mix-#{complete.id}")
@@ -85,8 +86,114 @@ defmodule BeatgridWeb.MixesLiveTest do
     assert html =~ "soundcloud.com/dj-roots/long-forro-research"
     assert html =~ "3:00:00"
     assert html =~ "Faixas"
+    assert html =~ "Situação das faixas"
     assert html =~ "Na biblioteca"
-    assert html =~ "50%"
+  end
+
+  test "each recording shows its three situations as counts that open the filtered detail", %{
+    conn: conn
+  } do
+    track = insert(:track, status: :present)
+    mix = insert(:mix, title: "Baile da Aurora", status: :ready)
+    paid = ~U[2026-11-01 10:00:00Z]
+
+    insert(:mix_segment, mix: mix, position: 0, title: "Tenho", matched_track_id: track.id)
+    insert(:mix_segment, mix: mix, position: 1, title: "Falta", audd_attempted_at: paid)
+    insert(:mix_segment, mix: mix, position: 2, title: "Falta outra")
+    insert(:mix_segment, mix: mix, position: 3, title: nil, audd_attempted_at: paid)
+    empty = insert(:mix, title: "Ainda sem faixas", status: :analyzing)
+
+    {:ok, view, _html} = live(conn, ~p"/sets-online")
+    cell = "#mix-situation-#{mix.id}"
+
+    for {state, param, count} <- [{"in_library", "biblioteca", "1"}, {"missing", "fora", "2"}] do
+      assert has_element?(view, ~s|#{cell} [data-state=#{state}][style="flex-grow:#{count}"]|)
+
+      assert has_element?(
+               view,
+               ~s|#{cell} a[href="/sets-online/#{mix.id}?situacao=#{param}"]|,
+               count
+             )
+    end
+
+    assert has_element?(view, ~s|#{cell} [data-state=untitled][style="flex-grow:1"]|)
+    assert has_element?(view, "#review-recording-#{mix.id}", "1")
+    # AudD: queries already paid over the recording's tracks.
+    assert has_element?(view, "#recorded-mix-#{mix.id} dl > div:nth-child(3) > dd", "2/4")
+    assert has_element?(view, "#mix-situation-#{empty.id}", "—")
+    refute has_element?(view, "#mix-situation-#{empty.id} a")
+    assert has_element?(view, "#recordings-legend", "Fora da biblioteca")
+  end
+
+  test "recordings that share a title show a handle from their link", %{conn: conn} do
+    one =
+      insert(:mix,
+        title: "Festivalzinho",
+        source_url: "https://www.youtube.com/watch?v=ksMusEFzFF4"
+      )
+
+    two = insert(:mix, title: "Festivalzinho", source_url: "https://youtu.be/e93f1dISDSU")
+    alone = insert(:mix, title: "Único")
+
+    {:ok, view, _html} = live(conn, ~p"/sets-online")
+    assert has_element?(view, "#recorded-mix-#{one.id} [data-title-tag]", "ksMusEFzFF4")
+    assert has_element?(view, "#recorded-mix-#{two.id} [data-title-tag]", "e93f1dISDSU")
+    refute has_element?(view, "#recorded-mix-#{alone.id} [data-title-tag]")
+  end
+
+  test "the Para buscar tab lists named tracks missing from the library across recordings", %{
+    conn: conn
+  } do
+    track = insert(:track, status: :present)
+    with_audio = insert(:mix, title: "Baile com áudio", audio_path: "/tmp/_Mixes/x.mp3")
+    purged = insert(:mix, title: "Baile sem áudio", audio_path: nil)
+
+    wanted =
+      insert(:mix_segment,
+        mix: with_audio,
+        position: 0,
+        start_ms: 1_188_000,
+        title: "Taieiras",
+        artist: "Brazilian beats",
+        name_source: :fingerprint
+      )
+
+    insert(:mix_segment, mix: with_audio, position: 1, title: "Tenho", matched_track_id: track.id)
+    insert(:mix_segment, mix: with_audio, position: 2, title: nil)
+    typed = insert(:mix_segment, mix: purged, title: "Dança do Bole Bole?", name_source: :manual)
+
+    {:ok, view, _html} = live(conn, ~p"/sets-online")
+    assert has_element?(view, "#recordings-wanted-tab", "2")
+    view |> element("#recordings-wanted-tab") |> render_click()
+    assert_patch(view, ~p"/sets-online?aba=buscar")
+    assert has_element?(view, "#recordings-wanted-tab[aria-current=true]")
+    refute has_element?(view, "#recordings-scroll")
+    refute has_element?(view, "#wanted-tracks", "Tenho")
+
+    row = "#wanted-#{wanted.id}"
+    assert has_element?(view, row, "Taieiras")
+    assert has_element?(view, row, "Baile com áudio")
+    assert has_element?(view, row, "19:48")
+    assert has_element?(view, row, "AudD")
+    listen = "/sets-online/#{with_audio.id}?t=1188000"
+    assert has_element?(view, ~s|#{row} a[href="#{listen}"]|, "Ouvir no set")
+
+    assert has_element?(
+             view,
+             ~s|#{row} a[href*="search_query=Brazilian"][target=_blank]|,
+             "YouTube"
+           )
+
+    cut = "/sets-online/#{with_audio.id}?recortar=#{wanted.id}"
+    assert has_element?(view, ~s|#{row} a[href="#{cut}"]|, "Recortar")
+
+    assert has_element?(view, "#wanted-#{typed.id}", "manual")
+    refute has_element?(view, "#wanted-#{typed.id} a", "Recortar")
+
+    Beatgrid.Mixes.link_segment_to_track(wanted, track.id)
+    send(view.pid, {:mix_progress, %{mix_id: with_audio.id}})
+    refute has_element?(view, row)
+    assert has_element?(view, "#recordings-wanted-tab", "1")
   end
 
   test "recording index and detail preserve status, source, clock and coverage contracts", %{
@@ -123,11 +230,11 @@ defmodule BeatgridWeb.MixesLiveTest do
 
     {:ok, index, _html} = live(conn, ~p"/sets-online")
 
-    for {mix, status, tone, source, clock, index_coverage, detail_coverage} <- [
-          {ready, "Pronto", "green", "Abrir no YouTube", "3:01:01", "33%", "33%"},
-          {analyzing, "Analisando…", "primary", "Abrir no SoundCloud", "01:02", "0%", "0%"},
-          {downloading, "Baixando…", "primary", "Abrir no SoundCloud", "—", "—", "0%"},
-          {failed, "Falhou", "coral", "Abrir gravação original", "00:00", "—", "0%"}
+    for {mix, status, tone, source, clock, index_counts, detail_coverage} <- [
+          {ready, "Pronto", "green", "Abrir no YouTube", "3:01:01", {1, 0, 2}, "33%"},
+          {analyzing, "Analisando…", "primary", "Abrir no SoundCloud", "01:02", {0, 0, 1}, "0%"},
+          {downloading, "Baixando…", "primary", "Abrir no SoundCloud", "—", nil, "0%"},
+          {failed, "Falhou", "coral", "Abrir gravação original", "00:00", nil, "0%"}
         ] do
       row = "#recorded-mix-#{mix.id}"
       badge = ~s(span[class~="bg-#{tone}/10"][class~="text-#{tone}"])
@@ -136,15 +243,19 @@ defmodule BeatgridWeb.MixesLiveTest do
       assert has_element?(index, "#{row} #{badge}", status)
       assert has_element?(index, "#{row} #{source_link}", source)
       assert has_element?(index, "#{row} dl > div:first-child > dd", clock)
-      assert has_element?(index, "#{row} dl > div:nth-child(3) > dd", index_coverage)
 
-      if index_coverage == "—" do
-        refute has_element?(index, "#{row} dl > div:nth-child(3) [style^='width:']")
-      else
-        assert has_element?(
-                 index,
-                 ~s|#{row} dl > div:nth-child(3) [style="width:#{index_coverage}"]|
-               )
+      case index_counts do
+        nil ->
+          refute has_element?(index, "#mix-situation-#{mix.id} [style^='flex-grow:']")
+
+        {in_library, missing, untitled} ->
+          for {state, count} <- [in_library: in_library, missing: missing, untitled: untitled],
+              count > 0 do
+            assert has_element?(
+                     index,
+                     ~s|#mix-situation-#{mix.id} [data-state=#{state}][style="flex-grow:#{count}"]|
+                   )
+          end
       end
 
       {:ok, detail, _html} = live(recycle(conn), ~p"/sets-online/#{mix.id}")

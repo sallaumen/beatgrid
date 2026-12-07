@@ -361,6 +361,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> camelot_filter(filters)
     |> gold_filter(filters)
     |> filter(:unclassified, filters)
+    |> filter(:quality_issue, filters)
     |> search(filters)
   end
 
@@ -435,6 +436,9 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   defp apply_filter(q, :unclassified, _v), do: where(q, [t], is_nil(t.genre_folder))
+
+  defp apply_filter(q, :quality_issue, v) when is_binary(v),
+    do: where(q, [t], fragment("? = ANY(?)", ^v, t.quality_issues))
 
   defp apply_filter(q, :search, v) do
     term = String.trim(v)
@@ -703,6 +707,30 @@ defmodule Beatgrid.Library.TrackQuery do
     |> order_by([t], asc: t.inserted_at)
     |> limit(1)
     |> Repo.one()
+  end
+
+  @doc "Present tracks whose artist or title contains `term`, by title, at most `limit`."
+  @spec search_present(String.t(), pos_integer()) :: [Track.t()]
+  def search_present(term, limit) do
+    Track
+    |> where([t], t.status == :present)
+    |> where(^text_match(term))
+    |> order_by([t], asc: t.tag_title, asc: t.tag_artist, asc: t.id)
+    |> limit(^limit)
+    |> Repo.all()
+  end
+
+  @doc "How many present tracks carry each normalized title."
+  @spec present_title_counts([String.t()]) :: %{String.t() => pos_integer()}
+  def present_title_counts([]), do: %{}
+
+  def present_title_counts(norm_titles) do
+    Track
+    |> where([t], t.status == :present and t.norm_title in ^norm_titles)
+    |> group_by([t], t.norm_title)
+    |> select([t], {t.norm_title, count(t.id)})
+    |> Repo.all()
+    |> Map.new()
   end
 
   @doc "Average duration (ms) of present tracks outside `excluded_styles` — set-length planning."

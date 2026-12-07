@@ -5,7 +5,7 @@ defmodule BeatgridWeb.MixLive do
   import BeatgridWeb.MixPresentation, only: [format_clock: 1]
   import BeatgridWeb.UI
 
-  alias Beatgrid.Library.GenreFolders
+  alias Beatgrid.Library.{GenreFolders, Normalize}
   alias Beatgrid.Mixes
   alias Beatgrid.Mixes.Transition
   alias BeatgridWeb.MixPresentation
@@ -35,6 +35,13 @@ defmodule BeatgridWeb.MixLive do
              if(review?, do: ~p"/sets-online?revisao=sem_titulo", else: ~p"/sets-online"),
            page_title: mix.title || "Set",
            mix: mix,
+           candidates: Mixes.title_candidates(mix.segments),
+           filter: nil,
+           start_at: nil,
+           suggest: nil,
+           split: nil,
+           undo: nil,
+           recognition: nil,
            progress: nil,
            recorte: nil,
            recorte_initial: nil,
@@ -45,13 +52,51 @@ defmodule BeatgridWeb.MixLive do
     end
   end
 
+  # `?situacao=` filters the list, `?t=` positions the player (never plays) and
+  # `?recortar=` opens the cut editor on a segment: the links the index hands out.
+  @impl true
+  def handle_params(params, _uri, %{assigns: %{mix: mix}} = socket) do
+    filter =
+      MixPresentation.state_from_param(params["situacao"]) ||
+        if(params["revisao"] == "sem_titulo", do: :untitled)
+
+    socket = assign(socket, filter: filter, start_at: parse_start(params["t"]))
+    segment = Enum.find(mix.segments, &(&1.id == params["recortar"]))
+
+    if segment && playable?(mix) && is_nil(socket.assigns.recorte),
+      do: {:noreply, open_recorte(socket, segment)},
+      else: {:noreply, socket}
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+
+  defp parse_start(value) do
+    case Integer.parse(to_string(value)) do
+      {ms, ""} when ms >= 0 -> ms
+      _other -> nil
+    end
+  end
+
   @impl true
   def handle_info(
         {:mix_progress, %{stage: "cut_done", mix_id: id, title: title, track_id: track_id}},
         %{assigns: %{mix: %{id: id}}} = socket
       ) do
+    {:noreply, socket |> reload_mix() |> assign(latest_cut: %{id: track_id, title: title})}
+  end
+
+  # The batch tally stays on screen until the DJ closes it: it is the receipt of a paid run.
+  def handle_info(
+        {:mix_progress, %{mix_id: id, stage: "recognize_done"} = payload},
+        %{assigns: %{mix: %{id: id}}} = socket
+      ) do
     {:noreply,
-     assign(socket, mix: Mixes.get_with_dj_parts(id), latest_cut: %{id: track_id, title: title})}
+     socket
+     |> reload_mix()
+     |> assign(
+       progress: nil,
+       recognition: Map.take(payload, [:matched, :no_match, :error, :total])
+     )}
   end
 
   # These stages tick many times per run before anything is stored, so only the
@@ -69,8 +114,7 @@ defmodule BeatgridWeb.MixLive do
         {:mix_progress, %{mix_id: id} = payload},
         %{assigns: %{mix: %{id: id}}} = socket
       ) do
-    {:noreply,
-     assign(socket, mix: Mixes.get_with_dj_parts(id), progress: progress_label(payload))}
+    {:noreply, socket |> reload_mix() |> assign(progress: progress_label(payload))}
   end
 
   def handle_info({:mix_progress, _}, socket), do: {:noreply, socket}
@@ -81,26 +125,185 @@ defmodule BeatgridWeb.MixLive do
         %{"segment_id" => id, "artist" => artist, "title" => title},
         socket
       ) do
-    with %{} = seg <- Enum.find(socket.assigns.mix.segments, &(&1.id == id)),
+    with %{} = seg <- segment(socket, id),
          {:ok, _} <- Mixes.identify_segment_manually(seg, artist, title) do
-      {:noreply,
-       socket
-       |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))
-       |> push_event("mix-segment-saved", %{id: seg.id})}
+      {:noreply, socket |> edited() |> push_event("mix-segment-saved", %{id: seg.id})}
     else
-      nil ->
-        {:noreply, put_flash(socket, :error, "Segmento não encontrado.")}
-
-      {:error, _changeset} ->
-        {:noreply, put_flash(socket, :error, "Artista e título aceitam até 255 caracteres cada.")}
+      nil -> {:noreply, segment_gone(socket)}
+      {:error, _changeset} -> {:noreply, put_flash(socket, :error, name_too_long())}
     end
   end
+
+  # The review line: "Artista - Título", Enter, next untitled track.
+  def handle_event("name_segment", %{"segment_id" => id, "name" => name}, socket) do
+    {artist, title} = Mixes.parse_identification(name)
+
+    with %{} = seg <- segment(socket, id),
+         false <- title == "",
+         {:ok, _} <- Mixes.identify_segment_manually(seg, artist, title) do
+      {:noreply, socket |> edited() |> advance_review(seg)}
+    else
+      nil -> {:noreply, segment_gone(socket)}
+      # An empty line is a skip: the track stays untitled and the review moves on.
+      true -> {:noreply, advance_review(socket, segment(socket, id))}
+      {:error, _changeset} -> {:noreply, put_flash(socket, :error, name_too_long())}
+    end
+  end
+
+  def handle_event("suggest_tracks", %{"segment_id" => id, "name" => name}, socket) do
+    panel? = match?(%{segment_id: ^id, panel?: true}, socket.assigns.suggest)
+
+    {:noreply,
+     assign(socket,
+       suggest: %{
+         segment_id: id,
+         query: name,
+         tracks: Mixes.library_candidates(name),
+         panel?: panel?
+       }
+     )}
+  end
+
+  def handle_event("open_link", %{"id" => id}, socket) do
+    case segment(socket, id) do
+      nil ->
+        {:noreply, segment_gone(socket)}
+
+      seg ->
+        query = seg.title || ""
+
+        {:noreply,
+         assign(socket,
+           suggest: %{
+             segment_id: id,
+             query: query,
+             tracks: Mixes.library_candidates(query),
+             panel?: true
+           }
+         )}
+    end
+  end
+
+  def handle_event("close_link", _params, socket), do: {:noreply, assign(socket, suggest: nil)}
+
+  def handle_event("link_segment", %{"segment" => id, "track" => track_id}, socket) do
+    with %{} = seg <- segment(socket, id),
+         {:ok, _} <- Mixes.link_segment_to_track(seg, track_id) do
+      socket = edited(socket)
+
+      {:noreply,
+       if(MixPresentation.untitled?(seg), do: advance_review(socket, seg), else: socket)}
+    else
+      nil ->
+        {:noreply, segment_gone(socket)}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> edited()
+         |> put_flash(:error, "Essa faixa não está mais na biblioteca. Escolha outra.")}
+    end
+  end
+
+  def handle_event("unlink_segment", %{"id" => id}, socket) do
+    with %{} = seg <- segment(socket, id),
+         {:ok, _} <- Mixes.unlink_segment(seg) do
+      {:noreply, edited(socket)}
+    else
+      _ -> {:noreply, segment_gone(socket)}
+    end
+  end
+
+  def handle_event("reject_recognition", %{"id" => id}, socket) do
+    with %{} = seg <- segment(socket, id),
+         {:ok, _} <- Mixes.reject_recognition(seg) do
+      {:noreply, edited(socket)}
+    else
+      nil -> {:noreply, segment_gone(socket)}
+      {:error, _reason} -> {:noreply, edited(socket)}
+    end
+  end
+
+  def handle_event("merge_segment", %{"id" => id}, socket) do
+    mix = socket.assigns.mix
+    index = Enum.find_index(mix.segments, &(&1.id == id)) || 0
+
+    case Mixes.merge_segments(mix, id) do
+      {:ok, %{undo: undo}} ->
+        socket = edited(socket)
+        count = length(socket.assigns.mix.segments)
+
+        message =
+          "Faixas #{index} e #{index + 1} juntadas. #{count} #{if count == 1, do: "faixa", else: "faixas"} no set."
+
+        {:noreply, assign(socket, undo: %{message: message, edit: undo})}
+
+      {:error, reason} ->
+        {:noreply, socket |> edited() |> put_flash(:error, segment_edit_error(reason))}
+    end
+  end
+
+  # The player reports where it is. Nothing is written until the DJ confirms the
+  # time shown: the full-length player's clock can drift on a long MP3.
+  def handle_event("split_at", %{"ms" => ms}, socket) when is_number(ms) do
+    at_ms = round(ms)
+
+    case Enum.find(socket.assigns.mix.segments, &contains?(&1, at_ms, socket.assigns.mix)) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Nenhuma faixa nesse ponto da gravação.")}
+
+      seg ->
+        {:noreply, assign(socket, split: %{segment_id: seg.id, at_ms: at_ms}, undo: nil)}
+    end
+  end
+
+  def handle_event("nudge_split", %{"delta" => delta}, %{assigns: %{split: %{} = split}} = socket)
+      when delta in ~w(-5000 -1000 1000 5000) do
+    at_ms = max(split.at_ms + String.to_integer(delta), 0)
+    {:noreply, assign(socket, split: %{split | at_ms: at_ms})}
+  end
+
+  def handle_event("cancel_split", _params, socket), do: {:noreply, assign(socket, split: nil)}
+
+  def handle_event("confirm_split", _params, %{assigns: %{split: %{} = split}} = socket) do
+    mix = socket.assigns.mix
+    index = Enum.find_index(mix.segments, &(&1.id == split.segment_id))
+
+    case Mixes.split_segment(mix, split.segment_id, split.at_ms) do
+      {:ok, %{undo: undo}} ->
+        message =
+          "Faixa #{(index || 0) + 1} dividida em #{format_clock(split.at_ms)}. A segunda metade ficou sem título."
+
+        {:noreply,
+         socket |> edited() |> assign(split: nil, undo: %{message: message, edit: undo})}
+
+      {:error, reason} ->
+        {:noreply, socket |> reload_mix() |> put_flash(:error, segment_edit_error(reason))}
+    end
+  end
+
+  def handle_event("undo_segment_edit", _params, %{assigns: %{undo: %{edit: edit}}} = socket) do
+    case Mixes.undo_segment_edit(socket.assigns.mix, edit) do
+      {:ok, _count} ->
+        {:noreply, socket |> edited() |> put_flash(:info, "Operação desfeita.")}
+
+      {:error, reason} ->
+        {:noreply, socket |> edited() |> put_flash(:error, segment_edit_error(reason))}
+    end
+  end
+
+  def handle_event(event, _params, socket)
+      when event in ~w(nudge_split confirm_split undo_segment_edit),
+      do: {:noreply, socket}
+
+  def handle_event("dismiss_recognition", _params, socket),
+    do: {:noreply, assign(socket, recognition: nil)}
 
   def handle_event("reanalyze", _params, socket) do
     mix = socket.assigns.mix
 
     case Mixes.reanalyze_tracks(mix) do
-      {:ok, _job} -> {:noreply, assign(socket, mix: Mixes.get_with_dj_parts(mix.id))}
+      {:ok, _job} -> {:noreply, edited(socket)}
       {:error, reason} -> analysis_error(socket, reason)
     end
   end
@@ -117,12 +320,12 @@ defmodule BeatgridWeb.MixLive do
         {:noreply,
          socket
          |> put_flash(:info, message)
-         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+         |> reload_mix()}
 
       {:error, %Beatgrid.Error{code: :mix_audio_changed}} ->
         {:noreply,
          socket
-         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))
+         |> reload_mix()
          |> put_flash(:error, "A cópia de áudio mudou. Confira o set antes de apagar.")}
 
       {:error, _} ->
@@ -137,7 +340,7 @@ defmodule BeatgridWeb.MixLive do
         {:noreply,
          socket
          |> put_flash(:info, "Baixando o áudio de novo — atualiza quando terminar.")
-         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+         |> reload_mix()}
 
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "Não consegui re-baixar o áudio.")}
@@ -150,7 +353,7 @@ defmodule BeatgridWeb.MixLive do
         {:noreply,
          socket
          |> put_flash(:info, "Analisando tudo — atualiza quando terminar.")
-         |> assign(mix: Mixes.get_with_dj_parts(socket.assigns.mix.id))}
+         |> reload_mix()}
 
       {:error, reason} ->
         analysis_error(socket, reason)
@@ -158,10 +361,15 @@ defmodule BeatgridWeb.MixLive do
   end
 
   def handle_event("recognize_all", _params, socket) do
-    case Mixes.recognize_unnamed(socket.assigns.mix) do
-      {:ok, _} ->
-        {:noreply,
-         put_flash(socket, :info, "Reconhecimento iniciado — atualiza quando terminar.")}
+    mix = socket.assigns.mix
+
+    # A stale button must not queue a paid run the screen says is empty.
+    with %{fresh: fresh} when fresh > 0 <- MixPresentation.audd_counts(mix.segments),
+         {:ok, _} <- Mixes.recognize_unnamed(mix) do
+      {:noreply, put_flash(socket, :info, "Reconhecimento iniciado — atualiza quando terminar.")}
+    else
+      %{fresh: 0} ->
+        {:noreply, put_flash(socket, :info, "Nada novo para consultar no AudD.")}
 
       {:error, :no_credentials} ->
         {:noreply, put_flash(socket, :error, "Configure AUDD_API_TOKEN no .env.")}
@@ -180,9 +388,9 @@ defmodule BeatgridWeb.MixLive do
   end
 
   def handle_event("recognize_seg", %{"id" => id}, socket) do
-    case Enum.find(socket.assigns.mix.segments, &(&1.id == id)) do
+    case segment(socket, id) do
       nil ->
-        {:noreply, put_flash(socket, :error, "Segmento não encontrado.")}
+        {:noreply, segment_gone(socket)}
 
       seg ->
         case Mixes.recognize_segment(seg) do
@@ -260,18 +468,7 @@ defmodule BeatgridWeb.MixLive do
   end
 
   def handle_event("open_recorte", params, socket) do
-    seg =
-      params["segment"] &&
-        Enum.find(socket.assigns.mix.segments, &(&1.id == params["segment"]))
-
-    initial = recorte_prefill(socket.assigns.mix, seg)
-
-    {:noreply,
-     assign(socket,
-       recorte: initial,
-       recorte_initial: initial,
-       recorte_version: socket.assigns.recorte_version + 1
-     )}
+    {:noreply, open_recorte(socket, params["segment"] && segment(socket, params["segment"]))}
   end
 
   def handle_event(event, params, socket)
@@ -284,6 +481,62 @@ defmodule BeatgridWeb.MixLive do
       {:noreply, socket}
     end
   end
+
+  defp open_recorte(socket, seg) do
+    initial = recorte_prefill(socket.assigns.mix, seg)
+
+    assign(socket,
+      recorte: initial,
+      recorte_initial: initial,
+      recorte_version: socket.assigns.recorte_version + 1
+    )
+  end
+
+  defp segment(socket, id), do: Enum.find(socket.assigns.mix.segments, &(&1.id == id))
+
+  defp segment_gone(socket),
+    do:
+      socket
+      |> edited()
+      |> put_flash(:error, "Essa faixa não existe mais. A lista foi atualizada.")
+
+  defp name_too_long, do: "Artista e título aceitam até 255 caracteres cada."
+
+  # Any edit to the segments ends the undo window and closes the library search.
+  defp edited(socket), do: socket |> reload_mix() |> assign(undo: nil, suggest: nil)
+
+  # Focus and player follow the review to the next untitled track after this one,
+  # wrapping to the first; the hook keeps a playing set playing and a paused one paused.
+  defp advance_review(socket, nil), do: socket
+
+  defp advance_review(socket, seg) do
+    untitled = Enum.filter(socket.assigns.mix.segments, &MixPresentation.untitled?/1)
+
+    next =
+      Enum.find(untitled, &(&1.position > seg.position and &1.id != seg.id)) ||
+        Enum.find(untitled, &(&1.id != seg.id))
+
+    push_event(socket, "mix-review-next", %{id: next && next.id, start_ms: next && next.start_ms})
+  end
+
+  defp contains?(seg, at_ms, mix) do
+    finish = seg.end_ms || mix.duration_ms
+    is_integer(finish) and at_ms >= seg.start_ms and at_ms < finish
+  end
+
+  defp segment_edit_error(%Beatgrid.Error{code: :dj_boundary}),
+    do: "Esta faixa abre a parte de um DJ. Ajuste a divisão por DJ antes de juntar."
+
+  defp segment_edit_error(%Beatgrid.Error{code: :first_segment}),
+    do: "A primeira faixa não tem anterior para juntar."
+
+  defp segment_edit_error(%Beatgrid.Error{code: :split_too_close}),
+    do: "A divisão precisa ficar a pelo menos 5 s do início e do fim da faixa."
+
+  defp segment_edit_error(%Beatgrid.Error{code: :segment_changed}),
+    do: "As faixas mudaram depois dessa operação. Não dá mais para desfazer."
+
+  defp segment_edit_error(_reason), do: "Essa faixa não existe mais. A lista foi atualizada."
 
   defp handle_recorte("close_recorte", _params, socket),
     do: {:noreply, assign(socket, recorte: nil, recorte_initial: nil)}
@@ -334,8 +587,16 @@ defmodule BeatgridWeb.MixLive do
 
   @impl true
   def render(assigns) do
+    segments = assigns.mix.segments
+
     assigns =
-      assign(assigns, :untitled, Enum.filter(assigns.mix.segments, &MixPresentation.untitled?/1))
+      assign(assigns,
+        state_counts: MixPresentation.state_counts(segments),
+        audd: MixPresentation.audd_counts(segments),
+        audd?: Beatgrid.Integrations.configured?(:audd),
+        rows: segment_rows(segments, assigns.filter),
+        split_segment: assigns.split && Enum.find(segments, &(&1.id == assigns.split.segment_id))
+      )
 
     ~H"""
     <.app_shell flash={@flash} active={:mixes} socket={@socket} viewport>
@@ -434,14 +695,6 @@ defmodule BeatgridWeb.MixLive do
                 >
                   Linha do tempo
                 </h2>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted">
-                  <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-green/70"></span>
-                  Na biblioteca</span>
-                  <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-primary/50"></span>
-                  Com título</span>
-                  <span class="flex items-center gap-1"><span class="size-2 rounded-xs bg-amber/80"></span>
-                  Sem título</span>
-                </div>
               </div>
               <div
                 data-segment-map
@@ -461,10 +714,11 @@ defmodule BeatgridWeb.MixLive do
                 >
                   <span class={[
                     "pointer-events-none absolute inset-x-0 bottom-0 group-hover:brightness-125",
-                    cond do
-                      not present?(seg.title) -> "h-full bg-amber/80"
-                      seg.matched_track_id -> "h-4/5 bg-green/70"
-                      true -> "h-3/5 bg-primary/50"
+                    MixPresentation.state_fill(MixPresentation.segment_state(seg)),
+                    case MixPresentation.segment_state(seg) do
+                      :untitled -> "h-full"
+                      :in_library -> "h-4/5"
+                      :missing -> "h-3/5"
                     end
                   ]}></span>
                 </a>
@@ -504,6 +758,7 @@ defmodule BeatgridWeb.MixLive do
               id="mix-player"
               phx-hook=".MixPlayer"
               data-segment-starts={segment_starts(@mix.segments)}
+              data-start-at={@start_at}
               class="sticky top-0 z-10 mt-3 rounded-lg border border-white/8 bg-surface px-3 py-2 desk:static desk:mt-0 desk:min-w-0"
             >
               <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -522,6 +777,16 @@ defmodule BeatgridWeb.MixLive do
                     class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
                   >
                     Próxima faixa
+                  </button>
+                  <button
+                    :if={@mix.segments != []}
+                    type="button"
+                    id="mix-split-here"
+                    data-mix-split
+                    title="Divide a faixa em curso na posição atual do áudio. Você confere o tempo antes de gravar."
+                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink"
+                  >
+                    Dividir aqui
                   </button>
                 </div>
               </div>
@@ -554,7 +819,7 @@ defmodule BeatgridWeb.MixLive do
               class="mt-5 space-y-2 desk:mt-0"
               aria-labelledby="mix-tracklist-heading"
             >
-              <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <h2
                   id="mix-tracklist-heading"
                   tabindex="-1"
@@ -562,45 +827,185 @@ defmodule BeatgridWeb.MixLive do
                 >
                   Faixas do set
                 </h2>
-                <button
-                  :if={playable?(@mix)}
-                  id="recorte-open-free"
-                  type="button"
-                  phx-click="open_recorte"
-                  disabled={not is_nil(@recorte)}
-                  aria-controls="recorte-editor"
-                  aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
-                  class="booth-press booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                <nav
+                  :if={@mix.segments != []}
+                  id="mix-state-filter"
+                  aria-label="Filtrar faixas por situação"
+                  class="flex flex-wrap items-center gap-1"
                 >
-                  <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
-                </button>
+                  <.link
+                    id="mix-filter-all"
+                    patch={filter_path(@mix, nil)}
+                    aria-current={if is_nil(@filter), do: "true"}
+                    class="booth-feedback inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
+                  >
+                    Todas <span class="font-mono tabular-nums">{length(@mix.segments)}</span>
+                  </.link>
+                  <.link
+                    :for={state <- MixPresentation.states()}
+                    id={"mix-filter-#{MixPresentation.state_param(state)}"}
+                    patch={filter_path(@mix, state)}
+                    aria-current={if @filter == state, do: "true"}
+                    class="booth-feedback inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
+                  >
+                    <span
+                      class={["size-2 rounded-xs", MixPresentation.state_fill(state)]}
+                      aria-hidden="true"
+                    ></span>
+                    {MixPresentation.state_label(state)}
+                    <span class="font-mono tabular-nums">{@state_counts[state]}</span>
+                  </.link>
+                  <span
+                    :if={@state_counts.untitled > 0}
+                    id="mix-review-progress"
+                    phx-update="ignore"
+                    role="status"
+                    class="ml-2 font-mono text-caption tabular-nums text-ink-muted"
+                  ></span>
+                  <span
+                    :if={@state_counts.untitled == 0}
+                    id="mix-review-complete"
+                    class="ml-2 inline-flex min-h-8 items-center gap-1.5 text-body-sm text-ink-secondary"
+                  >
+                    <.icon name="hero-check-mini" class="size-4 text-green" />
+                    Todas as faixas têm título
+                  </span>
+                </nav>
               </div>
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <a
-                  :if={@untitled != []}
-                  id="mix-review-next"
-                  href={"#segment-metadata-#{hd(@untitled).id}"}
-                  class="booth-press inline-flex min-h-8 items-center gap-2 rounded-md bg-amber/10 px-2.5 text-body font-semibold text-amber hover:bg-amber/15"
-                >
-                  Revisar {length(@untitled)} {if length(@untitled) == 1, do: "faixa", else: "faixas"} sem título
-                  <.icon name="hero-arrow-down-mini" class="size-3.5" />
-                </a>
-                <span
-                  :if={@mix.segments != [] and @untitled == []}
-                  id="mix-review-complete"
-                  class="inline-flex min-h-8 items-center gap-1.5 text-body-sm text-ink-secondary"
-                >
-                  <.icon name="hero-check-mini" class="size-4 text-green" />
-                  Todas as faixas têm título
+              <p
+                id="mix-review-keys"
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-muted"
+              >
+                <span :if={@state_counts.untitled > 0}>
+                  <.key>Enter</.key>
+                  salva e vai para a próxima sem título
                 </span>
-                <a
-                  :if={timeline_available?(@mix)}
-                  id="mix-to-timeline"
-                  href="#mix-timeline-heading"
-                  class="text-body-sm text-primary-soft underline"
+                <span :if={@state_counts.untitled > 0}><.key>Tab</.key>
+                pula</span>
+                <span :if={playable?(@mix)}>
+                  Com o foco na linha:
+                  <.key>↑</.key>
+
+                  <.key>↓</.key>
+                  faixa,
+                  <.key>Espaço</.key>
+                  toca ou pausa,
+                  <.key>←</.key>
+
+                  <.key>→</.key>
+                  15 s
+                </span>
+                <span class="ml-auto flex items-center gap-3">
+                  <a
+                    :if={timeline_available?(@mix)}
+                    id="mix-to-timeline"
+                    href="#mix-timeline-heading"
+                    class="text-body-sm text-primary-soft underline"
+                  >
+                    Linha do tempo
+                  </a>
+                  <button
+                    :if={playable?(@mix)}
+                    id="recorte-open-free"
+                    type="button"
+                    phx-click="open_recorte"
+                    disabled={not is_nil(@recorte)}
+                    aria-controls="recorte-editor"
+                    aria-expanded={to_string(not is_nil(@recorte) and is_nil(@recorte.segment_id))}
+                    class="booth-press booth-feedback inline-flex items-center gap-1.5 rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                  >
+                    <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar trecho
+                  </button>
+                </span>
+              </p>
+              <.audd_strip
+                :if={playable?(@mix) and @mix.segments != []}
+                audd={@audd}
+                configured?={@audd?}
+                recognition={@recognition}
+              />
+              <div
+                :if={@split && @split_segment}
+                id="mix-split-confirm"
+                role="group"
+                aria-labelledby="mix-split-title"
+                class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/25 bg-surface px-3 py-2 text-body-sm"
+              >
+                <p id="mix-split-title" class="text-ink-secondary">
+                  Dividir a {segment_title(@split_segment)} em
+                  <span class="font-mono font-semibold tabular-nums text-ink">{format_clock(
+                    @split.at_ms
+                  )}</span>
+                </p>
+                <div class="flex items-center gap-1">
+                  <button
+                    :for={
+                      {delta, label} <- [
+                        {-5000, "−5 s"},
+                        {-1000, "−1 s"},
+                        {1000, "+1 s"},
+                        {5000, "+5 s"}
+                      ]
+                    }
+                    type="button"
+                    phx-click="nudge_split"
+                    phx-value-delta={delta}
+                    aria-label={"Mover a divisão #{label}"}
+                    class="booth-feedback booth-press h-8 rounded-md border border-white/12 px-2 font-mono text-caption text-ink-secondary hover:border-primary/50 hover:text-ink"
+                  >
+                    {label}
+                  </button>
+                </div>
+                <audio
+                  :if={split_valid?(@split, @split_segment, @mix)}
+                  id="mix-split-preview"
+                  controls
+                  preload="none"
+                  aria-label="Prévia: os primeiros segundos da segunda metade"
+                  src={split_preview_src(@mix, @split, @split_segment)}
+                  class="h-8 w-56 max-w-full"
+                />
+                <div class="ml-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    id="mix-split-apply"
+                    phx-click="confirm_split"
+                    disabled={not split_valid?(@split, @split_segment, @mix)}
+                    phx-disable-with="Dividindo…"
+                    class="booth-feedback booth-press rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white hover:bg-primary-deep/90 disabled:opacity-40"
+                  >
+                    Dividir em {format_clock(@split.at_ms)}
+                  </button>
+                  <button
+                    type="button"
+                    phx-click="cancel_split"
+                    class="booth-feedback booth-press rounded-md border border-white/10 px-2.5 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+                <p class="basis-full text-caption text-ink-muted">
+                  {if split_valid?(@split, @split_segment, @mix),
+                    do:
+                      "O relógio da gravação inteira pode se deslocar em MP3 longos. A prévia é cortada no servidor e começa exatamente onde a segunda metade vai começar: ouça antes de dividir. O arquivo de áudio não é alterado.",
+                    else:
+                      "A divisão precisa ficar a pelo menos 5 s do início e do fim da faixa (#{format_clock(@split_segment.start_ms)}–#{format_clock(segment_end(@split_segment, @mix))})."}
+                </p>
+              </div>
+              <div
+                :if={@undo}
+                id="mix-segment-undo"
+                role="status"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/8 bg-surface px-3 py-1.5 text-body-sm text-ink-secondary"
+              >
+                <span>{@undo.message}</span>
+                <button
+                  type="button"
+                  phx-click="undo_segment_edit"
+                  class="booth-feedback booth-press rounded-md border border-white/10 px-2.5 py-1 text-body-sm font-semibold text-primary-soft hover:text-ink"
                 >
-                  Linha do tempo
-                </a>
+                  Desfazer
+                </button>
               </div>
             </section>
 
@@ -937,33 +1342,6 @@ defmodule BeatgridWeb.MixLive do
                 </div>
               </details>
 
-              <details :if={playable?(@mix)} class="rounded-lg border border-white/8 bg-surface">
-                <summary class="cursor-pointer px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
-                  Reconhecimento com AudD
-                </summary>
-                <div class="booth-panel flex flex-wrap items-center gap-2 border-t border-white/8 px-4 py-3">
-                  <button
-                    :if={playable?(@mix)}
-                    phx-click="recognize_all"
-                    data-confirm="O AudD pode gerar cobrança por faixa consultada. Identificar faixas sem nome?"
-                    disabled={not Beatgrid.Integrations.configured?(:audd)}
-                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Reconhecer faixas com AudD
-                  </button>
-                  <button
-                    :if={playable?(@mix) and has_unmatched_attempts?(@mix)}
-                    phx-click="recognize_retry_all"
-                    data-confirm="O AudD pode gerar cobrança de novo por faixa consultada. Reconhecer faixas sem nome, inclusive as já consultadas?"
-                    disabled={not Beatgrid.Integrations.configured?(:audd)}
-                    class="rounded-md border border-white/10 bg-white/5 px-3 py-1 text-[12px] font-medium text-ink-muted hover:bg-white/10 hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Incluir faixas já consultadas
-                  </button>
-                  <.integration_gate :if={playable?(@mix)} key={:audd} />
-                </div>
-              </details>
-
               <%!-- DJ panel --%>
               <details class="rounded-lg border border-white/8 bg-surface">
                 <summary class="cursor-pointer select-none px-4 py-2 text-body-sm font-medium text-ink-secondary hover:text-ink">
@@ -1045,23 +1423,63 @@ defmodule BeatgridWeb.MixLive do
             tabindex="0"
             class="@container desk:relative desk:col-start-1 desk:row-start-2 desk:min-h-0 desk:overflow-y-auto desk:overscroll-contain desk:pb-3"
           >
-            <ol :if={@mix.segments != []} id="mix-segments" class="mt-5 space-y-1 desk:mt-2">
-              <%= for {part, segs} <- Mixes.group_by_dj(@mix.segments, @mix.dj_parts) do %>
-                <li :if={@mix.dj_parts != []} class="list-none">
-                  <.dj_divider part={part} count={length(segs)} />
+            <ol
+              :if={@mix.segments != []}
+              id="mix-segments"
+              phx-hook=".MixReview"
+              class={[
+                "mt-5 desk:mt-1 @min-[42rem]:grid @min-[42rem]:gap-x-2",
+                "@min-[42rem]:grid-cols-[7.25rem_4.75rem_2.75rem_minmax(9rem,1fr)_1.75rem_2.25rem_auto_fit-content(11rem)]"
+              ]}
+            >
+              <li
+                aria-hidden="true"
+                class="sticky top-0 z-10 hidden bg-base py-1.5 text-caption text-ink-faint @min-[42rem]:col-span-full @min-[42rem]:grid @min-[42rem]:grid-cols-subgrid"
+              >
+                <span>Situação</span>
+                <span>Início</span>
+                <span>Dur.</span>
+                <span>Faixa</span>
+                <span>BPM</span>
+                <span>Tom</span>
+                <span>Troca</span>
+                <span class="text-right">Ação</span>
+              </li>
+              <%= for {part, rows} <- group_rows_by_dj(@rows, @mix.dj_parts) do %>
+                <li :if={@mix.dj_parts != []} class="list-none @min-[42rem]:col-span-full">
+                  <.dj_divider part={part} count={length(rows)} />
                 </li>
-                <li :for={{seg, i} <- Enum.with_index(segs)}>
-                  <.transition_row :if={i > 0} t={Transition.between(Enum.at(segs, i - 1), seg)} />
+                <li
+                  :for={row <- rows}
+                  class="@min-[42rem]:col-span-full @min-[42rem]:grid @min-[42rem]:grid-cols-subgrid"
+                >
                   <.segment_row
-                    seg={seg}
-                    review?={@review_segment_id == seg.id}
+                    seg={row.seg}
+                    transition={row.transition}
+                    same_as_previous?={row.same_as_previous?}
+                    mergeable?={row.mergeable?}
+                    candidates={Map.get(@candidates, row.seg.id, 0)}
+                    suggest={if @suggest && @suggest.segment_id == row.seg.id, do: @suggest}
+                    review?={@review_segment_id == row.seg.id}
                     mix_id={@mix.id}
                     playable={playable?(@mix)}
+                    audd?={@audd?}
                     recorte={@recorte}
                   />
                 </li>
               <% end %>
             </ol>
+            <p
+              :if={@mix.segments != [] and @rows == []}
+              id="mix-filter-empty"
+              role="status"
+              class="mt-4 text-body-sm text-ink-muted"
+            >
+              Nenhuma faixa nesta situação.
+              <.link patch={filter_path(@mix, nil)} class="text-primary-soft underline">
+                Ver todas
+              </.link>
+            </p>
 
             <nav
               :if={@mix.segments != []}
@@ -1106,21 +1524,16 @@ defmodule BeatgridWeb.MixLive do
             if (list && getComputedStyle(list).overflowY === "auto") list.scrollTop = 0
           }
           this.onReview = (event) => {
-            const link = event.target.closest("#mix-review-next, [data-segment-marker]")
+            const link = event.target.closest("[data-segment-marker]")
             if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-            let editor = document.getElementById(link.hash.slice(1))
-            if (link.id === "mix-review-next") {
-              const pending = Array.from(this.el.querySelectorAll("[data-review-position]"))
-              editor = pending.find(row => Number(row.dataset.reviewPosition) > (this.lastReview ?? -1)) || pending[0]
-            }
+            // A filter may have hidden the row; then the marker only shows its title.
+            const editor = document.getElementById(link.hash.slice(1))
             if (!editor) return
             event.preventDefault()
-            if (editor.hasAttribute("data-review-position")) {
-              this.lastReview = Number(editor.dataset.reviewPosition)
-              editor.open = true
-            }
-            editor.querySelector("summary").focus()
-            editor.scrollIntoView({block: "nearest"})
+            const row = editor.closest("[data-seg]")
+            const target = row.querySelector("[data-seg-name]") || editor.querySelector("summary")
+            target.focus()
+            row.scrollIntoView({block: "nearest"})
           }
           this.onMapFocus = (event) => {
             const marker = event.target.closest("[data-segment-marker]")
@@ -1168,6 +1581,111 @@ defmodule BeatgridWeb.MixLive do
           this.el.removeEventListener("click", this.onTrackAnchor)
           this.el.removeEventListener("click", this.onReview)
           this.el.removeEventListener("keydown", this.onMapKey)
+        },
+      }
+    </script>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".MixReview">
+      // Review by ear: type "Artista - Título", Enter, next untitled track.
+      // Keys act only on a name field or on a focused row, never on other controls.
+      export default {
+        mounted() {
+          this.region = this.el.closest("#mix-track-scroll") || this.el
+          this.onKey = (event) => {
+            if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
+            const target = event.target
+            if (target === this.region && event.key === "ArrowDown") {
+              event.preventDefault()
+              return this.visit(this.rows()[0])
+            }
+            const row = target.closest?.("[data-seg]")
+            if (!row) return
+            if (target.matches("[data-seg-name]")) return this.nameKey(event, target, row)
+            if (target === row) this.rowKey(event, row)
+          }
+          this.onFocus = () => requestAnimationFrame(() => this.progress())
+          this.region.addEventListener("keydown", this.onKey)
+          this.region.addEventListener("focusin", this.onFocus)
+          this.region.addEventListener("focusout", this.onFocus)
+          this.handleEvent("mix-review-next", ({id, start_ms}) => {
+            const next = id && document.getElementById("segment-name-" + id)
+            if (!next) return document.getElementById("mix-tracklist-heading")?.focus({preventScroll: true})
+            next.focus()
+            next.closest("[data-seg]").scrollIntoView({block: "nearest"})
+            this.position(start_ms)
+          })
+          this.progress()
+        },
+        updated() { this.progress() },
+        destroyed() {
+          this.region.removeEventListener("keydown", this.onKey)
+          this.region.removeEventListener("focusin", this.onFocus)
+          this.region.removeEventListener("focusout", this.onFocus)
+        },
+        rows() { return Array.from(this.el.querySelectorAll("[data-seg]")) },
+        names() { return Array.from(this.el.querySelectorAll("[data-seg-name]")) },
+        progress() {
+          const out = document.getElementById("mix-review-progress")
+          if (!out) return
+          const names = this.names()
+          const at = names.indexOf(document.activeElement)
+          out.textContent = at < 0 ? "" : "revisando " + (at + 1) + " de " + names.length
+        },
+        // Moves the player without changing whether it is playing.
+        position(ms) {
+          const audio = document.getElementById("mix-audio")
+          if (!audio || ms == null) return
+          const go = () => { try { audio.currentTime = Number(ms) / 1000 } catch (_) {} }
+          if (audio.readyState >= 1) go()
+          else audio.addEventListener("loadedmetadata", go, {once: true})
+        },
+        visit(row) {
+          if (!row) return
+          row.focus()
+          row.scrollIntoView({block: "nearest"})
+          this.position(row.dataset.startMs)
+        },
+        nameKey(event, input, row) {
+          const options = Array.from(row.querySelectorAll("[data-link-option]"))
+          const active = options.findIndex(option => option.hasAttribute("data-active"))
+          const choose = (index) => options.forEach((option, i) => option.toggleAttribute("data-active", i === index))
+          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && options.length) {
+            event.preventDefault()
+            const step = event.key === "ArrowDown" ? 1 : -1
+            choose(Math.max(-1, Math.min(options.length - 1, active + step)))
+          } else if (event.key === "Enter" && active >= 0) {
+            event.preventDefault()
+            options[active].click()
+          } else if (event.key === "Tab" && !event.shiftKey) {
+            const names = this.names()
+            const next = names[names.indexOf(input) + 1]
+            // The last field keeps the browser's own Tab, so the list is never a trap.
+            if (!next) return
+            event.preventDefault()
+            next.focus()
+            this.position(next.closest("[data-seg]").dataset.startMs)
+          } else if (event.key === "Escape") {
+            event.preventDefault()
+            if (active >= 0) choose(-1)
+            else row.focus()
+          }
+        },
+        rowKey(event, row) {
+          const audio = document.getElementById("mix-audio")
+          const rows = this.rows()
+          const at = rows.indexOf(row)
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            this.visit(rows[at + (event.key === "ArrowDown" ? 1 : -1)])
+          } else if (event.key === " " && audio) {
+            audio.paused ? audio.play().catch(() => {}) : audio.pause()
+          } else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && audio) {
+            const step = event.key === "ArrowRight" ? 15 : -15
+            try { audio.currentTime = Math.max(0, audio.currentTime + step) } catch (_) {}
+          } else if (event.key === "Enter") {
+            (row.querySelector("[data-seg-name]") || row.querySelector("summary"))?.focus()
+          } else {
+            return
+          }
+          event.preventDefault()
         },
       }
     </script>
@@ -1369,14 +1887,35 @@ defmodule BeatgridWeb.MixLive do
               row.classList.toggle("seg-playing", !Number.isNaN(e) && ms >= s && ms < e)
             })
           }
+          // The server only opens a confirmation with this time; nothing is cut yet.
+          this.onSplit = (e) => {
+            if (!e.target.closest("[data-mix-split]")) return
+            this.pushEvent("split_at", {ms: Math.round(this.audio.currentTime * 1000)})
+          }
+          // A link from the index opens the set at a point. It positions, never plays.
+          const startAt = Number(this.el.dataset.startAt)
+          if (startAt > 0) {
+            const place = () => { try { this.audio.currentTime = startAt / 1000 } catch (_) {} }
+            if (this.audio.readyState >= 1) place()
+            else this.audio.addEventListener("loadedmetadata", place, { once: true })
+          }
           document.addEventListener("click", this.onClick)
           document.addEventListener("click", this.onPrev)
           document.addEventListener("click", this.onNext)
+          document.addEventListener("click", this.onSplit)
           this.audio.addEventListener("timeupdate", this.onTime)
-          this.onPlay = () => document.getElementById("recorte-player")?.pause()
+          this.onPlay = () => {
+            document.getElementById("recorte-player")?.pause()
+            document.getElementById("mix-split-preview")?.pause()
+          }
           this.audio.addEventListener("play", this.onPlay)
+          // "play" does not bubble: capture it to keep one source audible at a time.
+          this.onPreviewPlay = (e) => { if (e.target.id === "mix-split-preview") this.audio.pause() }
+          document.addEventListener("play", this.onPreviewPlay, true)
         },
         destroyed() {
+          document.removeEventListener("click", this.onSplit)
+          document.removeEventListener("play", this.onPreviewPlay, true)
           document.removeEventListener("click", this.onClick)
           document.removeEventListener("click", this.onPrev)
           document.removeEventListener("click", this.onNext)
@@ -1417,7 +1956,7 @@ defmodule BeatgridWeb.MixLive do
         socket |> put_flash(:error, "Set não encontrado.") |> push_navigate(to: ~p"/sets-online")
 
       mix ->
-        assign(socket, mix: mix)
+        assign(socket, mix: mix, candidates: Mixes.title_candidates(mix.segments))
     end
   end
 
@@ -1602,10 +2141,6 @@ defmodule BeatgridWeb.MixLive do
   defp source_label(:audio), do: "via áudio"
   defp source_label(_), do: nil
 
-  defp name_source_label(:fingerprint), do: "via AudD"
-  defp name_source_label(:manual), do: "manual"
-  defp name_source_label(_), do: nil
-
   attr :part, :map, default: nil
   attr :count, :integer, required: true
 
@@ -1670,190 +2205,591 @@ defmodule BeatgridWeb.MixLive do
     end
   end
 
+  # One entry per visible row. The "troca" and the same-song hint compare a
+  # segment with the one before it in the set, whatever the filter hides.
+  defp segment_rows(segments, filter) do
+    [nil | segments]
+    |> Enum.zip(segments)
+    |> Enum.map(fn {previous, seg} ->
+      %{
+        seg: seg,
+        transition: previous && Transition.between(previous, seg),
+        same_as_previous?: same_song?(previous, seg),
+        mergeable?: not is_nil(previous)
+      }
+    end)
+    |> Enum.filter(&(is_nil(filter) or MixPresentation.segment_state(&1.seg) == filter))
+  end
+
+  defp same_song?(nil, _seg), do: false
+
+  defp same_song?(previous, seg) do
+    title = Normalize.normalize(seg.title)
+
+    title != "" and title == Normalize.normalize(previous.title) and
+      Normalize.normalize(seg.artist) == Normalize.normalize(previous.artist)
+  end
+
+  defp group_rows_by_dj(rows, dj_parts) do
+    by_segment = Map.new(rows, &{&1.seg.id, &1})
+
+    rows
+    |> Enum.map(& &1.seg)
+    |> Mixes.group_by_dj(dj_parts)
+    |> Enum.map(fn {part, segs} -> {part, Enum.map(segs, &by_segment[&1.id])} end)
+  end
+
+  defp filter_path(mix, nil), do: ~p"/sets-online/#{mix.id}"
+
+  defp filter_path(mix, state),
+    do: ~p"/sets-online/#{mix.id}?situacao=#{MixPresentation.state_param(state)}"
+
+  defp segment_end(seg, mix), do: seg.end_ms || mix.duration_ms
+
+  # Mirrors `Mixes.split_segment/3`, which has the last word.
+  defp split_valid?(split, seg, mix) do
+    finish = segment_end(seg, mix)
+
+    is_integer(finish) and split.at_ms >= seg.start_ms + 5_000 and
+      split.at_ms <= finish - 5_000
+  end
+
+  # Cut by the server at the exact millisecond, so it is what the split will store.
+  defp split_preview_src(mix, split, seg) do
+    to = min(split.at_ms + 10_000, segment_end(seg, mix))
+    ~p"/sets-online/#{mix.id}/audio?from=#{split.at_ms}&to=#{to}"
+  end
+
+  defp segment_number(seg),
+    do: (seg.position + 1) |> Integer.to_string() |> String.pad_leading(2, "0")
+
+  defp name_value(_seg, %{query: query}), do: query
+  defp name_value(%{artist: artist}, nil), do: if(present?(artist), do: "#{artist} - ", else: "")
+
+  defp plural(1, one, _many), do: "1 #{one}"
+  defp plural(count, _one, many), do: "#{count} #{many}"
+
+  slot :inner_block, required: true
+
+  defp key(assigns) do
+    ~H"""
+    <kbd class="rounded-xs bg-white/8 px-1 font-mono text-caption text-ink-secondary">{render_slot(
+      @inner_block
+    )}</kbd>
+    """
+  end
+
+  attr :audd, :map, required: true
+  attr :configured?, :boolean, required: true
+  attr :recognition, :map, default: nil
+
+  # AudD is paid per query: every button says how many queries it makes.
+  defp audd_strip(assigns) do
+    ~H"""
+    <div
+      id="mix-audd"
+      role="group"
+      aria-label="Reconhecimento com AudD"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-white/8 bg-surface px-3 py-1.5 text-body-sm"
+    >
+      <span class="text-caption font-semibold uppercase tracking-wide text-ink-faint">AudD</span>
+      <p id="mix-audd-counts" class="font-mono tabular-nums text-ink-secondary">
+        {plural(@audd.consulted, "consultada", "consultadas")} · {@audd.named} com nome · {@audd.no_result} sem resultado · {plural(
+          @audd.fresh,
+          "nunca consultada",
+          "nunca consultadas"
+        )}
+      </p>
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        <.integration_gate key={:audd} />
+        <button
+          type="button"
+          id="mix-audd-fresh"
+          phx-click="recognize_all"
+          disabled={@audd.fresh == 0 or not @configured?}
+          data-confirm={"Consultar #{plural(@audd.fresh, "faixa", "faixas")} no AudD? Cada consulta gera cobrança."}
+          class="booth-feedback booth-press rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-body-sm font-semibold text-ink-secondary hover:bg-white/10 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {if @audd.fresh == 0,
+            do: "Nada novo para consultar",
+            else: "Consultar #{plural(@audd.fresh, "faixa nova", "faixas novas")}"}
+        </button>
+        <button
+          :if={@audd.repeat > 0}
+          type="button"
+          id="mix-audd-repeat"
+          phx-click="recognize_retry_all"
+          disabled={not @configured?}
+          data-confirm={repeat_confirm(@audd)}
+          class="booth-feedback booth-press rounded-md border border-coral/35 bg-coral/10 px-2.5 py-1 text-body-sm font-semibold text-coral-soft hover:bg-coral/15 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Repetir {plural(@audd.repeat, "consulta já paga", "consultas já pagas")}
+        </button>
+      </div>
+      <p
+        :if={@recognition}
+        id="mix-audd-result"
+        role="status"
+        class="flex basis-full flex-wrap items-center justify-between gap-2 border-t border-white/8 pt-1.5 font-mono tabular-nums text-ink-secondary"
+      >
+        <span>
+          Último lote: {plural(@recognition.matched, "reconhecida", "reconhecidas")} · {@recognition.no_match} sem resultado · {plural(
+            @recognition.error,
+            "erro",
+            "erros"
+          )} (de {@recognition.total})
+        </span>
+        <button
+          type="button"
+          phx-click="dismiss_recognition"
+          class="booth-feedback rounded-xs px-1 font-sans text-body-sm text-ink-muted hover:text-ink"
+        >
+          Fechar
+        </button>
+      </p>
+    </div>
+    """
+  end
+
+  # A retry also queries the tracks never tried: the worker's retry targets every
+  # unnamed segment. The confirmation states the real total.
+  defp repeat_confirm(audd) do
+    fresh =
+      if audd.fresh > 0,
+        do:
+          " O mesmo lote inclui #{plural(audd.fresh, "faixa nunca consultada", "faixas nunca consultadas")}: #{audd.repeat + audd.fresh} consultas no total.",
+        else: ""
+
+    "Repetir #{plural(audd.repeat, "consulta", "consultas")} ao AudD? Estas faixas já foram consultadas e não tiveram resultado. " <>
+      "Cada consulta gera cobrança de novo.#{fresh} Nesta gravação o AudD acertou #{audd.named} de #{audd.consulted}."
+  end
+
   attr :seg, :map, required: true
+  attr :transition, :map, default: nil
+  attr :same_as_previous?, :boolean, default: false
+  attr :mergeable?, :boolean, default: false
+  attr :candidates, :integer, default: 0
+  attr :suggest, :map, default: nil
   attr :review?, :boolean, required: true
   attr :mix_id, :string, required: true
   attr :playable, :boolean, required: true
+  attr :audd?, :boolean, required: true
   attr :recorte, :map, required: true
 
   defp segment_row(assigns) do
+    assigns = assign(assigns, state: MixPresentation.segment_state(assigns.seg))
+
     ~H"""
     <div
       data-seg
       data-start-ms={@seg.start_ms}
       data-end-ms={@seg.end_ms}
-      class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 border-b border-white/8 px-1 py-2 @min-[36rem]:grid-cols-[4.5rem_minmax(0,1fr)_auto]"
+      tabindex="-1"
+      class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/8 px-1 py-1.5 @min-[42rem]:col-span-full @min-[42rem]:grid @min-[42rem]:grid-cols-subgrid @min-[42rem]:py-0.5"
     >
-      <div class="self-start">
+      <span class={[
+        "inline-flex items-center gap-1 whitespace-nowrap text-caption font-semibold",
+        MixPresentation.state_tone(@state)
+      ]}>
+        <span class={[MixPresentation.state_glyph(@state), "size-3.5"]} aria-hidden="true" />
+        {MixPresentation.state_label(@state)}
+      </span>
+      <div>
         <button
           :if={@playable}
           type="button"
           data-seg-play
           data-start-ms={@seg.start_ms}
           aria-label={"Ouvir a partir de #{format_clock(@seg.start_ms)}"}
-          class="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 font-mono text-body-sm text-ink-secondary hover:text-primary"
+          class="inline-flex shrink-0 items-center gap-1 rounded-xs py-1 font-mono text-body-sm tabular-nums text-ink-secondary hover:text-primary"
         >
           <span class="hero-play size-3" aria-hidden="true" />
           {format_clock(@seg.start_ms)}
         </button>
-        <span :if={not @playable} class="shrink-0 font-mono text-body-sm text-ink-muted">{format_clock(
+        <span :if={not @playable} class="shrink-0 font-mono text-body-sm tabular-nums text-ink-muted">{format_clock(
           @seg.start_ms
         )}</span>
       </div>
-      <details
-        id={"segment-metadata-#{@seg.id}"}
-        data-review-position={if MixPresentation.untitled?(@seg), do: @seg.position}
-        open={@review?}
-        phx-mounted={JS.ignore_attributes("open")}
-        class="@container/metadata min-w-0"
+      <span
+        class="font-mono text-body-sm tabular-nums text-ink-muted"
+        title="Duração da faixa"
       >
-        <summary class="group flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-xs text-ink hover:text-primary-soft [&::-webkit-details-marker]:hidden">
-          <span class="min-w-0 [overflow-wrap:anywhere]">
-            <span class={["block text-body-lg font-semibold", !named?(@seg) && "text-ink-secondary"]}>
-              {segment_title(@seg)}
-            </span>
-            <span :if={present?(@seg.artist)} class="block text-body-sm text-ink-muted">
-              {@seg.artist}
-            </span>
-          </span>
-          <span
-            class="hero-pencil-square size-3.5 shrink-0 text-ink-muted group-hover:text-primary-soft"
-            aria-hidden="true"
-          />
-          <span class="sr-only">Editar identificação em {format_clock(@seg.start_ms)}</span>
-        </summary>
+        <span class="sr-only">Duração </span>{if @seg.end_ms,
+          do: format_clock(@seg.end_ms - @seg.start_ms),
+          else: "—"}
+      </span>
+      <div class="flex min-w-48 flex-1 flex-wrap items-center gap-x-2 gap-y-1 @min-[42rem]:min-w-0">
         <form
-          id={"seg-form-#{@seg.id}"}
-          phx-submit="save_segment"
-          class="booth-panel mt-2 grid gap-2 pb-1 @min-[24rem]/metadata:grid-cols-2"
+          :if={@state == :untitled}
+          id={"seg-name-#{@seg.id}"}
+          phx-submit="name_segment"
+          phx-change="suggest_tracks"
+          class="min-w-0 flex-1"
         >
           <input type="hidden" name="segment_id" value={@seg.id} />
-          <label class="grid min-w-0 gap-1 text-body-sm text-ink-muted">
-            Artista
-            <input
-              name="artist"
-              value={@seg.artist || ""}
-              class="w-full min-w-0 rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
-            />
-          </label>
-          <label class="grid min-w-0 gap-1 text-body-sm text-ink-muted">
-            Título
-            <input
-              id={"segment-title-#{@seg.id}"}
-              name="title"
-              value={@seg.title || ""}
-              phx-mounted={@review? && JS.focus()}
-              class="w-full min-w-0 rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
-            />
-          </label>
-          <div class="col-span-full flex flex-wrap items-center gap-2">
-            <button
-              type="submit"
-              aria-label="Salvar artista e título"
-              phx-disable-with="Salvando…"
-              class="booth-feedback booth-press rounded-md border border-white/10 px-2 py-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-            >Salvar</button>
-            <button
-              :if={@playable and not named?(@seg)}
-              type="button"
-              phx-click="recognize_seg"
-              phx-value-id={@seg.id}
-              disabled={not Beatgrid.Integrations.configured?(:audd)}
-              data-confirm="O AudD pode gerar cobrança por consulta. Identificar esta faixa?"
-              title="Identificar faixa (AudD)"
-              aria-label={"Consultar AudD para a faixa em #{format_clock(@seg.start_ms)}"}
-              class="shrink-0 rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-ink disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Consultar AudD
-            </button>
-            <span :if={name_source_label(@seg.name_source)} class="text-body-sm text-ink-muted">
-              {name_source_label(@seg.name_source)}
-            </span>
-          </div>
+          <input
+            id={"segment-name-#{@seg.id}"}
+            name="name"
+            data-seg-name
+            value={name_value(@seg, @suggest)}
+            autocomplete="off"
+            phx-debounce="150"
+            phx-mounted={@review? && JS.focus()}
+            placeholder={"Faixa #{segment_number(@seg)} · Artista - Título"}
+            aria-label={"Nome da faixa #{segment_number(@seg)}, em #{format_clock(@seg.start_ms)}: artista - título"}
+            aria-controls={@suggest && "segment-link-#{@seg.id}"}
+            class="h-7 w-full min-w-0 rounded-md border border-white/10 bg-input px-2 text-body text-ink placeholder:text-ink-faint focus:border-primary"
+          />
         </form>
-      </details>
-      <div class="col-start-2 flex flex-wrap items-center gap-2 @min-[36rem]:col-start-3 @min-[36rem]:justify-end">
-        <button
-          :if={@playable}
-          type="button"
-          id={recorte_origin(@seg.id)}
-          phx-click="open_recorte"
-          phx-value-segment={@seg.id}
-          aria-controls="recorte-editor"
-          aria-expanded={to_string(not is_nil(@recorte) and @recorte.segment_id == @seg.id)}
-          title="Recortar este trecho como uma faixa da biblioteca"
-          data-recorte-confirm={
-            if @recorte, do: "Substituir a edição de recorte pelo trecho desta faixa?"
-          }
-          aria-label={"Recortar o trecho a partir de #{format_clock(@seg.start_ms)}"}
-          class="shrink-0 rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
+        <details
+          id={"segment-metadata-#{@seg.id}"}
+          data-review-position={if @state == :untitled, do: @seg.position}
+          phx-mounted={JS.ignore_attributes("open")}
+          class={[
+            "@container/metadata open:basis-full",
+            if(@state == :untitled, do: "shrink-0", else: "min-w-0 flex-1")
+          ]}
         >
-          <span class="hero-scissors size-3.5" aria-hidden="true" />
-        </button>
-        <span
-          :if={@seg.bpm_detected}
-          class="shrink-0 font-mono text-body-sm tabular-nums text-ink-secondary"
-        >{round(@seg.bpm_detected)} BPM</span>
-        <.camelot_seal value={@seg.camelot_detected} />
-        <.coverage_badge seg={@seg} mix_id={@mix_id} />
+          <summary class="group flex min-h-7 cursor-pointer list-none items-center gap-2 rounded-xs text-ink hover:text-primary-soft [&::-webkit-details-marker]:hidden">
+            <span :if={@state != :untitled} class="min-w-0 [overflow-wrap:anywhere]">
+              <span class="text-body-lg font-semibold">{segment_title(@seg)}</span>
+              <span :if={present?(@seg.artist)} class="text-body-sm text-ink-muted">
+                · {@seg.artist}
+              </span>
+            </span>
+            <span :if={@state == :untitled} class="sr-only">{segment_title(@seg)}</span>
+            <span
+              :if={@state != :untitled and @seg.name_source == :fingerprint}
+              class="shrink-0 text-caption text-ink-muted"
+            >
+              via AudD
+            </span>
+            <span
+              class="hero-pencil-square size-3.5 shrink-0 text-ink-muted group-hover:text-primary-soft"
+              aria-hidden="true"
+            />
+            <span class="sr-only">Editar identificação em {format_clock(@seg.start_ms)}</span>
+          </summary>
+          <form
+            id={"seg-form-#{@seg.id}"}
+            phx-submit="save_segment"
+            class="booth-panel mt-1 grid gap-2 pb-1 @min-[24rem]/metadata:grid-cols-2"
+          >
+            <input type="hidden" name="segment_id" value={@seg.id} />
+            <label class="grid min-w-0 gap-1 text-body-sm text-ink-muted">
+              Artista
+              <input
+                name="artist"
+                value={@seg.artist || ""}
+                class="w-full min-w-0 rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
+              />
+            </label>
+            <label class="grid min-w-0 gap-1 text-body-sm text-ink-muted">
+              Título
+              <input
+                id={"segment-title-#{@seg.id}"}
+                name="title"
+                value={@seg.title || ""}
+                class="w-full min-w-0 rounded-md border border-white/10 bg-input px-2 py-1.5 text-body text-ink"
+              />
+            </label>
+            <div class="col-span-full flex flex-wrap items-center gap-2">
+              <button
+                type="submit"
+                aria-label="Salvar artista e título"
+                phx-disable-with="Salvando…"
+                class="booth-feedback booth-press rounded-md border border-white/10 px-2 py-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              >Salvar</button>
+              <button
+                :if={@state == :missing}
+                type="button"
+                id={if @candidates == 0, do: "segment-link-open-#{@seg.id}"}
+                phx-click="open_link"
+                phx-value-id={@seg.id}
+                class="booth-feedback booth-press rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
+              >
+                Vincular a uma faixa da biblioteca…
+              </button>
+              <button
+                :if={@seg.matched_track_id}
+                type="button"
+                phx-click="unlink_segment"
+                phx-value-id={@seg.id}
+                class="booth-feedback booth-press rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
+              >
+                Desvincular da biblioteca
+              </button>
+              <button
+                :if={@playable and @state == :untitled}
+                type="button"
+                id={recorte_origin(@seg.id)}
+                phx-click="open_recorte"
+                phx-value-segment={@seg.id}
+                aria-controls="recorte-editor"
+                aria-expanded={to_string(not is_nil(@recorte) and @recorte.segment_id == @seg.id)}
+                data-recorte-confirm={
+                  if @recorte, do: "Substituir a edição de recorte pelo trecho desta faixa?"
+                }
+                class="booth-feedback booth-press inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
+              >
+                <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar este trecho
+              </button>
+              <button
+                :if={@mergeable?}
+                type="button"
+                phx-click="merge_segment"
+                phx-value-id={@seg.id}
+                title="A faixa anterior passa a terminar onde esta termina. O áudio não é alterado."
+                class="booth-feedback booth-press rounded-md border border-white/10 px-2 py-1 text-body-sm text-ink-secondary hover:text-ink"
+              >
+                Juntar com a anterior
+              </button>
+              <button
+                :if={@playable and not named?(@seg) and @seg.audd_attempted_at}
+                type="button"
+                phx-click="recognize_seg"
+                phx-value-id={@seg.id}
+                disabled={not @audd?}
+                data-confirm={"O AudD já foi consultado para esta faixa e não teve resultado. Consultar de novo gera outra cobrança. Repetir a consulta da faixa em #{format_clock(@seg.start_ms)}?"}
+                class="booth-feedback booth-press rounded-md border border-coral/35 bg-coral/10 px-2 py-1 text-body-sm text-coral-soft hover:bg-coral/15 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Consultar de novo (paga outra vez)
+              </button>
+            </div>
+          </form>
+        </details>
       </div>
-    </div>
-    """
-  end
-
-  attr :t, :map, required: true
-
-  defp transition_row(assigns) do
-    ~H"""
-    <div class="flex items-center gap-2 px-3 py-0.5 text-body-sm text-ink-muted">
-      <span aria-hidden="true">↕</span>
-      <span>{camelot_label(@t.camelot)}</span>
-      <span :if={@t.bpm_delta && @t.bpm_delta != 0.0}>· {bpm_delta_label(@t.bpm_delta)}</span>
+      <span class="font-mono text-body-sm tabular-nums text-ink-secondary">
+        <%= if @seg.bpm_detected do %>
+          {round(@seg.bpm_detected)}<span class="@min-[42rem]:sr-only"> BPM</span>
+        <% end %>
+      </span>
+      <span><.camelot_seal value={@seg.camelot_detected} /></span>
+      <span class="whitespace-nowrap text-body-sm text-ink-muted">
+        <%= if @transition do %>
+          <span class="sr-only">Troca: </span>
+          <span
+            :if={MixPresentation.bpm_delta_label(@transition.bpm_delta)}
+            class="font-mono tabular-nums text-ink-secondary"
+          >{MixPresentation.bpm_delta_label(@transition.bpm_delta)}<span class="sr-only"> BPM</span></span>
+          <span :if={camelot_label(@transition.camelot)} class="sr-only @min-[62rem]:not-sr-only">{camelot_label(
+            @transition.camelot
+          )}</span>
+        <% end %>
+      </span>
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 @min-[42rem]:ml-0">
+        <.segment_actions
+          seg={@seg}
+          state={@state}
+          candidates={@candidates}
+          mix_id={@mix_id}
+          playable={@playable}
+          audd?={@audd?}
+          recorte={@recorte}
+        />
+      </div>
+      <p
+        :if={@same_as_previous?}
+        data-same-song
+        class="flex basis-full flex-wrap items-center gap-2 pb-1 text-body-sm text-ink-muted @min-[42rem]:col-span-full"
+      >
+        <span class="hero-arrows-pointing-in-mini size-3.5" aria-hidden="true" />
+        Mesma música da faixa anterior.
+        <button
+          type="button"
+          phx-click="merge_segment"
+          phx-value-id={@seg.id}
+          class="booth-feedback booth-press rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/20"
+        >
+          Juntar com a anterior
+        </button>
+      </p>
+      <.link_panel :if={@suggest} seg={@seg} suggest={@suggest} />
     </div>
     """
   end
 
   attr :seg, :map, required: true
+  attr :state, :atom, required: true
+  attr :candidates, :integer, required: true
   attr :mix_id, :string, required: true
+  attr :playable, :boolean, required: true
+  attr :audd?, :boolean, required: true
+  attr :recorte, :map, required: true
 
-  defp coverage_badge(assigns) do
+  # One next step per situation: name it, fetch it, or open it.
+  defp segment_actions(assigns) do
     ~H"""
+    <button
+      :if={@state == :untitled and @playable and not named?(@seg) and is_nil(@seg.audd_attempted_at)}
+      type="button"
+      phx-click="recognize_seg"
+      phx-value-id={@seg.id}
+      disabled={not @audd?}
+      data-confirm={"Consultar o AudD para a faixa em #{format_clock(@seg.start_ms)}? É 1 consulta, com cobrança."}
+      aria-label={"Consultar AudD para a faixa em #{format_clock(@seg.start_ms)}: 1 consulta"}
+      class="booth-feedback booth-press shrink-0 whitespace-nowrap rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-body-sm text-ink-secondary hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      AudD · <span class="font-mono">1</span> consulta
+    </button>
+    <span
+      :if={@state == :untitled and not named?(@seg) and @seg.audd_attempted_at}
+      title="O AudD já foi consultado para esta faixa. Para repetir a consulta, abra a edição da linha."
+      class="whitespace-nowrap text-body-sm text-ink-muted"
+    >
+      AudD sem resultado
+    </span>
+    <button
+      :if={@state == :missing and @seg.name_source == :fingerprint}
+      type="button"
+      phx-click="reject_recognition"
+      phx-value-id={@seg.id}
+      title="Apaga o nome que o AudD devolveu. A consulta continua registrada como paga."
+      aria-label={"Não é essa: apagar o nome do AudD da faixa em #{format_clock(@seg.start_ms)}"}
+      class="booth-feedback booth-press shrink-0 whitespace-nowrap rounded-md border border-white/10 px-2 py-0.5 text-body-sm text-ink-secondary hover:border-coral/35 hover:text-coral-soft"
+    >
+      Não é essa
+    </button>
+    <button
+      :if={@state == :missing and @candidates > 0}
+      type="button"
+      id={"segment-link-open-#{@seg.id}"}
+      phx-click="open_link"
+      phx-value-id={@seg.id}
+      title="O título bate com uma faixa da biblioteca. Confira e vincule."
+      class="booth-feedback booth-press shrink-0 whitespace-nowrap rounded-md border border-green/30 bg-green/10 px-2 py-0.5 text-body-sm font-semibold text-green hover:bg-green/15"
+    >
+      {plural(@candidates, "possível", "possíveis")} na biblioteca
+    </button>
+    <a
+      :if={@state == :missing and @candidates == 0}
+      href={youtube_search_url(@seg)}
+      target="_blank"
+      rel="noopener"
+      aria-label={"Buscar no YouTube: #{@seg.title} (nova aba)"}
+      class="shrink-0 whitespace-nowrap text-body-sm text-ink-muted underline decoration-white/20 hover:text-ink"
+    >
+      YouTube
+    </a>
+    <button
+      :if={@playable and @state == :missing}
+      type="button"
+      id={recorte_origin(@seg.id)}
+      phx-click="open_recorte"
+      phx-value-segment={@seg.id}
+      aria-controls="recorte-editor"
+      aria-expanded={to_string(not is_nil(@recorte) and @recorte.segment_id == @seg.id)}
+      title="Recortar este trecho como uma faixa da biblioteca"
+      data-recorte-confirm={
+        if @recorte, do: "Substituir a edição de recorte pelo trecho desta faixa?"
+      }
+      aria-label={"Recortar o trecho a partir de #{format_clock(@seg.start_ms)}"}
+      class="booth-feedback booth-press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-white/10 px-2 py-0.5 text-body-sm text-ink-secondary hover:text-ink"
+    >
+      <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar
+    </button>
     <.link
       :if={@seg.matched_track_id}
       navigate={TrackNavigation.from_recording(@seg.matched_track_id, @mix_id)}
       aria-label={"Abrir faixa da biblioteca em #{format_clock(@seg.start_ms)}"}
-      class="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary"
+      class="shrink-0 whitespace-nowrap rounded-md border border-green/30 bg-green/10 px-2 py-0.5 text-body-sm font-semibold text-green hover:bg-green/15"
     >
       Abrir faixa
     </.link>
-    <a
-      :if={is_nil(@seg.matched_track_id) and named?(@seg)}
-      href={youtube_search_url(@seg)}
-      target="_blank"
-      rel="noopener"
-      class="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-ink-muted hover:text-ink"
-    >
-      Buscar no YouTube
-    </a>
-    <span
-      :if={is_nil(@seg.matched_track_id) and not named?(@seg) and @seg.audd_attempted_at}
-      title="O AudD tentou identificar esta faixa. Edite a identificação para informar artista e título."
-      class="text-body-sm text-ink-muted"
-    >
-      AudD sem resultado
-    </span>
     """
+  end
+
+  attr :seg, :map, required: true
+  attr :suggest, :map, required: true
+
+  # Library search for one row. Choosing a track saves its name and the link together.
+  defp link_panel(assigns) do
+    ~H"""
+    <div
+      id={"segment-link-#{@seg.id}"}
+      data-link-panel
+      class="basis-full rounded-md border border-white/8 bg-surface p-2 @min-[42rem]:col-span-full"
+    >
+      <form
+        :if={@suggest.panel?}
+        id={"segment-link-form-#{@seg.id}"}
+        phx-change="suggest_tracks"
+        phx-submit="suggest_tracks"
+        class="mb-2 flex flex-wrap items-center gap-2"
+      >
+        <input type="hidden" name="segment_id" value={@seg.id} />
+        <label for={"segment-link-query-#{@seg.id}"} class="text-body-sm text-ink-muted">
+          Buscar na biblioteca
+        </label>
+        <input
+          id={"segment-link-query-#{@seg.id}"}
+          name="name"
+          type="search"
+          value={@suggest.query}
+          autocomplete="off"
+          phx-debounce="150"
+          phx-mounted={JS.focus()}
+          class="h-7 min-w-0 flex-1 rounded-md border border-white/10 bg-input px-2 text-body text-ink focus:border-primary"
+        />
+        <button
+          type="button"
+          phx-click="close_link"
+          class="booth-feedback rounded-md border border-white/10 px-2 py-0.5 text-body-sm text-ink-secondary hover:text-ink"
+        >
+          Fechar
+        </button>
+      </form>
+      <ul :if={@suggest.tracks != []} class="grid gap-0.5" aria-label="Faixas da biblioteca">
+        <li :for={track <- @suggest.tracks}>
+          <button
+            type="button"
+            data-link-option
+            phx-click="link_segment"
+            phx-value-segment={@seg.id}
+            phx-value-track={track.id}
+            class="booth-feedback grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-xs px-2 py-1 text-left text-body hover:bg-white/5 data-[active]:bg-primary/15 @min-[40rem]:grid-cols-[minmax(0,1fr)_9rem_2.5rem_2.25rem]"
+          >
+            <span class="min-w-0 [overflow-wrap:anywhere]">
+              <span class="font-semibold text-ink">{track.tag_title || track.filename}</span>
+              <span :if={present?(track.tag_artist)} class="text-ink-muted">
+                · {track.tag_artist}
+              </span>
+            </span>
+            <span class="text-body-sm text-ink-muted">
+              {track.genre_folder || "sem pasta"}
+            </span>
+            <span class="hidden font-mono text-body-sm tabular-nums text-ink-secondary @min-[40rem]:block">
+              {track_bpm(track)}
+            </span>
+            <span class="hidden @min-[40rem]:block">
+              <.camelot_seal value={track.camelot_manual || track.camelot_detected} />
+            </span>
+          </button>
+        </li>
+      </ul>
+      <p :if={@suggest.tracks == []} role="status" class="px-2 py-1 text-body-sm text-ink-muted">
+        {if String.trim(@suggest.query) == "",
+          do: "Digite o título para buscar na biblioteca.",
+          else: "Nenhuma faixa presente na biblioteca com esse título. Enter salva o texto como está."}
+      </p>
+      <p :if={@suggest.tracks != []} class="mt-1 px-2 text-caption text-ink-faint">
+        {if @suggest.panel?,
+          do: "Escolha a faixa para gravar o nome dela e o vínculo.",
+          else: "↓ escolhe uma faixa da biblioteca · Enter sem escolher salva o texto como está"}
+      </p>
+    </div>
+    """
+  end
+
+  defp track_bpm(track) do
+    case track.bpm_manual || track.bpm_detected do
+      nil -> ""
+      bpm -> round(bpm)
+    end
   end
 
   defp named?(%{artist: a, title: t}), do: present?(a) or present?(t)
   defp present?(s), do: is_binary(s) and String.trim(s) != ""
-
-  # Are there unnamed segments AudD already tried (no match)? Gates "Tentar tudo de novo".
-  defp has_unmatched_attempts?(mix),
-    do: Enum.any?(mix.segments, &(not named?(&1) and &1.audd_attempted_at))
-
-  defp progress_label(%{stage: "recognize_done", matched: m, no_match: nm, error: e, total: t}),
-    do: "Reconhecimento: #{m} reconhecidas · #{nm} sem match · #{e} erros (de #{t})"
 
   defp progress_label(%{stage: stage, done: done, total: total})
        when is_integer(done) and is_integer(total),
@@ -1870,11 +2806,8 @@ defmodule BeatgridWeb.MixLive do
 
   defp camelot_label(:perfect), do: "mesmo tom"
   defp camelot_label(:compatible), do: "compatível"
-  defp camelot_label(:clash), do: "tom distante"
-  defp camelot_label(:unknown), do: "—"
-
-  defp bpm_delta_label(d) when d > 0, do: "+#{d} BPM"
-  defp bpm_delta_label(d), do: "#{d} BPM"
+  # A distant key is the normal case in a live set, so it stays blank.
+  defp camelot_label(_clash_or_unknown), do: nil
 
   defp youtube_search_url(%{artist: a, title: t}) do
     q = [a, t] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
