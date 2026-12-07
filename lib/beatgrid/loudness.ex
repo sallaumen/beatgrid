@@ -66,11 +66,72 @@ defmodule Beatgrid.Loudness do
   when unmeasured; if true peak is unknown, the boost is uncapped.
   """
   @spec gain_db(float() | nil, float() | nil) :: float() | nil
-  def gain_db(nil, _true_peak), do: nil
-  def gain_db(lufs, nil), do: Float.round(target_lufs() - lufs, 1)
+  def gain_db(lufs, true_peak), do: gain_db(lufs, true_peak, target_lufs())
 
-  def gain_db(lufs, true_peak),
-    do: Float.round(min(target_lufs() - lufs, @ceiling_dbtp - true_peak), 1)
+  defp gain_db(nil, _true_peak, _target), do: nil
+  defp gain_db(lufs, nil, target), do: Float.round(target - lufs, 1)
+
+  defp gain_db(lufs, true_peak, target),
+    do: Float.round(min(target - lufs, @ceiling_dbtp - true_peak), 1)
+
+  @doc "The true-peak ceiling (dBTP) a boost may not cross."
+  @spec ceiling_dbtp() :: float()
+  def ceiling_dbtp, do: @ceiling_dbtp
+
+  @type reach :: %{
+          on_target: non_neg_integer(),
+          above: non_neg_integer(),
+          below_with_headroom: non_neg_integer(),
+          below_unapplied: non_neg_integer(),
+          at_ceiling: non_neg_integer(),
+          queued: non_neg_integer()
+        }
+
+  @doc """
+  Where the measured library sits against a target, for the Ajustes screen: a
+  read-only census that never changes which tracks receive gain.
+
+  Each measured present track lands in one of `on_target` (within the
+  tolerance), `above` (louder), `below_with_headroom` (quieter, and a boost of
+  at least the tolerance fits under the peak ceiling) or `at_ceiling` (quieter,
+  but the peak leaves no such room). `below_unapplied` is the part of
+  `below_with_headroom` whose file never received gain. `queued` is what
+  `gain_pending_count/0` would be at this target and tolerance.
+  """
+  @spec target_reach(float(), float()) :: reach()
+  def target_reach(target \\ target_lufs(), tolerance \\ gain_tolerance_db()) do
+    empty = %{
+      on_target: 0,
+      above: 0,
+      below_with_headroom: 0,
+      below_unapplied: 0,
+      at_ceiling: 0,
+      queued: 0
+    }
+
+    Enum.reduce(Tracks.loudness_readings(), empty, fn reading, acc ->
+      %{loudness_lufs: lufs, true_peak_dbtp: peak, gain_applied: applied?} = reading
+      band = reach_band(target - lufs, peak, tolerance)
+      queued? = not applied? and abs(gain_db(lufs, peak, target)) >= tolerance
+
+      acc
+      |> Map.update!(band, &(&1 + 1))
+      |> bump(:below_unapplied, band == :below_with_headroom and not applied?)
+      |> bump(:queued, queued?)
+    end)
+  end
+
+  defp reach_band(diff, _peak, tolerance) when abs(diff) < tolerance, do: :on_target
+  defp reach_band(diff, _peak, _tolerance) when diff < 0, do: :above
+  defp reach_band(_diff, nil, _tolerance), do: :below_with_headroom
+
+  defp reach_band(_diff, peak, tolerance) when @ceiling_dbtp - peak >= tolerance,
+    do: :below_with_headroom
+
+  defp reach_band(_diff, _peak, _tolerance), do: :at_ceiling
+
+  defp bump(acc, key, true), do: Map.update!(acc, key, &(&1 + 1))
+  defp bump(acc, _key, false), do: acc
 
   @doc "Returns true when a measured track is outside the gain tolerance band."
   @spec needs_gain?(%{loudness_lufs: float() | nil, true_peak_dbtp: float() | nil}) :: boolean()

@@ -11,7 +11,7 @@ defmodule BeatgridWeb.LibraryNavigation do
   @filter_keys @text_filters ++
                  @flag_filters ++
                  @integer_filters ++
-                 @number_filters ++ ~w(confidence camelot quality_issue problema)a
+                 @number_filters ++ ~w(confidence camelot gain quality_issue problema)a
   @sort_fields ~w(artist folder bpm key energy rating loudness confidence state)a
   # `:not_in_library` cannot happen to a row of the Library, which lists present tracks.
   @problems Map.new(Health.problems() -- [:not_in_library], &{Atom.to_string(&1), &1})
@@ -32,6 +32,7 @@ defmodule BeatgridWeb.LibraryNavigation do
 
   defp normalize(key, value) when key in @flag_filters and value in [true, "true"], do: true
   defp normalize(:confidence, value) when value in ~w(high medium low), do: value
+  defp normalize(:gain, "below_target"), do: "below_target"
 
   defp normalize(:problema, value) when is_map_key(@problems, value), do: value
   defp normalize(:quality_issue, value) when value in ~w(truncated low_bitrate), do: value
