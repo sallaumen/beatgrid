@@ -4,7 +4,10 @@ defmodule Beatgrid.Dashboard do
   supplies page snapshots and progress updates. Commands dispatch page actions.
   """
 
-  alias Beatgrid.Dashboard.{Commands, ReadModel}
+  alias Beatgrid.Dashboard.{Commands, Preview, ReadModel}
+
+  @spec preview(String.t(), String.t() | nil) :: Preview.t() | nil
+  defdelegate preview(action, key \\ nil), to: Preview, as: :build
 
   @spec subscribe() :: :ok
   defdelegate subscribe, to: ReadModel

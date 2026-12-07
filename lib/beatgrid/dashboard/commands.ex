@@ -9,8 +9,10 @@ defmodule Beatgrid.Dashboard.Commands do
   alias Beatgrid.{
     Analysis,
     Integrations,
+    Jobs,
     Loudness,
     Markers,
+    Operations,
     Repertoire,
     VocalReview,
     YouTube
@@ -34,7 +36,7 @@ defmodule Beatgrid.Dashboard.Commands do
         true -> "Todas as faixas já foram analisadas."
       end
 
-    {:ok, %{analysis: progress, analysis_note: note}}
+    {:ok, with_run(%{analysis: progress, analysis_note: note}, :run_analysis)}
   end
 
   def run(:map_markers, _opts) do
@@ -69,7 +71,7 @@ defmodule Beatgrid.Dashboard.Commands do
           error.message
       end
 
-    {:ok, %{lyrics: VocalReview.progress(), lyrics_note: note}}
+    {:ok, with_run(%{lyrics: VocalReview.progress(), lyrics_note: note}, :run_lyrics)}
   end
 
   def run(:db_backup, _opts) do
@@ -110,11 +112,11 @@ defmodule Beatgrid.Dashboard.Commands do
         true -> "O loudness de todas as faixas já foi medido."
       end
 
-    {:ok, %{loudness: progress, loudness_note: note}}
+    {:ok, with_run(%{loudness: progress, loudness_note: note}, :run_loudness)}
   end
 
   def run(:apply_gain, _opts) do
-    {:ok, count, batch_id} = Loudness.enqueue_apply_pending()
+    {:ok, count, _batch_id} = Loudness.enqueue_apply_pending()
     pending = Loudness.gain_pending_count()
 
     note =
@@ -124,12 +126,34 @@ defmodule Beatgrid.Dashboard.Commands do
         true -> "Nenhuma faixa precisa de ajuste de ganho."
       end
 
-    {:ok,
-     %{
-       gain_pending: pending,
-       gain_undo_batch: if(count > 0, do: batch_id, else: Loudness.latest_gain_batch()),
-       gain_note: note
-     }}
+    {:ok, Map.put(ReadModel.volume_patch(), :gain_note, note)}
+  end
+
+  # One file copy and one measure, like the track page's own restore.
+  def run({:restore_gain_operation, operation_id}, _opts) do
+    note =
+      with [operation] <- Operations.list_by(ids: [operation_id], kind: :gain),
+           :undone <- Operations.undo_operation(operation) do
+        "Áudio original restaurado em 1 faixa."
+      else
+        _not_restored -> "Não foi possível restaurar o original desta faixa."
+      end
+
+    {:ok, Map.put(ReadModel.volume_patch(), :gain_note, note)}
+  end
+
+  def run({:cancel_waiting, run_key}, _opts) do
+    case ReadModel.run_worker(run_key) do
+      {key, worker} ->
+        count = Jobs.cancel_waiting(worker)
+        {_key, run} = ReadModel.run_patch(key)
+
+        {:ok,
+         %{key => run, cancel_note(key) => "#{count} tarefa(s) cancelada(s) antes de começar."}}
+
+      nil ->
+        {:flash, :error, "Operação desconhecida."}
+    end
   end
 
   def run({:restore_gain_backup, nil}, _opts),
@@ -216,6 +240,17 @@ defmodule Beatgrid.Dashboard.Commands do
   end
 
   defp markers_patch, do: ReadModel.markers_patch()
+
+  defp with_run(patch, key) do
+    {key, run} = ReadModel.run_patch(key)
+    Map.put(patch, key, run)
+  end
+
+  defp cancel_note(:run_analysis), do: :analysis_note
+  defp cancel_note(:run_markers), do: :markers_note
+  defp cancel_note(:run_lyrics), do: :lyrics_note
+  defp cancel_note(:run_loudness), do: :loudness_note
+  defp cancel_note(:run_gain), do: :gain_note
 
   defp enqueue_enrich(scope) do
     case EnrichWorker.enqueue(scope) do

@@ -73,6 +73,103 @@ defmodule Beatgrid.Operations do
     operation && operation.batch_id
   end
 
+  @type gain_batch :: %{
+          key: Ecto.UUID.t(),
+          batch_ids: [Ecto.UUID.t()],
+          at: DateTime.t(),
+          since: DateTime.t(),
+          count: pos_integer(),
+          applied: non_neg_integer(),
+          min_db: float() | nil,
+          max_db: float() | nil
+        }
+
+  @doc """
+  Gain batches, newest first. Neighbouring one-track batches (each import
+  levels its own track) come back as a single row holding all their ids.
+  """
+  @spec gain_batches() :: [gain_batch()]
+  def gain_batches do
+    OperationQuery.gain_history()
+    |> Enum.group_by(& &1.batch_id)
+    |> Enum.map(fn {batch_id, ops} -> gain_batch([batch_id], ops) end)
+    # Two batches in the same second: the UUID v7 key decides, like the stable sort keeps it.
+    |> Enum.sort_by(& &1.key, :desc)
+    |> Enum.sort_by(& &1.at, {:desc, DateTime})
+    |> Enum.chunk_while(nil, &chunk_singles/2, &{:cont, &1, nil})
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp gain_batch(batch_ids, ops) do
+    gains = for %{from: from} <- ops, gain = parse_gain(from), do: gain
+    stamps = Enum.map(ops, & &1.inserted_at)
+
+    %{
+      key: hd(batch_ids),
+      batch_ids: batch_ids,
+      at: Enum.max(stamps, DateTime),
+      since: Enum.min(stamps, DateTime),
+      count: length(ops),
+      applied: Enum.count(ops, &(&1.status == :applied)),
+      min_db: Enum.min(gains, fn -> nil end),
+      max_db: Enum.max(gains, fn -> nil end)
+    }
+  end
+
+  defp parse_gain(text) do
+    case Float.parse(text || "") do
+      {gain, ""} -> gain
+      _invalid -> nil
+    end
+  end
+
+  # Rows arrive newest first, so the row being extended is always the newer one.
+  defp chunk_singles(%{count: 1} = batch, %{batch_ids: ids} = singles)
+       when length(ids) == singles.count do
+    {:cont,
+     %{
+       singles
+       | batch_ids: ids ++ batch.batch_ids,
+         since: batch.since,
+         count: singles.count + 1,
+         applied: singles.applied + batch.applied,
+         min_db: min_gain(singles.min_db, batch.min_db),
+         max_db: max_gain(singles.max_db, batch.max_db)
+     }}
+  end
+
+  defp chunk_singles(batch, nil), do: {:cont, batch}
+  defp chunk_singles(batch, previous), do: {:cont, previous, batch}
+
+  defp min_gain(a, b), do: [a, b] |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end)
+  defp max_gain(a, b), do: [a, b] |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end)
+
+  @type gain_entry :: %{
+          operation: Operation.t(),
+          gain_db: float() | nil,
+          current?: boolean(),
+          backup?: boolean()
+        }
+
+  @doc """
+  The gain operations of the given batches with their tracks. `current?` says the
+  track still carries that gain; `backup?` reads the disk for its original.
+  """
+  @spec gain_entries([Ecto.UUID.t()]) :: [gain_entry()]
+  def gain_entries(batch_ids) do
+    ops = list_by(batch_ids: batch_ids, kind: :gain, preload: [:track])
+    current = current_gains(Enum.map(ops, & &1.track_id))
+
+    for op <- ops do
+      %{
+        operation: op,
+        gain_db: parse_gain(op.from),
+        current?: match?(%{id: id} when id == op.id, current[op.track_id]),
+        backup?: gain_backup_on_disk(op) != nil
+      }
+    end
+  end
+
   @doc "Latest applied gain operation for a track, including its recorded backup path."
   @spec latest_gain_operation(Ecto.UUID.t()) :: Operation.t() | nil
   def latest_gain_operation(track_id) do

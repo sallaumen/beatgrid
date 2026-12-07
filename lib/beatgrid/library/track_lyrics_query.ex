@@ -26,7 +26,7 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
   end
 
   @doc """
-  Every present track with the file signature its stored lyrics were made from
+  Every present track whose file can be read, with the file signature its stored lyrics were made from
   (`nil` when it was never transcribed). The caller compares it with the disk.
   """
   @spec present_with_lyrics_file() ::
@@ -35,7 +35,7 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
     from(t in Track,
       left_join: l in TrackLyrics,
       on: l.track_id == t.id,
-      where: t.status == :present,
+      where: t.status == :present and t.integrity_status not in [:missing_file, :corrupt],
       order_by: t.rel_path,
       select: %{id: t.id, rel_path: t.rel_path, file: l.file}
     )

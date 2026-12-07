@@ -63,6 +63,12 @@ defmodule Beatgrid.VocalReview do
     |> enqueue_all()
   end
 
+  @doc "Ids of the present recordings `enqueue_pending/0` would queue, in library path order."
+  @spec pending_ids() :: [Ecto.UUID.t()]
+  def pending_ids do
+    for row <- Lyrics.present_with_lyrics_file(), pending?(row), do: row.id
+  end
+
   @doc "Present recordings, and how many have lyrics made from their current file."
   @spec progress() :: %{transcribed: non_neg_integer(), total: non_neg_integer()}
   def progress do

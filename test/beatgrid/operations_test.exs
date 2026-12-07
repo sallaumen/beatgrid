@@ -412,4 +412,56 @@ defmodule Beatgrid.OperationsTest do
       assert Tracks.get(track.id).genre_folder == "mpb"
     end
   end
+
+  describe "gain_batches/0" do
+    import Beatgrid.Factory
+
+    defp gain(batch_id, from, at, attrs \\ %{}) do
+      {:ok, op} =
+        Operations.record(
+          Map.merge(
+            %{track_id: insert(:track).id, kind: :gain, from: from, to: "x", batch_id: batch_id},
+            attrs
+          )
+        )
+
+      op |> Ecto.Changeset.change(inserted_at: at) |> Beatgrid.Repo.update!()
+    end
+
+    test "lists batches newest first and folds neighbouring one-track batches into one row" do
+      [big, old, a, b] = for _ <- 1..4, do: Ecto.UUID.generate()
+
+      gain(old, "1.0", ~U[2026-06-30 18:00:00Z])
+      gain(big, "-5.6", ~U[2026-12-06 19:13:00Z])
+      gain(big, "7.7", ~U[2026-12-06 19:13:00Z], %{status: :undone})
+      gain(a, "-0.8", ~U[2026-12-06 23:00:00Z])
+      gain(b, "4.1", ~U[2026-12-07 00:06:00Z])
+
+      assert [imports, batch, oldest] = Operations.gain_batches()
+
+      assert %{key: ^b, batch_ids: [^b, ^a], count: 2, applied: 2, min_db: -0.8, max_db: 4.1} =
+               imports
+
+      assert imports.since == ~U[2026-12-06 23:00:00Z]
+      assert imports.at == ~U[2026-12-07 00:06:00Z]
+
+      assert %{key: ^big, batch_ids: [^big], count: 2, applied: 1, min_db: -5.6, max_db: 7.7} =
+               batch
+
+      # a one-track batch away from the others stays its own row
+      assert %{key: ^old, batch_ids: [^old], count: 1} = oldest
+    end
+
+    test "gain_entries/1 says which tracks still carry the batch's gain" do
+      batch = Ecto.UUID.generate()
+      kept = gain(batch, "2.0", ~U[2026-12-01 10:00:00Z])
+      replaced = gain(batch, "3.0", ~U[2026-12-01 10:00:00Z])
+      gain(Ecto.UUID.generate(), "1.0", ~U[2026-12-02 10:00:00Z], %{track_id: replaced.track_id})
+
+      entries = Map.new(Operations.gain_entries([batch]), &{&1.operation.id, &1})
+
+      assert %{current?: true, backup?: false, gain_db: 2.0} = entries[kept.id]
+      assert %{current?: false} = entries[replaced.id]
+    end
+  end
 end

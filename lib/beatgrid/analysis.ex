@@ -83,21 +83,24 @@ defmodule Beatgrid.Analysis do
 
   # A track counts as analysed once its beats were tracked. One analysed before the beats were
   # stored is pending again: its tempo was librosa's rounded lag step, up to 3% off the band.
-  @doc "Analyzed-vs-total counts over present tracks (for the progress bar)."
+  @doc "Analyzed-vs-total counts over present tracks with a readable file (for the progress bar)."
   @spec progress() :: %{analyzed: non_neg_integer(), total: non_neg_integer()}
   def progress do
     %{
-      analyzed: Tracks.count(status: :present, beats_tracked: true),
-      total: Tracks.count(status: :present)
+      analyzed: Tracks.count(status: :present, playable: true, beats_tracked: true),
+      total: Tracks.count(status: :present, playable: true)
     }
   end
+
+  @doc "Present tracks with a readable file that were not yet analysed with their beats."
+  @spec pending() :: [Track.t()]
+  def pending, do: Tracks.list_by(status: :present, playable: true, beats_tracked: false)
 
   @doc "Enqueues a background analysis job for every present track not yet analysed with its beats."
   @spec enqueue_pending() :: {:ok, non_neg_integer()}
   def enqueue_pending do
     count =
-      [status: :present, beats_tracked: false]
-      |> Tracks.list_by()
+      pending()
       |> Enum.reduce(0, fn track, acc ->
         case AnalyzeWorker.enqueue(track.id) do
           {:ok, %Oban.Job{conflict?: false}} -> acc + 1
