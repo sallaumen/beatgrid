@@ -27,6 +27,9 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate get_by_path(rel_path), to: TrackQuery
   defdelegate all_tags(), to: TrackQuery
   defdelegate gain_candidates(projection), to: TrackQuery
+  defdelegate loudness_readings(), to: TrackQuery
+  defdelegate instrumental_counts(min), to: TrackQuery
+  defdelegate view_counts(threshold), to: TrackQuery
   defdelegate marker_progress(), to: TrackQuery
   defdelegate marker_track_ids(scope), to: TrackQuery
 

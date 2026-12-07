@@ -1019,6 +1019,7 @@ defmodule BeatgridWeb.LibraryLive do
           {"unclassified", [:unclassified], filters[:unclassified] && "Não classificadas"},
           {"quality_issue", [:quality_issue], quality_issue_label(filters[:quality_issue])},
           {"gold", [:gold], filters[:gold] && "Ouro"},
+          {"gain", [:gain], filters[:gain] && "Abaixo do alvo, com folga"},
           {"tag", [:tag], named_filter_label("Tag", filters[:tag])},
           {"confidence", [:confidence], confidence && "Confiança #{confidence}"},
           {"problema", [:problema], problem_filter_label(filters[:problema])},
