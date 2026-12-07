@@ -24,8 +24,9 @@ try {
   const shot = name => shots && page.locator("#track-vocal-review").screenshot({path: `${shots}/${name}.png`})
   const showLines = async () => {
     await page.locator("[data-phx-main].phx-connected").waitFor()
-    await page.locator('#track-sections-nav a[href="#track-markers"]').press("Enter")
-    await page.locator("#track-tab-lyrics").press("Enter")
+    // The sheet opens on the preparation bench; the transcript is its second tab.
+    await page.getByRole("tab", {name: /^Letra/}).press("Enter")
+    await page.locator("#track-tabpanel-lyrics:not([hidden]) #track-vocal-lines").waitFor()
   }
   const openTrack = async id => {
     await page.goto(new URL(`/track/${id}`, base).href)
@@ -52,7 +53,7 @@ try {
   await expectFocus("track-vocal-edit-label-9000")
   assert.equal(await input.inputValue(), heard)
   assert.equal(await px("#track-vocal-edit-label-9000"), "11px")
-  assert.equal(await row.getByRole("button", {name: /^Confirmar/}).count(), 0, "No half-edited words can be confirmed")
+  assert.equal(await row.getByRole("button", {name: /^Marcar como voz/}).count(), 0, "No half-edited words can be confirmed")
   await shot("correction-editing")
 
   // A refused phrase stays in the editor with its reason.
