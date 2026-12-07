@@ -217,6 +217,20 @@ defmodule Beatgrid.Operations do
     end
   end
 
+  # An adoption (`Beatgrid.Rescue.adopt/3`) is reverted by moving the adopted
+  # file back where it was found; the track is a ghost again.
+  defp undo_one(%Operation{kind: :adopt, status: :applied} = op) do
+    case Tracks.get(op.track_id) do
+      %Track{rel_path: path} = track when path == op.to ->
+        do_undo(op, track, &Beatgrid.Rescue.release_adopted(&1, op.from))
+
+      _gone_or_moved ->
+        mark_failed(op, :track_changed)
+    end
+  end
+
+  defp undo_one(%Operation{kind: :adopt}), do: :failed
+
   defp undo_one(%Operation{kind: :gain, id: id, from: gain_string} = op) do
     with {_gain, ""} <- Float.parse(gain_string || ""),
          %{} = track <- Tracks.get(op.track_id) do
@@ -302,7 +316,8 @@ defmodule Beatgrid.Operations do
 
   # A failed restoration hasn't reverted the operation. Keep it applied so its
   # exact version remains eligible when the original becomes available again.
-  defp mark_failed(%Operation{kind: kind} = op, error) when kind in [:gain, :quarantine] do
+  defp mark_failed(%Operation{kind: kind} = op, error)
+       when kind in [:gain, :quarantine, :adopt] do
     {:ok, _} = op |> Operation.changeset(%{error: inspect(error)}) |> Repo.update()
     :failed
   end

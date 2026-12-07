@@ -2,9 +2,16 @@ defmodule BeatgridWeb.Navigation do
   @moduledoc "Task-based destinations shared by the expanded, compact and mobile menus."
   use BeatgridWeb, :html
 
+  alias Beatgrid.Library.Health
+
   attr :active, :atom, required: true
+  attr :blocked, :integer, default: nil
 
   def menu(assigns) do
+    # shortcut: one health read per page mount (the menu re-renders only when its
+    # assigns change); cache it if the library outgrows a few thousand tracks.
+    assigns = assign(assigns, blocked: assigns.blocked || blocked_count())
+
     ~H"""
     <nav
       id="app-navigation"
@@ -68,7 +75,12 @@ defmodule BeatgridWeb.Navigation do
             class="mx-auto my-1 hidden h-px w-7 rounded-full bg-white/8 md:nav-collapsed:block"
             aria-hidden="true"
           />
-          <.nav_item :for={item <- section.items} item={item} active={@active == item.key} />
+          <.nav_item
+            :for={item <- section.items}
+            item={item}
+            active={@active == item.key}
+            count={if item.key == :resgate, do: @blocked, else: 0}
+          />
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".NavigationMenu">
@@ -77,6 +89,19 @@ defmodule BeatgridWeb.Navigation do
       </script>
     </nav>
     """
+  end
+
+  @doc """
+  Present tracks that will not play, for the Recuperação counter. A track both
+  missing and flagged corrupt counts twice: `Health.counts/0` counts problems.
+  """
+  @spec blocked_count() :: non_neg_integer()
+  def blocked_count do
+    counts = Health.counts()
+
+    Enum.sum(
+      for problem <- Health.problems(), Health.severity(problem) == :blocking, do: counts[problem]
+    )
   end
 
   defp sections do
@@ -197,13 +222,14 @@ defmodule BeatgridWeb.Navigation do
 
   attr :item, :map, required: true
   attr :active, :boolean, default: false
+  attr :count, :integer, default: 0
 
   defp nav_item(assigns) do
     ~H"""
     <.link
       navigate={@item.href}
       title={@item.label}
-      aria-label={@item.label}
+      aria-label={if @count > 0, do: "#{@item.label}: #{@count} não toca(m)", else: @item.label}
       aria-current={@active && "page"}
       class={[
         "booth-nav-item relative flex min-h-11 items-center gap-3 md:min-h-0 rounded-lg px-2.5 py-2 booth-feedback",
@@ -219,6 +245,14 @@ defmodule BeatgridWeb.Navigation do
         if(@active, do: "font-semibold", else: "font-medium")
       ]}>
         {@item.label}
+      </span>
+      <span
+        :if={@count > 0}
+        data-nav-count={@item.key}
+        class="bg-token-chip ms-auto rounded-full px-1.5 font-mono text-caption font-semibold tabular-nums md:nav-collapsed:absolute md:nav-collapsed:end-1 md:nav-collapsed:top-1"
+        style="--c:var(--color-coral)"
+      >
+        {@count}
       </span>
       <span class="hidden text-caption font-medium leading-tight md:nav-collapsed:block">
         {@item.short}

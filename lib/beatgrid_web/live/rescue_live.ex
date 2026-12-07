@@ -1,14 +1,27 @@
 defmodule BeatgridWeb.RescueLive do
-  @moduledoc "Reviews library integrity and restores backups and quarantined tracks."
+  @moduledoc "Says which tracks will not play, why, and which click repairs each one."
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
 
   alias Beatgrid.Library.{Normalize, Tracks}
+  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue
   alias BeatgridWeb.TrackNavigation
 
   @census_reload_ms 300
+  # shortcut: a check that stops reporting (playback pauses the queue, a file the
+  # checker cannot judge) frees the button after this long; ask Oban if it matters.
+  @check_idle_ms 30_000
+
+  @tabs [
+    {"decide", "A decidir"},
+    {"only", "Única cópia"},
+    {"fixes", "Conserta ausente"},
+    {"duplicate", "Já toca na biblioteca"},
+    {"unknown", "Sem origem"},
+    {"all", "Todas"}
+  ]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -22,18 +35,56 @@ defmodule BeatgridWeb.RescueLive do
        query: "",
        availability: "all",
        damaged_query: "",
-       census_timer: nil
+       census_timer: nil,
+       check: nil,
+       armed: nil,
+       selected: MapSet.new(),
+       resolved: [],
+       failed: %{},
+       folders: Rescue.destinations()
      )
      |> load()}
   end
 
   defp load(socket) do
+    quarantined = Rescue.quarantined()
+    restorable = MapSet.new(for %{file?: true, track: track} <- quarantined, do: track.id)
+
     assign(socket,
       progress: Rescue.progress(),
+      last_checked_at: Rescue.last_checked_at(),
       damaged: Rescue.damaged(),
-      quarantined: Rescue.quarantined()
+      quarantined: quarantined,
+      selected: MapSet.intersection(socket.assigns.selected, restorable),
+      quiet: QuietMode.active?(),
+      blocked: BeatgridWeb.Navigation.blocked_count()
     )
+    |> advance_check()
   end
+
+  defp advance_check(
+         %{assigns: %{check: %{started_at: started_at, total: total} = check}} = socket
+       ) do
+    done = Rescue.checked_since(started_at)
+
+    cond do
+      done >= total ->
+        Process.cancel_timer(check.idle)
+        assign(socket, check: nil, note: "Verificação concluída: #{total} faixa(s) conferida(s).")
+
+      done > check.done ->
+        Process.cancel_timer(check.idle)
+        assign(socket, check: %{check | done: done, idle: idle_timer(started_at)})
+
+      true ->
+        socket
+    end
+  end
+
+  defp advance_check(socket), do: socket
+
+  defp idle_timer(started_at),
+    do: Process.send_after(self(), {:check_idle, started_at}, @check_idle_ms)
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -60,6 +111,18 @@ defmodule BeatgridWeb.RescueLive do
   def handle_info(:reload_census, socket),
     do: {:noreply, socket |> assign(census_timer: nil) |> load()}
 
+  def handle_info(
+        {:check_idle, started_at},
+        %{assigns: %{check: %{started_at: started_at} = check}} = socket
+      ) do
+    note =
+      "A verificação parou em #{check.done} de #{check.total}. As restantes seguem na fila de tarefas e entram aqui quando terminarem."
+
+    {:noreply, assign(socket, check: nil, note: note)}
+  end
+
+  def handle_info({:check_idle, _stale}, socket), do: {:noreply, socket}
+
   def handle_info({:backups_restored, %{restored: restored, failed: failed}}, socket) do
     message =
       if failed == 0,
@@ -70,16 +133,22 @@ defmodule BeatgridWeb.RescueLive do
   end
 
   @impl true
+  def handle_event("check_all", _params, %{assigns: %{check: %{}}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("check_all", _params, socket) do
+    started_at = DateTime.truncate(DateTime.utc_now(), :second)
     {:ok, count} = Rescue.enqueue_check_all()
 
-    note =
-      if count > 0,
-        do:
-          "Verificação de #{count} faixa(s) enfileirada. O diagnóstico se atualiza conforme os resultados chegam.",
-        else: "Nenhuma faixa nova entrou na fila de verificação."
+    socket =
+      if count > 0 do
+        check = %{started_at: started_at, total: count, done: 0, idle: idle_timer(started_at)}
+        assign(socket, check: check, note: nil)
+      else
+        assign(socket, note: "Nenhuma faixa nova entrou na fila de verificação.")
+      end
 
-    {:noreply, socket |> assign(note: note) |> load()}
+    {:noreply, load(socket)}
   end
 
   def handle_event("filter_quarantine", params, socket) do
@@ -110,16 +179,18 @@ defmodule BeatgridWeb.RescueLive do
     {:noreply,
      with_track(socket, id, fn track ->
        case Rescue.restore_from_backup(track) do
-         {:ok, _restored} ->
+         {:ok, restored} ->
            socket
-           |> put_flash(
-             :info,
-             "Faixa restaurada do backup. Confira o áudio antes de reaplicar o ganho em Manutenção."
+           |> resolve(
+             restored,
+             :damaged,
+             nil,
+             "Restaurada do backup pré-ganho. Confira o áudio antes de reaplicar o ganho em Manutenção."
            )
            |> load()
 
          {:error, reason} ->
-           put_flash(socket, :error, restore_error(reason))
+           fail(socket, id, restore_error(reason))
        end
      end)}
   end
@@ -146,24 +217,169 @@ defmodule BeatgridWeb.RescueLive do
     {:noreply, socket |> assign(note: note) |> load()}
   end
 
-  def handle_event("unquarantine", %{"track" => id}, socket) do
+  def handle_event("adopt", %{"track" => id, "source" => source, "ref" => ref}, socket)
+      when source in ["quarantine", "folder"] do
+    {:noreply,
+     with_track(socket, id, fn ghost ->
+       case Rescue.adopt(ghost, String.to_existing_atom(source), ref) do
+         {:ok, adopted} ->
+           socket
+           |> resolve(adopted, :damaged, :adopt, "Cópia adotada: #{ref_label(ref, source)}.")
+           |> load()
+
+         {:error, reason} ->
+           socket |> fail(id, adopt_error(reason)) |> load()
+       end
+     end)}
+  end
+
+  def handle_event("arm", %{"track" => id} = params, socket) do
     {:noreply,
      with_track(socket, id, fn track ->
-       case Rescue.restore_from_quarantine(track) do
-         {:ok, restored} ->
+       folder = if params["folder"] not in [nil, ""], do: params["folder"]
+
+       case Rescue.preview_restore(track, folder) do
+         {:ok, preview} ->
+           assign(socket, armed: Map.merge(preview, %{id: id, folder: folder}))
+
+         {:error, _reason} ->
+           fail(socket, id, "Escolha a pasta de destino: esta cópia não tem origem registrada.")
+       end
+     end)}
+  end
+
+  def handle_event("disarm", _params, socket), do: {:noreply, assign(socket, armed: nil)}
+
+  def handle_event("unquarantine", %{"track" => id}, socket) do
+    folder =
+      case socket.assigns.armed do
+        %{id: ^id, folder: folder} -> folder
+        _not_armed -> nil
+      end
+
+    {:noreply,
+     with_track(socket, id, fn track ->
+       result =
+         if folder,
+           do: Rescue.restore_from_quarantine(track, folder),
+           else: Rescue.restore_from_quarantine(track)
+
+       socket |> assign(armed: nil) |> settle_restore(track, result) |> load()
+     end)}
+  end
+
+  def handle_event("toggle_select", %{"track" => id}, socket) do
+    selected = socket.assigns.selected
+
+    selected =
+      if MapSet.member?(selected, id),
+        do: MapSet.delete(selected, id),
+        else: MapSet.put(selected, id)
+
+    {:noreply, assign(socket, selected: selected)}
+  end
+
+  def handle_event("select_visible", _params, socket) do
+    %{quarantined: quarantined, query: query, availability: tab} = socket.assigns
+
+    ids =
+      for %{file?: true, track: track} <- quarantine_results(quarantined, query, tab),
+          do: track.id
+
+    {:noreply, assign(socket, selected: MapSet.union(socket.assigns.selected, MapSet.new(ids)))}
+  end
+
+  def handle_event("clear_selection", _params, socket),
+    do: {:noreply, assign(socket, selected: MapSet.new())}
+
+  def handle_event("restore_selected", params, socket) do
+    folder = if params["folder"] in socket.assigns.folders, do: params["folder"]
+    ids = MapSet.to_list(socket.assigns.selected)
+    before = Map.new(socket.assigns.quarantined, &{&1.track.id, &1.track})
+    %{restored: restored, failed: failed} = Rescue.restore_many(ids, folder)
+
+    socket =
+      Enum.reduce(failed, socket, fn {id, reason}, acc ->
+        fail(acc, id, quarantine_error(reason))
+      end)
+
+    socket =
+      Enum.reduce(restored, socket, fn track, acc ->
+        undo = if Map.has_key?(before, track.id), do: :requarantine, else: :adopt
+        resolve(acc, track, :quarantine, undo, restored_text(undo))
+      end)
+
+    message =
+      if failed == [],
+        do: "#{length(restored)} faixa(s) de volta à biblioteca.",
+        else:
+          "#{length(restored)} restaurada(s); #{length(failed)} ficaram na quarentena — o motivo está em cada linha."
+
+    {:noreply,
+     socket
+     |> assign(selected: MapSet.new(), armed: nil)
+     |> put_flash(if(failed == [], do: :info, else: :error), message)
+     |> load()}
+  end
+
+  def handle_event("undo", %{"track" => id}, socket) do
+    entry = Enum.find(socket.assigns.resolved, &(&1.track.id == id))
+
+    {:noreply,
+     with_track(socket, id, fn track ->
+       result =
+         case entry do
+           %{undo: :adopt} -> Rescue.undo_adoption(track)
+           %{undo: :requarantine} -> Rescue.requarantine(track)
+           _nothing_to_undo -> {:error, :nothing_to_undo}
+         end
+
+       case result do
+         {:ok, _track} ->
            socket
-           |> put_flash(:info, "De volta da quarentena: #{restored.rel_path}")
+           |> assign(resolved: List.delete(socket.assigns.resolved, entry))
+           |> put_flash(:info, "Desfeito: o arquivo voltou para onde estava.")
            |> load()
 
          {:error, _reason} ->
            socket
            |> put_flash(
              :error,
-             "Não consegui restaurar. Confira se o arquivo ainda está na quarentena e se a pasta de origem está acessível."
+             "Não consegui desfazer: o arquivo ou o destino mudou desde a ação. Nada foi movido."
            )
            |> load()
        end
      end)}
+  end
+
+  defp settle_restore(socket, track, {:ok, restored}) do
+    undo = if restored.id == track.id, do: :requarantine, else: :adopt
+
+    socket
+    |> put_flash(:info, "De volta da quarentena: #{restored.rel_path}")
+    |> resolve(restored, :quarantine, undo, restored_text(undo))
+  end
+
+  defp settle_restore(socket, track, {:error, reason}),
+    do: fail(socket, track.id, quarantine_error(reason))
+
+  defp restored_text(:adopt),
+    do: "Consertou a faixa que estava sem arquivo; nota, marcadores e sets mantidos."
+
+  defp restored_text(:requarantine), do: "De volta à biblioteca."
+
+  # A finished action stays on the page as a row with its result and its undo.
+  defp resolve(socket, track, section, undo, text) do
+    entry = %{track: track, section: section, undo: undo, text: text}
+    kept = Enum.reject(socket.assigns.resolved, &(&1.track.id == track.id))
+    assign(socket, resolved: [entry | kept], failed: Map.delete(socket.assigns.failed, track.id))
+  end
+
+  # A failure stays on its row with the reason; the toast alone scrolls away.
+  defp fail(socket, track_id, message) do
+    socket
+    |> assign(failed: Map.put(socket.assigns.failed, track_id, message))
+    |> put_flash(:error, message)
   end
 
   defp patch_damaged(socket, query) do
@@ -173,6 +389,29 @@ defmodule BeatgridWeb.RescueLive do
 
   defp restore_error(:no_backup), do: "Sem backup no disco para esta faixa."
   defp restore_error(_reason), do: "A restauração falhou — o arquivo de backup está íntegro?"
+
+  defp adopt_error(:no_candidate),
+    do: "Esta cópia não está mais no disco. A lista foi atualizada."
+
+  defp adopt_error(:path_occupied),
+    do:
+      "Já existe um arquivo no caminho da faixa. Verifique a biblioteca para atualizar o diagnóstico."
+
+  defp adopt_error(_reason),
+    do: "Não consegui mover a cópia para o lugar da faixa. Nada foi alterado."
+
+  defp quarantine_error(:no_quarantine_origin),
+    do: "Sem origem registrada: escolha a pasta de destino."
+
+  defp quarantine_error(:unknown_folder), do: "Pasta de destino desconhecida."
+  defp quarantine_error(:no_candidate), do: "O arquivo não está mais na quarentena."
+
+  defp quarantine_error(_reason),
+    do:
+      "Não consegui restaurar. Confira se o arquivo ainda está na quarentena e se a pasta de origem está acessível."
+
+  defp ref_label(_ref, "quarantine"), do: "a que estava na quarentena"
+  defp ref_label(ref, "folder"), do: Path.basename(ref)
 
   defp count(progress, status), do: Map.get(progress, status, 0)
 
@@ -184,12 +423,16 @@ defmodule BeatgridWeb.RescueLive do
   defp quarantine_status(%{restore_rel: nil}), do: "unknown"
   defp quarantine_status(_), do: "ready"
 
-  defp quarantine_results(quarantined, query, availability) do
+  defp in_tab?(_copy, "all"), do: true
+  defp in_tab?(copy, "decide"), do: copy.verdict in [:fixes, :only]
+  defp in_tab?(copy, tab) when tab in ["ready", "missing"], do: quarantine_status(copy) == tab
+  defp in_tab?(copy, tab), do: Atom.to_string(copy.verdict) == tab
+
+  defp quarantine_results(quarantined, query, tab) do
     query = Normalize.normalize(query)
 
     Enum.filter(quarantined, fn q ->
-      (availability == "all" or quarantine_status(q) == availability) and
-        matches_track?(q.track, q.restore_rel, query)
+      in_tab?(q, tab) and matches_track?(q.track, q.restore_rel, query)
     end)
   end
 
@@ -202,87 +445,487 @@ defmodule BeatgridWeb.RescueLive do
     |> String.contains?(query)
   end
 
-  attr :damaged_query, :string, required: true
+  defp clock(ms) when is_integer(ms) and ms > 0,
+    do:
+      "#{div(ms, 60_000)}:#{ms |> rem(60_000) |> div(1000) |> Integer.to_string() |> String.pad_leading(2, "0")}"
+
+  defp clock(_ms), do: nil
+
+  defp kbytes(bytes) when is_integer(bytes) and bytes > 0, do: "#{div(bytes + 512, 1024)} kB"
+  defp kbytes(_bytes), do: nil
+
+  # Mono-Data: what was measured, and only what was measured.
+  defp facts(track) do
+    [
+      clock(track.duration_ms),
+      track.bitrate_kbps && "#{track.bitrate_kbps} kbps",
+      kbytes(track.file_size_bytes)
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> "sem medidas"
+      parts -> Enum.join(parts, " · ")
+    end
+  end
+
+  defp checked_at(nil), do: nil
+  defp checked_at(%DateTime{} = at), do: Calendar.strftime(at, "%d/%m %H:%M UTC")
+
+  # How a quarantined copy differs from the library track of the same recording.
+  defp difference(%{duration_ms: a}, %{duration_ms: b})
+       when is_integer(a) and is_integer(b) and abs(a - b) > 2000,
+       do: "Duração difere #{clock(abs(a - b))} — pode ser outra gravação."
+
+  defp difference(%{bitrate_kbps: a}, %{bitrate_kbps: b})
+       when is_integer(a) and is_integer(b) and a > b,
+       do: "A cópia da quarentena tem taxa maior."
+
+  defp difference(_copy, _twin), do: nil
+
+  defp size_note(%{file_size_bytes: expected}, %{size: size}) when is_integer(expected) do
+    if size == expected,
+      do: {"text-green", "mesmo tamanho do esperado"},
+      else: {"text-amber", "tamanho difere do esperado"}
+  end
+
+  defp size_note(_track, _candidate), do: {"text-ink-muted", "sem tamanho esperado para comparar"}
+
+  defp candidate_label(%{source: :quarantine}), do: "Quarentena"
+  defp candidate_label(%{rel: "_Quarantine/" <> _}), do: "Solto na quarentena"
+  defp candidate_label(_folder), do: "Mesma pasta"
+
+  defp candidate_audio(_ghost, %{source: :quarantine, track: copy}), do: ~p"/audio/#{copy.id}"
+  defp candidate_audio(ghost, %{rel: rel}), do: ~p"/audio/#{ghost.id}/candidate?#{%{rel: rel}}"
+
+  defp candidate_ref(%{source: :quarantine, track: copy}), do: copy.id
+  defp candidate_ref(%{rel: rel}), do: rel
+
+  defp quiet_button,
+    do:
+      "booth-feedback booth-press inline-flex min-h-8 items-center gap-1.5 rounded-md border border-white/10 bg-input px-2.5 py-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+
+  defp tint_button,
+    do:
+      "booth-feedback booth-press inline-flex min-h-8 items-center rounded-md border border-primary/35 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/15"
+
+  attr :label, :string, required: true
+  attr :color, :string, required: true
+
+  defp chip(assigns) do
+    ~H"""
+    <span
+      class="bg-token-chip inline-flex items-center whitespace-nowrap rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide"
+      style={"--c:var(--color-#{@color})"}
+    >{@label}</span>
+    """
+  end
+
+  attr :src, :string, required: true
+  attr :name, :string, required: true
+  attr :quiet, :boolean, required: true
+
+  # Never plays by itself: the player only exists once the DJ opens it, and it
+  # loads nothing before the play button.
+  defp listen(assigns) do
+    ~H"""
+    <button
+      :if={@quiet}
+      type="button"
+      disabled
+      title="Um set está tocando: a prévia fica desligada para não disputar a saída de áudio."
+      class={[quiet_button(), "opacity-40"]}
+    >
+      <.icon name="hero-play-mini" class="size-3.5" /> Ouvir
+    </button>
+    <details :if={!@quiet} class="group/listen relative">
+      <summary aria-label={"Ouvir #{@name}"} class={[quiet_button(), "cursor-pointer list-none"]}>
+        <.icon name="hero-play-mini" class="size-3.5" /> Ouvir
+      </summary>
+      <audio controls preload="none" src={@src} class="mt-1.5 h-8 w-64 max-w-full"></audio>
+    </details>
+    """
+  end
+
+  attr :entry, :map, required: true
+
+  defp resolved_row(assigns) do
+    ~H"""
+    <li
+      id={"resolvida-#{@entry.track.id}"}
+      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5"
+    >
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span class="break-words text-body-lg font-semibold text-ink">{title(@entry.track)}</span>
+          <span :if={@entry.track.tag_artist not in [nil, ""]} class="text-body text-ink-secondary">
+            {@entry.track.tag_artist}
+          </span>
+          <.chip label={if @entry.undo == :adopt, do: "Consertada", else: "Restaurada"} color="green" />
+        </div>
+        <p class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+          {@entry.track.rel_path}
+        </p>
+        <p class="text-body-sm text-ink-muted">
+          {@entry.text}
+          <span :if={@entry.track.integrity_status == :ok}>Íntegra.</span>
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <.link navigate={~p"/track/#{@entry.track.id}"} class={quiet_button()}>Abrir faixa</.link>
+        <button
+          :if={@entry.undo}
+          type="button"
+          phx-click="undo"
+          phx-value-track={@entry.track.id}
+          aria-label={"Desfazer: #{title(@entry.track)}"}
+          class={quiet_button()}
+        >
+          Desfazer
+        </button>
+      </div>
+    </li>
+    """
+  end
+
+  attr :section, :atom, required: true
+  attr :resolved, :list, required: true
+
+  defp resolved_list(assigns) do
+    assigns =
+      assign(assigns, entries: Enum.filter(assigns.resolved, &(&1.section == assigns.section)))
+
+    ~H"""
+    <ul
+      :if={@entries != []}
+      aria-label="Resolvidas nesta visita"
+      class="mt-3 divide-y divide-white/6 rounded-xl border border-green/30 bg-surface"
+    >
+      <.resolved_row :for={entry <- @entries} entry={entry} />
+    </ul>
+    """
+  end
+
   attr :copy, :map, required: true
   attr :query, :string, required: true
   attr :availability, :string, required: true
+  attr :damaged_query, :string, required: true
+  attr :selected, :boolean, required: true
+  attr :armed, :map, default: nil
+  attr :failure, :string, default: nil
+  attr :folders, :list, required: true
+  attr :quiet, :boolean, required: true
 
   defp quarantine_copy(assigns) do
-    %{track: track, restore_rel: destination} = assigns.copy
+    %{track: track} = assigns.copy
 
     assigns =
       assign(assigns,
         track: track,
-        destination: destination,
-        basename: Path.basename(track.rel_path),
-        status: quarantine_status(assigns.copy)
+        twin: assigns.copy.twin,
+        fixes: assigns.copy.fixes,
+        verdict: assigns.copy.verdict,
+        destination: assigns.copy.restore_rel,
+        file?: assigns.copy.file?,
+        outside?: not String.starts_with?(track.rel_path, "_Quarantine/")
       )
 
     ~H"""
     <li
       id={"arquivo-#{@track.id}"}
-      phx-remove={JS.focus(to: "#quarentena:has(#arquivo-#{@track.id} button:focus)")}
-      class="relative min-w-0 px-3 py-2.5"
+      data-verdict={@verdict}
+      class="grid min-w-0 gap-x-4 gap-y-2 px-3 py-2.5 md:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start"
     >
-      <div class="min-w-0 sm:pe-32">
-        <.link
-          navigate={TrackNavigation.from_rescue(@track.id, @query, @availability, @damaged_query)}
-          class="break-words text-body-lg font-semibold text-ink hover:text-primary-soft hover:underline"
-        >{title(@track)}</.link>
-        <span
-          :if={@track.tag_artist not in [nil, ""]}
-          class="ms-2 break-words text-body text-ink-secondary"
-        >{@track.tag_artist}</span>
-        <div class="mt-0.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span class="min-w-0 break-words font-mono text-caption text-ink-muted [overflow-wrap:anywhere]">{@basename}</span>
-          <span :if={@status == "ready"} class="text-caption text-ink-muted">Disponível para restaurar</span>
-          <span :if={@status == "missing"} class="text-body-sm font-medium text-amber">Arquivo ausente na quarentena</span>
-          <span :if={@status == "unknown"} class="text-body-sm text-ink-secondary">Pasta de origem desconhecida</span>
+      <input
+        :if={@file?}
+        type="checkbox"
+        checked={@selected}
+        phx-click="toggle_select"
+        phx-value-track={@track.id}
+        aria-label={"Selecionar #{title(@track)}"}
+        class="mt-1 size-4 rounded-xs border-white/20 bg-input accent-primary"
+      />
+      <span :if={!@file?} class="hidden size-4 md:block" aria-hidden="true"></span>
+
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <.link
+            navigate={TrackNavigation.from_rescue(@track.id, @query, @availability, @damaged_query)}
+            class="break-words text-body-lg font-semibold text-ink hover:text-primary-soft hover:underline"
+          >{title(@track)}</.link>
+          <span
+            :if={@track.tag_artist not in [nil, ""]}
+            class="break-words text-body text-ink-secondary"
+          >
+            {@track.tag_artist}
+          </span>
+          <.chip :if={@verdict == :only} label="Única cópia" color="amber" />
+          <.chip :if={@verdict == :fixes} label="Conserta ausente" color="coral" />
+          <.chip :if={@outside?} label="Fora da pasta de quarentena" color="amber" />
         </div>
+        <p class={[
+          "break-words font-mono text-body-sm [overflow-wrap:anywhere]",
+          if(@outside?, do: "text-amber", else: "text-ink-secondary")
+        ]}>
+          {@track.rel_path}
+        </p>
+        <p class="font-mono text-caption tabular-nums text-ink-muted">{facts(@track)}</p>
+        <p :if={!@file?} class="text-body-sm font-medium text-amber">Arquivo ausente na quarentena</p>
       </div>
-      <details
-        id={"recovery-paths-#{@track.id}"}
-        name="quarantine-paths"
-        phx-mounted={JS.ignore_attributes("open")}
-        class="group"
-      >
-        <summary
-          aria-label={"Conferir caminhos de #{@basename}"}
-          class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded-sm px-1 text-body-sm font-medium text-primary-soft hover:text-ink sm:absolute sm:end-3 sm:top-2"
+
+      <div class="min-w-0 text-body-sm">
+        <%= cond do %>
+          <% @fixes -> %>
+            <p class="font-medium text-coral">A faixa da biblioteca está sem arquivo.</p>
+            <.link
+              navigate={~p"/track/#{@fixes.id}"}
+              class="break-words font-mono text-ink-secondary hover:text-ink hover:underline [overflow-wrap:anywhere]"
+            >{@fixes.rel_path}</.link>
+          <% @twin -> %>
+            <.link
+              navigate={~p"/track/#{@twin.id}"}
+              aria-label={"Abrir a faixa que toca na biblioteca: #{@twin.rel_path}"}
+              class="break-words font-mono text-ink-secondary hover:text-ink hover:underline [overflow-wrap:anywhere]"
+            >{@twin.rel_path}</.link>
+            <p class="font-mono text-caption tabular-nums text-ink-muted">{facts(@twin)}</p>
+            <p :if={note = difference(@track, @twin)} class="text-amber">{note}</p>
+          <% @destination -> %>
+            <p class="font-medium text-amber">Nenhuma outra faixa com este título toca hoje.</p>
+            <p class="text-ink-muted">Volta para</p>
+            <p class="break-words font-mono text-ink-secondary [overflow-wrap:anywhere]">
+              {@destination}
+            </p>
+          <% true -> %>
+            <p class="text-ink-secondary">Origem não registrada.</p>
+        <% end %>
+      </div>
+
+      <div :if={@file?} class="flex flex-wrap items-start gap-2 md:justify-end">
+        <.listen src={~p"/audio/#{@track.id}"} name={title(@track)} quiet={@quiet} />
+        <button
+          :if={@destination}
+          type="button"
+          phx-click="arm"
+          phx-value-track={@track.id}
+          aria-expanded={to_string(@armed != nil)}
+          aria-label={"Conferir a restauração de #{title(@track)}"}
+          class={tint_button()}
         >
-          Conferir caminhos
-          <.icon
-            name="hero-chevron-down"
-            class="size-3.5 shrink-0 group-open:rotate-180 motion-safe:transition-transform"
-          />
-        </summary>
-        <div class="mt-2 border-t border-white/8 pt-2.5">
-          <dl class="grid gap-x-4 gap-y-2 text-body sm:grid-cols-2">
-            <div class="min-w-0">
-              <dt class="text-caption text-ink-muted">Caminho na quarentena</dt>
-              <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-                {@track.rel_path}
-              </dd>
-            </div>
-            <div class="min-w-0">
-              <dt class="text-caption text-ink-muted">Destino original</dt>
-              <dd class="break-words font-mono text-body-sm text-ink [overflow-wrap:anywhere]">
-                {@destination || "Origem desconhecida"}
-              </dd>
-            </div>
-          </dl>
+          {cond do
+            @fixes -> "Usar para consertar"
+            @twin -> "Restaurar…"
+            true -> "Restaurar à origem"
+          end}
+        </button>
+        <form
+          :if={!@destination}
+          id={"restore-to-#{@track.id}"}
+          phx-submit="arm"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <input type="hidden" name="track" value={@track.id} />
+          <label for={"folder-#{@track.id}"} class="sr-only">
+            Pasta de destino para {title(@track)}
+          </label>
+          <select
+            id={"folder-#{@track.id}"}
+            name="folder"
+            class="h-8 rounded-md border border-white/10 bg-input px-2 font-mono text-body-sm"
+          >
+            <option :for={folder <- @folders} value={folder} selected={folder == "_Inbox"}>
+              {folder}
+            </option>
+          </select>
+          <button type="submit" class={tint_button()}>Restaurar para…</button>
+        </form>
+      </div>
+
+      <p :if={@failure} role="alert" class="text-body-sm font-medium text-coral md:col-span-full">
+        {@failure}
+      </p>
+
+      <div
+        :if={@armed}
+        id={"armed-#{@track.id}"}
+        phx-window-keydown="disarm"
+        phx-key="Escape"
+        class="rounded-md border border-primary/35 bg-primary/10 px-3 py-2.5 md:col-span-full"
+      >
+        <p class="text-caption font-semibold uppercase tracking-wide text-ink-muted">
+          O que vai acontecer
+        </p>
+        <dl class="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-body-sm">
+          <dt class="text-ink-muted">De</dt>
+          <dd class="break-words font-mono text-ink-secondary [overflow-wrap:anywhere]">
+            {@armed.from}
+          </dd>
+          <dt class="text-ink-muted">Para</dt>
+          <dd class="break-words font-mono text-ink [overflow-wrap:anywhere]">{@armed.final}</dd>
+          <dt class="text-ink-muted">Efeito</dt>
+          <dd>
+            <%= cond do %>
+              <% @armed.fixes -> %>
+                Conserta “{title(@armed.fixes)}”, que está sem arquivo. Nota, marcadores e sets
+                da faixa ficam como estão; esta linha da quarentena sai da lista.
+              <% @armed.final != @armed.to -> %>
+                <span class="text-amber">
+                  O caminho {@armed.to} está ocupado<span :if={@armed.occupied_by}> por “{title(@armed.occupied_by)}”</span>; a restaurada entra com outro nome, como segunda faixa.
+                </span>
+              <% true -> %>
+                Volta a aparecer na biblioteca neste caminho.
+            <% end %>
+          </dd>
+        </dl>
+        <div class="mt-2.5 flex flex-wrap items-center gap-2">
           <button
-            :if={@status == "ready"}
+            type="button"
             phx-click="unquarantine"
             phx-value-track={@track.id}
-            data-confirm={"Restaurar “#{title(@track)}” de #{@track.rel_path} para a origem #{@destination}? Se o caminho estiver ocupado, o arquivo restaurado receberá outro nome."}
-            aria-label={"Restaurar #{title(@track)} à origem: #{@destination}"}
-            class="booth-feedback booth-press mt-2 inline-flex min-h-8 items-center rounded-md border border-primary/35 bg-primary/10 px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/15"
+            phx-mounted={JS.focus()}
+            class="booth-feedback booth-press inline-flex min-h-8 items-center rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
           >
-            Restaurar à origem
+            Confirmar restauração
           </button>
+          <button type="button" phx-click="disarm" class={quiet_button()}>
+            Cancelar <kbd class="font-mono text-caption text-ink-muted">Esc</kbd>
+          </button>
+          <span class="text-body-sm text-ink-muted">Dá para desfazer logo depois.</span>
         </div>
+      </div>
+    </li>
+    """
+  end
+
+  attr :item, :map, required: true
+  attr :query, :string, required: true
+  attr :availability, :string, required: true
+  attr :damaged_query, :string, required: true
+  attr :failure, :string, default: nil
+  attr :quiet, :boolean, required: true
+
+  defp damaged_card(assigns) do
+    assigns =
+      assign(assigns,
+        track: assigns.item.track,
+        missing?: assigns.item.track.integrity_status == :missing_file
+      )
+
+    ~H"""
+    <li id={"arquivo-#{@track.id}"} class="min-w-0 px-4 py-3">
+      <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+          <.link
+            navigate={TrackNavigation.from_rescue(@track.id, @query, @availability, @damaged_query)}
+            class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
+          >
+            {title(@track)}
+          </.link>
+          <span
+            :if={@track.tag_artist not in [nil, ""]}
+            class="break-words text-body text-ink-secondary"
+          >
+            {@track.tag_artist}
+          </span>
+          <.chip :if={@missing?} label="Arquivo ausente" color="coral" />
+          <.chip :if={!@missing?} label="Áudio corrompido" color="amber" />
+        </div>
+        <span
+          :if={at = checked_at(@track.integrity_checked_at)}
+          class="font-mono text-caption tabular-nums text-ink-muted"
+        >
+          verificada {at}
+        </span>
+      </div>
+      <p class="mt-1 break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+        {@track.rel_path}
+      </p>
+      <p class="font-mono text-caption tabular-nums text-ink-muted">Esperado: {facts(@track)}</p>
+      <details :if={@track.integrity_error not in [nil, ""]} class="mt-2 text-body text-ink-secondary">
+        <summary class="cursor-pointer text-ink-muted">Diagnóstico</summary>
+        <p class="booth-panel mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+          {@track.integrity_error}
+        </p>
       </details>
+      <p :if={@failure} role="alert" class="mt-2 text-body-sm font-medium text-coral">{@failure}</p>
+
+      <ul
+        aria-label={"Cópias encontradas de #{title(@track)}"}
+        class="mt-2.5 divide-y divide-white/6 rounded-md border border-white/8"
+      >
+        <li
+          :if={@item.backup_rel}
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2"
+        >
+          <div class="min-w-0">
+            <.chip label="Backup de ganho" color="primary-soft" />
+            <p class="mt-1 break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+              {@item.backup_rel}
+            </p>
+            <p class="text-body-sm text-ink-muted">
+              O arquivo de antes do ganho. Restaurar zera o ganho aplicado.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-start gap-2">
+            <.listen
+              src={~p"/audio/#{@track.id}/original"}
+              name={"o backup de #{title(@track)}"}
+              quiet={@quiet}
+            />
+            <button
+              phx-click="restore"
+              phx-value-track={@track.id}
+              data-confirm={"Restaurar “#{title(@track)}” do backup pré-ganho no caminho #{@track.rel_path}?"}
+              aria-label={"Restaurar do backup: #{title(@track)}"}
+              class={tint_button()}
+            >
+              Restaurar do backup
+            </button>
+          </div>
+        </li>
+        <li
+          :for={candidate <- @item.candidates}
+          data-candidate={candidate.source}
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2"
+        >
+          <div class="min-w-0">
+            <.chip label={candidate_label(candidate)} color="primary-soft" />
+            <p class="mt-1 break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+              {candidate.rel}
+            </p>
+            <p class="font-mono text-caption tabular-nums text-ink-muted">
+              {if candidate.track,
+                do: facts(%{candidate.track | file_size_bytes: candidate.size}),
+                else: kbytes(candidate.size)}
+              <% {tone, note} = size_note(@track, candidate) %> · <span class={tone}>{note}</span>
+            </p>
+          </div>
+          <div class="flex flex-wrap items-start gap-2">
+            <.listen src={candidate_audio(@track, candidate)} name={candidate.rel} quiet={@quiet} />
+            <button
+              phx-click="adopt"
+              phx-value-track={@track.id}
+              phx-value-source={candidate.source}
+              phx-value-ref={candidate_ref(candidate)}
+              aria-label={"Usar esta cópia para #{title(@track)}: #{candidate.rel}"}
+              class={tint_button()}
+            >
+              Usar esta cópia
+            </button>
+          </div>
+        </li>
+        <li
+          :if={is_nil(@item.backup_rel) and @item.candidates == []}
+          class="px-3 py-2 text-body-sm text-ink-secondary"
+        >
+          <%= if @missing? do %>
+            Nenhuma cópia encontrada no disco, na quarentena ou nos backups. Baixe a faixa de novo em Importações.
+          <% else %>
+            Sem backup de ganho para este arquivo. Baixe a faixa de novo em Importações.
+          <% end %>
+        </li>
+      </ul>
+      <p :if={@item.candidates != []} class="mt-1.5 text-body-sm text-ink-muted">
+        “Usar esta cópia” move o arquivo para o caminho da faixa e verifica a integridade. Nota, marcadores e sets ficam; as outras cópias não são tocadas.
+      </p>
     </li>
     """
   end
@@ -293,365 +936,332 @@ defmodule BeatgridWeb.RescueLive do
 
     assigns =
       assign(assigns,
+        tabs:
+          for(
+            {value, label} <- @tabs,
+            do: {value, label, Enum.count(assigns.quarantined, &in_tab?(&1, value))}
+          ),
         restorable_count: restorable_count(assigns.damaged),
         visible_damaged:
           Enum.filter(assigns.damaged, &matches_track?(&1.track, &1.backup_rel, damaged_term)),
         visible_quarantined:
-          quarantine_results(assigns.quarantined, assigns.query, assigns.availability)
+          quarantine_results(assigns.quarantined, assigns.query, assigns.availability),
+        needs_folder?:
+          Enum.any?(
+            assigns.quarantined,
+            &(is_nil(&1.restore_rel) and MapSet.member?(assigns.selected, &1.track.id))
+          )
       )
 
     ~H"""
-    <.app_shell flash={@flash} active={:resgate} socket={@socket} viewport>
-      <div class="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 desk:flex desk:min-h-0 curation-workspace rescue-workspace desk:max-w-[1600px] desk:flex-1 desk:flex-col desk:gap-3 desk:px-4 desk:py-3">
-        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-white/8 pb-2 desk:shrink-0">
+    <.app_shell flash={@flash} active={:resgate} socket={@socket} blocked={@blocked}>
+      <div class="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 desk:max-w-[1600px] desk:px-4 desk:py-3">
+        <header class="border-b border-white/8 pb-2">
           <h1 class="text-title font-semibold tracking-tight">Recuperação de arquivos</h1>
-          <nav
-            aria-label="Categorias de recuperação"
-            class="flex flex-wrap items-center gap-x-4 gap-y-1"
-          >
-            <a
-              href="#arquivos-danificados"
-              class="inline-flex min-w-0 items-center gap-1 rounded-sm py-1.5 text-body-sm font-medium text-ink-muted hover:text-ink"
-            >
-              <span>Arquivos com problema</span>
-              <.icon name="hero-arrow-down-mini" class="size-4 shrink-0" />
-            </a>
-            <a
-              href="#quarentena"
-              class="inline-flex min-w-0 items-center gap-1 rounded-sm py-1.5 text-body-sm font-medium text-ink-muted hover:text-ink"
-            >
-              <span>Quarentena</span>
-              <.icon name="hero-arrow-down-mini" class="size-4 shrink-0" />
-            </a>
-          </nav>
         </header>
 
-        <div class="desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1fr)_minmax(0,1.65fr)] desk:gap-4">
-          <div class="min-w-0 desk:flex desk:min-h-0 desk:flex-col desk:gap-3">
-            <section
-              class="mt-4 rounded-xl border border-white/8 bg-surface px-3 py-3 sm:px-4 desk:mt-0 desk:shrink-0"
-              aria-labelledby="integrity-heading"
-            >
-              <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 id="integrity-heading" class="text-heading font-semibold">
-                  Integridade da biblioteca
-                </h2>
-                <button
-                  phx-click="check_all"
-                  class="booth-feedback booth-press inline-flex items-center gap-2 min-h-8 rounded-md border border-white/10 bg-input px-2.5 py-1 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-                >
-                  <.icon name="hero-magnifying-glass" class="size-4" /> Verificar biblioteca
-                </button>
-              </div>
-              <dl class="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-white/8 pt-2 tabular-nums sm:grid-cols-4 desk:grid-cols-2 desk:min-[2000px]:grid-cols-4">
-                <div class="flex flex-col justify-between gap-1">
-                  <dt class="text-body-sm text-ink-muted">Íntegras</dt>
-                  <dd class="font-mono text-[18px] font-semibold text-green">
-                    {count(@progress, :ok)}
-                  </dd>
-                </div>
-                <div class="flex flex-col justify-between gap-1">
-                  <dt class="text-body-sm text-ink-muted">Arquivos ausentes</dt>
-                  <dd class={[
-                    "font-mono text-heading font-semibold",
-                    if(count(@progress, :missing_file) > 0, do: "text-coral", else: "text-ink-muted")
-                  ]}>
-                    {count(@progress, :missing_file)}
-                  </dd>
-                </div>
-                <div class="flex flex-col justify-between gap-1">
-                  <dt class="text-body-sm text-ink-muted">Arquivos corrompidos</dt>
-                  <dd class={[
-                    "font-mono text-heading font-semibold",
-                    if(count(@progress, :corrupt) > 0, do: "text-amber", else: "text-ink-muted")
-                  ]}>
-                    {count(@progress, :corrupt)}
-                  </dd>
-                </div>
-                <div class="flex flex-col justify-between gap-1">
-                  <dt class="text-body-sm text-ink-muted">Sem verificação</dt>
-                  <dd class="font-mono text-[18px] font-semibold text-ink-secondary">
-                    {count(@progress, :unchecked)}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-
-            <p
-              :if={@note}
-              role="status"
-              class="mt-3 text-body text-ink-secondary desk:mt-0 desk:shrink-0"
-            >
-              {@note}
+        <section
+          id="veredito"
+          aria-label="Estado da biblioteca"
+          class="mt-3 rounded-xl border border-white/8 bg-surface px-4 py-2.5"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p :if={@check} role="status" class="text-body text-ink-secondary">
+              <span class="font-semibold text-ink">
+                Verificando
+                <span class="font-mono tabular-nums">{@check.done} de {@check.total}</span>
+              </span>
+              <span class="ms-2 text-ink-muted">
+                <span class="font-mono tabular-nums">{length(@damaged)}</span> não toca(m) até agora
+              </span>
             </p>
-
-            <section
-              id="arquivos-danificados"
-              tabindex="-1"
-              class="mt-6 min-w-0 desk:mt-0 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col"
+            <p
+              :if={!@check}
+              class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-body text-ink-secondary"
             >
-              <div class="flex flex-wrap items-center justify-between gap-3 desk:shrink-0">
-                <div>
-                  <h2 class="text-[18px] font-semibold">
-                    Arquivos ausentes ou corrompidos
-                  </h2>
-                  <p
-                    :if={@damaged != [] && @restorable_count == 0}
-                    class="mt-1 text-body text-ink-muted"
-                  >
-                    Nenhum backup disponível para esses arquivos.
-                  </p>
-                </div>
-                <button
-                  :if={@restorable_count > 0 && @damaged_query == ""}
-                  phx-click="restore_all"
-                  data-confirm={"Restaurar #{@restorable_count} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
-                  class="booth-feedback booth-press rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15"
-                >
-                  Restaurar todas com backup ({@restorable_count})
-                </button>
-              </div>
-
-              <form
-                :if={@damaged != [] or @damaged_query != ""}
-                id="damaged-search"
-                phx-change="filter_damaged"
-                phx-submit="filter_damaged"
-                role="search"
-                aria-label="Localizar arquivo com problema"
-                class="mt-3 shrink-0"
-              >
-                <label for="damaged-query" class="text-body-sm font-semibold text-ink-secondary">
-                  Buscar nos arquivos com problema
-                </label>
-                <div class="mt-1 flex items-center gap-2 rounded-md border border-white/10 bg-input px-2.5 focus-within:border-primary">
-                  <.icon name="hero-magnifying-glass" class="size-4 shrink-0 text-ink-muted" />
-                  <input
-                    id="damaged-query"
-                    type="search"
-                    name="damaged"
-                    value={@damaged_query}
-                    phx-debounce="200"
-                    placeholder="Título, artista ou caminho"
-                    class="h-9 min-w-0 flex-1 bg-transparent text-body text-ink"
-                  />
-                  <button
-                    :if={@damaged_query != ""}
-                    id="clear-damaged-search"
-                    type="button"
-                    phx-click={JS.focus(to: "#damaged-query") |> JS.push("clear_damaged")}
-                    class="rounded-sm px-1.5 py-1 text-body-sm font-semibold text-primary-soft"
-                  >Limpar</button>
-                </div>
-              </form>
-              <p
-                :if={@damaged_query != ""}
-                id="damaged-result"
-                role="status"
-                class="mt-1.5 text-body-sm text-ink-muted"
-              >
-                <%= if @visible_damaged == [] do %>
-                  Nenhum arquivo corresponde à busca.
-                <% else %>
-                  <span class="font-mono tabular-nums text-ink-secondary">{length(@visible_damaged)}</span>
-                  de {length(@damaged)} arquivos
-                <% end %>
-              </p>
-
-              <p :if={@damaged == [] and @damaged_query == ""} class="mt-2 text-body text-ink-muted">
-                Nenhum arquivo ausente ou corrompido identificado. Verifique a biblioteca para atualizar o diagnóstico.
-              </p>
-
-              <div
-                :if={@visible_damaged != []}
-                role="region"
-                aria-label="Lista de arquivos com problema"
-                tabindex="0"
-                class="mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
-              >
-                <ul class="divide-y divide-white/6 rounded-xl border border-white/8 bg-surface">
-                  <li
-                    :for={d <- @visible_damaged}
-                    id={"arquivo-#{d.track.id}"}
-                    class="grid min-w-0 gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start desk:grid-cols-1 desk:gap-2 desk:px-3"
-                  >
-                    <div class="min-w-0">
-                      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <.link
-                          navigate={
-                            TrackNavigation.from_rescue(
-                              d.track.id,
-                              @query,
-                              @availability,
-                              @damaged_query
-                            )
-                          }
-                          class="min-w-0 break-words text-body-lg font-semibold text-ink hover:text-primary hover:underline"
-                        >
-                          {title(d.track)}
-                        </.link>
-                        <span
-                          :if={d.track.integrity_status == :missing_file}
-                          class="text-body-sm font-medium text-coral"
-                        >
-                          Arquivo ausente
-                        </span>
-                        <span
-                          :if={d.track.integrity_status == :corrupt}
-                          class="text-body-sm font-medium text-amber"
-                        >
-                          Áudio corrompido
-                        </span>
-                      </div>
-                      <dl class="mt-2 text-body">
-                        <dt class="text-caption text-ink-muted">Caminho do arquivo</dt>
-                        <dd class="break-words font-mono text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
-                          {d.track.rel_path}
-                        </dd>
-                      </dl>
-                      <details
-                        :if={d.track.integrity_error not in [nil, ""]}
-                        class="mt-2 text-body text-ink-secondary"
-                      >
-                        <summary class="cursor-pointer text-ink-muted">Diagnóstico</summary>
-                        <p class="booth-panel mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                          {d.track.integrity_error}
-                        </p>
-                      </details>
-                    </div>
-                    <button
-                      :if={d.backup_rel}
-                      phx-click="restore"
-                      phx-value-track={d.track.id}
-                      data-confirm={"Restaurar “#{title(d.track)}” do backup pré-ganho no caminho #{d.track.rel_path}?"}
-                      aria-label={"Restaurar do backup: #{title(d.track)}"}
-                      class="booth-feedback booth-press justify-self-start rounded-md border border-primary/35 bg-primary/10 px-3 py-2 text-body font-semibold text-primary hover:bg-primary/15 sm:justify-self-end desk:justify-self-start"
-                    >
-                      Restaurar do backup
-                    </button>
-                    <div
-                      :if={is_nil(d.backup_rel)}
-                      class="flex items-center gap-1.5 text-body-sm text-ink-secondary"
-                    >
-                      <.icon name="hero-information-circle" class="size-4 shrink-0 text-ink-muted" />
-                      Sem backup
-                    </div>
-                  </li>
-                </ul>
-              </div>
-            </section>
+              <span :if={@damaged != []} class="font-semibold text-ink">
+                <span class="font-mono text-heading tabular-nums text-coral">{length(@damaged)}</span>
+                {if length(@damaged) == 1, do: "faixa não toca", else: "faixas não tocam"}
+              </span>
+              <span :if={@damaged == []} class="font-semibold text-green">Biblioteca íntegra</span>
+              <span>
+                <span class="font-mono tabular-nums">{length(@quarantined)}</span>
+                na quarentena<span :if={
+                  (decide = Enum.count(@quarantined, &in_tab?(&1, "decide"))) > 0
+                }>, <span class="font-mono tabular-nums text-amber">{decide}</span>
+                {if decide == 1, do: "pede decisão", else: "pedem decisão"}</span>
+              </span>
+              <span class="text-ink-muted">
+                <span class="font-mono tabular-nums">{count(@progress, :ok)}</span>
+                {if count(@progress, :ok) == 1, do: "íntegra", else: "íntegras"}<span :if={
+                  count(@progress, :unchecked) > 0
+                }> · <span class="font-mono tabular-nums">{count(
+                  @progress,
+                  :unchecked
+                )}</span>
+                sem verificação</span><span :if={at = checked_at(@last_checked_at)}> · verificada em <span class="font-mono tabular-nums">{at}</span></span>
+              </span>
+            </p>
+            <button
+              phx-click="check_all"
+              disabled={@check != nil}
+              class={[quiet_button(), "disabled:opacity-40"]}
+            >
+              <.icon name="hero-magnifying-glass" class="size-4" />
+              {if @check, do: "Verificando…", else: "Verificar biblioteca"}
+            </button>
           </div>
-          <section
-            id="quarentena"
-            tabindex="-1"
-            class="mt-6 min-w-0 desk:mt-0 desk:flex desk:min-h-0 desk:flex-col"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2 desk:shrink-0">
-              <h2 class="text-[18px] font-semibold">
-                Quarentena
-                <span class="font-mono text-body-lg text-ink-muted">({length(@quarantined)})</span>
-              </h2>
-              <.link navigate={~p"/dedup"} class="text-body-sm text-primary hover:underline">
-                Revisar duplicatas
-              </.link>
-            </div>
+          <progress
+            :if={@check}
+            max={@check.total}
+            value={@check.done}
+            aria-label="Faixas verificadas"
+            class="mt-2 block h-1 w-full overflow-hidden rounded-full border-0 bg-pill text-primary accent-primary [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-pill [&::-webkit-progress-value]:bg-primary"
+          />
+        </section>
 
+        <p :if={@note} role="status" class="mt-3 text-body text-ink-secondary">{@note}</p>
+
+        <section id="arquivos-danificados" tabindex="-1" class="mt-6 min-w-0">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-heading font-semibold">
+                Não tocam
+                <span class={[
+                  "font-mono tabular-nums",
+                  if(@damaged == [], do: "text-ink-muted", else: "text-coral")
+                ]}>{length(@damaged)}</span>
+              </h2>
+              <p :if={@damaged != []} class="mt-0.5 text-body-sm text-ink-muted">
+                Arquivo ausente ou que não decodifica. Cada faixa lista as cópias que o Beatgrid encontrou.
+              </p>
+            </div>
+            <button
+              :if={@restorable_count > 0 && @damaged_query == ""}
+              phx-click="restore_all"
+              data-confirm={"Restaurar #{@restorable_count} faixa(s) a partir do backup pré-ganho? Depois confira o áudio antes de reaplicar o ganho em Manutenção."}
+              class={tint_button()}
+            >
+              Restaurar todas com backup ({@restorable_count})
+            </button>
+          </div>
+
+          <form
+            :if={length(@damaged) > 1 or @damaged_query != ""}
+            id="damaged-search"
+            phx-change="filter_damaged"
+            phx-submit="filter_damaged"
+            role="search"
+            aria-label="Localizar arquivo com problema"
+            class="mt-3"
+          >
+            <label for="damaged-query" class="text-body-sm font-semibold text-ink-secondary">
+              Buscar nas faixas que não tocam
+            </label>
+            <div class="mt-1 flex items-center gap-2 rounded-md border border-white/10 bg-input px-2.5 focus-within:border-primary">
+              <.icon name="hero-magnifying-glass" class="size-4 shrink-0 text-ink-muted" />
+              <input
+                id="damaged-query"
+                type="search"
+                name="damaged"
+                value={@damaged_query}
+                phx-debounce="200"
+                placeholder="Título, artista ou caminho"
+                class="h-9 min-w-0 flex-1 bg-transparent text-body text-ink"
+              />
+              <button
+                :if={@damaged_query != ""}
+                id="clear-damaged-search"
+                type="button"
+                phx-click={JS.focus(to: "#damaged-query") |> JS.push("clear_damaged")}
+                class="rounded-sm px-1.5 py-1 text-body-sm font-semibold text-primary-soft"
+              >Limpar</button>
+            </div>
+          </form>
+          <p
+            :if={@damaged_query != ""}
+            id="damaged-result"
+            role="status"
+            class="mt-1.5 text-body-sm text-ink-muted"
+          >
+            <%= if @visible_damaged == [] do %>
+              Nenhum arquivo corresponde à busca.
+            <% else %>
+              <span class="font-mono tabular-nums text-ink-secondary">{length(@visible_damaged)}</span>
+              de {length(@damaged)} arquivos
+            <% end %>
+          </p>
+
+          <p :if={@damaged == [] and @damaged_query == ""} class="mt-2 text-body text-ink-muted">
+            Nenhum arquivo ausente ou corrompido identificado. Verifique a biblioteca para atualizar o diagnóstico.
+          </p>
+
+          <.resolved_list section={:damaged} resolved={@resolved} />
+
+          <ul
+            :if={@visible_damaged != []}
+            aria-label="Faixas que não tocam"
+            class="mt-3 divide-y divide-white/6 rounded-xl border border-white/8 bg-surface"
+          >
+            <.damaged_card
+              :for={item <- @visible_damaged}
+              item={item}
+              query={@query}
+              availability={@availability}
+              damaged_query={@damaged_query}
+              failure={@failed[item.track.id]}
+              quiet={@quiet}
+            />
+          </ul>
+        </section>
+
+        <section id="quarentena" tabindex="-1" class="mt-8 min-w-0">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <h2 class="text-heading font-semibold">
+              Quarentena
+              <span class="font-mono tabular-nums text-ink-muted">{length(@quarantined)}</span>
+            </h2>
             <form
               :if={@quarantined != []}
               id="quarantine-search"
               phx-change="filter_quarantine"
               phx-submit="filter_quarantine"
-              class="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(13rem,auto)] desk:shrink-0"
+              role="search"
+              class="min-w-0 flex-1 sm:max-w-xs"
             >
-              <div class="min-w-0">
-                <label
-                  for="quarantine-query"
-                  class="mb-1 block text-body-sm font-semibold text-ink-secondary"
-                >Buscar arquivo</label>
-                <input
-                  id="quarantine-query"
-                  type="search"
-                  name="query"
-                  value={@query}
-                  placeholder="Título, artista ou caminho"
-                  phx-debounce="250"
-                  class="w-full rounded-md border border-white/10 bg-input px-3 py-2 text-body"
-                />
-              </div>
-              <div>
-                <label
-                  for="quarantine-availability"
-                  class="mb-1 block text-body-sm font-semibold text-ink-secondary"
-                >Disponibilidade</label>
-                <select
-                  id="quarantine-availability"
-                  name="availability"
-                  class="h-9 w-full rounded-md border border-white/10 bg-input px-3 text-body"
-                >
-                  <option
-                    :for={
-                      {value, label} <- [
-                        {"all", "Todas"},
-                        {"ready", "Com arquivo e origem"},
-                        {"missing", "Arquivo ausente"},
-                        {"unknown", "Origem desconhecida"}
-                      ]
-                    }
-                    value={value}
-                    selected={@availability == value}
-                  >
-                    {label}
-                  </option>
-                </select>
-              </div>
+              <input type="hidden" name="availability" value={@availability} />
+              <label for="quarantine-query" class="sr-only">Buscar arquivo na quarentena</label>
+              <input
+                id="quarantine-query"
+                type="search"
+                name="query"
+                value={@query}
+                placeholder="Título, artista ou caminho"
+                phx-debounce="250"
+                class="w-full rounded-md border border-white/10 bg-input px-3 py-2 text-body"
+              />
             </form>
-            <div
-              :if={@quarantined != [] && (@query != "" or @availability != "all")}
-              id="quarantine-filter-status"
-              phx-remove={
-                JS.focus(to: "#quarentena:has(#clear-quarantine-filter:focus) #quarantine-query")
-              }
-              class="mt-2 flex flex-wrap items-center justify-between gap-2 text-body-sm text-ink-muted desk:shrink-0"
-            >
-              <p role="status">
-                <span class="font-mono tabular-nums text-ink-secondary">{length(@visible_quarantined)}</span>
-                de {length(@quarantined)} faixas
-              </p>
-              <button
-                id="clear-quarantine-filter"
-                type="button"
-                phx-click={JS.focus() |> JS.push("clear_quarantine_filter")}
-                class="text-primary hover:underline"
-              >Limpar filtros</button>
-            </div>
-            <p :if={@quarantined == []} class="mt-2 text-body text-ink-muted">Quarentena vazia.</p>
-            <p
-              :if={@quarantined != [] && @visible_quarantined == []}
-              class="mt-3 text-body text-ink-muted"
-            >
-              Nenhuma faixa corresponde à busca e aos filtros.
-            </p>
+          </div>
 
-            <div
-              :if={@visible_quarantined != []}
-              role="region"
-              aria-label="Arquivos na quarentena"
-              phx-remove={JS.focus(to: "#quarentena:has([phx-click=unquarantine]:focus)")}
-              tabindex="0"
-              class="mt-3 desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
+          <nav
+            :if={@quarantined != []}
+            aria-label="Quarentena por veredito"
+            class="mt-3 flex flex-wrap items-center gap-1.5"
+          >
+            <.link
+              :for={{value, label, total} <- @tabs}
+              id={"veredito-#{value}"}
+              patch={TrackNavigation.rescue_path(@query, value, @damaged_query)}
+              replace
+              aria-current={@availability == value && "true"}
+              class={[
+                "booth-feedback inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2.5 py-1 text-body-sm font-semibold",
+                if(@availability == value,
+                  do: "border-primary/35 bg-primary/10 text-primary-soft",
+                  else: "border-white/10 bg-input text-ink-secondary hover:text-ink"
+                )
+              ]}
             >
-              <ul class="divide-y divide-white/6 rounded-xl border border-white/8 bg-surface">
-                <.quarantine_copy
-                  :for={copy <- @visible_quarantined}
-                  copy={copy}
-                  damaged_query={@damaged_query}
-                  query={@query}
-                  availability={@availability}
-                />
-              </ul>
-            </div>
-          </section>
-        </div>
+              {label} <span class="font-mono tabular-nums">{total}</span>
+            </.link>
+            <button
+              :if={Enum.any?(@visible_quarantined, & &1.file?)}
+              id="select-visible"
+              type="button"
+              phx-click="select_visible"
+              class="ms-auto text-body-sm font-medium text-primary-soft hover:underline"
+            >
+              Selecionar as {Enum.count(@visible_quarantined, & &1.file?)} desta lista
+            </button>
+          </nav>
+
+          <div
+            :if={@quarantined != [] && @query != ""}
+            id="quarantine-filter-status"
+            phx-remove={
+              JS.focus(to: "#quarentena:has(#clear-quarantine-filter:focus) #quarantine-query")
+            }
+            class="mt-2 flex flex-wrap items-center justify-between gap-2 text-body-sm text-ink-muted"
+          >
+            <p role="status">
+              <span class="font-mono tabular-nums text-ink-secondary">{length(@visible_quarantined)}</span>
+              de {length(@quarantined)} faixas
+            </p>
+            <button
+              id="clear-quarantine-filter"
+              type="button"
+              phx-click={JS.focus() |> JS.push("clear_quarantine_filter")}
+              class="text-primary hover:underline"
+            >Limpar filtros</button>
+          </div>
+
+          <form
+            :if={MapSet.size(@selected) > 0}
+            id="quarantine-batch"
+            phx-submit="restore_selected"
+            class="sticky top-0 z-10 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/35 bg-surface px-3 py-2"
+          >
+            <p role="status" class="text-body font-semibold text-ink">
+              <span class="font-mono tabular-nums">{MapSet.size(@selected)}</span>
+              {if MapSet.size(@selected) == 1, do: "selecionada", else: "selecionadas"}
+            </p>
+            <label
+              :if={@needs_folder?}
+              class="flex items-center gap-2 text-body-sm text-ink-secondary"
+            >
+              As sem origem vão para
+              <select
+                name="folder"
+                class="h-8 rounded-md border border-white/10 bg-input px-2 font-mono text-body-sm"
+              >
+                <option :for={folder <- @folders} value={folder} selected={folder == "_Inbox"}>
+                  {folder}
+                </option>
+              </select>
+            </label>
+            <button
+              type="submit"
+              class="booth-feedback booth-press inline-flex min-h-8 items-center rounded-md bg-primary-deep px-3 py-1.5 text-body-sm font-semibold text-white"
+            >
+              Restaurar {MapSet.size(@selected)}
+            </button>
+            <button type="button" phx-click="clear_selection" class={quiet_button()}>
+              Limpar seleção
+            </button>
+            <span class="ms-auto text-body-sm text-ink-muted">
+              Cada uma volta à origem. Nada é apagado.
+            </span>
+          </form>
+
+          <p :if={@quarantined == []} class="mt-2 text-body text-ink-muted">Quarentena vazia.</p>
+          <p
+            :if={@quarantined != [] && @visible_quarantined == []}
+            class="mt-3 text-body text-ink-muted"
+          >
+            Nenhuma faixa corresponde à busca e aos filtros.
+          </p>
+
+          <.resolved_list section={:quarantine} resolved={@resolved} />
+
+          <ul
+            :if={@visible_quarantined != []}
+            aria-label="Arquivos na quarentena"
+            class="mt-3 divide-y divide-white/6 rounded-xl border border-white/8 bg-surface"
+          >
+            <.quarantine_copy
+              :for={copy <- @visible_quarantined}
+              copy={copy}
+              damaged_query={@damaged_query}
+              query={@query}
+              availability={@availability}
+              selected={MapSet.member?(@selected, copy.track.id)}
+              armed={if @armed && @armed.id == copy.track.id, do: @armed}
+              failure={@failed[copy.track.id]}
+              folders={@folders}
+              quiet={@quiet}
+            />
+          </ul>
+        </section>
       </div>
     </.app_shell>
     """
