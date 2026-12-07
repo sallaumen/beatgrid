@@ -169,6 +169,23 @@ defmodule BeatgridWeb.UI.Format do
     "#{format_ms(ms)},#{fraction}"
   end
 
+  @doc "Reads a typed position such as `0:37,250` (the inverse of `timecode/1`); `nil` when malformed."
+  @spec parse_timecode(term()) :: non_neg_integer() | nil
+  def parse_timecode(text) when is_binary(text) and byte_size(text) <= 12 do
+    case Regex.run(~r/\A(\d{1,3}):([0-5]\d)(?:[,.](\d{1,3}))?\z/, String.trim(text),
+           capture: :all_but_first
+         ) do
+      [min, sec | rest] ->
+        frac = rest |> List.first("") |> String.pad_trailing(3, "0")
+        (String.to_integer(min) * 60 + String.to_integer(sec)) * 1000 + String.to_integer(frac)
+
+      _ ->
+        nil
+    end
+  end
+
+  def parse_timecode(_text), do: nil
+
   @doc """
   Effective BPM for display — manual override, then Soundcharts, then detected
   (the `Library.effective/1` precedence; requires `:soundcharts_song` preloaded).

@@ -25,7 +25,7 @@ try {
   const showLines = async () => {
     await page.locator("[data-phx-main].phx-connected").waitFor()
     await page.locator('#track-sections-nav a[href="#track-markers"]').press("Enter")
-    await page.locator("#track-vocal-lines:not([open]) > summary").press("Enter")
+    await page.locator("#track-tab-lyrics").press("Enter")
   }
   const openTrack = async id => {
     await page.goto(new URL(`/track/${id}`, base).href)
