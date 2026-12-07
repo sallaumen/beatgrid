@@ -10,11 +10,13 @@ defmodule Beatgrid.Workers.DedupWorker do
     Dedup.broadcast_progress(%{status: :running, batch_id: batch_id})
 
     case detect() do
-      {:ok, %{exact: exact, fuzzy: fuzzy, near: near}} ->
+      {:ok, %{exact: exact, fuzzy: fuzzy, near: near, title_duration: title} = result} ->
+        :ok = Dedup.record_scan(result)
+
         Dedup.broadcast_progress(%{
           status: :done,
           batch_id: batch_id,
-          groups: exact + fuzzy + near
+          groups: exact + fuzzy + near + title
         })
 
       {:error, _reason} = error ->

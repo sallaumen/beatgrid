@@ -57,13 +57,21 @@ defmodule BeatgridWeb.DedupLiveTest do
     %{group: g, keep: keep, dup: dup}
   end
 
+  # Moving files takes two steps on the page: ask, then confirm.
+  defp resolve_confirmed(view, group_id) do
+    button = "button[phx-click=resolve][phx-value-group='#{group_id}']"
+    view |> element(button) |> render_click()
+    assert has_element?(view, "#dedup-confirm-#{group_id}")
+    view |> element(button) |> render_click()
+  end
+
   test "renders the nav item and an empty state when nothing is pending", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/dedup")
 
     assert html =~ "Duplicatas"
-    assert has_element?(view, "[role=status]", "Nenhuma duplicata pendente.")
-    refute html =~ "Compare os arquivos, artista e título"
-    refute html =~ "Use Procurar duplicatas"
+    assert has_element?(view, "#dedup-scan-status", "Nenhuma busca registrada")
+    assert has_element?(view, "#dedup-empty [role=status]", "Nenhuma faixa na biblioteca")
+    refute has_element?(view, "[aria-label='Filtrar por tipo']")
   end
 
   test "the empty queue offers one scan control and links to quarantine recovery", %{conn: conn} do
@@ -87,7 +95,13 @@ defmodule BeatgridWeb.DedupLiveTest do
 
     assert html =~ "Duplicatas"
     assert html =~ "· 1 grupo"
-    assert html =~ "Compare os arquivos, artista e título"
+
+    assert has_element?(
+             view,
+             "[aria-label='Filtrar por tipo'] button[aria-pressed=true]",
+             "todas"
+           )
+
     assert has_element?(view, "a[href='/resgate#quarentena']", "Recuperar cópias da quarentena")
     refute has_element?(view, "#dedup-empty")
     # the exact-hash match reads as "exata"
@@ -95,14 +109,18 @@ defmodule BeatgridWeb.DedupLiveTest do
     # both members shown (artist — title)
     assert html =~ "Djavan"
     assert html =~ "Sina"
-    assert has_element?(view, "a[href='/track/#{keep.id}?from=dedup']", "Sina")
-    assert has_element?(view, "a[href='/track/#{dup.id}?from=dedup']", "Sina")
+    assert has_element?(view, "#copy-#{keep.id} a[href='/track/#{keep.id}?from=dedup']", "a.mp3")
+    assert has_element?(view, "#copy-#{dup.id} a[href='/track/#{dup.id}?from=dedup']", "b.mp3")
     # A DJ must be able to identify the specific recording and its file, even when
     # the artist/title match exactly.
     assert has_element?(view, "#copy-#{keep.id}", "MPB/a.mp3")
     assert has_element?(view, "#copy-#{dup.id}", "MPB/b.mp3")
-    assert has_element?(view, "#copy-#{keep.id} dd", "320 kbps")
-    assert has_element?(view, "#copy-#{dup.id} dd", "128 kbps")
+    # One row per measure, one column per copy; the better value says so in text.
+    assert has_element?(view, "tr[data-quality=different] td:nth-of-type(1)", "320 kbps")
+    assert has_element?(view, "tr[data-quality=different] td:nth-of-type(1)", "▲ melhor")
+    assert has_element?(view, "tr[data-quality=different] td:nth-of-type(2)", "128 kbps")
+    refute has_element?(view, "tr[data-quality=different] td:nth-of-type(2)", "▲ melhor")
+    assert html =~ "Recomendada: arquivada em MPB, 320 kbps"
 
     assert has_element?(
              view,
@@ -113,14 +131,11 @@ defmodule BeatgridWeb.DedupLiveTest do
     refute has_element?(view, "#copy-#{dup.id} input[checked]")
     assert has_element?(view, "footer p", "1 cópia será mantida")
 
-    assert has_element?(
-             view,
-             "button[phx-click=resolve]",
-             "Manter selecionada e mover 1 cópia para a quarentena"
-           )
-
-    assert has_element?(view, "#copy-#{keep.id}", "Cópia selecionada")
-    assert has_element?(view, "#copy-#{dup.id}", "Vai para a quarentena")
+    assert has_element?(view, "button[phx-click=resolve]", "Manter e mover 1")
+    refute has_element?(view, "button[data-confirm]")
+    assert has_element?(view, "#copy-#{keep.id}[data-chosen]", "Manter esta")
+    assert has_element?(view, "tr td:nth-of-type(1)", "Fica na biblioteca")
+    assert has_element?(view, "tr td:nth-of-type(2)", "Vai para a quarentena")
   end
 
   @tag :tmp_dir
@@ -133,10 +148,12 @@ defmodule BeatgridWeb.DedupLiveTest do
     card = "#dedup-group-#{group.id}"
     assert has_element?(view, "#{card} input[type=checkbox][aria-controls]")
 
-    for track <- [keep, dup] do
-      assert has_element?(view, "#copy-#{track.id} [data-quality=different] dt", "Bitrate")
-      assert has_element?(view, "#copy-#{track.id} [data-quality=equal] dt", "Pasta")
-    end
+    # Equal rows start collapsed: the checkbox is on until the DJ asks for all.
+    assert has_element?(view, "#{card} input.quality-diff-toggle[checked]")
+    assert has_element?(view, "#{card} tr[data-quality=different] th", "Bitrate")
+    assert has_element?(view, "#{card} tr[data-quality=equal] th", "Pasta")
+    assert has_element?(view, "#{card} tr[data-quality=different] th", "Destino")
+    assert is_binary(keep.id) and is_binary(dup.id)
 
     assert has_element?(view, "#{card} input[type=radio][checked][id='keeper-#{keep.id}']")
   end
@@ -173,29 +190,27 @@ defmodule BeatgridWeb.DedupLiveTest do
 
     assert has_element?(
              view,
-             "#copy-#{keep.id} input[type=radio][aria-label='Escolher cópia para manter: MPB/Sina.mp3']"
+             "#copy-#{keep.id} input[type=radio][aria-label='Manter esta cópia: MPB/Sina.mp3']"
            )
 
     assert has_element?(
              view,
-             "#copy-#{dup.id} input[type=radio][aria-label='Escolher cópia para manter: _Inbox/Sina.mp3']"
+             "#copy-#{dup.id} input[type=radio][aria-label='Manter esta cópia: _Inbox/Sina.mp3']"
            )
 
     assert has_element?(view, "#copy-#{keep.id}", "Recomendada")
 
-    assert has_element?(
-             view,
-             "button[phx-click=resolve][phx-value-track='#{keep.id}'][data-confirm*='MPB/Sina.mp3']"
-           )
+    view |> element("button[phx-click=resolve][phx-value-track='#{keep.id}']") |> render_click()
+    assert has_element?(view, "#dedup-confirm-#{g.id}", "MPB/Sina.mp3")
 
+    # Another choice withdraws the confirmation: it described the previous keeper.
     view |> element("#copy-#{dup.id} input[type=radio]") |> render_click()
+    refute has_element?(view, "#dedup-confirm-#{g.id}")
     assert has_element?(view, "#copy-#{keep.id}", "Recomendada")
-    assert has_element?(view, "#copy-#{keep.id}", "Vai para a quarentena")
+    assert has_element?(view, "tr td:nth-of-type(1)", "Vai para a quarentena")
 
-    assert has_element?(
-             view,
-             "button[phx-click=resolve][phx-value-track='#{dup.id}'][data-confirm*='_Inbox/Sina.mp3']"
-           )
+    view |> element("button[phx-click=resolve][phx-value-track='#{dup.id}']") |> render_click()
+    assert has_element?(view, "#dedup-confirm-#{g.id}", "_Inbox/Sina.mp3")
 
     html = render_click(view, "resolve", %{"group" => g.id, "track" => keep.id})
     assert html =~ "A seleção mudou"
@@ -211,13 +226,13 @@ defmodule BeatgridWeb.DedupLiveTest do
     {:ok, _} = Dedup.detect()
     [g] = Dedup.list_pending()
     {:ok, view, _html} = live(conn, ~p"/dedup")
-    assert has_element?(view, "#copy-#{dup.id}", "Vai para a quarentena")
+    assert has_element?(view, "tr td", "Vai para a quarentena")
     assert {:ok, _} = Tracks.update(dup, %{tag_isrc: "BRBBB0000002"})
 
     html = render_click(view, "resolve", %{"group" => g.id, "track" => keep.id})
     assert html =~ "A seleção mudou"
     assert Dedup.get_group(g.id).status == :pending
-    assert has_element?(view, "#copy-#{dup.id}", "Manter · ISRC diferente")
+    assert has_element?(view, "tr td", "Manter · ISRC diferente")
   end
 
   test "closing a different group preserves the user's in-progress keeper choice", %{conn: conn} do
@@ -249,12 +264,13 @@ defmodule BeatgridWeb.DedupLiveTest do
     second = insert(:track, norm_artist: "djavan", norm_title: "sina", tag_isrc: "BRBBB0000002")
     {:ok, _} = Dedup.detect()
     {:ok, view, _html} = live(conn, ~p"/dedup")
-    assert has_element?(view, "#copy-#{first.id} dd", "BRAAA0000001")
-    assert has_element?(view, "#copy-#{second.id} dd", "BRBBB0000002")
+    assert has_element?(view, "tr td:nth-of-type(1)", "BRAAA0000001")
+    assert has_element?(view, "tr td:nth-of-type(2)", "BRBBB0000002")
+    assert is_binary(first.id) and is_binary(second.id)
     assert has_element?(view, "footer p", "2 cópias serão mantidas")
     assert has_element?(view, "button[phx-click=resolve]", "Encerrar grupo sem mover arquivos")
     refute has_element?(view, "button[phx-click=ignore]")
-    refute has_element?(view, "button[phx-click=resolve][data-confirm]")
+    refute has_element?(view, "#dedup-batch")
   end
 
   @tag :tmp_dir
@@ -301,10 +317,17 @@ defmodule BeatgridWeb.DedupLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/dedup")
 
-    html =
-      view
-      |> element("button[phx-click=resolve][phx-value-group='#{g.id}']")
-      |> render_click()
+    # The first click only asks, on the page: nothing moves yet.
+    view |> element("button[phx-click=resolve][phx-value-group='#{g.id}']") |> render_click()
+    assert has_element?(view, "#dedup-confirm-#{g.id}", "MPB/a.mp3")
+    assert has_element?(view, "button[phx-click=resolve]", "Confirmar e mover 1")
+    assert Tracks.get(dup.id).status == :present
+
+    view |> element("button[phx-click=cancel_confirm]") |> render_click()
+    refute has_element?(view, "#dedup-confirm-#{g.id}")
+    assert Tracks.get(dup.id).status == :present
+
+    html = resolve_confirmed(view, g.id)
 
     assert Tracks.get(dup.id).status == :quarantined
     assert File.exists?(Path.join(root, "_Quarantine/b.mp3"))
@@ -312,7 +335,7 @@ defmodule BeatgridWeb.DedupLiveTest do
     # the undo toast appears
     assert html =~ "Desfazer"
     # the group leaves the pending list, so the empty state shows
-    assert html =~ "Nenhuma duplicata pendente"
+    assert has_element?(view, "#dedup-empty")
   end
 
   @tag :tmp_dir
@@ -333,13 +356,11 @@ defmodule BeatgridWeb.DedupLiveTest do
 
     assert has_element?(view, "#copy-#{dup.id} input[checked]")
     refute has_element?(view, "#copy-#{keep.id} input[checked]")
-    assert has_element?(view, "#copy-#{dup.id}", "Cópia selecionada")
-    assert has_element?(view, "#copy-#{keep.id}", "Vai para a quarentena")
+    assert has_element?(view, "#copy-#{dup.id}[data-chosen]")
+    assert has_element?(view, "tr td:nth-of-type(1)", "Vai para a quarentena")
     assert Tracks.get(keep.id).status == :present
 
-    view
-    |> element("button[phx-click=resolve][phx-value-group='#{g.id}']")
-    |> render_click()
+    resolve_confirmed(view, g.id)
 
     # the chosen copy (dup) stays; the previously-suggested keeper is quarantined
     assert Tracks.get(dup.id).status == :present
@@ -376,15 +397,14 @@ defmodule BeatgridWeb.DedupLiveTest do
     [g] = Dedup.list_pending()
     {:ok, view, _html} = live(conn, ~p"/dedup")
 
-    html =
-      view |> element("button[phx-click=resolve][phx-value-group='#{g.id}']") |> render_click()
+    html = resolve_confirmed(view, g.id)
 
     assert html =~ "1 cópia movida"
     assert html =~ "1 falha"
     assert html =~ "MPB/missing.mp3"
     assert Dedup.get_group(g.id).status == :pending
     assert has_element?(view, "#copy-#{dup.id} input[type=radio][disabled]")
-    assert has_element?(view, "#copy-#{dup.id}", "Já na quarentena")
+    assert has_element?(view, "tr td", "Já na quarentena")
     assert has_element?(view, "#copy-#{keep.id} input[checked]")
     assert Tracks.get(dup.id).status == :quarantined
     assert Tracks.get(missing.id).status == :present
@@ -406,7 +426,7 @@ defmodule BeatgridWeb.DedupLiveTest do
     {:ok, _} = Dedup.detect()
     [g] = Dedup.list_pending()
     {:ok, view, _html} = live(conn, ~p"/dedup")
-    view |> element("button[phx-click=resolve][phx-value-group='#{g.id}']") |> render_click()
+    resolve_confirmed(view, g.id)
     assert Tracks.get(keep.id).status == :present
     assert Tracks.get(dup.id).status == :quarantined
     assert Tracks.get(third.id).status == :quarantined
@@ -452,9 +472,7 @@ defmodule BeatgridWeb.DedupLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/dedup")
 
-    view
-    |> element("button[phx-click=resolve][phx-value-group='#{g.id}']")
-    |> render_click()
+    resolve_confirmed(view, g.id)
 
     assert Tracks.get(dup.id).status == :quarantined
 
@@ -470,8 +488,8 @@ defmodule BeatgridWeb.DedupLiveTest do
 
   @tag :tmp_dir
   test "a done dedup_progress event reloads the groups", %{conn: conn, tmp_dir: root} do
-    {:ok, view, html} = live(conn, ~p"/dedup")
-    assert html =~ "Nenhuma duplicata pendente"
+    {:ok, view, _html} = live(conn, ~p"/dedup")
+    assert has_element?(view, "#dedup-empty")
 
     # create a pair, then simulate the worker finishing its scan
     exact_pair(root)
@@ -481,5 +499,217 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert html =~ "· 1 grupo"
     assert html =~ "exata"
     refute html =~ "Procurando"
+  end
+
+  describe "copies with a different or missing artist" do
+    setup do
+      library =
+        insert(:track,
+          tag_artist: "Edson Duarte",
+          norm_artist: "edson duarte",
+          tag_title: "Chá de Aroeira",
+          norm_title: "cha de aroeira",
+          duration_ms: 154_000,
+          bitrate_kbps: 325,
+          rel_path: "Forró Roots/Edson Duarte - Chá de Aroeira.mp3"
+        )
+
+      inbox =
+        insert(:track,
+          tag_title: "Chá de Aroeira",
+          norm_title: "cha de aroeira",
+          duration_ms: 154_300,
+          bitrate_kbps: 102,
+          rel_path: "_Inbox/A6_Q8dEYhX4.mp3"
+        )
+
+      {:ok, _} = Dedup.detect()
+      [group] = Dedup.list_pending()
+      %{group: group, library: library, inbox: inbox}
+    end
+
+    test "the group names its match, the divergence and the title once", %{
+      conn: conn,
+      group: group
+    } do
+      {:ok, view, _html} = live(conn, ~p"/dedup")
+      card = "#dedup-group-#{group.id}"
+
+      assert has_element?(view, "#{card} h2", "Chá de Aroeira")
+      refute has_element?(view, "#{card} h2", "Edson Duarte")
+      assert has_element?(view, "#{card} header", "mesmo título e duração")
+      assert has_element?(view, "#{card} header", "Artista vazio em 1 cópia")
+      # The disagreement is a row of the comparison, not a repeated heading.
+      assert has_element?(view, "#{card} tr[data-quality=different] th", "Artista")
+      # Title + duration alone also matches a re-recording: never a batch item.
+      refute has_element?(view, "#dedup-batch")
+    end
+
+    test "type chips count each match and narrow the list", %{conn: conn, group: group} do
+      insert(:track, content_sha256: "same")
+      insert(:track, content_sha256: "same")
+      {:ok, _} = Dedup.detect()
+      [exact] = Enum.filter(Dedup.list_pending(), &(&1.match_type == :exact_hash))
+      [group] = Enum.filter(Dedup.list_pending(), &(&1.signature == group.signature))
+      {:ok, view, _html} = live(conn, ~p"/dedup")
+
+      assert has_element?(view, "button[phx-value-type=title_duration]", "1")
+      assert has_element?(view, "button[phx-value-type=fuzzy_meta][disabled]", "0")
+
+      view |> element("button[phx-value-type=title_duration]") |> render_click()
+      assert has_element?(view, "#dedup-group-#{group.id}")
+      refute has_element?(view, "#dedup-group-#{exact.id}")
+      assert has_element?(view, "button[phx-value-type=title_duration][aria-pressed=true]")
+
+      view |> element("button[phx-value-type=all]") |> render_click()
+      assert has_element?(view, "#dedup-group-#{exact.id}")
+    end
+
+    test "the set a copy plays in is named in its column", %{conn: conn, inbox: inbox} do
+      {:ok, set} = Beatgrid.Sets.create("Baile de sábado")
+      {:ok, _} = Beatgrid.Sets.append(set, inbox)
+      {:ok, view, _html} = live(conn, ~p"/dedup")
+
+      assert has_element?(view, "tr[data-quality=different] td:nth-of-type(2)", "Baile de sábado")
+      assert has_element?(view, "tr[data-quality=different] td:nth-of-type(2)", "▲ melhor")
+    end
+  end
+
+  describe "when the library was last compared" do
+    setup do
+      on_exit(fn -> Beatgrid.Settings.invalidate() end)
+    end
+
+    test "a search older than the newest tracks says how many arrived since", %{conn: conn} do
+      insert(:track, content_sha256: "old")
+      assert :ok = perform_job(DedupWorker, %{})
+      later = DateTime.add(DateTime.utc_now(), 3600) |> DateTime.truncate(:second)
+      insert(:track, content_sha256: "new-1", inserted_at: later)
+      insert(:track, content_sha256: "new-2", inserted_at: later)
+
+      {:ok, view, _html} = live(conn, ~p"/dedup")
+
+      assert has_element?(view, "#dedup-scan-status", "desatualizada")
+      assert has_element?(view, "#dedup-scan-status", "2 faixas entraram depois")
+      assert has_element?(view, "#dedup-scan-status time[datetime]")
+      assert has_element?(view, "#dedup-empty", "2 faixas ainda não foram comparadas.")
+      assert has_element?(view, "#dedup-empty", "A busca compara 3 faixas presentes")
+
+      view |> element("#dedup-empty button[phx-click=scan]") |> render_click()
+      assert [_job] = all_enqueued(worker: DedupWorker)
+      assert has_element?(view, "#dedup-scan-status", "Comparando 3 faixas")
+    end
+
+    test "a fresh search with nothing found says which search found nothing", %{conn: conn} do
+      insert(:track, content_sha256: "only")
+      {:ok, view, _html} = live(conn, ~p"/dedup")
+      assert has_element?(view, "#dedup-scan-status", "Nenhuma busca registrada")
+
+      assert :ok = perform_job(DedupWorker, %{})
+
+      assert has_element?(view, "#dedup-scan-status", "faixa comparada")
+
+      assert has_element?(view, "#dedup-empty", "Nenhuma duplicata na busca de")
+      refute has_element?(view, "#dedup-scan-status", "desatualizada")
+      refute has_element?(view, "#dedup-empty button[phx-click=scan]")
+    end
+  end
+
+  describe "obvious groups in one batch" do
+    @tag :tmp_dir
+    test "one confirmation lists the files, one undo brings them all back", %{
+      conn: conn,
+      tmp_dir: root
+    } do
+      File.mkdir_p!(Path.join(root, "MPB"))
+
+      losers =
+        for n <- 1..2 do
+          File.write!(Path.join(root, "MPB/k#{n}.mp3"), "x#{n}")
+          File.write!(Path.join(root, "MPB/o#{n}.mp3"), "x#{n}")
+          attrs = [content_sha256: "h#{n}", genre_folder: "mpb"]
+
+          insert(
+            :track,
+            attrs ++ [bitrate_kbps: 320, rel_path: "MPB/k#{n}.mp3", filename: "k#{n}.mp3"]
+          )
+
+          insert(
+            :track,
+            attrs ++ [bitrate_kbps: 128, rel_path: "MPB/o#{n}.mp3", filename: "o#{n}.mp3"]
+          )
+        end
+
+      # The copy that would leave carries his rating: a decision, not a batch item.
+      insert(:track,
+        content_sha256: "h3",
+        bitrate_kbps: 320,
+        rel_path: "MPB/k3.mp3",
+        genre_folder: "mpb"
+      )
+
+      rated =
+        insert(:track,
+          content_sha256: "h3",
+          bitrate_kbps: 128,
+          rating: 9,
+          rel_path: "MPB/o3.mp3",
+          genre_folder: "mpb"
+        )
+
+      {:ok, _} = Dedup.detect()
+
+      {:ok, view, _html} = live(conn, ~p"/dedup")
+      assert has_element?(view, "#dedup-batch", "2 de 3 grupos são óbvios.")
+
+      view |> element("#dedup-batch button[phx-click=filter]") |> render_click()
+      refute has_element?(view, "#copy-#{rated.id}")
+
+      view |> element("#dedup-batch button[phx-click=resolve_batch]") |> render_click()
+      assert has_element?(view, "#dedup-batch-confirm", "Mover 2 cópias")
+      assert has_element?(view, "#dedup-batch-confirm li", "MPB/k1.mp3")
+      assert has_element?(view, "#dedup-batch-confirm li", "MPB/o2.mp3")
+      refute has_element?(view, "#dedup-batch-confirm li", "MPB/o3.mp3")
+      assert Enum.all?(losers, &(Tracks.get(&1.id).status == :present))
+
+      html =
+        view |> element("#dedup-batch-confirm button[phx-click=resolve_batch]") |> render_click()
+
+      assert html =~ "2 cópias movidas para a quarentena. 2 grupos resolvidos."
+      assert Enum.all?(losers, &(Tracks.get(&1.id).status == :quarantined))
+      assert Tracks.get(rated.id).status == :present
+      # The emptied filter gives way to what is left to decide.
+      assert has_element?(view, "#copy-#{rated.id}")
+      refute has_element?(view, "#dedup-batch")
+
+      view |> element("button[phx-click=undo]") |> render_click()
+      assert Enum.all?(losers, &(Tracks.get(&1.id).status == :present))
+      assert length(Dedup.list_pending()) == 3
+    end
+
+    test "the batch event without its confirmation moves nothing", %{conn: conn} do
+      insert(:track, content_sha256: "h", bitrate_kbps: 320)
+      dup = insert(:track, content_sha256: "h", bitrate_kbps: 128)
+      {:ok, _} = Dedup.detect()
+      {:ok, view, _html} = live(conn, ~p"/dedup")
+
+      render_click(view, "resolve_batch", %{})
+      assert has_element?(view, "#dedup-batch-confirm")
+      assert Tracks.get(dup.id).status == :present
+    end
+  end
+
+  test "each group is a keyboard stop and the page names its keys", %{conn: conn} do
+    insert(:track, content_sha256: "h", bitrate_kbps: 320)
+    insert(:track, content_sha256: "h", bitrate_kbps: 128)
+    {:ok, _} = Dedup.detect()
+    [group] = Dedup.list_pending()
+    {:ok, view, _html} = live(conn, ~p"/dedup")
+
+    assert has_element?(view, "#duplicate-decisions[phx-hook]")
+    assert has_element?(view, "#dedup-group-#{group.id}[tabindex='0'][data-dedup-group]")
+    assert has_element?(view, "#dedup-group-#{group.id} button[data-dedup-primary]")
+    assert has_element?(view, "#dedup-group-#{group.id} button[data-dedup-keep-all]")
+    assert has_element?(view, "#dedup-keys kbd", "Enter")
   end
 end

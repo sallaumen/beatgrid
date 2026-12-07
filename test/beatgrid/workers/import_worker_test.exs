@@ -5,7 +5,7 @@ defmodule Beatgrid.Workers.ImportWorkerTest do
   alias Beatgrid.Audio.Metadata
   alias Beatgrid.Library
   alias Beatgrid.Library.Tracks
-  alias Beatgrid.Workers.{EnrichWorker, ImportWorker}
+  alias Beatgrid.Workers.{DedupWorker, EnrichWorker, ImportWorker}
 
   setup :isolate_library_root
 
@@ -60,6 +60,8 @@ defmodule Beatgrid.Workers.ImportWorkerTest do
 
     # No Soundcharts chain when the opt-in is absent.
     refute_enqueued(worker: EnrichWorker)
+    # The new files are compared against the library once the import ends.
+    assert_enqueued(worker: DedupWorker, queue: :default)
   end
 
   @tag :tmp_dir

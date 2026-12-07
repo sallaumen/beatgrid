@@ -242,7 +242,11 @@ defmodule Beatgrid.Library.HealthTest do
       ref,
       [:beatgrid, :repo, :query],
       # The handler runs in whichever process queried; other async tests do not count.
-      fn _event, _measure, _meta, _config -> if self() == me, do: send(me, ref) end,
+      # Settings reads are skipped: the gain tolerance comes from a global cache that an
+      # async test writing a setting can invalidate mid-count.
+      fn _event, _measure, meta, _config ->
+        if self() == me and meta[:source] != "settings", do: send(me, ref)
+      end,
       nil
     )
 

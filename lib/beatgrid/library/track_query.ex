@@ -20,6 +20,7 @@ defmodule Beatgrid.Library.TrackQuery do
           | {:loudness, boolean()}
           | {:loudness_attempted, boolean()}
           | {:sc_attempted, boolean()}
+          | {:inserted_after, DateTime.t()}
           | {:order_by, term()}
 
   defmacrop has_cue(points, marker) do
@@ -894,6 +895,7 @@ defmodule Beatgrid.Library.TrackQuery do
 
   defp reduce_opt({:ids, ids}, q), do: where(q, [t], t.id in ^ids)
   defp reduce_opt({:status, status}, q), do: where(q, [t], t.status == ^status)
+  defp reduce_opt({:inserted_after, at}, q), do: where(q, [t], t.inserted_at > ^at)
   defp reduce_opt({:genre_folder, nil}, q), do: where(q, [t], is_nil(t.genre_folder))
   defp reduce_opt({:genre_folder, folder}, q), do: where(q, [t], t.genre_folder == ^folder)
   defp reduce_opt({:with_quality_issues, true}, q), do: where(q, [t], t.quality_issues != ^[])
