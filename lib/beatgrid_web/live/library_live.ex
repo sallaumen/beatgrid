@@ -995,7 +995,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp update_filter(socket, key, val),
     do: assign(socket, filters: put_filter(socket.assigns.filters, key, val))
 
-  defp quality_issue_label("truncated"), do: "Truncadas"
+  defp quality_issue_label("truncated"), do: health_label(:truncated)
   defp quality_issue_label("low_bitrate"), do: "Bitrate baixo"
   defp quality_issue_label(_none), do: nil
 
