@@ -27,7 +27,8 @@ defmodule BeatgridWeb.RescueLiveTest do
 
     refute has_element?(view, "nav[aria-label='Categorias de recuperação']")
     assert has_element?(view, "#veredito", "Biblioteca íntegra")
-    assert has_element?(view, "#veredito", "íntegras")
+    assert has_element?(view, "#veredito", "íntegra")
+    refute has_element?(view, "#veredito", "íntegras")
     refute has_element?(view, "[data-nav-count=resgate]")
     assert html =~ "Recuperação de arquivos"
     assert html =~ "Nenhum arquivo ausente ou corrompido identificado"

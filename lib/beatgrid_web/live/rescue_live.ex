@@ -642,7 +642,7 @@ defmodule BeatgridWeb.RescueLive do
         phx-click="toggle_select"
         phx-value-track={@track.id}
         aria-label={"Selecionar #{title(@track)}"}
-        class="mt-1 size-4 rounded-xs border-white/20 bg-input"
+        class="mt-1 size-4 rounded-xs border-white/20 bg-input accent-primary"
       />
       <span :if={!@file?} class="hidden size-4 md:block" aria-hidden="true"></span>
 
@@ -993,7 +993,9 @@ defmodule BeatgridWeb.RescueLive do
               </span>
               <span class="text-ink-muted">
                 <span class="font-mono tabular-nums">{count(@progress, :ok)}</span>
-                íntegras<span :if={count(@progress, :unchecked) > 0}> · <span class="font-mono tabular-nums">{count(
+                {if count(@progress, :ok) == 1, do: "íntegra", else: "íntegras"}<span :if={
+                  count(@progress, :unchecked) > 0
+                }> · <span class="font-mono tabular-nums">{count(
                   @progress,
                   :unchecked
                 )}</span>
