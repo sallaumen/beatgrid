@@ -36,6 +36,20 @@ defmodule Beatgrid.RepertoireTest do
       assert Repertoire.genre_distribution() == %{"mpb" => 2, "forro_roots" => 1}
     end
 
+    test "folder_health/0 counts tracks and file problems per folder, unfiled under nil" do
+      insert(:genre_folder, key: "mpb", display_name: "MPB", dir_name: "MPB")
+      insert(:track, genre_folder: "mpb", tag_genre: "MPB")
+      insert(:track, genre_folder: "mpb", tag_genre: nil, quality_issues: [:truncated])
+      insert(:track, genre_folder: "mpb", tag_genre: "Rock", quality_issues: [:low_bitrate])
+      insert(:track, genre_folder: nil, quality_issues: [:low_bitrate, :truncated])
+      insert(:track, genre_folder: "mpb", status: :missing)
+
+      assert Repertoire.folder_health() == %{
+               "mpb" => %{tracks: 3, truncated: 1, low_bitrate: 1, tag_mismatch: 2},
+               nil => %{tracks: 1, truncated: 1, low_bitrate: 1, tag_mismatch: 0}
+             }
+    end
+
     test "blank artist tags do not occupy ranking slots and nonblank tags retain their exact spelling" do
       for artist <- ["", " ", "\t", "\u00A0", "\u2009", "\u3000", " Trio do Norte "],
           do: insert(:track, tag_artist: artist)
