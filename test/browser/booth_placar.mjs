@@ -6,17 +6,17 @@ import assert from "node:assert/strict"
 import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
 import {createRequire} from "node:module"
 import {muteSpeakers} from "./mute_speakers.mjs"
-import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
+import {boothState, loadFromLibrary, watchDecks, watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_FIXTURE_NEXT: next, BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && track && next, "Start through the SQL sandbox in booth_placar.exs")
 const browser = await webkit.launch()
-let diagnose = () => ""
+let diagnose = () => "", page
 
 try {
-  const page = await browser.newPage({viewport: {width: 1280, height: 800}})
+  page = await browser.newPage({viewport: {width: 1280, height: 800}})
   diagnose = watchPage(page)
   const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
   await page.route(/^https?:/, route => {
@@ -35,6 +35,7 @@ try {
   })
   await page.goto(new URL("/discotecagem", base).href)
   await page.locator("[data-phx-main].phx-connected").waitFor()
+  await watchDecks(page)
   const badge = page.locator("#dj-placar-badge"), placar = page.locator("#dj-placar")
   assert.equal(await badge.innerText(), "0", "the corrupt session was dropped, not thrown on")
   assert.deepEqual(errors, [])
@@ -212,6 +213,13 @@ try {
   console.log(`booth placar: hand echo +1 only after it rang out, cancelled radio and Auto's room scored nothing, cut measured ${passage.source} ${passage.points}, panel whole at 1280 and 1440, session restored`)
 } catch (error) {
   console.error(diagnose())
+  if (page) {
+    console.error(await boothState(page))
+    console.error(await page.evaluate(() => ["eco", "radio", "salao"].map(kind => {
+      const el = document.getElementById(`dj-throw-a-${kind}`)
+      return `${kind}: ${el?.dataset.state} (${el?.dataset.origin})`
+    }).join(", ") + " | feed: " + document.getElementById("dj-fxfeed-a")?.innerText).catch(error => error.message))
+  }
   throw error
 } finally {
   await browser.close()
