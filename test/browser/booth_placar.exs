@@ -3,7 +3,7 @@ alias Beatgrid.{BrowserFixture, Factory, Library, Repo}
 alias Beatgrid.Library.TrackLyrics
 
 BrowserFixture.run(fn url ->
-  rate = 8_000
+  rate = 6_000
   seconds = 40
 
   # A kick on every beat at 120 BPM over a quiet bed, so a transition has a program to
