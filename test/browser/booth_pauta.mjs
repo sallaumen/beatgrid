@@ -110,25 +110,47 @@ async function checkCrowdedVoice(page) {
   await page.locator("#dj-pauta-b [data-decision-action]").click()
   await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="voz@7"]').dataset.state !== "skipped")
   assert.equal(await skipped.count(), 0)
-  // TEMPORARY DEBUG
-  const tag = page.viewportSize().width
-  await page.evaluate(() => {
-    const el = document.getElementById("dj-audio-b")
-    window.__mediaLog = []
-    for (const name of ["play", "playing", "pause", "seeking", "seeked", "waiting", "stalled", "canplay", "canplaythrough", "loadeddata", "error", "suspend", "emptied", "abort"]) {
-      el.addEventListener(name, () => window.__mediaLog.push(`${Math.round(performance.now())} ${name} rs=${el.readyState} t=${el.currentTime.toFixed(2)}`))
-    }
-  })
-  await dump(page, `resume-${tag}-0-before`)
   await play.click()
-  for (const i of [1, 2, 3, 4]) {
-    await page.waitForTimeout(700)
-    await dump(page, `resume-${tag}-${i}`)
-  }
   await page.waitForFunction(() => !document.getElementById("dj-audio-b").paused, null, {timeout: 5_000})
 }
 
 try {
+  // TEMPORARY DEBUG: the Alta entry over and over, to catch the resume that stays paused.
+  for (let round = 0; round < Number(process.env.BEATGRID_DEBUG_LOOP || 0); round++) {
+    const alta = await booth(round % 2 ? {width: 1440, height: 900} : {width: 1280, height: 800}, 1, 4)
+    await alta.page.evaluate(() => {
+      window.__mediaLog = []
+      const log = text => window.__mediaLog.push(`${Math.round(performance.now())} ${text}`)
+      const el = document.getElementById("dj-audio-b"), engine = window.__djEngine, deck = engine.decks.b
+      const brief = () => `entry=${!!deck.entry} audible=${deck.audible()} pending=${deck.playPending} wants=${deck.wantsPlayback} rs=${el.readyState} paused=${el.paused} seeking=${el.seeking} t=${el.currentTime.toFixed(2)} pos=${deck.positionMs()} resumeRec=${deck.resumeFromRecording} cue=${deck.cueState} pendSeek=${deck._pendingSeekMs} cued=${deck._cued}`
+      for (const name of ["play", "playing", "pause", "seeking", "seeked", "waiting", "stalled", "canplay", "error", "emptied", "abort", "ended"]) {
+        el.addEventListener(name, () => log(`${name} ${brief()}`))
+      }
+      const playPause = engine.playPause
+      engine.playPause = function (d) {
+        log(`playPause> ${brief()}`)
+        const out = playPause.call(this, d)
+        log(`playPause< ${brief()}`)
+        return out
+      }
+      document.getElementById("dj-play-b").addEventListener("click", e => log(`click trusted=${e.isTrusted}`), true)
+    })
+    await loadFromLibrary(alta.page, track, "b")
+    await alta.page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+    await autoLevel(alta.page, "alta")
+    await autoOn(alta.page)
+    await alta.page.locator("#dj-play-b").click()
+    await alta.page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
+    const ok = await checkCrowdedVoice(alta.page).then(() => true, async error => {
+      await dump(alta.page, `loop-${round}-failed`, {message: String(error.message).slice(0, 200)})
+      console.log(`DEBUG loop ${round} events\n` + (await alta.page.evaluate(() => window.__mediaLog)).join("\n"))
+      await alta.page.context().tracing.stop({path: `${debugDir}/loop-${round}.zip`}).catch(() => {})
+      return false
+    })
+    console.log(`DEBUG loop ${round} ${ok ? "ok" : "FAILED"}`)
+    await alta.context.close()
+  }
+  if (process.env.BEATGRID_DEBUG_LOOP) process.exit(0)
   for (const viewport of [{width: 1440, height: 900}, {width: 1280, height: 800}, {width: 2560, height: 1080}]) {
     const size = `${viewport.width}x${viewport.height}`
     const {context, page, errors} = await booth(viewport)
