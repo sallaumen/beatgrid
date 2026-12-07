@@ -22,9 +22,19 @@ defmodule BeatgridWeb.LibraryNavigation do
     for key <- @filter_keys,
         value = normalize(key, Map.get(params, key) || Map.get(params, Atom.to_string(key))),
         not is_nil(value),
-        into: %{},
-        do: {key, value}
+        into: %{} do
+      {key, value}
+    end
+    |> canonical_truncated()
   end
+
+  # `quality_issue=truncated` and `problema=truncated` list the same tracks. Pendências
+  # is the filter the screens link to; a saved link with the old name still opens.
+  defp canonical_truncated(%{quality_issue: "truncated"} = filters)
+       when not is_map_key(filters, :problema),
+       do: filters |> Map.delete(:quality_issue) |> Map.put(:problema, "truncated")
+
+  defp canonical_truncated(filters), do: filters
 
   defp normalize(key, value) when key in @text_filters and is_binary(value) do
     if String.trim(value) != "", do: value
