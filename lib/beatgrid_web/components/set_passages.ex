@@ -475,7 +475,7 @@ defmodule BeatgridWeb.SetPassages do
           class={:tempo_jump in @risks && "text-amber"}
           title="Diferença de andamento para a faixa que entra"
         >
-          {signed(@reading.bpm_delta)} BPM
+          {@reading.bpm_delta |> signed() |> String.trim_trailing(".0")} BPM
         </span>
         <span
           :if={@reading.harmony}

@@ -241,12 +241,12 @@ defmodule BeatgridWeb.SetReviewTest do
       {_set, view} = open_set(conn, [calm, near, loud, tail])
 
       calm_pair = "[data-passage-controls='#{near.id}']"
-      assert has_element?(view, "#{calm_pair}:not([data-risk])", "+2.0 BPM")
+      assert has_element?(view, "#{calm_pair}:not([data-risk])", "+2 BPM")
       assert has_element?(view, calm_pair, "tom vizinho")
       assert has_element?(view, calm_pair, "-0.5 LU")
 
       risky_pair = "[data-passage-controls='#{loud.id}'][data-risk]"
-      assert has_element?(view, risky_pair, "+24.0 BPM")
+      assert has_element?(view, risky_pair, "+24 BPM")
       assert has_element?(view, risky_pair, "tom fora")
       assert has_element?(view, risky_pair, "salto · +4.5 LU")
 

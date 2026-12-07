@@ -1968,7 +1968,7 @@ defmodule BeatgridWeb.RecSetLive do
                 class="booth-feedback booth-press inline-flex min-h-9 items-center gap-1.5 rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:bg-white/8"
               >
                 <span class="hero-magnifying-glass size-4" aria-hidden="true" /> Buscar para adicionar
-                <kbd class="font-mono text-caption text-ink-muted">/</kbd>
+                <kbd class="hidden font-mono text-caption text-ink-muted desk:inline">/</kbd>
               </button>
             </div>
             <.readiness_bar
@@ -2052,11 +2052,14 @@ defmodule BeatgridWeb.RecSetLive do
                       checked={MapSet.member?(@selected, e.track.id)}
                       aria-label={"Selecionar faixa #{e.position}, #{title(e.track)}"}
                       title="Selecionar. Shift+clique seleciona o intervalo."
-                      class={[
-                        "size-3.5 shrink-0 accent-primary",
-                        !@selecting? &&
-                          "opacity-0 focus-visible:opacity-100 group-hover/entry:opacity-100"
-                      ]}
+                      class={
+                        [
+                          "size-3.5 shrink-0 accent-primary",
+                          # Touch has no hover: below the desk width the box is always there.
+                          !@selecting? &&
+                            "desk:opacity-0 desk:focus-visible:opacity-100 desk:group-hover/entry:opacity-100"
+                        ]
+                      }
                     />
                     <button
                       id={"set-position-#{e.track.id}"}

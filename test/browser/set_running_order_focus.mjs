@@ -28,7 +28,9 @@ for (const [engine, type] of Object.entries({ chromium, webkit })) {
         await reader.locator('#' + before).focus();
         assert.equal(await reader.evaluate(() => document.activeElement.id), before);
 
-        await editor.locator('#set-track-' + fixture.closing).getByRole('button', { name: /Remover do set/ }).press('Enter');
+        const closing = editor.locator('#set-track-' + fixture.closing);
+        await closing.getByRole('button', { name: /Mais ações/ }).press('Enter');
+        await closing.getByRole('button', { name: /Remover do set/ }).press('Enter');
         await reader.locator('#set-passage-map').waitFor({ state: 'detached' });
         await reader.waitForFunction(id => document.activeElement?.id === id, after, { timeout: 4000 });
       });

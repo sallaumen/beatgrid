@@ -1084,20 +1084,19 @@ defmodule Beatgrid.Sets do
   def restore(%RecSet{id: id}, seats) do
     result =
       with_locked_set(id, fn _set ->
-        seats
-        |> Enum.sort_by(& &1.position)
-        |> Enum.reduce_while({:ok, :restored}, fn seat, done ->
-          case restore_seat(id, seat) do
-            {:ok, _} -> {:cont, done}
-            {:error, _} = error -> {:halt, error}
-          end
-        end)
+        seats |> Enum.sort_by(& &1.position) |> restore_seats(id)
       end)
 
     with {:ok, :restored} <- result do
       broadcast_set_changed(id)
       :ok
     end
+  end
+
+  defp restore_seats([], _id), do: {:ok, :restored}
+
+  defp restore_seats([seat | rest], id) do
+    with {:ok, _change} <- restore_seat(id, seat), do: restore_seats(rest, id)
   end
 
   defp restore_seat(id, %{track: track} = seat) do
