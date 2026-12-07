@@ -43,6 +43,7 @@ defmodule BeatgridWeb.Router do
     end
 
     get "/audio/:id/original", AudioController, :original
+    get "/audio/:id/candidate", AudioController, :candidate
     get "/audio/:id", AudioController, :show
     get "/sets-online/:id/audio", AudioController, :mix
   end

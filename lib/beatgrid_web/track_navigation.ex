@@ -5,7 +5,7 @@ defmodule BeatgridWeb.TrackNavigation do
   alias BeatgridWeb.LibraryNavigation
 
   @review_tabs ~w(renames classifications auditoria)
-  @availability ~w(all ready missing unknown)
+  @availability ~w(all decide only fixes duplicate unknown ready missing)
   @sections ~w(track-edit track-curation track-markers track-loudness track-analysis track-origin track-versions track-next track-matches)
 
   def from_review(track_id, tab),

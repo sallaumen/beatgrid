@@ -12,12 +12,13 @@ defmodule Beatgrid.Rescue do
 
   alias Beatgrid.Audio.IntegrityChecker
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.Library.{FileInfo, GenreFolders, Track, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Operations
   alias Beatgrid.Operations.Operation
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue.RescueQuery
+  alias Beatgrid.Sets
   alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
 
   @adapter Application.compile_env(
@@ -80,21 +81,226 @@ defmodule Beatgrid.Rescue do
   @spec progress() :: %{atom() => non_neg_integer()}
   defdelegate progress, to: RescueQuery, as: :integrity_counts
 
-  @doc "Damaged present tracks with their restorable backup (nil = none on disk)."
-  @spec damaged() :: [%{track: Track.t(), backup_rel: String.t() | nil}]
+  @typedoc "A copy on disk that could take a ghost's place; `track` is its quarantined row, if any."
+  @type candidate :: %{
+          source: :quarantine | :folder,
+          rel: String.t(),
+          track: Track.t() | nil,
+          size: non_neg_integer()
+        }
+
+  @typedoc "Whether a quarantined copy should come back, most urgent first."
+  @type verdict :: :fixes | :only | :unknown | :duplicate
+
+  @doc """
+  Damaged present tracks with their restorable backup (nil = none on disk) and
+  the other copies found on disk that could take a missing file's place.
+  """
+  @spec damaged() :: [
+          %{track: Track.t(), backup_rel: String.t() | nil, candidates: [candidate()]}
+        ]
   def damaged do
     tracks = RescueQuery.damaged()
     gains = Operations.current_gains(Enum.map(tracks, & &1.id))
+    copies = quarantined_copies()
 
     for track <- tracks do
-      %{track: track, backup_rel: Operations.gain_backup_on_disk(gains[track.id])}
+      %{
+        track: track,
+        backup_rel: Operations.gain_backup_on_disk(gains[track.id]),
+        candidates: candidates(track, copies)
+      }
     end
   end
 
-  @doc "Quarantined tracks with the original path a restore would return them to."
-  @spec quarantined() :: [%{track: Track.t(), restore_rel: String.t() | nil}]
+  @doc "Present-library census facts for the page header."
+  defdelegate last_checked_at, to: RescueQuery
+  defdelegate checked_since(started_at), to: RescueQuery
+
+  @doc """
+  The copies that could take a ghost's place: quarantined rows of the same
+  recording (same artist and title, or quarantined from the ghost's own path),
+  then loose files beside it whose name is the ghost's plus a suffix, such as
+  a Syncthing `.sync-conflict-*` or a ` (2)`. A track whose file is on disk has none.
+  """
+  @spec candidates(Track.t()) :: [candidate()]
+  def candidates(%Track{} = track), do: candidates(track, quarantined_copies())
+
+  defp candidates(%Track{status: :present} = track, copies) do
+    if File.exists?(abs_path(track.rel_path)) do
+      []
+    else
+      rows =
+        for %{track: copy, restore_rel: origin, file?: true} <- copies,
+            origin == track.rel_path or same_recording?(copy, track) do
+          %{source: :quarantine, rel: copy.rel_path, track: copy, size: file_size(copy.rel_path)}
+        end
+
+      rows ++ loose_files(track, Enum.map(rows, & &1.rel))
+    end
+  end
+
+  defp candidates(_track, _copies), do: []
+
+  defp same_recording?(%Track{norm_title: title, norm_artist: artist}, other),
+    do: title not in [nil, ""] and title == other.norm_title and artist == other.norm_artist
+
+  # `File.ls` and a prefix test, not a wildcard: track names carry brackets and braces.
+  defp loose_files(track, taken) do
+    ext = Path.extname(track.rel_path)
+    base = Path.basename(track.rel_path, ext)
+
+    for dir <- Enum.uniq([Path.dirname(track.rel_path), "_Quarantine"]),
+        {:ok, names} <- [File.ls(abs_path(dir))],
+        name <- Enum.sort(names),
+        String.starts_with?(name, base) and Path.extname(name) == ext,
+        String.starts_with?(String.replace_prefix(name, base, ""), [".", " ("]),
+        rel = Path.join(dir, name),
+        rel != track.rel_path and rel not in taken,
+        File.regular?(abs_path(rel)),
+        is_nil(Tracks.get_by_path(rel)) do
+      %{source: :folder, rel: rel, track: nil, size: file_size(rel)}
+    end
+  end
+
+  @doc """
+  Puts a candidate copy in a ghost's place: the file moves to the ghost's path
+  and the ghost's row (notes, markers, set seats) stays. A quarantined twin's
+  set seats move to the ghost and its now fileless row goes away. Nothing is
+  deleted from disk, and the recorded `:adopt` operation moves the file back.
+  """
+  @spec adopt(Track.t(), :quarantine | :folder, String.t()) ::
+          {:ok, Track.t()} | {:error, term()}
+  def adopt(%Track{} = ghost, source, ref) do
+    chosen = fn c -> c.source == source and ref in [c.rel, c.track && c.track.id] end
+
+    with %{} = candidate <- Enum.find(candidates(ghost), chosen) || {:error, :no_candidate},
+         {:ok, adopted} <-
+           Library.transact_publication(fn -> publish_adoption(ghost, candidate) end),
+         do: recheck(adopted)
+  end
+
+  # The rename comes last: every catalogue failure rolls back before a file moves.
+  defp publish_adoption(ghost, %{rel: rel, track: twin}) do
+    dest = abs_path(ghost.rel_path)
+
+    with %Track{} = current <- Tracks.lock_at_path(ghost.id, ghost.rel_path),
+         false <- File.exists?(dest),
+         {:ok, _seats} <- adopt_twin(twin, current),
+         {:ok, adopted} <-
+           Tracks.update(current, %{
+             content_sha256: FileInfo.sha256(abs_path(rel)),
+             file_size_bytes: file_size(rel)
+           }),
+         {:ok, _op} <-
+           Operations.record(%{
+             track_id: current.id,
+             kind: :adopt,
+             from: rel,
+             to: current.rel_path,
+             batch_id: Uniq.UUID.uuid7()
+           }),
+         :ok <- File.mkdir_p(Path.dirname(dest)),
+         :ok <- File.rename(abs_path(rel), dest) do
+      {:ok, adopted}
+    else
+      nil -> {:error, :source_missing}
+      true -> {:error, :path_occupied}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp adopt_twin(nil, _ghost), do: {:ok, 0}
+
+  defp adopt_twin(twin, ghost) do
+    with {:ok, seats} <- Sets.adopt_memberships(twin.id, ghost.id),
+         {:ok, _row} <- Tracks.delete(twin),
+         do: {:ok, seats}
+  end
+
+  @doc "Undoes the track's latest adoption through its recorded operation."
+  @spec undo_adoption(Track.t()) :: {:ok, Track.t()} | {:error, :no_adoption | :undo_failed}
+  def undo_adoption(%Track{id: id}) do
+    case Operations.latest_applied_by_track([id], :adopt)[id] do
+      nil ->
+        {:error, :no_adoption}
+
+      operation ->
+        if Operations.undo_operation(operation) == :undone,
+          do: {:ok, Tracks.get(id)},
+          else: {:error, :undo_failed}
+    end
+  end
+
+  @doc """
+  Undoes an adoption: the file goes back to where it was found (`dest_rel`) and
+  the track is a ghost again. Refuses to overwrite anything at `dest_rel`.
+  """
+  @spec release_adopted(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
+  def release_adopted(%Track{} = track, dest_rel) do
+    Library.transact_publication(fn ->
+      src = abs_path(track.rel_path)
+      dest = abs_path(dest_rel)
+
+      with %Track{} = current <- Tracks.lock_at_path(track.id, track.rel_path),
+           true <- File.exists?(src) and not File.exists?(dest),
+           {:ok, ghost} <- Tracks.update(current, integrity_attrs({:error, :enoent})),
+           :ok <- File.mkdir_p(Path.dirname(dest)),
+           :ok <- File.rename(src, dest) do
+        broadcast({:integrity_checked, ghost.id})
+        {:ok, ghost}
+      else
+        {:error, _reason} = error -> error
+        _missing_or_occupied -> {:error, :path_changed}
+      end
+    end)
+  end
+
+  @doc """
+  Quarantined tracks with the original path a restore would return them to, the
+  playing library track of the same recording (`twin`), the ghost this copy
+  would repair (`fixes`) and the resulting `verdict`, most urgent first.
+  """
+  @spec quarantined() :: [
+          %{
+            track: Track.t(),
+            restore_rel: String.t() | nil,
+            file?: boolean(),
+            twin: Track.t() | nil,
+            fixes: Track.t() | nil,
+            verdict: verdict()
+          }
+        ]
   def quarantined do
-    root = Library.library_root()
+    copies = quarantined_copies()
+    twins = RescueQuery.twins(Enum.map(copies, & &1.track))
+
+    copies
+    |> Enum.map(&triage(&1, twins))
+    |> Enum.sort_by(
+      &Enum.find_index([:fixes, :only, :unknown, :duplicate], fn v -> v == &1.verdict end)
+    )
+  end
+
+  defp triage(%{track: track, restore_rel: origin} = copy, twins) do
+    {ghosts, playing} =
+      twins |> Enum.filter(&same_recording?(track, &1)) |> Enum.split_with(&ghost?/1)
+
+    fixes = ghost_at(origin) || List.first(ghosts)
+    twin = List.first(playing)
+
+    verdict =
+      cond do
+        fixes -> :fixes
+        twin -> :duplicate
+        is_nil(origin) -> :unknown
+        true -> :only
+      end
+
+    Map.merge(copy, %{twin: twin, fixes: fixes, verdict: verdict})
+  end
+
+  defp quarantined_copies do
     tracks = Tracks.list_by(status: :quarantined)
     origins = Operations.current_quarantines(Enum.map(tracks, & &1.id))
 
@@ -105,8 +311,30 @@ defmodule Beatgrid.Rescue do
         # A ghost: the DB row survived but the file left _Quarantine (deleted
         # by hand or by dump retention) — restoring is impossible; the screen
         # must say so instead of offering a button that fails.
-        file?: File.exists?(Path.join(root, track.rel_path))
+        file?: File.exists?(abs_path(track.rel_path))
       }
+    end
+  end
+
+  # The present row at `rel` whose file is gone: restoring a copy there must
+  # repair that row, not land beside it as "(2)".
+  defp ghost_at(nil), do: nil
+
+  defp ghost_at(rel) do
+    case Tracks.get_by_path(rel) do
+      %Track{status: :present} = track -> if ghost?(track), do: track
+      _none_or_not_present -> nil
+    end
+  end
+
+  defp ghost?(%Track{rel_path: rel}), do: not File.exists?(abs_path(rel))
+
+  defp abs_path(rel), do: Path.join(Library.library_root(), rel)
+
+  defp file_size(rel) do
+    case File.stat(abs_path(rel)) do
+      {:ok, %File.Stat{size: size}} -> size
+      {:error, _reason} -> 0
     end
   end
 
@@ -172,7 +400,11 @@ defmodule Beatgrid.Rescue do
   @spec broadcast_restored(Beatgrid.Events.restore_result()) :: :ok
   def broadcast_restored(result), do: broadcast({:backups_restored, result})
 
-  @doc "Brings a quarantined copy back to its original path and `:present`."
+  @doc """
+  Brings a quarantined copy back to its original path and `:present`. When that
+  path belongs to a ghost (a present row whose file is gone) the copy repairs
+  the ghost instead of landing beside it under another name.
+  """
   @spec restore_from_quarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def restore_from_quarantine(%Track{} = track) do
     case Operations.current_quarantines([track.id])[track.id] do
@@ -180,11 +412,119 @@ defmodule Beatgrid.Rescue do
         {:error, :no_quarantine_origin}
 
       operation ->
-        case Operations.undo_operation(operation) do
-          :undone -> {:ok, Tracks.get(track.id)}
-          :failed -> {:error, :restore_failed}
+        case ghost_at(operation.from) do
+          %Track{} = ghost -> adopt(ghost, :quarantine, track.id)
+          nil -> undo_quarantine(operation, track)
         end
     end
+  end
+
+  defp undo_quarantine(operation, track) do
+    case Operations.undo_operation(operation) do
+      :undone -> {:ok, Tracks.get(track.id)}
+      :failed -> {:error, :restore_failed}
+    end
+  end
+
+  @doc "The library folders a copy without a recorded origin can be restored to."
+  @spec destinations() :: [String.t()]
+  def destinations,
+    do: Enum.uniq(Enum.map(GenreFolders.list_destinations(), & &1.dir_name) ++ ["_Inbox"])
+
+  @doc "Brings a quarantined copy back into `folder`, one of `destinations/0`."
+  @spec restore_from_quarantine(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
+  def restore_from_quarantine(%Track{status: :quarantined} = track, folder) do
+    if folder in destinations(),
+      do:
+        Library.restore_from_quarantine(track, Path.join(folder, Path.basename(track.rel_path))),
+      else: {:error, :unknown_folder}
+  end
+
+  @doc """
+  What a restore would do, before anything moves: where the copy goes (`to`),
+  the name it really gets (`final`), the track holding the path when they differ
+  (`occupied_by`) and the ghost it would repair (`fixes`).
+  """
+  @spec preview_restore(Track.t(), String.t() | nil) ::
+          {:ok,
+           %{
+             from: String.t(),
+             to: String.t(),
+             final: String.t(),
+             occupied_by: Track.t() | nil,
+             fixes: Track.t() | nil
+           }}
+          | {:error, :no_quarantine_origin | :unknown_folder}
+  def preview_restore(%Track{} = track, folder \\ nil) do
+    origin =
+      with %Operation{from: from} <- Operations.current_quarantines([track.id])[track.id],
+           do: from
+
+    cond do
+      is_binary(folder) and folder not in destinations() ->
+        {:error, :unknown_folder}
+
+      is_binary(folder) ->
+        {:ok, preview(track, Path.join(folder, Path.basename(track.rel_path)), nil)}
+
+      is_nil(origin) ->
+        {:error, :no_quarantine_origin}
+
+      true ->
+        {:ok, preview(track, origin, ghost_at(origin))}
+    end
+  end
+
+  defp preview(track, to, %Track{} = ghost),
+    do: %{from: track.rel_path, to: to, final: to, occupied_by: nil, fixes: ghost}
+
+  defp preview(track, to, nil) do
+    final = Library.unique_rel_path(to)
+    occupant = if final != to, do: Tracks.get_by_path(to)
+    %{from: track.rel_path, to: to, final: final, occupied_by: occupant, fixes: nil}
+  end
+
+  @doc """
+  Restores each quarantined copy to its origin, or to `folder` when it has
+  none. One failure does not stop the rest; every failure keeps its reason.
+  """
+  @spec restore_many([Ecto.UUID.t()], String.t() | nil) :: %{
+          restored: [Track.t()],
+          failed: [{Ecto.UUID.t(), term()}]
+        }
+  def restore_many(track_ids, folder \\ nil) do
+    results =
+      for id <- track_ids do
+        with %Track{} = track <- Tracks.get(id) || {:error, :track_not_found},
+             {:error, :no_quarantine_origin} when is_binary(folder) <-
+               restore_from_quarantine(track) do
+          restore_from_quarantine(track, folder)
+        end
+        |> case do
+          {:ok, track} -> {:ok, track}
+          {:error, reason} -> {:error, {id, reason}}
+        end
+      end
+
+    %{
+      restored: for({:ok, track} <- results, do: track),
+      failed: for({:error, failure} <- results, do: failure)
+    }
+  end
+
+  @doc "Sends a restored track back to quarantine, remembering where it was."
+  @spec requarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
+  def requarantine(%Track{} = track) do
+    with {:ok, moved} <- Library.quarantine(track),
+         {:ok, _op} <-
+           Operations.record(%{
+             track_id: track.id,
+             kind: :quarantine,
+             from: track.rel_path,
+             to: moved.rel_path,
+             batch_id: Uniq.UUID.uuid7()
+           }),
+         do: {:ok, moved}
   end
 
   # The audio is back either way: an unjudged re-check must not read as a

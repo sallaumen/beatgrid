@@ -3,35 +3,33 @@ defmodule BeatgridWeb.RescueLiveTest do
   use BeatgridWeb.ConnCase, async: false, oban: true
 
   import Beatgrid.Factory
+  import Mox
   import Phoenix.LiveViewTest
 
   @moduletag :tmp_dir
 
+  alias Beatgrid.Audio.IntegrityCheckerMock
   alias Beatgrid.Library
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Operations
+  alias Beatgrid.Playback.QuietMode
 
   setup :isolate_library_root
+  setup :set_mox_global
+  setup :verify_on_exit!
 
-  test "renders the census and the empty states", %{conn: conn} do
+  defp root_path(rel), do: Path.join(Library.library_root(), rel)
+
+  test "renders the verdict strip and the empty states", %{conn: conn} do
     insert(:track, status: :present, rel_path: "ok.mp3", integrity_status: :ok)
 
     {:ok, view, html} = live(conn, ~p"/resgate")
 
-    assert has_element?(
-             view,
-             "nav[aria-label='Categorias de recuperação'] a[href='#arquivos-danificados']",
-             "Arquivos com problema"
-           )
-
-    assert has_element?(
-             view,
-             "nav[aria-label='Categorias de recuperação'] a[href='#quarentena']",
-             "Quarentena"
-           )
-
+    refute has_element?(view, "nav[aria-label='Categorias de recuperação']")
+    assert has_element?(view, "#veredito", "Biblioteca íntegra")
+    assert has_element?(view, "#veredito", "íntegras")
+    refute has_element?(view, "[data-nav-count=resgate]")
     assert html =~ "Recuperação de arquivos"
-    assert html =~ "Íntegras"
     assert html =~ "Nenhum arquivo ausente ou corrompido identificado"
     assert html =~ "Quarentena vazia"
   end
@@ -46,9 +44,8 @@ defmodule BeatgridWeb.RescueLiveTest do
       )
 
     backup_rel = Path.join(["_Backups", "Gain", ghost.id, Uniq.UUID.uuid7(), ghost.rel_path])
-    backup_path = Path.join(Library.library_root(), backup_rel)
-    File.mkdir_p!(Path.dirname(backup_path))
-    File.write!(backup_path, "audio")
+    File.mkdir_p!(Path.dirname(root_path(backup_rel)))
+    File.write!(root_path(backup_rel), "audio")
 
     {:ok, _op} =
       Operations.record(%{
@@ -85,9 +82,12 @@ defmodule BeatgridWeb.RescueLiveTest do
              "Hora do Adeus"
            )
 
-    assert has_element?(view, "#quarentena a[href='/dedup']", "Revisar duplicatas")
+    refute has_element?(view, "#quarentena a[href='/dedup']")
     assert html =~ "Arquivo ausente"
-    assert has_element?(view, "#arquivo-#{ghost.id} dd", "Forró/adeus.mp3")
+    refute html =~ "Nenhum backup disponível"
+    assert has_element?(view, "#veredito", "faixa não toca")
+    assert has_element?(view, "[data-nav-count=resgate]", "1")
+    assert has_element?(view, "#arquivo-#{ghost.id}", "Forró/adeus.mp3")
 
     assert has_element?(
              view,
@@ -95,14 +95,20 @@ defmodule BeatgridWeb.RescueLiveTest do
              "Restaurar do backup"
            )
 
-    refute has_element?(view, "#arquivo-#{quarantined.id} button[phx-click=unquarantine]")
+    assert has_element?(
+             view,
+             "#arquivo-#{ghost.id} audio[preload=none][src='/audio/#{ghost.id}/original']"
+           )
+
     assert html =~ "Restaurar todas com backup (1)"
     assert html =~ "Dupla Esquecida"
     assert html =~ "Forró/dupla.mp3"
 
     # this quarantined row has NO file on disk — a ghost gets the truth, not a
-    # Restaurar button that would fail
+    # Restaurar button that would fail, and it cannot join a batch
     assert html =~ "Arquivo ausente na quarentena"
+    refute has_element?(view, "#arquivo-#{quarantined.id} button[phx-click=arm]")
+    refute has_element?(view, "#arquivo-#{quarantined.id} input[type=checkbox]")
   end
 
   test "searching damaged files preserves both lists and excludes the library-wide restore", %{
@@ -125,9 +131,8 @@ defmodule BeatgridWeb.RescueLiveTest do
       )
 
     backup = Path.join(["_Backups", "Gain", track.id, "cópia-de-junho", track.rel_path])
-    absolute = Path.join(Library.library_root(), backup)
-    File.mkdir_p!(Path.dirname(absolute))
-    File.write!(absolute, "original")
+    File.mkdir_p!(Path.dirname(root_path(backup)))
+    File.write!(root_path(backup), "original")
 
     {:ok, _} =
       Operations.record(%{
@@ -169,47 +174,63 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert has_element?(back, "button[phx-click=restore_all][data-confirm]")
   end
 
-  test "a quarantined row WITH its file keeps the Restaurar button", %{conn: conn} do
-    track = insert(:track, status: :quarantined, rel_path: "_Quarantine/viva.mp3")
-    path = Path.join(Library.library_root(), track.rel_path)
-    File.mkdir_p!(Path.dirname(path))
-    File.write!(path, "x")
-
-    {:ok, _op} =
-      Operations.record(%{
-        track_id: track.id,
-        kind: :quarantine,
-        status: :applied,
-        from: "Forró/viva.mp3",
-        to: track.rel_path,
-        batch_id: Uniq.UUID.uuid7()
-      })
+  test "a quarantined row WITH its file offers the restore and a player that never autoplays",
+       %{conn: conn} do
+    track = quarantine_copy("Viva", "Artista", "_Quarantine/viva.mp3", "Forró/viva.mp3")
 
     {:ok, view, html} = live(conn, ~p"/resgate")
 
-    assert has_element?(view, "#arquivo-#{track.id} dd", "Forró/viva.mp3")
-    assert has_element?(view, "#arquivo-#{track.id} button[phx-click=unquarantine]", "Restaurar")
+    assert has_element?(view, "#arquivo-#{track.id}", "Forró/viva.mp3")
+    assert has_element?(view, "#arquivo-#{track.id} button[phx-click=arm]", "Restaurar à origem")
+
+    assert has_element?(
+             view,
+             "#arquivo-#{track.id} audio[preload=none][src='/audio/#{track.id}']"
+           )
+
+    refute has_element?(view, "audio[autoplay]")
     refute html =~ "Arquivo ausente na quarentena"
   end
 
-  test "choosing a quarantine copy reveals its paths before restoration", %{conn: conn} do
+  test "restoring arms the row with what will happen; Esc cancels, confirming moves", %{
+    conn: conn
+  } do
     track = quarantine_copy("Sina", "Djavan", "_Quarantine/sina-2.mp3", "MPB/sina.mp3")
     {:ok, view, _} = live(conn, ~p"/resgate")
     row = "#arquivo-#{track.id}"
 
-    assert has_element?(view, "#{row} summary[aria-label*='sina-2.mp3']", "Conferir caminhos")
+    refute has_element?(view, "#{row} [data-confirm]")
+    refute has_element?(view, "#armed-#{track.id}")
+    view |> element("#{row} button[phx-click=arm]") |> render_click()
+
+    assert has_element?(view, "#armed-#{track.id} dd", "_Quarantine/sina-2.mp3")
+    assert has_element?(view, "#armed-#{track.id} dd", "MPB/sina.mp3")
+    assert has_element?(view, "#armed-#{track.id}", "Volta a aparecer na biblioteca")
+    assert File.read!(root_path(track.rel_path)) == "audio"
+    refute File.exists?(root_path("MPB/sina.mp3"))
+
+    view |> element("#armed-#{track.id}") |> render_keydown(%{"key" => "Escape"})
+    refute has_element?(view, "#armed-#{track.id}")
+    assert File.exists?(root_path(track.rel_path))
+
+    view |> element("#{row} button[phx-click=arm]") |> render_click()
+    view |> element("#armed-#{track.id} button", "Confirmar restauração") |> render_click()
+    assert File.read!(root_path("MPB/sina.mp3")) == "audio"
+
+    # the result stays on the page, with its undo
+    assert has_element?(view, "#resolvida-#{track.id}", "MPB/sina.mp3")
 
     assert has_element?(
              view,
-             "#{row} details:not([open]) button[data-confirm]",
-             "Restaurar à origem"
+             "#resolvida-#{track.id} a[href='/track/#{track.id}']",
+             "Abrir faixa"
            )
 
-    assert has_element?(view, "#{row} details dd", "_Quarantine/sina-2.mp3")
-    assert has_element?(view, "#{row} details dd", "MPB/sina.mp3")
-    assert has_element?(view, row, "Disponível para restaurar")
-    assert File.read!(Path.join(Library.library_root(), track.rel_path)) == "audio"
-    refute File.exists?(Path.join(Library.library_root(), "MPB/sina.mp3"))
+    view |> element("#resolvida-#{track.id} button", "Desfazer") |> render_click()
+    refute has_element?(view, "#resolvida-#{track.id}")
+    assert has_element?(view, row, "MPB/sina.mp3")
+    assert Tracks.get(track.id).status == :quarantined
+    refute File.exists?(root_path("MPB/sina.mp3"))
   end
 
   test "identifies the correct quarantine copy by artist, source and destination", %{conn: conn} do
@@ -228,106 +249,280 @@ defmodule BeatgridWeb.RescueLiveTest do
            )
 
     assert has_element?(view, "#arquivo-#{first.id}", "Elis Regina")
-    assert has_element?(view, "#arquivo-#{first.id} dd", "_Quarantine/versao-1.mp3")
-    assert has_element?(view, "#arquivo-#{second.id} dd", "MPB/tom.mp3")
+    assert has_element?(view, "#arquivo-#{first.id}", "_Quarantine/versao-1.mp3")
+    assert has_element?(view, "#arquivo-#{second.id}", "MPB/tom.mp3")
 
-    search_quarantine(view, "aguas de marco", "all")
+    search_quarantine(view, "aguas de marco")
     assert_patch(view, "/resgate?query=aguas+de+marco")
     assert has_element?(view, "#arquivo-#{first.id}")
     assert has_element?(view, "#arquivo-#{second.id}")
 
-    search_quarantine(view, "tom jobim", "all")
+    search_quarantine(view, "tom jobim")
     assert_patch(view, "/resgate?query=tom+jobim")
     refute has_element?(view, "#arquivo-#{first.id}")
     assert has_element?(view, "#arquivo-#{second.id}")
 
-    search_quarantine(view, "versao-2.mp3", "all")
+    search_quarantine(view, "versao-2.mp3")
     assert_patch(view, "/resgate?query=versao-2.mp3")
     assert has_element?(view, "#arquivo-#{second.id}")
 
-    assert has_element?(
-             view,
-             "#arquivo-#{second.id} button[data-confirm*='_Quarantine/versao-2.mp3'][data-confirm*='MPB/tom.mp3']"
-           )
-
-    view |> element("#arquivo-#{second.id} button[phx-click=unquarantine]") |> render_click()
+    restore(view, second)
     refute has_element?(view, "#arquivo-#{second.id}")
     assert has_element?(view, "#quarentena", "Nenhuma faixa corresponde à busca")
 
-    assert File.exists?(Path.join(Library.library_root(), "MPB/tom.mp3"))
-    assert File.exists?(Path.join(Library.library_root(), first.rel_path))
-    refute File.exists?(Path.join(Library.library_root(), second.rel_path))
+    assert File.exists?(root_path("MPB/tom.mp3"))
+    assert File.exists?(root_path(first.rel_path))
+    refute File.exists?(root_path(second.rel_path))
 
-    search_quarantine(view, "elis.mp3", "all")
+    search_quarantine(view, "elis.mp3")
     assert_patch(view, "/resgate?query=elis.mp3")
     assert has_element?(view, "#arquivo-#{first.id}")
   end
 
-  test "quarantine restoration reports the actual path when the origin is occupied", %{conn: conn} do
+  test "an occupied origin is announced before the restore, with the real final name", %{
+    conn: conn
+  } do
     track = quarantine_copy("Forró", "Artista", "_Quarantine/versao.mp3", "Forró/versao.mp3")
-    original = Path.join(Library.library_root(), "Forró/versao.mp3")
-    File.write!(original, "already there")
+    File.write!(root_path("Forró/versao.mp3"), "already there")
 
     {:ok, view, _html} = live(conn, ~p"/resgate")
-    view |> element("#arquivo-#{track.id} button[phx-click=unquarantine]") |> render_click()
+    view |> element("#arquivo-#{track.id} button[phx-click=arm]") |> render_click()
+    assert has_element?(view, "#armed-#{track.id} dd", "Forró/versao (2).mp3")
+    assert has_element?(view, "#armed-#{track.id} .text-amber", "está ocupado")
+    view |> element("#armed-#{track.id} button[phx-click=unquarantine]") |> render_click()
 
     restored = Tracks.get(track.id)
-    assert restored.rel_path != "Forró/versao.mp3"
+    assert restored.rel_path == "Forró/versao (2).mp3"
     assert restored.status == :present
     assert has_element?(view, "#flash-info", restored.rel_path)
-    assert File.read!(original) == "already there"
-    assert File.read!(Path.join(Library.library_root(), restored.rel_path)) == "audio"
+    assert File.read!(root_path("Forró/versao.mp3")) == "already there"
+    assert File.read!(root_path(restored.rel_path)) == "audio"
   end
 
-  test "filters quarantine copies by the reason recovery is or is not available", %{conn: conn} do
-    available = quarantine_copy("Viva", "Artista", "_Quarantine/viva.mp3", "Forró/viva.mp3")
+  test "the verdict tabs separate the copies that need a decision", %{conn: conn} do
+    playing =
+      insert(:track,
+        status: :present,
+        tag_title: "Flor de Lis",
+        norm_title: "flor de lis",
+        norm_artist: "djavan",
+        rel_path: "MPB/Djavan - Flor de Lis.mp3",
+        duration_ms: 223_000,
+        bitrate_kbps: 323
+      )
 
-    missing =
-      quarantine_copy("Ausente", "Artista", "_Quarantine/ausente.mp3", "Forró/ausente.mp3")
+    File.mkdir_p!(root_path("MPB"))
+    File.write!(root_path(playing.rel_path), "x")
 
-    File.rm!(Path.join(Library.library_root(), missing.rel_path))
+    duplicate =
+      quarantine_copy("Flor de Lis", "Djavan", "_Quarantine/flor (2).mp3", "MPB/flor.mp3")
+
+    {:ok, duplicate} = Tracks.update(duplicate, %{duration_ms: 175_000, bitrate_kbps: 131})
+
+    only = quarantine_copy("Ponteio de Viola", "Ton Oliveira", "Forró/ponteio.mp3", "Roots/p.mp3")
+
+    gone = quarantine_copy("Ausente", "Artista", "_Quarantine/ausente.mp3", "Forró/ausente.mp3")
+    File.rename!(root_path(gone.rel_path), root_path("fora-do-app.mp3"))
     unknown = quarantine_copy("Sem origem", "Artista", "_Quarantine/orfa.mp3", nil)
 
     {:ok, view, _html} = live(conn, ~p"/resgate")
 
-    assert has_element?(view, "#quarantine-availability.h-9")
-    search_quarantine(view, "", "ready")
-    assert_patch(view, "/resgate?availability=ready")
-    assert has_element?(view, "#arquivo-#{available.id} button[phx-click=unquarantine]")
-    refute has_element?(view, "#arquivo-#{missing.id}")
-    refute has_element?(view, "#arquivo-#{unknown.id}")
+    assert has_element?(view, "#veredito", "pedem decisão")
+    assert has_element?(view, "#veredito-decide", "2")
+    assert has_element?(view, "#veredito-duplicate", "1")
+    assert has_element?(view, "#veredito-all[aria-current=true]", "4")
 
-    search_quarantine(view, "", "missing")
-    assert_patch(view, "/resgate?availability=missing")
-    assert has_element?(view, "#arquivo-#{missing.id}", "Arquivo ausente na quarentena")
-    refute has_element?(view, "#arquivo-#{missing.id} button[phx-click=unquarantine]")
-    refute has_element?(view, "#arquivo-#{available.id}")
+    # the twin sits beside the copy, with what differs
+    assert has_element?(view, "#arquivo-#{duplicate.id} a[href='/track/#{playing.id}']")
+    assert has_element?(view, "#arquivo-#{duplicate.id}", "3:43 · 323 kbps")
+    assert has_element?(view, "#arquivo-#{duplicate.id} .text-amber", "Duração difere 0:48")
+    assert has_element?(view, "#arquivo-#{only.id}", "Única cópia")
+    assert has_element?(view, "#arquivo-#{only.id}", "Fora da pasta de quarentena")
 
-    search_quarantine(view, "", "unknown")
+    view |> element("#veredito-duplicate") |> render_click()
+    assert_patch(view, "/resgate?availability=duplicate")
+    assert has_element?(view, "#arquivo-#{duplicate.id}")
+    refute has_element?(view, "#arquivo-#{only.id}")
+
+    view |> element("#veredito-unknown") |> render_click()
     assert_patch(view, "/resgate?availability=unknown")
-    assert has_element?(view, "#arquivo-#{unknown.id}", "Pasta de origem desconhecida")
-    refute has_element?(view, "#arquivo-#{unknown.id} button[phx-click=unquarantine]")
-    refute has_element?(view, "#arquivo-#{missing.id}")
+    assert has_element?(view, "#arquivo-#{unknown.id}", "Origem não registrada")
+    refute has_element?(view, "#arquivo-#{gone.id}")
 
-    view |> element("#clear-quarantine-filter") |> render_click()
-    assert_patch(view, "/resgate")
+    {:ok, view, _html} = live(conn, "/resgate?availability=missing")
+    assert has_element?(view, "#arquivo-#{gone.id}", "Arquivo ausente na quarentena")
+    refute has_element?(view, "#arquivo-#{gone.id} button[phx-click=arm]")
+    refute has_element?(view, "#arquivo-#{duplicate.id}")
+  end
 
-    for track <- [available, missing, unknown],
-        do: assert(has_element?(view, "#arquivo-#{track.id}"))
+  test "a copy without origin goes to the folder the DJ picks", %{conn: conn} do
+    insert(:genre_folder, key: "forro", dir_name: "Forró")
+    orphan = quarantine_copy("FESTA DE ADEUS", nil, "_Quarantine/FESTA DE ADEUS.mp3", nil)
+
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+    assert has_element?(view, "#restore-to-#{orphan.id} option[value='_Inbox'][selected]")
+
+    view |> form("#restore-to-#{orphan.id}", folder: "Forró") |> render_submit()
+    assert has_element?(view, "#armed-#{orphan.id} dd", "Forró/FESTA DE ADEUS.mp3")
+    assert Tracks.get(orphan.id).status == :quarantined
+
+    view |> element("#armed-#{orphan.id} button[phx-click=unquarantine]") |> render_click()
+    assert %{status: :present, rel_path: "Forró/FESTA DE ADEUS.mp3"} = Tracks.get(orphan.id)
+    assert File.exists?(root_path("Forró/FESTA DE ADEUS.mp3"))
+  end
+
+  test "selected copies are restored in one action and a failure stays on its row", %{
+    conn: conn
+  } do
+    insert(:genre_folder, key: "forro", dir_name: "Forró")
+    first = quarantine_copy("Um", "Artista", "_Quarantine/um.mp3", "MPB/um.mp3")
+    second = quarantine_copy("Dois", "Artista", "_Quarantine/dois.mp3", "MPB/dois.mp3")
+    orphan = quarantine_copy("Três", "Artista", "_Quarantine/tres.mp3", nil)
+
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+    refute has_element?(view, "#quarantine-batch")
+
+    view |> element("#select-visible") |> render_click()
+    assert has_element?(view, "#quarantine-batch button[type=submit]", "Restaurar 3")
+    assert has_element?(view, "#quarantine-batch select[name=folder]")
+
+    # the file leaves the quarantine behind the page's back: its restore fails
+    File.rename!(root_path(second.rel_path), root_path("fora-do-app.mp3"))
+    view |> form("#quarantine-batch", folder: "Forró") |> render_submit()
+
+    assert %{status: :present, rel_path: "MPB/um.mp3"} = Tracks.get(first.id)
+    assert %{status: :present, rel_path: "Forró/tres.mp3"} = Tracks.get(orphan.id)
+    assert Tracks.get(second.id).status == :quarantined
+    assert has_element?(view, "#resolvida-#{first.id}")
+    assert has_element?(view, "#resolvida-#{orphan.id} button", "Desfazer")
+    assert has_element?(view, "#arquivo-#{second.id} [role=alert]", "Não consegui restaurar")
+    refute has_element?(view, "#quarantine-batch")
+  end
+
+  describe "a ghost with copies on disk" do
+    setup do
+      ghost =
+        insert(:track,
+          status: :present,
+          tag_title: "Agora Vou Dançar",
+          tag_artist: "Edmilson Sanfoneiro",
+          norm_title: "agora vou dancar",
+          norm_artist: "edmilson sanfoneiro",
+          rel_path: "Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar.mp3",
+          integrity_status: :missing_file,
+          file_size_bytes: 5,
+          personal_note: "abre o baile"
+        )
+
+      twin =
+        quarantine_copy(
+          "Agora Vou Dançar",
+          "Edmilson Sanfoneiro",
+          "_Quarantine/Edmilson Sanfoneiro - Agora Vou Dançar.mp3",
+          ghost.rel_path
+        )
+
+      {:ok, twin} =
+        Tracks.update(twin, %{norm_title: "agora vou dancar", norm_artist: "edmilson sanfoneiro"})
+
+      conflict =
+        "Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar.sync-conflict-20260702-073009-OVVAN4O.mp3"
+
+      File.write!(root_path(conflict), "conflict")
+      %{ghost: ghost, twin: twin, conflict: conflict}
+    end
+
+    test "the card lists every copy and one click repairs the track", %{conn: conn} = ctx do
+      stub(IntegrityCheckerMock, :check, fn _path -> :ok end)
+      {:ok, view, html} = live(conn, ~p"/resgate")
+      card = "#arquivo-#{ctx.ghost.id}"
+
+      refute html =~ "Sem backup"
+      assert has_element?(view, "#{card} [data-candidate=quarantine]", ctx.twin.rel_path)
+      assert has_element?(view, "#{card} [data-candidate=quarantine]", "mesmo tamanho")
+      assert has_element?(view, "#{card} [data-candidate=folder]", "sync-conflict-20260702")
+      assert has_element?(view, "#{card} [data-candidate=folder] .text-amber", "tamanho difere")
+      assert has_element?(view, "#{card} [data-candidate=folder] audio[preload=none]")
+      # the quarantine row says what restoring it would do
+      assert has_element?(
+               view,
+               "#arquivo-#{ctx.twin.id}[data-verdict=fixes]",
+               "Usar para consertar"
+             )
+
+      assert has_element?(view, "[data-nav-count=resgate]", "1")
+
+      view
+      |> element("#{card} [data-candidate=quarantine] button[phx-click=adopt]")
+      |> render_click()
+
+      assert [only] = Tracks.list_by([])
+      assert only.id == ctx.ghost.id
+      assert only.personal_note == "abre o baile"
+      assert File.read!(root_path(ctx.ghost.rel_path)) == "audio"
+      assert File.read!(root_path(ctx.conflict)) == "conflict"
+
+      refute has_element?(view, card)
+      refute has_element?(view, "[data-nav-count=resgate]")
+      assert has_element?(view, "#veredito", "Biblioteca íntegra")
+      assert has_element?(view, "#resolvida-#{ctx.ghost.id}", "Consertada")
+
+      view |> element("#resolvida-#{ctx.ghost.id} button", "Desfazer") |> render_click()
+      assert has_element?(view, card, "Solto na quarentena")
+      refute File.exists?(root_path(ctx.ghost.rel_path))
+      assert File.read!(root_path(ctx.twin.rel_path)) == "audio"
+    end
+
+    test "confirming the quarantine row repairs the ghost instead of adding a second track",
+         %{conn: conn} = ctx do
+      stub(IntegrityCheckerMock, :check, fn _path -> :ok end)
+      {:ok, view, _html} = live(conn, ~p"/resgate")
+
+      view |> element("#arquivo-#{ctx.twin.id} button[phx-click=arm]") |> render_click()
+      assert has_element?(view, "#armed-#{ctx.twin.id}", "Conserta “Agora Vou Dançar”")
+      assert has_element?(view, "#armed-#{ctx.twin.id} dd", ctx.ghost.rel_path)
+      view |> element("#armed-#{ctx.twin.id} button[phx-click=unquarantine]") |> render_click()
+
+      assert [only] = Tracks.list_by([])
+      assert only.id == ctx.ghost.id
+      assert only.rel_path == ctx.ghost.rel_path
+    end
+
+    test "a candidate can be heard; no other file is served", %{conn: conn} = ctx do
+      path = ~p"/audio/#{ctx.ghost.id}/candidate"
+      assert conn |> get(path, rel: ctx.conflict) |> response(200) == "conflict"
+      assert conn |> get(path, rel: ctx.twin.rel_path) |> response(200) == "audio"
+      File.write!(root_path("Forró Roots/outra.mp3"), "x")
+      assert conn |> get(path, rel: "Forró Roots/outra.mp3") |> response(404)
+      assert conn |> get(path, rel: "../segredo.mp3") |> response(404)
+    end
+
+    test "listening is off while a set plays", %{conn: conn} = ctx do
+      :ok = QuietMode.activate()
+      on_exit(fn -> QuietMode.deactivate() end)
+
+      {:ok, view, _html} = live(conn, ~p"/resgate")
+      refute has_element?(view, "#arquivo-#{ctx.ghost.id} audio")
+
+      assert has_element?(
+               view,
+               "#arquivo-#{ctx.ghost.id} button[disabled][title*='set está tocando']"
+             )
+    end
   end
 
   test "quarantine filters and track origin survive a direct URL", %{conn: conn} do
     track = quarantine_copy("Sina", "Djavan", "_Quarantine/djavan.mp3", "MPB/djavan.mp3")
     other = quarantine_copy("Sina", "Outro", "_Quarantine/outro.mp3", "MPB/outro.mp3")
-    path = "/resgate?availability=ready&query=Djavan"
+    path = "/resgate?availability=only&query=Djavan"
 
     {:ok, view, _} = live(conn, path)
     assert has_element?(view, "#quarantine-query[value=Djavan]")
-    assert has_element?(view, "#quarantine-availability option[value=ready][selected]")
+    assert has_element?(view, "#veredito-only[aria-current=true]")
     assert has_element?(view, "#arquivo-#{track.id}")
     refute has_element?(view, "#arquivo-#{other.id}")
 
-    origin = "/track/#{track.id}?availability=ready&from=rescue&query=Djavan"
+    origin = "/track/#{track.id}?availability=only&from=rescue&query=Djavan"
     assert has_element?(view, "#arquivo-#{track.id} a[href='#{origin}']")
 
     {:ok, detail, _} =
@@ -340,7 +535,7 @@ defmodule BeatgridWeb.RescueLiveTest do
       detail |> element("#track-return") |> render_click() |> follow_redirect(conn, path)
 
     assert has_element?(returned, "#quarantine-query[value=Djavan]")
-    assert has_element?(returned, "#quarantine-availability option[value=ready][selected]")
+    assert has_element?(returned, "#veredito-only[aria-current=true]")
     assert has_element?(returned, "#arquivo-#{track.id}")
     refute has_element?(returned, "#arquivo-#{other.id}")
   end
@@ -349,26 +544,27 @@ defmodule BeatgridWeb.RescueLiveTest do
     track = quarantine_copy("Sina", "Djavan", "_Quarantine/djavan.mp3", "MPB/djavan.mp3")
     {:ok, view, _} = live(conn, "/resgate?availability=invalid&query[]=invalid")
     assert has_element?(view, "#quarantine-query[value='']")
-    assert has_element?(view, "#quarantine-availability option[value=all][selected]")
+    assert has_element?(view, "#veredito-all[aria-current=true]")
     assert has_element?(view, "#arquivo-#{track.id}")
   end
 
-  defp search_quarantine(view, query, availability) do
-    view
-    |> form("#quarantine-search", query: query, availability: availability)
-    |> render_change()
+  defp search_quarantine(view, query),
+    do: view |> form("#quarantine-search", query: query) |> render_change()
+
+  defp restore(view, track) do
+    view |> element("#arquivo-#{track.id} button[phx-click=arm]") |> render_click()
+    view |> element("#armed-#{track.id} button[phx-click=unquarantine]") |> render_click()
   end
 
   defp quarantine_copy(title, artist, path, original) do
     track =
       insert(:track, status: :quarantined, tag_title: title, tag_artist: artist, rel_path: path)
 
-    absolute = Path.join(Library.library_root(), path)
-    File.mkdir_p!(Path.dirname(absolute))
-    File.write!(absolute, "audio")
+    File.mkdir_p!(Path.dirname(root_path(path)))
+    File.write!(root_path(path), "audio")
 
     if original do
-      File.mkdir_p!(Path.dirname(Path.join(Library.library_root(), original)))
+      File.mkdir_p!(Path.dirname(root_path(original)))
 
       {:ok, _op} =
         Operations.record(%{
@@ -389,9 +585,8 @@ defmodule BeatgridWeb.RescueLiveTest do
       insert(:track, status: :present, rel_path: "Forró/adeus.mp3", integrity_status: :corrupt)
 
     backup_rel = Path.join(["_Backups", "Gain", ghost.id, Uniq.UUID.uuid7(), ghost.rel_path])
-    backup_path = Path.join(Library.library_root(), backup_rel)
-    File.mkdir_p!(Path.dirname(backup_path))
-    File.write!(backup_path, "audio")
+    File.mkdir_p!(Path.dirname(root_path(backup_rel)))
+    File.write!(root_path(backup_rel), "audio")
 
     {:ok, _op} =
       Operations.record(%{
@@ -407,7 +602,7 @@ defmodule BeatgridWeb.RescueLiveTest do
 
     assert render_click(view, "restore_all", %{}) =~ "Restaurando 1 faixa(s) em segundo plano"
     # nothing was copied inside the LiveView
-    refute File.exists?(Path.join(Library.library_root(), ghost.rel_path))
+    refute File.exists?(root_path(ghost.rel_path))
 
     assert [%{args: %{"track_ids" => ids}}] =
              all_enqueued(worker: Beatgrid.Workers.RestoreBackupsWorker)
@@ -448,15 +643,42 @@ defmodule BeatgridWeb.RescueLiveTest do
     assert timer.() == nil
   end
 
-  test "check_all reports how many tracks went to the queue", %{conn: conn} do
-    insert(:track, status: :present, rel_path: "a.mp3")
-    insert(:track, status: :present, rel_path: "b.mp3")
+  test "check_all shows progress until every queued track has a verdict", %{conn: conn} do
+    a = insert(:track, status: :present, rel_path: "a.mp3")
+    b = insert(:track, status: :present, rel_path: "b.mp3")
 
     {:ok, view, _html} = live(conn, ~p"/resgate")
 
-    assert render_click(view, "check_all", %{}) =~ "Verificação de 2 faixa(s) enfileirada"
+    assert render_click(view, "check_all", %{}) =~ "Verificando"
+    assert has_element?(view, "#veredito [role=status]", "0 de 2")
+    assert has_element?(view, "#veredito progress[max='2'][value='0']")
+    assert has_element?(view, "#veredito button[disabled]", "Verificando…")
 
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+    {:ok, _} = Tracks.update(a, %{integrity_status: :ok, integrity_checked_at: now})
+    send(view.pid, :reload_census)
+    assert has_element?(view, "#veredito [role=status]", "1 de 2")
+
+    {:ok, _} = Tracks.update(b, %{integrity_status: :ok, integrity_checked_at: now})
+    send(view.pid, :reload_census)
+    assert render(view) =~ "Verificação concluída: 2 faixa(s)"
+    refute has_element?(view, "#veredito progress")
+    assert has_element?(view, "#veredito", "verificada em")
+
+    # the jobs are still queued: asking again enqueues nothing and says so
     assert render_click(view, "check_all", %{}) =~
              "Nenhuma faixa nova entrou na fila de verificação."
+  end
+
+  test "a check that stops reporting frees the button and says where it stopped", %{conn: conn} do
+    insert(:track, status: :present, rel_path: "a.mp3")
+    {:ok, view, _html} = live(conn, ~p"/resgate")
+    render_click(view, "check_all", %{})
+
+    %{started_at: started_at} = :sys.get_state(view.pid).socket.assigns.check
+    send(view.pid, {:check_idle, started_at})
+
+    assert render(view) =~ "A verificação parou em 0 de 1"
+    assert has_element?(view, "#veredito button:not([disabled])", "Verificar biblioteca")
   end
 end
