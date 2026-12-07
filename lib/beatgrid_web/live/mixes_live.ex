@@ -15,6 +15,7 @@ defmodule BeatgridWeb.MixesLive do
      assign(socket,
        page_title: "Sets gravados",
        mixes: Mixes.list_mixes(),
+       wanted: Mixes.named_unmatched_segments(),
        url: "",
        query: "",
        toast: nil
@@ -23,7 +24,11 @@ defmodule BeatgridWeb.MixesLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    {:noreply, assign(socket, :review_only?, params["revisao"] == "sem_titulo")}
+    {:noreply,
+     assign(socket,
+       review_only?: params["revisao"] == "sem_titulo",
+       tab: if(params["aba"] == "buscar", do: :wanted, else: :recordings)
+     )}
   end
 
   @impl true
@@ -67,7 +72,8 @@ defmodule BeatgridWeb.MixesLive do
 
   @impl true
   def handle_info({:mix_progress, _payload}, socket) do
-    {:noreply, assign(socket, mixes: Mixes.list_mixes())}
+    {:noreply,
+     assign(socket, mixes: Mixes.list_mixes(), wanted: Mixes.named_unmatched_segments())}
   end
 
   # Exact URL matches are the existing recording, even if the current search hides it.
@@ -102,7 +108,12 @@ defmodule BeatgridWeb.MixesLive do
       assign(assigns,
         visible_mixes: visible,
         pending: pending,
-        review_count: Enum.count(matches, &(pending[&1.id] > 0))
+        review_count: Enum.count(matches, &(pending[&1.id] > 0)),
+        repeated_titles:
+          assigns.mixes
+          |> Enum.frequencies_by(& &1.title)
+          |> Enum.filter(fn {title, count} -> title && count > 1 end)
+          |> MapSet.new(&elem(&1, 0))
       )
 
     ~H"""
@@ -182,7 +193,7 @@ defmodule BeatgridWeb.MixesLive do
               <span class="sr-only">{length(@visible_mixes)} de {length(@mixes)} gravações</span>
             </h2>
             <form
-              :if={@mixes != []}
+              :if={@mixes != [] and @tab == :recordings}
               id="mix-search"
               phx-change="search"
               phx-submit="search"
@@ -217,19 +228,30 @@ defmodule BeatgridWeb.MixesLive do
             <.link
               id="recordings-all-filter"
               patch={~p"/sets-online"}
-              aria-current={unless @review_only?, do: "true"}
+              aria-current={if @tab == :recordings and not @review_only?, do: "true"}
               class="booth-feedback rounded-md px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
             >Todas</.link>
             <.link
               id="recordings-review-filter"
               patch={~p"/sets-online?revisao=sem_titulo"}
-              aria-current={if @review_only?, do: "true"}
+              aria-current={if @tab == :recordings and @review_only?, do: "true"}
               class="booth-feedback inline-flex items-center gap-2 rounded-md px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
             >
               Com faixas sem título <span class="font-mono tabular-nums">{@review_count}</span>
             </.link>
+            <.link
+              id="recordings-wanted-tab"
+              patch={~p"/sets-online?aba=buscar"}
+              aria-current={if @tab == :wanted, do: "true"}
+              title="Faixas com nome que ainda não estão na biblioteca, de todas as gravações"
+              class="booth-feedback inline-flex items-center gap-2 rounded-md px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-current:bg-surface-2 aria-current:font-semibold aria-current:text-ink"
+            >
+              Para buscar <span class="font-mono tabular-nums">{length(@wanted)}</span>
+            </.link>
           </nav>
+          <.wanted_list :if={@tab == :wanted} wanted={@wanted} />
           <div
+            :if={@tab == :recordings}
             id="recordings-scroll"
             role="region"
             aria-label="Gravações encontradas"
@@ -258,9 +280,9 @@ defmodule BeatgridWeb.MixesLive do
               >
                 <span>Gravação</span>
                 <span class="hidden @min-[70rem]:block">DJ</span>
-                <span>Identificação</span>
+                <span>Situação das faixas</span>
                 <div class="grid grid-cols-4 gap-x-4">
-                  <span :for={label <- ["Duração", "Faixas", "Na biblioteca", "Importado"]}>
+                  <span :for={label <- ["Duração", "Faixas", "AudD", "Importado"]}>
                     {label}
                   </span>
                 </div>
@@ -277,6 +299,11 @@ defmodule BeatgridWeb.MixesLive do
                   >
                     <span class="min-w-0 text-body-lg font-semibold [overflow-wrap:anywhere] group-hover:underline">
                       {mix.title || mix.source_url}
+                      <span
+                        :if={MapSet.member?(@repeated_titles, mix.title)}
+                        data-title-tag
+                        class="ml-1 font-mono text-body-sm font-normal text-ink-muted"
+                      >{source_tag(mix)}</span>
                     </span>
                     <span class="inline-flex shrink-0 items-center gap-1 text-body-sm font-semibold text-ink-muted group-hover:text-primary group-focus-visible:text-primary">
                       <span class="@min-[48rem]:sr-only">Abrir ficha</span>
@@ -316,52 +343,39 @@ defmodule BeatgridWeb.MixesLive do
                   <span class="sr-only">DJ </span>{mix.dj || "DJ desconhecido"}
                 </p>
 
-                <div class="min-w-0 text-body-sm">
-                  <.link
-                    :if={@pending[mix.id] > 0}
-                    id={"review-recording-#{mix.id}"}
-                    navigate={~p"/sets-online/#{mix.id}?revisao=sem_titulo"}
-                    aria-label={"Revisar faixas sem título de #{mix.title || mix.source_url}"}
-                    class="booth-feedback inline-flex min-h-7 items-center gap-1 rounded-xs text-body-sm font-semibold text-amber hover:underline"
-                  >
-                    <span class="hero-pencil-square size-3.5" aria-hidden="true" />
-                    Revisar {@pending[mix.id]} {if @pending[mix.id] == 1,
-                      do: "faixa sem título",
-                      else: "faixas sem título"}
-                  </.link>
-                  <span :if={@pending[mix.id] == 0 && mix.segments != []} class="text-ink-muted">Títulos completos</span>
-                  <span
-                    :if={mix.segments == []}
-                    class="hidden text-ink-muted @min-[48rem]:inline"
-                    aria-label="Sem faixas identificadas"
-                  >—</span>
-                </div>
+                <.situation mix={mix} />
 
-                <% coverage = MixPresentation.coverage_percent(mix.segments) %>
+                <% audd = MixPresentation.audd_counts(mix.segments) %>
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 @min-[25rem]:grid-cols-4">
                   <.mix_fact label="Duração" value={MixPresentation.format_clock(mix.duration_ms)} />
                   <.mix_fact label="Faixas" value={length(mix.segments)} />
-                  <div>
-                    <dt class="text-caption text-ink-muted @min-[48rem]:sr-only">Na biblioteca</dt>
-                    <dd class="mt-0.5 font-mono text-body tabular-nums text-ink-secondary">
-                      {if is_nil(coverage), do: "—", else: "#{coverage}%"}
-                    </dd>
-                    <div
-                      :if={not is_nil(coverage)}
-                      aria-hidden="true"
-                      class="mt-1 h-1 rounded-full bg-white/8"
-                    >
-                      <div
-                        class="h-full rounded-full bg-primary"
-                        style={"width:#{coverage}%"}
-                      >
-                      </div>
-                    </div>
-                  </div>
+                  <.mix_fact
+                    label="AudD"
+                    title="Faixas já consultadas no AudD / faixas da gravação"
+                    value={
+                      if mix.segments == [],
+                        do: "—",
+                        else: "#{audd.consulted}/#{length(mix.segments)}"
+                    }
+                  />
                   <.mix_fact label="Importado" value={format_date(mix.inserted_at)} />
                 </dl>
               </article>
             </div>
+            <p
+              :if={@visible_mixes != []}
+              id="recordings-legend"
+              class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-ink-faint"
+            >
+              <span :for={state <- situation_order()} class="inline-flex items-center gap-1.5">
+                <span
+                  class={["size-2 rounded-xs", MixPresentation.state_fill(state)]}
+                  aria-hidden="true"
+                ></span>
+                {MixPresentation.state_label(state)}
+              </span>
+              <span>AudD: consultadas / faixas</span>
+            </p>
           </div>
         </section>
       </div>
@@ -379,12 +393,175 @@ defmodule BeatgridWeb.MixesLive do
     end)
   end
 
+  # Green, violet, amber: the order the bar and its counts are read in.
+  defp situation_order, do: [:in_library, :missing, :untitled]
+
+  # A short handle from the link, for recordings that share a title.
+  defp source_tag(mix) do
+    uri = URI.parse(mix.source_url || "")
+    video = uri.query && URI.decode_query(uri.query)["v"]
+    video || (uri.path || "") |> String.split("/", trim: true) |> List.last() || ""
+  end
+
+  defp source_name(:fingerprint), do: "AudD"
+  defp source_name(:manual), do: "manual"
+  defp source_name(:description), do: "descrição"
+  defp source_name(_other), do: "—"
+
+  defp youtube_search_url(segment) do
+    query = [segment.artist, segment.title] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+    "https://www.youtube.com/results?search_query=" <> URI.encode(query)
+  end
+
+  attr :mix, :map, required: true
+
+  # One bar per recording, in the detail's three colours; each count opens the
+  # detail already filtered.
+  defp situation(assigns) do
+    assigns = assign(assigns, counts: MixPresentation.state_counts(assigns.mix.segments))
+
+    ~H"""
+    <div id={"mix-situation-#{@mix.id}"} class="min-w-0">
+      <span
+        :if={@mix.segments == []}
+        class="text-body-sm text-ink-muted"
+        aria-label="Sem faixas identificadas"
+      >—</span>
+      <div
+        :if={@mix.segments != []}
+        aria-hidden="true"
+        class="flex h-1.5 gap-px overflow-hidden rounded-full bg-white/8"
+      >
+        <span
+          :for={state <- situation_order()}
+          :if={@counts[state] > 0}
+          data-state={state}
+          class={MixPresentation.state_fill(state)}
+          style={"flex-grow:#{@counts[state]}"}
+        ></span>
+      </div>
+      <p
+        :if={@mix.segments != []}
+        class="mt-1 flex items-center gap-2 font-mono text-body-sm tabular-nums"
+      >
+        <.link
+          :for={state <- [:in_library, :missing]}
+          navigate={~p"/sets-online/#{@mix.id}?situacao=#{MixPresentation.state_param(state)}"}
+          aria-label={"#{@counts[state]} #{String.downcase(MixPresentation.state_label(state))} em #{@mix.title || @mix.source_url}"}
+          title={MixPresentation.state_label(state)}
+          class={[
+            "booth-feedback inline-flex min-h-7 items-center rounded-xs hover:underline",
+            MixPresentation.state_tone(state)
+          ]}
+        >
+          {@counts[state]}
+        </.link>
+        <.link
+          id={"review-recording-#{@mix.id}"}
+          navigate={~p"/sets-online/#{@mix.id}?revisao=sem_titulo"}
+          aria-label={"Revisar #{@counts.untitled} #{if @counts.untitled == 1, do: "faixa", else: "faixas"} sem título de #{@mix.title || @mix.source_url}"}
+          title="Sem título"
+          class={[
+            "booth-feedback inline-flex min-h-7 items-center rounded-xs hover:underline",
+            MixPresentation.state_tone(:untitled)
+          ]}
+        >
+          {@counts.untitled}
+        </.link>
+      </p>
+    </div>
+    """
+  end
+
+  attr :wanted, :list, required: true
+
+  # The shopping list a study of recorded sets produces.
+  defp wanted_list(assigns) do
+    ~H"""
+    <div
+      id="wanted-scroll"
+      role="region"
+      aria-label="Faixas para buscar"
+      tabindex="0"
+      class="@container desk:relative desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-contain desk:pb-2"
+    >
+      <p :if={@wanted == []} role="status" class="mt-3 text-body text-ink-muted">
+        Nenhuma faixa com nome fora da biblioteca. Dê nome às faixas de uma gravação para montar esta lista.
+      </p>
+      <ul
+        :if={@wanted != []}
+        id="wanted-tracks"
+        class="mt-3 divide-y divide-white/8 border-y border-white/8 @min-[52rem]:grid @min-[52rem]:grid-cols-[minmax(10rem,1.2fr)_minmax(8rem,1fr)_4.5rem_4.5rem_auto] @min-[52rem]:gap-x-4"
+      >
+        <li
+          aria-hidden="true"
+          class="sticky top-0 z-10 hidden bg-base py-2 text-caption text-ink-muted @min-[52rem]:col-span-full @min-[52rem]:grid @min-[52rem]:grid-cols-subgrid"
+        >
+          <span>Faixa</span>
+          <span>Gravação</span>
+          <span>Início</span>
+          <span>Nome</span>
+          <span class="text-right">Ação</span>
+        </li>
+        <li
+          :for={segment <- @wanted}
+          id={"wanted-#{segment.id}"}
+          class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 @min-[52rem]:col-span-full @min-[52rem]:grid @min-[52rem]:grid-cols-subgrid"
+        >
+          <p class="min-w-0 basis-full [overflow-wrap:anywhere]">
+            <span class="text-body-lg font-semibold text-ink">{segment.title}</span>
+            <span :if={segment.artist not in [nil, ""]} class="text-body-sm text-ink-muted">
+              · {segment.artist}
+            </span>
+          </p>
+          <p class="min-w-0 text-body-sm text-ink-secondary [overflow-wrap:anywhere]">
+            {segment.mix.title || segment.mix.source_url}
+          </p>
+          <span class="font-mono text-body-sm tabular-nums text-ink-secondary">
+            {MixPresentation.format_clock(segment.start_ms)}
+          </span>
+          <span class="text-body-sm text-ink-muted">
+            <span class="sr-only">Nome: </span>{source_name(segment.name_source)}
+          </span>
+          <div class="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-body-sm @min-[52rem]:ml-0">
+            <.link
+              navigate={~p"/sets-online/#{segment.mix_id}?t=#{segment.start_ms}"}
+              aria-label={"Ouvir #{segment.title} no set, em #{MixPresentation.format_clock(segment.start_ms)}"}
+              class="text-primary-soft underline"
+            >
+              Ouvir no set
+            </.link>
+            <a
+              href={youtube_search_url(segment)}
+              target="_blank"
+              rel="noopener"
+              aria-label={"Buscar no YouTube: #{segment.title} (nova aba)"}
+              class="text-ink-muted underline decoration-white/20 hover:text-ink"
+            >
+              YouTube
+            </a>
+            <.link
+              :if={segment.mix.audio_path && is_nil(segment.mix.audio_deleted_at)}
+              navigate={~p"/sets-online/#{segment.mix_id}?recortar=#{segment.id}"}
+              aria-label={"Recortar #{segment.title} da gravação"}
+              class="booth-feedback inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-0.5 text-ink-secondary hover:text-ink"
+            >
+              <span class="hero-scissors size-3.5" aria-hidden="true" /> Recortar
+            </.link>
+          </div>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
   attr :label, :string, required: true
   attr :value, :any, required: true
+  attr :title, :string, default: nil
 
   defp mix_fact(assigns) do
     ~H"""
-    <div>
+    <div title={@title}>
       <dt class="text-caption text-ink-muted @min-[48rem]:sr-only">{@label}</dt>
       <dd class="mt-0.5 font-mono text-body tabular-nums text-ink-secondary">{@value}</dd>
     </div>
