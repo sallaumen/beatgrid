@@ -15,11 +15,36 @@ const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_
 assert.ok(base && track, "Start through the SQL sandbox in booth_pauta.exs")
 const browser = await engine.launch()
 let diagnose = () => ""
+// TEMPORARY DEBUG
+const debugDir = process.env.BEATGRID_TRACE_DIR, live = new Set()
+async function dump(page, name, extra = {}) {
+  const state = await page.evaluate(() => {
+    const el = document.getElementById("dj-audio-b"), deck = window.__djEngine.decks.b
+    const box = n => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round) }
+    return {paused: el.paused, readyState: el.readyState, seeking: el.seeking, currentTime: el.currentTime, error: el.error && el.error.message,
+      entry: !!deck.entry, audible: deck.audible(), wantsPlayback: deck.wantsPlayback, playPending: deck.playPending,
+      pendingSeek: deck._pendingSeekMs, positionMs: deck.positionMs(), ctx: deck.ctx.state,
+      focus: document.activeElement?.id || document.activeElement?.dataset?.id || document.activeElement?.tagName,
+      popover: document.querySelector("#dj-pauta-decision-b").matches(":popover-open"),
+      panel: document.querySelector("#dj-pauta-decision-b").innerText,
+      actionHidden: document.querySelector("#dj-pauta-b [data-decision-action]").hidden,
+      chips: [...document.querySelectorAll("#dj-pauta-b .booth-pauta-chip")].map(c => ({id: c.dataset.id, lane: c.parentElement.dataset.lane,
+        state: c.dataset.state, row: c.dataset.row, label: c.getAttribute("aria-label"), box: box(c)})),
+      events: window.__mediaLog}
+  }).catch(error => ({error: String(error)}))
+  console.log(`DEBUG ${name} ${process.platform} ${JSON.stringify({...extra, ...state, chips: undefined, events: undefined})}`)
+  if (!debugDir) return
+  const {writeFileSync} = await import("node:fs")
+  writeFileSync(`${debugDir}/${name}.json`, JSON.stringify({...extra, ...state}, null, 1))
+  await page.screenshot({path: `${debugDir}/${name}.png`}).catch(() => {})
+}
 
 async function booth(viewport, deviceScaleFactor = 1, seed = 5) {
   const context = await browser.newContext({viewport, deviceScaleFactor})
-  if (process.env.BEATGRID_TRACE_DIR) await context.tracing.start({screenshots: true, snapshots: true})
+  if (debugDir) await context.tracing.start({screenshots: true, snapshots: true})
   const page = await context.newPage()
+  live.add(page)
+  context.on("close", () => live.delete(page))
   await page.addInitScript(muteSpeakers)
   // The roteiro this walk reads (each load is its own remix; seed 5 at Média, test/js/dj_fx_roteiro).
   // This walkthrough follows the echo chips in a DJ profile with the room pedal off.
@@ -86,19 +111,7 @@ async function checkCrowdedVoice(page) {
   await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="voz@7"]').dataset.state !== "skipped")
   assert.equal(await skipped.count(), 0)
   // TEMPORARY DEBUG
-  const dir = process.env.BEATGRID_TRACE_DIR, tag = `${page.viewportSize().width}`
-  const state = () => page.evaluate(() => {
-    const el = document.getElementById("dj-audio-b"), deck = window.__djEngine.decks.b, snap = window.__djEngine.snapshot()
-    const hit = document.getElementById("dj-play-b").getBoundingClientRect()
-    const top = document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2)
-    return {t: Math.round(performance.now()), paused: el.paused, readyState: el.readyState, seeking: el.seeking, networkState: el.networkState,
-      currentTime: el.currentTime, error: el.error && el.error.message, ended: el.ended, entry: !!deck.entry, audible: deck.audible(),
-      wantsPlayback: deck.wantsPlayback, playPending: deck.playPending, pendingSeek: deck._pendingSeekMs, cued: deck._cued,
-      positionMs: deck.positionMs(), ctx: deck.ctx.state, ctxTime: deck.ctx.currentTime, activeDeck: snap.activeDeck,
-      focus: document.activeElement?.id || document.activeElement?.dataset?.id || document.activeElement?.tagName,
-      popover: document.querySelector("#dj-pauta-decision-b").matches(":popover-open"),
-      hit: top && (top.id || top.className), events: window.__mediaLog}
-  })
+  const tag = page.viewportSize().width
   await page.evaluate(() => {
     const el = document.getElementById("dj-audio-b")
     window.__mediaLog = []
@@ -106,18 +119,11 @@ async function checkCrowdedVoice(page) {
       el.addEventListener(name, () => window.__mediaLog.push(`${Math.round(performance.now())} ${name} rs=${el.readyState} t=${el.currentTime.toFixed(2)}`))
     }
   })
-  const timeline = [await state()]
+  await dump(page, `resume-${tag}-0-before`)
   await play.click()
-  for (let i = 0; i < 12; i++) {
-    await page.waitForTimeout(500)
-    timeline.push(await state())
-  }
-  console.log(`DEBUG ${tag} ${process.platform}\n` + timeline.map(row => JSON.stringify(row)).join("\n"))
-  if (dir) {
-    const {writeFileSync} = await import("node:fs")
-    writeFileSync(`${dir}/resume-${tag}.json`, JSON.stringify(timeline, null, 1))
-    await page.screenshot({path: `${dir}/resume-${tag}.png`})
-    await page.context().tracing.stop({path: `${dir}/trace-${tag}.zip`})
+  for (const i of [1, 2, 3, 4]) {
+    await page.waitForTimeout(700)
+    await dump(page, `resume-${tag}-${i}`)
   }
   await page.waitForFunction(() => !document.getElementById("dj-audio-b").paused, null, {timeout: 5_000})
 }
@@ -324,7 +330,8 @@ try {
         el.children[0].scrollWidth <= el.children[0].clientWidth + 1
     }), "the focused chop and its full name are visible")
     await page.keyboard.press("Enter")
-    await page.locator("#dj-pauta-b [data-decision-action]").click()
+    await dump(page, "band-after-enter", {ahead})
+    await page.locator("#dj-pauta-b [data-decision-action]").click({timeout: 5_000})
     await chopState(true)
     assert.notEqual(await bed.getAttribute("data-state"), "skipped")
     await chop.click()
@@ -441,6 +448,11 @@ try {
 
   console.log("booth pauta: empty reasons, tooltips from the levels, next move by clock and by beats, count read, N and Enter skip and restore, focus kept through arming and leaving, no hand duplicate of Auto's moves, two layers and one effect named on the jog, chorus answer in the feed, opaque then gone, 2× wave, Alta's remix whole on the pauta at 1280 and 1440")
 } catch (error) {
+  let n = 0
+  for (const page of live) {
+    await dump(page, `failure-${n}`, {message: String(error.message).slice(0, 300)})
+    await page.context().tracing.stop({path: `${debugDir}/failure-${n++}.zip`}).catch(() => {})
+  }
   console.error(diagnose())
   throw error
 } finally {
