@@ -18,6 +18,7 @@ let diagnose = () => ""
 
 async function booth(viewport, deviceScaleFactor = 1, seed = 5) {
   const context = await browser.newContext({viewport, deviceScaleFactor})
+  if (process.env.BEATGRID_TRACE_DIR) await context.tracing.start({screenshots: true, snapshots: true})
   const page = await context.newPage()
   await page.addInitScript(muteSpeakers)
   // The roteiro this walk reads (each load is its own remix; seed 5 at Média, test/js/dj_fx_roteiro).
@@ -84,8 +85,41 @@ async function checkCrowdedVoice(page) {
   await page.locator("#dj-pauta-b [data-decision-action]").click()
   await page.waitForFunction(() => document.querySelector('#dj-pauta-b [data-id="voz@7"]').dataset.state !== "skipped")
   assert.equal(await skipped.count(), 0)
+  // TEMPORARY DEBUG
+  const dir = process.env.BEATGRID_TRACE_DIR, tag = `${page.viewportSize().width}`
+  const state = () => page.evaluate(() => {
+    const el = document.getElementById("dj-audio-b"), deck = window.__djEngine.decks.b, snap = window.__djEngine.snapshot()
+    const hit = document.getElementById("dj-play-b").getBoundingClientRect()
+    const top = document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2)
+    return {t: Math.round(performance.now()), paused: el.paused, readyState: el.readyState, seeking: el.seeking, networkState: el.networkState,
+      currentTime: el.currentTime, error: el.error && el.error.message, ended: el.ended, entry: !!deck.entry, audible: deck.audible(),
+      wantsPlayback: deck.wantsPlayback, playPending: deck.playPending, pendingSeek: deck._pendingSeekMs, cued: deck._cued,
+      positionMs: deck.positionMs(), ctx: deck.ctx.state, ctxTime: deck.ctx.currentTime, activeDeck: snap.activeDeck,
+      focus: document.activeElement?.id || document.activeElement?.dataset?.id || document.activeElement?.tagName,
+      popover: document.querySelector("#dj-pauta-decision-b").matches(":popover-open"),
+      hit: top && (top.id || top.className), events: window.__mediaLog}
+  })
+  await page.evaluate(() => {
+    const el = document.getElementById("dj-audio-b")
+    window.__mediaLog = []
+    for (const name of ["play", "playing", "pause", "seeking", "seeked", "waiting", "stalled", "canplay", "canplaythrough", "loadeddata", "error", "suspend", "emptied", "abort"]) {
+      el.addEventListener(name, () => window.__mediaLog.push(`${Math.round(performance.now())} ${name} rs=${el.readyState} t=${el.currentTime.toFixed(2)}`))
+    }
+  })
+  const timeline = [await state()]
   await play.click()
-  await page.waitForFunction(() => !document.getElementById("dj-audio-b").paused)
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(500)
+    timeline.push(await state())
+  }
+  console.log(`DEBUG ${tag} ${process.platform}\n` + timeline.map(row => JSON.stringify(row)).join("\n"))
+  if (dir) {
+    const {writeFileSync} = await import("node:fs")
+    writeFileSync(`${dir}/resume-${tag}.json`, JSON.stringify(timeline, null, 1))
+    await page.screenshot({path: `${dir}/resume-${tag}.png`})
+    await page.context().tracing.stop({path: `${dir}/trace-${tag}.zip`})
+  }
+  await page.waitForFunction(() => !document.getElementById("dj-audio-b").paused, null, {timeout: 5_000})
 }
 
 try {
