@@ -137,8 +137,15 @@ async function checkButtonTargets(page, controls) {
 // surrounded by empty space. Compact workspaces expose one group at a time.
 const groupedWorkspaces = {
   '/manutencao': { selector: '#maintenance-sections [data-maintenance-group]', groups: 4, columns: 2 },
-  '/ajustes': { selector: '#ajustes-workspace section[id^="ajustes-group-"]', groups: 3, columns: 3 },
 };
+
+// Ajustes keeps its three groups stacked in one reading column at every width.
+async function checkSettingsColumn(page) {
+  const leftEdges = await page.locator('#ajustes-workspace section[id^="ajustes-group-"]:visible')
+    .evaluateAll(groups => groups.map(group => Math.round(group.getBoundingClientRect().left)));
+  return leftEdges.length === 3 && new Set(leftEdges).size === 1 ? [] :
+    [`Expected 3 stacked setting groups, found ${leftEdges.length} in ${new Set(leftEdges).size} columns`];
+}
 
 async function checkVisibleGroups(page, layout, wide) {
   const leftEdges = await page.locator(layout.selector + ':visible').evaluateAll(groups =>
@@ -154,7 +161,8 @@ async function checkVisibleGroups(page, layout, wide) {
 }
 
 // The first grid is the table header. When the library is populated, its
-// first recording must offer the same extra metadata as the header.
+// first recording must offer the same extra metadata as the header. Duration
+// tells two takes apart at every desk width; the album waits for 1920px.
 async function checkLibraryColumns(page, wide) {
   return page.locator('#library-rows').evaluate((list, wide) => {
     const errors = [];
@@ -162,8 +170,9 @@ async function checkLibraryColumns(page, wide) {
       for (const selector of ['.lib-release', '.lib-length']) {
         const bounds = row.querySelector(selector)?.getBoundingClientRect();
         const shown = Boolean(bounds?.width);
-        if (shown !== wide || (shown && bounds.right > list.getBoundingClientRect().right + 1)) {
-          errors.push(`${selector} should be ${wide ? 'visible inside the library' : 'hidden'}`);
+        const expected = wide || selector === '.lib-length';
+        if (shown !== expected || (shown && bounds.right > list.getBoundingClientRect().right + 1)) {
+          errors.push(`${selector} should be ${expected ? 'visible inside the library' : 'hidden'}`);
         }
       }
     }
@@ -186,6 +195,7 @@ async function checkPage(page, path, viewport) {
     if (desk && measure.scrollHeight > measure.clientHeight + 2) errors.push('Clipped workspace content');
     if (desk && path === '/') errors.push(...await checkLibraryColumns(page, width >= 1920));
     if (desk && groupedWorkspaces[path]) errors.push(...await checkVisibleGroups(page, groupedWorkspaces[path], width >= 1920));
+    if (path === '/ajustes') errors.push(...await checkSettingsColumn(page));
     if (path === '/discotecagem') errors.push(...await checkBoothControls(page));
     if (evidence) {
       const name = path.replace(/[^a-z0-9]+/gi, '_');
