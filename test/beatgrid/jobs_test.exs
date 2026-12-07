@@ -216,11 +216,28 @@ defmodule Beatgrid.JobsTest do
 
       marker_job(state: "cancelled", inserted_at: now, cancelled_at: now)
 
-      assert %{active: 0, done: 1, failed: 2, total: 3, eta_ms: nil} =
+      removed =
+        marker_job(
+          state: "cancelled",
+          inserted_at: now,
+          cancelled_at: now,
+          errors: [
+            %{"attempt" => 1, "error" => "** (Oban.PerformError) {:cancel, :track_not_found}"}
+          ]
+        )
+
+      assert %{active: 0, done: 1, failed: 3, total: 4, eta_ms: nil} =
                run = Jobs.run(MarkerAnalyzeWorker)
 
       assert DateTime.diff(run.finished_at, run.started_at, :second) == 18
-      assert Enum.sort(run.reasons) == [cancelled: 1, file_missing: 1]
+      assert Enum.sort(run.reasons) == [cancelled: 1, file_missing: 1, track_not_found: 1]
+
+      # The run summary and the failure list name the cause with the same code.
+      assert [%{code: :track_not_found}, %{code: :file_missing}] =
+               Enum.map(Jobs.failure_groups("MarkerAnalyzeWorker"), & &1.cause)
+
+      assert Jobs.Failure.cause(removed).code == :track_not_found
+      assert Jobs.Failure.label(:track_not_found) == "faixa removida"
     end
 
     test "an active run counts from its oldest unfinished job and estimates what is left" do
@@ -316,7 +333,12 @@ defmodule Beatgrid.JobsTest do
                cause.(errors: oban_error("** (RuntimeError) boom"))
 
       assert %{code: :unclassified} = cause.(meta: %{"failure" => "not_a_known_code"})
-      assert %{code: :unclassified} = cause.([])
+
+      assert %{code: :track_not_found} =
+               cause.(errors: oban_error("x failed with {:cancel, :track_not_found}"))
+
+      # Stopped from the screen before it ran: no error and no stamp.
+      assert %{code: :cancelled} = cause.([])
     end
 
     test "failures group by track and cause; a cancellation without an error is not a failure" do

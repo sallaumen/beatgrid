@@ -9,7 +9,7 @@ defmodule Beatgrid.Jobs do
   import Beatgrid.Jobs.Query, only: [errors?: 1]
 
   alias Beatgrid.{Error, Repo}
-  alias Beatgrid.Jobs.Query
+  alias Beatgrid.Jobs.{Failure, Query}
 
   # Keep incomplete phases in the order the DJ reads them in the task queue.
   @active_states ~w(available scheduled executing retryable suspended)
@@ -265,7 +265,7 @@ defmodule Beatgrid.Jobs do
           total: non_neg_integer(),
           started_at: DateTime.t() | nil,
           finished_at: DateTime.t() | nil,
-          reasons: [{atom(), pos_integer()}],
+          reasons: [{Failure.code(), pos_integer()}],
           eta_ms: non_neg_integer() | nil
         }
 
@@ -339,23 +339,8 @@ defmodule Beatgrid.Jobs do
       select: map(j, [:errors, :meta])
     )
     |> Repo.all()
-    |> Enum.frequencies_by(&failure_reason/1)
+    |> Enum.frequencies_by(&Failure.cause(&1).code)
     |> Enum.sort_by(fn {_reason, count} -> -count end)
-  end
-
-  @known_failures ~w(file_missing enoent preview_changed track_not_found track_unavailable)
-
-  defp failure_reason(%{meta: %{"failure" => code}}), do: known_failure(code)
-  # A job stopped from the screen never ran, so it recorded no error.
-  defp failure_reason(%{errors: []}), do: :cancelled
-  defp failure_reason(%{errors: errors}), do: known_failure(List.last(errors)["error"] || "")
-
-  defp known_failure(text) do
-    case Enum.find(@known_failures, &String.contains?(text, &1)) do
-      "enoent" -> :file_missing
-      nil -> :other
-      code -> String.to_existing_atom(code)
-    end
   end
 
   @doc """

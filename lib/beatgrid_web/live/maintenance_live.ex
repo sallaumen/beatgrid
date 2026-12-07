@@ -6,6 +6,7 @@ defmodule BeatgridWeb.MaintenanceLive do
 
   alias Beatgrid.{Backup, Dashboard, Integrations}
   alias Beatgrid.Dashboard.Preview
+  alias Beatgrid.Jobs.Failure
   alias BeatgridWeb.{MaintenanceNavigation, TrackNavigation}
 
   # A longer list is narrowed by the search field instead of being rendered whole.
@@ -826,15 +827,10 @@ defmodule BeatgridWeb.MaintenanceLive do
   defp stamp(at), do: local_time(at)
 
   defp failure_summary(reasons) do
-    Enum.map_join(reasons, ", ", fn {reason, count} -> "#{count} #{failure_label(reason)}" end)
+    Enum.map_join(reasons, ", ", fn {reason, count} ->
+      "#{count} #{Failure.label(reason)}"
+    end)
   end
-
-  defp failure_label(:file_missing), do: "arquivo ausente"
-  defp failure_label(:preview_changed), do: "prévia mudou"
-  defp failure_label(:track_not_found), do: "faixa removida"
-  defp failure_label(:track_unavailable), do: "faixa fora da biblioteca"
-  defp failure_label(:cancelled), do: "cancelada antes de começar"
-  defp failure_label(_other), do: "outro erro"
 
   attr :preview, :map, required: true
   attr :query, :string, required: true

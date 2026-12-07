@@ -6,6 +6,8 @@ defmodule Beatgrid.Jobs.Failure do
   parsed from Oban's printed result, which is the only place the reason lives
   today. Unknown text is never guessed: it is `:unclassified` and the technical
   error stays available to the caller.
+
+  Every screen that names a failure (Fila, Manutenção) reads the cause here.
   """
 
   @type code ::
@@ -13,6 +15,9 @@ defmodule Beatgrid.Jobs.Failure do
           | :video_unavailable
           | :preview_changed
           | :youtube_forbidden
+          | :track_not_found
+          | :track_unavailable
+          | :cancelled
           | :unclassified
   @type t :: %{code: code(), message: String.t() | nil}
 
@@ -21,19 +26,38 @@ defmodule Beatgrid.Jobs.Failure do
     "file_missing" => :file_missing,
     "enoent" => :file_missing,
     "video_unavailable" => :video_unavailable,
-    "preview_changed" => :preview_changed
+    "preview_changed" => :preview_changed,
+    "track_not_found" => :track_not_found,
+    "track_unavailable" => :track_unavailable
   }
 
   @doc "The cause of a job's latest failure; the message is the domain error's own pt-BR text."
-  @spec cause(Oban.Job.t()) :: t()
-  def cause(%Oban.Job{meta: meta, errors: errors}) do
+  @spec cause(Oban.Job.t() | %{meta: map() | nil, errors: [map()] | nil}) :: t()
+  def cause(%{meta: meta, errors: errors}) do
     text = last_error(errors)
+    stamp = is_map(meta) && meta["failure"]
 
     code =
-      @codes[is_map(meta) && meta["failure"]] || @codes[printed_reason(text)] || forbidden(text)
+      cond do
+        stamped = @codes[stamp] -> stamped
+        # A job stopped from the screen never ran, so it recorded no error.
+        !stamp and errors in [nil, []] -> :cancelled
+        true -> @codes[printed_reason(text)] || forbidden(text)
+      end
 
     %{code: code, message: printed_message(text)}
   end
+
+  @doc "The cause in the DJ's words, lower case and without a full stop, to sit in a sentence or a count."
+  @spec label(code()) :: String.t()
+  def label(:file_missing), do: "arquivo ausente"
+  def label(:video_unavailable), do: "vídeo indisponível"
+  def label(:preview_changed), do: "faixa mudou durante a análise"
+  def label(:youtube_forbidden), do: "YouTube recusou o áudio"
+  def label(:track_not_found), do: "faixa removida"
+  def label(:track_unavailable), do: "faixa fora da biblioteca"
+  def label(:cancelled), do: "cancelada antes de começar"
+  def label(:unclassified), do: "erro não classificado"
 
   defp last_error(errors) do
     case List.last(errors || []) do
