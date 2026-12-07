@@ -203,7 +203,10 @@ defmodule Beatgrid.Settings.Registry do
   The value as the DJ reads it and as `parse/2` takes it back unchanged:
   `1.000.000`, `-10,0`, `60` (for the stored fraction 0.6).
   """
-  @spec display(entry(), number()) :: String.t()
+  @spec display(
+          %{required(:display) => :count | :decimal | :percent, optional(atom()) => any()},
+          number()
+        ) :: String.t()
   def display(%{display: :count}, value) when is_integer(value), do: thousands(value)
 
   def display(%{display: :percent}, value) when is_number(value) do
