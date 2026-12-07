@@ -18,7 +18,7 @@ defmodule Beatgrid.Dashboard.ReadModel do
   }
 
   alias Beatgrid.Dashboard.Preview
-  alias Beatgrid.Library.{GenreFolders, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Health, Tracks}
   alias Beatgrid.Playback.QuietMode
 
   alias Beatgrid.Workers.{
@@ -76,10 +76,28 @@ defmodule Beatgrid.Dashboard.ReadModel do
   def collection_stats do
     %{
       overview: Repertoire.overview(),
+      attention: attention(),
       genres: Repertoire.genre_distribution() |> Enum.sort_by(fn {_key, count} -> -count end),
       artists: Repertoire.top_artists(10),
       bpm: tempo_distribution(),
       decades: Repertoire.decade_distribution() |> Enum.sort()
+    }
+  end
+
+  @doc """
+  What is waiting for the DJ: the present library's `Health.counts/0` plus the
+  quarantined tracks and the present ones without a genre folder.
+  """
+  @spec attention() :: %{
+          health: %{Health.problem() => non_neg_integer()},
+          quarantined: non_neg_integer(),
+          unfiled: non_neg_integer()
+        }
+  def attention do
+    %{
+      health: Health.counts(),
+      quarantined: Tracks.count(status: :quarantined),
+      unfiled: Tracks.count(status: :present, genre_folder: nil)
     }
   end
 

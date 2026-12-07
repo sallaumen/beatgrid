@@ -99,10 +99,17 @@ defmodule Beatgrid.Analysis do
   @doc "Enqueues a background analysis job for every present track not yet analysed with its beats."
   @spec enqueue_pending() :: {:ok, non_neg_integer()}
   def enqueue_pending do
+    pending()
+    |> Enum.map(& &1.id)
+    |> enqueue_tracks()
+  end
+
+  @doc "Enqueues BPM and key analysis for the given tracks, analysed before or not."
+  @spec enqueue_tracks([Ecto.UUID.t()]) :: {:ok, non_neg_integer()}
+  def enqueue_tracks(ids) when is_list(ids) do
     count =
-      pending()
-      |> Enum.reduce(0, fn track, acc ->
-        case AnalyzeWorker.enqueue(track.id) do
+      Enum.reduce(ids, 0, fn id, acc ->
+        case AnalyzeWorker.enqueue(id) do
           {:ok, %Oban.Job{conflict?: false}} -> acc + 1
           _conflict_or_error -> acc
         end

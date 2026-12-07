@@ -70,7 +70,6 @@ defmodule BeatgridWeb.LibraryLiveTest do
     track = insert(:track, norm_artist: "z")
     {:ok, view, _} = live(conn, ~p"/")
     render_hook(view, "load_more", %{})
-    view |> element("button[phx-click=toggle_select_mode]") |> render_click()
     selected = "#library-track-#{track.id} button[phx-click=toggle_select]"
     view |> element(selected) |> render_click()
 
@@ -88,8 +87,8 @@ defmodule BeatgridWeb.LibraryLiveTest do
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#library-track-#{live_take.id} .lib-release", "Ao vivo")
     assert has_element?(view, "#library-track-#{live_take.id} .lib-length", "3:06")
-    assert has_element?(view, "#library-track-#{unnamed.id} .lib-release", "—")
-    assert has_element?(view, "#library-track-#{unnamed.id} .lib-length", "—")
+    refute has_element?(view, "#library-track-#{unnamed.id} .lib-release", "—")
+    refute has_element?(view, "#library-track-#{unnamed.id} .lib-length", "—")
   end
 
   test "the row rates just its track, distinguishes zero from unrated and ignores batch mode", %{
@@ -112,8 +111,6 @@ defmodule BeatgridWeb.LibraryLiveTest do
       assert_push_event(view, "library-rating-focus", %{id: first_id})
       assert first_id == first.id
     end
-
-    view |> element("button[phx-click=toggle_select_mode]") |> render_click()
 
     view
     |> element("#library-track-#{other.id} button[phx-click=toggle_select]")
@@ -506,7 +503,6 @@ defmodule BeatgridWeb.LibraryLiveTest do
     insert(:track, tag_title: "Sina", status: :present)
     {:ok, view, _} = live(conn, ~p"/")
     assert has_element?(view, "button[aria-label='Ações de Sina']")
-    view |> element("button[phx-click=toggle_select_mode]") |> render_click()
     assert has_element?(view, "button[aria-label='Selecionar Sina']")
   end
 
@@ -982,8 +978,9 @@ defmodule BeatgridWeb.LibraryLiveTest do
     )
 
     {:ok, _view, html} = live(conn, ~p"/")
-    assert html =~ "Vol."
-    assert html =~ "+6.0 dB"
+    assert html =~ "Vol. dB"
+    assert html =~ "+6.0"
+    refute html =~ "+6.0 dB"
   end
 
   test "filtro Ouro mostra só faixas Ouro", %{conn: conn} do
@@ -1147,8 +1144,11 @@ defmodule BeatgridWeb.LibraryLiveTest do
     assert html =~ "Carregar mais faixas"
 
     # Selecting all includes the not-yet-loaded page.
-    view |> element("button[phx-click=toggle_select_mode]") |> render_click()
-    html = view |> element("button[phx-click=select_all]") |> render_click()
+    view
+    |> element("#library-track-#{first.id} button[phx-click=toggle_select]")
+    |> render_click()
+
+    html = view |> element("#library-batch-bar button[phx-click=select_all]") |> render_click()
     assert html =~ "101 selecionadas"
     assert has_element?(view, "#library-batch-bar")
 

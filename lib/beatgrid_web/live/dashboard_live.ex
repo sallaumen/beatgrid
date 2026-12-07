@@ -1,11 +1,12 @@
 defmodule BeatgridWeb.DashboardLive do
-  @moduledoc "Repertório — library KPIs, distribution charts, and AI repertoire gaps."
+  @moduledoc "Painel — what is waiting for the DJ, distribution charts, and AI repertoire gaps."
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
   import BeatgridWeb.RecommendationComponents, only: [rec_row: 1]
 
   alias Beatgrid.Dashboard
+  alias Beatgrid.Library.Health
   alias BeatgridWeb.LibraryNavigation
 
   @charts [
@@ -179,7 +180,55 @@ defmodule BeatgridWeb.DashboardLive do
 
   defp decade_label(d), do: "#{d}–#{d + 9}"
 
-  defp conf(by_confidence, level), do: Map.get(by_confidence, level, 0)
+  # Each line of the Painel's index: a count and the list where the DJ resolves it.
+  defp attention_groups(%{health: health} = attention, overview) do
+    problem = fn problem, to ->
+      %{
+        id: problem,
+        label: health_label(problem),
+        hint: health_hint(problem),
+        count: health[problem],
+        tone: severity_tone(Health.severity(problem)),
+        to: to || ~p"/?#{[problema: problem]}"
+      }
+    end
+
+    waiting = fn id, label, count, to ->
+      %{id: id, label: label, hint: nil, count: count, tone: severity_tone(:curation), to: to}
+    end
+
+    [
+      {"Arquivos", 1,
+       [
+         problem.(:missing_file, nil),
+         problem.(:corrupt, nil),
+         waiting.(:quarantined, "Em quarentena", attention.quarantined, ~p"/resgate#quarentena")
+       ]},
+      {"Preparação", 2,
+       for(
+         p <- ~w(truncated defective gain_pending no_lyrics no_exit no_bpm)a,
+         do: problem.(p, nil)
+       )},
+      {"Organização", 2,
+       [
+         waiting.(:unfiled, "Sem pasta de gênero", attention.unfiled, ~p"/generos"),
+         problem.(:move_pending, ~p"/revisao?aba=classifications"),
+         problem.(:rename_pending, ~p"/revisao?aba=renames"),
+         problem.(:duplicate_suspect, ~p"/dedup"),
+         waiting.(
+           :low_confidence,
+           "Confiança baixa",
+           Map.get(overview.by_confidence, :low, 0),
+           library_path(%{confidence: "low"})
+         )
+       ]}
+    ]
+  end
+
+  # The same colours the health chips use: coral blocks, amber prepares, the rest waits.
+  defp severity_tone(:blocking), do: "text-coral"
+  defp severity_tone(:preparation), do: "text-amber"
+  defp severity_tone(:curation), do: "text-ink-secondary"
 
   defp saved_label(1), do: "1 sugestão salva"
   defp saved_label(count), do: "#{count} sugestões salvas"
@@ -228,45 +277,55 @@ defmodule BeatgridWeb.DashboardLive do
 
       <div class="mx-auto w-full curation-workspace max-w-[1600px] space-y-5 px-3 py-5 sm:px-6 desk:flex desk:min-h-0 desk:flex-1 desk:flex-col desk:gap-3 desk:space-y-0 desk:px-4 desk:py-3">
         <section
-          id="dashboard-kpis"
-          aria-labelledby="dashboard-overview-title"
+          id="dashboard-attention"
+          aria-labelledby="dashboard-attention-title"
           class="rounded-lg border border-white/8 bg-surface px-3 py-3 sm:px-4 desk:shrink-0"
         >
-          <h2 id="dashboard-overview-title" class="mb-3 text-[18px] font-semibold desk:sr-only">
-            Panorama do acervo
-          </h2>
-          <dl class="grid grid-cols-3 gap-x-3 gap-y-3 sm:gap-4 xl:grid-cols-6 desk:grid-cols-6">
-            <.overview_stat label="Total" value={@overview.total} tone="text-primary" prominent />
-            <.overview_stat label="Resolvidas" value={@overview.resolved} tone="text-green" />
-            <.overview_stat
-              label="Sem correspondência"
-              value={@overview.unresolved}
-              tone="text-amber"
-            />
-            <.overview_stat
-              label="Truncadas"
-              value={@overview.truncated}
-              tone={if(@overview.truncated > 0, do: "text-coral", else: "text-ink")}
-            />
-            <.overview_stat
-              label="Conf. alta"
-              value={conf(@overview.by_confidence, :high)}
-              tone="text-green"
-              navigate={library_path(%{confidence: "high"})}
-              link_label={
-                library_drilldown_label("confiança alta", conf(@overview.by_confidence, :high))
-              }
-            />
-            <.overview_stat
-              label="Conf. baixa"
-              value={conf(@overview.by_confidence, :low)}
-              tone="text-coral"
-              navigate={library_path(%{confidence: "low"})}
-              link_label={
-                library_drilldown_label("confiança baixa", conf(@overview.by_confidence, :low))
-              }
-            />
-          </dl>
+          <div class="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 id="dashboard-attention-title" class="text-[18px] font-semibold">Pendências</h2>
+            <p class="text-body-sm text-ink-muted">
+              <span class="font-mono tabular-nums">{@overview.total}</span>
+              {if @overview.total == 1, do: "faixa presente", else: "faixas presentes"}
+            </p>
+          </div>
+          <div class="grid gap-x-4 gap-y-3 lg:grid-cols-5">
+            <div
+              :for={{title, span, rows} <- attention_groups(@attention, @overview)}
+              class={[
+                "min-w-0 lg:border-l lg:border-white/6 lg:pl-4 lg:first:border-l-0 lg:first:pl-0",
+                span == 2 && "lg:col-span-2"
+              ]}
+            >
+              <h3 class="text-body-sm font-semibold text-ink-muted">{title}</h3>
+              <ul class={["grid gap-x-4", span == 2 && "sm:grid-cols-2"]}>
+                <li :for={row <- rows} id={"attention-#{row.id}"}>
+                  <.link
+                    :if={row.count > 0}
+                    navigate={row.to}
+                    title={row.hint}
+                    aria-label={"#{row.label}: #{track_count(row.count)}. Abrir a lista."}
+                    class="booth-feedback booth-press group flex min-h-8 items-center gap-2 rounded-sm hover:bg-input/50"
+                  >
+                    <span class="min-w-0 flex-1 truncate text-body text-ink-secondary group-hover:text-ink">
+                      {row.label}
+                    </span>
+                    <span class={["font-mono text-body font-semibold tabular-nums", row.tone]}>
+                      {row.count}
+                    </span>
+                    <.icon name="hero-arrow-right-mini" class="size-4 shrink-0 text-ink-muted" />
+                  </.link>
+                  <%!-- A cleared line keeps its place, so the eye finds each count where it was. --%>
+                  <div
+                    :if={row.count == 0}
+                    class="flex min-h-8 items-center gap-2 pr-6 text-ink-faint"
+                  >
+                    <span class="min-w-0 flex-1 truncate text-body">{row.label}</span>
+                    <span class="font-mono text-body tabular-nums">0</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
         </section>
 
         <div class="repertoire-columns space-y-5 desk:grid desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1fr)_minmax(18rem,0.8fr)] desk:gap-3 desk:space-y-0 desk:xl:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
@@ -563,36 +622,6 @@ defmodule BeatgridWeb.DashboardLive do
         </div>
       </div>
     </.app_shell>
-    """
-  end
-
-  attr :label, :string, required: true
-  attr :value, :integer, required: true
-  attr :tone, :string, default: "text-ink"
-  attr :prominent, :boolean, default: false
-  attr :navigate, :string, default: nil
-  attr :link_label, :string, default: nil
-
-  defp overview_stat(assigns) do
-    ~H"""
-    <div class="flex min-w-0 flex-col justify-between gap-1 xl:border-white/8 xl:[&:not(:first-child)]:border-l xl:[&:not(:first-child)]:pl-4">
-      <dt class="text-caption font-semibold uppercase tracking-wider text-ink-muted">{@label}</dt>
-      <dd class={[
-        "font-mono font-semibold leading-tight tabular-nums",
-        @tone,
-        if(@prominent, do: "text-[25px]", else: "text-[18px]")
-      ]}>
-        <.link
-          :if={@navigate}
-          navigate={@navigate}
-          aria-label={@link_label}
-          class="booth-feedback booth-press inline-flex min-h-8 w-fit items-center gap-1 rounded-sm hover:underline desk:min-h-6"
-        >
-          {@value}<.icon name="hero-arrow-right-mini" class="size-3.5 shrink-0 text-ink-muted" />
-        </.link>
-        <span :if={is_nil(@navigate)}>{@value}</span>
-      </dd>
-    </div>
     """
   end
 
