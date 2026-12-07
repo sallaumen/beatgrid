@@ -2,6 +2,7 @@
 # MIX_ENV=test mix assets.build
 # MIX_ENV=test mix run --no-start test/browser/notebook_viewports.exs
 # Playwright and its Chromium and WebKit binaries must be available to Node.
+# BEATGRID_BROWSER=webkit checks one engine (CI installs WebKit only).
 alias Beatgrid.{BrowserFixture, Factory, Sets}
 alias BeatgridWeb.Router
 
@@ -37,7 +38,7 @@ BrowserFixture.run(fn url ->
         into: MapSet.new(),
         do: path
 
-  for engine <- ~w(chromium webkit) do
+  for engine <- String.split(System.get_env("BEATGRID_BROWSER", "chromium webkit")) do
     {json, status} =
       System.cmd("node", [Path.join(__DIR__, "notebook_viewports.mjs")],
         env: [{"BEATGRID_URL", url}, {"BEATGRID_BROWSER", engine}]

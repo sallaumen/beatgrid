@@ -1296,6 +1296,7 @@ defmodule BeatgridWeb.LibraryLive do
             />
           </aside>
 
+          <%!-- relative: sr-only text is absolute and must scroll with this pane, or it stretches the page. --%>
           <section
             id="library-rows"
             phx-hook=".LibraryReturnPosition"
@@ -1304,7 +1305,7 @@ defmodule BeatgridWeb.LibraryLive do
             data-previous-version={@previous_version}
             aria-label="Faixas da biblioteca"
             tabindex="0"
-            class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
+            class="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 sm:px-5 sm:py-4 desk:py-2"
           >
             <button
               :if={@first_page > 1}

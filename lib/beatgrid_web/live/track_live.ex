@@ -1078,9 +1078,10 @@ defmodule BeatgridWeb.TrackLive do
             <.track_section_link target="track-versions">Versões</.track_section_link>
             <.track_section_link target="track-next">Combina com</.track_section_link>
           </nav>
+          <%!-- relative: sr-only text is absolute and must scroll with this pane, or it stretches the page. --%>
           <div
             id="track-panel-scroll"
-            class="mt-4 min-w-0 space-y-4 desk:mt-0 desk:min-h-0 desk:space-y-0 desk:overflow-y-auto desk:overscroll-contain desk:p-1"
+            class="relative mt-4 min-w-0 space-y-4 desk:mt-0 desk:min-h-0 desk:space-y-0 desk:overflow-y-auto desk:overscroll-contain desk:p-1"
           >
             <div
               id="track-prepare"
