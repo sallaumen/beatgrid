@@ -15,7 +15,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
   } do
     {:ok, view, html} = live(conn, ~p"/painel")
     assert has_element?(view, "a[href='#dashboard-gaps']", "Lacunas")
-    assert has_element?(view, "#dashboard-kpis dl")
+    assert has_element?(view, "#dashboard-attention ul")
     {insights, _} = :binary.match(html, ~s(id="dashboard-insights"))
     {gaps, _} = :binary.match(html, ~s(id="dashboard-gaps"))
     assert insights < gaps
@@ -54,7 +54,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
   test "renders the repertoire overview and recommendations", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/painel")
 
-    assert html =~ ~s(id="dashboard-kpis")
+    assert html =~ ~s(id="dashboard-attention")
     assert html =~ ~s(id="dashboard-insights")
     assert html =~ ~s(id="dashboard-gaps")
   end
@@ -75,8 +75,8 @@ defmodule BeatgridWeb.DashboardLiveTest do
     {:ok, _view, html} = live(conn, ~p"/painel")
 
     assert html =~ "Repertório"
-    assert html =~ "Total"
-    assert html =~ "Resolvidas"
+    assert html =~ "Pendências"
+    assert html =~ "faixas presentes"
     assert html =~ "MPB"
     assert html =~ "Jobim"
     assert html =~ "1970–1979"
@@ -149,21 +149,21 @@ defmodule BeatgridWeb.DashboardLiveTest do
     medium = insert(:track, status: :present, sc_match_confidence: :medium)
     missing = insert(:track, status: :missing, sc_match_confidence: :high)
 
-    for {level, label, expected, excluded} <- [
-          {"high", "alta", high, low},
-          {"low", "baixa", low, high}
-        ] do
+    {:ok, view, _html} = live(conn, ~p"/painel")
+    refute has_element?(view, "#dashboard-attention a[href='/?confidence=high']")
+
+    for {level, label, expected, excluded} <- [{"low", "baixa", low, high}] do
       {:ok, view, _html} = live(conn, ~p"/painel")
       path = ~p"/?confidence=#{level}"
 
       assert has_element?(
                view,
-               "#dashboard-kpis a[href='#{path}'][aria-label='Abrir Biblioteca: confiança #{label}, 1 faixa']"
+               "#dashboard-attention a[href='#{path}'][aria-label='Confiança baixa: 1 faixa. Abrir a lista.']"
              )
 
       assert {:ok, library, _html} =
                view
-               |> element("#dashboard-kpis a[href='#{path}']")
+               |> element("#dashboard-attention a[href='#{path}']")
                |> render_click()
                |> follow_redirect(conn, path)
 
@@ -404,25 +404,25 @@ defmodule BeatgridWeb.DashboardLiveTest do
 
   test "a completed enrichment refreshes the open repertoire and its library links", %{conn: conn} do
     track = insert(:track)
-    path = ~p"/?confidence=high"
-    link = "#dashboard-kpis a[href='#{path}']"
+    path = ~p"/?confidence=low"
+    link = "#dashboard-attention a[href='#{path}']"
     {:ok, panel, _html} = live(conn, ~p"/painel?andamento=120")
-    assert has_element?(panel, link <> "[aria-label$='0 faixas']")
+    refute has_element?(panel, link)
 
     song = insert(:soundcharts_song, tempo_bpm: 123.0, release_date: ~D[1985-01-01])
 
     {:ok, _track} =
-      Tracks.update(track, %{soundcharts_song_id: song.id, sc_match_confidence: :high})
+      Tracks.update(track, %{soundcharts_song_id: song.id, sc_match_confidence: :low})
 
     batch = %{batch_id: Ecto.UUID.generate(), scope: "pending", id: nil, total: 1, done: 1}
 
     for status <- [:refining, :running, :finishing] do
       Beatgrid.YouTube.broadcast_enrich(Map.put(batch, :status, status))
-      assert has_element?(panel, link <> "[aria-label$='0 faixas']")
+      refute has_element?(panel, link)
     end
 
     Beatgrid.YouTube.broadcast_enrich(Map.put(batch, :status, :done))
-    assert has_element?(panel, link <> "[aria-label$='1 faixa']")
+    assert has_element?(panel, link <> "[aria-label^='Confiança baixa: 1 faixa']")
     assert has_element?(panel, "#dashboard-tempo-library", "Abrir 1 faixa")
     assert has_element?(panel, "#dashboard-insights", "1980–1989")
 
@@ -431,6 +431,35 @@ defmodule BeatgridWeb.DashboardLiveTest do
 
     assert has_element?(library, "#library-track-#{track.id}")
     assert has_element?(library, "main header [role=status]", "1 faixa")
+  end
+
+  test "the attention index counts what waits for the DJ and links each line to its list", %{
+    conn: conn
+  } do
+    insert(:track, integrity_status: :missing_file)
+    insert(:track, genre_folder: "mpb")
+    insert(:track, status: :quarantined)
+
+    {:ok, view, _html} = live(conn, ~p"/painel")
+
+    assert has_element?(view, "#dashboard-attention", "2 faixas presentes")
+
+    for {id, href, count} <- [
+          {"missing_file", "/?problema=missing_file", 1},
+          {"no_bpm", "/?problema=no_bpm", 2},
+          {"quarantined", "/resgate#quarentena", 1},
+          {"unfiled", "/generos", 1}
+        ] do
+      assert has_element?(
+               view,
+               "#attention-#{id} a[href='#{href}'][aria-label*=': #{count} faixa']"
+             )
+    end
+
+    # A cleared line keeps its place but is not a link.
+    assert has_element?(view, "#attention-corrupt", "Corrompido")
+    refute has_element?(view, "#attention-corrupt a")
+    refute has_element?(view, "#attention-move_pending a")
   end
 
   test "offline tempo appears on mount and refreshes while repertoire is open", %{conn: conn} do
