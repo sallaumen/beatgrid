@@ -108,7 +108,7 @@ defmodule BeatgridWeb.SetPositionTest do
 
     {:ok, view, _} = live(conn, ~p"/set/#{set.id}")
     assert has_element?(view, "#set-position-#{c.id}", "2")
-    assert has_element?(view, "#set-track-#{d.id} button[phx-value-dir=down][disabled]")
+    assert has_element?(view, "#set-track-#{d.id} button[phx-value-dir=bottom][disabled]")
     view |> element("#set-position-#{d.id}") |> render_click()
     assert has_element?(view, "#set-position-input-#{d.id}[max='3'][value='3']")
     view |> form("#set-position-form", %{position: "2"}) |> render_submit()

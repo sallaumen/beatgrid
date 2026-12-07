@@ -109,9 +109,9 @@ defmodule BeatgridWeb.RecSetNavigationTest do
     view |> form("#compact-set-picker", %{set_id: second.id}) |> render_change()
     assert_patch(view, ~p"/set/#{second.id}")
     assert has_element?(view, "#compact-set-picker option[selected][value='#{second.id}']")
-    assert has_element?(view, "details summary", "Editar set")
+    assert has_element?(view, "details summary", "Mais")
     assert has_element?(view, "details button[phx-click=delete_set]")
-    assert has_element?(view, "a[href='/discotecagem?set=#{second.id}']", "Abrir na discotecagem")
+    assert has_element?(view, "a[href='/discotecagem?set=#{second.id}']", "Abrir na cabine")
   end
 
   test "selecting a set updates the URL and reloads the same set", %{conn: conn} do
