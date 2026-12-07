@@ -13,7 +13,7 @@ BrowserFixture.run(fn base ->
   filename = "opening.wav"
   # One second of tone, repeated so the opening record outlasts the test. Keep the file
   # under 500 kB: Linux WebKit stalled a 90 s (1.4 MB) record's download at canplay in
-  # about 7% of CI runs, and PLAY then reported "playing" with the clock held at 0 s.
+  # about 1 CI run in 20, and PLAY then reported "playing" with the clock held at 0 s.
   rate = 8_000
 
   second =
