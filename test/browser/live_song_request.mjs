@@ -49,6 +49,9 @@ try {
   await imports.getByRole("button", {name: "Baixar 1 faixa"}).click()
   await imports.locator("#download-rows li", {hasText: "Pedido da pista"}).getByText("Importada", {exact: true}).waitFor()
 
+  // Linux WebKit moves a media element's clock in steps of a decoded block (256 ms for this
+  // 8 kHz file), and a fast import fits inside one step: wait for the clock itself to move.
+  await booth.waitForFunction(since => document.querySelector("#dj-audio-a").currentTime > since, atConfirmation, {polling: 50})
   const atImport = await deckA.evaluate(audio => audio.currentTime)
   await booth.bringToFront()
   await booth.locator("#dj-lib-query").fill("Pedido da pista")
