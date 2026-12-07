@@ -741,7 +741,7 @@ defmodule BeatgridWeb.GenresLive do
       <td class={[@extra_col, "px-2 py-1 text-right"]}>
         <.cell
           n={@health.truncated}
-          href={~p"/?#{@library ++ [quality_issue: "truncated"]}"}
+          href={~p"/?#{@library ++ [problema: "truncated"]}"}
           tone="text-coral"
         />
       </td>

@@ -190,7 +190,7 @@ defmodule Beatgrid.Library.Tracks do
   @spec toggle_defect(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def toggle_defect(%Track{} = track) do
     tags = track.tags || []
-    kept = Enum.reject(tags, &(&1 |> String.trim() |> String.downcase() == Health.defect_tag()))
+    kept = Enum.reject(tags, &Health.defect_tag?/1)
     update(track, %{tags: if(kept == tags, do: tags ++ [Health.defect_tag()], else: kept)})
   end
 
