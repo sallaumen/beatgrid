@@ -31,6 +31,7 @@ defmodule BeatgridWeb.ReviewLive do
        selected: MapSet.new(),
        folders: GenreFolders.list(),
        reeval: nil,
+       origin: nil,
        playing_track_id: np.track_id
      )
      |> load()}
@@ -61,6 +62,7 @@ defmodule BeatgridWeb.ReviewLive do
     {:noreply,
      assign(socket,
        tab: review_tab(params["aba"], socket.assigns),
+       origin: origin_folder(params["pasta"]),
        editing: nil,
        return_focus: nil
      )}
@@ -298,6 +300,16 @@ defmodule BeatgridWeb.ReviewLive do
     Enum.find(@queue_order, fallback, &(assigns.counts[&1] > 0))
   end
 
+  defp origin_folder(key) when is_binary(key) and key != "", do: key
+  defp origin_folder(_none), do: nil
+
+  # `?pasta=` narrows the classification queue to the tracks sitting in one
+  # folder today: the exits Gêneros asks about after a folder check.
+  defp from_origin(items, %{tab: :classifications, origin: origin}) when is_binary(origin),
+    do: Enum.filter(items, &(&1.track.genre_folder == origin))
+
+  defp from_origin(items, _assigns), do: items
+
   defp actionable?(suggestion), do: suggestion.status != :rejected
 
   defp rename_items(:auditoria, renames), do: Enum.filter(renames, &audit_flag(&1.reason))
@@ -312,6 +324,7 @@ defmodule BeatgridWeb.ReviewLive do
   defp tab_items(assigns) do
     assigns.tab
     |> current_items(assigns.renames, assigns.classifications)
+    |> from_origin(assigns)
     |> Enum.filter(&actionable?/1)
   end
 
@@ -360,7 +373,11 @@ defmodule BeatgridWeb.ReviewLive do
 
   @impl true
   def render(assigns) do
-    items = current_items(assigns.tab, assigns.renames, assigns.classifications)
+    items =
+      assigns.tab
+      |> current_items(assigns.renames, assigns.classifications)
+      |> from_origin(assigns)
+
     eligible = if assigns.tab == :auditoria, do: [], else: tab_items(assigns)
     selected_here = Enum.count(eligible, &MapSet.member?(assigns.selected, &1.id))
 
@@ -421,6 +438,16 @@ defmodule BeatgridWeb.ReviewLive do
               class="booth-context booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-primary hover:underline"
             >
               Editar critérios de gênero <.icon name="hero-arrow-right-mini" class="size-4" />
+            </.link>
+
+            <.link
+              :if={@tab == :classifications and @origin}
+              id="review-origin-filter"
+              patch={~p"/revisao?aba=classifications"}
+              class="booth-context booth-press inline-flex items-center gap-2 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink-secondary hover:text-ink"
+            >
+              Só as que saem de {folder_label(@origin)}
+              <span class="text-primary">Ver todas</span>
             </.link>
 
             <.link

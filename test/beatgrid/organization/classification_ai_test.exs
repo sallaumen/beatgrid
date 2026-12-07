@@ -178,6 +178,52 @@ defmodule Beatgrid.Organization.ClassificationAITest do
                &(&1.track_id == lo.id)
              )
     end
+
+    @tag :tmp_dir
+    test "auto_file: false only proposes, even at full confidence", %{tmp_dir: root} do
+      File.mkdir_p!(Path.join(root, "_Inbox"))
+      File.write!(Path.join(root, "_Inbox/hi.mp3"), "x")
+
+      hi = insert(:track, genre_folder: nil, rel_path: "_Inbox/hi.mp3", filename: "hi.mp3")
+
+      expect(Beatgrid.AI.Mock, :complete, fn _p, _s, _o ->
+        {:ok,
+         %{
+           "classifications" => [
+             %{"index" => 1, "folder" => "mpb", "confidence" => 1.0, "rationale" => "claro"}
+           ]
+         }}
+      end)
+
+      assert %{suggested: 1, auto_filed: 0} =
+               ClassificationAI.reclassify(tracks: [hi], auto_file: false)
+
+      assert is_nil(Tracks.get(hi.id).genre_folder)
+      assert File.exists?(Path.join(root, "_Inbox/hi.mp3"))
+      assert [%{track_id: id}] = Organization.list_by(status: :pending, source: :claude)
+      assert id == hi.id
+    end
+  end
+
+  describe "candidates/1" do
+    test "returns the present tracks of the scope that have no pending AI suggestion" do
+      fresh = insert(:track, genre_folder: nil)
+      waiting = insert(:track, genre_folder: nil)
+      _filed = insert(:track, genre_folder: "mpb")
+      _gone = insert(:track, genre_folder: nil, status: :missing)
+
+      {:ok, _} =
+        Organization.create_suggestion(%{
+          track_id: waiting.id,
+          from_rel_path: waiting.rel_path,
+          to_genre_folder: "mpb",
+          source: :claude
+        })
+
+      assert [%{id: id}] = ClassificationAI.candidates(nil)
+      assert id == fresh.id
+      assert [%{genre_folder: "mpb"}] = ClassificationAI.candidates("mpb")
+    end
   end
 
   describe "reclassify/1 with :tracks" do
