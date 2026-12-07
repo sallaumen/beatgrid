@@ -99,7 +99,10 @@ defmodule Beatgrid.Loudness do
   `gain_pending_count/0` would be at this target and tolerance.
   """
   @spec target_reach(float(), float()) :: reach()
-  def target_reach(target \\ target_lufs(), tolerance \\ gain_tolerance_db()) do
+  def target_reach(target \\ target_lufs(), tolerance \\ gain_tolerance_db()),
+    do: reach(Tracks.loudness_readings(), target, tolerance)
+
+  defp reach(readings, target, tolerance) do
     empty = %{
       on_target: 0,
       above: 0,
@@ -109,8 +112,9 @@ defmodule Beatgrid.Loudness do
       queued: 0
     }
 
-    Enum.reduce(Tracks.loudness_reach_readings(), empty, fn reading, acc ->
-      %{loudness_lufs: lufs, true_peak_dbtp: peak, gain_applied: applied?} = reading
+    Enum.reduce(readings, empty, fn reading, acc ->
+      %{loudness_lufs: lufs, true_peak_dbtp: peak, gain_applied_at: applied_at} = reading
+      applied? = applied_at != nil
       band = reach_band(target - lufs, peak, tolerance)
       queued? = not applied? and abs(gain_db(lufs, peak, target)) >= tolerance
 
@@ -197,6 +201,7 @@ defmodule Beatgrid.Loudness do
     top = ceil(target + tolerance)
     low = top - @histogram_bars
     bars = Enum.frequencies_by(levels, &(&1 |> floor() |> max(low) |> min(top - 1)))
+    reach = reach(readings, target, tolerance)
     situations = Enum.group_by(readings, &gain_situation/1)
     stale = Map.get(situations, :stale, [])
 
@@ -204,9 +209,9 @@ defmodule Beatgrid.Loudness do
       target: target,
       tolerance: tolerance,
       measured: length(levels),
-      on_target: Enum.count(levels, &(abs(target - &1) < tolerance)),
-      below: Enum.count(levels, &(target - &1 >= tolerance)),
-      above: Enum.count(levels, &(&1 - target >= tolerance)),
+      on_target: reach.on_target,
+      below: reach.below_with_headroom + reach.at_ceiling,
+      above: reach.above,
       lowest: Enum.min(levels, fn -> nil end),
       highest: Enum.max(levels, fn -> nil end),
       bars: for(db <- low..(top - 1), do: {db, Map.get(bars, db, 0)}),
