@@ -33,6 +33,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Library
+  alias Beatgrid.Library.Health
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Lyrics
   alias Beatgrid.Playback
@@ -84,10 +85,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
        lyric_pick: %{},
        lyric_announce: "",
        queue_announce: "",
+       # Booth problems of every listed track (Fila + Biblioteca), read when either
+       # list changes; and the seat being handed to another recording, if any.
+       health: %{},
+       swapping: nil,
        midi: %{connected: false, name: nil}
      )
      |> SetChoices.refresh()
-     |> ensure_library_loaded()}
+     |> ensure_library_loaded()
+     |> refresh_health()}
   end
 
   # ── seleção e partida ────────────────────────────────────────────────────────
@@ -206,8 +212,83 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
+  # ── saúde na linha: trocar a gravação de um lugar da fila, marcar defeito ──
+
+  def handle_event(
+        "swap_start",
+        %{"set_id" => set_id, "track_id" => id},
+        %{assigns: %{set: %{id: set_id}}} = socket
+      ) do
+    case in_set_entry(socket, id) do
+      %{track: track} ->
+        if swappable?(socket.assigns, id) do
+          query = track.tag_title || Path.rootname(track.filename)
+
+          {:noreply,
+           socket
+           |> assign(
+             swapping: id,
+             rail_tab: "biblioteca",
+             lib_query: query,
+             lib_tracks: search_library(query),
+             lyric_pick: %{},
+             lyric_announce: ""
+           )
+           |> refresh_health()}
+        else
+          {:noreply, put_flash(socket, :error, swap_refusal())}
+        end
+
+      nil ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("swap_cancel", _params, socket), do: {:noreply, assign(socket, swapping: nil)}
+
+  def handle_event(
+        "queue_replace",
+        %{"set_id" => set_id, "track_id" => id},
+        %{assigns: %{set: %{id: set_id} = set, swapping: old_id}} = socket
+      )
+      when is_binary(old_id) do
+    with %{track: old, position: position} <- in_set_entry(socket, old_id),
+         {:swappable, true} <- {:swappable, swappable?(socket.assigns, old_id)},
+         %{} = new <- get_track(id),
+         {:ok, _seat} <- Sets.replace(set, old, new) do
+      artist = if new.tag_artist, do: " (#{new.tag_artist})", else: ""
+      text = "#{new.tag_title || new.filename}#{artist} entrou no nº #{position}"
+
+      {:noreply,
+       socket
+       |> assign(swapping: nil)
+       |> refresh_queue(Sets.entries(set))
+       |> assign(queue_announce: text)}
+    else
+      {:swappable, false} ->
+        {:noreply, socket |> assign(swapping: nil) |> put_flash(:error, swap_refusal())}
+
+      _stale ->
+        {:noreply,
+         socket
+         |> assign(swapping: nil)
+         |> refresh_queue(Sets.entries(set))
+         |> put_flash(:error, "A troca não foi feita: a fila mudou. Confira e tente de novo.")}
+    end
+  end
+
+  def handle_event("toggle_defect", %{"track_id" => id}, socket) do
+    with %{} = track <- get_track(id),
+         {:ok, _track} <- Tracks.toggle_defect(track) do
+      {:noreply, refresh_health(socket)}
+    else
+      _missing ->
+        {:noreply, put_flash(socket, :error, "Faixa não encontrada — atualize a lista.")}
+    end
+  end
+
   def handle_event(event, _params, socket)
-      when event in ["queue_add", "queue_move", "queue_remove"],
+      when event in ["queue_add", "queue_move", "queue_remove", "swap_start", "queue_replace"],
       do: {:noreply, socket}
 
   def handle_event("load_deck", %{"deck" => deck, "track_id" => id} = params, socket)
@@ -305,12 +386,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event("search_library", %{"q" => q}, socket),
     do:
       {:noreply,
-       assign(socket,
+       socket
+       |> assign(
          lib_query: q,
          lib_tracks: search_library(q),
          lyric_pick: %{},
          lyric_announce: ""
-       )}
+       )
+       |> refresh_health()}
 
   # Which of a track's matching verses its library row shows and loads.
   def handle_event("step_lyric_hit", %{"track_id" => id, "dir" => dir}, socket)
@@ -633,8 +716,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
           entries: entries,
           predecessors: nil,
           played: MapSet.new(),
-          preflight: nil
+          preflight: nil,
+          swapping: nil
         )
+        |> refresh_health()
         |> push_event("dj_set", %{id: id})
 
       if track = active_track(socket) do
@@ -672,7 +757,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
       entries: [],
       predecessors: nil,
       played: MapSet.new(),
-      preflight: nil
+      preflight: nil,
+      swapping: nil
     )
     |> push_event("dj_set", %{id: nil})
     |> push_hint(nil)
@@ -688,7 +774,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp refresh_queue(socket, entries) do
     old_entries = socket.assigns.entries
     report = socket.assigns.preflight && Sets.preflight(entries)
-    socket = assign(socket, entries: entries, preflight: report)
+    socket = socket |> assign(entries: entries, preflight: report) |> refresh_health()
 
     outgoing = active_track(socket)
 
@@ -712,6 +798,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
     do: assign(socket, lib_tracks: search_library(socket.assigns.lib_query))
 
   defp ensure_library_loaded(socket), do: socket
+
+  # The chips are static markup: one query when the Fila or the library result
+  # changes, never on a deck tick. The booth shows what stops or spoils a record.
+  defp refresh_health(%{assigns: %{entries: entries, lib_tracks: lib_tracks}} = socket) do
+    health =
+      (Enum.map(entries, & &1.track) ++ lib_tracks)
+      |> Health.for_tracks()
+      |> Map.new(fn {id, problems} ->
+        {id, Enum.filter(problems, &(Health.severity(&1) in [:blocking, :preparation]))}
+      end)
+
+    assign(socket, health: health)
+  end
+
+  # The record on air keeps its seat, and so does one the DJ put on a deck by hand.
+  # The armed Próxima can go: the edit re-arms the free deck, as removing it does.
+  defp swappable?(%{pointer_id: id}, id), do: false
+
+  defp swappable?(%{hint: hint, deck_a: deck_a, deck_b: deck_b}, id) do
+    match?(%{track: %{id: ^id}}, hint) or id not in [deck_a && deck_a.id, deck_b && deck_b.id]
+  end
+
+  defp swap_refusal, do: "A faixa no ar ou carregada num deck não é trocada."
 
   # O limite vai NA QUERY — sem ele, cada tecla materializava a biblioteca
   # inteira (com preloads) para ficar com 50.
@@ -770,6 +879,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       socket
       |> subscribe_once(set.id)
       |> assign(set: set, entries: Sets.entries(set))
+      |> refresh_health()
       |> push_patch(to: ~p"/discotecagem?set=#{set.id}", replace: true)
     else
       _ -> sync_client_queue(socket)
@@ -1654,7 +1764,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
           {"b", assigns.deck_b && assigns.deck_b.id}
         ],
         hint_position: hint_position(assigns),
-        empty_hint_label: empty_hint_label(assigns)
+        empty_hint_label: empty_hint_label(assigns),
+        swap: assigns.swapping && Enum.find(assigns.entries, &(&1.track.id == assigns.swapping))
       )
 
     ~H"""
@@ -1708,7 +1819,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 >
                   <option value="">Escolher set…</option>
                   <option :for={s <- @sets} value={s.id} selected={@set && @set.id == s.id}>
-                    {SetChoices.label(s, @set_details)}{if @set_health[s.id], do: " ⚠"}
+                    {SetChoices.label(s, @set_details)}{if broken = @set_health[s.id],
+                      do: " · #{broken} fora da biblioteca"}
                   </option>
                 </select>
               </form>
@@ -2508,6 +2620,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 announce={@queue_announce}
                 rail_tab={@browse_target}
                 played={@played}
+                health={@health}
+                swap={@swap}
               />
               <.library_panel
                 set_id={@set && @set.id}
@@ -2519,6 +2633,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 ambiguous_ids={@ambiguous_ids}
                 deck_ids={@deck_ids}
                 played={@played}
+                health={@health}
+                swap={@swap}
                 queue_positions={Map.new(@entries, &{&1.track.id, &1.position})}
               />
             </div>

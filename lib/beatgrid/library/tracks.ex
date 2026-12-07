@@ -7,7 +7,7 @@ defmodule Beatgrid.Library.Tracks do
 
   alias Beatgrid.Error
   alias Beatgrid.Gold
-  alias Beatgrid.Library.{Marker, Normalize, Track, TrackQuery, Version}
+  alias Beatgrid.Library.{Health, Marker, Normalize, Track, TrackQuery, Version}
   alias Beatgrid.Repo
 
   @ratings_topic "track_ratings"
@@ -181,6 +181,17 @@ defmodule Beatgrid.Library.Tracks do
 
   @spec update(Track.t(), map()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def update(track, attrs), do: track |> Track.changeset(attrs) |> Repo.update()
+
+  @doc """
+  Puts the DJ's defect mark on a recording, or takes it off. The mark is the tag
+  `Beatgrid.Library.Health.defect_tag/0`, so every screen reads the same thing.
+  """
+  @spec toggle_defect(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
+  def toggle_defect(%Track{} = track) do
+    tags = track.tags || []
+    kept = Enum.reject(tags, &(&1 |> String.trim() |> String.downcase() == Health.defect_tag()))
+    update(track, %{tags: if(kept == tags, do: tags ++ [Health.defect_tag()], else: kept)})
+  end
 
   @doc "Applies the rare-axis transition decided from a Soundcharts resolution result."
   @spec apply_gold_resolve_result(Track.t(), term()) :: {:ok, Track.t()} | :ok

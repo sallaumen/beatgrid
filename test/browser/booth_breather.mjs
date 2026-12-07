@@ -54,10 +54,12 @@ try {
     return observed
   })
 
-  // Skip to just before the last sung line (voice stops at 20 s). The waits below cover
-  // about 5 s of real playback; a loaded CI runner can stall the media clock, so they
-  // leave room and the thrownAt range is what proves the timing.
-  await page.evaluate(() => window.__djEngine.decks.a.seek(13))
+  // Skip to shortly before the last sung line (voice stops at 20 s). The breather arms its
+  // echo when the needle reaches 14 s, so the "not armed yet" reads below need the needle
+  // well short of that: from 13 s a slow runner lost the race. The waits cover about 7 s
+  // of real playback; a loaded CI runner can stall the media clock, so they leave room
+  // and the thrownAt range is what proves the timing.
+  await page.evaluate(() => window.__djEngine.decks.a.seek(11))
   const state = () => echo.getAttribute("data-state")
   // Auto is off, and still the finale is no surprise: it sits in the pauta
   // ahead of the needle as the breather's own move, before anything is armed.
