@@ -39,6 +39,22 @@ defmodule BeatgridWeb.AudioController do
     end
   end
 
+  # A loose file the Resgate offers to put in a ghost's place. Served only while
+  # it is one of that track's candidates, so `rel` cannot name any other file.
+  def candidate(conn, %{"id" => id, "rel" => rel}) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %{} = track <- Tracks.get(id),
+         true <- Enum.any?(Beatgrid.Rescue.candidates(track), &(&1.rel == rel)),
+         path = Path.join(Library.library_root(), rel),
+         true <- within_root?(path) and File.exists?(path) do
+      serve(conn, path)
+    else
+      _ -> conn |> put_status(:not_found) |> text("Not found")
+    end
+  end
+
+  def candidate(conn, _params), do: conn |> put_status(:not_found) |> text("Not found")
+
   # A range preview (`?from=&to=`) is cut server-side and streamed whole: the
   # browser's own seeking on a long VBR mp3 drifts by minutes, so a recorte can
   # only be judged by hearing the exact bytes we would save.

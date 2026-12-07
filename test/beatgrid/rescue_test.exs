@@ -17,6 +17,7 @@ defmodule Beatgrid.RescueTest do
   alias Beatgrid.Operations
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Rescue
+  alias Beatgrid.Sets.RecSetQuery
   alias Beatgrid.Workers.{IntegrityCheckWorker, RestoreBackupsWorker}
 
   defp root, do: Library.library_root()
@@ -374,6 +375,223 @@ defmodule Beatgrid.RescueTest do
     test "a quarantined row without an operation refuses the restore" do
       track = insert(:track, status: :quarantined, rel_path: "_Quarantine/orfa.mp3")
       assert {:error, :no_quarantine_origin} = Rescue.restore_from_quarantine(track)
+    end
+  end
+
+  describe "ghost adoption" do
+    setup do
+      ghost =
+        insert(:track,
+          status: :present,
+          tag_artist: "Edmilson Sanfoneiro",
+          tag_title: "Agora Vou Dançar",
+          norm_artist: "edmilson sanfoneiro",
+          norm_title: "agora vou dancar",
+          rel_path: "Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar.mp3",
+          integrity_status: :missing_file,
+          personal_note: "abre o baile",
+          cue_points: [%{"ms" => 12_000, "type" => "intro"}]
+        )
+
+      {:ok, set} = Beatgrid.Sets.create("Baile")
+      {:ok, _} = Beatgrid.Sets.append(set, ghost)
+
+      twin =
+        insert(:track,
+          status: :quarantined,
+          tag_artist: "Edmilson Sanfoneiro",
+          tag_title: "Agora Vou Dançar",
+          norm_artist: "edmilson sanfoneiro",
+          norm_title: "agora vou dancar",
+          rel_path: "_Quarantine/Edmilson Sanfoneiro - Agora Vou Dançar.mp3"
+        )
+
+      write_file(twin.rel_path, "the-real-audio")
+
+      {:ok, _op} =
+        Operations.record(%{
+          track_id: twin.id,
+          kind: :quarantine,
+          from: ghost.rel_path,
+          to: twin.rel_path,
+          batch_id: Uniq.UUID.uuid7()
+        })
+
+      conflict =
+        write_file(
+          "Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar.sync-conflict-20260702-073009-OVVAN4O.mp3",
+          "conflict-audio"
+        )
+
+      %{ghost: ghost, twin: twin, set: set, conflict: conflict}
+    end
+
+    test "a ghost lists the quarantined twin and the files found beside it", ctx do
+      write_file("Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar Comigo.mp3", "other song")
+      catalogued = "Forró Roots/Edmilson Sanfoneiro - Agora Vou Dançar (2).mp3"
+      write_file(catalogued, "another track's file")
+      insert(:track, status: :present, rel_path: catalogued)
+
+      assert [%{candidates: candidates}] = Rescue.damaged()
+
+      assert [
+               %{source: :quarantine, rel: "_Quarantine/" <> _, track: %{id: twin_id}},
+               %{source: :folder, rel: "Forró Roots/" <> conflict, track: nil, size: 14}
+             ] = candidates
+
+      assert twin_id == ctx.twin.id
+      assert conflict =~ "sync-conflict"
+    end
+
+    test "using the quarantined copy reconnects the ghost instead of creating a second track",
+         ctx do
+      expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
+
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :quarantine, ctx.twin.id)
+
+      assert adopted.id == ctx.ghost.id
+      assert adopted.rel_path == ctx.ghost.rel_path
+      assert adopted.integrity_status == :ok
+      assert adopted.personal_note == "abre o baile"
+      assert adopted.cue_points == ctx.ghost.cue_points
+      assert adopted.file_size_bytes == byte_size("the-real-audio")
+      assert File.read!(Path.join(root(), ctx.ghost.rel_path)) == "the-real-audio"
+      refute File.exists?(Path.join(root(), ctx.twin.rel_path))
+
+      assert [only] = Library.Tracks.list_by([])
+      assert only.id == ctx.ghost.id
+      assert [%{track_id: seat}] = RecSetQuery.rows_for_track(ctx.ghost.id)
+      assert seat == ctx.ghost.id
+      # the sync-conflict copy that was not chosen stays exactly where it was
+      assert File.read!(ctx.conflict) == "conflict-audio"
+    end
+
+    test "restoring the quarantined twin to its origin repairs the ghost too", ctx do
+      expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
+
+      assert [%{verdict: :fixes, fixes: %{id: ghost_id}}] = Rescue.quarantined()
+      assert ghost_id == ctx.ghost.id
+      assert {:ok, restored} = Rescue.restore_from_quarantine(ctx.twin)
+      assert restored.id == ctx.ghost.id
+      assert [_only] = Library.Tracks.list_by([])
+      assert Path.wildcard(Path.join(root(), "Forró Roots/*(2)*")) == []
+    end
+
+    test "a sync-conflict copy is moved into place and the adoption can be undone", ctx do
+      rel = Path.relative_to(ctx.conflict, root())
+      expect(IntegrityCheckerMock, :check, fn _path -> :ok end)
+
+      assert {:ok, adopted} = Rescue.adopt(ctx.ghost, :folder, rel)
+      assert File.read!(Path.join(root(), adopted.rel_path)) == "conflict-audio"
+      refute File.exists?(ctx.conflict)
+      # the quarantined twin was not chosen: untouched
+      assert File.exists?(Path.join(root(), ctx.twin.rel_path))
+
+      [op] = Operations.list_by(track_id: adopted.id, kind: :adopt)
+      assert :undone = Operations.undo_operation(op)
+      assert File.read!(ctx.conflict) == "conflict-audio"
+      refute File.exists?(Path.join(root(), adopted.rel_path))
+      assert %{integrity_status: :missing_file} = Library.Tracks.get(adopted.id)
+    end
+
+    test "refuses a file that is not one of the ghost's candidates", ctx do
+      write_file("Forró/outra.mp3", "x")
+      assert {:error, :no_candidate} = Rescue.adopt(ctx.ghost, :folder, "Forró/outra.mp3")
+      assert {:error, :no_candidate} = Rescue.adopt(ctx.ghost, :folder, "../fora.mp3")
+      assert File.exists?(Path.join(root(), "Forró/outra.mp3"))
+    end
+  end
+
+  describe "quarantine triage" do
+    test "each copy gets the verdict that says whether it should come back" do
+      playing =
+        insert(:track,
+          status: :present,
+          tag_artist: "Djavan",
+          tag_title: "Flor de Lis",
+          norm_artist: "djavan",
+          norm_title: "flor de lis",
+          rel_path: "MPB/Djavan - Flor de Lis.mp3"
+        )
+
+      write_file(playing.rel_path, "x")
+
+      dup =
+        insert(:track,
+          status: :quarantined,
+          tag_artist: "Djavan",
+          tag_title: "Flor de Lis",
+          norm_artist: "djavan",
+          norm_title: "flor de lis",
+          rel_path: "_Quarantine/Djavan - Flor de Lis (2).mp3"
+        )
+
+      only = insert(:track, status: :quarantined, rel_path: "_Quarantine/Ponteio.mp3")
+      orphan = insert(:track, status: :quarantined, rel_path: "_Quarantine/FESTA.mp3")
+
+      for {track, from} <- [{dup, "MPB/Djavan - Flor de Lis.mp3"}, {only, "Forró/Ponteio.mp3"}] do
+        write_file(track.rel_path, "audio")
+
+        {:ok, _} =
+          Operations.record(%{
+            track_id: track.id,
+            kind: :quarantine,
+            from: from,
+            to: track.rel_path,
+            batch_id: Uniq.UUID.uuid7()
+          })
+      end
+
+      verdicts =
+        Map.new(Rescue.quarantined(), &{&1.track.id, {&1.verdict, &1.twin && &1.twin.id}})
+
+      assert verdicts[dup.id] == {:duplicate, playing.id}
+      assert verdicts[only.id] == {:only, nil}
+      assert verdicts[orphan.id] == {:unknown, nil}
+
+      assert {:ok, %{to: "MPB/Djavan - Flor de Lis.mp3", final: final, occupied_by: occupant}} =
+               Rescue.preview_restore(dup)
+
+      assert final == "MPB/Djavan - Flor de Lis (2).mp3"
+      assert occupant.id == playing.id
+      assert {:error, :no_quarantine_origin} = Rescue.preview_restore(orphan)
+    end
+
+    test "a copy without origin goes to the chosen folder and can be sent back" do
+      insert(:genre_folder, key: "forro", dir_name: "Forró")
+      orphan = insert(:track, status: :quarantined, rel_path: "_Quarantine/FESTA.mp3")
+      write_file(orphan.rel_path, "audio")
+
+      assert "Forró" in Rescue.destinations()
+      assert {:error, :unknown_folder} = Rescue.restore_from_quarantine(orphan, "../fora")
+      assert {:ok, restored} = Rescue.restore_from_quarantine(orphan, "Forró")
+      assert restored.rel_path == "Forró/FESTA.mp3"
+      assert restored.status == :present
+
+      assert {:ok, back} = Rescue.requarantine(restored)
+      assert back.status == :quarantined
+      assert [%{restore_rel: "Forró/FESTA.mp3"}] = Rescue.quarantined()
+    end
+
+    test "restore_many restores what it can and names what it could not" do
+      ok = insert(:track, status: :quarantined, rel_path: "_Quarantine/a.mp3")
+      write_file(ok.rel_path, "audio")
+      orphan = insert(:track, status: :quarantined, rel_path: "_Quarantine/b.mp3")
+      write_file(orphan.rel_path, "audio")
+
+      {:ok, _} =
+        Operations.record(%{
+          track_id: ok.id,
+          kind: :quarantine,
+          from: "Forró/a.mp3",
+          to: ok.rel_path,
+          batch_id: Uniq.UUID.uuid7()
+        })
+
+      assert %{restored: [%{rel_path: "Forró/a.mp3"}], failed: [{failed_id, _reason}]} =
+               Rescue.restore_many([ok.id, orphan.id])
+
+      assert failed_id == orphan.id
     end
   end
 end

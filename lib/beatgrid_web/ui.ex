@@ -589,6 +589,11 @@ defmodule BeatgridWeb.UI do
   # is no LiveView layout; without this, every put_flash in the app is invisible).
   attr :flash, :map, default: %{}
   attr :viewport, :boolean, default: false, doc: "opts into a bounded desktop workspace"
+
+  attr :blocked, :integer,
+    default: nil,
+    doc: "tracks that will not play, for a page that keeps the count live; nil reads it once"
+
   slot :inner_block, required: true
 
   def app_shell(assigns) do
@@ -604,7 +609,7 @@ defmodule BeatgridWeb.UI do
       >
         Ir para o conteúdo
       </a>
-      <BeatgridWeb.Navigation.menu active={@active} />
+      <BeatgridWeb.Navigation.menu active={@active} blocked={@blocked} />
       <main id="workspace-content" tabindex="-1" class="min-w-0 flex-1">
         {render_slot(@inner_block)}
       </main>
