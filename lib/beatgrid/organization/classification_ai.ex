@@ -10,7 +10,7 @@ defmodule Beatgrid.Organization.ClassificationAI do
 
   alias Beatgrid.AI
   alias Beatgrid.AI.Schema
-  alias Beatgrid.Library.{GenreFolders, Track}
+  alias Beatgrid.Library.{GenreFolders, Track, Tracks}
   alias Beatgrid.Organization
   alias Beatgrid.Repo
   alias Beatgrid.Settings
@@ -46,9 +46,10 @@ defmodule Beatgrid.Organization.ClassificationAI do
 
   @doc """
   Classifies every present track (in batches) and proposes a `:claude` move where the AI
-  disagrees with the current folder. `opts`: `:limit`, `:batch_size`, `:tracks`, and
+  disagrees with the current folder. `opts`: `:limit`, `:batch_size`, `:tracks`,
   `:on_progress` (`fn done, total -> ... end`, fired after each batch so long runs
-  show live movement instead of a stalled bar).
+  show live movement instead of a stalled bar), and `:auto_file` (default `true`;
+  `false` leaves every verdict as a pending suggestion, whatever its confidence).
   """
   @spec reclassify(keyword()) :: %{
           classified: non_neg_integer(),
@@ -60,6 +61,7 @@ defmodule Beatgrid.Organization.ClassificationAI do
   def reclassify(opts \\ []) do
     batch_size = Keyword.get(opts, :batch_size, AI.batch_size())
     on_progress = Keyword.get(opts, :on_progress, fn _done, _total -> :ok end)
+    auto_file? = Keyword.get(opts, :auto_file, true)
     batch_id = Uniq.UUID.uuid7()
     pending = pending_claude_track_ids()
     acc0 = %{classified: 0, suggested: 0, auto_filed: 0, agreed: 0, errors: 0, done: 0}
@@ -72,8 +74,11 @@ defmodule Beatgrid.Organization.ClassificationAI do
     |> Enum.reduce(acc0, fn batch, acc ->
       acc =
         case classify_tracks(batch) do
-          {:ok, results} -> Enum.reduce(results, acc, &apply_result(&1, &2, pending, batch_id))
-          {:error, _reason} -> %{acc | errors: acc.errors + length(batch)}
+          {:ok, results} ->
+            Enum.reduce(results, acc, &apply_result(&1, &2, pending, batch_id, auto_file?))
+
+          {:error, _reason} ->
+            %{acc | errors: acc.errors + length(batch)}
         end
 
       acc = %{acc | done: acc.done + length(batch)}
@@ -83,9 +88,28 @@ defmodule Beatgrid.Organization.ClassificationAI do
     |> Map.delete(:done)
   end
 
+  @doc """
+  Present tracks of one folder (`nil` = no folder yet) that have no pending AI
+  suggestion: the ones a classification run can still say something new about.
+  """
+  @spec candidates(String.t() | nil) :: [Track.t()]
+  def candidates(folder) do
+    pending = pending_claude_track_ids()
+
+    [status: :present, genre_folder: folder]
+    |> Tracks.list_by()
+    |> Enum.reject(&MapSet.member?(pending, &1.id))
+  end
+
   # --- internals (moved verbatim from Beatgrid.AI) ---
 
-  defp apply_result(%Verdict{track: track, folder: folder} = result, acc, pending, batch_id) do
+  defp apply_result(
+         %Verdict{track: track, folder: folder} = result,
+         acc,
+         pending,
+         batch_id,
+         auto_file?
+       ) do
     acc = %{acc | classified: acc.classified + 1}
 
     cond do
@@ -107,7 +131,8 @@ defmodule Beatgrid.Organization.ClassificationAI do
             batch_id: batch_id
           })
 
-        auto_filed? = maybe_auto_file(suggestion, result.confidence, track, folder)
+        auto_filed? =
+          auto_file? and maybe_auto_file(suggestion, result.confidence, track, folder)
 
         %{
           acc
