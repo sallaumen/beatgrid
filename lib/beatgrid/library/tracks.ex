@@ -72,6 +72,14 @@ defmodule Beatgrid.Library.Tracks do
   @spec present_by_normalized_pair(String.t(), String.t()) :: Track.t() | nil
   defdelegate present_by_normalized_pair(norm_artist, norm_title), to: TrackQuery
 
+  @doc "Present tracks whose artist or title contains the term, at most `limit`."
+  @spec search_present(String.t(), pos_integer()) :: [Track.t()]
+  defdelegate search_present(term, limit), to: TrackQuery
+
+  @doc "How many present tracks carry each normalized title."
+  @spec present_title_counts([String.t()]) :: %{String.t() => pos_integer()}
+  defdelegate present_title_counts(norm_titles), to: TrackQuery
+
   @doc "Average positive duration (ms) of present tracks outside the excluded styles."
   @spec avg_present_duration_ms([String.t()]) :: number() | Decimal.t() | nil
   defdelegate avg_present_duration_ms(excluded_styles), to: TrackQuery

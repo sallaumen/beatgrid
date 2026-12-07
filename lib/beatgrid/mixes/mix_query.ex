@@ -97,6 +97,27 @@ defmodule Beatgrid.Mixes.MixQuery do
     Repo.all(from s in Segment, where: s.mix_id == ^mix_id and not is_nil(s.audd_attempted_at))
   end
 
+  @doc "Titled segments without a library match, newest recording first, in set order."
+  @spec named_unmatched_segments() :: [Segment.t()]
+  def named_unmatched_segments do
+    Repo.all(
+      from s in Segment,
+        join: m in assoc(s, :mix),
+        where: is_nil(s.matched_track_id) and fragment("btrim(coalesce(?, '')) <> ''", s.title),
+        order_by: [desc: m.inserted_at, desc: m.id, asc: s.position],
+        preload: [mix: m]
+    )
+  end
+
+  @doc "Whether a DJ's part begins exactly at this time."
+  @spec dj_part_starts_at?(binary(), integer()) :: boolean()
+  def dj_part_starts_at?(mix_id, start_ms) do
+    Repo.exists?(
+      from p in DjPart,
+        where: p.mix_id == ^mix_id and p.start_ms == ^start_ms and p.start_ms > 0
+    )
+  end
+
   @spec get_dj_part(binary()) :: DjPart.t() | nil
   def get_dj_part(id), do: Repo.get(DjPart, id)
 

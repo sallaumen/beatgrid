@@ -134,6 +134,264 @@ defmodule Beatgrid.Mixes do
   def update_segment(%Segment{} = segment, attrs),
     do: segment |> Segment.changeset(attrs) |> Repo.update()
 
+  # ── Segment corrections: name, library link, AudD verdict, merge and split ────
+  # All of these edit `mix_segments` rows only. The recording's audio file is
+  # never read or written here.
+
+  @min_split_ms 5_000
+  @candidate_limit 6
+
+  @typedoc "What `undo_segment_edit/2` needs: the rows an edit produced and the rows it replaced."
+  @type segment_undo :: %{
+          remove: [%{id: binary(), updated_at: DateTime.t()}],
+          restore: [Segment.t()]
+        }
+
+  @doc """
+  Reads the one-line identification the DJ types while reviewing:
+  `"Artista - Título"`; text without a spaced dash is the title alone.
+  """
+  @spec parse_identification(String.t()) :: {String.t(), String.t()}
+  def parse_identification(text) when is_binary(text) do
+    # A trailing dash ("Marinês -") is an artist with the title still missing.
+    case String.split(String.trim(text), ~r/\s+[-–—](\s+|$)/u, parts: 2) do
+      [artist, title] -> {String.trim(artist), String.trim(title)}
+      [title] -> {"", title}
+    end
+  end
+
+  @doc "Up to six present library tracks matching the title being typed."
+  @spec library_candidates(String.t()) :: [Library.Track.t()]
+  def library_candidates(text) when is_binary(text) do
+    case parse_identification(text) do
+      {_artist, ""} -> []
+      {_artist, title} -> Tracks.search_present(title, @candidate_limit)
+    end
+  end
+
+  @doc """
+  For titled, unlinked segments: how many present tracks share the title alone.
+  A suggestion for the DJ to confirm; nothing is linked here.
+  """
+  @spec title_candidates([Segment.t()]) :: %{binary() => pos_integer()}
+  def title_candidates(segments) do
+    titles =
+      for %Segment{matched_track_id: nil, title: title} = seg <- segments,
+          norm = Normalize.normalize(title),
+          norm != "",
+          do: {seg.id, norm}
+
+    counts = titles |> Enum.map(&elem(&1, 1)) |> Enum.uniq() |> Tracks.present_title_counts()
+    for {id, norm} <- titles, count = counts[norm], into: %{}, do: {id, count}
+  end
+
+  @doc "The DJ says this segment is that library track: its name and the match are saved together."
+  @spec link_segment_to_track(Segment.t(), binary()) ::
+          {:ok, Segment.t()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def link_segment_to_track(%Segment{} = segment, track_id) do
+    case Ecto.UUID.cast(track_id) do
+      {:ok, id} -> link_to(segment, Tracks.get(id))
+      :error -> link_to(segment, nil)
+    end
+  end
+
+  defp link_to(segment, %Library.Track{status: :present} = track) do
+    update_segment(segment, %{
+      artist: track.tag_artist,
+      title: track.tag_title || Path.rootname(track.filename),
+      name_source: :manual,
+      matched_track_id: track.id,
+      match_confidence: :high
+    })
+  end
+
+  defp link_to(_segment, _missing),
+    do: {:error, Error.new(:track_not_found, "The track is no longer present in the library")}
+
+  @doc "Removes the library match and keeps the name."
+  @spec unlink_segment(Segment.t()) :: {:ok, Segment.t()} | {:error, Ecto.Changeset.t()}
+  def unlink_segment(%Segment{} = segment),
+    do: update_segment(segment, %{matched_track_id: nil, match_confidence: nil})
+
+  @doc """
+  The DJ rejects a name AudD returned. The name and its match go; `audd_attempted_at`
+  stays, because the query was paid for and a batch must not repeat it unasked.
+  """
+  @spec reject_recognition(Segment.t()) ::
+          {:ok, Segment.t()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def reject_recognition(%Segment{name_source: :fingerprint} = segment) do
+    update_segment(segment, %{
+      artist: nil,
+      title: nil,
+      name_source: nil,
+      matched_track_id: nil,
+      match_confidence: nil
+    })
+  end
+
+  def reject_recognition(%Segment{}),
+    do: {:error, Error.new(:not_fingerprint, "This name did not come from AudD")}
+
+  @doc """
+  Joins a segment into the one before it: the previous segment now ends where this
+  one ended and this row is removed. The previous name and match win, unless it
+  had no title. A segment that opens a DJ's part stays separate.
+  """
+  @spec merge_segments(Mix.t(), binary()) ::
+          {:ok, %{segment: Segment.t(), undo: segment_undo()}}
+          | {:error, Error.t() | Ecto.Changeset.t()}
+  def merge_segments(%Mix{id: mix_id}, segment_id) do
+    with_locked_mix(mix_id, fn _mix ->
+      with {:ok, {previous, segment}} <-
+             merge_pair(MixQuery.segments_by_start(mix_id), segment_id),
+           :ok <- refuse_dj_boundary(segment),
+           {:ok, merged} <- update_segment(previous, merged_attrs(previous, segment)),
+           {:ok, _deleted} <- Repo.delete(segment) do
+        renumber_segments(mix_id)
+        {:ok, %{segment: merged, undo: %{remove: [stamp(merged)], restore: [previous, segment]}}}
+      end
+    end)
+  end
+
+  defp merge_pair(segments, segment_id) do
+    case Enum.find_index(segments, &(&1.id == segment_id)) do
+      nil -> {:error, Error.new(:segment_not_found, "Segment no longer exists")}
+      0 -> {:error, Error.new(:first_segment, "The first segment has nothing before it")}
+      index -> {:ok, {Enum.at(segments, index - 1), Enum.at(segments, index)}}
+    end
+  end
+
+  defp refuse_dj_boundary(segment) do
+    if MixQuery.dj_part_starts_at?(segment.mix_id, segment.start_ms),
+      do: {:error, Error.new(:dj_boundary, "This segment opens a DJ's part")},
+      else: :ok
+  end
+
+  defp merged_attrs(previous, segment) do
+    name =
+      if blank_to_nil(previous.title),
+        do: %{},
+        else:
+          Map.take(segment, [:artist, :title, :name_source, :matched_track_id, :match_confidence])
+
+    Map.merge(name, %{
+      end_ms: segment.end_ms,
+      audd_attempted_at: latest(previous.audd_attempted_at, segment.audd_attempted_at)
+    })
+  end
+
+  defp latest(nil, other), do: other
+  defp latest(one, nil), do: one
+  defp latest(one, other), do: Enum.max([one, other], DateTime)
+
+  @doc """
+  Cuts a segment in two at `at_ms`, at least five seconds from either end. The first
+  half keeps the name and match; the second starts untitled and carries the AudD
+  stamp, so a batch never spends on audio that was already paid for.
+  """
+  @spec split_segment(Mix.t(), binary(), integer()) ::
+          {:ok, %{segments: [Segment.t()], undo: segment_undo()}}
+          | {:error, Error.t() | Ecto.Changeset.t()}
+  def split_segment(%Mix{id: mix_id}, segment_id, at_ms) when is_integer(at_ms) do
+    with_locked_mix(mix_id, fn mix ->
+      with {:ok, segment} <- segment_of(mix_id, segment_id),
+           :ok <- validate_split(segment, mix, at_ms),
+           {:ok, first} <- update_segment(segment, %{end_ms: at_ms}),
+           {:ok, second} <-
+             create_segment(%{
+               mix_id: mix_id,
+               position: segment.position + 1,
+               start_ms: at_ms,
+               end_ms: segment.end_ms,
+               audd_attempted_at: segment.audd_attempted_at
+             }) do
+        renumber_segments(mix_id)
+
+        {:ok,
+         %{
+           segments: [first, second],
+           undo: %{remove: [stamp(first), stamp(second)], restore: [segment]}
+         }}
+      end
+    end)
+  end
+
+  defp segment_of(mix_id, segment_id) do
+    case MixQuery.get_segment(segment_id) do
+      %Segment{mix_id: ^mix_id} = segment -> {:ok, segment}
+      _other -> {:error, Error.new(:segment_not_found, "Segment no longer exists")}
+    end
+  end
+
+  defp validate_split(segment, mix, at_ms) do
+    finish = segment.end_ms || mix.duration_ms
+
+    if is_integer(finish) and at_ms >= segment.start_ms + @min_split_ms and
+         at_ms <= finish - @min_split_ms,
+       do: :ok,
+       else:
+         {:error,
+          Error.new(:split_too_close, "A split needs five seconds on each side", %{at_ms: at_ms})}
+  end
+
+  @doc """
+  Puts back the rows a merge or split replaced. Refused when the rows it produced
+  were edited or replaced since, so an undo never discards later work.
+  """
+  @spec undo_segment_edit(Mix.t(), segment_undo()) ::
+          {:ok, non_neg_integer()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def undo_segment_edit(%Mix{id: mix_id}, %{remove: produced, restore: originals}) do
+    with_locked_mix(mix_id, fn _mix ->
+      with :ok <- unchanged_since(mix_id, produced),
+           ids = Enum.map(produced, & &1.id),
+           {_deleted, nil} <- Repo.delete_all(from s in Segment, where: s.id in ^ids),
+           {:ok, count} <- reinsert_segments(originals) do
+        renumber_segments(mix_id)
+        {:ok, count}
+      end
+    end)
+  end
+
+  # shortcut: updated_at has one-second resolution, so an edit in the same second
+  # as the merge/split is not seen. Add a revision column if that ever bites.
+  defp unchanged_since(mix_id, produced) do
+    current = Map.new(MixQuery.segments_by_start(mix_id), &{&1.id, &1.updated_at})
+
+    if Enum.all?(produced, &(current[&1.id] == &1.updated_at)),
+      do: :ok,
+      else: {:error, Error.new(:segment_changed, "The segments changed after this edit")}
+  end
+
+  defp reinsert_segments(originals) do
+    fields = Segment.__schema__(:fields) -- [:id, :inserted_at, :updated_at]
+
+    Enum.reduce_while(originals, {:ok, 0}, fn original, {:ok, count} ->
+      case %Segment{id: original.id}
+           |> Segment.changeset(Map.take(original, fields))
+           |> Repo.insert() do
+        {:ok, _segment} -> {:cont, {:ok, count + 1}}
+        {:error, _changeset} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp stamp(%Segment{id: id, updated_at: updated_at}), do: %{id: id, updated_at: updated_at}
+
+  defp renumber_segments(mix_id) do
+    mix_id
+    |> MixQuery.segments_by_start()
+    |> Enum.with_index()
+    |> Enum.each(fn {segment, index} ->
+      if segment.position != index do
+        Repo.update_all(from(s in Segment, where: s.id == ^segment.id), set: [position: index])
+      end
+    end)
+  end
+
+  @doc "Titled segments with no library match, across every recording: the shopping list."
+  @spec named_unmatched_segments() :: [Segment.t()]
+  defdelegate named_unmatched_segments, to: MixQuery
+
   @spec set_status(Mix.t(), atom(), map()) :: {:ok, Mix.t()} | {:error, Ecto.Changeset.t()}
   def set_status(%Mix{} = mix, status, extra \\ %{}),
     do: update_mix(mix, Map.put(extra, :status, status))

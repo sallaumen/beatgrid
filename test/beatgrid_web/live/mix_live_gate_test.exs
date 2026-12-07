@@ -29,7 +29,7 @@ defmodule BeatgridWeb.MixLiveGateTest do
     )
 
     {:ok, _v, html} = live(conn, ~p"/sets-online/#{mix.id}")
-    assert html =~ "Reconhecer faixas"
+    assert html =~ "Consultar 1 faixa nova"
     assert html =~ "AUDD_API_TOKEN"
   end
 
