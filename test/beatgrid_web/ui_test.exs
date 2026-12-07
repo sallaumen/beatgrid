@@ -52,6 +52,49 @@ defmodule BeatgridWeb.UITest do
     end
   end
 
+  describe "health_chips/1" do
+    alias Beatgrid.Library.Health
+
+    test "shows the two gravest problems and counts the rest" do
+      html =
+        render_component(&BeatgridWeb.UI.health_chips/1,
+          problems: [:rename_pending, :no_lyrics, :missing_file, :gain_pending]
+        )
+
+      assert html =~ ~r/Arquivo ausente.*Ganho pendente/s
+      assert html =~ ~s(data-severity="blocking")
+      assert html =~ "--c:var(--color-coral)"
+      assert html =~ "--c:var(--color-amber)"
+      refute html =~ ~s(data-problem="no_lyrics")
+      assert html =~ "+2"
+      assert html =~ "Sem letra, Renomear"
+    end
+
+    test "a healthy track renders nothing" do
+      assert render_component(&BeatgridWeb.UI.health_chips/1, problems: []) =~ ~r/\A\s*\z/
+    end
+
+    test "a dense row can keep only the serious severities" do
+      html =
+        render_component(&BeatgridWeb.UI.health_chips/1,
+          problems: [:move_pending, :corrupt],
+          severities: [:blocking, :preparation]
+        )
+
+      assert html =~ "Corrompido"
+      refute html =~ "Sugestão de pasta"
+      refute html =~ "+1"
+    end
+
+    test "every problem has a name, a hint and a severity colour" do
+      for problem <- Health.problems() do
+        assert BeatgridWeb.UI.health_label(problem) != ""
+        assert BeatgridWeb.UI.health_hint(problem) =~ ~r/\.$/
+        assert BeatgridWeb.UI.health_color(Health.severity(problem)) =~ "--color-"
+      end
+    end
+  end
+
   test "unknown confidence keeps a distinct neutral chip state" do
     for level <- [nil, :none] do
       html = render_component(&BeatgridWeb.UI.confidence_chip/1, level: level)
