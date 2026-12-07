@@ -36,6 +36,7 @@ defmodule Beatgrid.Library.Tracks do
   @doc "Present library tracks with their song preloaded, filtered, sorted and optionally paginated."
   @spec library(map()) :: [Track.t()]
   defdelegate library(filters \\ %{}), to: TrackQuery
+  defdelegate health_scope(filters), to: TrackQuery
 
   @doc "One `lyric_hits` line cut around the searched words, as `{before, match, rest}`."
   defdelegate lyric_split(label, phrase), to: Beatgrid.Library.TrackLyricsQuery, as: :split
@@ -228,6 +229,27 @@ defmodule Beatgrid.Library.Tracks do
   def rate_many(ids, rating) when is_list(ids) and is_integer(rating) and rating in 0..10 do
     {count, _} = Track |> where([t], t.id in ^ids) |> write_rating(rating)
     {:ok, count}
+  end
+
+  @doc "Adds one tag to every present track of a selection; tracks that carry it are left alone."
+  @spec tag_many([Ecto.UUID.t()], String.t()) :: {:ok, non_neg_integer()}
+  def tag_many(ids, tag) when is_list(ids) and is_binary(tag) do
+    case String.trim(tag) do
+      "" ->
+        {:ok, 0}
+
+      tag ->
+        {count, _} =
+          Track
+          |> where([t], t.id in ^ids and t.status == :present)
+          |> where([t], fragment("NOT (? = ANY(?))", ^tag, t.tags))
+          |> Repo.update_all(
+            set: [updated_at: DateTime.utc_now(:second)],
+            push: [tags: tag]
+          )
+
+        {:ok, count}
+    end
   end
 
   defp rating_scope(id, origin) do

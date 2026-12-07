@@ -193,11 +193,23 @@ defmodule Beatgrid.Loudness do
 
   @doc "Enqueues a background gain-apply job for every eligible measured track."
   @spec enqueue_apply_pending() :: {:ok, non_neg_integer(), Ecto.UUID.t()}
-  def enqueue_apply_pending do
+  def enqueue_apply_pending, do: enqueue_apply(gain_pending())
+
+  @doc """
+  The same as `enqueue_apply_pending/0` for a chosen selection: of `track_ids`, only
+  the measured tracks outside tolerance without gain applied get a job.
+  """
+  @spec enqueue_apply_for([Ecto.UUID.t()]) :: {:ok, non_neg_integer(), Ecto.UUID.t()}
+  def enqueue_apply_for(track_ids) when is_list(track_ids) do
+    chosen = MapSet.new(track_ids)
+    gain_pending() |> Enum.filter(&MapSet.member?(chosen, &1.id)) |> enqueue_apply()
+  end
+
+  defp enqueue_apply(tracks) do
     batch_id = Uniq.UUID.uuid7()
 
     count =
-      gain_pending()
+      tracks
       |> Enum.reduce(0, fn track, acc ->
         case GainApplyWorker.enqueue(track.id, batch_id) do
           {:ok, %Oban.Job{conflict?: false}} -> acc + 1

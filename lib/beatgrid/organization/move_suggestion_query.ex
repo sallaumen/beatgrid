@@ -12,6 +12,7 @@ defmodule Beatgrid.Organization.MoveSuggestionQuery do
           | {:source, atom()}
           | {:confidence_min, number()}
           | {:ids, [Ecto.UUID.t()]}
+          | {:track_ids, [Ecto.UUID.t()]}
           | {:to_genre_folder, String.t()}
           | {:from_genre_folder, String.t() | nil}
           | {:batch_id, Ecto.UUID.t()}
@@ -78,6 +79,8 @@ defmodule Beatgrid.Organization.MoveSuggestionQuery do
     ids = Enum.filter(ids, &match?({:ok, _}, Ecto.UUID.cast(&1)))
     where(q, [s], s.id in ^ids)
   end
+
+  defp reduce_opt({:track_ids, ids}, q), do: where(q, [s], s.track_id in ^ids)
 
   defp reduce_opt({:to_genre_folder, folder}, q),
     do: where(q, [s], s.to_genre_folder == ^folder)
