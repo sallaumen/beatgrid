@@ -166,15 +166,15 @@ jobs:
         run: mix run --no-start test/browser/booth_swap.exs
       # Page gates the UI round broke unnoticed. Each script also drives Chromium
       # locally; here BEATGRID_BROWSER keeps them on the one engine installed.
-      - name: Every page bounded at notebook and wide viewports in WebKit
-        run: mix run --no-start test/browser/notebook_viewports.exs
-        env:
-          BEATGRID_BROWSER: webkit
       - name: Long set timeline, passages and playback in WebKit
         run: mix run --no-start test/browser/set_timeline.exs
         env:
           BEATGRID_BROWSER: webkit
       - name: Set preparation from the crate and back in WebKit
         run: mix run --no-start test/browser/set_preparation.exs
+        env:
+          BEATGRID_BROWSER: webkit
+      - name: Every page bounded at notebook and wide viewports in WebKit
+        run: mix run --no-start test/browser/notebook_viewports.exs
         env:
           BEATGRID_BROWSER: webkit
