@@ -71,12 +71,12 @@ async function check(browser, reduced) {
     assert(await menu.evaluate((element) => element === document.activeElement), 'Library menu focus return');
     const trackPath = await page.locator('main a[href^="/track/"]').first().getAttribute('href');
     await visit(page, trackPath);
-    states.push(await observe(page, reduced, '#track-markers', 'booth-context-in', '0.2s', async () => {
-      await page.locator('#track-sections-nav a[href="#track-markers"]').focus();
+    states.push(await observe(page, reduced, '#track-file', 'booth-context-in', '0.2s', async () => {
+      await page.locator('#track-sections-nav a[href="#track-file"]').focus();
       await page.keyboard.press('Enter');
-      await page.locator('#track-markers[data-current=true]').waitFor();
+      await page.locator('#track-file[data-current=true]').waitFor();
     }));
-    assert(await page.locator('#track-markers').evaluate((element) => document.activeElement === element), 'Track panel focus');
+    assert(await page.locator('#track-file').evaluate((element) => document.activeElement === element), 'Track panel focus');
     await visit(page, '/discotecagem');
     states.push(await observe(page, reduced, '#dj-details-scratch > .booth-panel', 'booth-panel-in', '0.16s', () => page.locator('#dj-details-scratch > summary').click()));
     await page.locator('#dj-details-trans > summary').click();

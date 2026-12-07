@@ -32,8 +32,6 @@ export default {
       Number.isFinite(a.currentTime) && a.currentTime > 0
 
     const syncMarkerControl = () => {
-      const capture = byId("chorus-capture")
-      if (capture) capture.disabled = !(canMarkSelection() && capture.dataset.trackId === selection.id)
       const control = byId("track-add-marker")
       if (!control) return
       const enabled = Boolean(canMarkSelection() && control.dataset.trackId === selection.id)
@@ -117,15 +115,10 @@ export default {
     on(a, "beatgrid:add-marker", ({detail}) => {
       if (!canMarkSelection()) return
       if (detail?.track_id && detail.track_id !== selection.id) return
-      this.pushEvent("add_marker", {track_id: selection.id, ms: Math.round(a.currentTime * 1000)})
-    })
-    on(a, "beatgrid:capture-chorus", ({detail}) => {
-      if (!canMarkSelection() || selection.id !== detail?.track_id) return
-      const input = byId("chorus-position")
-      if (!input) return
-      const ms = Math.round(a.currentTime * 1000)
-      input.value = fmt(Math.floor(ms / 1000)) + "," + String(ms % 1000).padStart(3, "0")
-      input.dispatchEvent(new Event("input", {bubbles: true}))
+      const mark = {track_id: selection.id, ms: Math.round(a.currentTime * 1000)}
+      // The track page marks entry, cue, voice or exit in one press.
+      if (detail?.type) mark.type = detail.type
+      this.pushEvent("add_marker", mark)
     })
     on(a, "beatgrid:seek", (e) => {
       if (a.duration) {
