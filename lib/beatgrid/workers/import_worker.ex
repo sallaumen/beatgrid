@@ -12,12 +12,14 @@ defmodule Beatgrid.Workers.ImportWorker do
   Soundcharts enrich over the freshly-imported pending tracks via `EnrichWorker`
   (`scope: "pending"`) — the only quota-spending step, and only ever on this
   explicit opt-in.
+
+  Any imported file also queues the duplicate search (`DedupWorker`).
   """
   # Unique per batch so a retried enqueue can't commit the same batch twice.
   use Oban.Worker, queue: :scan, max_attempts: 1, unique: [period: 60, keys: [:batch_id]]
 
   alias Beatgrid.Library
-  alias Beatgrid.Workers.EnrichWorker
+  alias Beatgrid.Workers.{DedupWorker, EnrichWorker}
 
   @spec enqueue([map()], Ecto.UUID.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(items, batch_id, opts \\ []) do
@@ -37,6 +39,10 @@ defmodule Beatgrid.Workers.ImportWorker do
     if args["resolve_soundcharts"] && summary.imported > 0 do
       {:ok, _job} = EnrichWorker.enqueue("pending")
     end
+
+    # New files may copy what the library already holds; the search only proposes
+    # groups, and its `:default` queue waits while a set plays.
+    if summary.imported > 0, do: {:ok, _job} = DedupWorker.enqueue()
 
     if summary.failed > 0 do
       files = Enum.map_join(summary.failures, ", ", & &1.file)
