@@ -288,7 +288,8 @@ async function clearRecordingSearch(page) {
 async function editRecordingTitle(page, newTitle) {
   await page.goto(base + '/sets-online/' + recording);
   await connected(page);
-  const editor = page.locator('[data-seg] details');
+  // A titled track is corrected in its row editor, opened from the title.
+  const editor = page.locator('[data-seg] details').first();
   const summary = editor.locator('summary');
   const title = editor.getByLabel('Título', { exact: true });
   await summary.press('Enter');
@@ -304,6 +305,44 @@ async function editRecordingTitle(page, newTitle) {
     const summary = editor.querySelector('summary');
     return !editor.open && summary === document.activeElement && summary.textContent.includes(expected);
   }, newTitle);
+}
+
+// An untitled track is named in its row: "Artista - Título", then Enter.
+async function nameRecordingTrack(page, title) {
+  await page.goto(base + '/sets-online/' + recording);
+  await connected(page);
+  const row = page.locator('[data-seg]').nth(1);
+  const field = row.getByRole('textbox', { name: /^Nome da faixa 02/ });
+  assert.match(await page.locator('#mix-filter-sem_titulo').innerText(), /Sem título\s+1/);
+  await field.focus();
+  await page.waitForFunction(() => document.getElementById('mix-review-progress').textContent === 'revisando 1 de 1');
+
+  // A refused name stays in the field, ready to be corrected.
+  await field.fill('a'.repeat(256));
+  await field.press('Enter');
+  await page.getByRole('alert').filter({ hasText: 'até 255 caracteres' }).waitFor();
+  assert.equal(await field.inputValue(), 'a'.repeat(256));
+  assert.match(await row.innerText(), /Sem título/);
+
+  await field.fill('Trio do ensaio - ' + title);
+  await field.press('Enter');
+  await field.waitFor({ state: 'detached' });
+  await page.locator('#mix-review-complete').waitFor();
+  const text = await row.innerText();
+  assert.ok(text.includes(title) && text.includes('Trio do ensaio'), 'The row shows the title and the artist typed in one line');
+  assert.match(text, /Fora da biblioteca/);
+  // Nothing is left to review, so focus returns to the list heading.
+  await page.waitForFunction(() => document.activeElement?.id === 'mix-tracklist-heading');
+  await page.reload();
+  await connected(page);
+  assert.ok((await row.locator('summary').innerText()).includes(title), 'The name survives a reload');
+
+  // Leave the track untitled again for the next viewport.
+  await row.locator('summary').press('Enter');
+  await row.getByLabel('Título', { exact: true }).fill('');
+  await row.getByLabel('Artista', { exact: true }).fill('');
+  await row.getByRole('button', { name: 'Salvar artista e título' }).press('Enter');
+  await row.getByRole('textbox', { name: /^Nome da faixa 02/ }).waitFor();
 }
 
 async function chooseSet(page, id) {
@@ -372,10 +411,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await returnToCrate(page);
       await returnToBookmark(page);
       await editRecordingTitle(page, name + " " + width);
+      await nameRecordingTrack(page, 'Xote ' + name + ' ' + width);
       assert(await page.locator('#player-audio').evaluate(audio => audio.paused));
       assert.deepEqual(errors, []);
       await context.close();
-      console.log(name, width + '×' + height, 'set picker, passage map and focus, transition selection, position, return, recording search and title editing passed');
+      console.log(name, width + '×' + height, 'set picker, passage map and focus, transition selection, position, return, recording search, title editing and one-line naming passed');
     }
   } finally {
     await browser.close();

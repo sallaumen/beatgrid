@@ -7,7 +7,6 @@ const { chromium, webkit } = createRequire(import.meta.url)(process.env.PLAYWRIG
 async function confirmMove(page, engine) {
   await page.goto(process.argv[2]);
   await page.locator('[data-phx-main].phx-connected').waitFor();
-  await page.getByRole('button', { name: 'Selecionar', exact: true }).press('Enter');
   for (const title of ['Xote do terreiro', 'Feira de mangaio']) {
     await page.getByRole('button', { name: 'Selecionar ' + title, exact: true }).press('Enter');
   }
@@ -29,7 +28,7 @@ async function confirmMove(page, engine) {
   await page.keyboard.press('Enter');
   await page.getByText('Movimentação solicitada · 2 faixas').waitFor();
   await page.locator('#batch-move').waitFor({ state: 'detached' });
-  await page.waitForFunction(() => document.activeElement.id === 'library-selection-done');
+  await page.waitForFunction(() => document.activeElement.id === 'library-search-input');
 }
 
 for (const [engine, type] of Object.entries({ chromium, webkit })) {
