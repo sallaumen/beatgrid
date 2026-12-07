@@ -5,7 +5,7 @@ import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {checkStereoLevels} from "./booth_levels.mjs"
 import {createRequire} from "node:module"
-import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
+import {boothState, loadFromLibrary, watchDecks, watchPage} from "./diagnostics.mjs"
 import {fxBankProblems} from "./fx_geometry.mjs"
 
 const require = createRequire(import.meta.url)
@@ -13,10 +13,10 @@ const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_TRACK: track, BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && track, "Start through the SQL sandbox in booth_throws.exs")
 const browser = await webkit.launch()
-let diagnose = () => ""
+let diagnose = () => "", page
 
 try {
-  const page = await browser.newPage({viewport: {width: 1440, height: 900}})
+  page = await browser.newPage({viewport: {width: 1440, height: 900}})
   await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
   // The app's own origin, plus its web fonts: the FX row is measured in the real typeface
@@ -30,6 +30,7 @@ try {
   page.on("pageerror", error => errors.push(error.message))
   await page.goto(new URL("/discotecagem", base).href)
   await page.locator("[data-phx-main].phx-connected").waitFor()
+  await watchDecks(page)
   await checkStereoLevels(page)
   await loadFromLibrary(page, track, "b")
   await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
@@ -63,9 +64,13 @@ try {
   assert.ok(await page.locator("#dj-fxring-b [data-mark][data-on=true]").count() >= 1, "the jog charges toward the word")
   const progress = () => eco.evaluate(el => Number(el.style.getPropertyValue("--throw-progress")))
   const early = await progress()
-  await page.waitForTimeout(300)
+  // The bar follows the record's clock, and Linux WebKit moves a media element's clock in
+  // steps of a decoded block (256 ms for this 8 kHz file): wait for the bar itself to move.
+  const filled = await page.waitForFunction(([id, early]) =>
+    Number(document.getElementById(id).style.getPropertyValue("--throw-progress")) > early, ["dj-throw-b-eco", early], {timeout: 5_000})
+    .then(() => true, () => false)
   const later = await progress()
-  assert.ok(early > 0 && later > early && later < 1, `the wait bar fills with the record (${early} → ${later})`)
+  assert.ok(filled && early > 0 && later < 1, `the wait bar fills with the record (${early} → ${later})`)
   const shot = async name => {
     if (!shots) return
     await page.locator("#dj-deck-b").screenshot({path: `${shots}/booth-throws-${name}.png`})
@@ -276,6 +281,7 @@ try {
   console.log("booth throws: refused, armed by keyboard, jog count and tail, radio level restored, eight beats picked by holding, plateia dipped the voice, subida released on a phrase downbeat by hand and on the planned section for Auto, ping-pong armed, copilot armed the room")
 } catch (error) {
   console.error(diagnose())
+  if (page) console.error(await boothState(page))
   throw error
 } finally {
   await browser.close()

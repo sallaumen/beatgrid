@@ -1,23 +1,25 @@
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
-import {watchPage} from "./diagnostics.mjs"
+import {boothState, watchDecks, watchPage} from "./diagnostics.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 
 const {webkit} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright")
 const [base, set, url] = process.argv.slice(2)
 const browser = await webkit.launch()
 const diagnostics = []
+let booth
 try {
   const context = await browser.newContext({viewport: {width: 3440, height: 1300}})
   context.setDefaultTimeout(12_000)
   await context.addInitScript(muteSpeakers)
   await context.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
-  const booth = await context.newPage()
+  booth = await context.newPage()
   diagnostics.push(watchPage(booth))
   await booth.goto(new URL("/discotecagem?set=" + set, base).href)
   await booth.locator("[data-phx-main].phx-connected").waitFor()
   await booth.waitForFunction(() => window.__djEngine)
+  await watchDecks(booth)
   const opening = booth.locator("#dj-queue-list [data-dj-entry]", {hasText: "Abertura"})
   await opening.locator('button[phx-value-deck="a"]').click()
   await booth.locator('#dj-media-status-a[data-state="ready"]').waitFor()
@@ -42,6 +44,9 @@ try {
   await imports.getByRole("button", {name: "Baixar 1 faixa"}).click()
   await imports.locator("#download-rows li", {hasText: "Pedido da pista"}).getByText("Importada", {exact: true}).waitFor()
 
+  // Linux WebKit moves a media element's clock in steps of a decoded block (256 ms for this
+  // 8 kHz file), and a fast import fits inside one step: wait for the clock itself to move.
+  await booth.waitForFunction(since => document.querySelector("#dj-audio-a").currentTime > since, atConfirmation, {polling: 50})
   const atImport = await deckA.evaluate(audio => audio.currentTime)
   await booth.bringToFront()
   await booth.locator("#dj-lib-query").fill("Pedido da pista")
@@ -67,6 +72,7 @@ try {
   console.log(`Deck B ready with requested track; deck A at confirmation ${atConfirmation.toFixed(3)} s, imported ${atImport.toFixed(3)} s, B ready ${after.time.toFixed(3)} s, zero pause/end/empty/error events, hardware muted.`)
 } catch (error) {
   for (const diagnose of diagnostics) console.error(diagnose())
+  if (booth) console.error(await boothState(booth))
   throw error
 } finally {
   await browser.close()
