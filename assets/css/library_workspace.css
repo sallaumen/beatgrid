@@ -14,8 +14,9 @@
   .library-mix-table .lib-mix-related { display: flex; align-items: center; gap: 6px; }
 }
 
-/* The extra meter is gain. Album joins it only once a full release column fits. */
-@media (min-width: 1400px) {
+/* The extra meter is gain, shown with the wide list (`libwide` in app.css).
+   Album joins it only once a full release column fits. */
+@container library (min-width: 64rem) {
   .library-mix-table { --mix-columns: 24px 28px minmax(200px, 1fr) 58px 56px 50px 90px 56px 108px 28px; }
 }
 @media (min-width: 1920px) {

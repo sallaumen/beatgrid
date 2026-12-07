@@ -119,6 +119,26 @@ defmodule Beatgrid.LoudnessTest do
       assert Loudness.gain_pending_count() == before
     end
 
+    test "counts the same measured library as the Manutenção overview" do
+      insert(:track, loudness_lufs: -14.2, true_peak_dbtp: -6.0)
+      insert(:track, loudness_lufs: -18.0, true_peak_dbtp: -6.0)
+      insert(:track, loudness_lufs: -18.0, true_peak_dbtp: -1.2)
+      insert(:track, loudness_lufs: -9.0, true_peak_dbtp: -1.0)
+      # Measured before the file went bad: neither screen counts them.
+      insert(:track, loudness_lufs: -14.1, true_peak_dbtp: -6.0, integrity_status: :corrupt)
+      insert(:track, loudness_lufs: -19.0, true_peak_dbtp: -6.0, integrity_status: :missing_file)
+
+      reach = Loudness.target_reach()
+      overview = Loudness.overview()
+
+      assert reach.on_target == 1
+      assert overview.measured == 4
+      assert overview.on_target == reach.on_target
+      assert overview.above == reach.above
+      assert overview.below == reach.below_with_headroom + reach.at_ceiling
+      assert reach.queued == Loudness.gain_pending_count()
+    end
+
     test "queued equals the gain queue at the values in effect" do
       insert(:track, loudness_lufs: -15.2, true_peak_dbtp: -6.0)
       insert(:track, loudness_lufs: -14.5, true_peak_dbtp: -6.0)

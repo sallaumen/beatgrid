@@ -867,9 +867,9 @@ defmodule BeatgridWeb.TrackLive do
         track.integrity_status in [:missing_file, :corrupt]
 
   defp file_status(%{status: :quarantined}), do: "Arquivo na quarentena"
-  defp file_status(%{status: :missing}), do: "Arquivo ausente"
-  defp file_status(%{integrity_status: :missing_file}), do: "Arquivo ausente"
-  defp file_status(%{integrity_status: :corrupt}), do: "Arquivo corrompido"
+  defp file_status(%{status: :missing}), do: health_label(:missing_file)
+  defp file_status(%{integrity_status: :missing_file}), do: health_label(:missing_file)
+  defp file_status(%{integrity_status: :corrupt}), do: health_label(:corrupt)
 
   # Parse ms (no crash on junk), re-read the track fresh (no lost update), mutate, reload.
   @impl true
@@ -2585,7 +2585,6 @@ defmodule BeatgridWeb.TrackLive do
   end
 
   @quality_notes [
-    truncated: {"Truncada", "#track-versions"},
     low_bitrate: {"Bitrate baixo", "#track-versions"},
     too_short: {"Curta demais", "#track-versions"},
     silent: {"Silenciosa", "#track-versions"},
@@ -2596,7 +2595,8 @@ defmodule BeatgridWeb.TrackLive do
   # The shared health module leaves low bitrate and missing tags out on purpose;
   # this page is where the DJ fixes them, so it reads `quality_issues` too.
   defp quality_health(track, health) do
-    issues = for {issue, note} <- @quality_notes, issue in (track.quality_issues || []), do: note
+    notes = [{:truncated, {health_label(:truncated), "#track-versions"}} | @quality_notes]
+    issues = for {issue, note} <- notes, issue in (track.quality_issues || []), do: note
 
     waiting =
       for problem <- health,

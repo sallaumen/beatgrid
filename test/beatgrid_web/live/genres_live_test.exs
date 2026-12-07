@@ -307,7 +307,7 @@ defmodule BeatgridWeb.GenresLiveTest do
 
       assert has_element?(
                view,
-               "#genre-row-mpb a[href='/?genre_folder=mpb&quality_issue=truncated']",
+               "#genre-row-mpb a[href='/?genre_folder=mpb&problema=truncated']",
                "1"
              )
 
@@ -326,8 +326,9 @@ defmodule BeatgridWeb.GenresLiveTest do
       assert has_element?(view, "#genre-row-forro a[href='/revisao?aba=classifications']", "1")
       assert has_element?(view, "#genres-workspace", "3 arquivadas · 0 sem gênero · 3 faixas")
 
-      {:ok, library, _html} = live(conn, ~p"/?genre_folder=mpb&quality_issue=truncated")
-      assert render(library) =~ "Truncadas"
+      {:ok, library, _html} = live(conn, ~p"/?genre_folder=mpb&problema=truncated")
+      assert has_element?(library, "#library-active-filters", "Pendência: Mais curta")
+      assert has_element?(library, "#library-rows [data-row]")
 
       {:ok, review, _html} = live(conn, ~p"/revisao?aba=classifications&pasta=forro")
       assert has_element?(review, "#review-origin-filter", "Só as que saem de")

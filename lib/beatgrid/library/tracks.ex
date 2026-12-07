@@ -32,7 +32,6 @@ defmodule Beatgrid.Library.Tracks do
   defdelegate view_counts(threshold), to: TrackQuery
   defdelegate marker_progress(), to: TrackQuery
   defdelegate marker_coverage(), to: TrackQuery
-  defdelegate loudness_reach_readings(), to: TrackQuery
   defdelegate marker_track_ids(scope), to: TrackQuery
 
   @doc "Present library tracks with their song preloaded, filtered, sorted and optionally paginated."
@@ -191,7 +190,7 @@ defmodule Beatgrid.Library.Tracks do
   @spec toggle_defect(Track.t()) :: {:ok, Track.t()} | {:error, Ecto.Changeset.t()}
   def toggle_defect(%Track{} = track) do
     tags = track.tags || []
-    kept = Enum.reject(tags, &(&1 |> String.trim() |> String.downcase() == Health.defect_tag()))
+    kept = Enum.reject(tags, &Health.defect_tag?/1)
     update(track, %{tags: if(kept == tags, do: tags ++ [Health.defect_tag()], else: kept)})
   end
 

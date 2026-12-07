@@ -80,6 +80,9 @@ defmodule BeatgridWeb.LibraryLiveReviewTest do
         healthy(
           tag_title: "Sina",
           tag_artist: "Djavan",
+          # The factory skips the changeset, so the sort key is set by hand; without it
+          # both rows tie on a nil artist and the order falls to same-millisecond UUIDs.
+          norm_artist: "djavan",
           soundcharts_song: build(:soundcharts_song, energy: 0.63)
         )
 
@@ -108,6 +111,18 @@ defmodule BeatgridWeb.LibraryLiveReviewTest do
       refute has_element?(view, "#{row(fine)} [data-health]")
       assert has_element?(view, "#{row(gone)} [data-problem=missing_file]", "Arquivo ausente")
       assert has_element?(view, "#{row(gone)} [data-problem=defective]", "Com defeito")
+    end
+
+    test "a narrow row, which has no state column, carries its gravest problem", %{conn: conn} do
+      fine = healthy(tag_title: "Pronta")
+      gone = healthy(tag_title: "Sumiu", integrity_status: :missing_file, tags: ["com defeito"])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      compact = "#{row(gone)} [data-health-compact]"
+      assert has_element?(view, "#{compact} [data-problem=missing_file]", "Arquivo ausente")
+      refute has_element?(view, "#{compact} [data-problem=defective]")
+      assert has_element?(view, compact, "+1")
+      refute has_element?(view, "#{row(fine)} [data-health-compact]")
     end
 
     test "the filter panel counts each problem and the URL carries the choice", %{conn: conn} do
@@ -149,7 +164,7 @@ defmodule BeatgridWeb.LibraryLiveReviewTest do
       refute has_element?(view, "#library-remove-problema")
 
       view
-      |> element("#{row(marked)} .wide\\:hidden button[data-problem=defective]")
+      |> element("#{row(marked)} .lib-state .libwide\\:hidden button[data-problem=defective]")
       |> render_click()
 
       assert_patch(view, "/?problema=defective")
@@ -236,6 +251,49 @@ defmodule BeatgridWeb.LibraryLiveReviewTest do
       render_hook(view, "toggle_defect", %{"id" => track.id})
       assert Tracks.get(track.id).tags == ["fim de noite"]
       refute has_element?(view, "#{row(track)} [data-health]")
+    end
+
+    test "a mark starts from the stored track, not from the row as it was loaded", %{conn: conn} do
+      track = healthy(tag_title: "Sina", tags: ["pico"])
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      # The booth tags the track after this list was loaded.
+      {:ok, _} = Tracks.update(Tracks.get(track.id), %{tags: ["pico", "fim de noite"]})
+
+      render_hook(view, "toggle_defect", %{"id" => track.id})
+      assert Tracks.get(track.id).tags == ["pico", "fim de noite", "com defeito"]
+
+      # ...and marks it itself: D here takes the mark off instead of adding a second one.
+      {:ok, _} = Tracks.update(Tracks.get(track.id), %{tags: ["pico", "Com Defeito "]})
+      {:ok, view, _html} = live(conn, ~p"/")
+      {:ok, _} = Tracks.update(Tracks.get(track.id), %{tags: ["pico"]})
+
+      render_hook(view, "toggle_defect", %{"id" => track.id})
+      assert Tracks.get(track.id).tags == ["pico", "com defeito"]
+
+      view |> element("#library-tag-trigger-#{track.id}") |> render_click()
+      {:ok, _} = Tracks.update(Tracks.get(track.id), %{tags: ["pico", "com defeito", "xote"]})
+      view |> form("#library-tag-form-#{track.id}", %{tag: "raro"}) |> render_submit()
+      assert Tracks.get(track.id).tags == ["pico", "com defeito", "xote", "raro"]
+    end
+
+    test "only a defect mark re-reads the Pendências counts", %{conn: conn} do
+      track = healthy(tag_title: "Sina")
+      missing = "#library-problems button[phx-value-problem=missing_file]"
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      # A file vanishes behind the list's back: no event tells this screen.
+      healthy(tag_title: "Sumiu", integrity_status: :missing_file)
+
+      # Ratings, Ouro and ordinary tags are not health facts, so they reuse the counts.
+      render_hook(view, "rate_key", %{"id" => track.id, "n" => "7"})
+      render_hook(view, "toggle_gold", %{"id" => track.id})
+      render_hook(view, "add_tag", %{"track_id" => track.id, "tag" => "pico"})
+      assert has_element?(view, "#{missing}[disabled]", "0")
+
+      render_hook(view, "toggle_defect", %{"id" => track.id})
+      assert has_element?(view, "#library-problems button[phx-value-problem=defective]", "1")
+      assert has_element?(view, missing, "1")
     end
   end
 
