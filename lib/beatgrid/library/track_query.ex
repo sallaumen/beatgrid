@@ -709,6 +709,30 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.one()
   end
 
+  @doc "Present tracks whose artist or title contains `term`, by title, at most `limit`."
+  @spec search_present(String.t(), pos_integer()) :: [Track.t()]
+  def search_present(term, limit) do
+    Track
+    |> where([t], t.status == :present)
+    |> where(^text_match(term))
+    |> order_by([t], asc: t.tag_title, asc: t.tag_artist, asc: t.id)
+    |> limit(^limit)
+    |> Repo.all()
+  end
+
+  @doc "How many present tracks carry each normalized title."
+  @spec present_title_counts([String.t()]) :: %{String.t() => pos_integer()}
+  def present_title_counts([]), do: %{}
+
+  def present_title_counts(norm_titles) do
+    Track
+    |> where([t], t.status == :present and t.norm_title in ^norm_titles)
+    |> group_by([t], t.norm_title)
+    |> select([t], {t.norm_title, count(t.id)})
+    |> Repo.all()
+    |> Map.new()
+  end
+
   @doc "Average duration (ms) of present tracks outside `excluded_styles` — set-length planning."
   @spec avg_present_duration_ms([String.t()]) :: number() | Decimal.t() | nil
   def avg_present_duration_ms(excluded_styles) do
