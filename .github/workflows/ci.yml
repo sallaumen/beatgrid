@@ -124,13 +124,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ env.PLAYWRIGHT_VERSION }}-webkit
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ env.PLAYWRIGHT_VERSION }}-webkit-chromium-shell
 
       # Outside the checkout, so the project never gains a node_modules of its own.
-      - name: Install Playwright WebKit
+      # Chromium's headless shell is for the import check, which walks both engines.
+      - name: Install Playwright WebKit and the Chromium headless shell
         run: |
           npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../playwright" "playwright@$PLAYWRIGHT_VERSION"
-          "$GITHUB_WORKSPACE/../playwright/node_modules/.bin/playwright" install --with-deps webkit
+          "$GITHUB_WORKSPACE/../playwright/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
 
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
@@ -160,3 +161,9 @@ jobs:
         run: mix run --no-start test/browser/booth_queue.exs
       - name: Booth swap of the armed Próxima in WebKit
         run: mix run --no-start test/browser/booth_swap.exs
+      - name: Booth Pauta of Auto's roteiro in WebKit
+        run: mix run --no-start test/browser/booth_pauta.exs
+      - name: Booth Placar of the DJ's lances in WebKit
+        run: mix run --no-start test/browser/booth_placar.exs
+      - name: Import versions, audition and one download in Chromium and WebKit
+        run: mix run --no-start test/browser/import_versions.exs

@@ -90,8 +90,9 @@ try {
   await page.waitForFunction(() => JSON.parse(sessionStorage.getItem("beatgrid:placar")).lances.length === 2, null, {timeout: 30_000})
   const state = await stored()
   const [effect, passage] = state.lances
+  // The stamp is where the echo opened to catch the words it repeats: before the voice stops at 6.9 s.
   assert.deepEqual([effect.source, effect.points, effect.reason, effect.where],
-    ["Efeito", 1, "Eco voz no respiro depois da linha “Vem dançar comigo”", "Cantada 0:06"])
+    ["Efeito", 1, "Eco voz no respiro depois da linha “Vem dançar comigo”", "Cantada 0:05"])
   assert.deepEqual([passage.source, passage.points], ["Volume", -1], `cutting into a record 18 dB quieter is a level drop (${JSON.stringify(passage)})`)
   assert.match(passage.reason, /^Entrada \d+(,\d)? dB abaixo$/)
   assert.equal(passage.where, "Cantada → Seguinte")
@@ -107,7 +108,7 @@ try {
     const rows = placar.locator("li")
     assert.equal(await rows.count(), 2, "one hand throw and one transition: nothing else happened by the DJ's hand")
     assert.match(await rows.nth(0).innerText(), new RegExp(`${sign(passage.points).replace("+", "\\+")}[\\s\\S]*${passage.source}[\\s\\S]*Cantada → Seguinte`))
-    assert.match(await rows.nth(1).innerText(), /\+1[\s\S]*Eco voz no respiro depois da linha “Vem dançar comigo”[\s\S]*Efeito[\s\S]*Cantada 0:06/)
+    assert.match(await rows.nth(1).innerText(), /\+1[\s\S]*Eco voz no respiro depois da linha “Vem dançar comigo”[\s\S]*Efeito[\s\S]*Cantada 0:05/)
     assert.doesNotMatch(await placar.innerText(), /Auto\)|Salão|Rádio|\bnota\b/i, "no Auto move, no cancelled throw, and a lance is never a nota")
     assert.equal(await placar.locator("[data-placar-saldo]").innerText(), sign(1 + passage.points).replace(/^.0$/, "0"))
     assert.match(await placar.locator("[data-placar-air]").innerText(), /^0:[0-5]\d$/, "time on air, under a minute of it")

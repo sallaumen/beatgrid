@@ -10,7 +10,9 @@ const base = process.argv[2];
 const audio = readFileSync(new URL('../support/fixtures/sample.mp3', import.meta.url)).toString('base64');
 const player = {
   contentType: 'text/html; charset=utf-8',
-  body: `<audio src="data:audio/mpeg;base64,${audio}" loop></audio>
+  // WebKit drops the charset of a fulfilled frame response and reads the page as windows-1252.
+  // Muted: the check reads the media clock, and nothing reaches the speakers.
+  body: `<meta charset="utf-8"><audio src="data:audio/mpeg;base64,${audio}" loop muted></audio>
     <button onclick="document.querySelector('audio').play()">Ouvir áudio de teste</button>`,
 };
 // Let the server finish the new review while the first form is still on screen.
