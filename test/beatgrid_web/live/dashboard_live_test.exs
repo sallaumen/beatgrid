@@ -448,7 +448,7 @@ defmodule BeatgridWeb.DashboardLiveTest do
           {"missing_file", "/?problema=missing_file", 1},
           {"no_bpm", "/?problema=no_bpm", 2},
           {"quarantined", "/resgate#quarentena", 1},
-          {"unfiled", "/generos", 1}
+          {"unfiled", "/generos?pasta=_inbox", 1}
         ] do
       assert has_element?(
                view,

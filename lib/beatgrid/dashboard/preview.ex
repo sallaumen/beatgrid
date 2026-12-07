@@ -293,7 +293,7 @@ defmodule Beatgrid.Dashboard.Preview do
 
   @doc "Why a present track's file cannot be used, in the DJ's words."
   @spec unplayable_reason(atom()) :: String.t()
-  def unplayable_reason(:corrupt), do: "arquivo corrompido"
+  def unplayable_reason(:corrupt), do: "corrompido"
   def unplayable_reason(_missing), do: "arquivo ausente"
 
   @doc "The fields every track line shows, from a track or a slim reading of it."

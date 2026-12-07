@@ -553,7 +553,7 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply,
      socket
      |> assign(all_tags: Tracks.all_tags())
-     |> put_flash(:info, "Tag “#{String.trim(tag)}” em #{total_label(tagged)}.")
+     |> put_flash(:info, "Tag “#{String.trim(tag)}” em #{track_count(tagged)}.")
      |> load_tracks()}
   end
 
@@ -738,10 +738,10 @@ defmodule BeatgridWeb.LibraryLive do
     do: Tracks.list_by(ids: MapSet.to_list(socket.assigns.selected), status: :present)
 
   defp quarantine_notice(moved, 0),
-    do: "#{total_label(moved)} em _Quarantine. Nada foi apagado."
+    do: "#{track_count(moved)} em _Quarantine. Nada foi apagado."
 
   defp quarantine_notice(moved, failed),
-    do: "#{total_label(moved)} em _Quarantine; #{failed} não saíram do lugar. Nada foi apagado."
+    do: "#{track_count(moved)} em _Quarantine; #{failed} não saíram do lugar. Nada foi apagado."
 
   defp selecting?(socket), do: MapSet.size(socket.assigns.selected) > 0
 
@@ -967,9 +967,6 @@ defmodule BeatgridWeb.LibraryLive do
         "#{n} faixas saíram da seleção por não estarem mais nos resultados."
       )
 
-  defp total_label(1), do: "1 faixa"
-  defp total_label(n), do: "#{n} faixas"
-
   # Replacing the list location keeps the current result shareable and restores
   # it after opening a track without putting every keystroke in browser history.
   defp patch_library(socket) do
@@ -1119,7 +1116,7 @@ defmodule BeatgridWeb.LibraryLive do
           <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 sm:gap-x-3">
             <h1 class="text-title font-semibold">Biblioteca</h1>
             <span role="status" class="font-mono text-body-sm text-ink-muted tabular-nums">
-              {total_label(@total)}
+              {track_count(@total)}
             </span>
           </div>
 
@@ -2695,7 +2692,7 @@ defmodule BeatgridWeb.LibraryLive do
     {label, undoable} =
       case assigns.toast do
         {:moving, n} ->
-          {"Movimentação solicitada · #{total_label(n)}", false}
+          {"Movimentação solicitada · #{track_count(n)}", false}
 
         {:undoing, _batch_id} ->
           {"Desfazendo o último lote…", false}
@@ -2758,7 +2755,7 @@ defmodule BeatgridWeb.LibraryLive do
     text =
       case assigns.toast.queued do
         0 -> "#{work}: nada novo para enfileirar nesta seleção."
-        n -> "#{work} na fila para #{total_label(n)}." <> quiet_note()
+        n -> "#{work} na fila para #{track_count(n)}." <> quiet_note()
       end
 
     assigns = assign(assigns, text: text, gain?: assigns.toast.action == "gain")
@@ -2842,7 +2839,7 @@ defmodule BeatgridWeb.LibraryLive do
         class="mb-2 rounded-md border border-coral/30 bg-surface p-3"
       >
         <p id="library-quarantine-title" class="text-body font-semibold text-ink">
-          Mover {total_label(length(@confirm))} para a quarentena?
+          Mover {track_count(length(@confirm))} para a quarentena?
         </p>
         <p class="mt-1 text-body-sm text-ink-secondary">
           Os arquivos vão para _Quarantine e saem da Biblioteca. Nada é apagado.
@@ -2926,7 +2923,7 @@ defmodule BeatgridWeb.LibraryLive do
               phx-disable-with="Enfileirando…"
               class="booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md bg-primary-deep px-2.5 text-body-sm font-semibold text-white"
             >
-              <.icon name="hero-folder-arrow-down" class="size-4" /> Mover {total_label(@count)}
+              <.icon name="hero-folder-arrow-down" class="size-4" /> Mover {track_count(@count)}
             </button>
           </form>
           <form id="batch-tag" phx-submit="tag_selected" class="flex items-center gap-1.5">

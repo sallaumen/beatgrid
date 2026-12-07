@@ -24,6 +24,10 @@ defmodule BeatgridWeb.UI do
   defdelegate format_views(views), to: Format
   defdelegate format_age(date), to: Format
   defdelegate format_ms(ms), to: Format
+  defdelegate counted(count, one, many), to: Format
+  defdelegate track_count(count), to: Format
+  defdelegate local_time(at), to: Format
+  defdelegate local_time(at, format), to: Format
   defdelegate effective_bpm(track), to: Format
   defdelegate effective_camelot(track), to: Format
   defdelegate initials(artist), to: Format

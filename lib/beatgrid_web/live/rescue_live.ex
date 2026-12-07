@@ -469,7 +469,7 @@ defmodule BeatgridWeb.RescueLive do
   end
 
   defp checked_at(nil), do: nil
-  defp checked_at(%DateTime{} = at), do: Calendar.strftime(at, "%d/%m %H:%M UTC")
+  defp checked_at(%DateTime{} = at), do: local_time(at)
 
   # How a quarantined copy differs from the library track of the same recording.
   defp difference(%{duration_ms: a}, %{duration_ms: b})
@@ -825,8 +825,7 @@ defmodule BeatgridWeb.RescueLive do
           >
             {@track.tag_artist}
           </span>
-          <.chip :if={@missing?} label="Arquivo ausente" color="coral" />
-          <.chip :if={!@missing?} label="Áudio corrompido" color="amber" />
+          <.health_chips problems={[if(@missing?, do: :missing_file, else: :corrupt)]} />
         </div>
         <span
           :if={at = checked_at(@track.integrity_checked_at)}
@@ -954,8 +953,11 @@ defmodule BeatgridWeb.RescueLive do
       )
 
     ~H"""
-    <.app_shell flash={@flash} active={:resgate} socket={@socket} blocked={@blocked}>
-      <div class="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 desk:max-w-[1600px] desk:px-4 desk:py-3">
+    <.app_shell flash={@flash} active={:resgate} socket={@socket} blocked={@blocked} viewport>
+      <div
+        id="rescue-workspace"
+        class="mx-auto w-full max-w-5xl px-3 py-5 sm:px-6 desk:min-h-0 desk:max-w-[1600px] desk:flex-1 desk:overflow-y-auto desk:px-4 desk:py-3"
+      >
         <header class="border-b border-white/8 pb-2">
           <h1 class="text-title font-semibold tracking-tight">Recuperação de arquivos</h1>
         </header>
