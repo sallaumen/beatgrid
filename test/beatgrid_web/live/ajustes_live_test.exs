@@ -2,9 +2,12 @@ defmodule BeatgridWeb.AjustesLiveTest do
   # async: false — edits the global Settings overrides (persistent_term cache).
   use BeatgridWeb.ConnCase, async: false
 
+  import Beatgrid.Factory
   import Phoenix.LiveViewTest
 
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Loudness
+  alias Beatgrid.Organization.ClassificationAI
   alias Beatgrid.Settings
 
   setup do
@@ -14,8 +17,8 @@ defmodule BeatgridWeb.AjustesLiveTest do
 
   test "a maintenance operation can change its setting and return directly", %{conn: conn} do
     for {setting, key, section, value} <- [
-          {"volume", "target_lufs", "maintenance-gain", "-12.5"},
-          {"backup", "backup_keep", "5"}
+          {"volume", "target_lufs", "maintenance-gain", "-12,5"},
+          {"backup", "backup_keep", "maintenance-backup", "5"}
         ] do
       {:ok, from, _} = live(conn, ~p"/manutencao")
       link = "/ajustes?origem=#{setting}#ajuste-value-#{key}"
@@ -24,7 +27,6 @@ defmodule BeatgridWeb.AjustesLiveTest do
       assert has_element?(prefs, "#ajuste-card-#{key} a[href='/manutencao##{section}']")
       refute has_element?(prefs, "#ajustes-maintenance")
       assert has_element?(prefs, "#ajuste-value-#{key}[phx-mounted]")
-      assert has_element?(prefs, "#ajustes-select-audio[aria-pressed=true]")
 
       prefs |> form("#ajuste-#{key}") |> render_submit(%{"value" => value})
       assert has_element?(prefs, "#ajuste-card-#{key} [role=status]", "Valor salvo.")
@@ -40,21 +42,36 @@ defmodule BeatgridWeb.AjustesLiveTest do
     refute has_element?(view, "[id^='ajuste-return-']")
   end
 
-  test "renders every tunable with the default badge and the library root", %{conn: conn} do
+  test "every tunable is on one screen, in the DJ's wording and notation", %{conn: conn} do
     {:ok, view, html} = live(conn, ~p"/ajustes")
 
-    assert html =~ "Ajustes"
-    assert html =~ "Alvo de loudness"
-    assert html =~ "Tolerância de ganho"
-    assert html =~ "Selo Ouro"
-    assert html =~ "Menos vozes"
-    assert html =~ "auto-arquivar"
-    assert html =~ "padrão"
-    assert html =~ Beatgrid.Library.library_root()
+    for key <- ~w(breather_gap_s breather_every instrumental_min target_lufs gain_tolerance_db
+                  backup_keep gold_view_threshold auto_file_confidence) do
+      assert has_element?(view, "#ajuste-card-#{key} label[for='ajuste-value-#{key}']")
+    end
+
+    refute has_element?(view, "nav[aria-label='Grupos de ajustes']")
+    refute has_element?(view, "[phx-click=show_group]")
     assert has_element?(view, "h2", "Sets e discotecagem")
     assert has_element?(view, "h2", "Áudio e backup")
     assert has_element?(view, "h2", "Curadoria")
-    assert has_element?(view, "#ajuste-target_lufs button[phx-disable-with='Salvando…']")
+
+    assert has_element?(view, "label", "Filtro “Menos vozes”: quanto de instrumental")
+    assert has_element?(view, "label", "Arquivar sem revisão a partir de")
+    assert has_element?(view, "label", "Selo Ouro: faixa popular a partir de")
+    assert has_element?(view, "label", "Ganho: ignorar diferença menor que")
+    assert has_element?(view, "label", "Cópias diárias do banco")
+    assert has_element?(view, "#ajuste-value-instrumental_min[value='10'][type=text]")
+    assert has_element?(view, "#ajuste-value-auto_file_confidence[value='80']")
+    assert has_element?(view, "#ajuste-value-gold_view_threshold[value='1.000.000']")
+    assert has_element?(view, "#ajuste-value-target_lufs[value='-14,0']")
+    assert has_element?(view, "#ajuste-value-breather_gap_s[value='5,0']")
+
+    refute html =~ "personalizado"
+    refute html =~ "dumps"
+    refute html =~ "🤝"
+    refute html =~ "Faixa 0"
+    assert html =~ Beatgrid.Library.library_root()
   end
 
   test "audio controls are adjacent and precede backup retention", %{conn: conn} do
@@ -71,35 +88,6 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert Enum.filter(cards, &(&1 in expected)) == expected
   end
 
-  test "notebook group navigation selects a preference group without saving anything", %{
-    conn: conn
-  } do
-    original = Beatgrid.Loudness.target_lufs()
-    {:ok, view, _html} = live(conn, ~p"/ajustes")
-    assert has_element?(view, "#ajustes-select-sets[aria-pressed=true]")
-    refute has_element?(view, "[data-settings-body].booth-context")
-
-    view |> element("#ajustes-select-curation") |> render_click()
-    assert has_element?(view, "#ajustes-select-curation[aria-pressed=true]")
-    assert has_element?(view, "#ajustes-select-sets[aria-pressed=false]")
-    assert has_element?(view, "#ajustes-group-curation form#ajuste-gold_view_threshold")
-    assert has_element?(view, "#ajustes-group-curation [data-settings-body].booth-context")
-    refute has_element?(view, "#ajustes-group-sets [data-settings-body].booth-context")
-
-    render_click(view, "show_group", %{"group" => "unknown"})
-    assert has_element?(view, "#ajustes-select-curation[aria-pressed=true]")
-    assert Beatgrid.Loudness.target_lufs() == original
-  end
-
-  test "the original maintenance return stays reachable from another preference group", %{
-    conn: conn
-  } do
-    {:ok, view, _html} = live(conn, ~p"/ajustes?origem=volume")
-    assert has_element?(view, "#ajustes-select-audio[aria-pressed=true]")
-    view |> element("#ajustes-select-curation") |> render_click()
-    assert has_element?(view, "#ajustes-context-return[href='/manutencao#maintenance-gain']")
-  end
-
   test "links preferences back to library maintenance", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 
@@ -109,39 +97,219 @@ defmodule BeatgridWeb.AjustesLiveTest do
              |> render_click()
   end
 
-  test "saving an override takes effect immediately and can be restored", %{conn: conn} do
+  test "Save appears only with a draft; the default is a one-click restore", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/ajustes")
+    refute has_element?(view, "button[type=submit]")
+    refute has_element?(view, "[id^='ajuste-default-']")
+
+    view |> form("#ajuste-breather_gap_s", value: "4,0") |> render_change()
+    assert has_element?(view, "#ajuste-save-breather_gap_s", "Salvar")
+    assert has_element?(view, "#ajuste-pending-breather_gap_s", "Não salvo")
+    refute has_element?(view, "#ajuste-save-target_lufs")
+
+    view |> form("#ajuste-breather_gap_s") |> render_submit()
+    assert Beatgrid.Sets.breather_gap_s() == 4.0
+    assert has_element?(view, "#ajuste-card-breather_gap_s [role=status]", "Valor salvo.")
+    refute has_element?(view, "#ajuste-save-breather_gap_s")
+
+    assert has_element?(
+             view,
+             "#ajuste-default-breather_gap_s[aria-label='Restaurar o padrão de Respiro: silêncio entre as músicas: 5,0 s']",
+             "padrão 5,0"
+           )
+
+    view |> element("#ajuste-default-breather_gap_s") |> render_click()
+    assert Beatgrid.Sets.breather_gap_s() == 5.0
+    assert Settings.get(:breather_gap_s, :default) == :default
+    refute has_element?(view, "#ajuste-default-breather_gap_s")
+  end
+
+  test "a percentage is typed as a percentage and stored as the fraction", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 
-    view
-    |> form("#ajuste-target_lufs")
-    |> render_submit(%{"value" => "-12.5"})
+    view |> form("#ajuste-instrumental_min", value: "60") |> render_submit()
 
-    assert Beatgrid.Loudness.target_lufs() == -12.5
-    assert render(view) =~ "personalizado"
-    assert has_element?(view, "#ajuste-card-target_lufs [role=status]", "salvo")
+    assert Tracks.instrumental_min() == 0.6
+    assert has_element?(view, "#ajuste-value-instrumental_min[value='60']")
+    assert has_element?(view, "#ajuste-default-instrumental_min", "padrão 10")
+  end
 
-    view
-    |> element("#ajuste-card-target_lufs button[phx-click=reset]")
-    |> render_click()
+  test "each setting shows what its value catches, recomputed for a draft before saving", %{
+    conn: conn
+  } do
+    song = &build(:soundcharts_song, instrumentalness: &1)
+    insert(:track, soundcharts_song: song.(0.7))
+    insert(:track, soundcharts_song: song.(0.3))
+    insert(:track, soundcharts_song: song.(0.05))
+    insert(:track)
 
-    assert Beatgrid.Loudness.target_lufs() == -14.0
-    refute render(view) =~ "personalizado"
+    {:ok, view, _html} = live(conn, ~p"/ajustes")
+    effect = "#ajuste-effect-instrumental_min"
+
+    assert has_element?(
+             view,
+             effect,
+             "2 de 3 faixas com análise passam; 1 sem análise fica de fora"
+           )
+
+    assert has_element?(
+             view,
+             "#ajuste-value-instrumental_min[aria-describedby~='ajuste-effect-instrumental_min']"
+           )
+
+    assert has_element?(view, "#ajuste-value-instrumental_min[phx-debounce='300']")
+    assert has_element?(view, "#ajuste-effect-breather_every", "0 respiros em 0 sets")
+    assert has_element?(view, "#ajuste-effect-gold_view_threshold", "0 faixas populares")
+    assert has_element?(view, "#ajuste-effect-gain_tolerance_db", "0 faixas na fila do ganho")
+    assert has_element?(view, "#ajuste-effect-auto_file_confidence", "0 de 0 sugestões pendentes")
+    assert has_element?(view, "#ajuste-effect-backup_keep", "em disco")
+
+    assert has_element?(
+             view,
+             "#ajuste-effect-breather_gap_s",
+             "Num set de 40 músicas: 9 respiros"
+           )
+
+    view |> form("#ajuste-instrumental_min", value: "50") |> render_change()
+    assert has_element?(view, effect, "1 de 3 faixas com análise passa")
+    assert has_element?(view, effect, "−1")
+    assert has_element?(view, effect, "em vigor 2")
+    assert Tracks.instrumental_min() == 0.1
+
+    view |> form("#ajuste-instrumental_min", value: "abc") |> render_change()
+    assert has_element?(view, effect, "2 de 3 faixas com análise passam")
+    refute has_element?(view, effect, "em vigor")
+  end
+
+  describe "loudness target reach" do
+    setup do
+      applied = [gain_applied_at: ~U[2026-01-01 00:00:01Z], gain_applied_db: 1.0]
+      # Against the default target (-14 LUFS, tolerance 1 dB):
+      insert(:track, [loudness_lufs: -14.2, true_peak_dbtp: -1.0] ++ applied)
+      below = insert(:track, [loudness_lufs: -18.0, true_peak_dbtp: -6.0] ++ applied)
+      insert(:track, [loudness_lufs: -18.0, true_peak_dbtp: -1.2] ++ applied)
+      %{below: below}
+    end
+
+    test "shows who is off the target and links the reachable ones to the Library", %{
+      conn: conn,
+      below: below
+    } do
+      {:ok, view, _html} = live(conn, ~p"/ajustes")
+      reach = "#ajuste-reach-target_lufs"
+
+      assert view |> element(reach <> " dl") |> render() |> text() =~
+               ~r/no alvo\s+1\s+abaixo, com folga\s+1\s+no teto de pico\s+1\s/
+
+      refute has_element?(view, reach, "acima do alvo")
+      assert has_element?(view, reach, "já receberam ganho")
+      assert has_element?(view, "#ajuste-card-target_lufs", "As já ajustadas ficam no nível")
+
+      # Already-gained tracks stay out of the gain queue: this screen only reports them.
+      assert Loudness.gain_pending_count() == 0
+      assert has_element?(view, "#ajuste-effect-gain_tolerance_db", "0 faixas na fila do ganho")
+
+      {:ok, library, _html} =
+        view |> element("#ajuste-reach-library") |> render_click() |> follow_redirect(conn)
+
+      assert has_element?(library, "#library-remove-gain")
+      assert has_element?(library, "[id$='#{below.id}']")
+      assert Loudness.gain_pending_count() == 0
+      assert Tracks.get(below.id).gain_applied_db == 1.0
+    end
+
+    test "recomputes while a target is typed, without the Library link or a write", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/ajustes")
+
+      view |> form("#ajuste-target_lufs", value: "-18") |> render_change()
+
+      assert view |> element("#ajuste-reach-target_lufs dl") |> render() |> text() =~
+               ~r/no alvo\s+2\s+acima do alvo\s+1\s+abaixo, com folga\s+0\s/
+
+      refute has_element?(view, "#ajuste-reach-library")
+      assert Loudness.target_lufs() == -14.0
+    end
+  end
+
+  describe "confirmation before a save that reaches files or sets" do
+    test "a cadence change names the sets it moves and waits for the yes", %{conn: conn} do
+      {:ok, _} = Beatgrid.Sets.create_filled("Baile", for(_ <- 1..6, do: insert(:track)))
+      {:ok, view, _html} = live(conn, ~p"/ajustes")
+
+      view |> form("#ajuste-breather_every", value: "3") |> render_submit()
+
+      confirm = "#ajuste-confirm-breather_every"
+      assert has_element?(view, confirm <> " [role=alert]", "Move os respiros de 1 set salvo")
+      assert has_element?(view, confirm <> " button[phx-click=confirm]", "Confirmar")
+      refute has_element?(view, "#ajuste-save-breather_every")
+      assert Beatgrid.Sets.breather_every() == 4
+
+      view |> element(confirm <> " button[phx-click=cancel_confirm]") |> render_click()
+      refute has_element?(view, confirm)
+      assert has_element?(view, "#ajuste-value-breather_every[value='3']")
+      assert has_element?(view, "#ajuste-save-breather_every")
+      assert Beatgrid.Sets.breather_every() == 4
+
+      view |> form("#ajuste-breather_every") |> render_submit()
+      view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
+      assert Beatgrid.Sets.breather_every() == 3
+      refute has_element?(view, confirm)
+      assert has_element?(view, "#ajuste-feedback-breather_every[role=status]", "Valor salvo.")
+
+      # Restoring the default moves the same sets: it asks too.
+      view |> element("#ajuste-default-breather_every") |> render_click()
+      assert has_element?(view, confirm <> " [role=alert]", "Move os respiros")
+      assert Beatgrid.Sets.breather_every() == 3
+      view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
+      assert Beatgrid.Sets.breather_every() == 4
+    end
+
+    test "typing again withdraws a pending confirmation", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/ajustes")
+
+      view |> form("#ajuste-auto_file_confidence", value: "60") |> render_submit()
+      confirm = "#ajuste-confirm-auto_file_confidence"
+      assert has_element?(view, confirm, "com 60 % de confiança ou mais passam a mover arquivos")
+
+      view |> form("#ajuste-auto_file_confidence", value: "90") |> render_change()
+      refute has_element?(view, confirm)
+      render_click(view, "confirm", %{"key" => "auto_file_confidence"})
+      assert Settings.get(:auto_file_confidence, :default) == :default
+
+      # Raising the bar sends less past review: no question asked.
+      view |> form("#ajuste-auto_file_confidence") |> render_submit()
+      assert ClassificationAI.auto_file_confidence() == 0.9
+    end
+
+    test "a target that changes the next gain run says how many files it rewrites", %{conn: conn} do
+      insert(:track, loudness_lufs: -14.3, true_peak_dbtp: -6.0)
+      {:ok, view, _html} = live(conn, ~p"/ajustes")
+
+      view |> form("#ajuste-target_lufs", value: "-10") |> render_submit()
+
+      assert has_element?(
+               view,
+               "#ajuste-confirm-target_lufs",
+               "passa a reescrever 1 arquivo de áudio (hoje 0)"
+             )
+
+      assert Loudness.target_lufs() == -14.0
+    end
   end
 
   test "saving an unchanged value leaves the default in effect", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
-    save = "#ajuste-backup_keep button[type=submit]"
     value = to_string(Beatgrid.Backup.keep())
 
     view |> form("#ajuste-backup_keep", value: value) |> render_submit()
     assert Settings.get(:backup_keep, :default) == :default
-    assert has_element?(view, "#{save}[aria-disabled=true][tabindex='-1']")
+    refute has_element?(view, "#ajuste-save-backup_keep")
     refute has_element?(view, "#ajuste-feedback-backup_keep", "Valor salvo.")
 
     view |> form("#ajuste-backup_keep", value: "5") |> render_change()
-    assert has_element?(view, "#{save}[aria-disabled=false]:not([tabindex])")
+    assert has_element?(view, "#ajuste-save-backup_keep")
     view |> form("#ajuste-backup_keep", value: value) |> render_change()
-    assert has_element?(view, "#{save}[aria-disabled=true]")
+    refute has_element?(view, "#ajuste-save-backup_keep")
   end
 
   test "an untouched form in an older tab preserves a concurrent change", %{conn: conn} do
@@ -156,16 +324,19 @@ defmodule BeatgridWeb.AjustesLiveTest do
     refute has_element?(view, "#ajuste-feedback-backup_keep", "Valor salvo.")
   end
 
-  test "an out-of-range value is rejected and changes nothing", %{conn: conn} do
+  test "an out-of-range value is rejected with the allowed range and changes nothing", %{
+    conn: conn
+  } do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 
-    html =
-      view
-      |> form("#ajuste-instrumental_min")
-      |> render_submit(%{"value" => "1.5"})
+    view |> form("#ajuste-instrumental_min") |> render_submit(%{"value" => "150"})
 
-    assert html =~ "inválido"
-    assert has_element?(view, "#ajuste-card-instrumental_min [role=alert]", "inválido")
+    assert has_element?(
+             view,
+             "#ajuste-feedback-instrumental_min[role=alert]",
+             "Valor inválido. Use de 0 a 100."
+           )
+
     assert has_element?(view, "#ajuste-instrumental_min input[aria-invalid=true]")
 
     assert has_element?(
@@ -173,104 +344,92 @@ defmodule BeatgridWeb.AjustesLiveTest do
              "#ajuste-value-instrumental_min[aria-describedby~='ajuste-feedback-instrumental_min']"
            )
 
-    assert has_element?(view, "#ajuste-feedback-instrumental_min[role=alert]")
     assert Tracks.instrumental_min() == 0.1
+
+    # The narrowed ranges: values with no real use are refused.
+    view |> form("#ajuste-target_lufs") |> render_submit(%{"value" => "0"})
+    assert has_element?(view, "#ajuste-feedback-target_lufs", "Use de -18,0 a -8,0.")
+    view |> form("#ajuste-auto_file_confidence") |> render_submit(%{"value" => "0"})
+    assert has_element?(view, "#ajuste-feedback-auto_file_confidence", "Use de 50 a 100.")
+    view |> form("#ajuste-gain_tolerance_db") |> render_submit(%{"value" => "12"})
+    assert has_element?(view, "#ajuste-feedback-gain_tolerance_db", "Use de 0,1 a 3,0.")
+    assert Loudness.target_lufs() == -14.0
   end
 
-  test "group changes preserve independent drafts and saving or discarding one leaves the others",
-       %{conn: conn} do
-    original_lufs = Beatgrid.Loudness.target_lufs()
-    original_tolerance = Beatgrid.Loudness.gain_tolerance_db()
+  test "drafts are independent: saving or discarding one leaves the others", %{conn: conn} do
+    original_tolerance = Loudness.gain_tolerance_db()
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 
-    view |> element("#ajustes-select-audio") |> render_click()
-    view |> form("#ajuste-target_lufs", value: "-12.75") |> render_change()
-    view |> form("#ajuste-gain_tolerance_db", value: "2.25") |> render_change()
-    view |> element("#ajustes-select-curation") |> render_click()
-    view |> element("#ajustes-select-audio") |> render_click()
+    view |> form("#ajuste-breather_gap_s", value: "7,5") |> render_change()
+    view |> form("#ajuste-gain_tolerance_db", value: "2,25") |> render_change()
 
-    assert has_element?(view, ~s(#ajuste-value-target_lufs[value="-12.75"]))
-    assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="2.25"]))
-    assert has_element?(view, "#ajuste-pending-target_lufs", "Não salvo")
-    assert has_element?(view, "#ajustes-drafts-audio", "2 não salvos")
-    assert Beatgrid.Loudness.target_lufs() == original_lufs
-    assert Beatgrid.Loudness.gain_tolerance_db() == original_tolerance
+    assert has_element?(view, ~s(#ajuste-value-breather_gap_s[value="7,5"]))
+    assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="2,25"]))
+    assert has_element?(view, "#ajuste-pending-breather_gap_s", "Não salvo")
+    assert Beatgrid.Sets.breather_gap_s() == 5.0
 
-    view |> form("#ajuste-target_lufs") |> render_submit()
-    assert Beatgrid.Loudness.target_lufs() == -12.75
-    assert has_element?(view, "#ajuste-feedback-target_lufs[role=status]", "Valor salvo.")
-    refute has_element?(view, "#ajuste-pending-target_lufs", "Não salvo")
-    assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="2.25"]))
-
-    view |> form("#ajuste-target_lufs", value: "-13.5") |> render_change()
-    view |> element("#ajuste-card-target_lufs button[phx-click=reset]") |> render_click()
-    assert Beatgrid.Loudness.target_lufs() == -14.0
-    assert has_element?(view, ~s(#ajuste-value-target_lufs[value="-14.0"]))
-    refute has_element?(view, "#ajuste-pending-target_lufs", "Não salvo")
-    assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="2.25"]))
-    assert has_element?(view, "#ajustes-drafts-audio", "1 não salvo")
+    view |> form("#ajuste-breather_gap_s") |> render_submit()
+    assert Beatgrid.Sets.breather_gap_s() == 7.5
+    refute has_element?(view, "#ajuste-pending-breather_gap_s", "Não salvo")
+    assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="2,25"]))
 
     view |> element("#ajuste-discard-gain_tolerance_db") |> render_click()
-    assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="#{original_tolerance}"]))
-    assert Beatgrid.Loudness.gain_tolerance_db() == original_tolerance
-    refute has_element?(view, "#ajustes-drafts-audio")
+    assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="1,0"]))
+    assert Loudness.gain_tolerance_db() == original_tolerance
+    refute has_element?(view, "button[type=submit]")
   end
 
-  test "an invalid draft and its feedback survive another field's save and group switch", %{
-    conn: conn
-  } do
+  test "an invalid draft and its feedback survive another field's save", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 
-    view |> form("#ajuste-instrumental_min", value: "1.5") |> render_submit()
-    view |> element("#ajustes-select-audio") |> render_click()
-    view |> form("#ajuste-backup_keep", value: "5") |> render_submit()
-    view |> element("#ajustes-select-sets") |> render_click()
+    view |> form("#ajuste-instrumental_min", value: "150") |> render_submit()
+    view |> form("#ajuste-gold_view_threshold", value: "500.000") |> render_submit()
 
-    assert has_element?(view, ~s(#ajuste-value-instrumental_min[value="1.5"][aria-invalid=true]))
+    assert has_element?(view, ~s(#ajuste-value-instrumental_min[value="150"][aria-invalid=true]))
     assert has_element?(view, "#ajuste-pending-instrumental_min", "Não salvo")
     assert has_element?(view, "#ajuste-feedback-instrumental_min[role=alert]", "inválido")
     assert Tracks.instrumental_min() == 0.1
-    assert Beatgrid.Backup.keep() == 5
+    assert Beatgrid.Gold.view_threshold() == 500_000
 
-    view |> form("#ajuste-instrumental_min", value: "0.2") |> render_change()
-    assert has_element?(view, ~s(#ajuste-value-instrumental_min[value="0.2"][aria-invalid=false]))
+    view |> form("#ajuste-instrumental_min", value: "20") |> render_change()
+    assert has_element?(view, ~s(#ajuste-value-instrumental_min[value="20"][aria-invalid=false]))
     refute has_element?(view, "#ajuste-feedback-instrumental_min")
-    assert has_element?(view, "#ajuste-pending-instrumental_min", "Não salvo")
     view |> element("#ajuste-discard-instrumental_min") |> render_click()
-    assert has_element?(view, ~s(#ajuste-value-instrumental_min[value="0.1"]))
+    assert has_element?(view, ~s(#ajuste-value-instrumental_min[value="10"]))
     assert Tracks.instrumental_min() == 0.1
   end
 
-  test "empty drafts survive group changes and returning to the effective number clears pending",
-       %{conn: conn} do
+  test "an empty draft stays pending and returning to the effective number clears it", %{
+    conn: conn
+  } do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
     original = Beatgrid.Backup.keep()
 
-    view |> element("#ajustes-select-audio") |> render_click()
     view |> form("#ajuste-backup_keep", value: "") |> render_change()
-    view |> element("#ajustes-select-sets") |> render_click()
-    view |> element("#ajustes-select-audio") |> render_click()
-
     assert has_element?(view, ~s(#ajuste-value-backup_keep[value=""]))
     assert has_element?(view, "#ajuste-pending-backup_keep", "Não salvo")
-    assert Beatgrid.Backup.keep() == original
 
     view |> form("#ajuste-backup_keep", value: to_string(original)) |> render_change()
     refute has_element?(view, "#ajuste-discard-backup_keep")
-    refute has_element?(view, "#ajustes-drafts-audio")
     assert Beatgrid.Backup.keep() == original
   end
 
-  test "hostile save/reset payloads are ignored, never crash the view", %{conn: conn} do
+  test "hostile payloads are ignored, never crash the view or write a setting", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/ajustes")
 
     render_submit(view, "save", %{"key" => "os:cmd", "value" => "1"})
     render_click(view, "reset", %{"key" => "delete"})
+    render_click(view, "confirm", %{"key" => "breather_every"})
+    render_click(view, "confirm", %{"key" => "unknown"})
+    render_click(view, "cancel_confirm", %{"key" => ["x"]})
     render_change(view, "draft", %{"key" => "unknown", "value" => "42"})
     render_change(view, "draft", %{"key" => "target_lufs", "value" => ["-12"]})
     render_click(view, "discard_draft", %{"key" => "unknown"})
 
     assert render(view) =~ "Ajustes"
     refute has_element?(view, "[id^='ajuste-discard-']")
+    assert Beatgrid.Sets.breather_every() == 4
   end
+
+  defp text(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.text()
 end

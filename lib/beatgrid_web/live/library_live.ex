@@ -4,13 +4,20 @@ defmodule BeatgridWeb.LibraryLive do
 
   import BeatgridWeb.UI
 
+  alias Beatgrid.Analysis
   alias Beatgrid.Library
-  alias Beatgrid.Library.{GenreFolders, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Health, NameSync, Tracks}
   alias Beatgrid.Loudness
+  alias Beatgrid.Markers
   alias Beatgrid.Operations
+  alias Beatgrid.Organization
   alias Beatgrid.Playback
+  alias Beatgrid.Playback.QuietMode
+  alias Beatgrid.Rescue
+  alias Beatgrid.Review
   alias Beatgrid.Soundcharts.Camelot
-  alias Beatgrid.Workers.{MoveBatchWorker, UndoBatchWorker}
+  alias Beatgrid.VocalReview
+  alias Beatgrid.Workers.{MoveBatchWorker, ReviewApplyWorker, UndoBatchWorker}
   alias BeatgridWeb.LibraryNavigation
 
   # "Parecidas" widens the energy window by ±this many points (0–100) around the
@@ -18,6 +25,16 @@ defmodule BeatgridWeb.LibraryLive do
   @energy_window 12
 
   @confidences [{"alta", :high}, {"média", :medium}, {"baixa", :low}]
+
+  # Batch fixes: what the button says, and what the queued notice calls the work.
+  @fixes [
+    {"gain", "Aplicar ganho", "Ganho"},
+    {"lyrics", "Transcrever letra", "Transcrição de letra"},
+    {"markers", "Detectar marcadores", "Detecção de marcadores"},
+    {"analysis", "Reanalisar BPM e tom", "Análise de BPM e tom"},
+    {"integrity", "Conferir arquivo", "Conferência de arquivo"}
+  ]
+  @fix_actions Enum.map(@fixes, &elem(&1, 0))
 
   # Rows loaded per DB page; the rest stream in on scroll (no load-everything query).
   @per_page 100
@@ -37,6 +54,7 @@ defmodule BeatgridWeb.LibraryLive do
       Tracks.subscribe_ratings()
       Operations.subscribe()
       Playback.subscribe()
+      Review.subscribe()
     end
 
     np = Playback.now_playing()
@@ -54,10 +72,17 @@ defmodule BeatgridWeb.LibraryLive do
        desktop_filters_open?: true,
        filter_section: "collection",
        sort: {:artist, :asc},
-       selecting?: false,
        selected: MapSet.new(),
+       selection_health: %{},
+       quarantine_confirm: nil,
        row_menu: nil,
        folder_menu: nil,
+       tag_menu: nil,
+       health: %{},
+       health_counts: nil,
+       health_scope: %{},
+       suggestions: %{},
+       job_toast: nil,
        tom_wheel_open: false,
        move_toast: nil,
        playing_track_id: np.track_id,
@@ -88,6 +113,7 @@ defmodule BeatgridWeb.LibraryLive do
         library_location: location
       )
 
+    socket = if socket.assigns.health_counts, do: socket, else: refresh_counts(socket)
     {:noreply, if(view_only?, do: socket, else: load_tracks(socket, focus))}
   end
 
@@ -110,6 +136,13 @@ defmodule BeatgridWeb.LibraryLive do
     {:noreply,
      socket
      |> update_filter(:unclassified, toggle(socket.assigns.filters[:unclassified], true))
+     |> patch_library()}
+  end
+
+  def handle_event("toggle_problem", %{"problem" => problem}, socket) do
+    {:noreply,
+     socket
+     |> update_filter(:problema, toggle(socket.assigns.filters[:problema], problem))
      |> patch_library()}
   end
 
@@ -180,7 +213,7 @@ defmodule BeatgridWeb.LibraryLive do
 
     {:noreply,
      socket
-     |> assign(tom_wheel_open: false, row_menu: nil, folder_menu: nil)
+     |> assign(tom_wheel_open: false, row_menu: nil, folder_menu: nil, tag_menu: nil)
      |> push_patch(to: to, replace: true)}
   end
 
@@ -220,21 +253,112 @@ defmodule BeatgridWeb.LibraryLive do
   # --- per-row ⋯ menu ---
 
   def handle_event("row_menu_toggle", %{"id" => id}, socket) do
-    {:noreply, assign(socket, row_menu: toggle(socket.assigns.row_menu, id), folder_menu: nil)}
+    {:noreply,
+     assign(socket,
+       row_menu: toggle(socket.assigns.row_menu, id),
+       folder_menu: nil,
+       tag_menu: nil
+     )}
   end
+
+  # The Nota cell opens the same menu, whose score takes the focus.
+  def handle_event("rating_open", %{"id" => id}, socket),
+    do: handle_event("row_menu_toggle", %{"id" => id}, socket)
 
   def handle_event(
         "rate_track",
         %{"track_id" => id, "n" => value},
-        %{assigns: %{row_menu: id, selecting?: false}} = socket
-      ) do
-    case Enum.find_index(socket.assigns.tracks, &(&1.id == id)) do
-      nil -> {:noreply, socket}
-      index -> {:noreply, rate_row(socket, Enum.at(socket.assigns.tracks, index), index, value)}
+        %{assigns: %{row_menu: id}} = socket
+      ),
+      do: {:noreply, rate_loaded(socket, id, value)}
+
+  def handle_event("rate_track", _params, socket), do: {:noreply, socket}
+
+  # The row under the keyboard cursor: one key, one score.
+  def handle_event("rate_key", %{"id" => id, "n" => value}, socket),
+    do: {:noreply, rate_loaded(socket, id, value)}
+
+  # --- marking a row in place: Ouro and tags ---
+
+  def handle_event("set_gold", %{"id" => id, "gold" => value}, socket)
+      when value in ["true", "false"] do
+    {:noreply, mark(socket, id, &Tracks.update(&1, %{gold_manual: value == "true"}))}
+  end
+
+  # A candidate is confirmed; any other state flips the way the track page does.
+  def handle_event("toggle_gold", %{"id" => id}, socket) do
+    {:noreply,
+     mark(socket, id, fn track ->
+       case Library.gold(track) do
+         {true, :raro_candidato} -> Tracks.update(track, %{gold_manual: true})
+         _other -> Library.toggle_gold(track)
+       end
+     end)}
+  end
+
+  def handle_event("tag_menu_toggle", %{"id" => id}, socket) do
+    {:noreply,
+     assign(socket,
+       tag_menu: toggle(socket.assigns.tag_menu, id),
+       row_menu: nil,
+       folder_menu: nil
+     )}
+  end
+
+  def handle_event("close_tag_menu", _params, socket),
+    do: {:noreply, assign(socket, tag_menu: nil)}
+
+  def handle_event("add_tag", %{"track_id" => id, "tag" => tag}, socket) do
+    case String.trim(tag) do
+      "" -> {:noreply, socket}
+      tag -> {:noreply, socket |> assign(tag_menu: nil) |> retag(id, &Enum.uniq(&1 ++ [tag]))}
     end
   end
 
-  def handle_event("rate_track", _params, socket), do: {:noreply, socket}
+  def handle_event("remove_tag", %{"track_id" => id, "tag" => tag}, socket),
+    do: {:noreply, retag(socket, id, &(&1 -- [tag]))}
+
+  def handle_event("toggle_defect", %{"id" => id}, socket) do
+    {:noreply,
+     retag(socket, id, fn tags ->
+       if Enum.any?(tags, &defect?/1),
+         do: Enum.reject(tags, &defect?/1),
+         else: tags ++ [Health.defect_tag()]
+     end)}
+  end
+
+  # --- a pending suggestion decided on its row (same apply path as Revisão) ---
+
+  def handle_event("accept_suggestion", %{"id" => id}, socket) do
+    case visible_suggestion(socket, id) do
+      nil -> {:noreply, socket}
+      suggestion -> {:noreply, apply_suggestions(socket, [suggestion.id])}
+    end
+  end
+
+  def handle_event("reject_suggestion", %{"id" => id}, socket) do
+    case visible_suggestion(socket, id) do
+      nil ->
+        {:noreply, socket}
+
+      suggestion ->
+        {:ok, _rejected} = Review.reject(suggestion)
+        {:noreply, socket |> refresh_counts() |> refresh_rating_window()}
+    end
+  end
+
+  def handle_event("accept_filtered_suggestions", _params, socket) do
+    waiting = pending_suggestions(Tracks.library_ids(base_filters(socket)))
+
+    ids =
+      case socket.assigns.filters[:problema] do
+        "move_pending" -> Enum.map(waiting.moves, & &1.id)
+        "rename_pending" -> Enum.map(waiting.renames, & &1.id)
+        _other -> []
+      end
+
+    {:noreply, apply_suggestions(socket, ids)}
+  end
 
   def handle_event("close_row_menu", _params, socket),
     do: {:noreply, assign(socket, row_menu: nil)}
@@ -242,7 +366,12 @@ defmodule BeatgridWeb.LibraryLive do
   # The inline folder picker on the "Pasta" column — opening it closes the ⋯ menu
   # so only one popover is ever open. It reuses `move_track` to do the move.
   def handle_event("folder_menu_toggle", %{"id" => id}, socket) do
-    {:noreply, assign(socket, folder_menu: toggle(socket.assigns.folder_menu, id), row_menu: nil)}
+    {:noreply,
+     assign(socket,
+       folder_menu: toggle(socket.assigns.folder_menu, id),
+       row_menu: nil,
+       tag_menu: nil
+     )}
   end
 
   def handle_event("close_folder_menu", _params, socket),
@@ -250,29 +379,20 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_event("move_track", %{"track_id" => id, "to" => folder_key}, socket) do
     socket = assign(socket, row_menu: nil, folder_menu: nil)
+    suggestion = get_in(socket.assigns.suggestions, [id, :move])
+    known? = Enum.any?(socket.assigns.folders, &(&1.key == folder_key))
 
     case Tracks.get(id) do
       nil ->
         {:noreply, socket}
 
+      # "Outra…": the suggestion takes the chosen folder and goes through the apply.
+      track when not is_nil(suggestion) and known? and track.genre_folder != folder_key ->
+        {:ok, edited} = Review.edit(suggestion, folder_key)
+        {:noreply, apply_suggestions(socket, [edited.id])}
+
       track ->
-        case Library.move_to_folder(track, folder_key) do
-          {:ok, _moved, batch_id} ->
-            {:noreply, socket |> assign(move_toast: {:moved, 1, 0, batch_id}) |> load_tracks()}
-
-          {:error, :already_there} ->
-            {:noreply, socket}
-
-          {:error, :unsafe_folder} ->
-            {:noreply,
-             put_flash(socket, :error, "A pasta deste gênero é inválida. Escolha outro gênero.")}
-
-          {:error, :unknown_folder} ->
-            {:noreply, put_flash(socket, :error, "Pasta desconhecida.")}
-
-          {:error, _reason} ->
-            {:noreply, put_flash(socket, :error, "Não foi possível mover o arquivo.")}
-        end
+        {:noreply, move_now(socket, track, folder_key)}
     end
   end
 
@@ -289,27 +409,32 @@ defmodule BeatgridWeb.LibraryLive do
     end
   end
 
-  # --- discrete batch select mode ---
-
-  def handle_event("toggle_select_mode", _params, socket) do
-    selecting? = not socket.assigns.selecting?
-    # leaving select mode clears the pending selection
-    selected = if selecting?, do: socket.assigns.selected, else: MapSet.new()
-    {:noreply, assign(socket, selecting?: selecting?, selected: selected, row_menu: nil)}
-  end
+  # --- selection: a checkbox on every row, Shift+click for a range ---
 
   def handle_event("toggle_select", %{"id" => id}, socket) do
-    if socket.assigns.selecting? and Enum.any?(socket.assigns.tracks, &(&1.id == id)) do
-      selected =
-        if MapSet.member?(socket.assigns.selected, id) do
-          MapSet.delete(socket.assigns.selected, id)
-        else
-          MapSet.put(socket.assigns.selected, id)
-        end
+    selected = socket.assigns.selected
 
-      {:noreply, assign(socket, selected: selected)}
+    cond do
+      not Enum.any?(socket.assigns.tracks, &(&1.id == id)) ->
+        {:noreply, socket}
+
+      MapSet.member?(selected, id) ->
+        {:noreply, put_selection(socket, MapSet.delete(selected, id))}
+
+      true ->
+        {:noreply, put_selection(socket, MapSet.put(selected, id))}
+    end
+  end
+
+  def handle_event("select_range", %{"from" => from, "to" => to}, socket) do
+    ids = Enum.map(socket.assigns.tracks, & &1.id)
+
+    with a when is_integer(a) <- Enum.find_index(ids, &(&1 == from)),
+         b when is_integer(b) <- Enum.find_index(ids, &(&1 == to)) do
+      range = ids |> Enum.slice(min(a, b)..max(a, b)) |> MapSet.new()
+      {:noreply, put_selection(socket, MapSet.union(socket.assigns.selected, range))}
     else
-      {:noreply, socket}
+      _unknown -> {:noreply, socket}
     end
   end
 
@@ -328,11 +453,9 @@ defmodule BeatgridWeb.LibraryLive do
       tracks = Enum.uniq_by(socket.assigns.tracks ++ more, & &1.id)
 
       {:noreply,
-       assign(socket,
-         tracks: tracks,
-         page: page,
-         has_more?: page * @per_page < socket.assigns.total
-       )}
+       socket
+       |> assign(tracks: tracks, page: page, has_more?: page * @per_page < socket.assigns.total)
+       |> assign_row_facts(tracks)}
     else
       {:noreply, socket}
     end
@@ -350,11 +473,13 @@ defmodule BeatgridWeb.LibraryLive do
       tracks = Enum.uniq_by(previous ++ socket.assigns.tracks, & &1.id)
 
       {:noreply,
-       assign(socket,
+       socket
+       |> assign(
          tracks: tracks,
          first_page: page,
          previous_version: socket.assigns.previous_version + 1
-       )}
+       )
+       |> assign_row_facts(tracks)}
     else
       {:noreply, socket}
     end
@@ -363,11 +488,11 @@ defmodule BeatgridWeb.LibraryLive do
   def handle_event("select_all", _params, socket) do
     # All ids matching the current filters (across every page), not just the loaded rows.
     selected = MapSet.new(Tracks.library_ids(base_filters(socket)))
-    {:noreply, assign(socket, selected: selected)}
+    {:noreply, put_selection(socket, selected)}
   end
 
   def handle_event("clear_selection", _params, socket),
-    do: {:noreply, assign(socket, selected: MapSet.new())}
+    do: {:noreply, put_selection(socket, MapSet.new())}
 
   # A big selection means many disk renames — the move runs in a background
   # worker (durable, visible in /jobs) and {:tracks_moved, _} pops the toast.
@@ -381,7 +506,9 @@ defmodule BeatgridWeb.LibraryLive do
 
       ids ->
         {:ok, _job} = MoveBatchWorker.enqueue(ids, folder_key)
-        {:noreply, assign(socket, move_toast: {:moving, length(ids)}, selected: MapSet.new())}
+
+        {:noreply,
+         socket |> assign(move_toast: {:moving, length(ids)}) |> put_selection(MapSet.new())}
     end
   end
 
@@ -399,9 +526,71 @@ defmodule BeatgridWeb.LibraryLive do
     end
   end
 
+  # Each fix enqueues on its existing queue through the owning context. Gain
+  # keeps its backup and its batch, which Manutenção undoes.
+  def handle_event("fix_selected", %{"action" => action}, socket) when action in @fix_actions do
+    socket = retain_matching_selection(socket, base_filters(socket))
+    ids = MapSet.to_list(socket.assigns.selected)
+
+    case enqueue_fix(action, ids) do
+      {:ok, queued} ->
+        {:noreply, assign(socket, job_toast: %{action: action, queued: queued})}
+
+      {:error, _error} ->
+        {:noreply, put_flash(socket, :error, "Não foi possível enfileirar a tarefa.")}
+    end
+  end
+
+  def handle_event("fix_selected", _params, socket), do: {:noreply, socket}
+
+  def handle_event("dismiss_job_toast", _params, socket),
+    do: {:noreply, assign(socket, job_toast: nil)}
+
+  def handle_event("tag_selected", %{"tag" => tag}, socket) do
+    socket = retain_matching_selection(socket, base_filters(socket))
+    {:ok, tagged} = Tracks.tag_many(MapSet.to_list(socket.assigns.selected), tag)
+
+    {:noreply,
+     socket
+     |> assign(all_tags: Tracks.all_tags())
+     |> put_flash(:info, "Tag “#{String.trim(tag)}” em #{total_label(tagged)}.")
+     |> load_tracks()}
+  end
+
+  # Quarantine moves files out of the library: it names every track before it acts.
+  def handle_event("quarantine_ask", _params, socket) do
+    socket = retain_matching_selection(socket, base_filters(socket))
+
+    titles =
+      for track <- selected_tracks(socket), do: track.tag_title || track.filename
+
+    {:noreply, assign(socket, quarantine_confirm: titles)}
+  end
+
+  def handle_event("quarantine_cancel", _params, socket),
+    do: {:noreply, assign(socket, quarantine_confirm: nil)}
+
+  def handle_event(
+        "quarantine_selected",
+        _params,
+        %{assigns: %{quarantine_confirm: [_ | _]}} = socket
+      ) do
+    socket = retain_matching_selection(socket, base_filters(socket))
+    results = Enum.map(selected_tracks(socket), &Library.quarantine/1)
+    moved = Enum.count(results, &match?({:ok, _}, &1))
+
+    {:noreply,
+     socket
+     |> put_selection(MapSet.new())
+     |> put_flash(:info, quarantine_notice(moved, length(results) - moved))
+     |> load_tracks()}
+  end
+
+  def handle_event("quarantine_selected", _params, socket), do: {:noreply, socket}
+
   def handle_event("undo_move", _params, socket) do
     case socket.assigns.move_toast do
-      {:moved, _moved, _failed, batch_id} ->
+      {kind, _done, _failed, batch_id} when kind in [:moved, :applied] ->
         {:ok, _job} = UndoBatchWorker.enqueue(batch_id)
         {:noreply, assign(socket, move_toast: {:undoing, batch_id})}
 
@@ -433,6 +622,7 @@ defmodule BeatgridWeb.LibraryLive do
       case socket.assigns.move_toast do
         {:undoing, ^batch_id} -> nil
         {:moved, _, _, ^batch_id} -> nil
+        {:applied, _, _, ^batch_id} -> nil
         other -> other
       end
 
@@ -459,6 +649,177 @@ defmodule BeatgridWeb.LibraryLive do
 
   def handle_info({:now_playing, np}, socket) do
     {:noreply, assign(socket, playing_track_id: np.track_id)}
+  end
+
+  # The apply this screen asked for reports here; one started in Revisão only refreshes rows.
+  def handle_info({:review_applied, %{applied: applied, failed: failed, batch_id: batch}}, socket) do
+    toast =
+      case socket.assigns.move_toast do
+        {:applying, _count} -> {:applied, applied, failed, batch}
+        other -> other
+      end
+
+    {:noreply, socket |> assign(move_toast: toast) |> load_tracks()}
+  end
+
+  def handle_info({:review_apply_failed, _failure}, socket) do
+    case socket.assigns.move_toast do
+      {:applying, _count} ->
+        {:noreply,
+         socket
+         |> assign(move_toast: nil)
+         |> put_flash(:error, "A aplicação das sugestões falhou. Confira em Revisão.")
+         |> load_tracks()}
+
+      _other ->
+        {:noreply, load_tracks(socket)}
+    end
+  end
+
+  def handle_info({event, _payload}, socket)
+      when event in [:reevaluate_progress, :re_resolve_done],
+      do: {:noreply, socket}
+
+  defp move_now(socket, track, folder_key) do
+    case Library.move_to_folder(track, folder_key) do
+      {:ok, _moved, batch_id} ->
+        socket |> assign(move_toast: {:moved, 1, 0, batch_id}) |> load_tracks()
+
+      {:error, :already_there} ->
+        socket
+
+      {:error, :unsafe_folder} ->
+        put_flash(socket, :error, "A pasta deste gênero é inválida. Escolha outro gênero.")
+
+      {:error, :unknown_folder} ->
+        put_flash(socket, :error, "Pasta desconhecida.")
+
+      {:error, _reason} ->
+        put_flash(socket, :error, "Não foi possível mover o arquivo.")
+    end
+  end
+
+  defp apply_suggestions(socket, []), do: socket
+
+  defp apply_suggestions(socket, ids) do
+    {:ok, _job} = ReviewApplyWorker.enqueue(ids)
+    assign(socket, move_toast: {:applying, length(ids)})
+  end
+
+  defp visible_suggestion(socket, id) do
+    Enum.find_value(socket.assigns.suggestions, fn {_track_id, waiting} ->
+      Enum.find([waiting.move, waiting.rename], &(&1 && &1.id == id))
+    end)
+  end
+
+  # Only what Revisão lists (and can apply): Claude's classifications and renames.
+  defp pending_suggestions([]), do: %{moves: [], renames: []}
+
+  defp pending_suggestions(track_ids) do
+    %{
+      moves: Organization.list_by(status: :pending, source: :claude, track_ids: track_ids),
+      renames: NameSync.list_by(status: :pending, track_ids: track_ids)
+    }
+  end
+
+  defp enqueue_fix("gain", ids) do
+    {:ok, queued, _batch_id} = Loudness.enqueue_apply_for(ids)
+    {:ok, queued}
+  end
+
+  defp enqueue_fix("lyrics", ids),
+    do: [ids: ids, status: :present] |> Tracks.list_by() |> VocalReview.enqueue_tracks()
+
+  defp enqueue_fix("markers", ids), do: Markers.enqueue_tracks(ids)
+  defp enqueue_fix("analysis", ids), do: Analysis.enqueue_tracks(ids)
+  defp enqueue_fix("integrity", ids), do: Rescue.enqueue_checks(ids)
+
+  defp selected_tracks(socket),
+    do: Tracks.list_by(ids: MapSet.to_list(socket.assigns.selected), status: :present)
+
+  defp quarantine_notice(moved, 0),
+    do: "#{total_label(moved)} em _Quarantine. Nada foi apagado."
+
+  defp quarantine_notice(moved, failed),
+    do: "#{total_label(moved)} em _Quarantine; #{failed} não saíram do lugar. Nada foi apagado."
+
+  defp selecting?(socket), do: MapSet.size(socket.assigns.selected) > 0
+
+  # The batch bar counts what each fix would touch, so the selection carries its health.
+  defp put_selection(socket, selected) do
+    health =
+      selected
+      |> MapSet.to_list()
+      |> Health.for_tracks()
+      |> Enum.flat_map(&elem(&1, 1))
+      |> Enum.frequencies()
+
+    assign(socket,
+      selected: selected,
+      selection_health: health,
+      quarantine_confirm: nil,
+      row_menu: nil
+    )
+  end
+
+  defp rate_loaded(socket, id, value) do
+    case Enum.find_index(socket.assigns.tracks, &(&1.id == id)) do
+      index when is_integer(index) ->
+        if selecting?(socket),
+          do: socket,
+          else: rate_row(socket, Enum.at(socket.assigns.tracks, index), index, value)
+
+      _not_loaded ->
+        socket
+    end
+  end
+
+  # One curation write on a loaded row, then the window as the filters now see it.
+  defp mark(socket, id, change) do
+    with %{} = track <- Enum.find(socket.assigns.tracks, &(&1.id == id)),
+         {:ok, _track} <- change.(track) do
+      socket |> refresh_counts() |> refresh_rating_window()
+    else
+      nil -> socket
+      {:error, _reason} -> put_flash(socket, :error, "Não foi possível salvar a marcação.")
+    end
+  end
+
+  defp retag(socket, id, change) do
+    socket
+    |> mark(id, &Tracks.update(&1, %{tags: change.(&1.tags || [])}))
+    |> assign(all_tags: Tracks.all_tags())
+  end
+
+  defp defect?(tag), do: tag |> String.trim() |> String.downcase() == Health.defect_tag()
+
+  defp refresh_counts(socket), do: assign(socket, health_counts: Health.counts())
+
+  # Health judges the present library in memory: resolve the filter and the sort
+  # once per load and let every paged read of this window reuse them.
+  defp refresh_scope(socket) do
+    filters = Map.put(socket.assigns.filters, :sort, socket.assigns.sort)
+    assign(socket, health_scope: Tracks.health_scope(filters))
+  end
+
+  defp assign_row_facts(socket, tracks) do
+    health = Health.for_tracks(tracks)
+
+    waiting =
+      for {id, problems} <- health,
+          :move_pending in problems or :rename_pending in problems,
+          do: id
+
+    found = pending_suggestions(waiting)
+    blank = %{move: nil, rename: nil}
+
+    suggestions =
+      Enum.reduce(found.renames, Map.new(found.moves, &{&1.track_id, %{blank | move: &1}}), fn
+        rename, acc ->
+          Map.update(acc, rename.track_id, %{blank | rename: rename}, &%{&1 | rename: rename})
+      end)
+
+    assign(socket, health: health, suggestions: suggestions)
   end
 
   defp rate_row(socket, track, index, value) do
@@ -496,6 +857,7 @@ defmodule BeatgridWeb.LibraryLive do
   end
 
   defp refresh_rating_window(socket) do
+    socket = refresh_scope(socket)
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
     last_page = div(max(total - 1, 0), @per_page) + 1
@@ -510,10 +872,11 @@ defmodule BeatgridWeb.LibraryLive do
   # first page and open at most two pages for a new return position.
   defp load_tracks(socket) do
     range = {socket.assigns.first_page, socket.assigns.page}
-    load_tracks(socket, socket.assigns.return_focus, range)
+    socket |> refresh_counts() |> load_tracks(socket.assigns.return_focus, range)
   end
 
   defp load_tracks(socket, focus, range \\ nil) do
+    socket = refresh_scope(socket)
     filters = base_filters(socket)
     total = Tracks.count_library(filters)
     assign_window(socket, filters, total, library_window(filters, focus, range))
@@ -530,8 +893,10 @@ defmodule BeatgridWeb.LibraryLive do
       return_focus: return_focus,
       row_menu: visible_id(socket.assigns.row_menu, tracks),
       folder_menu: visible_id(socket.assigns.folder_menu, tracks),
+      tag_menu: visible_id(socket.assigns.tag_menu, tracks),
       has_more?: page * @per_page < total
     )
+    |> assign_row_facts(tracks)
   end
 
   defp visible_id(nil, _tracks), do: nil
@@ -585,7 +950,7 @@ defmodule BeatgridWeb.LibraryLive do
         |> MapSet.new()
 
       dropped = MapSet.size(selected) - MapSet.size(retained)
-      socket |> assign(selected: retained) |> selection_notice(dropped)
+      socket |> put_selection(retained) |> selection_notice(dropped)
     end
   end
 
@@ -610,14 +975,18 @@ defmodule BeatgridWeb.LibraryLive do
   defp patch_library(socket) do
     filters = LibraryNavigation.filters(socket.assigns.filters)
     to = LibraryNavigation.path(filters, socket.assigns.sort, nil, socket.assigns.filter_section)
-    socket = assign(socket, filters: filters, row_menu: nil, folder_menu: nil)
+    socket = assign(socket, filters: filters, row_menu: nil, folder_menu: nil, tag_menu: nil)
 
     if to == socket.assigns.library_location,
       do: socket,
       else: push_patch(socket, to: to, replace: true)
   end
 
-  defp base_filters(socket), do: Map.put(socket.assigns.filters, :sort, socket.assigns.sort)
+  defp base_filters(socket) do
+    socket.assigns.filters
+    |> Map.put(:sort, socket.assigns.sort)
+    |> Map.merge(socket.assigns.health_scope)
+  end
 
   defp change_key_filter(socket, code),
     do: {:noreply, socket |> update_filter(:camelot, code) |> patch_library()}
@@ -650,8 +1019,10 @@ defmodule BeatgridWeb.LibraryLive do
           {"unclassified", [:unclassified], filters[:unclassified] && "Não classificadas"},
           {"quality_issue", [:quality_issue], quality_issue_label(filters[:quality_issue])},
           {"gold", [:gold], filters[:gold] && "Ouro"},
+          {"gain", [:gain], filters[:gain] && "Abaixo do alvo, com folga"},
           {"tag", [:tag], named_filter_label("Tag", filters[:tag])},
           {"confidence", [:confidence], confidence && "Confiança #{confidence}"},
+          {"problema", [:problema], problem_filter_label(filters[:problema])},
           {"camelot", [:camelot, :camelot_compatible], camelot_filter_label(filters)},
           {"rating", [:rating_min, :rating_max],
            range_label("Nota", filters[:rating_min], filters[:rating_max])},
@@ -661,6 +1032,13 @@ defmodule BeatgridWeb.LibraryLive do
         ],
         is_binary(label),
         do: {group, keys, label}
+  end
+
+  defp problem_filter_label(value) do
+    case LibraryNavigation.problem(value) do
+      nil -> nil
+      problem -> "Pendência: #{health_label(problem)}"
+    end
   end
 
   defp named_filter_label(_name, nil), do: nil
@@ -724,7 +1102,10 @@ defmodule BeatgridWeb.LibraryLive do
   @impl true
   def render(assigns) do
     assigns =
-      assign(assigns, :active_filters, active_filter_items(assigns.filters, assigns.folders))
+      assign(assigns,
+        active_filters: active_filter_items(assigns.filters, assigns.folders),
+        selecting?: MapSet.size(assigns.selected) > 0
+      )
 
     ~H"""
     <.app_shell viewport flash={@flash} active={:biblioteca} socket={@socket}>
@@ -775,10 +1156,7 @@ defmodule BeatgridWeb.LibraryLive do
             id="library-search"
             phx-change="filter"
             phx-submit="filter"
-            class={[
-              "relative min-w-0 lg:ml-auto lg:min-w-56 lg:max-w-3xl lg:flex-1",
-              @selecting? && "col-span-2"
-            ]}
+            class="relative min-w-0 lg:ml-auto lg:min-w-56 lg:max-w-3xl lg:flex-1"
           >
             <span
               class="hero-magnifying-glass pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted"
@@ -803,35 +1181,7 @@ defmodule BeatgridWeb.LibraryLive do
             Importar
           </.link>
 
-          <div class={[
-            "flex min-w-0 flex-wrap items-center gap-1.5 lg:justify-end lg:gap-2",
-            if(@selecting?, do: "col-span-2 justify-start", else: "justify-end")
-          ]}>
-            <%= if @selecting? do %>
-              <div class="flex min-w-0 flex-wrap items-center gap-2">
-                <button
-                  aria-disabled={to_string(@total == MapSet.size(@selected))}
-                  phx-click={@total > MapSet.size(@selected) && "select_all"}
-                  class="rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink aria-disabled:opacity-50"
-                >
-                  Marcar todas
-                </button>
-                <button
-                  id="library-selection-done"
-                  phx-click="toggle_select_mode"
-                  class="booth-press rounded-md bg-primary/20 px-2.5 py-1.5 text-body-sm font-semibold text-primary"
-                >
-                  Concluir
-                </button>
-              </div>
-            <% else %>
-              <button
-                phx-click="toggle_select_mode"
-                class="booth-feedback booth-press rounded-md border border-white/8 bg-input px-2.5 py-1.5 text-body-sm text-ink-muted hover:text-ink"
-              >
-                Selecionar
-              </button>
-            <% end %>
+          <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 lg:gap-2">
             <button
               id="library-filter-toggle"
               type="button"
@@ -888,10 +1238,39 @@ defmodule BeatgridWeb.LibraryLive do
               <span class="min-w-0 break-words text-left">{label}</span>
               <span class="hero-x-mark size-4 shrink-0 text-ink-muted" aria-hidden="true" />
             </button>
+            <%= if @filters[:problema] && @total > 0 do %>
+              <button
+                :if={@total > MapSet.size(@selected)}
+                id="library-select-filtered"
+                type="button"
+                phx-click="select_all"
+                class={filter_action_class()}
+              >
+                Selecionar as {@total}
+              </button>
+              <%= if @filters[:problema] in ~w(move_pending rename_pending) do %>
+                <button
+                  id="library-accept-filtered"
+                  type="button"
+                  phx-click="accept_filtered_suggestions"
+                  phx-disable-with="Enfileirando…"
+                  class={filter_action_class()}
+                >
+                  Aceitar as sugestões ({@total})
+                </button>
+                <.link navigate={~p"/revisao"} class={filter_action_class()}>
+                  Abrir em Revisão
+                </.link>
+              <% end %>
+            <% end %>
           </div>
         </header>
 
         <.move_toast :if={@move_toast} toast={@move_toast} />
+        <.job_toast :if={@job_toast} toast={@job_toast} />
+        <datalist id="library-tag-options">
+          <option :for={tag <- @all_tags} value={tag} />
+        </datalist>
 
         <div class="relative flex min-h-0 flex-1 flex-col xl:flex-row">
           <aside
@@ -912,6 +1291,7 @@ defmodule BeatgridWeb.LibraryLive do
               sort={@sort}
               wheel_open?={@tom_wheel_open}
               section={@filter_section}
+              counts={@health_counts || %{}}
             />
           </aside>
 
@@ -941,8 +1321,11 @@ defmodule BeatgridWeb.LibraryLive do
               sort={@sort}
               selecting?={@selecting?}
               selected={@selected}
+              health={@health}
+              suggestions={@suggestions}
               row_menu={@row_menu}
               folder_menu={@folder_menu}
+              tag_menu={@tag_menu}
               folders={@folders}
               playing_id={@playing_track_id}
               library_path={@library_path}
@@ -1068,6 +1451,76 @@ defmodule BeatgridWeb.LibraryLive do
               }
             }
           </script>
+          <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryKeys">
+            export default {
+              mounted() {
+                this.pane = this.el.closest("#library-rows");
+                this.rows = () => Array.from(this.el.querySelectorAll("[data-row]"));
+                // The table leaves the page while a search matches nothing; the pane keeps the cursor.
+                if (this.pane.libraryCursor) this.setCursor(this.pane.libraryCursor, false);
+                this.onKey = (event) => {
+                  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+                  const target = event.target;
+                  // Typing, an open popover or a control with its own keys keeps its keys.
+                  if (target.closest("input, select, textarea, [contenteditable], [role=dialog], [role=toolbar]")) return;
+                  if (target !== document.body && !this.pane.contains(target)) return;
+                  if (this.el.querySelector("[data-popover]")) return;
+                  const rows = this.rows();
+                  if (!rows.length) return;
+                  const key = event.key.toLowerCase();
+                  let index = rows.findIndex(row => row.dataset.row === this.cursor);
+
+                  if (key === "j" || key === "k") {
+                    index = index < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, index + (key === "j" ? 1 : -1)));
+                    this.setCursor(rows[index].dataset.row, true);
+                  } else if (index < 0) {
+                    return;
+                  } else if (/^[0-9]$/.test(event.key)) {
+                    this.pushEvent("rate_key", {id: this.cursor, n: event.key});
+                  } else if (key === "g") {
+                    this.pushEvent("toggle_gold", {id: this.cursor});
+                  } else if (key === "d") {
+                    this.pushEvent("toggle_defect", {id: this.cursor});
+                  } else if (key === "t") {
+                    this.pushEvent("tag_menu_toggle", {id: this.cursor});
+                  } else if (key === "x") {
+                    this.pushEvent("toggle_select", {id: this.cursor});
+                  } else if (event.key === " " && !target.closest("button, a")) {
+                    rows[index].querySelector(".cover-preview button")?.click();
+                  } else {
+                    return;
+                  }
+                  event.preventDefault();
+                };
+                // Shift+click on a checkbox extends the selection from the last one clicked.
+                this.onClick = (event) => {
+                  const row = event.target.closest("[data-row]");
+                  if (row) this.setCursor(row.dataset.row, false);
+                  const box = event.target.closest("[data-select]");
+                  if (!box) return;
+                  if (event.shiftKey && this.anchor && this.anchor !== box.dataset.select) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.pushEvent("select_range", {from: this.anchor, to: box.dataset.select});
+                  }
+                  this.anchor = box.dataset.select;
+                };
+                window.addEventListener("keydown", this.onKey);
+                this.el.addEventListener("click", this.onClick, true);
+              },
+              setCursor(id, reveal) {
+                this.cursor = this.pane.libraryCursor = id;
+                for (const row of this.rows()) row.toggleAttribute("data-cursor", row.dataset.row === id);
+                if (reveal) document.getElementById(`library-track-${id}`)?.scrollIntoView({block: "nearest"});
+              },
+              // A patch rewrites the rows: put the cursor back on its track.
+              updated() { if (this.cursor) this.setCursor(this.cursor, false); },
+              destroyed() {
+                window.removeEventListener("keydown", this.onKey);
+                this.el.removeEventListener("click", this.onClick, true);
+              }
+            }
+          </script>
           <script :type={Phoenix.LiveView.ColocatedHook} name=".InfiniteScroll">
             export default {
               mounted() {
@@ -1129,11 +1582,28 @@ defmodule BeatgridWeb.LibraryLive do
           </.focus_wrap>
         </div>
 
+        <p
+          :if={@tracks != []}
+          id="library-keys"
+          class="hidden shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-white/6 bg-rail px-5 py-1.5 text-caption text-ink-muted lg:flex"
+        >
+          <span class="sr-only">Atalhos da lista:</span>
+          <span :for={{keys, action} <- key_legend()} class="inline-flex items-center gap-1.5">
+            <kbd class="rounded-xs border border-white/10 bg-input px-1 font-mono text-caption text-ink-secondary">
+              {keys}
+            </kbd>
+            {action}
+          </span>
+        </p>
+
         <.batch_bar
-          :if={@selecting? and MapSet.size(@selected) > 0}
+          :if={@selecting?}
           count={MapSet.size(@selected)}
+          total={@total}
           folders={@folders}
           move_toast={@move_toast}
+          health={@selection_health}
+          confirm={@quarantine_confirm}
         />
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".FilterSectionMotion">
@@ -1172,6 +1642,7 @@ defmodule BeatgridWeb.LibraryLive do
   attr :sort, :any, required: true
   attr :wheel_open?, :boolean, required: true
   attr :section, :string, required: true
+  attr :counts, :map, required: true
 
   defp filters_panel(assigns) do
     assigns =
@@ -1218,7 +1689,7 @@ defmodule BeatgridWeb.LibraryLive do
               energy: "Energia",
               rating: "Nota",
               loudness: "Volume",
-              confidence: "Sinal"
+              state: "Estado"
             ]
           }
           value={field}
@@ -1243,6 +1714,41 @@ defmodule BeatgridWeb.LibraryLive do
     </form>
 
     <div id="library-filter-collection" class={@section != "collection" && "hidden"}>
+      <div id="library-problems" role="group" aria-label="Pendências" class="mt-3">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+          Pendências
+        </span>
+        <div
+          :for={
+            {title, severity} <- [Arquivo: :blocking, Preparo: :preparation, Curadoria: :curation]
+          }
+          class="mt-2"
+        >
+          <p class="mb-0.5 text-caption text-ink-faint">{title}</p>
+          <button
+            :for={problem <- LibraryNavigation.problems()}
+            :if={Health.severity(problem) == severity}
+            type="button"
+            phx-click="toggle_problem"
+            phx-value-problem={problem}
+            aria-pressed={to_string(@filters[:problema] == to_string(problem))}
+            disabled={Map.get(@counts, problem, 0) == 0 and @filters[:problema] != to_string(problem)}
+            title={health_hint(problem)}
+            class="booth-feedback flex w-full items-center justify-between gap-2 rounded-sm border border-transparent px-1.5 py-1 text-left text-body-sm text-ink-secondary hover:bg-white/6 hover:text-ink disabled:text-ink-disabled disabled:hover:bg-transparent aria-pressed:border-primary/60 aria-pressed:bg-primary/20 aria-pressed:text-ink"
+          >
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span
+                class="size-1.5 shrink-0 rounded-full"
+                style={"background:#{health_color(severity)}"}
+                aria-hidden="true"
+              />
+              {health_label(problem)}
+            </span>
+            <span class="font-mono tabular-nums">{Map.get(@counts, problem, 0)}</span>
+          </button>
+        </div>
+      </div>
+
       <div class="mt-3 mb-3">
         <button
           phx-click="toggle_gold_filter"
@@ -1447,39 +1953,48 @@ defmodule BeatgridWeb.LibraryLive do
   attr :sort, :any, required: true
   attr :selecting?, :boolean, required: true
   attr :selected, :any, required: true
+  attr :health, :map, required: true
+  attr :suggestions, :map, required: true
   attr :row_menu, :string, required: true
   attr :folder_menu, :string, required: true
+  attr :tag_menu, :string, required: true
   attr :folders, :list, required: true
   attr :playing_id, :string, default: nil
 
   defp track_table(assigns) do
     ~H"""
-    <div class={["space-y-1", @mixing? && "library-mix-table"]}>
-      <div class={[
-        "lib-grid sticky top-0 z-10 grid items-center gap-2 border-b border-white/6 bg-base px-1.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-ink-faint",
-        @selecting? && "is-selecting"
-      ]}>
-        <span :if={@selecting?}></span>
+    <div
+      id="library-table"
+      phx-hook=".LibraryKeys"
+      class={[@mixing? && "library-mix-table", @selecting? && "has-selection"]}
+    >
+      <div class="lib-grid sticky top-0 z-10 grid items-center gap-2 border-b border-white/6 bg-base px-1.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+        <span></span>
         <span></span>
         <.sort_header field={:artist} label="Faixa" sort={@sort} />
         <span class="lib-release">Álbum</span>
-        <span class="lib-length text-right">Duração</span>
+        <span class="lib-length text-right">Dur.</span>
         <div :if={!@mixing?} class="hidden lg:block">
           <.sort_header field={:folder} label="Pasta" sort={@sort} />
         </div>
         <.sort_header field={:bpm} label="BPM" sort={@sort} align="right" />
         <.sort_header field={:key} label="Tom" sort={@sort} />
         <span class={if @mixing?, do: "lib-mix-energy", else: "hidden wide:block"}>
-          <.sort_header field={:energy} label="Energia" sort={@sort} />
+          <.sort_header
+            field={:energy}
+            label={if @mixing?, do: "Energia", else: "En."}
+            sort={@sort}
+            align={if @mixing?, do: "left", else: "right"}
+          />
         </span>
         <div :if={!@mixing?} class="hidden lg:block">
           <.sort_header field={:rating} label="Nota" sort={@sort} align="right" />
         </div>
         <span class="hidden wide:block">
-          <.sort_header field={:loudness} label="Vol." sort={@sort} align="right" />
+          <.sort_header field={:loudness} label="Vol. dB" sort={@sort} align="right" />
         </span>
         <div :if={!@mixing?} class="hidden lg:block">
-          <.sort_header field={:confidence} label="Sinal" sort={@sort} align="right" />
+          <.sort_header field={:state} label="Estado" sort={@sort} align="right" />
         </div>
         <span :if={@mixing?} class="lib-mix-related">Faixas parecidas</span>
         <span></span>
@@ -1487,9 +2002,9 @@ defmodule BeatgridWeb.LibraryLive do
       <div
         :for={track <- @tracks}
         id={"library-track-#{track.id}"}
+        data-row={track.id}
         class={[
-          "lib-grid grid items-center gap-2 rounded-lg px-1.5 py-1.5",
-          @selecting? && "is-selecting",
+          "lib-grid lib-row grid items-center gap-2 rounded-md px-1.5 py-1",
           cond do
             track.id == @playing_id -> "bg-primary/15 ring-1 ring-primary/40"
             row_selected?(@selected, track.id) -> "bg-primary/10"
@@ -1498,15 +2013,17 @@ defmodule BeatgridWeb.LibraryLive do
         ]}
       >
         <% return_path = LibraryNavigation.focus_path(@library_path, track.id) %>
+        <% waiting = Map.get(@suggestions, track.id, %{move: nil, rename: nil}) %>
+        <% title = track.tag_title || track.filename %>
         <button
-          :if={@selecting?}
           type="button"
           phx-click="toggle_select"
           phx-value-id={track.id}
+          data-select={track.id}
           aria-pressed={to_string(row_selected?(@selected, track.id))}
-          class="flex items-center justify-center"
-          aria-label={"Selecionar #{track.tag_title || track.filename}"}
-          title="Selecionar"
+          class="lib-check flex items-center justify-center"
+          aria-label={"Selecionar #{title}"}
+          title="Selecionar. Shift+clique marca o intervalo."
         >
           <span class={[
             "flex size-[18px] items-center justify-center rounded-[5px] border booth-feedback",
@@ -1523,13 +2040,13 @@ defmodule BeatgridWeb.LibraryLive do
         <.cover_play
           src={cover_src(track)}
           artist={track.tag_artist}
-          size={38}
+          size={28}
           play_src={~p"/audio/#{track.id}"}
           track_id={track.id}
           preview={true}
           playing?={track.id == @playing_id}
         />
-        <div class="min-w-0">
+        <div class="relative min-w-0">
           <div class="flex min-w-0 items-center gap-1.5">
             <.link
               id={"library-title-#{track.id}"}
@@ -1539,11 +2056,11 @@ defmodule BeatgridWeb.LibraryLive do
                 "line-clamp-2 min-w-0 break-words text-body-lg font-semibold leading-tight text-ink hover:text-primary hover:underline",
                 track.id == @return_focus && "library-return-anchor"
               ]}
-              title={track.tag_title || track.filename}
+              title={title}
             >
-              {track.tag_title || track.filename}
+              {title}
             </.link>
-            <.ouro_badge track={track} />
+            <.gold_control track={track} title={title} />
             <span
               :if={track.source_playlist == "recorte"}
               role="img"
@@ -1554,49 +2071,116 @@ defmodule BeatgridWeb.LibraryLive do
               <span class="hero-scissors size-3" aria-hidden="true" />
             </span>
           </div>
-          <p
-            :if={track.tag_artist not in [nil, ""]}
-            class="mt-0.5 truncate text-body-sm text-ink-muted"
-            title={track.tag_artist}
+          <div class="flex min-w-0 items-center gap-1.5">
+            <p
+              :if={track.tag_artist not in [nil, ""]}
+              class="min-w-0 truncate text-body-sm text-ink-muted"
+              title={track.tag_artist}
+            >
+              {track.tag_artist}
+            </p>
+            <p :if={track.tag_artist in [nil, ""]} class="shrink-0 text-body-sm text-amber">
+              sem artista
+            </p>
+            <span
+              :for={tag <- track.tags || []}
+              class={[
+                "max-w-28 shrink-0 truncate rounded-xs px-1 text-caption",
+                if(defect?(tag),
+                  do: "bg-coral/15 text-coral-soft",
+                  else: "bg-white/6 text-ink-secondary"
+                )
+              ]}
+              title={"Tag #{tag}"}
+            >
+              {tag}
+            </span>
+            <button
+              type="button"
+              id={"library-tag-trigger-#{track.id}"}
+              phx-click="tag_menu_toggle"
+              phx-value-id={track.id}
+              aria-expanded={to_string(@tag_menu == track.id)}
+              aria-label={"Tags de #{title}"}
+              class="lib-reveal shrink-0 rounded-xs px-1 text-caption text-ink-muted hover:bg-white/8 hover:text-ink"
+            >
+              + tag
+            </button>
+          </div>
+          <.tag_menu :if={@tag_menu == track.id} track={track} title={title} />
+          <.suggestion_offer
+            :if={waiting.rename}
+            suggestion={waiting.rename}
+            label="Renomear para"
+            title={title}
           >
-            {track.tag_artist}
-          </p>
+            <span class="min-w-0 font-mono text-ink-secondary [overflow-wrap:anywhere]">
+              {waiting.rename.to_filename}
+            </span>
+          </.suggestion_offer>
         </div>
         <span
           class="lib-release min-w-0 truncate text-body text-ink-secondary"
           title={track.tag_album}
         >
-          {if track.tag_album in [nil, ""], do: "—", else: track.tag_album}
+          {track.tag_album}
         </span>
         <span class="lib-length text-right font-mono text-body-sm tabular-nums text-ink-secondary">
           {if is_integer(track.duration_ms) && track.duration_ms > 0,
-            do: format_ms(track.duration_ms),
-            else: "—"}
+            do: format_ms(track.duration_ms)}
         </span>
         <.folder_cell
           :if={!@mixing?}
           track={track}
           open?={@folder_menu == track.id}
           folders={@folders}
+          suggestion={waiting.move}
         />
         <span class="text-right font-mono text-body text-primary">{bpm(track)}</span>
         <.camelot_seal value={camelot(track)} />
         <.row_energy value={energy_pct(track)} mixing?={@mixing?} />
         <div :if={!@mixing?} class="hidden text-right lg:block">
-          <.rating_badge value={track.rating} />
+          <button
+            type="button"
+            phx-click="rating_open"
+            phx-value-id={track.id}
+            disabled={@selecting?}
+            aria-label={
+              if is_integer(track.rating),
+                do: "Nota #{track.rating} de #{title}. Mudar.",
+                else: "Dar nota a #{title}"
+            }
+            title="Dar nota. Com a linha marcada, as teclas 0 a 9 também dão."
+            class="booth-feedback min-h-6 min-w-7 rounded-sm text-right"
+          >
+            <.rating_badge :if={is_integer(track.rating)} value={track.rating} />
+            <span :if={!is_integer(track.rating)} class="lib-reveal text-caption text-ink-muted">
+              nota
+            </span>
+          </button>
         </div>
         <div class="hidden text-right wide:block">
           <span
             :if={track.loudness_lufs}
-            class="text-ink-secondary font-mono text-caption"
+            class="text-ink-secondary font-mono text-caption tabular-nums"
             title={format_lufs(track.loudness_lufs)}
           >
-            {format_gain(Loudness.gain_db(track.loudness_lufs, track.true_peak_dbtp))}
+            {gain_value(track)}
           </span>
-          <span :if={!track.loudness_lufs} class="text-ink-faint text-caption">–</span>
         </div>
-        <div :if={!@mixing?} class="hidden text-right lg:block">
-          <.confidence_chip level={track.sc_match_confidence} />
+        <%!-- One line of chips keeps the row at its height: one chip where the
+        column is narrow, two from 1400px. --%>
+        <div :if={!@mixing?} class="lib-state hidden min-w-0 justify-end lg:flex">
+          <span
+            :for={{max, shown} <- [{1, "wide:hidden"}, {2, "hidden wide:inline-flex"}]}
+            class={shown}
+          >
+            <.health_chips
+              problems={Map.get(@health, track.id, [])}
+              max={max}
+              click="toggle_problem"
+            />
+          </span>
         </div>
         <button
           :if={@mixing?}
@@ -1604,7 +2188,7 @@ defmodule BeatgridWeb.LibraryLive do
           phx-click="similar_to"
           phx-value-track_id={track.id}
           disabled={similar_filters(track) == %{}}
-          aria-label={"Buscar faixas parecidas com #{track.tag_title || track.filename}"}
+          aria-label={"Buscar faixas parecidas com #{title}"}
           class="lib-mix-related booth-press items-center gap-1.5 justify-self-start rounded-sm py-1 px-1.5 text-body-sm font-medium text-ink-secondary hover:bg-white/6 hover:text-ink disabled:text-ink-disabled"
         >
           <span class="hero-arrows-right-left size-3.5 shrink-0" aria-hidden="true" /> Parecidas
@@ -1619,14 +2203,202 @@ defmodule BeatgridWeb.LibraryLive do
         />
         <p
           :if={@show_paths?}
-          class={[
-            "col-end-[-1] min-w-0 break-words font-mono text-body-sm leading-relaxed text-ink-secondary [overflow-wrap:anywhere]",
-            if(@selecting?, do: "col-start-3", else: "col-start-2")
-          ]}
+          class="col-start-3 col-end-[-1] min-w-0 break-words font-mono text-body-sm leading-relaxed text-ink-secondary [overflow-wrap:anywhere]"
         >
           {track.rel_path}
         </p>
       </div>
+    </div>
+    """
+  end
+
+  # The suggested gain as the bare number; the unit lives in the column header.
+  defp gain_value(track) do
+    track.loudness_lufs
+    |> Loudness.gain_db(track.true_peak_dbtp)
+    |> format_gain()
+    |> String.replace_suffix(" dB", "")
+  end
+
+  defp key_legend do
+    [
+      {"J K", "linha"},
+      {"0–9", "nota"},
+      {"G", "Ouro"},
+      {"T", "tag"},
+      {"D", "com defeito"},
+      {"X", "seleciona"},
+      {"Espaço", "prévia"}
+    ]
+  end
+
+  defp filter_action_class,
+    do:
+      "inline-flex min-h-9 items-center rounded-sm border border-white/10 bg-input px-2 py-1 text-body-sm font-semibold text-ink-secondary hover:text-ink sm:min-h-7"
+
+  defp offer_button_class(:accept),
+    do:
+      "booth-feedback booth-press rounded-xs border border-primary/40 bg-primary/15 px-1.5 py-0.5 text-caption font-semibold text-primary hover:bg-primary/25"
+
+  defp offer_button_class(:plain),
+    do:
+      "booth-feedback booth-press rounded-xs border border-white/10 bg-input px-1.5 py-0.5 text-caption font-semibold text-ink-secondary hover:text-ink"
+
+  # Ouro on the row: a candidate asks its question with two answers; a confirmed
+  # star undoes with a click. A track that is not Ouro shows nothing (G marks it).
+  attr :track, :map, required: true
+  attr :title, :string, required: true
+
+  defp gold_control(assigns) do
+    {gold?, reason} = Library.gold(assigns.track)
+    assigns = assign(assigns, gold?: gold?, candidate?: reason == :raro_candidato)
+
+    ~H"""
+    <span
+      :if={@candidate?}
+      role="group"
+      aria-label={"Ouro a confirmar em #{@title}"}
+      class="inline-flex shrink-0 items-center gap-0.5"
+    >
+      <button
+        type="button"
+        phx-click="set_gold"
+        phx-value-id={@track.id}
+        phx-value-gold="true"
+        aria-label={"Confirmar Ouro de #{@title}"}
+        title="Candidata a Ouro. Confirmar."
+        class="booth-feedback booth-press inline-flex items-center gap-0.5 rounded-xs bg-amber/15 px-1 py-px text-caption font-semibold text-amber hover:bg-gold/20 hover:text-gold"
+      >
+        <span class="hero-star-solid size-3" aria-hidden="true" /><span aria-hidden="true">?</span>
+      </button>
+      <button
+        type="button"
+        phx-click="set_gold"
+        phx-value-id={@track.id}
+        phx-value-gold="false"
+        aria-label={"#{@title} não é Ouro"}
+        title="Não é Ouro."
+        class="booth-feedback booth-press inline-flex items-center rounded-xs px-0.5 py-px text-ink-muted hover:bg-white/8 hover:text-ink"
+      >
+        <span class="hero-x-mark-mini size-3" aria-hidden="true" />
+      </button>
+    </span>
+    <button
+      :if={@gold? and not @candidate?}
+      type="button"
+      phx-click="toggle_gold"
+      phx-value-id={@track.id}
+      aria-pressed="true"
+      aria-label={"Ouro. Tirar o selo de #{@title}"}
+      title="Ouro. Clique para tirar o selo."
+      class="booth-feedback booth-press inline-flex shrink-0 items-center rounded-full bg-gold/20 px-1.5 py-px text-gold"
+    >
+      <span class="hero-star-solid size-3" aria-hidden="true" />
+    </button>
+    """
+  end
+
+  attr :track, :map, required: true
+  attr :title, :string, required: true
+
+  defp tag_menu(assigns) do
+    ~H"""
+    <div
+      class="fixed inset-0 z-30"
+      phx-click="close_tag_menu"
+      phx-window-keydown="close_tag_menu"
+      phx-key="Escape"
+      aria-hidden="true"
+    >
+    </div>
+    <div
+      id={"library-tag-actions-#{@track.id}"}
+      data-popover
+      role="group"
+      aria-label={"Tags de #{@title}"}
+      phx-mounted={JS.focus_first()}
+      phx-remove={JS.focus(to: "#library-tag-trigger-#{@track.id}")}
+      class="booth-disclosure absolute left-0 top-full z-40 mt-1 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-white/10 bg-surface p-2 shadow-xl shadow-black/40"
+    >
+      <form id={"library-tag-form-#{@track.id}"} phx-submit="add_tag" class="flex gap-1.5">
+        <input type="hidden" name="track_id" value={@track.id} />
+        <input
+          type="text"
+          name="tag"
+          list="library-tag-options"
+          autocomplete="off"
+          aria-label="Nova tag"
+          placeholder="Nova tag…"
+          class="min-w-0 flex-1 rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm placeholder:text-ink-faint"
+        />
+        <button
+          type="submit"
+          class="booth-press rounded-md bg-primary-deep px-2 text-body-sm font-semibold text-white"
+        >
+          Adicionar
+        </button>
+      </form>
+      <div :if={@track.tags not in [nil, []]} class="mt-2 flex flex-wrap gap-1">
+        <button
+          :for={tag <- @track.tags}
+          type="button"
+          phx-click="remove_tag"
+          phx-value-track_id={@track.id}
+          phx-value-tag={tag}
+          aria-label={"Remover tag #{tag}"}
+          class="inline-flex items-center gap-1 rounded-xs bg-white/6 px-1.5 py-0.5 text-caption text-ink-secondary hover:text-ink"
+        >
+          {tag} <span class="hero-x-mark-mini size-3" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  # A pending suggestion on its row. Nothing moves until Aceitar is clicked, and
+  # the click goes through the same apply job as Revisão.
+  attr :suggestion, :map, required: true
+  attr :label, :string, required: true
+  attr :title, :string, required: true
+  attr :other, :string, default: nil, doc: "track id whose folder picker 'Outra…' opens"
+  slot :inner_block, required: true
+
+  defp suggestion_offer(assigns) do
+    ~H"""
+    <div
+      role="group"
+      aria-label={"#{@label}: sugestão para #{@title}"}
+      data-suggestion={@suggestion.id}
+      class="mt-0.5 flex min-w-0 flex-wrap items-center gap-1 text-caption text-ink-muted"
+    >
+      <span>{@label}</span>
+      {render_slot(@inner_block)}
+      <button
+        type="button"
+        phx-click="accept_suggestion"
+        phx-value-id={@suggestion.id}
+        phx-disable-with="…"
+        class={offer_button_class(:accept)}
+      >
+        Aceitar
+      </button>
+      <button
+        type="button"
+        phx-click="reject_suggestion"
+        phx-value-id={@suggestion.id}
+        class={offer_button_class(:plain)}
+      >
+        Recusar
+      </button>
+      <button
+        :if={@other}
+        type="button"
+        phx-click="folder_menu_toggle"
+        phx-value-id={@other}
+        class={offer_button_class(:plain)}
+      >
+        Outra…
+      </button>
     </div>
     """
   end
@@ -1639,6 +2411,7 @@ defmodule BeatgridWeb.LibraryLive do
   attr :track, :map, required: true
   attr :open?, :boolean, required: true
   attr :folders, :list, required: true
+  attr :suggestion, :map, default: nil
 
   defp folder_cell(assigns) do
     ~H"""
@@ -1651,21 +2424,34 @@ defmodule BeatgridWeb.LibraryLive do
         aria-expanded={to_string(@open?)}
         aria-controls={@open? && "library-folder-actions-#{@track.id}"}
         aria-label={"Mudar pasta de #{@track.tag_title || @track.filename} (#{folder_label(@track.genre_folder)})"}
-        class="group/fld inline-flex max-w-full items-center gap-1 rounded-sm text-left"
-        title="Mudar a pasta"
+        class="group/fld inline-flex min-h-6 max-w-full items-center gap-1 rounded-sm text-left"
+        title={if @track.genre_folder, do: "Mudar a pasta", else: "Sem pasta. Escolher uma."}
       >
         <.folder_badge :if={@track.genre_folder} folder={@track.genre_folder} />
-        <span
-          :if={is_nil(@track.genre_folder)}
-          class="text-caption text-ink-faint group-hover/fld:text-ink-secondary"
-        >
-          sem pasta
+        <span :if={is_nil(@track.genre_folder)} class="lib-reveal text-caption text-ink-muted">
+          pasta
         </span>
         <span
           class="hero-chevron-down size-3 shrink-0 text-ink-faint opacity-0 group-hover/fld:opacity-100 group-focus-visible/fld:opacity-100 group-aria-expanded/fld:opacity-100"
           aria-hidden="true"
         />
       </button>
+      <.suggestion_offer
+        :if={@suggestion}
+        suggestion={@suggestion}
+        label="→"
+        title={@track.tag_title || @track.filename}
+        other={@track.id}
+      >
+        <.folder_badge folder={@suggestion.to_genre_folder} />
+        <span
+          :if={is_number(@suggestion.confidence)}
+          class="font-mono tabular-nums"
+          title="Confiança da sugestão"
+        >
+          {round(@suggestion.confidence * 100)}%
+        </span>
+      </.suggestion_offer>
       <%= if @open? do %>
         <div
           class="fixed inset-0 z-30"
@@ -1677,6 +2463,7 @@ defmodule BeatgridWeb.LibraryLive do
         </div>
         <div
           id={"library-folder-actions-#{@track.id}"}
+          data-popover
           role="group"
           aria-label="Mover para outra pasta"
           phx-hook=".RowMenuPlacement"
@@ -1750,6 +2537,7 @@ defmodule BeatgridWeb.LibraryLive do
         </div>
         <div
           id={"library-row-actions-#{@track.id}"}
+          data-popover
           role="group"
           aria-label={"Ações de #{@track.tag_title || @track.filename}"}
           phx-hook=".RowMenuPlacement"
@@ -1912,6 +2700,12 @@ defmodule BeatgridWeb.LibraryLive do
         {:undoing, _batch_id} ->
           {"Desfazendo o último lote…", false}
 
+        {:applying, n} ->
+          {"#{queued_label(n)} na fila para aplicar." <> quiet_note(), false}
+
+        {:applied, n, failed, _batch_id} ->
+          {suggestion_label(n) <> " no disco." <> not_applied_label(failed), n > 0}
+
         {:moved, n, failed, _batch_id} ->
           {move_toast_label(n) <> left_behind_label(failed), n > 0}
       end
@@ -1943,6 +2737,67 @@ defmodule BeatgridWeb.LibraryLive do
     """
   end
 
+  defp queued_label(1), do: "1 sugestão"
+  defp queued_label(n), do: "#{n} sugestões"
+
+  defp suggestion_label(1), do: "1 sugestão aplicada"
+  defp suggestion_label(n), do: "#{n} sugestões aplicadas"
+
+  defp not_applied_label(0), do: ""
+  defp not_applied_label(1), do: " 1 falhou e continua em Revisão."
+  defp not_applied_label(n), do: " #{n} falharam e continuam em Revisão."
+
+  # Quiet mode holds these queues while a set plays; say so instead of looking stuck.
+  defp quiet_note, do: if(QuietMode.active?(), do: " Roda quando o set parar.", else: "")
+
+  attr :toast, :map, required: true
+
+  defp job_toast(assigns) do
+    {_action, _button, work} = List.keyfind(@fixes, assigns.toast.action, 0)
+
+    text =
+      case assigns.toast.queued do
+        0 -> "#{work}: nada novo para enfileirar nesta seleção."
+        n -> "#{work} na fila para #{total_label(n)}." <> quiet_note()
+      end
+
+    assigns = assign(assigns, text: text, gain?: assigns.toast.action == "gain")
+
+    ~H"""
+    <div
+      id="library-job-toast"
+      role="status"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-primary/30 bg-primary/10 px-3 py-2 lg:px-5"
+    >
+      <p class="text-body-sm text-ink">
+        {@text}
+        <span :if={@gain? and @toast.queued > 0}>
+          O original de cada arquivo fica em _Backups/Gain e o lote se desfaz em Manutenção.
+        </span>
+      </p>
+      <div class="flex items-center gap-3">
+        <.link
+          :if={@gain? and @toast.queued > 0}
+          navigate={~p"/manutencao"}
+          class="text-body-sm font-semibold text-primary hover:underline"
+        >
+          Manutenção
+        </.link>
+        <.link navigate={~p"/jobs"} class="text-body-sm font-semibold text-primary hover:underline">
+          Fila de tarefas
+        </.link>
+        <button
+          phx-click="dismiss_job_toast"
+          aria-label="Fechar aviso"
+          class="text-body-sm text-ink-muted hover:text-ink"
+        >
+          <span class="hero-x-mark-mini size-3.5" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+    """
+  end
+
   defp move_toast_label(0), do: "Nada foi movido."
   defp move_toast_label(1), do: "1 faixa movida."
   defp move_toast_label(n), do: "#{n} faixas movidas."
@@ -1953,59 +2808,164 @@ defmodule BeatgridWeb.LibraryLive do
   defp left_behind_label(1), do: " 1 ficou onde estava."
   defp left_behind_label(n), do: " #{n} ficaram onde estavam."
 
-  # Bottom action bar for the discrete batch-select mode: move N / rate N / undo.
+  # Bottom action bar while anything is selected: fix, mark, quarantine.
   attr :count, :integer, required: true
+  attr :total, :integer, required: true
   attr :folders, :list, required: true
   attr :move_toast, :any, required: true
+  attr :health, :map, required: true
+  attr :confirm, :list, default: nil
 
   defp batch_bar(assigns) do
+    accepts = %{
+      "gain" => Map.get(assigns.health, :gain_pending, 0),
+      "lyrics" => Map.get(assigns.health, :no_lyrics, 0)
+    }
+
+    fixes =
+      for {action, label, _work} <- @fixes,
+          do: {action, label, Map.get(accepts, action, assigns.count)}
+
+    assigns = assign(assigns, fixes: fixes)
+
     ~H"""
     <div
       id="library-batch-bar"
-      class="booth-disclosure shrink-0 border-t border-primary/30 bg-primary/10 px-3 py-2.5 lg:px-5"
+      class="booth-disclosure shrink-0 border-t border-primary/30 bg-primary/10 px-3 py-2 lg:px-5"
     >
+      <div
+        :if={@confirm}
+        id="library-quarantine-confirm"
+        role="alertdialog"
+        aria-labelledby="library-quarantine-title"
+        phx-mounted={JS.focus_first()}
+        class="mb-2 rounded-md border border-coral/30 bg-surface p-3"
+      >
+        <p id="library-quarantine-title" class="text-body font-semibold text-ink">
+          Mover {total_label(length(@confirm))} para a quarentena?
+        </p>
+        <p class="mt-1 text-body-sm text-ink-secondary">
+          Os arquivos vão para _Quarantine e saem da Biblioteca. Nada é apagado.
+        </p>
+        <ul class="mt-2 max-h-28 overflow-y-auto text-body-sm text-ink-secondary">
+          <li :for={title <- @confirm} class="truncate">{title}</li>
+        </ul>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            phx-click="quarantine_selected"
+            phx-disable-with="Movendo…"
+            class="booth-press rounded-md border border-coral/50 bg-coral/15 px-2.5 py-1 text-body-sm font-semibold text-coral-soft hover:bg-coral/25"
+          >
+            Mover para a quarentena
+          </button>
+          <button
+            type="button"
+            phx-click="quarantine_cancel"
+            class="rounded-md border border-white/10 bg-input px-2.5 py-1 text-body-sm text-ink-secondary hover:text-ink"
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
       <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <span role="status" class="text-body font-semibold tabular-nums text-primary-soft">
           {@count} {if @count == 1, do: "selecionada", else: "selecionadas"}
         </span>
-
-        <form
-          id="batch-move"
-          phx-submit={JS.push("move_selected") |> JS.focus(to: "#library-selection-done")}
-          class="flex min-w-0 flex-wrap items-center gap-2"
+        <button
+          :if={@total > @count}
+          type="button"
+          phx-click="select_all"
+          class="rounded-md border border-white/8 bg-input px-2.5 py-1 text-body-sm text-ink-secondary hover:text-ink"
         >
-          <label for="batch-folder" class="text-body-sm text-ink-secondary">Pasta de destino</label>
-          <select
-            id="batch-folder"
-            name="folder"
-            required
-            class="h-8 max-w-full rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm focus:border-primary/50"
-          >
-            <option value="">Escolher pasta…</option>
-            <option :for={folder <- @folders} value={folder.key}>{folder.display_name}</option>
-          </select>
-          <button
-            type="submit"
-            phx-disable-with="Enfileirando…"
-            class="booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md bg-primary-deep px-2.5 text-body-sm font-semibold text-white"
-          >
-            <.icon name="hero-folder-arrow-down" class="size-4" /> Mover {total_label(@count)}
-          </button>
-        </form>
+          Selecionar as {@total}
+        </button>
 
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <span class="text-body-sm text-ink-muted">Avaliar</span>
-          <div class="flex flex-wrap gap-0.5">
-            <button
-              :for={n <- 0..10}
-              phx-click="rate_selected"
-              phx-value-rating={n}
-              class="flex size-6 items-center justify-center rounded font-mono text-[11px] text-ink-muted booth-feedback hover:bg-white/10 hover:text-ink"
-            >
-              {n}
-            </button>
-          </div>
+        <div
+          role="group"
+          aria-label="Corrigir a seleção"
+          class="flex flex-wrap items-center gap-1.5"
+        >
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+            Corrigir
+          </span>
+          <button
+            :for={{action, label, accepts} <- @fixes}
+            type="button"
+            phx-click="fix_selected"
+            phx-value-action={action}
+            phx-disable-with="Enfileirando…"
+            disabled={accepts == 0}
+            class="booth-feedback booth-press inline-flex h-8 items-center gap-1.5 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink disabled:text-ink-disabled"
+          >
+            {label} <span class="font-mono tabular-nums text-ink-muted">{accepts}</span>
+          </button>
         </div>
+
+        <div role="group" aria-label="Marcar a seleção" class="flex flex-wrap items-center gap-2">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+            Marcar
+          </span>
+          <form
+            id="batch-move"
+            phx-submit={JS.push("move_selected") |> JS.focus(to: "#library-search-input")}
+            class="flex min-w-0 items-center gap-1.5"
+          >
+            <select
+              id="batch-folder"
+              name="folder"
+              required
+              aria-label="Pasta de destino"
+              class="h-8 max-w-40 rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm focus:border-primary/50"
+            >
+              <option value="">Mover para…</option>
+              <option :for={folder <- @folders} value={folder.key}>{folder.display_name}</option>
+            </select>
+            <button
+              type="submit"
+              phx-disable-with="Enfileirando…"
+              class="booth-feedback booth-press inline-flex h-8 items-center gap-1 rounded-md bg-primary-deep px-2.5 text-body-sm font-semibold text-white"
+            >
+              <.icon name="hero-folder-arrow-down" class="size-4" /> Mover {total_label(@count)}
+            </button>
+          </form>
+          <form id="batch-tag" phx-submit="tag_selected" class="flex items-center gap-1.5">
+            <input
+              type="text"
+              name="tag"
+              list="library-tag-options"
+              autocomplete="off"
+              required
+              aria-label="Tag para a seleção"
+              placeholder="Tag…"
+              class="h-8 w-28 rounded-md border border-white/10 bg-input px-2 py-1 text-body-sm placeholder:text-ink-faint"
+            />
+            <button
+              type="submit"
+              class="booth-feedback booth-press h-8 rounded-md border border-white/10 bg-input px-2 text-body-sm text-ink-secondary hover:text-ink"
+            >
+              Marcar
+            </button>
+          </form>
+          <form id="batch-rate" phx-change="rate_selected">
+            <select
+              name="rating"
+              aria-label="Nota para a seleção"
+              class="h-8 rounded-md border border-white/10 bg-input px-2 py-1 font-mono text-body-sm focus:border-primary/50"
+            >
+              <option value="">Nota…</option>
+              <option :for={n <- 0..10} value={n}>{n}</option>
+            </select>
+          </form>
+        </div>
+
+        <button
+          type="button"
+          phx-click="quarantine_ask"
+          class="h-8 rounded-md border border-coral/30 px-2.5 text-body-sm text-coral-soft hover:bg-coral/15"
+        >
+          Quarentena…
+        </button>
 
         <button
           :if={@move_toast}
@@ -2200,16 +3160,16 @@ defmodule BeatgridWeb.LibraryLive do
   defp row_energy(assigns) do
     ~H"""
     <div
-      class={if @mixing?, do: "lib-mix-energy", else: "hidden wide:block"}
+      class={if @mixing?, do: "lib-mix-energy", else: "hidden text-right wide:block"}
       aria-label={if @value, do: "Energia #{@value}%", else: "Energia indisponível"}
     >
       <%= if is_integer(@value) do %>
-        <span class="block h-1 flex-1 overflow-hidden rounded-full bg-white/8">
+        <span :if={@mixing?} class="block h-1 flex-1 overflow-hidden rounded-full bg-white/8">
           <span class="block h-full rounded-full bg-green" style={"width:#{@value}%"} />
         </span>
-        <span :if={@mixing?} class="font-mono text-body-sm tabular-nums text-ink-secondary">{@value}%</span>
-      <% else %>
-        <span class="text-ink-faint">—</span>
+        <span class="font-mono text-body-sm tabular-nums text-ink-secondary">
+          {@value}{if @mixing?, do: "%"}
+        </span>
       <% end %>
     </div>
     """

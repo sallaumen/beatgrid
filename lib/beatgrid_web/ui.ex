@@ -681,6 +681,7 @@ defmodule BeatgridWeb.UI do
   attr :problems, :list, required: true
   attr :max, :integer, default: 2
   attr :severities, :list, default: [:blocking, :preparation, :curation]
+  attr :click, :string, default: nil, doc: "event pushed with `problem` when a chip is clicked"
   attr :rest, :global
 
   def health_chips(assigns) do
@@ -698,22 +699,41 @@ defmodule BeatgridWeb.UI do
 
     ~H"""
     <span :if={@shown != []} class="inline-flex min-w-0 items-center gap-1" data-health {@rest}>
-      <span
-        :for={problem <- @shown}
-        class="bg-token-chip inline-flex items-center whitespace-nowrap rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide"
-        style={"--c:#{health_color(Health.severity(problem))}"}
-        data-problem={problem}
-        data-severity={Health.severity(problem)}
-        title={health_hint(problem)}
-      >
-        {health_label(problem)}
-      </span>
+      <%= for problem <- @shown do %>
+        <button
+          :if={@click}
+          type="button"
+          phx-click={@click}
+          phx-value-problem={problem}
+          class={health_chip_class()}
+          style={"--c:#{health_color(Health.severity(problem))}"}
+          data-problem={problem}
+          data-severity={Health.severity(problem)}
+          title={health_hint(problem)}
+        >
+          {health_label(problem)}
+        </button>
+        <span
+          :if={!@click}
+          class={health_chip_class()}
+          style={"--c:#{health_color(Health.severity(problem))}"}
+          data-problem={problem}
+          data-severity={Health.severity(problem)}
+          title={health_hint(problem)}
+        >
+          {health_label(problem)}
+        </span>
+      <% end %>
       <span :if={@more > 0} class="font-mono text-caption text-ink-muted" title={@hidden}>
         +{@more}<span class="sr-only">: {@hidden}</span>
       </span>
     </span>
     """
   end
+
+  defp health_chip_class,
+    do:
+      "bg-token-chip inline-flex items-center whitespace-nowrap rounded-xs px-1.5 py-0.5 text-caption font-bold uppercase tracking-wide"
 
   @doc "Camelot seal (mono pill)."
   attr :value, :string, default: nil
