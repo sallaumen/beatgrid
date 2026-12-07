@@ -38,6 +38,96 @@ defmodule BeatgridWeb.MixPresentation do
   @spec untitled?(Segment.t()) :: boolean()
   def untitled?(%Segment{title: title}), do: is_nil(title) or String.trim(title) == ""
 
+  @typedoc "What the DJ still has to do with a segment. The index and the detail share it."
+  @type segment_state :: :untitled | :missing | :in_library
+
+  @states [:untitled, :missing, :in_library]
+
+  @doc "The three situations, in the order both screens list them."
+  @spec states() :: [segment_state()]
+  def states, do: @states
+
+  @spec segment_state(Segment.t()) :: segment_state()
+  def segment_state(%Segment{} = segment) do
+    cond do
+      segment.matched_track_id -> :in_library
+      untitled?(segment) -> :untitled
+      true -> :missing
+    end
+  end
+
+  @spec state_label(segment_state()) :: String.t()
+  def state_label(:untitled), do: "Sem título"
+  def state_label(:missing), do: "Fora da biblioteca"
+  def state_label(:in_library), do: "Na biblioteca"
+
+  @doc "Text tone of a situation: the same three colours as the timeline and the index bar."
+  @spec state_tone(segment_state()) :: String.t()
+  def state_tone(:untitled), do: "text-amber"
+  def state_tone(:missing), do: "text-primary"
+  def state_tone(:in_library), do: "text-green"
+
+  @doc "Fill of a situation in the timeline, the filter swatch and the index bar."
+  @spec state_fill(segment_state()) :: String.t()
+  def state_fill(:untitled), do: "bg-amber/80"
+  def state_fill(:missing), do: "bg-primary/50"
+  def state_fill(:in_library), do: "bg-green/70"
+
+  @doc "Glyph of a situation, so colour is never the only cue."
+  @spec state_glyph(segment_state()) :: String.t()
+  def state_glyph(:untitled), do: "hero-minus-circle-mini"
+  def state_glyph(:missing), do: "hero-arrow-down-tray-mini"
+  def state_glyph(:in_library), do: "hero-check-circle-mini"
+
+  @doc "The `?situacao=` value of a situation, and back. Unknown values are no filter."
+  @spec state_param(segment_state()) :: String.t()
+  def state_param(:untitled), do: "sem_titulo"
+  def state_param(:missing), do: "fora"
+  def state_param(:in_library), do: "biblioteca"
+
+  @spec state_from_param(term()) :: segment_state() | nil
+  def state_from_param(param), do: Enum.find(@states, &(state_param(&1) == param))
+
+  @spec state_counts([Segment.t()]) :: %{segment_state() => non_neg_integer()}
+  def state_counts(segments) do
+    Map.merge(Map.new(@states, &{&1, 0}), Enum.frequencies_by(segments, &segment_state/1))
+  end
+
+  @doc """
+  AudD spend for a recording. `fresh` and `repeat` are exactly the segments a
+  batch click queries: unnamed and never queried, unnamed and already paid for.
+  """
+  @spec audd_counts([Segment.t()]) :: %{
+          consulted: non_neg_integer(),
+          named: non_neg_integer(),
+          no_result: non_neg_integer(),
+          fresh: non_neg_integer(),
+          repeat: non_neg_integer()
+        }
+  def audd_counts(segments) do
+    consulted = Enum.filter(segments, & &1.audd_attempted_at)
+    named = Enum.count(consulted, &(&1.name_source == :fingerprint))
+    unnamed = Enum.reject(segments, &Segment.named?/1)
+    repeat = Enum.count(unnamed, & &1.audd_attempted_at)
+
+    %{
+      consulted: length(consulted),
+      named: named,
+      no_result: length(consulted) - named,
+      fresh: length(unnamed) - repeat,
+      repeat: repeat
+    }
+  end
+
+  @doc "A signed BPM change as a pt-BR measurement (`−30,8`), or nil when there is none."
+  @spec bpm_delta_label(float() | nil) :: String.t() | nil
+  def bpm_delta_label(delta) when is_nil(delta) or delta == 0, do: nil
+
+  def bpm_delta_label(delta) do
+    sign = if delta > 0, do: "+", else: "−"
+    sign <> (delta |> abs() |> :erlang.float_to_binary(decimals: 1) |> String.replace(".", ","))
+  end
+
   @doc "Rounded percentage of matched segments, or nil when the recording has no segments."
   @spec coverage_percent([Segment.t()]) :: 0..100 | nil
   def coverage_percent([]), do: nil

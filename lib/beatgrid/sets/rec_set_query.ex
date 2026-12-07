@@ -234,6 +234,21 @@ defmodule Beatgrid.Sets.RecSetQuery do
   def rows_for_track(track_id),
     do: SetTrack |> where([st], st.track_id == ^track_id) |> Repo.all()
 
+  @doc "Names of the sets each track sits in: `%{track_id => [name]}` (absent when in none)."
+  @spec names_by_track([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [String.t()]}
+  def names_by_track([]), do: %{}
+
+  def names_by_track(track_ids) do
+    from(st in SetTrack,
+      join: s in assoc(st, :rec_set),
+      where: st.track_id in ^track_ids,
+      order_by: s.name,
+      select: {st.track_id, s.name}
+    )
+    |> Repo.all()
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
   @doc "Sets holding seats that point at non-present tracks: `%{rec_set_id => count}`."
   @spec broken_seat_counts() :: %{Ecto.UUID.t() => non_neg_integer()}
   def broken_seat_counts do

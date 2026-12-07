@@ -105,7 +105,8 @@ async function duplicates(page, engine, width) {
   if (phase === 'empty') {
     const empty = region.locator('#dedup-empty');
     const recovery = empty.getByRole('link');
-    const title = await empty.locator('h2').boundingBox();
+    // The status now says which search found nothing; the link follows that block.
+    const title = await empty.getByRole('status').boundingBox();
     const link = await recovery.boundingBox();
     assert.ok(link.y >= title.y && link.y - title.y - title.height <= 12);
     assert.equal(await page.locator('button[phx-click=scan]').count(), 1);
@@ -121,40 +122,66 @@ async function duplicates(page, engine, width) {
   const group = region.getByRole('article');
   const copies = group.getByRole('radio');
   assert.equal(await copies.count(), 2);
-  if (width >= 3000) {
-    await assertSideBySide(copies, 'Compare both keeper choices on one horizontal track');
+  if (width >= 1280) {
+    await assertSideBySide(group.locator('thead th[scope=col]'), 'Each copy is a column of the same table');
   }
   const qualityFilter = group.getByRole('checkbox', {name: /Só diferenças/});
-  const quality = group.locator('.copy-quality');
-  assert.equal(await quality.getByText('Pasta', {exact: true}).count(), 2);
-  await qualityFilter.press('Space');
-  assert.ok(await qualityFilter.isChecked());
-  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Pasta$/}).count(), 0);
-  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Bitrate$/}).count(), 2);
+  const rows = group.locator('tbody tr');
+  const visibleRow = label => rows.locator('th:visible').evaluateAll((cells, text) => cells.filter(cell => cell.innerText.trim() === text).length, label);
+  assert.ok(await qualityFilter.isChecked(), 'Equal rows start collapsed');
+  assert.equal(await visibleRow('Pasta'), 0);
+  assert.equal(await visibleRow('Bitrate'), 1);
+  assert.equal(await visibleRow('Destino'), 1);
+  assert.equal(await rows.filter({hasText: 'Bitrate'}).getByText('▲ melhor').count(), 1, 'The better bitrate says so in text');
   const alternate = group.locator('input[type=radio]:not(:checked)');
   const selectedId = await alternate.getAttribute('id');
+  const digit = String(1 + await copies.evaluateAll((nodes, id) => nodes.findIndex(node => node.id === id), selectedId));
   await alternate.press('Space');
   await page.waitForFunction(id => document.getElementById(id).checked, selectedId);
   assert.ok(await qualityFilter.isChecked(), 'Comparing a different keeper keeps the filter');
-  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Pasta$/}).count(), 0);
+  assert.equal(await visibleRow('Pasta'), 0);
   await inspect(page, engine, width, 'duplicates');
-  const resolve = group.locator('button[phx-click=resolve]');
-  const prompt = page.waitForEvent('dialog').then(async dialog => {
-    assert.match(dialog.message(), /mover 1 cópia para a quarentena/);
-    await dialog.dismiss();
-  });
-  await Promise.all([prompt, resolve.press('Enter')]);
+
+  // The move is confirmed on the page, never by a browser dialog.
+  page.on('dialog', () => assert.fail('Duplicatas must not open a native dialog'));
+  const confirm = group.locator('[id^=dedup-confirm-]');
+  // The server must have rendered the new keeper: a stale button is refused.
+  const rendered = () => group.locator('button[data-dedup-primary][phx-value-track="' + selectedId.replace('keeper-', '') + '"]').waitFor();
+  await rendered();
+  await group.locator('button[data-dedup-primary]').press('Enter');
+  await confirm.waitFor();
+  assert.match(await confirm.innerText(), /Mover\s+1\s+cópia/);
+  assert.match(await group.locator('button[data-dedup-primary]').innerText(), /Confirmar e mover 1/);
+  await group.locator('button[data-dedup-cancel]').press('Enter');
+  await confirm.waitFor({state: 'detached'});
+
+  // Keyboard on the focused group: a digit picks the copy, Enter asks, Escape withdraws.
+  await group.focus();
+  assert.equal(await group.evaluate(el => getComputedStyle(el).outlineStyle), 'solid');
+  const other = digit === '1' ? '2' : '1';
+  await page.keyboard.press(other);
+  await page.waitForFunction(id => !document.getElementById(id).checked, selectedId);
+  await page.keyboard.press(digit);
+  await page.waitForFunction(id => document.getElementById(id).checked, selectedId);
+  assert.ok(await group.evaluate(el => el === document.activeElement), 'Choosing by digit keeps the group in focus');
+  await rendered();
+  await page.keyboard.press('Enter');
+  await confirm.waitFor();
+  await page.keyboard.press('Escape');
+  await confirm.waitFor({state: 'detached'});
+
   await qualityFilter.press('Space');
-  assert.equal(await quality.locator('dt:visible').filter({hasText: /^Pasta$/}).count(), 2);
+  assert.equal(await visibleRow('Pasta'), 1);
   assert.ok(await group.isVisible());
   assert.ok(await page.locator('#' + selectedId).isChecked());
 }
 
 async function compareGroupSizes(page, engine, width) {
   await visit(page, '/dedup');
+  page.on('dialog', () => assert.fail('Duplicatas must not open a native dialog'));
   for (const [title, count] of [['Sina', 2], ['Flor do sertão', 4], ['Luar do terreiro', 6]]) {
     const group = page.getByRole('article', {name: new RegExp(title)});
-    const copies = group.locator('.duplicate-copy');
+    const copies = group.locator('thead th[scope=col]');
     assert.equal(await copies.count(), count);
     await copies.first().scrollIntoViewIfNeeded();
     const boxes = await copies.evaluateAll(nodes => nodes.map(node => {
@@ -164,28 +191,38 @@ async function compareGroupSizes(page, engine, width) {
     const columns = boxes.filter(box => Math.abs(box.y - boxes[0].y) < 2).length;
     const groupWidth = (await group.boundingBox()).width;
     console.log(engine, width, count, 'copies', columns, 'columns', Math.round(groupWidth), 'px group');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(columns, count, 'Every copy is a column of one comparison row');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Wide groups scroll inside the card, not the page');
     if (process.env.BEATGRID_SCREENSHOTS && engine === 'chromium') {
       await page.screenshot({path: join(process.env.BEATGRID_SCREENSHOTS, 'compare-' + count + '-' + width + '.png')});
     }
     if (count === 2) assert.ok(groupWidth <= 1600, 'A pair should remain within reading reach');
-    if (width === 1280) assert.equal(columns, 2, 'The notebook compares two paths side by side');
-    if (width >= 3000 && count > 2) {
-      assert.equal(columns, count === 4 ? 4 : 3, 'Four or six recordings form full comparison rows');
-    }
+    // The attribute names stay in sight while the copies scroll sideways.
+    const label = group.locator('tbody th[scope=row]').first();
+    const scroller = group.locator('.overflow-x-auto');
+    await scroller.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    assert.ok((await label.boundingBox()).x >= (await group.boundingBox()).x - 1, 'The attribute column stays fixed');
     const chooser = copies.last().getByRole('radio');
     await chooser.press('Space');
     const id = await chooser.getAttribute('phx-value-track');
     const resolve = group.locator('button[phx-click="resolve"][phx-value-track="' + id + '"]');
     await resolve.waitFor();
-    const path = await copies.last().locator('p.font-mono').innerText();
-    if (count > 2) assert.ok((await group.locator('footer').innerText()).includes(path));
-    const dialog = page.waitForEvent('dialog').then(async prompt => {
-      assert.ok(prompt.message().includes(path), 'The confirmation names the copy chosen from this group');
-      await prompt.dismiss();
-    });
-    await Promise.all([dialog, resolve.press('Enter')]);
+    const path = await copies.last().getByRole('link').innerText();
+    assert.ok((await group.locator('footer').innerText()).includes(path));
+    await resolve.press('Enter');
+    const confirm = group.locator('[id^=dedup-confirm-]');
+    await confirm.waitFor();
+    assert.ok((await confirm.innerText()).includes(path), 'The confirmation names the copy chosen from this group');
+    await group.locator('button[data-dedup-cancel]').press('Enter');
+    await confirm.waitFor({state: 'detached'});
   }
+  // J and K walk the groups; the focused one is where the other keys act.
+  const groups = page.locator('[data-dedup-group]');
+  await groups.first().focus();
+  await page.keyboard.press('j');
+  assert.ok(await groups.nth(1).evaluate(el => el === document.activeElement), 'J focuses the next group');
+  await page.keyboard.press('k');
+  assert.ok(await groups.first().evaluate(el => el === document.activeElement), 'K focuses the previous group');
 }
 
 for (const engine of ['chromium', 'webkit']) {

@@ -382,6 +382,68 @@ defmodule Beatgrid.DedupResolveTest do
     end
   end
 
+  describe "resolve_obvious/1" do
+    @tag :tmp_dir
+    test "resolves each obvious group with its recommended copy in one undoable batch", %{
+      tmp_dir: root
+    } do
+      File.mkdir_p!(Path.join(root, "MPB"))
+
+      losers =
+        for n <- 1..2 do
+          File.write!(Path.join(root, "MPB/k#{n}.mp3"), "x#{n}")
+          File.write!(Path.join(root, "MPB/o#{n}.mp3"), "x#{n}")
+          attrs = [status: :present, content_sha256: "h#{n}", genre_folder: "mpb"]
+
+          insert(
+            :track,
+            attrs ++ [bitrate_kbps: 320, rel_path: "MPB/k#{n}.mp3", filename: "k#{n}.mp3"]
+          )
+
+          insert(
+            :track,
+            attrs ++ [bitrate_kbps: 128, rel_path: "MPB/o#{n}.mp3", filename: "o#{n}.mp3"]
+          )
+        end
+
+      # Rated copy would leave: not obvious, must stay untouched.
+      File.write!(Path.join(root, "MPB/k3.mp3"), "x3")
+      File.write!(Path.join(root, "MPB/o3.mp3"), "x3")
+
+      insert(:track,
+        content_sha256: "h3",
+        bitrate_kbps: 320,
+        rel_path: "MPB/k3.mp3",
+        filename: "k3.mp3",
+        genre_folder: "mpb"
+      )
+
+      rated =
+        insert(:track,
+          content_sha256: "h3",
+          bitrate_kbps: 128,
+          rating: 9,
+          rel_path: "MPB/o3.mp3",
+          filename: "o3.mp3",
+          genre_folder: "mpb"
+        )
+
+      {:ok, _} = Dedup.detect()
+      ids = Enum.map(Dedup.list_pending(), & &1.id)
+
+      assert {:ok, %{resolved: resolved, quarantined: 2, failed: [], batch_id: bid}} =
+               Dedup.resolve_obvious(ids)
+
+      assert length(resolved) == 2
+      assert Enum.all?(losers, &(Tracks.get(&1.id).status == :quarantined))
+      assert Tracks.get(rated.id).status == :present
+      assert [%{status: :pending}] = Dedup.list_pending()
+
+      assert {:ok, %{undone: 2, failed: 0}} = Operations.undo_batch(bid)
+      assert Enum.all?(losers, &(Tracks.get(&1.id).status == :present))
+    end
+  end
+
   describe "ignore_group/1" do
     test "resolves with no quarantine" do
       insert(:track,
