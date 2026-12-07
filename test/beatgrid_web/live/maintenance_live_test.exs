@@ -778,6 +778,74 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
     end
   end
 
+  describe "one reading of the same facts as the other screens" do
+    test "Ajustes and Manutenção count the same tracks on the target", %{conn: conn} do
+      reading = [status: :present, true_peak_dbtp: -6.0]
+      insert(:track, reading ++ [loudness_lufs: -14.2])
+      insert(:track, reading ++ [loudness_lufs: -13.8])
+      insert(:track, reading ++ [loudness_lufs: -18.0])
+      insert(:track, reading ++ [loudness_lufs: -14.0, integrity_status: :corrupt])
+      insert(:track, reading ++ [loudness_lufs: -14.1, integrity_status: :missing_file])
+
+      {:ok, maintenance, _html} = live(conn, ~p"/manutencao")
+      {:ok, ajustes, _html} = live(conn, ~p"/ajustes")
+
+      flat = fn html ->
+        html |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.replace(~r/\s+/, " ")
+      end
+
+      assert maintenance |> element("#loudness-overview") |> render() |> flat.() =~
+               ~r/No alvo \(± 1.0 dB\)\s*2\s*Abaixo do alvo\s*1\s*Acima do alvo\s*0/
+
+      assert ajustes |> element("#ajuste-reach-target_lufs dl") |> render() |> flat.() =~
+               ~r/no alvo\s*2\s*abaixo, com folga\s*1\s*no teto de pico\s*0/
+    end
+
+    test "a job whose track was removed reads the same on Manutenção and on Fila", %{conn: conn} do
+      now = DateTime.utc_now()
+
+      job =
+        %{track_id: Ecto.UUID.generate()}
+        |> LoudnessWorker.new()
+        |> Ecto.Changeset.change(
+          state: "cancelled",
+          cancelled_at: now,
+          errors: [
+            %{
+              "attempt" => 1,
+              "error" =>
+                "** (Oban.PerformError) Beatgrid.Workers.LoudnessWorker failed with {:cancel, :track_not_found}"
+            }
+          ]
+        )
+        |> Beatgrid.Repo.insert!()
+
+      {:ok, maintenance, _html} = live(conn, ~p"/manutencao")
+      status = maintenance |> element("#run_loudness-status") |> render()
+      assert status =~ "(1 faixa removida)"
+
+      {:ok, fila, _html} =
+        maintenance
+        |> element("#run_loudness-status a", "Ver falhas")
+        |> render_click()
+        |> follow_redirect(conn)
+
+      assert has_element?(fila, "#failure-#{job.id}", "Faixa removida.")
+      refute has_element?(fila, "#failure-#{job.id}", "Erro não classificado")
+      # The track row is gone, so running the job again can only cancel again.
+      refute has_element?(fila, "#failure-#{job.id} button", "Tentar novamente")
+
+      fila |> element("#failure-#{job.id} button", "Detalhes") |> render_click()
+      assert has_element?(fila, "#failure-details-#{job.id} #job-#{job.id}")
+      refute has_element?(fila, "#job-#{job.id} button", "Tentar esta")
+
+      # The plain job list follows the same rule.
+      {:ok, list, _html} = live(conn, ~p"/jobs?state=all&worker=LoudnessWorker")
+      assert has_element?(list, "#job-#{job.id}", "Faixa removida.")
+      refute has_element?(list, "#job-#{job.id} button", "Tentar novamente")
+    end
+  end
+
   describe "gain batches" do
     @tag :tmp_dir
     test "an open batch restores one track from its row", %{conn: conn, tmp_dir: root} do

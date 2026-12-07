@@ -111,7 +111,10 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.all()
   end
 
-  @doc "Loudness readings of every measured present track whose file can be read."
+  @doc """
+  The measured library: loudness readings of every measured present track whose
+  file can be read. Every loudness census (Ajustes, Manutenção) counts these rows.
+  """
   @spec loudness_readings() :: [map()]
   def loudness_readings do
     from(t in Track,
@@ -567,7 +570,8 @@ defmodule Beatgrid.Library.TrackQuery do
     where(
       q,
       [t],
-      ^target - t.loudness_lufs >= ^tolerance and
+      t.integrity_status not in ^@unplayable and
+        ^target - t.loudness_lufs >= ^tolerance and
         (is_nil(t.true_peak_dbtp) or ^ceiling - t.true_peak_dbtp >= ^tolerance)
     )
   end
@@ -750,22 +754,6 @@ defmodule Beatgrid.Library.TrackQuery do
     Track
     |> where([t], t.status == :present and is_nil(t.soundcharts_song_id))
     |> Repo.all()
-  end
-
-  @doc "Every measured present track's reading, with whether gain was already written to the file."
-  @spec loudness_reach_readings() :: [
-          %{loudness_lufs: float(), true_peak_dbtp: float() | nil, gain_applied: boolean()}
-        ]
-  def loudness_reach_readings do
-    Repo.all(
-      from t in Track,
-        where: t.status == :present and not is_nil(t.loudness_lufs),
-        select: %{
-          loudness_lufs: t.loudness_lufs,
-          true_peak_dbtp: t.true_peak_dbtp,
-          gain_applied: not is_nil(t.gain_applied_at)
-        }
-    )
   end
 
   @doc "How many present tracks the “Menos vozes” floor `min` lets through, of those with an analysis."

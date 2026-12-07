@@ -983,7 +983,9 @@ defmodule BeatgridWeb.JobsLive do
         newest: newest,
         cause_text: cause_text(cause, track_status(newest, assigns.tracks)),
         action: cause_action(cause.code),
-        retryable?: Enum.any?(jobs, &(not Jobs.paid_worker?(worker_name(&1.worker))))
+        retryable?:
+          retry_offered?(cause) and
+            Enum.any?(jobs, &(not Jobs.paid_worker?(worker_name(&1.worker))))
       )
 
     ~H"""
@@ -1056,6 +1058,7 @@ defmodule BeatgridWeb.JobsLive do
               <.technical job={j} current?={true} />
             </div>
             <button
+              :if={retry_offered?(@group.cause)}
               type="button"
               phx-click="retry"
               phx-value-id={j.id}
@@ -1076,7 +1079,11 @@ defmodule BeatgridWeb.JobsLive do
     with [id | _] <- job_track_ids(job), %{status: status} <- tracks[id], do: status
   end
 
+  # A removed track has no row to run on: a retry would only cancel again.
+  defp retry_offered?(%{code: code}), do: code != :track_not_found
+
   defp cause_action(:file_missing), do: {~p"/resgate", "Recuperação de arquivos"}
+  defp cause_action(:track_unavailable), do: {~p"/resgate", "Recuperação de arquivos"}
   defp cause_action(:video_unavailable), do: {~p"/importados", "Importações"}
   defp cause_action(_code), do: nil
 
@@ -1095,10 +1102,17 @@ defmodule BeatgridWeb.JobsLive do
   defp cause_text(%{code: :youtube_forbidden}, _status),
     do: "YouTube recusou o áudio. Atualize o yt-dlp."
 
-  defp cause_text(%{message: message}, _status) when is_binary(message), do: message
+  defp cause_text(%{code: :unclassified, message: message}, _status) when is_binary(message),
+    do: message
 
-  defp cause_text(_cause, _status),
+  defp cause_text(%{code: :unclassified}, _status),
     do: "Erro não classificado. O erro técnico está em Detalhes."
+
+  # The same words Manutenção counts by, as a sentence.
+  defp cause_text(%{code: code}, _status) do
+    <<first::utf8, rest::binary>> = Jobs.Failure.label(code)
+    String.upcase(<<first::utf8>>) <> rest <> "."
+  end
 
   # ── One job ────────────────────────────────────────────────────────────────
 
@@ -1165,7 +1179,7 @@ defmodule BeatgridWeb.JobsLive do
             {if @open?, do: "Ocultar", else: @details_label}
           </button>
           <button
-            :if={Jobs.retryable_state?(@job.state)}
+            :if={Jobs.retryable_state?(@job.state) and retry_offered?(Jobs.Failure.cause(@job))}
             phx-click="retry"
             phx-disable-with="Solicitando…"
             phx-value-id={@job.id}
