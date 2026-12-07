@@ -9,7 +9,8 @@ defmodule BeatgridWeb.LibraryNavigation do
   @number_filters ~w(bpm_min bpm_max energy_min energy_max)a
   @filter_keys @text_filters ++
                  @flag_filters ++
-                 @integer_filters ++ @number_filters ++ ~w(confidence camelot gain)a
+                 @integer_filters ++
+                 @number_filters ++ ~w(confidence camelot gain quality_issue)a
   @sort_fields ~w(artist folder bpm key energy rating loudness confidence)a
   @default_sort {:artist, :asc}
 
@@ -29,6 +30,8 @@ defmodule BeatgridWeb.LibraryNavigation do
   defp normalize(key, value) when key in @flag_filters and value in [true, "true"], do: true
   defp normalize(:confidence, value) when value in ~w(high medium low), do: value
   defp normalize(:gain, "below_target"), do: "below_target"
+
+  defp normalize(:quality_issue, value) when value in ~w(truncated low_bitrate), do: value
 
   defp normalize(:camelot, value) when is_binary(value) do
     if Camelot.neighbors(value) != [], do: value

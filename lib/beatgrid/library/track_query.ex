@@ -362,6 +362,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> gold_filter(filters)
     |> filter(:unclassified, filters)
     |> filter(:gain, filters)
+    |> filter(:quality_issue, filters)
     |> search(filters)
   end
 
@@ -454,6 +455,9 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   defp apply_filter(q, :gain, _other), do: q
+
+  defp apply_filter(q, :quality_issue, v) when is_binary(v),
+    do: where(q, [t], fragment("? = ANY(?)", ^v, t.quality_issues))
 
   defp apply_filter(q, :search, v) do
     term = String.trim(v)
