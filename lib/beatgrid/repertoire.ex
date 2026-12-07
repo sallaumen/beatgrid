@@ -7,7 +7,7 @@ defmodule Beatgrid.Repertoire do
   """
   import Ecto.Query
 
-  alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.Library.{GenreFolder, Track, Tracks}
   alias Beatgrid.Repertoire.{Recommendation, RecommendationQuery}
   alias Beatgrid.Repo
 
@@ -40,6 +40,40 @@ defmodule Beatgrid.Repertoire do
     |> select([t], {t.genre_folder, count(t.id)})
     |> Repo.all()
     |> Enum.reject(fn {key, _count} -> String.trim(key) == "" end)
+    |> Map.new()
+  end
+
+  @doc """
+  Per-folder census of present tracks, with the unfiled ones under `nil`: how
+  many there are, how many are truncated or low-bitrate, and how many carry an
+  ID3 genre other than the folder's name.
+  """
+  @spec folder_health() :: %{
+          (String.t() | nil) => %{
+            tracks: non_neg_integer(),
+            truncated: non_neg_integer(),
+            low_bitrate: non_neg_integer(),
+            tag_mismatch: non_neg_integer()
+          }
+        }
+  def folder_health do
+    present()
+    |> join(:left, [t], f in GenreFolder, on: f.key == t.genre_folder)
+    |> group_by([t], t.genre_folder)
+    |> select([t, f], {
+      t.genre_folder,
+      %{
+        tracks: count(t.id),
+        truncated: filter(count(t.id), fragment("? = ANY(?)", "truncated", t.quality_issues)),
+        low_bitrate: filter(count(t.id), fragment("? = ANY(?)", "low_bitrate", t.quality_issues)),
+        tag_mismatch:
+          filter(
+            count(t.id),
+            not is_nil(f.id) and fragment("coalesce(?, '') <> ?", t.tag_genre, f.display_name)
+          )
+      }
+    })
+    |> Repo.all()
     |> Map.new()
   end
 
