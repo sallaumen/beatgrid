@@ -419,6 +419,97 @@ defmodule Beatgrid.Library.TracksTest do
     end
   end
 
+  describe "the DJ's own markers" do
+    setup do
+      {:ok, track} = Tracks.upsert_by_path(Map.put(attrs(), :duration_ms, 200_000))
+      %{track: track}
+    end
+
+    test "add_marker marks the position with the chosen type", %{track: track} do
+      {:ok, track} = Tracks.add_marker(track, 9_000, nil, "outro")
+      {:ok, track} = Tracks.add_marker(track, 1_000, nil, "nonsense")
+
+      assert [%{"ms" => 1_000} = cue, %{"ms" => 9_000, "type" => "outro"} = outro] =
+               track.cue_points
+
+      assert Marker.type(cue) == "cue"
+      refute Marker.auto?(outro)
+    end
+
+    test "set_sacred_ending protects and releases the ending", %{track: track} do
+      assert {:ok, %{sacred_ending: true} = track} =
+               Tracks.set_sacred_ending(track, true, origin: :track_detail)
+
+      assert {:ok, %{sacred_ending: false}} =
+               Tracks.set_sacred_ending(track, false, origin: :track_detail)
+    end
+
+    test "move_marker keeps the name, makes the marker the DJ's and forgets the old measurement",
+         %{track: track} do
+      outro = %{
+        "ms" => 180_000,
+        "type" => "outro",
+        "source" => "auto",
+        "label" => "Fim",
+        "drop_db" => 7.1
+      }
+
+      {:ok, track} = Tracks.replace_auto_markers(track, [outro])
+      {:ok, track} = Tracks.add_marker(track, 190_000, "depois")
+      {:ok, moved} = Tracks.move_marker(track, 180_000, 195_000)
+
+      assert [
+               %{"ms" => 190_000},
+               %{
+                 "ms" => 195_000,
+                 "label" => "Fim",
+                 "source" => "manual",
+                 "detected_ms" => 180_000
+               } =
+                 point
+             ] = moved.cue_points
+
+      refute Map.has_key?(point, "drop_db")
+
+      assert {:error, %Beatgrid.Error{code: :invalid_position}} =
+               Tracks.move_marker(moved, 195_000, 200_000)
+
+      assert Tracks.get(track.id).cue_points == moved.cue_points
+    end
+
+    test "confirm_marker keeps the position and is a no-op on a manual marker", %{track: track} do
+      intro = %{"ms" => 600, "type" => "intro", "source" => "auto", "label" => nil}
+      {:ok, track} = Tracks.replace_auto_markers(track, [intro])
+      {:ok, track} = Tracks.confirm_marker(track, 600)
+
+      assert [%{"ms" => 600, "source" => "manual", "detected_ms" => 600} = point] =
+               track.cue_points
+
+      assert {:ok, %{cue_points: [^point]}} = Tracks.confirm_marker(track, 600)
+    end
+
+    test "a remap never overwrites, duplicates or resurrects what the DJ marked, moved or confirmed",
+         %{track: track} do
+      auto = fn ms, type -> %{"ms" => ms, "type" => type, "source" => "auto", "label" => nil} end
+      detection = [auto.(600, "intro"), auto.(60_000, "cue"), auto.(180_000, "outro")]
+
+      {:ok, track} = Tracks.replace_auto_markers(track, detection)
+      {:ok, track} = Tracks.confirm_marker(track, 600)
+      {:ok, track} = Tracks.move_marker(track, 180_000, 185_000)
+      {:ok, track} = Tracks.add_marker(track, 90_000, "meu", "vocal")
+      mine = Enum.reject(track.cue_points, &Marker.auto?/1)
+      assert length(mine) == 3
+
+      # The detector finds the same three points again, plus a new cue.
+      {:ok, remapped} = Tracks.replace_auto_markers(track, detection ++ [auto.(120_000, "cue")])
+
+      assert Enum.reject(remapped.cue_points, &Marker.auto?/1) == mine
+
+      assert remapped.cue_points |> Enum.filter(&Marker.auto?/1) |> Enum.map(& &1["ms"]) ==
+               [60_000, 120_000]
+    end
+  end
+
   describe "rate_many/2" do
     test "rates the whole selection in one write (batch, not per-track)" do
       a = insert(:track, rating: nil)

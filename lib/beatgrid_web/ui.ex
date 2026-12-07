@@ -261,6 +261,14 @@ defmodule BeatgridWeb.UI do
 
   attr :empty_hint, :string, default: "Nenhum marcador ainda — toque a faixa e use ＋ para marcar."
 
+  attr :review, :boolean,
+    default: false,
+    doc:
+      "track page: editable time with nudges, listen-before, confirm/discard of detected markers"
+
+  attr :reviewing, :string, default: nil, doc: "edit key of the marker under sequence review"
+  attr :sacred, :boolean, default: false, doc: "the ending is protected: Auto ignores the exit"
+
   def marker_list(assigns) do
     counts = Enum.frequencies_by(assigns.markers, & &1["ms"])
 
@@ -280,12 +288,38 @@ defmodule BeatgridWeb.UI do
       <p :if={@markers == []} class="text-caption text-ink-faint">{@empty_hint}</p>
       <div
         :for={{m, phrase, row_id, key} <- @rows}
+        id={@review && "#{@id_prefix}-marker-#{row_id}"}
+        data-marker-ms={@review && m["ms"]}
+        data-marker-type={@review && Marker.type(m)}
         class={[
-          "flex items-center gap-2 rounded-md border border-white/8 bg-white/3 px-2 py-1",
-          phrase && "flex-wrap"
+          "group flex items-center gap-2 rounded-md border bg-white/3 px-2 py-1",
+          if(@reviewing == key, do: "border-primary/60", else: "border-white/8"),
+          (phrase || @review) && "flex-wrap"
         ]}
       >
+        <form
+          :if={@review}
+          id={"#{@id_prefix}-move-#{row_id}"}
+          phx-submit="move_marker"
+          class="shrink-0"
+        >
+          <input type="hidden" name="track_id" value={@track_id} />
+          <input type="hidden" name="ms" value={m["ms"]} />
+          <input type="hidden" name="marker_key" value={key} />
+          <input
+            type="text"
+            name="position"
+            value={Format.timecode(m["ms"])}
+            inputmode="decimal"
+            autocomplete="off"
+            aria-label={"Posição de #{marker_type_name(Marker.type(m))} (#{Format.timecode(m["ms"])}); Enter salva"}
+            title="Corrigir a posição (Enter salva)"
+            class="w-[4.75rem] rounded-sm bg-transparent px-1 py-0.5 font-mono text-body tabular-nums focus:bg-white/5"
+            style={"color:#{Marker.color(m)}"}
+          />
+        </form>
         <button
+          :if={!@review}
           type="button"
           phx-click={
             if @seekable,
@@ -314,7 +348,11 @@ defmodule BeatgridWeb.UI do
             aria-pressed={to_string(Marker.type(m) == t)}
             aria-label={"#{marker_type_title(t)} em #{format_ms(m["ms"])}"}
             class={[
-              "min-h-6 min-w-6 px-1 text-[9px] font-semibold uppercase leading-none marker-type-button",
+              "font-semibold leading-none marker-type-button",
+              if(@review,
+                do: "min-h-7 px-1.5 text-caption",
+                else: "min-h-6 min-w-6 px-1 text-[9px] uppercase"
+              ),
               (Marker.type(m) == t && "text-black") || "text-ink-faint hover:text-ink"
             ]}
             style={
@@ -324,7 +362,7 @@ defmodule BeatgridWeb.UI do
             }
             title={marker_type_title(t)}
           >
-            {marker_type_abbrev(t)}
+            {if @review, do: marker_type_name(t), else: marker_type_abbrev(t)}
           </button>
         </div>
         <form id={"#{@id_prefix}-rename-#{row_id}"} phx-submit="rename_marker" class="min-w-0 flex-1">
@@ -349,11 +387,68 @@ defmodule BeatgridWeb.UI do
           />
         </form>
         <span
+          :if={@review && marker_fact(m, @sacred)}
+          class="shrink-0 font-mono text-caption text-ink-muted"
+        >
+          {marker_fact(m, @sacred)}
+        </span>
+        <button
+          :if={@review}
+          type="button"
+          phx-click={
+            JS.dispatch("beatgrid:play",
+              to: "#player-audio",
+              detail: %{src: @play_src, id: @track_id, at_ms: max(m["ms"] - 4_000, 0)}
+            )
+          }
+          aria-label={"Ouvir 4 s antes de #{Format.timecode(m["ms"])}"}
+          class="min-h-7 shrink-0 rounded-sm px-1.5 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
+        >
+          Ouvir 4 s antes
+        </button>
+        <button
+          :if={@review && Marker.auto?(m) && !recurrence?(m)}
+          type="button"
+          phx-click="confirm_marker"
+          phx-value-track_id={@track_id}
+          phx-value-ms={m["ms"]}
+          phx-value-marker_key={key}
+          aria-label={"Confirmar #{marker_type_name(Marker.type(m))} em #{Format.timecode(m["ms"])}"}
+          class="min-h-7 shrink-0 rounded-sm border border-white/10 px-2 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+        >
+          Confirmar
+        </button>
+        <button
+          :if={@review && Marker.type(m) == "cue" && m["role"] != "chorus"}
+          type="button"
+          phx-click="confirm_chorus"
+          phx-value-ms={m["ms"]}
+          phx-value-marker_key={key}
+          aria-label={"É o refrão em #{Format.timecode(m["ms"])}"}
+          title="Grava este ponto como o início do refrão"
+          class={[
+            "min-h-7 shrink-0 rounded-sm border px-2 text-body-sm font-semibold",
+            if(recurrence?(m),
+              do: "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20",
+              else: "border-white/10 text-ink-secondary hover:text-ink"
+            )
+          ]}
+        >
+          É o refrão
+        </button>
+        <span
           :if={Marker.auto?(m)}
           class="text-ink-faint shrink-0 rounded bg-white/5 px-1 text-[9px] uppercase"
           title="Marcador automático (análise de áudio)"
         >
           auto
+        </span>
+        <span
+          :if={@review && !Marker.auto?(m) && is_integer(m["detected_ms"])}
+          class="shrink-0 text-caption text-green"
+          title="Detectado pela análise e conferido por você"
+        >
+          conferido
         </span>
         <button
           type="button"
@@ -362,11 +457,32 @@ defmodule BeatgridWeb.UI do
           phx-value-ms={m["ms"]}
           phx-value-marker_key={key}
           class="grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted hover:bg-white/5 hover:text-coral"
-          title={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
-          aria-label={if phrase, do: "Remover marcador e frase vocal", else: "Remover marcador"}
+          title={remove_marker_label(m, phrase, @review)}
+          aria-label={remove_marker_label(m, phrase, @review)}
         >
           <span class="hero-x-mark size-4" aria-hidden="true" />
         </button>
+        <div
+          :if={@review}
+          class={[
+            "w-full gap-1.5 pb-0.5",
+            if(@reviewing == key, do: "flex", else: "hidden group-focus-within:flex")
+          ]}
+        >
+          <button
+            :for={{label, name, attrs} <- marker_nudges()}
+            type="button"
+            phx-click="nudge_marker"
+            phx-value-track_id={@track_id}
+            phx-value-ms={m["ms"]}
+            phx-value-marker_key={key}
+            aria-label={"#{name} em #{Format.timecode(m["ms"])}"}
+            class="min-h-7 rounded-sm border border-white/10 px-2 font-mono text-caption text-ink-secondary hover:text-ink"
+            {attrs}
+          >
+            {label}
+          </button>
+        </div>
         <div
           :if={phrase}
           class="flex w-full items-center gap-2 border-t border-white/8 pt-1"
@@ -411,6 +527,50 @@ defmodule BeatgridWeb.UI do
     </div>
     """
   end
+
+  defp remove_marker_label(_marker, phrase, _review) when is_binary(phrase),
+    do: "Remover marcador e frase vocal"
+
+  defp remove_marker_label(marker, _phrase, true) do
+    verb = if Marker.auto?(marker), do: "Descartar", else: "Remover"
+    "#{verb} #{marker_type_name(Marker.type(marker))} em #{Format.timecode(marker["ms"])}"
+  end
+
+  defp remove_marker_label(_marker, _phrase, _review), do: "Remover marcador"
+
+  defp marker_nudges do
+    [
+      {"−1 batida", "Recuar uma batida", %{"phx-value-beats" => "-1"}},
+      {"−0,1 s", "Recuar um décimo de segundo", %{"phx-value-delta_ms" => "-100"}},
+      {"+0,1 s", "Avançar um décimo de segundo", %{"phx-value-delta_ms" => "100"}},
+      {"+1 batida", "Avançar uma batida", %{"phx-value-beats" => "1"}}
+    ]
+  end
+
+  # A detected recurrence feeds the set's entry choice only while it stays automatic.
+  defp recurrence?(m),
+    do: Marker.auto?(m) and m["role"] in ["repeated_vocal", "repeated_section"]
+
+  # The one stored fact a DJ needs beside the time; never lyric text.
+  defp marker_fact(%{"type" => "outro"}, true), do: "ignorada pelo Auto"
+
+  defp marker_fact(%{"type" => "outro", "drop_db" => drop}, _sacred) when is_number(drop),
+    do: "queda de #{decimal(drop)} dB"
+
+  defp marker_fact(%{"role" => "chorus"}, _sacred), do: "refrão"
+
+  defp marker_fact(%{"role" => role, "repeat_ms" => later}, _sacred)
+       when role in ["repeated_vocal", "repeated_section"] and is_integer(later),
+       do: "refrão? repete em #{Format.timecode(later)}"
+
+  defp marker_fact(_marker, _sacred), do: nil
+
+  defp decimal(number), do: number |> Float.round(1) |> to_string() |> String.replace(".", ",")
+
+  defp marker_type_name("intro"), do: "Entrada"
+  defp marker_type_name("outro"), do: "Saída"
+  defp marker_type_name("vocal"), do: "Voz"
+  defp marker_type_name(_cue), do: "Cue"
 
   defp marker_type_abbrev("intro"), do: "in"
   defp marker_type_abbrev("outro"), do: "out"

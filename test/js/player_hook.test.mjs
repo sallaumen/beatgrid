@@ -389,6 +389,8 @@ test("marking a position from a track page only uses that song's local audio", t
   signal("add-marker")
   const markers = pushes.filter(([name]) => name === "add_marker")
   assert.deepEqual(markers, Array(2).fill(["add_marker", {track_id: "one", ms: 14000}]))
+  media.dispatchEvent(new CustomEvent("beatgrid:add-marker", {detail: {track_id: "one", type: "outro"}}))
+  assert.deepEqual(pushes.at(-1), ["add_marker", {track_id: "one", ms: 14000, type: "outro"}])
 })
 
 test("the track marker control follows the local selection across loading, playing, pauses and page patches", t => {
@@ -451,18 +453,3 @@ test("the track marker control follows the local selection across loading, playi
   assert.equal(nextButton.disabled, true)
 })
 
-test("chorus review captures a precise time only from the selected recording", t => {
-  const input = Object.assign(new EventTarget(), {value: ""})
-  let edits = 0
-  input.addEventListener("input", () => { edits++ })
-  const {select, media} = fixture(t, null, {"chorus-position": input})
-  const capture = id => media.dispatchEvent(new CustomEvent("beatgrid:capture-chorus", {detail: {track_id: id}}))
-  select("actual")
-  media.metadata()
-  media.currentTime = 39.96
-  capture("other")
-  assert.equal(edits, 0)
-  capture("actual")
-  assert.equal(input.value, "0:39,960")
-  assert.equal(edits, 1)
-})

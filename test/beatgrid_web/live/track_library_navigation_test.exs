@@ -43,7 +43,7 @@ defmodule BeatgridWeb.TrackLibraryNavigationTest do
     refute has_element?(first, "#track-library-previous")
     assert has_element?(first, "#track-library-next[aria-label='Faixa seguinte na Biblioteca']")
 
-    first |> element("#track-edit button[aria-label='Editar Título']") |> render_click()
+    first |> element("button[aria-label='Editar Título']") |> render_click()
     assert has_element?(first, "#track-edit-field-title")
 
     {:ok, middle, _} =

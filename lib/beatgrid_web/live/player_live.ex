@@ -96,10 +96,17 @@ defmodule BeatgridWeb.PlayerLive do
   # The position parser rejects invalid input, and `mutate_markers` re-reads the
   # track fresh (no lost update vs a concurrent track-page edit) and updates the lane
   # synchronously instead of waiting for the broadcast echo.
-  def handle_event("add_marker", %{"ms" => ms}, %{assigns: %{now_playing: %{id: id}}} = socket) do
+  def handle_event(
+        "add_marker",
+        %{"ms" => ms} = params,
+        %{assigns: %{now_playing: %{id: id}}} = socket
+      ) do
     case Marker.parse_position(ms) do
-      {:ok, n} -> {:noreply, mutate_markers(socket, id, &Tracks.add_marker(&1, n))}
-      :error -> {:noreply, socket}
+      {:ok, n} ->
+        {:noreply, mutate_markers(socket, id, &Tracks.add_marker(&1, n, nil, params["type"]))}
+
+      :error ->
+        {:noreply, socket}
     end
   end
 

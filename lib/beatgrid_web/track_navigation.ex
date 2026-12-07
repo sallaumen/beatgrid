@@ -6,7 +6,7 @@ defmodule BeatgridWeb.TrackNavigation do
 
   @review_tabs ~w(renames classifications auditoria)
   @availability ~w(all decide only fixes duplicate unknown ready missing)
-  @sections ~w(track-edit track-curation track-markers track-loudness track-analysis track-origin track-versions track-next track-matches)
+  @sections ~w(track-prepare track-file track-edit track-curation track-markers track-loudness track-analysis track-origin track-versions track-next track-matches)
 
   def from_review(track_id, tab),
     do: ~p"/track/#{track_id}?#{%{"from" => "review", "aba" => to_string(tab)}}"

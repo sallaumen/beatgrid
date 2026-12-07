@@ -79,48 +79,60 @@ defmodule BeatgridWeb.TrackLiveTest do
     assert Tracks.get(track.id).personal_note == "abertura"
   end
 
-  test "preparation and reference links reach every section, with editing before volume", %{
+  test "opens on the preparation bench; five panels hold the blocks older links still name", %{
     conn: conn
   } do
     track = insert(:track, status: :present, analyzed_at: ~U[2026-01-01 00:00:00Z])
     {:ok, view, html} = live(conn, ~p"/track/#{track.id}")
 
-    sections = [
-      {"track-edit", "Editar faixa"},
-      {"track-curation", "Nota e tags"},
-      {"track-markers", "Marcadores"},
-      {"track-loudness", "Volume"},
-      {"track-analysis", "Análise"},
-      {"track-origin", "Origem"},
-      {"track-versions", "Versões"},
-      {"track-next", "Compatíveis"},
-      {"track-matches", "Parecidas (IA)"}
+    panels = [
+      {"track-prepare", "Preparar", ~w(track-markers track-curation track-loudness)},
+      {"track-file", "Arquivo", ~w(track-edit track-remove)},
+      {"track-analysis", "Análise e origem", ~w(track-origin)},
+      {"track-versions", "Versões", []},
+      {"track-next", "Combina com", ~w(track-matches)}
     ]
 
     assert has_element?(view, "#track-workspace[phx-hook]")
     assert has_element?(view, "#track-panel-scroll")
-    assert has_element?(view, "#track-edit[data-current=true]")
-    assert has_element?(view, "#track-sections-nav a[href='#track-edit'][aria-current=location]")
+    assert has_element?(view, "#track-prepare[data-current=true]")
+
+    assert has_element?(
+             view,
+             "#track-sections-nav a[href='#track-prepare'][aria-current=location]"
+           )
 
     offsets =
-      for {id, label} <- sections do
+      for {id, label, blocks} <- panels do
         assert has_element?(view, "nav[aria-label='Seções da ficha'] a[href='##{id}']", label)
-        assert has_element?(view, "section##{id}[data-track-panel][tabindex='-1']")
+        assert has_element?(view, "##{id}[data-track-panel][tabindex='-1']")
+        # A link from another screen to an old section lands inside its new panel.
+        for block <- blocks, do: assert(has_element?(view, "##{id} ##{block}"))
         {offset, _length} = :binary.match(html, ~s(id="#{id}"))
         offset
       end
 
     assert offsets == Enum.sort(offsets)
 
-    view |> element("#track-edit button[aria-label='Editar Título']") |> render_click()
-    assert has_element?(view, "#track-edit-field-title")
+    assert view
+           |> element("#track-sections-nav")
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("a")
+           |> Enum.count() == 5
+
+    # Title, artist, BPM and key are corrected in the header, where they are read.
+    view |> element("header button[aria-label='Editar Título']") |> render_click()
+    assert has_element?(view, "header #track-edit-field-title")
 
     view
-    |> form("#track-edit form[phx-submit=save_field]", %{value: "Nome corrigido"})
+    |> form("header form[phx-submit=save_field]", %{value: "Nome corrigido"})
     |> render_submit()
 
     assert has_element?(view, "h1", "Nome corrigido")
     refute has_element?(view, "#track-edit-field-title")
+    assert has_element?(view, "#track-file button[aria-label='Editar Álbum']")
+    refute has_element?(view, "#track-file button[aria-label='Editar Título']")
 
     view |> element("#track-curation button[phx-value-n='8']") |> render_click()
     view |> form("#track-curation #track-add-tag", %{tag: "abertura"}) |> render_submit()
@@ -209,7 +221,7 @@ defmodule BeatgridWeb.TrackLiveTest do
     {:ok, view, _html} = live(conn, ~p"/track/#{track.id}")
 
     assert has_element?(view, "h1", track.tag_title)
-    assert has_element?(view, "h2", "Editar faixa")
+    assert has_element?(view, "h2", "Arquivo e tags")
     assert has_element?(view, "h2", "Marcadores")
 
     assert has_element?(
@@ -231,7 +243,7 @@ defmodule BeatgridWeb.TrackLiveTest do
       )
 
     {:ok, view, html} = live(conn, ~p"/track/#{track.id}")
-    assert html =~ "Editar faixa"
+    assert html =~ "Editar Título"
 
     view
     |> element(~s|button[phx-value-field=title][aria-label="Editar Título"]|)
@@ -563,7 +575,7 @@ defmodule BeatgridWeb.TrackLiveTest do
 
     assert has_element?(
              view,
-             "#track-add-marker[data-track-id='#{track.id}'][phx-click*='track_id'][phx-click*='#{track.id}'][disabled]"
+             "#track-add-marker[data-track-id='#{track.id}'][disabled] button[data-mark-type=outro][phx-click*='track_id'][phx-click*='#{track.id}']"
            )
 
     # A global now-playing broadcast cannot enable a marker control in a different
