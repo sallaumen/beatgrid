@@ -45,6 +45,15 @@ try {
     return observed
   })
 
+  // A looping set reloads the freed deck with the opener within milliseconds of the
+  // handoff, so the outgoing record's end is kept at its own "ended" event.
+  const outgoingEnd = await page.evaluateHandle(() => {
+    const observed = {at: null, nextWaiting: null}
+    const {a, b} = window.__djEngine.decks
+    a.el.addEventListener("ended", () => Object.assign(observed, {at: a.el.currentTime, nextWaiting: b.el.paused}), {once: true})
+    return observed
+  })
+
   // Skip to just before the last sung line (voice stops at 20 s). The waits below cover
   // about 5 s of real playback; a loaded CI runner can stall the media clock, so they
   // leave room and the thrownAt range is what proves the timing.
@@ -74,13 +83,12 @@ try {
   await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "off", null, {timeout: 20_000})
 
   // The song is not cut: B only starts after A reached its real end and the silence.
-  const handoff = await page.waitForFunction(() => {
+  const {at, nextWaiting} = await (await page.waitForFunction(observed => observed.at !== null && observed, outgoingEnd, {timeout: 30_000})).jsonValue()
+  assert.ok(at >= 29.5 && nextWaiting, `the outgoing song played to its end (${at} s) before the next one started`)
+  await page.waitForFunction(() => {
     const b = document.querySelector("#dj-audio-b")
-    if (!(b.currentTime > 0) || b.paused) return null
-    return {aAt: window.__djEngine.decks.a.el.currentTime, aEnded: window.__djEngine.decks.a.el.ended}
-  }, null, {timeout: 30_000, polling: 100})
-  const {aAt, aEnded} = await handoff.jsonValue()
-  assert.ok(aEnded || aAt >= 29.5, `the outgoing song played to its end (${aAt} s)`)
+    return b.currentTime > 0 && !b.paused
+  }, null, {timeout: 30_000})
 
   assert.deepEqual(errors, [])
   console.log("booth breather: last sung line echoed by itself, song played to the end, next after the silence")
