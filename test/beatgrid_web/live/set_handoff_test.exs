@@ -7,7 +7,7 @@ defmodule BeatgridWeb.SetHandoffTest do
     {:ok, set} = Sets.create("Set da noite")
     {:ok, editor, _} = live(conn, ~p"/set/#{set.id}")
     destination = ~p"/discotecagem?set=#{set.id}"
-    assert has_element?(editor, "main a[href='#{destination}']", "Abrir na discotecagem")
+    assert has_element?(editor, "main a[href='#{destination}']", "Abrir na cabine")
     {:ok, booth, _} = live(conn, destination)
     assert has_element?(booth, "#dj-set-picker option[value='#{set.id}'][selected]")
     refute_push_event(booth, "dj_load", _)
@@ -53,7 +53,14 @@ defmodule BeatgridWeb.SetHandoffTest do
       assert has_element?(view, "#{picker} option[value='#{current.id}'][selected]")
     end
 
-    assert has_element?(booth, "#dj-set-picker option[value='#{copy.id}']", "⚠")
+    # The copy inherits the quarantined record, and the picker says so in words.
+    assert has_element?(
+             booth,
+             "#dj-set-picker option[value='#{copy.id}']",
+             "1 fora da biblioteca"
+           )
+
+    refute has_element?(booth, "#dj-set-picker option[value='#{added.id}']", "fora da biblioteca")
 
     {:ok, _} = Sets.delete(copy)
     refute has_element?(editor, "#compact-set-picker option[value='#{copy.id}']")

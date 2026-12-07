@@ -5,7 +5,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
-  alias Beatgrid.Library.{TrackLyrics, Tracks}
+  alias Beatgrid.Library.{Health, TrackLyrics, Tracks}
   alias Beatgrid.Playback
   alias Beatgrid.Repo
   alias Beatgrid.Sets
@@ -2570,6 +2570,175 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       render_hook(view, "queue_move", %{"set_id" => set.id, "track_id" => b.id, "to" => "x"})
       render_hook(view, "queue_add", %{"set_id" => set.id, "track_id" => a.id, "to" => "0"})
       assert queue_titles(set) == ["Um", "Dois"]
+    end
+  end
+
+  describe "track health in the Fila and the Biblioteca" do
+    defp titled(title, attrs \\ []) do
+      insert(
+        :track,
+        Keyword.merge(
+          [
+            status: :present,
+            tag_title: title,
+            tag_artist: "Trio",
+            norm_title: String.downcase(title),
+            norm_artist: "trio",
+            bpm_manual: 120.0
+          ],
+          attrs
+        )
+      )
+    end
+
+    defp health_set(tracks) do
+      {:ok, set} = Sets.create_filled("Baile", tracks)
+      set
+    end
+
+    test "a problem shows as a chip on the row and counts in the Fila header", %{conn: conn} do
+      [a, bad, late] = [titled("Um"), titled("Dois", tags: ["com defeito"]), titled("Três")]
+      Repo.update!(Ecto.Changeset.change(late, status: :quarantined))
+      view = open_console(conn, health_set([a, bad, late]))
+
+      assert has_element?(
+               view,
+               "#dj-queue-track-#{bad.id} [data-problem=defective]",
+               "Com defeito"
+             )
+
+      assert has_element?(view, "#dj-library-track-#{bad.id} [data-problem=defective]")
+      assert has_element?(view, "#dj-queue-track-#{late.id} [data-severity=blocking]")
+      refute has_element?(view, "#dj-queue-track-#{a.id} [data-problem=defective]")
+      refute has_element?(view, "#dj-queue-panel [data-severity=curation]")
+
+      # The count is what lies ahead and has not played; the button finds the nearest.
+      ahead = "#dj-queue-next-alert[aria-controls='dj-queue-track-#{a.id}']"
+      assert has_element?(view, ahead, "3")
+      render_click(view, "play_set", %{})
+      render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+
+      assert has_element?(
+               view,
+               "#dj-queue-next-alert[aria-controls='dj-queue-track-#{bad.id}']",
+               "2"
+             )
+    end
+
+    test "Trocar hands the seat to another recording found in the library", %{conn: conn} do
+      [a, old, c] = [titled("Um"), titled("Roendo Unha"), titled("Três")]
+
+      other =
+        titled("Roendo Unha", tag_artist: "Luiz Gonzaga", rel_path: "_Inbox/Roendo Unha.mp3")
+
+      set = health_set([a, old, c])
+      view = open_console(conn, set)
+
+      refute has_element?(view, "#dj-swap")
+      view |> element("#dj-queue-track-#{old.id} [data-swap]") |> render_click()
+
+      assert has_element?(view, "#dj-swap", "Trocando nº 2")
+      assert has_element?(view, "#dj-swap", "Roendo Unha")
+      assert has_element?(view, "#dj-lib-query[value='Roendo Unha']")
+      assert has_element?(view, "#dj-library-panel button[aria-pressed=true]", "Biblioteca")
+
+      assert has_element?(
+               view,
+               "#dj-library-track-#{other.id} [data-version-path]",
+               other.rel_path
+             )
+
+      refute has_element?(view, "#dj-library-track-#{other.id} [data-queue-add]")
+      refute has_element?(view, "#dj-library-track-#{old.id} button[phx-click=queue_replace]")
+
+      view
+      |> element("#dj-library-track-#{other.id} button[phx-click=queue_replace]")
+      |> render_click()
+
+      assert Enum.map(Sets.entries(set), & &1.track.id) == [a.id, other.id, c.id]
+      assert Repo.get(Beatgrid.Library.Track, old.id)
+      assert has_element?(view, "#dj-queue-announce", "Roendo Unha (Luiz Gonzaga) entrou no nº 2")
+      assert has_element?(view, "#dj-queue-track-#{other.id}[data-position='2']")
+      refute has_element?(view, "#dj-swap")
+      assert has_element?(view, "#dj-library-track-#{other.id} [data-queue-add]") == false
+    end
+
+    test "a search with no other recording offers to take the record out", %{conn: conn} do
+      [a, lonely] = [titled("Um"), titled("Sem Par")]
+      set = health_set([a, lonely])
+      view = open_console(conn, set)
+
+      view |> element("#dj-queue-track-#{lonely.id} [data-swap]") |> render_click()
+      assert has_element?(view, "#dj-swap-empty", "Nenhuma outra gravação nesta busca.")
+
+      view |> element("#dj-swap button", "Tirar da fila") |> render_click()
+      assert Enum.map(Sets.entries(set), & &1.track.id) == [a.id]
+      refute has_element?(view, "#dj-swap")
+    end
+
+    test "the record on air and one put on a deck by hand keep their seats", %{conn: conn} do
+      [a, b, c, d] = Enum.map(["Um", "Dois", "Três", "Quatro"], &titled/1)
+      other = titled("Outra")
+      set = health_set([a, b, c, d])
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      render_hook(view, "deck_loaded", %{"deck" => "b", "track_id" => c.id})
+
+      for held <- [a, c] do
+        refute has_element?(view, "#dj-queue-track-#{held.id} [data-swap]")
+        render_hook(view, "swap_start", %{"set_id" => set.id, "track_id" => held.id})
+        refute has_element?(view, "#dj-swap")
+      end
+
+      # A swap opened before the record went to a deck is refused at the write too.
+      view |> element("#dj-queue-track-#{d.id} [data-swap]") |> render_click()
+      render_hook(view, "deck_loaded", %{"deck" => "b", "track_id" => d.id})
+      render_hook(view, "queue_replace", %{"set_id" => set.id, "track_id" => other.id})
+      assert Enum.map(Sets.entries(set), & &1.track.id) == [a.id, b.id, c.id, d.id]
+      refute has_element?(view, "#dj-swap")
+    end
+
+    test "swapping the armed Próxima arms the new recording", %{conn: conn} do
+      [a, b, c] = [titled("Um"), titled("Dois"), titled("Três")]
+      other = titled("Dois", tag_artist: "Outro Trio")
+      set = health_set([a, b, c])
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{deck: "a"})
+      b_id = b.id
+      assert_push_event(view, "dj_hint", %{track: %{id: ^b_id}})
+      render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
+
+      view |> element("#dj-queue-track-#{b.id} [data-swap]") |> render_click()
+      render_hook(view, "queue_replace", %{"set_id" => set.id, "track_id" => other.id})
+
+      other_id = other.id
+      assert_push_event(view, "dj_hint", %{track: %{id: ^other_id}})
+      assert has_element?(view, "#dj-queue-track-#{other.id} [data-queue-state=next]")
+      refute_push_event(view, "dj_load", %{})
+    end
+
+    test "a record heard this session takes and loses the defect mark in one click",
+         %{conn: conn} do
+      [a, b] = [titled("Um"), titled("Dois")]
+      view = open_console(conn, health_set([a, b]))
+
+      refute has_element?(view, "[data-defect]")
+      render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+      refute has_element?(view, "#dj-queue-track-#{b.id} [data-defect]")
+
+      toggle = "#dj-queue-track-#{a.id} [data-defect]"
+      assert has_element?(view, "#{toggle}[aria-pressed=false]", "Marcar defeito")
+      view |> element(toggle) |> render_click()
+
+      assert Repo.get(Beatgrid.Library.Track, a.id).tags == [Health.defect_tag()]
+      assert has_element?(view, "#dj-queue-track-#{a.id} [data-problem=defective]")
+      assert has_element?(view, "#dj-library-track-#{a.id} [data-defect][aria-pressed=true]")
+      assert has_element?(view, "#{toggle}[aria-pressed=true]", "Desmarcar defeito")
+
+      view |> element(toggle) |> render_click()
+      assert Repo.get(Beatgrid.Library.Track, a.id).tags == []
+      refute has_element?(view, "#dj-queue-track-#{a.id} [data-problem=defective]")
     end
   end
 end

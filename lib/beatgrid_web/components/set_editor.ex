@@ -4,6 +4,18 @@ defmodule BeatgridWeb.SetEditor do
 
   alias BeatgridWeb.SetChoices
 
+  attr :label, :string, required: true
+  slot :inner_block, required: true
+
+  defp group(assigns) do
+    ~H"""
+    <div role="group" aria-label={@label} class="grid gap-1">
+      <span class="text-caption font-semibold text-ink-muted">{@label}</span>
+      <div class="flex flex-wrap items-center gap-2">{render_slot(@inner_block)}</div>
+    </div>
+    """
+  end
+
   attr :set, :map, required: true
   attr :sets, :list, required: true
   attr :entries, :list, required: true
@@ -20,67 +32,70 @@ defmodule BeatgridWeb.SetEditor do
     ~H"""
     <details id={"set-tools-#{@set.id}"} class="min-w-0 open:basis-full">
       <summary class="booth-feedback w-fit cursor-pointer rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-primary-soft hover:text-ink">
-        Editar set
+        Mais
       </summary>
       <div class="booth-panel mt-1 space-y-2 border-t border-white/8 py-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            :if={@multiple?}
-            type="button"
-            phx-click={JS.focus(to: "#set-position-#{hd(@entries).track.id}")}
-            class="rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-          >
-            Ajustar ordem
-          </button>
-          <button
-            phx-click="duplicate_set"
-            phx-value-id={@set.id}
-            class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-primary"
-            title="Criar uma cópia com as faixas deste set"
-          >
-            Duplicar set
-          </button>
-          <button
-            :if={@multiple?}
-            phx-click="remix"
-            phx-value-set_id={@set.id}
-            disabled={@busy?}
-            class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
-            title="Reordena as mesmas faixas em trios e recalcula as passagens"
-          >
-            Remixar
-          </button>
-          <button
-            :if={@multiple?}
-            phx-click="connect_all"
-            phx-value-set_id={@set.id}
-            class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
-            title="Conectar todas as faixas com transições sugeridas (BPM/marcadores)"
-          >
-            Conectar todas
-          </button>
-          <button
-            phx-click="transcribe_lyrics"
-            disabled={@entries == []}
-            class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
-            title="Transcreve com o Whisper local as letras das faixas sem letra, para aparecerem na cabine"
-          >
-            Transcrever letras
-          </button>
-          <button
-            phx-click="export"
-            disabled={@entries == []}
-            class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary disabled:opacity-40"
-          >
-            Exportar M3U
-          </button>
+        <div class="flex flex-wrap items-start gap-x-6 gap-y-2">
+          <.group :if={@multiple?} label="Ordem">
+            <button
+              type="button"
+              phx-click={JS.focus(to: "#set-position-#{hd(@entries).track.id}")}
+              class="rounded-md bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+            >
+              Ajustar ordem
+            </button>
+            <button
+              phx-click="remix"
+              phx-value-set_id={@set.id}
+              disabled={@busy?}
+              class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+              title="Reordena as mesmas faixas em trios e recalcula as passagens"
+            >
+              Remixar
+            </button>
+            <button
+              phx-click="connect_all"
+              phx-value-set_id={@set.id}
+              class="rounded-md border border-white/10 bg-input px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              title="Conectar todas as faixas com transições sugeridas (BPM/marcadores)"
+            >
+              Conectar todas
+            </button>
+          </.group>
+          <.group label="Preparar">
+            <button
+              phx-click="transcribe_lyrics"
+              disabled={@entries == []}
+              class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink disabled:opacity-40"
+              title="Transcreve com o Whisper local as letras das faixas sem letra, para aparecerem na cabine"
+            >
+              Transcrever letras
+            </button>
+          </.group>
+          <.group label="Arquivo">
+            <button
+              phx-click="duplicate_set"
+              phx-value-id={@set.id}
+              class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+              title="Criar uma cópia com as faixas deste set"
+            >
+              Duplicar set
+            </button>
+            <button
+              phx-click="export"
+              disabled={@entries == []}
+              class="rounded-md border border-white/10 px-3 py-1.5 text-body-sm font-semibold text-ink-secondary disabled:opacity-40"
+            >
+              Exportar M3U
+            </button>
+          </.group>
           <button
             phx-click="delete_set"
             phx-value-id={@set.id}
             data-confirm="Excluir este set?"
-            class="rounded-md px-2 py-1.5 text-body-sm text-ink-muted hover:text-coral"
+            class="ml-auto self-end rounded-md px-3 py-1.5 text-body-sm font-semibold text-coral-soft hover:text-coral"
           >
-            Excluir
+            Excluir set
           </button>
         </div>
         <form

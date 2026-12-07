@@ -18,7 +18,7 @@ try {
     page.on("pageerror", error => errors.push(error.message))
     await page.goto(new URL("/set/" + set, base).href)
     await page.locator("[data-phx-main].phx-connected").waitFor()
-    await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
+    await page.getByRole("link", {name: "Abrir na cabine"}).click()
     await page.locator("[data-phx-main].phx-connected #dj-booth").waitFor()
     const search = page.getByRole("searchbox", {name: "Buscar na biblioteca"})
     const openedSources = !(await search.isVisible())
