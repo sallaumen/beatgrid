@@ -361,6 +361,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> camelot_filter(filters)
     |> gold_filter(filters)
     |> filter(:unclassified, filters)
+    |> filter(:quality_issue, filters)
     |> search(filters)
   end
 
@@ -435,6 +436,9 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   defp apply_filter(q, :unclassified, _v), do: where(q, [t], is_nil(t.genre_folder))
+
+  defp apply_filter(q, :quality_issue, v) when is_binary(v),
+    do: where(q, [t], fragment("? = ANY(?)", ^v, t.quality_issues))
 
   defp apply_filter(q, :search, v) do
     term = String.trim(v)

@@ -6,7 +6,10 @@ defmodule Beatgrid.Jobs do
   """
   import Ecto.Query
 
+  import Beatgrid.Jobs.Query, only: [errors?: 1]
+
   alias Beatgrid.{Error, Repo}
+  alias Beatgrid.Jobs.Query
 
   # Keep incomplete phases in the order the DJ reads them in the task queue.
   @active_states ~w(available scheduled executing retryable suspended)
@@ -42,17 +45,47 @@ defmodule Beatgrid.Jobs do
   @spec retryable_state?(term()) :: boolean()
   def retryable_state?(state), do: state in @retryable_states
 
-  @doc "Most recent jobs (newest first), optionally filtered by `:states` and `:worker` (short name)."
-  @spec list_recent(keyword()) :: [Oban.Job.t()]
-  def list_recent(opts \\ []) do
-    limit = opts[:limit] || 100
+  @doc "Most recent jobs, newest first; see `Beatgrid.Jobs.Query.list_recent/1` for the filters."
+  defdelegate list_recent(opts \\ []), to: Query
 
-    Oban.Job
-    |> order_by([j], desc: j.id)
-    |> limit(^limit)
-    |> maybe_filter_states(opts[:states])
-    |> maybe_filter_worker(opts[:worker])
-    |> Repo.all()
+  defdelegate tallies(), to: Query
+  defdelegate counts(tallies, worker \\ nil), to: Query
+  defdelegate worker_counts(tallies), to: Query
+  defdelegate failure_groups(worker \\ nil), to: Query
+  defdelegate active_batches(worker \\ nil), to: Query
+  defdelegate lots(worker \\ nil), to: Query
+  defdelegate last_completed_at(), to: Query
+
+  @doc """
+  Queues with unfinished work, each with whether its local producer is paused
+  and how many jobs it runs at once. `status` asks the producer; a queue that
+  is not running on this node reports neither.
+  """
+  @spec queue_overview((String.t() -> map())) :: [
+          %{
+            queue: String.t(),
+            executing: [Oban.Job.t()],
+            waiting: non_neg_integer(),
+            paused: boolean(),
+            limit: pos_integer() | nil
+          }
+        ]
+  def queue_overview(status \\ &queue_status/1) do
+    Enum.map(Query.queue_rows(), fn row ->
+      status = status.(row.queue)
+
+      Map.merge(row, %{
+        paused: status[:paused] == true,
+        limit: if(is_integer(status[:limit]), do: status[:limit])
+      })
+    end)
+  end
+
+  # One local GenServer call per queue that has work, none while the page is idle.
+  defp queue_status(queue) do
+    if Oban.Registry.whereis(Oban, {:producer, queue}),
+      do: Oban.check_queue(queue: queue),
+      else: %{}
   end
 
   @doc "All downloads in a reviewed batch, including jobs reused by Oban uniqueness."
@@ -133,9 +166,6 @@ defmodule Beatgrid.Jobs do
     |> Repo.exists?()
   end
 
-  defp maybe_filter_states(query, nil), do: query
-  defp maybe_filter_states(query, states), do: where(query, [j], j.state in ^states)
-
   defp maybe_filter_worker(query, nil), do: query
 
   defp maybe_filter_worker(query, worker),
@@ -151,12 +181,18 @@ defmodule Beatgrid.Jobs do
   Those jobs can be retried individually. Returns the count.
   """
   @spec retry_failed(String.t() | nil) :: non_neg_integer()
-  def retry_failed(worker \\ nil) do
+  def retry_failed(worker \\ nil), do: worker |> failed_query() |> retry_unpaid()
+
+  @doc "Re-queues the failed jobs among `ids` (one failure group), under the same paid-work rule."
+  @spec retry_group([pos_integer()]) :: non_neg_integer()
+  def retry_group(ids) when is_list(ids),
+    do: nil |> failed_query() |> where([j], j.id in ^ids) |> retry_unpaid()
+
+  defp retry_unpaid(query) do
     paid = Enum.map(@paid_workers, &"Beatgrid.Workers.#{&1}")
 
     {:ok, count} =
-      worker
-      |> failed_query()
+      query
       |> where([j], j.worker not in ^paid)
       # ImportWorker chains Soundcharts unless the option is false, null or absent.
       |> where(
@@ -177,6 +213,29 @@ defmodule Beatgrid.Jobs do
   @spec clear_failed(String.t() | nil) :: non_neg_integer()
   def clear_failed(worker \\ nil) do
     {count, _} = Repo.delete_all(failed_query(worker))
+    count
+  end
+
+  @doc """
+  Deletes the cancelled jobs that recorded no error, optionally of one `worker`.
+  They were stopped on purpose (by the DJ or by a newer request), so nothing is
+  left to recover; failures with a reason stay.
+  """
+  @spec clear_cancelled(String.t() | nil) :: non_neg_integer()
+  def clear_cancelled(worker \\ nil) do
+    {count, _} =
+      Oban.Job
+      |> where([j], j.state == "cancelled" and not errors?(j.errors))
+      |> maybe_filter_worker(worker)
+      |> Repo.delete_all()
+
+    count
+  end
+
+  @doc "Cancels what is left of a running batch: the unfinished plain jobs of one `worker`."
+  @spec cancel_batch(String.t()) :: non_neg_integer()
+  def cancel_batch(worker) when is_binary(worker) do
+    {:ok, count} = worker |> Query.batch_remaining() |> Oban.cancel_all_jobs()
     count
   end
 
