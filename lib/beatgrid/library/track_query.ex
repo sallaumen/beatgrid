@@ -753,10 +753,10 @@ defmodule Beatgrid.Library.TrackQuery do
   end
 
   @doc "Every measured present track's reading, with whether gain was already written to the file."
-  @spec loudness_readings() :: [
+  @spec loudness_reach_readings() :: [
           %{loudness_lufs: float(), true_peak_dbtp: float() | nil, gain_applied: boolean()}
         ]
-  def loudness_readings do
+  def loudness_reach_readings do
     Repo.all(
       from t in Track,
         where: t.status == :present and not is_nil(t.loudness_lufs),

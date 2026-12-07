@@ -109,7 +109,7 @@ defmodule Beatgrid.Loudness do
       queued: 0
     }
 
-    Enum.reduce(Tracks.loudness_readings(), empty, fn reading, acc ->
+    Enum.reduce(Tracks.loudness_reach_readings(), empty, fn reading, acc ->
       %{loudness_lufs: lufs, true_peak_dbtp: peak, gain_applied: applied?} = reading
       band = reach_band(target - lufs, peak, tolerance)
       queued? = not applied? and abs(gain_db(lufs, peak, target)) >= tolerance
