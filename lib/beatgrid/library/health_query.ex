@@ -18,9 +18,9 @@ defmodule Beatgrid.Library.HealthQuery do
   def facts([]), do: []
 
   def facts(scope) do
-    lyrics =
-      from l in TrackLyrics,
-        where: l.track_id == parent_as(:track).id and fragment("cardinality(?) > 0", l.lines)
+    # A transcription that heard no voice still counts: the recording was listened to.
+    transcribed =
+      from l in TrackLyrics, where: l.track_id == parent_as(:track).id
 
     move =
       from m in MoveSuggestion,
@@ -55,7 +55,7 @@ defmodule Beatgrid.Library.HealthQuery do
       gain_applied_at: t.gain_applied_at,
       # Same precedence as `Beatgrid.Library.effective/1`.
       bpm: coalesce(coalesce(t.bpm_manual, s.tempo_bpm), t.bpm_detected),
-      lyrics?: exists(lyrics),
+      transcribed?: exists(transcribed),
       move_pending?: exists(move),
       rename_pending?: exists(rename),
       duplicate_suspect?: exists(duplicate)

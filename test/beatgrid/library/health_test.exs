@@ -77,13 +77,14 @@ defmodule Beatgrid.Library.HealthTest do
       assert problems(healthy(loudness_lufs: nil, true_peak_dbtp: nil)) == []
     end
 
-    test "no transcribed line" do
+    test "never transcribed" do
       never = healthy()
       Repo.delete_all(TrackLyrics)
       assert problems(never) == [:no_lyrics]
 
+      # A transcription that heard no voice settles it: the recording is instrumental.
       Repo.insert!(%TrackLyrics{track_id: never.id, sha256: "abc", file: %{}, lines: []})
-      assert problems(never) == [:no_lyrics]
+      assert problems(never) == []
     end
 
     test "an instrumental version is not missing its lyrics" do
@@ -92,12 +93,13 @@ defmodule Beatgrid.Library.HealthTest do
       assert problems(track) == []
     end
 
-    test "no exit the transition engine trusts" do
-      assert problems(healthy(cue_points: [])) == [:no_exit]
-      # An outro before the final 30% is not a mix-out point.
+    test "no known end to leave from" do
+      assert problems(healthy(cue_points: [], duration_ms: nil)) == [:no_exit]
+      assert problems(healthy(duration_ms: nil)) == []
+      # Without a trusted outro the automatic ending plays the record out: not a problem.
+      assert problems(healthy(cue_points: [])) == []
       early = [%{"ms" => 20_000, "type" => "outro", "label" => "Saída"}]
-      assert problems(healthy(cue_points: early)) == [:no_exit]
-      assert problems(healthy(cue_points: [], sacred_ending: true)) == []
+      assert problems(healthy(cue_points: early)) == []
     end
 
     test "no effective BPM" do
