@@ -1093,10 +1093,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp other_deck("a"), do: "b"
   defp other_deck("b"), do: "a"
 
-  defp preflight_label(:arquivo_sumido), do: "arquivo sumido do disco"
-  defp preflight_label(:fora_da_biblioteca), do: "fora da biblioteca"
-  defp preflight_label(:sem_saida), do: "sem marcador de saída"
-  defp preflight_label(:sem_bpm), do: "sem BPM"
+  defp preflight_label(issue), do: issue |> Sets.preflight_problem() |> health_label()
 
   defp transition_to_ms(%{"to_ms" => ms}) when is_integer(ms) and ms > 0, do: ms
   defp transition_to_ms(_transition), do: 0
