@@ -112,8 +112,10 @@ defmodule Beatgrid.Library.Health do
       truncated: :truncated in facts.quality_issues,
       defective: Enum.any?(facts.tags, &defect_tag?/1),
       gain_pending: is_nil(facts.gain_applied_at) and Loudness.needs_gain?(facts),
-      no_lyrics: not facts.lyrics? and not instrumental?(facts),
-      no_exit: match?({_ms, :fallback}, TransitionTiming.exit_point(facts, nil)),
+      no_lyrics: not facts.transcribed? and not instrumental?(facts),
+      # Without an early exit the automatic ending lets the record play out, so only a
+      # recording with no known end has nowhere to leave from.
+      no_exit: match?({nil, :fallback}, TransitionTiming.exit_point(facts, nil)),
       no_bpm: is_nil(facts.bpm),
       move_pending: facts.move_pending?,
       rename_pending: facts.rename_pending?,

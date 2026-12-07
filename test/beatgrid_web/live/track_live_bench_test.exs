@@ -179,7 +179,8 @@ defmodule BeatgridWeb.TrackLiveBenchTest do
 
       assert has_element?(view, "#track-health-quality", "Sem tags")
       assert has_element?(view, "#track-health-lyrics", "Sem transcrição")
-      assert has_element?(view, "#track-health-markers", "Sem saída")
+      # no trusted outro only means the record plays out: not a warning on its own
+      refute has_element?(view, "#track-health-markers", "Sem saída")
 
       view |> element("#track-health-volume button", "Medir") |> render_click()
       assert_enqueued(worker: LoudnessWorker, args: %{track_id: track.id})

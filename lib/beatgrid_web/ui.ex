@@ -659,9 +659,9 @@ defmodule BeatgridWeb.UI do
     defective: {"Com defeito", "Você marcou esta gravação com a tag “com defeito”."},
     gain_pending:
       {"Ganho pendente", "O volume medido está fora da tolerância e o ganho não foi aplicado."},
-    no_lyrics: {"Sem letra", "A faixa não tem letra transcrita."},
+    no_lyrics: {"Sem letra", "A faixa ainda não foi transcrita."},
     no_exit:
-      {"Sem saída", "Não há marcador de saída confiável; a passagem usa a janela de segurança."},
+      {"Sem saída", "A duração da faixa é desconhecida; a passagem não sabe onde ela termina."},
     no_bpm: {"Sem BPM", "Nenhum BPM manual, de catálogo ou detectado."},
     move_pending: {"Sugestão de pasta", "Há uma sugestão de pasta esperando sua decisão."},
     rename_pending: {"Renomear", "Há uma sugestão de nome de arquivo esperando sua decisão."},
