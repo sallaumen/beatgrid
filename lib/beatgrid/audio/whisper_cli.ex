@@ -326,8 +326,10 @@ defmodule Beatgrid.Audio.WhisperCli do
 
   # What Whisper writes over an instrumental, learned from subtitled video: credit
   # lines and a few stock phrases (measured: 80 of 2406 stored lines, 54 of them
-  # "A CIDADE NO BRASIL"). Nobody sings these in a forró.
-  @hallucinations ~r/\b(legenda(s|do|da)?|transcri[cç][aã]o|amara\.org|inscreva-se|obrigad[oa] por assistir)\b|^(a )?cidade no brasil\.?$|^m[uú]sica\.?$/iu
+  # "A CIDADE NO BRASIL"), plus the channel plugs measured on 2026-12-07 in about 70
+  # of 876 recordings ("Se inscreva no canal", "Acesse o nosso site www…"). Nobody
+  # sings these in a forró.
+  @hallucinations ~r/\b(legenda(s|do|da)?|transcri[cç][aã]o|amara\.org|inscreva(-se)?|ative o sininho|acesse o nosso site|obrigad[oa] por assistir)\b|www\.|^(a )?cidade no brasil\.?$|^m[uú]sica\.?$/iu
 
   defp hallucination?(label), do: Regex.match?(@hallucinations, label)
 
