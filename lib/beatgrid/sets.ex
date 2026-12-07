@@ -783,6 +783,44 @@ defmodule Beatgrid.Sets do
   @spec remove(RecSet.t(), Library.Track.t()) :: :ok
   def remove(%RecSet{id: id}, track), do: edit_order(id, track.id, :remove)
 
+  # What a seat keeps when another recording takes it: the DJ's choices, not measurements.
+  @seat_choices ~w(enabled type breather trio)
+
+  @doc """
+  Hands the seat of `old` to `new`, another recording, at the same position.
+  The seat keeps its section role, the transition type and the DJ's pause and
+  trio choices. The reason and the timings measured on the old recording are
+  dropped, so the booth derives them again from the new one. Both recordings
+  stay in the library; nothing moves on disk.
+  """
+  @spec replace(RecSet.t(), Library.Track.t(), Library.Track.t()) ::
+          {:ok, SetTrack.t()} | {:error, Error.t() | Ecto.Changeset.t()}
+  def replace(%RecSet{id: id}, old, new) do
+    result =
+      with_locked_set(id, fn _set ->
+        rows = RecSetQuery.lock_rows(id)
+        seat = Enum.find(rows, &(&1.track_id == old.id))
+
+        cond do
+          is_nil(seat) ->
+            {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+
+          Enum.any?(rows, &(&1.track_id == new.id)) ->
+            {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
+
+          true ->
+            decision = seat.transition && Map.take(seat.transition, @seat_choices)
+
+            seat
+            |> SetTrack.changeset(%{track_id: new.id, transition: decision})
+            |> Repo.update()
+        end
+      end)
+
+    with {:ok, _seat} <- result, do: broadcast_set_changed(id)
+    result
+  end
+
   @doc """
   Reorders a track in the set. Up and down move one place, top and bottom move
   to the ends. A track already removed from the set is a no-op.

@@ -641,4 +641,39 @@ defmodule Beatgrid.SetsTest do
     assert File.read!(other) == "#EXTM3U\n"
     assert {:ok, %{path: ^original}} = Sets.export_m3u(owner)
   end
+
+  describe "replace/3" do
+    test "another recording takes the seat; role and the DJ's choices stay, measurements go" do
+      {:ok, set} = Sets.create("Baile")
+      [a, old, c, new] = for _ <- 1..4, do: insert(:track)
+      {:ok, _} = Sets.append(set, a)
+      {:ok, _} = Sets.append(set, old, "pico")
+      {:ok, _} = Sets.append(set, c)
+
+      {:ok, _} =
+        Sets.connect(set, old, %{"type" => "echo", "reason" => "medido na gravação antiga"})
+
+      Sets.subscribe_set(set.id)
+      assert {:ok, _seat} = Sets.replace(set, old, new)
+      assert_receive {:set_changed, _}
+
+      assert [%{track: %{id: a_id}}, seat, %{track: %{id: c_id}}] = Sets.entries(set)
+      assert {a_id, c_id} == {a.id, c.id}
+      assert seat.track.id == new.id
+      assert seat.position == 2
+      assert seat.role == "pico"
+      assert seat.transition == %{"enabled" => true, "type" => "echo"}
+    end
+
+    test "a recording already in the set, or a seat that is gone, changes nothing" do
+      {:ok, set} = Sets.create("Baile")
+      [a, b, outsider] = for _ <- 1..3, do: insert(:track)
+      {:ok, _} = Sets.append(set, a)
+      {:ok, _} = Sets.append(set, b)
+
+      assert {:error, %Beatgrid.Error{code: :already_in_set}} = Sets.replace(set, a, b)
+      assert {:error, %Beatgrid.Error{code: :track_not_in_set}} = Sets.replace(set, outsider, a)
+      assert Enum.map(Sets.tracks(set), & &1.id) == [a.id, b.id]
+    end
+  end
 end

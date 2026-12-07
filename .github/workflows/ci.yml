@@ -158,3 +158,5 @@ jobs:
         run: mix run --no-start test/browser/booth_columns.exs
       - name: Booth Fila edits in WebKit
         run: mix run --no-start test/browser/booth_queue.exs
+      - name: Booth swap of the armed Próxima in WebKit
+        run: mix run --no-start test/browser/booth_swap.exs

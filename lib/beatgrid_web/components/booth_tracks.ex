@@ -102,6 +102,8 @@ defmodule BeatgridWeb.BoothTracks do
   attr :rail_tab, :string, default: "fila"
   attr :played, :any, default: %MapSet{}
   attr :announce, :string, default: ""
+  attr :health, :map, default: %{}, doc: "track id => booth problems, gravest first"
+  attr :swap, :map, default: nil, doc: "the entry whose seat is being handed to another recording"
 
   # O botão do título da fila marca esta
   # lista como a ativa do browse (a controladora anda por ela); as teclas de
@@ -111,7 +113,15 @@ defmodule BeatgridWeb.BoothTracks do
     current =
       assigns.pointer_id && Enum.find(assigns.entries, &(&1.track.id == assigns.pointer_id))
 
-    assigns = assign(assigns, :current_entry, current)
+    # Records with an alert still to come: past the set's point and not yet played.
+    ahead =
+      Enum.filter(assigns.entries, fn e ->
+        alerts(assigns.health, e.track.id) != [] and
+          not MapSet.member?(assigns.played, e.track.id) and
+          (is_nil(current) or e.position > current.position)
+      end)
+
+    assigns = assign(assigns, current_entry: current, alerts_ahead: ahead)
 
     ~H"""
     <section
@@ -152,6 +162,18 @@ defmodule BeatgridWeb.BoothTracks do
           {if @set, do: "Set vazio", else: "Sem set"}
         </span>
         <div :if={@set} class="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          <button
+            :if={next = List.first(@alerts_ahead)}
+            type="button"
+            id="dj-queue-next-alert"
+            aria-controls={"dj-queue-track-#{next.track.id}"}
+            aria-label={"#{length(@alerts_ahead)} com alerta pela frente. Localizar a próxima: #{next.position} · #{next.track.tag_title || next.track.filename}"}
+            title="Localizar a próxima faixa com alerta pela frente"
+            phx-click={locate_in_queue(next.track.id)}
+            class="booth-feedback booth-press inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-body-sm font-semibold text-amber hover:bg-input"
+          >
+            <span class="font-mono tabular-nums">{length(@alerts_ahead)}</span> com alerta
+          </button>
           <button
             :if={@current_entry}
             type="button"
@@ -254,7 +276,8 @@ defmodule BeatgridWeb.BoothTracks do
           <div
             :if={
               @pointer_id == e.track.id || (@hint && @hint.track.id == e.track.id) ||
-                loaded?(@deck_ids, e.track.id) || MapSet.member?(@played, e.track.id)
+                loaded?(@deck_ids, e.track.id) || MapSet.member?(@played, e.track.id) ||
+                alerts(@health, e.track.id) != []
             }
             class="dj-source-state"
           >
@@ -272,6 +295,36 @@ defmodule BeatgridWeb.BoothTracks do
             >Próxima</span>
             <.loaded_decks track_id={e.track.id} deck_ids={@deck_ids} />
             <.played_seal :if={MapSet.member?(@played, e.track.id)} />
+            <.health_chips
+              problems={alerts(@health, e.track.id)}
+              max={2}
+              severities={[:blocking, :preparation]}
+            />
+            <%!-- A record on a deck keeps its seat, on air or put there by hand. The armed
+                 Próxima is the exception: the edit re-arms the free deck, as removing it does. --%>
+            <button
+              :if={
+                alerts(@health, e.track.id) != [] &&
+                  (!loaded?(@deck_ids, e.track.id) || (@hint && @hint.track.id == e.track.id))
+              }
+              type="button"
+              data-swap
+              phx-click={if swapping?(@swap, e), do: "swap_cancel", else: "swap_start"}
+              phx-value-set_id={@set.id}
+              phx-value-track_id={e.track.id}
+              aria-pressed={to_string(swapping?(@swap, e))}
+              aria-controls="dj-library-panel"
+              aria-label={"Trocar a gravação do nº #{e.position}, #{e.track.tag_title || e.track.filename}, por outra da biblioteca"}
+              title="Escolher outra gravação para este lugar da fila"
+              class={state_action_class()}
+            >
+              {if swapping?(@swap, e), do: "Cancelar troca", else: "Trocar"}
+            </button>
+            <.defect_toggle
+              :if={loaded?(@deck_ids, e.track.id) || MapSet.member?(@played, e.track.id)}
+              track={e.track}
+              marked={:defective in alerts(@health, e.track.id)}
+            />
           </div>
         </li>
       </ol>
@@ -324,6 +377,8 @@ defmodule BeatgridWeb.BoothTracks do
   attr :queue_positions, :map, default: %{}
   attr :ambiguous_ids, :any, default: %MapSet{}
   attr :deck_ids, :list, default: []
+  attr :health, :map, default: %{}, doc: "track id => booth problems, gravest first"
+  attr :swap, :map, default: nil, doc: "the queue entry whose seat a result can take"
 
   # Biblioteca — mesma mecânica de "lista
   # ativa" da fila: o browse navega a que estiver marcada.
@@ -422,6 +477,38 @@ defmodule BeatgridWeb.BoothTracks do
         </span>
       </div>
       <div class="dj-source-catalog flex min-h-0 flex-1 flex-col">
+        <div
+          :if={@swap}
+          id="dj-swap"
+          class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/10 bg-surface-2 px-3 py-1.5 text-body-sm"
+        >
+          <p role="status" class="min-w-0 flex-1 text-ink-secondary [overflow-wrap:anywhere]">
+            Trocando nº <span class="font-mono tabular-nums">{@swap.position}</span>
+            ·
+            <strong class="font-semibold text-ink">{@swap.track.tag_title || @swap.track.filename}</strong>
+            <span :if={@swap.track.tag_artist}>— {@swap.track.tag_artist}</span>
+            <span
+              :if={Enum.all?(@lib_tracks, &@queue_positions[&1.id])}
+              id="dj-swap-empty"
+              class="block text-ink-muted"
+            >
+              Nenhuma outra gravação nesta busca.
+            </span>
+          </p>
+          <button
+            :if={Enum.all?(@lib_tracks, &@queue_positions[&1.id])}
+            type="button"
+            phx-click="queue_remove"
+            phx-value-set_id={@set_id}
+            phx-value-track_id={@swap.track.id}
+            class={state_action_class()}
+          >
+            Tirar da fila
+          </button>
+          <button type="button" phx-click="swap_cancel" class={state_action_class()}>
+            Cancelar
+          </button>
+        </div>
         <p
           id="dj-lib-search-status"
           role="status"
@@ -481,11 +568,12 @@ defmodule BeatgridWeb.BoothTracks do
             <.load_buttons
               track={t}
               deck_ids={@deck_ids}
-              queue={@set_id && !@queue_positions[t.id] && :add}
+              queue={@set_id && !@queue_positions[t.id] && if(@swap, do: :swap, else: :add)}
               set_id={@set_id}
+              swap={@swap}
             />
             <.version_path
-              :if={MapSet.member?(@ambiguous_ids, t.id)}
+              :if={@swap || MapSet.member?(@ambiguous_ids, t.id)}
               track={t}
               class="dj-source-version"
             />
@@ -506,7 +594,7 @@ defmodule BeatgridWeb.BoothTracks do
             <div
               :if={
                 @queue_positions[t.id] || loaded?(@deck_ids, t.id) ||
-                  MapSet.member?(@played, t.id)
+                  MapSet.member?(@played, t.id) || alerts(@health, t.id) != []
               }
               class="dj-source-state"
             >
@@ -523,6 +611,16 @@ defmodule BeatgridWeb.BoothTracks do
               </button>
               <.loaded_decks track_id={t.id} deck_ids={@deck_ids} />
               <.played_seal :if={MapSet.member?(@played, t.id)} />
+              <.health_chips
+                problems={alerts(@health, t.id)}
+                max={2}
+                severities={[:blocking, :preparation]}
+              />
+              <.defect_toggle
+                :if={loaded?(@deck_ids, t.id) || MapSet.member?(@played, t.id)}
+                track={t}
+                marked={:defective in alerts(@health, t.id)}
+              />
             </div>
           </li>
         </ol>
@@ -579,11 +677,46 @@ defmodule BeatgridWeb.BoothTracks do
 
   defp loaded?(deck_ids, id), do: Enum.any?(deck_ids, fn {_deck, track_id} -> track_id == id end)
 
+  defp alerts(health, id), do: Map.get(health, id, [])
+
+  defp swapping?(swap, entry), do: !!swap && swap.track.id == entry.track.id
+
+  # Text actions of a row's state line: below the deck buttons, so a slip never loads a deck.
+  defp state_action_class,
+    do:
+      "booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-ink-secondary hover:bg-white/5 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+
+  attr :track, :map, required: true
+  attr :marked, :boolean, required: true
+
+  # The DJ's own defect mark, offered only on a record heard this session.
+  defp defect_toggle(assigns) do
+    ~H"""
+    <button
+      type="button"
+      data-defect
+      phx-click="toggle_defect"
+      phx-value-track_id={@track.id}
+      aria-pressed={to_string(@marked)}
+      aria-label={"#{if @marked, do: "Desmarcar", else: "Marcar"} defeito em #{@track.tag_title || @track.filename}"}
+      title={
+        if @marked,
+          do: "Tirar a tag “com defeito” desta gravação",
+          else: "Pôr a tag “com defeito” nesta gravação"
+      }
+      class={state_action_class()}
+    >
+      {if @marked, do: "Desmarcar defeito", else: "Marcar defeito"}
+    </button>
+    """
+  end
+
   attr :track, :map, required: true
   attr :deck_ids, :list, default: []
-  attr :queue, :any, default: nil, doc: ":add (library), :remove (queue) or nil"
+  attr :queue, :any, default: nil, doc: ":add or :swap (library), :remove (queue) or nil"
   attr :set_id, :string, default: nil
   attr :on_air, :boolean, default: false
+  attr :swap, :map, default: nil
 
   defp load_buttons(assigns) do
     ~H"""
@@ -600,6 +733,18 @@ defmodule BeatgridWeb.BoothTracks do
         class="booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border border-white/10 bg-input text-ink-secondary hover:border-primary hover:bg-primary/15 hover:text-ink"
       >
         <.icon name="hero-plus" class="size-4" />
+      </button>
+      <button
+        :if={@queue == :swap}
+        type="button"
+        phx-click="queue_replace"
+        phx-value-set_id={@set_id}
+        phx-value-track_id={@track.id}
+        aria-label={"Trocar o nº #{@swap.position} da fila por #{@track.tag_title || @track.filename} — #{@track.rel_path}"}
+        title={"Pôr esta gravação no nº #{@swap.position} da fila"}
+        class="booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border border-white/10 bg-input text-ink-secondary hover:border-amber hover:bg-amber/15 hover:text-ink"
+      >
+        <.icon name="hero-arrows-right-left" class="size-4" />
       </button>
       <button
         :if={@queue == :remove}

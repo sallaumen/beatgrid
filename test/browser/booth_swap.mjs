@@ -1,0 +1,97 @@
+// Trocar in a real booth: deck A plays the opener, the flawed Próxima is armed on B, and
+// the DJ swaps it for another recording from the row. Deck B must hold the new file, and
+// the handoff must play it with its media clock running. Hardware output muted.
+import assert from "node:assert/strict"
+import {muteSpeakers} from "./mute_speakers.mjs"
+import {createRequire} from "node:module"
+import {watchPage} from "./diagnostics.mjs"
+
+const require = createRequire(import.meta.url)
+const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {
+  BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set, BEATGRID_FIRST_TRACK: first,
+  BEATGRID_FLAWED_TRACK: flawed, BEATGRID_OTHER_TRACK: other, BEATGRID_SHOT_DIR: shots,
+} = process.env
+assert.ok(base && set && first && flawed && other, "Start through the SQL sandbox in booth_swap.exs")
+const browser = await webkit.launch()
+let diagnose = () => ""
+
+// The deck holding `trackId` plays it with its clock past `fromS`: returns the deck and time.
+const playing = (page, trackId, fromS = 0, timeout = 30_000) => page.waitForFunction(([id, from]) => {
+  const snap = window.__djEngine.snapshot()
+  const deck = ["a", "b"].find(d => snap[d].trackId === id)
+  const el = deck && document.querySelector(`#dj-audio-${deck}`)
+  return el && !el.paused && el.currentTime > from ? {deck, at: el.currentTime} : null
+}, [trackId, fromS], {timeout, polling: 100}).then(handle => handle.jsonValue())
+
+// Deck B holds `trackId`, stopped: the armed Próxima.
+const armed = (page, trackId) => page.waitForFunction(id =>
+  window.__djEngine.snapshot().b.trackId === id && document.querySelector("#dj-audio-b").paused,
+  trackId, {timeout: 20_000, polling: 100})
+
+try {
+  const page = await browser.newPage({viewport: {width: 3440, height: 1300}})
+  await page.addInitScript(muteSpeakers)
+  diagnose = watchPage(page)
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  const errors = []
+  page.on("pageerror", error => errors.push(error.message))
+  await page.goto(new URL(`/discotecagem?set=${set}`, base).href)
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.waitForFunction(() => window.__djEngine)
+
+  // The DJ's own mark reads on the row before anything plays.
+  const row = id => page.locator(`#dj-queue-track-${id}`)
+  await row(flawed).locator("[data-problem=defective]").waitFor()
+  assert.match(await page.locator("#dj-queue-next-alert").textContent(), /com alerta/)
+
+  await page.getByRole("button", {name: "Tocar set do início"}).click()
+  assert.equal((await playing(page, first)).deck, "a")
+  await armed(page, flawed)
+
+  // On air: no Trocar. The armed Próxima: Trocar opens the library on its title.
+  assert.equal(await row(first).locator("[data-swap]").count(), 0, "the record on air keeps its seat")
+  await row(flawed).locator("[data-swap]").click()
+  await page.locator("#dj-swap").waitFor()
+  assert.match(await page.locator("#dj-swap").textContent(), /Trocando nº\s*2/)
+  assert.equal(await page.locator("#dj-lib-query").inputValue(), "Roendo Unha")
+  if (shots) await page.screenshot({path: `${shots}/booth-swap-open.png`})
+
+  await page.locator(`#dj-library-track-${other} button[phx-click=queue_replace]`).click()
+  await page.locator(`#dj-queue-track-${other}[data-position="2"]`).waitFor()
+  assert.match(await page.locator("#dj-queue-announce").textContent(),
+    /Roendo Unha \(Luiz Gonzaga\) entrou no nº 2/)
+  assert.equal(await row(flawed).count(), 0)
+  assert.equal(await page.locator("#dj-swap").count(), 0)
+
+  // Deck A never stopped; deck B now holds the other recording's file.
+  await armed(page, other)
+  assert.match(await page.locator("#dj-audio-b").evaluate(el => decodeURI(el.currentSrc || el.src)),
+    new RegExp(`/audio/${other}`), "deck B holds the new recording's file")
+  const before = await playing(page, first)
+  const after = await playing(page, first, before.at + 0.3, 10_000)
+  assert.ok(after.at > before.at, `deck A kept playing through the swap (${before.at} → ${after.at} s)`)
+  if (shots) await page.screenshot({path: `${shots}/booth-swap-done.png`})
+
+  // The handoff plays the new recording on B, clock running; it can now take the defect mark.
+  await page.evaluate(() => window.__djEngine.decks.a.seek(10))
+  const next = await playing(page, other)
+  assert.equal(next.deck, "b")
+  const later = await playing(page, other, next.at + 0.5, 10_000)
+  assert.ok(later.at > next.at, `the media clock runs (${next.at} → ${later.at} s)`)
+
+  const mark = row(other).locator("[data-defect]")
+  await mark.click()
+  await row(other).locator("[data-problem=defective]").waitFor()
+  assert.equal(await mark.getAttribute("aria-pressed"), "true")
+  assert.ok((await playing(page, other, later.at)).at > later.at, "marking a defect leaves the deck playing")
+
+  assert.deepEqual(errors, [])
+  console.log("booth swap: the armed Próxima was swapped, deck B holds the new file and played it")
+} catch (error) {
+  console.error(diagnose())
+  throw error
+} finally {
+  await browser.close()
+}

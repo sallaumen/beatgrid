@@ -1,7 +1,7 @@
 defmodule Beatgrid.Library.TracksTest do
   use Beatgrid.DataCase, async: true
 
-  alias Beatgrid.Library.{Marker, Tracks}
+  alias Beatgrid.Library.{Health, Marker, Tracks}
 
   test "single ratings apply to the chosen record and reject stale Library rows" do
     track = insert(:track, rating: 3)
@@ -501,5 +501,16 @@ defmodule Beatgrid.Library.TracksTest do
     assert [point] = intro.cue_points
     assert Marker.type(point) == "intro"
     assert Marker.vocal_label(point) == "Deixa tocar"
+  end
+
+  test "toggle_defect/1 puts the defect mark on and takes every spelling of it off" do
+    track = insert(:track, tags: ["Pico da Pista"])
+
+    assert {:ok, marked} = Tracks.toggle_defect(track)
+    assert marked.tags == ["Pico da Pista", Health.defect_tag()]
+    assert :defective in Health.for_track(marked)
+
+    assert {:ok, %{tags: ["Pico da Pista"]}} = Tracks.toggle_defect(marked)
+    assert {:ok, %{tags: []}} = Tracks.toggle_defect(insert(:track, tags: [" Com Defeito "]))
   end
 end
