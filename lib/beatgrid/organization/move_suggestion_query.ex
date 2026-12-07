@@ -12,6 +12,7 @@ defmodule Beatgrid.Organization.MoveSuggestionQuery do
           | {:source, atom()}
           | {:ids, [Ecto.UUID.t()]}
           | {:to_genre_folder, String.t()}
+          | {:from_genre_folder, String.t() | nil}
           | {:batch_id, Ecto.UUID.t()}
           | {:preload, list()}
 
@@ -23,6 +24,32 @@ defmodule Beatgrid.Organization.MoveSuggestionQuery do
     |> distinct(true)
     |> select([s], s.to_genre_folder)
     |> Repo.all()
+  end
+
+  @doc """
+  Pending suggestions of one source counted by the folder they would enter and by
+  the folder their track sits in today (`nil` = no folder yet).
+  """
+  @spec pending_flow(atom()) :: %{
+          entering: %{String.t() => pos_integer()},
+          leaving: %{(String.t() | nil) => pos_integer()}
+        }
+  def pending_flow(source) do
+    rows =
+      MoveSuggestion
+      |> join(:inner, [s], t in assoc(s, :track))
+      |> where([s], s.status == :pending and s.source == ^source)
+      |> group_by([s, t], [t.genre_folder, s.to_genre_folder])
+      |> select([s, t], {t.genre_folder, s.to_genre_folder, count(s.id)})
+      |> Repo.all()
+
+    %{entering: sum_by_folder(rows, 1), leaving: sum_by_folder(rows, 0)}
+  end
+
+  defp sum_by_folder(rows, position) do
+    Enum.reduce(rows, %{}, fn row, acc ->
+      Map.update(acc, elem(row, position), elem(row, 2), &(&1 + elem(row, 2)))
+    end)
   end
 
   @spec list_by([list_opt()]) :: [MoveSuggestion.t()]
@@ -52,6 +79,15 @@ defmodule Beatgrid.Organization.MoveSuggestionQuery do
 
   defp reduce_opt({:to_genre_folder, folder}, q),
     do: where(q, [s], s.to_genre_folder == ^folder)
+
+  # Where the track sits today, which is the folder the move would take it out of.
+  defp reduce_opt({:from_genre_folder, folder}, q) do
+    q = join(q, :inner, [s], t in assoc(s, :track), as: :from_track)
+
+    if is_nil(folder),
+      do: where(q, [from_track: t], is_nil(t.genre_folder)),
+      else: where(q, [from_track: t], t.genre_folder == ^folder)
+  end
 
   defp reduce_opt({:batch_id, batch_id}, q), do: where(q, [s], s.batch_id == ^batch_id)
   defp reduce_opt({:preload, preloads}, q), do: preload(q, ^preloads)
