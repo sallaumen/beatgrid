@@ -50,7 +50,7 @@ try {
   if (shots) await page.screenshot({path: `${shots}/editor-page.png`})
 
   // Booth: the armed card says it beside the countdown and Play stays where it was.
-  await page.getByRole("link", {name: "Abrir na discotecagem"}).click()
+  await page.getByRole("link", {name: "Abrir na cabine"}).click()
   await page.locator("[data-phx-main].phx-connected").waitFor()
   await page.waitForFunction(() => window.__djEngine)
   await page.evaluate(() => window.__djEngine.setMasterLevel(0))
