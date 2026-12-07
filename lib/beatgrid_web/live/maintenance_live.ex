@@ -6,6 +6,7 @@ defmodule BeatgridWeb.MaintenanceLive do
 
   alias Beatgrid.{Backup, Dashboard, Integrations}
   alias Beatgrid.Dashboard.Preview
+  alias Beatgrid.Jobs.Failure
   alias BeatgridWeb.{MaintenanceNavigation, TrackNavigation}
 
   # A longer list is narrowed by the search field instead of being rendered whole.
@@ -150,7 +151,8 @@ defmodule BeatgridWeb.MaintenanceLive do
             · Letras <span class="font-mono tabular-nums">{@lyrics.transcribed}/{@lyrics.total}</span>
           </.section_link>
           <.section_link id="maintenance-volume" title="Volume">
-            <span class="font-mono tabular-nums">{@gain_pending}</span> faixas elegíveis para ganho
+            <span class="font-mono tabular-nums">{@gain_pending}</span>
+            {if @gain_pending == 1, do: "faixa elegível", else: "faixas elegíveis"} para ganho
           </.section_link>
           <.section_link id="maintenance-enrichment" title="Metadados">
             <span class="font-mono tabular-nums">{@youtube_pending}</span>
@@ -701,9 +703,9 @@ defmodule BeatgridWeb.MaintenanceLive do
     >
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="maintenance-unplayable-title" class="text-body-lg font-semibold">
-          <span class="font-mono tabular-nums text-amber">{@count}</span>
+          <span class="font-mono tabular-nums text-coral">{@count}</span>
           {if @count == 1, do: "faixa", else: "faixas"}
-          {if @missing?, do: "sem arquivo no disco", else: "com arquivo ausente ou corrompido"}
+          {if @missing?, do: "com arquivo ausente", else: "com arquivo ausente ou corrompido"}
           <span class="font-normal text-ink-muted">
             · fora de análise, letra, loudness e ganho
           </span>
@@ -738,7 +740,7 @@ defmodule BeatgridWeb.MaintenanceLive do
       </.link>
       <span :if={@track.artist} class="text-ink-secondary">{@track.artist}</span>
       <span class="break-all font-mono text-ink-muted">{@track.rel_path}</span>
-      <span class="text-amber">{@track.note}</span>
+      <span class="text-coral">{@track.note}</span>
     </p>
     """
   end
@@ -822,18 +824,13 @@ defmodule BeatgridWeb.MaintenanceLive do
     "#{stamp(started)} · #{Preview.duration(elapsed)}"
   end
 
-  defp stamp(at), do: Calendar.strftime(at, "%d/%m %H:%M UTC")
+  defp stamp(at), do: local_time(at)
 
   defp failure_summary(reasons) do
-    Enum.map_join(reasons, ", ", fn {reason, count} -> "#{count} #{failure_label(reason)}" end)
+    Enum.map_join(reasons, ", ", fn {reason, count} ->
+      "#{count} #{Failure.label(reason)}"
+    end)
   end
-
-  defp failure_label(:file_missing), do: "arquivo ausente"
-  defp failure_label(:preview_changed), do: "prévia mudou"
-  defp failure_label(:track_not_found), do: "faixa removida"
-  defp failure_label(:track_unavailable), do: "faixa fora da biblioteca"
-  defp failure_label(:cancelled), do: "cancelada antes de começar"
-  defp failure_label(_other), do: "outro erro"
 
   attr :preview, :map, required: true
   attr :query, :string, required: true
@@ -1071,7 +1068,7 @@ defmodule BeatgridWeb.MaintenanceLive do
   defp batch_when(%{batch_ids: [_single], at: at}), do: stamp(at)
 
   defp batch_when(%{since: since, at: at}) do
-    days = Enum.uniq([Calendar.strftime(since, "%d/%m"), Calendar.strftime(at, "%d/%m")])
+    days = Enum.uniq([local_time(since, "%d/%m"), local_time(at, "%d/%m")])
     Enum.join(days, " a ")
   end
 
@@ -1116,7 +1113,7 @@ defmodule BeatgridWeb.MaintenanceLive do
         <div class="relative mt-2 h-24">
           <ol class="flex h-full items-end gap-px">
             <li :for={{db, count} <- @volume.bars} class="flex h-full flex-1 items-end">
-              <span class="sr-only">{db} a {db + 1} LUFS: {count} faixas</span>
+              <span class="sr-only">{db} a {db + 1} LUFS: {track_count(count)}</span>
               <span
                 aria-hidden="true"
                 class={[
@@ -1278,10 +1275,7 @@ defmodule BeatgridWeb.MaintenanceLive do
           class="row-span-2 size-3.5 text-ink-muted group-open:rotate-180 motion-safe:transition-transform"
         />
         <span class="flex flex-wrap items-baseline gap-x-2 font-mono text-caption tabular-nums text-ink-muted">
-          <time datetime={DateTime.to_iso8601(@copy.at)}>{Calendar.strftime(
-            @copy.at,
-            "%d/%m/%Y %H:%M UTC"
-          )}</time>
+          <time datetime={DateTime.to_iso8601(@copy.at)}>{local_time(@copy.at, "%d/%m/%Y %H:%M")}</time>
           <span>{backup_size(@copy.size)}</span>
         </span>
       </summary>

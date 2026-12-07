@@ -133,6 +133,10 @@ jobs:
           npm install --no-save --no-package-lock --prefix "$GITHUB_WORKSPACE/../playwright" "playwright@$PLAYWRIGHT_VERSION"
           "$GITHUB_WORKSPACE/../playwright/node_modules/.bin/playwright" install --with-deps --only-shell webkit chromium
 
+      # set_timeline.exs generates its fixture audio with ffmpeg.
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - run: mix deps.get --check-locked
       - run: mix compile --warnings-as-errors
       - run: mix ecto.create --quiet && mix ecto.migrate --quiet
@@ -165,3 +169,17 @@ jobs:
         run: mix run --no-start test/browser/booth_placar.exs
       - name: Import versions, audition and one download in Chromium and WebKit
         run: mix run --no-start test/browser/import_versions.exs
+      # Page gates the UI round broke unnoticed. Each script also drives Chromium
+      # locally; here BEATGRID_BROWSER keeps them on the one engine installed.
+      - name: Long set timeline, passages and playback in WebKit
+        run: mix run --no-start test/browser/set_timeline.exs
+        env:
+          BEATGRID_BROWSER: webkit
+      - name: Set preparation from the crate and back in WebKit
+        run: mix run --no-start test/browser/set_preparation.exs
+        env:
+          BEATGRID_BROWSER: webkit
+      - name: Every page bounded at notebook and wide viewports in WebKit
+        run: mix run --no-start test/browser/notebook_viewports.exs
+        env:
+          BEATGRID_BROWSER: webkit

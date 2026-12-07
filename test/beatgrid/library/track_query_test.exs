@@ -12,11 +12,14 @@ defmodule Beatgrid.Library.TrackQueryTest do
     _on_target = insert(:track, loudness_lufs: -14.5, true_peak_dbtp: -6.0)
     _louder = insert(:track, loudness_lufs: -9.0, true_peak_dbtp: -1.0)
     _unmeasured = insert(:track, loudness_lufs: nil)
+    # Quiet with headroom, but the file no longer plays: not part of the measured library.
+    _corrupt =
+      insert(:track, loudness_lufs: -18.0, true_peak_dbtp: -6.0, integrity_status: :corrupt)
 
     ids = TrackQuery.library_ids(%{gain: "below_target"})
     assert Enum.sort(ids) == Enum.sort([room.id, no_peak.id])
     assert length(ids) == Beatgrid.Loudness.target_reach().below_with_headroom
-    assert length(TrackQuery.library_ids(%{gain: "anything-else"})) == 6
+    assert length(TrackQuery.library_ids(%{gain: "anything-else"})) == 7
   end
 
   test "instrumental and view counts cover present tracks only" do

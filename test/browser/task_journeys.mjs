@@ -310,10 +310,10 @@ async function curateFromLibrary(page) {
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Editar Artista');
   checks.push({ name: 'track-cancel-editor', width: page.viewportSize().width, return: 'Escape returns to the edit control' });
   // Set the explicit section through its link even on the stacked phone layout.
-  const sectionLink = page.locator('a[href="#track-curation"]').filter({ visible: true }).first();
+  const sectionLink = page.locator('a[href="#track-next"]').filter({ visible: true }).first();
   await sectionLink.click();
   const next = page.locator('#track-library-next');
-  await page.waitForFunction(() => document.getElementById('track-library-next')?.hash === '#track-curation');
+  await page.waitForFunction(() => document.getElementById('track-library-next')?.hash === '#track-next');
   const href = new URL(await next.getAttribute('href'), base);
   assert.equal(href.pathname, '/track/' + nextId);
   const crate = new URL(href.searchParams.get('library'), base);
@@ -322,7 +322,7 @@ async function curateFromLibrary(page) {
   assert.equal(crate.searchParams.get('dir'), 'desc');
   assert.equal(crate.searchParams.get('bpm_min'), '80');
   await next.click();
-  await page.waitForURL(url => url.pathname === href.pathname && url.hash === '#track-curation');
+  await page.waitForURL(url => url.pathname === href.pathname && url.hash === '#track-next');
   await connected(page);
   assert(await page.locator('#player-audio').evaluate(audio => audio.paused));
   await page.locator('#track-return').click();

@@ -197,7 +197,8 @@ async function checkSuperUltrawide(page, referenceEditor) {
 async function exercise(page, set, wide, referenceEditor) {
   await openSet(page, set);
   const rows = page.locator('ol[aria-label="Ordem das faixas"] > li');
-  assert.match(await page.locator('#set-length').innerText(), /118 min de áudio conhecido/i);
+  // A set past the hour reads as a clock (1h58), beside its track count.
+  assert.match(await page.locator('#set-length').innerText(), /^61 faixas · 1h58 de áudio conhecido$/i);
   await row(page, fixture.tracks[0]).getByRole('button', { name: 'Tocar', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#player-audio').currentTime > 0);
 
@@ -211,7 +212,12 @@ async function exercise(page, set, wide, referenceEditor) {
   await findTrio(page, wide);
 
   const mid = fixture.tracks[30];
-  const technique = await locate(page, mid, wide);
+  // Arriving at a passage lands on its summary; Enter opens the picker in place.
+  const passage = await locate(page, mid, wide);
+  assert.match(await passage.getAttribute('aria-label'), /: Eco\. Abrir controles$/);
+  await passage.press('Enter');
+  const technique = row(page, mid).getByRole('combobox', { name: /Transição para/ });
+  await waitForFocus(page, technique);
   assert.equal(await technique.inputValue(), 'echo');
   await technique.selectOption('fade');
   await technique.locator('option[value="fade"][selected]').waitFor({ state: 'attached' });
@@ -254,10 +260,14 @@ async function exercise(page, set, wide, referenceEditor) {
   await openSet(page, set);
   assert.deepEqual(await rows.evaluateAll(list => list.map(item => item.id.slice('set-track-'.length))),
     [...fixture.tracks, fixture.spare]);
-  assert.equal(await row(page, mid).locator('[data-passage-target]').inputValue(), 'fade');
+  assert.match(await page.locator('#set-length').innerText(), /^62 faixas · \dh\d\d de áudio conhecido$/i);
+  assert.match(await row(page, mid).locator('[data-passage-target]').getAttribute('aria-label'), /: Fade\. Abrir controles$/);
 }
 
-for (const [engine, type] of Object.entries({ chromium, webkit })) {
+// BEATGRID_BROWSER=webkit runs one engine (CI installs WebKit only).
+const engines = Object.entries({ chromium, webkit }).filter(([name]) => name === (process.env.BEATGRID_BROWSER || name));
+assert(engines.length, 'Unknown browser: ' + process.env.BEATGRID_BROWSER);
+for (const [engine, type] of engines) {
   const browser = await type.launch();
   try {
     let referenceEditor;

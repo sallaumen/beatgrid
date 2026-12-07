@@ -211,7 +211,7 @@ defmodule BeatgridWeb.DashboardLive do
        )},
       {"Organização", 2,
        [
-         waiting.(:unfiled, "Sem pasta de gênero", attention.unfiled, ~p"/generos"),
+         waiting.(:unfiled, "Sem pasta de gênero", attention.unfiled, ~p"/generos?pasta=_inbox"),
          problem.(:move_pending, ~p"/revisao?aba=classifications"),
          problem.(:rename_pending, ~p"/revisao?aba=renames"),
          problem.(:duplicate_suspect, ~p"/dedup"),
@@ -759,9 +759,6 @@ defmodule BeatgridWeb.DashboardLive do
 
   defp tempo_range(bucket), do: "De #{bucket} a menos de #{bucket + 5} BPM"
   defp tempo_range_label(bucket, n), do: "#{tempo_range(bucket)}, #{track_count(n)}"
-
-  defp track_count(1), do: "1 faixa"
-  defp track_count(n), do: "#{n} faixas"
 
   attr :id, :string, default: nil
   attr :title, :string, required: true

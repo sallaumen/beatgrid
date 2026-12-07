@@ -306,12 +306,13 @@ defmodule BeatgridWeb.AjustesLive do
         </div>
       </header>
 
+      <%!-- relative: sr-only text is absolute and must scroll with this pane, or it stretches the page. --%>
       <div
         id="ajustes-workspace"
         role="region"
         aria-label="Preferências"
         tabindex="0"
-        class="min-w-0 desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-y-contain"
+        class="relative min-w-0 desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:overscroll-y-contain"
       >
         <div class="mx-auto w-full max-w-[1100px] space-y-4 px-3 py-4 sm:px-6">
           <section

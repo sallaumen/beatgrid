@@ -359,7 +359,8 @@ async function returnToCrate(page) {
   const link = page.locator('#library-title-' + track);
   const source = new URL(await link.getAttribute('href'), base);
   await link.click();
-  await page.locator('a[href="#track-curation"]:visible').first().click();
+  // The DJ reads what the track combines with, then proposes it; the sheet reopens there.
+  await page.locator('a[href="#track-next"]:visible').first().click();
   await page.locator('#track-use-in-set').click();
   const proposal = page.locator('#set-proposed-track');
   await proposal.waitFor();
@@ -370,7 +371,7 @@ async function returnToCrate(page) {
   await page.reload();
   await connected(page);
   await proposal.getByRole('link', { name: 'Voltar à ficha' }).click();
-  await page.waitForURL(url => url.pathname === source.pathname && url.hash === '#track-curation');
+  await page.waitForURL(url => url.pathname === source.pathname && url.hash === '#track-next');
   await connected(page);
   assert.equal(new URL(page.url()).searchParams.get('library'), source.searchParams.get('library'));
   await page.locator('#track-return').click();
@@ -390,7 +391,10 @@ async function returnToBookmark(page) {
   assert.equal(await page.locator('#track-return').getAttribute('href'), '/');
 }
 
-for (const [name, engine] of Object.entries({ chromium, webkit })) {
+// BEATGRID_BROWSER=webkit runs one engine (CI installs WebKit only).
+const engines = Object.entries({ chromium, webkit }).filter(([name]) => name === (process.env.BEATGRID_BROWSER || name));
+assert(engines.length, 'Unknown browser: ' + process.env.BEATGRID_BROWSER);
+for (const [name, engine] of engines) {
   const browser = await engine.launch();
   try {
     for (const [width, height] of [[1440, 900], [1280, 720], [3440, 1440], [1024, 576], [375, 812]]) {

@@ -19,10 +19,12 @@
 @custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
 @custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
 
-/* The library table's wide layout needs 872px for its columns, and the rail plus
-   filters column eat 511px — so it only fits from 1400px up. Tailwind's `xl`
-   (1280px) is 100px too eager and pushes the last column off screen. */
+/* Tailwind's `xl` (1280px) is too eager for layouts that sit beside the rail. */
 @custom-variant wide (@media (min-width: 1400px));
+/* The library table's wide layout needs 1024px of list. The list shares the window
+   with the rail and the filter panel, which the DJ can close, so the rows ask how
+   wide the list is, not how wide the window is. */
+@custom-variant libwide (@container library (min-width: 64rem));
 /* A contained workspace needs both usable width and height; short/zoomed windows
    retain normal document flow rather than clipping the keyboard path. */
 @custom-variant desk (@media (min-width: 64rem) and (min-height: 36rem));
@@ -278,14 +280,15 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
 
 /* Library table columns, shared by the header row and every track row: the
    selection box, the cover, the title, then the data. The title is the one thing
-   you actually read, so it never collapses: it keeps a floor (minmax) and, below
-   1400px, the two most expendable columns leave instead: energy and the gain
-   hint, both marked `hidden wide:block` in the markup so the grid item
-   disappears with the column. Two earlier one-line attempts were measured and
+   you actually read, so it never collapses: it keeps a floor (minmax) and, while
+   the list is under 1024px wide, the two most expendable columns leave instead:
+   energy and the gain hint, both marked `hidden libwide:block` in the markup so
+   the grid item disappears with the column. Two earlier one-line attempts were measured and
    rejected: `overflow-x` here forces `overflow-y: auto` and clips the row menu,
    and a minmax alone pushes the last column past a clipping ancestor.
    Order at desk width: box, cover, title, duration, folder, BPM, key, rating,
    state, menu. */
+#library-rows { container: library / inline-size; }
 .lib-grid { grid-template-columns: 24px 28px minmax(160px, 1fr) 40px 118px 46px 52px 46px 142px 28px; }
 
 /* In compact rows the track, tempo, key and action menu stay within reach.
@@ -294,10 +297,24 @@ body:has(#player-bar:not(.hidden)) #workspace-content {
   .lib-grid { grid-template-columns: 22px 28px minmax(0, 1fr) 38px 34px 28px; }
 }
 
-@media (min-width: 1400px) {
-  /* Energy (a number) and the gain hint join; the title keeps its floor. */
-  .lib-grid { grid-template-columns: 24px 28px minmax(200px, 1fr) 44px 130px 52px 56px 34px 52px 52px 224px 28px; }
+@container library (min-width: 64rem) {
+  /* Energy (a number) and the gain hint join; the title keeps its floor. The gain
+     column is 56px so its "Vol. dB" header stays on one line. */
+  .lib-grid { grid-template-columns: 24px 28px minmax(200px, 1fr) 44px 130px 52px 56px 34px 52px 56px 220px 28px; }
 }
+
+/* Tags give way before the artist does: the artist never shrinks, the tags take
+   whatever its line has left, whole tags only, and the ones that do not fit wrap
+   out of sight. */
+.lib-tags {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  min-width: 0;
+  height: 1rem;
+  overflow: hidden;
+}
+.lib-tags > span { line-height: 1rem; }
 
 /* Duration tells two takes of one song apart, so it shows from desk width up.
    The album waits for 1920px, where a full release column fits. */
