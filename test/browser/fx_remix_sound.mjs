@@ -63,6 +63,7 @@ async function lab() {
       for (let i = Math.round(4.25 * SR); i < Math.round(4.40 * SR); i++) pcm[i] = 0.95 * Math.sin(2 * Math.PI * 1_000 * i / SR)
       return pcm
     },
+    radioTone: (n, sampleRate) => Float32Array.from({length: n}, (_, i) => 0.2 * Math.sin(2 * Math.PI * 1200 * i / sampleRate)),
     hotMid: (n, sampleRate) => Float32Array.from({length: n}, (_, i) => 0.9 * Math.sin(2 * Math.PI * 1200 * i / sampleRate)),
     impulse: n => { const x = new Float32Array(n); x[Math.round(3 * SR)] = 0.2; return x },
     impulseEarly: n => { const x = new Float32Array(n); x[Math.round(1.2 * SR)] = 0.2; return x },
@@ -409,6 +410,14 @@ async function lab() {
     const size = 8192, ref = spectrum(dry, 2, size), mix = spectrum(out, 2, size)
     report.radioBassDb = bandDb(mix, size, 40, 120) - bandDb(ref, size, 40, 120)
     report.radioMidDb = bandDb(mix, size, 750, 2000) - bandDb(ref, size, 750, 2000)
+    // On a constant tone the early and late coloration should grow from and
+    // dissolve to dry, rather than reaching most of its level on the first stroke.
+    const tone = {...base, signal: "radioTone"}
+    const dryTone = (await render(tone)).out
+    const wetTone = (await render({...tone, kind: "radio", fire: {move: {id: "edges", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}})).out
+    const delta = wetTone.map((sample, i) => sample - dryTone[i])
+    const middle = rms(delta, 1.8, 2.2)
+    report.radioEdges = [db(rms(delta, 1.025, 1.1) / middle), db(rms(delta, 2.9, 2.975) / middle)]
     // A mastered mid-band passage can sum over full scale when the AM send opens.
     const hot = await render({...base, signal: "hotMid", kind: "radio", fire: {move: {id: "radio", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}})
     report.radioHotPeak = hot.out.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0)
@@ -830,6 +839,7 @@ try {
 
   assert.ok(Math.abs(report.radioBassDb) < 1, `Rádio keeps the zabumba: ${report.radioBassDb} dB`)
   assert.ok(report.radioHotPeak < 1, `Rádio clips a mastered mid-band passage: ${report.radioHotPeak}`)
+  assert.ok(report.radioEdges.every(db => db < -18), `Rádio enters and leaves progressively: ${report.radioEdges} dB relative to the plateau`)
   assert.ok(report.radioMidDb > 1, `Rádio colours the voice band: ${report.radioMidDb} dB`)
   for (const [kind, levels] of Object.entries(report.trackedReturns)) {
     assert.ok(levels.every(level => level > -55), `${kind}: audible strokes on both tracked returns: ${levels}`)
