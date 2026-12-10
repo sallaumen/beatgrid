@@ -415,7 +415,7 @@ const SEEDS = Array.from({length: 30}, (_, seed) => seed)
 // How many moves of each kind a tuning plans over the library, every seed.
 function kindCounts(settings, horizonEligible = null) {
   const counts = {}
-  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
+  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible, suspensionEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
   return counts
 }
 
@@ -804,4 +804,18 @@ test("Calor competes for the solo only when the signal guard accepts it", () => 
     assert.deepEqual(planRoteiro({...inputs, seed, calorEligible: () => false}), planRoteiro({...inputs, seed}))
     assert.ok(planRoteiro({...inputs, seed, calorEligible: () => true}).filter(m => m.kind === "calor").length <= 1)
   }
+})
+
+test("Suspensão needs stationary tonal evidence and a clear instrumental phrase", () => {
+  const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta"}
+  let heard = 0
+  for (const seed of SEEDS) {
+    const plan = planRoteiro({...inputs, seed, suspensionEligible: () => true})
+    const moves = plan.filter(m => m.kind === "suspensao")
+    assert.ok(moves.length <= 2)
+    assert.ok(moves.every(m => !sungOver(song, m.fromMs, m.landMs) && [2000,4000].includes(m.landMs-m.fromMs)))
+    heard += moves.length
+    assert.deepEqual(planRoteiro({...inputs, seed, suspensionEligible: () => false}), planRoteiro({...inputs,seed}))
+  }
+  assert.ok(heard > 0)
 })
