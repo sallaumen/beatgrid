@@ -38,6 +38,28 @@ test("the radio opens where the voice comes in, or on the next eight-beat phrase
     {kind: "radio", startMs: 9_500, endMs: 12_000, anchor: "frase", label: null, gapMs: null, voiceAtMs: null})
 })
 
+test("Rádio keeps a repeated lyrical motif together instead of opening at its first word", () => {
+  const lines = [
+    {ms: 12_000, voice_end_ms: 13_900, gap_ms: 2_100, label: "Vem dançar, vem dançar"},
+    {ms: 16_000, voice_end_ms: 17_000, gap_ms: 1_500, label: "Outra frase"}
+  ]
+  const spot = findSpot("radio", {positionMs: 9_000, bpm: 120, lyrics: lines})
+  assert.deepEqual([spot.startMs, spot.endMs], [11_500, 13_900])
+  assert.equal(planFor(spot, {bpm: 120}).tailEndMs, 13_900)
+  // A transcript without a located stop cannot safely choose a new sung duration.
+  assert.equal(findSpot("radio", {positionMs: 9_000, bpm: 120, lyrics: [{ms: 12_000, end_ms: 13_900, label: "Vem dançar, vem dançar"}]}).endMs, 12_000)
+})
+
+test("a full repeated lyric motif catches a bar when the measured rest can hold it", () => {
+  const line = {ms: 12_000, voice_end_ms: 14_000, gap_ms: 2_100, label: "Balança, balança, balança"}
+  for (const kind of ["eco", "pingpong"]) {
+    const spot = sizeSpot(findSpot(kind, {positionMs: 9_000, bpm: 120, lyrics: [line]}), {bpm: 120})
+    assert.deepEqual([spot.startMs, spot.catchBeats, planFor(spot, {bpm: 120}).delayMs], [12_000, 4, 2_000])
+    const shortRest = sizeSpot(findSpot(kind, {positionMs: 9_000, bpm: 120, lyrics: [{...line, gap_ms: 1_100}]}), {bpm: 120})
+    assert.equal(shortRest.catchBeats, 2, "never lengthen a return into the next voice")
+  }
+})
+
 test("a throw reads a line that has an end after its start or a located voice end", () => {
   // No end, or an end that is not after the start: nothing to hang the last syllable on.
   const loose = [{ms: 10_000, label: "sem fim"}, {ms: 11_000, end_ms: 11_000, label: "fim no começo"}]
@@ -406,7 +428,7 @@ test("plateia picks the next line the song sings twice, a hair before the voice"
   assert.equal(sizeSpot(spot, {bpm: 120, beats: 8}).endMs, 12_937.5 + 4_000)
 })
 
-test("plateia dips the voice band through the line and lets it back over half a beat", t => {
+test("plateia leaves the voice band partially present and restores it before the line ends", t => {
   const {ctx, deck, events, fx, at} = rig(t)
   deck.position = 12_500
   assert.equal(fx.fire("plateia", {lyrics: chorus}).ok, true)
@@ -417,8 +439,8 @@ test("plateia dips the voice band through the line and lets it back over half a 
   const near = (a, b) => Math.abs(a - b) < 1e-6
   const dip = deck.voice.gain.events.filter(e => e[0] !== "cancel")
   const t0 = ctx.currentTime + (12_937.5 - deck.position) / 1000
-  assert.deepEqual(dip.map(e => e.slice(0, 2)), [["set", 0], ["ramp", -15], ["set", -15], ["ramp", 0]])
-  assert.ok(near(dip[0][2], t0) && near(dip[1][2], t0 + 0.0625) && near(dip[2][2], t0 + 2.0625) && near(dip[3][2], t0 + 2.3125))
+  assert.deepEqual(dip.map(e => e.slice(0, 2)), [["set", 0], ["ramp", -6], ["set", -6], ["ramp", 0]])
+  assert.ok(near(dip[0][2], t0) && near(dip[1][2], t0 + 0.0625) && near(dip[2][2], t0 + 1.5625) && near(dip[3][2], t0 + 2.0625))
   assert.equal(events.at(-1).state, "on")
   fx.fire("plateia", {lyrics: chorus})
   assert.deepEqual(deck.voice.gain.events.at(-1).slice(0, 2), ["target", 0], "a cancel lets the voice back")

@@ -56,8 +56,8 @@ const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 90
   verseReturnLevel: 0.32, duck: 0.5, minGapMs: 1500,
   reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
 const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9, returnLevel: 0.42})
-const PLATEIA = Object.freeze({dipDb: -15, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
-  lineWindowBeats: 16, releaseBeats: 1 / 2})
+const PLATEIA = Object.freeze({dipDb: -6, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
+  lineWindowBeats: 16, releaseBeats: 1})
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
 const SUBIDA = Object.freeze({fromHz: 80, topHz: 1200, edgeS: 0.001, beats: 4, thinLowHz: 600})
 // Ping-pong's band is outside its loop: 0.62 puts its first repeat 6 dB under the words, as the echo's.
@@ -193,7 +193,9 @@ function loopDelayS(seconds, sampleRate) {
 export function catchBeats(spot, beat, grid) {
   if (spot.gapMs == null) return 1
   const stopMs = spot.stopMs ?? spot.endMs, slack = CATCH.slackBeats
-  return CATCH.beats.find(b => (spot.lush || b <= CATCH.shortMax) &&
+  const motifStart = Math.max((spot.lineFromMs ?? spot.startMs) - CATCH.preBeats * beat, advance(grid, stopMs, -4, beat))
+  const wholeMotif = repeatedMotif(spot.label) && motifStart >= (spot.plannedFromMs ?? -Infinity) - 1
+  return CATCH.beats.find(b => (spot.lush || wholeMotif || b <= CATCH.shortMax) &&
     advance(grid, stopMs, -b, beat) >= (spot.lineFromMs ?? spot.startMs) - slack * beat &&
     advance(grid, stopMs, b, beat) <= stopMs + spot.gapMs + slack * beat) ?? 1
 }
@@ -219,6 +221,17 @@ export function clock(ms) {
 
 // Two sung lines are the same line when their words are (case and punctuation aside).
 export const lineKey = label => (label || "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim()
+
+// A measured line made of a repeated word or short phrase is a single musical motif.
+// Line timestamps cannot locate individual words, so never invent word boundaries.
+export function repeatedMotif(label) {
+  const words = (label || "").toLowerCase().match(/\p{L}+/gu) || []
+  for (let n = 1; n <= Math.min(4, words.length / 2); n++) {
+    if (words.length % n === 0 && words.slice(0, n).some(word => word.length >= 3) &&
+      words.every((word, i) => word === words[i % n])) return true
+  }
+  return false
+}
 
 function singingDuring(lyrics, durationMs, fromMs, toMs) {
   return lineSpans(lyrics, durationMs).some(span => span.fromMs < toMs && (span.stopMs ?? span.toMs) > fromMs)
@@ -273,6 +286,10 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   }
 
   if (kind === "radio") {
+    const motif = lines.find(span => span.voiceEndMs != null && repeatedMotif(span.line.label) &&
+      span.fromMs >= start && span.fromMs <= start + VOICE_WINDOW_BEATS * beat &&
+      span.voiceEndMs - span.fromMs >= beat && span.voiceEndMs - span.fromMs <= PHRASE_BEATS * beat)
+    if (motif) return spot(Math.max(start, advance(grid, motif.fromMs, -1, beat)), motif.voiceEndMs, "voz", motif.line.label)
     const voice = lines.find(span => span.fromMs >= start + RADIO_MIN_BEATS * beat)
     if (voice && voice.fromMs <= start + VOICE_WINDOW_BEATS * beat) return spot(start, voice.fromMs, "voz", voice.line.label)
     return spot(start, grid.line(grid.shift(start, RADIO_MIN_BEATS), PHRASE_BEATS, "ceil"), "frase")
@@ -401,8 +418,8 @@ export function planFor(spot, {bpm, rate = 1, grid}) {
       duckAtMs: spot.voiceAtMs, tailEndMs: spot.verse ? spot.endMs : spot.endMs + preDelayMs + ROOM_TAIL_MS * rate}
   }
   if (spot.kind === "plateia") {
-    const releaseMs = beat * PLATEIA.releaseBeats
-    return {beatMs: beat, attackMs: beat / 8, releaseMs, dipDb: PLATEIA.dipDb, tailEndMs: spot.endMs + releaseMs}
+    const releaseMs = Math.min(beat * PLATEIA.releaseBeats, length / 3)
+    return {beatMs: beat, attackMs: Math.min(beat / 8, length / 4), releaseMs, dipDb: PLATEIA.dipDb, tailEndMs: spot.endMs}
   }
   if (spot.kind === "dub") {
     const step = beat * DUB.repeatBeats, repeats = []
@@ -1055,7 +1072,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       : findSpot(kind, {positionMs, bpm: lookupBpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
         beats: context.beats, beatTimes: context.beatTimes})
     const bpm = found && grid.tracked ? 60_000 / grid.beatMs(found.endMs) : lookupBpm
-    const spot = found && sizeSpot(context.lush ? {...found, lush: true} : found,
+    const spot = found && sizeSpot({...found, ...(context.lush ? {lush: true} : {}),
+      ...(context.move?.rest ? {plannedFromMs: context.move.fromMs} : {})},
       {bpm, grid, beats: context.beats, durationMs, earliestMs: positionMs + MIN_AHEAD_MS})
     const rest = context.move?.rest
     if (!spot || (rest && (found.anchor !== "voz" || found.endMs !== context.move.landMs))) {
@@ -1232,8 +1250,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       dip.cancelScheduledValues(startS)
       dip.setValueAtTime(0, startS)
       dip.linearRampToValueAtTime(plan.dipDb, startS + plan.attackMs / rate() / 1000)
-      dip.setValueAtTime(plan.dipDb, endS)
-      dip.linearRampToValueAtTime(0, at(plan.tailEndMs))
+      dip.setValueAtTime(plan.dipDb, at(spot.endMs - plan.releaseMs))
+      dip.linearRampToValueAtTime(0, endS)
     } else if (kind === "subida") {
       const climb = rack.subida, open = openFilterHz(deck).hpf, cut = climb.filter.frequency
       const from = Math.max(open, SUBIDA.fromHz)
