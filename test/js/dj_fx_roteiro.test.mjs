@@ -448,6 +448,34 @@ function kindCounts(settings) {
   return counts
 }
 
+test("Auto can colour one whole measured repeated lyric motif instead of ending Rádio before the voice", () => {
+  const onlyRadio = tuned("media", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "radio").map(k => [k, {on: false}])))
+  const refrain = {ms: 30_000, voice_end_ms: 32_000, end_ms: 32_000, gap_ms: 2_500, label: "Balança, balança, balança"}
+  const source = [{ms: 5_000, voice_end_ms: 7_000, end_ms: 7_000, gap_ms: 2_500, label: "Um verso"}, refrain,
+    {ms: 36_000, voice_end_ms: 38_000, end_ms: 38_000, gap_ms: 2_000, label: "Outro verso"}]
+  const radios = tunedPlan(onlyRadio, source).filter(m => m.kind === "radio")
+  assert.equal(radios.length, 1)
+  const [move] = radios
+  assert.ok(move.radioMotif)
+  assert.deepEqual([move.fromMs, move.landMs, move.tailMs], [29_500, 32_000, 32_000])
+  const rendered = plannedSpot("radio", move, {positionMs: 28_000, bpm: 120, lyrics: source})
+  assert.deepEqual([rendered.startMs, rendered.endMs], [29_500, 32_000])
+  const unknown = source.map(line => line === refrain ? {...line, voice_end_ms: null} : line)
+  assert.ok(tunedPlan(onlyRadio, unknown).every(m => !m.radioMotif))
+  const overlapping = [{ms: 29_300, end_ms: 31_000, label: "Outra voz"}, ...source].sort((a, b) => a.ms - b.ms)
+  assert.ok(tunedPlan(onlyRadio, overlapping).every(m => !m.radioMotif))
+})
+
+test("Auto refuses an incomplete repeated motif echo when the conservative rest cannot hold the whole answer", () => {
+  const onlyEcho = tuned("baixa", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "eco").map(k => [k, {on: false}])))
+  const motif = {ms: 32_000, voice_end_ms: 34_000, end_ms: 34_000, gap_ms: 2_300, label: "Gira, gira, gira"}
+  const next = {ms: 38_000, voice_end_ms: 40_000, end_ms: 40_000, gap_ms: 0, label: "Outro verso"}
+  const good = tunedPlan(onlyEcho, [motif, next]).find(m => m.kind === "eco")
+  assert.ok(good && good.fromMs <= motif.ms, "the whole motif is eligible for a bar")
+  const unsafe = {...motif, end_ms: 35_200}
+  assert.ok(tunedPlan(onlyEcho, [unsafe, next]).every(m => m.kind !== "eco" || m.line?.ms !== motif.ms))
+})
+
 test("settings with nothing tuned plan exactly what their level plans, whatever `level` says", () => {
   for (const level of AUTO_LEVEL_ORDER) for (const lines of library) for (const seed of [0, 1, 2]) {
     assert.deepEqual(planRoteiro({lines, bpm: 120, durationMs: SONG_MS, level: "baixa", settings: tuned(level), seed}), roteiro(level, lines, seed))

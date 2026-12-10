@@ -1,12 +1,12 @@
 // Plan each load once. Parallel vocal returns answer in measured rests. Band
-// gestures stay outside sung spans and known choruses, including their first entry.
+// gestures stay outside sung spans unless one measured repeated motif is deliberately coloured.
 // The same recording, settings and seed produce the same score on both displays
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
 import {tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, planFor, recommendedBeats, sizeSpot} from "./one_click_fx.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, planFor, recommendedBeats, repeatedMotif, sizeSpot} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
@@ -181,10 +181,10 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
   const moments = [...verseRooms(spans, protectedSpans, rules, beat, grid),
     ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions),
-    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll)]
+    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence))]
   for (const moment of moments) {
     moment.options = moment.options.filter(opt => {
-      if (moment.verse || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs)) return true
+      if (moment.verse || (moment.radioMotif && opt.kind === "radio") || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs)) return true
       if (decisions) {
         const chorus = protectedSpans.some(([a, b, hook]) => hook && a < opt.tailMs && b > (opt.fromMs ?? moment.fromMs))
         const reason = !sung.length ? "Sem frases transcritas para confirmar que a banda toca sozinha." :
@@ -277,9 +277,15 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     }
     // The engine sizes each throw (an echo opens on the words it catches, before the others).
     const thrown = kind => {
-      const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, located: true,
+      const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, label: span.line.label, located: true,
         gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm, durationMs, grid})
-      const decayMs = planFor(spot, {bpm, grid}).tailEndMs
+      const sound = planFor(spot, {bpm, grid})
+      // A repeated motif is not a bag of syllables. If its whole capture and first
+      // answer cannot fit the conservative rest, leave that motif to the singer.
+      if (repeatedMotif(span.line.label) && ["eco", "pingpong"].includes(kind) &&
+        (spot.startMs > span.fromMs + beat / 8 || sound.repeats[0].atMs < rest.fromMs - beat / 8 ||
+          sound.repeats[0].atMs + landMs - spot.startMs > rest.toMs + beat / 8)) return null
+      const decayMs = sound.tailEndMs
       const whyRoom = kind === "salao" ? `${intoBreak.has(span.index) ? "A voz dá lugar a uma passagem instrumental" : "A última linha com fim de voz medido termina aqui"}. Há ${durationText(rest.toMs - rest.fromMs)} de respiro para o Salão.` : null
       return {...option(kind, Math.min(rest.toMs, decayMs), spot.startMs), decayMs, rest, ...(whyRoom ? {reason: whyRoom} : {})}
     }
@@ -287,7 +293,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
       reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido${hook ? " no refrão" : ""}. O retorno fecha até a próxima entrada cantada ou o fim da faixa.`,
       ...(decisions && hook ? {refused: kinds.filter(kind => !allowed.includes(kind)).map(kind => ({kind,
         reason: "O refrão admite apenas Eco ou Ping-pong no respiro."}))} : {}),
-      ...(rules.lush ? {lush: true} : {}), options: allowed.map(thrown),
+      ...(rules.lush ? {lush: true} : {}), options: allowed.map(thrown).filter(Boolean),
       worth: jitter((intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest)) +
         (hook ? WORTH.hook : 0), roll)})
   }
@@ -315,7 +321,7 @@ function voiceOverlaps(sung, fromMs, toMs) {
 // and, now and then, a roll. The radio from the intro into the first voice; over each passage
 // the band plays alone the jet or the phaser, a Queda on its first phrase's last bar and a
 // Picote into the voice's return.
-function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) {
+function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, vocals) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
@@ -354,6 +360,17 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll) 
         "A análise marcou uma seção que se repete na faixa. A Subida chega à primeira ocorrência."})),
   ]
   const first = sung[0]
+  // One intentionally coloured repeated line, not a general exemption from vocal safety.
+  if (rules.radio) for (const span of sung) {
+    if (!repeatedMotif(span.line.label) || span.voiceEndMs == null ||
+      span.voiceEndMs - span.fromMs < beat || span.voiceEndMs - span.fromMs > PHRASE_BEATS * beat) continue
+    const fromMs = Math.max(introMs, span.fromMs - beat)
+    if (fromMs > span.fromMs || span.voiceEndMs > durationMs - END_CLEAR_BEATS * beat ||
+      vocals.some(other => other !== span && other.fromMs < span.voiceEndMs &&
+        Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > fromMs)) continue
+    moments.push({...bed("radio", fromMs, span.voiceEndMs, WORTH.radio + WORTH.hook, span.line.label),
+      radioMotif: true, line: span.line, reason: "O Rádio acompanha todas as repetições desta frase e abre no fim medido da voz."})
+  }
   // Rádio from the intro into the first voice, when the intro leaves room for it.
   if (rules.radio && first && first.fromMs >= (RADIO_BEATS + 4) * beat) {
     const one = grid.tracked ? grid.line(first.fromMs, BAR_BEATS, "floor") : first.fromMs
@@ -412,6 +429,7 @@ function fits(move, chosen, rules, beat) {
   for (const other of chosen) {
     if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
     const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
+    if (together && (move.radioMotif || other.radioMotif)) return false
     if (together && (move.verse || other.verse)) {
       const verse = move.verse ? move : other, answer = move.verse ? other : move
       if (!["eco", "pingpong"].includes(answer.kind) || !answer.rest || answer.rest.fromMs < verse.tailMs) return false
