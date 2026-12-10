@@ -295,7 +295,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
       const decayMs = sound.tailEndMs, window = voiceReturnWindow(kind, sound, responseRest, durationMs)
       const whyRoom = kind === "salao" ? `${intoBreak.has(span.index) ? "A voz dá lugar a uma passagem instrumental" : "A última linha com fim de voz medido termina aqui"}. Há ${durationText(rest.toMs - rest.fromMs)} de respiro para o Salão.` : null
       return {...option(kind, window.tailEndMs, spot.startMs), decayMs, rest: responseRest,
-        ...(window.bridge ? {bridge: window.bridge, reason: "O retorno soa no respiro e baixa antes da próxima voz; a cauda curta liga as frases."} : whyRoom ? {reason: whyRoom} : {})}
+        ...(window.bridge ? {bridge: window.bridge, reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido. O retorno baixa antes da próxima voz; a cauda curta liga as frases.`} : whyRoom ? {reason: whyRoom} : {})}
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
       reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido${hook ? " no refrão" : ""}. O retorno fecha até a próxima entrada cantada ou o fim da faixa.`,
