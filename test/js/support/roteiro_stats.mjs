@@ -7,6 +7,7 @@
 // ROTEIRO_SETTINGS='{"effects":{"eco":{"amount":"muito"}},"mix":{"budget":24}}' measures that
 // tuning (fx_settings.js) over each level instead of the bare level.
 import {readFileSync} from "node:fs"
+import {beatGrid} from "../../../assets/js/dj/beat_grid.js"
 import {gridPhase} from "../../../assets/js/dj/fx_booth.js"
 import * as roteiro from "../../../assets/js/dj/fx_roteiro.js"
 import {AUTO_LEVEL_ORDER} from "../../../assets/js/dj/fx_visuals.js"
@@ -58,6 +59,7 @@ for (const level of AUTO_LEVEL_ORDER) {
   let lastThird = 0, sungWithMove = 0, layered = 0, groupClash = 0, mostRepete = 0, mostQueda = 0, mostReverso = 0
   for (const t of tracks) {
     const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), beats: t.beats, level}
+    const grid = beatGrid({beats: t.beats, bpm: t.bpm, phaseMs: inputs.gridPhaseMs})
     const protectedWindows = []
     const plan = planRoteiro({...inputs, seed: 1, protectedWindows})
     const sound = plan.map(soundSpan)
@@ -70,7 +72,7 @@ for (const level of AUTO_LEVEL_ORDER) {
       .map(s => [s.fromMs, Math.max(s.stopMs ?? s.toMs, s.endMs ?? 0)])
     const conflicts = plan.filter(m => !m.verse && vocals.some(v => overlaps(soundSpan(m), v) &&
       !(m.kind === "radio" && m.radioMotif && m.line?.ms === v[0] && m.tailMs === m.line?.voice_end_ms) &&
-      !(["eco", "pingpong"].includes(m.kind) && m.bridge?.voiceAtMs === v[0] && m.tailMs <= v[0] + 36_000 / t.bpm) &&
+      !(["eco", "pingpong"].includes(m.kind) && m.bridge?.voiceAtMs === v[0] && m.tailMs <= v[0] + (m.rest?.extendedTail ? 1.5 : 0.5) * grid.beatMs(m.landMs) + 0.001) &&
       !(["eco", "pingpong"].includes(m.kind) && m.softEntry && m.line?.ms === v[0] && m.softEntry.voiceEndMs >= v[1])))
     voiceClashes += conflicts.length
     // Count chorus occurrences, not repeated lines. Contiguous protected hook

@@ -474,9 +474,27 @@ test("Auto scores an early soft echo only on the captured line with a known near
   assert.ok(move?.rest.softEntry && move.softEntry)
   assert.deepEqual(move.softEntry, {fromMs: 33_000, voiceEndMs: 34_000})
   assert.equal(move.rest.nextVoiceMs, 36_800)
+  assert.equal(move.rest.extendedTail, true)
+  assert.equal(move.tailMs, 37_550)
+  const harmony = {ms: 37_300, end_ms: 38_100, label: "Harmonia"}
+  const shortTail = tunedPlan(onlyEcho, [line, next, harmony]).find(m => m.line?.ms === line.ms && m.kind === "eco")
+  assert.ok(shortTail?.softEntry && !shortTail.rest.extendedTail)
+  assert.equal(shortTail.tailMs, 37_050)
   const overlap = {ms: 33_100, end_ms: 33_800, label: "Harmonia"}
   const blocked = tunedPlan(onlyEcho, [line, overlap, next]).filter(m => m.line?.ms === line.ms)
   assert.ok(blocked.every(m => !m.softEntry))
+})
+
+test("Auto keeps short Eco answers in the rest but permits the already approved soft Ping-pong", () => {
+  const line = {ms: 33_000, voice_end_ms: 34_000, end_ms: 34_000, gap_ms: 2_300, label: "Uma frase"}
+  const next = {ms: 36_800, voice_end_ms: 39_000, end_ms: 39_000, gap_ms: 0, label: "Outra entrada"}
+  for (const kind of ["eco", "pingpong"]) {
+    const settings = tuned("media", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== kind).map(k => [k, {on: false}])))
+    const move = tunedPlan(settings, [line, next]).find(m => m.kind === kind)
+    assert.ok(move?.rest)
+    assert.equal(!!move.softEntry, kind === "pingpong")
+    assert.ok(!move.rest.extendedTail)
+  }
 })
 
 test("settings with nothing tuned plan exactly what their level plans, whatever `level` says", () => {

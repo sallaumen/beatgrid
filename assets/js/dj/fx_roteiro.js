@@ -287,10 +287,16 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, label: span.line.label, located: true,
         gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm: localBpm, durationMs, grid})
       // An earlier answer needs the whole phrase, not a clipped ending laid on top of the singer.
-      const soft = carries && spot.startMs <= span.fromMs + localBeat / 8 && !verses.some(v => v.fromMs < rest.fromMs && v.options.some(o => o.tailMs > span.fromMs)) &&
+      const soft = carries && (kind === "pingpong" || spot.catchBeats === 4) && spot.startMs <= span.fromMs + localBeat / 8 && !verses.some(v => v.fromMs < rest.fromMs && v.options.some(o => o.tailMs > span.fromMs)) &&
         !spans.some(other => other !== span && vocalEvidence(other) && other.fromMs < rest.fromMs &&
           Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > span.fromMs)
-      const responseRest = carries ? {...rest, nextVoiceMs: entrance, ...(soft ? {softEntry: true} : {})} : rest
+      // An Eco may dissolve further into the next entrance only if its whole
+      // bar was captured and there is no third voice in the extended release.
+      const extendedTail = soft && kind === "eco" && !spans.some(other => other !== span && other !== nextVoice &&
+        vocalEvidence(other) && other.fromMs < entrance + 1.5 * localBeat &&
+        Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > rest.toMs)
+      const responseRest = carries ? {...rest, nextVoiceMs: entrance, ...(soft ? {softEntry: true} : {}),
+        ...(extendedTail ? {extendedTail: true} : {})} : rest
       const sound = planFor(spot, {bpm: localBpm, grid, rest: responseRest})
       // A repeated motif is not a bag of syllables. If its whole capture and first
       // answer cannot fit the conservative rest, leave that motif to the singer.
