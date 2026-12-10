@@ -8,11 +8,12 @@ import {FX_CAPS, readFxSettings, setOn, tunedRules, tuningCount, tuningKey, writ
 import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
+import {getDeckAudio} from "./waveform.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpot, horizonGain, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo"])
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -28,6 +29,7 @@ const REASONS = {
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
   transicao: "a transição está com o filtro deste deck",
   ocupado: "esse efeito já está armado",
+  "sem-estereo": "sem estéreo útil ou margem de pico para abrir o som",
   "sem-audio": "o áudio da faixa ainda não foi decodificado, ou não há voz no começo da linha",
 }
 
@@ -207,13 +209,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
     const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
-    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats) {
+    const audio = AUTO_LEVELS[settings.level].horizonteMax ? getDeckAudio(deck.trackId) : null
+    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
       if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
+      if (pilot.planKey != null && pilot.planAudio !== audio) pilot.newAudioPlan = true
       const decisions = [], protectedWindows = []
       const plan = loaded ? compose({decisions, protectedWindows,lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
-        beats: tracked(loaded).beatTimes ?? null}) : []
+        beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? (from, to) => horizonGain(audio, from, to) != null : null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows
@@ -221,6 +225,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
       pilot.planBeats = loaded?.beats
+      pilot.planAudio = audio
     }
     return pilot.plan
   }
@@ -478,9 +483,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       pilot.finale = onAir && snap.breatherNext ? finaleOf(d, pilot, deck, loaded) : null
       // A transition owns both decks (and their filters) until it is over.
       if ((settings.on || snap.breatherNext) && loaded) roteiro(d)
-      if (pilot.newTiming) {
+      if (pilot.newTiming || pilot.newAudioPlan) {
+        const timingChanged = pilot.newTiming
         pilot.newTiming = false
-        release(d, true)
+        pilot.newAudioPlan = false
+        release(d, timingChanged)
       }
       if (onAir && !snap.transitioning) play(d, pilot, deck, loaded)
       paintPilot(d)

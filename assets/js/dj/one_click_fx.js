@@ -110,6 +110,7 @@ const QUEDA = Object.freeze({hz: 300, q: [0.5412, 1.3066], beats: 4})
 const REVERSO = Object.freeze({beats: 2, takeBeats: 1, level: 0.5, riseDb: 36, combsMs: [29.7, 37.1, 41.1, 43.7],
   diffuseMs: [5, 1.7], diffuse: 0.7, levelS: 0.01, fadeInS: 0.01, minRms: 1e-4})
 const PHASER = Object.freeze({stages: 4, lowHz: 400, highHz: 2400, q: 2, mix: 0.5, cycleBeats: 8, beats: 8})
+const HORIZONTE = Object.freeze({beats: 8, lowHz: 150, q: [0.5412, 1.3066], maxGain: 1.2, minGain: 0.25, minSideRatio: 0.065, maxSideRatio: 1, peak: 0.98})
 const TREMOLO = Object.freeze({depth: 0.35, stepBeats: 1 / 2, segments: 8, beats: 8})
 const BAR_BEATS = 4
 // A long throw (Alta asks for it): the repeats keep at least this feedback, so they ring past a short rest.
@@ -127,10 +128,10 @@ export const SUBIDA_BEATS = SUBIDA.beats
 // that entry to the DJ, and test/js/dj_fx_catalog.test.mjs fails while an effect has none.
 export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio",
   dub: "Dub", jato: "Jato", varredura: "Varredura", repete: "Repete",
-  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo"})
+  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte"})
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong",
-  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo"])
+  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte"])
 // Effects that hang on a line's last syllable and ring into the rest.
 const THROWS = Object.freeze(["eco", "salao", "pingpong", "dub"])
 // The throws that catch the line's last words and repeat them (catchBeats).
@@ -140,25 +141,25 @@ const FILTER_FX = Object.freeze(["radio", "subida", "varredura"])
 // Effects that drive the deck's dry signal (the throws ring on beside it): one at a time.
 const DRY_FX = Object.freeze(["repete", "tremolo"])
 // Effects a transition takes from the deck: the filters and the dry are its tools too.
-const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX])
+const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte"])
 // Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
 // Effects that sound through a bus of their own beside the dry, and the bus each one owns.
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio"])
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
-const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo"])
+const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte"])
 // Moves of the roteiro that sound exactly where it put them (plannedSpot); the reverse echo runs into its word.
 const PLANNED_FX = Object.freeze(["radio", "reverso", ...BEDS])
 // What each effect drives: two effects of one group never sound together on a deck.
 export const FX_GROUP = Object.freeze({eco: "eco", salao: "salao", pingpong: "pingpong", dub: "dub", jato: "jato",
   plateia: "voz", radio: "filtro", subida: "filtro", varredura: "filtro", repete: "seco",
-  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco"})
+  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco"})
 // The block each band effect takes when nothing else sizes it, in beats.
 export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, varredura: VARREDURA.beats,
-  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats})
+  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats})
 // The rest a reverse echo needs before its line, in beats: the swell is that long.
 export const REVERSO_BEATS = REVERSO.beats
 // How long an effect lasts, in beats: what the DJ can pick by holding its button.
@@ -248,7 +249,7 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   if (BEDS.includes(kind)) {
     // The block ends on the next phrase's downbeat that leaves room for all of it.
     // The Queda is always its one bar; the Tremolo takes whole bars only.
-    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && (kind !== "tremolo" || beats % BAR_BEATS === 0)
+    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (kind !== "horizonte" || [4, 8].includes(beats))
     const block = held ? beats : BED_BEATS[kind]
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
     if (kind === "repete" && drop > durationMs) return null
@@ -312,7 +313,7 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
   const plannedEnd = verse ? move.tailMs : move.landMs
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(plannedEnd, durationMs)
   // Both gestures need the whole passage. Seeking into a verse cannot trigger a fragment.
-  if ((verse || kind === "repete") && (startMs > move.fromMs || endMs < plannedEnd)) return null
+  if ((verse || kind === "repete" || kind === "horizonte") && (startMs > move.fromMs || endMs < plannedEnd)) return null
   if (!(endMs - startMs >= 60_000 / bpm)) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(verse ? {verse: true} : {}),
@@ -510,6 +511,7 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     return {beatMs: beat, ...knob, lowHz: PHASER.lowHz, highHz: PHASER.highHz, cycleMs: length / cycles, cycles, mix: PHASER.mix,
       tailEndMs: spot.endMs}
   }
+  if (spot.kind === "horizonte") return {beatMs: beat, lowHz: HORIZONTE.lowHz, wideAtMs: (spot.startMs + spot.endMs) / 2, tailEndMs: spot.endMs}
   if (spot.kind === "tremolo") {
     // Whole eighths counted back from the block's end (its "one"): a block that starts late
     // waits for the next eighth of the grid, and every eighth, the last one too, is whole.
@@ -520,6 +522,43 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
   // A longer one spends one local beat entering and one leaving.
   const sweep = Math.min(beat, length / 3)
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
+}
+
+// A widening branch adds only L-R, so mono sources and already-wide/hot passages get no move.
+const horizonMeasurements = new WeakMap()
+export function horizonGain(audio, fromMs, toMs) {
+  if (!audio || audio.numberOfChannels !== 2 || !(audio.sampleRate > 0) || !(toMs > fromMs)) return null
+  const key = `${Math.round(fromMs * audio.sampleRate / 1000)}:${Math.round(toMs * audio.sampleRate / 1000)}`
+  let cache = horizonMeasurements.get(audio)
+  if (!cache) { cache = new Map(); horizonMeasurements.set(audio, cache) }
+  if (cache.has(key)) return cache.get(key)
+  const gain = measureHorizonGain(audio, fromMs, toMs)
+  // AudioBuffer identity belongs to the loaded record; re-tuning its roteiro reuses the same measurement.
+  if (cache.size >= 64) cache.delete(cache.keys().next().value)
+  cache.set(key, gain)
+  return gain
+}
+
+function measureHorizonGain(audio, fromMs, toMs) {
+  const rate = audio.sampleRate, left = audio.getChannelData(0), right = audio.getChannelData(1)
+  const from = Math.round(fromMs * rate / 1000), to = Math.round(toMs * rate / 1000)
+  if (from < 0 || to > Math.min(left.length, right.length)) return null
+  if (to - from < rate / 2 || to - from > rate * 16) return null
+  const [high, high2] = HORIZONTE.q.map(q => biquad("highpass", HORIZONTE.lowHz, rate, q))
+  let midPower = 0, sidePower = 0, limit = HORIZONTE.maxGain
+  for (let i = from; i < to; i++) {
+    const l = left[i], r = right[i], mid = (l + r) / 2, side = high2(high((l - r) / 2))
+    midPower += mid * mid
+    sidePower += side * side
+    const envelope = 1 - Math.abs(2 * (i - from) / (to - from) - 1), d = side * envelope
+    if (d > 0) limit = Math.min(limit, (HORIZONTE.peak - l) / d, (HORIZONTE.peak + r) / d)
+    if (d < 0) limit = Math.min(limit, (HORIZONTE.peak + l) / -d, (HORIZONTE.peak - r) / -d)
+    if (Math.max(Math.abs(l), Math.abs(r)) > HORIZONTE.peak) return null
+  }
+  const ratio = Math.sqrt(sidePower / Math.max(midPower, 1e-12))
+  if (ratio < HORIZONTE.minSideRatio) return null
+  const gain = Math.min(limit, HORIZONTE.maxSideRatio / ratio - 1)
+  return gain >= HORIZONTE.minGain ? gain : null
 }
 
 // The AM band over a stretch of the decoded record: how much quieter it is in dB
@@ -850,6 +889,31 @@ function createDrop(ctx, deck) {
   return {first, second, wet, dry}
 }
 
+// Extract the side after the deck's dry gain, then add a band-limited side delta.
+// Its opposite signs cancel in mono; following dry also prevents leakage under a cut.
+function createHorizon(ctx, deck) {
+  const split = ctx.createChannelSplitter(2), left = ctx.createGain(), right = ctx.createGain()
+  const [high, high2] = HORIZONTE.q.map(q => filter(ctx, "highpass", HORIZONTE.lowHz, 20 * Math.log10(q)))
+  const send = ctx.createGain()
+  const inverted = ctx.createGain(), merge = ctx.createChannelMerger(2)
+  left.gain.value = 0.5
+  right.gain.value = -0.5
+  send.gain.value = 0
+  inverted.gain.value = -1
+  deck.dry.connect(split)
+  split.connect(left, 0)
+  split.connect(right, 1)
+  left.connect(high)
+  right.connect(high)
+  high.connect(high2)
+  high2.connect(send)
+  send.connect(merge, 0, 0)
+  send.connect(inverted)
+  inverted.connect(merge, 0, 1)
+  merge.connect(deck.remixOutput)
+  return {split, left, right, high, high2, send, inverted, merge}
+}
+
 function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
   const echo = echoBus(ctx, from, to, {...ECHO, feedback: ECHO.unknownFeedback})
   const dub = echoBus(ctx, from, to, DUB)
@@ -1028,6 +1092,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       report(kind, "off", {reason, moveId: context.move?.id ?? null})
       return {ok: false, reason}
     }
+    const sideGain = kind === "horizonte" ? horizonGain(record(deck).audio, spot.startMs, spot.endMs) : null
+    if (kind === "horizonte" && sideGain == null) {
+      report(kind, "off", {reason: "sem-estereo", moveId: context.move?.id ?? null})
+      return {ok: false, reason: "sem-estereo"}
+    }
     const rest = plannedRest ?? (!context.move ? manualVoiceRest(kind, spot, context.lyrics, 60_000 / bpm, durationMs) : null)
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
@@ -1046,7 +1115,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
+    if (kind === "horizonte" && !rack?.horizonte) rack = {...rack, horizonte: createHorizon(ctx, deck)}
     const plan = planFor(spot, {bpm, rate: rate(), grid, rest})
+    if (kind === "horizonte") plan.sideGain = sideGain
     if (rest) Object.assign(plan, voiceReturnWindow(kind, plan, rest, durationMs))
     if (CATCHES.includes(kind) && spot.catchBeats != null) {
       plan.returnLevel = wordReturnLevel(kind, spot, plan.returnLevel, record(deck), rate(), plan.panSpread)
@@ -1089,6 +1160,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (kind === "radio") plan.makeupDb = Math.round(band.db * 10) / 10
       plan.bandPeaks = band.peaks
     }
+    // Keep the initial spatial gesture isolated from other band gestures. A new band move
+    // can take precedence, but Horizonte never takes a running effect away.
+    const band = effect => BEDS.includes(effect) || effect === "radio"
+    const conflicts = other => other !== kind && (kind === "horizonte" ? band(other) : other === "horizonte" && band(kind))
+    if (kind === "horizonte" && Object.keys(live).some(conflicts)) {
+      report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
+      return {ok: false, reason: "ocupado"}
+    }
+    for (const other of Object.keys(live)) if (conflicts(other)) cancel(other, "filter")
     // A new effect takes the group's controls only once it has a playable spot.
     for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
@@ -1301,6 +1381,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         }
       }
       send(bus.send.gain)
+    } else if (kind === "horizonte") {
+      const gain = rack.horizonte.send.gain
+      settle(gain, 0, now)
+      gain.setValueAtTime(0, startS)
+      gain.linearRampToValueAtTime(plan.sideGain, at(plan.wideAtMs))
+      gain.linearRampToValueAtTime(0, endS)
     } else if (kind === "tremolo") {
       // Ramps, not an oscillator: a cancel can stop it. Each eighth is a raised cosine in short lines.
       const dry = deck.dry.gain, stepS = plan.stepMs / rate() / 1000, fromS = at(plan.fromMs)
@@ -1373,6 +1459,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     return {
       queda: () => [[rack.queda.wet.gain, 0, 0.005], [rack.queda.dry.gain, 1, 0.005]],
       tremolo: () => [[deck.dry.gain, 1, 0.005]],
+      horizonte: () => [[rack.horizonte.send.gain, 0, 0.005]],
       plateia: () => [[deck.voice.gain, 0, 0.03]],
       subida: () => [[rack.subida.wet.gain, 0, SUBIDA.edgeS], [rack.subida.dry.gain, 1, SUBIDA.edgeS]],
       varredura: () => [[deck.lpf.frequency, open.lpf, 0.03], [deck.lpf.Q, restQ, 0.03]],
@@ -1453,6 +1540,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       }
       headroom.destroy()
       if (rack?.radio) deck.toneTreble.disconnect(rack.radio.low)
+      if (rack?.horizonte) deck.dry.disconnect(rack.horizonte.split)
       for (const bus of Object.values(trackedBuses)) bus.destroy()
       if (rack?.subida) {
         deck.input.disconnect(rack.subida.filter)
