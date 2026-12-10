@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
 import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
-  catchBeats, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+  catchBeats, horizonGain, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
 // 16 ms at the fake context's 8 kHz): the browser adds it on every lap.
@@ -970,7 +970,7 @@ test("the swell is made of the line's own first beat, rises to its end and stays
   assert.equal(reverseSwell(null, 8000, {atMs: 2_000, swellMs: 1_000, takeMs: 500}), null)
 })
 
-function newRig(t, {pcm = null} = {}) {
+function newRig(t, {pcm = null, audio = null} = {}) {
   const {ctx, deck, at} = rig(t)
   deck.dry = new Node()
   deck.dry.gain.value = 1
@@ -979,6 +979,8 @@ function newRig(t, {pcm = null} = {}) {
     const data = new Float32Array(length)
     return {length, sampleRate, duration: length / sampleRate, getChannelData: () => data}
   }
+  ctx.createChannelSplitter = () => new Node()
+  ctx.createChannelMerger = () => new Node()
   ctx.createBufferSource = () => {
     const source = Object.assign(new Node(), {playbackRate: new Param(), started: [], stopped: [], start(when) { this.started.push(when) }, stop(when) { this.stopped.push(when) }})
     sources.push(source)
@@ -987,7 +989,7 @@ function newRig(t, {pcm = null} = {}) {
   const events = []
   let taken = false
   const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: [0.1, 0.1]}), () => taken, () => true,
-    () => ({pcm, sampleRate: 8000}))
+    () => ({pcm, audio, sampleRate: 8000}))
   return {ctx, deck, events, fx, at, sources, take: () => { taken = true }}
 }
 
@@ -1239,4 +1241,46 @@ test("a retired effect cannot arm or change the audio graph", t => {
   assert.equal(plannedSpot("picote", {fromMs: 4000, landMs: 8000}, {positionMs: 0, bpm: 120}), null)
   for (const registry of [FX_NAMES, FX_GROUP, BED_BEATS]) assert.ok(!Object.hasOwn(registry, "picote"))
   assert.ok(!ONE_CLICK_FX.includes("picote"))
+})
+
+function stereoRecord(mono = false) {
+  const rate = 8000, left = new Float32Array(rate * 18), right = new Float32Array(left.length)
+  for (let i = 0; i < left.length; i++) {
+    const mid = .25 * Math.sin(2 * Math.PI * 440 * i / rate)
+    const side = mono ? 0 : .10 * Math.sin(2 * Math.PI * 880 * i / rate)
+    left[i] = mid + side; right[i] = mid - side
+  }
+  return {sampleRate: rate, length: left.length, numberOfChannels: 2, getChannelData: ch => ch === 0 ? left : right}
+}
+test("Horizonte widens a stereo passage and restores its parallel path on cancel", t => {
+  const {fx, ctx, at, events} = newRig(t, {audio: stereoRecord()})
+  assert.equal(fx.fire("horizonte", block(10_000, 14_000)).ok, true)
+  at(850)
+  const {plan} = events.at(-1), gain = fx.rack().horizonte.send.gain
+  assert.ok(plan.sideGain > 0 && plan.sideGain <= 1.2)
+  assert.equal(timeline(gain, ctx.currentTime + .15).at(-1)[1], 0)
+  gain.value = plan.sideGain
+  fx.reset()
+  assert.equal(fx.state("horizonte"), "off")
+  assert.deepEqual(lastOps(gain, 1), [["target", 0]])
+})
+test("Horizonte refuses a mono recording instead of reporting an inaudible gesture", t => {
+  const {fx, events} = newRig(t, {audio: stereoRecord(true)})
+  assert.deepEqual(fx.fire("horizonte", block(10_000, 14_000)), {ok: false, reason: "sem-estereo"})
+  assert.equal(fx.state("horizonte"), "off")
+  assert.equal(events.at(-1).reason, "sem-estereo")
+})
+
+test("Horizonte needs useful side energy and peak headroom in the whole requested window", () => {
+  assert.equal(horizonGain(null, 0, 4000), null)
+  assert.equal(horizonGain(stereoRecord(true), 0, 4000), null)
+  const nearly = stereoRecord()
+  const l = nearly.getChannelData(0), r = nearly.getChannelData(1)
+  for (let i = 0; i < l.length; i++) r[i] = .999 * l[i] + .001 * r[i]
+  assert.equal(horizonGain(nearly, 0, 4000), null)
+  const hot = stereoRecord()
+  hot.getChannelData(0)[8001] = .999
+  assert.equal(horizonGain(hot, 0, 4000), null)
+  assert.equal(horizonGain(stereoRecord(), 17_000, 19_000), null)
+  assert.equal(plannedSpot("horizonte", {fromMs: 10_000, landMs: 14_000}, {positionMs: 11_000, bpm: 120}), null)
 })

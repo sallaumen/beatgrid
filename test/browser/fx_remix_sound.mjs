@@ -1,5 +1,5 @@
 // What the remix effects (Dub, Jato, Varredura, Repete, Queda do grave, Eco reverso,
-// Phaser, Tremolo) really sound like: each one is
+// Phaser, Tremolo, Horizonte) really sound like: each one is
 // rendered OFFLINE (OfflineAudioContext: nothing reaches the speakers) through the real
 // one_click_fx.js on the deck's real EQ chain, then measured. Exits non-zero on a failed
 // measurement. No server: the modules are served to a blank page straight from assets/js/dj.
@@ -307,6 +307,64 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
+
+  // A real stereo rack. The mid, including the zabumba, must be identical;
+  // the side above the bass expands and returns to the original samples.
+  async function renderHorizon(widen = false, cancel = false) {
+    const ctx = new OfflineAudioContext(2, 6 * SR, SR)
+    const dry = ctx.createGain(), remixOutput = ctx.createGain(), analyser = ctx.createGain()
+    const buffer = ctx.createBuffer(2, 6 * SR, SR)
+    for (let i = 0; i < buffer.length; i++) {
+      const t = i / SR, mid = .24 * Math.sin(2 * Math.PI * 80 * t) + .10 * Math.sin(2 * Math.PI * 440 * t)
+      const side = .08 * Math.sin(2 * Math.PI * 880 * t) + .025 * Math.sin(2 * Math.PI * 50 * t)
+      buffer.getChannelData(0)[i] = mid + side
+      buffer.getChannelData(1)[i] = mid - side
+    }
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(dry)
+    dry.connect(remixOutput)
+    remixOutput.connect(analyser)
+    analyser.connect(ctx.destination)
+    source.start()
+    const deck = {id: "a", loadToken: 1, bpm: 120, durationMs: 6000, playbackRate: 1, controls: {filter: 0},
+      dry, remixOutput, analyser, audible: () => true, positionMs: () => ctx.currentTime * 1000}
+    let fx, failure
+    if (widen) {
+      fx = createOneClickFx(ctx, deck, () => {}, undefined, undefined, undefined, () => ({audio: buffer, sampleRate: SR}))
+      ctx.suspend(.8).then(async () => {
+        try {
+          const answer = fx.fire("horizonte", {move: {id: "wide", fromMs: 1000, landMs: 5000}})
+          if (!answer.ok) throw new Error("Horizonte refused: " + answer.reason)
+          for (let i = 0; i < 300 && fx.state("horizonte") !== "on"; i++) await new Promise(r => setTimeout(r, 10))
+          if (fx.state("horizonte") !== "on") throw new Error("Horizonte did not land")
+        } catch (error) { failure = error }
+        ctx.resume()
+      })
+      if (cancel) ctx.suspend(2.8).then(() => { fx.reset(); ctx.resume() })
+    }
+    const out = await ctx.startRendering()
+    fx?.destroy()
+    if (failure) throw failure
+    return [out.getChannelData(0), out.getChannelData(1)]
+  }
+  {
+    const dry = await renderHorizon(), wide = await renderHorizon(true), cancelled = await renderHorizon(true, true)
+    const pair = (channels, sign) => channels[0].map((l, i) => (l + sign * channels[1][i]) / 2)
+    const mid = pair(dry, 1), wideMid = pair(wide, 1), side = pair(dry, -1), wideSide = pair(wide, -1)
+    const err = (a, b, from, to) => rms(a.map((v,i) => v-b[i]), from, to)
+    const magnitude = (x, hz) => {
+      let a = 0, b = 0
+      for (let i = at(2.75); i < at(3.25); i++) { a += x[i] * Math.sin(2 * Math.PI * hz * i / SR); b += x[i] * Math.cos(2 * Math.PI * hz * i / SR) }
+      return Math.hypot(a,b)
+    }
+    report.horizonte = {
+      midError: err(mid, wideMid, 1, 5), highDb: db(magnitude(wideSide,880)/magnitude(side,880)),
+      lowDb: db(magnitude(wideSide,50)/magnitude(side,50)), endError: err(dry[0],wide[0],5.01,5.9),
+      cancelError: err(dry[0],cancelled[0],3.0,4.9), peak: Math.max(...wide.map(x => x.reduce((p,v) => Math.max(p,Math.abs(v)),0)))
+    }
+  }
+
 
   // REPETE from a hand's two-beat block: the first 250 ms is caught and plays three more times with the dry shut.
   {
@@ -1036,6 +1094,9 @@ try {
       m.restDb < -6 && m.afterVoiceDb < -12 && m.afterClose < -80,
       kind + " quiet early return: " + JSON.stringify(m))
   }
+  const horizon = report.horizonte
+  assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
+  assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
   console.log("fx_remix_sound: every measurement passed")
 } finally {
   await browser.close()
