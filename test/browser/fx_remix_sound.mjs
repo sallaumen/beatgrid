@@ -1,5 +1,5 @@
 // What the remix effects (Dub, Jato, Varredura, Repete, Queda do grave, Eco reverso,
-// Phaser, Tremolo) really sound like: each one is
+// Phaser, Tremolo, Horizonte) really sound like: each one is
 // rendered OFFLINE (OfflineAudioContext: nothing reaches the speakers) through the real
 // one_click_fx.js on the deck's real EQ chain, then measured. Exits non-zero on a failed
 // measurement. No server: the modules are served to a blank page straight from assets/js/dj.
@@ -19,6 +19,7 @@ const shots = process.env.BEATGRID_SHOT_DIR
 // Runs in the page. 120 BPM, one beat = 0.5 s; every effect starts 1 s into the render.
 async function lab() {
   const {createOneClickFx, findSpot, sizeSpot} = await import("/dj/one_click_fx.js")
+  const {prepareHarmonic} = await import("/dj/fx_harmonic.js")
   const {applyFilter, createEq} = await import("/dj/deck_mix.js")
   const SR = 44_100, BASE_MS = 10_000, START_S = 1
 
@@ -119,10 +120,14 @@ async function lab() {
     const events = []
     let fx = null, failure = null
     // The decoded record as the engine reads it: its sample k is the record's k-th, and the render starts baseMs in.
-    const record = () => {
-      const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
-      pcm.set(buffer.getChannelData(0), lead)
-      return {pcm, sampleRate}
+    const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
+    pcm.set(buffer.getChannelData(0), lead)
+    const audio = {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}
+    const record = () => ({pcm, sampleRate, ...(["acento", "calor", "suspensao", "foco"].includes(kind) ? {audio} : {})})
+    if (kind === "foco") {
+      const prep = prepareHarmonic(audio,fire.move.fromMs,fire.move.landMs)
+      for (let i=0;i<200 && prep?.status==="pending";i++) await new Promise(r=>setTimeout(r,20))
+      if (prep?.status!=="ready") throw new Error("Foco worker did not prepare the tonal layer")
     }
     if (kind || moves.length) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), undefined, undefined, record)
@@ -308,6 +313,143 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
+
+  // Foco follows the original melody, so its return has no lag or bass replacement.
+  signals.focusBand = (n,rate)=>Float32Array.from({length:n},(_,i)=>{
+    const t=i/rate
+    return .19*Math.sin(2*Math.PI*440*t)+.06*Math.sin(2*Math.PI*880*t)+
+      .08*Math.sin(2*Math.PI*70*t)*Math.exp(-(t%.5)/.05)
+  })
+  {
+    const base={signal:"focusBand",seconds:6.2}
+    const ref=(await render(base)).out
+    const {out}=await render({...base,kind:"foco",fire:block(8)})
+    const cancelled=(await render({...base,kind:"foco",fire:block(8),cancelAtS:2.5})).out
+    const delta=out.map((x,i)=>x-ref[i])
+    const spec=spectrum(delta,3.1,4096)
+    report.foco={residual:rms(delta,2.3,3.7),pitchDb:bandDb(spec,4096,425,455),bassDb:bandDb(spec,4096,50,100),
+      before:apart(out,.1,ref,.1,.5),after:apart(out,5.1,ref,5.1,.5),
+      cancel:apart(cancelled,2.7,ref,2.7,.5),peak:out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
+
+  // Suspensão holds a measured tonal family, not a delayed phrase; the
+  // source's drums remain sample-identical and cancellation leaves no halo.
+  signals.haloBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / rate, tau = 2 * Math.PI
+    return .21 * Math.sin(tau * 440 * t) + .08 * Math.sin(tau * 880 * t) +
+      .08 * Math.sin(tau * 73 * t) * Math.exp(-(t % .5) / .05)
+  })
+  {
+    const base = {signal: "haloBand", seconds: 6.2}
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "suspensao", fire: block(8)})
+    const cancelled = (await render({...base, kind: "suspensao", fire: block(8), cancelAtS: 2.5})).out
+    const delta = out.map((x, i) => x - ref[i])
+    const spec = spectrum(delta, 3.1, 4096)
+    report.suspensao = {partials: on.plan.partials, residual: rms(delta,2.3,3.7),
+      pitchDb: bandDb(spec,4096,425,455), bassDb: bandDb(spec,4096,50,100),
+      before: apart(out,.1,ref,.1,.5), after: apart(out,5.1,ref,5.1,.5),
+      cancel: apart(cancelled,2.7,ref,2.7,.5), peak: out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
+
+  // Calor adds controlled harmonics, not a second copy of the record.
+  signals.warmBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / rate, tau = 2 * Math.PI
+    return .08 * Math.sin(tau * 60 * t) + .34 * Math.exp(-(t % .5) / .035) * Math.sin(tau * 880 * t)
+  })
+  {
+    const base = {signal: "warmBand", seconds: 5.8}
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "calor", fire: block(8)})
+    const cancelled = (await render({...base, kind: "calor", fire: block(8), cancelAtS: 2})).out
+    const residual = out.map((x, i) => x - ref[i])
+    const spec = spectrum(residual, 3.04, 4096)
+    report.calor = {drive: on.plan.drive, returnGain: on.plan.returnGain,
+      harmonic: bandDb(spec, 4096, 2580, 2700),
+      residual: rms(residual, 2.5, 3.5),
+      before: apart(out,.1,ref,.1,.5), after: apart(out,5.1,ref,5.1,.5),
+      cancel: apart(cancelled,2.1,ref,2.1,.5), peak: out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
+
+  // Acento lifts the existing notes: no source copy, no signal between the attacks.
+  signals.accentBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / rate, bass = .08 * Math.sin(2 * Math.PI * 70 * t)
+    let x = bass
+    for (const attack of [1.5, 2.5]) {
+      const d = t - attack
+      if (d >= 0 && d < .12) x += .25 * Math.sin(2 * Math.PI * 600 * d) * Math.exp(-d / .04)
+    }
+    return x
+  })
+  {
+    const base = {signal: "accentBand", seconds: 3.7}
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "acento", fire: {move: {id: "accent", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}})
+    const cancelled = (await render({...base, kind: "acento", fire: {move: {id: "accent", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}, cancelAtS: 1.7})).out
+    report.acento = {attacks: on.plan.accents.map(a => a.attackMs - BASE_MS),
+      lift: [1.5, 2.5].map(t => db(rms(out,t,t+.06)/rms(ref,t,t+.06))),
+      between: apart(out,1.7,ref,1.7,.5), after: apart(out,3.01,ref,3.01,.5),
+      cancel: apart(cancelled,2.45,ref,2.45,.3), peak: out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
+
+
+  // A real stereo rack. The mid, including the zabumba, must be identical;
+  // the side above the bass expands and returns to the original samples.
+  async function renderHorizon(widen = false, cancel = false) {
+    const ctx = new OfflineAudioContext(2, 6 * SR, SR)
+    const dry = ctx.createGain(), remixOutput = ctx.createGain(), analyser = ctx.createGain()
+    const buffer = ctx.createBuffer(2, 6 * SR, SR)
+    for (let i = 0; i < buffer.length; i++) {
+      const t = i / SR, mid = .24 * Math.sin(2 * Math.PI * 80 * t) + .10 * Math.sin(2 * Math.PI * 440 * t)
+      const side = .08 * Math.sin(2 * Math.PI * 880 * t) + .025 * Math.sin(2 * Math.PI * 50 * t)
+      buffer.getChannelData(0)[i] = mid + side
+      buffer.getChannelData(1)[i] = mid - side
+    }
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(dry)
+    dry.connect(remixOutput)
+    remixOutput.connect(analyser)
+    analyser.connect(ctx.destination)
+    source.start()
+    const deck = {id: "a", loadToken: 1, bpm: 120, durationMs: 6000, playbackRate: 1, controls: {filter: 0},
+      dry, remixOutput, analyser, audible: () => true, positionMs: () => ctx.currentTime * 1000}
+    let fx, failure
+    if (widen) {
+      fx = createOneClickFx(ctx, deck, () => {}, undefined, undefined, undefined, () => ({audio: buffer, sampleRate: SR}))
+      ctx.suspend(.8).then(async () => {
+        try {
+          const answer = fx.fire("horizonte", {move: {id: "wide", fromMs: 1000, landMs: 5000}})
+          if (!answer.ok) throw new Error("Horizonte refused: " + answer.reason)
+          for (let i = 0; i < 300 && fx.state("horizonte") !== "on"; i++) await new Promise(r => setTimeout(r, 10))
+          if (fx.state("horizonte") !== "on") throw new Error("Horizonte did not land")
+        } catch (error) { failure = error }
+        ctx.resume()
+      })
+      if (cancel) ctx.suspend(2.8).then(() => { fx.reset(); ctx.resume() })
+    }
+    const out = await ctx.startRendering()
+    fx?.destroy()
+    if (failure) throw failure
+    return [out.getChannelData(0), out.getChannelData(1)]
+  }
+  {
+    const dry = await renderHorizon(), wide = await renderHorizon(true), cancelled = await renderHorizon(true, true)
+    const pair = (channels, sign) => channels[0].map((l, i) => (l + sign * channels[1][i]) / 2)
+    const mid = pair(dry, 1), wideMid = pair(wide, 1), side = pair(dry, -1), wideSide = pair(wide, -1)
+    const err = (a, b, from, to) => rms(a.map((v,i) => v-b[i]), from, to)
+    const magnitude = (x, hz) => {
+      let a = 0, b = 0
+      for (let i = at(2.75); i < at(3.25); i++) { a += x[i] * Math.sin(2 * Math.PI * hz * i / SR); b += x[i] * Math.cos(2 * Math.PI * hz * i / SR) }
+      return Math.hypot(a,b)
+    }
+    report.horizonte = {
+      midError: err(mid, wideMid, 1, 5), highDb: db(magnitude(wideSide,880)/magnitude(side,880)),
+      lowDb: db(magnitude(wideSide,50)/magnitude(side,50)), endError: err(dry[0],wide[0],5.01,5.9),
+      cancelError: err(dry[0],cancelled[0],3.0,4.9), peak: Math.max(...wide.map(x => x.reduce((p,v) => Math.max(p,Math.abs(v)),0)))
+    }
+  }
+
 
   // REPETE from a hand's two-beat block: the first 250 ms is caught and plays three more times with the dry shut.
   {
@@ -1058,6 +1200,23 @@ try {
       m.restDb < -6 && m.afterVoiceDb < -12 && m.afterClose < -80,
       kind + " quiet early return: " + JSON.stringify(m))
   }
+  const horizon = report.horizonte
+  assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
+  assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
+  const focus=report.foco
+  assert.ok(focus.residual>.025 && focus.peak<1 && focus.pitchDb>focus.bassDb+35 &&
+    focus.before<-90 && focus.after<-90 && focus.cancel<-90,JSON.stringify(focus))
+  const suspension = report.suspensao
+  assert.ok(suspension.residual > .03 && suspension.peak < 1, JSON.stringify(suspension))
+  assert.ok(suspension.pitchDb > suspension.bassDb + 30 && suspension.before < -90 &&
+    suspension.after < -90 && suspension.cancel < -90, JSON.stringify(suspension))
+  const warmth = report.calor
+  assert.ok(warmth.residual > .001 && warmth.peak < 1, JSON.stringify(warmth))
+  assert.ok(warmth.before < -90 && warmth.after < -90 && warmth.cancel < -90, JSON.stringify(warmth))
+  const accent = report.acento
+  assert.equal(accent.attacks.length,2)
+  assert.ok(accent.attacks.every((ms,i)=> Math.abs(ms - [1500,2500][i]) < 35), JSON.stringify(accent))
+  assert.ok(accent.lift.every(db=>db > 1) && accent.between < -60 && accent.after < -60 && accent.cancel < -60 && accent.peak < 1, JSON.stringify(accent))
   assert.equal(report.manualHandoff.tailMs, 16_350)
   assert.ok(report.manualHandoff.sameDb < -70, "manual and Auto must sound alike: " + JSON.stringify(report.manualHandoff))
   console.log("fx_remix_sound: every measurement passed")

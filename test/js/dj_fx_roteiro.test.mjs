@@ -413,9 +413,9 @@ const tuned = (level, effects = {}, mix = {}) => Object.entries(mix).reduce((s, 
 const tunedPlan = (settings, lines = song, seed = 0) => planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed})
 const SEEDS = Array.from({length: 30}, (_, seed) => seed)
 // How many moves of each kind a tuning plans over the library, every seed.
-function kindCounts(settings) {
+function kindCounts(settings, horizonEligible = null) {
   const counts = {}
-  for (const lines of library) for (const seed of SEEDS) for (const m of tunedPlan(settings, lines, seed)) counts[m.kind] = (counts[m.kind] || 0) + 1
+  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible, suspensionEligible: horizonEligible, focoEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
   return counts
 }
 
@@ -505,11 +505,11 @@ test("settings with nothing tuned plan exactly what their level plans, whatever 
 
 test("an effect the DJ turned off never sounds, in any lane, at any seed", () => {
   for (const kind of ONE_CLICK_FX) {
-    const counts = kindCounts(tuned("alta", {[kind]: {on: false}}))
+    const counts = kindCounts(tuned("alta", {[kind]: {on: false}}), () => true)
     assert.equal(counts[kind] ?? 0, 0, `${kind} is off`)
     assert.ok(Object.keys(counts).length >= 8, `both lanes still have options without ${kind}`)
   }
-  assert.deepEqual(Object.keys(kindCounts(tuned("alta"))).sort(), ONE_CLICK_FX.filter(k => k !== "plateia").sort(), "both lanes can use the full automatic palette")
+  assert.deepEqual(Object.keys(kindCounts(tuned("alta"), () => true)).sort(), ONE_CLICK_FX.filter(k => k !== "plateia").sort(), "both lanes can use the full automatic palette")
   // Baixa with its only throw off: the room is what is left.
   assert.deepEqual(Object.keys(kindCounts(tuned("baixa", {eco: {on: false}}))), ["salao"])
   assert.deepEqual(kindCounts(tuned("baixa", {eco: {on: false}, salao: {on: false}})), {})
@@ -752,4 +752,83 @@ test("no sensitivity schedules the retired effect, even with old tuning", () => 
     const moves = planRoteiro({lines, markers, bpm: 120, durationMs: 90_000, settings, seed})
     assert.ok(moves.every(move => move.kind !== "picote"), level + ":" + seed)
   }
+})
+
+test("Horizonte competes for an instrumental passage only with measured stereo evidence", () => {
+  const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta"}
+  let seen = 0
+  for (let seed = 0; seed < 40; seed++) {
+    const original = planRoteiro({...inputs, seed})
+    assert.deepEqual(planRoteiro({...inputs, seed, horizonEligible: () => false}), original)
+    const plan = planRoteiro({...inputs, seed, horizonEligible: () => true})
+    const wide = plan.filter(move => move.kind === "horizonte")
+    assert.ok(wide.length <= 1)
+    assert.ok(wide.every(move => !sungOver(song, move.fromMs, move.landMs)))
+    assert.ok(plan.length <= 20)
+    seen += wide.length
+  }
+  assert.ok(seen > 0, "eligible stereo solos get an alternative")
+  for (const level of ["baixa", "media"]) assert.ok(planRoteiro({...inputs, level, horizonEligible: () => true}).every(m => m.kind !== "horizonte"))
+})
+
+test("Horizonte can still take a measured stereo solo when the other band beds are disabled", () => {
+  const settings = tuned("alta", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "horizonte").map(k => [k, {on: false}])))
+  const moves = SEEDS.flatMap(seed => planRoteiro({lines: song, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible: () => true}))
+  assert.ok(moves.length > 0)
+  assert.ok(moves.every(move => move.kind === "horizonte"))
+})
+
+test("Acento is an independent support pass and never changes the primary arrangement", () => {
+  const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta", horizonEligible: () => true}
+  let seen = 0
+  for (const seed of SEEDS) {
+    const main = planRoteiro({...inputs, seed})
+    const withSupport = planRoteiro({...inputs, seed, accentEligible: () => true})
+    assert.deepEqual(withSupport.filter(m => m.kind !== "acento"), main)
+    const touches = withSupport.filter(m => m.kind === "acento")
+    assert.ok(touches.length <= 3)
+    assert.ok(touches.every(m => m.support && !sungOver(song, m.fromMs, m.landMs)))
+    seen += touches.length
+  }
+  assert.ok(seen > 0)
+  const off = tuned("alta", {acento: {on: false}})
+  assert.ok(planRoteiro({...inputs, settings: off, accentEligible: () => true}).every(m => m.kind !== "acento"))
+})
+
+test("Calor competes for the solo only when the signal guard accepts it", () => {
+  const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta"}
+  const eligible = SEEDS.flatMap(seed => planRoteiro({...inputs, seed, calorEligible: () => true}).filter(m => m.kind === "calor"))
+  assert.ok(eligible.length > 0)
+  assert.ok(eligible.every(m => !sungOver(song, m.fromMs, m.landMs)))
+  for (const seed of SEEDS) {
+    assert.deepEqual(planRoteiro({...inputs, seed, calorEligible: () => false}), planRoteiro({...inputs, seed}))
+    assert.ok(planRoteiro({...inputs, seed, calorEligible: () => true}).filter(m => m.kind === "calor").length <= 1)
+  }
+})
+
+test("Suspensão needs stationary tonal evidence and a clear instrumental phrase", () => {
+  const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta"}
+  let heard = 0
+  for (const seed of SEEDS) {
+    const plan = planRoteiro({...inputs, seed, suspensionEligible: () => true})
+    const moves = plan.filter(m => m.kind === "suspensao")
+    assert.ok(moves.length <= 2)
+    assert.ok(moves.every(m => !sungOver(song, m.fromMs, m.landMs) && [2000,4000].includes(m.landMs-m.fromMs)))
+    heard += moves.length
+    assert.deepEqual(planRoteiro({...inputs, seed, suspensionEligible: () => false}), planRoteiro({...inputs,seed}))
+  }
+  assert.ok(heard > 0)
+})
+
+test("Foco is a principal solo option only when a tonal return is prepared", () => {
+  const inputs={lines:song,bpm:120,durationMs:SONG_MS,level:"alta"}
+  let seen=0
+  for(const seed of SEEDS){
+    const moves=planRoteiro({...inputs,seed,focoEligible:()=>true}).filter(m=>m.kind==="foco")
+    assert.ok(moves.length<=1)
+    assert.ok(moves.every(m=>!sungOver(song,m.fromMs,m.landMs)))
+    seen+=moves.length
+    assert.deepEqual(planRoteiro({...inputs,seed,focoEligible:()=>false}),planRoteiro({...inputs,seed}))
+  }
+  assert.ok(seen>0)
 })

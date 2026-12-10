@@ -8,11 +8,15 @@ import {FX_CAPS, readFxSettings, setOn, tunedRules, tuningCount, tuningKey, writ
 import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpot, minGapMs, sizeSpot} from "./one_click_fx.js"
+import {getDeckAudio} from "./waveform.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo"])
+import {harmonicRevision, harmonicRateSafe, prepareHarmonic} from "./fx_harmonic.js"
+import {suspensionProfile} from "./fx_tonal.js"
+
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -28,6 +32,11 @@ const REASONS = {
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
   transicao: "a transição está com o filtro deste deck",
   ocupado: "esse efeito já está armado",
+  "sem-textura": "camada tonal indisponível para este trecho ou tempo",
+  "sem-harmonia": "não há harmonia estável em um trecho sem voz",
+  "sem-margem": "a faixa não tem margem segura para acrescentar harmônicos",
+  "sem-ataque": "sem ataque instrumental medido ou margem de pico",
+  "sem-estereo": "sem estéreo útil ou margem de pico para abrir o som",
   "sem-audio": "o áudio da faixa ainda não foi decodificado, ou não há voz no começo da linha",
 }
 
@@ -186,17 +195,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const perKind = new Map(Object.entries(FX_CAPS).map(([kind, cap]) => [kind, limits[cap.rule]]))
     for (const kind of fired.values()) {
       if (kind === null) continue
-      slots--
+      if (!isSupportFx(kind)) slots--
       if (perKind.has(kind)) perKind.set(kind, perKind.get(kind) - 1)
     }
     const keep = new Set(fired.keys())
     const next = plan.findIndex(move => move.landMs >= at)
     const order = next > 0 ? [...plan.slice(next), ...plan.slice(0, next)] : plan
     for (const move of order) {
-      if (slots <= 0) break
-      if (keep.has(move.id) || perKind.get(move.kind) <= 0) continue
+      if ((!isSupportFx(move.kind) && slots <= 0) || keep.has(move.id) || perKind.get(move.kind) <= 0) continue
       keep.add(move.id)
-      slots--
+      if (!isSupportFx(move.kind)) slots--
       if (perKind.has(move.kind)) perKind.set(move.kind, perKind.get(move.kind) - 1)
     }
     return plan.filter(move => keep.has(move.id))
@@ -206,14 +214,21 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
-    const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
-    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats) {
+    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax || AUTO_LEVELS[settings.level].calorMax || AUTO_LEVELS[settings.level].suspensaoMax || AUTO_LEVELS[settings.level].focoMax) ? getDeckAudio(deck.trackId) : null
+    const revision = harmonicRevision(audio), rateSafe = harmonicRateSafe(deck)
+    const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck), revision, rateSafe].join("|")
+    if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
       if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
+      if (pilot.planKey != null && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)) pilot.newAudioPlan = true
       const decisions = [], protectedWindows = []
       const plan = loaded ? compose({decisions, protectedWindows,lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
-        beats: tracked(loaded).beatTimes ?? null}) : []
+        beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? (from, to) => horizonGain(audio, from, to) != null : null,
+        accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null,
+        calorEligible: audio ? (from, to) => calorProfile(audio, from, to) != null : null,
+        suspensionEligible: audio ? (from, to) => suspensionProfile(audio, from, to) != null : null,
+        focoEligible: audio && rateSafe ? (from, to) => prepareHarmonic(audio, from, to)?.status === "ready" : null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows
@@ -221,6 +236,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
       pilot.planBeats = loaded?.beats
+      pilot.planAudio = audio
+      pilot.planRevision = revision
+      pilot.planRateSafe = rateSafe
     }
     return pilot.plan
   }
@@ -239,10 +257,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // Auto's count, read fresh: what sounded, over that plus what can still sound from here
   // (ahead of the needle, not taken out, not let go). It can always reach "n de n".
-  function count(d) {
+  function count(d, support = false) {
     const pilot = pilots[d], deck = engine.decks[d], beat = 60_000 / deck.bpm, at = deck.positionMs()
     let used = 0, left = 0
     for (const move of roteiro(d)) {
+      if (isSupportFx(move.kind) !== support) continue
       if (pilot.fired.has(move.id)) used++
       else if (!pilot.skipped.has(move.id) && !pilot.dropped.has(move.id) &&
         (armedMove(d, move.id) || at <= armWindow(move, beat).to)) left++
@@ -258,6 +277,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (label) {
       if (label.textContent !== text) label.textContent = text
       if (label.dataset.on !== String(on)) label.dataset.on = String(on)
+      const touches = on && count(d, true)
+      label.setAttribute("title", touches?.total ? `${used} de ${total} lances principais · ${touches.used} de ${touches.total} toques de apoio` : "")
     }
   }
 
@@ -325,8 +346,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // "3 na voz e 2 na banda": the roteiro's size, as the feed says it.
   function describe(plan) {
-    const voz = plan.filter(m => m.layer === "voz").length, banda = plan.length - voz
-    return [voz && `${voz} na voz`, banda && `${banda} na banda`].filter(Boolean).join(" e ")
+    const support = plan.filter(m => isSupportFx(m.kind)).length
+    const voz = plan.filter(m => m.layer === "voz").length, banda = plan.length - voz - support
+    return [voz && `${voz} na voz`, banda && `${banda} na banda`, support && `${support} ${support === 1 ? "toque de apoio" : "toques de apoio"}`].filter(Boolean).join(" e ")
   }
 
   // Why Auto will (or cannot) act on this record: said once when it is switched on
@@ -451,6 +473,12 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // from the new roteiro; reserve room for them only where the new move would overlap.
   function blocker(effects, move) {
     const {atOnce, layered} = rules()
+    if (!isSupportFx(move.kind)) effects = effects.filter(fx => !isSupportFx(fx.kind))
+    else {
+      const main = effects.find(fx => !isSupportFx(fx.kind) && fx.kind !== "horizonte")
+      if (main) return main.kind
+      if (effects.length >= atOnce) return effects[0].kind
+    }
     const owner = effects.find(fx => FX_GROUP[fx.kind] === FX_GROUP[move.kind] || !layered)
     if (owner) return owner.kind
     if (effects.length < atOnce) return null
@@ -478,9 +506,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       pilot.finale = onAir && snap.breatherNext ? finaleOf(d, pilot, deck, loaded) : null
       // A transition owns both decks (and their filters) until it is over.
       if ((settings.on || snap.breatherNext) && loaded) roteiro(d)
-      if (pilot.newTiming) {
+      if (pilot.newTiming || pilot.newAudioPlan) {
+        const timingChanged = pilot.newTiming
         pilot.newTiming = false
-        release(d, true)
+        pilot.newAudioPlan = false
+        release(d, timingChanged)
       }
       if (onAir && !snap.transitioning) play(d, pilot, deck, loaded)
       paintPilot(d)
@@ -509,7 +539,14 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (armedMove(d, move.id)) continue
       const holder = blocker(Object.values(live[d]), move)
       if (holder) pilot.blocked.set(move.id, holder)
-      else arm(d, pilot, move, loaded)
+      else {
+        // A support touch may never occupy a primary move's physical slot.
+        if (!isSupportFx(move.kind) && live[d].acento &&
+            (move.kind !== "horizonte" || Object.keys(live[d]).length >= rules().atOnce)) {
+          engine.oneClickFx(d, "acento", {})
+        }
+        arm(d, pilot, move, loaded)
+      }
     }
   }
 
@@ -717,7 +754,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         pilot.fired.set(moveId, inRoteiro ? kind : null)
         if (live[deck][kind]?.decision) pilot.playedDecision.set(moveId, live[deck][kind].decision)
         const {used, total} = count(deck)
-        if (settings.on && inRoteiro && used >= total) {
+        if (settings.on && inRoteiro && !isSupportFx(kind) && used >= total) {
           say(deck, `Auto: roteiro completo nesta faixa (${used} de ${total})`, "auto")
         }
       }
@@ -786,7 +823,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const gone = id => pilot.fired.has(id) || pilot.skipped.has(id) || pilot.dropped.has(id)
       const coming = script(d).find(move => move.landMs > positionMs && !gone(move.id))
       return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
-        live: live[d], positionMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.length,
+        live: live[d], positionMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.filter(m => !isSupportFx(m.kind)).length,
         reason: why === "vazio" ? `${emptyReason(loaded, deck)} (sensibilidade ${rules().label.toLowerCase()})` : null,
         ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: coming.landMs} : null}
     },

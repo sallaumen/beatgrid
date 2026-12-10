@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
 import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
-  catchBeats, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+  catchBeats, horizonGain, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
 // 16 ms at the fake context's 8 kHz): the browser adds it on every lap.
@@ -981,7 +981,7 @@ test("the swell is made of the line's own first beat, rises to its end and stays
   assert.equal(reverseSwell(null, 8000, {atMs: 2_000, swellMs: 1_000, takeMs: 500}), null)
 })
 
-function newRig(t, {pcm = null} = {}) {
+function newRig(t, {pcm = null, audio = null} = {}) {
   const {ctx, deck, at} = rig(t)
   deck.dry = new Node()
   deck.dry.gain.value = 1
@@ -990,6 +990,8 @@ function newRig(t, {pcm = null} = {}) {
     const data = new Float32Array(length)
     return {length, sampleRate, duration: length / sampleRate, getChannelData: () => data}
   }
+  ctx.createChannelSplitter = () => new Node()
+  ctx.createChannelMerger = () => new Node()
   ctx.createBufferSource = () => {
     const source = Object.assign(new Node(), {playbackRate: new Param(), started: [], stopped: [], start(when) { this.started.push(when) }, stop(when) { this.stopped.push(when) }})
     sources.push(source)
@@ -998,7 +1000,7 @@ function newRig(t, {pcm = null} = {}) {
   const events = []
   let taken = false
   const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: [0.1, 0.1]}), () => taken, () => true,
-    () => ({pcm, sampleRate: 8000}))
+    () => ({pcm, audio, sampleRate: 8000}))
   return {ctx, deck, events, fx, at, sources, take: () => { taken = true }}
 }
 
@@ -1288,4 +1290,118 @@ test("a retired effect cannot arm or change the audio graph", t => {
   assert.equal(plannedSpot("picote", {fromMs: 4000, landMs: 8000}, {positionMs: 0, bpm: 120}), null)
   for (const registry of [FX_NAMES, FX_GROUP, BED_BEATS]) assert.ok(!Object.hasOwn(registry, "picote"))
   assert.ok(!ONE_CLICK_FX.includes("picote"))
+})
+
+function stereoRecord(mono = false) {
+  const rate = 8000, left = new Float32Array(rate * 18), right = new Float32Array(left.length)
+  for (let i = 0; i < left.length; i++) {
+    const mid = .25 * Math.sin(2 * Math.PI * 440 * i / rate)
+    const side = mono ? 0 : .10 * Math.sin(2 * Math.PI * 880 * i / rate)
+    left[i] = mid + side; right[i] = mid - side
+  }
+  return {sampleRate: rate, length: left.length, numberOfChannels: 2, getChannelData: ch => ch === 0 ? left : right}
+}
+test("Horizonte widens a stereo passage and restores its parallel path on cancel", t => {
+  const {fx, ctx, at, events} = newRig(t, {audio: stereoRecord()})
+  assert.equal(fx.fire("horizonte", block(10_000, 14_000)).ok, true)
+  at(850)
+  const {plan} = events.at(-1), gain = fx.rack().horizonte.send.gain
+  assert.ok(plan.sideGain > 0 && plan.sideGain <= 1.2)
+  assert.equal(timeline(gain, ctx.currentTime + .15).at(-1)[1], 0)
+  gain.value = plan.sideGain
+  fx.reset()
+  assert.equal(fx.state("horizonte"), "off")
+  assert.deepEqual(lastOps(gain, 1), [["target", 0]])
+})
+test("Horizonte refuses a mono recording instead of reporting an inaudible gesture", t => {
+  const {fx, events} = newRig(t, {audio: stereoRecord(true)})
+  assert.deepEqual(fx.fire("horizonte", block(10_000, 14_000)), {ok: false, reason: "sem-estereo"})
+  assert.equal(fx.state("horizonte"), "off")
+  assert.equal(events.at(-1).reason, "sem-estereo")
+})
+
+test("Horizonte needs useful side energy and peak headroom in the whole requested window", () => {
+  assert.equal(horizonGain(null, 0, 4000), null)
+  assert.equal(horizonGain(stereoRecord(true), 0, 4000), null)
+  const nearly = stereoRecord()
+  const l = nearly.getChannelData(0), r = nearly.getChannelData(1)
+  for (let i = 0; i < l.length; i++) r[i] = .999 * l[i] + .001 * r[i]
+  assert.equal(horizonGain(nearly, 0, 4000), null)
+  const hot = stereoRecord()
+  hot.getChannelData(0)[8001] = .999
+  assert.equal(horizonGain(hot, 0, 4000), null)
+  assert.equal(horizonGain(stereoRecord(), 17_000, 19_000), null)
+  assert.equal(plannedSpot("horizonte", {fromMs: 10_000, landMs: 14_000}, {positionMs: 11_000, bpm: 120}), null)
+})
+
+function accentRecord() {
+  const sampleRate = 8000, data = new Float32Array(sampleRate * 18)
+  for (const ms of [10_500, 11_500]) for (let i = 0; i < 800; i++) {
+    data[Math.round(ms * sampleRate / 1000) + i] = .24 * Math.sin(2 * Math.PI * 600 * i / sampleRate) * Math.exp(-i / 300)
+  }
+  return {sampleRate, numberOfChannels: 2, getChannelData: () => data}
+}
+test("Acento only lifts the record's own located attacks and releases the support bus", t => {
+  const {fx, at, events} = newRig(t, {audio: accentRecord()})
+  assert.equal(fx.fire("acento", block(10_000, 12_000)).ok, true)
+  at(850)
+  const {plan} = events.at(-1)
+  assert.equal(plan.accents.length, 2)
+  assert.ok(plan.accents.every((a,i) => Math.abs(a.attackMs-[10500,11500][i]) < 35))
+  assert.equal(fx.rack().acento.send.gain.events.at(-1)[1], 0)
+  fx.reset()
+  assert.equal(fx.state("acento"), "off")
+})
+test("Acento refuses a passage without a measurable attack", t => {
+  const {fx} = newRig(t, {audio: stereoRecord(true)})
+  assert.deepEqual(fx.fire("acento", block(10_000, 12_000)), {ok: false, reason: "sem-ataque"})
+})
+
+test("a main effect takes precedence over an armed Acento", t => {
+  const {fx} = newRig(t, {audio: accentRecord()})
+  assert.equal(fx.fire("acento", block(10_000, 12_000)).ok, true)
+  assert.equal(fx.fire("jato", block(10_000, 14_000)).ok, true)
+  assert.equal(fx.state("acento"), "off")
+  assert.equal(fx.state("jato"), "armed")
+})
+
+test("a measured Acento can accompany Horizonte without replacing its bus", t => {
+  const audio = stereoRecord(), pulse = accentRecord().getChannelData(0)
+  for (let i = 0; i < pulse.length; i++) for (let ch = 0; ch < 2; ch++) audio.getChannelData(ch)[i] = audio.getChannelData(ch)[i] * .3 + pulse[i]
+  const {fx, at} = newRig(t, {audio})
+  assert.equal(fx.fire("horizonte", block(10_000, 14_000)).ok, true)
+  assert.equal(fx.fire("acento", block(10_000, 12_000)).ok, true)
+  at(850)
+  assert.equal(fx.state("horizonte"), "on")
+  assert.equal(fx.state("acento"), "on")
+  assert.notEqual(fx.rack().acento.send, fx.rack().horizonte.send)
+})
+
+function warmthRecord(noisy = false, hot = false) {
+  const rate = 44100, data = new Float32Array(rate * 16)
+  for (let i = 0; i < data.length; i++) {
+    const t = i / rate, u = t % .5, swell = Math.exp(-u * 20)
+    const music = (.32 * Math.sin(2 * Math.PI * 880 * t) + .16 * Math.sin(2 * Math.PI * 60 * t)) * swell
+    data[i] = music + (noisy ? .25 * Math.sin(2 * Math.PI * 7600 * t) : 0)
+  }
+  if (hot) data[rate * 11] = .99
+  return {sampleRate: rate, numberOfChannels: 1, getChannelData: () => data}
+}
+test("Calor adds a measured non-linear colour and closes its parallel bus", t => {
+  const {fx, at, events, ctx} = newRig(t, {audio: warmthRecord()})
+  assert.equal(fx.fire("calor", block(10_000, 14_000)).ok, true)
+  at(850)
+  const {plan} = events.at(-1), send = fx.rack().calor.send.gain
+  assert.ok(plan.drive > 0 && plan.returnGain > 0)
+  assert.equal(timeline(send, ctx.currentTime + .15).at(-1)[1], 0)
+  fx.reset()
+  assert.deepEqual(lastOps(send, 1), [["target", 0]])
+})
+test("Calor does not colour a high-frequency-heavy record", t => {
+  const {fx} = newRig(t, {audio: warmthRecord(true)})
+  assert.deepEqual(fx.fire("calor", block(10_000, 14_000)), {ok: false, reason: "sem-margem"})
+})
+test("Calor refuses a hot master", t => {
+  const {fx} = newRig(t, {audio: warmthRecord(false, true)})
+  assert.deepEqual(fx.fire("calor", block(10_000, 14_000)), {ok: false, reason: "sem-margem"})
 })
