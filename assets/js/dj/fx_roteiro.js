@@ -179,8 +179,9 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   if (protectedWindows) protectedWindows.push(...protectedSpans)
   const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
-  const moments = [...verseRooms(spans, protectedSpans, rules, beat, grid),
-    ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions),
+  const verses = verseRooms(spans, protectedSpans, rules, beat, grid)
+  const moments = [...verses,
+    ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses),
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence))]
   for (const moment of moments) {
     moment.options = moment.options.filter(opt => {
@@ -227,7 +228,7 @@ function throwWheel(rules) {
 }
 
 // Every line end a throw may ring into, and every refrão the floor may sing.
-function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions) {
+function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses) {
   const beat = 60_000 / bpm, introMs = rules.introBeats * beat
   const lastSung = spans.findLastIndex(located)
   const intoBreak = new Set(turns.filter(turn => turn.afterBreak).map(turn => turn.left.index))
@@ -283,19 +284,23 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
         entrance >= rest.toMs && entrance - rest.toMs <= 2 * localBeat &&
         !spans.some(other => other !== span && other !== nextVoice && vocalEvidence(other) &&
           other.fromMs < entrance + localBeat / 2 && Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > rest.toMs)
-      const responseRest = carries ? {...rest, nextVoiceMs: entrance} : rest
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, label: span.line.label, located: true,
         gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm: localBpm, durationMs, grid})
+      // An earlier answer needs the whole phrase, not a clipped ending laid on top of the singer.
+      const soft = carries && spot.startMs <= span.fromMs + localBeat / 8 && !verses.some(v => v.fromMs < rest.fromMs && v.options.some(o => o.tailMs > span.fromMs)) &&
+        !spans.some(other => other !== span && vocalEvidence(other) && other.fromMs < rest.fromMs &&
+          Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > span.fromMs)
+      const responseRest = carries ? {...rest, nextVoiceMs: entrance, ...(soft ? {softEntry: true} : {})} : rest
       const sound = planFor(spot, {bpm: localBpm, grid, rest: responseRest})
       // A repeated motif is not a bag of syllables. If its whole capture and first
       // answer cannot fit the conservative rest, leave that motif to the singer.
       if (repeatedMotif(span.line.label) && ["eco", "pingpong"].includes(kind) &&
-        (spot.startMs > span.fromMs + beat / 8 || sound.repeats[0].atMs < rest.fromMs - beat / 8 ||
+        (spot.startMs > span.fromMs + beat / 8 || (!sound.softEntry && sound.repeats[0].atMs < rest.fromMs - beat / 8) ||
           sound.repeats[0].atMs + landMs - spot.startMs > rest.toMs + beat / 8)) return null
       const decayMs = sound.tailEndMs, window = voiceReturnWindow(kind, sound, responseRest, durationMs)
       const whyRoom = kind === "salao" ? `${intoBreak.has(span.index) ? "A voz dá lugar a uma passagem instrumental" : "A última linha com fim de voz medido termina aqui"}. Há ${durationText(rest.toMs - rest.fromMs)} de respiro para o Salão.` : null
-      return {...option(kind, window.tailEndMs, spot.startMs), decayMs, rest: responseRest,
-        ...(window.bridge ? {bridge: window.bridge, reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido. O retorno baixa antes da próxima voz; a cauda curta liga as frases.`} : whyRoom ? {reason: whyRoom} : {})}
+      return {...option(kind, window.tailEndMs, spot.startMs), decayMs, rest: responseRest, ...(sound.softEntry ? {softEntry: sound.softEntry} : {}),
+        ...(window.bridge ? {bridge: window.bridge, reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido. ${sound.softEntry ? "O retorno cresce suavemente junto à frase original. " : ""}A cauda baixa antes da próxima voz e liga as frases.`} : whyRoom ? {reason: whyRoom} : {})}
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
       reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido${hook ? " no refrão" : ""}. O retorno fecha até a próxima entrada cantada ou o fim da faixa.`,
@@ -431,11 +436,13 @@ function fits(move, chosen, rules, beat) {
     if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
     const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
     if (together && (move.radioMotif || other.radioMotif)) return false
-    const bridgeOver = (a, b) => a.bridge && (b.rest?.fromMs ?? b.fromMs) < a.tailMs && b.tailMs > a.bridge.fromMs
-    if (bridgeOver(move, other) || bridgeOver(other, move)) return false
+    const audible = m => m.softEntry?.fromMs ?? m.rest?.fromMs ?? m.fromMs
+    const quietOver = (a, b) => (a.bridge && audible(b) < a.tailMs && b.tailMs > a.bridge.fromMs) ||
+      (a.softEntry && audible(b) < a.rest.fromMs && b.tailMs > a.softEntry.fromMs)
+    if (quietOver(move, other) || quietOver(other, move)) return false
     if (together && (move.verse || other.verse)) {
       const verse = move.verse ? move : other, answer = move.verse ? other : move
-      if (!["eco", "pingpong"].includes(answer.kind) || !answer.rest || answer.rest.fromMs < verse.tailMs) return false
+      if (!["eco", "pingpong"].includes(answer.kind) || !answer.rest || (answer.softEntry?.fromMs ?? answer.rest.fromMs) < verse.tailMs) return false
     }
     if (other.group === move.group || rules.atOnce === 1) {
       const [early, late] = other.fromMs <= move.fromMs ? [other, move] : [move, other]

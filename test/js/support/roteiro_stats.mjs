@@ -32,7 +32,7 @@ const fixed = x => Number.isFinite(x) ? x.toFixed(1) : "-"
 
 // The planner stores the audible end (not the unmuted DSP decay). A vocal
 // throw captures words first but its return only opens in the measured rest.
-const soundSpan = move => [move.rest?.fromMs ?? move.fromMs, move.tailMs]
+const soundSpan = move => [move.softEntry?.fromMs ?? move.rest?.fromMs ?? move.fromMs, move.tailMs]
 const overlaps = ([a, b], [c, d]) => a < b && c < d && a < d && c < b
 
 function mergedSpans(spans, from = -Infinity, to = Infinity) {
@@ -70,7 +70,8 @@ for (const level of AUTO_LEVEL_ORDER) {
       .map(s => [s.fromMs, Math.max(s.stopMs ?? s.toMs, s.endMs ?? 0)])
     const conflicts = plan.filter(m => !m.verse && vocals.some(v => overlaps(soundSpan(m), v) &&
       !(m.kind === "radio" && m.radioMotif && m.line?.ms === v[0] && m.tailMs === m.line?.voice_end_ms) &&
-      !(["eco", "pingpong"].includes(m.kind) && m.bridge?.voiceAtMs === v[0] && m.tailMs <= v[0] + 36_000 / t.bpm)))
+      !(["eco", "pingpong"].includes(m.kind) && m.bridge?.voiceAtMs === v[0] && m.tailMs <= v[0] + 36_000 / t.bpm) &&
+      !(["eco", "pingpong"].includes(m.kind) && m.softEntry && m.line?.ms === v[0] && m.softEntry.voiceEndMs >= v[1])))
     voiceClashes += conflicts.length
     // Count chorus occurrences, not repeated lines. Contiguous protected hook
     // windows (including marked choruses) describe one occurrence.
