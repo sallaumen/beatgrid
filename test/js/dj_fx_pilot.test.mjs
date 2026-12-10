@@ -55,7 +55,7 @@ const NAMES = {eco: "Eco voz", salao: "Salão", radio: "Rádio", plateia: "Plate
 // and the audio clock move together in run(); seek() is the engine's Deck.seek.
 // The voice-only Baixa by default: most of these tests are about Auto keeping its roteiro,
 // and the remix levels' beds would crowd every timeline (they have their own tests below).
-function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on", compose = planRoteiro} = {}) {
+function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on", compose = planRoteiro, record = undefined} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const ctx = {currentTime: 100, sampleRate: 8000, createGain: () => new Node(), createBiquadFilter: () => new Node(),
     createDelay: () => new Node(), createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(),
@@ -72,7 +72,7 @@ function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baix
     decks[d].fx = createOneClickFx(ctx, decks[d], (name, report) => {
       events.push({...report, at: decks[d].position})
       fx?.event(report)
-    }, () => ({db: 0, peaks: []}), () => snap.transitioning)
+    }, () => ({db: 0, peaks: []}), () => snap.transitioning, undefined, record)
   }
   const ids = {"dj-fxauto": new El()}
   for (const d of ["a", "b"]) {
@@ -837,4 +837,23 @@ test("the pilot arms the verse room on the first phrase, keeps it through the mi
   assert.equal(w.pauta().find(m => m.id === "verso@0")?.state, "on")
   w.run(28500)
   assert.ok(w.events.some(e => e.moveId === "verso@0" && e.state === "off" && e.reason === "done"))
+})
+
+test("a support touch is visible and does not consume the principal count or a retuned slot", t => {
+  const rate = 8000, samples = new Float32Array(rate * 28)
+  for (const ms of [10500, 11500]) for (let i = 0; i < 800; i++)
+    samples[Math.round(ms * rate / 1000) + i] = .24 * Math.sin(2 * Math.PI * 600 * i / rate) * Math.exp(-i / 300)
+  const audio = {sampleRate: rate, numberOfChannels: 1, getChannelData: () => samples}
+  const touch = {...block("acento", 10000, 12000), support: true}
+  const main = block("jato", 20000, 24000)
+  const w = world(t, {level: "alta", compose: () => [touch, main], record: () => ({audio, sampleRate: rate})})
+  assert.equal(w.count(), "0 de 1")
+  w.run(11000)
+  assert.equal(w.decks.a.fx.state("acento"), "on")
+  assert.equal(w.count(), "0 de 1")
+  assert.ok(w.pauta().some(item => item.kind === "acento" && item.support && item.state === "on"))
+  assert.match(w.ids["dj-copilot-count-a"].getAttribute("title"), /1 de 1 toques de apoio/)
+  w.run(25000)
+  assert.deepEqual(w.sounded().map(e => e.kind), ["acento", "jato"])
+  assert.equal(w.count(), "1 de 1")
 })

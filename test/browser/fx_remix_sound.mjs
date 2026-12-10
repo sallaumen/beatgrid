@@ -122,7 +122,7 @@ async function lab() {
     const record = () => {
       const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
       pcm.set(buffer.getChannelData(0), lead)
-      return {pcm, sampleRate}
+      return {pcm, sampleRate, ...(kind === "acento" ? {audio: {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}} : {})}
     }
     if (kind || moves.length) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), undefined, undefined, record)
@@ -308,6 +308,28 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
+
+  // Acento lifts the existing notes: no source copy, no signal between the attacks.
+  signals.accentBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / rate, bass = .08 * Math.sin(2 * Math.PI * 70 * t)
+    let x = bass
+    for (const attack of [1.5, 2.5]) {
+      const d = t - attack
+      if (d >= 0 && d < .12) x += .25 * Math.sin(2 * Math.PI * 600 * d) * Math.exp(-d / .04)
+    }
+    return x
+  })
+  {
+    const base = {signal: "accentBand", seconds: 3.7}
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "acento", fire: {move: {id: "accent", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}})
+    const cancelled = (await render({...base, kind: "acento", fire: {move: {id: "accent", fromMs: BASE_MS + 1000, landMs: BASE_MS + 3000}}, cancelAtS: 1.7})).out
+    report.acento = {attacks: on.plan.accents.map(a => a.attackMs - BASE_MS),
+      lift: [1.5, 2.5].map(t => db(rms(out,t,t+.06)/rms(ref,t,t+.06))),
+      between: apart(out,1.7,ref,1.7,.5), after: apart(out,3.01,ref,3.01,.5),
+      cancel: apart(cancelled,2.45,ref,2.45,.3), peak: out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
+
 
   // A real stereo rack. The mid, including the zabumba, must be identical;
   // the side above the bass expands and returns to the original samples.
@@ -1136,6 +1158,10 @@ try {
   const horizon = report.horizonte
   assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
   assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
+  const accent = report.acento
+  assert.equal(accent.attacks.length,2)
+  assert.ok(accent.attacks.every((ms,i)=> Math.abs(ms - [1500,2500][i]) < 35), JSON.stringify(accent))
+  assert.ok(accent.lift.every(db=>db > 1) && accent.between < -60 && accent.after < -60 && accent.cancel < -60 && accent.peak < 1, JSON.stringify(accent))
   assert.equal(report.manualHandoff.tailMs, 16_350)
   assert.ok(report.manualHandoff.sameDb < -70, "manual and Auto must sound alike: " + JSON.stringify(report.manualHandoff))
   console.log("fx_remix_sound: every measurement passed")

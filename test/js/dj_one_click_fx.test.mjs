@@ -1361,3 +1361,46 @@ test("Horizonte needs useful side energy and peak headroom in the whole requeste
   assert.equal(horizonGain(stereoRecord(), 17_000, 19_000), null)
   assert.equal(plannedSpot("horizonte", {fromMs: 10_000, landMs: 14_000}, {positionMs: 11_000, bpm: 120}), null)
 })
+
+function accentRecord() {
+  const sampleRate = 8000, data = new Float32Array(sampleRate * 18)
+  for (const ms of [10_500, 11_500]) for (let i = 0; i < 800; i++) {
+    data[Math.round(ms * sampleRate / 1000) + i] = .24 * Math.sin(2 * Math.PI * 600 * i / sampleRate) * Math.exp(-i / 300)
+  }
+  return {sampleRate, numberOfChannels: 2, getChannelData: () => data}
+}
+test("Acento only lifts the record's own located attacks and releases the support bus", t => {
+  const {fx, at, events} = newRig(t, {audio: accentRecord()})
+  assert.equal(fx.fire("acento", block(10_000, 12_000)).ok, true)
+  at(850)
+  const {plan} = events.at(-1)
+  assert.equal(plan.accents.length, 2)
+  assert.ok(plan.accents.every((a,i) => Math.abs(a.attackMs-[10500,11500][i]) < 35))
+  assert.equal(fx.rack().acento.send.gain.events.at(-1)[1], 0)
+  fx.reset()
+  assert.equal(fx.state("acento"), "off")
+})
+test("Acento refuses a passage without a measurable attack", t => {
+  const {fx} = newRig(t, {audio: stereoRecord(true)})
+  assert.deepEqual(fx.fire("acento", block(10_000, 12_000)), {ok: false, reason: "sem-ataque"})
+})
+
+test("a main effect takes precedence over an armed Acento", t => {
+  const {fx} = newRig(t, {audio: accentRecord()})
+  assert.equal(fx.fire("acento", block(10_000, 12_000)).ok, true)
+  assert.equal(fx.fire("jato", block(10_000, 14_000)).ok, true)
+  assert.equal(fx.state("acento"), "off")
+  assert.equal(fx.state("jato"), "armed")
+})
+
+test("a measured Acento can accompany Horizonte without replacing its bus", t => {
+  const audio = stereoRecord(), pulse = accentRecord().getChannelData(0)
+  for (let i = 0; i < pulse.length; i++) for (let ch = 0; ch < 2; ch++) audio.getChannelData(ch)[i] = audio.getChannelData(ch)[i] * .3 + pulse[i]
+  const {fx, at} = newRig(t, {audio})
+  assert.equal(fx.fire("horizonte", block(10_000, 14_000)).ok, true)
+  assert.equal(fx.fire("acento", block(10_000, 12_000)).ok, true)
+  at(850)
+  assert.equal(fx.state("horizonte"), "on")
+  assert.equal(fx.state("acento"), "on")
+  assert.notEqual(fx.rack().acento.send, fx.rack().horizonte.send)
+})
