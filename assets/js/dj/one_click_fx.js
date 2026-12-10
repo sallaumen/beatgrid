@@ -110,6 +110,7 @@ const QUEDA = Object.freeze({hz: 300, q: [0.5412, 1.3066], beats: 4})
 const REVERSO = Object.freeze({beats: 2, takeBeats: 1, level: 0.5, riseDb: 36, combsMs: [29.7, 37.1, 41.1, 43.7],
   diffuseMs: [5, 1.7], diffuse: 0.7, levelS: 0.01, fadeInS: 0.01, minRms: 1e-4})
 const PHASER = Object.freeze({stages: 4, lowHz: 400, highHz: 2400, q: 2, mix: 0.5, cycleBeats: 8, beats: 8})
+const CALOR = Object.freeze({beats: 8, lowHz: 300, highHz: 3300, residualLowHz: 450, residualHighHz: 6500, peak: 0.708, crest: 8, highRatio: 0.1, amount: 0.48})
 const ACENTO = Object.freeze({beats: 4, lowHz: 180, highHz: 3700, gain: 0.85, attackMs: 14, releaseMs: 90, minRise: 0.018})
 const HORIZONTE = Object.freeze({beats: 8, lowHz: 150, q: [0.5412, 1.3066], maxGain: 1.2, minGain: 0.25, minSideRatio: 0.065, maxSideRatio: 1, peak: 0.98})
 const TREMOLO = Object.freeze({depth: 0.35, stepBeats: 1 / 2, segments: 8, beats: 8})
@@ -129,10 +130,10 @@ export const SUBIDA_BEATS = SUBIDA.beats
 // that entry to the DJ, and test/js/dj_fx_catalog.test.mjs fails while an effect has none.
 export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio",
   dub: "Dub", jato: "Jato", varredura: "Varredura", repete: "Repete",
-  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte", acento: "Acento"})
+  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte", acento: "Acento", calor: "Calor"})
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong",
-  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte", "acento"])
+  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte", "acento", "calor"])
 export const isSupportFx = kind => kind === "acento"
 // Effects that hang on a line's last syllable and ring into the rest.
 const THROWS = Object.freeze(["eco", "salao", "pingpong", "dub"])
@@ -143,25 +144,25 @@ const FILTER_FX = Object.freeze(["radio", "subida", "varredura"])
 // Effects that drive the deck's dry signal (the throws ring on beside it): one at a time.
 const DRY_FX = Object.freeze(["repete", "tremolo"])
 // Effects a transition takes from the deck: the filters and the dry are its tools too.
-const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte", "acento"])
+const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte", "acento", "calor"])
 // Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
 // Effects that sound through a bus of their own beside the dry, and the bus each one owns.
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte", "acento"])
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte", "acento", "calor"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
-const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento"])
+const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor"])
 // Moves of the roteiro that sound exactly where it put them (plannedSpot); the reverse echo runs into its word.
 const PLANNED_FX = Object.freeze(["radio", "reverso", ...BEDS])
 // What each effect drives: two effects of one group never sound together on a deck.
 export const FX_GROUP = Object.freeze({eco: "eco", salao: "salao", pingpong: "pingpong", dub: "dub", jato: "jato",
   plateia: "voz", radio: "filtro", subida: "filtro", varredura: "filtro", repete: "seco",
-  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco", acento: "apoio"})
+  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco", acento: "apoio", calor: "cor"})
 // The block each band effect takes when nothing else sizes it, in beats.
 export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, varredura: VARREDURA.beats,
-  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats, acento: ACENTO.beats})
+  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats, acento: ACENTO.beats, calor: CALOR.beats})
 // The rest a reverse echo needs before its line, in beats: the swell is that long.
 export const REVERSO_BEATS = REVERSO.beats
 // How long an effect lasts, in beats: what the DJ can pick by holding its button.
@@ -251,10 +252,10 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   if (BEDS.includes(kind)) {
     // The block ends on the next phrase's downbeat that leaves room for all of it.
     // The Queda is always its one bar; the Tremolo takes whole bars only.
-    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && kind !== "acento" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (kind !== "horizonte" || [4, 8].includes(beats))
+    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && kind !== "acento" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (!["horizonte", "calor"].includes(kind) || [4, 8].includes(beats))
     const block = held ? beats : BED_BEATS[kind]
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
-    if (["repete", "horizonte", "acento"].includes(kind) && drop > durationMs) return null
+    if (["repete", "horizonte", "acento", "calor"].includes(kind) && drop > durationMs) return null
     const from = grid.shift(drop, -block)
     return spot(from, drop, "frase")
   }
@@ -315,7 +316,7 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
   const plannedEnd = verse ? move.tailMs : move.landMs
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(plannedEnd, durationMs)
   // Both gestures need the whole passage. Seeking into a verse cannot trigger a fragment.
-  if ((verse || kind === "repete" || kind === "horizonte" || kind === "acento") && (startMs > move.fromMs || endMs < plannedEnd)) return null
+  if ((verse || kind === "repete" || kind === "horizonte" || kind === "acento" || kind === "calor") && (startMs > move.fromMs || endMs < plannedEnd)) return null
   if (!(endMs - startMs >= 60_000 / bpm)) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(verse ? {verse: true} : {}),
@@ -521,6 +522,7 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     return {beatMs: beat, ...knob, lowHz: PHASER.lowHz, highHz: PHASER.highHz, cycleMs: length / cycles, cycles, mix: PHASER.mix,
       tailEndMs: spot.endMs}
   }
+  if (spot.kind === "calor") return {beatMs: beat, crestAtMs: (spot.startMs + spot.endMs) / 2, tailEndMs: spot.endMs}
   if (spot.kind === "acento") return {beatMs: beat, tailEndMs: spot.endMs, accents: []}
   if (spot.kind === "horizonte") return {beatMs: beat, lowHz: HORIZONTE.lowHz, wideAtMs: (spot.startMs + spot.endMs) / 2, tailEndMs: spot.endMs}
   if (spot.kind === "tremolo") {
@@ -533,6 +535,76 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
   // A longer one spends one local beat entering and one leaving.
   const sweep = Math.min(beat, length / 3)
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
+}
+
+// This conservative signal gate does not identify noise in a mixture; it declines
+// hot, compressed or upper-band-heavy windows instead of adding more harmonics to them.
+const calorMeasurements = new WeakMap()
+export function calorProfile(audio, fromMs, toMs) {
+  if (!audio || audio.sampleRate < 22050 || ![1, 2].includes(audio.numberOfChannels) || !(toMs > fromMs)) return null
+  const key = `${fromMs}:${toMs}`
+  let cache = calorMeasurements.get(audio)
+  if (!cache) { cache = new Map(); calorMeasurements.set(audio, cache) }
+  if (cache.has(key)) return cache.get(key)
+  const profile = measureCalor(audio, fromMs, toMs)
+  if (cache.size >= 64) cache.delete(cache.keys().next().value)
+  cache.set(key, profile)
+  return profile
+}
+
+function measureCalor(audio, fromMs, toMs) {
+  const rate = audio.sampleRate, from = Math.round(fromMs * rate / 1000), to = Math.round(toMs * rate / 1000)
+  const length = to - from, channels = audio.numberOfChannels
+  if (from < 0 || length < rate / 2 || length > rate * 16) return null
+  const coloured = []
+  let peak = 0, full = 0, middle = 0, upper = 0
+  for (let ch = 0; ch < channels; ch++) {
+    const x = audio.getChannelData(ch)
+    if (to > x.length) return null
+    const midHigh = biquad("highpass", CALOR.lowHz, rate), midLow = biquad("lowpass", CALOR.highHz, rate)
+    const hissHigh = biquad("highpass", 6000, rate), hissLow = biquad("lowpass", Math.min(11000, rate * .45), rate)
+    const z = new Float32Array(length)
+    for (let i = from; i < to; i++) {
+      const v = x[i]
+      peak = Math.max(peak, Math.abs(v))
+      if (peak > CALOR.peak) return null
+      full += v * v
+      const m = midLow(midHigh(v)), h = hissLow(hissHigh(v))
+      z[i - from] = m
+      middle += m * m
+      upper += h * h
+    }
+    coloured.push(z)
+  }
+  const crest = 20 * Math.log10(peak / Math.max(Math.sqrt(full / (length * channels)), 1e-9))
+  if (crest < CALOR.crest || upper > middle * CALOR.highRatio || middle < 1e-6) return null
+  const drive = Math.min(80, 2.8 / Math.max(.035, 1.65 * Math.sqrt(middle / (length * channels))))
+  // The safety scan above covers every sample. The colour calibration only needs
+  // a representative sample of the window, so bound its nonlinear work.
+  const blockLength = Math.min(length, Math.round(rate * .125))
+  const blockCount = Math.min(8, Math.floor(length / blockLength))
+  const starts = Array.from({length: blockCount}, (_, i) => Math.round(i * (length - blockLength) / Math.max(1, blockCount - 1)))
+  let dot = 0, sampledMiddle = 0
+  for (const band of coloured) for (const start of starts) {
+    for (let i = start; i < start + blockLength; i++) {
+      const x = band[i]
+      dot += Math.tanh(drive * x) / drive * x
+      sampledMiddle += x * x
+    }
+  }
+  if (sampledMiddle < 1e-6) return null
+  const linear = dot / sampledMiddle
+  let difference = 0
+  for (const band of coloured) for (const start of starts) {
+    const high = biquad("highpass", CALOR.residualLowHz, rate), low = biquad("lowpass", CALOR.residualHighHz, rate)
+    for (let i = start; i < start + blockLength; i++) {
+      const x = band[i]
+      const residual = low(high(Math.tanh(drive * x) / drive - linear * x))
+      difference += residual * residual
+    }
+  }
+  if (difference < 1e-8) return null
+  return {drive, linear, returnGain: Math.min(4, CALOR.amount * Math.sqrt(sampledMiddle / difference)), crest, peak}
 }
 
 // A real attack, not an extra copy: look for the strongest short rising edge close
@@ -944,6 +1016,25 @@ function createDrop(ctx, deck) {
 
 // Extract the side after the deck's dry gain, then add a band-limited side delta.
 // Its opposite signs cancel in mono; following dry also prevents leakage under a cut.
+// Only the nonlinear residual is mixed back: its linear component is cancelled.
+function createCalor(ctx, deck) {
+  const high = filter(ctx, "highpass", CALOR.lowHz, FLAT_Q_DB), low = filter(ctx, "lowpass", CALOR.highHz, FLAT_Q_DB)
+  const shape = ctx.createWaveShaper(), linear = ctx.createGain()
+  const residualHigh = filter(ctx, "highpass", CALOR.residualLowHz, FLAT_Q_DB)
+  const residualLow = filter(ctx, "lowpass", CALOR.residualHighHz, FLAT_Q_DB), send = ctx.createGain()
+  send.gain.value = 0
+  deck.dry.connect(high)
+  high.connect(low)
+  low.connect(shape)
+  low.connect(linear)
+  shape.connect(residualHigh)
+  linear.connect(residualHigh)
+  residualHigh.connect(residualLow)
+  residualLow.connect(send)
+  send.connect(deck.remixOutput)
+  return {high, low, shape, linear, residualHigh, residualLow, send}
+}
+
 function createAccent(ctx, deck) {
   const high = filter(ctx, "highpass", ACENTO.lowHz, FLAT_Q_DB), low = filter(ctx, "lowpass", ACENTO.highHz, FLAT_Q_DB)
   const send = ctx.createGain()
@@ -1156,6 +1247,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       report(kind, "off", {reason, moveId: context.move?.id ?? null})
       return {ok: false, reason}
     }
+    const colour = kind === "calor" ? calorProfile(record(deck).audio, spot.startMs, spot.endMs) : null
+    if (kind === "calor" && !colour) {
+      report(kind, "off", {reason: "sem-margem", moveId: context.move?.id ?? null})
+      return {ok: false, reason: "sem-margem"}
+    }
     const accents = kind === "acento" ? accentsIn(record(deck).audio, spot.startMs, spot.endMs) : null
     if (kind === "acento" && !accents.length) {
       report(kind, "off", {reason: "sem-ataque", moveId: context.move?.id ?? null})
@@ -1184,9 +1280,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
+    if (kind === "calor" && !rack?.calor) rack = {...rack, calor: createCalor(ctx, deck)}
     if (kind === "acento" && !rack?.acento) rack = {...rack, acento: createAccent(ctx, deck)}
     if (kind === "horizonte" && !rack?.horizonte) rack = {...rack, horizonte: createHorizon(ctx, deck)}
     const plan = planFor(spot, {bpm, rate: rate(), grid, rest})
+    if (kind === "calor") {
+      Object.assign(plan, colour)
+      rack.calor.shape.curve = Float32Array.from({length: 4097}, (_, i) => Math.tanh(colour.drive * (i / 2048 - 1)) / colour.drive)
+      rack.calor.linear.gain.value = -colour.linear
+    }
     if (kind === "acento") plan.accents = accents
     if (kind === "horizonte") plan.sideGain = sideGain
     if (rest) Object.assign(plan, voiceReturnWindow(kind, plan, rest, durationMs))
@@ -1242,8 +1344,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       return {ok: false, reason: "ocupado"}
     }
     if (!isSupportFx(kind) && !supports(kind)) cancel("acento", "filter")
-    const conflicts = other => other !== kind && (kind === "horizonte" ? band(other) : other === "horizonte" && band(kind))
-    if (kind === "horizonte" && Object.keys(live).some(conflicts)) {
+    const isolated = effect => ["horizonte", "calor"].includes(effect)
+    const conflicts = other => other !== kind && (isolated(kind) ? band(other) : isolated(other) && band(kind))
+    if (isolated(kind) && Object.keys(live).some(conflicts)) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
       return {ok: false, reason: "ocupado"}
     }
@@ -1476,6 +1579,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         }
       }
       send(bus.send.gain)
+    } else if (kind === "calor") {
+      const gain = rack.calor.send.gain
+      settle(gain, 0, now)
+      gain.setValueAtTime(0, startS)
+      gain.linearRampToValueAtTime(plan.returnGain, at(plan.crestAtMs))
+      gain.linearRampToValueAtTime(0, endS)
     } else if (kind === "acento") {
       const gain = rack.acento.send.gain
       settle(gain, 0, now)
@@ -1564,6 +1673,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       tremolo: () => [[deck.dry.gain, 1, 0.005]],
       horizonte: () => [[rack.horizonte.send.gain, 0, 0.005]],
       acento: () => [[rack.acento.send.gain, 0, 0.005]],
+      calor: () => [[rack.calor.send.gain, 0, 0.005]],
       plateia: () => [[deck.voice.gain, 0, 0.03]],
       subida: () => [[rack.subida.wet.gain, 0, SUBIDA.edgeS], [rack.subida.dry.gain, 1, SUBIDA.edgeS]],
       varredura: () => [[deck.lpf.frequency, open.lpf, 0.03], [deck.lpf.Q, restQ, 0.03]],
@@ -1646,6 +1756,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (rack?.radio) deck.toneTreble.disconnect(rack.radio.low)
       if (rack?.horizonte) deck.dry.disconnect(rack.horizonte.split)
       if (rack?.acento) deck.dry.disconnect(rack.acento.high)
+      if (rack?.calor) deck.dry.disconnect(rack.calor.high)
       for (const bus of Object.values(trackedBuses)) bus.destroy()
       if (rack?.subida) {
         deck.input.disconnect(rack.subida.filter)

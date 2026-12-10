@@ -9,11 +9,11 @@ import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio} from "./waveform.js"
-import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento"])
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -29,6 +29,7 @@ const REASONS = {
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
   transicao: "a transição está com o filtro deste deck",
   ocupado: "esse efeito já está armado",
+  "sem-margem": "a faixa não tem margem segura para acrescentar harmônicos",
   "sem-ataque": "sem ataque instrumental medido ou margem de pico",
   "sem-estereo": "sem estéreo útil ou margem de pico para abrir o som",
   "sem-audio": "o áudio da faixa ainda não foi decodificado, ou não há voz no começo da linha",
@@ -209,7 +210,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
     const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
-    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax) ? getDeckAudio(deck.trackId) : null
+    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax || AUTO_LEVELS[settings.level].calorMax) ? getDeckAudio(deck.trackId) : null
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
       if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
@@ -218,7 +219,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const plan = loaded ? compose({decisions, protectedWindows,lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
         beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? (from, to) => horizonGain(audio, from, to) != null : null,
-        accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null}) : []
+        accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null,
+        calorEligible: audio ? (from, to) => calorProfile(audio, from, to) != null : null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows
