@@ -415,7 +415,7 @@ const SEEDS = Array.from({length: 30}, (_, seed) => seed)
 // How many moves of each kind a tuning plans over the library, every seed.
 function kindCounts(settings, horizonEligible = null) {
   const counts = {}
-  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible, suspensionEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
+  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible, suspensionEligible: horizonEligible, focoEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
   return counts
 }
 
@@ -818,4 +818,17 @@ test("Suspensão needs stationary tonal evidence and a clear instrumental phrase
     assert.deepEqual(planRoteiro({...inputs, seed, suspensionEligible: () => false}), planRoteiro({...inputs,seed}))
   }
   assert.ok(heard > 0)
+})
+
+test("Foco is a principal solo option only when a tonal return is prepared", () => {
+  const inputs={lines:song,bpm:120,durationMs:SONG_MS,level:"alta"}
+  let seen=0
+  for(const seed of SEEDS){
+    const moves=planRoteiro({...inputs,seed,focoEligible:()=>true}).filter(m=>m.kind==="foco")
+    assert.ok(moves.length<=1)
+    assert.ok(moves.every(m=>!sungOver(song,m.fromMs,m.landMs)))
+    seen+=moves.length
+    assert.deepEqual(planRoteiro({...inputs,seed,focoEligible:()=>false}),planRoteiro({...inputs,seed}))
+  }
+  assert.ok(seen>0)
 })
