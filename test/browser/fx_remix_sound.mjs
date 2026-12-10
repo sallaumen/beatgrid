@@ -122,7 +122,7 @@ async function lab() {
     const record = () => {
       const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
       pcm.set(buffer.getChannelData(0), lead)
-      return {pcm, sampleRate, ...(kind === "acento" ? {audio: {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}} : {})}
+      return {pcm, sampleRate, ...(["acento", "calor"].includes(kind) ? {audio: {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}} : {})}
     }
     if (kind || moves.length) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), undefined, undefined, record)
@@ -308,6 +308,25 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
+
+  // Calor adds controlled harmonics, not a second copy of the record.
+  signals.warmBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / rate, tau = 2 * Math.PI
+    return .08 * Math.sin(tau * 60 * t) + .34 * Math.exp(-(t % .5) / .035) * Math.sin(tau * 880 * t)
+  })
+  {
+    const base = {signal: "warmBand", seconds: 5.8}
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "calor", fire: block(8)})
+    const cancelled = (await render({...base, kind: "calor", fire: block(8), cancelAtS: 2})).out
+    const residual = out.map((x, i) => x - ref[i])
+    const spec = spectrum(residual, 3.04, 4096)
+    report.calor = {drive: on.plan.drive, returnGain: on.plan.returnGain,
+      harmonic: bandDb(spec, 4096, 2580, 2700),
+      residual: rms(residual, 2.5, 3.5),
+      before: apart(out,.1,ref,.1,.5), after: apart(out,5.1,ref,5.1,.5),
+      cancel: apart(cancelled,2.1,ref,2.1,.5), peak: out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
 
   // Acento lifts the existing notes: no source copy, no signal between the attacks.
   signals.accentBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
@@ -1141,6 +1160,9 @@ try {
   const horizon = report.horizonte
   assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
   assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
+  const warmth = report.calor
+  assert.ok(warmth.residual > .001 && warmth.peak < 1, JSON.stringify(warmth))
+  assert.ok(warmth.before < -90 && warmth.after < -90 && warmth.cancel < -90, JSON.stringify(warmth))
   const accent = report.acento
   assert.equal(accent.attacks.length,2)
   assert.ok(accent.attacks.every((ms,i)=> Math.abs(ms - [1500,2500][i]) < 35), JSON.stringify(accent))

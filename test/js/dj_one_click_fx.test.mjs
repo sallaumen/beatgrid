@@ -1376,3 +1376,32 @@ test("a measured Acento can accompany Horizonte without replacing its bus", t =>
   assert.equal(fx.state("acento"), "on")
   assert.notEqual(fx.rack().acento.send, fx.rack().horizonte.send)
 })
+
+function warmthRecord(noisy = false, hot = false) {
+  const rate = 44100, data = new Float32Array(rate * 16)
+  for (let i = 0; i < data.length; i++) {
+    const t = i / rate, u = t % .5, swell = Math.exp(-u * 20)
+    const music = (.32 * Math.sin(2 * Math.PI * 880 * t) + .16 * Math.sin(2 * Math.PI * 60 * t)) * swell
+    data[i] = music + (noisy ? .25 * Math.sin(2 * Math.PI * 7600 * t) : 0)
+  }
+  if (hot) data[rate * 11] = .99
+  return {sampleRate: rate, numberOfChannels: 1, getChannelData: () => data}
+}
+test("Calor adds a measured non-linear colour and closes its parallel bus", t => {
+  const {fx, at, events, ctx} = newRig(t, {audio: warmthRecord()})
+  assert.equal(fx.fire("calor", block(10_000, 14_000)).ok, true)
+  at(850)
+  const {plan} = events.at(-1), send = fx.rack().calor.send.gain
+  assert.ok(plan.drive > 0 && plan.returnGain > 0)
+  assert.equal(timeline(send, ctx.currentTime + .15).at(-1)[1], 0)
+  fx.reset()
+  assert.deepEqual(lastOps(send, 1), [["target", 0]])
+})
+test("Calor does not colour a high-frequency-heavy record", t => {
+  const {fx} = newRig(t, {audio: warmthRecord(true)})
+  assert.deepEqual(fx.fire("calor", block(10_000, 14_000)), {ok: false, reason: "sem-margem"})
+})
+test("Calor refuses a hot master", t => {
+  const {fx} = newRig(t, {audio: warmthRecord(false, true)})
+  assert.deepEqual(fx.fire("calor", block(10_000, 14_000)), {ok: false, reason: "sem-margem"})
+})

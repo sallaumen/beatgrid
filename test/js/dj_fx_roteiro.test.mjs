@@ -415,7 +415,7 @@ const SEEDS = Array.from({length: 30}, (_, seed) => seed)
 // How many moves of each kind a tuning plans over the library, every seed.
 function kindCounts(settings, horizonEligible = null) {
   const counts = {}
-  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
+  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
   return counts
 }
 
@@ -793,4 +793,15 @@ test("Acento is an independent support pass and never changes the primary arrang
   assert.ok(seen > 0)
   const off = tuned("alta", {acento: {on: false}})
   assert.ok(planRoteiro({...inputs, settings: off, accentEligible: () => true}).every(m => m.kind !== "acento"))
+})
+
+test("Calor competes for the solo only when the signal guard accepts it", () => {
+  const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta"}
+  const eligible = SEEDS.flatMap(seed => planRoteiro({...inputs, seed, calorEligible: () => true}).filter(m => m.kind === "calor"))
+  assert.ok(eligible.length > 0)
+  assert.ok(eligible.every(m => !sungOver(song, m.fromMs, m.landMs)))
+  for (const seed of SEEDS) {
+    assert.deepEqual(planRoteiro({...inputs, seed, calorEligible: () => false}), planRoteiro({...inputs, seed}))
+    assert.ok(planRoteiro({...inputs, seed, calorEligible: () => true}).filter(m => m.kind === "calor").length <= 1)
+  }
 })
