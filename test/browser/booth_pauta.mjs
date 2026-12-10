@@ -287,7 +287,9 @@ try {
     // WebKit on macOS uses Option-Tab for all controls with the default keyboard preference.
     await page.keyboard.press(engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab")
     assert.ok(await chop.evaluate(el => el === document.activeElement))
-    assert.ok((await chop.getAttribute("aria-label")).startsWith(`${ahead[1].name}, em `), await chop.getAttribute("aria-label"))
+    const accessibleName = await chop.getAttribute("aria-label")
+    assert.ok(accessibleName.startsWith(ahead[1].name), accessibleName)
+    assert.match(accessibleName, /, em \d+ tempos?, ver decisão$/)
     assert.ok(await chop.evaluate(el => {
       const chip = el.getBoundingClientRect(), lane = el.parentElement.getBoundingClientRect()
       return chip.top >= lane.top - 1 && chip.bottom <= lane.bottom + 1 &&
