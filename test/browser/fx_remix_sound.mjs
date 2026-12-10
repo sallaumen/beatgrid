@@ -561,6 +561,18 @@ async function lab() {
       afterClose: db(rms(delta,2.92,3.2))}
   }
 
+  // A manual press on a complete measured phrase should render the same
+  // audio as the identical planned move, not fall back to the old hard duck.
+  {
+    const line = {ms: BASE_MS + 1000, voice_end_ms: BASE_MS + 3000, gap_ms: 2300, label: "Gira, gira, gira"}
+    const next = {ms: BASE_MS + 5600, voice_end_ms: BASE_MS + 6900, gap_ms: 0, label: "Outra entrada"}
+    const rest = {fromMs: BASE_MS + 3000, toMs: BASE_MS + 5300, nextVoiceMs: BASE_MS + 5600, softEntry: true, extendedTail: true}
+    const base = {signal: "restless", seconds: 7}
+    const manual = await render({...base, kind: "eco", fire: {lyrics: [line, next]}})
+    const auto = await render({...base, moves: [{kind: "eco", id: "handoff", line, fromMs: line.ms, landMs: line.voice_end_ms, rest}]})
+    report.manualHandoff = {sameDb: apart(manual.out, 1, auto.out, 1, 5.7), tailMs: manual.on.plan.tailEndMs}
+  }
+
   // PHRASE CATCH: Eco voz and Ping-pong on a line sung for two beats (1 s to 2 s) with 1.5 s of
   // rest: each catches the whole half bar and gives it back a half bar later, every syllable alike,
   // and nothing of the band that plays in the rest after the voice stops.
@@ -1107,6 +1119,8 @@ try {
   const horizon = report.horizonte
   assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
   assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
+  assert.equal(report.manualHandoff.tailMs, 16_350)
+  assert.ok(report.manualHandoff.sameDb < -70, "manual and Auto must sound alike: " + JSON.stringify(report.manualHandoff))
   console.log("fx_remix_sound: every measurement passed")
 } finally {
   await browser.close()
