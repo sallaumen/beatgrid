@@ -409,7 +409,10 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
       ? ECHO.unknownFeedback
       : Math.min(soft ? ECHO.bridgeFeedback : ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
     const repeats = []
-    for (let k = 1, level = 1; k <= ECHO.maxRepeats && 20 * Math.log10(level) > ECHO.audibleDb; k++, level *= feedback) {
+    // Keep the very last quiet tap if needed to carry the handoff; the return envelope
+    // still closes at the bounded next entrance. The eight-tap cap is unchanged.
+    for (let k = 1, level = 1; k <= ECHO.maxRepeats &&
+      (20 * Math.log10(level) > ECHO.audibleDb || (soft && repeatAt(k - 1) + length < reentry + ECHO.bridgeReleaseBeats * beat)); k++, level *= feedback) {
       const atMs = repeatAt(k)
       const gain = reentry != null && atMs >= rest.toMs
         ? (atMs < reentry ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice)
