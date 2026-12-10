@@ -844,3 +844,14 @@ test("Oitava competes for an existing instrumental opportunity only when prepare
   }
   assert.ok(seen>0)
 })
+
+test("the final colour palette does not starve earlier equal-weight options",()=>{
+  const kinds=["horizonte","calor","suspensao","foco","oitava"]
+  const counts=Object.fromEntries(kinds.map(k=>[k,0]))
+  const inputs={lines:song,bpm:120,durationMs:SONG_MS,level:"alta",horizonEligible:()=>true,
+    calorEligible:()=>true,suspensionEligible:()=>true,focoEligible:()=>true,octaveEligible:()=>true}
+  for(let seed=0;seed<120;seed++){
+    for(const move of planRoteiro({...inputs,seed}))if(kinds.includes(move.kind))counts[move.kind]++
+  }
+  assert.ok(Math.min(...Object.values(counts))>0 && Math.max(...Object.values(counts))/Math.min(...Object.values(counts))<2.5,JSON.stringify(counts))
+})

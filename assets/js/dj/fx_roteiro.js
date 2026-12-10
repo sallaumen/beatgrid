@@ -424,6 +424,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
       const options = over.map(kind => ({...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}))
       // Optional colours compete for the existing solo slot, not an extra budget.
+      const colours = []
       for (const [kind, eligible, cap] of [["horizonte", horizonEligible, rules.horizonteMax], ["calor", calorEligible, rules.calorMax], ["suspensao", suspensionEligible, rules.suspensaoMax], ["foco", focoEligible, rules.focoMax], ["oitava", octaveEligible, rules.oitavaMax]]) {
         if (!cap || rules.off?.has(kind) || !eligible) continue
         const start = grid.line(left + beat, BAR_BEATS, "ceil")
@@ -431,9 +432,21 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
         if (length) {
           const end = grid.shift(start, length)
           const coloured = {...option(kind, end, start), landMs: end, id: `${kind}@${Math.round(end)}`}
-          if (roll() < amountOf(rules, kind) / (2 + amountOf(rules, kind))) options.unshift(coloured)
-          else options.push(coloured)
+          colours.push(coloured)
         }
+      }
+      if (colours.length) {
+        // The order in which colours were implemented must not decide what the DJ
+        // hears. Equal-weight candidates get equal tickets. Adding a colour does
+        // not raise the chance of replacing an existing bed or the track budget.
+        const weight = Math.max(...colours.map(opt => amountOf(rules, opt.kind)))
+        if (colours.length > 1) {
+          const ranked = colours.map(opt => [opt, roll() ** (1 / amountOf(rules, opt.kind))])
+            .sort((a,b) => b[1]-a[1]).map(([opt]) => opt)
+          colours.splice(0, colours.length, ...ranked)
+        }
+        if (roll() < weight / (2 + weight)) options.unshift(...colours)
+        else options.push(...colours)
       }
       if (options.length && landMs - fromMs >= 4 * beat) moments.push({...bed("jato", fromMs, landMs, WORTH.jet), options})
     }
