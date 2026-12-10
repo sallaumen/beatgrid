@@ -330,9 +330,10 @@ test("the radio brings in the measured AM band and fades it out onto the voice",
   assert.equal(events.at(-1).plan.openFromMs, 11_500)
   at(350)
   const near = (a, b) => Math.abs(a - b) < 1e-9
+  assert.equal(fx.rack().radio.high.frequency.value, 4200)
   const gain = fx.rack().radio.wet.gain.events
   const thin = gain.find(e => e[0] === "target")
-  assert.ok(near(thin[1], 0.42 * 10 ** (3.8 / 20)))
+  assert.ok(near(thin[1], 0.30 * 10 ** (3.8 / 20)))
   assert.ok(near(thin[2], ctx.currentTime + 0.15))
   const [hold, back] = gain.slice(-2)
   assert.ok(near(hold[2], ctx.currentTime + 2.15))
@@ -341,14 +342,14 @@ test("the radio brings in the measured AM band and fades it out onto the voice",
   assert.deepEqual(deck.input.gain.events, [])
 })
 
-test("the AM band loses what the recording keeps outside 500 Hz-2.8 kHz", () => {
+test("the AM band loses what the recording keeps outside 500 Hz-4.2 kHz", () => {
   const rate = 22_050, tone = hz => Float32Array.from({length: rate}, (_, i) => Math.sin(2 * Math.PI * hz * i / rate))
   assert.ok(bandLevel(tone(1_200), rate).db < 0.5, "a mid tone passes")
-  assert.ok(bandLevel(tone(80), rate).db > 8.9, "a bass tone is capped at the maximum makeup")
+  assert.ok(bandLevel(tone(80), rate).db === 6, "a bass tone is capped at the maximum makeup")
   let seed = 1
   const noise = Float32Array.from({length: rate}, () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1)
   const loss = bandLevel(noise, rate).db
-  assert.ok(loss > 5 && loss <= 9, `white noise loses most of its energy (${loss.toFixed(1)} dB)`)
+  assert.ok(loss > 3 && loss <= 6, `white noise loses most of its energy (${loss.toFixed(1)} dB)`)
   assert.equal(bandLevel(new Float32Array(100), rate).db, 0)
 })
 
@@ -1138,6 +1139,29 @@ test("a soft lyrical return starts half a capture earlier without shortening the
   const ramp = fx.rack().echo.ret.gain.events.filter(e => e[0] === "ramp")
   assert.ok(ramp.length >= 4, "gradual entrance, handoff and final fade")
   assert.equal(ramp.at(-1)[1], 0)
+})
+
+test("an extended soft Eco fades gently over the next entrance, without changing Ping-pong", t => {
+  const {fx, events, at} = rig(t)
+  const line = {ms: 12_000, voice_end_ms: 14_000, gap_ms: 2_300, label: "Gira, gira, gira"}
+  const rest = {fromMs: 14_000, toMs: 16_300, nextVoiceMs: 16_600, softEntry: true, extendedTail: true}
+  for (const kind of ["eco", "pingpong"]) {
+    assert.ok(fx.fire(kind, {lyrics: [line], move: {id: kind, fromMs: 12_000, landMs: 14_000, rest}}).ok)
+    const {plan} = events.at(-1)
+    assert.equal(plan.catchBeats, 4)
+    assert.equal(plan.fadeFromMs, 14_000)
+    assert.equal(plan.tailEndMs, kind === "eco" ? 17_350 : 16_850)
+    assert.equal(plan.feedback, kind === "eco" ? 0.58 : 0.45)
+    assert.equal(plan.repeats[0].level, 1)
+  }
+  at(2850)
+  const fade = fx.rack().echo.ret.gain.events.filter(e => e[0] === "ramp")
+  const [entry, midpoint, end] = fade.slice(-3)
+  assert.ok(Math.abs(midpoint[2] - entry[2] - 0.375) < 1e-8)
+  assert.ok(Math.abs(end[2] - midpoint[2] - 0.375) < 1e-8)
+  assert.ok(midpoint[1] > 0 && midpoint[1] < entry[1] / 2)
+  assert.ok(Math.abs(entry[1] - events.find(e => e.kind === "eco" && e.state === "on").plan.returnLevel * 0.40) < 1e-8)
+  assert.equal(end[1], 0)
 })
 
 test("a planned echo can breathe quietly across a located next voice without capturing it", t => {
