@@ -160,7 +160,7 @@ const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX])
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong"])
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
 const BEDS = Object.freeze(["subida", "jato", "varredura", "picote", "repete", "queda", "phaser", "tremolo"])

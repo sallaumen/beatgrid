@@ -52,6 +52,7 @@ class Context extends EventTarget {
     return Object.assign(new AudioNodeStub(), {stream: {getTracks: () => []}})
   }
   createDynamicsCompressor() { return new AudioNodeStub() }
+  createWaveShaper() { return new AudioNodeStub() }
   createGain() { return new AudioNodeStub() }
   createAnalyser() { return new AudioNodeStub() }
   createDelay() { return new AudioNodeStub() }
