@@ -68,7 +68,8 @@ for (const level of AUTO_LEVEL_ORDER) {
     const vocals = lineSpans(t.lines, t.duration_ms)
       .filter(({line}) => !roteiro.filler(line.label) || /^\p{L}{1,2}$/u.test(line.label?.trim()))
       .map(s => [s.fromMs, Math.max(s.stopMs ?? s.toMs, s.endMs ?? 0)])
-    const conflicts = plan.filter(m => !m.verse && vocals.some(v => overlaps(soundSpan(m), v)))
+    const conflicts = plan.filter(m => !m.verse && vocals.some(v => overlaps(soundSpan(m), v) &&
+      !(m.kind === "radio" && m.radioMotif && m.line?.ms === v[0] && m.tailMs === m.line?.voice_end_ms)))
     voiceClashes += conflicts.length
     picoteClashes += conflicts.filter(m => m.kind === "picote").length
     // Count chorus occurrences, not repeated lines. Contiguous protected hook
