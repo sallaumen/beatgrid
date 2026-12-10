@@ -498,6 +498,22 @@ async function lab() {
     report.autoRest[kind] = [db(rms(residual, 1.15, 1.79)), db(rms(residual, 1.85, 2.22)), db(rms(residual, 2.37, 2.7))]
   }
 
+  // A quiet handoff survives the first consonant without a fresh send.
+  report.reentryBridge = {}
+  for (const kind of ["eco", "pingpong"]) {
+    const line = {ms: BASE_MS + 900, voice_end_ms: BASE_MS + 1800, gap_ms: 2000, label: "verse"}
+    const rest = {fromMs: BASE_MS + 1800, toMs: BASE_MS + 2360, nextVoiceMs: BASE_MS + 2650}
+    const base = {signal: "restless", seconds: 3.4}
+    const dry = (await render(base)).out
+    const spot = findSpot(kind, {positionMs: BASE_MS, bpm: 120, lyrics: [line]})
+    const {startMs} = sizeSpot(spot, {bpm: 120})
+    const {out, on} = await render({...base, moves: [{kind, id: "bridge", line, fromMs: startMs, landMs: line.voice_end_ms, rest}]})
+    const residual = out.map((sample, i) => sample - dry[i])
+    report.reentryBridge[kind] = {endMs: on.plan.tailEndMs, during: db(rms(residual, 1.15, 1.79)),
+      before: db(rms(residual, 2.38, 2.55)), afterVoice: db(rms(residual, 2.67, 2.79) / rms(dry, 2.67, 2.79)),
+      afterClose: db(rms(residual, 2.92, 3.2))}
+  }
+
   // PHRASE CATCH: Eco voz and Ping-pong on a line sung for two beats (1 s to 2 s) with 1.5 s of
   // rest: each catches the whole half bar and gives it back a half bar later, every syllable alike,
   // and nothing of the band that plays in the rest after the voice stops.
@@ -1042,6 +1058,11 @@ try {
   assert.ok(verseLevels[4] < -75, "dry chorus after the verse: " + verseLevels)
   for (const [kind, [during, rest, after]] of Object.entries(report.autoRest)) {
     assert.ok(during < -80 && rest > -65 && after < -80, kind + " automatic return in and around the rest: " + [during, rest, after])
+  }
+  for (const [kind, m] of Object.entries(report.reentryBridge)) {
+    assert.equal(m.endMs, 12_900, kind + " handoff ends half a beat after the located voice")
+    assert.ok(m.during < -80 && m.before > -75 && m.afterVoice > -55 && m.afterVoice < -12 && m.afterClose < -80,
+      kind + " sustained but quiet vocal handoff: " + JSON.stringify(m))
   }
   console.log("fx_remix_sound: every measurement passed")
 } finally {
