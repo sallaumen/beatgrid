@@ -43,7 +43,7 @@ const PHRASE_BEATS = 8
 // measured power of its captured words and its filtered stereo return (wordReturnLevel).
 const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 1.4, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.01, audibleDb: -30, maxRepeats: 8,
-  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, bridgeAtRest: 0.52, bridgeAtVoice: 0.32})
+  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, bridgeAtRest: 0.52, bridgeAtVoice: 0.32, softGain: 0.55})
 // What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
 // the most that is sung and that the rest after the line holds (a long throw may take the bar,
 // a short one half of it). `slackBeats` forgives the measured stop and gap a sixteenth either
@@ -396,19 +396,23 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
   if (spot.kind === "eco" || spot.kind === "pingpong") {
     // A caught phrase repeats its own length apart; the send is open on the words and shut as the
     // voice stops (no knob release through the rest). A throw on the beat grid (no line) repeats on the beat.
-    const stride = spot.catchBeats ?? 1
+    const reentry = reentryFor(rest, beat)
+    const soft = !!rest?.softEntry && reentry != null && spot.catchBeats != null
+    const stride = soft ? spot.catchBeats / 2 : spot.catchBeats ?? 1
     const repeatAt = k => advance(grid, spot.startMs, stride * k, beat)
     const period = repeatAt(1) - spot.startMs
     const caught = spot.catchBeats != null
     const send = caught ? {attackMs: Math.min(beat * CATCH.attackBeats, length / 4), fadeFromMs: spot.stopMs} : knob
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / period)
-    const reentry = reentryFor(rest, beat)
     const minFeedback = Math.max(spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback, reentry == null ? 0 : ECHO.bridgeFeedback)
     const feedback = rests == null
       ? ECHO.unknownFeedback
-      : Math.min(ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
+      : Math.min(soft ? ECHO.bridgeFeedback : ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
     const repeats = []
-    for (let k = 1, level = 1; k <= ECHO.maxRepeats && 20 * Math.log10(level) > ECHO.audibleDb; k++, level *= feedback) {
+    // Keep the very last quiet tap if needed to carry the handoff; the return envelope
+    // still closes at the bounded next entrance. The eight-tap cap is unchanged.
+    for (let k = 1, level = 1; k <= ECHO.maxRepeats &&
+      (20 * Math.log10(level) > ECHO.audibleDb || (soft && repeatAt(k - 1) + length < reentry + ECHO.bridgeReleaseBeats * beat)); k++, level *= feedback) {
       const atMs = repeatAt(k)
       const gain = reentry != null && atMs >= rest.toMs
         ? (atMs < reentry ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice)
@@ -417,6 +421,8 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     }
     const returnLevel = spot.kind === "pingpong" ? PINGPONG.returnLevel : ECHO.returnLevel
     return {beatMs: beat, ...send, delayMs: period, catchBeats: spot.catchBeats ?? null, returnLevel, feedback, repeats,
+      ...(soft ? {softEntry: {fromMs: repeatAt(1), voiceEndMs: rest.fromMs},
+        ...(spot.kind === "pingpong" ? {panSpread: 1} : {})} : {}),
       duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
   }
   if (spot.kind === "salao") {
@@ -600,7 +606,7 @@ function measureDeck(deck, startMs, endMs, band = {}) {
 // Match the first return to the energy of the captured words in the record. Both the
 // filters and Ping-pong's stereo fold change that ratio from song to song. Bound the
 // makeup for a quiet, bass-only break; the fixed mix remains available before decode.
-function wordReturnLevel(kind, spot, fallback, {pcm, audio, sampleRate}, rate) {
+function wordReturnLevel(kind, spot, fallback, {pcm, audio, sampleRate}, rate, spread = PINGPONG.spread) {
   if (!pcm?.length || !(sampleRate > 0)) return fallback
   const left = audio?.getChannelData(0) ?? pcm
   const right = audio?.numberOfChannels > 1 ? audio.getChannelData(1) : null
@@ -611,7 +617,7 @@ function wordReturnLevel(kind, spot, fallback, {pcm, audio, sampleRate}, rate) {
     return x => high(low(x))
   }
   const lFilter = band(), rFilter = band()
-  const cross = ping ? Math.cos((1 - PINGPONG.spread) * Math.PI / 2) : 0
+  const cross = ping ? Math.cos((1 - spread) * Math.PI / 2) : 0
   const first = Math.max(0, Math.round(spot.startMs * sampleRate / 1000))
   const last = Math.min(left.length, Math.round(spot.stopMs * sampleRate / 1000))
   let dry = 0, wet = 0
@@ -767,7 +773,7 @@ function trackedThrow(ctx, from, output, stereo) {
         settle(gain.gain, repeat ? plan.feedback ** i : 0, now)
         if (!repeat) return
         settle(delay.delayTime, (repeat.atMs - lastMs) / rate / 1000, now)
-        if (pan) settle(pan.pan, ear * (i % 2 ? -1 : 1) * PINGPONG.spread, now)
+        if (pan) settle(pan.pan, ear * (i % 2 ? -1 : 1) * (plan.panSpread ?? PINGPONG.spread), now)
         lastMs = repeat.atMs
       })
     },
@@ -1011,7 +1017,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const plan = planFor(spot, {bpm, rate: rate(), grid, rest})
     if (rest) Object.assign(plan, voiceReturnWindow(kind, plan, rest, durationMs))
     if (CATCHES.includes(kind) && spot.catchBeats != null) {
-      plan.returnLevel = wordReturnLevel(kind, spot, plan.returnLevel, record(deck), rate())
+      plan.returnLevel = wordReturnLevel(kind, spot, plan.returnLevel, record(deck), rate(), plan.panSpread)
+      if (plan.softEntry) plan.returnLevel *= ECHO.softGain
     }
     const trackedEcho = grid.tracked && CATCHES.includes(kind)
     if (trackedEcho) {
@@ -1086,6 +1093,25 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // consonant leaves the loudest part of the tail on top of that consonant.
     const voiceReturn = param => {
       const rest = armed.context.move?.rest
+      if (rest && plan.softEntry) {
+        // The first repeat begins inside the phrase, but rises gradually at a
+        // lower level. The captured words are still the whole original phrase.
+        const open = at(plan.softEntry.fromMs), close = at(plan.tailEndMs)
+        settle(param, 0, now)
+        if (close <= open) return
+        const boundary = Math.min(at(rest.toMs), close)
+        const crest = Math.min(boundary, Math.max(open + Math.min(0.012, (close - open) / 4),
+          Math.min(at(rest.fromMs) + beatS / 2, boundary - beatS / 2)))
+        param.setValueAtTime(0, open)
+        param.linearRampToValueAtTime(plan.returnLevel, crest)
+        if (plan.bridge && close > boundary) {
+          const entry = at(plan.bridge.voiceAtMs)
+          param.linearRampToValueAtTime(plan.returnLevel * (entry > boundary ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice), boundary)
+          if (entry > boundary && entry < close) param.linearRampToValueAtTime(plan.returnLevel * ECHO.bridgeAtVoice, entry)
+        }
+        param.linearRampToValueAtTime(0, close)
+        return
+      }
       if (rest) {
         // Capture the words silently. Only the parallel return opens in the rest.
         // Schedule closure on the audio clock, independent of the next pilot tick.
@@ -1137,8 +1163,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       voiceReturn(pp.ret.gain)
       // A forró rest lets only the first hop or two through before the voice is back: each throw
       // starts on the other ear, so over the song the room hears both sides, not always the left.
-      pp.panLeft.pan.setValueAtTime(firstEar * PINGPONG.spread, now)
-      pp.panRight.pan.setValueAtTime(-firstEar * PINGPONG.spread, now)
+      pp.panLeft.pan.setValueAtTime(firstEar * (plan.panSpread ?? PINGPONG.spread), now)
+      pp.panRight.pan.setValueAtTime(-firstEar * (plan.panSpread ?? PINGPONG.spread), now)
       plan.firstEar = firstEar < 0 ? "esquerda" : "direita"
       firstEar = -firstEar
       send(pp.send.gain)

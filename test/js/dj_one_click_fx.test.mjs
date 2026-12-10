@@ -1121,6 +1121,25 @@ test("a tracked Repete with uneven beats plays its four slices and lands on the 
   assert.equal(plan.captureEndMs + 3 * plan.sliceMs, 14860)
 })
 
+test("a soft lyrical return starts half a capture earlier without shortening the words", t => {
+  const {fx, events, at} = rig(t)
+  const line = {ms: 12_000, voice_end_ms: 14_000, gap_ms: 2_300, label: "Gira, gira, gira"}
+  const rest = {fromMs: 14_000, toMs: 16_300, nextVoiceMs: 16_600, softEntry: true}
+  for (const kind of ["eco", "pingpong"]) {
+    assert.ok(fx.fire(kind, {lyrics: [line], move: {id: kind, fromMs: 12_000, landMs: 14_000, rest}}).ok)
+    const {plan, startMs} = events.at(-1)
+    assert.equal(plan.catchBeats, 4)
+    assert.equal(plan.delayMs, 1000)
+    assert.equal(plan.softEntry.fromMs, startMs + 1000)
+    assert.equal(plan.fadeFromMs, 14_000)
+    if (kind === "pingpong") assert.equal(plan.panSpread, 1)
+  }
+  at(2850)
+  const ramp = fx.rack().echo.ret.gain.events.filter(e => e[0] === "ramp")
+  assert.ok(ramp.length >= 4, "gradual entrance, handoff and final fade")
+  assert.equal(ramp.at(-1)[1], 0)
+})
+
 test("a planned echo can breathe quietly across a located next voice without capturing it", t => {
   const {fx, events, at} = rig(t)
   const line = {ms: 12_000, voice_end_ms: 13_000, gap_ms: 2_000, label: "Uma frase"}

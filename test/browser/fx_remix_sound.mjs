@@ -478,6 +478,22 @@ async function lab() {
       afterClose: db(rms(residual, 2.92, 3.2))}
   }
 
+  report.softEntry = {}
+  for (const kind of ["eco", "pingpong"]) {
+    const line = {ms: BASE_MS + 900, voice_end_ms: BASE_MS + 1800, gap_ms: 2000, label: "verse"}
+    const rest = {fromMs: BASE_MS + 1800, toMs: BASE_MS + 2360, nextVoiceMs: BASE_MS + 2650, softEntry: true}
+    const base = {signal: "restless", seconds: 3.4}
+    const dry = (await render(base)).out
+    const spot = findSpot(kind, {positionMs: BASE_MS, bpm: 120, lyrics: [line]})
+    const {startMs} = sizeSpot(spot, {bpm: 120})
+    const {out, on} = await render({...base, moves: [{kind, id: "soft", line, fromMs: startMs, landMs: line.voice_end_ms, rest}]})
+    const delta = out.map((sample, i) => sample - dry[i])
+    const ratio = (a,b) => db(rms(delta,a,b)/rms(dry,a,b))
+    report.softEntry[kind] = {delayMs: on.plan.delayMs, startMs: on.plan.softEntry?.fromMs,
+      earlyDb: ratio(1.52,1.75), restDb: ratio(1.9,2.23), afterVoiceDb: ratio(2.67,2.79),
+      afterClose: db(rms(delta,2.92,3.2))}
+  }
+
   // PHRASE CATCH: Eco voz and Ping-pong on a line sung for two beats (1 s to 2 s) with 1.5 s of
   // rest: each catches the whole half bar and gives it back a half bar later, every syllable alike,
   // and nothing of the band that plays in the rest after the voice stops.
@@ -1013,6 +1029,12 @@ try {
     assert.equal(m.endMs, 12_900, kind + " handoff ends half a beat after the located voice")
     assert.ok(m.during < -80 && m.before > -75 && m.afterVoice > -55 && m.afterVoice < -12 && m.afterClose < -80,
       kind + " sustained but quiet vocal handoff: " + JSON.stringify(m))
+  }
+  for (const [kind, m] of Object.entries(report.softEntry)) {
+    assert.equal(m.delayMs, 500)
+    assert.ok(m.startMs < 11800 && m.earlyDb > -60 && m.earlyDb < -12 &&
+      m.restDb < -6 && m.afterVoiceDb < -12 && m.afterClose < -80,
+      kind + " quiet early return: " + JSON.stringify(m))
   }
   console.log("fx_remix_sound: every measurement passed")
 } finally {
