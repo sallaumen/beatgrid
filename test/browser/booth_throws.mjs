@@ -126,7 +126,8 @@ try {
   await page.evaluate(() => window.__djEngine.decks.b.seek(7.5))
   await page.keyboard.press("p")
   await until("dj-throw-b-plateia", "on")
-  await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value < -10, null, {timeout: 3_000})
+  await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value < -5, null, {timeout: 3_000})
+  assert.ok(await page.evaluate(() => window.__djEngine.decks.b.voice.gain.value >= -6.01), "Plateia keeps the sung high point present")
   await page.locator("#dj-throw-b-plateia").click()
   await page.waitForFunction(() => window.__djEngine.decks.b.voice.gain.value > -1)
   // Read the active high-pass while it climbs and the dry gate that takes the beat back.
