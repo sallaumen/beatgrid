@@ -388,21 +388,29 @@ function reentryFor(rest, beat) {
 }
 
 // A hand's one-click throw has the full lyric context instead of Auto's
-// planned rest. Opt in to the same gentle handoff only on a complete measured
-// capture; an explicit shorter block, unknown entrance or concurrent voice
-// keeps the ordinary manual throw.
-function manualVoiceRest(kind, spot, lyrics, beat, durationMs) {
-  if (!CATCHES.includes(kind) || !spot.located || spot.catchBeats > spot.recommendedBeats ||
-    (kind === "eco" && spot.catchBeats !== 4)) return null
+// planned rest. A plain room can use a measured rest; echoes need a complete
+// measured catch and nearby entrance as well. Explicit blocks keep their
+// manual meaning, and missing or conflicting vocal evidence stays conservative.
+function manualVoiceRest(kind, spot, lyrics, beat, durationMs, explicitBeats) {
+  const room = kind === "salao"
+  if (!spot.located || (room && explicitBeats != null)) return null
+  if (!room && (!CATCHES.includes(kind) || spot.catchBeats > spot.recommendedBeats ||
+    (kind === "eco" && spot.catchBeats !== 4))) return null
   const spans = lineSpans(lyrics, durationMs)
-  const span = spans.find(s => s.fromMs === spot.lineFromMs && s.voiceEndMs === spot.stopMs)
+  const span = spans.find(s => s.fromMs === spot.lineFromMs && (room ? s.voiceEndMs != null : s.voiceEndMs === spot.stopMs))
   const next = span && spans[span.index + 1]
-  if (!span || !next || span.gapMs == null || spot.startMs > span.fromMs + beat / 8) return null
+  if (!span || !next || span.gapMs == null || (!room && spot.startMs > span.fromMs + beat / 8)) return null
   const rest = {fromMs: Math.max(span.voiceEndMs, span.endMs ?? span.voiceEndMs),
     toMs: Math.min(span.voiceEndMs + span.gapMs, next.fromMs, durationMs), nextVoiceMs: next.fromMs}
-  if (rest.toMs - rest.fromMs < beat || reentryFor(rest, beat) == null) return null
   const overlaps = (other, from, to) => other.fromMs < to && Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > from
-  if (spans.some(other => other !== span && overlaps(other, span.fromMs, rest.fromMs))) return null
+  if (room) {
+    // A held room remains the DJ's own gesture. A plain press can use the
+    // same measured rest as Auto, without letting a different voice enter it.
+    return rest.toMs - rest.fromMs >= ROOM.minGapMs && !spans.some(other => other !== span &&
+      overlaps(other, span.fromMs, rest.toMs)) ? rest : null
+  }
+  if (rest.toMs - rest.fromMs < beat || reentryFor(rest, beat) == null ||
+    spans.some(other => other !== span && overlaps(other, span.fromMs, rest.fromMs))) return null
   const competing = releaseBeats => spans.some(other => other !== span && other !== next &&
     overlaps(other, rest.toMs, next.fromMs + releaseBeats * beat))
   if (competing(ECHO.bridgeReleaseBeats)) return null
@@ -1283,7 +1291,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       report(kind, "off", {reason: "sem-estereo", moveId: context.move?.id ?? null})
       return {ok: false, reason: "sem-estereo"}
     }
-    const rest = plannedRest ?? (!context.move ? manualVoiceRest(kind, spot, context.lyrics, 60_000 / bpm, durationMs) : null)
+    const rest = plannedRest ?? (!context.move ? manualVoiceRest(kind, spot, context.lyrics, 60_000 / bpm, durationMs, context.beats) : null)
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
     if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck)}
@@ -1454,6 +1462,22 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         const open = at(rest.fromMs), close = at(plan.tailEndMs)
         settle(param, 0, now)
         if (close <= open) return
+        if (kind === "salao") {
+          // The convolver may already be energized by the last words.
+          // Bring its room in and out as a rounded gesture, not a 12 ms gate.
+          const edge = Math.min(beatS / 2, (close - open) / 3)
+          param.setValueAtTime(0, open)
+          for (let i = 1; i <= KNOB.releaseSteps; i++) {
+            const t = i / KNOB.releaseSteps
+            param.linearRampToValueAtTime(plan.returnLevel * (1 - Math.cos(Math.PI * t)) / 2, open + edge * t)
+          }
+          param.setValueAtTime(plan.returnLevel, close - edge)
+          for (let i = 1; i <= KNOB.releaseSteps; i++) {
+            const t = i / KNOB.releaseSteps
+            param.linearRampToValueAtTime(plan.returnLevel * (1 + Math.cos(Math.PI * t)) / 2, close - edge + edge * t)
+          }
+          return
+        }
         const edge = Math.min(0.012, (close - open) / 4)
         param.setValueAtTime(0, open)
         param.linearRampToValueAtTime(plan.returnLevel, open + edge)

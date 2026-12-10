@@ -1215,6 +1215,34 @@ test("manual echo keeps the chosen block and never extends into an extra voice",
   assert.equal(events.at(-1).plan.softEntry, undefined, "no measured next entrance")
 })
 
+test("Salão swells and dissolves within a measured rest on the musical clock", t => {
+  const {fx, events, at, ctx} = rig(t)
+  const line = {ms: 11_000, voice_end_ms: 12_000, gap_ms: 2_000, label: "Uma frase"}
+  const rest = {fromMs: 12_000, toMs: 14_000}
+  assert.ok(fx.fire("salao", {lyrics: [line], move: {id: "room", fromMs: 11_750, landMs: 12_000, rest}}).ok)
+  const plan = events.at(-1).plan
+  assert.equal(plan.tailEndMs, 14_000)
+  at(2600)
+  const ramp = fx.rack().room.ret.gain.events.filter(e => e[0] === "ramp")
+  assert.ok(ramp[0][1] < plan.returnLevel * 0.05)
+  assert.ok(ramp.some(e => Math.abs(e[1] - plan.returnLevel) < 1e-9 && Math.abs(e[2] - (ctx.currentTime + 0.65)) < 1e-9))
+  assert.ok(ramp.at(-2)[1] < plan.returnLevel * 0.05)
+  assert.deepEqual(ramp.at(-1).slice(0, 2), ["ramp", 0])
+  assert.ok(Math.abs(ramp.at(-1)[2] - (ctx.currentTime + 2.4)) < 1e-9)
+})
+
+test("a measured manual Salão uses the same bounded ambience without overriding a held block", t => {
+  const {fx, events} = rig(t)
+  const line = {ms: 11_000, voice_end_ms: 12_000, gap_ms: 2_000, label: "Uma frase"}
+  const next = {ms: 14_000, voice_end_ms: 15_000, gap_ms: 0, label: "Outra frase"}
+  assert.ok(fx.fire("salao", {lyrics: [line, next]}).ok)
+  assert.equal(events.at(-1).plan.tailEndMs, 14_000)
+  fx.fire("salao")
+  assert.ok(fx.fire("salao", {lyrics: [line, next], beats: 4}).ok)
+  assert.equal(events.at(-1).beats, 4)
+  assert.ok(events.at(-1).plan.tailEndMs > 14_000)
+})
+
 test("a planned echo can breathe quietly across a located next voice without capturing it", t => {
   const {fx, events, at} = rig(t)
   const line = {ms: 12_000, voice_end_ms: 13_000, gap_ms: 2_000, label: "Uma frase"}
