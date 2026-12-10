@@ -1,0 +1,172 @@
+# Qualidade musical dos efeitos da cabine
+
+**Contrato para novos efeitos, 2026-12-10.** Consolida seis rodadas de bancada e cinco
+rodadas de escuta com o DJ. É a referência vigente para o som e a seleção dos efeitos;
+os estudos de [01/12](2026-12-01-one-click-fx.md),
+[refinamento](2026-12-01-one-click-fx-refinement.md) e
+[grade de batidas](2026-12-03-beat-grid-audit.md) são evidência histórica, não instruções
+para voltar aos parâmetros antigos.
+
+## 1. O que faz um efeito musical
+
+- **A faixa é a protagonista.** O casal dança com a zabumba e o balanço originais. Um efeito
+  vocal é uma resposta paralela, não uma substituição ou um corte na voz. A coloração da
+  banda deve ser breve e preservar o grave rítmico. O original seco é uma alternativa válida.
+- **O tempo vem da gravação.** Use `beat_times_ms` e `beatGrid`, com BPM exato e local.
+  Preserve a fração da batida de uma palavra; não desloque uma antecipação do baião
+  para o começo nominal do compasso. O baião acentua o “a”. Batida rastreada não é
+  garantia de um “um” anotado por uma pessoa. Travar ou repetir um bloco deve contar
+  2× ou 4× e terminar no “um”; Repete é raro, não um preenchimento de orçamento.
+- **Letra é contexto musical, não marcador de sílaba.** A transcrição informa intervalos;
+  `voice_end_ms` e `gap_ms` refinam paradas e respiros. Não invente tempos de palavras.
+  Se a frase repete uma palavra ou um motivo, procure capturar o motivo inteiro, com
+  resposta coerente; se não cabe, escolha uma pausa diferente ou deixe a música tocar.
+  Não confunda conversa, vinheta ou trecho instrumental com canto.
+- **Entrada e saída precisam de gesto.** Evite ligar no máximo, cortes secos do retorno,
+  encerrar o efeito isolado logo antes do início do canto ou abafar o ponto alto da voz.
+  Uma cauda quieta pode ligar frases quando a nova entrada está medida e livre de
+  outra voz. Nunca recapture a sílaba nova para prolongar o eco.
+- **Menos é mais.** A intensidade percebida (ganho, timbre, tempo de decaimento) não é a
+  densidade de aplicações. Não aumente ambos de uma vez. Use a sensibilidade e os
+  limites de `fx_settings.js`; não mude os ajustes guardados do DJ para corrigir o motor.
+  Não preencha todos os respiros. Preferir o silêncio do efeito a um gesto sem propósito.
+- **Um efeito que parece falha do equipamento não é uma estética aprovada.** Não
+  reintroduzir Picote por outro nome. Ensaios de gates mais suaves e sincronizados
+  melhoraram métricas, mas o DJ ainda ouviu um disco/caixa com defeito e pediu a retirada.
+
+## 2. Aprendizado das escutas e estado dos efeitos
+
+O feedback é de escutas comparativas de 8–12 s, várias em bom fone estéreo, e não
+de uma votação estatística. Preferência por um exemplo não autoriza mudança global.
+
+| Efeito | Aprendizado do DJ | Decisão no sistema |
+|---|---|---|
+| Eco | Repetir uma sílaba soava artificial; motivo completo, entrada suave e cauda mais longa soaram naturais. Em um baião antigo a resposta tradicional curta venceu a antecipada. Na última escuta, cauda longa venceu em um caso; outros dois tiveram empate/potencial em ambos. O efeito venceu o seco em um caso, dependendo da intensidade. | Captura de 1, 2 ou 4 tempos conforme a frase/respiro; antecipação do Eco só com o compasso inteiro, entrada seguinte medida, sem voz concorrente. Retorno progressivo, sem prolongar o send. Trechos curtos mantêm a resposta no respiro no Auto. |
+| Ping-pong | A largura e a alternância estéreo foram aprovadas; resposta suave foi percebida como mais natural que um Eco na mesma gravação. | Mesmo modelo de captura, antecipação de meia captura em frases completas elegíveis, alternância lateral ampla; manter a versão aprovada e medir em estéreo. |
+| Rádio | Coloração estreita/forte abafava a voz; filtro mais aberto e retorno menor foram preferidos nas gravações comparadas, especialmente antigas. Pode ser marcante se breve, com bordas suaves. | Banda 500–4.200 Hz, retorno 0,30, makeup máximo 6 dB, envelope de entrada e saída gradual no botão e Auto. Motivo cantado só quando completo e com respiro medido. O novo envelope foi validado em bancada; a rodada de escuta dele ainda não retornou. Duração de dois tempos é sonda, não novo padrão do Auto. |
+| Salão | Ainda não houve aprovação humana isolada da calibração de nível nesta série. | Retorno paralelo, reverberação no respiro ou verso elegível; não promover um novo ganho sem A/B. |
+| Plateia | Ainda mal percebida, mesmo com maior presença da voz original; não há aprovação de utilidade musical. | Mantida manual, sem promover ao Auto nem aumentar às cegas; retirada depende de decisão do DJ. |
+| Picote | Rejeitado repetidamente por soar como CD/caixa com defeito, mesmo após sincronização e menor profundidade. | Retirado do catálogo e do caminho de áudio (#783). |
+
+### Parâmetros de referência — não metas universais
+
+- Eco e Ping-pong: `one_click_fx.js` calibra o primeiro retorno pelo PCM e pela banda
+  (550–2.200 Hz). O modo suave conserva as palavras capturadas, antecipa a primeira
+  resposta em meia captura e multiplica o retorno calibrado por 0,55 (−5,2 dB).
+  Não encurte a captura para antecipar a resposta. Limite de oito repetições.
+- O Eco longo elegível usa feedback 0,58, em vez de 0,45, e uma cauda até 1,5 tempo
+  local após a próxima entrada, contra 0,5 tempo no modo breve. O nível relativo na
+  entrada é 0,40 do retorno calibrado suave, e cai progressivamente até zero.
+  Se outra voz vier antes do limite maior, mantenha o limite de 0,5 tempo ou o
+  comportamento conservador. Nunca abra o send sobre a nova frase.
+- Rádio: o ganho e o filtro acompanham o mesmo envelope de cosseno em rampas
+  canceláveis. Até um tempo local por borda; nos blocos menores, um terço do
+  intervalo por borda. O nível central é o mesmo da calibração aprovada.
+- O botão manual e o Auto chegam ao mesmo `createOneClickFx`. O Auto transmite o
+  respiro e o limite no movimento; a pressão manual só recebe o retorno suave
+  quando tem a mesma evidência de frase completa e entrada medida. Duração
+  explícita é respeitada; bloco menor, frase incompleta ou entrada desconhecida
+  preservam o gesto manual conservador. Cancelar, buscar, trocar faixa e mudar filtro continuam sendo
+  ações do DJ, não do plano.
+- A ficha de efeitos (`fx_catalog.js`) deve explicar as condições e o som que
+  realmente existem. Alterar a implementação implica revisar sua descrição.
+
+## 3. Evidência numérica de referência
+
+Valores inferidos de WAVs float offline, amostras da biblioteca em teste privado.
+A tabela registra agregados de bancada, não preferências humanas, não garantia
+para toda faixa. Pico real aqui é aproximado por oversampling 4×.
+
+| Ensaio | Antes → depois |
+|---|---|
+| Amostra inicial: 10 faixas × 5 efeitos vocais (50 sondas) | Mediana do primeiro retorno/captura: Eco e Ping-pong −6,1 dB na calibração base; Salão não tem repetição discreta. |
+| Rádio: headroom (#776) | 5/10 true peaks ≥ 0 dBTP → 0/10, pior pico +2,4 → −0,26 dBTP. |
+| Ecos: batidas rastreadas versus grade fixa (#777) | Em 22 retornos comuns, erro absoluto médio medido 10,4 → 7,2 ms; erro de posição calculado da grade fixa chegou a 44,6 ms. Depende da precisão do rastreador. |
+| Eco suave/estéreo (#784–785) | Na mesma passagem: retorno cerca de 1 s antes, captura de quatro tempos; −19,3 dB (Eco) / −20,5 dB (Ping-pong) relativamente ao seco antes do respiro; true peak −1,58 dBTP nos dois. Relação side/mid do retorno do Ping-pong −1,9 → +0,1 dB. |
+| Eco longo (#787–788) | Em três sondas, extensão 406–500 ms, primeira repetição inalterada (−18,2 a −19,9 dB em relação ao seco na janela); retorno na nova voz −41,3 a −36,9 dB; true peaks inalterados. Só alongar o fade, sem desacelerar as repetições, deixava a extensão até −68 dB, pouco perceptível. |
+| Auto: auditoria de 331 faixas com metadados, seed 1, três níveis | Zero sobreposições vocais não intencionais identificadas pelas transcrições, zero sobreposições do mesmo grupo. A extensão do Eco foi rara: 1/1/3 lances (Baixa/Média/Alta). Não detecta vozes não transcritas. |
+| Botão e Auto (#791) | Na mesma frase sintética medida, a distância inicial do botão mudou de 2.000 para 1.000 ms; renderizações WebKit manual e Auto idênticas (delta abaixo de −180 dB, piso da medição). Fim da cauda no mesmo instante. |
+| Rádio: envelope final (#789) | Tom sintético: diferença nos primeiros 25–100 ms em relação ao centro −9,5 → −27,7 dB, últimos 100–25 ms −20,1 → −27,8 dB. Cinco sondas reais mantiveram a coloração central, sem aumento de true peak e sem diferença detectável após o fim. |
+
+As janelas e denominadores importam: o primeiro retorno relativo às **palavras capturadas**
+não equivale ao RMS do retorno relativo à música simultânea. Para Rádio e outros efeitos
+sem retorno isolado, `mix − dry` inclui também o filtro e a proteção de headroom.
+
+## 4. Checklist de aceitação de um efeito novo ou recalibrado
+
+**Barreiras técnicas:** um novo efeito não pode criar clipping (sample peak ou
+true peak ≥ 0 dBFS/dBTP), cortar o grave que sustenta a dança, recapturar a nova
+voz sem intenção, estourar o seu intervalo planejado ou deixar ganho/filtro
+preso depois de cancelar. Se o original já estiver acima da escala, relate a
+condição e não a agrave; não normalize cada render para esconder o problema.
+Rádio tem regressão de preservação do grave em ±1 dB na bancada sintética;
+não confunda esse limite de teste com uma medida universal de musicalidade.
+No Auto, conflitos vocais não intencionais e duas ações do mesmo grupo no
+mesmo período são falhas. Para gestos discretos, o fim programado deve
+coincidir com a batida rastreada prevista, ressalvada a precisão da análise.
+
+**Barreira musical:** teste verde é necessário, mas não equivale a aprovação
+humana. Marque cada candidato como experimental, aprovado em escuta ou
+rejeitado; não declare aprovado porque um número melhorou. Um efeito sem
+benefício discernível não ganha presença ou frequência só para ser ouvido.
+
+1. Descreva em uma frase **por que** o efeito ajuda a dançar, em qual passagem,
+   como começa/termina e quando não deve acontecer. Dê uma alternativa seca.
+2. Faça uma bancada inicial com pelo menos dez trechos musicais de faixas reais
+   identificadas, variadas (forró antigo/novo, arranjo denso/aberto, tempos diferentes).
+   Inclua uma passagem que deve ser recusada e um pico forte. Não use conversas
+   ou arquivos sem identificação como substituto de música. Teste dados sintéticos
+   deliberadamente quando a propriedade for isolável.
+3. Antes de editar, renderize seco e efeito no mesmo intervalo, com a mesma cadeia
+   e o mesmo ganho. Em WAV float, meça pico dBFS, true peak estimado, quantidade de
+   amostras acima de escala, preservação da zabumba (banda baixa, por exemplo
+   40–120 Hz), energia da primeira resposta/captura, resíduo sobre a próxima voz,
+   tempo das repetições e fim do gesto versus batidas rastreadas. Compare a grade
+   fixa removendo as batidas do **mesmo** insumo. Para efeitos estéreo, meça os
+   canais e o fold mono. Relate a janela e o denominador de cada dB.
+4. Escreva o teste que falha com o motor antigo, conserte o proprietário da
+   falha e reverta temporariamente para confirmar a regressão. A automação deve
+   reportar a duração que de fato soa, cancelar de maneira limpa e preservar o
+   caminho seco. Confirme com PCM WebKit, não só estado do deck ou desenho da onda.
+   Rode o roteiro nos três níveis e em seeds variados: duração, colisões, voz,
+   repetição excessiva e espaçamento. Observe que o roteiro é uma previsão.
+5. Renderize pares A/B de 8–12 s, mesma faixa e janela, sem normalizar A e B
+   individualmente. Se precisar de margem, aplique o mesmo ganho aos dois; use
+   estéreo, um único áudio numerado com indicação A/B, e uma chave separada.
+   Varie a ordem, inclua controle seco e um exemplo em que o efeito não convém.
+   Não revele a chave antes da escuta. Permita “empate” e “nenhum”.
+6. Separe a decisão de **timbre/envelope** da de **momento/duração** e da de
+   **densidade**. Um teste A/B curto não decide a quantidade ideal num set.
+   Compare passagens mais longas, com menos lances versus mais lances, antes de
+   propor alterar a sensibilidade. Registre rejeições, preferências e limites
+   nesta documentação; não transforme preferências isoladas em regras globais.
+7. Entrega: PR pequeno por assunto, teste local e todos os jobs de CI verdes,
+   incluindo `lint + test` e `booth (JS + WebKit)`, com a main incorporada à branch. Informe
+   antes/depois, o que foi ouvido por uma pessoa e o que ainda falta. Não toque
+   som nas caixas a menos que seja indispensável, curto e baixo, com relato.
+   Não altere a cabine em execução nem o checkout primário sem pedido específico.
+
+### Ferramentas no repositório
+
+A partir do worktree isolado, seguindo o preflight de [AGENTS.md](../../../AGENTS.md):
+
+```sh
+node --test test/js/dj_one_click_fx.test.mjs test/js/dj_fx_roteiro.test.mjs
+node --test test/js/*.test.mjs
+# PLAYWRIGHT_MODULE aponta para o Playwright instalado, sem nova dependência.
+PLAYWRIGHT_MODULE=/path/to/playwright node test/browser/fx_remix_sound.mjs
+PLAYWRIGHT_MODULE=/path/to/playwright node test/browser/fx_listen.mjs \
+  /private/path/track.json --probe --from-s=51 --to-s=61 \
+  --out=/private/path/listen --tag=after
+ROTEIRO_EXPORT=/private/path/tracks.json node test/js/support/roteiro_stats.mjs
+```
+
+`fx_listen.mjs` roda offline a mesma cadeia, produz WAV seco e tratado, relatório
+e, nas sondas de Eco/Ping-pong/Salão, retorno estéreo separado.
+`BEATGRID_DJ_SOURCES` aceita os módulos de uma revisão arquivada para o controle
+antes/depois. `fx_listen_grid.mjs` protege a medição da grade. O relatório
+`roteiro_stats.mjs` trabalha apenas com metadados e imprime contagens.
+Mantenha a exportação, letras, WAVs e MP3s reais em diretório privado, fora do
+Git (por exemplo, `scratchpad/ouvir/` fora da árvore versionada); nunca grave
+no banco de desenvolvimento. Testes de regressão versionados usam dados
+sintéticos; a documentação só recebe agregados e decisões.
