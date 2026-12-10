@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
 import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
-  catchBeats, hitsOf, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+  catchBeats, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms of the recording. A loop gives back one render quantum (128 frames;
 // 16 ms at the fake context's 8 kHz): the browser adds it on every lap.
@@ -587,7 +587,7 @@ test("the numbers and names the booth and the roteiro share come from here", () 
 
 // The remix layer: where each new effect falls and what it will sound like (120 BPM, beat = 500 ms).
 test("a band block from a hand ends on the next phrase downbeat with room for its whole length", () => {
-  for (const kind of ["jato", "varredura", "picote", "repete"]) {
+  for (const kind of ["jato", "varredura", "tremolo", "repete"]) {
     const spot = findSpot(kind, {positionMs: 9_000, bpm: 120, gridPhaseMs: 0})
     // The phrase grid is 8 beats (4 s): the block's end is the first downbeat that leaves room for it.
     assert.equal(spot.endMs % 4_000, 0, kind)
@@ -601,7 +601,7 @@ test("a band block from a hand ends on the next phrase downbeat with room for it
 })
 
 test("a planned band block of the roteiro keeps the place and length the roteiro gave it", () => {
-  for (const kind of ["jato", "varredura", "picote", "repete"]) {
+  for (const kind of ["jato", "varredura", "tremolo", "repete"]) {
     const spot = sizeSpot(plannedSpot(kind, {fromMs: 20_000, landMs: 26_000}, {positionMs: 10_000, bpm: 120}), {bpm: 120})
     assert.deepEqual([spot.startMs, spot.endMs, spot.beats], [20_000, 26_000, 12], kind)
   }
@@ -640,78 +640,6 @@ test("jato sweeps once across its block; varredura swings in whole cycles that e
   // Four beats per cycle: two cycles over eight beats.
   assert.deepEqual([sweep.cycles, sweep.cycleMs], [2, 2_000])
   assert.ok(sweep.lowHz < 500 && sweep.highHz >= 6_000 && sweep.q > 1)
-})
-
-test("picote leaves a musical pulse instead of a rapid near-silent stutter", () => {
-  const plan = planFor({kind: "picote", startMs: 20_000, endMs: 24_000}, {bpm: 120})
-  assert.ok(plan.floor >= 0.55, "the groove is never nearly silenced")
-  assert.equal(plan.steps.length, 16, "two breaths per beat, even on the final beat")
-  assert.deepEqual(plan.steps.slice(-2).map(s => s.atMs), [23_500, 23_750])
-  assert.equal(plan.tailEndMs, 24_000)
-})
-
-test("picote leaves two measured breaths per beat, with the closing beat on the same pulse", () => {
-  assert.equal(BED_BEATS.picote, 8)
-  for (const [startMs, endMs] of [[20_000, 20_500], [20_000, 21_000], [20_000, 22_000], [20_000, 28_000], [20_130, 24_000], [20_000, 26_000]]) {
-    const plan = planFor({kind: "picote", startMs, endMs}, {bpm: 120})
-    assert.equal(plan.floor, 0.55)
-    assert.equal(plan.followsHits, false)
-    for (const {atMs, endMs: close} of plan.steps) {
-      assert.ok(atMs >= startMs && close <= endMs)
-      assert.ok(atMs === startMs || (endMs - atMs) % 250 === 0)
-    }
-    assert.deepEqual(plan.steps.slice(-2).map(step => step.endMs - step.atMs), [187.5, 187.5])
-    assert.equal(plan.tailEndMs, endMs)
-  }
-})
-
-test("picote still opens on the record's stronger strokes; quiet subdivisions do not make more holes", () => {
-  const hits = []
-  for (let b = 0; b < 7; b++) {
-    const beat = 20_000 + b * 500, drift = [12, -18, 25, -7, 30, -22, 9][b]
-    hits.push({atMs: beat + drift, strength: 1}, {atMs: beat + 250 + drift, strength: 0.25}, {atMs: beat + 375 + drift, strength: 0.7})
-  }
-  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits}, {bpm: 120})
-  assert.equal(chop.followsHits, true)
-  const opens = chop.steps.filter(step => step.atMs < 23_500).map(step => step.atMs + 8)
-  assert.ok(opens.every(at => hits.some(hit => hit.atMs === at && hit.strength >= 0.4)))
-  for (const hit of hits.filter(hit => hit.atMs >= 20_000 && hit.atMs < 23_500 && hit.strength >= 0.4)) assert.ok(opens.includes(hit.atMs))
-  for (let i = 1; i < chop.steps.length; i++) assert.ok(chop.steps[i].atMs - chop.steps[i - 1].endMs <= 62.5 + 8)
-  assert.deepEqual(chop.steps.slice(-2).map(step => step.endMs - step.atMs), [187.5, 187.5])
-  assert.equal(planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits: hits.slice(0, 3)}, {bpm: 120}).followsHits, false)
-})
-
-test("hitsOf finds where the record strikes and how hard, the stronger of two that crowd", () => {
-  const rate = 8_000, pcm = new Float32Array(rate * 4)
-  let seed = 3
-  const noise = () => ((seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647) * 2 - 1
-  for (let i = 0; i < pcm.length; i++) pcm[i] = 0.002 * noise()
-  const hit = (ms, amp) => { const a = Math.round(ms / 1000 * rate); for (let i = 0; i < 200; i++) pcm[a + i] += amp * Math.exp(-i / 40) * noise() }
-  const struck = [[1_013, 0.8], [1_391, 0.5], [1_520, 0.8], [1_880, 0.5], [2_007, 0.8]]
-  for (const [ms, amp] of struck) hit(ms, amp)
-  hit(1_560, 0.3) // crowds the hit at 1 520: the weaker one gives way
-  const found = hitsOf(pcm, rate, {fromMs: 900, toMs: 2_200, minGapMs: 75})
-  assert.equal(found.length, struck.length, JSON.stringify(found))
-  for (const [i, [ms, amp]] of struck.entries()) {
-    assert.ok(Math.abs(found[i].atMs - ms) <= 3, `hit ${i} at ${found[i].atMs}, struck at ${ms}`)
-    assert.ok(amp === 0.8 ? found[i].strength > 0.8 : found[i].strength > 0.4 && found[i].strength < 0.8, `hit ${i}: ${found[i].strength}`)
-  }
-  // A swell is not a hit: a tone rising over a second strikes nothing after its start.
-  const swell = Float32Array.from({length: rate * 2}, (_, i) => Math.min(1, i / rate) * 0.5 * Math.sin(2 * Math.PI * 300 * i / rate))
-  assert.ok(hitsOf(swell, rate, {fromMs: 200, toMs: 1_800, minGapMs: 75}).length <= 1)
-  assert.deepEqual(hitsOf(null, rate, {fromMs: 0, toMs: 1_000}), [])
-  assert.deepEqual(hitsOf(new Float32Array(100), rate, {fromMs: 10_000, toMs: 11_000}), [])
-})
-
-test("Picote keeps the record grid when the file ends before its planned downbeat", () => {
-  const options = {positionMs: 18_900, bpm: 120, gridPhaseMs: 0, durationMs: 23_070}
-  const downbeat = {fromMs: 20_000, landMs: 24_000}
-  const windows = Array.from({length: 13}, (_, i) => [20_000 + i * 250, Math.min(20_187.5 + i * 250, options.durationMs)])
-  for (const spot of [findSpot("picote", options), plannedSpot("picote", downbeat, options)]) {
-    const plan = planFor(sizeSpot(spot, options), options)
-    assert.deepEqual(plan.steps.map(step => [step.atMs, step.endMs]), windows)
-    assert.equal(plan.tailEndMs, options.durationMs)
-  }
 })
 
 test("repete plays its slice 2 or 4 times in all, whatever block a hand holds", () => {
@@ -839,33 +767,6 @@ test("varredura never opens further than the DJ's own low-pass, and the filter k
   assert.ok(timeline(deck.lpf.frequency, 0).slice(-5).every(e => e[1] === Math.round(closed * 1e6) / 1e6))
 })
 
-test("picote has soft complementary gain ramps and restores the bass fill when cancelled", t => {
-  const {ctx, deck, events, fx, at} = remixRig(t)
-  fx.fire("eco", {lyrics})
-  fx.fire("picote", block(10_000, 11_000))
-  at(850)
-  const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0)
-  const fill = timeline(fx.rack().picote.fill.gain, t0)
-  assert.equal(dry.length, fill.length)
-  for (let i = 0; i < dry.length; i++) {
-    assert.ok(Math.abs(dry[i][1] + fill[i][1] - 1) < 1e-9)
-    assert.equal(dry[i][2], fill[i][2])
-  }
-  assert.equal(dry.filter(e => e[0] === "ramp" && e[1] === 0.55).length, 4)
-  assert.ok(Math.abs(dry.find(e => e[0] === "ramp" && e[1] === 0.55)[2] - 0.1995) < 1e-4)
-  assert.equal(dry.at(-1)[1], 1)
-  assert.ok(Math.abs(dry.at(-1)[2] - 1) < 1e-5)
-  assert.equal(fx.rack().echo.send.gain.events.some(e => e[0] === "target"), false)
-  assert.deepEqual([events.at(-1).kind, events.at(-1).state], ["picote", "on"])
-  at(215)
-  deck.dry.gain.value = 0.55
-  fx.rack().picote.fill.gain.value = 0.45
-  fx.reset()
-  assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0.55], ["target", 1]])
-  assert.deepEqual(lastOps(fx.rack().picote.fill.gain), [["cancel", ctx.currentTime], ["set", 0.45], ["target", 0]])
-  assert.equal(fx.state("picote"), "off")
-})
-
 test("repete catches half a beat on its own bus and loops it, lossless, with the dry shut until the one", t => {
   const {ctx, deck, events, fx, at} = remixRig(t)
   fx.fire("repete", block(10_000, 11_000))
@@ -922,30 +823,30 @@ test("a shortened Repete cannot take the dry lane even when the remaining beats 
   const bar = {move: {id: "repete@12000", fromMs: 10_000, landMs: 12_000, sliceBeats: 1}}
   const refused = {ok: false, reason: "sem-ponto"}
   deck.durationMs = 11_500
-  fx.fire("picote", block(9_500, 11_500))
+  fx.fire("tremolo", block(9_500, 11_500))
   at(350)
-  assert.equal(fx.state("picote"), "on")
+  assert.equal(fx.state("tremolo"), "on")
   assert.deepEqual(fx.fire("repete", {beats: 4}), refused, "three beats left cannot replace the four a hand chose")
   deck.durationMs = 11_000
   assert.deepEqual(fx.fire("repete", bar), refused, "the recording ends halfway through Auto's bar")
   deck.durationMs = 12_000
   at(1_530)
   assert.deepEqual(fx.fire("repete", bar), refused, "the needle leaves only the last two beats of Auto's bar")
-  assert.equal(fx.state("picote"), "on")
+  assert.equal(fx.state("tremolo"), "on")
 })
 
-test("a Repete that cannot fit before the record ends leaves the current Picote playing", t => {
+test("a Repete that cannot fit before the record ends leaves the current Tremolo playing", t => {
   const {deck, fx, at, events} = remixRig(t)
   deck.durationMs = 11_000
-  fx.fire("picote", block(10_000, 11_000))
+  fx.fire("tremolo", block(10_000, 11_000))
   at(850)
   at(1_050) // 100 ms of the record left
-  assert.equal(fx.state("picote"), "on")
+  assert.equal(fx.state("tremolo"), "on")
 
   assert.deepEqual(fx.fire("repete"), {ok: false, reason: "sem-ponto"})
-  assert.equal(fx.state("picote"), "on")
+  assert.equal(fx.state("tremolo"), "on")
   at(101)
-  assert.equal(fx.state("picote"), "off")
+  assert.equal(fx.state("tremolo"), "off")
   assert.equal(events.at(-1).reason, "done")
 })
 
@@ -969,23 +870,23 @@ test("unmount disconnects the active peak correction before the deck stops", t =
 test("the dry has one owner: a second dry effect takes it, a transition refuses and cancels all three of its tools", t => {
   let taken = false
   const {deck, events, fx, at} = remixRig(t, {taken: () => taken})
-  fx.fire("picote", block(10_000, 11_000))
+  fx.fire("tremolo", block(10_000, 11_000))
   at(850)
-  assert.equal(fx.state("picote"), "on")
+  assert.equal(fx.state("tremolo"), "on")
   deck.dry.gain.value = 0
   assert.equal(fx.fire("repete", block(12_000, 13_000)).ok, true)
-  assert.equal(fx.state("picote"), "off")
+  assert.equal(fx.state("tremolo"), "off")
   assert.deepEqual(lastOps(deck.dry.gain, 1), [["target", 1]], "the gate lets go before the loop is armed")
   taken = true
   at(2_000) // repete lands inside a transition
   assert.deepEqual([events.at(-1).kind, events.at(-1).state, events.at(-1).reason], ["repete", "off", "filter"])
-  for (const kind of ["picote", "repete", "varredura"]) assert.deepEqual(fx.fire(kind, {}), {ok: false, reason: "transicao"}, kind)
+  for (const kind of ["tremolo", "repete", "varredura"]) assert.deepEqual(fx.fire(kind, {}), {ok: false, reason: "transicao"}, kind)
   for (const kind of ["dub", "jato"]) assert.equal(fx.fire(kind, {}).ok, true, `${kind} rings beside a transition`)
 })
 
 test("an effect that runs to its end leaves nothing scheduled past it and reports done", t => {
   const {ctx, deck, events, fx, at} = remixRig(t)
-  for (const kind of ["picote", "repete", "varredura", "jato"]) {
+  for (const kind of ["tremolo", "repete", "varredura", "jato"]) {
     fx.fire(kind, block(deck.position + 1_000, deck.position + 3_000))
     at(850)
     const endS = ctx.currentTime + 2.15
@@ -1112,9 +1013,9 @@ test("queda switches to its own pair of high-passes for the bar and is whole aga
 
 test("tremolo breathes on the eighths, 35% down between them, whole on every eighth and on the one", t => {
   const {ctx, deck, events, fx, at, take} = newRig(t)
-  fx.fire("picote", block(10_000, 14_000))
+  fx.fire("repete", block(10_000, 14_000))
   assert.equal(fx.fire("tremolo", block(10_000, 12_000)).ok, true)
-  assert.equal(fx.state("picote"), "off", "the dry has one owner")
+  assert.equal(fx.state("repete"), "off", "the dry has one owner")
   assert.equal(fx.holds("dry"), true)
   at(850)
   const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0).slice(-66)
@@ -1210,15 +1111,6 @@ test("a throw counts the captured words and each return from their offbeat posit
   }
 })
 
-test("the Picote subdivides the actual last beat and returns the record on the tracked one", t => {
-  const {fx, events} = rig(t)
-  const beatTimes = [9000, 9500, 10000, 10500, 11000, 11500, 12000, 12500, 13000, 13500, 13900, 14300, 14860, 15420]
-  fx.fire("picote", {beatTimes, move: {id: "chop", fromMs: 13000, landMs: 14860}})
-  const {plan} = events.at(-1)
-  assert.deepEqual(plan.steps.slice(-2).map(s => s.atMs), [14300, 14580])
-  assert.equal(plan.tailEndMs, 14860)
-})
-
 test("a tracked Repete with uneven beats plays its four slices and lands on the one", t => {
   const {fx, events} = rig(t)
   const beatTimes = [9000, 9500, 10000, 10500, 11000, 11500, 12000, 12500, 13000, 13500, 13900, 14300, 14860, 15420]
@@ -1287,15 +1179,21 @@ test("when both timings are available a throw respects the earlier next sung lin
   assert.equal(findSpot("salao", context), null, "the room needs a longer rest")
 })
 
-test("a manual or scheduled Picote refuses a sung pickup inside the chop", () => {
-  const context = {positionMs: 9000, bpm: 120, lyrics: [{ms: 15550, voice_end_ms: 16600, label: "x"}]}
-  assert.equal(findSpot("picote", context), null)
-  assert.equal(plannedSpot("picote", {fromMs: 12000, landMs: 16000}, context), null)
-  assert.ok(plannedSpot("picote", {fromMs: 12000, landMs: 15550}, context))
-})
-
 test("arming late cannot turn a planned full verse into its last two seconds", () => {
   const move = {verse: true, fromMs: 10000, landMs: 10000, tailMs: 24000}
   assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 21900}), null)
   assert.equal(plannedSpot("salao", move, {bpm: 120, positionMs: 8000, durationMs: 16100}), null)
+})
+
+test("a retired effect cannot arm or change the audio graph", t => {
+  const {fx, events, deck} = remixRig(t)
+  const before = deck.dry.gain.events.slice()
+  assert.deepEqual(fx.fire("picote", {}), {ok: false, reason: "desconhecido"})
+  assert.equal(fx.state("picote"), "off")
+  assert.deepEqual(deck.dry.gain.events, before)
+  assert.deepEqual(events, [])
+  assert.equal(findSpot("picote", {positionMs: 0, bpm: 120}), null)
+  assert.equal(plannedSpot("picote", {fromMs: 4000, landMs: 8000}, {positionMs: 0, bpm: 120}), null)
+  for (const registry of [FX_NAMES, FX_GROUP, BED_BEATS]) assert.ok(!Object.hasOwn(registry, "picote"))
+  assert.ok(!ONE_CLICK_FX.includes("picote"))
 })

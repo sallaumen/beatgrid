@@ -49,7 +49,7 @@ const verse = (ms, stop) => ({ms, end_ms: stop, voice_end_ms: stop, gap_ms: 900,
 
 test("the roteiro's band moves start and land on the band's tracked beats", () => {
   const beats = drifting(), onBeat = ms => beats.includes(ms)
-  // Verses with an eleven-second solo: Picote into the return, beds over the band alone.
+  // Verses with an eleven-second solo: beds over the band alone.
   const lines = [verse(20_000, 23_000), verse(24_000, 27_000), verse(28_000, 31_000), verse(42_000, 45_000),
     verse(46_000, 49_000), verse(110_000, 113_000), verse(114_000, 117_000)]
   for (let seed = 0; seed < 12; seed++) {

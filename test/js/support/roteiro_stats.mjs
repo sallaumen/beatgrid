@@ -54,8 +54,8 @@ if (sungTracks) console.log(`${sungTracks.size} of them have 4 sung lines or mor
 for (const level of AUTO_LEVEL_ORDER) {
   const counts = [], first = [], last = [], between = [], kinds = {}, thirds = [0, 0, 0]
   const coverage = [], longestQuiet = [], peak = [], sameAcrossSeeds = []
-  let totalSound = 0, totalDuration = 0, voiceClashes = 0, picoteClashes = 0, choruses = 0, echoedChoruses = 0
-  let lastThird = 0, sungWithMove = 0, layered = 0, groupClash = 0, mostPicote = 0, mostRepete = 0, mostQueda = 0, mostReverso = 0
+  let totalSound = 0, totalDuration = 0, voiceClashes = 0, choruses = 0, echoedChoruses = 0
+  let lastThird = 0, sungWithMove = 0, layered = 0, groupClash = 0, mostRepete = 0, mostQueda = 0, mostReverso = 0
   for (const t of tracks) {
     const inputs = {lines: t.lines ?? [], markers: t.markers ?? [], bpm: t.bpm, durationMs: t.duration_ms, gridPhaseMs: gridPhase(t), beats: t.beats, level}
     const protectedWindows = []
@@ -71,7 +71,6 @@ for (const level of AUTO_LEVEL_ORDER) {
     const conflicts = plan.filter(m => !m.verse && vocals.some(v => overlaps(soundSpan(m), v) &&
       !(m.kind === "radio" && m.radioMotif && m.line?.ms === v[0] && m.tailMs === m.line?.voice_end_ms)))
     voiceClashes += conflicts.length
-    picoteClashes += conflicts.filter(m => m.kind === "picote").length
     // Count chorus occurrences, not repeated lines. Contiguous protected hook
     // windows (including marked choruses) describe one occurrence.
     const hooks = mergedSpans(protectedWindows.filter(([, , hook]) => hook), 0, t.duration_ms)
@@ -80,7 +79,6 @@ for (const level of AUTO_LEVEL_ORDER) {
       ["eco", "pingpong"].includes(m.kind) && m.rest && m.tailMs > m.rest.fromMs &&
       m.line?.ms >= a && m.line.ms < b)).length
     counts.push(plan.length)
-    mostPicote = Math.max(mostPicote, plan.filter(m => m.kind === "picote").length)
     mostRepete = Math.max(mostRepete, plan.filter(m => m.kind === "repete").length)
     mostQueda = Math.max(mostQueda, plan.filter(m => m.kind === "queda").length)
     mostReverso = Math.max(mostReverso, plan.filter(m => m.kind === "reverso").length)
@@ -124,10 +122,10 @@ for (const level of AUTO_LEVEL_ORDER) {
   console.log(` first move at ${pct(quantile(first, 0.5))} of the track (median); last at ${pct(quantile(last, 0.5))} (p25 ${pct(quantile(last, 0.25))})`)
   console.log(` share of moves per third: ${thirds.map(n => pct(n / (total || 1))).join(" / ")}; tracks with a move in the last third: ${pct(lastThird / counts.length)}`)
   console.log(` kinds: ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ")}`)
-  console.log(` the cuts the dancers feel, most in one track: picote ${mostPicote}, repete ${mostRepete}; the other ceilings: queda ${mostQueda}, reverso ${mostReverso}`)
+  console.log(` the cuts the dancers feel, most in one track: repete ${mostRepete}; the other ceilings: queda ${mostQueda}, reverso ${mostReverso}`)
   console.log(` tracks layering voice over band: ${layered}; with two moves of one group overlapping (must be 0): ${groupClash}`)
   console.log(` whole-track effect coverage: ${pct(totalSound / totalDuration)}`)
-  console.log(` unintended vocal overlaps: ${voiceClashes}; Picotes over singing: ${picoteClashes} of ${kinds.picote ?? 0}`)
+  console.log(` unintended vocal overlaps: ${voiceClashes}`)
   console.log(` chorus occurrences answered with Eco or Ping-pong: ${echoedChoruses} of ${choruses}`)
   console.log(` time with an effect sounding (16 beats in to the last 8): median ${pct(quantile(coverage, 0.5))}, p25 ${pct(quantile(coverage, 0.25))}, p75 ${pct(quantile(coverage, 0.75))}`)
   console.log(` longest stretch with no effect: median ${fixed(quantile(longestQuiet, 0.5))} beats, p90 ${fixed(quantile(longestQuiet, 0.9))}`)

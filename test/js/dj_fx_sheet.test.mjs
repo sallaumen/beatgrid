@@ -43,9 +43,11 @@ test("every effect in the registry gets one pedal on its lane and one row in the
   }
   assert.deepEqual(all("[data-catalog-row]").map(row => row.dataset.catalogRow), kinds)
   // Each row cites where the effect lives in the code, as the registry names it.
-  const picote = find("[data-catalog-row=picote]")
-  assert.equal(picote.children.at(-1).textContent, citation(FX_CATALOG.picote))
-  assert.match(citation(FX_CATALOG.picote), /one_click_fx\.js · PICOTE/)
+  assert.equal(all("[data-catalog-row=picote]").length, 0)
+  assert.equal(all("[data-pedal=picote]").length, 0)
+  const repete = find("[data-catalog-row=repete]")
+  assert.equal(repete.children.at(-1).textContent, citation(FX_CATALOG.repete))
+  assert.match(citation(FX_CATALOG.repete), /one_click_fx\.js · REPETE/)
 })
 
 test("a pedal's switch takes the effect out of Auto and back, and the tuning is counted and undone", () => {

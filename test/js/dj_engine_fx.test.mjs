@@ -213,9 +213,9 @@ test("a rehearsed bass swap still starts while Auto chops the dry: the chop is t
   assert.equal(neutral, true, "a fresh deck is clean")
   deck.dry.gain.value = 0
   assert.equal(engine.canRecallBass(pair, null), false, "a closed dry the DJ left is not a clean deck")
-  assert.equal(engine.oneClickFx("a", "picote", {}).ok, true)
+  assert.equal(engine.oneClickFx("a", "tremolo", {}).ok, true)
   assert.equal(deck.fx.holds("dry"), true)
-  assert.equal(engine.canRecallBass(pair, null), neutral, "Picote's hole reads as open: the passage resets it as it starts")
+  assert.equal(engine.canRecallBass(pair, null), neutral, "Tremolo's hole reads as open: the passage resets it as it starts")
   engine.decks.a.fx.reset()
   assert.equal(deck.fx.holds("dry"), false)
 })

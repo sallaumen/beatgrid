@@ -898,7 +898,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     setManualEcho(deck, amount, now)
   }
 
-  // A one-click effect chopping the dry (Picote, Repete) or sweeping the filters is not the DJ's
+  // A one-click effect chopping the dry (Repete, Tremolo) or sweeping the filters is not the DJ's
   // mix: a transition or a passage resets it as it starts (fx.reset), so it reads as neutral.
   const dryOpen = deck => Math.abs(deck.dry.gain.value - 1) < 0.001 || deck.fx.holds("dry")
 

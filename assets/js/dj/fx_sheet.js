@@ -248,7 +248,7 @@ export function mixText(control, value) {
   return `${String(value).replace(".", ",")} ${value >= 2 || value === 0 ? "tempos" : "tempo"}`
 }
 
-// "one_click_fx.js · PICOTE · fx_roteiro.js · fill()": where the effect lives in the code.
+// "one_click_fx.js · REPETE · fx_roteiro.js · fill()": where the effect lives in the code.
 export function citation(entry) {
   return entry.code.map(({file, symbol}) => `${file} · ${/^[a-z]/.test(symbol) ? `${symbol}()` : symbol}`).join("  ·  ")
 }

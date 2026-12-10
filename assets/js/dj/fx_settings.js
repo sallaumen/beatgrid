@@ -6,7 +6,7 @@
 //   {on, level, effects: {[kind]: {on?: false, amount?: "pouco"|"muito", cap?: number}}, mix: {[key]: number}}
 // tunedRules() turns it into the rules the roteiro plans with (fx_roteiro.js planRoteiro).
 // The tuning takes from a level and reweighs it; it never adds an effect the level does
-// not play (levelUses): a Picote ceiling at Média raises nothing.
+// not play (levelUses): a Repete ceiling at Média raises nothing.
 
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL} from "./fx_visuals.js"
 import {ONE_CLICK_FX} from "./one_click_fx.js"
@@ -22,7 +22,6 @@ const AMOUNT_WEIGHT = Object.freeze({pouco: 0.5, normal: 1, muito: 1.6})
 // The effects with a ceiling per record, the level's rule each one overrides, and what the sheet offers.
 export const FX_CAPS = Object.freeze({
   repete: Object.freeze({rule: "repeteMax", options: Object.freeze([0, 1, 2])}),
-  picote: Object.freeze({rule: "picoteMax", options: Object.freeze([0, 2, 4, 6])}),
   plateia: Object.freeze({rule: "plateia", options: Object.freeze([0, 1, 2, 3])}),
   queda: Object.freeze({rule: "quedaMax", options: Object.freeze([0, 1, 2, 3])}),
   reverso: Object.freeze({rule: "reversoMax", options: Object.freeze([0, 1, 2])}),
@@ -123,7 +122,6 @@ export function levelUses(level, kind) {
     case "jato": case "varredura": case "phaser": case "tremolo": return rules.beds.includes(kind)
     case "queda": return rules.quedaMax > 0
     case "reverso": return rules.reversoMax > 0
-    case "picote": return rules.picoteMax > 0
     case "repete": return rules.repeteMax > 0
     default: return false
   }

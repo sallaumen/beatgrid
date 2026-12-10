@@ -54,19 +54,19 @@ test("refused, empty or broken storage reads as the defaults and never throws", 
 test("what is read is validated: unknown kinds, keys and values go, numbers are clamped to what the controls offer", () => {
   const stored = {on: "yes", level: "alta", junk: 1,
     effects: {eco: {on: false, amount: "demais", extra: 1}, laser: {on: false}, dub: {amount: "muito", on: true},
-      picote: {cap: 7}, repete: {cap: 99}, plateia: {cap: "2"}, jato: {cap: 1}},
+      queda: {cap: -9}, repete: {cap: 99}, plateia: {cap: "2"}, jato: {cap: 1}},
     mix: {atOnce: 9, budget: 13, minGapBeats: "2", introBeats: -8, reverb: 3}}
   assert.deepEqual(readFxSettings(fakeStorage({[FX_SETTINGS_KEY]: JSON.stringify(stored)})), {on: false, level: "alta",
-    effects: {eco: {on: false}, dub: {amount: "muito"}, picote: {cap: 6}},
+    effects: {eco: {on: false}, dub: {amount: "muito"}, queda: {cap: 0}},
     mix: {budget: 12, introBeats: 0}})
 })
 
 test("a round trip through storage keeps the tuning", () => {
   const storage = fakeStorage()
-  const tuned = setMix(setEffect(setEffect(setOn(alta, true), "eco", {amount: "muito"}), "picote", {on: false, cap: 2}), "budget", 24)
+  const tuned = setMix(setEffect(setEffect(setOn(alta, true), "eco", {amount: "muito"}), "repete", {on: false, cap: 1}), "budget", 24)
   writeFxSettings(storage, tuned)
   assert.deepEqual(readFxSettings(storage), tuned)
-  assert.deepEqual(tuned, {on: true, level: "alta", effects: {eco: {amount: "muito"}, picote: {on: false, cap: 2}}, mix: {budget: 24}})
+  assert.deepEqual(tuned, {on: true, level: "alta", effects: {eco: {amount: "muito"}, repete: {on: false, cap: 1}}, mix: {budget: 24}})
 })
 
 test("an explicit budget at the preset selection still limits added beds after a reload", () => {
@@ -89,8 +89,8 @@ test("the setters are pure, store only what differs from the level, and a patch 
   assert.deepEqual(setEffect(off, "eco", {on: true}).effects, {})
   assert.deepEqual(setEffect(setEffect(off, "eco", {amount: "pouco"}), "eco", {on: true}).effects, {eco: {amount: "pouco"}})
   assert.deepEqual(setEffect(setEffect(base, "eco", {amount: "muito"}), "eco", {amount: "normal"}).effects, {})
-  assert.deepEqual(setEffect(alta, "picote", {cap: 2}).effects, {picote: {cap: 2}})
-  assert.deepEqual(setEffect(setEffect(alta, "picote", {cap: 2}), "picote", {cap: AUTO_LEVELS.alta.picoteMax}).effects, {})
+  assert.deepEqual(setEffect(alta, "repete", {cap: 1}).effects, {repete: {cap: 1}})
+  assert.deepEqual(setEffect(setEffect(alta, "repete", {cap: 1}), "repete", {cap: AUTO_LEVELS.alta.repeteMax}).effects, {})
   assert.deepEqual(setEffect(base, "laser", {on: false}).effects, {})
   assert.deepEqual(setMix(base, "budget", 24).mix, {budget: 24})
   assert.deepEqual(setMix(setMix(base, "introBeats", 0), "introBeats", AUTO_LEVELS.media.introBeats).mix, {})
@@ -106,7 +106,7 @@ test("a change of level keeps the tuning, and clearing it keeps the level and Au
   assert.equal(setLevel(tuned, "nope").level, "media")
   assert.deepEqual(clearTuning(moved), {on: true, level: "alta", effects: {}, mix: {}})
   assert.equal(tuningCount(moved), 2)
-  assert.equal(tuningCount(setEffect(moved, "picote", {on: false, cap: 2})), 4)
+  assert.equal(tuningCount(setEffect(moved, "repete", {on: false, cap: 1})), 4)
 })
 
 test("tunedRules: the level's rules with the DJ's mix, what is off, how much of each, and the ceilings", () => {
@@ -117,12 +117,12 @@ test("tunedRules: the level's rules with the DJ's mix, what is off, how much of 
   const rules = tunedRules(tuned)
   assert.deepEqual([...rules.off].sort(), ["eco", "radio", "varredura"])
   assert.deepEqual(rules.amount, {dub: 1.6, pingpong: 0.5})
-  assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia, rules.picoteMax], [24, 0, 1, 0, 4])
+  assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia], [24, 0, 1, 0])
   // What is off is already out of what the planner reads.
   assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "phaser", "tremolo"], false])
   assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 4], "the level's table is untouched")
-  const none = tunedRules(["picote", "repete", "plateia", "queda", "reverso"].reduce((settings, kind) => setEffect(settings, kind, {on: false}), alta))
-  assert.deepEqual([none.picoteMax, none.repeteMax, none.plateia, none.quedaMax, none.reversoMax], [0, 0, 0, 0, 0])
+  const none = tunedRules(["repete", "plateia", "queda", "reverso"].reduce((settings, kind) => setEffect(settings, kind, {on: false}), alta))
+  assert.deepEqual([none.repeteMax, none.plateia, none.quedaMax, none.reversoMax], [0, 0, 0, 0])
   // The new ceilings are the DJ's too, and a bed turned off leaves the beds.
   const fewer = tunedRules(setEffect(setEffect(setEffect(alta, "queda", {cap: 1}), "reverso", {cap: 1}), "tremolo", {on: false}))
   assert.deepEqual([fewer.quedaMax, fewer.reversoMax, fewer.beds], [1, 1, ["varredura", "jato", "phaser"]])
@@ -141,8 +141,8 @@ test("an effect the level never schedules stays unscheduled: its ceiling is not 
   assert.deepEqual(uses("media"), ["eco", "salao", "radio", "subida", "pingpong", "jato", "varredura", "queda", "phaser"])
   assert.deepEqual(uses("alta"), ONE_CLICK_FX.filter(kind => kind !== "plateia"))
   assert.equal(levelUses("nope", "eco"), false)
-  const media = setEffect(setEffect(defaultFxSettings(), "picote", {cap: 2}), "repete", {cap: 1})
-  assert.deepEqual([tunedRules(media).picoteMax, tunedRules(media).repeteMax], [0, 0])
+  const media = setEffect(defaultFxSettings(), "repete", {cap: 1})
+  assert.deepEqual(tunedRules(media).repeteMax, 0)
   assert.equal(tunedRules(setEffect(setLevel(media, "baixa"), "plateia", {cap: 2})).plateia, 0)
   // The reverse echo is Alta's: a ceiling at Média raises nothing; the Queda's ceiling is Média's to change.
   assert.deepEqual([tunedRules(setEffect(media, "reverso", {cap: 2})).reversoMax, tunedRules(setEffect(media, "queda", {cap: 3})).quedaMax], [0, 3])
@@ -155,4 +155,15 @@ test("the cache key changes with the level and the tuning, not with Auto's switc
   assert.notEqual(tuningKey(one), tuningKey(alta))
   assert.notEqual(tuningKey(alta), tuningKey(defaultFxSettings()))
   assert.equal(typeof tuningKey(one), "string")
+})
+
+test("saved Picote settings are discarded without disturbing the night's other tuning", () => {
+  const saved = {on: true, level: "alta", effects: {picote: {cap: 6, amount: "muito", on: false}, eco: {amount: "pouco"}}, mix: {budget: 24}}
+  const storage = fakeStorage({[FX_SETTINGS_KEY]: JSON.stringify(saved)})
+  const expected = {...saved, effects: {eco: {amount: "pouco"}}}
+  assert.deepEqual(readFxSettings(storage), expected)
+  assert.deepEqual(writeFxSettings(storage, saved), expected)
+  assert.equal(levelUses("alta", "picote"), false)
+  assert.ok(!Object.hasOwn(FX_CAPS, "picote"))
+  assert.ok(!Object.hasOwn(tunedRules(saved), "picoteMax"))
 })
