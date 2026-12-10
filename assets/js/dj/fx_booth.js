@@ -16,7 +16,7 @@ const DECKS = ["a", "b"]
 import {harmonicRevision, harmonicRateSafe, prepareHarmonic} from "./fx_harmonic.js"
 import {suspensionProfile} from "./fx_tonal.js"
 
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco"])
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -214,7 +214,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
-    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax || AUTO_LEVELS[settings.level].calorMax || AUTO_LEVELS[settings.level].suspensaoMax || AUTO_LEVELS[settings.level].focoMax) ? getDeckAudio(deck.trackId) : null
+    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax || AUTO_LEVELS[settings.level].calorMax || AUTO_LEVELS[settings.level].suspensaoMax || AUTO_LEVELS[settings.level].focoMax || AUTO_LEVELS[settings.level].oitavaMax) ? getDeckAudio(deck.trackId) : null
     const revision = harmonicRevision(audio), rateSafe = harmonicRateSafe(deck)
     const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck), revision, rateSafe].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
@@ -228,7 +228,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null,
         calorEligible: audio ? (from, to) => calorProfile(audio, from, to) != null : null,
         suspensionEligible: audio ? (from, to) => suspensionProfile(audio, from, to) != null : null,
-        focoEligible: audio && rateSafe ? (from, to) => prepareHarmonic(audio, from, to)?.status === "ready" : null}) : []
+        focoEligible: audio && rateSafe ? (from, to) => prepareHarmonic(audio, from, to)?.status === "ready" : null,
+        octaveEligible: audio && rateSafe ? (from, to) => prepareHarmonic(audio, from, to, "oitava")?.status === "ready" : null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows

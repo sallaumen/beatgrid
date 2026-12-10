@@ -123,11 +123,11 @@ async function lab() {
     const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
     pcm.set(buffer.getChannelData(0), lead)
     const audio = {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}
-    const record = () => ({pcm, sampleRate, ...(["acento", "calor", "suspensao", "foco"].includes(kind) ? {audio} : {})})
-    if (kind === "foco") {
-      const prep = prepareHarmonic(audio,fire.move.fromMs,fire.move.landMs)
+    const record = () => ({pcm, sampleRate, ...(["acento", "calor", "suspensao", "foco", "oitava"].includes(kind) ? {audio} : {})})
+    if (["foco","oitava"].includes(kind)) {
+      const prep = prepareHarmonic(audio,fire.move.fromMs,fire.move.landMs,kind)
       for (let i=0;i<200 && prep?.status==="pending";i++) await new Promise(r=>setTimeout(r,20))
-      if (prep?.status!=="ready") throw new Error("Foco worker did not prepare the tonal layer")
+      if (prep?.status!=="ready") throw new Error(kind+" worker did not prepare the tonal layer")
     }
     if (kind || moves.length) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), undefined, undefined, record)
@@ -313,6 +313,23 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
+
+  // Oitava adds a coherent octave, leaving the original pitch and timing alone.
+  signals.octaveBand=(n,rate)=>Float32Array.from({length:n},(_,i)=>{
+    const t=i/rate
+    return .18*Math.sin(2*Math.PI*440*t)+.06*Math.sin(2*Math.PI*73*t)
+  })
+  {
+    const base={signal:"octaveBand",seconds:6.2}
+    const ref=(await render(base)).out
+    const {out}=await render({...base,kind:"oitava",fire:block(8)})
+    const cancelled=(await render({...base,kind:"oitava",fire:block(8),cancelAtS:2.5})).out
+    const delta=out.map((x,i)=>x-ref[i])
+    const spec=spectrum(delta,3.1,4096)
+    report.oitava={residual:rms(delta,2.3,3.7),octaveDb:bandDb(spec,4096,860,900),fundamentalDb:bandDb(spec,4096,420,460),
+      bassDb:bandDb(spec,4096,50,160),before:apart(out,.1,ref,.1,.5),after:apart(out,5.1,ref,5.1,.5),
+      cancel:apart(cancelled,2.7,ref,2.7,.5),peak:out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
 
   // Foco follows the original melody, so its return has no lag or bass replacement.
   signals.focusBand = (n,rate)=>Float32Array.from({length:n},(_,i)=>{
@@ -1220,6 +1237,9 @@ try {
   const horizon = report.horizonte
   assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
   assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
+  const octave=report.oitava
+  assert.ok(octave.residual>.04 && octave.peak<1 && octave.octaveDb>octave.fundamentalDb+25 &&
+    octave.octaveDb>octave.bassDb+35 && octave.before<-90 && octave.after<-90 && octave.cancel<-90,JSON.stringify(octave))
   const focus=report.foco
   assert.ok(focus.residual>.025 && focus.peak<1 && focus.pitchDb>focus.bassDb+35 &&
     focus.before<-90 && focus.after<-90 && focus.cancel<-90,JSON.stringify(focus))

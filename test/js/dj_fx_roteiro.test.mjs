@@ -415,7 +415,7 @@ const SEEDS = Array.from({length: 30}, (_, seed) => seed)
 // How many moves of each kind a tuning plans over the library, every seed.
 function kindCounts(settings, horizonEligible = null) {
   const counts = {}
-  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible, suspensionEligible: horizonEligible, focoEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
+  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible, calorEligible: horizonEligible, suspensionEligible: horizonEligible, focoEligible: horizonEligible, octaveEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
   return counts
 }
 
@@ -831,4 +831,27 @@ test("Foco is a principal solo option only when a tonal return is prepared", () 
     assert.deepEqual(planRoteiro({...inputs,seed,focoEligible:()=>false}),planRoteiro({...inputs,seed}))
   }
   assert.ok(seen>0)
+})
+
+test("Oitava competes for an existing instrumental opportunity only when prepared",()=>{
+  const inputs={lines:song,bpm:120,durationMs:SONG_MS,level:"alta"}
+  let seen=0
+  for(const seed of SEEDS){
+    const moves=planRoteiro({...inputs,seed,octaveEligible:()=>true}).filter(m=>m.kind==="oitava")
+    assert.ok(moves.length<=1 && moves.every(m=>!sungOver(song,m.fromMs,m.landMs)))
+    seen+=moves.length
+    assert.deepEqual(planRoteiro({...inputs,seed,octaveEligible:()=>false}),planRoteiro({...inputs,seed}))
+  }
+  assert.ok(seen>0)
+})
+
+test("the final colour palette does not starve earlier equal-weight options",()=>{
+  const kinds=["horizonte","calor","suspensao","foco","oitava"]
+  const counts=Object.fromEntries(kinds.map(k=>[k,0]))
+  const inputs={lines:song,bpm:120,durationMs:SONG_MS,level:"alta",horizonEligible:()=>true,
+    calorEligible:()=>true,suspensionEligible:()=>true,focoEligible:()=>true,octaveEligible:()=>true}
+  for(let seed=0;seed<120;seed++){
+    for(const move of planRoteiro({...inputs,seed}))if(kinds.includes(move.kind))counts[move.kind]++
+  }
+  assert.ok(Math.min(...Object.values(counts))>0 && Math.max(...Object.values(counts))/Math.min(...Object.values(counts))<2.5,JSON.stringify(counts))
 })

@@ -11,7 +11,7 @@ import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
   subida: "banda", radio: "banda", jato: "banda", varredura: "banda", repete: "banda",
-  queda: "banda", reverso: "voz", phaser: "banda", tremolo: "banda", horizonte: "banda", acento: "banda", calor: "banda", suspensao: "banda", foco: "banda"})
+  queda: "banda", reverso: "voz", phaser: "banda", tremolo: "banda", horizonte: "banda", acento: "banda", calor: "banda", suspensao: "banda", foco: "banda", oitava: "banda"})
 export const NAMES = FX_NAMES
 
 const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): the rest Salão needs
@@ -163,7 +163,7 @@ function verseRooms(spans, windows, rules, beat, grid) {
 //                through its drift (beat_grid.js); without them a steady grid from bpm
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
-  gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null}) {
+  gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) return []
   const preset = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
   const beat = 60_000 / bpm, roll = dice(seed)
@@ -182,7 +182,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const verses = verseRooms(spans, protectedSpans, rules, beat, grid)
   const moments = [...verses,
     ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses),
-    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible)]
+    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
   for (const moment of moments) {
     moment.options = moment.options.filter(opt => {
       if (moment.verse || (moment.radioMotif && opt.kind === "radio") || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs)) return true
@@ -359,7 +359,7 @@ function voiceOverlaps(sung, fromMs, toMs) {
 // Into each section's first sung beat: a climb (or, on the bar, the lows dropped for that bar)
 // and, now and then, a roll. The radio from the intro into the first voice; over each passage
 // the band plays alone the jet or the phaser, and a Queda on its first phrase's last bar.
-function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, vocals, horizonEligible, calorEligible, suspensionEligible, focoEligible) {
+function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, vocals, horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
@@ -420,20 +420,33 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
     // The jet (or its softer cousin, in the seed's order) over the band alone: from a bar after
     // the voice leaves to a bar before it comes back.
     const over = bedOrder(rules, roll).filter(kind => PASSAGE_BEDS.includes(kind))
-    if (over.length || (rules.horizonteMax && !rules.off?.has("horizonte") && horizonEligible) || (rules.calorMax && !rules.off?.has("calor") && calorEligible) || (rules.suspensaoMax && !rules.off?.has("suspensao") && suspensionEligible) || (rules.focoMax && !rules.off?.has("foco") && focoEligible)) {
+    if (over.length || (rules.horizonteMax && !rules.off?.has("horizonte") && horizonEligible) || (rules.calorMax && !rules.off?.has("calor") && calorEligible) || (rules.suspensaoMax && !rules.off?.has("suspensao") && suspensionEligible) || (rules.focoMax && !rules.off?.has("foco") && focoEligible) || (rules.oitavaMax && !rules.off?.has("oitava") && octaveEligible)) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
       const options = over.map(kind => ({...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}))
       // Optional colours compete for the existing solo slot, not an extra budget.
-      for (const [kind, eligible, cap] of [["horizonte", horizonEligible, rules.horizonteMax], ["calor", calorEligible, rules.calorMax], ["suspensao", suspensionEligible, rules.suspensaoMax], ["foco", focoEligible, rules.focoMax]]) {
+      const colours = []
+      for (const [kind, eligible, cap] of [["horizonte", horizonEligible, rules.horizonteMax], ["calor", calorEligible, rules.calorMax], ["suspensao", suspensionEligible, rules.suspensaoMax], ["foco", focoEligible, rules.focoMax], ["oitava", octaveEligible, rules.oitavaMax]]) {
         if (!cap || rules.off?.has(kind) || !eligible) continue
         const start = grid.line(left + beat, BAR_BEATS, "ceil")
         const length = [8, 4].find(n => grid.shift(start, n) <= back - beat && eligible(start, grid.shift(start, n)))
         if (length) {
           const end = grid.shift(start, length)
           const coloured = {...option(kind, end, start), landMs: end, id: `${kind}@${Math.round(end)}`}
-          if (roll() < amountOf(rules, kind) / (2 + amountOf(rules, kind))) options.unshift(coloured)
-          else options.push(coloured)
+          colours.push(coloured)
         }
+      }
+      if (colours.length) {
+        // The order in which colours were implemented must not decide what the DJ
+        // hears. Equal-weight candidates get equal tickets. Adding a colour does
+        // not raise the chance of replacing an existing bed or the track budget.
+        const weight = Math.max(...colours.map(opt => amountOf(rules, opt.kind)))
+        if (colours.length > 1) {
+          const ranked = colours.map(opt => [opt, roll() ** (1 / amountOf(rules, opt.kind))])
+            .sort((a,b) => b[1]-a[1]).map(([opt]) => opt)
+          colours.splice(0, colours.length, ...ranked)
+        }
+        if (roll() < weight / (2 + weight)) options.unshift(...colours)
+        else options.push(...colours)
       }
       if (options.length && landMs - fromMs >= 4 * beat) moments.push({...bed("jato", fromMs, landMs, WORTH.jet), options})
     }
@@ -452,6 +465,7 @@ function bandReason(move) {
     case "radio": return "Há uma introdução instrumental antes da primeira entrada cantada. O Rádio abre até essa entrada."
     case "repete": return "A virada identificada coincide com o primeiro tempo do compasso. O Repete fecha nessa virada."
     case "queda": return "Há um compasso de banda livre que termina no primeiro tempo da frase."
+    case "oitava": return "A camada tonal do instrumental pode ganhar uma oitava acima sem mudar o pulso."
     case "foco": return "O instrumental tem uma camada tonal preparada, com pouca energia percussiva no retorno."
     case "suspensao": return "Uma família de frequências estável no instrumental permite sustentar um halo sem repetir a melodia."
     case "calor": return "O instrumental tem margem de pico e energia de agudos compatíveis com uma cor harmônica temporária."
@@ -479,7 +493,7 @@ function fits(move, chosen, rules, beat) {
     if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
     const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
     if (together && (move.radioMotif || other.radioMotif)) return false
-    if ([move.kind, other.kind].some(kind => ["horizonte", "calor", "suspensao", "foco"].includes(kind)) && move.layer === "banda" && other.layer === "banda" && holds(move, beat)[0] < holds(other, beat)[1] && holds(other, beat)[0] < holds(move, beat)[1]) return false
+    if ([move.kind, other.kind].some(kind => ["horizonte", "calor", "suspensao", "foco", "oitava"].includes(kind)) && move.layer === "banda" && other.layer === "banda" && holds(move, beat)[0] < holds(other, beat)[1] && holds(other, beat)[0] < holds(move, beat)[1]) return false
     const audible = m => m.softEntry?.fromMs ?? m.rest?.fromMs ?? m.fromMs
     const quietOver = (a, b) => (a.bridge && audible(b) < a.tailMs && b.tailMs > a.bridge.fromMs) ||
       (a.softEntry && audible(b) < a.rest.fromMs && b.tailMs > a.softEntry.fromMs)
@@ -506,7 +520,7 @@ function choose(moments, rules, beat, durationMs, decisions) {
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
   const capped = {radio: 1, repete: rules.repeteMax, queda: rules.quedaMax,
-    reverso: rules.reversoMax, horizonte: rules.horizonteMax, calor: rules.calorMax, suspensao: rules.suspensaoMax, foco: rules.focoMax}
+    reverso: rules.reversoMax, horizonte: rules.horizonteMax, calor: rules.calorMax, suspensao: rules.suspensaoMax, foco: rules.focoMax, oitava: rules.oitavaMax}
   const chosen = [], taken = new Set()
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
   const place = (moment, alternatives = null) => {
