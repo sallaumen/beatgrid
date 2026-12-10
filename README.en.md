@@ -96,16 +96,26 @@ python3 -m pip install -r priv/scripts/requirements-audio-gpu.txt
 ```
 
 The GPU file installs WebGPU (`wgpu`) for the same vocal reduction kernel on
-Metal (Apple), Vulkan (AMD/NVIDIA on Linux), or Direct3D 12 (Windows). It does
+Metal (Apple), Vulkan (AMD/NVIDIA on Linux and Windows), or Direct3D 12 (Windows). It does
 not download AI models. Physical GPU use is optional; software adapters,
 inputs outside verified limits, and device failures use the same CPU graph.
-Results have been validated on Apple M4 Max (Metal) and Steam Deck AMD
-(RADV/Vulkan) hardware. CI also exercises software Vulkan shader conformance,
-not physical GPU performance. NVIDIA and Direct3D 12 still require hardware tests.
+Results have been validated on Apple M4 Max (Metal), Steam Deck AMD
+(RADV/Vulkan), and NVIDIA RTX 5070 (Windows, Direct3D 12 and Vulkan) hardware.
+CI also exercises software Vulkan shader conformance, not physical GPU performance.
 Start Beatgrid with the chosen Python environment on PATH.
 To validate a physical GPU, run `BEATGRID_TEST_GPU=1 python3 -m unittest discover -s priv/scripts -p '*_test.py'`.
 On Linux, install `requirements-audio-gpu.txt` instead of the CPU file if a GPU
 with a compatible Vulkan driver is available.
+
+To validate only the Python analysis on Windows with Python 3.11+ and a
+compatible driver (PowerShell, without installing the Phoenix server):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r priv/scripts/requirements-audio-gpu.txt
+$env:BEATGRID_TEST_GPU = "1"
+.\.venv\Scripts\python.exe -m unittest discover -s priv/scripts -p "*_test.py"
+```
 
 ### Linux (Debian/Ubuntu)
 
