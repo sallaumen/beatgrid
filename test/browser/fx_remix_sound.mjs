@@ -471,6 +471,21 @@ async function lab() {
     report.autoRest[kind] = [db(rms(residual, 1.15, 1.79)), db(rms(residual, 1.85, 2.22)), db(rms(residual, 2.37, 2.7))]
   }
 
+  // The room rises gently out of the rest, even if the preceding words
+  // already energized the convolver. It must return to the exact dry path.
+  {
+    const line = {ms: BASE_MS + 500, voice_end_ms: BASE_MS + 1250, gap_ms: 2000, label: "Uma frase"}
+    const rest = {fromMs: BASE_MS + 1250, toMs: BASE_MS + 3250, nextVoiceMs: BASE_MS + 3250}
+    const base = {signal: "restless", seconds: 4}
+    const dry = (await render(base)).out
+    const auto = await render({...base, moves: [{kind: "salao", id: "room", line, fromMs: BASE_MS + 1000, landMs: line.voice_end_ms, rest}]})
+    const next = {ms: BASE_MS + 3250, voice_end_ms: BASE_MS + 3900, gap_ms: 0, label: "Outra frase"}
+    const manual = await render({...base, kind: "salao", fire: {lyrics: [line, next]}})
+    const delta = auto.out.map((x,i) => x - dry[i])
+    const rel = (a,b) => db(rms(delta,a,b) / rms(dry,a,b))
+    report.roomEdges = {first: rel(1.25,1.35), middle: rel(1.5,1.7), after: rel(3.28,3.6), tailMs: auto.on.plan.tailEndMs, sameDb: apart(manual.out, 1, auto.out, 1, 2.6)}
+  }
+
   // A quiet handoff survives the first consonant without a fresh send.
   report.reentryBridge = {}
   for (const kind of ["eco", "pingpong"]) {
@@ -1058,6 +1073,8 @@ try {
       m.restDb < -6 && m.afterVoiceDb < -12 && m.afterClose < -80,
       kind + " quiet early return: " + JSON.stringify(m))
   }
+  assert.ok(report.roomEdges.first < report.roomEdges.middle - 9, "Salão blooms gradually: " + JSON.stringify(report.roomEdges))
+  assert.ok(report.roomEdges.after < -80 && report.roomEdges.tailMs === 13_250 && report.roomEdges.sameDb < -70, "Salão returns to dry at the measured boundary")
   assert.equal(report.manualHandoff.tailMs, 16_350)
   assert.ok(report.manualHandoff.sameDb < -70, "manual and Auto must sound alike: " + JSON.stringify(report.manualHandoff))
   console.log("fx_remix_sound: every measurement passed")

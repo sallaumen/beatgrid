@@ -1,6 +1,6 @@
 # Qualidade musical dos efeitos da cabine
 
-**Contrato para novos efeitos, 2026-12-10.** Consolida seis rodadas de bancada e cinco
+**Contrato para novos efeitos, 2026-12-10.** Consolida sete rodadas de bancada e cinco
 rodadas de escuta com o DJ. É a referência vigente para o som e a seleção dos efeitos;
 os estudos de [01/12](2026-12-01-one-click-fx.md),
 [refinamento](2026-12-01-one-click-fx-refinement.md) e
@@ -44,7 +44,7 @@ de uma votação estatística. Preferência por um exemplo não autoriza mudanç
 | Eco | Repetir uma sílaba soava artificial; motivo completo, entrada suave e cauda mais longa soaram naturais. Em um baião antigo a resposta tradicional curta venceu a antecipada. Na última escuta, cauda longa venceu em um caso; outros dois tiveram empate/potencial em ambos. O efeito venceu o seco em um caso, dependendo da intensidade. | Captura de 1, 2 ou 4 tempos conforme a frase/respiro; antecipação do Eco só com o compasso inteiro, entrada seguinte medida, sem voz concorrente. Retorno progressivo, sem prolongar o send. Trechos curtos mantêm a resposta no respiro no Auto. |
 | Ping-pong | A largura e a alternância estéreo foram aprovadas; resposta suave foi percebida como mais natural que um Eco na mesma gravação. | Mesmo modelo de captura, antecipação de meia captura em frases completas elegíveis, alternância lateral ampla; manter a versão aprovada e medir em estéreo. |
 | Rádio | Coloração estreita/forte abafava a voz; filtro mais aberto e retorno menor foram preferidos nas gravações comparadas, especialmente antigas. Pode ser marcante se breve, com bordas suaves. | Banda 500–4.200 Hz, retorno 0,30, makeup máximo 6 dB, envelope de entrada e saída gradual no botão e Auto. Motivo cantado só quando completo e com respiro medido. O novo envelope foi validado em bancada; a rodada de escuta dele ainda não retornou. Duração de dois tempos é sonda, não novo padrão do Auto. |
-| Salão | Ainda não houve aprovação humana isolada da calibração de nível nesta série. | Retorno paralelo, reverberação no respiro ou verso elegível; não promover um novo ganho sem A/B. |
+| Salão | Ainda não houve aprovação humana isolada da calibração de nível nesta série. | Retorno paralelo, reverberação no respiro ou verso elegível. No respiro medido, entrada e saída arredondadas em até meio tempo; o ganho central e a duração não mudam. O botão simples usa a mesma janela quando medida, sem substituir blocos explícitos. Preferência humana ainda pendente. |
 | Plateia | Ainda mal percebida, mesmo com maior presença da voz original; não há aprovação de utilidade musical. | Mantida manual, sem promover ao Auto nem aumentar às cegas; retirada depende de decisão do DJ. |
 | Picote | Rejeitado repetidamente por soar como CD/caixa com defeito, mesmo após sincronização e menor profundidade. | Retirado do catálogo e do caminho de áudio (#783). |
 
@@ -87,6 +87,7 @@ para toda faixa. Pico real aqui é aproximado por oversampling 4×.
 | Auto: auditoria de 331 faixas com metadados, seed 1, três níveis | Zero sobreposições vocais não intencionais identificadas pelas transcrições, zero sobreposições do mesmo grupo. A extensão do Eco foi rara: 1/1/3 lances (Baixa/Média/Alta). Não detecta vozes não transcritas. |
 | Botão e Auto (#791) | Na mesma frase sintética medida, a distância inicial do botão mudou de 2.000 para 1.000 ms; renderizações WebKit manual e Auto idênticas (delta abaixo de −180 dB, piso da medição). Fim da cauda no mesmo instante. |
 | Rádio: envelope final (#789) | Tom sintético: diferença nos primeiros 25–100 ms em relação ao centro −9,5 → −27,7 dB, últimos 100–25 ms −20,1 → −27,8 dB. Cinco sondas reais mantiveram a coloração central, sem aumento de true peak e sem diferença detectável após o fim. |
+| Salão: bordas suaves (rodada 7) | Dez sondas de respiro: primeira janela de 100 ms ficou de 10,1 a 21,2 dB mais baixa; centro, duração e true peak invariáveis. Banda 40–120 Hz variou entre −0,03 e +0,08 dB em relação ao seco; retorno após a próxima entrada nulo nas janelas medidas. No caso sintético WebKit, primeiros 100 ms −10,7 → −26,1 dB em relação ao seco; centro −6,9 dB; PCM manual e Auto idênticos. |
 
 As janelas e denominadores importam: o primeiro retorno relativo às **palavras capturadas**
 não equivale ao RMS do retorno relativo à música simultânea. Para Rádio e outros efeitos
