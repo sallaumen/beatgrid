@@ -43,7 +43,8 @@ const PHRASE_BEATS = 8
 // measured power of its captured words and its filtered stereo return (wordReturnLevel).
 const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 1.4, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.01, audibleDb: -30, maxRepeats: 8,
-  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, bridgeAtRest: 0.52, bridgeAtVoice: 0.32, softGain: 0.55})
+  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, extendedReleaseBeats: 1.5, extendedFeedback: 0.58, extendedAtRest: 0.65, extendedAtVoice: 0.40,
+  bridgeAtRest: 0.52, bridgeAtVoice: 0.32, softGain: 0.55})
 // What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
 // the most that is sung and that the rest after the line holds (a long throw may take the bar,
 // a short one half of it). `slackBeats` forgives the measured stop and gap a sixteenth either
@@ -56,7 +57,7 @@ const CATCH = Object.freeze({beats: [4, 2, 1], shortMax: 2, slackBeats: 1 / 4, p
 const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 900, lowHz: 300, returnLevel: 0.7,
   verseReturnLevel: 0.32, duck: 0.5, minGapMs: 1500,
   reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
-const RADIO = Object.freeze({lowHz: 500, highHz: 2800, openTau: 0.008, maxMakeupDb: 9, returnLevel: 0.42})
+const RADIO = Object.freeze({lowHz: 500, highHz: 4200, openTau: 0.008, maxMakeupDb: 6, returnLevel: 0.30})
 const PLATEIA = Object.freeze({dipDb: -6, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
   lineWindowBeats: 16, releaseBeats: 1})
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
@@ -377,11 +378,15 @@ function reentryFor(rest, beat) {
     next - rest.toMs <= ECHO.bridgeGapBeats * beat ? next : null
 }
 
+function bridgeReleaseBeats(extendedTail) {
+  return extendedTail ? ECHO.extendedReleaseBeats : ECHO.bridgeReleaseBeats
+}
+
 export function voiceReturnWindow(kind, plan, rest, durationMs = Infinity) {
   const next = CATCHES.includes(kind) ? reentryFor(rest, plan.beatMs) : null
   const hardEnd = Math.min(plan.tailEndMs, rest.toMs, durationMs)
   if (next == null) return {tailEndMs: hardEnd}
-  const tailEndMs = Math.min(plan.tailEndMs, next + ECHO.bridgeReleaseBeats * plan.beatMs, durationMs)
+  const tailEndMs = Math.min(plan.tailEndMs, next + bridgeReleaseBeats(plan.extendedTail) * plan.beatMs, durationMs)
   return tailEndMs > hardEnd ? {tailEndMs, bridge: {fromMs: hardEnd, voiceAtMs: next}} : {tailEndMs: hardEnd}
 }
 
@@ -398,6 +403,7 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     // voice stops (no knob release through the rest). A throw on the beat grid (no line) repeats on the beat.
     const reentry = reentryFor(rest, beat)
     const soft = !!rest?.softEntry && reentry != null && spot.catchBeats != null
+    const extendedTail = soft && spot.kind === "eco" && rest.extendedTail === true
     const stride = soft ? spot.catchBeats / 2 : spot.catchBeats ?? 1
     const repeatAt = k => advance(grid, spot.startMs, stride * k, beat)
     const period = repeatAt(1) - spot.startMs
@@ -405,22 +411,24 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     const send = caught ? {attackMs: Math.min(beat * CATCH.attackBeats, length / 4), fadeFromMs: spot.stopMs} : knob
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / period)
     const minFeedback = Math.max(spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback, reentry == null ? 0 : ECHO.bridgeFeedback)
-    const feedback = rests == null
+    const feedback = extendedTail ? ECHO.extendedFeedback : rests == null
       ? ECHO.unknownFeedback
       : Math.min(soft ? ECHO.bridgeFeedback : ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
     const repeats = []
     // Keep the very last quiet tap if needed to carry the handoff; the return envelope
     // still closes at the bounded next entrance. The eight-tap cap is unchanged.
     for (let k = 1, level = 1; k <= ECHO.maxRepeats &&
-      (20 * Math.log10(level) > ECHO.audibleDb || (soft && repeatAt(k - 1) + length < reentry + ECHO.bridgeReleaseBeats * beat)); k++, level *= feedback) {
+      (20 * Math.log10(level) > ECHO.audibleDb || (soft && repeatAt(k - 1) + length < reentry + bridgeReleaseBeats(extendedTail) * beat)); k++, level *= feedback) {
       const atMs = repeatAt(k)
       const gain = reentry != null && atMs >= rest.toMs
-        ? (atMs < reentry ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice)
+        ? (atMs < reentry ? (extendedTail ? ECHO.extendedAtRest : ECHO.bridgeAtRest) :
+          (extendedTail ? ECHO.extendedAtVoice : ECHO.bridgeAtVoice))
         : ducked(atMs) ? ECHO.duck : 1
       repeats.push({atMs, endMs: atMs + length, level: level * gain})
     }
     const returnLevel = spot.kind === "pingpong" ? PINGPONG.returnLevel : ECHO.returnLevel
     return {beatMs: beat, ...send, delayMs: period, catchBeats: spot.catchBeats ?? null, returnLevel, feedback, repeats,
+      ...(extendedTail ? {extendedTail: true} : {}),
       ...(soft ? {softEntry: {fromMs: repeatAt(1), voiceEndMs: rest.fromMs},
         ...(spot.kind === "pingpong" ? {panSpread: 1} : {})} : {}),
       duckAtMs: spot.voiceAtMs, tailEndMs: repeats.at(-1)?.endMs ?? spot.endMs}
@@ -1106,8 +1114,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         param.linearRampToValueAtTime(plan.returnLevel, crest)
         if (plan.bridge && close > boundary) {
           const entry = at(plan.bridge.voiceAtMs)
-          param.linearRampToValueAtTime(plan.returnLevel * (entry > boundary ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice), boundary)
-          if (entry > boundary && entry < close) param.linearRampToValueAtTime(plan.returnLevel * ECHO.bridgeAtVoice, entry)
+          const atVoice = plan.extendedTail ? ECHO.extendedAtVoice : ECHO.bridgeAtVoice
+          const atRest = plan.extendedTail ? ECHO.extendedAtRest : ECHO.bridgeAtRest
+          param.linearRampToValueAtTime(plan.returnLevel * (entry > boundary ? atRest : atVoice), boundary)
+          if (entry > boundary && entry < close) param.linearRampToValueAtTime(plan.returnLevel * atVoice, entry)
+          // Let the quiet response dissolve rather than closing on a consonant.
+          // The second half of the fade has a shallower slope than the first.
+          if (plan.extendedTail && entry < close) {
+            param.linearRampToValueAtTime(plan.returnLevel * atVoice * 0.2, (entry + close) / 2)
+          }
         }
         param.linearRampToValueAtTime(0, close)
         return
