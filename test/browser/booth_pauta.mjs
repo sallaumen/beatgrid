@@ -307,7 +307,8 @@ try {
   const {context, page, errors} = await booth({width: 1440, height: 900}, 2)
   await loadFromLibrary(page, track, "b")
   await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
-  await ride(page, 32.8)
+  // Leave several beats before the planned capture; Linux WebKit can take a frame to settle a seek.
+  await ride(page, 29.5)
   await page.waitForFunction(() => document.getElementById("dj-fxfeed-b").textContent.includes("Auto armou Ping-pong"))
   assert.equal(await page.locator("#dj-fxfeed-b").innerText(), "Auto armou Ping-pong · “Que o forró não tem hora pra acabar”")
   assert.deepEqual(await fxBankProblems(page, "b"), [], "2×: the chorus answer on the feed")
