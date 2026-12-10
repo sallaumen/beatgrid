@@ -112,6 +112,7 @@ const QUEDA = Object.freeze({hz: 300, q: [0.5412, 1.3066], beats: 4})
 const REVERSO = Object.freeze({beats: 2, takeBeats: 1, level: 0.5, riseDb: 36, combsMs: [29.7, 37.1, 41.1, 43.7],
   diffuseMs: [5, 1.7], diffuse: 0.7, levelS: 0.01, fadeInS: 0.01, minRms: 1e-4})
 const PHASER = Object.freeze({stages: 4, lowHz: 400, highHz: 2400, q: 2, mix: 0.5, cycleBeats: 8, beats: 8})
+const OCTAVE = Object.freeze({beats: 8, riseBeats: 1.3, fallBeats: 1.5})
 const FOCO = Object.freeze({beats: 8})
 const SUSPENSION = Object.freeze({beats: 4, riseBeats: 1.6, fallBeats: 1.8})
 const CALOR = Object.freeze({beats: 8, lowHz: 300, highHz: 3300, residualLowHz: 450, residualHighHz: 6500, peak: 0.708, crest: 8, highRatio: 0.1, amount: 0.48})
@@ -134,10 +135,10 @@ export const SUBIDA_BEATS = SUBIDA.beats
 // that entry to the DJ, and test/js/dj_fx_catalog.test.mjs fails while an effect has none.
 export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio",
   dub: "Dub", jato: "Jato", varredura: "Varredura", repete: "Repete",
-  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte", acento: "Acento", calor: "Calor", suspensao: "Suspensão", foco: "Foco"})
+  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte", acento: "Acento", calor: "Calor", suspensao: "Suspensão", foco: "Foco", oitava: "Oitava"})
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong",
-  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco"])
+  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 export const isSupportFx = kind => kind === "acento"
 // Effects that hang on a line's last syllable and ring into the rest.
 const THROWS = Object.freeze(["eco", "salao", "pingpong", "dub"])
@@ -148,25 +149,25 @@ const FILTER_FX = Object.freeze(["radio", "subida", "varredura"])
 // Effects that drive the deck's dry signal (the throws ring on beside it): one at a time.
 const DRY_FX = Object.freeze(["repete", "tremolo"])
 // Effects a transition takes from the deck: the filters and the dry are its tools too.
-const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte", "acento", "calor", "suspensao", "foco"])
+const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 // Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
 // Effects that sound through a bus of their own beside the dry, and the bus each one owns.
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte", "acento", "calor", "suspensao", "foco"])
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
-const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco"])
+const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 // Moves of the roteiro that sound exactly where it put them (plannedSpot); the reverse echo runs into its word.
 const PLANNED_FX = Object.freeze(["radio", "reverso", ...BEDS])
 // What each effect drives: two effects of one group never sound together on a deck.
 export const FX_GROUP = Object.freeze({eco: "eco", salao: "salao", pingpong: "pingpong", dub: "dub", jato: "jato",
   plateia: "voz", radio: "filtro", subida: "filtro", varredura: "filtro", repete: "seco",
-  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco", acento: "apoio", calor: "cor", suspensao: "halo", foco: "tonal"})
+  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco", acento: "apoio", calor: "cor", suspensao: "halo", foco: "tonal", oitava: "tonal"})
 // The block each band effect takes when nothing else sizes it, in beats.
 export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, varredura: VARREDURA.beats,
-  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats, acento: ACENTO.beats, calor: CALOR.beats, suspensao: SUSPENSION.beats, foco: FOCO.beats})
+  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats, acento: ACENTO.beats, calor: CALOR.beats, suspensao: SUSPENSION.beats, foco: FOCO.beats, oitava: OCTAVE.beats})
 // The rest a reverse echo needs before its line, in beats: the swell is that long.
 export const REVERSO_BEATS = REVERSO.beats
 // How long an effect lasts, in beats: what the DJ can pick by holding its button.
@@ -256,10 +257,10 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   if (BEDS.includes(kind)) {
     // The block ends on the next phrase's downbeat that leaves room for all of it.
     // The Queda is always its one bar; the Tremolo takes whole bars only.
-    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && kind !== "acento" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (!["horizonte", "calor", "suspensao", "foco"].includes(kind) || [4, 8].includes(beats))
+    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && kind !== "acento" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (!["horizonte", "calor", "suspensao", "foco", "oitava"].includes(kind) || [4, 8].includes(beats))
     const block = held ? beats : BED_BEATS[kind]
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
-    if (["repete", "horizonte", "acento", "calor", "suspensao", "foco"].includes(kind) && drop > durationMs) return null
+    if (["repete", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"].includes(kind) && drop > durationMs) return null
     const from = grid.shift(drop, -block)
     return spot(from, drop, "frase")
   }
@@ -320,7 +321,7 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
   const plannedEnd = verse ? move.tailMs : move.landMs
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(plannedEnd, durationMs)
   // Both gestures need the whole passage. Seeking into a verse cannot trigger a fragment.
-  if ((verse || kind === "repete" || kind === "horizonte" || kind === "acento" || kind === "calor" || kind === "suspensao" || kind === "foco") && (startMs > move.fromMs || endMs < plannedEnd)) return null
+  if ((verse || kind === "repete" || kind === "horizonte" || kind === "acento" || kind === "calor" || kind === "suspensao" || kind === "foco" || kind === "oitava") && (startMs > move.fromMs || endMs < plannedEnd)) return null
   if (!(endMs - startMs >= 60_000 / bpm)) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(verse ? {verse: true} : {}),
@@ -522,6 +523,11 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     const length = spot.endMs - spot.startMs
     return {beatMs: beat, riseAtMs: spot.startMs + Math.min(SUSPENSION.riseBeats * beat, length * .4),
       fallAtMs: spot.endMs - Math.min(SUSPENSION.fallBeats * beat, length * .42), tailEndMs: spot.endMs}
+  }
+  if (spot.kind === "oitava") {
+    const length = spot.endMs - spot.startMs
+    return {beatMs: beat, riseAtMs: spot.startMs + Math.min(OCTAVE.riseBeats * beat, length * .4),
+      fallAtMs: spot.endMs - Math.min(OCTAVE.fallBeats * beat, length * .42), tailEndMs: spot.endMs}
   }
   if (spot.kind === "foco") return {beatMs: beat, crestAtMs: (spot.startMs + spot.endMs) / 2, tailEndMs: spot.endMs}
   if (spot.kind === "calor") return {beatMs: beat, crestAtMs: (spot.startMs + spot.endMs) / 2, tailEndMs: spot.endMs}
@@ -1249,8 +1255,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       report(kind, "off", {reason, moveId: context.move?.id ?? null})
       return {ok: false, reason}
     }
-    const texture = kind === "foco" && harmonicRateSafe(deck) ? prepareHarmonic(record(deck).audio, spot.startMs, spot.endMs) : null
-    if (kind === "foco" && (!texture || texture.status === "declined" || lineSpans(context.lyrics, durationMs).some(span =>
+    const preparedTonal = ["foco", "oitava"].includes(kind)
+    const texture = preparedTonal && harmonicRateSafe(deck) ? prepareHarmonic(record(deck).audio, spot.startMs, spot.endMs, kind) : null
+    if (preparedTonal && (!texture || texture.status === "declined" || lineSpans(context.lyrics, durationMs).some(span =>
       span.fromMs < spot.endMs && (span.stopMs ?? span.toMs) > spot.startMs))) {
       report(kind, "off", {reason: "sem-textura", moveId: context.move?.id ?? null})
       return {ok: false, reason: "sem-textura"}
@@ -1294,11 +1301,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
-    if (kind === "foco" && !rack?.foco) {
+    if (preparedTonal && !rack?.[kind]) {
       const send = ctx.createGain()
       send.gain.value = 0
       send.connect(deck.remixOutput)
-      rack = {...rack, foco: {send}}
+      rack = {...rack, [kind]: {send}}
     }
     if (kind === "suspensao" && !rack?.suspensao) {
       const send = ctx.createGain()
@@ -1371,7 +1378,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       return {ok: false, reason: "ocupado"}
     }
     if (!isSupportFx(kind) && !supports(kind)) cancel("acento", "filter")
-    const isolated = effect => ["horizonte", "calor", "suspensao", "foco"].includes(effect)
+    const isolated = effect => ["horizonte", "calor", "suspensao", "foco", "oitava"].includes(effect)
     const conflicts = other => other !== kind && (isolated(kind) ? band(other) : isolated(other) && band(kind))
     if (isolated(kind) && Object.keys(live).some(conflicts)) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
@@ -1395,7 +1402,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (deck.loadToken !== armed.token || !deck.audible()) return cancel(kind, "gone")
     if (armed.context.move && !onAir()) return cancel(kind, "off-air")
     if (TRANSITION_FX.includes(kind) && filterTaken()) return cancel(kind, "filter")
-    if (kind === "foco" && (armed.texture?.status !== "ready" || !harmonicRateSafe(deck))) return cancel(kind, "sem-textura")
+    if (["foco", "oitava"].includes(kind) && (armed.texture?.status !== "ready" || !harmonicRateSafe(deck))) return cancel(kind, "sem-textura")
     const position = deck.positionMs()
     const aheadMs = (armed.spot.startMs - position) / rate()
     // A seek, loop or stall moved the record: look for the next spot instead.
@@ -1591,19 +1598,22 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         }
       }
       send(bus.send.gain)
-    } else if (kind === "foco") {
+    } else if (["foco", "oitava"].includes(kind)) {
       const {channels, sampleRate} = armed.texture.result
       const buffer = ctx.createBuffer(channels.length, channels[0].length, sampleRate)
       channels.forEach((channel, i) => buffer.getChannelData(i).set(channel))
       const source = armed.source = ctx.createBufferSource()
       source.buffer = buffer
       source.playbackRate.value = rate()
-      const bus = rack.foco.send
+      const bus = rack[kind].send
       source.connect(bus)
       source.onended = () => source.disconnect()
       settle(bus.gain,0,now)
       bus.gain.setValueAtTime(0,startS)
-      bus.gain.linearRampToValueAtTime(1,at(plan.crestAtMs))
+      if (kind === "oitava") {
+        bus.gain.linearRampToValueAtTime(1, at(plan.riseAtMs))
+        bus.gain.setValueAtTime(1, at(plan.fallAtMs))
+      } else bus.gain.linearRampToValueAtTime(1,at(plan.crestAtMs))
       bus.gain.linearRampToValueAtTime(0,endS)
       source.start(startS)
       source.stop(endS)
@@ -1719,6 +1729,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       tremolo: () => [[deck.dry.gain, 1, 0.005]],
       horizonte: () => [[rack.horizonte.send.gain, 0, 0.005]],
       acento: () => [[rack.acento.send.gain, 0, 0.005]],
+      oitava: () => [[rack.oitava.send.gain, 0, 0.005]],
       foco: () => [[rack.foco.send.gain, 0, 0.005]],
       suspensao: () => [[rack.suspensao.send.gain, 0, 0.005]],
       calor: () => [[rack.calor.send.gain, 0, 0.005]],
@@ -1800,7 +1811,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       for (const [kind, armed] of Object.entries(live)) {
         clearTimeout(armed.timer)
         for (const oscillator of armed.oscillators ?? []) oscillator.stop(ctx.currentTime)
-        if (kind === "foco") armed.source?.stop(ctx.currentTime)
+        if (["foco", "oitava"].includes(kind)) armed.source?.stop(ctx.currentTime)
         delete live[kind]
       }
       headroom.destroy()

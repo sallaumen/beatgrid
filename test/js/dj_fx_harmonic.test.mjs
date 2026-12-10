@@ -30,3 +30,15 @@ test("Foco refuses silence and diffuse noise instead of boosting it",()=>{
   assert.equal(layer([new Float32Array(length)]),null)
   assert.equal(layer([noise]),null)
 })
+
+test("Oitava raises only the prepared tonal layer by one octave, with the same duration",()=>{
+  const left=Float32Array.from({length},(_,i)=>.15*Math.sin(tau*440*i/sampleRate)+.05*Math.sin(tau*70*i/sampleRate))
+  const right=Float32Array.from({length},(_,i)=>.13*Math.sin(tau*440*i/sampleRate)+.05*Math.sin(tau*70*i/sampleRate))
+  const result=harmonicLayer({sampleRate,channels:[left,right],mode:"oitava"})
+  assert.ok(result)
+  assert.equal(result.channels.length,1,"a mono-compatible octave layer")
+  const [out]=result.channels
+  assert.equal(out.length,length)
+  assert.ok(energy(out,880)>.035 && energy(out,880)>energy(out,440)*20)
+  assert.ok(energy(out,880)>energy(out,140)*20)
+})

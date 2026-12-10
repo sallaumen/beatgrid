@@ -1,10 +1,11 @@
 // Self-contained so the exact DSP can run in a local, short-lived Worker.
 // Centered overlap-add preserves the recording's time and phase. A horizontal
 // median rewards sustained tonal ridges; the vertical median suppresses drums.
-export function harmonicLayer({channels, sampleRate}) {
+export function harmonicLayer({channels, sampleRate, mode="foco"}) {
   if (![1,2].includes(channels?.length) || !(sampleRate >= 16000) || sampleRate > 48000) return null
   const length = channels[0].length
   if (length < sampleRate / 2 || length > sampleRate * 12 || channels.some(x => x.length !== length)) return null
+  const octave = mode === "oitava", stretch=octave?2:1
   const size = sampleRate <= 24000 ? 1024 : 2048, hop = size / 4, bins = size/2 + 1
   const frames = Math.ceil(length/hop)+1, tau = 2*Math.PI
   const window = Float64Array.from({length:size}, (_,i)=>.5-.5*Math.cos(tau*i/size))
@@ -36,9 +37,12 @@ export function harmonicLayer({channels, sampleRate}) {
   let sourcePower=0, sourcePeak=0, layerPower=0, layerPeak=0, tonalPower=0, bandPower=0
   for (const channel of channels) for(const v of channel){sourcePower+=v*v; sourcePeak=Math.max(sourcePeak,Math.abs(v))}
   if(sourcePeak >= .80 || sourcePower < 1e-6) return null
-  const first=Math.max(1,Math.floor(380*size/sampleRate)),last=Math.min(bins-2,Math.ceil(3100*size/sampleRate))
+  if(octave)sourcePower/=channels.length
+  const tonalChannels=octave && channels.length===2?[channels[0].map((v,i)=>(v+channels[1][i])/2)]:channels
+  const low=octave?325:380, high=octave?1950:3100
+  const first=Math.max(1,Math.floor(low*size/sampleRate)),last=Math.min(bins-2,Math.ceil(high*size/sampleRate))
   const outputs=[]
-  for(const channel of channels){
+  for(const channel of tonalChannels){
     const real=[],imag=[],magnitudes=[]
     for(let f=0;f<frames;f++){
       const offset=f*hop-size/2
@@ -49,7 +53,8 @@ export function harmonicLayer({channels, sampleRate}) {
       imag.push(Float32Array.from(im.subarray(0,bins)))
       magnitudes.push(Float32Array.from({length:bins},(_,k)=>Math.hypot(re[k],im[k])))
     }
-    const output=new Float32Array(length), norm=new Float32Array(length)
+    const output=new Float32Array(length*stretch), norm=new Float32Array(length*stretch)
+    const previousPhase=new Float64Array(bins), synthesisPhase=new Float64Array(bins)
     const across=new Float32Array(17),vertical=new Float32Array(17)
     for(let f=0;f<frames;f++){
       re.fill(0);im.fill(0)
@@ -63,27 +68,41 @@ export function harmonicLayer({channels, sampleRate}) {
         bandPower+=original
         if(mask>.70)tonalPower+=original
         const hz=k*sampleRate/size
-        const edge=Math.max(0,Math.min(1,(hz-380)/80,(3100-hz)/220))
+        const edge=Math.max(0,Math.min(1,(hz-low)/80,(high-hz)/220))
         const gain=mask*edge
-        re[rev[k]]=real[f][k]*gain;im[rev[k]]=imag[f][k]*gain
+        if(octave){
+          const phase=Math.atan2(imag[f][k],real[f][k]), expected=tau*k*hop/size
+          const deviation=phase-previousPhase[k]-expected
+          const wrapped=deviation-tau*Math.round(deviation/tau)
+          synthesisPhase[k]=f===0?phase:synthesisPhase[k]+stretch*(expected+wrapped)
+          previousPhase[k]=phase
+          const magnitude=magnitudes[f][k]*gain
+          re[rev[k]]=magnitude*Math.cos(synthesisPhase[k]);im[rev[k]]=magnitude*Math.sin(synthesisPhase[k])
+        }else{
+          re[rev[k]]=real[f][k]*gain;im[rev[k]]=imag[f][k]*gain
+        }
         re[rev[size-k]]=re[rev[k]];im[rev[size-k]]=-im[rev[k]]
       }
       fft(true)
-      const offset=f*hop-size/2
+      const offset=f*hop*stretch-size/2
       for(let i=0;i<size;i++){
         const j=i+offset
-        if(j<0||j>=length)continue
+        if(j<0||j>=output.length)continue
         output[j]+=re[i]/size*window[i];norm[j]+=window[i]**2
       }
     }
+    // The stretched, band-limited tonal estimate is read at twice its
+    // speed: every note moves by exactly an octave, but its timestamp does not.
+    const result=octave?new Float32Array(length):output
     for(let i=0;i<length;i++){
-      output[i]/=Math.max(norm[i],1e-6)
-      layerPower+=output[i]**2; layerPeak=Math.max(layerPeak,Math.abs(output[i]))
+      const j=i*stretch
+      result[i]=output[j]/Math.max(norm[j],1e-6)
+      layerPower+=result[i]**2; layerPeak=Math.max(layerPeak,Math.abs(result[i]))
     }
-    outputs.push(output)
+    outputs.push(result)
   }
   if(tonalPower < bandPower*.28 || layerPower < sourcePower*.008 || layerPeak < .001)return null
-  const gain=Math.min(.47*Math.sqrt(sourcePower/layerPower),(.95-sourcePeak)/layerPeak,3)
+  const gain=Math.min((octave?.78:.47)*Math.sqrt(sourcePower/layerPower),(.95-sourcePeak)/layerPeak,3)
   if(gain<.12)return null
   for(const output of outputs)for(let i=0;i<output.length;i++) output[i]*=gain
   return {channels:outputs,sampleRate,gain,tonalRatio:tonalPower/bandPower}
@@ -109,15 +128,15 @@ export function harmonicRateSafe(deck) {
 export function harmonicRevision(audio) {
   return audio ? prepared.get(audio)?.revision ?? 0 : 0
 }
-export function prepareHarmonic(audio, fromMs, toMs) {
+export function prepareHarmonic(audio, fromMs, toMs, mode="foco") {
   if (!audio || typeof Worker === "undefined" || ![1,2].includes(audio.numberOfChannels) ||
       audio.sampleRate < 16000 || !(toMs > fromMs) || toMs-fromMs > 12000) return null
-  const key = `${fromMs}:${toMs}`, state=preparation(audio)
+  const key = `${mode}:${fromMs}:${toMs}`, state=preparation(audio)
   if (state.entries.has(key)) return state.entries.get(key)
-  if (state.entries.size >= 12 || queue.length >= 4) return null
+  if ([...state.entries.keys()].filter(k=>k.startsWith(mode+":")).length >= 12 || queue.length >= 4) return null
   const entry={result:null, status:"pending"}
   state.entries.set(key,entry)
-  queue.push({audio,fromMs,toMs,entry,state})
+  queue.push({audio,fromMs,toMs,entry,state,mode})
   runNext()
   return entry
 }
@@ -125,7 +144,7 @@ export function prepareHarmonic(audio, fromMs, toMs) {
 function runNext() {
   if(active || !queue.length)return
   active=true
-  const {audio,fromMs,toMs,entry,state}=queue.shift()
+  const {audio,fromMs,toMs,entry,state,mode}=queue.shift()
   let worker,url,timeout,done=false
   const finish=result=>{
     if(done)return
@@ -158,7 +177,7 @@ function runNext() {
     worker.onerror=()=>finish(null)
     worker.onmessageerror=()=>finish(null)
     timeout=setTimeout(()=>finish(null),4500)
-    worker.postMessage({channels,sampleRate},channels.map(x=>x.buffer))
+    worker.postMessage({channels,sampleRate,mode},channels.map(x=>x.buffer))
   }catch{
     finish(null)
   }
