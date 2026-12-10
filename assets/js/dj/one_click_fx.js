@@ -42,7 +42,8 @@ const PHRASE_BEATS = 8
 // Fallback levels before the record is decoded. A located throw with PCM uses the
 // measured power of its captured words and its filtered stereo return (wordReturnLevel).
 const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 1.4, tailFloorDb: -24, minFeedback: 0.2,
-  maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.01, audibleDb: -30, maxRepeats: 8})
+  maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.01, audibleDb: -30, maxRepeats: 8,
+  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, bridgeAtRest: 0.52, bridgeAtVoice: 0.32})
 // What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
 // the most that is sung and that the rest after the line holds (a long throw may take the bar,
 // a short one half of it). `slackBeats` forgives the measured stop and gap a sixteenth either
@@ -233,6 +234,13 @@ export function repeatedMotif(label) {
   return false
 }
 
+// Keep a repeated sung motif coloured only when it has a measured exit to breathe.
+export function radioMotifFits(span, beat) {
+  const length = span.voiceEndMs - span.fromMs
+  return span.voiceEndMs != null && repeatedMotif(span.line.label) && length >= beat && length <= PHRASE_BEATS * beat &&
+    Math.min(span.gapMs ?? 0, span.nextMs - span.voiceEndMs) >= 2 * beat
+}
+
 function singingDuring(lyrics, durationMs, fromMs, toMs) {
   return lineSpans(lyrics, durationMs).some(span => span.fromMs < toMs && (span.stopMs ?? span.toMs) > fromMs)
 }
@@ -286,9 +294,8 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   }
 
   if (kind === "radio") {
-    const motif = lines.find(span => span.voiceEndMs != null && repeatedMotif(span.line.label) &&
-      span.fromMs >= start && span.fromMs <= start + VOICE_WINDOW_BEATS * beat &&
-      span.voiceEndMs - span.fromMs >= beat && span.voiceEndMs - span.fromMs <= PHRASE_BEATS * beat)
+    const motif = lines.find(span => radioMotifFits(span, beat) &&
+      span.fromMs >= start && span.fromMs <= start + VOICE_WINDOW_BEATS * beat)
     if (motif) return spot(Math.max(start, advance(grid, motif.fromMs, -1, beat)), motif.voiceEndMs, "voz", motif.line.label)
     const voice = lines.find(span => span.fromMs >= start + RADIO_MIN_BEATS * beat)
     if (voice && voice.fromMs <= start + VOICE_WINDOW_BEATS * beat) return spot(start, voice.fromMs, "voz", voice.line.label)
@@ -382,8 +389,24 @@ export function sizeSpot(spot, {bpm, beats = null, durationMs = Infinity, earlie
     beats: chosen, recommendedBeats: recommended}
 }
 
+// The measured rest is the loud-return boundary. A nearby transcribed entrance
+// can carry a quiet residual answer, never a new send. No known entrance means no bridge.
+function reentryFor(rest, beat) {
+  const next = rest?.nextVoiceMs
+  return Number.isFinite(next) && rest.toMs > rest.fromMs && next >= rest.toMs &&
+    next - rest.toMs <= ECHO.bridgeGapBeats * beat ? next : null
+}
+
+export function voiceReturnWindow(kind, plan, rest, durationMs = Infinity) {
+  const next = CATCHES.includes(kind) ? reentryFor(rest, plan.beatMs) : null
+  const hardEnd = Math.min(plan.tailEndMs, rest.toMs, durationMs)
+  if (next == null) return {tailEndMs: hardEnd}
+  const tailEndMs = Math.min(plan.tailEndMs, next + ECHO.bridgeReleaseBeats * plan.beatMs, durationMs)
+  return tailEndMs > hardEnd ? {tailEndMs, bridge: {fromMs: hardEnd, voiceAtMs: next}} : {tailEndMs: hardEnd}
+}
+
 // The numbers one spot will sound like, in recording milliseconds.
-export function planFor(spot, {bpm, rate = 1, grid}) {
+export function planFor(spot, {bpm, rate = 1, grid, rest}) {
   const beat = 60_000 / bpm
   const length = spot.endMs - spot.startMs
   // The send lets go inside the block, never past it: half the block, at most two beats.
@@ -399,14 +422,18 @@ export function planFor(spot, {bpm, rate = 1, grid}) {
     const caught = spot.catchBeats != null
     const send = caught ? {attackMs: Math.min(beat * CATCH.attackBeats, length / 4), fadeFromMs: spot.stopMs} : knob
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / period)
-    const minFeedback = spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback
+    const reentry = reentryFor(rest, beat)
+    const minFeedback = Math.max(spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback, reentry == null ? 0 : ECHO.bridgeFeedback)
     const feedback = rests == null
       ? ECHO.unknownFeedback
       : Math.min(ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
     const repeats = []
     for (let k = 1, level = 1; k <= ECHO.maxRepeats && 20 * Math.log10(level) > ECHO.audibleDb; k++, level *= feedback) {
       const atMs = repeatAt(k)
-      repeats.push({atMs, endMs: atMs + length, level: ducked(atMs) ? level * ECHO.duck : level})
+      const gain = reentry != null && atMs >= rest.toMs
+        ? (atMs < reentry ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice)
+        : ducked(atMs) ? ECHO.duck : 1
+      repeats.push({atMs, endMs: atMs + length, level: level * gain})
     }
     const returnLevel = spot.kind === "pingpong" ? PINGPONG.returnLevel : ECHO.returnLevel
     return {beatMs: beat, ...send, delayMs: period, catchBeats: spot.catchBeats ?? null, returnLevel, feedback, repeats,
@@ -1119,8 +1146,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         .sort((a, b) => b.strength - a.strength)[0]
       if (one && !singingDuring(context.lyrics, durationMs, spot.startMs, one.atMs)) spot.endMs = one.atMs
     }
-    const plan = planFor(spot, {bpm, rate: rate(), grid})
-    if (rest) plan.tailEndMs = Math.min(plan.tailEndMs, rest.toMs)
+    const plan = planFor(spot, {bpm, rate: rate(), grid, rest})
+    if (rest) Object.assign(plan, voiceReturnWindow(kind, plan, rest, durationMs))
     if (CATCHES.includes(kind) && spot.catchBeats != null) {
       plan.returnLevel = wordReturnLevel(kind, spot, plan.returnLevel, record(deck), rate())
     }
@@ -1206,6 +1233,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         const edge = Math.min(0.012, (close - open) / 4)
         param.setValueAtTime(0, open)
         param.linearRampToValueAtTime(plan.returnLevel, open + edge)
+        if (plan.bridge) {
+          const boundary = at(plan.bridge.fromMs), entry = at(plan.bridge.voiceAtMs)
+          param.setValueAtTime(plan.returnLevel, Math.max(open + edge, boundary - beatS / 2))
+          param.linearRampToValueAtTime(plan.returnLevel * (entry > boundary ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice), boundary)
+          if (entry > boundary && entry < close) param.linearRampToValueAtTime(plan.returnLevel * ECHO.bridgeAtVoice, entry)
+          param.linearRampToValueAtTime(0, close)
+          return
+        }
         param.setValueAtTime(plan.returnLevel, close - Math.min(beatS / 2, (close - open) / 2))
         param.linearRampToValueAtTime(0, close)
         return

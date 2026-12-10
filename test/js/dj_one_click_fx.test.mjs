@@ -50,6 +50,13 @@ test("Rádio keeps a repeated lyrical motif together instead of opening at its f
   assert.equal(findSpot("radio", {positionMs: 9_000, bpm: 120, lyrics: [{ms: 12_000, end_ms: 13_900, label: "Vem dançar, vem dançar"}]}).endMs, 12_000)
 })
 
+test("Rádio leaves a tightly connected lyric entry in its original colour", () => {
+  const phrase = {ms: 12_000, voice_end_ms: 13_900, gap_ms: 200, label: "Vem dançar, vem dançar"}
+  const lyrics = [phrase, {ms: 14_100, end_ms: 15_000, label: "Continuação"}]
+  const spot = findSpot("radio", {positionMs: 9_000, bpm: 120, lyrics})
+  assert.equal(spot.endMs, phrase.ms, "do not hold Rádio through a repeated motif without a measured exit")
+})
+
 test("a full repeated lyric motif catches a bar when the measured rest can hold it", () => {
   const line = {ms: 12_000, voice_end_ms: 14_000, gap_ms: 2_100, label: "Balança, balança, balança"}
   for (const kind of ["eco", "pingpong"]) {
@@ -1220,6 +1227,22 @@ test("a tracked Repete with uneven beats plays its four slices and lands on the 
   const {plan} = events.at(-1)
   assert.equal(plan.plays, 4)
   assert.equal(plan.captureEndMs + 3 * plan.sliceMs, 14860)
+})
+
+test("a planned echo can breathe quietly across a located next voice without capturing it", t => {
+  const {fx, events, at} = rig(t)
+  const line = {ms: 12_000, voice_end_ms: 13_000, gap_ms: 2_000, label: "Uma frase"}
+  const rest = {fromMs: 13_000, toMs: 15_000, nextVoiceMs: 15_600}
+  const move = {id: "answer", fromMs: 12_000, landMs: 13_000, rest}
+  assert.ok(fx.fire("eco", {lyrics: [line], move}).ok)
+  const plan = events.at(-1).plan
+  assert.equal(plan.tailEndMs, 15_850)
+  assert.equal(plan.fadeFromMs, 13_000, "the send still shuts at the old phrase")
+  at(2850)
+  const envelope = fx.rack().echo.ret.gain.events
+  const fade = envelope.filter(e => e[0] === "ramp")
+  assert.ok(fade.some(e => e[1] > 0 && e[1] < plan.returnLevel * 0.4), "quiet handoff before the final fade")
+  assert.equal(fade.at(-1)[1], 0)
 })
 
 test("voice returns are already quiet at the measured onset of the next phrase", t => {
