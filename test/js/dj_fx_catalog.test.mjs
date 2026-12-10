@@ -49,3 +49,9 @@ test("the list reads voice first, then band, each in the engine's order", () => 
 test("the engine's effect list tells a contributor to document a new effect", () => {
   assert.match(source("one_click_fx.js"), /FX_CATALOG[^\n]*\n(?:\/\/[^\n]*\n)*export const FX_NAMES/)
 })
+
+test("the booth explains the rounded radio and the longer whole-phrase Eco", () => {
+  assert.match(FX_CATALOG.radio.what, /entra e sai suavemente/)
+  assert.match(FX_CATALOG.eco.what, /compasso inteiro/)
+  assert.match(FX_CATALOG.eco.what, /próxima entrada/)
+})
