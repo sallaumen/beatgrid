@@ -7,7 +7,7 @@
 
 import {AUTO_LEVELS} from "./fx_visuals.js"
 import {catalogList} from "./fx_catalog.js"
-import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, levelUses, setEffect, setLevel, setMix, setOn, tunedRules,
+import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses, setEffect, setLevel, setMix, setOn, tunedRules,
   tuningCount} from "./fx_settings.js"
 
 const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
@@ -218,7 +218,7 @@ export function mountFxSheet({doc, read, write}) {
     }
     for (const [kind, pedal] of pedals) {
       const off = rules.off.has(kind), uses = levelUses(settings.level, kind)
-      const amount = settings.effects[kind]?.amount ?? "normal", step = FX_AMOUNTS.indexOf(amount)
+      const amount = effectAmount(settings, kind), step = FX_AMOUNTS.indexOf(amount)
       pedal.el.dataset.on = String(!off)
       pedal.el.dataset.uses = String(uses)
       pedal.el.dataset.picked = String(picked === kind)

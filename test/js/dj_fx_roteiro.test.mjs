@@ -768,7 +768,7 @@ test("Horizonte competes for an instrumental passage only with measured stereo e
     seen += wide.length
   }
   assert.ok(seen > 0, "eligible stereo solos get an alternative")
-  for (const level of ["baixa", "media"]) assert.ok(planRoteiro({...inputs, level, horizonEligible: () => true}).every(m => m.kind !== "horizonte"))
+  assert.ok(planRoteiro({...inputs, level: "baixa", horizonEligible: () => true}).every(m => m.kind !== "horizonte"))
 })
 
 test("Horizonte can still take a measured stereo solo when the other band beds are disabled", () => {
@@ -848,7 +848,7 @@ test("Oitava competes for an existing instrumental opportunity only when prepare
 test("the final colour palette does not starve earlier equal-weight options",()=>{
   const kinds=["horizonte","calor","suspensao","foco","oitava"]
   const counts=Object.fromEntries(kinds.map(k=>[k,0]))
-  const inputs={lines:song,bpm:120,durationMs:SONG_MS,level:"alta",horizonEligible:()=>true,
+  const inputs={lines:song,bpm:120,durationMs:SONG_MS,settings:tuned("alta", {suspensao:{amount:"normal"}}),horizonEligible:()=>true,
     calorEligible:()=>true,suspensionEligible:()=>true,focoEligible:()=>true,octaveEligible:()=>true}
   for(let seed=0;seed<120;seed++){
     for(const move of planRoteiro({...inputs,seed}))if(kinds.includes(move.kind))counts[move.kind]++

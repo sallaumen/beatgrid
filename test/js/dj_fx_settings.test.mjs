@@ -116,7 +116,7 @@ test("tunedRules: the level's rules with the DJ's mix, what is off, how much of 
     .reduce((settings, [kind, patch]) => setEffect(settings, kind, patch), setMix(setMix(alta, "budget", 24), "introBeats", 0))
   const rules = tunedRules(tuned)
   assert.deepEqual([...rules.off].sort(), ["eco", "radio", "varredura"])
-  assert.deepEqual(rules.amount, {dub: 1.6, pingpong: 0.5})
+  assert.deepEqual(rules.amount, {suspensao: 1.6, dub: 1.6, pingpong: 0.5})
   assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia], [24, 0, 1, 0])
   // What is off is already out of what the planner reads.
   assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "phaser", "tremolo"], false])
@@ -138,7 +138,7 @@ test("how many at once is the DJ's call: one means one at a time, more lets the 
 test("an effect the level never schedules stays unscheduled: its ceiling is not raised, and the sheet can grey it", () => {
   const uses = level => ONE_CLICK_FX.filter(kind => levelUses(level, kind))
   assert.deepEqual(uses("baixa"), ["eco", "salao"])
-  assert.deepEqual(uses("media"), ["eco", "salao", "radio", "subida", "pingpong", "jato", "varredura", "queda", "phaser", "acento", "suspensao"])
+  assert.deepEqual(uses("media"), ["eco", "salao", "radio", "subida", "pingpong", "jato", "varredura", "queda", "phaser", "horizonte", "acento", "suspensao", "foco"])
   assert.deepEqual(uses("alta"), ONE_CLICK_FX.filter(kind => kind !== "plateia"))
   assert.equal(levelUses("nope", "eco"), false)
   const media = setEffect(defaultFxSettings(), "repete", {cap: 1})
@@ -166,4 +166,17 @@ test("saved Picote settings are discarded without disturbing the night's other t
   assert.equal(levelUses("alta", "picote"), false)
   assert.ok(!Object.hasOwn(FX_CAPS, "picote"))
   assert.ok(!Object.hasOwn(tunedRules(saved), "picoteMax"))
+})
+
+test("the recommended palette is automatic, editable, and restored by clearing tuning", () => {
+  const medium = defaultFxSettings()
+  const high = setLevel(medium, "alta")
+  assert.deepEqual([tunedRules(medium).horizonteMax, tunedRules(medium).focoMax], [1, 1])
+  assert.equal(tunedRules(high).amount.suspensao, 1.6)
+  assert.equal(tunedRules(high).amount.oitava ?? 1, 1)
+  assert.equal(tuningCount(high), 0)
+  const storage = fakeStorage()
+  writeFxSettings(storage, setEffect(high, "suspensao", {amount: "normal"}))
+  assert.equal(tunedRules(readFxSettings(storage)).amount.suspensao, 1)
+  assert.equal(tunedRules(clearTuning(readFxSettings(storage))).amount.suspensao, 1.6)
 })
