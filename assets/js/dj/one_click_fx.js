@@ -43,7 +43,7 @@ const PHRASE_BEATS = 8
 // measured power of its captured words and its filtered stereo return (wordReturnLevel).
 const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 1.4, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.01, audibleDb: -30, maxRepeats: 8,
-  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, bridgeAtRest: 0.52, bridgeAtVoice: 0.32, softGain: 0.55, softFeedback: 0.32})
+  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, bridgeAtRest: 0.52, bridgeAtVoice: 0.32, softGain: 0.55})
 // What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
 // the most that is sung and that the rest after the line holds (a long throw may take the bar,
 // a short one half of it). `slackBeats` forgives the measured stop and gap a sixteenth either
@@ -404,7 +404,7 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     const caught = spot.catchBeats != null
     const send = caught ? {attackMs: Math.min(beat * CATCH.attackBeats, length / 4), fadeFromMs: spot.stopMs} : knob
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / period)
-    const minFeedback = Math.max(spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback, reentry == null ? 0 : soft ? ECHO.softFeedback : ECHO.bridgeFeedback)
+    const minFeedback = Math.max(spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback, reentry == null ? 0 : ECHO.bridgeFeedback)
     const feedback = rests == null
       ? ECHO.unknownFeedback
       : Math.min(soft ? ECHO.bridgeFeedback : ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
