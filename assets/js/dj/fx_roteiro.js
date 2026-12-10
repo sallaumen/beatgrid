@@ -6,12 +6,12 @@ import {beatGrid} from "./beat_grid.js"
 import {tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
   subida: "banda", radio: "banda", jato: "banda", varredura: "banda", repete: "banda",
-  queda: "banda", reverso: "voz", phaser: "banda", tremolo: "banda", horizonte: "banda"})
+  queda: "banda", reverso: "voz", phaser: "banda", tremolo: "banda", horizonte: "banda", acento: "banda"})
 export const NAMES = FX_NAMES
 
 const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): the rest Salão needs
@@ -163,7 +163,7 @@ function verseRooms(spans, windows, rules, beat, grid) {
 //                through its drift (beat_grid.js); without them a steady grid from bpm
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
-  gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, horizonEligible = null}) {
+  gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, horizonEligible = null, accentEligible = null}) {
   if (!(bpm > 0)) return []
   const preset = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
   const beat = 60_000 / bpm, roll = dice(seed)
@@ -205,8 +205,28 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
     }
   }
-  return chosen.sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
+  const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible)
+  if (decisions) for (const move of touches) decisions.push(decision(move, "planned",
+    "Toque de apoio: realça ataques do próprio instrumental sem consumir a cota de lances principais."))
+  return [...chosen, ...touches].sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
     .map(({worth: _worth, options: _options, reason: _reason, refused: _refused, ...move}) => move)
+}
+
+// A separate pass: its presence never changes the main candidates, dice or budget.
+function supportPass(sung, chosen, rules, grid, durationMs, clear, eligible) {
+  if (!eligible || !rules.acentoMax || rules.off?.has("acento")) return []
+  const touches = [], beat = grid.beatMs(sung[0]?.fromMs ?? 0)
+  for (let i = 1; i < sung.length && touches.length < rules.acentoMax; i++) {
+    const left = sung[i - 1].stopMs, back = sung[i].fromMs
+    if (left == null || back - left < BREAK_BEATS * beat) continue
+    const end = grid.line(back - beat, BAR_BEATS, "floor"), from = grid.shift(end, -BAR_BEATS)
+    if (from < Math.max(left + beat, rules.introBeats * beat) || end > durationMs - END_CLEAR_BEATS * beat || !clear(from, end)) continue
+    const active = chosen.filter(move => move.fromMs < end && move.tailMs > from)
+    if (active.some(move => move.kind !== "horizonte") || active.length >= rules.atOnce || !eligible(from, end)) continue
+    touches.push({id: `acento@${Math.round(end)}`, kind: "acento", layer: LAYER.acento, group: FX_GROUP.acento,
+      support: true, fromMs: from, landMs: end, tailMs: end, label: null})
+  }
+  return touches
 }
 
 // A moment may take one of several effects (a throw: the level's throws, in an order the
@@ -656,6 +676,7 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
     if (state === "next") next = false
     const kind = sounding?.kind ?? move.kind
     items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
+      ...(isSupportFx(kind) ? {support: true} : {}),
       x0: x(startMs), x1: x(move.verse ? Math.max(startMs, Math.min(positionMs, endMs)) : move.landMs), state,
       beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
   }

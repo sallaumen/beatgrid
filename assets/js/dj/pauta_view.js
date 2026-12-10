@@ -231,16 +231,17 @@ export function mountPauta({root, d, fx}) {
         const button = chip(item)
         set(button, "state", item.state)
         set(button, "hand", String(Boolean(item.hand)))
+        if (item.support) set(button, "support", "true")
         const [name, count, line] = button.children
         const counting = item.state === "next" || item.state === "armed"
         const state = STATE_TEXT[item.state]
         write(name, item.name)
         const beats = startsIn(item, playhead)
         write(count, counting ? String(beats) : "")
-        write(line, state || (item.label ? `“${item.label}”` : INTO_TURN.includes(item.kind) ? "até a virada" : ""))
+        write(line, state || (item.support ? "toque de apoio" : item.label ? `“${item.label}”` : INTO_TURN.includes(item.kind) ? "até a virada" : ""))
         const label = [`${item.name}${item.label ? ` em “${item.label}”` : ""}`, state,
           (counting || (item.layer === "banda" && item.state === "later")) && when(beats),
-          item.hand && "armado à mão", "ver decisão"].filter(Boolean).join(", ")
+          item.hand && "armado à mão", item.support && "toque de apoio", "ver decisão"].filter(Boolean).join(", ")
         attr(button, "aria-label", label)
         attr(button, "title", label)
       }

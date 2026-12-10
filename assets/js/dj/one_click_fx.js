@@ -110,6 +110,7 @@ const QUEDA = Object.freeze({hz: 300, q: [0.5412, 1.3066], beats: 4})
 const REVERSO = Object.freeze({beats: 2, takeBeats: 1, level: 0.5, riseDb: 36, combsMs: [29.7, 37.1, 41.1, 43.7],
   diffuseMs: [5, 1.7], diffuse: 0.7, levelS: 0.01, fadeInS: 0.01, minRms: 1e-4})
 const PHASER = Object.freeze({stages: 4, lowHz: 400, highHz: 2400, q: 2, mix: 0.5, cycleBeats: 8, beats: 8})
+const ACENTO = Object.freeze({beats: 4, lowHz: 180, highHz: 3700, gain: 0.85, attackMs: 14, releaseMs: 90, minRise: 0.018})
 const HORIZONTE = Object.freeze({beats: 8, lowHz: 150, q: [0.5412, 1.3066], maxGain: 1.2, minGain: 0.25, minSideRatio: 0.065, maxSideRatio: 1, peak: 0.98})
 const TREMOLO = Object.freeze({depth: 0.35, stepBeats: 1 / 2, segments: 8, beats: 8})
 const BAR_BEATS = 4
@@ -128,10 +129,11 @@ export const SUBIDA_BEATS = SUBIDA.beats
 // that entry to the DJ, and test/js/dj_fx_catalog.test.mjs fails while an effect has none.
 export const FX_NAMES = Object.freeze({eco: "Eco voz", salao: "Salão", pingpong: "Ping-pong", plateia: "Plateia", subida: "Subida", radio: "Rádio",
   dub: "Dub", jato: "Jato", varredura: "Varredura", repete: "Repete",
-  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte"})
+  queda: "Queda do grave", reverso: "Reverso", phaser: "Phaser", tremolo: "Tremolo", horizonte: "Horizonte", acento: "Acento"})
 
 export const ONE_CLICK_FX = Object.freeze(["eco", "salao", "radio", "plateia", "subida", "pingpong",
-  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte"])
+  "dub", "jato", "varredura", "repete", "queda", "reverso", "phaser", "tremolo", "horizonte", "acento"])
+export const isSupportFx = kind => kind === "acento"
 // Effects that hang on a line's last syllable and ring into the rest.
 const THROWS = Object.freeze(["eco", "salao", "pingpong", "dub"])
 // The throws that catch the line's last words and repeat them (catchBeats).
@@ -141,25 +143,25 @@ const FILTER_FX = Object.freeze(["radio", "subida", "varredura"])
 // Effects that drive the deck's dry signal (the throws ring on beside it): one at a time.
 const DRY_FX = Object.freeze(["repete", "tremolo"])
 // Effects a transition takes from the deck: the filters and the dry are its tools too.
-const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte"])
+const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte", "acento"])
 // Blocks of the band laid on the phrase grid (a hand) or where the roteiro put them (Auto).
 // Effects that sound through a bus of their own beside the dry, and the bus each one owns.
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte"])
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte", "acento"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
-const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte"])
+const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento"])
 // Moves of the roteiro that sound exactly where it put them (plannedSpot); the reverse echo runs into its word.
 const PLANNED_FX = Object.freeze(["radio", "reverso", ...BEDS])
 // What each effect drives: two effects of one group never sound together on a deck.
 export const FX_GROUP = Object.freeze({eco: "eco", salao: "salao", pingpong: "pingpong", dub: "dub", jato: "jato",
   plateia: "voz", radio: "filtro", subida: "filtro", varredura: "filtro", repete: "seco",
-  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco"})
+  queda: "grave", reverso: "reverso", phaser: "phaser", tremolo: "seco", horizonte: "espaco", acento: "apoio"})
 // The block each band effect takes when nothing else sizes it, in beats.
 export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, varredura: VARREDURA.beats,
-  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats})
+  repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats, acento: ACENTO.beats})
 // The rest a reverse echo needs before its line, in beats: the swell is that long.
 export const REVERSO_BEATS = REVERSO.beats
 // How long an effect lasts, in beats: what the DJ can pick by holding its button.
@@ -249,10 +251,10 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
   if (BEDS.includes(kind)) {
     // The block ends on the next phrase's downbeat that leaves room for all of it.
     // The Queda is always its one bar; the Tremolo takes whole bars only.
-    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (kind !== "horizonte" || [4, 8].includes(beats))
+    const held = FX_BLOCKS.includes(beats) && kind !== "queda" && kind !== "acento" && (kind !== "tremolo" || beats % BAR_BEATS === 0) && (kind !== "horizonte" || [4, 8].includes(beats))
     const block = held ? beats : BED_BEATS[kind]
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
-    if (kind === "repete" && drop > durationMs) return null
+    if (["repete", "horizonte", "acento"].includes(kind) && drop > durationMs) return null
     const from = grid.shift(drop, -block)
     return spot(from, drop, "frase")
   }
@@ -313,7 +315,7 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
   const plannedEnd = verse ? move.tailMs : move.landMs
   const startMs = Math.max(move.fromMs, positionMs + MIN_AHEAD_MS), endMs = Math.min(plannedEnd, durationMs)
   // Both gestures need the whole passage. Seeking into a verse cannot trigger a fragment.
-  if ((verse || kind === "repete" || kind === "horizonte") && (startMs > move.fromMs || endMs < plannedEnd)) return null
+  if ((verse || kind === "repete" || kind === "horizonte" || kind === "acento") && (startMs > move.fromMs || endMs < plannedEnd)) return null
   if (!(endMs - startMs >= 60_000 / bpm)) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(verse ? {verse: true} : {}),
@@ -489,6 +491,7 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     return {beatMs: beat, ...knob, lowHz: PHASER.lowHz, highHz: PHASER.highHz, cycleMs: length / cycles, cycles, mix: PHASER.mix,
       tailEndMs: spot.endMs}
   }
+  if (spot.kind === "acento") return {beatMs: beat, tailEndMs: spot.endMs, accents: []}
   if (spot.kind === "horizonte") return {beatMs: beat, lowHz: HORIZONTE.lowHz, wideAtMs: (spot.startMs + spot.endMs) / 2, tailEndMs: spot.endMs}
   if (spot.kind === "tremolo") {
     // Whole eighths counted back from the block's end (its "one"): a block that starts late
@@ -500,6 +503,48 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
   // A longer one spends one local beat entering and one leaving.
   const sweep = Math.min(beat, length / 3)
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
+}
+
+// A real attack, not an extra copy: look for the strongest short rising edge close
+// to each local beat. A quiet/steady note or a hot transient gets no support.
+const accentMeasurements = new WeakMap()
+export function accentsIn(audio, fromMs, toMs) {
+  if (!audio || !(audio.numberOfChannels > 0) || !(audio.sampleRate > 0) || !(toMs > fromMs)) return []
+  const key = `${fromMs}:${toMs}`
+  let cache = accentMeasurements.get(audio)
+  if (!cache) { cache = new Map(); accentMeasurements.set(audio, cache) }
+  if (cache.has(key)) return cache.get(key)
+  const rate = audio.sampleRate, l = audio.getChannelData(0)
+  const r = audio.numberOfChannels > 1 ? audio.getChannelData(1) : l
+  const sample = i => (l[i] + r[i]) / 2
+  const at = ms => Math.round(ms * rate / 1000)
+  const beat = (toMs - fromMs) / ACENTO.beats, window = Math.max(1, at(12)), hop = Math.max(1, at(3))
+  const radius = at(Math.min(80, beat / 5)), accents = []
+  const power = start => {
+    let sum = 0
+    for (let i = start; i < start + window; i++) sum += sample(i) ** 2
+    return Math.sqrt(sum / window)
+  }
+  for (const target of [fromMs + beat, toMs - beat]) {
+    const centre = at(target)
+    if (centre - radius - window < 0 || centre + radius + at(ACENTO.releaseMs) >= Math.min(l.length, r.length)) continue
+    let best = null, rise = ACENTO.minRise
+    for (let i = centre - radius; i <= centre + radius; i += hop) {
+      const before = power(i - window), after = power(i)
+      if (after - before > rise && after > 1.4 * before) { rise = after - before; best = i }
+    }
+    if (best == null) continue
+    let peak = 0
+    for (let i = best - at(ACENTO.attackMs); i < best + at(ACENTO.releaseMs); i++) peak = Math.max(peak, Math.abs(l[i]), Math.abs(r[i]))
+    const gain = Math.min(ACENTO.gain, 0.95 / Math.max(peak, 1e-6) - 1)
+    if (gain < 0.2) continue
+    const attackMs = best / rate * 1000
+    accents.push({attackMs, fromMs: Math.max(fromMs, attackMs - ACENTO.attackMs),
+      toMs: Math.min(toMs, attackMs + ACENTO.releaseMs), gain})
+  }
+  if (cache.size >= 64) cache.delete(cache.keys().next().value)
+  cache.set(key, accents)
+  return accents
 }
 
 // A widening branch adds only L-R, so mono sources and already-wide/hot passages get no move.
@@ -869,6 +914,17 @@ function createDrop(ctx, deck) {
 
 // Extract the side after the deck's dry gain, then add a band-limited side delta.
 // Its opposite signs cancel in mono; following dry also prevents leakage under a cut.
+function createAccent(ctx, deck) {
+  const high = filter(ctx, "highpass", ACENTO.lowHz, FLAT_Q_DB), low = filter(ctx, "lowpass", ACENTO.highHz, FLAT_Q_DB)
+  const send = ctx.createGain()
+  send.gain.value = 0
+  deck.dry.connect(high)
+  high.connect(low)
+  low.connect(send)
+  send.connect(deck.remixOutput)
+  return {high, low, send}
+}
+
 function createHorizon(ctx, deck) {
   const split = ctx.createChannelSplitter(2), left = ctx.createGain(), right = ctx.createGain()
   const [high, high2] = HORIZONTE.q.map(q => filter(ctx, "highpass", HORIZONTE.lowHz, 20 * Math.log10(q)))
@@ -1070,6 +1126,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       report(kind, "off", {reason, moveId: context.move?.id ?? null})
       return {ok: false, reason}
     }
+    const accents = kind === "acento" ? accentsIn(record(deck).audio, spot.startMs, spot.endMs) : null
+    if (kind === "acento" && !accents.length) {
+      report(kind, "off", {reason: "sem-ataque", moveId: context.move?.id ?? null})
+      return {ok: false, reason: "sem-ataque"}
+    }
     const sideGain = kind === "horizonte" ? horizonGain(record(deck).audio, spot.startMs, spot.endMs) : null
     if (kind === "horizonte" && sideGain == null) {
       report(kind, "off", {reason: "sem-estereo", moveId: context.move?.id ?? null})
@@ -1092,8 +1153,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
     if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
+    if (kind === "acento" && !rack?.acento) rack = {...rack, acento: createAccent(ctx, deck)}
     if (kind === "horizonte" && !rack?.horizonte) rack = {...rack, horizonte: createHorizon(ctx, deck)}
     const plan = planFor(spot, {bpm, rate: rate(), grid, rest})
+    if (kind === "acento") plan.accents = accents
     if (kind === "horizonte") plan.sideGain = sideGain
     if (rest) Object.assign(plan, voiceReturnWindow(kind, plan, rest, durationMs))
     if (CATCHES.includes(kind) && spot.catchBeats != null) {
@@ -1139,7 +1202,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }
     // Keep the initial spatial gesture isolated from other band gestures. A new band move
     // can take precedence, but Horizonte never takes a running effect away.
-    const band = effect => BEDS.includes(effect) || effect === "radio"
+    const band = effect => (BEDS.includes(effect) && !isSupportFx(effect)) || effect === "radio"
+    // A touch never owns a main effect's opportunity. It can coexist with Horizonte,
+    // but gives way to every other gesture even if the support was already armed.
+    const supports = effect => effect === "horizonte"
+    if (isSupportFx(kind) && Object.keys(live).some(other => !supports(other))) {
+      report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
+      return {ok: false, reason: "ocupado"}
+    }
+    if (!isSupportFx(kind) && !supports(kind)) cancel("acento", "filter")
     const conflicts = other => other !== kind && (kind === "horizonte" ? band(other) : other === "horizonte" && band(kind))
     if (kind === "horizonte" && Object.keys(live).some(conflicts)) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
@@ -1358,6 +1429,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         }
       }
       send(bus.send.gain)
+    } else if (kind === "acento") {
+      const gain = rack.acento.send.gain
+      settle(gain, 0, now)
+      for (const accent of plan.accents) {
+        gain.setValueAtTime(0, at(accent.fromMs))
+        gain.linearRampToValueAtTime(accent.gain, at(accent.attackMs + 8))
+        gain.linearRampToValueAtTime(0, at(accent.toMs))
+      }
     } else if (kind === "horizonte") {
       const gain = rack.horizonte.send.gain
       settle(gain, 0, now)
@@ -1437,6 +1516,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       queda: () => [[rack.queda.wet.gain, 0, 0.005], [rack.queda.dry.gain, 1, 0.005]],
       tremolo: () => [[deck.dry.gain, 1, 0.005]],
       horizonte: () => [[rack.horizonte.send.gain, 0, 0.005]],
+      acento: () => [[rack.acento.send.gain, 0, 0.005]],
       plateia: () => [[deck.voice.gain, 0, 0.03]],
       subida: () => [[rack.subida.wet.gain, 0, SUBIDA.edgeS], [rack.subida.dry.gain, 1, SUBIDA.edgeS]],
       varredura: () => [[deck.lpf.frequency, open.lpf, 0.03], [deck.lpf.Q, restQ, 0.03]],
@@ -1518,6 +1598,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       headroom.destroy()
       if (rack?.radio) deck.toneTreble.disconnect(rack.radio.low)
       if (rack?.horizonte) deck.dry.disconnect(rack.horizonte.split)
+      if (rack?.acento) deck.dry.disconnect(rack.acento.high)
       for (const bus of Object.values(trackedBuses)) bus.destroy()
       if (rack?.subida) {
         deck.input.disconnect(rack.subida.filter)
