@@ -43,7 +43,7 @@ const ENTRIES = {
     what: "Um filtro ressonante que fecha e abre os agudos, um ciclo a cada 4 tempos.",
     where: "Por 8 ou 16 tempos, a partir do começo de uma frase, nos intervalos sem canto, fora do refrão."},
   picote: {key: null, code: [engine("PICOTE"), engine("hitsOf"), roteiro("bandMoments")],
-    what: "Picota a faixa por 8 tempos, cada vez mais rápido, abrindo sempre em cima de uma batida que a própria banda tocou (lida do áudio, não de uma grade): primeiro só nas batidas fortes, depois em todas, mais curto, e o último tempo em fusas; abre inteira na batida do \"um\". O corte nunca chega ao silêncio.",
+    what: "Cria pequenos respiros rítmicos nos agudos por 8 tempos, seguindo os golpes mais fortes da faixa. A zabumba continua, sem acelerar no último tempo, e a faixa volta inteira no um.",
     where: "Só nos 8 tempos antes de a voz voltar depois de a banda tocar sozinha; até o limite por faixa."},
   repete: {key: null, code: [engine("REPETE"), roteiro("bandMoments")],
     what: "Prende um trecho e toca de novo, um tempo 4 vezes ou dois tempos 2 vezes, até o \"um\" da virada.",

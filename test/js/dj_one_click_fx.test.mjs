@@ -635,34 +635,30 @@ test("jato sweeps once across its block; varredura swings in whole cycles that e
   assert.ok(sweep.lowHz < 500 && sweep.highHz >= 6_000 && sweep.q > 1)
 })
 
-test("picote chops faster as it goes into the one: the record's sixteenths, every sixteenth, every thirty-second", () => {
+test("picote leaves a musical pulse instead of a rapid near-silent stutter", () => {
+  const plan = planFor({kind: "picote", startMs: 20_000, endMs: 24_000}, {bpm: 120})
+  assert.ok(plan.floor >= 0.55, "the groove is never nearly silenced")
+  assert.equal(plan.steps.length, 16, "two breaths per beat, even on the final beat")
+  assert.deepEqual(plan.steps.slice(-2).map(s => s.atMs), [23_500, 23_750])
+  assert.equal(plan.tailEndMs, 24_000)
+})
+
+test("picote leaves two measured breaths per beat, with the closing beat on the same pulse", () => {
   assert.equal(BED_BEATS.picote, 8)
-  const chop = planFor({kind: "picote", startMs: 20_000, endMs: 24_000}, {bpm: 120})
-  const eighths = [0, 1, 2, 3].flatMap(b => [[20_000 + b * 500, 20_125 + b * 500], [20_250 + b * 500, 20_375 + b * 500]])
-  const sixteenths = [4, 5, 6].flatMap(b => [0, 1, 2, 3].map(i => [20_000 + b * 500 + i * 125, 20_062.5 + b * 500 + i * 125]))
-  const thirtySeconds = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [23_500 + i * 62.5, 23_531.25 + i * 62.5])
-  // Without the record's hits the grid: the first bar keeps the sixteenth on each eighth; then half
-  // of every sixteenth, and the last beat half of every thirty-second, into the one.
-  assert.deepEqual(chop.steps.map(step => [step.atMs, step.endMs]), [...eighths, ...sixteenths, ...thirtySeconds])
-  assert.deepEqual([chop.floor, chop.followsHits, chop.tailEndMs], [0.12, false, 24_000])
-  assert.ok(chop.floor > 0.1, "a hole keeps the record under it: never a dropout")
-  // Every edge sits on the record's thirty-seconds, whatever the block: counted from the one it ends on.
   for (const [startMs, endMs] of [[20_000, 20_500], [20_000, 21_000], [20_000, 22_000], [20_000, 28_000], [20_130, 24_000], [20_000, 26_000]]) {
-    const {steps} = planFor({kind: "picote", startMs, endMs}, {bpm: 120})
-    assert.ok(steps.length >= 2, `${startMs}-${endMs} has holes`)
-    for (const edge of steps.flatMap(step => [step.atMs, step.endMs])) {
-      assert.ok(edge === startMs || (endMs - edge) % 31.25 === 0, `${startMs}-${endMs}: an edge at ${edge}`)
-      assert.ok(edge >= startMs && edge <= endMs)
+    const plan = planFor({kind: "picote", startMs, endMs}, {bpm: 120})
+    assert.equal(plan.floor, 0.55)
+    assert.equal(plan.followsHits, false)
+    for (const {atMs, endMs: close} of plan.steps) {
+      assert.ok(atMs >= startMs && close <= endMs)
+      assert.ok(atMs === startMs || (endMs - atMs) % 250 === 0)
     }
-    // The last beat is always the fastest: eight windows a thirty-second long, half open.
-    const last = steps.filter(step => step.atMs >= endMs - 500)
-    assert.deepEqual(last.map(step => step.endMs - step.atMs), Array(8).fill(31.25), `${startMs}-${endMs}: the last beat`)
+    assert.deepEqual(plan.steps.slice(-2).map(step => step.endMs - step.atMs), [187.5, 187.5])
+    assert.equal(plan.tailEndMs, endMs)
   }
 })
 
-test("picote opens on the record's own hits: the accents first, then every hit, the holes never longer than the cut", () => {
-  // A live band at 120 BPM, never on the grid: the zabumba (strong) and the triangle (soft) a little
-  // early or late, all through the block.
+test("picote still opens on the record's stronger strokes; quiet subdivisions do not make more holes", () => {
   const hits = []
   for (let b = 0; b < 7; b++) {
     const beat = 20_000 + b * 500, drift = [12, -18, 25, -7, 30, -22, 9][b]
@@ -670,23 +666,11 @@ test("picote opens on the record's own hits: the accents first, then every hit, 
   }
   const chop = planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits}, {bpm: 120})
   assert.equal(chop.followsHits, true)
-  // Every window opens 8 ms ahead of its hit: the gate is open when the stroke starts.
-  const opens = chop.steps.map(step => step.atMs + 8)
-  // The first half follows the accents only (the soft "and" makes no window); the record is shut
-  // for at most a sixteenth before each accent, and for at least an eighth of one.
-  assert.deepEqual(chop.steps.slice(0, 4).map(step => [step.atMs, step.endMs]),
-    [[20_004, 20_254], [20_379, 20_474 - 15.625], [20_474, 20_724], [20_849, 20_982]])
-  const holes = chop.steps.slice(1).map((step, i) => [chop.steps[i].endMs, step.atMs - chop.steps[i].endMs])
-  for (const [fromMs, hole] of holes.filter(([fromMs]) => fromMs < 23_500)) {
-    assert.ok(hole >= 15.625 - 1e-9 && hole <= (fromMs < 22_000 ? 125 : 62.5) + 1e-9, `a hole of ${hole} ms at ${fromMs}`)
-  }
-  // From the middle, every hit the record strikes opens half a sixteenth.
-  for (const hit of hits.filter(hit => hit.atMs >= 22_000)) assert.ok(opens.includes(hit.atMs), `a window opens on ${hit.atMs}`)
-  // No window opens anywhere but on a hit until the last beat, which rolls on thirty-seconds into the one.
-  assert.ok(opens.filter(at => at < 23_500).every(at => hits.some(hit => hit.atMs === at)))
-  assert.deepEqual(chop.steps.filter(step => step.atMs >= 23_500).map(step => step.endMs - step.atMs), Array(8).fill(31.25))
-  // A hit every two beats is enough to follow; fewer (a pad, a break with no drums): the grid.
-  assert.equal(planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits: hits.filter(hit => hit.strength === 1).slice(0, 4)}, {bpm: 120}).followsHits, true)
+  const opens = chop.steps.filter(step => step.atMs < 23_500).map(step => step.atMs + 8)
+  assert.ok(opens.every(at => hits.some(hit => hit.atMs === at && hit.strength >= 0.4)))
+  for (const hit of hits.filter(hit => hit.atMs >= 20_000 && hit.atMs < 23_500 && hit.strength >= 0.4)) assert.ok(opens.includes(hit.atMs))
+  for (let i = 1; i < chop.steps.length; i++) assert.ok(chop.steps[i].atMs - chop.steps[i - 1].endMs <= 62.5 + 8)
+  assert.deepEqual(chop.steps.slice(-2).map(step => step.endMs - step.atMs), [187.5, 187.5])
   assert.equal(planFor({kind: "picote", startMs: 20_000, endMs: 24_000, hits: hits.slice(0, 3)}, {bpm: 120}).followsHits, false)
 })
 
@@ -715,11 +699,7 @@ test("hitsOf finds where the record strikes and how hard, the stronger of two th
 test("Picote keeps the record grid when the file ends before its planned downbeat", () => {
   const options = {positionMs: 18_900, bpm: 120, gridPhaseMs: 0, durationMs: 23_070}
   const downbeat = {fromMs: 20_000, landMs: 24_000}
-  const windows = [
-    ...[0, 1, 2, 3].flatMap(b => [[20_000 + b * 500, 20_125 + b * 500], [20_250 + b * 500, 20_375 + b * 500]]),
-    [22_000, 22_062.5], [22_125, 22_187.5], [22_250, 22_312.5], [22_375, 22_437.5], [22_500, 22_562.5], [22_625, 22_687.5],
-    [22_750, 22_812.5], [22_875, 22_937.5], [23_000, 23_062.5],
-  ]
+  const windows = Array.from({length: 13}, (_, i) => [20_000 + i * 250, Math.min(20_187.5 + i * 250, options.durationMs)])
   for (const spot of [findSpot("picote", options), plannedSpot("picote", downbeat, options)]) {
     const plan = planFor(sizeSpot(spot, options), options)
     assert.deepEqual(plan.steps.map(step => [step.atMs, step.endMs]), windows)
@@ -852,45 +832,31 @@ test("varredura never opens further than the DJ's own low-pass, and the filter k
   assert.ok(timeline(deck.lpf.frequency, 0).slice(-5).every(e => e[1] === Math.round(closed * 1e6) / 1e6))
 })
 
-test("picote gates the dry on the grid with 3 ms slopes, down to its floor, and leaves it open on the block's end", t => {
+test("picote has soft complementary gain ramps and restores the bass fill when cancelled", t => {
   const {ctx, deck, events, fx, at} = remixRig(t)
   fx.fire("eco", {lyrics})
   fx.fire("picote", block(10_000, 11_000))
   at(850)
   const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0)
-  // Two beats: the first keeps its eighths' sixteenths, the last chops every thirty-second. A hole
-  // starts on its grid line, keeps 12% of the record, and the dry is whole again on the next one.
-  const hole = (closeS, openS) => [["set", 1, closeS], ["ramp", 0.12, closeS + 0.003], ["set", 0.12, openS - 0.003], ["ramp", 1, openS]]
-  const edges = [[0.125, 0.25], [0.375, 0.5], ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => [0.5 + i * 0.0625 + 0.03125, 0.5 + (i + 1) * 0.0625])]
-  const expected = [["set", 1, 0], ...edges.flatMap(([closeS, openS]) => hole(closeS, openS))]
-  assert.equal(dry.length, expected.length)
-  for (const [i, [op, value, time]] of expected.entries()) {
-    assert.deepEqual(dry[i].slice(0, 2), [op, value], `event ${i}`)
-    assert.ok(Math.abs(dry[i][2] - time) < 1e-4, `event ${i} at ${dry[i][2]}, not ${time}`)
+  const fill = timeline(fx.rack().picote.fill.gain, t0)
+  assert.equal(dry.length, fill.length)
+  for (let i = 0; i < dry.length; i++) {
+    assert.ok(Math.abs(dry[i][1] + fill[i][1] - 1) < 1e-9)
+    assert.equal(dry[i][2], fill[i][2])
   }
-  assert.equal(fx.rack().echo.send.gain.events.some(e => e[0] === "target"), false, "the armed echo is untouched")
+  assert.equal(dry.filter(e => e[0] === "ramp" && e[1] === 0.55).length, 4)
+  assert.ok(Math.abs(dry.find(e => e[0] === "ramp" && e[1] === 0.55)[2] - 0.1995) < 1e-4)
+  assert.equal(dry.at(-1)[1], 1)
+  assert.ok(Math.abs(dry.at(-1)[2] - 1) < 1e-5)
+  assert.equal(fx.rack().echo.send.gain.events.some(e => e[0] === "target"), false)
   assert.deepEqual([events.at(-1).kind, events.at(-1).state], ["picote", "on"])
-  at(150) // inside a hole
-  deck.dry.gain.value = 0.12
-  fx.reset() // a transition takes the deck
-  assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0.12], ["target", 1]])
+  at(215)
+  deck.dry.gain.value = 0.55
+  fx.rack().picote.fill.gain.value = 0.45
+  fx.reset()
+  assert.deepEqual(lastOps(deck.dry.gain), [["cancel", ctx.currentTime], ["set", 0.55], ["target", 1]])
+  assert.deepEqual(lastOps(fx.rack().picote.fill.gain), [["cancel", ctx.currentTime], ["set", 0.45], ["target", 0]])
   assert.equal(fx.state("picote"), "off")
-})
-
-test("picote's two bars: eight holes in the first, twelve in the next three beats, eight in the last, open on the one", t => {
-  const {ctx, deck, fx, at} = remixRig(t)
-  fx.fire("picote", block(10_000, 14_000))
-  at(850)
-  const t0 = ctx.currentTime + 0.15, dry = timeline(deck.dry.gain, t0)
-  // The timeline reads to a tenth of a millisecond.
-  const closes = dry.filter(e => e[0] === "ramp" && e[1] === 0.12).map(e => Math.round((e[2] - 0.003) * 1e4) / 1e4)
-  const opens = dry.filter(e => e[0] === "ramp" && e[1] === 1).map(e => e[2])
-  assert.equal(closes.length, 8 + 12 + 8)
-  assert.deepEqual(closes.slice(0, 2), [0.125, 0.375])
-  assert.deepEqual(closes.slice(8, 10), [2.0625, 2.1875])
-  assert.deepEqual(closes.slice(-2), [3.9063, 3.9688])
-  assert.deepEqual(opens.at(-1), 4, "whole again on the one")
-  assert.ok(dry.every(e => e[2] <= 4), "nothing past the one")
 })
 
 test("repete catches half a beat on its own bus and loops it, lossless, with the dry shut until the one", t => {
@@ -1242,7 +1208,7 @@ test("the Picote subdivides the actual last beat and returns the record on the t
   const beatTimes = [9000, 9500, 10000, 10500, 11000, 11500, 12000, 12500, 13000, 13500, 13900, 14300, 14860, 15420]
   fx.fire("picote", {beatTimes, move: {id: "chop", fromMs: 13000, landMs: 14860}})
   const {plan} = events.at(-1)
-  assert.deepEqual(plan.steps.slice(-8).map(s => s.atMs), [14300, 14370, 14440, 14510, 14580, 14650, 14720, 14790])
+  assert.deepEqual(plan.steps.slice(-2).map(s => s.atMs), [14300, 14580])
   assert.equal(plan.tailEndMs, 14860)
 })
 
