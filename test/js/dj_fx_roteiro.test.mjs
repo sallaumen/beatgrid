@@ -466,6 +466,19 @@ test("Auto schedules a quiet vocal handoff through a nearby transcribed entrance
   assert.ok(tunedPlan(onlyEcho, [line, distant]).every(m => !m.bridge))
 })
 
+test("Auto scores an early soft echo only on the captured line with a known nearby entrance", () => {
+  const onlyEcho = tuned("baixa", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "eco").map(k => [k, {on: false}])))
+  const line = {ms: 32_000, voice_end_ms: 34_000, end_ms: 34_000, gap_ms: 2_300, label: "Gira, gira, gira"}
+  const next = {ms: 36_800, voice_end_ms: 39_000, end_ms: 39_000, gap_ms: 0, label: "Outra entrada"}
+  const move = tunedPlan(onlyEcho, [line, next]).find(m => m.kind === "eco")
+  assert.ok(move?.rest.softEntry && move.softEntry)
+  assert.deepEqual(move.softEntry, {fromMs: 33_000, voiceEndMs: 34_000})
+  assert.equal(move.rest.nextVoiceMs, 36_800)
+  const overlap = {ms: 33_100, end_ms: 33_800, label: "Harmonia"}
+  const blocked = tunedPlan(onlyEcho, [line, overlap, next]).filter(m => m.line?.ms === line.ms)
+  assert.ok(blocked.every(m => !m.softEntry))
+})
+
 test("settings with nothing tuned plan exactly what their level plans, whatever `level` says", () => {
   for (const level of AUTO_LEVEL_ORDER) for (const lines of library) for (const seed of [0, 1, 2]) {
     assert.deepEqual(planRoteiro({lines, bpm: 120, durationMs: SONG_MS, level: "baixa", settings: tuned(level), seed}), roteiro(level, lines, seed))

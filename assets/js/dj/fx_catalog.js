@@ -16,7 +16,7 @@ const roteiro = symbol => ({file: "fx_roteiro.js", symbol})
 
 const ENTRIES = {
   eco: {key: "E", code: [engine("ECHO"), engine("catchBeats"), engine("echoBus"), roteiro("voiceMoments")],
-    what: "Repete as últimas palavras da linha (um tempo, meio compasso ou um compasso, o que o respiro comporta), sempre na mesma distância, só na faixa da voz, e baixa suavemente na entrada seguinte quando ela está localizada.",
+    what: "Repete as últimas palavras da linha (um tempo, meio compasso ou um compasso, o que o respiro comporta), sempre na mesma distância, só na faixa da voz, e baixa suavemente na entrada seguinte. Quando a frase inteira cabe, o retorno cresce antes de ela terminar.",
     where: "No fim de uma linha seguida de respiro, revezando com os outros ecos; uma resposta curta pode destacar o fim do refrão."},
   salao: {key: "S", code: [engine("ROOM"), engine("roomImpulse"), roteiro("voiceMoments"), roteiro("verseRooms")],
     what: "Soma a reverberação de uma sala à gravação. Pode acompanhar o verso ou responder às últimas palavras.",
