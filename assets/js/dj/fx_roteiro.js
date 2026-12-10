@@ -24,7 +24,7 @@ const LAYERED_WORTH = 2 // a move that sounds together with another lane counts 
 const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and the next record have them
 // What each kind of moment is worth when the budget chooses, in beats of rest (a throw
 // is worth the rest it rings into, up to a phrase).
-const WORTH = Object.freeze({hook: 3, rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3})
+const WORTH = Object.freeze({hook: 8, rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3})
 // The beds that may take a whole passage the band plays alone.
 const PASSAGE_BEDS = Object.freeze(["jato", "phaser"])
 
@@ -233,9 +233,6 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
   const intoBreak = new Set(turns.filter(turn => turn.afterBreak).map(turn => turn.left.index))
   const wheel = throwWheel(rules), turn = Math.floor(roll() * wheel.length)
   const roomAmount = amountOf(rules, "salao")
-  // A line the song sings more than once is its hook (the refrão): the words worth repeating.
-  const sungTimes = new Map()
-  for (const span of spans) sungTimes.set(key(span.line.label), (sungTimes.get(key(span.line.label)) ?? 0) + 1)
   const moments = []
   for (const span of spans) {
     // The engine's own floor: a repeat needs a beat of rest whatever the level asks.
@@ -292,7 +289,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
         reason: "O refrão admite apenas Eco ou Ping-pong no respiro."}))} : {}),
       ...(rules.lush ? {lush: true} : {}), options: allowed.map(thrown),
       worth: jitter((intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest)) +
-        (sungTimes.get(key(span.line.label)) > 1 ? WORTH.hook : 0), roll)})
+        (hook ? WORTH.hook : 0), roll)})
   }
   if (rules.reversoMax > 0) {
     // Eco reverso: into a line the voice comes back on after a rest that holds the whole swell

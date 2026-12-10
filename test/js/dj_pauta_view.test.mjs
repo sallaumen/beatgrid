@@ -17,8 +17,8 @@ const section = {type: "cue", source: "auto", role: "repeated_vocal", ms: 28_800
 
 // Crowded display cases deliberately exercise more controls than a regular Auto
 // arrangement. Keep their positions fixed so layout coverage is independent of taste.
-function layoutScore(args) {
-  if (args.level !== "alta" || !args.bpm || (args.lines !== lyrics && args.bpm !== 120)) return planRoteiro(args)
+function layoutScore(args, crowded = false) {
+  if (args.level !== "alta" || !args.bpm || (!crowded && args.lines !== lyrics && args.bpm !== 120)) return planRoteiro(args)
   const band = (kind, fromMs, landMs) => ({id: kind + "@" + landMs, kind, fromMs, landMs, tailMs: landMs})
   const bandMoves = args.bpm === 120 ? [band("jato", 21000, 29000), band("subida", 24000, 26000)] :
     [band("tremolo", 9600, 19200), band("phaser", 19200, 24000), band("subida", 26400, 28800),
@@ -32,7 +32,7 @@ function layoutScore(args) {
 }
 
 // The real booth and the real roteiro behind the pauta; only the engine and the DOM are stand-ins.
-function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, level = "alta", auto = true} = {}) {
+function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, level = "alta", auto = true, compose = layoutScore} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const doc = fakeDocument({chipWidth: 87})
   doc.add("dj-fxauto")
@@ -56,7 +56,7 @@ function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, le
   const engine = {decks, programDeck: () => "a", snapshot: () => ({activeDeck: "a"}),
     oneClickFx: (d, kind, context) => { calls.push({kind, moveId: context.move?.id}); return {ok: true, state: "armed"} }}
   const store = new Map([[FX_SETTINGS_KEY, JSON.stringify({on: auto, level})]])
-  const fx = mountFxBooth({engine, doc, compose: layoutScore, seeds: () => 1, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
+  const fx = mountFxBooth({engine, doc, compose, seeds: () => 1, track: d => d === "a" ? track : null, accents: {a: "#8b7bf0", b: "#2d9cff"},
     log: () => {}, storage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v)}})
   const view = mountPauta({root, d: "a", fx})
   t.after(() => { view.destroy(); fx.destroy() })
@@ -143,7 +143,7 @@ test("the voice lane keeps every move in a crowded window available to the DJ", 
     const ms = 12_000 + i * 2_400
     return {ms, end_ms: ms + 1_500, voice_end_ms: ms + 1_500, gap_ms: 900, label: `verso ${i}`}
   })
-  const {paint, fx, lanes, doc, action} = pauta(t, {track: {id: "dense", lyrics: dense, markers: [section]}})
+  const {paint, fx, lanes, doc, action} = pauta(t, {track: {id: "dense", lyrics: dense, markers: [section]}, compose: args => layoutScore(args, true)})
   const voice = lanes[0]
   let exercised = false
   for (let ms = 8_000; ms <= 40_000; ms += 150) {

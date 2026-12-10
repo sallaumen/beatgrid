@@ -291,6 +291,18 @@ test("a throw goes to the refrão first: of two lines with the same rest, the on
   assert.ok(hooks / loads > 0.6, `${hooks} of ${loads} throws on the refrão`)
 })
 
+test("a DJ-marked chorus with a measured rest gets an answer before longer verse rests", () => {
+  const lines = Array.from({length: 12}, (_, i) => ({ms: 20_000 + i * 12_000,
+    end_ms: 22_000 + i * 12_000, voice_end_ms: 22_000 + i * 12_000,
+    gap_ms: i === 5 ? 500 : 3_000, label: i === 5 ? "marked chorus" : `verse ${i}`}))
+  const markers = [{type: "cue", role: "chorus", source: "manual", ms: lines[5].ms}]
+  const moves = planRoteiro({lines, markers, bpm: 120, durationMs: 170_000, level: "baixa", seed: 2})
+  const answer = moves.find(move => move.line === lines[5])
+  assert.equal(answer?.kind, "eco")
+  assert.ok(answer.tailMs <= lines[5].voice_end_ms + lines[5].gap_ms)
+  assert.equal(moves.length, 4)
+})
+
 test("the Picote is never a bed: a record the voice does not come back on gets no chop", () => {
   // Placed anywhere, a chop is a skipping CD: only the bars into a voice's return take one.
   for (const lines of [[], [{ms: 12_000, label: "esta é a voz"}], [{ms: 12_000, end_ms: 14_000, label: "uma linha só"}]]) {
