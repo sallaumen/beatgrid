@@ -19,6 +19,7 @@ const shots = process.env.BEATGRID_SHOT_DIR
 // Runs in the page. 120 BPM, one beat = 0.5 s; every effect starts 1 s into the render.
 async function lab() {
   const {createOneClickFx, findSpot, sizeSpot} = await import("/dj/one_click_fx.js")
+  const {prepareHarmonic} = await import("/dj/fx_harmonic.js")
   const {applyFilter, createEq} = await import("/dj/deck_mix.js")
   const SR = 44_100, BASE_MS = 10_000, START_S = 1
 
@@ -119,10 +120,14 @@ async function lab() {
     const events = []
     let fx = null, failure = null
     // The decoded record as the engine reads it: its sample k is the record's k-th, and the render starts baseMs in.
-    const record = () => {
-      const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
-      pcm.set(buffer.getChannelData(0), lead)
-      return {pcm, sampleRate, ...(["acento", "calor", "suspensao"].includes(kind) ? {audio: {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}} : {})}
+    const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
+    pcm.set(buffer.getChannelData(0), lead)
+    const audio = {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}
+    const record = () => ({pcm, sampleRate, ...(["acento", "calor", "suspensao", "foco"].includes(kind) ? {audio} : {})})
+    if (kind === "foco") {
+      const prep = prepareHarmonic(audio,fire.move.fromMs,fire.move.landMs)
+      for (let i=0;i<200 && prep?.status==="pending";i++) await new Promise(r=>setTimeout(r,20))
+      if (prep?.status!=="ready") throw new Error("Foco worker did not prepare the tonal layer")
     }
     if (kind || moves.length) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), undefined, undefined, record)
@@ -308,6 +313,24 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
+
+  // Foco follows the original melody, so its return has no lag or bass replacement.
+  signals.focusBand = (n,rate)=>Float32Array.from({length:n},(_,i)=>{
+    const t=i/rate
+    return .19*Math.sin(2*Math.PI*440*t)+.06*Math.sin(2*Math.PI*880*t)+
+      .08*Math.sin(2*Math.PI*70*t)*Math.exp(-(t%.5)/.05)
+  })
+  {
+    const base={signal:"focusBand",seconds:6.2}
+    const ref=(await render(base)).out
+    const {out}=await render({...base,kind:"foco",fire:block(8)})
+    const cancelled=(await render({...base,kind:"foco",fire:block(8),cancelAtS:2.5})).out
+    const delta=out.map((x,i)=>x-ref[i])
+    const spec=spectrum(delta,3.1,4096)
+    report.foco={residual:rms(delta,2.3,3.7),pitchDb:bandDb(spec,4096,425,455),bassDb:bandDb(spec,4096,50,100),
+      before:apart(out,.1,ref,.1,.5),after:apart(out,5.1,ref,5.1,.5),
+      cancel:apart(cancelled,2.7,ref,2.7,.5),peak:out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
 
   // Suspensão holds a measured tonal family, not a delayed phrase; the
   // source's drums remain sample-identical and cancellation leaves no halo.
@@ -1180,6 +1203,9 @@ try {
   const horizon = report.horizonte
   assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
   assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
+  const focus=report.foco
+  assert.ok(focus.residual>.025 && focus.peak<1 && focus.pitchDb>focus.bassDb+35 &&
+    focus.before<-90 && focus.after<-90 && focus.cancel<-90,JSON.stringify(focus))
   const suspension = report.suspensao
   assert.ok(suspension.residual > .03 && suspension.peak < 1, JSON.stringify(suspension))
   assert.ok(suspension.pitchDb > suspension.bassDb + 30 && suspension.before < -90 &&

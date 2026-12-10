@@ -13,9 +13,10 @@ import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, cal
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
+import {harmonicRevision, harmonicRateSafe, prepareHarmonic} from "./fx_harmonic.js"
 import {suspensionProfile} from "./fx_tonal.js"
 
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao"])
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
@@ -31,6 +32,7 @@ const REASONS = {
   "sem-linha": "nenhuma linha cantada nos próximos 16 tempos",
   transicao: "a transição está com o filtro deste deck",
   ocupado: "esse efeito já está armado",
+  "sem-textura": "camada tonal indisponível para este trecho ou tempo",
   "sem-harmonia": "não há harmonia estável em um trecho sem voz",
   "sem-margem": "a faixa não tem margem segura para acrescentar harmônicos",
   "sem-ataque": "sem ataque instrumental medido ou margem de pico",
@@ -212,19 +214,21 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
-    const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck)].join("|")
-    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax || AUTO_LEVELS[settings.level].calorMax || AUTO_LEVELS[settings.level].suspensaoMax) ? getDeckAudio(deck.trackId) : null
+    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax || AUTO_LEVELS[settings.level].calorMax || AUTO_LEVELS[settings.level].suspensaoMax || AUTO_LEVELS[settings.level].focoMax) ? getDeckAudio(deck.trackId) : null
+    const revision = harmonicRevision(audio), rateSafe = harmonicRateSafe(deck)
+    const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck), revision, rateSafe].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
       if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
-      if (pilot.planKey != null && pilot.planAudio !== audio) pilot.newAudioPlan = true
+      if (pilot.planKey != null && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)) pilot.newAudioPlan = true
       const decisions = [], protectedWindows = []
       const plan = loaded ? compose({decisions, protectedWindows,lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
         beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? (from, to) => horizonGain(audio, from, to) != null : null,
         accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null,
         calorEligible: audio ? (from, to) => calorProfile(audio, from, to) != null : null,
-        suspensionEligible: audio ? (from, to) => suspensionProfile(audio, from, to) != null : null}) : []
+        suspensionEligible: audio ? (from, to) => suspensionProfile(audio, from, to) != null : null,
+        focoEligible: audio && rateSafe ? (from, to) => prepareHarmonic(audio, from, to)?.status === "ready" : null}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows
@@ -233,6 +237,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       pilot.planMarkers = loaded?.markers
       pilot.planBeats = loaded?.beats
       pilot.planAudio = audio
+      pilot.planRevision = revision
+      pilot.planRateSafe = rateSafe
     }
     return pilot.plan
   }

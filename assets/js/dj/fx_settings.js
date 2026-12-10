@@ -21,6 +21,7 @@ export const FX_AMOUNTS = Object.freeze(["pouco", "normal", "muito"])
 const AMOUNT_WEIGHT = Object.freeze({pouco: 0.5, normal: 1, muito: 1.6})
 // The effects with a ceiling per record, the level's rule each one overrides, and what the sheet offers.
 export const FX_CAPS = Object.freeze({
+  foco: Object.freeze({rule: "focoMax", options: Object.freeze([0, 1, 2])}),
   suspensao: Object.freeze({rule: "suspensaoMax", options: Object.freeze([0, 1, 2])}),
   calor: Object.freeze({rule: "calorMax", options: Object.freeze([0, 1, 2])}),
   acento: Object.freeze({rule: "acentoMax", options: Object.freeze([0, 1, 2, 3])}),
@@ -126,6 +127,7 @@ export function levelUses(level, kind) {
     case "jato": case "varredura": case "phaser": case "tremolo": return rules.beds.includes(kind)
     case "queda": return rules.quedaMax > 0
     case "reverso": return rules.reversoMax > 0
+    case "foco": return rules.focoMax > 0
     case "suspensao": return rules.suspensaoMax > 0
     case "calor": return rules.calorMax > 0
     case "acento": return rules.acentoMax > 0
