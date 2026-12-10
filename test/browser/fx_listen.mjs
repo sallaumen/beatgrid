@@ -34,6 +34,7 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
   const {createEq} = await import("/dj/deck_mix.js")
   const {planRoteiro} = await import("/dj/fx_roteiro.js")
   const {gridPhase} = await import("/dj/fx_booth.js")
+  const {beatGrid} = await import("/dj/beat_grid.js")
   const {getDeckAudio, loadPeaks} = await import("/dj/waveform.js")
   const SR = 44_100, QUANTUM = 128, fromMs = fromS * 1000, toMs = toS * 1000, beat = 60_000 / track.bpm
   const frames = Math.round((toS - fromS) * SR)
@@ -147,7 +148,8 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
     return round(10 * Math.log10(sum / ((b - a) * channels.length) + 1e-12))
   }
   // Signed distance to the nearest line of the beat grid the wave draws.
-  const offBeat = ms => { const off = (((ms - gridPhaseMs) % beat) + beat) % beat; return round(off > beat / 2 ? off - beat : off) }
+  const grid = beatGrid({beats: loaded.beats, bpm: track.bpm, phaseMs: gridPhaseMs})
+  const offBeat = ms => round(ms - grid.line(ms))
 
   const sounded = []
   for (const move of moves) {

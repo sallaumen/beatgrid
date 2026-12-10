@@ -1051,3 +1051,6 @@ try {
 function db(ratio) {
   return 20 * Math.log10(ratio)
 }
+
+// The measurement tool itself must also follow the tracked grid.
+await import("./fx_listen_grid.mjs")
