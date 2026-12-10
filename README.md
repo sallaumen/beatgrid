@@ -72,7 +72,7 @@ tudo é mockado).
 | ffmpeg | leitura de metadados, tags, ganho |
 | mp3gain *(opcional)* | ganho sem perda em MP3 |
 | yt-dlp *(opcional)* | importação do YouTube |
-| Python 3 + librosa *(opcional)* | BPM/tom/marcadores offline |
+| Python 3.11+ e librosa *(opcional)* | BPM/tom/marcadores offline |
 | claude CLI *(opcional)* | classificação de gênero e sugestões por IA |
 | Chave do Soundcharts *(opcional)* | enriquecimento de metadados (`.env`) |
 
@@ -83,15 +83,36 @@ No macOS, o Beatgrid dá preferência ao yt-dlp instalado em
 
 ```sh
 brew install elixir ffmpeg           # + opcionais: mp3gain yt-dlp
-pip install librosa                  # opcional: análise offline
 ```
+
+Para instalar as dependências opcionais de áudio em um ambiente isolado:
+
+```sh
+python3 -m venv "$HOME/.local/share/beatgrid/audio-venv"
+source "$HOME/.local/share/beatgrid/audio-venv/bin/activate"
+python3 -m pip install -r priv/scripts/requirements-audio-gpu.txt
+```
+
+O arquivo GPU instala WebGPU (`wgpu`) para acelerar o mesmo redutor vocal em
+Metal (Apple), Vulkan (AMD/NVIDIA no Linux) ou Direct3D 12 (Windows). Não baixa
+modelos de IA. A GPU física é opcional; adaptadores de software, operações acima
+dos limites verificados e falhas de dispositivo usam o mesmo grafo na CPU. Os
+resultados foram validados em hardware Apple M4 Max (Metal) e Steam Deck AMD
+(RADV/Vulkan). O CI também testa o shader via Vulkan de software, sem alegar
+desempenho em GPU. NVIDIA e Direct3D 12 ainda exigem teste físico.
+Inicie o Beatgrid com o ambiente Python escolhido no PATH.
+Para validar uma GPU física, execute `BEATGRID_TEST_GPU=1 python3 -m unittest discover -s priv/scripts -p '*_test.py'`.
+No Linux, instale `requirements-audio-gpu.txt` em vez do arquivo CPU se houver
+uma GPU com driver Vulkan compatível.
 
 ### Linux (Debian/Ubuntu)
 
 ```sh
 # Elixir/OTP: recomendado via asdf (https://asdf-vm.com) ou pacotes da distro
 sudo apt install ffmpeg              # + opcionais: mp3gain yt-dlp
-pip install librosa                  # opcional: análise offline
+python3 -m venv "$HOME/.local/share/beatgrid/audio-venv"  # opcional
+source "$HOME/.local/share/beatgrid/audio-venv/bin/activate"
+python3 -m pip install -r priv/scripts/requirements-audio.txt
 ```
 
 ### Subir o app

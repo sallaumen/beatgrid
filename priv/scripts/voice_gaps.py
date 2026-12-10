@@ -15,6 +15,8 @@ import sys
 import librosa
 import numpy as np
 
+from voice_neighbors import repeated_spectrum
+
 SR = 16000
 HOP = 512
 FPS = SR / HOP
@@ -26,7 +28,7 @@ SMOOTH_S = 0.12
 def voice_db(y):
     full, _ = librosa.magphase(librosa.stft(y, n_fft=2048, hop_length=HOP))
     width = int(librosa.time_to_frames(2, sr=SR, hop_length=HOP))
-    rep = np.minimum(full, librosa.decompose.nn_filter(full, aggregate=np.median, metric="cosine", width=width))
+    rep = np.minimum(full, repeated_spectrum(full, width=width))
     mask = librosa.util.softmask(full - rep, 10 * rep, power=2)
     freqs = librosa.fft_frequencies(sr=SR, n_fft=2048)
     band = (mask * full)[(freqs >= 200) & (freqs <= 4000)]
