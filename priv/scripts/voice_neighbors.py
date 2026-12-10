@@ -1,14 +1,10 @@
-"""Bounded REPET-SIM neighbor reduction with an optional Apple Metal backend.
+"""Bounded REPET-SIM neighbor reduction with an optional portable GPU backend.
 
 The sparse graph remains the single musical contract. The public librosa
 graph is used on dependency versions that have not been proven equivalent
 to the vectorized pruning implementation. Both reducers consume that same
 graph, preserving its ordering, repeated indices and empty-frame behavior.
 """
-from functools import lru_cache
-from importlib.metadata import PackageNotFoundError, version as package_version
-import platform
-import sys
 import warnings
 
 import librosa
@@ -17,11 +13,13 @@ import scipy
 import sklearn
 from sklearn.neighbors import NearestNeighbors
 
+import voice_gpu
+from voice_gpu import load_gpu, gpu_median
+
 # These precise versions were tested against librosa's connectivity graph
 # including its argsort tie permutation. Never reinterpret ties as distance.
+_GPU_MIN_ELEMENTS = 100_000
 _VERIFIED_PRUNING = ("0.11.0", "2.4.6", "1.17.1", "1.9.1")
-_VERIFIED_MLX = "0.32.5"
-_GATHER_BYTES = 32 * 1024**2
 
 
 def pruning_verified():
@@ -68,90 +66,24 @@ def connectivity_graph(spectrum, *, width):
                                              width=width, sparse=True)
 
 
-@lru_cache(maxsize=1)
-def load_metal():
-    """Discover the optional backend without importing MLX on Linux."""
-    if sys.platform != "darwin" or platform.machine() != "arm64":
-        return None
-    try:
-        installed = package_version("mlx")
-        if installed != _VERIFIED_MLX:
-            warnings.warn(f"unverified MLX version {installed}; using CPU", RuntimeWarning)
-            return None
-        import mlx.core as mx
-        return mx if mx.metal.is_available() else None
-    except (ImportError, PackageNotFoundError):
-        return None
-    except (RuntimeError, OSError) as error:
-        warnings.warn(f"Metal unavailable for vocal reduction: {error}", RuntimeWarning)
-        return None
-
-
-def _tiles(spectrum, recurrence, gather_bytes):
-    """Tile by frequency and neighbor degree to bound each dense gather."""
-    frequencies, _ = spectrum.shape
-    pointers = recurrence.indptr
-    counts = np.diff(pointers)
-    for degree in np.unique(counts):
-        degree = int(degree)
-        if degree == 0 or frequencies == 0:
-            continue
-        row_bytes = degree * spectrum.dtype.itemsize
-        if row_bytes > gather_bytes:
-            raise ValueError("gather budget cannot hold one complete neighbor vector")
-        frequency_tile = min(frequencies, gather_bytes // row_bytes)
-        frame_tile = max(1, gather_bytes // (frequency_tile * row_bytes))
-        frames = np.flatnonzero(counts == degree)
-        offsets = np.arange(degree)
-        for start in range(0, len(frames), frame_tile):
-            selected = frames[start:start + frame_tile]
-            targets = recurrence.indices[pointers[selected, None] + offsets]
-            for first in range(0, frequencies, frequency_tile):
-                band = slice(first, min(frequencies, first + frequency_tile))
-                yield band, selected, targets
-
-
-def metal_compatible(spectrum):
-    return spectrum.ndim == 2 and spectrum.dtype == np.float32 and np.isfinite(spectrum).all()
-
-
-def metal_median(spectrum, recurrence, mx, *, gather_bytes=_GATHER_BYTES):
-    """Reduce the verified sparse graph; measure completed GPU work, not enqueue."""
-    if not metal_compatible(spectrum):
-        raise ValueError("Metal vocal reduction requires a finite float32 spectrogram")
-    if recurrence.format not in ("csr", "csc") or recurrence.shape != (spectrum.shape[1],) * 2:
-        raise ValueError("invalid recurrence graph")
-    if not isinstance(gather_bytes, int) or gather_bytes < spectrum.dtype.itemsize:
-        raise ValueError("invalid gather budget")
-
-    source = mx.array(np.ascontiguousarray(spectrum))
-    result = np.array(spectrum, copy=True, order="K")
-    mx.eval(source)
-    for band, frames, targets in _tiles(spectrum, recurrence, gather_bytes):
-        block = mx.take(source[band], mx.array(targets), axis=1, stream=mx.gpu)
-        reduced = mx.median(block, axis=-1, stream=mx.gpu)
-        mx.eval(reduced)
-        mx.synchronize(mx.gpu)
-        result[band, frames] = np.asarray(reduced)
-    return result
-
-
 def repeated_spectrum(spectrum, *, width, backend="auto"):
-    """Single recurrence contract with a portable CPU reduction and optional Metal."""
+    """Single recurrence contract with a portable CPU reduction and optional hardware GPU."""
     if backend not in ("auto", "cpu", "gpu"):
         raise ValueError("invalid vocal reduction backend")
 
     graph = connectivity_graph(spectrum, width=width)
-    if backend != "cpu":
-        mx = load_metal()
-        if mx is not None and metal_compatible(spectrum):
+    # Tiny spectra do not justify device initialization and transfers. Forced
+    # GPU tests still exercise all supported sizes.
+    if backend == "gpu" or (backend == "auto" and spectrum.size >= _GPU_MIN_ELEMENTS):
+        device = load_gpu() if voice_gpu.compatible(spectrum, graph) else None
+        if device is not None:
             try:
-                return metal_median(spectrum, graph, mx)
+                return gpu_median(spectrum, graph, device)
             except (RuntimeError, OSError, MemoryError) as error:
                 if backend == "gpu":
                     raise
-                warnings.warn(f"Metal vocal reduction failed; using CPU: {error}", RuntimeWarning)
+                warnings.warn(f"GPU vocal reduction failed; using CPU: {error}", RuntimeWarning)
         elif backend == "gpu":
-            raise RuntimeError("Metal is unavailable or the spectrum is incompatible")
+            raise RuntimeError("GPU is unavailable or the spectrum is incompatible")
 
     return librosa.decompose.nn_filter(spectrum, rec=graph, aggregate=np.median)

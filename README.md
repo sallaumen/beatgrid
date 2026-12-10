@@ -90,12 +90,19 @@ Para instalar as dependências opcionais de áudio em um ambiente isolado:
 ```sh
 python3 -m venv "$HOME/.local/share/beatgrid/audio-venv"
 source "$HOME/.local/share/beatgrid/audio-venv/bin/activate"
-python3 -m pip install -r priv/scripts/requirements-audio-metal.txt
+python3 -m pip install -r priv/scripts/requirements-audio-gpu.txt
 ```
 
-No Apple Silicon, esse arquivo também instala MLX para acelerar a análise vocal. O redutor usa Metal somente quando
-disponível, sem baixar modelos de IA; os demais ambientes usam CPU e o mesmo
-grafo de recorrência. Inicie o Beatgrid com o ambiente Python escolhido no PATH.
+O arquivo GPU instala WebGPU (`wgpu`) para acelerar o mesmo redutor vocal em
+Metal (Apple), Vulkan (AMD/NVIDIA no Linux) ou Direct3D 12 (Windows). Não baixa
+modelos de IA. A GPU física é opcional; adaptadores de software, operações acima
+dos limites verificados e falhas de dispositivo usam o mesmo grafo na CPU. Os
+resultados foram validados em Metal; o CI também testa o shader via Vulkan de
+software, sem alegar desempenho em GPU. AMD/NVIDIA ainda exigem teste físico.
+Inicie o Beatgrid com o ambiente Python escolhido no PATH.
+Para validar uma GPU física, execute `BEATGRID_TEST_GPU=1 python3 -m unittest discover -s priv/scripts -p '*_test.py'`.
+No Linux, instale `requirements-audio-gpu.txt` em vez do arquivo CPU se houver
+uma GPU com driver Vulkan compatível.
 
 ### Linux (Debian/Ubuntu)
 
