@@ -6,6 +6,7 @@ to the vectorized pruning implementation. Both reducers consume that same
 graph, preserving its ordering, repeated indices and empty-frame behavior.
 """
 from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version as package_version
 import platform
 import sys
 import warnings
@@ -19,6 +20,7 @@ from sklearn.neighbors import NearestNeighbors
 # These precise versions were tested against librosa's connectivity graph
 # including its argsort tie permutation. Never reinterpret ties as distance.
 _VERIFIED_PRUNING = ("0.11.0", "2.4.6", "1.17.1", "1.9.1")
+_VERIFIED_MLX = "0.32.5"
 _GATHER_BYTES = 32 * 1024**2
 
 
@@ -72,9 +74,13 @@ def load_metal():
     if sys.platform != "darwin" or platform.machine() != "arm64":
         return None
     try:
+        installed = package_version("mlx")
+        if installed != _VERIFIED_MLX:
+            warnings.warn(f"unverified MLX version {installed}; using CPU", RuntimeWarning)
+            return None
         import mlx.core as mx
         return mx if mx.metal.is_available() else None
-    except ImportError:
+    except (ImportError, PackageNotFoundError):
         return None
     except (RuntimeError, OSError) as error:
         warnings.warn(f"Metal unavailable for vocal reduction: {error}", RuntimeWarning)

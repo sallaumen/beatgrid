@@ -70,6 +70,17 @@ class VoiceNeighborsTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "incompatible"):
                 neighbors.repeated_spectrum(s, width=3, backend="gpu")
 
+    def test_unverified_mlx_version_never_initializes_metal(self):
+        neighbors.load_metal.cache_clear()
+        try:
+            with patch.object(neighbors.sys, "platform", "darwin"), \
+                    patch.object(neighbors.platform, "machine", return_value="arm64"), \
+                    patch.object(neighbors, "package_version", return_value="99.0.0"):
+                with self.assertWarnsRegex(RuntimeWarning, "unverified MLX"):
+                    self.assertIsNone(neighbors.load_metal())
+        finally:
+            neighbors.load_metal.cache_clear()
+
     def test_invalid_backend_is_rejected(self):
         with self.assertRaises(ValueError):
             neighbors.repeated_spectrum(fixtures()[0], width=3, backend="unknown")
