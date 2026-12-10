@@ -74,7 +74,7 @@ app runs without them, and the test suite needs none — everything is mocked).
 | ffmpeg | metadata, tags, gain |
 | mp3gain *(optional)* | lossless MP3 gain |
 | yt-dlp *(optional)* | YouTube import |
-| Python 3 + librosa *(optional)* | offline BPM/key/markers |
+| Python 3.11+ with librosa *(optional)* | offline BPM/key/markers |
 | claude CLI *(optional)* | AI genre classification and suggestions |
 | Soundcharts API key *(optional)* | metadata enrichment (`.env`) |
 
@@ -85,15 +85,28 @@ On macOS, Beatgrid prefers yt-dlp installed at
 
 ```sh
 brew install elixir ffmpeg           # + optional: mp3gain yt-dlp
-pip install librosa                  # optional: offline analysis
 ```
+
+To install optional audio dependencies in an isolated environment:
+
+```sh
+python3 -m venv "$HOME/.local/share/beatgrid/audio-venv"
+source "$HOME/.local/share/beatgrid/audio-venv/bin/activate"
+python3 -m pip install -r priv/scripts/requirements-audio-metal.txt
+```
+
+On Apple Silicon, this file also installs MLX for vocal analysis. The reduction uses Metal only when available, without
+downloading AI models; other environments use CPU and the same recurrence
+graph. Start Beatgrid with the chosen Python environment on PATH.
 
 ### Linux (Debian/Ubuntu)
 
 ```sh
 # Elixir/OTP: asdf recommended (https://asdf-vm.com) or distro packages
 sudo apt install ffmpeg              # + optional: mp3gain yt-dlp
-pip install librosa                  # optional: offline analysis
+python3 -m venv "$HOME/.local/share/beatgrid/audio-venv"  # optional
+source "$HOME/.local/share/beatgrid/audio-venv/bin/activate"
+python3 -m pip install -r priv/scripts/requirements-audio.txt
 ```
 
 ### Run it

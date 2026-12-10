@@ -1,0 +1,5 @@
+# Reproducible CPU analysis and the verified sparse vocal recurrence.
+librosa==0.11.0
+numpy==2.4.6
+scipy==1.17.1
+scikit-learn==1.9.1
