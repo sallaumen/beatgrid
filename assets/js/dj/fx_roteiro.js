@@ -400,7 +400,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
     // The jet (or its softer cousin, in the seed's order) over the band alone: from a bar after
     // the voice leaves to a bar before it comes back.
     const over = bedOrder(rules, roll).filter(kind => PASSAGE_BEDS.includes(kind))
-    if (over.length) {
+    if (over.length || (rules.horizonteMax && !rules.off?.has("horizonte") && horizonEligible)) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
       const options = over.map(kind => ({...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}))
       // Only an independently measured stereo passage may compete for the existing bed slot.
@@ -414,7 +414,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
           else options.push(wide)
         }
       }
-      if (landMs - fromMs >= 4 * beat) moments.push({...bed("jato", fromMs, landMs, WORTH.jet), options})
+      if (options.length && landMs - fromMs >= 4 * beat) moments.push({...bed("jato", fromMs, landMs, WORTH.jet), options})
     }
     // Queda: the last bar of the first whole phrase the band plays alone, a bar or more before the voice.
     if (rules.quedaMax) {

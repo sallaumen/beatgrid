@@ -770,3 +770,10 @@ test("Horizonte competes for an instrumental passage only with measured stereo e
   assert.ok(seen > 0, "eligible stereo solos get an alternative")
   for (const level of ["baixa", "media"]) assert.ok(planRoteiro({...inputs, level, horizonEligible: () => true}).every(m => m.kind !== "horizonte"))
 })
+
+test("Horizonte can still take a measured stereo solo when the other band beds are disabled", () => {
+  const settings = tuned("alta", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "horizonte").map(k => [k, {on: false}])))
+  const moves = SEEDS.flatMap(seed => planRoteiro({lines: song, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible: () => true}))
+  assert.ok(moves.length > 0)
+  assert.ok(moves.every(move => move.kind === "horizonte"))
+})
