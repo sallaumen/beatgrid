@@ -8,7 +8,7 @@ import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
 import {defaultFxSettings, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
-import {FX_GROUP, ONE_CLICK_FX, REVERSO_BEATS, findSpot, planFor, plannedSpot, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
+import {FX_GROUP, ONE_CLICK_FX, REVERSO_BEATS, findSpot, planFor, plannedSpot, sizeSpot, voiceReturnWindow} from "../../assets/js/dj/one_click_fx.js"
 
 // 120 BPM: one beat = 500 ms. The voice enters at 10 s; "vem dançar" is the refrão.
 const lines = [
@@ -353,7 +353,7 @@ test("every voice move is one the engine takes, with the tail the engine will pl
     const spot = findSpot(move.kind, {positionMs, bpm: 120, lyrics: [move.line], durationMs: SONG_MS})
     const sized = sizeSpot(move.lush ? {...spot, lush: true} : spot, {bpm: 120, durationMs: SONG_MS, earliestMs: positionMs + 120})
     assert.equal(sized.startMs, move.fromMs, `${move.id} starts where the engine starts it`)
-    assert.equal(Math.min(move.rest.toMs, planFor(sized, {bpm: 120}).tailEndMs), move.tailMs, `${move.id} tail`)
+    assert.equal(voiceReturnWindow(move.kind, planFor(sized, {bpm: 120, rest: move.rest}), move.rest, SONG_MS).tailEndMs, move.tailMs, `${move.id} tail`)
     // An echo catches whole words, up to the voice's stop: never the last syllable alone.
     if (["eco", "pingpong"].includes(move.kind)) {
       assert.ok(sized.catchBeats >= 1 && sized.stopMs === move.landMs, `${move.id} catches ${sized.catchBeats} beats`)
@@ -445,6 +445,25 @@ test("Auto refuses an incomplete repeated motif echo when the conservative rest 
   assert.ok(good && good.fromMs <= motif.ms, "the whole motif is eligible for a bar")
   const unsafe = {...motif, end_ms: 35_200}
   assert.ok(tunedPlan(onlyEcho, [unsafe, next]).every(m => m.kind !== "eco" || m.line?.ms !== motif.ms))
+})
+
+test("Auto Rádio avoids a repeated motif with no measured exit", () => {
+  const onlyRadio = tuned("media", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "radio").map(k => [k, {on: false}])))
+  const motif = {ms: 30_000, voice_end_ms: 32_000, end_ms: 32_000, gap_ms: 300, label: "Gira, gira, gira"}
+  const next = {ms: 32_300, voice_end_ms: 34_000, end_ms: 34_000, gap_ms: 0, label: "Continuação"}
+  assert.ok(tunedPlan(onlyRadio, [motif, next]).every(m => !m.radioMotif))
+})
+
+test("Auto schedules a quiet vocal handoff through a nearby transcribed entrance, not an unbounded overlap", () => {
+  const onlyEcho = tuned("baixa", Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "eco").map(k => [k, {on: false}])))
+  const line = {ms: 32_000, voice_end_ms: 34_000, end_ms: 34_000, gap_ms: 2_300, label: "Uma frase inteira"}
+  const next = {ms: 36_800, voice_end_ms: 39_000, end_ms: 39_000, gap_ms: 0, label: "Outra entrada"}
+  const move = tunedPlan(onlyEcho, [line, next]).find(m => m.kind === "eco")
+  assert.ok(move && move.bridge)
+  assert.deepEqual([move.rest.toMs, move.rest.nextVoiceMs, move.tailMs], [36_300, 36_800, 37_050])
+  assert.deepEqual(move.bridge, {fromMs: 36_300, voiceAtMs: 36_800})
+  const distant = {...next, ms: 38_000}
+  assert.ok(tunedPlan(onlyEcho, [line, distant]).every(m => !m.bridge))
 })
 
 test("settings with nothing tuned plan exactly what their level plans, whatever `level` says", () => {
@@ -691,7 +710,8 @@ test("a full verse can hand off to one answering echo when the last word leaves 
   const answers = plan.filter(m => m.line === lines[2] && m.rest)
   assert.equal(answers.length, 1, "one response to the last line of the verse")
   assert.ok(["eco", "pingpong"].includes(answers[0].kind))
-  assert.ok(answers[0].rest.fromMs >= verse.tailMs && answers[0].tailMs <= lines[3].ms)
+  assert.ok(answers[0].rest.fromMs >= verse.tailMs && answers[0].tailMs <= lines[3].ms + BEAT / 2)
+  assert.ok(!answers[0].bridge || answers[0].bridge.voiceAtMs === lines[3].ms)
   assert.ok(planRoteiro({lines, bpm: 120, durationMs: 50000, settings: tuned("media", {}, {atOnce: 1})}).some(m => m.verse))
 })
 

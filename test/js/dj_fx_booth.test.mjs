@@ -185,7 +185,7 @@ test("Auto spends its budget per load on fitting rests, marks its own throws, an
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls.map(c => [c.kind, c.context.lyrics[0].label]), [["eco", "linha 0"]])
-  assert.deepEqual(calls[0].context.move, {id: "voz@0", fromMs: 16_000, landMs: 17_000, label: "linha 0", rest: {fromMs: 17_000, toMs: 18_500}},
+  assert.deepEqual(calls[0].context.move, {id: "voz@0", fromMs: 16_000, landMs: 17_000, label: "linha 0", rest: {fromMs: 17_000, toMs: 18_500, nextVoiceMs: 19_000}},
     "the engine gets the planned move, from the two beats of words the echo catches, so its reports carry the id")
   const plan = {beatMs: 500, repeats: [], tailEndMs: 17_000}
   assert.equal(ids["dj-throw-a-eco"].dataset.origin, "auto")

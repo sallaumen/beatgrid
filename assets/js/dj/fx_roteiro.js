@@ -6,7 +6,7 @@ import {beatGrid} from "./beat_grid.js"
 import {tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, planFor, recommendedBeats, repeatedMotif, sizeSpot} from "./one_click_fx.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
@@ -277,17 +277,25 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     }
     // The engine sizes each throw (an echo opens on the words it catches, before the others).
     const thrown = kind => {
+      const localBeat = grid.beatMs(landMs), localBpm = 60_000 / localBeat
+      const entrance = nextVoice?.fromMs
+      const carries = ["eco", "pingpong"].includes(kind) && Number.isFinite(entrance) &&
+        entrance >= rest.toMs && entrance - rest.toMs <= 2 * localBeat &&
+        !spans.some(other => other !== span && other !== nextVoice && vocalEvidence(other) &&
+          other.fromMs < entrance + localBeat / 2 && Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > rest.toMs)
+      const responseRest = carries ? {...rest, nextVoiceMs: entrance} : rest
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, label: span.line.label, located: true,
-        gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm, durationMs, grid})
-      const sound = planFor(spot, {bpm, grid})
+        gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm: localBpm, durationMs, grid})
+      const sound = planFor(spot, {bpm: localBpm, grid, rest: responseRest})
       // A repeated motif is not a bag of syllables. If its whole capture and first
       // answer cannot fit the conservative rest, leave that motif to the singer.
       if (repeatedMotif(span.line.label) && ["eco", "pingpong"].includes(kind) &&
         (spot.startMs > span.fromMs + beat / 8 || sound.repeats[0].atMs < rest.fromMs - beat / 8 ||
           sound.repeats[0].atMs + landMs - spot.startMs > rest.toMs + beat / 8)) return null
-      const decayMs = sound.tailEndMs
+      const decayMs = sound.tailEndMs, window = voiceReturnWindow(kind, sound, responseRest, durationMs)
       const whyRoom = kind === "salao" ? `${intoBreak.has(span.index) ? "A voz dá lugar a uma passagem instrumental" : "A última linha com fim de voz medido termina aqui"}. Há ${durationText(rest.toMs - rest.fromMs)} de respiro para o Salão.` : null
-      return {...option(kind, Math.min(rest.toMs, decayMs), spot.startMs), decayMs, rest, ...(whyRoom ? {reason: whyRoom} : {})}
+      return {...option(kind, window.tailEndMs, spot.startMs), decayMs, rest: responseRest,
+        ...(window.bridge ? {bridge: window.bridge, reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido. O retorno baixa antes da próxima voz; a cauda curta liga as frases.`} : whyRoom ? {reason: whyRoom} : {})}
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
       reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido${hook ? " no refrão" : ""}. O retorno fecha até a próxima entrada cantada ou o fim da faixa.`,
@@ -361,9 +369,9 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
   const first = sung[0]
   // One intentionally coloured repeated line, not a general exemption from vocal safety.
   if (rules.radio) for (const span of sung) {
-    if (!repeatedMotif(span.line.label) || span.voiceEndMs == null ||
-      span.voiceEndMs - span.fromMs < beat || span.voiceEndMs - span.fromMs > PHRASE_BEATS * beat) continue
-    const fromMs = Math.max(introMs, span.fromMs - beat)
+    const localBeat = grid.beatMs(span.fromMs)
+    if (!radioMotifFits(span, localBeat)) continue
+    const fromMs = Math.max(introMs, span.fromMs - localBeat)
     if (fromMs > span.fromMs || span.voiceEndMs > durationMs - END_CLEAR_BEATS * beat ||
       vocals.some(other => other !== span && other.fromMs < span.voiceEndMs &&
         Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > fromMs)) continue
@@ -423,6 +431,8 @@ function fits(move, chosen, rules, beat) {
     if (move.layer === "voz" && other.layer === "voz" && Math.abs(other.landMs - move.landMs) < beat) return false
     const together = move.fromMs < other.tailMs && other.fromMs < move.tailMs
     if (together && (move.radioMotif || other.radioMotif)) return false
+    const bridgeOver = (a, b) => a.bridge && (b.rest?.fromMs ?? b.fromMs) < a.tailMs && b.tailMs > a.bridge.fromMs
+    if (bridgeOver(move, other) || bridgeOver(other, move)) return false
     if (together && (move.verse || other.verse)) {
       const verse = move.verse ? move : other, answer = move.verse ? other : move
       if (!["eco", "pingpong"].includes(answer.kind) || !answer.rest || answer.rest.fromMs < verse.tailMs) return false
