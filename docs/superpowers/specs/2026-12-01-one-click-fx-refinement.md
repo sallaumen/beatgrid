@@ -1,5 +1,9 @@
 # One-click effects — refinement study (timing, envelopes, automation, screen)
 
+> **Historical study.** For the current musical rules, effect parameters and
+> acceptance workflow, see [Booth FX quality](2026-12-10-booth-fx-quality.md).
+> Later listening decisions supersede earlier proposals.
+
 Date: 2026-12-01 · Follows `2026-12-01-one-click-fx.md` (PR sallaumen/beatgrid#515)
 
 ## 1. Integration with the rest of the booth
