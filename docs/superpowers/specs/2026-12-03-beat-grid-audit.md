@@ -1,5 +1,9 @@
 # Beat grid audit: where the booth's beats come from, and how far they are from the band
 
+> **Historical study.** For the current musical rules, effect parameters and
+> acceptance workflow, see [Booth FX quality](2026-12-10-booth-fx-quality.md).
+> Later listening decisions supersede earlier proposals.
+
 2026-12-03. Measured offline on five of the DJ's forró records: Eu Tava Aqui Pensando, Cuidado
 Bento, Tô Sem Você, Cabana do Amor and Condução. The tools are `test/browser/fx_listen.mjs` and
 librosa scripts kept outside the repository, because the audio and lyrics are the DJ's.
