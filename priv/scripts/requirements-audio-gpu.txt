@@ -1,0 +1,3 @@
+-r requirements-audio.txt
+# Optional portable WebGPU compute (Metal, Vulkan, or Direct3D 12).
+wgpu==0.32.0

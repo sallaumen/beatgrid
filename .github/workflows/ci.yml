@@ -69,6 +69,51 @@ jobs:
       - run: mix lint
       - run: mix test
 
+  audio-python:
+    name: audio analysis (Python CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      NUMBA_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: priv/scripts/requirements-audio.txt
+      - run: python -m pip install -r priv/scripts/requirements-audio.txt
+      - run: python -m unittest discover -s priv/scripts -p '*_test.py' -v
+
+  audio-vulkan:
+    name: audio shader (Vulkan software conformance)
+    # Exercise the same WGSL through a second backend, without pretending a
+    # hosted runner has an AMD/NVIDIA GPU. Production rejects CPU adapters.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      NUMBA_NUM_THREADS: "1"
+      WGPU_BACKEND_TYPE: Vulkan
+      BEATGRID_TEST_VULKAN_SOFTWARE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            priv/scripts/requirements-audio.txt
+            priv/scripts/requirements-audio-gpu.txt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1
+      - run: python -m pip install -r priv/scripts/requirements-audio-gpu.txt
+      - run: python -m unittest discover -s priv/scripts -p 'voice_neighbors_test.py' -v
+
   # The booth's client logic and its browser checks. Neither runs in `mix test`:
   # a bug in the effects reached main because only local runs exercised them.
   booth:
