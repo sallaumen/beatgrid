@@ -415,7 +415,7 @@ const SEEDS = Array.from({length: 30}, (_, seed) => seed)
 // How many moves of each kind a tuning plans over the library, every seed.
 function kindCounts(settings, horizonEligible = null) {
   const counts = {}
-  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
+  for (const lines of library) for (const seed of SEEDS) for (const m of planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible, accentEligible: horizonEligible})) counts[m.kind] = (counts[m.kind] || 0) + 1
   return counts
 }
 
@@ -776,4 +776,21 @@ test("Horizonte can still take a measured stereo solo when the other band beds a
   const moves = SEEDS.flatMap(seed => planRoteiro({lines: song, bpm: 120, durationMs: SONG_MS, settings, seed, horizonEligible: () => true}))
   assert.ok(moves.length > 0)
   assert.ok(moves.every(move => move.kind === "horizonte"))
+})
+
+test("Acento is an independent support pass and never changes the primary arrangement", () => {
+  const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta", horizonEligible: () => true}
+  let seen = 0
+  for (const seed of SEEDS) {
+    const main = planRoteiro({...inputs, seed})
+    const withSupport = planRoteiro({...inputs, seed, accentEligible: () => true})
+    assert.deepEqual(withSupport.filter(m => m.kind !== "acento"), main)
+    const touches = withSupport.filter(m => m.kind === "acento")
+    assert.ok(touches.length <= 3)
+    assert.ok(touches.every(m => m.support && !sungOver(song, m.fromMs, m.landMs)))
+    seen += touches.length
+  }
+  assert.ok(seen > 0)
+  const off = tuned("alta", {acento: {on: false}})
+  assert.ok(planRoteiro({...inputs, settings: off, accentEligible: () => true}).every(m => m.kind !== "acento"))
 })
