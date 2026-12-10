@@ -57,7 +57,7 @@ const CATCH = Object.freeze({beats: [4, 2, 1], shortMax: 2, slackBeats: 1 / 4, p
 const ROOM = Object.freeze({seconds: 2.6, rt60: 2.3, brightHz: 9_000, darkHz: 900, lowHz: 300, returnLevel: 0.7,
   verseReturnLevel: 0.32, duck: 0.5, minGapMs: 1500,
   reflections: {left: [7, 13, 19, 29, 37, 47, 61, 73], right: [9, 15, 23, 31, 41, 53, 59, 79]}})
-const RADIO = Object.freeze({lowHz: 500, highHz: 4200, openTau: 0.008, maxMakeupDb: 6, returnLevel: 0.30})
+const RADIO = Object.freeze({lowHz: 500, highHz: 4200, openTau: 0.008, maxMakeupDb: 6, returnLevel: 0.30, edgeSteps: 8})
 const PLATEIA = Object.freeze({dipDb: -6, bandLowHz: 900, bandHighHz: 3600, refrainWindowBeats: 32,
   lineWindowBeats: 16, releaseBeats: 1})
 // The climb starts where the ear already hears it thin: from 10 Hz half the block was inaudible.
@@ -496,8 +496,9 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     const stepMs = beat * TREMOLO.stepBeats, steps = Math.floor(length / stepMs + 1e-6)
     return {beatMs: beat, depth: TREMOLO.depth, stepMs, steps, fromMs: spot.endMs - steps * stepMs, tailEndMs: spot.endMs}
   }
-  // The band closes over a beat and opens again as a sweep that ends on the spot's last beat.
-  const sweep = Math.min(beat, length / 4)
+  // A short Rádio gesture leaves a third of its block for each smooth edge.
+  // A longer one spends one local beat entering and one leaving.
+  const sweep = Math.min(beat, length / 3)
   return {beatMs: beat, closeEndMs: spot.startMs + sweep, openFromMs: spot.endMs - sweep, tailEndMs: spot.endMs}
 }
 
@@ -1389,19 +1390,30 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     } else {
       const gain = rack.radio.wet.gain
       const level = RADIO.returnLevel * 10 ** ((plan.makeupDb ?? 0) / 20)
-      const close = (plan.closeEndMs - spot.startMs) / rate() / 1000 / 5
-      gain.cancelScheduledValues(startS)
-      gain.setValueAtTime(0, startS)
-      gain.setTargetAtTime(level, startS, close)
-      gain.setValueAtTime(level, at(plan.openFromMs))
-      gain.linearRampToValueAtTime(0, endS)
-      // Roll the top off the record for the AM colour. Its low skin stays on the dry path.
+      // Enter and leave on the same rounded envelope, rather than reaching
+      // most of the coloration on the first fraction of a beat. The dry bass
+      // path is still untouched and the maximum AM return is unchanged.
       const cutoff = deck.lpf.frequency, open = openFilterHz(deck).lpf
       const thin = Math.min(open, RADIO.highHz)
+      gain.cancelScheduledValues(startS)
       cutoff.cancelScheduledValues(startS)
-      cutoff.setTargetAtTime(thin, startS, close)
-      cutoff.setValueAtTime(thin, at(plan.openFromMs))
-      cutoff.exponentialRampToValueAtTime(open, endS)
+      gain.setValueAtTime(0, startS)
+      cutoff.setValueAtTime(open, startS)
+      const closeS = at(plan.closeEndMs), releaseS = at(plan.openFromMs)
+      const color = (amount, time) => {
+        gain.linearRampToValueAtTime(level * amount, time)
+        cutoff.exponentialRampToValueAtTime(open * (thin / open) ** amount, time)
+      }
+      for (let i = 1; i <= RADIO.edgeSteps; i++) {
+        const t = i / RADIO.edgeSteps
+        color((1 - Math.cos(Math.PI * t)) / 2, startS + t * (closeS - startS))
+      }
+      gain.setValueAtTime(level, releaseS)
+      cutoff.setValueAtTime(thin, releaseS)
+      for (let i = 1; i <= RADIO.edgeSteps; i++) {
+        const t = i / RADIO.edgeSteps
+        color((1 + Math.cos(Math.PI * t)) / 2, releaseS + t * (endS - releaseS))
+      }
     }
     armed.sounding = true
     const tailS = tailEndS - now

@@ -332,14 +332,25 @@ test("the radio brings in the measured AM band and fades it out onto the voice",
   const near = (a, b) => Math.abs(a - b) < 1e-9
   assert.equal(fx.rack().radio.high.frequency.value, 4200)
   const gain = fx.rack().radio.wet.gain.events
-  const thin = gain.find(e => e[0] === "target")
-  assert.ok(near(thin[1], 0.30 * 10 ** (3.8 / 20)))
-  assert.ok(near(thin[2], ctx.currentTime + 0.15))
-  const [hold, back] = gain.slice(-2)
-  assert.ok(near(hold[2], ctx.currentTime + 2.15))
-  assert.deepEqual(back.slice(0, 2), ["ramp", 0])
-  assert.ok(near(back[2], ctx.currentTime + 2.65))
+  const level = 0.30 * 10 ** (3.8 / 20)
+  const start = ctx.currentTime + 0.15
+  const ramps = gain.filter(e => e[0] === "ramp")
+  assert.equal(ramps.length, 16)
+  assert.ok(ramps[0][1] < level * 0.05, "the first eighth of the attack is gentle")
+  assert.ok(near(ramps[3][1], level / 2) && near(ramps[3][2], start + 0.25))
+  assert.ok(near(ramps[7][1], level) && near(ramps[7][2], start + 0.5))
+  assert.ok(near(ramps[11][1], level / 2) && near(ramps[11][2], start + 2.25))
+  assert.ok(ramps[14][1] < level * 0.05, "the last eighth of the release is gentle")
+  assert.deepEqual(ramps.at(-1).slice(0, 2), ["ramp", 0])
+  assert.ok(near(ramps.at(-1)[2], start + 2.5))
+  assert.equal(deck.lpf.frequency.events.at(-1)[1], 20_000)
   assert.deepEqual(deck.input.gain.events, [])
+})
+
+test("a short radio gesture uses a third of the block for each smooth edge", () => {
+  const spot = {kind: "radio", startMs: 10_000, endMs: 11_200}
+  const plan = planFor(spot, {bpm: 120})
+  assert.deepEqual([plan.closeEndMs, plan.openFromMs, plan.tailEndMs], [10_400, 10_800, 11_200])
 })
 
 test("the AM band loses what the recording keeps outside 500 Hz-4.2 kHz", () => {
