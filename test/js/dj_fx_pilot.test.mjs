@@ -803,13 +803,15 @@ for (const plays of [2, 4]) {
     assert.equal(event.startMs + event.plan.plays * event.plan.sliceMs, landing)
   })
 }
-test("the booth ends an automatic return before an early vocal pickup even if the measured rest says otherwise", t => {
+test("the booth ducks an automatic return at an early pickup and leaves only a brief quiet handoff", t => {
   const lyrics = [line(18000, 20000, 4200, "first sung phrase"), line(21000, 23500, 0, "a new pickup")]
   const w = world(t, {lyrics})
   w.run(24000)
   const echo = w.sounded().find(m => m.moveId === "voz@0")
   assert.ok(echo)
-  assert.ok(echo.plan.tailEndMs <= 21000, "the actual return finishes before the next voice")
+  assert.deepEqual(echo.plan.bridge, {fromMs: 21000, voiceAtMs: 21000})
+  assert.ok(echo.plan.tailEndMs <= 21250 && echo.plan.tailEndMs > 21000, "at most half a beat of quiet return")
+  assert.equal(echo.plan.fadeFromMs, 20000, "no capture of the pickup")
 })
 
 test("a vocal pickup arriving after arming takes the scheduled filter back before the downbeat", t => {

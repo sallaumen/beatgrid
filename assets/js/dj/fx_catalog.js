@@ -16,14 +16,14 @@ const roteiro = symbol => ({file: "fx_roteiro.js", symbol})
 
 const ENTRIES = {
   eco: {key: "E", code: [engine("ECHO"), engine("catchBeats"), engine("echoBus"), roteiro("voiceMoments")],
-    what: "Repete as últimas palavras da linha (um tempo, meio compasso ou um compasso, o que o respiro comporta), sempre na mesma distância, só na faixa da voz, e baixa quando o cantor volta.",
+    what: "Repete as últimas palavras da linha (um tempo, meio compasso ou um compasso, o que o respiro comporta), sempre na mesma distância, só na faixa da voz, e baixa suavemente na entrada seguinte quando ela está localizada.",
     where: "No fim de uma linha seguida de respiro, revezando com os outros ecos; uma resposta curta pode destacar o fim do refrão."},
   salao: {key: "S", code: [engine("ROOM"), engine("roomImpulse"), roteiro("voiceMoments"), roteiro("verseRooms")],
     what: "Soma a reverberação de uma sala à gravação. Pode acompanhar o verso ou responder às últimas palavras.",
     where: "Na Média e na Alta, pode abrir na primeira linha de um verso e fechar na última, antes do refrão ou do solo. Também responde a uma linha com pelo menos 1,5 s de respiro."},
   radio: {key: "R", code: [engine("RADIO"), roteiro("bandMoments"), roteiro("RADIO_BEATS")],
     what: "Afina a faixa para uma banda de rádio AM, com o volume compensado, e abre de uma vez.",
-    where: "Uma vez na faixa: numa frase medida que repete as mesmas palavras, até o fim dela; ou na introdução, abrindo na entrada do canto."},
+    where: "Uma vez na faixa: numa frase medida que repete as mesmas palavras e tem espaço depois dela; ou na introdução, abrindo na entrada do canto."},
   plateia: {key: "P", code: [engine("PLATEIA"), roteiro("voiceMoments"), roteiro("sections")],
     what: "Abaixa parcialmente a faixa da voz e a devolve antes de a frase terminar; a zabumba e a sanfona seguem.",
     where: "Acionado pelo DJ. O Auto preserva a voz do refrão."},
