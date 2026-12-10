@@ -382,6 +382,28 @@ function reentryFor(rest, beat) {
     next - rest.toMs <= ECHO.bridgeGapBeats * beat ? next : null
 }
 
+// A hand's one-click throw has the full lyric context instead of Auto's
+// planned rest. Opt in to the same gentle handoff only on a complete measured
+// capture; an explicit shorter block, unknown entrance or concurrent voice
+// keeps the ordinary manual throw.
+function manualVoiceRest(kind, spot, lyrics, beat, durationMs) {
+  if (!CATCHES.includes(kind) || !spot.located || spot.catchBeats > spot.recommendedBeats ||
+    (kind === "eco" && spot.catchBeats !== 4)) return null
+  const spans = lineSpans(lyrics, durationMs)
+  const span = spans.find(s => s.fromMs === spot.lineFromMs && s.voiceEndMs === spot.stopMs)
+  const next = span && spans[span.index + 1]
+  if (!span || !next || span.gapMs == null || spot.startMs > span.fromMs + beat / 8) return null
+  const rest = {fromMs: Math.max(span.voiceEndMs, span.endMs ?? span.voiceEndMs),
+    toMs: Math.min(span.voiceEndMs + span.gapMs, next.fromMs, durationMs), nextVoiceMs: next.fromMs}
+  if (rest.toMs - rest.fromMs < beat || reentryFor(rest, beat) == null) return null
+  const overlaps = (other, from, to) => other.fromMs < to && Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > from
+  if (spans.some(other => other !== span && overlaps(other, span.fromMs, rest.fromMs))) return null
+  const competing = releaseBeats => spans.some(other => other !== span && other !== next &&
+    overlaps(other, rest.toMs, next.fromMs + releaseBeats * beat))
+  if (competing(ECHO.bridgeReleaseBeats)) return null
+  return {...rest, softEntry: true, ...(kind === "eco" && !competing(ECHO.extendedReleaseBeats) ? {extendedTail: true} : {})}
+}
+
 function bridgeReleaseBeats(extendedTail) {
   return extendedTail ? ECHO.extendedReleaseBeats : ECHO.bridgeReleaseBeats
 }
@@ -1210,8 +1232,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const spot = found && sizeSpot({...found, ...(context.lush ? {lush: true} : {}),
       ...(context.move?.rest ? {plannedFromMs: context.move.fromMs} : {})},
       {bpm, grid, beats: context.beats, durationMs, earliestMs: positionMs + MIN_AHEAD_MS})
-    const rest = context.move?.rest
-    if (!spot || (rest && (found.anchor !== "voz" || found.endMs !== context.move.landMs))) {
+    const plannedRest = context.move?.rest
+    if (!spot || (plannedRest && (found.anchor !== "voz" || found.endMs !== context.move.landMs))) {
       const reason = !(deck.bpm > 0) ? "sem-bpm"
         : PLANNED_FX.includes(kind) ? "sem-ponto" : kind === "plateia" ? "sem-linha" : "sem-vao"
       report(kind, "off", {reason, moveId: context.move?.id ?? null})
@@ -1232,6 +1254,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       report(kind, "off", {reason: "sem-estereo", moveId: context.move?.id ?? null})
       return {ok: false, reason: "sem-estereo"}
     }
+    const rest = plannedRest ?? (!context.move ? manualVoiceRest(kind, spot, context.lyrics, 60_000 / bpm, durationMs) : null)
     // Build the buses now, a beat or more ahead: generating the room takes tens of
     // milliseconds, which on the landing path would push the first throw off the word.
     if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck)}
@@ -1323,7 +1346,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // A new effect takes the group's controls only once it has a playable spot.
     for (const other of Object.keys(live)) if (other !== kind && FX_GROUP[other] === FX_GROUP[kind]) cancel(other, "filter")
     const waitMs = (spot.startMs - deck.positionMs()) / rate()
-    live[kind] = {token: deck.loadToken, context, spot, plan, swell, trackedEcho, landMs: context.move?.landMs ?? hitMs(found),
+    live[kind] = {token: deck.loadToken, context, spot, plan, rest, swell, trackedEcho, landMs: context.move?.landMs ?? hitMs(found),
       timer: setTimeout(() => land(kind), Math.max(0, waitMs - LEAD_MS))}
     if (previous?.startMs !== spot.startMs || previous.endMs !== spot.endMs) {
       report(kind, "armed", {waitMs: Math.round(waitMs), ...describe(live[kind])})
@@ -1355,7 +1378,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // Close the return into the measured re-entry. Starting a duck on the first
     // consonant leaves the loudest part of the tail on top of that consonant.
     const voiceReturn = param => {
-      const rest = armed.context.move?.rest
+      const rest = armed.rest
       if (rest && plan.softEntry) {
         // The first repeat begins inside the phrase, but rises gradually at a
         // lower level. The captured words are still the whole original phrase.
@@ -1459,7 +1482,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const bus = rack[BUS[kind]]
       settle(bus.delay.delayTime, loopDelayS((plan.delayMs ?? plan.beatMs) / rate() / 1000, ctx.sampleRate), now)
       settle(bus.feedback.gain, plan.feedback, now)
-      if (kind === "eco" || armed.context.move?.rest) voiceReturn(bus.ret.gain)
+      if (kind === "eco" || armed.rest) voiceReturn(bus.ret.gain)
       else {
         settle(bus.ret.gain, plan.returnLevel, now)
         if (plan.duckAtMs != null && plan.duckAtMs < plan.tailEndMs) {
@@ -1650,7 +1673,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     clearTimeout(armed.timer)
     delete live[kind]
     armed.releasePeak?.()
-    if (armed.sounding && (armed.context.move?.rest || armed.spot.verse)) release(rack[BUS[kind]].ret.gain, 0, ctx.currentTime, 0.005)
+    if (armed.sounding && (armed.rest || armed.spot.verse)) release(rack[BUS[kind]].ret.gain, 0, ctx.currentTime, 0.005)
     if (armed.sounding && armed.trackedEcho) release(trackedBuses[kind].capture.gain, 0, ctx.currentTime, 0.01)
     if (armed.sounding) for (const [param, value, tau] of resting(kind)) release(param, value, ctx.currentTime, tau)
     armed.source?.stop(ctx.currentTime + 0.05) // after the bus has let it go
