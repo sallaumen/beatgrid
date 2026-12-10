@@ -43,7 +43,8 @@ const PHRASE_BEATS = 8
 // measured power of its captured words and its filtered stereo return (wordReturnLevel).
 const ECHO = Object.freeze({lowHz: 550, highHz: 2200, returnLevel: 1.4, tailFloorDb: -24, minFeedback: 0.2,
   maxFeedback: 0.6, unknownFeedback: 0.45, duck: 0.01, audibleDb: -30, maxRepeats: 8,
-  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, extendedReleaseBeats: 1.5, bridgeAtRest: 0.52, bridgeAtVoice: 0.32, softGain: 0.55})
+  bridgeFeedback: 0.45, bridgeGapBeats: 2, bridgeReleaseBeats: 0.5, extendedReleaseBeats: 1.5, extendedFeedback: 0.58, extendedAtRest: 0.65, extendedAtVoice: 0.40,
+  bridgeAtRest: 0.52, bridgeAtVoice: 0.32, softGain: 0.55})
 // What an echo throw catches of its line (catchBeats): a bar, half a bar or a beat of the words,
 // the most that is sung and that the rest after the line holds (a long throw may take the bar,
 // a short one half of it). `slackBeats` forgives the measured stop and gap a sixteenth either
@@ -410,7 +411,7 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     const send = caught ? {attackMs: Math.min(beat * CATCH.attackBeats, length / 4), fadeFromMs: spot.stopMs} : knob
     const rests = spot.gapMs == null ? null : Math.floor(spot.gapMs / period)
     const minFeedback = Math.max(spot.lush ? LUSH_MIN_FEEDBACK : ECHO.minFeedback, reentry == null ? 0 : ECHO.bridgeFeedback)
-    const feedback = rests == null
+    const feedback = extendedTail ? ECHO.extendedFeedback : rests == null
       ? ECHO.unknownFeedback
       : Math.min(soft ? ECHO.bridgeFeedback : ECHO.maxFeedback, Math.max(minFeedback, 10 ** (ECHO.tailFloorDb / (20 * Math.max(rests, 1)))))
     const repeats = []
@@ -420,7 +421,8 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
       (20 * Math.log10(level) > ECHO.audibleDb || (soft && repeatAt(k - 1) + length < reentry + bridgeReleaseBeats(extendedTail) * beat)); k++, level *= feedback) {
       const atMs = repeatAt(k)
       const gain = reentry != null && atMs >= rest.toMs
-        ? (atMs < reentry ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice)
+        ? (atMs < reentry ? (extendedTail ? ECHO.extendedAtRest : ECHO.bridgeAtRest) :
+          (extendedTail ? ECHO.extendedAtVoice : ECHO.bridgeAtVoice))
         : ducked(atMs) ? ECHO.duck : 1
       repeats.push({atMs, endMs: atMs + length, level: level * gain})
     }
@@ -1112,12 +1114,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         param.linearRampToValueAtTime(plan.returnLevel, crest)
         if (plan.bridge && close > boundary) {
           const entry = at(plan.bridge.voiceAtMs)
-          param.linearRampToValueAtTime(plan.returnLevel * (entry > boundary ? ECHO.bridgeAtRest : ECHO.bridgeAtVoice), boundary)
-          if (entry > boundary && entry < close) param.linearRampToValueAtTime(plan.returnLevel * ECHO.bridgeAtVoice, entry)
+          const atVoice = plan.extendedTail ? ECHO.extendedAtVoice : ECHO.bridgeAtVoice
+          const atRest = plan.extendedTail ? ECHO.extendedAtRest : ECHO.bridgeAtRest
+          param.linearRampToValueAtTime(plan.returnLevel * (entry > boundary ? atRest : atVoice), boundary)
+          if (entry > boundary && entry < close) param.linearRampToValueAtTime(plan.returnLevel * atVoice, entry)
           // Let the quiet response dissolve rather than closing on a consonant.
           // The second half of the fade has a shallower slope than the first.
           if (plan.extendedTail && entry < close) {
-            param.linearRampToValueAtTime(plan.returnLevel * ECHO.bridgeAtVoice * 0.2, (entry + close) / 2)
+            param.linearRampToValueAtTime(plan.returnLevel * atVoice * 0.2, (entry + close) / 2)
           }
         }
         param.linearRampToValueAtTime(0, close)

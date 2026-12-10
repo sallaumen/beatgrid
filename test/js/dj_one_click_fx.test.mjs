@@ -1151,6 +1151,8 @@ test("an extended soft Eco fades gently over the next entrance, without changing
     assert.equal(plan.catchBeats, 4)
     assert.equal(plan.fadeFromMs, 14_000)
     assert.equal(plan.tailEndMs, kind === "eco" ? 17_350 : 16_850)
+    assert.equal(plan.feedback, kind === "eco" ? 0.58 : 0.45)
+    assert.equal(plan.repeats[0].level, 1)
   }
   at(2850)
   const fade = fx.rack().echo.ret.gain.events.filter(e => e[0] === "ramp")
@@ -1158,6 +1160,7 @@ test("an extended soft Eco fades gently over the next entrance, without changing
   assert.ok(Math.abs(midpoint[2] - entry[2] - 0.375) < 1e-8)
   assert.ok(Math.abs(end[2] - midpoint[2] - 0.375) < 1e-8)
   assert.ok(midpoint[1] > 0 && midpoint[1] < entry[1] / 2)
+  assert.ok(Math.abs(entry[1] - events.find(e => e.kind === "eco" && e.state === "on").plan.returnLevel * 0.40) < 1e-8)
   assert.equal(end[1], 0)
 })
 
