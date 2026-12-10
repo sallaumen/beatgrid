@@ -1,5 +1,9 @@
 # One-click effects for the booth — study and first bank
 
+> **Historical study.** For the current musical rules, effect parameters and
+> acceptance workflow, see [Booth FX quality](2026-12-10-booth-fx-quality.md).
+> Later listening decisions supersede earlier proposals.
+
 Date: 2026-12-01 · Branch: `agent/one-click-fx`
 
 ## Question

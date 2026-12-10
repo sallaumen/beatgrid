@@ -111,6 +111,11 @@ case "$assigned/" in "$primary/"*) echo "Inside the DJ checkout" >&2; exit 1 ;; 
 
 ## Project-specific laws
 
+- **Musical FX quality.** Before adding or changing booth effects, read the
+  [audio quality contract](docs/superpowers/specs/2026-12-10-booth-fx-quality.md).
+  It records the DJ’s listening decisions, tracked-beat and lyric safety rules,
+  private offline A/B evidence, and the acceptance gate for future effects.
+  Preserve the dry groove and do not reintroduce a rejected effect.
 - **Disk is the source of truth.** `lib/beatgrid/library` reflects the real files
   under the library root (`~/Music/DJ`). A move in the app is a `File.rename`
   on disk wrapped in a DB transaction. The DB never hides or owns audio files.
