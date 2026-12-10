@@ -22,8 +22,8 @@ test("library audit counts silent recordings, unintended vocal overlaps, and ans
     const high = result.split("== alta")[1]
     assert.match(low, /whole-track effect coverage: 11%/)
     assert.match(low, /time with an effect sounding .*median 0%/)
-    assert.match(low, /unintended vocal overlaps: 0; Picotes over singing: 0 of 0/)
-    assert.match(high, /unintended vocal overlaps: 0; Picotes over singing: 0 of 2/)
+    assert.match(low, /unintended vocal overlaps: 0/)
+    assert.match(high, /unintended vocal overlaps: 0/)
     assert.match(high, /chorus occurrences answered with Eco or Ping-pong: 2 of 2/)
     assert.doesNotMatch(result, /synthetic hook|other verse/)
   } finally {

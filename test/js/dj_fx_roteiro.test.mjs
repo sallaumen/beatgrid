@@ -139,7 +139,7 @@ test("Média: two at once at most, long throws, a climb into the voice's return 
   assert.ok(plan.at(-1).landMs > SONG_MS * 2 / 3)
   assert.ok(peak(plan) <= AUTO_LEVELS.media.atOnce)
   assert.ok(plan.filter(m => ["eco", "pingpong"].includes(m.kind)).every(m => m.lush), "Média's echoes ring long")
-  assert.ok(plan.every(m => !["picote", "repete", "dub", "reverso", "tremolo"].includes(m.kind)), "the chops, the dub, the reverse echo and the tremolo are Alta's")
+  assert.ok(plan.every(m => !["repete", "dub", "reverso", "tremolo"].includes(m.kind)), "the chops, the dub, the reverse echo and the tremolo are Alta's")
 })
 
 test("Auto preserves the original vocal level on every performance of a tight refrain", () => {
@@ -193,23 +193,6 @@ test("Repete is rare and countable: at most the level's few, one bar into a sect
   assert.deepEqual(slices, new Set([1, 2]), "a beat four times or two beats twice, as the seed picks")
   // A section whose first word is off the bar's one gets none: there is no count to land on.
   for (let seed = 0; seed < 30; seed++) assert.ok(roteiro("alta", nudged(200), seed).every(m => m.kind !== "repete"))
-})
-
-test("Picote is two whole bars on the marcação, a few per record, only while the band plays alone", () => {
-  assert.deepEqual(AUTO_LEVEL_ORDER.map(level => AUTO_LEVELS[level].picoteMax), [0, 0, 4])
-  let seen = 0, intoReturn = 0
-  for (const lines of library) for (const level of AUTO_LEVEL_ORDER) for (let seed = 0; seed < 30; seed++) {
-    const chops = roteiro(level, lines, seed).filter(m => m.kind === "picote")
-    assert.ok(chops.length <= AUTO_LEVELS[level].picoteMax, `${chops.length} Picote at ${level}, seed ${seed}`)
-    for (const move of chops) {
-      seen++
-      assert.deepEqual([move.fromMs % BAR, move.landMs - move.fromMs], [0, 8 * BEAT], `${move.id}: eight beats from a bar's downbeat`)
-      assert.equal(sungOver(lines, move.fromMs, move.landMs), false, `${move.id} chops no sung line`)
-      if (lines === song && move.landMs === 84_000) intoReturn++
-    }
-  }
-  assert.ok(seen > 100)
-  assert.ok(intoReturn > 0, "the eight beats before the voice is back from the solo")
 })
 
 test("Queda do grave is one bar that ends on a one: into a section on the bar instead of the climb, or a phrase's last bar in a solo", () => {
@@ -303,8 +286,7 @@ test("a DJ-marked chorus with a measured rest gets an answer before longer verse
   assert.equal(moves.length, 4)
 })
 
-test("the Picote is never a bed: a record the voice does not come back on gets no chop", () => {
-  // Placed anywhere, a chop is a skipping CD: only the bars into a voice's return take one.
+test("an unlocated instrumental cannot be inferred from a missing transcript", () => {
   for (const lines of [[], [{ms: 12_000, label: "esta é a voz"}], [{ms: 12_000, end_ms: 14_000, label: "uma linha só"}]]) {
     for (let seed = 0; seed < 20; seed++) {
       const plan = planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed})
@@ -314,27 +296,16 @@ test("the Picote is never a bed: a record the voice does not come back on gets n
   }
 })
 
-test("a Picote before a return leaves every sustained voice intact", () => {
-  const lines = [{ms: 30_000, end_ms: 32_000, label: "outro verso"},
-    {ms: 56_000, end_ms: 57_000, label: "volta da voz"}]
-  // Which moves a load gets is the seed's: over ten loads the return gets its Picote, and none cuts the sustained voice.
-  const seeds = Array.from({length: 10}, (_, seed) => seed)
-  const chops = lines => seeds.flatMap(seed => planRoteiro({lines, bpm: 120, durationMs: 96_000, level: "alta", seed}))
-    .filter(move => move.kind === "picote")
-  assert.ok(chops(lines).some(move => move.landMs === 56_000), "the band has two clear bars before the voice returns")
-  const sustained = {ms: 20_000, end_ms: 65_000, label: "a voz continua"}
-  assert.equal(chops([sustained, ...lines]).some(move => move.fromMs < sustained.end_ms && move.landMs > sustained.ms), false)
-})
-
-
-test("the bars are the record's own: Repete and Picote follow its grid phase", () => {
+test("the bars are the record's own: Repete follows its grid phase", () => {
   // The grid starts 300 ms in and the voice with it.
+  let seen = 0
   for (let seed = 0; seed < 20; seed++) {
     const plan = planRoteiro({lines: nudged(300), bpm: 120, durationMs: SONG_MS, level: "alta", seed, gridPhaseMs: 300})
-    const cut = plan.filter(m => ["picote", "repete"].includes(m.kind))
-    if (seed === 0) assert.ok(cut.length > 0)
+    const cut = plan.filter(m => m.kind === "repete")
+    seen += cut.length
     for (const move of cut) assert.equal((move.fromMs - 300) % BAR, 0, move.id)
   }
+  assert.ok(seen > 0, "at least one tracked Repete")
 })
 
 test("each load its own remix: the same seed plans the same roteiro, another seed another", () => {
@@ -536,8 +507,8 @@ test("muito and pouco shift each effect's share of the library", () => {
   }
 })
 
-test("the DJ's ceilings hold: never more Repete, Picote or Plateia in a record than asked", () => {
-  for (const [kind, cap] of [["repete", 1], ["picote", 2], ["picote", 6], ["plateia", 1], ["plateia", 2], ["repete", 0], ["picote", 0], ["plateia", 0],
+test("the DJ's ceilings hold: never more Repete or Plateia in a record than asked", () => {
+  for (const [kind, cap] of [["repete", 1], ["plateia", 1], ["plateia", 2], ["repete", 0], ["plateia", 0],
     ["queda", 1], ["queda", 2], ["queda", 0], ["reverso", 1], ["reverso", 0]]) {
     let most = 0
     for (const lines of library) for (const seed of SEEDS) {
@@ -546,7 +517,6 @@ test("the DJ's ceilings hold: never more Repete, Picote or Plateia in a record t
     assert.ok(most <= cap && (cap === 0 || cap === 6 || kind === "plateia" || most === cap), `${kind} capped at ${cap}: ${most}`)
   }
   // A ceiling raised on a level that never plays the effect raises nothing.
-  assert.equal(kindCounts(tuned("media", {picote: {cap: 6}, repete: {cap: 2}})).picote ?? 0, 0)
 })
 
 test("the mix is the DJ's: how many per record, how many at once, the rest a throw needs and the free start", () => {
@@ -611,11 +581,11 @@ test("the export report follows the booth grid and can include records with no l
   const transcribed = run()
   assert.match(transcribed, /^1 tracks with lyrics, tempo and length/)
   // A Repete needs a turn on the grid's own bar (300 ms in): any at all says the phase was read.
-  assert.match(transcribed, /== alta[^=]*most in one track: picote \d+, repete [012]/)
+  assert.match(transcribed, /== alta[^=]*most in one track: repete [012]/)
   const all = run("--all-tracks")
   assert.match(all, /^2 tracks with tempo and length/)
   assert.match(all, /== media\n tracks with no move: 1 \(50%\); with at least one: 50%/)
-  assert.match(all, /== alta[^=]*most in one track: picote \d+, repete [012]/)
+  assert.match(all, /== alta[^=]*most in one track: repete [012]/)
 })
 
 test("the measurement harness reads an export and prints counts, never a line", () => {
@@ -626,9 +596,9 @@ test("the measurement harness reads an export and prints counts, never a line", 
   assert.match(out, /^1 tracks with lyrics/)
   for (const level of AUTO_LEVEL_ORDER) assert.match(out, new RegExp(`== ${level}\\n tracks with no move: 0 `))
   assert.match(out, /== alta[^=]*with two moves of one group overlapping \(must be 0\): 0/)
-  const [, picotes, repetes] = /== alta[^=]*most in one track: picote (\d+), repete (\d+)/.exec(out)
-  assert.ok(picotes >= 1 && picotes <= AUTO_LEVELS.alta.picoteMax && repetes <= AUTO_LEVELS.alta.repeteMax, `picote ${picotes}, repete ${repetes}`)
-  assert.match(out, /== media[^=]*most in one track: picote 0, repete 0; the other ceilings: queda [01], reverso 0/)
+  const [, repetes] = /== alta[^=]*most in one track: repete (\d+)/.exec(out)
+  assert.ok(repetes <= AUTO_LEVELS.alta.repeteMax, `repete ${repetes}`)
+  assert.match(out, /== media[^=]*most in one track: repete 0; the other ceilings: queda [01], reverso 0/)
   const [, quedas, reversos] = /== alta[^=]*the other ceilings: queda (\d+), reverso (\d+)/.exec(out)
   assert.ok(quedas <= AUTO_LEVELS.alta.quedaMax && reversos <= AUTO_LEVELS.alta.reversoMax, `queda ${quedas}, reverso ${reversos}`)
   assert.match(out, /== alta[^=]*time with an effect sounding \(16 beats in to the last 8\): median \d+%/)
@@ -743,4 +713,12 @@ test("a full verse can hand off to one answering echo when the last word leaves 
   assert.ok(answers[0].rest.fromMs >= verse.tailMs && answers[0].tailMs <= lines[3].ms + BEAT / 2)
   assert.ok(!answers[0].bridge || answers[0].bridge.voiceAtMs === lines[3].ms)
   assert.ok(planRoteiro({lines, bpm: 120, durationMs: 50000, settings: tuned("media", {}, {atOnce: 1})}).some(m => m.verse))
+})
+
+test("no sensitivity schedules the retired effect, even with old tuning", () => {
+  for (const level of AUTO_LEVEL_ORDER) for (let seed = 1; seed <= 12; seed++) {
+    const settings = {on: true, level, effects: {picote: {cap: 6, amount: "muito"}}}
+    const moves = planRoteiro({lines, markers, bpm: 120, durationMs: 90_000, settings, seed})
+    assert.ok(moves.every(move => move.kind !== "picote"), level + ":" + seed)
+  }
 })

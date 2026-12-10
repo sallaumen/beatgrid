@@ -12,7 +12,7 @@ import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, clock, findSpo
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
-const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "picote", "repete", "queda", "phaser", "tremolo"])
+const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming

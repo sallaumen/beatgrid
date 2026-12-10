@@ -22,14 +22,13 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 //   lush         long throws: the send stays open a bar and the repeats ring past the rest
 //   plateia      how many refrões the floor is handed
 //   band         band-lane moves from the song's moments: Subida/Queda/Repete into a section,
-//                Rádio into the first voice, Jato or Phaser over the band alone, Picote into the voice's return
+//                Rádio into the first voice, Jato or Phaser over the band alone
 //   radio        Rádio from the intro into the first voice
 //   layered      lanes may sound together (a filter under an echo)
 //   atOnce       the most moves sounding at one time
 //   beds         the remix beds the level may use
 //   fillBeats    after this many quiet beats a bed comes in (0: right away)
 //   fillMax      how many beds may fill a record
-//   picoteMax    how many Picotes a record takes (the eight beats into the voice's return)
 //   repeteMax    how many Repetes a record takes (one bar into a section's "one"): the dancers lose
 //                the record's own beat while it loops, so it has to stay a surprise
 //   quedaMax     how many times a record loses its lows for a bar (Queda do grave)
@@ -37,13 +36,13 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 export const AUTO_LEVELS = Object.freeze({
   baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
     budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
-    atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, picoteMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0}),
+    atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0}),
   media: Object.freeze({label: "Média", description: "Até 10 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
     verseRoom: true, budget: 8, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 6, radio: true,
-    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, picoteMax: 0, repeteMax: 0, quedaMax: 1, reversoMax: 0}),
-  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar picote, repete e filtros fora do canto e do refrão. Alguns roteiros usam metade do limite.",
+    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0}),
+  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar repete e filtros fora do canto e do refrão. Alguns roteiros usam metade do limite.",
     verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
-    layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, picoteMax: 4, repeteMax: 2,
+    layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, repeteMax: 2,
     quedaMax: 3, reversoMax: 2}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
@@ -152,10 +151,6 @@ export function effectedTrace(fx, entry) {
     const swell = fx.plan.swellPeaks
     if (!swell?.length) return null
     for (let i = from; i <= to; i++) values.push(Math.min(1, Math.hypot(dry(i), swell[i - from] ?? 0)))
-  } else if (fx.kind === "picote") {
-    // The dry is there only inside its open steps.
-    const open = ms => fx.plan.steps.some(step => ms >= step.atMs && ms < step.endMs)
-    for (let i = from; i <= to; i++) values.push(open(i / bps * 1000) ? dry(i) : dry(i) * (fx.plan.floor ?? 0))
   } else if (fx.kind === "repete") {
     // After the catch, the caught slice again and again instead of the record.
     const sliceBins = Math.max(1, Math.round(fx.plan.sliceMs / 1000 * bps)), caught = bin(fx.startMs)
@@ -240,7 +235,7 @@ export function throwShapes(live, accent, positionMs = null, entry = null) {
     } else if (fx.kind === "radio") {
       shapes.push({role: "shutter", fromMs: fx.startMs, closedMs: fx.plan.closeEndMs, toMs: fx.endMs, colour, armed})
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
-    } else if (["subida", "jato", "varredura", "picote", "repete", "queda", "phaser", "tremolo", "reverso"].includes(fx.kind)) {
+    } else if (["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "reverso"].includes(fx.kind)) {
       // A band block lands on a downbeat: the line where the record comes back whole. The
       // reverse echo lands on its word.
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})

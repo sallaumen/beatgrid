@@ -9,7 +9,7 @@
 //
 //   PLAYWRIGHT_MODULE=/path/to/playwright-core nice -n 10 node test/browser/fx_listen.mjs \
 //     track.json --from-s=60 --to-s=115 --out=/tmp/listen/track --tag=before \
-//     [--kinds=eco,pingpong,picote] [--level=alta] [--seed=1]
+//     [--kinds=eco,pingpong,jato] [--level=alta] [--seed=1]
 import assert from "node:assert/strict"
 import {execFileSync} from "node:child_process"
 import {readFile, writeFile} from "node:fs/promises"
@@ -54,7 +54,7 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
   const plan = probe ? [] : planRoteiro({lines: loaded.lyrics, markers: loaded.markers, bpm: track.bpm, durationMs: track.duration_ms,
     level, seed, gridPhaseMs, beats: tracked.beatTimes ?? null})
   const moves = probe ? [{...probe, id: "probe", line: track.lines[probe.lineIndex],
-    layer: ["radio", "picote"].includes(probe.kind) ? "banda" : "voz"}] : plan.filter(m => m.fromMs - 200 > fromMs && m.fromMs < toMs && (!kinds || kinds.includes(m.kind)))
+    layer: ["radio", "jato"].includes(probe.kind) ? "banda" : "voz"}] : plan.filter(m => m.fromMs - 200 > fromMs && m.fromMs < toMs && (!kinds || kinds.includes(m.kind)))
 
   // moves = [] renders the record alone through the same graph (engine built, nothing fired).
   async function render(moves) {
@@ -176,11 +176,6 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
       entry.repeats = plan.repeats.map(r => ({atMs: round(r.atMs), afterVoiceEndMs: round(r.atMs - voiceEndMs), offBeatMs: offBeat(r.atMs),
         planDb: round(20 * Math.log10(r.level)), returnDb: rmsDb(diff, r.atMs, r.endMs), overVoice: r.atMs >= restEndMs}))
     }
-    if (move.kind === "picote") {
-      entry.floor = plan.floor
-      entry.gates = plan.steps.map(s => ({openMs: round(s.atMs - on.startMs), closeMs: round(s.endMs - on.startMs), offBeatMs: offBeat(s.atMs),
-        levelDb: round(rmsDb(wet.channels, s.atMs, s.endMs) - rmsDb(dry.channels, s.atMs, s.endMs))}))
-    }
     sounded.push(entry)
   }
   for (const entry of sounded) {
@@ -231,9 +226,9 @@ assert.ok(toS > fromS, "nothing to render between --from-s and --to-s")
 
 if (flags.probe) {
   const p = track.probe
-  assert.ok(p && ["eco", "salao", "pingpong", "plateia", "radio", "picote"].includes(p.kind), "missing probe kind")
+  assert.ok(p && ["eco", "salao", "pingpong", "plateia", "radio", "jato"].includes(p.kind), "missing probe kind")
   assert.ok(p.fromMs > fromS * 1000 + 200 && p.fromMs < toS * 1000 && p.landMs <= toS * 1000, "probe outside render")
-  if (!["radio", "picote"].includes(p.kind)) assert.ok(track.lines[p.lineIndex], "missing probe line")
+  if (!["radio", "jato"].includes(p.kind)) assert.ok(track.lines[p.lineIndex], "missing probe line")
 }
 const started = Date.now()
 // Playwright's WebKit has no MP3 decoder: ffmpeg (the app's own tool) hands the page a WAV.

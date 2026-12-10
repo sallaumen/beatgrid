@@ -287,7 +287,9 @@ try {
     // WebKit on macOS uses Option-Tab for all controls with the default keyboard preference.
     await page.keyboard.press(engineName === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab")
     assert.ok(await chop.evaluate(el => el === document.activeElement))
-    assert.ok((await chop.getAttribute("aria-label")).startsWith(`${ahead[1].name}, em `), await chop.getAttribute("aria-label"))
+    const accessibleName = await chop.getAttribute("aria-label")
+    assert.ok(accessibleName.startsWith(ahead[1].name), accessibleName)
+    assert.match(accessibleName, /, em \d+ tempos?, ver decisão$/)
     assert.ok(await chop.evaluate(el => {
       const chip = el.getBoundingClientRect(), lane = el.parentElement.getBoundingClientRect()
       return chip.top >= lane.top - 1 && chip.bottom <= lane.bottom + 1 &&
@@ -336,7 +338,7 @@ try {
   // Alta remixes the whole record: beds and cuts under the throws, up to three at once. Along
   // the song, at both screens, the pauta stays whole (nothing clipped, overlapped or cut), the
   // remix's own effects show on it, and the jog names what sounds.
-  const remixKinds = ["Varredura", "Jato", "Picote", "Repete", "Dub", "Queda", "Reverso", "Phaser"]
+  const remixKinds = ["Varredura", "Jato", "Repete", "Dub", "Queda do grave", "Reverso", "Phaser", "Tremolo"]
   for (const viewport of [{width: 1280, height: 800}, {width: 1440, height: 900}]) {
     const size = `${viewport.width}x${viewport.height}`
     const playing = async () => {
@@ -366,6 +368,7 @@ try {
       if (shots && (at === 30 || at === 53)) await alta.page.locator("#dj-padbank-b").screenshot({path: `${shots}/pauta-alta-${size}-${at}s.png`})
     }
     assert.ok(remixKinds.filter(name => seen.has(name)).length >= 3, `${size}: the remix effects show on the pauta (${[...seen]})`)
+    assert.ok(!seen.has("Picote"), `${size}: Picote never appears in the roteiro`)
     assert.ok(!seen.has("Plateia"), `${size}: the audience pedal stays manual`)
     assert.ok(widest >= 3, `${size}: the pauta held a busy stretch (${widest} chips at once)`)
     if (shots) await alta.page.screenshot({path: `${shots}/booth-alta-${size}.png`})
@@ -388,7 +391,8 @@ try {
     await effectsTab.press("ArrowRight")
     assert.ok(await catalogTab.evaluate(el => el === document.activeElement), `${size}: Right focuses Catálogo`)
     assert.equal(await crossfader(), originalPosition, `${size}: switching tabs keeps the mix in place`)
-    assert.ok(await sheet.locator('[data-catalog-row="picote"]').isVisible(), `${size}: the catálogo lists Picote`)
+    assert.equal(await sheet.locator('[data-catalog-row="picote"], [data-pedal="picote"]').count(), 0, `${size}: Picote is retired`)
+    assert.ok(await sheet.locator('[data-catalog-row="repete"]').isVisible())
     if (shots) await alta.page.screenshot({path: `${shots}/bandeja-catalogo-${size}.png`})
     await catalogTab.press("ArrowLeft")
     assert.ok(await effectsTab.evaluate(el => el === document.activeElement), `${size}: Left focuses Efeitos`)
@@ -401,7 +405,7 @@ try {
     await slider.press(atMax ? "ArrowRight" : "ArrowLeft")
     await sheet.locator('[data-pedal="jato"] [role="switch"]').click()
     assert.equal(await levelShown(alta.page), "Alta*", `${size}: the header stars a tuned level`)
-    await sheet.locator('[data-pedal="picote"] [data-pedal-name]').click()
+    await sheet.locator('[data-pedal="repete"] [data-pedal-name]').click()
     assert.ok(await sheet.locator("[data-sheet-detail]").isVisible(), `${size}: the pedal's detail opens`)
     if (shots) await alta.page.screenshot({path: `${shots}/bandeja-detalhe-${size}.png`})
     await alta.page.keyboard.press("Escape")

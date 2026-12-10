@@ -395,9 +395,9 @@ test("M9: the sensitivity goes straight to the level asked, never through anothe
 })
 
 test("M9: lowering the sensitivity takes back a move Auto had armed that the new roteiro does not have", t => {
-  // The chops and the dub are Alta's: take the first one Média does not have.
+  // Take a band move unique to Alta's arrangement.
   const alta = roteiro(three(), {level: "alta"}), media = roteiro(three(), {level: "media"})
-  const only = alta.find(move => ["picote", "repete", "dub"].includes(move.kind) && !media.some(m => m.id === move.id) &&
+  const only = alta.find(move => move.layer === "banda" && !media.some(m => m.id === move.id) &&
     move.fromMs > 12_000)
   assert.ok(only, "Alta has a move Média does not")
   const w = world(t, {lyrics: three(), level: "alta"})
@@ -418,7 +418,7 @@ test("lowering the overlap limit respects tails still playing from the old rotei
   // Two moves of the Alta roteiro still sounding where the roteiro for two at once starts a third.
   // (The reverse echo needs decoded audio, which this world has none of.)
   const tails = [block("jato", 29000, 35500), block("phaser", 28500, 34500)]
-  const third = block("picote", 31000, 35000)
+  const third = block("tremolo", 31000, 35000)
   const w = world(t, {lyrics: [], level: "alta", durationMs: 60000, compose: () => [...tails, third]})
   const state = kind => w.decks.a.fx.state(kind), kinds = tails.map(m => m.kind)
   w.seek(25_000)
@@ -623,43 +623,39 @@ test("M13: Auto names the real reason a record has no roteiro", t => {
     /Auto do deck A: nenhuma linha desta letra deixa 1 tempo de respiro \(sensibilidade baixa\)$/)
 })
 
-// A Picote only runs into the voice's return after the band played alone (never a bed, so an
-// instrumental has none): a record whose voice comes back ten times, each off the bar line so
-// no Queda or Repete wants the same bars. At Alta with two Picotes a record, and where they
-// move when the DJ asks for fewer.
 const voiceReturns = () => [4_500, 14_500, 24_500, 40_500, 56_500, 72_500, 88_500, 104_500, 120_500, 136_500].map((ms, i, all) =>
   line(ms, ms + 2_000, (all[i + 1] ?? 240_000) - ms - 2_000, `volta ${i}`))
 test("retuning keeps the rare effects already spent on each load", t => {
-  // Both Picotes over by 30 s, and the retuned roteiro puts its two somewhere else.
+  // Both Repetes over by 30 s, and the retuned roteiro puts its two somewhere else.
   const spent = [10000, 20000]
-  const compose = ({settings}) => (settings.effects.picote?.amount ? [46000, 62000] : spent).map(at => block("picote", at, at + 4000))
+  const compose = ({settings}) => (settings.effects.repete?.amount ? [46000, 62000] : spent).map(at => block("repete", at, at + 4000))
   const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
-  const picotes = d => w.fx.wave(d).roteiro.filter(move => move.kind === "picote")
-  w.fx.setSettings(setEffect(w.fx.settings(), "picote", {cap: 2}))
+  const repetes = d => w.fx.wave(d).roteiro.filter(move => move.kind === "repete")
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {cap: 2}))
   w.run(30_000)
-  const sounded = () => w.sounded().filter(fx => fx.kind === "picote").map(fx => fx.startMs)
+  const sounded = () => w.sounded().filter(fx => fx.kind === "repete").map(fx => fx.startMs)
   assert.deepEqual(sounded(), spent)
-  w.fx.setSettings(setEffect(w.fx.settings(), "picote", {amount: "pouco"}))
-  assert.equal(picotes("a").length, 0, "the new roteiro moved its two Picotes, but their slots already sounded")
-  assert.equal(picotes("b").length, 2, "the other loaded deck still has its allowance")
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {amount: "pouco"}))
+  assert.equal(repetes("a").length, 0, "the new roteiro moved its two Repetes, but their slots already sounded")
+  assert.equal(repetes("b").length, 2, "the other loaded deck still has its allowance")
   w.run(70_000)
   assert.deepEqual(sounded(), spent)
   w.decks.a.loadToken++
-  assert.equal(picotes("a").length, 2, "a fresh load gets both Picotes")
+  assert.equal(repetes("a").length, 2, "a fresh load gets both Repetes")
 })
 
 test("retuning leaves the next move a remaining slot without charging it twice", t => {
-  // One Picote over by 21 s, the other still far; the retuned roteiro has one between there and 66 s.
+  // One Repete over by 21 s, the other still far; the retuned roteiro has one between there and 66 s.
   const first = 10000, next = 46000
-  const compose = ({settings}) => (settings.effects.picote?.amount ? [next, 90000] : [first, 106000]).map(at => block("picote", at, at + 4000))
+  const compose = ({settings}) => (settings.effects.repete?.amount ? [next, 90000] : [first, 106000]).map(at => block("repete", at, at + 4000))
   const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
-  const tune = patch => w.fx.setSettings(setEffect(w.fx.settings(), "picote", patch))
+  const tune = patch => w.fx.setSettings(setEffect(w.fx.settings(), "repete", patch))
   tune({cap: 2})
   w.run(21_000)
   tune({amount: "pouco"})
-  assert.deepEqual(w.fx.wave("a").roteiro.filter(move => move.kind === "picote").map(move => move.fromMs), [next])
+  assert.deepEqual(w.fx.wave("a").roteiro.filter(move => move.kind === "repete").map(move => move.fromMs), [next])
   w.run(70_000)
-  assert.deepEqual(w.sounded().filter(fx => fx.kind === "picote").map(fx => fx.startMs), [first, next])
+  assert.deepEqual(w.sounded().filter(fx => fx.kind === "repete").map(fx => fx.startMs), [first, next])
 })
 
 test("lowering the whole-track limit accounts for sounds outside the new roteiro", t => {

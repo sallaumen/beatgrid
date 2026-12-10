@@ -10,7 +10,7 @@ import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, planFor, recommendedBeats,
 import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
-  subida: "banda", radio: "banda", jato: "banda", varredura: "banda", picote: "banda", repete: "banda",
+  subida: "banda", radio: "banda", jato: "banda", varredura: "banda", repete: "banda",
   queda: "banda", reverso: "voz", phaser: "banda", tremolo: "banda"})
 export const NAMES = FX_NAMES
 
@@ -18,13 +18,13 @@ const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): th
 const RADIO_BEATS = 8 // the radio's run into the first voice
 const BREAK_BEATS = 8 // the voice away this long: the band plays alone
 const PHRASE_BEATS = 8 // the grid the beds start on
-const BAR_BEATS = 4 // the count a dancer keeps: Picote and Repete start on it and end on its "one"
+const BAR_BEATS = 4 // the count a dancer keeps: Repete starts on it and ends on its "one"
 const ARM_BEATS = 2 // a move is armed at least this far ahead (fx_booth.js): its group is free by then
 const LAYERED_WORTH = 2 // a move that sounds together with another lane counts double where layering is allowed
 const END_CLEAR_BEATS = 8 // no bed in the record's last bars: the breather and the next record have them
 // What each kind of moment is worth when the budget chooses, in beats of rest (a throw
 // is worth the rest it rings into, up to a phrase).
-const WORTH = Object.freeze({hook: 8, rest: 8, jet: 7, chop: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3})
+const WORTH = Object.freeze({hook: 8, rest: 8, jet: 7, returnClimb: 6, drop: 6, swell: 6, markedClimb: 5, roll: 5, radio: 4, refrainClimb: 3})
 // The beds that may take a whole passage the band plays alone.
 const PASSAGE_BEDS = Object.freeze(["jato", "phaser"])
 
@@ -327,8 +327,7 @@ function voiceOverlaps(sung, fromMs, toMs) {
 
 // Into each section's first sung beat: a climb (or, on the bar, the lows dropped for that bar)
 // and, now and then, a roll. The radio from the intro into the first voice; over each passage
-// the band plays alone the jet or the phaser, a Queda on its first phrase's last bar and a
-// Picote into the voice's return.
+// the band plays alone the jet or the phaser, and a Queda on its first phrase's last bar.
 function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, vocals) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
@@ -399,11 +398,6 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
       const landMs = grid.line(left + bar, PHRASE_BEATS, "ceil")
       if (landMs <= back - bar) moments.push(bed("queda", grid.shift(landMs, -BAR_BEATS), landMs, WORTH.drop))
     }
-    // Picote: the two bars that end on the last downbeat before the voice is back.
-    if (rules.picoteMax) {
-      const landMs = grid.line(back, BAR_BEATS, "floor"), fromMs = grid.shift(landMs, -BED_BEATS.picote)
-      if (fromMs >= left && !voiceOverlaps(sung, fromMs, landMs)) moments.push(bed("picote", fromMs, landMs, WORTH.chop))
-    }
   }
   return moments.map(move => ({...move, options: move.options.filter(opt => !rules.off?.has(opt.kind))}))
     .filter(move => move.options.length && move.fromMs >= introMs && move.landMs <= durationMs)
@@ -412,7 +406,6 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
 function bandReason(move) {
   switch (move.kind) {
     case "radio": return "Há uma introdução instrumental antes da primeira entrada cantada. O Rádio abre até essa entrada."
-    case "picote": return "O intervalo instrumental permite terminar o Picote antes da volta da voz."
     case "repete": return "A virada identificada coincide com o primeiro tempo do compasso. O Repete fecha nessa virada."
     case "queda": return "Há um compasso de banda livre que termina no primeiro tempo da frase."
     case "subida": return "A mudança de seção identificada dá um ponto de chegada para a Subida."
@@ -461,7 +454,7 @@ function choose(moments, rules, beat, durationMs, decisions) {
   const lands = moments.map(m => m.landMs)
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
-  const capped = {radio: 1, picote: rules.picoteMax, repete: rules.repeteMax, queda: rules.quedaMax,
+  const capped = {radio: 1, repete: rules.repeteMax, queda: rules.quedaMax,
     reverso: rules.reversoMax}
   const chosen = [], taken = new Set()
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
@@ -518,8 +511,7 @@ function choose(moments, rules, beat, durationMs, decisions) {
 // The remix beds: wherever nothing has sounded for rules.fillBeats (up to rules.fillMax beds),
 // a bed from the next phrase downbeat: Varredura, Jato, Phaser or Tremolo for a phrase or two
 // (whole bars, so the Tremolo ends open on a "one"). Not past the record's last bars, and never
-// more lanes at once than the level stacks. (The Picote is no bed: a chop anywhere is a skipping
-// CD; it only runs into the voice's return, bandMoments.)
+// more lanes at once than the level stacks.
 function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
   if (!rules.beds.length || !Number.isFinite(durationMs)) return
   const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat

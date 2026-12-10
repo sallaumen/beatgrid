@@ -1,4 +1,4 @@
-// What the remix effects (Dub, Jato, Varredura, Picote, Repete, Queda do grave, Eco reverso,
+// What the remix effects (Dub, Jato, Varredura, Repete, Queda do grave, Eco reverso,
 // Phaser, Tremolo) really sound like: each one is
 // rendered OFFLINE (OfflineAudioContext: nothing reaches the speakers) through the real
 // one_click_fx.js on the deck's real EQ chain, then measured. Exits non-zero on a failed
@@ -88,11 +88,6 @@ async function lab() {
       }
       return x
     }),
-    // The mastered band with every hit 20 ms behind the grid the deck counts.
-    lateBand: (n, sampleRate) => {
-      const lag = Math.round(0.02 * sampleRate), band = signals.band(n + lag, sampleRate)
-      return band.slice(0, n).map((_, i) => i < lag ? 0 : band[i - lag])
-    },
     // One 30 ms stroke at 1 kHz, 100 ms into the block, then silence: every later sound is a repeat.
     stroke: n => Float32Array.from({length: n}, (_, i) => {
       const t = i / SR - (START_S + 0.1)
@@ -312,37 +307,6 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
-
-  // Picote is a short, gentle breath on the upper band; the low band fills the holes.
-  {
-    const base = {signal: "noise", seconds: 5.6}
-    const ref = (await render(base)).out
-    const {out, end, on} = await render({...base, kind: "picote", fire: block(8)})
-    const windows = on.plan.steps.map(step => [(step.atMs - BASE_MS) / 1000, (step.endMs - BASE_MS) / 1000])
-    const floor = on.plan.floor
-    const open = [], hole = [], low = []
-    signals.bassProbe = (n, rate) => Float32Array.from({length: n}, (_, i) => 0.3 * Math.sin(2 * Math.PI * 55 * i / rate))
-    const bassDry = (await render({...base, signal: "bassProbe"})).out
-    const bassWet = (await render({...base, signal: "bassProbe", kind: "picote", fire: block(8)})).out
-    for (const [k, [fromS, toS]] of windows.entries()) {
-      open.push(round(db(rms(out, fromS + 0.015, toS - 0.015) / rms(ref, fromS + 0.015, toS - 0.015))))
-      const nextS = windows[k + 1]?.[0] ?? 5
-      hole.push(round(db(rms(out, toS + 0.015, nextS - 0.015) / rms(ref, toS + 0.015, nextS - 0.015))))
-      low.push(round(db(rms(bassWet, toS + 0.015, nextS - 0.015) / rms(bassDry, toS + 0.015, nextS - 0.015))))
-    }
-    const cancelled = await render({...base, kind: "picote", fire: block(8), cancelAtS: START_S + 0.215})
-    // The record's own hits: the gate opens on them, wherever they fall.
-    const onGrid = await render({signal: "band", seconds: 5.6, kind: "picote", fire: block(8)})
-    const late = await render({signal: "lateBand", seconds: 5.6, kind: "picote", fire: block(8)})
-    report.picote = {beats: (on.endMs - on.startMs) / 500, floor, windows: windows.map(([a, b]) => [round(a - START_S, 5), round(b - START_S, 5)]),
-      openDb: open, holeDb: hole, bassHoleDb: low, afterDb: round(apart(out, 5.01, ref, 5.01, 0.5)), endDry: end.dry,
-      cancelInHoleAfter50msDb: round(apart(cancelled.out, 1.3, ref, 1.3, 0.5)), cancelEndDry: cancelled.end.dry,
-      noiseFollows: on.plan.followsHits, bandFollows: onGrid.on.plan.followsHits, lateFollows: late.on.plan.followsHits,
-      // Where the windows open against the grid on a band whose every hit is 20 ms late.
-      lateOpensMs: late.on.plan.steps.filter(step => step.atMs - BASE_MS < (START_S + 3.5) * 1000)
-        .map(step => round(((step.atMs - BASE_MS) - START_S * 1000) % 62.5, 1))}
-    draw("picote", ref, out, [[1, "respiros"], [3, "pulso"], [5, "um"]], base.seconds)
-  }
 
   // REPETE from a hand's two-beat block: the first 250 ms is caught and plays three more times with the dry shut.
   {
@@ -764,12 +728,12 @@ async function lab() {
       attackDb: round(db(rms(wet, 5, 5.06) / rms(dry, 5, 5.06)))}
   }
 
-  // The Phaser colours the record that Picote chops. Its parallel return must follow
-  // the same fader as the band, including the quiet part of every chop.
+  // The Phaser colours the record that Tremolo modulates. Its parallel return must follow
+  // the same fader as the band, including the quiet part of every pulse.
   {
     const base = {signal: "noise", seconds: 7}
     const move = (kind, fromMs, landMs) => ({kind, id: kind, fromMs: BASE_MS + fromMs, landMs: BASE_MS + landMs})
-    const phaser = move("phaser", 1000, 5000), chop = move("picote", 2000, 4000)
+    const phaser = move("phaser", 1000, 5000), chop = move("tremolo", 2000, 4000)
     const next = move("tremolo", 5000, 6500)
     const dry = (await render(base)).out
     const colour = (await render({...base, moves: [phaser]})).out
@@ -778,15 +742,15 @@ async function lab() {
     const fresh = (await render({...base, moves: [next]})).out
     report.choppedPhaser = {
       dryPeak: peakOf(dry, 2, 2.7), activePeak: peakOf(stacked, 2, 2.7),
-      openDb: db(rms(stacked, 2.02, 2.05) / rms(colour, 2.02, 2.05)),
-      holeDb: db(rms(stacked, 2.205, 2.235) / rms(colour, 2.205, 2.235)),
+      openDb: db(rms(stacked, 2.001, 2.015) / rms(colour, 2.001, 2.015)),
+      holeDb: db(rms(stacked, 2.11, 2.14) / rms(colour, 2.11, 2.14)),
       cancelDb: apart(cancelled, 3, dry, 3, 1),
       nextDb: apart(cancelled, 5.05, fresh, 5.05, 1.4),
       nextVsDryDb: apart(fresh, 5.05, dry, 5.05, 1.4)
     }
   }
 
-  // Alta's loudest stretch: Dub's repeats ring over the jet in a solo, and a Picote or a Repete
+  // Alta's loudest stretch: Dub's repeats ring over the jet in a solo, and a Repete
   // takes the last bars under that jet into the voice's return. Verses, a 16-beat solo from 28 s,
   // the voice back on the bar at 36 s. Measure the whole stretch against the same mastered record.
   const lines = [12_000, 16_000, 20_000, 24_000, 36_000, 40_000, 44_000].map((ms, i) => {
@@ -794,11 +758,11 @@ async function lab() {
     return {ms, end_ms: end, voice_end_ms: end, gap_ms: 1_000, label: `verse ${i}`}
   })
   report.headroom = {}
-  for (const chop of ["picote", "repete"]) {
+  for (const chop of ["repete"]) {
     // Deliberate worst case for the physical rack, including a hand over Auto.
     const bandMove = (kind, fromMs, landMs) => ({kind, id: kind, fromMs, landMs, tailMs: landMs})
     const dub = {kind: "dub", id: "dub", line: lines[3], fromMs: 27750, landMs: 28000, tailMs: 33500}
-    const moves = [bandMove("jato", 29000, 35500), dub, bandMove(chop, chop === "picote" ? 32000 : 34000, 36000)]
+    const moves = [bandMove("jato", 29000, 35500), dub, bandMove(chop, 34000, 36000)]
     const baseMs = Math.min(...moves.map(m => m.fromMs)) - 1_000
     const seconds = (Math.max(...moves.map(m => m.tailMs)) - baseMs) / 1000 + 0.2
     const base = {signal: "band", baseMs, seconds}
@@ -837,25 +801,11 @@ try {
   await page.goto("http://fx.test/")
   const report = await page.evaluate(lab)
   console.log(JSON.stringify(report, null, 1))
-  if (shots) for (const name of ["picote", "repete", "varredura", "jato", "dub", "eco", "pingpong", "queda", "reverso", "phaser", "tremolo"]) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
+  if (shots) for (const name of ["repete", "varredura", "jato", "dub", "eco", "pingpong", "queda", "reverso", "phaser", "tremolo"]) await page.locator(`#shot-${name}`).screenshot({path: `${shots}/${name}.png`})
 
-  const {picote, repete, varredura, jato, dub, eco, pingpong} = report
+  const {repete, varredura, jato, dub, eco, pingpong} = report
   const near = (value, want, tolerance, what) => assert.ok(Math.abs(value - want) <= tolerance, `${what}: ${value}, wanted ${want} ± ${tolerance}`)
   const rested = (end, what) => { near(end.dry, 1, 0.01, `${what}: dry`); near(end.lpfHz, 20_000, 200, `${what}: low-pass`); near(end.q, 1, 0.05, `${what}: Q`) }
-
-  near(picote.beats, 8, 0, "picote block, beats")
-  near(picote.floor, 0.55, 0, "picote floor")
-  const breaths = Array.from({length: 16}, (_, i) => [i * 0.25, i * 0.25 + 0.1875])
-  assert.deepEqual(picote.windows, breaths, "two breaths per beat, never a fast roll")
-  for (const [i, level] of picote.openDb.entries()) near(level, 0, 0.3, `picote open window ${i}`)
-  for (const [i, level] of picote.holeDb.entries()) assert.ok(level < -3 && level > -7, `picote breath ${i}: ${level} dB`)
-  for (const [i, level] of picote.bassHoleDb.entries()) assert.ok(Math.abs(level) < 1.5, `picote preserves bass pulse ${i}: ${level} dB`)
-  assert.ok(picote.afterDb < -60 && picote.cancelInHoleAfter50msDb < -40, JSON.stringify(picote))
-  near(picote.endDry, 1, 0.001, "picote: dry at the end")
-  near(picote.cancelEndDry, 1, 0.01, "picote cancelled in a hole: dry")
-  assert.equal(picote.noiseFollows, false, "steady noise strikes nothing: the grid")
-  assert.ok(picote.bandFollows && picote.lateFollows, "a band with drums: the gate follows its hits")
-  for (const [i, ms] of picote.lateOpensMs.entries()) near(ms, 12, 4, `picote window ${i} opens just ahead of the late hit`)
 
   // The loop never returns a frequency louder than its feedback (a quarter dB for the measurement).
   for (const [kind, loop] of Object.entries(report.loops)) {
@@ -1047,8 +997,8 @@ try {
   near(report.sweptVerse.wholeDb, 0, 1, "Varredura + Dub: whole phrase against dry, dB")
   near(report.sweptVerse.overlapDb, 0, 1, "Varredura + Dub: simultaneous effects against dry, dB")
   const chopped = report.choppedPhaser
-  near(chopped.openDb, 0, 0.3, "Phaser + Picote: open stroke, dB")
-  assert.ok(chopped.holeDb < -3 && chopped.holeDb > -7, `Phaser + Picote: upper-band breath ${chopped.holeDb} dB`)
+  near(chopped.openDb, 0, 0.5, "Phaser + Tremolo: open stroke, dB")
+  assert.ok(chopped.holeDb < -2 && chopped.holeDb > -5, `Phaser + Tremolo: pulse ${chopped.holeDb} dB`)
   assert.ok(chopped.cancelDb < -60, `Cancelling both restores the dry passage: ${chopped.cancelDb} dB`)
   assert.ok(chopped.nextDb < -60 && chopped.nextVsDryDb > -30, `Next Tremolo against a fresh passage: ${JSON.stringify(chopped)}`)
   near(report.versePeak.dry, 0.995, 0.001, "hot dry reference at the deck output")
