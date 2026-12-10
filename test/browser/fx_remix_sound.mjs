@@ -122,7 +122,7 @@ async function lab() {
     const record = () => {
       const lead = Math.round(baseMs / 1000 * sampleRate), pcm = new Float32Array(lead + buffer.length)
       pcm.set(buffer.getChannelData(0), lead)
-      return {pcm, sampleRate, ...(["acento", "calor"].includes(kind) ? {audio: {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}} : {})}
+      return {pcm, sampleRate, ...(["acento", "calor", "suspensao"].includes(kind) ? {audio: {sampleRate, numberOfChannels: 1, getChannelData: () => pcm}} : {})}
     }
     if (kind || moves.length) {
       fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 0, peaks: []}), undefined, undefined, record)
@@ -308,6 +308,26 @@ async function lab() {
 
   const block = (beats, bpm = 120, startS = START_S) => ({move: {id: "evidence", fromMs: BASE_MS + startS * 1000, landMs: BASE_MS + startS * 1000 + beats * 60_000 / bpm, label: null}})
   const report = {}
+
+  // Suspensão holds a measured tonal family, not a delayed phrase; the
+  // source's drums remain sample-identical and cancellation leaves no halo.
+  signals.haloBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
+    const t = i / rate, tau = 2 * Math.PI
+    return .21 * Math.sin(tau * 440 * t) + .08 * Math.sin(tau * 880 * t) +
+      .08 * Math.sin(tau * 73 * t) * Math.exp(-(t % .5) / .05)
+  })
+  {
+    const base = {signal: "haloBand", seconds: 6.2}
+    const ref = (await render(base)).out
+    const {out, on} = await render({...base, kind: "suspensao", fire: block(8)})
+    const cancelled = (await render({...base, kind: "suspensao", fire: block(8), cancelAtS: 2.5})).out
+    const delta = out.map((x, i) => x - ref[i])
+    const spec = spectrum(delta, 3.1, 4096)
+    report.suspensao = {partials: on.plan.partials, residual: rms(delta,2.3,3.7),
+      pitchDb: bandDb(spec,4096,425,455), bassDb: bandDb(spec,4096,50,100),
+      before: apart(out,.1,ref,.1,.5), after: apart(out,5.1,ref,5.1,.5),
+      cancel: apart(cancelled,2.7,ref,2.7,.5), peak: out.reduce((p,v)=>Math.max(p,Math.abs(v)),0)}
+  }
 
   // Calor adds controlled harmonics, not a second copy of the record.
   signals.warmBand = (n, rate) => Float32Array.from({length: n}, (_, i) => {
@@ -1177,6 +1197,10 @@ try {
   const horizon = report.horizonte
   assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
   assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
+  const suspension = report.suspensao
+  assert.ok(suspension.residual > .03 && suspension.peak < 1, JSON.stringify(suspension))
+  assert.ok(suspension.pitchDb > suspension.bassDb + 30 && suspension.before < -90 &&
+    suspension.after < -90 && suspension.cancel < -90, JSON.stringify(suspension))
   const warmth = report.calor
   assert.ok(warmth.residual > .001 && warmth.peak < 1, JSON.stringify(warmth))
   assert.ok(warmth.before < -90 && warmth.after < -90 && warmth.cancel < -90, JSON.stringify(warmth))

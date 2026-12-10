@@ -37,14 +37,14 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 export const AUTO_LEVELS = Object.freeze({
   baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
     budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
-    atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0, horizonteMax: 0, acentoMax: 0, calorMax: 0}),
+    atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0, horizonteMax: 0, acentoMax: 0, calorMax: 0, suspensaoMax: 0}),
   media: Object.freeze({label: "Média", description: "Até 10 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
     verseRoom: true, budget: 8, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 6, radio: true,
-    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 0, acentoMax: 2, calorMax: 0}),
+    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 0, acentoMax: 2, calorMax: 0, suspensaoMax: 1}),
   alta: Object.freeze({label: "Alta", description: "Até 20 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar repete e filtros fora do canto e do refrão. Alguns roteiros usam metade do limite.",
     verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
     layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, repeteMax: 2,
-    quedaMax: 3, reversoMax: 2, horizonteMax: 1, acentoMax: 3, calorMax: 1}),
+    quedaMax: 3, reversoMax: 2, horizonteMax: 1, acentoMax: 3, calorMax: 1, suspensaoMax: 2}),
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
 export const DEFAULT_AUTO_LEVEL = "media"
@@ -134,7 +134,7 @@ export function effectedTrace(fx, entry) {
   const dry = i => peaks[i] || 0
   const values = []
   // The filter beds change colour, not level: the wave is the record's own.
-  if (fx.kind === "varredura" || fx.kind === "jato" || fx.kind === "phaser" || fx.kind === "horizonte" || fx.kind === "acento" || fx.kind === "calor") return null
+  if (fx.kind === "varredura" || fx.kind === "jato" || fx.kind === "phaser" || fx.kind === "horizonte" || fx.kind === "acento" || fx.kind === "calor" || fx.kind === "suspensao") return null
   if (fx.kind === "tremolo") {
     // The level breathes: whole on each eighth, plan.depth down half way to the next.
     const {fromMs, stepMs, depth} = fx.plan
@@ -238,7 +238,7 @@ export function throwShapes(live, accent, positionMs = null, entry = null) {
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
     } else if (fx.kind === "acento") {
       for (const pulse of fx.plan.accents) shapes.push({role: "open", atMs: pulse.attackMs, colour: AMBER})
-    } else if (["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "reverso", "horizonte", "calor"].includes(fx.kind)) {
+    } else if (["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "reverso", "horizonte", "calor", "suspensao"].includes(fx.kind)) {
       // A band block lands on a downbeat: the line where the record comes back whole. The
       // reverse echo lands on its word.
       shapes.push({role: "open", atMs: fx.endMs, colour: AMBER})
