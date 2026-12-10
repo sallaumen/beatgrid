@@ -1177,6 +1177,44 @@ test("an extended soft Eco fades gently over the next entrance, without changing
   assert.equal(end[1], 0)
 })
 
+test("a manual whole-phrase echo gets the same safe handoff as Auto and can be cancelled", t => {
+  const {fx, events, at} = rig(t)
+  const line = {ms: 12_000, voice_end_ms: 14_000, gap_ms: 2_300, label: "Gira, gira, gira"}
+  const next = {ms: 16_600, voice_end_ms: 18_000, gap_ms: 0, label: "Outra entrada"}
+  for (const kind of ["eco", "pingpong"]) {
+    assert.ok(fx.fire(kind, {lyrics: [line, next]}).ok)
+    const {plan, moveId} = events.at(-1)
+    assert.equal(moveId, null, "still the DJ's move")
+    assert.equal(plan.catchBeats, 4)
+    assert.equal(plan.delayMs, 1000)
+    assert.equal(plan.fadeFromMs, 14_000)
+    assert.equal(plan.tailEndMs, kind === "eco" ? 17_350 : 16_850)
+    assert.equal(!!plan.extendedTail, kind === "eco")
+  }
+  at(2850)
+  assert.equal(fx.state("eco"), "on")
+  assert.ok(fx.fire("eco").ok)
+  assert.deepEqual(fx.rack().echo.ret.gain.events.at(-1).slice(0, 2), ["target", 0])
+})
+
+test("manual echo keeps the chosen block and never extends into an extra voice", t => {
+  const {fx, events} = rig(t)
+  const line = {ms: 12_000, voice_end_ms: 14_000, gap_ms: 2_300, label: "Gira, gira, gira"}
+  const next = {ms: 16_600, voice_end_ms: 18_000, gap_ms: 0, label: "Outra entrada"}
+  const harmony = {ms: 16_900, end_ms: 17_900, label: "Harmonia"}
+  assert.ok(fx.fire("eco", {lyrics: [line, next, harmony]}).ok)
+  assert.ok(events.at(-1).plan.softEntry)
+  assert.equal(events.at(-1).plan.extendedTail, undefined)
+  assert.equal(events.at(-1).plan.tailEndMs, 16_850)
+  fx.fire("eco")
+  assert.ok(fx.fire("eco", {lyrics: [line, next], beats: 2}).ok)
+  assert.equal(events.at(-1).plan.catchBeats, 2)
+  assert.equal(events.at(-1).plan.softEntry, undefined)
+  fx.fire("eco")
+  assert.ok(fx.fire("eco", {lyrics: [line]}).ok)
+  assert.equal(events.at(-1).plan.softEntry, undefined, "no measured next entrance")
+})
+
 test("a planned echo can breathe quietly across a located next voice without capturing it", t => {
   const {fx, events, at} = rig(t)
   const line = {ms: 12_000, voice_end_ms: 13_000, gap_ms: 2_000, label: "Uma frase"}
