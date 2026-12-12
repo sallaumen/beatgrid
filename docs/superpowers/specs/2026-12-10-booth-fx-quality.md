@@ -1,6 +1,6 @@
 # Qualidade musical dos efeitos da cabine
 
-**Contrato para novos efeitos, 2026-12-10.** Consolida sete rodadas de bancada e cinco
+**Contrato para novos efeitos, 2026-12-10.** Consolida sete rodadas de bancada e seis
 rodadas de escuta com o DJ. É a referência vigente para o som e a seleção dos efeitos;
 os estudos de [01/12](2026-12-01-one-click-fx.md),
 [refinamento](2026-12-01-one-click-fx-refinement.md) e
@@ -44,9 +44,15 @@ de uma votação estatística. Preferência por um exemplo não autoriza mudanç
 | Eco | Repetir uma sílaba soava artificial; motivo completo, entrada suave e cauda mais longa soaram naturais. Em um baião antigo a resposta tradicional curta venceu a antecipada. Na última escuta, cauda longa venceu em um caso; outros dois tiveram empate/potencial em ambos. O efeito venceu o seco em um caso, dependendo da intensidade. | Captura de 1, 2 ou 4 tempos conforme a frase/respiro; antecipação do Eco só com o compasso inteiro, entrada seguinte medida, sem voz concorrente. Retorno progressivo, sem prolongar o send. Trechos curtos mantêm a resposta no respiro no Auto. |
 | Ping-pong | A largura e a alternância estéreo foram aprovadas; resposta suave foi percebida como mais natural que um Eco na mesma gravação. | Mesmo modelo de captura, antecipação de meia captura em frases completas elegíveis, alternância lateral ampla; manter a versão aprovada e medir em estéreo. |
 | Rádio | Coloração estreita/forte abafava a voz; filtro mais aberto e retorno menor foram preferidos nas gravações comparadas, especialmente antigas. Pode ser marcante se breve, com bordas suaves. | Banda 500–4.200 Hz, retorno 0,30, makeup máximo 6 dB, envelope de entrada e saída gradual no botão e Auto. Motivo cantado só quando completo e com respiro medido. O novo envelope foi validado em bancada; a rodada de escuta dele ainda não retornou. Duração de dois tempos é sonda, não novo padrão do Auto. |
-| Salão | Ainda não houve aprovação humana isolada da calibração de nível nesta série. | Retorno paralelo, reverberação no respiro ou verso elegível. No respiro medido, entrada e saída arredondadas em até meio tempo; o ganho central e a duração não mudam. O botão simples usa a mesma janela quando medida, sem substituir blocos explícitos. Preferência humana ainda pendente. |
+| Salão | Na rodada 7, a entrada suave evitou a impressão de um som surgindo de repente no caso 1 e soou mais natural no 4. No caso 5, a entrada anterior soou mais elegante e perceptível. Nos casos 2 e 3, as duas versões tiveram potencial. | Manter a entrada e a saída arredondadas em até meio tempo nos respiros medidos e preservar o ganho atual. O botão simples usa a mesma janela medida e respeita blocos explícitos. |
 | Plateia | Ainda mal percebida, mesmo com maior presença da voz original; não há aprovação de utilidade musical. | Mantida manual, sem promover ao Auto nem aumentar às cegas; retirada depende de decisão do DJ. |
 | Picote | Rejeitado repetidamente por soar como CD/caixa com defeito, mesmo após sincronização e menor profundidade. | Retirado do catálogo e do caminho de áudio (#783). |
+
+Nos controles com o original da rodada 7, o Salão teve potencial no caso 6 e
+fez pouca diferença no 7. A escuta sustenta a entrada suave como padrão nos
+respiros. Para investigar o caso 5, compare meio tempo com um quarto de tempo
+de entrada no mesmo trecho e mantenha ganho, saída e duração. Inclua o caso 1
+para ouvir se a entrada mais rápida volta a chamar atenção na pausa.
 
 ### Parâmetros de referência — não metas universais
 
