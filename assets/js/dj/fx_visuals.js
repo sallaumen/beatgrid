@@ -40,7 +40,7 @@ export const AUTO_LEVELS = Object.freeze({
     atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0, horizonteMax: 0, acentoMax: 0, calorMax: 0, suspensaoMax: 0, focoMax: 0, oitavaMax: 0}),
   media: Object.freeze({label: "Média", description: "Até 10 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
     verseRoom: true, budget: 8, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 6, radio: true,
-    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 0, acentoMax: 2, calorMax: 0, suspensaoMax: 1, focoMax: 0, oitavaMax: 0}),
+    layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 1, acentoMax: 2, calorMax: 0, suspensaoMax: 1, focoMax: 1, oitavaMax: 0}),
   alta: Object.freeze({label: "Alta", description: "Até 20 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar repete e filtros fora do canto e do refrão. Alguns roteiros usam metade do limite.",
     verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
     layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, repeteMax: 2,
