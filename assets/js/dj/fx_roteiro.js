@@ -4,7 +4,7 @@
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
 import {tunedRules} from "./fx_settings.js"
-import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
+import {DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
@@ -165,7 +165,7 @@ function verseRooms(spans, windows, rules, beat, grid) {
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) return []
-  const preset = settings ? tunedRules(settings) : AUTO_LEVELS[level] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
+  const preset = tunedRules(settings ?? {level})
   const beat = 60_000 / bpm, roll = dice(seed)
   // Pick the arrangement once per load. A quiet draw spends at most half the
   // slots in both passes; looking at the wave or ticking the pilot never rerolls.
