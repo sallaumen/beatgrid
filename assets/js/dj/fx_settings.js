@@ -3,7 +3,7 @@
 // the rare ones given a ceiling per record, and a few of the level's numbers changed.
 // Only what differs from the level is stored, so a level retuned in the code reaches
 // every DJ who never touched that number.
-//   {on, level, effects: {[kind]: {on?: false, amount?: "pouco"|"muito", cap?: number}}, mix: {[key]: number}}
+//   {on, level, effects: {[kind]: {on?: false, amount?: "pouco"|"normal"|"muito", cap?: number}}, mix: {[key]: number}}
 // tunedRules() turns it into the rules the roteiro plans with (fx_roteiro.js planRoteiro).
 // The tuning takes from a level and reweighs it; it never adds an effect the level does
 // not play (levelUses): a Repete ceiling at Média raises nothing.
@@ -19,6 +19,12 @@ const OLD_AUTO_KEYS = ["beatgrid:fx-auto:a", "beatgrid:fx-auto:b"]
 export const FX_AMOUNTS = Object.freeze(["pouco", "normal", "muito"])
 // What "quanto" weighs: an effect's turns among its equals and the worth of its moments.
 const AMOUNT_WEIGHT = Object.freeze({pouco: 0.5, normal: 1, muito: 1.6})
+const RECOMMENDED_AMOUNTS = Object.freeze({suspensao: "muito"})
+const recommendedAmount = kind => RECOMMENDED_AMOUNTS[kind] ?? "normal"
+
+export function effectAmount(settings, kind) {
+  return settings?.effects?.[kind]?.amount ?? recommendedAmount(kind)
+}
 // The effects with a ceiling per record, the level's rule each one overrides, and what the sheet offers.
 export const FX_CAPS = Object.freeze({
   oitava: Object.freeze({rule: "oitavaMax", options: Object.freeze([0, 1, 2])}),
@@ -52,7 +58,7 @@ function normalize(raw) {
   for (const kind of ONE_CLICK_FX) {
     const given = raw?.effects?.[kind], cap = FX_CAPS[kind], entry = {}
     if (given?.on === false) entry.on = false
-    if (FX_AMOUNTS.includes(given?.amount) && given.amount !== "normal") entry.amount = given.amount
+    if (FX_AMOUNTS.includes(given?.amount) && given.amount !== recommendedAmount(kind)) entry.amount = given.amount
     if (cap && number(given?.cap) && nearest(cap.options, given.cap) !== base[cap.rule]) entry.cap = nearest(cap.options, given.cap)
     if (Object.keys(entry).length) effects[kind] = Object.freeze(entry)
   }
@@ -142,11 +148,11 @@ export function levelUses(level, kind) {
 // The rules the roteiro plans with: the level's, with the DJ's mix and ceilings, plus
 //   off     Set of the kinds turned off. They are also taken out of alternate and beds, and
 //           their ceilings and the radio set to nothing, so every reader of the rules agrees
-//   amount  {kind: weight} for the kinds asked for a little (0.5) or a lot (1.6); absent = 1
+//   amount  {kind: weight} for recommended amounts and explicit DJ overrides; absent = 1
 // "Efeitos juntos" decides the stacking too: 1 is one at a time, more lets the lanes sound together.
 export function tunedRules(settings) {
   const {level, effects, mix} = normalize(settings), base = AUTO_LEVELS[level]
-  const off = new Set(), amount = {}, caps = {}
+  const off = new Set(), amount = Object.fromEntries(Object.entries(RECOMMENDED_AMOUNTS).map(([kind, value]) => [kind, AMOUNT_WEIGHT[value]])), caps = {}
   for (const [kind, entry] of Object.entries(effects)) {
     if (entry.on === false) off.add(kind)
     if (entry.amount) amount[kind] = AMOUNT_WEIGHT[entry.amount]
