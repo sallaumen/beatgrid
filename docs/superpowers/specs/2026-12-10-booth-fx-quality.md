@@ -261,3 +261,29 @@ Nos seis instrumentais, cancelar à mão, chamar o aviso de busca ou reiniciar
 o motor na troca durante o gesto liberou o estado em 18/18 casos. De 100 ms
 após a ação até 200 ms depois do fim previsto, o resíduo ficou no piso de
 −120 dB em relação ao seco. O teste manteve a mesma fonte para comparar PCM.
+
+### 5.3. Horizonte e o pico entre amostras
+
+A bancada isolada inicial não capturou o pior caso. Medimos também as
+140 janelas de Rádio e dos seis instrumentais dentro da mistura do piloto.
+Em uma delas, o Horizonte produziu −0,62 dBFS de amostra e **+0,20 dBTP**
+sobre um trecho seco de −2,55 dBTP. Repetir a sonda isolada reproduziu o
+mesmo pico. O limite de amostra do cálculo de abertura passou de 0,98 para
+0,87, reservando cerca de 1,2 dB antes da saída. Na mesma janela deu
+−1,19 dBFS e **−0,43 dBTP**. A relação lateral/centro ainda subiu de
+−13,40 para −11,15 dB. As quatro sondas iniciais de Horizonte produziram
+o mesmo PCM de antes.
+
+Com o mesmo piloto, os 688 lances mantiveram tipo, início e fim. Das
+140 janelas inspecionadas, nenhuma atingiu zero e a mais alta ficou em
+−0,28 dBTP. O ensaio de regressão WebKit reconstrói a amplitude de uma
+senoide de oito amostras por ciclo com uma dupla em quadratura. A margem
+é conservadora e pode recusar outras gravações. Não equivale a um
+limitador de pico real no master.
+
+Nos mesmos roteiros, uma gravação chegou a 50,62% de cobertura das
+janelas em Alta, apesar da mediana de 17,01%. Dois Salões sobre versos
+ocuparam 34,32 s. Avaliar a duração acumulada junto com a quantidade
+antes de alterar esse padrão. No controle de cauda vocal, silenciar a fonte
+após o fechamento do envio preservou amostra por amostra os retornos
+isolados de Eco e Ping-pong na passagem antecipada medida.

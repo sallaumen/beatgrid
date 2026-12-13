@@ -412,11 +412,18 @@ async function lab() {
 
   // A real stereo rack. The mid, including the zabumba, must be identical;
   // the side above the bass expands and returns to the original samples.
-  async function renderHorizon(widen = false, cancel = false) {
+  async function renderHorizon(widen = false, cancel = false, intersample = false) {
     const ctx = new OfflineAudioContext(2, 6 * SR, SR)
     const dry = ctx.createGain(), remixOutput = ctx.createGain(), analyser = ctx.createGain()
     const buffer = ctx.createBuffer(2, 6 * SR, SR)
     for (let i = 0; i < buffer.length; i++) {
+      if (intersample) {
+        // Eight samples per cycle, crests halfway between adjacent samples.
+        const wave = Math.sin(Math.PI * i / 4 + Math.PI / 8)
+        buffer.getChannelData(0)[i] = .85 * wave
+        buffer.getChannelData(1)[i] = .45 * wave
+        continue
+      }
       const t = i / SR, mid = .24 * Math.sin(2 * Math.PI * 80 * t) + .10 * Math.sin(2 * Math.PI * 440 * t)
       const side = .08 * Math.sin(2 * Math.PI * 880 * t) + .025 * Math.sin(2 * Math.PI * 50 * t)
       buffer.getChannelData(0)[i] = mid + side
@@ -460,7 +467,10 @@ async function lab() {
       for (let i = at(2.75); i < at(3.25); i++) { a += x[i] * Math.sin(2 * Math.PI * hz * i / SR); b += x[i] * Math.cos(2 * Math.PI * hz * i / SR) }
       return Math.hypot(a,b)
     }
+    // A quarter-cycle pair reconstructs the amplitude at maximum width.
+    const [hot] = await renderHorizon(true, false, true)
     report.horizonte = {
+      reconstructedPeak: Math.hypot(hot[at(3)], hot[at(3) + 2]),
       midError: err(mid, wideMid, 1, 5), highDb: db(magnitude(wideSide,880)/magnitude(side,880)),
       lowDb: db(magnitude(wideSide,50)/magnitude(side,50)), endError: err(dry[0],wide[0],5.01,5.9),
       cancelError: err(dry[0],cancelled[0],3.0,4.9), peak: Math.max(...wide.map(x => x.reduce((p,v) => Math.max(p,Math.abs(v)),0)))
@@ -1235,6 +1245,7 @@ try {
   assert.ok(report.roomEdges.first < report.roomEdges.middle - 9, "Salão blooms gradually: " + JSON.stringify(report.roomEdges))
   assert.ok(report.roomEdges.after < -80 && report.roomEdges.tailMs === 13_250 && report.roomEdges.sameDb < -70, "Salão returns to dry at the measured boundary")
   const horizon = report.horizonte
+  assert.ok(horizon.reconstructedPeak < 1 && horizon.reconstructedPeak > .85, JSON.stringify(horizon))
   assert.ok(horizon.midError < 1e-6 && horizon.endError < 1e-6 && horizon.cancelError < 1e-6, JSON.stringify(horizon))
   assert.ok(horizon.highDb > 3 && Math.abs(horizon.lowDb) < 0.2 && horizon.peak < 1, JSON.stringify(horizon))
   const octave=report.oitava
