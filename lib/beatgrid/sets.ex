@@ -35,6 +35,7 @@ defmodule Beatgrid.Sets do
     VoiceClash
   }
 
+  @fx_profiles ~w(classic roots voice pulse space psy)
   @transition_types ~w(cut fade crossfade echo filter bass_swap brake lowpass scratch_cut spinback chirp transform scribble)
 
   # Respiro do salão (a regra do forró, não do rádio): a cada N músicas a
@@ -764,9 +765,44 @@ defmodule Beatgrid.Sets do
     with_locked_set(id, fn set -> set |> RecSet.changeset(attrs) |> Repo.update() end)
   end
 
+  @doc "Optional profile suggested in the booth. Playback and tuning remain browser-owned."
+  @spec fx_profile(RecSet.t()) :: String.t() | nil
+  def fx_profile(%RecSet{id: id}) do
+    profile = Settings.get(fx_profile_key(id), nil)
+    if profile in @fx_profiles, do: profile
+  end
+
+  @doc "Remember or clear a set's profile without changing its tracks or the current mix."
+  @spec set_fx_profile(RecSet.t(), String.t() | nil, :booth) ::
+          {:ok, String.t() | nil} | {:error, Ecto.Changeset.t() | Error.t()}
+  def set_fx_profile(%RecSet{id: id}, profile, :booth)
+      when profile in @fx_profiles or is_nil(profile) do
+    with {:ok, _} <- with_locked_set(id, fn _ -> store_fx_profile(id, profile) end) do
+      # A concurrent reader could have refilled the cache before the transaction committed.
+      Settings.invalidate()
+      {:ok, profile}
+    end
+  end
+
+  def set_fx_profile(%RecSet{}, _, :booth),
+    do: {:error, Error.new(:invalid_fx_profile, "Unknown booth profile")}
+
+  defp fx_profile_key(id), do: "sets:#{id}:fx_profile"
+
+  defp store_fx_profile(id, nil) do
+    with :ok <- Settings.delete(fx_profile_key(id)), do: {:ok, nil}
+  end
+
+  defp store_fx_profile(id, profile), do: Settings.put(fx_profile_key(id), profile)
+
+  defp delete_set(set) do
+    with {:ok, _} <- store_fx_profile(set.id, nil), do: Repo.delete(set)
+  end
+
   @spec delete(RecSet.t()) :: {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}
   def delete(%RecSet{id: id}) do
-    with {:ok, set} <- with_locked_set(id, &Repo.delete/1) do
+    with {:ok, set} <- with_locked_set(id, &delete_set/1) do
+      Settings.invalidate()
       broadcast_set_changed(id)
       notify_picker({:ok, set})
     end
