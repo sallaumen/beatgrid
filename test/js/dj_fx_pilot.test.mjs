@@ -857,3 +857,14 @@ test("a support touch is visible and does not consume the principal count or a r
   assert.deepEqual(w.sounded().map(e => e.kind), ["acento", "jato"])
   assert.equal(w.count(), "1 de 1")
 })
+
+test("Auto arms a short repeated Rádio motif before its pickup on the 400 ms pilot clock", t => {
+  for (const [from, end] of [[30_350, 31_550], [30_350, 31_950]]) {
+    const motif = {...block("radio", from, end), radioMotif: true}
+    const w = world(t, {level: "media", compose: () => [motif]})
+    w.run(33_000)
+    assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs, e.endMs]), [["radio", from, end]])
+    assert.equal(w.decks.a.fx.state("radio"), "off")
+    t.mock.timers.reset()
+  }
+})
