@@ -223,3 +223,13 @@ Esse levantamento não oferece os instrumentais que precisam do PCM. No painel,
 Suspensão sem valor salvo herda “muito”. “Normal” explícito, efeito desligado e
 teto zero continuam valendo. Um padrão antigo omitido no armazenamento não pode
 ser distinguido de uma preferência nunca ajustada.
+
+### 5.1. Rádio e a antecipação do motivo
+
+Em 14 gravações completas, três níveis e seeds 1 e 13, o piloto ativou
+26 dos 38 Rádios do plano original. Em um motivo de 1.201 ms, a janela de
+armação fechava 692 ms antes de abrir. Em outro, só havia 282 ms para um
+relógio de 400 ms. O render de um gesto isolado contornava essa falha.
+Com a armação de quatro a um tempo antes da primeira palavra, os 38 tiveram
+evento de ativação e diferença de PCM no trecho. A introdução de oito
+tempos mantém a própria regra. Preservamos a duração do motivo e o filtro.
