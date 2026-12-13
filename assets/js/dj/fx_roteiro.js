@@ -17,6 +17,7 @@ export const NAMES = FX_NAMES
 const ROOM_MIN_GAP_MS = 1_500 // shared with one_click_fx.js (ROOM.minGapMs): the rest Salão needs
 const RADIO_BEATS = 8 // the radio's run into the first voice
 const BREAK_BEATS = 8 // the voice away this long: the band plays alone
+const VERSE_ROOM_BEATS = 48 // twelve bars at most for one sustained Salão, unless the DJ asks for more
 const PHRASE_BEATS = 8 // the grid the beds start on
 const BAR_BEATS = 4 // the count a dancer keeps: Repete starts on it and ends on its "one"
 const ARM_BEATS = 2 // a move is armed at least this far ahead (fx_booth.js): its group is free by then
@@ -111,7 +112,7 @@ function decision(moment, status, reason, alternatives = []) {
 // A verse needs evidence on both sides: located, distinct sung lines followed
 // by a hook or an instrumental break. An uninterrupted transcript alone gives
 // no indication where the arrangement should change.
-function verseRooms(spans, windows, rules, beat, grid) {
+function verseRooms(spans, windows, rules, beat, grid, decisions) {
   if (!rules.verseRoom || rules.off?.has("salao")) return []
   const hooks = windows.filter(([, , hook]) => hook)
   const touchesHook = (start, end) => hooks.some(([a, b]) => a < end && b > start)
@@ -149,7 +150,16 @@ function verseRooms(spans, windows, rules, beat, grid) {
     endMs = Math.max(end, endMs ?? 0)
     lines++
   }
-  return rooms
+  // Decline the whole stanza before checking which lines can take a soft
+  // answer. A room that will never open must not veto the shorter gestures.
+  if (amountOf(rules, "salao") > 1) return rooms
+  return rooms.filter(room => {
+    const [option] = room.options
+    if (option.tailMs <= grid.shift(room.fromMs, VERSE_ROOM_BEATS)) return true
+    decisions?.push(decision({...room, ...option}, "rejected",
+      `A estrofe passa de ${VERSE_ROOM_BEATS} tempos. O Salão fica só para os respiros deste trecho.`))
+    return false
+  })
 }
 
 // Both the pilot and a queued profile change count from the same musical sections.
@@ -186,7 +196,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   if (protectedWindows) protectedWindows.push(...protectedSpans)
   const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
-  const verses = verseRooms(spans, protectedSpans, rules, beat, grid)
+  const verses = verseRooms(spans, protectedSpans, rules, beat, grid, decisions)
   const moments = [...verses,
     ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses),
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
@@ -539,6 +549,7 @@ function choose(moments, rules, beat, durationMs, decisions) {
       const move = {...moment, ...opt}
       let reason
       if (winner) reason = "Outra opção desta rotação já coube no mesmo ponto."
+      else if (moment.verse && amountOf(rules, "salao") <= 1 && chosen.some(c => c.verse)) reason = "O Salão já acompanha outra estrofe nesta faixa."
       else if (capped[opt.kind] != null && chosen.filter(c => c.kind === opt.kind).length >= capped[opt.kind]) reason = "O efeito atingiu seu limite nesta faixa."
       else if (opt.layer === "banda" && chosen.filter(c => c.layer === "banda").length >= rules.band) reason = "A banda atingiu o limite de lances desta sensibilidade."
       else if (!fits(move, chosen, rules, beat)) reason = "A entrada ou a cauda disputaria espaço com um efeito já escolhido."
