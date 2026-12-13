@@ -54,6 +54,21 @@ separada. O botão **Auto** das passagens entre discos continua independente.
 | Sanfona | Horizonte e Foco nos solos, com Suspensão e Oitava ocasionais. |
 | Forrodélico | Rádio, Dub e Eco reverso com movimentos na banda. |
 
+Com uma faixa carregada, **A** e **B** escolhem o disco da simulação.
+As duas réguas usam o mesmo sorteio, desde o início da faixa. Em cada
+régua, a voz ocupa a parte de cima e a banda a de baixo. O contorno marca
+um trecho em que os efeitos diferem. Clique na régua, use as setas ou
+pressione Home e End para ir à primeira ou à última diferença. O disco
+continua tocando na posição original.
+
+Os segundos somam as janelas previstas, incluindo caudas e contando duas
+camadas simultâneas uma vez. Para o Eco, a régua começa na abertura do
+retorno. As palavras capturadas em silêncio ficam de fora. **Seco**
+significa que o perfil não planejou um efeito ali. A simulação desconsidera
+pulos e lances já gastos nesta reprodução. **Simulação parcial** indica
+que faltam medições. A prévia usa as camadas tonais já preparadas pela
+cabine e deixa a fila de processamento livre para a pista.
+
 Durante a reprodução com FX Auto ligado, o nome seguinte aparece abaixo do
 atual. A troca espera uma frase segura e o fim das caudas. Sem referência
 confiável, pode esperar outra faixa ou a parada. Use **Cancelar troca** para

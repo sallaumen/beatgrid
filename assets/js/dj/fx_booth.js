@@ -7,6 +7,7 @@ import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwShapes}
 import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
 import {findProfile} from "./fx_profiles.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
+import {scoreMeasurements, scoreSummary} from "./fx_score.js"
 import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
@@ -15,7 +16,7 @@ import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, cal
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
-import {harmonicRevision, harmonicRateSafe, prepareHarmonic} from "./fx_harmonic.js"
+import {harmonicRevision, harmonicRateSafe, preparedHarmonic, prepareHarmonic} from "./fx_harmonic.js"
 import {suspensionProfile} from "./fx_tonal.js"
 
 const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
@@ -180,7 +181,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   //   seed     this load's remix: the same roteiro all through the load, another on the next
   function fresh(extra = {}, trackId) {
     return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Map(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
-      blocked: new Map(), finale: null, seed: seeds(trackId), ...extra}
+      blocked: new Map(), comparison: null, finale: null, seed: seeds(trackId), ...extra}
   }
 
   // A DJ can read the pauta or skip a move between the load and Auto's next timer tick.
@@ -213,11 +214,62 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return plan.filter(move => keep.has(move.id))
   }
 
+  function composeRecord(loaded, deck, settings, seed, audio, rateSafe, harmonic, options, probe = (_, fn) => fn) {
+    return compose({...options, lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+      durationMs: lengthMs(deck), level: settings.level, settings, seed, gridPhaseMs: gridPhase(loaded),
+      beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? probe("horizon", (from, to) => horizonGain(audio, from, to) != null) : null,
+      accentEligible: audio ? probe("accent", (from, to) => accentsIn(audio, from, to).length > 0) : null,
+      calorEligible: audio ? probe("calor", (from, to) => calorProfile(audio, from, to) != null) : null,
+      suspensionEligible: audio ? probe("suspension", (from, to) => suspensionProfile(audio, from, to) != null) : null,
+      focoEligible: audio && rateSafe ? (from, to) => harmonic(audio, from, to)?.status === "ready" : null,
+      octaveEligible: audio && rateSafe ? (from, to) => harmonic(audio, from, to, "oitava")?.status === "ready" : null})
+  }
+
+  const needsAudio = r => r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
+
+  // Compare whole arrangements, including the opening on a record already
+  // playing. Never ask currentPilot to adopt a load, nor spend/undo a live slot.
+  function compare(preferred, other, advance = false) {
+    const available = DECKS.filter(d => track(d))
+    const d = [preferred, engine.programDeck(), ...available].find(id => available.includes(id))
+    if (!d) return null
+    const loaded = track(d), deck = engine.decks[d], pilot = pilots[d], durationMs = lengthMs(deck)
+    const view = {d, available, load: deck.loadToken, title: loaded.title, durationMs, at: deck.positionMs(), scores: null}
+    if (pilot.load !== deck.loadToken || !Number.isFinite(durationMs) || durationMs <= 0) return view
+    if (!(deck.bpm > 0)) return {...view, missingTempo: true}
+    const audio = getDeckAudio(deck.trackId), safe = harmonicRateSafe(deck)
+    const inputs = [loaded.lyrics, loaded.markers, loaded.beats, deck.bpm, durationMs, audio, harmonicRevision(audio),
+      safe, settingsKey, tuningKey(other)]
+    if (!pilot.comparison || inputs.some((value, i) => value !== pilot.comparison.inputs[i])) {
+      pilot.comparison = {inputs, work: scoreMeasurements()}
+    }
+    const preview = pilot.comparison
+    if (advance) preview.work?.advance()
+    if (preview.work && !preview.work.pending()) {
+      const scores = [settings, other].map(choice => {
+        const pcm = needsAudio(tunedRules(choice))
+        let partial = !!pcm && !audio
+        const read = (...args) => {
+          const entry = preparedHarmonic(...args)
+          if (!entry || entry.status === "pending") partial = true
+          return entry
+        }
+        const plan = composeRecord(loaded, deck, choice, pilot.seed, pcm ? audio : null, safe, read, {}, preview.work.probe)
+        return scoreSummary(plan, durationMs, partial)
+      })
+      if (!preview.work.pending()) {
+        preview.scores = scores
+        preview.work = null
+      }
+    }
+    return {...view, scores: preview.scores ?? null, measuring: !!preview.work}
+  }
+
   // The roteiro of the deck's record at the current level, rebuilt when any input changes
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
-    const audio = (rules.horizonteMax || rules.acentoMax || rules.calorMax || rules.suspensaoMax || rules.focoMax || rules.oitavaMax)
+    const audio = needsAudio(rules)
       ? getDeckAudio(deck.trackId) : null
     const revision = harmonicRevision(audio), rateSafe = harmonicRateSafe(deck)
     const key = [deck.loadToken, settingsKey, deck.bpm, lengthMs(deck), revision, rateSafe].join("|")
@@ -226,14 +278,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
       if (pilot.planKey != null && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)) pilot.newAudioPlan = true
       const decisions = [], protectedWindows = []
-      const plan = loaded ? compose({decisions, protectedWindows, lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
-        durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
-        beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? (from, to) => horizonGain(audio, from, to) != null : null,
-        accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null,
-        calorEligible: audio ? (from, to) => calorProfile(audio, from, to) != null : null,
-        suspensionEligible: audio ? (from, to) => suspensionProfile(audio, from, to) != null : null,
-        focoEligible: audio && rateSafe ? (from, to) => prepareHarmonic(audio, from, to)?.status === "ready" : null,
-        octaveEligible: audio && rateSafe ? (from, to) => prepareHarmonic(audio, from, to, "oitava")?.status === "ready" : null}) : []
+      const plan = loaded ? composeRecord(loaded, deck, settings, pilot.seed, audio, rateSafe, prepareHarmonic,
+        {decisions, protectedWindows}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows
@@ -611,6 +657,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       paintPilot(d)
     }
     inPass = false
+    sheet?.refreshScore?.()
   }
 
   function play(d, pilot, deck, loaded) {
@@ -800,13 +847,14 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     paintPilot(d)
   }
   byId("dj-fxauto")?.addEventListener("click", () => applySettings(setOn(settings, !settings.on)), {signal: aborts.signal})
-  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, cancelPending, profileSet})
+  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, cancelPending, profileSet, compare})
   paintAuto()
   const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
 
   return {
     // Auto's settings for both decks, and a way to change them as the bandeja does
     // (a controller mapping, a test): fx_settings.js builds the next ones.
+    compare,
     settings: () => settings,
     setSettings: applySettings,
     pending,

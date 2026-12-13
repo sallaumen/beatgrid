@@ -128,6 +128,11 @@ export function harmonicRateSafe(deck) {
 export function harmonicRevision(audio) {
   return audio ? prepared.get(audio)?.revision ?? 0 : 0
 }
+// A preview must not occupy the worker queue or evict a future live window.
+export function preparedHarmonic(audio, fromMs, toMs, mode = "foco") {
+  return prepared.get(audio)?.entries.get(`${mode}:${fromMs}:${toMs}`)
+}
+
 export function prepareHarmonic(audio, fromMs, toMs, mode="foco") {
   if (!audio || typeof Worker === "undefined" || ![1,2].includes(audio.numberOfChannels) ||
       audio.sampleRate < 16000 || !(toMs > fromMs) || toMs-fromMs > 12000) return null

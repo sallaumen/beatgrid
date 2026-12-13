@@ -14,7 +14,7 @@ import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses,
 const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
 const LAYER_NAMES = Object.freeze({voz: "voz", banda: "banda"})
 
-export function mountFxSheet({doc, read, write, pending = () => null, cancelPending = () => {}, profileSet}) {
+export function mountFxSheet({doc, read, write, pending = () => null, cancelPending = () => {}, profileSet, compare}) {
   const byId = id => doc.getElementById(id)
   const root = byId("dj-fxsheet"), opener = byId("dj-fxsheet-toggle")
   if (!root) return null
@@ -28,7 +28,8 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     return el
   }
   const entries = catalogList()
-  const profiles = mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener})
+  const profiles = mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare,
+    visible: () => !root.hidden && !find("[data-profile-desk]").hidden})
   const pedals = new Map() // kind → {el, power, name, bars, cap}
   const mixes = new Map() // key → {input, output}
   const caps = new Map() // kind → catalog cell
@@ -183,6 +184,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       tab.tabIndex = selected ? 0 : -1
     }
     for (const panel of root.querySelectorAll("[data-sheet-panel]")) panel.hidden = panel.dataset.sheetPanel !== name
+    profiles?.refreshScore?.()
     closeDetail()
   }
 
@@ -195,6 +197,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   }
   function close(focus = false) {
     closeDetail()
+    profiles?.cancelScore?.()
     root.hidden = true
     opener?.setAttribute("aria-expanded", "false")
     if (focus) opener?.focus?.()
@@ -247,7 +250,11 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   }
 
   paint()
-  return {paint, open, close, isOpen, refreshSet: profiles?.refreshSet, destroy: () => aborts.abort()}
+  return {paint, open, close, isOpen, refreshSet: profiles?.refreshSet, refreshScore: profiles?.refreshScore,
+    destroy() {
+      profiles?.cancelScore?.()
+      aborts.abort()
+    }}
 }
 
 // "16 tempos", "1 tempo", "até 44": a threshold as the DJ reads it.

@@ -383,6 +383,38 @@ try {
     assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, `${size}: the bandeja fits the window (${JSON.stringify(box)})`)
     await sheet.getByRole("tab", {name: "Perfis"}).click()
     await sheet.locator("[data-profile-choice=pulse]").click()
+    const score = sheet.locator("[data-score]")
+    assert.ok(await score.isVisible(), "the loaded deck has a silent comparison")
+    const lanes = score.locator(".fx-score-track")
+    await lanes.first().waitFor({state: "visible"})
+    assert.equal(await lanes.count(), 2)
+    const nextDiff = score.getByRole("button", {name: "Próxima diferença"})
+    const readMix = () => alta.page.evaluate(() => [window.__djEngine.snapshot().xfadePos,
+      document.documentElement.dataset.fxProfile, localStorage.getItem("beatgrid:fx-auto-settings")])
+    await nextDiff.waitFor({state: "visible"})
+    const beforeBrowse = await readMix()
+    const firstDiff = await score.locator("output").textContent()
+    await nextDiff.press("Enter")
+    assert.notEqual(await score.locator("output").textContent(), firstDiff)
+    assert.ok(await nextDiff.evaluate(el => document.activeElement === el))
+    await lanes.last().click({position: {x: 1, y: 5}})
+    assert.match(await score.locator("output").textContent(), /· 1\//)
+    await lanes.last().press("End")
+    const [, last, total] = (await score.locator("output").textContent()).match(/· (\d+)\/(\d+)/)
+    assert.equal(last, total)
+    assert.deepEqual(await readMix(), beforeBrowse, "browsing differences leaves the mix and profile alone")
+    assert.ok(await sheet.locator("[data-profile-desk]").evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+      el.scrollHeight <= el.clientHeight + 1), size + ": the score and actions fit")
+    const fits = await score.evaluate(el => {
+      const title = el.querySelector(".fx-score-head strong")
+      const saved = title.textContent
+      title.textContent = saved.repeat(12)
+      const totals = Array.from(el.querySelectorAll(".fx-score-row > span:last-child"))
+      const visible = totals.every(total => total.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)
+      title.textContent = saved
+      return visible
+    })
+    assert.ok(fits, size + ": long titles leave both score totals visible")
     if (shots) await alta.page.screenshot({path: `${shots}/profiles-${size}.png`})
     await sheet.getByRole("tab", {name: "Efeitos"}).click()
     const cut = await alta.page.$$eval("#dj-fxsheet .booth-fxpedal-name", els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))

@@ -1137,3 +1137,75 @@ test("a profile switch cannot spend a secondary Eco again on the same load", t =
   assert.equal(w.fx.wave("b").roteiro.length, 1)
   assert.equal(w.fx.wave("a").roteiro.length, 0)
 })
+
+test("comparing full scores shares the existing seed without touching fired, skipped, queued or stored state", t => {
+  const draws = [], calls = []
+  const w = world(t, {lyrics: three(), level: "media", seeds: id => draws.push(id),
+    compose: inputs => { calls.push([profileId(inputs.settings), inputs.seed]); return planRoteiro(inputs) }})
+  w.fx.wave("a")
+  const plan = planRoteiro({lines: three(), bpm: 120, level: "media", seed: calls[0][1], durationMs: 240000, settings: w.fx.settings()})
+  assert.ok(plan.length > 1)
+  assert.equal(w.fx.skip("a", plan[1].id), true)
+  w.run(25000)
+  w.choose("voice")
+  const before = [w.fx.settings(), w.fx.pending(), w.storage.get(FX_SETTINGS_KEY), w.events.length, draws.length]
+  const other = setProfile(w.fx.settings(), "pulse")
+  const view = w.fx.compare("a", other)
+  const returns = plan.map(m => [m.kind, m.softEntry?.fromMs ?? m.rest?.fromMs ?? m.fromMs]).sort((a, b) => a[1] - b[1])
+  assert.deepEqual(view.scores[0].moves.map(m => [m.kind, m.fromMs]), returns)
+  assert.deepEqual(calls.at(-1), ["pulse", calls.at(-2)[1]])
+  const count = calls.length
+  w.fx.compare("a", setProfile(w.fx.settings(), "pulse"))
+  assert.equal(calls.length, count, "no new plans on a clock tick")
+  assert.deepEqual([w.fx.settings(), w.fx.pending(), w.storage.get(FX_SETTINGS_KEY), w.events.length, draws.length], before)
+  assert.equal(w.fx.skip("a", plan[1].id), true)
+  assert.match(w.feed.at(-1), /voltou/)
+  w.decks.a.bpm = 112
+  w.fx.compare("a", other)
+  assert.ok(calls.length > count)
+  w.decks.a.loadToken++
+  assert.equal(w.fx.compare("a", other).scores, null, "preview cannot draw a seed for an unseen load")
+  assert.equal(draws.length, before.at(-1))
+})
+
+test("comparison reads prepared tonal windows without spending a worker slot", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(1)))
+  const pcm = new Float32Array(44100)
+  await loadPeaks("score-record", "/record", {decodeAudioData: async () => ({
+    sampleRate: 44100, duration: 1, numberOfChannels: 1, getChannelData: () => pcm,
+  })})
+  const w = world(t, {compose: ({focoEligible, calorEligible}) => {
+    focoEligible?.(10, 900)
+    calorEligible?.(10, 900)
+    return []
+  }})
+  w.decks.a.trackId = "score-record"
+  w.fx.wave("a")
+  let workers = 0
+  const original = globalThis.Worker
+  globalThis.Worker = class { constructor() { workers++; throw Error("unexpected worker") } }
+  t.after(() => { globalThis.Worker = original })
+  const other = setProfile(w.fx.settings(), "space")
+  assert.equal(w.fx.compare("a", other).measuring, true)
+  const view = w.fx.compare("a", other, true)
+  assert.equal(view.scores[1].partial, true)
+  assert.equal(workers, 0)
+})
+
+test("the comparison follows the program or a chosen deck, and never borrows a missing tempo", t => {
+  const w = world(t, {auto: "off", lyrics: three()})
+  w.run(500)
+  const prefs = setProfile(w.fx.settings(), "roots")
+  assert.equal(w.fx.compare(null, prefs).d, "a")
+  w.decks.b.bpm = 0
+  const b = w.fx.compare("b", prefs)
+  assert.deepEqual([b.d, b.missingTempo, b.scores], ["b", true, null])
+  w.decks.b.bpm = 120
+  w.snap.programDeck = "b"
+  assert.ok(w.fx.compare(null, prefs).scores[0].moves.length)
+  w.tracks.b = null
+  assert.equal(w.fx.compare("b", prefs).d, "a")
+  w.tracks.a = null
+  assert.equal(w.fx.compare("a", prefs), null)
+  assert.equal(w.events.length, 0)
+})
