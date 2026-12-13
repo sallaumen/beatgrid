@@ -1433,3 +1433,33 @@ test("Calor refuses a hot master", t => {
   const {fx} = newRig(t, {audio: warmthRecord(false, true)})
   assert.deepEqual(fx.fire("calor", block(10_000, 14_000)), {ok: false, reason: "sem-margem"})
 })
+
+for (const kind of ["subida", "queda"]) {
+  test(`first arming ${kind} adds only its wet branch without interrupting either dry path`, t => {
+    const connect = t.mock.method(Node.prototype, "connect")
+    const {deck, fx} = rig(t)
+    assert.equal(fx.rack(), null, "filters and wet buses stay lazy")
+    const hpf = t.mock.method(deck.hpf, "disconnect")
+    const lpf = t.mock.method(deck.lpf, "disconnect")
+    const targets = from => connect.mock.calls.filter(c => c.this === from).map(c => c.arguments[0])
+    const [climb] = targets(deck.hpf), [drop] = targets(deck.lpf)
+
+    assert.equal(fx.fire(kind, block(11000, 13000)).state, "armed")
+    assert.equal(hpf.mock.callCount(), 0)
+    assert.equal(lpf.mock.callCount(), 0)
+    assert.equal(fx.rack()[kind].dry, kind === "subida" ? climb : drop)
+    assert.deepEqual(Object.keys(fx.rack()), [kind])
+    for (const [dry, to] of [[climb, deck.lpf], [drop, deck.voice]]) {
+      assert.equal(dry.gain.value, 1)
+      assert.deepEqual(dry.gain.events, [])
+      assert.equal(targets(dry)[0], to)
+      t.mock.method(dry, "disconnect")
+    }
+    fx.destroy()
+    for (const [from, dry, to] of [[deck.hpf, climb, deck.lpf], [deck.lpf, drop, deck.voice]]) {
+      assert.ok(from.disconnect.mock.calls.some(c => c.arguments[0] === dry))
+      assert.equal(dry.disconnect.mock.callCount(), 1, "release even the unused dry route")
+      assert.equal(targets(from).at(-1), to, "restore the original EQ")
+    }
+  })
+}
