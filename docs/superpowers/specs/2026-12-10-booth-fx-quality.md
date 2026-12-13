@@ -336,3 +336,26 @@ escuta cega e não medem preferência musical.
 
 Ficam para o DJ a preferência nos 12 pares cegos, a densidade ao longo de
 um baile e a tolerância à espera. Plateia continua manual e Picote ausente.
+
+### 6.1. Antes da primeira Subida
+
+Repetir o mesmo sorteio em WebKit revelou uma diferença intermitente ao
+**armar** a primeira Subida, de 1,77 a 2,19 s antes de seu início. Ao inserir
+um ganho na via seca, a cabine desconectava e reconectava filtros durante
+a reprodução. A diferença ficou dentro de um bloco de 128 amostras a
+44,1 kHz. Um teste restrito à janela do efeito não a captava.
+
+| Gravação | Pedido | Maior diferença absoluta em duas passagens | Após o ajuste, cinco passagens |
+| --- | ---: | ---: | ---: |
+| Forró Pesado | 139,601 s | 0,011858 | 0 |
+| Forró do Remelexo | 19,200 s | 0,005361 | 0 |
+| Carne de Sol | 66,801 s | 0,030727 | 0 |
+
+Comparação com o seco nos dois canais, desde um bloco antes do pedido até
+dois blocos antes do início agendado. Foram 3 divergências em 6 tentativas
+antes e 0 em 15 depois. Agora cada deck prepara os dois ganhos unitários na
+montagem. Subida e Queda só acrescentam os filtros em paralelo ao armar.
+A Queda usava a mesma reconexão. Não reproduzimos nela a diferença de PCM.
+Em ruído sintético, 24 renderizações de cada efeito já passavam antes.
+Por isso o teste de regressão observa as conexões na primeira ativação e a
+restauração no encerramento, inclusive se a cabine solicitar o fim duas vezes.

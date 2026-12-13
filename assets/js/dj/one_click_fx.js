@@ -996,35 +996,41 @@ function trackedThrow(ctx, from, output, stereo) {
     }}
 }
 
+// Insert the unity paths once during deck setup. Splicing a dry route at
+// arm time can disturb a render quantum before the scheduled effect begins.
+function prepareDry(ctx, from, to) {
+  if (!from || !to) return null // a dry-only render may omit the EQ
+  const dry = ctx.createGain()
+  dry.gain.value = 1
+  from.disconnect(to)
+  from.connect(dry)
+  dry.connect(to)
+  return dry
+}
+
 // Keep the DJ's high-pass running throughout the climb. Switching between two
 // already-filtered signals on the beat avoids ringing the sweep back down through the bass.
-function createClimb(ctx, deck) {
-  const filter = ctx.createBiquadFilter(), wet = ctx.createGain(), dry = ctx.createGain()
+function createClimb(ctx, deck, dry) {
+  const filter = ctx.createBiquadFilter(), wet = ctx.createGain()
   filter.type = "highpass"
   filter.Q.value = deck.hpf.Q.value
   wet.gain.value = 0
   deck.input.connect(filter)
   filter.connect(wet)
   wet.connect(deck.lpf)
-  deck.hpf.disconnect(deck.lpf)
-  deck.hpf.connect(dry)
-  dry.connect(deck.lpf)
   return {filter, wet, dry}
 }
 
 // The Queda's pair of high-passes runs beside the record from the low-pass on; a bar switches
 // to it and back. The record's own path is a gain at one: untouched while nothing drops.
-function createDrop(ctx, deck) {
+function createDrop(ctx, deck, dry) {
   const [first, second] = QUEDA.q.map(q => {
     const node = filter(ctx, "highpass", QUEDA.hz)
     node.Q.value = 20 * Math.log10(q) // a high-pass's Q is in dB; these two make a Butterworth slope
     return node
   })
-  const wet = ctx.createGain(), dry = ctx.createGain()
+  const wet = ctx.createGain()
   wet.gain.value = 0
-  deck.lpf.disconnect(deck.voice)
-  deck.lpf.connect(dry)
-  dry.connect(deck.voice)
   deck.lpf.connect(first)
   first.connect(second)
   second.connect(wet)
@@ -1230,6 +1236,9 @@ function hitMs(found) {
 export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterTaken = () => false,
   onAir = () => true, record = recordOf) {
   const headroom = createRemixHeadroom(ctx, deck.remixOutput, deck.analyser)
+  let destroyed = false
+  const climbDry = prepareDry(ctx, deck.hpf, deck.lpf)
+  const dropDry = prepareDry(ctx, deck.lpf, deck.voice)
   let rack = null
   let restQ = null // the low-pass's own resonance, read before the first Varredura touches it
   let firstEar = -1 // the side a Ping-pong's first repeat sounds on: the other one each throw
@@ -1308,8 +1317,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       wet.connect(deck.remixOutput)
       rack = {...rack, radio: {low, high, wet}}
     }
-    if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck)}
-    if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck)}
+    if (kind === "subida" && !rack?.subida) rack = {...rack, subida: createClimb(ctx, deck, climbDry)}
+    if (kind === "queda" && !rack?.queda) rack = {...rack, queda: createDrop(ctx, deck, dropDry)}
     if (kind === "varredura") restQ ??= deck.lpf.Q.value
     if (preparedTonal && !rack?.[kind]) {
       const send = ctx.createGain()
@@ -1838,6 +1847,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       return rack
     },
     destroy() {
+      if (destroyed) return
+      destroyed = true
       for (const [kind, armed] of Object.entries(live)) {
         clearTimeout(armed.timer)
         for (const oscillator of armed.oscillators ?? []) oscillator.stop(ctx.currentTime)
@@ -1850,15 +1861,17 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (rack?.acento) deck.dry.disconnect(rack.acento.high)
       if (rack?.calor) deck.dry.disconnect(rack.calor.high)
       for (const bus of Object.values(trackedBuses)) bus.destroy()
-      if (rack?.subida) {
-        deck.input.disconnect(rack.subida.filter)
-        deck.hpf.disconnect(rack.subida.dry)
+      if (climbDry) {
+        deck.hpf.disconnect(climbDry)
         deck.hpf.connect(deck.lpf)
+        if (rack?.subida) deck.input.disconnect(rack.subida.filter)
+        else climbDry.disconnect()
       }
-      if (rack?.queda) {
-        deck.lpf.disconnect(rack.queda.dry)
-        deck.lpf.disconnect(rack.queda.first)
+      if (dropDry) {
+        deck.lpf.disconnect(dropDry)
         deck.lpf.connect(deck.voice)
+        if (rack?.queda) deck.lpf.disconnect(rack.queda.first)
+        else dropDry.disconnect()
       }
       for (const bus of Object.values(rack ?? {})) {
         for (const node of Object.values(bus).flat()) node.disconnect()
