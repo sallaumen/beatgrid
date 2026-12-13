@@ -2145,6 +2145,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   stroke-width="0.7"
                 ><path /></svg>
               </section>
+              <section data-score class="fx-score" aria-label="Simulação dos dois perfis" hidden>
+              </section>
               <footer>
                 <label title="Ao recarregar uma faixa, use a mesma sequência de sorteios para comparar os perfis">
                   <input type="checkbox" id="dj-fx-repeat" /> Fixar sorteio nas próximas cargas

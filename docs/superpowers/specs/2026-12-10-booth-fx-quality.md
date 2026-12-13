@@ -383,3 +383,31 @@ mais. As outras quatro mantiveram a duração, inclusive Forró do Remelexo
 −0,385 dBFS e −0,377 dBTP estimado por reamostragem polifásica 4×.
 O limite é uma hipótese de escuta. Comparar em especial o Eco substituto
 em Dr. Boticário aos 55,7 s e a entrada seca em Morena Jambo aos 28,52 s.
+
+### 13/12 · Ler o tempo do efeito na comparação de perfis
+
+O desenho da régua começa na abertura do retorno, inclusive quando ele
+antecipa o fim do canto. Começar a marca na captura silenciosa inflava o
+tempo de resposta. Em uma regressão com Salão e Eco antecipado a soma
+incorreta foi 9,9 s, contra 3,5 s de retorno programado. A comparação
+simula os dois roteiros completos do mesmo disco e sorteio. A cobertura
+conta uma sobreposição uma vez. Um retorno programado pode ter trechos de
+silêncio. O PCM continua sendo a referência para medir o que soou.
+
+Em WebKit com a regra de estrofe de 08a46c90, seis gravações antigas,
+sorteio 1 e 30 pares ordenados de perfis por disco, 168 simulações
+completas coincidiram com os lances e janelas do perfil carregado.
+Doze eram parciais e oito dessas mudaram com a preparação de Sanfona.
+Por isso a comparação identifica a falta de medições e consulta Foco e
+Oitava sem abrir um novo worker. O piloto segue responsável pela preparação.
+A primeira comparação chegou a ocupar 86 ms em uma chamada. Ao distribuir
+as medições entre quadros, nesta amostra o máximo ficou em 11 ms no clique
+e 13 ms numa etapa posterior. Uma medição individual ainda pode exceder o
+orçamento de 4 ms. Repetir a prova com áudio frio ao mudar os analisadores.
+
+Em Dr. Boticário, aumentar de um para dois tempos a captura dos Ecos
+que fecham o envio em 44,896 e 120,480 s não resolveu de graça o risco
+de cortar uma palavra. Mantendo a saída da cauda, a diferença RMS sobre
+o seco nos 250 ms da entrada seguinte passou de −45,45 para −31,28 dB e
+de −37,17 para −24,04 dB. A variante ficou só na bancada. Conferir com
+ouvido humano se vale mais a resposta curta, a longa ou a voz sem efeito.

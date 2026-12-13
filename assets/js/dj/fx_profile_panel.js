@@ -2,6 +2,7 @@
 // request a handover. The booth owns the clock, pending selection and storage.
 import {FX_PROFILES, effectAmount, levelUses, profileId, setProfile, trackCaps, tunedRules} from "./fx_settings.js"
 import {AUTO_LEVELS} from "./fx_visuals.js"
+import {mountScore} from "./fx_score_view.js"
 
 const profile = settings => FX_PROFILES.find(p => p.id === profileId(settings))
 const weights = {muito: 3, normal: 2, pouco: 1}
@@ -90,11 +91,12 @@ function comparison(el, make, entries) {
   }
 }
 
-export function mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener}) {
+export function mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare, visible}) {
   if (!find("[data-profile-desk]")) return null
   const get = key => find("[data-profile-" + key + "]")
   const left = comparison(get("current"), make, entries)
   const right = comparison(get("candidate"), make, entries)
+  const score = mountScore(find("[data-score]"), {make, on, compare, visible})
   const apply = get("apply"), cancel = get("cancel"), status = get("status")
   let current = profileId(read())
   let candidate = current === "roots" ? "voice" : "roots"
@@ -162,6 +164,7 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     const other = setProfile(settings, candidate)
     left(settings)
     right(other)
+    score?.show(other, [profile(settings), profile(other)])
     for (const button of buttons) {
       button.disabled = button.dataset.profileChoice === current
       button.setAttribute("aria-pressed", String(button.dataset.profileChoice === candidate))
@@ -185,5 +188,5 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
       settings.on ? "FX Auto ligado nos dois decks" : "FX Auto desligado"
     refreshSet()
   }
-  return {paint, refreshSet}
+  return {paint, refreshSet, refreshScore: score?.refresh, cancelScore: score?.cancel}
 }
