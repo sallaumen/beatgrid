@@ -233,3 +233,31 @@ relógio de 400 ms. O render de um gesto isolado contornava essa falha.
 Com a armação de quatro a um tempo antes da primeira palavra, os 38 tiveram
 evento de ativação e diferença de PCM no trecho. A introdução de oito
 tempos mantém a própria regra. Preservamos a duração do motivo e o filtro.
+
+### 5.2. Acento, agenda e quantidade
+
+Armar um lance vizinho não significa que ele soa junto com o apoio. No
+mesmo ensaio, dos 67 apoios previstos, 43 receberam ativação e apenas 38
+tiveram ativação e diferença RMS acima de −85 dB em relação ao seco.
+Comparando os intervalos sonoros, os 67 passaram nos dois critérios. A mão
+do DJ e o lance principal que realmente coincide continuam com prioridade.
+
+O ajuste de quantidade antes dava o mesmo resultado nas três posições.
+Agora cada intervalo livre recebe um sorteio estável pela seed e pelo fim
+do gesto. Os pesos de pouco, normal e muito dão chances de 31,25%, 62,5%
+e 100% por oportunidade, ainda sujeitas a teto, proteção vocal e ataque
+detectado. Com o mesmo perfil de elegibilidade, os planos tiveram 25, 48 e
+67 apoios. Os 640 lances principais mantiveram tipo, início e fim.
+
+No padrão de quantidade, eventos com ativação e diferença na janela sobre
+lances planejados passaram de 84/84 a 84/84 em Baixa, de 226/243 a 234/234
+em Média e de 356/380 a 370/370 em Alta, já com o Rádio corrigido. O ensaio
+usa WebKit offline, relógio simulado de 400 ms, preparo tonal antes da
+reprodução e exclusão de ciclos ociosos. A diferença da mistura não isola
+cada camada simultânea. Seis caudas chegaram ao fim do arquivo antes
+do aviso de encerramento. Não se mediu latência de saída ao vivo.
+
+Nos seis instrumentais, cancelar à mão, chamar o aviso de busca ou reiniciar
+o motor na troca durante o gesto liberou o estado em 18/18 casos. De 100 ms
+após a ação até 200 ms depois do fim previsto, o resíduo ficou no piso de
+−120 dB em relação ao seco. O teste manteve a mesma fonte para comparar PCM.

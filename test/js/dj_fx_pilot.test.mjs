@@ -868,3 +868,20 @@ test("Auto arms a short repeated Rádio motif before its pickup on the 400 ms pi
     t.mock.timers.reset()
   }
 })
+
+test("Auto can prepare the next block without skipping an adjacent Acento as a DJ cancellation", t => {
+  const rate = 8000, samples = new Float32Array(rate * 18)
+  for (const ms of [10500, 11500]) for (let i = 0; i < 800; i++)
+    samples[ms * 8 + i] = .24 * Math.sin(2 * Math.PI * 600 * i / rate) * Math.exp(-i / 300)
+  const audio = {sampleRate: rate, numberOfChannels: 1, getChannelData: () => samples}
+  const touch = {...block("acento", 10000, 12000), support: true}
+  const before = block("jato", 8000, 10000), after = block("subida", 12000, 14000)
+  for (const plan of [[before, touch], [touch, after]]) {
+    const w = world(t, {level: "alta", compose: () => plan, record: () => ({audio, sampleRate: rate})})
+    w.run(15000)
+    assert.deepEqual(w.events.filter(e => e.state === "off").map(e => [e.kind, e.reason]),
+      plan.map(m => [m.kind, "done"]))
+    assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), starts(plan))
+    t.mock.timers.reset()
+  }
+})

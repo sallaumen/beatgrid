@@ -855,3 +855,20 @@ test("the final colour palette does not starve earlier equal-weight options",()=
   }
   assert.ok(Math.min(...Object.values(counts))>0 && Math.max(...Object.values(counts))/Math.min(...Object.values(counts))<2.5,JSON.stringify(counts))
 })
+
+test("the DJ's saved Acento amount changes only support density and respects its ceiling", () => {
+  const counts = {pouco: 0, normal: 0, muito: 0}
+  for (const seed of SEEDS) {
+    const inputs = {lines: song, bpm: 120, durationMs: SONG_MS, level: "alta", seed, accentEligible: () => true}
+    const main = planRoteiro(inputs).filter(m => !m.support)
+    for (const amount of Object.keys(counts)) {
+      const settings = tuned("alta", {acento: {amount, cap: 1}})
+      const plan = planRoteiro({...inputs, settings})
+      assert.deepEqual(plan.filter(m => !m.support), main)
+      const touches = plan.filter(m => m.support)
+      assert.ok(touches.length <= 1)
+      counts[amount] += touches.length
+    }
+  }
+  assert.ok(counts.pouco > 0 && counts.pouco < counts.normal && counts.normal < counts.muito, JSON.stringify(counts))
+})
