@@ -161,6 +161,22 @@ test("the first pilot tick after loading a record keeps the DJ's skip", t => {
   assert.deepEqual(w.sounded(), [], "the skipped move stays silent when the needle reaches it")
 })
 
+test("the wave removes and restores a skipped mark while the sounding throw stays lit", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(20_250)
+  const before = w.fx.wave("a")
+  const [playing, next, last] = before.roteiro
+  assert.equal(playing.lit, true)
+  const id = roteiro(three())[1].id
+  assert.equal(w.fx.skip("a", id), true)
+  const after = w.fx.wave("a")
+  assert.deepEqual(after.roteiro, [playing, last])
+  assert.equal(after.suggestions, before.suggestions, "the rest is still available by hand")
+  assert.equal(w.fx.wave("a").roteiro, after.roteiro, "the wave reuses unchanged marks")
+  assert.equal(w.fx.skip("a", id), true)
+  assert.deepEqual(w.fx.wave("a").roteiro, [playing, next, last])
+})
+
 test("the first pilot tick keeps the chosen sensitivity and the next record gets its own notice", t => {
   const w = world(t, {lyrics: three(), level: "media"})
   w.sense("baixa")
@@ -550,7 +566,7 @@ test("a ringing band block stays on the jog, pauta and wave after its anchor lea
   const view = w.fx.pauta("a", 10_000)
   assert.equal(view.total, 0)
   assert.equal(view.ahead, null)
-  assert.equal(w.count(), "0 de 0")
+  assert.equal(w.count(), "1 de 1", "the sounding block still counts on this load")
   const [chip] = view.items
   assert.equal(chip?.id, block.moveId)
   assert.deepEqual([chip.name, chip.state, chip.x0, chip.x1], [name, "on", -1 / 9, 7 / 9])
@@ -672,6 +688,25 @@ test("lowering the whole-track limit accounts for sounds outside the new roteiro
   assert.equal(w.fx.wave("b").roteiro.length, 4)
   w.run(140_000)
   assert.deepEqual(w.sounded().map(fx => fx.moveId), played)
+})
+
+test("changing profiles keeps the load history and counts only the new remaining moves", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(32_000)
+  assert.deepEqual(w.sounded().map(move => move.kind), ["salao"])
+  assert.equal(w.count(), "1 de 3")
+
+  w.snap.programDeck = null
+  w.decks.a.playing = false
+  w.choose("roots")
+  assert.deepEqual(w.fx.wave("a").roteiro.map(move => move.kind), ["eco"])
+  assert.equal(w.count(), "1 de 2", "one Salão already played and one Eco remains")
+  assert.equal(w.count("b"), "0 de 1", "the other deck has its own history")
+  w.decks.a.loadToken++
+  w.decks.a.playing = true
+  w.seek(0)
+  w.run(500)
+  assert.equal(w.count(), "0 de 1", "a new load clears that history")
 })
 
 test("M14: the count never shows more sounded than planned, whatever the level does", t => {
