@@ -236,3 +236,31 @@ test("a locked comparison follows the recording across decks and refreshes, even
   checkbox.dispatchEvent(new Event("change"))
   assert.equal(refused("record-1"), draw("record-1"))
 })
+
+test("changing sets while a profile save is in flight isolates busy state and late failures", async () => {
+  const {doc, root, find} = sheetDoc()
+  const keys = ["current", "candidate", "choices", "apply", "cancel", "status", "save", "clear", "recall", "error", "set"]
+  root.append(doc.el({"data-profile-desk": ""}, keys.map(key => doc.el({["data-profile-" + key]: ""}))))
+  const requests = []
+  let id = "first"
+  const profileSet = {read: () => ({id, profile: "roots"}),
+    save: (set, value) => new Promise(finish => requests.push({set, value, finish}))}
+  const sheet = mountFxSheet({doc, read: defaultFxSettings, write: () => {}, profileSet})
+  const save = find("[data-profile-save]"), clear = find("[data-profile-clear]")
+  save.click()
+  assert.ok(save.disabled && clear.disabled)
+  id = "second"
+  sheet.refreshSet()
+  assert.equal(clear.disabled, false)
+  clear.click()
+  assert.deepEqual(requests.map(r => [r.set, r.value]), [["first", "classic"], ["second", ""]])
+  requests[0].finish(false)
+  await Promise.resolve()
+  assert.ok(save.disabled && clear.disabled)
+  assert.equal(find("[data-profile-error]").textContent, "")
+  requests[1].finish(false)
+  await Promise.resolve()
+  assert.equal(save.disabled, false)
+  assert.match(find("[data-profile-error]").textContent, /Tente de novo/)
+  sheet.destroy()
+})

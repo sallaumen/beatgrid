@@ -122,10 +122,12 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
   on(cancel, "click", () => { cancelPending(); apply.focus() })
 
   const save = get("save"), clear = get("clear"), recall = get("recall")
-  let saving = false, failure = null
+  const savingSets = new Set()
+  let failure = null
   function refreshSet() {
     if (!profileSet) return
     const {id, profile: saved} = profileSet.read()
+    const saving = savingSets.has(id)
     const pinned = FX_PROFILES.find(p => p.id === saved)
     get("set").hidden = !id
     save.disabled = saving || saved === current
@@ -138,14 +140,17 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
   }
   async function persist(value) {
     const {id} = profileSet.read()
-    if (!id || saving) return
-    saving = true
+    if (!id || savingSets.has(id)) return
+    savingSets.add(id)
     failure = null
     refreshSet()
+    let ok
     try {
-      if (!await profileSet.save(id, value)) failure = id
-    } catch { failure = id }
-    saving = false
+      ok = await profileSet.save(id, value)
+    } catch { ok = false }
+    savingSets.delete(id)
+    if (profileSet.read().id !== id) return
+    if (!ok) failure = id
     refreshSet()
   }
   on(save, "click", () => persist(current))
