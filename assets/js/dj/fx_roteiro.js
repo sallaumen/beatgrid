@@ -3,7 +3,7 @@
 // The same recording, settings and seed produce the same score on both displays
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
-import {tunedRules} from "./fx_settings.js"
+import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
@@ -152,6 +152,17 @@ function verseRooms(spans, windows, rules, beat, grid) {
   return rooms
 }
 
+// Both the pilot and a queued profile change count from the same musical sections.
+export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs = 0, beats = null}) {
+  const beat = 60_000 / bpm
+  const spans = lineSpans(lines, durationMs)
+  const turns = sections(spans, beat)
+  const sung = spans.filter(span => !filler(span.line.label))
+  const sectionsMs = sung.length ? [sung[0].fromMs, ...turns.map(turn => turn.span.fromMs)] : []
+  const grid = beatGrid({beats, bpm, phaseMs: gridPhaseMs, sectionsMs})
+  return {spans, turns, sung, grid}
+}
+
 // Events: {id, layer, kind, fromMs, landMs, tailMs, label, line?, lush?}, sorted by where
 // they land. fromMs is where the move starts sounding (a climb, a bed), landMs the hit,
 // tailMs where its sound is over (the engine's own plan for it). The id names the moment,
@@ -171,11 +182,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   // slots in both passes; looking at the wave or ticking the pilot never rerolls.
   const quiet = preset.band > 0 && dice(seed ^ 0x31d89a7)() < 1 / 3
   const rules = quiet ? {...preset, budget: Math.ceil(preset.budget / 2), fillMax: Math.floor(preset.fillMax / 2)} : preset
-  const spans = lineSpans(lines, durationMs)
-  const turns = sections(spans, beat)
-  const sung = spans.filter(span => !filler(span.line.label))
-  const sectionsMs = sung.length ? [sung[0].fromMs, ...turns.map(turn => turn.span.fromMs)] : []
-  const grid = beatGrid({beats, bpm, phaseMs: gridPhaseMs, sectionsMs})
+  const {spans, turns, sung, grid} = roteiroGrid({lines, bpm, durationMs, gridPhaseMs, beats})
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   if (protectedWindows) protectedWindows.push(...protectedSpans)
   const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
@@ -523,8 +530,7 @@ function choose(moments, rules, beat, durationMs, decisions) {
   const lands = moments.map(m => m.landMs)
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
-  const capped = {radio: 1, repete: rules.repeteMax, queda: rules.quedaMax,
-    reverso: rules.reversoMax, horizonte: rules.horizonteMax, calor: rules.calorMax, suspensao: rules.suspensaoMax, foco: rules.focoMax, oitava: rules.oitavaMax}
+  const capped = trackCaps(rules)
   const chosen = [], taken = new Set()
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
   const place = (moment, alternatives = null) => {

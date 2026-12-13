@@ -4,11 +4,12 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
-import {FX_SETTINGS_KEY, defaultFxSettings, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
+import {FX_SETTINGS_KEY, defaultFxSettings, profileId, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
 import {FX_GROUP, FX_NAMES, createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
 import {mountPauta} from "../../assets/js/dj/pauta_view.js"
+import {loadPeaks} from "../../assets/js/dj/waveform.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
 
 class Param {
@@ -55,7 +56,7 @@ const NAMES = {eco: "Eco voz", salao: "Salão", radio: "Rádio", plateia: "Plate
 // and the audio clock move together in run(); seek() is the engine's Deck.seek.
 // The voice-only Baixa by default: most of these tests are about Auto keeping its roteiro,
 // and the remix levels' beds would crowd every timeline (they have their own tests below).
-function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on", compose = planRoteiro, record = undefined} = {}) {
+function world(t, {seed = 1, seeds = () => seed, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on", compose = planRoteiro, record = undefined} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const ctx = {currentTime: 100, sampleRate: 8000, createGain: () => new Node(), createBiquadFilter: () => new Node(),
     createDelay: () => new Node(), createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(),
@@ -89,8 +90,9 @@ function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baix
   }
   const tracks = {a: {id: "t", lyrics, markers}, b: {id: "u", lyrics, markers}}
   const storage = new Map([[FX_SETTINGS_KEY, JSON.stringify({on: auto === "on", level})]])
-  fx = mountFxBooth({compose, seeds: () => seed, engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
-    doc: {getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
+  const changed = [], documentElement = new El()
+  fx = mountFxBooth({compose, seeds, onProfileChange: next => changed.push(profileId(next)), engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
+    doc: {documentElement, getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
     log: text => feed.push(text), storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
   const run = (toMs, step = 50) => {
@@ -107,7 +109,8 @@ function world(t, {seed = 1, lyrics = [], markers = [], bpm = 120, level = "baix
   const pauta = (d = "a") => fx.pauta(d, decks[d].position).items
   // The bandeja's level control: any level, in one step, for both decks.
   const sense = name => fx.setSettings(setLevel(fx.settings(), name))
-  return {fx, ctx, decks, snap, events, feed, ids, tracks, storage, run, seek, sounded, said, count, pauta, sense}
+  const choose = id => fx.setSettings(setProfile(fx.settings(), id))
+  return {fx, ctx, decks, snap, choose, changed, theme: documentElement.dataset, events, feed, ids, tracks, storage, run, seek, sounded, said, count, pauta, sense}
 }
 
 const line = (ms, endMs, gapMs, label) => ({ms, end_ms: endMs, voice_end_ms: endMs, gap_ms: gapMs, label})
@@ -884,4 +887,218 @@ test("Auto can prepare the next block without skipping an adjacent Acento as a D
     assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), starts(plan))
     t.mock.timers.reset()
   }
+})
+
+test("Raiz at low density checks the decoded audio while Cantador at medium needs none", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(1)))
+  await loadPeaks("t", "/record", {decodeAudioData: async () => ({
+    sampleRate: 8000, duration: 1, numberOfChannels: 1, getChannelData: () => new Float32Array(8000),
+  })})
+  const probes = new Map()
+  const w = world(t, {compose: ({settings, focoEligible, calorEligible, accentEligible}) => {
+    probes.set(profileId(settings), [focoEligible, calorEligible, accentEligible].map(test => typeof test === "function"))
+    return []
+  }})
+  w.decks.a.trackId = "t"
+  w.snap.programDeck = null
+  w.decks.a.playing = false
+  w.tracks.b = null
+  w.fx.setSettings(setProfile(w.fx.settings(), "roots"))
+  w.fx.setSettings(setProfile(w.fx.settings(), "voice"))
+  assert.deepEqual(probes.get("roots"), [true, true, true])
+  assert.deepEqual(probes.get("voice"), [false, false, false])
+})
+
+test("only the last profile request reaches storage, the room and both decks after a measured breath", t => {
+  const lyrics = [line(100, 2000, 100, "vem pra cá"), line(2100, 3700, 1200, "meu bem")]
+  const w = world(t, {lyrics})
+  w.run(1000)
+  w.choose("pulse")
+  w.choose("roots")
+  w.run(3600)
+  assert.equal(profileId(w.fx.settings()), "classic")
+  assert.equal(profileId(w.fx.pending()), "roots")
+  assert.deepEqual(w.theme, {fxProfile: "classic", fxPending: "roots"})
+  assert.equal(profileId(JSON.parse(w.storage.get(FX_SETTINGS_KEY))), "classic")
+  assert.deepEqual(w.changed, [])
+  w.run(4200)
+  assert.deepEqual(w.changed, ["roots"])
+  assert.equal(w.fx.pending(), null)
+  assert.equal(profileId(JSON.parse(w.storage.get(FX_SETTINGS_KEY))), "roots")
+  assert.deepEqual(w.theme, {fxProfile: "roots"})
+  assert.match(w.ids["dj-fxauto"].getAttribute("title"), /Raiz/)
+  for (const d of ["a", "b"]) assert.match(w.ids[`dj-fxfeed-${d}`].textContent, /Raiz/)
+})
+
+test("the pilot follows the band's eighth tracked beat and ignores a phrase crossed in a seek", t => {
+  const w = world(t)
+  w.tracks.a.beats = Array.from({length: 24}, (_, i) => i * 560)
+  w.run(1000)
+  w.choose("space")
+  w.run(4000)
+  assert.deepEqual(w.changed, [], "the fixed 120 BPM line would be early")
+  w.decks.a.seekVersion = 1
+  w.seek(4400)
+  w.run(8800)
+  assert.deepEqual(w.changed, [], "seeking past the phrase is not hearing it")
+  w.run(9300)
+  assert.deepEqual(w.changed, ["space"])
+})
+
+test("a pending profile respects an Auto tail and the DJ's armed hand on B and never catches up late", t => {
+  const current = block("jato", 8000, 13500)
+  const old = block("phaser", 15500, 18500)
+  const late = block("tremolo", 16000, 19000)
+  const w = world(t, {level: "alta", compose: ({settings}) => profileId(settings) === "classic" ? [current, old] : [late]})
+  w.tracks.a.beats = Array.from({length: 80}, (_, i) => i * 500)
+  w.run(9000)
+  assert.equal(w.decks.a.fx.state("jato"), "on")
+  w.choose("pulse")
+  w.run(13000)
+  assert.deepEqual(w.changed, [])
+  assert.equal(w.decks.a.fx.state("jato"), "on")
+  w.decks.b.playing = true
+  w.fx.key("subida", true)
+  assert.equal(w.decks.b.fx.state("subida"), "armed")
+  w.run(16200)
+  assert.deepEqual(w.changed, [], "the manual pad on B still owns the handoff")
+  w.run(30000)
+  assert.deepEqual(w.changed, ["pulse"])
+  assert.deepEqual(w.sounded().map(e => e.kind), ["jato"])
+  assert.deepEqual(w.sounded("b").map(e => e.kind), ["subida"])
+})
+
+test("without timing the pilot awaits the next record, even when a second deck loads during a transition", t => {
+  const w = world(t)
+  w.run(400)
+  w.choose("voice")
+  w.decks.b.loadToken++
+  w.run(8000)
+  assert.deepEqual(w.changed, [])
+  w.snap.transitioning = true
+  w.snap.programDeck = "b"
+  w.decks.b.playing = true
+  w.run(9000)
+  assert.deepEqual(w.changed, [])
+  w.snap.transitioning = false
+  w.run(9600)
+  assert.deepEqual(w.changed, ["voice"])
+  w.choose("roots")
+  w.decks.b.loadToken++
+  w.run(10400)
+  assert.deepEqual(w.changed, ["voice", "roots"])
+})
+
+test("cancel, reselect, Auto off and destroy leave no queued change, and a stopped booth switches immediately", t => {
+  const w = world(t)
+  w.choose("psy")
+  w.fx.cancelPending()
+  assert.equal(w.fx.pending(), null)
+  w.choose("voice")
+  w.choose("classic")
+  assert.equal(w.fx.pending(), null)
+  w.choose("pulse")
+  w.ids["dj-fxauto"].click()
+  assert.deepEqual(w.theme, {})
+  assert.equal(w.fx.pending(), null)
+  w.choose("roots")
+  assert.deepEqual(w.changed, ["roots"])
+  w.ids["dj-fxauto"].click()
+  assert.deepEqual(w.theme, {fxProfile: "roots"})
+  w.choose("voice")
+  w.decks.a.playing = false
+  w.snap.programDeck = null
+  t.mock.timers.tick(400)
+  w.choose("space")
+  assert.deepEqual(w.changed, ["roots", "voice", "space"])
+  w.decks.a.playing = true
+  w.snap.programDeck = "a"
+  w.choose("psy")
+  w.fx.destroy()
+  assert.deepEqual(w.theme, {})
+  assert.equal(w.fx.pending(), null)
+  w.run(9000)
+  assert.deepEqual(w.changed, ["roots", "voice", "space"])
+})
+
+test("a new profile keeps this load's seed, skip and spent moves even after a rewind", t => {
+  const draws = [], played = block("jato", 4000, 6500), skipped = block("phaser", 13000, 15500)
+  const w = world(t, {seeds: id => draws.push(id), compose: () => [played, skipped]})
+  w.decks.a.trackId = "same-record"
+  w.decks.a.loadToken++
+  w.tracks.a.beats = Array.from({length: 48}, (_, i) => i * 500)
+  w.run(6900)
+  assert.equal(w.fx.skip("a", skipped.id), true)
+  w.choose("psy")
+  w.run(8300)
+  w.seek(0)
+  w.run(17000)
+  assert.deepEqual(w.changed, ["psy"])
+  assert.deepEqual(draws.filter(Boolean), ["same-record"])
+  assert.deepEqual(w.sounded().map(e => e.moveId), [played.id])
+})
+
+test("editing the current profile while waiting preserves both the edit and the handoff", t => {
+  const w = world(t, {markers: [{type: "cue", ms: 3200}]})
+  w.choose("roots")
+  w.fx.setSettings(setEffect(w.fx.settings(), "eco", {on: false}))
+  w.run(3600)
+  assert.deepEqual(w.changed, ["roots"])
+  assert.equal(setProfile(w.fx.settings(), "classic").effects.eco.on, false)
+})
+
+test("a transition ending inside the new singer's line waits for the measured breath", t => {
+  const w = world(t)
+  w.tracks.b.lyrics = [line(0, 4500, 2000, "minha voz")]
+  w.choose("voice")
+  w.decks.b.playing = true
+  w.snap.programDeck = "b"
+  w.snap.transitioning = true
+  w.run(2000)
+  w.snap.transitioning = false
+  w.run(4000)
+  assert.deepEqual(w.changed, [])
+  w.run(5000)
+  assert.deepEqual(w.changed, ["voice"])
+})
+
+test("a pickup on the other open fader protects the next phrase, but a closed fader is only a pre-listen", t => {
+  const w = world(t, {markers: [{type: "cue", ms: 2000}, {type: "cue", ms: 4000}]})
+  w.tracks.b.lyrics = [line(0, 6500, 2000, "minha voz")]
+  w.decks.b.playing = true
+  w.snap.xfadePos = 0.35
+  w.choose("voice")
+  w.run(2500)
+  assert.deepEqual(w.changed, [])
+  w.snap.xfadePos = 0
+  w.run(4400)
+  assert.deepEqual(w.changed, ["voice"])
+})
+
+test("a phrase the transition owned is never cashed in on the following pilot tick", t => {
+  const w = world(t, {markers: [{type: "cue", ms: 2000}, {type: "cue", ms: 6000}]})
+  w.choose("voice")
+  w.snap.transitioning = true
+  w.run(2200)
+  w.snap.transitioning = false
+  w.run(5800)
+  assert.deepEqual(w.changed, [])
+  w.run(6200)
+  assert.deepEqual(w.changed, ["voice"])
+})
+
+test("a profile switch cannot spend a secondary Eco again on the same load", t => {
+  const lyrics = three()
+  const compose = args => planRoteiro(args).filter(m => m.kind === "eco" &&
+    (profileId(args.settings) === "classic" ? m.landMs <= 20000 : m.landMs > 20000))
+  const w = world(t, {lyrics, compose})
+  w.fx.setSettings(setEffect(w.fx.settings(), "salao", {on: false}))
+  w.run(32000)
+  assert.deepEqual(w.sounded().map(m => m.kind), ["eco"])
+  w.snap.programDeck = null
+  w.decks.a.playing = false
+  w.choose("roots")
+  assert.equal(profileId(w.fx.settings()), "roots")
+  assert.equal(w.fx.wave("b").roteiro.length, 1)
+  assert.equal(w.fx.wave("a").roteiro.length, 0)
 })

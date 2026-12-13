@@ -4,7 +4,9 @@
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
 import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
-import {FX_CAPS, readFxSettings, setOn, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
+import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
+import {findProfile} from "./fx_profiles.js"
+import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
@@ -75,9 +77,9 @@ const lengthMs = deck => deck.durationMs ?? Infinity
 
 // track(d) returns the deck's loaded track payload; accents maps deck → colour.
 // storage remembers Auto's settings between sessions, one for both decks (localStorage in the booth).
-// seeds() gives each load its own remix (the roteiro's seed); a test passes a fixed one.
+// seeds(trackId) gives each load its own remix (the roteiro's seed); a test passes a fixed one.
 export function mountFxBooth({engine, doc, track, accents, log, timers = globalThis, storage = safeStorage(),
-  seeds = () => Math.floor(Math.random() * 2 ** 32), compose = planRoteiro}) {
+  seeds = () => Math.floor(Math.random() * 2 ** 32), compose = planRoteiro, profileSet = null, onProfileChange = () => {}}) {
   const byId = id => doc.getElementById(id)
   const live = {a: {}, b: {}} // deck → kind → the engine's last event (with its plan)
   const pilots = Object.fromEntries(DECKS.map(d => [d, fresh()]))
@@ -95,8 +97,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   const fading = new Set() // elements with a pending feed or refusal timer, cleared on destroy
   let releasing = false // Auto is taking its own armed moves back: not the DJ's hand
   // Auto for the night, both decks: on/off, the starting level and the DJ's tuning (fx_settings.js).
-  let settings = readFxSettings(storage)
-  const rules = () => tunedRules(settings)
+  let settings = readFxSettings(storage), request = null
+  const pending = () => request?.settings ?? null
+  // The wave reads both every frame. Settings are immutable between writes.
+  let rules = tunedRules(settings), settingsKey = tuningKey(settings)
 
   // The feed under the deck's pads: what an effect did, or why it did not, on two lines
   // at most (the whole text is its title). It leaves on its own; the booth's event log
@@ -174,15 +178,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // Whether a move is still ahead is read from the needle on every tick, never stored:
   // a pre-listen or a seek spends nothing.
   //   seed     this load's remix: the same roteiro all through the load, another on the next
-  function fresh(extra = {}) {
+  function fresh(extra = {}, trackId) {
     return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Map(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
-      blocked: new Map(), finale: null, seed: seeds(), ...extra}
+      blocked: new Map(), finale: null, seed: seeds(trackId), ...extra}
   }
 
   // A DJ can read the pauta or skip a move between the load and Auto's next timer tick.
   function currentPilot(d) {
     const pilot = pilots[d], load = engine.decks[d].loadToken
-    if (pilot.load !== load) Object.assign(pilot, fresh({load}))
+    if (pilot.load !== load) Object.assign(pilot, fresh({load}, engine.decks[d].trackId))
     return pilot
   }
 
@@ -190,9 +194,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // on this load, giving upcoming moves the first choice and leaving any spare for a rewind.
   function remainingPlan(plan, fired, at) {
     if (!fired.size) return plan
-    const limits = rules()
-    let slots = limits.trackLimit
-    const perKind = new Map(Object.entries(FX_CAPS).map(([kind, cap]) => [kind, limits[cap.rule]]))
+    let slots = rules.trackLimit
+    const perKind = new Map(Object.entries(trackCaps(rules)))
     for (const kind of fired.values()) {
       if (kind === null) continue
       if (!isSupportFx(kind)) slots--
@@ -214,15 +217,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
-    const audio = (AUTO_LEVELS[settings.level].horizonteMax || AUTO_LEVELS[settings.level].acentoMax || AUTO_LEVELS[settings.level].calorMax || AUTO_LEVELS[settings.level].suspensaoMax || AUTO_LEVELS[settings.level].focoMax || AUTO_LEVELS[settings.level].oitavaMax) ? getDeckAudio(deck.trackId) : null
+    const audio = (rules.horizonteMax || rules.acentoMax || rules.calorMax || rules.suspensaoMax || rules.focoMax || rules.oitavaMax)
+      ? getDeckAudio(deck.trackId) : null
     const revision = harmonicRevision(audio), rateSafe = harmonicRateSafe(deck)
-    const key = [deck.loadToken, tuningKey(settings), deck.bpm, lengthMs(deck), revision, rateSafe].join("|")
+    const key = [deck.loadToken, settingsKey, deck.bpm, lengthMs(deck), revision, rateSafe].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
       if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
       if (pilot.planKey != null && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)) pilot.newAudioPlan = true
       const decisions = [], protectedWindows = []
-      const plan = loaded ? compose({decisions, protectedWindows,lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+      const plan = loaded ? compose({decisions, protectedWindows, lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
         beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? (from, to) => horizonGain(audio, from, to) != null : null,
         accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null,
@@ -283,25 +287,106 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     }
   }
 
-  // The header's FX Auto names the state and the level both decks share; its title is the
-  // level's own description (AUTO_LEVELS), so it cannot describe another Auto.
+  function profileLabel() {
+    const id = profileId(settings)
+    return id === "classic" ? `Sensibilidade ${AUTO_LEVELS[settings.level].label}` : `Perfil ${findProfile(id).label}`
+  }
+
+  function paintTheme(on) {
+    const theme = doc.documentElement?.dataset
+    if (!theme) return
+    if (on) theme.fxProfile = profileId(settings)
+    else delete theme.fxProfile
+    if (on && request) theme.fxPending = profileId(pending())
+    else delete theme.fxPending
+  }
+
   function paintAuto() {
-    const {label, description} = AUTO_LEVELS[settings.level], tuned = tuningCount(settings)
+    paintTheme(settings.on)
+    const id = profileId(settings), tuned = tuningCount(settings)
+    const {description} = id === "classic" ? AUTO_LEVELS[settings.level] : findProfile(id)
     const toggle = byId("dj-fxauto")
     if (toggle) {
+      const waiting = request ? ` Aguardando uma frase segura para ${findProfile(profileId(pending())).label}.` : ""
       toggle.setAttribute("aria-pressed", String(settings.on))
-      toggle.setAttribute("title", `Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. Sensibilidade ${label}${
-        tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${description} Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
+      toggle.setAttribute("title", `Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. ${profileLabel()}${
+        tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${description}${waiting} Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
     }
     sheet?.paint()
   }
 
-  // Every control of the bandeja, and FX Auto in the header, lands here: the settings are
-  // stored, what Auto had armed under the old ones is let go, and both pautas redraw.
+  function cancelPending() {
+    request = null
+    paintAuto()
+  }
+
+  // One pending choice per booth. Read both decks' actual reports, including
+  // the DJ's armed pads and the full decay, not just the old roteiro's end.
+  const busy = () => DECKS.some(d => Object.keys(live[d]).length > 0)
+
+  function queueProfile(next, air) {
+    const deck = engine.decks[air]
+    const plan = deck && roteiro(air)
+    const loaded = deck && track(air)
+    request = {settings: next, air, load: deck?.loadToken, seek: deck?.seekVersion, plan,
+      at: deck ? nextProfileBoundary(loaded, deck, gridPhase(loaded), pilots[air].protectedWindows) : Infinity}
+  }
+
   function applySettings(next) {
+    if (request && next === settings) return cancelPending()
+    if (settings.on && next.on && profileId(next) !== profileId(settings)) {
+      const air = engine.programDeck()
+      if (air || engine.snapshot().transitioning || busy()) {
+        queueProfile(next, air)
+        paintAuto()
+        return
+      }
+    }
+    commitSettings(next)
+  }
+
+  function singing(d) {
+    roteiro(d) // refresh protected windows on a new load or updated transcript
+    const at = engine.decks[d].positionMs()
+    return pilots[d].protectedWindows.some(([start, end]) => start <= at && at < end)
+  }
+
+  function advanceProfile(air, {transitioning, xfadePos}) {
+    if (!request) return
+    const deck = engine.decks[air]
+    if (transitioning || busy()) {
+      if (deck && request.air === air && deck.positionMs() >= request.at) queueProfile(pending(), air)
+      return
+    }
+    if (!deck) return commitSettings(pending())
+    if (request.air === air && request.load === deck.loadToken) {
+      const at = deck.positionMs()
+      // A seek, changed analysis or delayed background tick cannot redeem a
+      // missed boundary. Wait for a fresh one on this record.
+      if (request.seek !== deck.seekVersion || request.plan !== roteiro(air) ||
+          at - request.at > COPILOT_MS * (deck.playbackRate || 1) * 2) return queueProfile(pending(), air)
+      if (at < request.at) return
+    }
+    // A change of record is itself a boundary, unless the incoming vocal
+    // already started. Respect a manual crossfade as well as an Auto mix.
+    const other = air === "a" ? "b" : "a"
+    const mixed = xfadePos > 0 && xfadePos < 1 && engine.decks[other].audible() && engine.decks[other].controls?.level !== 0
+    if (singing(air) || (mixed && singing(other))) return queueProfile(pending(), air)
+    commitSettings(pending())
+  }
+
+  function commitSettings(next) {
     const before = settings
+    const changed = profileId(before) !== profileId(next)
+    // A tuning edit belongs to the current profile, even while another waits.
+    const waiting = request && !changed && next.on ? profileId(pending()) : null
+    request = null
     settings = next
+    rules = tunedRules(settings)
+    settingsKey = tuningKey(settings)
     writeFxSettings(storage, settings)
+    if (waiting) queueProfile(setProfile(settings, waiting), engine.programDeck())
+    if (changed) onProfileChange(settings)
     for (const d of DECKS) {
       release(d)
       paintPilot(d)
@@ -310,13 +395,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (before.on !== settings.on) {
       log(`copiloto de efeitos ${settings.on ? "ligado" : "desligado"} nos dois decks`)
       if (settings.on) for (const d of DECKS) explainPilot(d)
-    } else if (before.level !== settings.level && settings.on) {
-      const {label, trackLimit, minGapBeats} = rules()
+    } else if ((changed || before.level !== settings.level) && settings.on) {
+      const {trackLimit, minGapBeats} = rules
       const most = Number.isFinite(trackLimit) ? `até ${trackLimit} por faixa` : "remix contínuo"
       for (const d of DECKS) {
         if (!track(d)) continue
         const plan = roteiro(d)
-        say(d, `Sensibilidade ${label} · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"} · ${most}, respiro de ${beatsText(minGapBeats)}`, "auto")
+        say(d, `${profileLabel()} · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"} · ${most}, respiro de ${beatsText(minGapBeats)}`, "auto")
       }
     }
   }
@@ -357,7 +442,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function explainPilot(d, loadNotice = false) {
     const loaded = track(d), deck = engine.decks[d], name = `Auto do deck ${d.toUpperCase()}`
     if (!loaded) return
-    const sense = `sensibilidade ${rules().label.toLowerCase()}`
+    const sense = profileLabel().toLowerCase()
     const explain = (reason, tone) => say(d, `${name}: ${reason}`, tone, loadNotice)
     if (!(deck.bpm > 0)) return explain(REASONS["sem-bpm"], "refused")
     const plan = roteiro(d)
@@ -371,8 +456,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // Only a level with a band layer looks at the record's sections.
     if (spans.length === 0) return "faixa sem letra transcrita"
     if (!spans.some(located)) return `a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha`
-    if (spans.filter(located).every(span => span.gapMs < Math.max(1, rules().minGapBeats) * 60_000 / deck.bpm)) {
-      return `nenhuma linha desta letra deixa ${beatsText(Math.max(1, rules().minGapBeats))} de respiro`
+    if (spans.filter(located).every(span => span.gapMs < Math.max(1, rules.minGapBeats) * 60_000 / deck.bpm)) {
+      return `nenhuma linha desta letra deixa ${beatsText(Math.max(1, rules.minGapBeats))} de respiro`
     }
     return "nenhum lance foi selecionado com estes ajustes"
   }
@@ -475,7 +560,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // A replan preserves sounding effects and hand moves. Their actual intervals can differ
   // from the new roteiro; reserve room for them only where the new move would overlap.
   function blocker(effects, move) {
-    const {atOnce, layered} = rules()
+    const {atOnce, layered} = rules
     if (!isSupportFx(move.kind)) effects = effects.filter(fx => !isSupportFx(fx.kind))
     else {
       // Neighbouring moves can be armed together without sounding together.
@@ -500,6 +585,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     inPass = true // say() stacks what this pass says on one deck
     const snap = engine.snapshot()
     const air = engine.programDeck()
+    advanceProfile(air, snap)
     for (const d of DECKS) {
       const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
       if (pilot.announceLoad) {
@@ -542,6 +628,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         continue
       }
       if (armedMove(d, move.id)) continue
+      // Do not start an old arrangement across the requested change.
+      if (request && !move.finale && (request.air !== d || move.tailMs >= request.at || busy())) continue
       const holder = blocker(Object.values(live[d]), move)
       if (holder) pilot.blocked.set(move.id, holder)
       else {
@@ -549,7 +637,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         const touch = live[d].acento
         if (!isSupportFx(move.kind) && touch && (!touch.moveId ||
             (touch.startMs < move.tailMs && move.fromMs < touch.plan.tailEndMs)) &&
-            (move.kind !== "horizonte" || Object.keys(live[d]).length >= rules().atOnce)) {
+            (move.kind !== "horizonte" || Object.keys(live[d]).length >= rules.atOnce)) {
           engine.oneClickFx(d, "acento", {})
         }
         arm(d, pilot, move, loaded)
@@ -707,7 +795,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     paintPilot(d)
   }
   byId("dj-fxauto")?.addEventListener("click", () => applySettings(setOn(settings, !settings.on)), {signal: aborts.signal})
-  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings})
+  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, cancelPending, profileSet})
   paintAuto()
   const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
 
@@ -716,6 +804,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // (a controller mapping, a test): fx_settings.js builds the next ones.
     settings: () => settings,
     setSettings: applySettings,
+    pending,
+    cancelPending,
+    refreshSet: () => sheet?.refreshSet?.(),
 
     // The deck a key acts on: the one on air (else the one playing); Shift sends it to the other.
     keyDeck(other = false) {
@@ -831,7 +922,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const coming = script(d).find(move => move.landMs > positionMs && !gone(move.id))
       return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
         live: live[d], positionMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.filter(m => !isSupportFx(m.kind)).length,
-        reason: why === "vazio" ? `${emptyReason(loaded, deck)} (sensibilidade ${rules().label.toLowerCase()})` : null,
+        reason: why === "vazio" ? `${emptyReason(loaded, deck)} (${profileLabel().toLowerCase()})` : null,
         ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: coming.landMs} : null}
     },
 
@@ -848,6 +939,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     },
 
     destroy() {
+      request = null
+      paintTheme(false)
       sheet?.destroy()
       timers.clearInterval(pilotTimer)
       for (const picker of Object.values(pickers)) timers.clearTimeout(picker.hold)
