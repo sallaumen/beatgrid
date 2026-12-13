@@ -1236,6 +1236,7 @@ function hitMs(found) {
 export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterTaken = () => false,
   onAir = () => true, record = recordOf) {
   const headroom = createRemixHeadroom(ctx, deck.remixOutput, deck.analyser)
+  let destroyed = false
   const climbDry = prepareDry(ctx, deck.hpf, deck.lpf)
   const dropDry = prepareDry(ctx, deck.lpf, deck.voice)
   let rack = null
@@ -1846,6 +1847,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       return rack
     },
     destroy() {
+      if (destroyed) return
+      destroyed = true
       for (const [kind, armed] of Object.entries(live)) {
         clearTimeout(armed.timer)
         for (const oscillator of armed.oscillators ?? []) oscillator.stop(ctx.currentTime)

@@ -1456,6 +1456,9 @@ for (const kind of ["subida", "queda"]) {
       t.mock.method(dry, "disconnect")
     }
     fx.destroy()
+    fx.reset()
+    fx.destroy()
+    assert.equal(hpf.mock.callCount(), 1, "restore only once, even after the engine pauses")
     for (const [from, dry, to] of [[deck.hpf, climb, deck.lpf], [deck.lpf, drop, deck.voice]]) {
       assert.ok(from.disconnect.mock.calls.some(c => c.arguments[0] === dry))
       assert.equal(dry.disconnect.mock.callCount(), 1, "release even the unused dry route")
