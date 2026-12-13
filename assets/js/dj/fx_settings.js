@@ -34,6 +34,17 @@ export const FX_CAPS = Object.freeze({
   queda: Object.freeze({rule: "quedaMax", options: Object.freeze([0, 1, 2, 3])}),
   reverso: Object.freeze({rule: "reversoMax", options: Object.freeze([0, 1, 2])}),
 })
+// Both the initial score and a mid-record replan must spend the same caps.
+// Some of them are musical rules without a user-facing ceiling control.
+export function trackCaps(rules) {
+  const caps = {radio: 1}
+  for (const [kind, {rule}] of Object.entries(FX_CAPS)) caps[kind] = rules[rule]
+  for (const kind of ["eco", "pingpong", "salao"]) {
+    if (rules[kind + "Max"] != null) caps[kind] = rules[kind + "Max"]
+  }
+  return caps
+}
+
 // The level's numbers the DJ may change; `key` is the rule's name in AUTO_LEVELS.
 export const MIX_CONTROLS = Object.freeze([
   {key: "atOnce", label: "Efeitos juntos", min: 1, max: 3, step: 1, unit: null},

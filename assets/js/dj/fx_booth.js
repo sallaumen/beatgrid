@@ -4,7 +4,7 @@
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
 import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
-import {FX_CAPS, profileId, readFxSettings, setOn, setProfile, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
+import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
 import {findProfile} from "./fx_profiles.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {mountFxSheet} from "./fx_sheet.js"
@@ -195,7 +195,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function remainingPlan(plan, fired, at) {
     if (!fired.size) return plan
     let slots = rules.trackLimit
-    const perKind = new Map(Object.entries(FX_CAPS).map(([kind, cap]) => [kind, rules[cap.rule]]))
+    const perKind = new Map(Object.entries(trackCaps(rules)))
     for (const kind of fired.values()) {
       if (kind === null) continue
       if (!isSupportFx(kind)) slots--
@@ -226,7 +226,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
       if (pilot.planKey != null && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)) pilot.newAudioPlan = true
       const decisions = [], protectedWindows = []
-      const plan = loaded ? compose({decisions, protectedWindows,lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+      const plan = loaded ? compose({decisions, protectedWindows, lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
         durationMs: lengthMs(deck), level: settings.level, settings, seed: pilot.seed, gridPhaseMs: gridPhase(loaded),
         beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? (from, to) => horizonGain(audio, from, to) != null : null,
         accentEligible: audio ? (from, to) => accentsIn(audio, from, to).length > 0 : null,

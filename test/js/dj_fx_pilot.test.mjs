@@ -1086,3 +1086,19 @@ test("a phrase the transition owned is never cashed in on the following pilot ti
   w.run(6200)
   assert.deepEqual(w.changed, ["voice"])
 })
+
+test("a profile switch cannot spend a secondary Eco again on the same load", t => {
+  const lyrics = three()
+  const compose = args => planRoteiro(args).filter(m => m.kind === "eco" &&
+    (profileId(args.settings) === "classic" ? m.landMs <= 20000 : m.landMs > 20000))
+  const w = world(t, {lyrics, compose})
+  w.fx.setSettings(setEffect(w.fx.settings(), "salao", {on: false}))
+  w.run(32000)
+  assert.deepEqual(w.sounded().map(m => m.kind), ["eco"])
+  w.snap.programDeck = null
+  w.decks.a.playing = false
+  w.choose("roots")
+  assert.equal(profileId(w.fx.settings()), "roots")
+  assert.equal(w.fx.wave("b").roteiro.length, 1)
+  assert.equal(w.fx.wave("a").roteiro.length, 0)
+})

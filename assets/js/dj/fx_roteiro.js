@@ -3,7 +3,7 @@
 // The same recording, settings and seed produce the same score on both displays
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
-import {tunedRules} from "./fx_settings.js"
+import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
@@ -530,8 +530,7 @@ function choose(moments, rules, beat, durationMs, decisions) {
   const lands = moments.map(m => m.landMs)
   const songMs = Number.isFinite(durationMs) ? durationMs : Math.max(...lands, 0) - Math.min(...lands, 0)
   const apartMs = Math.max(songMs / (rules.budget + 1), 4 * beat)
-  const capped = {radio: 1, eco: rules.ecoMax, pingpong: rules.pingpongMax, salao: rules.salaoMax, repete: rules.repeteMax, queda: rules.quedaMax,
-    reverso: rules.reversoMax, horizonte: rules.horizonteMax, calor: rules.calorMax, suspensao: rules.suspensaoMax, foco: rules.focoMax, oitava: rules.oitavaMax}
+  const capped = trackCaps(rules)
   const chosen = [], taken = new Set()
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
   const place = (moment, alternatives = null) => {
