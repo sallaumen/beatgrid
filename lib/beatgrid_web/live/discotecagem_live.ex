@@ -1897,7 +1897,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   title="Ajustes dos efeitos automáticos"
                   class="booth-feedback booth-fxauto-open"
                 >
-                  <span data-fxauto-level>Média</span>
+                  <span class="fx-profile-indicator">
+                    <span data-profile-label>Minha mesa</span>
+                    <span data-fxauto-level>Média</span>
+                    <span data-profile-next hidden></span>
+                  </span>
                   <.icon name="hero-chevron-up" class="size-3" />
                 </button>
               </div>
@@ -2026,7 +2030,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           data-rail-tab={@browse_target}
           class="dj-stage-layout"
         >
-          <%!-- A bandeja dos efeitos automáticos: vale para os dois decks e muda na hora.
+          <%!-- Profile handovers follow the playing deck.
                fx_sheet.js monta os pedais, os controles e o catálogo a partir de fx_catalog.js. --%>
           <section
             id="dj-fxsheet"
@@ -2045,8 +2049,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 class="booth-fxswitch"
               ></button>
               <h2 id="dj-fxsheet-title" class="booth-fxsheet-title">Efeitos automáticos</h2>
-              <span class="booth-fxsheet-note">os dois decks · muda na hora</span>
-              <div class="booth-fxseg" role="group" aria-label="Ponto de partida" data-sheet-levels>
+              <span class="booth-fxsheet-note">Densidade do perfil atual</span>
+              <div
+                class="booth-fxseg"
+                role="group"
+                aria-label="Densidade do perfil atual"
+                data-sheet-levels
+              >
                 <button type="button" data-level="baixa" aria-pressed="false">Baixa</button>
                 <button type="button" data-level="media" aria-pressed="true">Média</button>
                 <button type="button" data-level="alta" aria-pressed="false">Alta</button>
@@ -2060,9 +2069,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <button
                   type="button"
                   role="tab"
+                  id="dj-fxsheet-tab-perfis"
+                  data-sheet-tab="perfis"
+                  aria-selected="true"
+                  aria-controls="dj-fxsheet-perfis"
+                >
+                  Perfis
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   id="dj-fxsheet-tab-efeitos"
                   data-sheet-tab="efeitos"
-                  aria-selected="true"
+                  aria-selected="false"
                   aria-controls="dj-fxsheet-efeitos"
                 >
                   Efeitos
@@ -2088,6 +2107,61 @@ defmodule BeatgridWeb.DiscotecagemLive do
               </button>
             </header>
             <div
+              id="dj-fxsheet-perfis"
+              role="tabpanel"
+              aria-labelledby="dj-fxsheet-tab-perfis"
+              data-sheet-panel="perfis"
+              data-profile-desk
+              class="fx-profile-desk"
+            >
+              <div
+                class="fx-profile-choices"
+                role="group"
+                aria-label="Comparar com o perfil atual"
+                data-profile-choices
+              >
+              </div>
+              <section data-profile-current class="fx-profile-side" aria-label="Perfil atual">
+                <small>Atual</small>
+                <svg
+                  viewBox="0 0 160 80"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="0.7"
+                ><path /></svg>
+              </section>
+              <section
+                data-profile-candidate
+                class="fx-profile-side"
+                aria-label="Perfil em comparação"
+              >
+                <small>Comparar</small>
+                <svg
+                  viewBox="0 0 160 80"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="0.7"
+                ><path /></svg>
+              </section>
+              <footer>
+                <label title="Ao recarregar uma faixa, use a mesma sequência de sorteios para comparar os perfis">
+                  <input type="checkbox" id="dj-fx-repeat" /> Fixar sorteio nas próximas cargas
+                </label>
+                <div data-profile-set hidden>
+                  <button type="button" data-profile-save>Salvar atual no set</button>
+                  <button type="button" data-profile-recall hidden></button>
+                  <button type="button" data-profile-clear hidden>Remover do set</button>
+                  <span role="alert" data-profile-error></span>
+                </div>
+                <span data-profile-status role="status"></span>
+                <button type="button" data-profile-cancel hidden>Cancelar troca</button>
+                <button type="button" data-profile-apply></button>
+              </footer>
+            </div>
+            <div
+              hidden
               id="dj-fxsheet-efeitos"
               role="tabpanel"
               aria-labelledby="dj-fxsheet-tab-efeitos"
@@ -2688,6 +2762,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountPauta} from "@/js/dj/pauta_view.js"
         import {mountRecordMap} from "@/js/dj/record_map.js"
         import {loadPeaks, mountDeckWave} from "@/js/dj/waveform.js"
+        import {mountProfileDraw} from "@/js/dj/fx_profile_panel.js"
         import {gridPhase, mountFxBooth} from "@/js/dj/fx_booth.js"
         import {lineSpans} from "@/js/dj/lyrics_lane.js"
         import {foldLyrics, followLyricRow, markLyricsToggle} from "@/js/dj/lyrics_motion.js"
@@ -3243,16 +3318,19 @@ defmodule BeatgridWeb.DiscotecagemLive do
               this.jogDrags.push(wireJogDrag(byId(`dj-jog-${d}`), this.engine, d))
             }
             // Eco voz / Salão / Rádio, the jog ring and Auto: fx_booth.js.
-            // Each load plays its own remix; a browser test pins it with window.__djFxSeed.
-            const pinned = Number.isInteger(window.__djFxSeed) ? {seeds: () => window.__djFxSeed} : {}
-            this.fxBooth = mountFxBooth({engine: this.engine, doc: document, track: d => this.tracks[d],
-              accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg), ...pinned})
-            this.pautas = Object.fromEntries(["a", "b"].map(d =>
-              [d, mountPauta({root: byId(`dj-pauta-${d}`), d, fx: this.fxBooth})]))
             let padStorage = null
             try {
               padStorage = window.localStorage
             } catch { /* a private window may refuse storage */ }
+            const seeds = mountProfileDraw(byId("dj-fx-repeat"), padStorage, window.__djFxSeed)
+            const profileSet = {
+              read: () => ({id: this.el.dataset.fxSetId, profile: this.el.dataset.fxSetProfile}),
+              save: async (id, profile) => (await this.pushEvent("save_fx_profile", {set_id: id, profile})).ok
+            }
+            this.fxBooth = mountFxBooth({engine: this.engine, doc: document, track: d => this.tracks[d],
+              accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg), seeds, profileSet})
+            this.pautas = Object.fromEntries(["a", "b"].map(d =>
+              [d, mountPauta({root: byId(`dj-pauta-${d}`), d, fx: this.fxBooth})]))
             this.padModes = mountPadModes({doc: document, storage: padStorage})
             // Repetir set: ligado salvo se o DJ desligou neste navegador. O servidor
             // decide a próxima faixa, então a escolha guardada vai a ele no mount.
@@ -4571,6 +4649,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           updated() {
+            this.fxBooth?.refreshSet()
             const tab = this.el.dataset.railTab
             if (this.requestedRail === tab) this.requestedRail = null
             if (!this.requestedRail && tab !== this.railTab) {

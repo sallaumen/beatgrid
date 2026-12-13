@@ -5,15 +5,16 @@
 //   read()       the current settings
 //   write(next)  apply new settings (the booth stores, releases, repaints and calls paint())
 
+import {mountProfilePanel} from "./fx_profile_panel.js"
 import {AUTO_LEVELS} from "./fx_visuals.js"
 import {catalogList} from "./fx_catalog.js"
-import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses, setEffect, setLevel, setMix, setOn, tunedRules,
+import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses, setEffect, setLevel, setMix, setOn, trackCaps, tunedRules,
   tuningCount} from "./fx_settings.js"
 
 const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
 const LAYER_NAMES = Object.freeze({voz: "voz", banda: "banda"})
 
-export function mountFxSheet({doc, read, write}) {
+export function mountFxSheet({doc, read, write, pending = () => null, cancelPending = () => {}, profileSet}) {
   const byId = id => doc.getElementById(id)
   const root = byId("dj-fxsheet"), opener = byId("dj-fxsheet-toggle")
   if (!root) return null
@@ -27,6 +28,7 @@ export function mountFxSheet({doc, read, write}) {
     return el
   }
   const entries = catalogList()
+  const profiles = mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener})
   const pedals = new Map() // kind → {el, power, name, bars, cap}
   const mixes = new Map() // key → {input, output}
   const caps = new Map() // kind → catalog cell
@@ -123,11 +125,11 @@ export function mountFxSheet({doc, read, write}) {
     head.append(make("strong", {}, entry.name), make("span", {}, `${LAYER_NAMES[entry.layer]} · grupo ${entry.group}`))
     detail.append(head, make("p", {class: "booth-fxdetail-what"}, entry.what),
       make("p", {class: "booth-fxdetail-where"}, `Onde: ${entry.where}`))
-    if (!levelUses(settings.level, entry.kind)) {
-      detail.append(make("p", {class: "booth-fxdetail-where"}, `A sensibilidade ${AUTO_LEVELS[settings.level].label} não usa este efeito.`))
+    if (!levelUses(settings, entry.kind)) {
+      detail.append(make("p", {class: "booth-fxdetail-where"}, `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito.`))
     }
     const cap = FX_CAPS[entry.kind]
-    if (cap) {
+    if (cap && levelUses(settings, entry.kind)) {
       const row = make("div", {class: "booth-fxdetail-cap"}, "Por faixa, no máximo")
       const seg = make("div", {class: "booth-fxseg", role: "group", "aria-label": `Teto de ${entry.name} por faixa`})
       for (const n of cap.options) {
@@ -200,6 +202,7 @@ export function mountFxSheet({doc, read, write}) {
 
   function paint() {
     const settings = read(), rules = tunedRules(settings), tuned = tuningCount(settings)
+    profiles?.paint()
     const power = find("[data-sheet-on]")
     power?.setAttribute("aria-checked", String(settings.on))
     for (const button of root.querySelectorAll("[data-level]")) button.setAttribute("aria-pressed", String(button.dataset.level === settings.level))
@@ -217,20 +220,26 @@ export function mountFxSheet({doc, read, write}) {
       input.setAttribute("aria-valuetext", output.textContent)
     }
     for (const [kind, pedal] of pedals) {
-      const off = rules.off.has(kind), uses = levelUses(settings.level, kind)
+      const off = rules.off.has(kind), uses = levelUses(settings, kind)
       const amount = effectAmount(settings, kind), step = FX_AMOUNTS.indexOf(amount)
       pedal.el.dataset.on = String(!off)
       pedal.el.dataset.uses = String(uses)
       pedal.el.dataset.picked = String(picked === kind)
-      pedal.power.setAttribute("aria-checked", String(!off))
-      pedal.power.setAttribute("title", uses ? "" : `A sensibilidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
+      pedal.power.disabled = !uses
+      pedal.power.setAttribute("aria-checked", String(uses && !off))
+      pedal.power.setAttribute("title", uses ? "" : `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
       pedal.bars.forEach((bar, i) => {
+        bar.disabled = !uses
         bar.setAttribute("aria-checked", String(i === step))
         bar.dataset.lit = String(i <= step)
       })
       if (pedal.cap) pedal.cap.textContent = `≤${rules[FX_CAPS[kind].rule]}`
     }
-    for (const [kind, cell] of caps) cell.textContent = FX_CAPS[kind] ? `até ${rules[FX_CAPS[kind].rule]}` : "—"
+    const limits = trackCaps(rules)
+    for (const [kind, cell] of caps) {
+      cell.textContent = !levelUses(settings, kind) || rules.off.has(kind) ? "Fora do Auto" :
+        limits[kind] != null ? `até ${limits[kind]}` : "—"
+    }
     paintDetail()
     // The header names the starting level, starred when the DJ tuned it.
     const level = opener?.querySelector?.("[data-fxauto-level]")
@@ -238,7 +247,7 @@ export function mountFxSheet({doc, read, write}) {
   }
 
   paint()
-  return {paint, open, close, isOpen, destroy: () => aborts.abort()}
+  return {paint, open, close, isOpen, refreshSet: profiles?.refreshSet, destroy: () => aborts.abort()}
 }
 
 // "16 tempos", "1 tempo", "até 44": a threshold as the DJ reads it.

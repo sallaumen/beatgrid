@@ -381,6 +381,10 @@ try {
     assert.ok(await sheet.isVisible(), `${size}: the bandeja opens`)
     const box = await sheet.boundingBox()
     assert.ok(box.y >= 0 && box.y + box.height <= viewport.height + 1, `${size}: the bandeja fits the window (${JSON.stringify(box)})`)
+    await sheet.getByRole("tab", {name: "Perfis"}).click()
+    await sheet.locator("[data-profile-choice=pulse]").click()
+    if (shots) await alta.page.screenshot({path: `${shots}/profiles-${size}.png`})
+    await sheet.getByRole("tab", {name: "Efeitos"}).click()
     const cut = await alta.page.$$eval("#dj-fxsheet .booth-fxpedal-name", els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))
     assert.deepEqual(cut, [], `${size}: every pedal name reads whole`)
     if (shots) await alta.page.screenshot({path: `${shots}/bandeja-${size}.png`})
@@ -423,6 +427,38 @@ try {
       await alta.page.waitForTimeout(500)
       const names = await alta.page.locator("#dj-pauta-b .booth-pauta-chip .booth-pauta-chip-name").allInnerTexts()
       assert.ok(!names.includes("Jato"), `${size}: Jato switched off leaves the pauta at ${at} s (${names})`)
+    }
+    // With Baixa the opening 32 beats are free. Ask in the first vocal
+    // (12–15 s), cancel once, then cross the measured breath on the same load.
+    await autoLevel(alta.page, "baixa")
+    await alta.page.locator("#dj-fxsheet-toggle").click()
+    await sheet.getByRole("tab", {name: "Perfis"}).click()
+    await alta.page.evaluate(() => window.__djEngine.decks.b.seek(11))
+    // A predecoded entry can lead the backing media element after a seek.
+    await alta.page.waitForFunction(() => window.__djEngine.decks.b.positionMs() >= 12000)
+    const header = alta.page.locator(".dj-session-header")
+    const initialHeight = (await header.boundingBox()).height
+    const load = await alta.page.evaluate(() => window.__djEngine.decks.b.loadToken)
+    await sheet.locator("[data-profile-apply]").click()
+    assert.equal(await alta.page.locator("html").getAttribute("data-fx-pending"), "pulse")
+    assert.equal((await header.boundingBox()).height, initialHeight, "queuing a profile keeps the decks in place")
+    assert.equal(await alta.page.locator("html").getAttribute("data-fx-profile"), "classic")
+    await sheet.locator("[data-profile-cancel]").click()
+    assert.equal(await alta.page.locator("html").getAttribute("data-fx-pending"), null)
+    await sheet.locator("[data-profile-apply]").click()
+    if (shots) await alta.page.screenshot({path: `${shots}/pending-${size}.png`})
+    await alta.page.waitForFunction(() => document.documentElement.dataset.fxProfile === "pulse", null, {timeout: 12000})
+    const after = await alta.page.evaluate(() => {
+      const deck = window.__djEngine.decks.b
+      return {at: deck.positionMs(), playing: deck.audible(), load: deck.loadToken}
+    })
+    assert.ok(after.at >= 15000 && after.at < 20400 && after.playing && after.load === load, JSON.stringify(after))
+    assert.equal(await sheet.locator("[data-profile-current]").getAttribute("data-style"), "pulse")
+    assert.equal(await sheet.locator("[data-profile-candidate]").getAttribute("data-style"), "classic")
+    if (shots) {
+      await sheet.locator("[data-profile-choice=psy]").click()
+      await sheet.locator("[data-profile-candidate] svg").evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+      await alta.page.screenshot({path: `${shots}/zabumba-${size}.png`})
     }
     assert.deepEqual(alta.errors, [])
     await alta.context.close()

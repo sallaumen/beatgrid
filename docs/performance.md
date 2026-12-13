@@ -38,6 +38,37 @@ Em uma troca por substituição, o deck A chega ao começo da palavra e o B assu
 | Scratch | O pad analisa ataques próximos à posição do disco de referência. A divisão altera o tempo de uma frase com começo e fim. Segurar o pad deixa a frase terminar. Solte e pressione novamente para repetir. No Baby, ida e volta são audíveis. O Chop fecha o retorno e o Transform recorta com o fader um movimento de mão. A reprodução leva em conta o pitch vigente. No toque manual, a cabine informa quando só tem o BPM. No AUTO, um scratch sem pulso confirmado dá lugar ao corte no ponto preparado. |
 | Jog e passagem ensaiada | O jog segue a mão. A passagem preparada no fone permite comparar o ensaio com a pista. Antes de usar um efeito no baile, julgue o ataque do próximo disco e o espaço que sobra para a dança. |
 
+## Comparar perfis na cabine
+
+Ao lado de **FX Auto**, abra o nome do perfil. A coluna **Atual** vale para
+os dois decks. Escolha outro nome para conferir as prioridades e os limites
+lado a lado. Só **Usar** solicita a mudança. Ligar o FX Auto é uma ação
+separada. O botão **Auto** das passagens entre discos continua independente.
+
+| Perfil | O que procurar na escuta |
+| --- | --- |
+| Minha mesa | As preferências anteriores, incluindo a densidade que você já usava. |
+| Raiz | Calor e Foco nos intervalos do canto. |
+| Cantador | Respostas de Eco e Ping-pong às frases que deixam espaço. |
+| Zabumba | Acento nos ataques, Eco reverso nas viradas e Repete raro. |
+| Sanfona | Horizonte e Foco nos solos, com Suspensão e Oitava ocasionais. |
+| Forrodélico | Rádio, Dub e Eco reverso com movimentos na banda. |
+
+Durante a reprodução com FX Auto ligado, o nome seguinte aparece abaixo do
+atual. A troca espera uma frase segura e o fim das caudas. Sem referência
+confiável, pode esperar outra faixa ou a parada. Use **Cancelar troca** para
+desistir. Desligar FX Auto também limpa o pedido.
+
+Para comparar duas voltas, marque **Fixar sorteio nas próximas cargas**
+antes de carregar a primeira faixa e repita o set com outro perfil.
+A mesma faixa recebe a mesma semente. Cada perfil ainda decide quais gestos
+cabem. Desmarque a opção para variar o sorteio na carga seguinte.
+
+**Salvar atual no set** guarda só o nome do perfil como sugestão. Reabra o
+set e escolha **Usar … do set** para recuperá-lo. A densidade, os pedais e o
+sorteio ficam no navegador. **Desfazer ajustes** afeta só o perfil atual.
+O Acento tem uma cota separada dos lances principais.
+
 ## Plano de entrega e de avaliação
 
 | Frente | Decisão musical | Prova reproduzível |
