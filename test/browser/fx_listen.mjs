@@ -30,9 +30,9 @@ const sources = resolve(process.env.BEATGRID_DJ_SOURCES || repo + "assets/js/dj"
 // are float WAVs (over-range samples survive metering). Throws also export the stereo return.
 // Runs in the page.
 async function lab({track, fromS, toS, kinds, level, seed, probe}) {
-  const {createOneClickFx} = await import("/dj/one_click_fx.js")
+  const {createOneClickFx, accentsIn, calorProfile, horizonGain} = await import("/dj/one_click_fx.js")
   const {createEq} = await import("/dj/deck_mix.js")
-  const {planRoteiro} = await import("/dj/fx_roteiro.js")
+  const {planRoteiro, LAYER} = await import("/dj/fx_roteiro.js")
   const {gridPhase} = await import("/dj/fx_booth.js")
   const {beatGrid} = await import("/dj/beat_grid.js")
   const {getDeckAudio, loadPeaks} = await import("/dj/waveform.js")
@@ -51,10 +51,38 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
   const loaded = {lyrics: track.lines, markers: track.markers || [], beats: track.beats || null}
   const gridPhaseMs = track.grid_phase_ms ?? gridPhase(loaded)
   const tracked = loaded.beats?.length >= 2 ? {beatTimes: loaded.beats} : {}
-  const plan = probe ? [] : planRoteiro({lines: loaded.lyrics, markers: loaded.markers, bpm: track.bpm, durationMs: track.duration_ms,
-    level, seed, gridPhaseMs, beats: tracked.beatTimes ?? null})
-  const moves = probe ? [{...probe, id: "probe", line: track.lines[probe.lineIndex],
-    layer: ["radio", "jato"].includes(probe.kind) ? "banda" : "voz"}] : plan.filter(m => m.fromMs - 200 > fromMs && m.fromMs < toMs && (!kinds || kinds.includes(m.kind)))
+  // A worker may finish after the first pass. Replan with the same seed until
+  // every requested texture has either settled or hit the engine's queue/cache limit.
+  const tonal = ["foco", "oitava"]
+  const pending = new Set()
+  let plan = []
+  if (tonal.includes(probe?.kind) || (!probe && level !== "baixa" && LAYER.foco)) {
+    const {prepareHarmonic} = await import("/dj/fx_harmonic.js")
+    const {suspensionProfile} = await import("/dj/fx_tonal.js")
+    const ready = (from, to, kind) => {
+      const entry = prepareHarmonic(audio, from, to, kind)
+      if (entry?.status === "pending") pending.add(entry)
+      return entry?.status === "ready"
+    }
+    Object.assign(loaded, {
+      horizonEligible: (from, to) => horizonGain(audio, from, to) != null,
+      accentEligible: (from, to) => accentsIn(audio, from, to).length > 0,
+      calorEligible: (from, to) => calorProfile(audio, from, to) != null,
+      suspensionEligible: (from, to) => suspensionProfile(audio, from, to) != null,
+      focoEligible: (from, to) => ready(from, to, "foco"),
+      octaveEligible: (from, to) => ready(from, to, "oitava"),
+    })
+    if (probe) ready(probe.fromMs, probe.landMs, probe.kind)
+  }
+  do {
+    if (!probe) plan = planRoteiro({...loaded, lines: loaded.lyrics, bpm: track.bpm, durationMs: track.duration_ms,
+      level, settings: track.settings && {...track.settings, level}, seed, gridPhaseMs})
+    if (!pending.size) break
+    while ([...pending].some(entry => entry.status === "pending")) await sleep(20)
+    pending.clear()
+  } while (!probe)
+  const moves = probe ? [{...probe, id: "probe", line: track.lines[probe.lineIndex], layer: LAYER[probe.kind]}] :
+    plan.filter(m => m.fromMs - 200 > fromMs && m.fromMs < toMs && (!kinds || kinds.includes(m.kind)))
 
   // moves = [] renders the record alone through the same graph (engine built, nothing fired).
   async function render(moves) {
@@ -156,7 +184,7 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
     const on = wet.events.find(e => e.moveId === move.id && e.state === "on")
     const ended = wet.events.find(e => e.moveId === move.id && e.state === "off" && e.reason !== "done")?.reason
     const lineIndex = move.line ? track.lines.indexOf(move.line) : null
-    const entry = {id: move.id, kind: move.kind, layer: move.layer, lineIndex, fromMs: round(move.fromMs), landMs: round(move.landMs),
+    const entry = {deltaDb: rmsDb(diff, move.fromMs, on?.plan.tailEndMs ?? move.landMs), id: move.id, kind: move.kind, layer: move.layer, lineIndex, fromMs: round(move.fromMs), landMs: round(move.landMs),
       tailMs: round(move.tailMs)}
     if (!on) { sounded.push({...entry, sounded: false, why: wet.refused.get(move.id) ?? ended ?? "never landed"}); continue }
     const {plan} = on
@@ -226,9 +254,10 @@ assert.ok(toS > fromS, "nothing to render between --from-s and --to-s")
 
 if (flags.probe) {
   const p = track.probe
-  assert.ok(p && ["eco", "salao", "pingpong", "plateia", "radio", "jato"].includes(p.kind), "missing probe kind")
+  const band = ["radio", "jato", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"]
+  assert.ok(p && ["eco", "salao", "pingpong", "plateia", ...band].includes(p.kind), "missing probe kind")
   assert.ok(p.fromMs > fromS * 1000 + 200 && p.fromMs < toS * 1000 && p.landMs <= toS * 1000, "probe outside render")
-  if (!["radio", "jato"].includes(p.kind)) assert.ok(track.lines[p.lineIndex], "missing probe line")
+  if (!band.includes(p.kind)) assert.ok(track.lines[p.lineIndex], "missing probe line")
 }
 const started = Date.now()
 // Playwright's WebKit has no MP3 decoder: ffmpeg (the app's own tool) hands the page a WAV.

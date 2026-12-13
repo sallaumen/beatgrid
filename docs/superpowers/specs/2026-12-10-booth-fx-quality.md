@@ -177,3 +177,49 @@ Mantenha a exportação, letras, WAVs e MP3s reais em diretório privado, fora d
 Git (por exemplo, `scratchpad/ouvir/` fora da árvore versionada); nunca grave
 no banco de desenvolvimento. Testes de regressão versionados usam dados
 sintéticos; a documentação só recebe agregados e decisões.
+
+## 5. Bancada instrumental e contraprovas de 13/12/2026
+
+Base `2b65d4d8d5ac8da311b443cad626d844821fe8bf`. Os seis instrumentais ainda
+dependem de escuta humana. Em `fx_listen.mjs`, uma sonda de banda recebe a letra
+inteira e usa o PCM estéreo decodificado. Foco e Oitava precisam preparar no
+worker a mesma janela e o mesmo modo antes do disparo. Para o plano completo,
+a bancada repete a seleção com a mesma seed após cada lote de preparações.
+Isso mede um plano estabilizado. O teste separado do piloto é indispensável
+porque a sonda ignora o relógio de armação e a disputa por recursos do Auto.
+
+Foram 78 comparações em WebKit offline, incluindo controles de grade e de
+envelope. WAV float estéreo a 44,1 kHz, EQ da cabine antes do master, mesmo
+ganho. Nenhuma amostra ou estimativa de pico real chegou a zero dB. O maior
+pico tratado foi −0,68 dBTP por interpolação polifásica 4×. Na janela de
+2 a 252 ms após o fim programado, a diferença RMS contra o seco ficou no
+piso de −120 dB. A próxima entrada cantada nem sempre cabe no recorte.
+Grave medido por filtro Butterworth de 4ª ordem em 40–120 Hz durante o gesto.
+
+| Gesto | Observação no mesmo trecho | Critério de decisão |
+|---|---|---|
+| Horizonte | Relação lateral/central de −14,95 para −11,64 dB, soma mono inalterada. Em outra faixa, de −5,11 para −5,84 dB na banda completa. | Abertura acima de 150 Hz não garante aumento global. Recusar imagem estreita demais ou sem margem. |
+| Acento | Em 25 ms, um ataque ganhou 4,42 dB. Em outra passagem, dois mudaram −0,07 e +0,14 dB. | Um pico localizado não garante reforço do ataque inteiro. Não aumentar o ganho global para compensar esse caso. |
+| Calor | Em gravação antiga, 6–11 kHz aumentou 0,17 dB. Outra gravação antiga foi recusada por margem. | Não deduzir aspereza pela idade. Manter proteção de agudos e de pico. |
+| Suspensão | Em oito tempos, diferença RMS de −9,38 dB contra o seco, grave estável. | Verificar se o halo ainda combina com o acorde de saída. |
+| Foco e Oitava | No mesmo instrumental, diferença de −11,49 e −8,44 dB contra o seco. Ambos recusaram uma segunda passagem. | Não substituir textura indisponível por reprodução acelerada da faixa. |
+| Eco e Ping-pong | Em cinco capturas convencionais, medianas da primeira resposta sobre a mistura capturada de −6,27 e −7,74 dB. Na resposta antecipada, −19,56 e −20,74 dB até a próxima repetição, contra os 1,96 s capturados. | Preservar a fração da batida, sem alongar a captura sobre a entrada seguinte. |
+| Salão | Reduzir apenas o ataque de meio para um quarto de tempo elevou os primeiros 100 ms em 10,08 e 9,31 dB nos casos 1 e 5 da rodada 7. | O aumento de presença pode chamar atenção na pausa. Manter meio tempo até a escuta. |
+| Rádio e Plateia | No mesmo baião, Rádio de 1.763 e 1.161 ms atingiu −4,65 e −5,16 dBTP. Em cinco sondas, Plateia atenuou 500–4.200 Hz em 0,91 a 1,65 dB. | Duração curta continua experimental. Plateia permanece manual e Picote ausente. |
+
+Nos ecos, correlacionamos o retorno isolado em mono com os primeiros 50–350 ms
+da captura, abreviados junto ao fim. Busca de ±55 ms em torno do retorno previsto,
+correlação normalizada absoluta mínima de 0,10. Foram 11 posições comuns por
+efeito com e sem batidas rastreadas, preservando a fase. Erro absoluto médio de
+posição contra a fração de batida rastreada, grade fixa → rastreada, de 9,25 → 0,85 ms
+no Eco e 9,03 → 0,45 ms no Ping-pong. Nos seis intervalos comuns por efeito,
+14,90 → 0,54 ms e 15,06 → 0,01 ms. A referência é a grade da gravação, sem
+anotação humana do “um” ou da antecipação.
+
+O levantamento separado por metadados com seed 1 em 856 faixas com letra teve
+medianas de 2, 7 e 10 lances em Baixa, Média e Alta. Zero sobreposições de grupo
+ou de voz não intencionais detectadas. Repete apareceu 13 vezes, só na Alta.
+Esse levantamento não oferece os instrumentais que precisam do PCM. No painel,
+Suspensão sem valor salvo herda “muito”. “Normal” explícito, efeito desligado e
+teto zero continuam valendo. Um padrão antigo omitido no armazenamento não pode
+ser distinguido de uma preferência nunca ajustada.
