@@ -476,6 +476,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const {atOnce, layered} = rules()
     if (!isSupportFx(move.kind)) effects = effects.filter(fx => !isSupportFx(fx.kind))
     else {
+      // Neighbouring moves can be armed together without sounding together.
+      effects = effects.filter(fx => !fx.moveId || fx.startMs < move.tailMs && move.fromMs < fx.plan.tailEndMs)
       const main = effects.find(fx => !isSupportFx(fx.kind) && fx.kind !== "horizonte")
       if (main) return main.kind
       if (effects.length >= atOnce) return effects[0].kind
@@ -542,7 +544,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (holder) pilot.blocked.set(move.id, holder)
       else {
         // A support touch may never occupy a primary move's physical slot.
-        if (!isSupportFx(move.kind) && live[d].acento &&
+        const touch = live[d].acento
+        if (!isSupportFx(move.kind) && touch && (!touch.moveId ||
+            (touch.startMs < move.tailMs && move.fromMs < touch.plan.tailEndMs)) &&
             (move.kind !== "horizonte" || Object.keys(live[d]).length >= rules().atOnce)) {
           engine.oneClickFx(d, "acento", {})
         }
