@@ -359,3 +359,27 @@ A Queda usava a mesma reconexão. Não reproduzimos nela a diferença de PCM.
 Em ruído sintético, 24 renderizações de cada efeito já passavam antes.
 Por isso o teste de regressão observa as conexões na primeira ativação e a
 restauração no encerramento, inclusive se a cabine solicitar o fim duas vezes.
+
+### 13/12 · Quanto tempo o Salão ocupa
+
+Na base 68595a36, Minha mesa, Média, Normal, sorteio 1, o Salão de Dr.
+Boticário fechava no horário. O excesso vinha de escolher quatro estrofes.
+Uma ocupava 46 tempos. Em Morena Jambo uma única escolha ocupava 52 tempos
+(31,128 s). Contar lances não revela o problema.
+
+O Auto agora reserva no máximo uma estrofe inteira de até 48 tempos por
+faixa. Recusa a longa por inteiro e continua avaliando respostas curtas.
+Muito mantém a liberdade anterior. Nos 192 roteiros de Média e Normal
+(seis gravações, sorteios 1 a 32), a média de Salão sustentado por faixa
+passou de 14,49 para 5,59 s. Baixa e os 576 roteiros em Muito não mudaram.
+
+Em WebKit offline, mesma entrada e ganho, sorteio 1, foram 46 pedidos, 46
+ativações e 46 diferenças de PCM nas duas versões. Contando blocos de 10 ms
+com diferença absoluta maior que 0,00001 em qualquer canal, o total caiu de
+189,70 para 134,53 s. Dr. Boticário passou de 58,40 para 33,47 s, com três
+Ecos adicionais. Morena Jambo passou de 55,56 para 25,32 s, com um Eco a
+mais. As outras quatro mantiveram a duração, inclusive Forró do Remelexo
+(estrofe de 46 tempos, 16,70 s). Maior pico das seis em ambas as versões
+−0,385 dBFS e −0,377 dBTP estimado por reamostragem polifásica 4×.
+O limite é uma hipótese de escuta. Comparar em especial o Eco substituto
+em Dr. Boticário aos 55,7 s e a entrada seca em Morena Jambo aos 28,52 s.
