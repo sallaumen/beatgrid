@@ -117,7 +117,9 @@ const FOCO = Object.freeze({beats: 8})
 const SUSPENSION = Object.freeze({beats: 4, riseBeats: 1.6, fallBeats: 1.8})
 const CALOR = Object.freeze({beats: 8, lowHz: 300, highHz: 3300, residualLowHz: 450, residualHighHz: 6500, peak: 0.708, crest: 8, highRatio: 0.1, amount: 0.48})
 const ACENTO = Object.freeze({beats: 4, lowHz: 180, highHz: 3700, gain: 0.85, attackMs: 14, releaseMs: 90, minRise: 0.018})
-const HORIZONTE = Object.freeze({beats: 8, lowHz: 150, q: [0.5412, 1.3066], maxGain: 1.2, minGain: 0.25, minSideRatio: 0.065, maxSideRatio: 1, peak: 0.98})
+// Leave 1.2 dB for intersample peaks and the booth EQ. This is a sample
+// budget for the parallel side, not a true-peak limiter on the record.
+const HORIZONTE = Object.freeze({beats: 8, lowHz: 150, q: [0.5412, 1.3066], maxGain: 1.2, minGain: 0.25, minSideRatio: 0.065, maxSideRatio: 1, peak: 0.87})
 const TREMOLO = Object.freeze({depth: 0.35, stepBeats: 1 / 2, segments: 8, beats: 8})
 const BAR_BEATS = 4
 // A long throw (Alta asks for it): the repeats keep at least this feedback, so they ring past a short rest.
