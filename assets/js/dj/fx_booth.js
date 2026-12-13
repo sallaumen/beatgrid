@@ -465,7 +465,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // When a planned move should be armed, from where the needle is (beats ahead):
   // a throw 2-8 beats before its word, a band block as it starts, the radio at its start.
   function armWindow(move, beat) {
-    if (move.verse || BAND_BLOCKS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
+    // A sung Rádio motif may last less than three beats. Arm the full pickup
+    // like a band block. Only the eight-beat intro allows a late entrance.
+    if (move.verse || move.radioMotif || BAND_BLOCKS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
     if (move.kind === "radio") return {from: move.fromMs - 2 * beat, to: move.landMs - 5 * beat}
     return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
   }
