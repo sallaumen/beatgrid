@@ -731,6 +731,37 @@ test("a verse gets a continuous room through its sung lines and hands the chorus
     m.fromMs < 27000 && m.tailMs > 19000), "a manual chorus mark inside the stanza splits it")
 })
 
+test("Auto reserves a sustained Salão for one complete verse unless the DJ asks for more", () => {
+  for (const level of ["media", "alta"]) {
+    const decisions = []
+    const plan = planRoteiro({lines: song, bpm: 120, durationMs: SONG_MS, level, seed: 13, decisions})
+    assert.equal(plan.filter(m => m.verse).length, 1)
+    assert.ok(decisions.some(d => d.id.startsWith("verso@") && d.status === "rejected" && /outra estrofe/.test(d.reason)))
+    const little = tuned(level, {salao: {amount: "pouco"}})
+    assert.ok(planRoteiro({lines: song, bpm: 120, durationMs: SONG_MS, settings: little, seed: 13}).filter(m => m.verse).length <= 1)
+    const settings = tuned(level, {salao: {amount: "muito"}})
+    assert.ok(planRoteiro({lines: song, bpm: 120, durationMs: SONG_MS, settings, seed: 13}).filter(m => m.verse).length > 1)
+  }
+})
+
+test("an overlong verse is declined whole on the tracked grid and leaves a short room available", () => {
+  const lines = [...Array.from({length: 6}, (_, i) => sung(12000 + i * 4000, `picture ${i}`, i === 5 ? 16 : 2)),
+    sung(43000, "final phrase", 4)]
+  // A 23 s verse fits 48 steady beats but runs past them as the band accelerates.
+  const beats = Array.from({length: 150}, (_, i) => i <= 24 ? i * 500 : 12000 + (i - 24) * 450)
+  const args = {lines, bpm: 120, durationMs: 60000, level: "media", seed: 13}
+  assert.ok(planRoteiro(args).some(m => m.verse && m.tailMs === 35000))
+  const exact = lines.with(5, sung(33000, "last picture", 14))
+  assert.ok(planRoteiro({...args, lines: exact}).some(m => m.verse && m.tailMs === 36000))
+  const decisions = []
+  const plan = planRoteiro({...args, beats, decisions})
+  assert.ok(!plan.some(m => m.verse))
+  assert.ok(decisions.some(d => d.id === "verso@0" && d.status === "rejected" && /48 tempos/.test(d.reason)))
+  assert.ok(plan.some(m => m.kind === "salao" && m.line === lines[5] && m.rest))
+  const settings = tuned("media", {salao: {amount: "muito"}})
+  assert.ok(planRoteiro({...args, beats, settings}).some(m => m.verse && m.tailMs === 35000))
+})
+
 test("a full verse can hand off to one answering echo when the last word leaves room", () => {
   const lines = [[14500, 18000], [19100, 22900], [24000, 27700], [37500, 39200], [42000, 44700]]
     .map(([ms, end_ms], i, all) => ({ms, end_ms, voice_end_ms: end_ms, gap_ms: (all[i + 1]?.[0] ?? 50000) - end_ms,
