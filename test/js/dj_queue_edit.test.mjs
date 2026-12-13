@@ -39,3 +39,56 @@ for (const key of ["Delete", "Backspace"]) {
     editor.destroy()
   })
 }
+
+function dragFixture(fromQueue) {
+  const booth = new EventTarget(), sent = []
+  const list = {dataset: {setId: "old"}, contains: row => row.parentElement === list}
+  booth.querySelector = () => list
+  const editor = mountQueueEdit(booth, (event, payload) => sent.push([event, payload]))
+  const source = {
+    dataset: {trackId: "song", position: "1"}, parentElement: fromQueue ? list : {},
+    matches: () => true, querySelector: () => null
+  }
+  const target = {
+    dataset: {position: "3"}, parentElement: list, closest: () => target,
+    getBoundingClientRect: () => ({top: 0, height: 40})
+  }
+  const dataTransfer = {setData() {}}
+  function send(type) {
+    const event = Object.assign(new Event(type, {cancelable: true}), {dataTransfer, clientY: 5})
+    Object.defineProperty(event, "target", {value: type === "dragstart" ? source : target})
+    booth.dispatchEvent(event)
+  }
+  return {send, list, source, target, sent, editor}
+}
+
+test("a set change during a drag cannot add or move a record in the new set", () => {
+  for (const fromQueue of [false, true]) {
+    const {send, list, target, sent, editor} = dragFixture(fromQueue)
+    send("dragstart")
+    send("dragover")
+    assert.equal(target.dataset.drop, "before")
+    list.dataset.setId = "new"
+    send("drop")
+    assert.deepEqual(sent, [])
+    assert.equal(target.dataset.drop, undefined)
+    send("dragstart")
+    send("drop")
+    assert.deepEqual(sent, [[fromQueue ? "queue_move" : "queue_add",
+      {set_id: "new", track_id: "song", to: fromQueue ? "2" : "3"}]])
+    editor.destroy()
+  }
+})
+
+test("a drop respects a changed running order without resurrecting a removed record", () => {
+  const {send, source, sent, editor} = dragFixture(true)
+  send("dragstart")
+  source.dataset.position = "4"
+  send("drop")
+  assert.deepEqual(sent, [["queue_move", {set_id: "old", track_id: "song", to: "3"}]])
+  send("dragstart")
+  source.parentElement = null
+  send("drop")
+  assert.equal(sent.length, 1)
+  editor.destroy()
+})
