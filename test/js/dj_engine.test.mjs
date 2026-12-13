@@ -3323,7 +3323,9 @@ test("the next AUTO window follows the audible recording when the muted media cl
 
 for (const action of ["crossfader", "touch outgoing", "touch incoming", "nudge outgoing", "seek incoming", "cue incoming", "cue outgoing"]) {
   test(action + " withdraws an old confirmation and keeps the recorded choice", async t => {
-    const rig = booth(t)
+    // Drive this scenario with media events. A prior eight-second scratch fixture
+    // for "one" cannot represent this sixty-second outgoing record.
+    const rig = booth(t, {}, "native-confirmation-" + action)
     const {engine, a, b, tick, advances} = rig
     engine.setAuto(false)
     preparePassage(rig)
@@ -5486,9 +5488,14 @@ test("a replacement track keeps its own CUE transport and a missed recording all
   engine.cueButton("b", true)
   engine.cueButton("b", false)
   assert.equal(engine.loadDeck("b", {id: next, src: next}), true)
-  engine.cueButton("b", true)
+  assert.equal(deck.resumeFromRecording, false)
   assert.equal(deck.entry, null)
+  const preview = t.mock.method(deck, "playDecoded")
+  engine.cueButton("b", true)
+  assert.equal(preview.mock.calls[0].arguments[0], getDeckAudio(next))
+  assert.equal(preview.mock.calls[0].arguments[1], 0)
   assert.equal(b.paused, false)
+  assert.equal(deck.mediaGain.gain.value, 0)
 })
 
 for (const id of ["a", "b"]) {
@@ -6105,4 +6112,67 @@ test("the decoded deck clock reaches the padded cut even while its muted media h
   assert.equal(b.plays, 1)
   assert.equal(advances[0].atMs, 30_500)
   assert.ok(a.currentTime < 30.5)
+})
+
+test("PLAY on a prepared deck starts at sample zero and keeps FX on the audio clock when media stalls", async t => {
+  const id = "warm-start-clock"
+  const {engine, b} = await scratchBooth(t, id, 2)
+  const deck = engine.decks.b, start = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = start })
+  engine.loadDeck("b", {id, src: id, bpm: 120})
+  engine.playPause("b")
+  b.currentTime = .4
+  engine.ctx.currentTime = start + .125
+  assert.equal(deck.positionMs(), 125)
+  assert.equal(deck.mediaGain.gain.value, 0, "native backup cannot double the opening")
+  engine.ctx.currentTime = start + .625
+  assert.equal(deck.positionMs(), 625)
+  engine.playPause("b")
+  assert.equal(deck.audible(), false)
+  assert.equal(deck.positionMs(), 625)
+  engine.playPause("b")
+  engine.ctx.currentTime = start + .875
+  assert.equal(deck.positionMs(), 875)
+})
+
+test("PLAY on a prepared deck keeps native audio if the first sample source is refused", async t => {
+  const id = "warm-start-fallback"
+  const {engine, b} = await scratchBooth(t, id, 2)
+  engine.loadDeck("b", {id, src: id, bpm: 120})
+  t.mock.method(engine.ctx, "createBufferSource", () => { throw new Error("allocation refused") })
+  engine.playPause("b")
+  b.currentTime = .3
+  assert.equal(engine.decks.b.positionMs(), 300)
+  assert.equal(engine.decks.b.mediaGain.gain.value, 1)
+  assert.equal(b.paused, false)
+})
+
+test("a prepared CUE at zero follows the same clock before release or a PLAY latch", async t => {
+  const id = "warm-zero-preview"
+  const {engine} = await scratchBooth(t, id, 2)
+  const deck = engine.decks.b, start = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = start })
+  engine.loadDeck("b", {id, src: id, bpm: 120})
+  engine.cueButton("b", true)
+  engine.ctx.currentTime += .25
+  assert.equal(deck.positionMs(), 250)
+  engine.cueButton("b", false)
+  assert.equal(deck.positionMs(), 0)
+  assert.equal(deck.audible(), false)
+  engine.cueButton("b", true)
+  engine.ctx.currentTime += .125
+  engine.playPause("b")
+  engine.cueButton("b", false)
+  engine.ctx.currentTime += .125
+  assert.equal(deck.positionMs(), 250)
+  assert.equal(deck.audible(), true)
+})
+
+test("manual PLAY at zero does not wait for or start a waveform download", t => {
+  const {engine, b} = booth(t)
+  const request = t.mock.method(globalThis, "fetch", () => new Promise(() => {}))
+  engine.loadDeck("b", {id: "no-wave-yet", src: "cold"})
+  engine.playPause("b")
+  assert.equal(b.paused, false)
+  assert.equal(request.mock.callCount(), 0)
 })

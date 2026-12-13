@@ -1745,9 +1745,14 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   // A native MP3 seek can report the requested position while playing a different frame.
   // Keep a positioned start silent until the waveform decoder supplies the same stereo record.
-  function startPlatter(deck, atMs = null) {
+  function startPlatter(deck, atMs = null, {autoplay = false} = {}) {
     const cue = atMs ?? deck._pendingSeekMs ?? (deck._cued ? deck.platterTime() * 1000 : 0)
-    if (!(cue > 0)) return resumePlatter(deck, deck.resumeFromRecording, {atMs})
+    if (!(cue > 0)) {
+      // On manual PLAY or CUE from zero, WebKit can advance the media clock before its
+      // first samples arrive. Use the loaded waveform without waiting for a decode.
+      const fromTop = !autoplay && (atMs === 0 || deck.platterTime() === 0)
+      return resumePlatter(deck, deck.resumeFromRecording || fromTop, {atMs})
+    }
     if (getDeckAudio(deck.trackId) || typeof ctx.decodeAudioData !== "function") {
       return resumePlatter(deck, true, {atMs})
     }
@@ -3141,7 +3146,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         interruptTransition()
         this.resume()
         setCrossfader(sideOf(deckId))
-        startPlatter(deck, atMs)
+        startPlatter(deck, atMs, {autoplay})
         state.activeDeck = deckId
         if (state.hint?.deck === deckId) state.hint = null
         state.firedForTrack = null
