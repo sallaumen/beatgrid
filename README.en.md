@@ -19,6 +19,8 @@ the music never lives in this repository.
 
 The [set performance guide](docs/performance.md) follows a set from planning and vocal review to automatic handoffs, beat-synced scratch and live FX on the Mac.
 
+In the booth, open the name next to **FX Auto** to [compare DJ profiles](docs/performance.md#comparar-perfis-na-cabine), repeat each track’s draw or remember a preferred profile for the set.
+
 ## Finding a task
 
 Navigation labels are in Brazilian Portuguese.

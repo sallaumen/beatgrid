@@ -180,3 +180,59 @@ test("thresholds read as the DJ says them", () => {
   assert.equal(mixText(control("budget"), 44), "até 44")
   assert.equal(mixText(control("atOnce"), 3), "3")
 })
+
+test("comparing profiles leaves playback untouched until confirmation and allows cancelling a pending switch", () => {
+  const {doc, root, find} = sheetDoc()
+  const views = ["current", "candidate"].map(side => doc.el({["data-profile-" + side]: ""}))
+  const buttons = ["apply", "cancel", "status", "choices"].map(name => doc.el({["data-profile-" + name]: ""}))
+  root.append(doc.el({"data-profile-desk": ""}, [...views, ...buttons]))
+  const current = {...defaultFxSettings(), on: true}
+  let pending = null
+  const sheet = mountFxSheet({doc, read: () => current, write: next => { pending = next; sheet.paint() },
+    pending: () => pending, cancelPending: () => { pending = null; sheet.paint() }})
+  sheet.open()
+  find("[data-profile-choice=pulse]").click()
+  assert.equal(pending, null)
+  assert.equal(views[0].dataset.style, "classic")
+  assert.equal(views[1].dataset.style, "pulse")
+  find("[data-profile-apply]").focus()
+  find("[data-profile-apply]").click()
+  assert.ok(doc.activeElement === find("[data-profile-cancel]"))
+  assert.equal(pending.profile, "pulse")
+  assert.equal(views[0].dataset.style, "classic")
+  assert.match(find("[data-profile-status]").textContent, /frase segura/)
+  find("[data-profile-cancel]").click()
+  assert.equal(pending, null)
+  assert.equal(find("[data-profile-cancel]").hidden, true)
+  assert.ok(doc.activeElement === find("[data-profile-apply]"))
+  sheet.destroy()
+})
+
+test("a profile never offers a switch, a weight or a new ceiling for an excluded effect", () => {
+  const {find} = mount({...defaultFxSettings(), profile: "voice"})
+  assert.equal(find("[data-catalog-row=salao]").children[4].textContent, "até 2")
+  const repete = find("[data-pedal=repete]")
+  assert.equal(repete.querySelector("[role=switch]").disabled, true)
+  assert.ok(repete.querySelectorAll("[data-amount]").every(button => button.disabled))
+  repete.querySelector("[data-pedal-name]").click()
+  assert.equal(find("[data-sheet-detail]").querySelector("[aria-pressed]"), null)
+  assert.equal(find("[data-pedal=eco]").querySelector("[role=switch]").disabled, false)
+})
+
+test("a locked comparison follows the recording across decks and refreshes, even without storage", async () => {
+  const {mountProfileDraw} = await import("../../assets/js/dj/fx_profile_panel.js")
+  const checkbox = fakeDocument().el()
+  const prefs = new Map()
+  const storage = {getItem: k => prefs.get(k), setItem: (k,v) => prefs.set(k, v)}
+  const draw = mountProfileDraw(checkbox, storage)
+  checkbox.checked = true
+  checkbox.dispatchEvent(new Event("change"))
+  const again = mountProfileDraw(fakeDocument().el(), storage)
+  assert.equal(draw("record-1"), again("record-1"))
+  assert.notEqual(draw("record-1"), draw("record-2"))
+  assert.equal(mountProfileDraw(checkbox, storage, 12)("record-2"), 12)
+  const refused = mountProfileDraw(checkbox, {getItem() { throw Error() }, setItem() { throw Error() }})
+  checkbox.checked = true
+  checkbox.dispatchEvent(new Event("change"))
+  assert.equal(refused("record-1"), draw("record-1"))
+})

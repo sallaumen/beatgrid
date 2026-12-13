@@ -1,0 +1,169 @@
+/* Keep channel colours, meters and warning lamps independent of the profile.
+   The booth picks up the accent only once the requested profile is on air. */
+:root[data-fx-profile="classic"], .fx-profile-desk [data-style="classic"] { --fx-ink: var(--primary-soft); }
+:root[data-fx-profile="roots"], .fx-profile-desk [data-style="roots"] { --fx-ink: var(--amber); }
+:root[data-fx-profile="voice"], .fx-profile-desk [data-style="voice"] { --fx-ink: var(--green); }
+:root[data-fx-profile="pulse"], .fx-profile-desk [data-style="pulse"] { --fx-ink: var(--coral-soft); }
+:root[data-fx-profile="space"], .fx-profile-desk [data-style="space"] { --fx-ink: var(--blue); }
+:root[data-fx-profile="psy"], .fx-profile-desk [data-style="psy"] { --fx-ink: var(--violet-pink); }
+
+:root[data-fx-profile] .dj-booth { background-color: color-mix(in srgb, var(--fx-ink) 4%, transparent); }
+:root[data-fx-profile] .booth-deck-face { background-color: color-mix(in srgb, var(--fx-ink) 6%, var(--surface)); }
+:root[data-fx-profile] [data-profile-label] { color: var(--fx-ink); }
+:root[data-fx-pending] [data-profile-label] { color: var(--text-primary); }
+
+.fx-profile-desk {
+  display: grid;
+  grid-template-columns: clamp(9rem, 16%, 14rem) repeat(2, minmax(0, 1fr));
+  overflow: auto;
+  color: var(--text-secondary);
+  font-size: var(--text-body-sm);
+}
+.fx-profile-desk [hidden], .fx-profile-desk[hidden] { display: none; }
+.fx-profile-desk button { cursor: pointer; }
+.fx-profile-desk button:disabled { cursor: default; }
+.fx-profile-desk :focus-visible {
+  outline: 2px solid var(--primary-soft);
+  outline-offset: -2px;
+}
+.fx-profile-choices {
+  display: grid;
+  background: var(--surface-deep);
+  padding: .5rem;
+}
+.fx-profile-choices button {
+  display: flex;
+  gap: .625rem;
+  align-items: center;
+  height: 2rem;
+  padding-inline: .625rem;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-body);
+  font-weight: 500;
+}
+.fx-profile-choices button::before {
+  content: "";
+  width: .5rem;
+  height: .5rem;
+  border: 1px solid var(--fx-ink);
+  transform: rotate(45deg);
+}
+.fx-profile-choices button:disabled { color: var(--text-muted); }
+.fx-profile-choices button:disabled::before { background: var(--fx-ink); }
+.fx-profile-choices button:hover:enabled { color: var(--text-primary); background: var(--surface-2); }
+.fx-profile-choices button[aria-pressed="true"] {
+  color: var(--fx-ink);
+  background: color-mix(in srgb, var(--fx-ink) 12%, transparent);
+}
+.fx-profile-side {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36%;
+  grid-template-rows: auto 1fr auto;
+  gap: .25rem 1rem;
+  padding: 1rem 1.5rem;
+  border-left: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--fx-ink) 4%, var(--surface));
+}
+.fx-profile-side small {
+  color: var(--fx-ink);
+  font: 500 var(--text-caption) var(--font-mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.fx-profile-side svg {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 14rem;
+  color: var(--fx-ink);
+}
+.fx-profile-copy h3 {
+  font-size: var(--text-title);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.fx-profile-copy p { margin: .375rem 0; font-size: var(--text-body); line-height: 1.4; }
+.fx-profile-copy span { font: var(--text-body-sm) var(--font-mono); color: var(--text-muted); }
+.fx-profile-side ul {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  padding-top: .625rem;
+  border-top: 1px solid var(--border-soft);
+}
+.fx-profile-side li { display: flex; gap: .375rem; align-items: center; font-weight: 600; }
+.fx-profile-side li span { font-size: var(--text-caption); font-weight: 400; color: var(--text-muted); }
+.fx-profile-side li [data-weight="3"] { color: var(--fx-ink); }
+.fx-profile-desk footer, .fx-profile-desk footer div, .fx-profile-desk label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .375rem .75rem;
+}
+.fx-profile-desk footer {
+  grid-column: 1 / -1;
+  padding: .5rem 1rem;
+  border-top: 1px solid var(--border-soft);
+}
+.fx-profile-desk label { cursor: pointer; gap: .5rem; }
+.fx-profile-desk input { accent-color: var(--primary); }
+.fx-profile-desk footer button {
+  padding: .375rem .5rem;
+  color: var(--primary-soft);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+.fx-profile-desk footer button:disabled { color: var(--text-muted); }
+.fx-profile-desk footer button:enabled:hover { background: var(--surface-2); color: var(--text-primary); }
+.fx-profile-desk [data-profile-status] { margin-left: auto; color: var(--text-secondary); }
+.fx-profile-desk [data-profile-error] { color: var(--coral-soft); }
+.fx-profile-desk footer [data-profile-apply]:enabled {
+  background: var(--primary-deep);
+  padding-inline: 1rem;
+  color: white;
+  font-size: var(--text-body);
+}
+.fx-profile-desk footer [data-profile-apply]:enabled:hover { background: var(--primary); }
+@media (prefers-reduced-motion: no-preference) {
+  .dj-booth, .booth-deck-face, .fx-profile-side {
+    transition: background-color var(--motion-sheet) var(--motion-standard);
+  }
+  .fx-profile-desk button, [data-profile-label] {
+    transition: color var(--motion-feedback) var(--motion-standard),
+                background-color var(--motion-feedback) var(--motion-standard);
+  }
+}
+@container booth (width < 64rem) {
+  .fx-profile-side { padding: .75rem; gap: .25rem .5rem; }
+  .fx-profile-side ul { gap: .25rem .625rem; }
+}
+@container booth (width < 48rem) {
+  .fx-profile-desk { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fx-profile-choices { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fx-profile-choices button { padding: .25rem; gap: .375rem; font-size: var(--text-body-sm); }
+  .fx-profile-side { grid-template-columns: 1fr; }
+  .fx-profile-side svg { grid-area: 2 / 1; height: 3rem; }
+  .fx-profile-copy h3 { font-size: var(--text-body-lg); }
+  .fx-profile-desk footer { position: sticky; bottom: 0; background: var(--surface); }
+  .booth-fxsheet:has(.fx-profile-desk:not([hidden])) { max-height: 80vh; }
+}
+
+/* No layout shift above the decks, even on the longest pending pair. */
+.fx-profile-indicator {
+  display: grid;
+  width: 4.5rem;
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+}
+.fx-profile-indicator :is([data-fxauto-level], [data-profile-next]) {
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+}
+.fx-profile-indicator [data-profile-next] { color: var(--text-secondary); }
+:root[data-fx-pending] .fx-profile-indicator [data-fxauto-level] { display: none; }
+.booth-fxpedal button:disabled { cursor: default; }

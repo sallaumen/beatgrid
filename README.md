@@ -18,6 +18,8 @@ os arquivos — a música nunca vive neste repositório.
 
 O [guia do set à pista](docs/performance.md) acompanha a montagem da playlist, a revisão de palavras cantadas e a execução dos efeitos na cabine do Mac.
 
+Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ](docs/performance.md#comparar-perfis-na-cabine), repetir o sorteio por faixa ou guardar o perfil preferido do set.
+
 ## Onde fazer cada tarefa
 
 | Área do menu | Página | O que você faz ali |

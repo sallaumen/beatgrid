@@ -287,3 +287,52 @@ ocuparam 34,32 s. Avaliar a duração acumulada junto com a quantidade
 antes de alterar esse padrão. No controle de cauda vocal, silenciar a fonte
 após o fechamento do envio preservou amostra por amostra os retornos
 isolados de Eco e Ping-pong na passagem antecipada medida.
+
+## 6. Perfis do FX Auto · 13/12/2026
+
+Na base `6c9b296e`, a densidade sozinha não distinguia a intenção do DJ.
+Com as regras de `a51b75c5` e a troca de `66c72eb4`, a bancada repetiu
+a mesma semente 1 para cada perfil em seis gravações antigas. O piloto
+revisado em `da52b4d7` repetiu os 864 planos (6 faixas × 6 perfis × 3
+densidades × 8 sementes) e as quatro trocas com o mesmo PCM. Os 36 renders
+completos da primeira passagem somam 188 gestos planejados, solicitados,
+ativados e encerrados. Houve diferença de sinal em todas as janelas.
+Uma delas ficou contida em outra. Nesse caso a diferença do par não prova
+a contribuição isolada de cada gesto.
+
+| Perfil | Densidade inicial | Gestos | Ocupação planejada | PCM diferente | Maior pico em dBTP |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Seco | — | 0 | 0% | 0% | −0,826 |
+| Minha mesa | Média | 46 | 19,30% | 17,59% | −0,377 |
+| Raiz | Baixa | 16 | 4,31% | 3,48% | −0,826 |
+| Cantador | Média | 30 | 5,16% | 3,18% | −0,732 |
+| Zabumba | Média | 32 | 4,85% | 2,43% | −0,739 |
+| Sanfona | Média | 21 | 6,11% | 5,40% | −0,542 |
+| Forrodélico | Alta | 43 | 11,38% | 10,51% | −0,377 |
+
+Ocupação é a união dos intervalos até o fim das caudas sobre 1.078,58 s.
+PCM diferente conta blocos de 10 ms com diferença absoluta acima de 0,00001
+em qualquer canal. Pico estimado por FIR polifásico 4× por canal, com margem
+de 32 amostras entre blocos. Os valores são anteriores ao ganho comum da
+escuta cega e não medem preferência musical.
+
+- Dar peso pequeno ao Eco ainda preenchia os respiros em que ele era a única
+  opção. Em 32 sorteios sintéticos de Zabumba na Média, o teto de respostas
+  secundárias reduziu 163 Ecos para 64 e preservou 64 Acentos. A troca de
+  perfil desconta as respostas já tocadas na mesma carga.
+- Em Carne de Sol, Cantador deixou a faixa inteira seca na primeira passagem.
+  Nenhum dos seis discos ofereceu 1,5 s de respiro medido antes de uma
+  passagem instrumental ou no fim do canto para o Salão curto. Em Morena
+  Jambo o Salão de verso de Minha mesa chegou a 31,13 s. São gestos distintos.
+- Mesmo aumentando Repete em Zabumba, só 4 das 38 viradas se alinharam ao
+  “um”. Três atingiriam refrões em Dr. Boticário, Forró do Remelexo e Carne
+  de Sol. A quarta atingiria o canto em Dr. Boticário. Mantivemos as recusas.
+- As esperas em Pisa Maneiro, Forró Pesado, Dr. Boticário e Morena Jambo
+  foram de 4,0, 12,0, 14,4 e 25,2 s. O gesto em curso coincidiu amostra por
+  amostra com o perfil original, os 100 ms de cada lado da troca com o seco
+  e o primeiro gesto seguinte com o destino. Não impor um prazo fixo para
+  a troca. Após busca, conferir o relógio do deck. Com entrada decodificada,
+  o elemento de mídia ficou cerca de 1,3 s atrás no WebKit.
+
+Ficam para o DJ a preferência nos 12 pares cegos, a densidade ao longo de
+um baile e a tolerância à espera. Plateia continua manual e Picote ausente.
