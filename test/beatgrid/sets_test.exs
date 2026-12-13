@@ -643,6 +643,23 @@ defmodule Beatgrid.SetsTest do
   end
 
   describe "replace/3" do
+    test "replacing the outgoing recording cannot borrow its legacy fire time" do
+      {:ok, set} = Sets.create("Outra gravação")
+      [old, incoming, replacement] = for _ <- 1..3, do: insert(:track, duration_ms: 200_000)
+      {:ok, _} = Sets.append(set, old)
+      legacy = %{"enabled" => true, "type" => "echo", "learned_from_ms" => 120_000}
+      {:ok, _} = Sets.append_quiet(set, incoming, nil, legacy)
+
+      assert Sets.entry_after(set.id, old.id).transition["from_ms"] == 120_000
+      assert {:ok, _} = Sets.replace(set, old, replacement)
+
+      assert %{"type" => "echo", "from_ms" => 192_000} =
+               Sets.entry_after(set.id, replacement.id).transition
+
+      assert {:ok, _} = Sets.replace(set, replacement, old)
+      assert Sets.entry_after(set.id, old.id).transition["from_ms"] == 120_000
+    end
+
     test "another recording takes the seat; role and the DJ's choices stay, measurements go" do
       {:ok, set} = Sets.create("Baile")
       [a, old, c, new] = for _ <- 1..4, do: insert(:track)

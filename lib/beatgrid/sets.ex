@@ -981,27 +981,42 @@ defmodule Beatgrid.Sets do
     result =
       with_locked_set(id, fn _set ->
         rows = RecSetQuery.lock_rows(id)
-        seat = Enum.find(rows, &(&1.track_id == old.id))
+        seats = Enum.drop_while(rows, &(&1.track_id != old.id))
 
         cond do
-          is_nil(seat) ->
+          seats == [] ->
             {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
 
           Enum.any?(rows, &(&1.track_id == new.id)) ->
             {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
 
           true ->
-            decision = seat.transition && Map.take(seat.transition, @seat_choices)
-
-            seat
-            |> SetTrack.changeset(%{track_id: new.id, transition: decision})
-            |> Repo.update()
+            replace_seat(seats, new.id)
         end
       end)
 
     with {:ok, _seat} <- result, do: broadcast_set_changed(id)
     result
   end
+
+  defp replace_seat([seat | rest], new_id) do
+    decision = seat.transition && Map.take(seat.transition, @seat_choices)
+
+    with :ok <- bind_successor_learning(List.first(rest), seat.track_id) do
+      seat
+      |> SetTrack.changeset(%{track_id: new_id, transition: decision})
+      |> Repo.update()
+    end
+  end
+
+  # A legacy exit time lives on the next seat, even when only the outgoing
+  # recording changes. Preserve it for a later return to the original pair.
+  defp bind_successor_learning(%{transition: %{"learned_from_ms" => _}} = next, from_id) do
+    decision = bind_legacy_learning(next.transition, from_id)
+    with {:ok, _} <- Repo.update(SetTrack.changeset(next, %{transition: decision})), do: :ok
+  end
+
+  defp bind_successor_learning(_next, _from_id), do: :ok
 
   @doc """
   Reorders a track in the set. Up and down move one place, top and bottom move
