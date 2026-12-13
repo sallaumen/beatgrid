@@ -109,6 +109,8 @@ export function mountQueueEdit(booth, push) {
       const remove = row.querySelector('[phx-click="queue_remove"]')
       if (!remove || remove.disabled) return
       event.preventDefault()
+      // A reply focuses the neighbor while the DJ may still be holding Delete.
+      if (event.repeat) return
       const neighbor = (row.nextElementSibling ?? row.previousElementSibling)?.dataset.trackId
       push("queue_remove", {set_id, track_id: id}, () => neighbor && refocus(neighbor))
     }
