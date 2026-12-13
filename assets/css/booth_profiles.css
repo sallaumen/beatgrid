@@ -177,6 +177,7 @@
 .fx-profile-desk:has(.fx-score:not([hidden])) .fx-profile-side ul { display: none; }
 .fx-profile-desk:has(.fx-score:not([hidden])) .fx-profile-side svg { max-height: 6rem; }
 .fx-score {
+  grid-template-columns: minmax(0, 1fr);
   grid-column: 2 / -1;
   min-width: 0;
   background: var(--surface-deep);

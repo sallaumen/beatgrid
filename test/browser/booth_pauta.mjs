@@ -405,6 +405,16 @@ try {
     assert.deepEqual(await readMix(), beforeBrowse, "browsing differences leaves the mix and profile alone")
     assert.ok(await sheet.locator("[data-profile-desk]").evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
       el.scrollHeight <= el.clientHeight + 1), size + ": the score and actions fit")
+    const fits = await score.evaluate(el => {
+      const title = el.querySelector(".fx-score-head strong")
+      const saved = title.textContent
+      title.textContent = saved.repeat(12)
+      const totals = Array.from(el.querySelectorAll(".fx-score-row > span:last-child"))
+      const visible = totals.every(total => total.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)
+      title.textContent = saved
+      return visible
+    })
+    assert.ok(fits, size + ": long titles leave both score totals visible")
     if (shots) await alta.page.screenshot({path: `${shots}/profiles-${size}.png`})
     await sheet.getByRole("tab", {name: "Efeitos"}).click()
     const cut = await alta.page.$$eval("#dj-fxsheet .booth-fxpedal-name", els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent))
