@@ -310,11 +310,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // (ahead of the needle, not taken out, not let go). It can always reach "n de n".
   function count(d, support = false) {
     const pilot = pilots[d], deck = engine.decks[d], beat = 60_000 / deck.bpm, at = deck.positionMs()
+    const plan = roteiro(d)
     let used = 0, left = 0
-    for (const move of roteiro(d)) {
-      if (isSupportFx(move.kind) !== support) continue
-      if (pilot.fired.has(move.id)) used++
-      else if (!pilot.skipped.has(move.id) && !pilot.dropped.has(move.id) &&
+    // A new arrangement can remove a spent anchor. Only a new load resets it.
+    for (const kind of pilot.fired.values()) {
+      if (kind !== null && isSupportFx(kind) === support) used++
+    }
+    for (const move of plan) {
+      if (isSupportFx(move.kind) !== support || pilot.fired.has(move.id)) continue
+      if (!pilot.skipped.has(move.id) && !pilot.dropped.has(move.id) &&
         (armedMove(d, move.id) || at <= armWindow(move, beat).to)) left++
     }
     return {used, total: used + left}
@@ -723,7 +727,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (pilot.wave?.plan === plan) return pilot.wave.list
     const reports = Object.values(live[d])
     const active = new Map(reports.map(fx => [fx.moveId, fx.kind]))
-    const list = Array.from(displayedMoves(plan, reports), move => {
+    const visible = pilot.skipped.size ? plan.filter(move => !pilot.skipped.has(move.id)) : plan
+    const list = Array.from(displayedMoves(visible, reports), move => {
       const kind = active.get(move.id) ?? move.kind
       return {kind, layer: move.layer, name: NAMES[kind], fromMs: move.fromMs, landMs: move.landMs, lit: active.has(move.id)}
     })
@@ -982,6 +987,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (!move || pilot.fired.has(id) || armedMove(d, id)) return false
       const out = !pilot.skipped.delete(id)
       if (out) pilot.skipped.add(id)
+      pilot.wave = null
       say(d, `${NAMES[move.kind]}${move.label ? ` em “${move.label}”` : ""} ${out ? "saiu do roteiro" : "voltou ao roteiro"}`, "auto")
       return true
     },
