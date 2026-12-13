@@ -205,7 +205,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
     }
   }
-  const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible)
+  const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)
   if (decisions) for (const move of touches) decisions.push(decision(move, "planned",
     "Toque de apoio: realça ataques do próprio instrumental sem consumir a cota de lances principais."))
   return [...chosen, ...touches].sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
@@ -213,14 +213,18 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
 }
 
 // A separate pass: its presence never changes the main candidates, dice or budget.
-function supportPass(sung, chosen, rules, grid, durationMs, clear, eligible) {
+function supportPass(sung, chosen, rules, grid, durationMs, clear, eligible, seed) {
   if (!eligible || !rules.acentoMax || rules.off?.has("acento")) return []
+  // The highest weight (1.6) tries every opening. Draw once per landing so a
+  // late waveform or a refused touch cannot reshuffle the following gaps.
+  const chance = amountOf(rules, "acento") * 5 / 8
   const touches = [], beat = grid.beatMs(sung[0]?.fromMs ?? 0)
   for (let i = 1; i < sung.length && touches.length < rules.acentoMax; i++) {
     const left = sung[i - 1].stopMs, back = sung[i].fromMs
     if (left == null || back - left < BREAK_BEATS * beat) continue
     const end = grid.line(back - beat, BAR_BEATS, "floor"), from = grid.shift(end, -BAR_BEATS)
     if (from < Math.max(left + beat, rules.introBeats * beat) || end > durationMs - END_CLEAR_BEATS * beat || !clear(from, end)) continue
+    if (dice(seed ^ Math.round(end))() >= chance) continue
     const active = chosen.filter(move => move.fromMs < end && move.tailMs > from)
     if (active.some(move => move.kind !== "horizonte") || active.length >= rules.atOnce || !eligible(from, end)) continue
     touches.push({id: `acento@${Math.round(end)}`, kind: "acento", layer: LAYER.acento, group: FX_GROUP.acento,

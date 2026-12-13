@@ -1383,11 +1383,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // A touch never owns a main effect's opportunity. It can coexist with Horizonte,
     // but gives way to every other gesture even if the support was already armed.
     const supports = effect => effect === "horizonte"
-    if (isSupportFx(kind) && Object.keys(live).some(other => !supports(other))) {
+    // Auto arms early. Only the audible intervals compete for this independent
+    // bus. Manual gestures still take precedence immediately.
+    const competes = other => !context.move || !other.context.move ||
+      (spot.startMs < other.plan.tailEndMs && other.spot.startMs < plan.tailEndMs)
+    if (isSupportFx(kind) && Object.keys(live).some(other => !supports(other) && competes(live[other]))) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
       return {ok: false, reason: "ocupado"}
     }
-    if (!isSupportFx(kind) && !supports(kind)) cancel("acento", "filter")
+    if (!isSupportFx(kind) && !supports(kind) && live.acento && competes(live.acento)) cancel("acento", "filter")
     const isolated = effect => ["horizonte", "calor", "suspensao", "foco", "oitava"].includes(effect)
     const conflicts = other => other !== kind && (isolated(kind) ? band(other) : isolated(other) && band(kind))
     if (isolated(kind) && Object.keys(live).some(conflicts)) {
