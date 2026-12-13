@@ -57,6 +57,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        sets: Sets.list(),
        set_health: Sets.set_health(),
        set: nil,
+       fx_set_profile: nil,
        recover_client_set?: true,
        entries: [],
        subscribed_sets: MapSet.new(),
@@ -115,6 +116,20 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event("select_set", %{"set_id" => id}, socket),
     do: {:noreply, push_patch(socket, to: ~p"/discotecagem?set=#{id}")}
+
+  def handle_event(
+        "save_fx_profile",
+        %{"set_id" => set_id, "profile" => profile},
+        %{assigns: %{set: %{id: set_id} = set}} = socket
+      )
+      when is_binary(profile) do
+    case Sets.set_fx_profile(set, if(profile == "", do: nil, else: profile), :booth) do
+      {:ok, saved} -> {:reply, %{ok: true}, assign(socket, :fx_set_profile, saved)}
+      {:error, _} -> {:reply, %{ok: false}, socket}
+    end
+  end
+
+  def handle_event("save_fx_profile", _params, socket), do: {:reply, %{ok: false}, socket}
 
   def handle_event("room_output", %{"available" => available}, socket) when is_boolean(available),
     do: {:noreply, assign(socket, room_available?: available)}
@@ -713,6 +728,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         |> subscribe_once(id)
         |> assign(
           set: set,
+          fx_set_profile: Sets.fx_profile(set),
           entries: entries,
           predecessors: nil,
           played: MapSet.new(),
@@ -753,6 +769,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     socket
     |> assign(
       set: nil,
+      fx_set_profile: nil,
       recover_client_set?: false,
       entries: [],
       predecessors: nil,
@@ -878,7 +895,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
          %{} = set <- Sets.get(uuid) do
       socket
       |> subscribe_once(set.id)
-      |> assign(set: set, entries: Sets.entries(set))
+      |> assign(set: set, fx_set_profile: Sets.fx_profile(set), entries: Sets.entries(set))
       |> refresh_health()
       |> push_patch(to: ~p"/discotecagem?set=#{set.id}", replace: true)
     else
@@ -2002,6 +2019,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         <div
           id="dj-console"
           data-set-id={@set && @set.id}
+          data-fx-set-id={(@set && @set.id) || ""}
+          data-fx-set-profile={@fx_set_profile || ""}
           phx-hook=".DjConsole"
           data-auto={to_string(@auto?)}
           data-rail-tab={@browse_target}
