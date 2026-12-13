@@ -1,15 +1,12 @@
-// The DJ's own tuning of Auto, one for the night and both decks: on top of a sensitivity
-// (fx_visuals.js AUTO_LEVELS) each effect may be turned off, asked for a little or a lot,
-// the rare ones given a ceiling per record, and a few of the level's numbers changed.
-// Only what differs from the level is stored, so a level retuned in the code reaches
-// every DJ who never touched that number.
-//   {on, level, effects: {[kind]: {on?: false, amount?: "pouco"|"normal"|"muito", cap?: number}}, mix: {[key]: number}}
-// tunedRules() turns it into the rules the roteiro plans with (fx_roteiro.js planRoteiro).
-// The tuning takes from a level and reweighs it; it never adds an effect the level does
-// not play (levelUses): a Repete ceiling at Média raises nothing.
+// Auto is global to both decks. The active profile keeps the old top-level
+// {on, level, effects, mix} shape. Only deviations from its defaults are saved.
+// Settings without a profile retain the classic palette and density gates.
 
-import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL} from "./fx_visuals.js"
+import {AUTO_LEVELS} from "./fx_visuals.js"
+import {FX_PROFILES, findProfile, profileId, profileRules} from "./fx_profiles.js"
 import {ONE_CLICK_FX} from "./one_click_fx.js"
+
+export {FX_PROFILES, profileId}
 
 export const FX_SETTINGS_KEY = "beatgrid:fx-auto-settings"
 // What the booth stored before the sheet: the night's level, and Auto per deck.
@@ -19,11 +16,10 @@ const OLD_AUTO_KEYS = ["beatgrid:fx-auto:a", "beatgrid:fx-auto:b"]
 export const FX_AMOUNTS = Object.freeze(["pouco", "normal", "muito"])
 // What "quanto" weighs: an effect's turns among its equals and the worth of its moments.
 const AMOUNT_WEIGHT = Object.freeze({pouco: 0.5, normal: 1, muito: 1.6})
-const RECOMMENDED_AMOUNTS = Object.freeze({suspensao: "muito"})
-const recommendedAmount = kind => RECOMMENDED_AMOUNTS[kind] ?? "normal"
+const recommendedAmount = (id, kind) => findProfile(id).amounts[kind] ?? "normal"
 
 export function effectAmount(settings, kind) {
-  return settings?.effects?.[kind]?.amount ?? recommendedAmount(kind)
+  return settings?.effects?.[kind]?.amount ?? recommendedAmount(profileId(settings), kind)
 }
 // The effects with a ceiling per record, the level's rule each one overrides, and what the sheet offers.
 export const FX_CAPS = Object.freeze({
@@ -48,17 +44,19 @@ export const MIX_CONTROLS = Object.freeze([
 
 const nearest = (options, value) => options.reduce((best, o) => Math.abs(o - value) < Math.abs(best - value) ? o : best)
 const presetTrackLimit = rules => rules.budget + rules.fillMax
+const knownLevel = level => typeof level === "string" && Object.hasOwn(AUTO_LEVELS, level)
 const number = value => typeof value === "number" && Number.isFinite(value)
 
 // The one shape every reader and setter returns: known kinds and keys only, numbers on what
 // the controls offer, and nothing that equals the level's own value.
-function normalize(raw) {
-  const level = AUTO_LEVELS[raw?.level] ? raw.level : DEFAULT_AUTO_LEVEL, base = AUTO_LEVELS[level]
+function tuning(raw, id) {
+  const level = knownLevel(raw?.level) ? raw.level : findProfile(id).level
+  const base = profileRules(id, level)
   const effects = {}
   for (const kind of ONE_CLICK_FX) {
     const given = raw?.effects?.[kind], cap = FX_CAPS[kind], entry = {}
     if (given?.on === false) entry.on = false
-    if (FX_AMOUNTS.includes(given?.amount) && given.amount !== recommendedAmount(kind)) entry.amount = given.amount
+    if (FX_AMOUNTS.includes(given?.amount) && given.amount !== recommendedAmount(id, kind)) entry.amount = given.amount
     if (cap && number(given?.cap) && nearest(cap.options, given.cap) !== base[cap.rule]) entry.cap = nearest(cap.options, given.cap)
     if (Object.keys(entry).length) effects[kind] = Object.freeze(entry)
   }
@@ -70,7 +68,27 @@ function normalize(raw) {
     const preset = key === "budget" ? presetTrackLimit(base) : base[key]
     if (snapped !== preset) mix[key] = snapped
   }
-  return Object.freeze({on: raw?.on === true, level, effects: Object.freeze(effects), mix: Object.freeze(mix)})
+  return Object.freeze({level, effects: Object.freeze(effects), mix: Object.freeze(mix)})
+}
+
+// Active tuning stays at the top level for old callers and old storage.
+// Only parked profiles live in the bank. Never copy nested storage into it.
+function normalize(raw) {
+  const id = profileId(raw), profiles = {}
+  for (const entry of FX_PROFILES) {
+    const saved = raw?.profiles?.[entry.id]
+    if (entry.id !== id && saved && typeof saved === "object") profiles[entry.id] = tuning(saved, entry.id)
+  }
+  return Object.freeze({on: raw?.on === true, ...tuning(raw, id),
+    ...(id === "classic" ? {} : {profile: id}),
+    ...(Object.keys(profiles).length ? {profiles: Object.freeze(profiles)} : {})})
+}
+
+export function setProfile(settings, id) {
+  const current = profileId(settings)
+  if (current === id || !findProfile(id)) return settings
+  const profiles = {...settings?.profiles, [current]: tuning(settings, current)}
+  return normalize({...profiles[id], on: settings?.on, profile: id, profiles})
 }
 
 export function defaultFxSettings() {
@@ -110,11 +128,12 @@ export function setMix(settings, key, value) {
 
 // The tuning goes along to the new level; what now equals that level's own value stops being a deviation.
 export function setLevel(settings, level) {
-  return normalize(AUTO_LEVELS[level] ? {...settings, level} : settings)
+  return normalize(knownLevel(level) ? {...settings, level} : settings)
 }
 
 export function clearTuning(settings) {
-  return normalize({on: settings?.on, level: settings?.level})
+  return normalize({on: settings?.on, level: profileId(settings) === "classic" ? settings?.level : undefined,
+    profile: settings?.profile, profiles: settings?.profiles})
 }
 
 export function setOn(settings, on) {
@@ -122,9 +141,12 @@ export function setOn(settings, on) {
 }
 
 // Does the level ever schedule this effect? What it does not, no tuning brings in: the sheet greys it.
-export function levelUses(level, kind) {
+export function levelUses(settings, kind) {
+  const id = profileId(settings)
+  if (id !== "classic") return Object.hasOwn(findProfile(id).amounts, kind)
+  const level = typeof settings === "string" ? settings : settings?.level
+  if (!knownLevel(level)) return false
   const rules = AUTO_LEVELS[level]
-  if (!rules) return false
   switch (kind) {
     case "eco": case "pingpong": case "dub": return rules.alternate.includes(kind)
     case "salao": return true
@@ -151,15 +173,23 @@ export function levelUses(level, kind) {
 //   amount  {kind: weight} for recommended amounts and explicit DJ overrides; absent = 1
 // "Efeitos juntos" decides the stacking too: 1 is one at a time, more lets the lanes sound together.
 export function tunedRules(settings) {
-  const {level, effects, mix} = normalize(settings), base = AUTO_LEVELS[level]
-  const off = new Set(), amount = Object.fromEntries(Object.entries(RECOMMENDED_AMOUNTS).map(([kind, value]) => [kind, AMOUNT_WEIGHT[value]])), caps = {}
+  const id = profileId(settings), {level, effects, mix} = tuning(settings, id), base = profileRules(id, level)
+  const off = new Set(), caps = {}
+  const {amounts} = findProfile(id)
+  const amount = Object.fromEntries(Object.entries(amounts).map(([kind, value]) => [kind, AMOUNT_WEIGHT[value]]))
+  if (id !== "classic") for (const kind of ONE_CLICK_FX) if (!Object.hasOwn(amounts, kind)) off.add(kind)
   for (const [kind, entry] of Object.entries(effects)) {
     if (entry.on === false) off.add(kind)
     if (entry.amount) amount[kind] = AMOUNT_WEIGHT[entry.amount]
-    if (entry.cap != null && levelUses(level, kind)) caps[FX_CAPS[kind].rule] = entry.cap
+    if (entry.cap != null && levelUses(settings, kind)) caps[FX_CAPS[kind].rule] = entry.cap
   }
   const rules = {...base, ...mix, ...caps, trackLimit: mix.budget ?? presetTrackLimit(base), off, amount, alternate: base.alternate.filter(kind => !off.has(kind)),
     beds: base.beds.filter(kind => !off.has(kind)), radio: base.radio && !off.has("radio")}
+  // With just one vocal reply in the rotation, even "pouco" would fill every
+  // unused instrumental slot. Reserve 1/2/3 replies per density step instead.
+  if (base.replyLimit) for (const kind of ["eco", "pingpong"]) {
+    if (rules.alternate.includes(kind)) rules[kind + "Max"] = base.replyLimit * Math.round(2 * amount[kind])
+  }
   if (mix.atOnce != null) rules.layered = mix.atOnce > 1
   for (const [kind, {rule}] of Object.entries(FX_CAPS)) if (off.has(kind)) rules[rule] = 0
   return Object.freeze(rules)
@@ -167,12 +197,13 @@ export function tunedRules(settings) {
 
 // How many things the DJ changed ("2 ajustes seus"): each switch, amount, ceiling and mix number.
 export function tuningCount(settings) {
-  const {effects, mix} = normalize(settings)
-  return Object.values(effects).reduce((n, entry) => n + Object.keys(entry).length, 0) + Object.keys(mix).length
+  const id = profileId(settings), {level, effects, mix} = tuning(settings, id)
+  const changedLevel = id !== "classic" && level !== findProfile(id).level
+  return Object.values(effects).reduce((n, entry) => n + Object.keys(entry).length, 0) + Object.keys(mix).length + Number(changedLevel)
 }
 
 // One string per plan the tuning yields: the level and the deviations, not Auto's switch.
 export function tuningKey(settings) {
-  const {level, effects, mix} = normalize(settings)
-  return JSON.stringify([level, effects, mix])
+  const id = profileId(settings), {level, effects, mix} = tuning(settings, id)
+  return JSON.stringify([id, level, effects, mix])
 }

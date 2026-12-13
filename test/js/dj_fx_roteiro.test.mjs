@@ -5,7 +5,7 @@ import {mkdtempSync, writeFileSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {join} from "node:path"
 import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
-import {defaultFxSettings, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
+import {defaultFxSettings, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
 import {FX_GROUP, ONE_CLICK_FX, REVERSO_BEATS, findSpot, planFor, plannedSpot, sizeSpot, voiceReturnWindow} from "../../assets/js/dj/one_click_fx.js"
@@ -871,4 +871,51 @@ test("the DJ's saved Acento amount changes only support density and respects its
     }
   }
   assert.ok(counts.pouco > 0 && counts.pouco < counts.normal && counts.normal < counts.muito, JSON.stringify(counts))
+})
+
+test("Cantador limits Salão to two short replies even when it is favoured", () => {
+  const settings = setEffect(setProfile(defaultFxSettings(), "voice"), "salao", {amount: "muito"})
+  const lines = Array.from({length: 9}, (_, i) => sung(17_000 + i * 20_000, "chama a banda " + i, 5))
+  const events = planRoteiro({lines, bpm: 120, durationMs: 200_000, seed: 1, settings})
+  const rooms = events.filter(e => e.kind === "salao")
+  assert.equal(rooms.length, 2)
+  assert.ok(rooms.every(e => !e.verse && e.tailMs - e.fromMs < 8_000))
+  assert.ok(events.every(e => ["eco", "pingpong", "salao"].includes(e.kind)))
+})
+
+test("profile handoff and planner share the tracked phrase restart on the first sung bar", async () => {
+  const {roteiroGrid} = await import("../../assets/js/dj/fx_roteiro.js")
+  const beats = Array.from({length: 100}, (_, i) => i * 505)
+  const lines = [sung(0, "[Música]", 2), sung(beats[20], "volta pra mim", 1)]
+  const {sung: entries, grid} = roteiroGrid({lines, bpm: 120, beats})
+  assert.equal(entries.length, 1)
+  assert.equal(grid.line(beats[19], 8, "ceil"), beats[20])
+  assert.equal(grid.line(beats[21], 8, "ceil"), beats[28])
+})
+
+test("secondary vocal replies leave space for the band's signature at every density", () => {
+  const eligible = () => true
+  const fixture = {lines: song, bpm: 120, durationMs: SONG_MS, horizonEligible: eligible, accentEligible: eligible,
+    calorEligible: eligible, suspensionEligible: eligible, focoEligible: eligible, octaveEligible: eligible}
+  for (const [id, signature, reply] of [
+    ["roots", "calor", "eco"], ["voice", "eco", null], ["pulse", "acento", "eco"],
+    ["space", "horizonte", "pingpong"], ["psy", "dub", "pingpong"],
+  ]) {
+    const totals = []
+    for (const [index, level] of AUTO_LEVEL_ORDER.entries()) {
+      const settings = setLevel(setProfile(defaultFxSettings(), id), level)
+      const plans = Array.from({length: 32}, (_, seed) => planRoteiro({...fixture, seed, settings}))
+      const all = plans.flat()
+      assert.ok(all.some(e => e.kind === signature), id + " " + level)
+      assert.ok(!all.some(e => ["picote", "plateia"].includes(e.kind)))
+      if (reply) assert.ok(plans.every(p => p.filter(e => e.kind === reply).length <= index + 1), id + " " + level)
+      if (id === "pulse") {
+        assert.ok(plans.every(p => p.filter(e => e.kind === "repete").length <= 1))
+        assert.ok(all.every(e => e.kind !== "repete" || ([1, 2].includes(e.sliceBeats) && e.landMs % (4 * BEAT) === 0)))
+        assert.ok(!all.some(e => ["radio", "queda", "varredura", "phaser"].includes(e.kind)))
+      }
+      totals.push(all.length)
+    }
+    assert.ok(totals[0] < totals[1] && totals[1] < totals[2], id + " " + totals)
+  }
 })
