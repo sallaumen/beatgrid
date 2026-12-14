@@ -18,7 +18,7 @@ for (const key of ["Delete", "Backspace"]) {
   test(`holding ${key} cannot remove the next record when the queue hands it focus`, () => {
     const booth = new EventTarget(), sent = []
     const list = {dataset: {setId: "dance"}}
-    booth.querySelector = () => list
+    booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
     const editor = mountQueueEdit(booth, (event, payload) => sent.push([event, payload.track_id]))
     function press(trackId, repeat) {
       const row = {
@@ -43,7 +43,7 @@ for (const key of ["Delete", "Backspace"]) {
 function dragFixture(fromQueue) {
   const booth = new EventTarget(), sent = []
   const list = {dataset: {setId: "old"}, contains: row => row.parentElement === list}
-  booth.querySelector = () => list
+  booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
   const editor = mountQueueEdit(booth, (event, payload) => sent.push([event, payload]))
   const source = {
     dataset: {trackId: "song", position: "1"}, parentElement: fromQueue ? list : {},
@@ -104,7 +104,7 @@ function focusFixture() {
     nextElementSibling: {dataset: {trackId: "other"}}
   }
   doc.getElementById = () => ({querySelector: () => locate})
-  booth.querySelector = selector => selector === "#dj-queue-list" ? list : locate
+  booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
   let reply
   const editor = mountQueueEdit(booth, (_, __, callback) => { reply = callback })
   function send(key) {

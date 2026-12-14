@@ -17,6 +17,25 @@ export function mountQueueEdit(booth, push) {
   let dragged = null
   let marked = null
 
+  // Mirror only committed edits, never playback updates or optimistic drops.
+  const announcement = booth.querySelector("#dj-queue-announce")
+  if (announcement) {
+    let timeout
+    const observer = new MutationObserver(() => {
+      const legend = booth.querySelector(".dj-source-queue .dj-source-legend")
+      const text = announcement.textContent.trim()
+      if (!legend || !text) return
+      legend.dataset.queueNotice = text
+      clearTimeout(timeout)
+      timeout = setTimeout(() => { delete legend.dataset.queueNotice }, 2400)
+    })
+    observer.observe(announcement, {childList: true, characterData: true, subtree: true})
+    events.signal.addEventListener("abort", () => {
+      observer.disconnect()
+      clearTimeout(timeout)
+    })
+  }
+
   const unmark = () => {
     if (marked) delete marked.dataset.drop
     marked = null
