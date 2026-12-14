@@ -302,10 +302,19 @@ defmodule Beatgrid.Library.TrackQuery do
   @spec library(map()) :: [Track.t()]
   def library(filters \\ %{}) do
     hits = lyric_hits(filters)
+    library_rows(library_base(filters, hits), filters, hits)
+  end
 
-    filters
-    |> Map.put(:lyric_ids, Map.keys(hits))
-    |> library_base()
+  @doc "Count and page the same matches, resolving sung phrases only once."
+  @spec library_page(map()) :: %{tracks: [Track.t()], total: non_neg_integer()}
+  def library_page(filters) do
+    hits = lyric_hits(filters)
+    base = library_base(filters, hits)
+    %{tracks: library_rows(base, filters, hits), total: Repo.aggregate(base, :count, :id)}
+  end
+
+  defp library_rows(base, filters, hits) do
+    base
     |> order_by(^library_order(filters))
     |> paginate(filters)
     |> preload([song: s], soundcharts_song: s)
@@ -462,7 +471,9 @@ defmodule Beatgrid.Library.TrackQuery do
 
   # The shared filtered base (join + WHERE chain), without sort/pagination/preload —
   # so list, count, and ids all share one filter definition.
-  defp library_base(filters) do
+  defp library_base(filters), do: library_base(filters, lyric_hits(filters))
+
+  defp library_base(filters, hits) do
     Track
     |> join(:left, [t], s in assoc(t, :soundcharts_song), as: :song)
     |> where([t], t.status == :present)
@@ -483,7 +494,7 @@ defmodule Beatgrid.Library.TrackQuery do
     |> filter(:unclassified, filters)
     |> filter(:gain, filters)
     |> filter(:quality_issue, filters)
-    |> search(filters)
+    |> search(Map.put(filters, :lyric_ids, Map.keys(hits)))
   end
 
   # A sung phrase widens the text search; every other filter still applies.
@@ -950,6 +961,10 @@ defmodule Beatgrid.Library.TrackQuery do
       {d, dynamic([t], t.norm_title)}
     ]
 
+  defp order_terms(:title, d),
+    do: [{nulls(d), dynamic([t], fragment("nullif(?, '')", t.norm_title))}]
+
+  defp order_terms(:added, d), do: [{nulls(d), dynamic([t], t.inserted_at)}]
   defp order_terms(:folder, d), do: [{nulls(d), dynamic([t], t.genre_folder)}]
   defp order_terms(:rating, d), do: [{nulls(d), dynamic([t], t.rating)}]
   defp order_terms(:confidence, d), do: [{nulls(d), dynamic([t], t.sc_match_confidence)}]
