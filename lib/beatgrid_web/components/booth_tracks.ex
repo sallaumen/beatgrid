@@ -12,6 +12,7 @@ defmodule BeatgridWeb.BoothTracks do
 
   alias Beatgrid.Library
   alias Beatgrid.Sets
+  alias BeatgridWeb.BoothLibrary
 
   attr :track, :map, required: true
   attr :class, :string, default: ""
@@ -369,8 +370,8 @@ defmodule BeatgridWeb.BoothTracks do
 
   attr :set_id, :string, default: nil
   attr :rail_tab, :string, default: "fila"
-  attr :lib_query, :string, default: ""
-  attr :lib_tracks, :list, default: []
+  attr :crate, :map, required: true
+  attr :folders, :list, required: true
   attr :lyric_pick, :map, default: %{}
   attr :lyric_announce, :string, default: ""
   attr :played, :any, default: %MapSet{}
@@ -384,6 +385,14 @@ defmodule BeatgridWeb.BoothTracks do
   # ativa" da fila: o browse navega a que estiver marcada.
   @doc "Renders the crate search, its current result and browse/load affordances."
   def library_panel(assigns) do
+    assigns =
+      assign(assigns,
+        lib_query: assigns.crate.query,
+        lib_tracks: assigns.crate.tracks,
+        page: BoothLibrary.page(assigns.crate),
+        pages: BoothLibrary.pages(assigns.crate)
+      )
+
     ~H"""
     <section
       id="dj-library-panel"
@@ -434,7 +443,7 @@ defmodule BeatgridWeb.BoothTracks do
               type="search"
               name="q"
               value={@lib_query}
-              placeholder="Buscar na biblioteca…"
+              placeholder="Buscar…"
               aria-label="Buscar na biblioteca"
               aria-controls="dj-lib-list"
               aria-keyshortcuts="ArrowDown"
@@ -460,21 +469,147 @@ defmodule BeatgridWeb.BoothTracks do
             id="dj-lib-clear"
             type="button"
             aria-label="Limpar busca da biblioteca"
-            phx-click={JS.focus() |> JS.push("search_library", value: %{q: ""})}
+            phx-click={JS.focus() |> JS.push("clear_library")}
             phx-remove={JS.focus(to: "#dj-lib-search:has(#dj-lib-clear:focus) #dj-lib-query")}
             class="booth-feedback shrink-0 rounded-md px-2 py-1.5 text-body-sm text-ink-secondary hover:bg-white/5 hover:text-ink"
           >
-            Limpar
+            <.icon name="hero-x-mark" class="size-4" /><span class="sr-only">Limpar</span>
           </button>
+          <div class="dj-lib-sort">
+            <select id="dj-lib-sort" name="sort" aria-label="Ordenar biblioteca por">
+              <option
+                :for={{field, label} <- BoothLibrary.sorts()}
+                value={field}
+                selected={field == @crate.sort}
+              >
+                {label}
+              </option>
+            </select>
+            <button
+              id="dj-lib-direction"
+              type="button"
+              phx-click="reverse_library"
+              aria-label={
+                if @crate.dir == :asc, do: "Usar ordem decrescente", else: "Usar ordem crescente"
+              }
+              title="Inverter ordem"
+            >
+              <.icon
+                name={if @crate.dir == :asc, do: "hero-arrow-up", else: "hero-arrow-down"}
+                class="size-4"
+              />
+            </button>
+          </div>
+          <details
+            id="dj-lib-filters"
+            phx-mounted={JS.ignore_attributes("open")}
+            phx-click-away={JS.remove_attribute("open")}
+          >
+            <summary
+              aria-controls="dj-lib-options"
+              title="Filtrar biblioteca"
+              aria-label={"Filtros da biblioteca · #{map_size(@crate.filters)} ativos"}
+            >
+              <.icon name="hero-adjustments-horizontal" class="size-4" />
+              <span class="dj-lib-label">Filtros</span>
+              <b :if={map_size(@crate.filters) > 0}>{map_size(@crate.filters)}</b>
+            </summary>
+            <div id="dj-lib-options">
+              <label class="dj-lib-folder">
+                Pasta
+                <select name="genre_folder">
+                  <option value="">Todas</option>
+                  <option
+                    :for={folder <- @folders}
+                    value={folder.key}
+                    selected={@crate.filters[:genre_folder] == folder.key}
+                  >
+                    {folder.display_name}
+                  </option>
+                </select>
+              </label>
+              <label :for={{key, label} <- [bpm_min: "BPM mín.", bpm_max: "BPM máx."]}>
+                {label}
+                <input
+                  type="number"
+                  name={key}
+                  min="1"
+                  max="999"
+                  placeholder="Livre"
+                  value={@crate.filters[key] || ""}
+                  phx-debounce="250"
+                />
+              </label>
+              <label>
+                Tom
+                <select name="camelot">
+                  <option value="">Todos</option>
+                  <option
+                    :for={code <- for(n <- 1..12, side <- ~w(A B), do: "#{n}#{side}")}
+                    value={code}
+                    selected={@crate.filters[:camelot] == code}
+                  >
+                    {code}
+                  </option>
+                </select>
+              </label>
+              <label>
+                Nota mín.
+                <select name="rating_min">
+                  <option value="">Todas</option>
+                  <option :for={n <- 1..10} value={n} selected={@crate.filters[:rating_min] == n}>
+                    {n}+
+                  </option>
+                </select>
+              </label>
+              <div class="dj-lib-filter-actions">
+                <button
+                  type="button"
+                  id="dj-lib-reset"
+                  phx-click={JS.focus() |> JS.push("reset_library")}
+                  disabled={@crate.filters == %{}}
+                >Limpar filtros</button>
+                <button
+                  type="button"
+                  phx-click={
+                    JS.remove_attribute("open", to: "#dj-lib-filters")
+                    |> JS.focus(to: "#dj-lib-query")
+                  }
+                >Ver {if @crate.total == 1, do: "1 faixa", else: "#{@crate.total} faixas"}</button>
+              </div>
+            </div>
+          </details>
         </form>
-        <span
-          :if={length(@lib_tracks) >= 50}
-          class="dj-source-compact-count text-caption text-ink-muted"
-          title="50 faixas · refine a busca para ver mais"
-        >
-          <span class="font-mono">50</span>
-          faixas<span class="sr-only"> · refine a busca para ver mais</span>
-        </span>
+        <nav id="dj-lib-pages" aria-label="Páginas da biblioteca">
+          <button
+            type="button"
+            id="dj-lib-prev"
+            phx-click="library_page"
+            phx-value-action="prev"
+            phx-value-revision={@crate.revision}
+            aria-label="Página anterior"
+            disabled={@page <= 1}
+          >
+            <.icon name="hero-chevron-left" class="size-4" />
+          </button>
+          <span
+            title={"Página #{@page} de #{@pages} · #{@crate.total} faixas"}
+            aria-label={"Página #{@page} de #{@pages} · #{@crate.total} faixas"}
+          >
+            {@page}<span> / </span>{@pages}
+          </span>
+          <button
+            type="button"
+            id="dj-lib-next"
+            phx-click="library_page"
+            phx-value-action="next"
+            phx-value-revision={@crate.revision}
+            aria-label="Próxima página"
+            disabled={@page >= @pages}
+          >
+            <.icon name="hero-chevron-right" class="size-4" />
+          </button>
+        </nav>
       </div>
       <div class="dj-source-catalog flex min-h-0 flex-1 flex-col">
         <div
@@ -488,7 +623,10 @@ defmodule BeatgridWeb.BoothTracks do
             <strong class="font-semibold text-ink">{@swap.track.tag_title || @swap.track.filename}</strong>
             <span :if={@swap.track.tag_artist}>— {@swap.track.tag_artist}</span>
             <span
-              :if={Enum.all?(@lib_tracks, &@queue_positions[&1.id])}
+              :if={
+                @crate.total == length(@lib_tracks) &&
+                  Enum.all?(@lib_tracks, &@queue_positions[&1.id])
+              }
               id="dj-swap-empty"
               class="block text-ink-muted"
             >
@@ -496,7 +634,9 @@ defmodule BeatgridWeb.BoothTracks do
             </span>
           </p>
           <button
-            :if={Enum.all?(@lib_tracks, &@queue_positions[&1.id])}
+            :if={
+              @crate.total == length(@lib_tracks) && Enum.all?(@lib_tracks, &@queue_positions[&1.id])
+            }
             type="button"
             phx-click="queue_remove"
             phx-value-set_id={@set_id}
@@ -516,7 +656,7 @@ defmodule BeatgridWeb.BoothTracks do
         >
           {case @lib_tracks do
             [] ->
-              if String.trim(@lib_query) == "",
+              if String.trim(@lib_query) == "" and @crate.filters == %{},
                 do: "Nenhuma faixa disponível na biblioteca.",
                 else: "Nenhuma faixa corresponde à busca."
 
@@ -534,10 +674,16 @@ defmodule BeatgridWeb.BoothTracks do
         <ol
           id="dj-lib-list"
           data-query={@lib_query}
+          data-revision={@crate.revision}
+          data-action={@crate.action}
+          data-before={to_string(@crate.start > 0)}
+          data-after={to_string(@crate.start + length(@lib_tracks) < @crate.total)}
+          phx-hook=".LibraryWindow"
           class="dj-source-list min-h-0 flex-1 overflow-auto"
         >
           <li
             :for={t <- @lib_tracks}
+            :key={t.id}
             id={"dj-library-track-#{t.id}"}
             data-dj-entry
             draggable={to_string(!is_nil(@set_id))}
@@ -624,10 +770,11 @@ defmodule BeatgridWeb.BoothTracks do
             </div>
           </li>
         </ol>
-        <p :if={length(@lib_tracks) >= 50} class="dj-source-footer text-caption text-ink-muted">
-          <span class="font-mono">50</span> faixas · refine a busca para ver mais
-        </p>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryWindow">
+        import {libraryWindow} from "@/js/dj/library_window.js"
+        export default libraryWindow
+      </script>
     </section>
     """
   end

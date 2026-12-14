@@ -38,10 +38,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
   alias Beatgrid.Lyrics
   alias Beatgrid.Playback
   alias Beatgrid.Sets
+  alias BeatgridWeb.BoothLibrary
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.TrackIdentity
-
-  @library_page 50
 
   @impl true
   def mount(_params, _session, socket) do
@@ -81,8 +80,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
        hint_deck: nil,
        preflight: nil,
        rail_tab: nil,
-       lib_query: "",
-       lib_tracks: [],
+       crate: BoothLibrary.search(%BoothLibrary{}, %{}),
+       library_folders: Library.GenreFolders.list(),
        lyric_pick: %{},
        lyric_announce: "",
        queue_announce: "",
@@ -93,7 +92,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
        midi: %{connected: false, name: nil}
      )
      |> SetChoices.refresh()
-     |> ensure_library_loaded()
      |> refresh_health()}
   end
 
@@ -250,8 +248,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
            |> assign(
              swapping: id,
              rail_tab: "biblioteca",
-             lib_query: query,
-             lib_tracks: search_library(query),
+             crate: BoothLibrary.search(socket.assigns.crate, %{"q" => query}),
              lyric_pick: %{},
              lyric_announce: ""
            )
@@ -397,29 +394,32 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # ── fila ↔ biblioteca (o botão do browse alterna; girar navega as linhas) ──
 
   def handle_event("rail_tab", %{"tab" => tab}, socket) when tab in ["fila", "biblioteca"],
-    do: {:noreply, socket |> assign(rail_tab: tab) |> ensure_library_loaded()}
+    do: {:noreply, assign(socket, rail_tab: tab)}
 
   def handle_event("toggle_rail_tab", _params, socket) do
     tab = if browse_target(socket.assigns) == "fila", do: "biblioteca", else: "fila"
-    {:noreply, socket |> assign(rail_tab: tab) |> ensure_library_loaded()}
+    {:noreply, assign(socket, rail_tab: tab)}
   end
 
-  def handle_event("search_library", %{"q" => q}, socket),
-    do:
-      {:noreply,
-       socket
-       |> assign(
-         lib_query: q,
-         lib_tracks: search_library(q),
-         lyric_pick: %{},
-         lyric_announce: ""
-       )
-       |> refresh_health()}
+  def handle_event("search_library", params, socket),
+    do: show_library(socket, BoothLibrary.search(socket.assigns.crate, params))
+
+  def handle_event("clear_library", _, socket),
+    do: show_library(socket, BoothLibrary.clear(socket.assigns.crate))
+
+  def handle_event("reset_library", _, socket),
+    do: show_library(socket, BoothLibrary.reset(socket.assigns.crate))
+
+  def handle_event("reverse_library", _, socket),
+    do: show_library(socket, BoothLibrary.reverse(socket.assigns.crate))
+
+  def handle_event("library_page", params, socket),
+    do: show_library(socket, BoothLibrary.navigate(socket.assigns.crate, params))
 
   # Which of a track's matching verses its library row shows and loads.
   def handle_event("step_lyric_hit", %{"track_id" => id, "dir" => dir}, socket)
       when dir in ["1", "-1"] do
-    case Enum.find(socket.assigns.lib_tracks, &(&1.id == id)) do
+    case Enum.find(socket.assigns.crate.tracks, &(&1.id == id)) do
       %{lyric_hits: [_ | _] = hits} ->
         index =
           Integer.mod(
@@ -815,16 +815,21 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
-  # A Biblioteca fica sempre visível — carrega assim que estiver vazia (mount,
-  # troca de lista ativa), não só quando a aba estava aberta.
-  defp ensure_library_loaded(%{assigns: %{lib_tracks: []}} = socket),
-    do: assign(socket, lib_tracks: search_library(socket.assigns.lib_query))
+  defp show_library(socket, nil), do: {:noreply, socket}
 
-  defp ensure_library_loaded(socket), do: socket
+  defp show_library(socket, crate) do
+    picks =
+      if crate.action in ["down", "up"],
+        do: Map.take(socket.assigns.lyric_pick, Enum.map(crate.tracks, & &1.id)),
+        else: %{}
+
+    {:noreply,
+     socket |> assign(crate: crate, lyric_pick: picks, lyric_announce: "") |> refresh_health()}
+  end
 
   # The chips are static markup: one query when the Fila or the library result
   # changes, never on a deck tick. The booth shows what stops or spoils a record.
-  defp refresh_health(%{assigns: %{entries: entries, lib_tracks: lib_tracks}} = socket) do
+  defp refresh_health(%{assigns: %{entries: entries, crate: %{tracks: lib_tracks}}} = socket) do
     health =
       (Enum.map(entries, & &1.track) ++ lib_tracks)
       |> Health.for_tracks()
@@ -844,17 +849,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp swap_refusal, do: "A faixa no ar ou carregada num deck não é trocada."
-
-  # O limite vai NA QUERY — sem ele, cada tecla materializava a biblioteca
-  # inteira (com preloads) para ficar com 50.
-  defp search_library(q) do
-    filters =
-      if q in [nil, ""],
-        do: %{limit: @library_page},
-        else: %{search: q, lyrics: true, limit: @library_page}
-
-    Tracks.library(filters)
-  end
 
   # A sung line found by the library search: the deck is cued there, stopped.
   # The position comes from the client, so anything unreadable loads at the start.
@@ -1747,7 +1741,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     deck_tracks =
       Enum.reject([assigns.deck_a, assigns.deck_b, assigns.hint && assigns.hint.track], &is_nil/1)
 
-    tracks = Enum.map(assigns.entries, & &1.track) ++ assigns.lib_tracks ++ deck_tracks
+    tracks = Enum.map(assigns.entries, & &1.track) ++ assigns.crate.tracks ++ deck_tracks
     TrackIdentity.ambiguous_ids(tracks)
   end
 
@@ -2720,8 +2714,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <.library_panel
                 set_id={@set && @set.id}
                 rail_tab={@browse_target}
-                lib_query={@lib_query}
-                lib_tracks={@lib_tracks}
+                crate={@crate}
+                folders={@library_folders}
                 lyric_pick={@lyric_pick}
                 lyric_announce={@lyric_announce}
                 ambiguous_ids={@ambiguous_ids}
