@@ -1,8 +1,11 @@
+import {recordMotion} from "./source_motion.js"
+
 // The LiveView owns the result window. A scroll requests just one adjacent
 // page and never supplies an offset. Do not scroll the surrounding booth.
 export const libraryWindow = {
   mounted() {
     const list = this.el
+    this.motion = recordMotion(list)
     this.top = list.scrollTop
     this.revision = list.dataset.revision
     this.onScroll = () => {
@@ -20,7 +23,7 @@ export const libraryWindow = {
   },
 
   beforeUpdate() {
-    if (!this.pending) return
+    if (!this.pending) return this.motion.capture()
     const list = this.el
     const top = list.getBoundingClientRect().top
     const row = Array.from(list.children).find(el => el.getBoundingClientRect().bottom > top)
@@ -29,7 +32,7 @@ export const libraryWindow = {
 
   updated() {
     const list = this.el
-    if (this.revision === list.dataset.revision) return
+    if (this.revision === list.dataset.revision) return this.motion.update(true)
     this.revision = list.dataset.revision
     const row = this.anchor && document.getElementById(this.anchor.id)
     if (["up", "down"].includes(list.dataset.action) && row) {
@@ -39,8 +42,12 @@ export const libraryWindow = {
     }
     this.top = list.scrollTop
     this.anchor = null
+    this.motion.update(["up", "down"].includes(list.dataset.action))
   },
 
   reconnected() { this.pending = false },
-  destroyed() { this.el.removeEventListener("scroll", this.onScroll) }
+  destroyed() {
+    this.motion.stop()
+    this.el.removeEventListener("scroll", this.onScroll)
+  }
 }

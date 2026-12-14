@@ -24,6 +24,14 @@ const playing = (page, trackId, fromS = 0, timeout = 30_000) => page.waitForFunc
 try {
   const page = await browser.newPage({viewport: {width: 3440, height: 1300}})
   await page.addInitScript(muteSpeakers)
+  await page.addInitScript(() => {
+    window.recordMotion = []
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (frames, options) {
+      if (options?.id?.startsWith("record-")) window.recordMotion.push(options.id)
+      return animate.call(this, frames, options)
+    }
+  })
   diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
@@ -36,6 +44,7 @@ try {
   page.setDefaultTimeout(5000)
   await page.getByRole("button", {name: "Tocar set do início"}).click()
   const start = await playing(page, first)
+  const audio = await page.locator("#dj-audio-a").elementHandle()
   await page.setViewportSize({width: 1280, height: 800})
   await page.locator("#dj-source-focus").click()
   const list = page.locator("#dj-lib-list")
@@ -65,12 +74,15 @@ try {
   assert.equal(await list.evaluate(el => el.scrollTop), 0)
   await page.locator("#dj-lib-next").click()
   await waitRevision(8)
+  assert.deepEqual(await page.evaluate(() => window.recordMotion.filter(id => id === "record-move")), [])
   await page.locator("#dj-lib-sort").selectOption("bpm")
   await waitRevision(9)
   assert.ok(await page.locator("#dj-lib-prev").isDisabled())
   await page.locator("#dj-lib-direction").click()
   await waitRevision(10)
   assert.match(await rows.first().locator(".dj-source-bpm").textContent(), /140/)
+  const changes = await page.evaluate(() => window.recordMotion.splice(0))
+  assert.ok(changes.includes("record-enter") && changes.includes("record-exit"), "old and new titles receive distinct transitions")
   const filters = page.locator("#dj-lib-filters")
   await filters.locator("summary").click()
   await filters.locator("[name=bpm_max]").fill("98")
@@ -100,6 +112,7 @@ try {
   const undo = page.locator("#dj-queue-undo")
   await undo.waitFor()
   assert.equal(await queue.count(), 1)
+  if (shots) await page.locator(".dj-source-layout").screenshot({path: `${shots}/undo.png`})
   assert.ok(await queue.first().locator('[phx-click="queue_remove"]').isDisabled())
   await undo.click()
   await undo.waitFor({state: "hidden"})
@@ -119,6 +132,26 @@ try {
   assert.equal(await filters.locator("[name=bpm_min]").inputValue(), "130")
   assert.equal(await rows.first().getAttribute("data-track-id"), extra)
   assert.equal(await page.evaluate(() => window.__djEngine.snapshot().b.trackId), last)
+
+  const find = page.locator("#dj-queue-find")
+  await find.click()
+  const query = page.locator("#dj-queue-query")
+  await query.fill("TRÍO")
+  const match = page.locator("#dj-queue-list [data-found]")
+  assert.equal(await match.getAttribute("data-track-id"), first)
+  await query.press("Enter")
+  assert.equal(await match.getAttribute("data-track-id"), last)
+  assert.equal(await queue.count(), 2)
+  if (shots) await page.locator(".dj-source-layout").screenshot({path: `${shots}/queue-search.png`})
+  await query.press("Shift+Enter")
+  assert.equal(await match.getAttribute("data-track-id"), first)
+  await query.fill("inexistente")
+  assert.equal(await match.count(), 0)
+  await query.press("Escape")
+  assert.equal(await page.locator("#dj-booth").getAttribute("data-source-focus"), "true")
+  assert.ok(await query.isHidden())
+  await page.emulateMedia({reducedMotion: "reduce"})
+  await page.evaluate(() => window.recordMotion.length = 0)
   for (const [width, height] of [[1024, 768], [1512, 860], [3440, 1300], [390, 844]]) {
     await page.setViewportSize({width, height})
     await page.locator("#dj-lib-query").fill("Chuva")
@@ -127,7 +160,9 @@ try {
     assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `controls fit at ${width}`)
     if (shots) await header.screenshot({path: `${shots}/header-${width}.png`})
   }
+  assert.deepEqual(await page.evaluate(() => window.recordMotion), [], "respect reduced motion")
   assert.equal((await playing(page, first, start.at)).deck, "a")
+  assert.ok(await audio.evaluate(node => node === document.getElementById("dj-audio-a")))
   assert.deepEqual(errors, [])
   console.log("booth library: ok")
 } catch (error) {
