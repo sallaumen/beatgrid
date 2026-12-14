@@ -1004,3 +1004,16 @@ test("Auto refuses a measured rest shorter than a local beat even if it fits the
     assert.ok(!planRoteiro({...args, beats}).some(m => m.rest))
   }
 })
+
+test("Alta shares the fill reserve, but only two distinct solos can lift a quiet draw", () => {
+  const full = Array.from({length: 25}, (_, i) => sung(20_000 + i * 6000, "vem dançar", 3))
+  const arrange = (lines, seed, settings = tuned("alta")) =>
+    planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed}).filter(m => !m.support)
+  const two = full.filter((_, i) => i !== 5 && i !== 18)
+  assert.equal(arrange(full, 13).length, 20)
+  assert.equal(arrange(full, 2).length, 8)
+  assert.equal(arrange(full.filter((_, i) => i !== 5), 2).length, 8)
+  assert.equal(arrange(two, 2).length, 14)
+  assert.equal(arrange(two, 2, tuned("alta", {}, {budget: 10})).length, 7)
+  assert.equal(arrange(two, 13, tuned("alta", {}, {budget: 10})).length, 10)
+})

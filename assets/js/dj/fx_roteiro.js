@@ -194,10 +194,9 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   }
   const preset = tunedRules(settings ?? {level})
   const beat = 60_000 / bpm, roll = dice(seed)
-  // Pick the arrangement once per load. A quiet draw spends at most half the
-  // slots in both passes; looking at the wave or ticking the pilot never rerolls.
+  // Pick the arrangement once per load. Looking at the wave or ticking the pilot never rerolls.
   const quiet = preset.band > 0 && dice(seed ^ 0x31d89a7)() < 1 / 3
-  // On a full Média draw the two fill slots can instead serve measured
+  // On a full draw the fill slots can instead serve measured
   // moments. The fill pass still observes the same shared track limit.
   const budget = quiet ? Math.ceil(preset.budget / 2) : preset.useReserve ? preset.trackLimit : preset.budget
   const rules = {...preset, budget, fillMax: quiet ? Math.floor(preset.fillMax / 2) : preset.fillMax}
@@ -224,6 +223,18 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       }
       return false
     })
+  }
+  // Count distinct breaks after vocal and chorus exclusions, never count
+  // different colours offered for the same solo as separate opportunities.
+  if (quiet && rules.soloReply) {
+    const solos = new Set(moments.filter(m => m.solo && m.options.length).map(m => m.id))
+    rules.trackLimit = Math.floor(preset.trackLimit * (solos.size >= 2 ? 0.7 : 0.5))
+    rules.budget = solos.size >= 2 ? rules.trackLimit : Math.min(rules.budget, rules.trackLimit)
+  }
+  // A DJ favouring a fill-only effect must still get a chance to hear it.
+  if (rules.soloReply && rules.beds.some(kind => !PASSAGE_BEDS.includes(kind) && amountOf(rules, kind) > 1)) {
+    const reserve = Math.min(rules.fillMax, Math.floor(rules.trackLimit / 4))
+    rules.budget = Math.min(rules.budget, rules.trackLimit - reserve)
   }
   const chosen = choose(moments, rules, beat, durationMs, decisions)
   if (rules.fillMax && sung.length > 1) {

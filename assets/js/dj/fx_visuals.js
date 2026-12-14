@@ -43,8 +43,8 @@ export const AUTO_LEVELS = Object.freeze({
   media: Object.freeze({label: "Média", description: "Até 14 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
     useReserve: true, verseRoom: true, budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 8, radio: true,
     layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 1, acentoMax: 2, calorMax: 0, suspensaoMax: 1, focoMax: 1, oitavaMax: 0}),
-  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar Repete e filtros fora do canto e do refrão. Solos longos podem ter uma segunda resposta. Alguns roteiros usam metade do limite.",
-    soloReply: true, verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
+  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar Repete e filtros fora do canto e do refrão. Solos longos podem ter uma segunda resposta. Roteiros mais leves usam até metade do limite ou 70% com dois solos disponíveis.",
+    soloReply: true, useReserve: true, verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
     layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, repeteMax: 2,
     quedaMax: 3, reversoMax: 2, horizonteMax: 1, acentoMax: 3, calorMax: 1, suspensaoMax: 2, focoMax: 1, oitavaMax: 1}),
 })
