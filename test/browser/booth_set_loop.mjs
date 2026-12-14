@@ -45,14 +45,14 @@ try {
   assert.equal(await choices.count(), 6)
   const draw = sheet.locator("#dj-fx-repeat")
   await draw.check()
-  const portrait = sheet.locator("[data-profile-candidate] svg")
+  const priorities = sheet.locator("[data-profile-candidate] ul")
   await page.emulateMedia({reducedMotion: "no-preference"})
   await sheet.locator("[data-profile-choice=roots]").press("ArrowDown")
   assert.equal(await page.evaluate(() => document.activeElement.dataset.profileChoice), "voice")
-  await portrait.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  await priorities.evaluate(el => Promise.all(el.getAnimations({subtree: true}).map(a => a.finished)))
   await page.emulateMedia({reducedMotion: "reduce"})
   await sheet.locator("[data-profile-choice=roots]").click()
-  assert.equal(await portrait.evaluate(el => el.getAnimations().length), 0)
+  assert.equal(await priorities.evaluate(el => el.getAnimations({subtree: true}).length), 0)
   for (const width of [390, 1280, 1440]) {
     await page.setViewportSize({width, height: width === 1440 ? 900 : 800})
     assert.ok(await sheet.locator("[data-profile-desk]").evaluate(el => el.scrollWidth <= el.clientWidth + 1),

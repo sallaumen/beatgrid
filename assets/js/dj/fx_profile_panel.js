@@ -29,45 +29,44 @@ export function mountProfileDraw(checkbox, storage, fixed) {
   }
 }
 
-// Phase portraits, not meters. Build each static path once and animate only
-// the incoming portrait on a change of identity.
-const ratios = {classic: [1, 2], roots: [1, 1], voice: [2, 3], pulse: [3, 1], space: [3, 4], psy: [5, 4]}
-const paths = new Map()
-function portrait(id) {
-  if (paths.has(id)) return paths.get(id)
-  const [x, y] = ratios[id]
-  const points = []
-  for (let line = 0; line < 11; line++) {
-    const phase = line * 0.075
-    for (let i = 0; i <= 144; i++) {
-      const t = i * Math.PI / 72
-      const u = 80 + (76 - line * 1.7) * Math.sin(x * t + phase)
-      const v = 40 + (23 + line * 1.3) * Math.cos(y * t - phase)
-      points.push((i ? "L" : "M") + u.toFixed(1) + " " + v.toFixed(1))
+// The three strongest eligible effects, in the same units as the pedal controls.
+// Keep the rows mounted so only changes in priority move the segments.
+function priorities({make, on, locate}) {
+  const list = make("ul", {"aria-label": "Principais efeitos e pesos"})
+  const rows = Array.from({length: 3}, () => {
+    const row = make("li"), name = make("strong"), amount = make("span")
+    const button = make("button", {type: "button", "aria-controls": "dj-fxsheet-efeitos"})
+    on(button, "click", () => locate(button.dataset.priority))
+    button.append(name, amount)
+    row.append(button)
+    list.append(row)
+    return (entry, value, current) => {
+      row.hidden = !entry
+      if (!entry) return
+      button.setAttribute("data-priority", entry.kind)
+      button.title = `Localizar em Efeitos · perfil atual: ${current}`
+      button.setAttribute("aria-label", `${entry.name} · ${amountNames[value]}. ${button.title}`)
+      name.textContent = entry.name
+      amount.textContent = amountNames[value]
+      amount.setAttribute("data-weight", weights[value])
     }
-  }
-  paths.set(id, points.join(""))
-  return paths.get(id)
+  })
+  const empty = make("li", {}, "Efeitos desligados")
+  list.append(empty)
+  return {list, rows, empty}
 }
 
-function comparison(el, make, entries) {
-  const label = make("h3"), note = make("p"), stats = make("span"), palette = make("ul")
-  const path = el.querySelector("path")
+function comparison(el, {make, entries, on, locate}) {
+  const label = make("h3"), note = make("p"), stats = make("span"), palette = priorities({make, on, locate})
+  const state = make("small", {"data-profile-state": ""})
   const copy = make("div", {class: "fx-profile-copy"})
   copy.append(label, note, stats)
-  el.append(copy, palette)
-  return settings => {
+  el.append(state, copy, palette.list)
+  return (settings, role, current) => {
+    state.textContent = role
     const {id, label: name, description, amounts} = profile(settings)
     const rules = tunedRules(settings)
     if (el.dataset.style !== id) {
-      if (path) {
-        path.setAttribute("d", portrait(id))
-        path.parentNode.getAnimations().forEach(animation => animation.cancel())
-        if (el.dataset.style && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
-          path.parentNode.animate([{opacity: 0, transform: "translateY(5px)"}, {opacity: 1, transform: "none"}],
-            {duration: 200, easing: "cubic-bezier(.16,1,.3,1)"})
-        }
-      }
       el.dataset.style = id
       label.textContent = name
       note.textContent = description
@@ -81,21 +80,21 @@ function comparison(el, make, entries) {
     const active = kinds.filter(kind => levelUses(settings, kind) && !rules.off.has(kind) && limits[kind] !== 0)
     const weight = kind => weights[effectAmount(settings, kind)]
     active.sort((a, b) => weight(b) - weight(a))
-    palette.textContent = ""
-    for (const kind of active.slice(0, 3)) {
-      const row = make("li", {}, entries.find(e => e.kind === kind).name)
-      row.append(make("span", {"data-weight": weight(kind)}, amountNames[effectAmount(settings, kind)]))
-      palette.append(row)
-    }
-    if (!active.length) palette.append(make("li", {}, "Efeitos desligados"))
+    palette.empty.hidden = active.length > 0
+    palette.rows.forEach((update, i) => {
+      const kind = active[i]
+      if (!kind) return update(null)
+      update(entries.find(e => e.kind === kind), effectAmount(settings, kind), current)
+    })
   }
 }
 
-export function mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare, visible}) {
+export function mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare, visible, locate}) {
   if (!find("[data-profile-desk]")) return null
   const get = key => find("[data-profile-" + key + "]")
-  const left = comparison(get("current"), make, entries)
-  const right = comparison(get("candidate"), make, entries)
+  const controls = {make, entries, on, locate}
+  const left = comparison(get("current"), controls)
+  const right = comparison(get("candidate"), controls)
   const score = mountScore(find("[data-score]"), {make, on, compare, visible})
   const apply = get("apply"), cancel = get("cancel"), status = get("status")
   let current = profileId(read())
@@ -167,12 +166,14 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     if (next === candidate) candidate = current
     current = next
     const other = setProfile(settings, candidate)
-    left(settings)
-    right(other)
-    score?.show(other, [profile(settings), profile(other)])
+    const waiting = queued && profileId(queued)
     for (const button of buttons) {
-      button.disabled = button.dataset.profileChoice === current
-      button.setAttribute("aria-pressed", String(button.dataset.profileChoice === candidate))
+      const id = button.dataset.profileChoice
+      button.disabled = id === current
+      button.dataset.pending = String(id === waiting)
+      const suffix = id === waiting ? " · próxima frase segura" : button.disabled ? " · atual" : ""
+      button.setAttribute("aria-label", button.textContent + suffix)
+      button.setAttribute("aria-pressed", String(id === candidate))
     }
     const name = profile(settings).label
     const active = get("active")
@@ -185,14 +186,17 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
       arrow.textContent = queued ? "→ " + profile(queued).label : ""
       opener.title = queued ? "Próxima frase segura · " + profile(queued).label : "Perfis e ajustes dos efeitos automáticos"
     }
+    left(settings, "Atual", name)
+    right(other, waiting === candidate ? "Próxima frase segura" : "Comparação", name)
+    score?.show(other, [profile(settings), profile(other)])
     apply.textContent = "Usar " + profile(other).label
     const focused = apply.ownerDocument.activeElement
-    apply.disabled = !!queued && profileId(queued) === candidate
+    apply.disabled = waiting === candidate
     cancel.hidden = !queued
     if (focused === apply && apply.disabled) cancel.focus()
     if (focused === cancel && cancel.hidden) apply.focus()
     status.textContent = queued ? profile(queued).label + " na próxima frase segura" :
-      settings.on ? "FX Auto ligado nos dois decks" : "FX Auto desligado"
+      name + (settings.on ? " · FX Auto nos dois decks" : " · FX Auto desligado")
     refreshSet()
   }
   return {paint, refreshSet, refreshScore: score?.refresh, cancelScore: score?.cancel}

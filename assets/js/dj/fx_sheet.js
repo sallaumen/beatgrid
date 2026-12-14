@@ -28,7 +28,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     return el
   }
   const entries = catalogList()
-  const profiles = mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare,
+  const profiles = mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare, locate,
     visible: () => !root.hidden && !find("[data-profile-desk]").hidden})
   const pedals = new Map() // kind → {el, power, name, bars, cap}
   const mixes = new Map() // key → {input, output}
@@ -176,6 +176,14 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     if (picked) closeDetail(true)
     else close(true)
   })
+
+  // Even an excluded pedal has a readable name. Never focus the Auto switch.
+  function locate(kind) {
+    const pedal = pedals.get(kind)
+    showTab("efeitos")
+    pedal.name.focus({preventScroll: true})
+    pedal.el.scrollIntoView?.({block: "nearest", inline: "nearest"})
+  }
 
   function showTab(name) {
     for (const tab of tabs) {

@@ -489,7 +489,7 @@ try {
     assert.equal(await sheet.locator("[data-profile-candidate]").getAttribute("data-style"), "classic")
     if (shots) {
       await sheet.locator("[data-profile-choice=psy]").click()
-      await sheet.locator("[data-profile-candidate] svg").evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+      await sheet.locator("[data-profile-candidate] ul").evaluate(el => Promise.all(el.getAnimations({subtree: true}).map(a => a.finished)))
       await alta.page.screenshot({path: `${shots}/zabumba-${size}.png`})
     }
     assert.deepEqual(alta.errors, [])

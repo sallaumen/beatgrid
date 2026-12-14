@@ -2158,28 +2158,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
               >
               </div>
               <section data-profile-current class="fx-profile-side" aria-label="Perfil atual">
-                <small>Atual</small>
-                <svg
-                  viewBox="0 0 160 80"
-                  aria-hidden="true"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="0.7"
-                ><path /></svg>
               </section>
               <section
                 data-profile-candidate
                 class="fx-profile-side"
                 aria-label="Perfil em comparação"
               >
-                <small>Comparar</small>
-                <svg
-                  viewBox="0 0 160 80"
-                  aria-hidden="true"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="0.7"
-                ><path /></svg>
               </section>
               <section data-score class="fx-score" aria-label="Simulação dos dois perfis" hidden>
               </section>
