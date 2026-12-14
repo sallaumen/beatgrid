@@ -264,3 +264,21 @@ test("changing sets while a profile save is in flight isolates busy state and la
   assert.match(find("[data-profile-error]").textContent, /Tente de novo/)
   sheet.destroy()
 })
+
+test("the track limit slider can move down one step and return to the real preset including fills", () => {
+  const {find, now} = mount()
+  const input = find("[data-mix=budget]")
+  for (const [level, limit] of [["media", 10], ["alta", 20]]) {
+    find("[data-level=" + level + "]").click()
+    assert.equal(Number(input.value), limit)
+    const step = Number(input.getAttribute("step"))
+    assert.equal((limit - Number(input.getAttribute("min"))) % step, 0)
+    input.value = String(limit - step)
+    input.dispatchEvent(new Event("input"))
+    assert.equal(tunedRules(now()).trackLimit, limit - step)
+    input.value = String(limit)
+    input.dispatchEvent(new Event("input"))
+    assert.equal(tuningCount(now()), 0)
+    assert.equal(Number(input.value), limit)
+  }
+})

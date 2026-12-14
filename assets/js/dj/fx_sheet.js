@@ -217,9 +217,9 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     const clear = find("[data-sheet-clear]")
     if (clear) clear.hidden = tuned === 0
     for (const [key, {input, output, control}] of mixes) {
-      const value = rules[key]
+      const value = key === "budget" ? rules.trackLimit : rules[key]
       if (String(input.value) !== String(value)) input.value = String(value)
-      output.textContent = mixText(control, key === "budget" ? rules.trackLimit : value)
+      output.textContent = mixText(control, value)
       input.setAttribute("aria-valuetext", output.textContent)
     }
     for (const [kind, pedal] of pedals) {

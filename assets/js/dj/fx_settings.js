@@ -48,7 +48,7 @@ export function trackCaps(rules) {
 // The level's numbers the DJ may change; `key` is the rule's name in AUTO_LEVELS.
 export const MIX_CONTROLS = Object.freeze([
   {key: "atOnce", label: "Efeitos juntos", min: 1, max: 3, step: 1, unit: null},
-  {key: "budget", label: "Efeitos por faixa", min: 4, max: 60, step: 4, unit: null},
+  {key: "budget", label: "Efeitos por faixa", min: 4, max: 60, step: 2, unit: null},
   {key: "minGapBeats", label: "Respiro mínimo", min: 1, max: 4, step: 0.5, unit: "tempos"},
   {key: "introBeats", label: "Começo livre", min: 0, max: 64, step: 8, unit: "tempos"},
 ].map(Object.freeze))
@@ -75,7 +75,10 @@ function tuning(raw, id) {
   for (const {key, min, max, step} of MIX_CONTROLS) {
     const value = raw?.mix?.[key]
     if (!number(value)) continue
-    const snapped = Math.min(max, Math.max(min, min + Math.round((value - min) / step) * step))
+    // Never round a tie upward on the per-track ceiling (legacy 13 means 12).
+    const steps = (value - min) / step
+    const count = key === "budget" ? -Math.round(-steps) : Math.round(steps)
+    const snapped = Math.min(max, Math.max(min, min + count * step))
     const preset = key === "budget" ? presetTrackLimit(base) : base[key]
     if (snapped !== preset) mix[key] = snapped
   }
