@@ -85,6 +85,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
        lyric_pick: %{},
        lyric_announce: "",
        queue_announce: "",
+       queue_undo: nil,
        # Booth problems of every listed track (Fila + Biblioteca), read when either
        # list changes; and the seat being handed to another recording, if any.
        health: %{},
@@ -222,12 +223,28 @@ defmodule BeatgridWeb.DiscotecagemLive do
       %{track: %{id: ^pointer}} ->
         {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
 
-      %{track: track} ->
+      %{track: track} = entry ->
         :ok = Sets.remove(set, track)
-        {:noreply, announce_queue(socket, track, :removed)}
+        undo = %{entry: entry, token: Ecto.UUID.generate()}
+        {:noreply, socket |> announce_queue(track, :removed) |> assign(queue_undo: undo)}
 
       nil ->
         {:noreply, socket}
+    end
+  end
+
+  # A late click must never undo a more recent removal, even for the same recording.
+  def handle_event(
+        "queue_undo",
+        %{"set_id" => set_id, "token" => token},
+        %{assigns: %{set: %{id: set_id} = set, queue_undo: %{token: token, entry: seat}}} = socket
+      ) do
+    case Sets.restore(set, [seat]) do
+      :ok ->
+        {:noreply, socket |> assign(queue_undo: nil) |> announce_queue(seat.track, :added)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Não foi possível devolver a faixa à fila.")}
     end
   end
 
@@ -306,7 +323,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   def handle_event(event, _params, socket)
-      when event in ["queue_add", "queue_move", "queue_remove", "swap_start", "queue_replace"],
+      when event in [
+             "queue_add",
+             "queue_move",
+             "queue_remove",
+             "queue_undo",
+             "swap_start",
+             "queue_replace"
+           ],
       do: {:noreply, socket}
 
   def handle_event("load_deck", %{"deck" => deck, "track_id" => id} = params, socket)
@@ -735,6 +759,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         |> assign(
           set: set,
           fx_set_profile: Sets.fx_profile(set),
+          queue_undo: nil,
           entries: entries,
           predecessors: nil,
           played: MapSet.new(),
@@ -777,6 +802,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       set: nil,
       fx_set_profile: nil,
       recover_client_set?: false,
+      queue_undo: nil,
       entries: [],
       predecessors: nil,
       played: MapSet.new(),
@@ -796,6 +822,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp refresh_queue(socket, entries) do
     old_entries = socket.assigns.entries
+    # A duplicate PubSub acknowledgement leaves undo intact. A new order
+    # invalidates the saved position, including edits made in another tab.
+    socket =
+      if socket.assigns.queue_undo &&
+           Enum.map(old_entries, & &1.track.id) != Enum.map(entries, & &1.track.id),
+         do: assign(socket, queue_undo: nil),
+         else: socket
+
     report = socket.assigns.preflight && Sets.preflight(entries)
     socket = socket |> assign(entries: entries, preflight: report) |> refresh_health()
 
@@ -2706,6 +2740,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 ambiguous_ids={@ambiguous_ids}
                 deck_ids={@deck_ids}
                 announce={@queue_announce}
+                undo={@queue_undo}
                 rail_tab={@browse_target}
                 played={@played}
                 health={@health}
