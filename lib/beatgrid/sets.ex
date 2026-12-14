@@ -809,22 +809,32 @@ defmodule Beatgrid.Sets do
   end
 
   @doc """
-  Duplicates a set into a fresh `"<name> (cópia)"` — same target style and every
-  entry copied verbatim (track, position, role, transition). A real backup: the
-  copy and the original share no rows, so editing one never touches the other.
+  Duplicates a set into a fresh `"<name> (cópia)"` with its target style, optional
+  booth profile and every entry (track, position, role, transition). The copy
+  and the original share no rows, so editing one never touches the other.
   """
   @spec duplicate(RecSet.t()) :: {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}
   def duplicate(%RecSet{id: id}) do
-    with_locked_set(id, fn %{name: name, target_style: style} ->
-      with {:ok, copy} <-
-             %RecSet{}
-             |> RecSet.changeset(%{name: RecSet.copy_name(name), target_style: style})
-             |> Repo.insert() do
-        copy_rows(id, copy.id)
-        {:ok, copy}
-      end
-    end)
-    |> notify_picker()
+    with {:ok, copy} <- with_locked_set(id, &duplicate_locked/1) do
+      Settings.invalidate()
+      notify_picker({:ok, copy})
+    end
+  end
+
+  defp duplicate_locked(source) do
+    attrs = %{name: RecSet.copy_name(source.name), target_style: source.target_style}
+
+    with {:ok, copy} <- %RecSet{} |> RecSet.changeset(attrs) |> Repo.insert(),
+         :ok <- copy_profile(copy.id, fx_profile(source)) do
+      copy_rows(source.id, copy.id)
+      {:ok, copy}
+    end
+  end
+
+  defp copy_profile(_copy_id, nil), do: :ok
+
+  defp copy_profile(copy_id, profile) do
+    with {:ok, _} <- store_fx_profile(copy_id, profile), do: :ok
   end
 
   @doc "Creates a third set by musically reordering the distinct recordings of two saved sets."

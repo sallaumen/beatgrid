@@ -35,6 +35,25 @@ defmodule Beatgrid.Sets.FxProfileTest do
     assert is_nil(Sets.fx_profile(set))
   end
 
+  test "a backup starts with the saved profile and rehearsing it cannot change the original",
+       %{set: set} do
+    {:ok, "roots"} = Sets.set_fx_profile(set, "roots", :booth)
+    assert {:ok, copy} = Sets.duplicate(set)
+    Settings.invalidate()
+    assert Sets.fx_profile(copy) == "roots"
+
+    assert {:ok, "voice"} = Sets.set_fx_profile(copy, "voice", :booth)
+    assert Sets.fx_profile(set) == "roots"
+    assert {:ok, _} = Sets.delete(set)
+    assert Sets.fx_profile(copy) == "voice"
+  end
+
+  test "a retired profile is not carried into a new copy", %{set: set} do
+    {:ok, _} = Settings.put("sets:#{set.id}:fx_profile", "retired")
+    assert {:ok, copy} = Sets.duplicate(set)
+    assert is_nil(Settings.get("sets:#{copy.id}:fx_profile", nil))
+  end
+
   test "deletion removes the preference and a stale save cannot recreate it", %{set: set} do
     assert {:ok, "voice"} = Sets.set_fx_profile(set, "voice", :booth)
     assert Sets.fx_profile(set) == "voice"
