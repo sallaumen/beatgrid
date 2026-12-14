@@ -30,7 +30,7 @@
 .booth-fxauto-open:hover { color: var(--text-primary); }
 .booth-fxauto-toggle[aria-pressed="true"] { color: var(--primary-soft); }
 .booth-fxauto-dot { width: .375rem; height: .375rem; border-radius: 9999px; background: var(--text-faint); }
-.booth-fxauto-toggle[aria-pressed="true"] .booth-fxauto-dot { background: var(--primary-soft); }
+.booth-fxauto-toggle[aria-pressed="true"] .booth-fxauto-dot { background: var(--fx-ink, var(--primary-soft)); }
 .booth-fxauto-open {
   border-left: 1px solid var(--border-soft);
   font-weight: 500;
@@ -190,24 +190,24 @@
   height: .625rem;
   border-radius: 9999px;
   background: var(--text-faint);
-  transition: left var(--motion-feedback) var(--motion-out);
+  transform: translateX(0);
 }
 .booth-fxswitch[aria-checked="true"] {
   border-color: color-mix(in srgb, var(--primary) 55%, transparent);
   background: color-mix(in srgb, var(--primary) 22%, transparent);
 }
-.booth-fxswitch[aria-checked="true"]::after { left: .875rem; background: var(--primary-soft); }
+.booth-fxswitch[aria-checked="true"]::after { transform: translateX(.75rem); background: var(--primary-soft); }
 
 .booth-fxsheet-body {
   display: flex;
-  gap: 1.25rem;
+  gap: 1rem;
   min-height: 0;
   padding: .75rem 1rem;
   overflow: auto;
 }
 .booth-fxsheet-body[hidden] { display: none; }
 
-.booth-fxmix { display: flex; flex: none; flex-direction: column; gap: .5rem; width: 12rem; }
+.booth-fxmix { display: flex; flex: none; flex-direction: column; gap: .5rem; width: 10rem; }
 .booth-fxmix-control { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-caption); color: var(--text-secondary); }
 .booth-fxmix-head { display: flex; justify-content: space-between; gap: .5rem; }
 .booth-fxmix-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-primary); }
@@ -215,35 +215,75 @@
 
 .booth-fxpedals { display: flex; flex: 1; flex-direction: column; gap: .4375rem; min-width: 0; }
 .booth-fxpedal-row { display: flex; align-items: flex-start; gap: .625rem; }
+.booth-fxpedal-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14.75rem), 1fr));
+  column-gap: 1rem;
+}
+.booth-fxpedal {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-width: 0;
+  min-height: 2rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.booth-fxpedal:is(:focus-within, :hover, [data-picked="true"]) { background: var(--surface-2); }
+.booth-fxcap {
+  color: var(--text-secondary);
+  font: var(--text-caption) var(--font-mono);
+}
+.booth-fxbars { display: flex; }
+.booth-fxbars button {
+  display: grid;
+  place-items: end center;
+  width: 1.5rem;
+  height: 1.75rem;
+  padding-bottom: .375rem;
+  cursor: pointer;
+}
+.booth-fxbars button::after {
+  content: "";
+  width: 75%;
+  height: .375rem;
+  background: var(--border-strong);
+  transform: skewX(-18deg);
+  transform-origin: bottom;
+}
+.booth-fxbars button[data-step="2"]::after { height: .625rem; }
+.booth-fxbars button[data-step="3"]::after { height: .875rem; }
+.booth-fxbars button[data-lit="true"]::after { background: var(--primary-soft); }
+.booth-fxpedal:is([data-on="false"], [data-uses="false"]) [data-lit="true"]::after { background: var(--text-disabled); }
+.booth-fxbars button:enabled:hover { background: var(--surface-pill); }
+.booth-fxswitch::before {
+  content: "";
+  position: absolute;
+  inset: -.375rem 0;
+}
+.booth-fxsheet :focus-visible, .booth-fxauto :focus-visible { outline: 2px solid var(--primary-soft); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .booth-fxswitch::after, .booth-fxbars button::after {
+    transition: transform var(--motion-feedback) var(--motion-out),
+                background-color var(--motion-feedback) var(--motion-standard);
+  }
+  .booth-fxbars button[data-lit="true"]::after { transform: skewX(-18deg) scaleY(1.15); }
+  .booth-fxauto-dot { transition: transform var(--motion-feedback) var(--motion-out), background-color var(--motion-sheet) var(--motion-standard); }
+  .booth-fxauto-toggle[aria-pressed="true"] .booth-fxauto-dot { transform: scale(1.5); }
+}
 .booth-fxsheet-label {
   flex: none;
   width: 2.75rem;
-  padding-top: .75rem;
+  padding-top: .5rem;
   color: var(--text-faint);
   font-size: var(--text-caption);
   font-weight: 600;
   letter-spacing: .14em;
   text-transform: uppercase;
 }
-.booth-fxpedal-grid {
-  display: grid;
-  flex: 1;
-  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); /* the longest pedal: "Queda do grave" beside its ceiling, bars and switch */
-  gap: .375rem;
-}
-.booth-fxpedal {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  height: 2.375rem;
-  padding: 0 .5rem 0 .5625rem;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-}
-.booth-fxpedal[data-on="false"] { background: var(--surface-deep); }
-.booth-fxpedal[data-picked="true"] { border-color: color-mix(in srgb, var(--primary) 55%, transparent); }
 .booth-fxpedal-name {
+  line-height: 1.2;
+  min-height: 1.75rem;
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -260,30 +300,6 @@
 }
 .booth-fxpedal-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .booth-fxpedal:is([data-on="false"], [data-uses="false"]) .booth-fxpedal-name { color: var(--text-faint); }
-.booth-fxcap {
-  padding: 1px 4px;
-  border: 1px solid color-mix(in srgb, var(--amber) 35%, transparent);
-  border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--amber) 10%, transparent);
-  color: var(--amber);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 600;
-}
-.booth-fxbars { display: flex; align-items: flex-end; gap: 2px; height: 1.125rem; }
-.booth-fxbars button {
-  width: .5rem;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: var(--surface-pill);
-  cursor: pointer;
-}
-.booth-fxbars button[data-step="1"] { height: 40%; }
-.booth-fxbars button[data-step="2"] { height: 70%; }
-.booth-fxbars button[data-step="3"] { height: 100%; }
-.booth-fxbars button[data-lit="true"] { background: var(--primary-soft); }
-.booth-fxpedal:is([data-on="false"], [data-uses="false"]) .booth-fxbars button[data-lit="true"] { background: var(--text-disabled); }
 .booth-fxsheet-rule { margin: .125rem 0 0 3.375rem; color: var(--text-faint); font-size: var(--text-caption); }
 
 .booth-fxdetail {
@@ -337,3 +353,52 @@
 .booth-fxcatalog-table tbody th { color: var(--text-primary); font-size: var(--text-body-sm); font-weight: 600; white-space: nowrap; }
 .booth-fxcatalog-table td:nth-child(3) { color: var(--text-secondary); }
 .booth-fxcatalog-cap { color: var(--amber); font-family: var(--font-mono); white-space: nowrap; }
+.booth-fxcatalog-table tbody button {
+  min-height: 1.5rem;
+  color: var(--primary-soft);
+  text-decoration: underline;
+  text-underline-offset: .1875rem;
+  cursor: pointer;
+}
+.booth-fxcatalog-table tbody tr:is(:hover, :focus-within) { background: var(--surface-2); }
+.booth-fxcatalog-table .booth-fxcatalog-code { width: 18%; overflow-wrap: anywhere; color: var(--text-faint); }
+@container booth (width < 48rem) {
+  .booth-fxsheet-body:not(.booth-fxcatalog) { flex-direction: column; }
+  .booth-fxmix { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .booth-fxmix input { min-width: 0; }
+  .booth-fxpedal-row { flex-direction: column; gap: 0; }
+  .booth-fxpedal-grid { width: 100%; }
+  .booth-fxsheet-rule { margin-left: 0; }
+  .booth-fxcatalog-table { min-width: 44rem; }
+  .booth-fxcatalog-table tr > th:first-child { position: sticky; left: 0; background: var(--surface); }
+  .booth-fxcatalog-table thead th { z-index: 1; }
+  .booth-fxcatalog-table thead th:first-child { z-index: 2; }
+}
+
+/* The switch is permission. Only a deck report lights the row below the name. */
+.booth-fxactivity {
+  display: flex;
+  gap: .375rem;
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+.booth-fxactivity [data-pedal-live="a"] { color: var(--primary-soft); }
+.booth-fxactivity [data-pedal-live="b"] { color: var(--blue); }
+.booth-fxactivity span::before {
+  content: "";
+  display: inline-block;
+  width: .4375rem;
+  height: .4375rem;
+  margin-right: .1875rem;
+  border: 1px solid currentColor;
+}
+.booth-fxactivity [data-state="on"]::before {
+  background: currentColor;
+  transform: scale(1.25);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .booth-fxactivity span::before {
+    transition: transform var(--motion-feedback) var(--motion-out),
+                background-color var(--motion-feedback) var(--motion-standard);
+  }
+}

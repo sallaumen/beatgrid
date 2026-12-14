@@ -848,6 +848,20 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
   byId("dj-fxauto")?.addEventListener("click", () => applySettings(setOn(settings, !settings.on)), {signal: aborts.signal})
   const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, cancelPending, profileSet, compare})
+
+  // The engine schedules ahead. A silent capture is still waiting for its return.
+  function paintPedal(fx, positionMs) {
+    if (!sheet) return
+    const {plan, planned, startMs} = fx
+    const open = plan?.softEntry?.fromMs ?? planned?.rest?.fromMs ?? startMs
+    const returned = plan?.repeats?.[0]?.atMs ?? plan?.captureEndMs ?? startMs + (plan?.preDelayMs ?? 0)
+    const first = Math.max(open, returned)
+    const state = fx.state === "on" && positionMs >= first ? "on" : "armed"
+    if (state === fx.pedalState) return
+    fx.pedalState = state
+    sheet.activity(fx.deck, fx.kind, state, !!fx.moveId)
+  }
+
   paintAuto()
   const pilotTimer = timers.setInterval(runPilots, COPILOT_MS)
 
@@ -884,6 +898,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if ((live[deck][kind]?.moveId ?? null) !== nextMoveId) pilot.wave = null
       if (state === "off") {
         delete live[deck][kind]
+        sheet?.activity(deck, kind, "off")
         // The DJ's hand on a move still armed takes it out of the roteiro (its chip puts
         // it back); the filter knob taking the band only lets it go for this pass.
         if (moveId && !releasing && !pilot.fired.has(moveId)) {
@@ -898,6 +913,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         live[deck][kind] = {...report, planned, decision, fromMs: state === "armed"
           ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
           : live[deck][kind]?.fromMs}
+        if (sheet) paintPedal(live[deck][kind], engine.decks[deck].positionMs())
       }
       // The count pays for what sounded: a move cancelled while armed costs nothing.
       if (state === "on" && moveId && !pilot.fired.has(moveId)) {
@@ -926,6 +942,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // The jog as the effect's clock: four marks charge up to the word, then the ring drains.
     paint(d, positionMs) {
       for (const fx of Object.values(live[d])) {
+        if (fx.state === "on" && fx.pedalState !== "on") paintPedal(fx, positionMs)
         if (fx.state !== "armed") continue
         const button = byId(`dj-throw-${d}-${fx.kind}`)
         const span = fx.startMs - fx.fromMs

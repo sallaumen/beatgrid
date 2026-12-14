@@ -7,7 +7,7 @@ const profile = (id, label, description, level, amounts, limits = {}) => Object.
 })
 
 export const FX_PROFILES = Object.freeze([
-  profile("classic", "Minha mesa", "Seus ajustes originais de sensibilidade e efeitos.", DEFAULT_AUTO_LEVEL,
+  profile("classic", "Minha mesa", "A densidade decide quais efeitos entram na voz e na banda.", DEFAULT_AUTO_LEVEL,
     {suspensao: "muito"}),
   profile("roots", "Raiz", "Preserva a gravação e dá corpo à banda nos intervalos do canto.", "baixa",
     {calor: "muito", foco: "normal", acento: "pouco", eco: "pouco"},
@@ -20,7 +20,7 @@ export const FX_PROFILES = Object.freeze([
   profile("space", "Sanfona", "Abre os solos em estéreo e destaca a melodia sem trocar o pulso.", "media",
     {horizonte: "muito", foco: "muito", suspensao: "normal", oitava: "pouco", pingpong: "pouco"},
     {horizonteMax: 2, focoMax: 2, suspensaoMax: 1, oitavaMax: 1}),
-  profile("psy", "Forrodélico", "Combina Rádio, Dub e Eco reverso com movimento nos trechos instrumentais.", "alta",
+  profile("psy", "Forrodélico", "Dá cor de Rádio à introdução ou à voz e alterna Dub e Reverso.", "alta",
     {radio: "muito", dub: "muito", reverso: "muito", pingpong: "pouco", phaser: "normal",
       varredura: "pouco", suspensao: "normal", horizonte: "normal"},
     {reversoMax: 2, suspensaoMax: 1, horizonteMax: 1}),

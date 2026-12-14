@@ -14,6 +14,31 @@ import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses,
 const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
 const LAYER_NAMES = Object.freeze({voz: "voz", banda: "banda"})
 
+// A pedal can be in use on both decks, even when excluded from Auto.
+function pedalActivity(name, make) {
+  const label = name.getAttribute("aria-label")
+  const line = make("span", {class: "booth-fxactivity"})
+  const lamps = {}
+  for (const deck of ["a", "b"]) {
+    const lamp = make("span", {"data-pedal-live": deck})
+    lamp.hidden = true
+    lamps[deck] = lamp
+    line.append(lamp)
+  }
+  name.append(line)
+  return (deck, state, automatic) => {
+    const lamp = lamps[deck]
+    if (state === "off" && lamp.hidden) return
+    lamp.hidden = state === "off"
+    lamp.dataset.state = state
+    lamp.textContent = lamp.hidden ? "" : deck.toUpperCase() + (automatic ? " Auto" : " Mão")
+    const text = Object.values(lamps).filter(el => !el.hidden)
+      .map(el => el.textContent + (el.dataset.state === "on" ? " soando" : " armado")).join(" · ")
+    name.title = text
+    name.setAttribute("aria-label", text ? label + ". " + text : label)
+  }
+}
+
 export function mountFxSheet({doc, read, write, pending = () => null, cancelPending = () => {}, profileSet, compare}) {
   const byId = id => doc.getElementById(id)
   const root = byId("dj-fxsheet"), opener = byId("dj-fxsheet-toggle")
@@ -81,7 +106,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     })
     el.append(power, name, ...(cap ? [cap] : []), bars)
     find(`[data-sheet-pedals=${entry.layer}]`)?.append(el)
-    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap})
+    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap, activity: pedalActivity(name, make)})
   }
 
   // The catalog: what each effect does, where Auto puts it, its ceiling and where it lives in the code.
@@ -89,7 +114,12 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   for (const entry of entries) {
     const row = make("tr", {"data-catalog-row": entry.kind})
     const cap = make("td", {class: "booth-fxcatalog-cap"})
-    row.append(make("th", {scope: "row"}, entry.name), make("td", {}, LAYER_NAMES[entry.layer]), make("td", {}, entry.what),
+    const heading = make("th", {scope: "row"})
+    const link = make("button", {type: "button", "data-catalog-pedal": entry.kind, "aria-controls": "dj-fxsheet-efeitos",
+      "aria-label": `Localizar ${entry.name} em Efeitos`}, entry.name)
+    on(link, "click", () => locate(entry.kind))
+    heading.append(link)
+    row.append(heading, make("td", {}, LAYER_NAMES[entry.layer]), make("td", {}, entry.what),
       make("td", {}, entry.where), cap, make("td", {class: "booth-fxcatalog-code"}, citation(entry)))
     table?.append(row)
     caps.set(entry.kind, cap)
@@ -241,6 +271,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       pedal.power.setAttribute("title", uses ? "" : `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
       pedal.bars.forEach((bar, i) => {
         bar.disabled = !uses
+        bar.tabIndex = uses && i === step ? 0 : -1
         bar.setAttribute("aria-checked", String(i === step))
         bar.dataset.lit = String(i <= step)
       })
@@ -259,7 +290,15 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
 
   paint()
   return {paint, open, close, isOpen, refreshSet: profiles?.refreshSet, refreshScore: profiles?.refreshScore,
+    activity(deck, kind, state, automatic) {
+      pedals.get(kind)?.activity(deck, state, automatic)
+    },
     destroy() {
+      for (const pedal of pedals.values()) {
+        pedal.activity("a", "off")
+        pedal.activity("b", "off")
+      }
+      pedals.clear()
       profiles?.cancelScore?.()
       aborts.abort()
     }}
