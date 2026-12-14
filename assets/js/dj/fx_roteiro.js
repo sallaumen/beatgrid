@@ -185,7 +185,12 @@ export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
-  if (!(bpm > 0)) return []
+  if (!(bpm > 0)) {
+    // An unmeasured deck cannot schedule moves, but its timed voice still
+    // counts on an open fader. Do not infer any beat-sized extensions.
+    if (protectedWindows) protectedWindows.push(...vocalAndChorusWindows(lineSpans(lines, durationMs), [], durationMs, 0))
+    return []
+  }
   const preset = tunedRules(settings ?? {level})
   const beat = 60_000 / bpm, roll = dice(seed)
   // Pick the arrangement once per load. A quiet draw spends at most half the

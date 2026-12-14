@@ -1209,3 +1209,17 @@ test("the comparison follows the program or a chosen deck, and never borrows a m
   assert.equal(w.fx.compare("a", prefs), null)
   assert.equal(w.events.length, 0)
 })
+
+test("a singer on the second fader still protects the handoff while tempo analysis is pending", t => {
+  const w = world(t, {markers: [{type: "cue", ms: 2000}, {type: "cue", ms: 6000}]})
+  w.tracks.b.lyrics = [line(0, 4500, 2000, "minha voz")]
+  w.decks.b.bpm = null
+  w.decks.b.playing = true
+  w.snap.xfadePos = 0.35
+  w.choose("voice")
+  w.run(2500)
+  assert.deepEqual(w.changed, [])
+  w.run(6400)
+  assert.deepEqual(w.changed, ["voice"])
+  assert.deepEqual(w.sounded("b"), [])
+})
