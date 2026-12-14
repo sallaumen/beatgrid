@@ -2592,6 +2592,55 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert queue_titles(set) == ["Um", "Três"]
     end
 
+    test "undo returns the removed seat and its transition while the library stays filtered", %{
+      conn: conn
+    } do
+      {set, [a, b, _]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
+      view = open_console(conn, set)
+      render_click(view, "play_set", %{})
+      assert_push_event(view, "dj_load", %{deck: "a"})
+      render_change(view, "search_library", %{"q" => "Dois"})
+      seat = Enum.at(Sets.entries(set), 1)
+      view |> element("#dj-queue-track-#{b.id} button[phx-click=queue_remove]") |> render_click()
+      assert has_element?(view, "#dj-queue-undo", "Desfazer")
+      assert queue_titles(set) == ["Um", "Três"]
+      view |> element("#dj-queue-undo") |> render_click()
+      refute has_element?(view, "#dj-queue-undo")
+      assert queue_titles(set) == ["Um", "Dois", "Três"]
+      assert Enum.at(Sets.entries(set), 1).transition == seat.transition
+      assert has_element?(view, "#dj-queue-track-#{a.id}[aria-current=step]")
+      assert has_element?(view, "#dj-lib-list[data-query=Dois]")
+      refute_push_event(view, "dj_load", %{})
+    end
+
+    test "a stale undo cannot restore into a different order or set", %{conn: conn} do
+      {set, [a, b, c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
+      {:ok, other} = Sets.create("Outro")
+      view = open_console(conn, set)
+      params = %{"set_id" => set.id, "track_id" => b.id}
+      render_hook(view, "queue_remove", params)
+
+      token =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#dj-queue-undo")
+        |> LazyHTML.attribute("phx-value-token")
+        |> hd()
+
+      stale = Map.put(params, "token", token)
+      render_hook(view, "queue_move", %{"set_id" => set.id, "track_id" => c.id, "to" => "1"})
+      refute has_element?(view, "#dj-queue-undo")
+      render_hook(view, "queue_undo", stale)
+      assert queue_titles(set) == ["Três", "Um"]
+      render_hook(view, "queue_remove", %{params | "track_id" => a.id})
+      render_change(view, "select_set", %{"set_id" => other.id})
+      refute has_element?(view, "#dj-queue-undo")
+      render_hook(view, "queue_undo", stale)
+      assert queue_titles(set) == ["Três"]
+      assert queue_titles(other) == []
+    end
+
     test "an edit from a page showing another set changes nothing", %{conn: conn} do
       {set, [a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
       {:ok, other} = Sets.create("Outro")

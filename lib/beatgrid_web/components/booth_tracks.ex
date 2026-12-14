@@ -103,6 +103,7 @@ defmodule BeatgridWeb.BoothTracks do
   attr :rail_tab, :string, default: "fila"
   attr :played, :any, default: %MapSet{}
   attr :announce, :string, default: ""
+  attr :undo, :map, default: nil
   attr :health, :map, default: %{}, doc: "track id => booth problems, gravest first"
   attr :swap, :map, default: nil, doc: "the entry whose seat is being handed to another recording"
 
@@ -163,6 +164,19 @@ defmodule BeatgridWeb.BoothTracks do
           {if @set, do: "Set vazio", else: "Sem set"}
         </span>
         <div :if={@set} class="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          <button
+            :if={@undo}
+            id="dj-queue-undo"
+            type="button"
+            phx-click="queue_undo"
+            phx-value-token={@undo.token}
+            phx-value-set_id={@set.id}
+            title={"Devolver #{@undo.entry.track.tag_title || @undo.entry.track.filename} ao nº #{@undo.entry.position}"}
+            aria-label={"Desfazer remoção de #{@undo.entry.track.tag_title || @undo.entry.track.filename} da fila, nº #{@undo.entry.position}"}
+            class="booth-feedback booth-press inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-body-sm font-semibold text-primary-soft hover:bg-input"
+          >
+            <.icon name="hero-arrow-uturn-left" class="size-4" /> Desfazer
+          </button>
           <button
             :if={next = List.first(@alerts_ahead)}
             type="button"
