@@ -270,14 +270,7 @@ defmodule Beatgrid.Sets do
   defp loop_around(rest, _entries, _opts), do: rest
 
   defp following_hint([current, next | _], nil), do: build_hint(current.track, next)
-
-  # A skipped preload never went on air. Bind any legacy learning to its
-  # original predecessor before timing this transition from the real source.
-  defp following_hint([current, next | _], outgoing) do
-    decision = bind_legacy_learning(next.transition, current.track.id)
-    build_hint(outgoing, %{next | transition: decision})
-  end
-
+  defp following_hint([_current, next | _], outgoing), do: build_hint(outgoing, next)
   defp following_hint(_no_successor, _outgoing), do: nil
 
   @doc """
@@ -1022,7 +1015,7 @@ defmodule Beatgrid.Sets do
   # A legacy exit time lives on the next seat, even when only the outgoing
   # recording changes. Preserve it for a later return to the original pair.
   defp bind_successor_learning(%{transition: %{"learned_from_ms" => _}} = next, from_id) do
-    decision = bind_legacy_learning(next.transition, from_id)
+    decision = SetTrack.bind_legacy_learning(next.transition, from_id)
     with {:ok, _} <- Repo.update(SetTrack.changeset(next, %{transition: decision})), do: :ok
   end
 
@@ -1186,33 +1179,42 @@ defmodule Beatgrid.Sets do
   """
   @spec restore(RecSet.t(), [entry()]) :: :ok | {:error, term()}
   def restore(%RecSet{id: id}, seats) do
-    result =
-      with_locked_set(id, fn _set ->
-        seats |> Enum.sort_by(& &1.position) |> restore_seats(id)
-      end)
-
-    with {:ok, :restored} <- result do
-      broadcast_set_changed(id)
+    with {:ok, change} <- with_locked_set(id, fn _ -> restore_locked(id, seats) end) do
+      if change == :restored, do: broadcast_set_changed(id)
       :ok
     end
   end
 
-  defp restore_seats([], _id), do: {:ok, :restored}
+  defp restore_locked(id, seats) do
+    rows = RecSetQuery.lock_rows(id)
+    members = MapSet.new(rows, & &1.track_id)
 
-  defp restore_seats([seat | rest], id) do
-    with {:ok, _change} <- restore_seat(id, seat), do: restore_seats(rest, id)
+    missing =
+      seats
+      |> Enum.reject(&MapSet.member?(members, &1.track.id))
+      |> Enum.uniq_by(& &1.track.id)
+      |> Enum.sort_by(& &1.position)
+
+    restore_seats(missing, id, rows, [])
   end
 
-  defp restore_seat(id, %{track: track} = seat) do
-    rows = RecSetQuery.lock_rows(id)
+  defp restore_seats([], _id, _rows, []), do: {:ok, :unchanged}
 
-    if Enum.any?(rows, &(&1.track_id == track.id)) do
-      {:ok, :unchanged}
-    else
-      with {:ok, added} <- append_locked(id, track, seat.role, seat.transition) do
-        position = min(seat.position, length(rows) + 1)
-        apply_order_edit(rows ++ [added], length(rows), {:position, position})
-      end
+  defp restore_seats([], _id, rows, added) do
+    order = Enum.map(rows, &{&1.track_id, &1.role})
+
+    restored =
+      Enum.reduce(Enum.reverse(added), order, fn row, acc ->
+        List.insert_at(acc, row.position - 1, {row.track_id, row.role})
+      end)
+
+    persist_order(rows ++ added, restored)
+    {:ok, :restored}
+  end
+
+  defp restore_seats([seat | rest], id, rows, added) do
+    with {:ok, row} <- insert_entry(id, seat.track, seat.position, seat.role, seat.transition) do
+      restore_seats(rest, id, rows, [row | added])
     end
   end
 
@@ -1291,7 +1293,7 @@ defmodule Beatgrid.Sets do
 
       decision =
         row.transition
-        |> bind_legacy_learning(from_id)
+        |> SetTrack.bind_legacy_learning(from_id)
         |> update_trio(trios, track_id)
 
       row
@@ -1308,11 +1310,6 @@ defmodule Beatgrid.Sets do
       intent -> Map.put(decision || %{}, "trio", intent)
     end
   end
-
-  defp bind_legacy_learning(%{"learned_from_ms" => _} = decision, from_id),
-    do: Map.put_new(decision, "learned_from_track_id", from_id)
-
-  defp bind_legacy_learning(decision, _from_id), do: decision
 
   defp move_index(:top, _index, _last), do: 0
   defp move_index(:bottom, _index, last), do: last
