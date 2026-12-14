@@ -955,10 +955,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     wave(d, positionMs = null, entry = null) {
       const loaded = track(d), bpm = engine.decks[d].bpm, durationMs = lengthMs(engine.decks[d])
       if (marks[d]?.lyrics !== loaded?.lyrics || marks[d]?.bpm !== bpm || marks[d]?.durationMs !== durationMs ||
-        marks[d]?.level !== settings.level) {
-        const list = loaded ? suggestions(loaded.lyrics, bpm, durationMs, settings.level) : null
+        marks[d]?.settingsKey !== settingsKey) {
+        const list = loaded ? suggestions(loaded.lyrics, bpm, durationMs, rules) : null
         // Auto's lamps light only while Auto is on; both arrays are built once per track and tempo.
-        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, level: settings.level, list, plain: list?.map(mark => ({...mark, auto: false}))}
+        marks[d] = {lyrics: loaded?.lyrics, bpm, durationMs, settingsKey, list, plain: list?.map(mark => ({...mark, auto: false}))}
       }
       return {throwShapes: throwShapes(Object.values(live[d]), accents[d], positionMs, entry),
         suggestions: settings.on ? marks[d].list : marks[d].plain, roteiro: waveRoteiro(d)}
