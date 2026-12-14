@@ -89,7 +89,12 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   for (const entry of entries) {
     const row = make("tr", {"data-catalog-row": entry.kind})
     const cap = make("td", {class: "booth-fxcatalog-cap"})
-    row.append(make("th", {scope: "row"}, entry.name), make("td", {}, LAYER_NAMES[entry.layer]), make("td", {}, entry.what),
+    const heading = make("th", {scope: "row"})
+    const link = make("button", {type: "button", "data-catalog-pedal": entry.kind, "aria-controls": "dj-fxsheet-efeitos",
+      "aria-label": `Localizar ${entry.name} em Efeitos`}, entry.name)
+    on(link, "click", () => locate(entry.kind))
+    heading.append(link)
+    row.append(heading, make("td", {}, LAYER_NAMES[entry.layer]), make("td", {}, entry.what),
       make("td", {}, entry.where), cap, make("td", {class: "booth-fxcatalog-code"}, citation(entry)))
     table?.append(row)
     caps.set(entry.kind, cap)
@@ -241,6 +246,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       pedal.power.setAttribute("title", uses ? "" : `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
       pedal.bars.forEach((bar, i) => {
         bar.disabled = !uses
+        bar.tabIndex = uses && i === step ? 0 : -1
         bar.setAttribute("aria-checked", String(i === step))
         bar.dataset.lit = String(i <= step)
       })

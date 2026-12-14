@@ -31,6 +31,13 @@ export async function checkFxNavigation(page) {
       }
       assert.deepEqual(await tabs.first().boundingBox(), start, width + ": stationary views")
     }
+    await selected.press("End")
+    await sheet.locator("[data-catalog-pedal=eco]").press("Enter")
+    const pedal = sheet.locator("[data-pedal=eco]")
+    assert.ok(await pedal.locator("[data-pedal-name]").evaluate(el => el === document.activeElement))
+    const bars = pedal.locator("[data-amount]")
+    assert.ok(await bars.evaluateAll(nodes => nodes.every(el => el.offsetWidth >= 24 && el.offsetHeight >= 24)))
+    await tabs.first().press("Enter")
     await page.keyboard.press("Escape")
     assert.ok(await opener.evaluate(el => el === document.activeElement))
   }

@@ -323,3 +323,18 @@ test("the track limit slider can move down one step and return to the real prese
     assert.equal(Number(input.value), limit)
   }
 })
+
+test("a catalog name locates the pedal without changing Auto, with one Tab stop for amount", () => {
+  const {doc, sheet, find, writes} = mount({...defaultFxSettings(), level: "alta"})
+  sheet.open()
+  find("[data-sheet-tab=catalogo]").click()
+  find("[data-catalog-pedal=eco]").click()
+  const pedal = find("[data-pedal=eco]")
+  assert.equal(doc.activeElement, pedal.querySelector("[data-pedal-name]"))
+  assert.equal(find("[data-sheet-panel=efeitos]").hidden, false)
+  assert.deepEqual(writes, [])
+  const bars = pedal.querySelectorAll("[data-amount]")
+  assert.deepEqual(bars.map(b => b.tabIndex), [-1, 0, -1])
+  bars[2].click()
+  assert.deepEqual(bars.map(b => b.tabIndex), [-1, -1, 0])
+})
