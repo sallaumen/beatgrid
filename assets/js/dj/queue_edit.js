@@ -27,7 +27,9 @@ export function mountQueueEdit(booth, push) {
 
   function place(event) {
     const list = queue()
-    if (!list || !list.contains(event.target)) return null
+    // LiveView can replace a set or move the source while a drag is in flight.
+    if (!list || list.dataset.setId !== dragged.setId || !list.contains(event.target)) return null
+    if (dragged.source && dragged.source.parentElement !== list) return null
     const row = event.target.closest("[data-dj-entry]")
     if (!row) return {row: null, after: true}
     const box = row.getBoundingClientRect()
@@ -40,9 +42,9 @@ export function mountQueueEdit(booth, push) {
 
   booth.addEventListener("dragstart", event => {
     const row = event.target
-    if (!row.matches?.('[data-dj-entry][draggable="true"]') || !queue()) return
-    const inQueue = row.parentElement === queue()
-    dragged = {id: row.dataset.trackId, from: inQueue ? Number(row.dataset.position) : null}
+    const list = queue()
+    if (!row.matches?.('[data-dj-entry][draggable="true"]') || !list) return
+    dragged = {id: row.dataset.trackId, setId: list.dataset.setId, source: row.parentElement === list ? row : null}
     event.dataTransfer.effectAllowed = "move"
     event.dataTransfer.setData("text/plain", row.querySelector(".dj-source-identity a")?.textContent.trim() ?? "")
   }, options)
@@ -72,9 +74,10 @@ export function mountQueueEdit(booth, push) {
     const row = spot.row ?? last
     const set_id = list.dataset.setId
     if (!row) return push("queue_add", {set_id, track_id: record.id, at: "end"})
-    const to = dropOrdinal({rowPosition: Number(row.dataset.position), after: spot.after, fromPosition: record.from})
-    if (record.from === null) push("queue_add", {set_id, track_id: record.id, to: String(to)})
-    else if (to !== record.from) push("queue_move", {set_id, track_id: record.id, to: String(to)})
+    const fromPosition = record.source ? Number(record.source.dataset.position) : null
+    const to = dropOrdinal({rowPosition: Number(row.dataset.position), after: spot.after, fromPosition})
+    if (fromPosition === null) push("queue_add", {set_id, track_id: record.id, to: String(to)})
+    else if (to !== fromPosition) push("queue_move", {set_id, track_id: record.id, to: String(to)})
   }, options)
 
   booth.addEventListener("dragend", () => { unmark(); dragged = null }, options)
