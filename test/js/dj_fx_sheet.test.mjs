@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
 import {mountFxSheet, mixText, citation} from "../../assets/js/dj/fx_sheet.js"
 import {catalogList, FX_CATALOG} from "../../assets/js/dj/fx_catalog.js"
@@ -337,4 +338,43 @@ test("a catalog name locates the pedal without changing Auto, with one Tab stop 
   assert.deepEqual(bars.map(b => b.tabIndex), [-1, 0, -1])
   bars[2].click()
   assert.deepEqual(bars.map(b => b.tabIndex), [-1, -1, 0])
+})
+
+test("pedals follow both engine reports through lookahead, return, seek and teardown", t => {
+  const {doc, find} = sheetDoc()
+  const decks = Object.fromEntries(["a", "b"].map(d => [d, {positionMs: () => 0, audible: () => false}]))
+  const fx = mountFxBooth({doc, engine: {decks}, track: () => null, storage: null, log: () => {}})
+  t.after(() => fx.destroy())
+  const pedal = find("[data-pedal=eco]")
+  const name = pedal.querySelector("[data-pedal-name]")
+  const a = pedal.querySelector("[data-pedal-live=a]")
+  const b = pedal.querySelector("[data-pedal-live=b]")
+  const report = {kind: "eco", startMs: 100, endMs: 300, plan: {repeats: [{atMs: 300}], tailEndMs: 500}}
+  fx.event({...report, deck: "a", moveId: "voz@0", state: "armed"})
+  fx.event({...report, deck: "b", state: "on"})
+  doc.ids["dj-fxsheet-toggle"].click()
+  assert.equal(a.textContent, "A Auto")
+  assert.equal(b.textContent, "B Mão")
+  fx.paint("b", 299)
+  assert.equal(b.dataset.state, "armed")
+  fx.paint("b", 300)
+  assert.equal(b.dataset.state, "on")
+  assert.match(name.getAttribute("aria-label"), /A Auto armado.*B Mão soando/)
+  fx.event({...report, deck: "b", state: "off", reason: "moved"})
+  assert.equal(b.hidden, true)
+  assert.equal(a.hidden, false)
+  fx.event({...report, deck: "a", state: "off", reason: "hand", moveId: "voz@0"})
+  assert.equal(a.hidden, true)
+  assert.doesNotMatch(name.getAttribute("aria-label"), /armado|soando/)
+  const repeat = find("[data-pedal=repete]").querySelector("[data-pedal-live=a]")
+  fx.event({deck: "a", kind: "repete", state: "on", startMs: 500, plan: {captureEndMs: 650, repeats: 3}})
+  fx.paint("a", 600)
+  assert.equal(repeat.dataset.state, "armed")
+  fx.paint("a", 650)
+  assert.equal(repeat.dataset.state, "on")
+  fx.event({deck: "a", kind: "repete", state: "off", reason: "done"})
+  assert.equal(repeat.hidden, true)
+  fx.event({...report, deck: "b", state: "armed"})
+  fx.destroy()
+  assert.equal(b.hidden, true)
 })

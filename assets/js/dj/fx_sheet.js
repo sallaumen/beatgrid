@@ -14,6 +14,31 @@ import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses,
 const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
 const LAYER_NAMES = Object.freeze({voz: "voz", banda: "banda"})
 
+// A pedal can be in use on both decks, even when excluded from Auto.
+function pedalActivity(name, make) {
+  const label = name.getAttribute("aria-label")
+  const line = make("span", {class: "booth-fxactivity"})
+  const lamps = {}
+  for (const deck of ["a", "b"]) {
+    const lamp = make("span", {"data-pedal-live": deck})
+    lamp.hidden = true
+    lamps[deck] = lamp
+    line.append(lamp)
+  }
+  name.append(line)
+  return (deck, state, automatic) => {
+    const lamp = lamps[deck]
+    if (state === "off" && lamp.hidden) return
+    lamp.hidden = state === "off"
+    lamp.dataset.state = state
+    lamp.textContent = lamp.hidden ? "" : deck.toUpperCase() + (automatic ? " Auto" : " Mão")
+    const text = Object.values(lamps).filter(el => !el.hidden)
+      .map(el => el.textContent + (el.dataset.state === "on" ? " soando" : " armado")).join(" · ")
+    name.title = text
+    name.setAttribute("aria-label", text ? label + ". " + text : label)
+  }
+}
+
 export function mountFxSheet({doc, read, write, pending = () => null, cancelPending = () => {}, profileSet, compare}) {
   const byId = id => doc.getElementById(id)
   const root = byId("dj-fxsheet"), opener = byId("dj-fxsheet-toggle")
@@ -81,7 +106,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     })
     el.append(power, name, ...(cap ? [cap] : []), bars)
     find(`[data-sheet-pedals=${entry.layer}]`)?.append(el)
-    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap})
+    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap, activity: pedalActivity(name, make)})
   }
 
   // The catalog: what each effect does, where Auto puts it, its ceiling and where it lives in the code.
@@ -265,7 +290,15 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
 
   paint()
   return {paint, open, close, isOpen, refreshSet: profiles?.refreshSet, refreshScore: profiles?.refreshScore,
+    activity(deck, kind, state, automatic) {
+      pedals.get(kind)?.activity(deck, state, automatic)
+    },
     destroy() {
+      for (const pedal of pedals.values()) {
+        pedal.activity("a", "off")
+        pedal.activity("b", "off")
+      }
+      pedals.clear()
       profiles?.cancelScore?.()
       aborts.abort()
     }}

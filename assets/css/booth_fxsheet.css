@@ -282,6 +282,7 @@
   text-transform: uppercase;
 }
 .booth-fxpedal-name {
+  line-height: 1.2;
   min-height: 1.75rem;
   flex: 1;
   min-width: 0;
@@ -372,4 +373,32 @@
   .booth-fxcatalog-table tr > th:first-child { position: sticky; left: 0; background: var(--surface); }
   .booth-fxcatalog-table thead th { z-index: 1; }
   .booth-fxcatalog-table thead th:first-child { z-index: 2; }
+}
+
+/* The switch is permission. Only a deck report lights the row below the name. */
+.booth-fxactivity {
+  display: flex;
+  gap: .375rem;
+  font-size: var(--text-caption);
+  font-weight: 600;
+}
+.booth-fxactivity [data-pedal-live="a"] { color: var(--primary-soft); }
+.booth-fxactivity [data-pedal-live="b"] { color: var(--blue); }
+.booth-fxactivity span::before {
+  content: "";
+  display: inline-block;
+  width: .4375rem;
+  height: .4375rem;
+  margin-right: .1875rem;
+  border: 1px solid currentColor;
+}
+.booth-fxactivity [data-state="on"]::before {
+  background: currentColor;
+  transform: scale(1.25);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .booth-fxactivity span::before {
+    transition: transform var(--motion-feedback) var(--motion-out),
+                background-color var(--motion-feedback) var(--motion-standard);
+  }
 }

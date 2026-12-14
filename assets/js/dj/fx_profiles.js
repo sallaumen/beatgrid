@@ -20,7 +20,7 @@ export const FX_PROFILES = Object.freeze([
   profile("space", "Sanfona", "Abre os solos em estéreo e destaca a melodia sem trocar o pulso.", "media",
     {horizonte: "muito", foco: "muito", suspensao: "normal", oitava: "pouco", pingpong: "pouco"},
     {horizonteMax: 2, focoMax: 2, suspensaoMax: 1, oitavaMax: 1}),
-  profile("psy", "Forrodélico", "Alterna Rádio, Dub e Eco reverso nas passagens instrumentais.", "alta",
+  profile("psy", "Forrodélico", "Dá cor de Rádio à introdução ou à voz e alterna Dub e Reverso.", "alta",
     {radio: "muito", dub: "muito", reverso: "muito", pingpong: "pouco", phaser: "normal",
       varredura: "pouco", suspensao: "normal", horizonte: "normal"},
     {reversoMax: 2, suspensaoMax: 1, horizonteMax: 1}),
