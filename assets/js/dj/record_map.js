@@ -50,21 +50,23 @@ export function mountRecordMap(root, deck, seekTo, accent) {
   const durationOfLoad = () => durationOf(deck, displayedLoad === deck.loadToken && lastDuration > 0)
   const invalidate = () => { painted = undefined }
   canvas.addEventListener("contextrestored", invalidate, options)
-  range.addEventListener("pointerdown", () => {
+  range.addEventListener("pointerdown", event => {
     clearTimeout(endGesture)
-    gesture = displayedLoad
+    gesture = {load: displayedLoad, pointerId: event.pointerId}
   }, options)
   // Native range controls send change and pointerup in different orders. A tap
   // at the existing position sends no change at all. Release the guard after
   // both events have finished, also when the pointer leaves the input.
   const pointerHost = range.ownerDocument || range
-  pointerHost.addEventListener("pointerup", () => {
-    if (gesture != null) endGesture = setTimeout(() => { gesture = null }, 0)
+  pointerHost.addEventListener("pointerup", event => {
+    if (gesture && gesture.pointerId === event.pointerId) endGesture = setTimeout(() => { gesture = null }, 0)
   }, options)
-  range.addEventListener("pointercancel", () => { gesture = null }, options)
+  range.addEventListener("pointercancel", event => {
+    if (gesture?.pointerId === event.pointerId) gesture = null
+  }, options)
   range.addEventListener("change", () => {
     const duration = durationOfLoad()
-    if ((gesture ?? displayedLoad) === deck.loadToken && duration) {
+    if ((gesture?.load ?? displayedLoad) === deck.loadToken && duration) {
       seekTo(Math.max(0, Math.min(duration, Number(range.value))) * 1000)
     }
     gesture = null
@@ -109,7 +111,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
       range.disabled = !duration
       range.max = String(duration || 1)
     }
-    const dragging = duration && gesture === displayedLoad
+    const dragging = duration && gesture?.load === displayedLoad
     const seconds = duration ? Math.max(0, Math.min(duration, dragging ? Number(range.value) : position)) : 0
     if (seconds !== lastPosition || resized) {
       if (!dragging) range.value = String(seconds)
