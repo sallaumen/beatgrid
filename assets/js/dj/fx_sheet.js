@@ -193,7 +193,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     root.hidden = false
     opener?.setAttribute("aria-expanded", "true")
     paint()
-    find("[data-sheet-on]")?.focus?.()
+    tabs.find(tab => tab.tabIndex === 0)?.focus()
   }
   function close(focus = false) {
     closeDetail()
