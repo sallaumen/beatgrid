@@ -117,7 +117,7 @@ test("the per-track control announces the effective limit, including instrumenta
     assert.equal(output.textContent, expected)
     assert.equal(input.getAttribute("aria-valuetext"), expected)
   }
-  reads("até 10")
+  reads("até 14")
   find("[data-level=alta]").click()
   reads("até 20")
   input.value = "48"
@@ -310,7 +310,7 @@ test("changing sets while a profile save is in flight isolates busy state and la
 test("the track limit slider can move down one step and return to the real preset including fills", () => {
   const {find, now} = mount()
   const input = find("[data-mix=budget]")
-  for (const [level, limit] of [["media", 10], ["alta", 20]]) {
+  for (const [level, limit] of [["media", 14], ["alta", 20]]) {
     find("[data-level=" + level + "]").click()
     assert.equal(Number(input.value), limit)
     const step = Number(input.getAttribute("step"))

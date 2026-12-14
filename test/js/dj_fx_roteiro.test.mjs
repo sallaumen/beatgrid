@@ -110,7 +110,7 @@ test("a sung refrain stays in the roteiro when it shares a word with a Whisper s
 test("Baixa: four throws on the voice, one at a time, the room where it leaves the band alone", () => {
   const plan = roteiro("baixa")
   assert.equal(plan.length, AUTO_LEVELS.baixa.budget)
-  assert.ok(plan.every(m => m.layer === "voz" && ["eco", "salao"].includes(m.kind)))
+  assert.ok(plan.every(m => m.layer === "voz" && ["eco", "salao", "pingpong"].includes(m.kind)))
   const rooms = plan.filter(m => m.kind === "salao").map(m => [m.line, m.landMs])
   assert.deepEqual(rooms, [], "both exits are hooks; their words get a parallel echo")
   for (let i = 1; i < plan.length; i++) assert.ok(plan[i].fromMs - 2 * BEAT >= plan[i - 1].tailMs, "one at a time")
@@ -510,9 +510,9 @@ test("an effect the DJ turned off never sounds, in any lane, at any seed", () =>
     assert.ok(Object.keys(counts).length >= 8, `both lanes still have options without ${kind}`)
   }
   assert.deepEqual(Object.keys(kindCounts(tuned("alta"), () => true)).sort(), ONE_CLICK_FX.filter(k => k !== "plateia").sort(), "both lanes can use the full automatic palette")
-  // Baixa with its only throw off: the room is what is left.
-  assert.deepEqual(Object.keys(kindCounts(tuned("baixa", {eco: {on: false}}))), ["salao"])
-  assert.deepEqual(kindCounts(tuned("baixa", {eco: {on: false}, salao: {on: false}})), {})
+  // Baixa with both throws off: the room is what is left.
+  assert.deepEqual(Object.keys(kindCounts(tuned("baixa", {eco: {on: false}, pingpong: {on: false}}))), ["salao"])
+  assert.deepEqual(kindCounts(tuned("baixa", {eco: {on: false}, pingpong: {on: false}, salao: {on: false}})), {})
 })
 
 test("muito and pouco shift each effect's share of the library", () => {
@@ -948,6 +948,50 @@ test("secondary vocal replies leave space for the band's signature at every dens
       totals.push(all.length)
     }
     assert.ok(totals[0] < totals[1] && totals[1] < totals[2], id + " " + totals)
+  }
+})
+
+test("Baixa gives one measured rest a stereo answer among short echoes, never an extra slot", () => {
+  const lines = Array.from({length: 8}, (_, i) => sung(20_000 + i * 12_000, "vem dançar", 3))
+  for (const seed of [1, 13]) {
+    const plan = roteiro("baixa", lines, seed)
+    assert.equal(plan.filter(m => m.kind === "pingpong").length, 1)
+    assert.equal(plan.filter(m => m.kind === "eco").length, 3)
+    const mono = tunedPlan(tuned("baixa", {pingpong: {on: false}}), lines, seed)
+    assert.ok(mono.every(m => m.kind === "eco"))
+  }
+})
+
+test("Média spends idle fill slots on sung answers when no instrumental can take them", () => {
+  const lines = Array.from({length: 15}, (_, i) => sung(20_000 + i * 6000, "vem dançar", 3))
+  const plan = tunedPlan(tuned("media", {radio: {on: false}, subida: {on: false}, queda: {on: false}}), lines, 13)
+  assert.equal(plan.length, 14)
+  assert.ok(plan.every(m => m.rest))
+  assert.equal(tunedPlan(tuned("media", {}, {budget: 6}), lines, 13).length, 6)
+})
+
+test("Alta lets a long solo answer the opening jet after a dry phrase on the tracked grid", () => {
+  const lines = [sung(20_000, "abre o fole", 0), sung(60_000, "volta o canto", 0)]
+  const beats = Array.from({length: 200}, (_, i) => 120 + i * 500)
+  const effects = Object.fromEntries(ONE_CLICK_FX.filter(k => !["jato", "varredura"].includes(k)).map(k => [k, {on: false}]))
+  const inputs = {lines, beats, bpm: 120, durationMs: 90_000, seed: 13}
+  const plan = planRoteiro({...inputs, settings: tuned("alta", effects)})
+  const jet = plan.find(m => m.kind === "jato")
+  const sweep = plan.find(m => m.kind === "varredura")
+  assert.ok(jet && sweep)
+  assert.ok(sweep.fromMs >= jet.tailMs + 8 * BEAT && sweep.tailMs <= 60000 - 4 * BEAT)
+  assert.ok(beats.includes(sweep.fromMs) && beats.includes(sweep.tailMs))
+  assert.equal(sweep.tailMs - sweep.fromMs, 8 * BEAT)
+  assert.ok(!planRoteiro({...inputs, settings: tuned("alta", effects), markers: [section(sweep.fromMs)]})
+    .some(m => m.fromMs < sweep.tailMs && m.tailMs > sweep.fromMs))
+})
+
+test("Alta varies successive instrumental breaks before repeating a filter", () => {
+  const lines = [20_000, 40_000, 60_000].map((ms, i) => sung(ms, "verso " + i, 0))
+  const effects = Object.fromEntries(ONE_CLICK_FX.filter(k => !["jato", "phaser"].includes(k)).map(k => [k, {on: false}]))
+  for (const seed of [1, 2, 3, 13]) {
+    const plan = tunedPlan(tuned("alta", effects), lines, seed)
+    assert.deepEqual(new Set(plan.map(m => m.kind)), new Set(["jato", "phaser"]))
   }
 })
 

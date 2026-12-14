@@ -71,7 +71,7 @@ test("a round trip through storage keeps the tuning", () => {
 
 test("an explicit budget at the preset selection still limits added beds after a reload", () => {
   const storage = fakeStorage()
-  for (const [level, chosen, preset] of [["media", 8, 10], ["alta", 16, 20]]) {
+  for (const [level, chosen, preset] of [["media", 12, 14], ["alta", 16, 20]]) {
     const base = setLevel(defaultFxSettings(), level)
     writeFxSettings(storage, setMix(base, "budget", chosen))
     const loaded = readFxSettings(storage)
@@ -137,7 +137,7 @@ test("how many at once is the DJ's call: one means one at a time, more lets the 
 
 test("an effect the level never schedules stays unscheduled: its ceiling is not raised, and the sheet can grey it", () => {
   const uses = level => ONE_CLICK_FX.filter(kind => levelUses(level, kind))
-  assert.deepEqual(uses("baixa"), ["eco", "salao"])
+  assert.deepEqual(uses("baixa"), ["eco", "salao", "pingpong"])
   assert.deepEqual(uses("media"), ["eco", "salao", "radio", "subida", "pingpong", "jato", "varredura", "queda", "phaser", "horizonte", "acento", "suspensao", "foco"])
   assert.deepEqual(uses("alta"), ONE_CLICK_FX.filter(kind => kind !== "plateia"))
   assert.equal(levelUses("nope", "eco"), false)

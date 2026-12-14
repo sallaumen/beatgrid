@@ -197,7 +197,10 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   // Pick the arrangement once per load. A quiet draw spends at most half the
   // slots in both passes; looking at the wave or ticking the pilot never rerolls.
   const quiet = preset.band > 0 && dice(seed ^ 0x31d89a7)() < 1 / 3
-  const rules = quiet ? {...preset, budget: Math.ceil(preset.budget / 2), fillMax: Math.floor(preset.fillMax / 2)} : preset
+  // On a full Média draw the two fill slots can instead serve measured
+  // moments. The fill pass still observes the same shared track limit.
+  const budget = quiet ? Math.ceil(preset.budget / 2) : preset.useReserve ? preset.trackLimit : preset.budget
+  const rules = {...preset, budget, fillMax: quiet ? Math.floor(preset.fillMax / 2) : preset.fillMax}
   const {spans, turns, sung, grid} = roteiroGrid({lines, bpm, durationMs, gridPhaseMs, beats})
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   if (protectedWindows) protectedWindows.push(...protectedSpans)
@@ -235,7 +238,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   if (decisions) for (const move of touches) decisions.push(decision(move, "planned",
     "Toque de apoio: realça ataques do próprio instrumental sem consumir a cota de lances principais."))
   return [...chosen, ...touches].sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
-    .map(({worth: _worth, options: _options, reason: _reason, refused: _refused, ...move}) => move)
+    .map(({worth: _worth, options: _options, solo: _solo, reason: _reason, refused: _refused, ...move}) => move)
 }
 
 // A separate pass: its presence never changes the main candidates, dice or budget.
@@ -304,7 +307,14 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     const leaves = span.index === lastSung || intoBreak.has(span.index)
     const fromMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2), landMs = span.voiceEndMs
     // Consecutive lines start the rotation one further on: the throws take turns.
-    const order = [...new Set(wheel.map((_, i) => wheel[(span.index + turn + i) % wheel.length]))]
+    // Baixa opens with Eco and saves a single stereo reply for a later
+    // measured pause. Skipped lines must not consume the rotation.
+    let offset = span.index + turn
+    if (rules.stereoAnswer) {
+      const wait = Math.round(amountOf(rules, "eco") / amountOf(rules, "pingpong"))
+      offset = moments.length >= wait && span.gapMs >= 2 * beat ? 1 : 0
+    }
+    const order = [...new Set(wheel.map((_, i) => wheel[(offset + i) % wheel.length]))]
     const room = leaves && span.gapMs >= ROOM_MIN_GAP_MS && !rules.off?.has("salao")
     // A room asked for a little gives some of its rests to the throw whose turn it is.
     const kinds = !room ? order : roomAmount >= 1 || roll() < roomAmount ? ["salao", ...order] : [...order, "salao"]
@@ -482,7 +492,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
         if (roll() < weight / (2 + weight)) options.unshift(...colours)
         else options.push(...colours)
       }
-      if (options.length && landMs - fromMs >= 4 * beat) moments.push({...bed("jato", fromMs, landMs, WORTH.jet), options})
+      if (options.length && landMs - fromMs >= 4 * beat) moments.push({...bed("jato", fromMs, landMs, WORTH.jet), options, solo: true})
     }
     // Queda: the last bar of the first whole phrase the band plays alone, a bar or more before the voice.
     if (rules.quedaMax) {
@@ -558,7 +568,18 @@ function choose(moments, rules, beat, durationMs, decisions) {
   // The first effect of the moment that fits: a throw whose turn it is may give way to the next one.
   const place = (moment, alternatives = null) => {
     let winner = null
-    for (const opt of moment.options) {
+    // Keep the weighted draw when a DJ has a preference. Otherwise give
+    // equally weighted new colours a turn before repeating a solo effect.
+    let options = moment.options
+    if (rules.soloReply && moment.solo && options.length > 1) {
+      const first = options[0].kind
+      const fresh = opt => !chosen.some(m => m.kind === opt.kind)
+      if (!fresh(options[0])) {
+        const next = options.find(o => amountOf(rules, o.kind) === amountOf(rules, first) && fresh(o))
+        if (next) options = [next, ...options.filter(o => o !== next)]
+      }
+    }
+    for (const opt of options) {
       const move = {...moment, ...opt}
       let reason
       if (winner) reason = "Outra opção desta rotação já coube no mesmo ponto."
@@ -626,6 +647,19 @@ function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
   }
   let beds = 0
   const trackLimit = rules.trackLimit ?? Infinity
+  // Leave a dry phrase after the first gesture and another before the voice.
+  // Spend an existing fill on a contrasting filter, never a second jet.
+  if (grid.tracked && rules.soloReply && rules.beds.includes("varredura") && amountOf(rules, "varredura") >= 1) {
+    for (const solo of chosen.filter(m => PASSAGE_BEDS.includes(m.kind))) {
+      if (beds >= rules.fillMax || chosen.length >= trackLimit) break
+      const from = downbeat(grid.shift(solo.tailMs, PHRASE_BEATS))
+      const to = grid.shift(from, PHRASE_BEATS)
+      const until = grid.shift(to, PHRASE_BEATS)
+      if (until > endMs || !clear(solo.tailMs, until)) continue
+      if (chosen.some(m => m.fromMs < until && m.tailMs > solo.tailMs)) continue
+      if (add("varredura", from, to)) beds++
+    }
+  }
   for (let at = downbeat(startMs); grid.shift(at, 4) <= endMs && beds < rules.fillMax && chosen.length < trackLimit;) {
     const others = chosen.filter(counts)
     const sounding = others.some(c => c.fromMs - ARM_BEATS * beat < grid.shift(at, 4) && c.tailMs > at)
