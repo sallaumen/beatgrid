@@ -2,11 +2,11 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {mountRecordMap} from "../../assets/js/dj/record_map.js"
 
-function fixture() {
+function fixture(ownerDocument) {
   const paths = []
   const ctx = {clearRect() { paths.push([]) }, fillRect(x, y, w, h) { paths.at(-1).push([x, h]) }}
   const canvas = Object.assign(new EventTarget(), {clientWidth: 2, clientHeight: 16, getContext: () => ctx})
-  const range = Object.assign(new EventTarget(), {value: "0", disabled: true, setAttribute(name, value) { this[name] = value }})
+  const range = Object.assign(new EventTarget(), {ownerDocument, value: "0", disabled: true, setAttribute(name, value) { this[name] = value }})
   const fill = {style: {}}
   const time = {textContent: ""}
   const root = {querySelector: selector => ({canvas, input: range, "[data-map-fill]": fill, "[data-map-time]": time})[selector]}
@@ -98,5 +98,33 @@ test("a seek can rebuffer metadata without disabling the focused slider on the s
   deck.loadToken++
   map.paint(null, 0)
   assert.equal(range.disabled, true)
+  map.destroy()
+})
+
+test("a second finger lifting on another deck cannot release the first deck's seek", t => {
+  t.mock.timers.enable({apis: ["setTimeout"]})
+  const doc = new EventTarget()
+  const {map, range, deck, seeks, wave} = fixture(doc)
+  const pointer = (target, type, pointerId) => target.dispatchEvent(Object.assign(new Event(type), {pointerId}))
+  map.paint(wave, 5)
+  pointer(range, "pointerdown", 1)
+  range.value = "43"
+  map.paint(wave, 6)
+  assert.equal(range.value, "43")
+  pointer(doc, "pointerup", 2)
+  t.mock.timers.tick(1)
+  map.paint(wave, 7)
+  assert.equal(range.value, "43")
+  deck.loadToken++
+  map.paint(null, 0)
+  range.value = "46"
+  pointer(doc, "pointerup", 1)
+  range.dispatchEvent(new Event("change"))
+  assert.deepEqual(seeks, [])
+  pointer(range, "pointerdown", 3)
+  pointer(doc, "pointerup", 3)
+  t.mock.timers.tick(1)
+  map.paint(wave, 8)
+  assert.equal(range.value, "8")
   map.destroy()
 })
