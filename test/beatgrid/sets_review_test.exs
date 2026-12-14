@@ -131,6 +131,59 @@ defmodule Beatgrid.SetsReviewTest do
   end
 
   describe "restore/2" do
+    test "undo restores a legacy exit to the pair it was taught on, not the temporary tail" do
+      [a, b, c] = insert_list(3, :track, duration_ms: 200_000)
+      set = set_of([a])
+      legacy = %{"enabled" => true, "type" => "echo", "learned_from_ms" => 120_000}
+      {:ok, _} = Sets.append_quiet(set, b, "pico", legacy)
+      {:ok, _} = Sets.append(set, c)
+
+      [_, removed, _] = Sets.entries(set)
+      :ok = Sets.remove(set, b)
+      :ok = Sets.restore(set, [removed])
+      assert Sets.entry_after(set.id, a.id).transition["from_ms"] == 120_000
+
+      :ok = Sets.remove(set, b)
+      :ok = Sets.move(set, c, :top)
+      :ok = Sets.restore(set, [removed])
+      assert Sets.entry_after(set.id, c.id).transition["from_ms"] == 192_000
+    end
+
+    test "a block undo reorders survivors only once and a replay stays quiet" do
+      tracks = insert_list(8, :track)
+      set = set_of(tracks)
+      removed = Enum.take(Sets.entries(set), 4)
+      :ok = Sets.remove_block(set, Enum.map(removed, & &1.track.id))
+      Sets.subscribe_set(set.id)
+
+      count = :counters.new(1, [])
+      handler = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(handler, [:beatgrid, :repo, :query], &count_updates/4, {self(), count})
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      assert :ok = Sets.restore(set, Enum.reverse(removed))
+      assert order(set) == Enum.map(tracks, & &1.id)
+      assert_received {:set_changed, _}
+      assert :counters.get(count, 1) <= 4
+      assert :ok = Sets.restore(set, removed)
+      refute_received {:set_changed, _}
+    end
+
+    test "a lost track rolls back the entire undo" do
+      [a, b, c] = insert_list(3, :track)
+      set = set_of([a, b, c])
+      removed = Enum.take(Sets.entries(set), 2)
+      :ok = Sets.remove_block(set, [a.id, b.id])
+      Beatgrid.Repo.delete!(b)
+      Sets.subscribe_set(set.id)
+      assert {:error, _} = Sets.restore(set, removed)
+      assert order(set) == [c.id]
+      refute_received {:set_changed, _}
+    end
+
     test "puts removed entries back in place with their transition" do
       [a, b, c, d] = tracks = insert_list(4, :track, status: :present)
       set = set_of(tracks)
@@ -146,6 +199,10 @@ defmodule Beatgrid.SetsReviewTest do
       assert :ok = Sets.restore(set, removed)
       assert order(set) == [a.id, b.id, c.id, d.id]
     end
+  end
+
+  defp count_updates(_, _, %{query: query}, {owner, count}) do
+    if self() == owner and query =~ ~s(UPDATE "rec_set_tracks"), do: :counters.add(count, 1, 1)
   end
 
   describe "passage_reading/4" do

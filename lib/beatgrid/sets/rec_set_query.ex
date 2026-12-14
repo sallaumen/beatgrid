@@ -154,10 +154,12 @@ defmodule Beatgrid.Sets.RecSetQuery do
     |> order_by([st], asc: st.position)
     |> preload(track: :soundcharts_song)
     |> Repo.all()
-    |> Enum.with_index(1)
-    |> Enum.map(fn {row, ordinal} ->
-      %{track: row.track, role: row.role, position: ordinal, transition: row.transition}
+    |> Enum.map_reduce({1, nil}, fn row, {ordinal, previous} ->
+      transition = SetTrack.bind_legacy_learning(row.transition, previous)
+      entry = %{track: row.track, role: row.role, position: ordinal, transition: transition}
+      {entry, {ordinal + 1, row.track_id}}
     end)
+    |> elem(0)
   end
 
   @doc "Every set's incoming-transition decisions in playing order, keyed by set id."

@@ -31,6 +31,13 @@ defmodule Beatgrid.Sets.SetTrack do
     timestamps()
   end
 
+  @doc "Keep a legacy fire point bound to the original pair when a queue snapshot outlives its order."
+  @spec bind_legacy_learning(map() | nil, Ecto.UUID.t() | nil) :: map() | nil
+  def bind_legacy_learning(%{"learned_from_ms" => _} = decision, from_id),
+    do: Map.put_new(decision, "learned_from_track_id", from_id)
+
+  def bind_legacy_learning(decision, _from_id), do: decision
+
   @spec changeset(t() | Ecto.Changeset.t(), map()) :: Ecto.Changeset.t()
   def changeset(set_track, attrs) do
     set_track
