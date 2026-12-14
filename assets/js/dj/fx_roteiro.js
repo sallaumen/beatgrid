@@ -184,7 +184,8 @@ export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs
 //                through its drift (beat_grid.js); without them a steady grid from bpm
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
-  gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
+  gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, versePlayed = false,
+  horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) {
     // An unmeasured deck cannot schedule moves, but its timed voice still
     // counts on an open fader. Do not infer any beat-sized extensions.
@@ -201,7 +202,10 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   if (protectedWindows) protectedWindows.push(...protectedSpans)
   const clear = (from, to) => sung.length > 0 && !protectedSpans.some(([a, b]) => from < b && to > a)
-  const verses = verseRooms(spans, protectedSpans, rules, beat, grid, decisions)
+  // Spend a sustained room per load, even when editing the intro removes
+  // the old verse from this plan. Short replies still get their turn.
+  const verses = versePlayed && amountOf(rules, "salao") <= 1 ? [] :
+    verseRooms(spans, protectedSpans, rules, beat, grid, decisions)
   const moments = [...verses,
     ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses),
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
