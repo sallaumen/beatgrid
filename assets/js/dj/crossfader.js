@@ -1,6 +1,7 @@
 // The position of the control is independent of the deck levels, curve and master signal.
 export function mountCrossfader(mixer, move) {
   const input = mixer.querySelector("#dj-xfader")
+  const slot = input.parentElement
   const readout = mixer.querySelector("#dj-cross-position")
   const stops = [...mixer.querySelectorAll("[data-cross-target]")]
   input.addEventListener("input", () => move(Number(input.value) / 100))
@@ -28,6 +29,8 @@ export function mountCrossfader(mixer, move) {
     input.setAttribute("aria-valuetext", description)
     readout.textContent = text
     readout.dataset.side = stop === 50 ? "" : side
+    slot.dataset.side = readout.dataset.side
+    slot.style.setProperty("--distance", String(Math.abs(value - 50) / 50))
     for (const button of stops) {
       const pressed = String(stop === Number(button.dataset.crossTarget))
       if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed)

@@ -2774,7 +2774,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
         import {mountQueueEdit} from "@/js/dj/queue_edit.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
-        import {markPlanned} from "@/js/dj/booth_tools.js"
+        import {markPlanned, mountHandoff} from "@/js/dj/booth_tools.js"
         import {lyricStepDeck, needleMs, stepLine} from "@/js/dj/lyric_step.js"
         import {wireJogDrag} from "@/js/dj/jog_drag.js"
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
@@ -2905,6 +2905,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   const tag = origin === "rehearsal" ? " (ensaio)" : mode === "manual" ? " (manual)" : ""
                   const name = origin === "rehearsal" ? this.rehearsal.name(type, true) : type.toUpperCase()
                   const button = this.fireBtns?.find(btn => btn.dataset.djFire === type)
+                  this.handoff.start(event)
                   this.showHistory.transition(event, origin === "rehearsal" ? name : button?.textContent.trim() || name)
                   this.log(`transição ${name}${tag} → deck ${deck.toUpperCase()}`)
                   if (origin === "rehearsal") {
@@ -2940,6 +2941,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 dropUnavailable: () => this.notice("O efeito não ficou pronto. A faixa entrou em corte."),
                 entryRefused: ({deck}) => this.notice(`O deck ${deck.toUpperCase()} não começou a tocar. Tente a passagem de novo.`),
                 transitionCancelled: ({trackId, deck}) => {
+                  this.handoff.clear()
                   this.showHistory.cancelled(trackId)
                   this.lastPlayedId = trackId
                   this.pushEvent("transition_cancelled", {track_id: trackId, deck})
@@ -3388,6 +3390,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // into the other one. Same protocol as AUTO — the server just
             // hears transition_started and advances the pointer.
             this.fireBtns = Array.from(document.querySelectorAll("#dj-transitions [data-dj-fire]"))
+            this.handoff = mountHandoff(this.fireBtns,
+              document.querySelector('label[for="dj-xfader"]'), byId("dj-tdir-wrap").firstElementChild)
             for (const btn of this.fireBtns) {
               btn.addEventListener("click", () => {
                 const res = this.engine.fireManual(btn.dataset.djFire)
@@ -3636,7 +3640,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
               this.paintDeck("b")
               this.paintWaves()
               this.rehearsal.update()
-              this.paintCountdown()
+              const handoff = this.handoff.active ? this.engine.snapshot() : null
+              if (handoff && !handoff.transitioning) this.handoff.clear()
+              this.paintCountdown(handoff)
               this.paintTrip()
               this.paintTransitions()
               this.paintScratchTarget()
@@ -4284,8 +4290,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           // O mesmo texto vale pro card do mixer e pro overlay da viagem.
-          paintCountdown() {
-            const {text, color, label, time} = this.countdownState()
+          paintCountdown(snapshot) {
+            const {text, color, label, time} = this.countdownState(snapshot)
             const clock = byId("dj-passage-clock")
             if (clock.hidden !== !time) clock.hidden = !time
             if (time) {
@@ -4303,7 +4309,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             }
           },
 
-          countdownState() {
+          countdownState(snapshot) {
             const hint = this.hint
             const passage = this.engine.passage()
             if (passage) {
@@ -4311,7 +4317,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               const clock = passageClock(passage, this.engine.decks[passage.pair.from], this.engine.ctx.state)
               return {...clock, color: ""}
             }
-            const snap = this.engine.snapshot()
+            const snap = snapshot || this.engine.snapshot()
             // O silêncio do agradecimento vem ANTES de tudo: não há hint nem
             // deck tocando aqui — e é exatamente isso que a tela deve dizer.
             if (snap.waitingForNext || (snap.breather?.remainingMs === 0 && !snap.hintReady)) {
