@@ -529,6 +529,61 @@ defmodule Beatgrid.Library.TrackQueryTest do
       track
     end
 
+    test "lyric matches count once and retain their position beyond the first page" do
+      verse = [%{"ms" => 400, "label" => "na rua azul"}]
+      first = sung("Rua azul", verse)
+      last = sung("Xote", verse)
+      sung("Outra", [%{"ms" => 100, "label" => "na praça"}])
+      filters = %{search: "rua azul", lyrics: true, sort: {:title, :asc}, limit: 1, offset: 1}
+
+      assert TrackQuery.count_library(filters) == 2
+      assert Enum.sort(TrackQuery.library_ids(filters)) == Enum.sort([first.id, last.id])
+      assert TrackQuery.library_position(last.id, filters) == 1
+      assert TrackQuery.library_neighbors(first.id, filters).next == last.id
+      assert %{tracks: [result], total: 2} = TrackQuery.library_page(filters)
+      assert result.id == last.id and result.lyric_only
+      assert TrackQuery.library_page(%{filters | offset: 2}) == %{tracks: [], total: 2}
+    end
+
+    test "title and insertion date sort independently of artist with stable ties" do
+      a =
+        insert(:track,
+          status: :present,
+          norm_title: "xote",
+          norm_artist: "a",
+          inserted_at: ~U[2026-03-02 00:00:00Z]
+        )
+
+      b =
+        insert(:track,
+          status: :present,
+          norm_title: "baiao",
+          norm_artist: "b",
+          inserted_at: ~U[2026-03-03 00:00:00Z]
+        )
+
+      c =
+        insert(:track,
+          status: :present,
+          norm_title: "baiao",
+          norm_artist: "c",
+          inserted_at: ~U[2026-03-01 00:00:00Z]
+        )
+
+      for {order, expected} <- [
+            {{:title, :asc}, Enum.sort([b.id, c.id]) ++ [a.id]},
+            {{:added, :desc}, [b.id, a.id, c.id]}
+          ] do
+        actual =
+          for offset <- 0..2 do
+            [track] = TrackQuery.library(%{limit: 1, offset: offset, sort: order})
+            track.id
+          end
+
+        assert expected == actual
+      end
+    end
+
     test "a lyric hit carries its lines; a title hit carries none" do
       by_lyric =
         sung("Sem pista", [
