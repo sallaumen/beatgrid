@@ -1,0 +1,46 @@
+// The LiveView owns the result window. A scroll requests just one adjacent
+// page and never supplies an offset. Do not scroll the surrounding booth.
+export const libraryWindow = {
+  mounted() {
+    const list = this.el
+    this.top = list.scrollTop
+    this.revision = list.dataset.revision
+    this.onScroll = () => {
+      const previous = this.top
+      this.top = list.scrollTop
+      if (this.pending || previous === this.top || !list.clientHeight) return
+      const down = this.top > previous
+      const distance = down ? list.scrollHeight - list.clientHeight - this.top : this.top
+      if (distance > 100 || list.dataset[down ? "after" : "before"] !== "true") return
+      this.pending = true
+      this.pushEvent("library_page", {action: down ? "down" : "up", revision: this.revision},
+        () => { this.pending = false })
+    }
+    list.addEventListener("scroll", this.onScroll, {passive: true})
+  },
+
+  beforeUpdate() {
+    if (!this.pending) return
+    const list = this.el
+    const top = list.getBoundingClientRect().top
+    const row = Array.from(list.children).find(el => el.getBoundingClientRect().bottom > top)
+    this.anchor = row && {id: row.id, y: row.getBoundingClientRect().top - top}
+  },
+
+  updated() {
+    const list = this.el
+    if (this.revision === list.dataset.revision) return
+    this.revision = list.dataset.revision
+    const row = this.anchor && document.getElementById(this.anchor.id)
+    if (["up", "down"].includes(list.dataset.action) && row) {
+      list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - this.anchor.y
+    } else {
+      list.scrollTop = 0
+    }
+    this.top = list.scrollTop
+    this.anchor = null
+  },
+
+  reconnected() { this.pending = false },
+  destroyed() { this.el.removeEventListener("scroll", this.onScroll) }
+}

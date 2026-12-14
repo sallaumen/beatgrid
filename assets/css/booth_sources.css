@@ -11,19 +11,9 @@
   background: var(--surface-2);
 }
 
-.dj-source-search {
-  padding: 8px 12px;
-  background: var(--surface);
-}
-
 .dj-source-list {
   background: var(--surface-deep);
   overscroll-behavior: contain;
-}
-
-.dj-source-footer {
-  padding: 6px 12px;
-  border-top: 1px solid var(--border-soft);
 }
 
 .dj-source-row {
@@ -124,10 +114,6 @@
   }
 }
 
-.dj-source-compact-count {
-  display: none;
-}
-
 /* A notebook's desk has less vertical room than an ultrawide crate. Keep the
    search and the active browse target on one line, and spend reclaimed height
    on records. No item or button is removed. */
@@ -143,41 +129,116 @@
   }
 }
 
-/* Put search beside its heading when the crate itself has enough room.
-   The field reaches a readable measure even on a full-width source desk. */
-@media (min-width: 64rem) and (min-height: 36rem) {
-  @container booth-source (min-width: 22rem) {
-    .dj-source-library-header {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: var(--source-heading-pad, 8px) 12px;
-      border-bottom: 1px solid var(--border-soft);
-      background: var(--surface-2);
-    }
-
-    .dj-source-library-header .dj-source-heading {
-      padding: 0;
-      border: 0;
-      background: transparent;
-    }
-
-    .dj-source-library-header .dj-source-search {
-      flex: 1;
-      min-width: 0;
-      max-width: 34rem;
-      padding: 0;
-      background: transparent;
-    }
-
-    .dj-source-library-header input {
-      min-height: 28px;
-      padding-block: 4px;
-    }
-
-    .dj-source-compact-count { display: inline; white-space: nowrap; }
-    .dj-source-footer { display: none; }
-  }
+/* Crate controls share one rail with search. The filter sheet floats over
+   the records so the decks, playhead and list height stay put. */
+.dj-source-library-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: var(--source-heading-pad, 8px) 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--surface-2);
+}
+.dj-source-library-header .dj-source-heading,
+.dj-source-library-header .dj-source-search {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.dj-source-library-header .dj-source-search {
+  order: 1;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.dj-source-library-header input { height: 28px; padding-block: 4px; }
+.dj-source-library-header :is(button, summary, select) { cursor: pointer; }
+.dj-source-library-header :disabled { cursor: default; opacity: .44; }
+#dj-lib-clear { margin-left: -34px; z-index: 1; width: 28px; padding: 5px 2px; }
+.dj-lib-sort, #dj-lib-pages, #dj-lib-filters summary {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: var(--text-body-sm);
+}
+.dj-lib-sort, #dj-lib-filters summary {
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+.dj-lib-sort select {
+  min-width: 0;
+  width: 5.1rem;
+  padding: 0 4px;
+  background: transparent;
+  color: inherit;
+  height: 26px;
+}
+#dj-lib-pages { margin-left: auto; white-space: nowrap; }
+#dj-lib-pages > span { font: 500 var(--text-caption)/1 var(--font-mono); }
+#dj-lib-pages > span span { color: var(--text-muted); }
+.dj-lib-sort button, #dj-lib-pages button, #dj-lib-filters summary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 26px;
+  min-width: 26px;
+  border-radius: var(--radius-sm);
+}
+.dj-lib-sort button { border-inline-start: 1px solid var(--border-soft); }
+#dj-lib-filters summary { gap: 4px; padding: 0 5px; list-style: none; min-height: 28px; }
+#dj-lib-filters summary::-webkit-details-marker { display: none; }
+#dj-lib-filters summary .dj-lib-label { display: none; }
+#dj-lib-filters b { font-family: var(--font-mono); }
+#dj-lib-filters[open] summary, #dj-lib-filters summary:has(b),
+.dj-source-library-header :is(button:not(:disabled), summary):hover {
+  color: var(--color-primary-soft);
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+#dj-lib-options {
+  position: absolute;
+  top: 100%;
+  right: 6px;
+  width: min(22rem, calc(100% - 12px));
+  max-height: min(15rem, 40dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: 0 8px 16px #0005;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  font-size: var(--text-body-sm);
+  color: var(--text-secondary);
+}
+#dj-lib-options :is(input, select) {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  height: 30px;
+  padding-inline: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--surface-deep);
+}
+.dj-lib-folder, .dj-lib-filter-actions { grid-column: 1 / -1; }
+.dj-lib-filter-actions { display: flex; justify-content: space-between; }
+.dj-lib-filter-actions button { min-height: 28px; padding-inline: 6px; }
+.dj-lib-filter-actions button:last-child { font-weight: 600; color: var(--color-primary-soft); }
+#dj-lib-list { overflow-anchor: none; }
+@container booth-source (min-width: 32rem) {
+  .dj-source-library-header { flex-wrap: nowrap; }
+  .dj-source-library-header .dj-source-search { order: 0; flex: 1; }
+}
+@container booth-source (min-width: 40rem) {
+  #dj-lib-filters summary .dj-lib-label { display: inline; }
+  .dj-source-library-header { gap: 12px; }
 }
 
 .dj-source-artist[data-missing],
@@ -334,3 +395,14 @@
     .dj-source-load { grid-area: 1 / 9; }
   }
 }
+
+@container booth-source (max-width: 29rem) {
+  #dj-lib-options { max-height: min(10rem, 36dvh); }
+}
+@media (max-width: 63.99rem), (max-height: 35.99rem) {
+  #dj-library-panel:has(details[open]) { min-height: 17rem; }
+}
+
+/* The explicit clear button also restores keyboard focus after a patch. */
+#dj-lib-query::-webkit-search-cancel-button { display: none; }
+#dj-lib-search:has(#dj-lib-clear) #dj-lib-query { padding-right: 28px; }

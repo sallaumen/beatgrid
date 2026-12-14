@@ -82,6 +82,13 @@ export function mountSourceWorkspace(booth) {
         event.altKey || event.ctrlKey || event.metaKey || doc.querySelector("dialog[open]")) return
     const target = event.target
     if (target.closest?.("#dj-preflight, [role=dialog]")) return
+    const filters = booth.querySelector("#dj-lib-filters[open]")
+    if (event.key === "Escape" && filters) {
+      event.preventDefault()
+      filters.open = false
+      filters.querySelector("summary").focus()
+      return
+    }
     browseRows(event, target)
     if (!available.matches || event.defaultPrevented) return
     const editing = target.matches?.("input:not([type=range]), textarea, select") || target.isContentEditable
