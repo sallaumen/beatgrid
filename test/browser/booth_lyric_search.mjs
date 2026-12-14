@@ -1,5 +1,6 @@
 // A sung phrase finds the recording and loads it cued on that line, without playing audio.
 import assert from "node:assert/strict"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 
 const require = createRequire(import.meta.url)
@@ -10,6 +11,7 @@ const browser = await webkit.launch()
 
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, reducedMotion: "reduce"})
+  await page.addInitScript(muteSpeakers)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const errors = []
@@ -22,7 +24,25 @@ try {
     await page.locator("#dj-source-focus").focus()
     await page.keyboard.press("Enter")
   }
+  // A matched row has two B buttons. Arrows keep the intent to load at the
+  // verse and Enter must use the new row's cue, without starting either deck.
+  await page.locator("#dj-lib-query").fill("vem dançar comigo")
+  const verses = page.locator('#dj-lib-list .dj-source-lyric button[phx-value-deck="b"]')
+  await verses.nth(1).waitFor()
+  const cue = Number(await verses.nth(1).getAttribute("phx-value-at_ms")) / 1000
+  assert.ok([4, 14].includes(cue))
+  await verses.first().focus()
+  await page.keyboard.press("ArrowDown")
+  assert.ok(await verses.nth(1).evaluate(el => el === document.activeElement), "Down stays on the verse load")
+  await page.keyboard.press("ArrowUp")
+  assert.ok(await verses.first().evaluate(el => el === document.activeElement), "Up stays on the verse load")
+  await page.keyboard.press("ArrowDown")
+  await page.keyboard.press("Enter")
+  await page.waitForFunction(s => Math.abs(Number(document.querySelector("#dj-strip-b input[type=range]").value) - s) < 0.3, cue)
+  assert.ok(await page.evaluate(() => ["a", "b"].every(d => document.getElementById("dj-audio-" + d).paused)))
+
   await page.locator("#dj-lib-query").fill("olha pro ceu")
+  await page.locator('#dj-lib-list[data-query="olha pro ceu"]').waitFor()
   const line = page.locator(`#dj-library-track-${track} .dj-source-lyric`)
   await line.waitFor()
   assert.equal(await page.locator("#dj-lib-list > li").count(), 2, "Title hit and lyric hit")
