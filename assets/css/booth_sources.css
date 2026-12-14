@@ -406,3 +406,33 @@
 /* The explicit clear button also restores keyboard focus after a patch. */
 #dj-lib-query::-webkit-search-cancel-button { display: none; }
 #dj-lib-search:has(#dj-lib-clear) #dj-lib-query { padding-right: 28px; }
+
+/* Confirm edits in the existing legend without shifting the scroll anchor.
+   The original live region remains the only spoken announcement. */
+.dj-source-queue .dj-source-legend[data-queue-notice] {
+  position: relative;
+}
+
+.dj-source-queue .dj-source-legend[data-queue-notice]::after {
+  content: attr(data-queue-notice);
+  position: absolute;
+  inset: 0;
+  padding-inline: .75rem;
+  align-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--surface-2);
+  color: var(--primary-soft);
+  font-size: var(--text-body-sm);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dj-source-queue .dj-source-legend[data-queue-notice]::after {
+    animation: queue-confirm var(--motion-feedback) var(--motion-standard);
+  }
+
+  @keyframes queue-confirm {
+    from { color: var(--text-primary); }
+  }
+}

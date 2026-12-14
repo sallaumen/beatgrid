@@ -33,12 +33,26 @@ try {
     }, expected)
     assert.deepEqual(await order(), expected)
   }
+  const notice = page.locator("#dj-queue-panel .dj-source-legend")
+  const confirmed = async text => {
+    await page.waitForFunction(value =>
+      document.querySelector("#dj-queue-panel .dj-source-legend")?.dataset.queueNotice === value, text)
+    assert.ok(await notice.isVisible())
+    const style = await notice.evaluate(el => {
+      const cue = getComputedStyle(el, "::after")
+      return {motion: cue.animationName, content: cue.content}
+    })
+    assert.equal(style.motion, "none")
+    assert.notEqual(style.content, "none")
+  }
+  await page.emulateMedia({reducedMotion: "reduce"})
   const row = title => page.locator("#dj-queue-list [data-dj-entry]", {hasText: title})
   await until(["Um", "Dois", "Três"])
 
   // ⇧ + in the library makes the record the Próxima; no deck is armed.
   await page.locator(`#dj-library-track-${extra} [data-queue-add]`).click({modifiers: ["Shift"]})
   await until(["Logo", "Um", "Dois", "Três"])
+  await confirmed("Logo é a Próxima, nº 1")
   assert.match(await page.locator("#dj-queue-announce").textContent(), /Logo é a Próxima, nº 1/)
   assert.equal(await page.locator(`#dj-library-track-${extra} [data-queue-add]`).count(), 0)
   for (const deck of ["a", "b"]) {
@@ -50,6 +64,7 @@ try {
   await row("Logo").locator(".dj-source-identity a").focus()
   await page.keyboard.press("Alt+ArrowDown")
   await until(["Um", "Logo", "Dois", "Três"])
+  await confirmed("Logo na fila, nº 2")
   assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Logo")
 
   // Dragging a record onto the upper half of another puts it there.
@@ -60,6 +75,9 @@ try {
   await row("Dois").locator(".dj-source-identity a").focus()
   await page.keyboard.press("Delete")
   await until(["Três", "Um", "Logo"])
+
+  await confirmed("Dois saiu da fila")
+  await page.locator("#dj-queue-panel .dj-source-legend:not([data-queue-notice])").waitFor({timeout: 5000})
 
   // At the MacBook the crates live behind Faixas; the row actions stay whole.
   await page.setViewportSize({width: 1512, height: 860})

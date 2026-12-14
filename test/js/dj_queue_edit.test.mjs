@@ -18,7 +18,7 @@ for (const key of ["Delete", "Backspace"]) {
   test(`holding ${key} cannot remove the next record when the queue hands it focus`, () => {
     const booth = new EventTarget(), sent = []
     const list = {dataset: {setId: "dance"}}
-    booth.querySelector = () => list
+    booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
     const editor = mountQueueEdit(booth, (event, payload) => sent.push([event, payload.track_id]))
     function press(trackId, repeat) {
       const row = {
@@ -43,7 +43,7 @@ for (const key of ["Delete", "Backspace"]) {
 function dragFixture(fromQueue) {
   const booth = new EventTarget(), sent = []
   const list = {dataset: {setId: "old"}, contains: row => row.parentElement === list}
-  booth.querySelector = () => list
+  booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
   const editor = mountQueueEdit(booth, (event, payload) => sent.push([event, payload]))
   const source = {
     dataset: {trackId: "song", position: "1"}, parentElement: fromQueue ? list : {},
@@ -91,4 +91,61 @@ test("a drop respects a changed running order without resurrecting a removed rec
   send("drop")
   assert.equal(sent.length, 1)
   editor.destroy()
+})
+
+function focusFixture() {
+  const booth = new EventTarget()
+  const doc = booth.ownerDocument = {body: {}}
+  const list = {dataset: {setId: "dance"}, children: [{}, {}]}
+  const locate = {focus() { doc.activeElement = locate }}
+  const row = {
+    dataset: {trackId: "song", position: "1"}, parentElement: list,
+    querySelector: selector => selector.includes("aria-controls") ? locate : {disabled: false},
+    nextElementSibling: {dataset: {trackId: "other"}}
+  }
+  doc.getElementById = () => ({querySelector: () => locate})
+  booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
+  let reply
+  const editor = mountQueueEdit(booth, (_, __, callback) => { reply = callback })
+  function send(key) {
+    const adding = key === "Enter" || key === "click"
+    const target = doc.activeElement = {
+      dataset: {setId: "dance", trackId: "song"},
+      closest: selector => selector === "[data-dj-entry]" ? row : adding ? target : null
+    }
+    const event = Object.assign(new Event(key === "click" ? "click" : "keydown"), {
+      key, altKey: key === "ArrowDown", shiftKey: key === "Enter"
+    })
+    Object.defineProperty(event, "target", {value: target})
+    booth.dispatchEvent(event)
+    return () => reply?.()
+  }
+  return {doc, list, locate, send, editor}
+}
+
+test("adding a focused library track hands focus to its new queue locator", () => {
+  for (const key of ["click", "Enter"]) {
+    const {doc, locate, send, editor} = focusFixture()
+    const finish = send(key)
+    doc.activeElement = doc.body
+    finish()
+    assert.equal(doc.activeElement, locate)
+    editor.destroy()
+  }
+})
+
+test("a delayed edit cannot pull focus from search or into another set", () => {
+  for (const key of ["ArrowDown", "Delete", "Enter"]) {
+    const {doc, list, send, editor} = focusFixture()
+    const finish = send(key)
+    const search = doc.activeElement = {}
+    finish()
+    assert.equal(doc.activeElement, search)
+    const switched = send(key)
+    doc.activeElement = doc.body
+    list.dataset.setId = "another"
+    switched()
+    assert.equal(doc.activeElement, doc.body)
+    editor.destroy()
+  }
 })

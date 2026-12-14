@@ -17,6 +17,25 @@ export function mountQueueEdit(booth, push) {
   let dragged = null
   let marked = null
 
+  // Mirror only committed edits, never playback updates or optimistic drops.
+  const announcement = booth.querySelector("#dj-queue-announce")
+  if (announcement) {
+    let timeout
+    const observer = new MutationObserver(() => {
+      const legend = booth.querySelector(".dj-source-queue .dj-source-legend")
+      const text = announcement.textContent.trim()
+      if (!legend || !text) return
+      legend.dataset.queueNotice = text
+      clearTimeout(timeout)
+      timeout = setTimeout(() => { delete legend.dataset.queueNotice }, 2400)
+    })
+    observer.observe(announcement, {childList: true, characterData: true, subtree: true})
+    events.signal.addEventListener("abort", () => {
+      observer.disconnect()
+      clearTimeout(timeout)
+    })
+  }
+
   const unmark = () => {
     if (marked) delete marked.dataset.drop
     marked = null
@@ -36,8 +55,27 @@ export function mountQueueEdit(booth, push) {
     return {row, after: event.clientY > box.top + box.height / 2}
   }
 
+  // A LiveView patch can remove the focused button. A later search or set
+  // change takes precedence over restoring focus after the reply.
+  function afterEdit(target, setId, restore) {
+    const doc = booth.ownerDocument
+    if (doc?.activeElement !== target) return
+    return () => {
+      if (events.signal.aborted || queue()?.dataset.setId !== setId) return
+      if (doc.activeElement === doc.body || doc.activeElement === target) restore()
+    }
+  }
+
+  function addRecord(add, at) {
+    const {setId: set_id, trackId: track_id} = add.dataset
+    const row = add.closest("[data-dj-entry]")
+    push("queue_add", {set_id, track_id, at}, afterEdit(add, set_id, () => {
+      row.querySelector(`[aria-controls="dj-queue-track-${track_id}"]`)?.focus()
+    }))
+  }
+
   function refocus(id) {
-    booth.querySelector(`#dj-queue-track-${CSS.escape(id)} .dj-source-identity a`)?.focus()
+    booth.ownerDocument.getElementById(`dj-queue-track-${id}`)?.querySelector(".dj-source-identity a")?.focus()
   }
 
   booth.addEventListener("dragstart", event => {
@@ -85,8 +123,7 @@ export function mountQueueEdit(booth, push) {
   booth.addEventListener("click", event => {
     const add = event.target.closest?.("[data-queue-add]")
     if (!add) return
-    const {setId: set_id, trackId: track_id} = add.dataset
-    push("queue_add", {set_id, track_id, at: event.shiftKey ? "next" : "end"})
+    addRecord(add, event.shiftKey ? "next" : "end")
   }, options)
 
   booth.addEventListener("keydown", event => {
@@ -94,7 +131,7 @@ export function mountQueueEdit(booth, push) {
     const add = event.target.closest?.("[data-queue-add]")
     if (add && event.key === "Enter" && event.shiftKey) {
       event.preventDefault()
-      push("queue_add", {set_id: add.dataset.setId, track_id: add.dataset.trackId, at: "next"})
+      addRecord(add, "next")
       return
     }
     const list = queue()
@@ -107,7 +144,9 @@ export function mountQueueEdit(booth, push) {
       event.preventDefault()
       const to = position + (event.key === "ArrowUp" ? -1 : 1)
       if (to < 1 || to > list.children.length) return
-      push("queue_move", {set_id, track_id: id, to: String(to)}, () => refocus(id))
+      push("queue_move", {set_id, track_id: id, to: String(to)}, afterEdit(event.target, set_id, () => {
+        if (booth.ownerDocument.activeElement !== event.target) refocus(id)
+      }))
     } else if (!event.altKey && (event.key === "Delete" || event.key === "Backspace")) {
       const remove = row.querySelector('[phx-click="queue_remove"]')
       if (!remove || remove.disabled) return
@@ -115,7 +154,7 @@ export function mountQueueEdit(booth, push) {
       // A reply focuses the neighbor while the DJ may still be holding Delete.
       if (event.repeat) return
       const neighbor = (row.nextElementSibling ?? row.previousElementSibling)?.dataset.trackId
-      push("queue_remove", {set_id, track_id: id}, () => neighbor && refocus(neighbor))
+      push("queue_remove", {set_id, track_id: id}, afterEdit(event.target, set_id, () => neighbor && refocus(neighbor)))
     }
   }, options)
 
