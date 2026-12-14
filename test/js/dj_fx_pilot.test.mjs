@@ -1223,3 +1223,26 @@ test("a singer on the second fader still protects the handoff while tempo analys
   assert.deepEqual(w.changed, ["voice"])
   assert.deepEqual(w.sounded("b"), [])
 })
+
+test("retuning the intro cannot buy a second sustained room on the same load", t => {
+  const lyrics = [line(14400, 17000, 1200, "first image"), line(18200, 22000, 1000, "second image"),
+    line(23400, 27900, 300, "third image"), line(28200, 31000, 1000, "the refrain"),
+    line(32000, 35000, 5000, "the refrain"), line(48000, 51000, 1000, "another image"),
+    line(52000, 56000, 1000, "last image"), line(57000, 60000, 5000, "the refrain")]
+  const w = world(t, {lyrics, level: "media", seed: 13})
+  const rooms = () => w.sounded().filter(m => m.moveId?.startsWith("verso@")).map(m => m.startMs)
+  w.run(30000)
+  assert.deepEqual(rooms(), [14400])
+  const next = setMix(w.fx.settings(), "introBeats", 64)
+  w.fx.setSettings(next)
+  assert.ok(!w.fx.wave("a").roteiro.some(m => m.kind === "salao" && m.fromMs === 48000))
+  w.fx.setSettings(setEffect(next, "salao", {amount: "muito"}))
+  assert.ok(w.fx.wave("a").roteiro.some(m => m.kind === "salao" && m.fromMs === 48000))
+  w.fx.setSettings(next)
+  w.run(62000)
+  assert.deepEqual(rooms(), [14400])
+  w.decks.a.loadToken++
+  w.seek(0)
+  w.run(62000)
+  assert.deepEqual(rooms(), [14400, 48000])
+})

@@ -180,7 +180,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // a pre-listen or a seek spends nothing.
   //   seed     this load's remix: the same roteiro all through the load, another on the next
   function fresh(extra = {}, trackId) {
-    return {load: null, announceLoad: true, plan: [], planKey: null, fired: new Map(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
+    return {load: null, announceLoad: true, plan: [], planKey: null, versePlayed: false, fired: new Map(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
       blocked: new Map(), comparison: null, finale: null, seed: seeds(trackId), ...extra}
   }
 
@@ -279,7 +279,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (pilot.planKey != null && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)) pilot.newAudioPlan = true
       const decisions = [], protectedWindows = []
       const plan = loaded ? composeRecord(loaded, deck, settings, pilot.seed, audio, rateSafe, prepareHarmonic,
-        {decisions, protectedWindows}) : []
+        {decisions, protectedWindows, versePlayed: pilot.versePlayed}) : []
       pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows
@@ -903,6 +903,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (state === "on" && moveId && !pilot.fired.has(moveId)) {
         const inRoteiro = pilot.plan.some(move => move.id === moveId)
         pilot.fired.set(moveId, inRoteiro ? kind : null)
+        if (live[deck][kind]?.planned?.verse) pilot.versePlayed = true
         if (live[deck][kind]?.decision) pilot.playedDecision.set(moveId, live[deck][kind].decision)
         const {used, total} = count(deck)
         if (settings.on && inRoteiro && !isSupportFx(kind) && used >= total) {
