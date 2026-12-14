@@ -54,6 +54,27 @@ BrowserFixture.run(fn url ->
 
   Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "fixture", file: %{}, lines: lines})
 
+  # Both recordings match a second query, each with a different cue.
+  File.write!(Path.join(Library.library_root(), "outra.wav"), wav)
+
+  other =
+    Factory.insert(:track,
+      rel_path: "outra.wav",
+      filename: "outra.wav",
+      format: :wav,
+      tag_title: "Outra",
+      tag_artist: "Trio do ensaio",
+      bpm_manual: 120.0,
+      duration_ms: seconds * 1_000
+    )
+
+  Repo.insert!(%TrackLyrics{
+    track_id: other.id,
+    sha256: "fixture",
+    file: %{},
+    lines: [%{"ms" => 14_000, "end_ms" => 17_000, "label" => "Vem dançar comigo"}]
+  })
+
   {_output, status} =
     System.cmd("node", [Path.join(__DIR__, "booth_lyric_search.mjs")],
       into: IO.stream(),
