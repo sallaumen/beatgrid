@@ -208,6 +208,8 @@ jobs:
         run: mix run --no-start test/browser/booth_columns.exs
       - name: Booth Fila edits in WebKit
         run: mix run --no-start test/browser/booth_queue.exs
+      - name: Browse 204 tracks and edit the queue during playback in WebKit
+        run: mix run --no-start test/browser/booth_library.exs
       - name: Booth swap of the armed Próxima in WebKit
         run: mix run --no-start test/browser/booth_swap.exs
       - name: Booth Pauta of Auto's roteiro in WebKit
