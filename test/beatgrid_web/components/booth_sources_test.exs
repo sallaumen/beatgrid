@@ -4,7 +4,15 @@ defmodule BeatgridWeb.BoothSourcesTest do
   import Phoenix.LiveViewTest
 
   alias Beatgrid.Library.Track
+  alias BeatgridWeb.BoothLibrary
   alias BeatgridWeb.BoothTracks
+
+  defp library(track) do
+    render_component(&BoothTracks.library_panel/1,
+      crate: %BoothLibrary{tracks: [track], total: 1},
+      folders: []
+    )
+  end
 
   test "the wide catalog identifies the on-disk folder and duration of a recording" do
     track = %Track{
@@ -19,7 +27,7 @@ defmodule BeatgridWeb.BoothSourcesTest do
           {track, "Baile/Ao vivo", "2:17"},
           {%{track | rel_path: "Sina.mp3", duration_ms: nil}, "Raiz", "—"}
         ] do
-      html = render_component(&BoothTracks.library_panel/1, lib_tracks: [recording])
+      html = library(recording)
       row = html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-dj-entry]")
       assert LazyHTML.text(LazyHTML.query(row, ".dj-source-folder")) |> String.trim() == folder
 
@@ -46,7 +54,7 @@ defmodule BeatgridWeb.BoothSourcesTest do
 
     for html <- [
           render_component(&BoothTracks.queue_panel/1, set: set, entries: [entry]),
-          render_component(&BoothTracks.library_panel/1, lib_tracks: [track])
+          library(track)
         ] do
       row = html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-dj-entry]")
       assert LazyHTML.text(LazyHTML.query(row, ".dj-source-bpm")) =~ "101"
