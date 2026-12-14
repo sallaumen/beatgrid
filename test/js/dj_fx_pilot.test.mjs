@@ -1246,3 +1246,19 @@ test("retuning the intro cannot buy a second sustained room on the same load", t
   w.run(62000)
   assert.deepEqual(rooms(), [14400, 48000])
 })
+
+test("waveform rest lights follow the active profile and manual thresholds at the same density", t => {
+  const w = world(t, {lyrics: [line(18000, 20000, 750, "short breath"), line(28000, 30000, 1500, "long breath")]})
+  const lights = () => w.fx.wave("a").suggestions.map(s => [s.atMs, s.auto])
+  assert.deepEqual(lights(), [[20000, true], [30000, true]])
+  w.fx.setSettings(setMix(w.fx.settings(), "introBeats", 48))
+  assert.deepEqual(lights(), [[20000, false], [30000, true]])
+  w.fx.setSettings(setMix(w.fx.settings(), "minGapBeats", 4))
+  assert.deepEqual(lights(), [[20000, false], [30000, false]])
+  w.snap.programDeck = null
+  w.decks.a.playing = false
+  w.choose("roots")
+  assert.deepEqual(lights(), [[20000, false], [30000, true]])
+  w.fx.setSettings(setEffect(w.fx.settings(), "eco", {on: false}))
+  assert.deepEqual(lights(), [[20000, false], [30000, false]])
+})

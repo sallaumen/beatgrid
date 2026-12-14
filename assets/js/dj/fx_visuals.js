@@ -5,7 +5,7 @@
 // opens — never a decoration on top of the sound.
 
 import {lineSpans} from "./lyrics_lane.js"
-import {sizeSpot} from "./one_click_fx.js"
+import {ROOM_MIN_GAP_MS, sizeSpot} from "./one_click_fx.js"
 
 const AMBER = "#ffb020"
 const COUNT_BEATS = 4
@@ -48,7 +48,6 @@ export const AUTO_LEVELS = Object.freeze({
 })
 export const AUTO_LEVEL_ORDER = ["baixa", "media", "alta"]
 export const DEFAULT_AUTO_LEVEL = "media"
-const levelOf = name => AUTO_LEVELS[name] || AUTO_LEVELS[DEFAULT_AUTO_LEVEL]
 // The breather washes the record's last seconds in echo (engine RAMP.breatherMaxTailS, server @breather_lead_ms).
 const BREATHER_TAIL_MS = 4_000
 
@@ -66,10 +65,12 @@ export function located(span) {
 // sees where it can act; which of them it takes is the roteiro's choice.
 export function suggestions(lines, bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL) {
   if (!(bpm > 0)) return []
+  const rules = typeof level === "string" ? AUTO_LEVELS[level] ?? AUTO_LEVELS[DEFAULT_AUTO_LEVEL] : level
   const beat = beatMs(bpm)
+  const reply = span => rules.alternate.length > 0 || (!rules.off?.has("salao") && span.gapMs >= ROOM_MIN_GAP_MS)
   return lineSpans(lines, durationMs).filter(span => located(span) && span.gapMs >= beat)
     .map(span => ({atMs: span.voiceEndMs, beats: Math.round((span.gapMs / beat) * 10) / 10,
-      auto: autoEligible(span, beat, levelOf(level))}))
+      auto: reply(span) && autoEligible(span, beat, rules)}))
 }
 
 export function autoEligible(span, beat, rules) {
