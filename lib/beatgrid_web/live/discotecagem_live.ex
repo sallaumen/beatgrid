@@ -190,6 +190,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
       :invalid ->
         {:noreply, socket}
 
+      {:error, %{code: :invalid_position}} ->
+        {:noreply,
+         socket
+         |> refresh_queue(Sets.entries(set))
+         |> put_flash(:error, "A fila mudou. Escolha a posição de novo.")}
+
       _missing ->
         {:noreply, put_flash(socket, :error, "Faixa não encontrada — atualize a lista.")}
     end
@@ -923,7 +929,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp queue_place(%{"at" => "end"}), do: {:ok, :end}
   defp queue_place(%{"at" => "next"}), do: {:ok, :next}
 
-  defp queue_place(%{"to" => to}) do
+  defp queue_place(%{"to" => to}) when is_binary(to) or is_integer(to) do
     case Integer.parse(to_string(to)) do
       {position, ""} when position > 0 -> {:ok, position}
       _other -> :invalid
@@ -935,11 +941,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp queue_add(set, track, :end, _on_air), do: Sets.append(set, track)
   defp queue_add(set, track, :next, on_air), do: Sets.play_next(set, track, on_air)
 
-  # A record dropped at a place in the Fila joins the set, then takes that place.
-  defp queue_add(set, track, position, _on_air) do
-    with {:ok, _row} <- Sets.append(set, track),
-         do: Sets.move_to_position(set, track.id, position)
-  end
+  defp queue_add(set, track, position, _on_air), do: Sets.queue_at(set, track, position)
 
   # Reloads now (the set_changed broadcast arrives after this reply) so the
   # announcement names the ordinal the DJ will see.
