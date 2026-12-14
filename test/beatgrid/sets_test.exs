@@ -56,6 +56,17 @@ defmodule Beatgrid.SetsTest do
     assert length(Sets.tracks(copy)) == 1
   end
 
+  test "a vanished request cannot interrupt the queue when the DJ picks Próxima" do
+    {:ok, set} = Sets.create("Fila")
+    track = insert(:track)
+    Beatgrid.Repo.delete!(track)
+    Sets.subscribe_set(set.id)
+
+    assert {:error, %Beatgrid.Error{code: :track_not_found}} = Sets.play_next(set, track, nil)
+    assert Sets.entries(set) == []
+    refute_received {:set_changed, _}
+  end
+
   test "play_next makes a track the Próxima right after the record on air, adding it when new" do
     {:ok, set} = Sets.create("Fila")
     [a, b, c, d] = for bpm <- [120.0, 121.0, 122.0, 123.0], do: track_with("8A", bpm)

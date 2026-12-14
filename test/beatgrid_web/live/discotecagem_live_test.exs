@@ -2527,13 +2527,45 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       refute_push_event(view, "dj_load", %{})
     end
 
+    test "an invalid drop leaves no new seat at the end of the queue", %{conn: conn} do
+      {set, _tracks} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      track = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      Sets.subscribe_set(set.id)
+
+      for position <- ["4", "2x", 0, %{}, ["2"]] do
+        render_hook(view, "queue_add", %{
+          "set_id" => set.id,
+          "track_id" => track.id,
+          "to" => position
+        })
+
+        if position == "4", do: assert(render(view) =~ "A fila mudou. Escolha a posição de novo.")
+        assert queue_titles(set) == ["Um", "Dois"]
+        refute has_element?(view, "#dj-queue-track-#{track.id}")
+      end
+
+      refute_received {:set_changed, _}
+    end
+
     test "a record dropped at a place in the Fila takes that place", %{conn: conn} do
       {set, _tracks} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
       novo = insert(:track, status: :present, tag_title: "Novo")
       view = open_console(conn, set)
 
-      render_hook(view, "queue_add", %{"set_id" => set.id, "track_id" => novo.id, "to" => "2"})
+      Sets.subscribe_set(set.id)
+      params = %{"set_id" => set.id, "track_id" => novo.id, "to" => "2"}
+      render_hook(view, "queue_add", params)
       assert queue_titles(set) == ["Um", "Novo", "Dois"]
+      assert has_element?(view, "#dj-queue-announce", "Novo na fila, nº 2")
+      assert_received {:set_changed, _}
+      render_hook(view, "queue_add", params)
+      refute_received {:set_changed, _}
+
+      render_hook(view, "queue_add", %{params | "to" => 3})
+      assert queue_titles(set) == ["Um", "Dois", "Novo"]
+      assert_received {:set_changed, _}
+      refute_received {:set_changed, _}
     end
 
     test "moving and removing reorder the set; the record on air stays", %{conn: conn} do

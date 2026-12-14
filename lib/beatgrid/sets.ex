@@ -1045,34 +1045,50 @@ defmodule Beatgrid.Sets do
   """
   @spec play_next(RecSet.t(), Library.Track.t(), Ecto.UUID.t() | nil) ::
           {:ok, pos_integer()} | {:error, Error.t()}
-  def play_next(%RecSet{id: id}, track, after_track_id) do
-    result =
-      with_locked_set(id, fn _set ->
-        rows = locked_member_rows(id, track)
-        index = Enum.find_index(rows, &(&1.track_id == track.id))
-        position = next_position(index, Enum.find_index(rows, &(&1.track_id == after_track_id)))
-
-        with {:ok, _change} <- apply_order_edit(rows, index, {:position, position}),
-             do: {:ok, position}
-      end)
-
-    with {:ok, _position} <- result, do: broadcast_set_changed(id)
-    result
+  def play_next(set, track, after_track_id) do
+    queue_track(set, track, fn rows, index ->
+      next_position(index, Enum.find_index(rows, &(&1.track_id == after_track_id)))
+    end)
   end
 
-  defp locked_member_rows(id, track) do
-    rows = RecSetQuery.lock_rows(id)
+  @doc "Places a library record at the requested ordinal, joining the queue only if the drop succeeds."
+  @spec queue_at(RecSet.t(), Library.Track.t(), integer()) ::
+          {:ok, pos_integer()} | {:error, Error.t()}
+  def queue_at(set, track, position), do: queue_track(set, track, fn _, _ -> position end)
 
-    if Enum.any?(rows, &(&1.track_id == track.id)) do
-      rows
-    else
-      {:ok, _row} = append_locked(id, track, nil, nil)
-      RecSetQuery.lock_rows(id)
+  defp queue_track(%RecSet{id: id}, track, target) do
+    result =
+      with_locked_set(id, fn _set ->
+        rows = RecSetQuery.lock_rows(id)
+        queue_member(rows, id, track, target)
+      end)
+
+    with {:ok, {position, changed?}} <- result do
+      if changed?, do: broadcast_set_changed(id)
+      {:ok, position}
     end
   end
 
-  # One-based place right after the on-air record, counted once the moving track
-  # has left the list. Nothing of the set on air: the Próxima opens the set.
+  defp queue_member(rows, id, track, target) do
+    index = Enum.find_index(rows, &(&1.track_id == track.id))
+    slot = index || length(rows)
+    position = target.(rows, slot)
+
+    with {:ok, members} <- ensure_member(rows, id, track, index),
+         {:ok, change} <- apply_order_edit(members, slot, {:position, position}) do
+      {:ok, {position, is_nil(index) or change == :changed}}
+    end
+  end
+
+  defp ensure_member(rows, id, track, nil) do
+    case append_locked(id, track, nil, nil) do
+      {:ok, added} -> {:ok, rows ++ [added]}
+      {:error, _} -> {:error, Error.new(:track_not_found, "Track no longer available")}
+    end
+  end
+
+  defp ensure_member(rows, _id, _track, _index), do: {:ok, rows}
+
   @doc "Insert a newly available recording after its nearest surviving playlist predecessor. Caller holds the set lock."
   @spec insert_playlist_member(RecSet.t(), Library.Track.t(), [Ecto.UUID.t()]) ::
           {:ok, term()} | {:error, term()}
@@ -1190,6 +1206,7 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  # One-based place after the on-air record once the moving track has left the list.
   defp next_position(_index, nil), do: 1
   defp next_position(index, on_air) when index > on_air, do: on_air + 2
   defp next_position(_index, on_air), do: on_air + 1
