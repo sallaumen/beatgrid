@@ -186,7 +186,7 @@ test("comparing profiles leaves playback untouched until confirmation and allows
   const views = ["current", "candidate"].map(side => doc.el({["data-profile-" + side]: ""}))
   const buttons = ["apply", "cancel", "status", "choices"].map(name => doc.el({["data-profile-" + name]: ""}))
   root.append(doc.el({"data-profile-desk": ""}, [...views, ...buttons]))
-  const current = {...defaultFxSettings(), on: true}
+  let current = {...defaultFxSettings(), on: true}
   let pending = null
   const sheet = mountFxSheet({doc, read: () => current, write: next => { pending = next; sheet.paint() },
     pending: () => pending, cancelPending: () => { pending = null; sheet.paint() }})
@@ -195,16 +195,57 @@ test("comparing profiles leaves playback untouched until confirmation and allows
   assert.equal(pending, null)
   assert.equal(views[0].dataset.style, "classic")
   assert.equal(views[1].dataset.style, "pulse")
+  const state = () => views[1].querySelector("[data-profile-state]").textContent
+  assert.equal(state(), "Comparação")
+  const priorities = views[1].querySelectorAll("[data-weight]")
+  assert.deepEqual(priorities.map(el => el.textContent), ["Muito", "Normal", "Pouco"])
   find("[data-profile-apply]").focus()
   find("[data-profile-apply]").click()
   assert.ok(doc.activeElement === find("[data-profile-cancel]"))
   assert.equal(pending.profile, "pulse")
   assert.equal(views[0].dataset.style, "classic")
   assert.match(find("[data-profile-status]").textContent, /frase segura/)
+  assert.equal(state(), "Próxima frase segura")
+  find("[data-profile-choice=voice]").click()
+  assert.equal(state(), "Comparação")
+  assert.equal(find("[data-profile-choice=pulse]").getAttribute("aria-label"), "Zabumba · próxima frase segura")
+  assert.equal(pending.profile, "pulse")
   find("[data-profile-cancel]").click()
+  assert.equal(find("[data-profile-choice=pulse]").getAttribute("aria-label"), "Zabumba")
   assert.equal(pending, null)
   assert.equal(find("[data-profile-cancel]").hidden, true)
   assert.ok(doc.activeElement === find("[data-profile-apply]"))
+  find("[data-profile-apply]").click()
+  current = {...pending, effects: {eco: {on: false}, pingpong: {amount: "muito"}, salao: {on: false}}}
+  pending = null
+  sheet.paint()
+  assert.match(find("[data-profile-status]").textContent, /Cantador/)
+  const shown = views[0].querySelectorAll("[data-priority]").filter(el => !el.parentNode.hidden)
+  assert.deepEqual(shown.map(el => el.dataset.priority), ["pingpong"])
+  assert.equal(shown[0].querySelector("[data-weight]").textContent, "Muito")
+  sheet.destroy()
+})
+
+test("following a priority locates the current pedal without applying the comparison or touching Auto", () => {
+  const {doc, root, find} = sheetDoc()
+  const keys = ["current", "candidate", "apply", "cancel", "status", "choices"]
+  root.append(doc.el({"data-sheet-tab": "perfis"}),
+    doc.el({"data-profile-desk": "", "data-sheet-panel": "perfis"}, keys.map(key => doc.el({["data-profile-" + key]: ""}))))
+  const current = {...defaultFxSettings(), profile: "voice", on: true}
+  const sheet = mountFxSheet({doc, read: () => current, write: () => assert.fail("navigation must be silent")})
+  sheet.open()
+  for (const [side, kind] of [["current", "eco"], ["candidate", "acento"]]) {
+    find("[data-sheet-tab=perfis]").click()
+    find("[data-profile-choice=pulse]").click()
+    const priority = find(`[data-profile-${side}]`).querySelector(`[data-priority=${kind}]`)
+    assert.match(priority.getAttribute("aria-label"), /Cantador/)
+    priority.click()
+    assert.equal(find("[data-sheet-tab=efeitos]").getAttribute("aria-selected"), "true")
+    const pedal = find(`[data-pedal=${kind}]`)
+    assert.ok(doc.activeElement === pedal.querySelector("[data-pedal-name]"))
+    assert.equal(pedal.querySelector("[role=switch]").disabled, side === "candidate")
+  }
+  assert.equal(find("[data-profile-candidate]").dataset.style, "pulse")
   sheet.destroy()
 })
 

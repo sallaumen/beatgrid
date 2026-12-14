@@ -141,7 +141,7 @@
   .booth-fxsheet-link { max-width: 3rem; line-height: 1.2; }
 }
 @container booth (width < 48rem) {
-  .booth-fxsheet { position: fixed; height: 80vh; }
+  .booth-fxsheet { position: fixed; height: min(32rem, 80dvh); }
   .booth-fxviews button span { display: none; }
 }
 

@@ -16,6 +16,10 @@ export async function checkFxNavigation(page) {
     assert.equal(await sheet.locator("[data-profile-active]").innerText(),
       await opener.locator("[data-profile-label]").innerText())
     const start = await tabs.first().boundingBox()
+    const lastControl = await sheet.locator("[data-profile-desk] footer").boundingBox()
+    const panel = await sheet.boundingBox()
+    assert.ok(panel.y + panel.height - lastControl.y - lastControl.height <= 3,
+      width + ": profile controls use the bottom edge of the available sheet")
     assert.ok(start.x - title.x - title.width <= 16, width + ": views beside Auto")
     assert.ok(start.height >= 32, width + ": full-height keys")
     for (const [key, label] of [["ArrowRight", "Efeitos"], ["End", "Catálogo"], ["Home", "Perfis"]]) {
@@ -30,5 +34,9 @@ export async function checkFxNavigation(page) {
     await page.keyboard.press("Escape")
     assert.ok(await opener.evaluate(el => el === document.activeElement))
   }
+  await page.setViewportSize({width: 390, height: 900})
+  await opener.press("Enter")
+  assert.ok((await sheet.boundingBox()).height <= 520, "a phone keeps part of the booth in view")
+  await page.keyboard.press("Escape")
   await page.setViewportSize(viewport)
 }

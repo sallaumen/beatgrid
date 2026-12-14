@@ -10,11 +10,14 @@ export async function checkKnobDrag(page) {
     el.addEventListener("pointerdown", e => { first.id = e.pointerId }, {once: true})
     return first
   })
+  // WebKit can still dispatch mouse events in the previous viewport after a resize.
+  // Let Playwright verify the hit target before starting a real drag.
+  await filter.hover()
   const box = await filter.boundingBox()
   const x = box.x + box.width / 2, y = box.y + box.height / 2
-  await page.mouse.move(x, y)
   await page.mouse.down()
   const pointerId = await contact.evaluate(first => first.id)
+  assert.ok(Number.isInteger(pointerId), "the initial press reached the filter")
   await filter.dispatchEvent("pointerup", {pointerId: pointerId + 1})
   await page.mouse.move(x, y - 15)
   const beforeCancel = await value()
