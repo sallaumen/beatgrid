@@ -175,6 +175,8 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
       button.setAttribute("aria-pressed", String(button.dataset.profileChoice === candidate))
     }
     const name = profile(settings).label
+    const active = get("active")
+    if (active) active.textContent = name
     const badge = opener?.querySelector("[data-profile-label]")
     if (badge) badge.textContent = name
     const arrow = opener?.querySelector("[data-profile-next]")

@@ -155,11 +155,14 @@
 /* No layout shift above the decks, even on the longest pending pair. */
 .fx-profile-indicator {
   display: grid;
-  width: 4.5rem;
+  grid-template-columns: auto 1fr;
+  column-gap: .375rem;
+  min-width: 6.5rem;
   line-height: 1.2;
   text-align: left;
   white-space: nowrap;
 }
+.fx-profile-indicator strong { grid-column: 1 / -1; font-weight: 600; }
 .fx-profile-indicator :is([data-fxauto-level], [data-profile-next]) {
   color: var(--text-muted);
   font-size: var(--text-caption);

@@ -2,7 +2,9 @@
 // 3440 ultrawide (3440×1300), plus a 1024×768 window. Both decks loaded; nothing plays.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {checkKnobDrag} from "./booth_knobs.mjs"
+import {checkFxNavigation} from "./fx_navigation.mjs"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
@@ -15,6 +17,7 @@ let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 1512, height: 860}})
+  await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
   const fonts = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]
   await page.route(/^https?:/, route => {
@@ -133,6 +136,7 @@ try {
   await page.locator("button[phx-click=toggle_auto]").click()
   await note.waitFor({state: "visible"})
 
+  await checkFxNavigation(page)
   await checkKnobDrag(page)
   assert.deepEqual(errors, [])
   console.log("booth columns: pad banks with tabs and Marcar; decks over their pads, mixer over the Passagem, crates behind Faixas on the notebook and open on the ultrawide, mixer and Passagem tabs whole at 1024")

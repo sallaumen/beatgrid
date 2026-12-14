@@ -192,10 +192,10 @@
   .dj-view-switch::before { transition: transform var(--motion-disclosure) var(--motion-out); }
 }
 @media (min-width: 64rem) and (min-height: 36rem) {
-  @container booth (max-width: 53rem) {
+  @container booth (max-width: 84rem) {
     .dj-session-header { gap: .375rem .5rem; }
     .dj-session-header h1 { font-size: var(--text-heading); }
-    .dj-session-source { flex: 1 1 8rem; }
+    .dj-session-source { flex: 1 1 12rem; }
     .dj-view-switch button { padding-inline: .5rem; }
     .dj-view-switch button > span { display: none; }
     .dj-play-full-label, .dj-preflight-icon { display: none; }

@@ -1925,9 +1925,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   aria-expanded="false"
                   aria-controls="dj-fxsheet"
                   title="Ajustes dos efeitos automáticos"
-                  class="booth-feedback booth-fxauto-open"
+                  class="booth-press booth-fxauto-open"
                 >
                   <span class="fx-profile-indicator">
+                    <strong>Perfis e efeitos</strong>
                     <span data-profile-label>Minha mesa</span>
                     <span data-fxauto-level>Média</span>
                     <span data-profile-next hidden></span>
@@ -2079,7 +2080,45 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 class="booth-fxswitch"
               ></button>
               <h2 id="dj-fxsheet-title" class="booth-fxsheet-title">Efeitos automáticos</h2>
-              <span class="booth-fxsheet-note">Densidade do perfil atual</span>
+              <div class="booth-fxviews" role="tablist" aria-label="Vista da bandeja">
+                <button
+                  type="button"
+                  role="tab"
+                  class="booth-press"
+                  id="dj-fxsheet-tab-perfis"
+                  data-sheet-tab="perfis"
+                  aria-selected="true"
+                  aria-controls="dj-fxsheet-perfis"
+                >
+                  <.icon name="hero-squares-2x2" class="size-3.5" /> Perfis
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="booth-press"
+                  id="dj-fxsheet-tab-efeitos"
+                  data-sheet-tab="efeitos"
+                  aria-selected="false"
+                  aria-controls="dj-fxsheet-efeitos"
+                >
+                  <.icon name="hero-adjustments-vertical" class="size-3.5" /> Efeitos
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="booth-press"
+                  id="dj-fxsheet-tab-catalogo"
+                  data-sheet-tab="catalogo"
+                  aria-selected="false"
+                  aria-controls="dj-fxsheet-catalogo"
+                >
+                  <.icon name="hero-book-open" class="size-3.5" /> Catálogo
+                </button>
+              </div>
+              <span class="booth-fxsheet-note">
+                Densidade
+                <strong data-profile-active class="block text-body-sm text-ink-secondary"></strong>
+              </span>
               <div
                 class="booth-fxseg"
                 role="group"
@@ -2094,44 +2133,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <button type="button" class="booth-fxsheet-link" data-sheet-clear hidden>
                 Desfazer ajustes
               </button>
-              <span class="booth-fxsheet-gap"></span>
-              <div class="booth-fxseg" role="tablist" aria-label="Vista da bandeja">
-                <button
-                  type="button"
-                  role="tab"
-                  id="dj-fxsheet-tab-perfis"
-                  data-sheet-tab="perfis"
-                  aria-selected="true"
-                  aria-controls="dj-fxsheet-perfis"
-                >
-                  Perfis
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="dj-fxsheet-tab-efeitos"
-                  data-sheet-tab="efeitos"
-                  aria-selected="false"
-                  aria-controls="dj-fxsheet-efeitos"
-                >
-                  Efeitos
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  id="dj-fxsheet-tab-catalogo"
-                  data-sheet-tab="catalogo"
-                  aria-selected="false"
-                  aria-controls="dj-fxsheet-catalogo"
-                >
-                  Catálogo
-                </button>
-              </div>
               <button
                 type="button"
                 data-sheet-close
                 aria-label="Recolher a bandeja de efeitos"
-                class="booth-fxsheet-close"
+                class="booth-fxsheet-close booth-press"
               >
                 <.icon name="hero-chevron-down" class="size-3.5" />
               </button>
@@ -2222,6 +2228,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               data-sheet-panel="catalogo"
               hidden
               class="booth-fxsheet-body booth-fxcatalog"
+              tabindex="0"
             >
               <table class="booth-fxcatalog-table">
                 <caption class="sr-only">
