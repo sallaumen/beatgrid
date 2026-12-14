@@ -206,7 +206,7 @@ export function tunedRules(settings) {
   }
   if (id === "classic" && level === "baixa") {
     rules.pingpongMax = 1
-    rules.stereoAnswer = true
+    rules.classicLow = true
   }
 
   if (mix.atOnce != null) rules.layered = mix.atOnce > 1

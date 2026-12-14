@@ -4,7 +4,7 @@ import {execFileSync} from "node:child_process"
 import {mkdtempSync, writeFileSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {join} from "node:path"
-import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
+import {filler, planRoteiro, roteiroGrid, sections} from "../../assets/js/dj/fx_roteiro.js"
 import {defaultFxSettings, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
@@ -1016,4 +1016,21 @@ test("Alta shares the fill reserve, but only two distinct solos can lift a quiet
   assert.equal(arrange(two, 2).length, 14)
   assert.equal(arrange(two, 2, tuned("alta", {}, {budget: 10})).length, 7)
   assert.equal(arrange(two, 13, tuned("alta", {}, {budget: 10})).length, 10)
+})
+
+test("Baixa can answer a short local beat only when the whole arming window fits", () => {
+  const lines = [sung(20_000, "vem dançar", 0.94)]
+  const beats = Array.from({length: 140}, (_, i) => 450 * i)
+  const args = {lines, beats, bpm: 120, durationMs: 60_000, level: "baixa", seed: 1}
+  const [answer] = planRoteiro(args)
+  assert.equal(answer?.kind, "eco")
+  assert.ok(!planRoteiro({...args, settings: tuned("baixa", {}, {minGapBeats: 1.5})}).length)
+  for (const level of ["media", "alta"]) assert.ok(!planRoteiro({...args, level}).some(m => m.rest))
+  const slower = beats.map((at, i) => at + Math.min(4, Math.max(0, i - 42)) * 60)
+  const {grid} = roteiroGrid({...args, beats: slower})
+  const fits = positionMs => Boolean(findSpot("eco", {positionMs, bpm: 60000 / grid.beatMs(positionMs),
+    lyrics: lines, beatTimes: slower, durationMs: args.durationMs}))
+  // The engine would accept at both edges but reject inside this window.
+  assert.deepEqual([18_550, 20_000, 21_550].map(fits), [true, false, true])
+  assert.deepEqual(planRoteiro({...args, beats: slower}), [])
 })

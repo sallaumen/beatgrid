@@ -11,6 +11,10 @@ const AMBER = "#ffb020"
 const COUNT_BEATS = 4
 const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 
+export function throwArmWindow(startMs, beat) {
+  return {from: startMs - AUTO.reachBeats * beat, to: startMs - AUTO.leadBeats * beat}
+}
+
 // How eager Auto is, in one table (the copilot's weights). The roteiro spreads each
 // level's budget over the whole song (fx_roteiro.js); test/js/support/roteiro_stats.mjs
 // measures what a level does to a library (numbers in the descriptions come from it).
@@ -75,8 +79,8 @@ export function suggestions(lines, bpm, durationMs = Infinity, level = DEFAULT_A
       auto: reply(span) && autoEligible(span, beat, rules)}))
 }
 
-export function autoEligible(span, beat, rules) {
-  return located(span) && span.gapMs >= rules.minGapBeats * beat && span.voiceEndMs >= rules.introBeats * beat
+export function autoEligible(span, beat, rules, restBeat = beat) {
+  return located(span) && span.gapMs >= rules.minGapBeats * restBeat && span.voiceEndMs >= rules.introBeats * beat
 }
 
 // On a breather boundary, the classic: echo on the voice of the end. The song's last

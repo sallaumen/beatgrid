@@ -4,7 +4,7 @@
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
-import {DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
+import {DEFAULT_AUTO_LEVEL, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
@@ -291,6 +291,19 @@ function throwWheel(rules) {
   return Array.from({length: Math.max(0, ...places)}, (_, lap) => rules.alternate.filter((_, i) => places[i] > lap)).flat()
 }
 
+// findSpot uses the tempo at the needle. That median changes only when
+// the nearest tracked beat changes, so inspect each beat plus both edges.
+function fitsArmWindow(grid, startMs, beat, gapMs) {
+  const {from, to} = throwArmWindow(startMs, beat)
+  if (grid.beatMs(from) > gapMs || grid.beatMs(to) > gapMs) return false
+  for (let at = grid.line(from, 1, "ceil"); at < to;) {
+    const next = grid.shift(at, 1)
+    if (grid.beatMs(at) > gapMs || !(next > at)) return false
+    at = next
+  }
+  return true
+}
+
 // Every line end a throw may ring into, and every refrão the floor may sing.
 function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses) {
   const beat = 60_000 / bpm, introMs = rules.introBeats * beat
@@ -304,12 +317,14 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     const reject = reason => decisions?.push(decision({id: `voz@${span.index}`, fromMs: span.fromMs,
       landMs: span.voiceEndMs ?? span.fromMs,
       tailMs: Math.min(durationMs, (span.voiceEndMs ?? span.toMs) + (span.gapMs ?? 0), spans[span.index + 1]?.fromMs ?? Infinity)}, "rejected", reason))
-    if (!autoEligible(span, beat, rules) || span.gapMs < beat || filler(span.line.label)) {
+    const localRest = rules.classicLow && rules.minGapBeats === 1 && grid.tracked && located(span)
+    const restBeat = localRest ? grid.beatMs(span.voiceEndMs) : beat
+    if (!autoEligible(span, beat, rules, restBeat) || span.gapMs < restBeat || filler(span.line.label)) {
       if (decisions) {
         if (!located(span)) reject("O fim da voz ou o respiro desta linha ainda não tem medição.")
         else if (filler(span.line.label)) reject("Esta marcação não fornece palavras suficientes para uma resposta vocal.")
         else if (span.voiceEndMs < introMs) reject("A frase termina dentro da introdução reservada pelo Auto.")
-        else reject(`A pausa medida tem ${durationText(span.gapMs)}. A resposta precisa de pelo menos ${durationText(Math.max(beat, rules.minGapBeats * beat))}.`)
+        else reject(`A pausa medida tem ${durationText(span.gapMs)}. A resposta precisa de pelo menos ${durationText(Math.max(restBeat, rules.minGapBeats * restBeat))}.`)
       }
       continue
     }
@@ -321,7 +336,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     // Baixa opens with Eco and saves a single stereo reply for a later
     // measured pause. Skipped lines must not consume the rotation.
     let offset = span.index + turn
-    if (rules.stereoAnswer) {
+    if (rules.classicLow) {
       const wait = Math.round(amountOf(rules, "eco") / amountOf(rules, "pingpong"))
       offset = moments.length >= wait && span.gapMs >= 2 * beat ? 1 : 0
     }
@@ -339,7 +354,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     // A slowing band can leave less than one tracked beat even when the
     // average BPM fits. Decline before spending a slot the engine cannot arm.
     const localBeat = grid.beatMs(landMs)
-    const required = Math.max(beat, localBeat) * Math.max(1, rules.minGapBeats)
+    const required = Math.max(restBeat, localBeat) * Math.max(1, rules.minGapBeats)
     if (otherVoice || rest.toMs - rest.fromMs < required) {
       if (decisions) reject(otherVoice ? "Uma outra voz continua cantando quando esta linha termina." :
         `A próxima voz deixa só ${durationText(Math.max(0, rest.toMs - rest.fromMs))} livres para a resposta.`)
@@ -361,6 +376,8 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
           other.fromMs < entrance + localBeat / 2 && Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > rest.toMs)
       const spot = sizeSpot({kind, anchor: "voz", startMs: fromMs, endMs: landMs, lineFromMs: span.fromMs, label: span.line.label, located: true,
         gapMs: rest.toMs - landMs, voiceAtMs: rest.toMs, ...(rules.lush ? {lush: true} : {})}, {bpm: localBpm, durationMs, grid})
+      if (localRest && rest.toMs - rest.fromMs < beat &&
+          !fitsArmWindow(grid, spot.startMs, beat, rest.toMs - rest.fromMs)) return null
       // An earlier answer needs the whole phrase, not a clipped ending laid on top of the singer.
       const soft = carries && (kind === "pingpong" || spot.catchBeats === 4) && spot.startMs <= span.fromMs + localBeat / 8 && !verses.some(v => v.fromMs < rest.fromMs && v.options.some(o => o.tailMs > span.fromMs)) &&
         !spans.some(other => other !== span && vocalEvidence(other) && other.fromMs < rest.fromMs &&
