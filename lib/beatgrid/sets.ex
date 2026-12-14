@@ -793,8 +793,19 @@ defmodule Beatgrid.Sets do
   end
 
   @spec delete(RecSet.t()) :: {:ok, RecSet.t()} | {:error, Ecto.Changeset.t() | Error.t()}
-  def delete(%RecSet{id: id}) do
-    with {:ok, set} <- with_locked_set(id, &delete_set/1) do
+  def delete(%RecSet{id: id}), do: delete_locked(id, &delete_set/1)
+
+  @doc "Keep any set that acquired a member while the cleanup request was in flight."
+  @spec delete_if_empty(RecSet.t()) ::
+          {:ok, RecSet.t() | :kept} | {:error, Ecto.Changeset.t() | Error.t()}
+  def delete_if_empty(%RecSet{id: id}) do
+    delete_locked(id, fn set ->
+      if RecSetQuery.count(id) == 0, do: delete_set(set), else: {:ok, :kept}
+    end)
+  end
+
+  defp delete_locked(id, edit) do
+    with {:ok, %RecSet{} = set} <- with_locked_set(id, edit) do
       Settings.invalidate()
       broadcast_set_changed(id)
       notify_picker({:ok, set})

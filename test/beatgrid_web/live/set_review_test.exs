@@ -301,6 +301,57 @@ defmodule BeatgridWeb.SetReviewTest do
       assert has_element?(view, "#set-choice-#{open.id}[aria-current=page]")
     end
 
+    test "empty cleanup only touches the filtered empty group and keeps the open draft", %{
+      conn: conn
+    } do
+      {:ok, active} = Sets.create("Ensaio aberto")
+      {:ok, visible} = Sets.create("Ensaio de sábado")
+      {:ok, hidden} = Sets.create("Sexta-feira")
+      {:ok, view, _} = live(conn, ~p"/set/#{active.id}")
+      view |> form("#set-filter", %{q: "ensaio"}) |> render_change()
+      view |> element("#set-empties-toggle") |> render_click()
+      assert has_element?(view, "#set-empties-toggle", "Vazios · 1")
+      assert has_element?(view, "#set-empties-list #set-choice-#{visible.id}")
+
+      view |> element("#set-delete-empties") |> render_click()
+
+      refute Sets.get(visible.id)
+      assert Sets.get(active.id)
+      assert Sets.get(hidden.id)
+      assert has_element?(view, "#set-choice-#{active.id}[aria-current=page]")
+    end
+
+    test "a delayed cleanup cannot delete a draft absent from the confirmed list", %{conn: conn} do
+      {:ok, current} = Sets.create_filled("Aberto", [on_disk([])])
+      {:ok, confirmed} = Sets.create("Ensaio")
+      {:ok, later} = Sets.create("Outro dia")
+      {:ok, view, _} = live(conn, ~p"/set/#{current.id}")
+      view |> element("#set-empties-toggle") |> render_click()
+
+      render_click(view, "delete_empty_sets", %{"ids" => confirmed.id})
+      refute Sets.get(confirmed.id)
+      assert Sets.get(later.id)
+    end
+
+    test "cleanup checks for a new member after acquiring the set lock", %{conn: conn} do
+      {:ok, keep} = Sets.create_filled("Em uso", [on_disk([])])
+      {:ok, late} = Sets.create("Último pedido")
+      requested = on_disk([])
+      {:ok, view, _} = live(conn, ~p"/set/#{keep.id}")
+      view |> element("#set-empties-toggle") |> render_click()
+
+      # Inject the result of a competing append exactly at lock acquisition,
+      # using the sandbox connection rather than timing a second process.
+      handler = {__MODULE__, make_ref()}
+      opts = {view.pid, handler, late, requested, self()}
+      :ok = :telemetry.attach(handler, [:beatgrid, :repo, :query], &fill_at_lock/4, opts)
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      view |> element("#set-delete-empties") |> render_click()
+      assert_received :added
+      assert order(late) == [requested.id]
+    end
+
     test "Excluir vazios keeps a set that got tracks in the meantime", %{conn: conn} do
       {:ok, keep} = Sets.create_filled("Com faixas", [on_disk([])])
       {:ok, empty} = Sets.create("Vazio")
@@ -314,6 +365,14 @@ defmodule BeatgridWeb.SetReviewTest do
       assert Sets.get(empty.id) == nil
       assert Sets.get(late.id)
       assert Sets.get(keep.id)
+    end
+  end
+
+  defp fill_at_lock(_, _, %{query: query}, {owner, handler, set, track, test}) do
+    if self() == owner and query =~ ~s(FROM "rec_sets") and query =~ "FOR UPDATE" do
+      :telemetry.detach(handler)
+      {:ok, _} = Sets.append_quiet(set, track)
+      send(test, :added)
     end
   end
 

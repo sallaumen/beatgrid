@@ -572,15 +572,20 @@ defmodule BeatgridWeb.RecSetLive do
     {:noreply, refresh_sets(socket)}
   end
 
-  def handle_event("delete_empty_sets", _params, socket) do
-    # Checked again here: a set filled in another tab since this list was drawn stays.
-    emptied = for set <- socket.assigns.sets, Sets.entries(set) == [], do: set
-    Enum.each(emptied, &Sets.delete/1)
-
-    if socket.assigns.set && Enum.any?(emptied, &(&1.id == socket.assigns.set.id)),
-      do: {:noreply, select_remaining_set(socket)},
-      else: {:noreply, refresh_sets(socket)}
+  def handle_event(
+        "delete_empty_sets",
+        %{"ids" => ids},
+        %{assigns: %{empties_open: true}} = socket
+      )
+      when is_binary(ids) do
+    # A pending click must never expand to hidden drafts or a newly opened set.
+    confirmed = MapSet.new(String.split(ids, ","))
+    {_listed, empty} = listed_sets(socket.assigns)
+    for set <- empty, set.id in confirmed, do: Sets.delete_if_empty(set)
+    {:noreply, refresh_sets(socket)}
   end
+
+  def handle_event("delete_empty_sets", _params, socket), do: {:noreply, socket}
 
   # --- members ---
 
@@ -1770,7 +1775,8 @@ defmodule BeatgridWeb.RecSetLive do
                   type="button"
                   id="set-delete-empties"
                   phx-click="delete_empty_sets"
-                  data-confirm="Excluir todos os sets sem faixas?"
+                  phx-value-ids={Enum.map_join(@empty_sets, ",", & &1.id)}
+                  data-confirm="Excluir os sets vazios desta lista?"
                   class="booth-feedback rounded-sm py-1 text-caption text-coral-soft hover:text-coral"
                 >
                   Excluir vazios
