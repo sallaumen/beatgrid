@@ -28,10 +28,11 @@ export async function activateHeadphones(audio, stream, device, previous, allowe
     if (!allowed(id)) continue
     try {
       if (audio.sinkId !== id) await audio.setSinkId(id)
-      if (!allowed(id)) continue
+      // The browser can already report a fallback sink before devicechange updates the list.
+      if (audio.sinkId !== id || !allowed(id)) continue
       audio.srcObject = stream
       await audio.play()
-      if (allowed(id)) return id
+      if (audio.sinkId === id && allowed(id)) return id
     } catch {
       // A device, permission or play failure can still leave a safe fallback.
     }

@@ -114,3 +114,25 @@ test("a play failure after the sink has changed restores audio only to an availa
     assert.equal(audio.srcObject, available ? stream : null)
   }
 })
+
+test("a stale device list cannot authorize a cue on a different sink after switching or starting", async () => {
+  for (const lostAt of ["switch", "play"]) {
+    const played = [], stream = {}
+    const audio = {
+      sinkId: "usb", srcObject: null, paused: true,
+      async setSinkId(id) { this.sinkId = lostAt === "switch" && id === "bt" ? "pa" : id },
+      async play() {
+        played.push(this.sinkId)
+        this.paused = false
+        if (lostAt === "play" && this.sinkId === "bt") this.sinkId = "pa"
+      },
+      pause() { this.paused = true }
+    }
+    const allowed = id => id === "bt" || id === "usb"
+    assert.equal(await activateHeadphones(audio, stream, "bt", "usb", allowed), "usb")
+    assert.deepEqual(played, lostAt === "switch" ? ["usb"] : ["bt", "usb"])
+    assert.equal(audio.sinkId, "usb")
+    assert.equal(audio.srcObject, stream)
+    assert.equal(audio.paused, false)
+  }
+})
