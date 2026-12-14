@@ -950,3 +950,13 @@ test("secondary vocal replies leave space for the band's signature at every dens
     assert.ok(totals[0] < totals[1] && totals[1] < totals[2], id + " " + totals)
   }
 })
+
+test("Auto refuses a measured rest shorter than a local beat even if it fits the track BPM", () => {
+  const lines = [sung(20_000, "abre a roda", 0.96)]
+  const beats = Array.from({length: 100}, (_, i) => i * 520)
+  for (const level of AUTO_LEVEL_ORDER) {
+    const args = {lines, level, bpm: 140, durationMs: 50_000, seed: 13}
+    assert.ok(planRoteiro(args).some(m => m.rest))
+    assert.ok(!planRoteiro({...args, beats}).some(m => m.rest))
+  }
+})

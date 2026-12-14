@@ -315,7 +315,11 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     // An overlapping harmony may continue past the line whose echo we caught.
     const otherVoice = spans.some(other => other !== span && other.fromMs <= rest.fromMs &&
       Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > rest.fromMs && vocalEvidence(other))
-    if (otherVoice || rest.toMs - rest.fromMs < Math.max(beat, rules.minGapBeats * beat)) {
+    // A slowing band can leave less than one tracked beat even when the
+    // average BPM fits. Decline before spending a slot the engine cannot arm.
+    const localBeat = grid.beatMs(landMs)
+    const required = Math.max(beat, localBeat) * Math.max(1, rules.minGapBeats)
+    if (otherVoice || rest.toMs - rest.fromMs < required) {
       if (decisions) reject(otherVoice ? "Uma outra voz continua cantando quando esta linha termina." :
         `A próxima voz deixa só ${durationText(Math.max(0, rest.toMs - rest.fromMs))} livres para a resposta.`)
       continue
@@ -328,7 +332,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     }
     // The engine sizes each throw (an echo opens on the words it catches, before the others).
     const thrown = kind => {
-      const localBeat = grid.beatMs(landMs), localBpm = 60_000 / localBeat
+      const localBpm = 60_000 / localBeat
       const entrance = nextVoice?.fromMs
       const carries = ["eco", "pingpong"].includes(kind) && Number.isFinite(entrance) &&
         entrance >= rest.toMs && entrance - rest.toMs <= 2 * localBeat &&
