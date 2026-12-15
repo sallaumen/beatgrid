@@ -63,7 +63,18 @@ try {
   page.setDefaultTimeout(5000)
   await page.getByRole("button", {name: "Tocar set do início"}).click()
   const start = await playing(page, first)
-  const audio = await page.locator("#dj-audio-a").elementHandle()
+  // A final snapshot alone passes even if the music paused and restarted
+  // during a patch. Ignore initial load events, then follow the same element.
+  const monitor = await page.locator("#dj-audio-a").evaluateHandle(media => {
+    const interruptions = []
+    for (const type of ["pause", "ended", "emptied", "error"]) {
+      media.addEventListener(type, () => interruptions.push({type, at: media.currentTime}))
+    }
+    return () => ({
+      same: document.getElementById("dj-audio-a") === media,
+      playing: !media.paused, interruptions,
+    })
+  })
   await page.setViewportSize({width: 1280, height: 800})
   await page.locator("#dj-source-focus").click()
   const list = page.locator("#dj-lib-list")
@@ -246,6 +257,7 @@ try {
   assert.ok(await query.isHidden())
   await page.emulateMedia({reducedMotion: "reduce"})
   await page.evaluate(() => window.recordMotion.length = 0)
+
   // Show the sorted value on the notebook as well as the wide table.
   assert.equal(await page.locator('#dj-lib-sort option[value="duration"]').count(), 1)
   await page.locator("#dj-lib-sort").selectOption("duration")
@@ -268,9 +280,8 @@ try {
     if (shots) await header.screenshot({path: `${shots}/header-${width}.png`})
   }
   assert.deepEqual(await page.evaluate(() => window.recordMotion), [], "respect reduced motion")
+  assert.deepEqual(await monitor.evaluate(read => read()), {same: true, playing: true, interruptions: []})
   assert.equal((await playing(page, first, start.at)).deck, "a")
-  assert.ok(await audio.evaluate(node => node === document.getElementById("dj-audio-a")))
-  await page.emulateMedia({reducedMotion: "reduce"})
   await page.setViewportSize({width: 1920, height: 1080})
   const key = page.locator('[data-dj-fire="crossfade"]')
   await key.click()
@@ -288,6 +299,8 @@ try {
   await page.waitForFunction(() => !window.__djEngine.snapshot().transitioning, null, {timeout: 15000})
   assert.equal(await key.getAttribute("data-live"), null)
   assert.equal((await page.locator('[for="dj-xfader"]').textContent()).trim(), "Crossfader")
+  assert.deepEqual(await monitor.evaluate(read => read()), {same: true, playing: true, interruptions: []})
+  await monitor.dispose()
   assert.equal((await playing(page, first, start.at)).deck, "a")
   // Cancel restores A locally before the server acknowledges its next track.
   // B can still have the old id while the new hint is in flight.
