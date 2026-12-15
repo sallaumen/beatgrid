@@ -1097,6 +1097,36 @@ test("a transition ending inside the new singer's line waits for the measured br
   assert.deepEqual(w.changed, ["voice"])
 })
 
+test("the other open fader needs a full local beat clear of pickups during a profile change", t => {
+  const w = world(t, {markers: [2000, 4000, 6000].map(ms => ({type: "cue", ms}))})
+  w.tracks.b.beats = Array.from({length: 18}, (_, i) => i * 560)
+  w.tracks.b.lyrics = [line(100, 1950, 100, "vem comigo"), line(2050, 3800, 750, "olha o céu"),
+    line(4550, 5800, 760, "coração"), line(6560, 7400, 100, "meu amor")]
+  w.decks.b.playing = true
+  w.snap.xfadePos = 0.35
+  w.choose("voice")
+  w.run(2400)
+  assert.deepEqual(w.changed, [], "A's cue falls in a 100 ms gap on B")
+  w.run(4400)
+  assert.equal(profileId(w.fx.pending()), "voice", "550 ms clear is less than B's tracked beat")
+  w.run(6400)
+  assert.deepEqual(w.changed, ["voice"], "the next pickup is exactly one beat away")
+})
+
+test("an incoming record just before a vocal pickup defers the switch to its measured rest", t => {
+  const w = world(t)
+  w.choose("voice")
+  w.run(400)
+  w.tracks.b.lyrics = [line(500, 2400, 1000, "minha voz")]
+  w.decks.b.loadToken++
+  w.decks.b.playing = true
+  w.snap.programDeck = "b"
+  w.run(1200)
+  assert.deepEqual(w.changed, [], "the first tick of B is 100 ms before the pickup")
+  w.run(3000)
+  assert.deepEqual(w.changed, ["voice"])
+})
+
 test("a pickup on the other open fader protects the next phrase, but a closed fader is only a pre-listen", t => {
   const w = world(t, {markers: [{type: "cue", ms: 2000}, {type: "cue", ms: 4000}]})
   w.tracks.b.lyrics = [line(0, 6500, 2000, "minha voz")]

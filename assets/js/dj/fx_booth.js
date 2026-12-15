@@ -6,6 +6,7 @@
 import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
 import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
 import {findProfile} from "./fx_profiles.js"
+import {beatGrid} from "./beat_grid.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {scoreMeasurements, scoreSummary} from "./fx_score.js"
 import {mountFxSheet} from "./fx_sheet.js"
@@ -395,10 +396,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     commitSettings(next)
   }
 
-  function singing(d) {
+  function vocalConflict(d, checkedBoundary) {
     roteiro(d) // refresh protected windows on a new load or updated transcript
-    const at = engine.decks[d].positionMs()
-    return pilots[d].protectedWindows.some(([start, end]) => start <= at && at < end)
+    const deck = engine.decks[d], at = deck.positionMs()
+    // Only the queued record had a full beat checked at its boundary. A new
+    // record or an open second fader can be between two syllables right now.
+    const beat = !checkedBoundary && deck.bpm > 0 ? beatGrid({beats: track(d)?.beats, bpm: deck.bpm}).beatMs(at) : 0
+    return pilots[d].protectedWindows.some(([start, end]) => at < end && (start <= at || start < at + beat))
   }
 
   function advanceProfile(air, {transitioning, xfadePos}) {
@@ -409,7 +413,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       return
     }
     if (!deck) return commitSettings(pending())
-    if (request.air === air && request.load === deck.loadToken) {
+    const sameRecord = request.air === air && request.load === deck.loadToken
+    if (sameRecord) {
       const at = deck.positionMs()
       // A seek, changed analysis or delayed background tick cannot redeem a
       // missed boundary. Wait for a fresh one on this record.
@@ -417,11 +422,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
           at - request.at > COPILOT_MS * (deck.playbackRate || 1) * 2) return queueProfile(pending(), air)
       if (at < request.at) return
     }
-    // A change of record is itself a boundary, unless the incoming vocal
-    // already started. Respect a manual crossfade as well as an Auto mix.
+    // A change of record is itself a boundary. Check both open faders.
     const other = air === "a" ? "b" : "a"
     const mixed = xfadePos > 0 && xfadePos < 1 && engine.decks[other].audible() && engine.decks[other].controls?.level !== 0
-    if (singing(air) || (mixed && singing(other))) return queueProfile(pending(), air)
+    if (vocalConflict(air, sameRecord) || (mixed && vocalConflict(other, false))) return queueProfile(pending(), air)
     commitSettings(pending())
   }
 
