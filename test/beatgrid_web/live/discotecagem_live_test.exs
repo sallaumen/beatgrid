@@ -2527,6 +2527,48 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       refute_push_event(view, "dj_load", %{})
     end
 
+    test "Próxima follows the live queue after another tab removes the playing track", %{
+      conn: conn
+    } do
+      {set, [_a, b, _c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
+      request = insert(:track, status: :present, tag_title: "Pedido")
+      view = open_console(conn, set)
+      render_hook(view, "deck_started", %{"deck" => "b", "track_id" => b.id})
+      assert_push_event(view, "dj_hint", %{track: %{title: "Três"}})
+
+      :ok = Sets.remove(set, b)
+      refute has_element?(view, "#dj-queue-track-#{b.id}")
+
+      render_hook(view, "queue_add", %{
+        "set_id" => set.id,
+        "track_id" => request.id,
+        "at" => "next"
+      })
+
+      assert queue_titles(set) == ["Um", "Pedido", "Três"]
+      assert has_element?(view, "#dj-queue-announce", "Pedido é a Próxima, nº 2")
+      assert_push_event(view, "dj_hint", %{track: %{title: "Pedido"}, position: 2})
+    end
+
+    test "a removed predecessor requested as Próxima is not skipped when it rejoins the queue", %{
+      conn: conn
+    } do
+      {set, [_a, b, c, _d]} =
+        set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}, {"Quatro", 120.0}])
+
+      view = open_console(conn, set)
+      render_hook(view, "deck_started", %{"deck" => "a", "track_id" => c.id})
+      assert_push_event(view, "dj_hint", %{track: %{title: "Quatro"}})
+      :ok = Sets.remove_block(set, [b.id, c.id])
+      assert has_element?(view, "#dj-library-track-#{b.id} [data-queue-add]")
+
+      render_hook(view, "queue_add", %{"set_id" => set.id, "track_id" => b.id, "at" => "next"})
+      assert queue_titles(set) == ["Um", "Dois", "Quatro"]
+      assert has_element?(view, "#dj-queue-announce", "Dois é a Próxima, nº 2")
+      assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}, position: 2})
+      assert has_element?(view, "#dj-queue-track-#{b.id} [data-queue-state=next]")
+    end
+
     test "an invalid drop leaves no new seat at the end of the queue", %{conn: conn} do
       {set, _tracks} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
       track = insert(:track, status: :present, tag_title: "Pedido")
@@ -2611,6 +2653,41 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert has_element?(view, "#dj-queue-track-#{a.id}[aria-current=step]")
       assert has_element?(view, "#dj-lib-list[data-query=Dois]")
       refute_push_event(view, "dj_load", %{})
+    end
+
+    test "undo preserves the actual seat removed when a batch overtakes the booth", %{conn: conn} do
+      {set, [a, b, c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
+      view = open_console(conn, set)
+
+      Sets.clear_quiet(set)
+      {:ok, _} = Sets.append_quiet(set, a)
+      {:ok, _} = Sets.append_quiet(set, c)
+      decision = %{"enabled" => true, "type" => "echo", "learned_from_ms" => 100_000}
+      {:ok, _} = Sets.append_quiet(set, b, "pico", decision)
+      expected = Sets.entries(set)
+
+      render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+      assert queue_titles(set) == ["Um", "Três"]
+      view |> element("#dj-queue-undo") |> render_click()
+
+      assert queue_titles(set) == ["Um", "Três", "Dois"]
+      assert Sets.entries(set) == expected
+    end
+
+    test "undo refuses a changed order even before its broadcast arrives", %{conn: conn} do
+      {set, [_a, b, _c]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}, {"Três", 120.0}])
+      view = open_console(conn, set)
+      render_hook(view, "queue_remove", %{"set_id" => set.id, "track_id" => b.id})
+
+      # A batch has committed its edit but has yet to notify the booth.
+      {:ok, _} = Sets.append_quiet(set, insert(:track, tag_title: "Pedido"))
+      Sets.subscribe_set(set.id)
+      view |> element("#dj-queue-undo") |> render_click()
+
+      assert queue_titles(set) == ["Um", "Três", "Pedido"]
+      assert has_element?(view, "#dj-queue-list", "Pedido")
+      refute has_element?(view, "#dj-queue-undo")
+      refute_received {:set_changed, _}
     end
 
     test "a stale undo cannot restore into a different order or set", %{conn: conn} do

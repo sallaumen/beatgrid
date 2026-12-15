@@ -183,7 +183,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       ) do
     with {:ok, place} <- queue_place(params),
          %{} = track <- get_track(id),
-         {:ok, _} <- queue_add(set, track, place, socket.assigns.pointer_id) do
+         {:ok, _} <- queue_add(socket.assigns, track, place) do
       {:noreply, announce_queue(socket, track, if(place == :next, do: :next, else: :added))}
     else
       :invalid ->
@@ -223,10 +223,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
       %{track: %{id: ^pointer}} ->
         {:noreply, put_flash(socket, :error, "A faixa no ar não sai da fila.")}
 
-      %{track: track} = entry ->
-        :ok = Sets.remove(set, track)
-        undo = %{entry: entry, token: Ecto.UUID.generate()}
-        {:noreply, socket |> announce_queue(track, :removed) |> assign(queue_undo: undo)}
+      %{track: track} ->
+        case Sets.remove_for_undo(set, track) do
+          {:ok, undo} ->
+            socket = assign(socket, queue_undo: Map.put(undo, :token, Ecto.UUID.generate()))
+            {:noreply, announce_queue(socket, track, :removed)}
+
+          {:error, _} ->
+            {:noreply, refresh_queue(socket, Sets.entries(set))}
+        end
 
       nil ->
         {:noreply, socket}
@@ -237,11 +242,22 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event(
         "queue_undo",
         %{"set_id" => set_id, "token" => token},
-        %{assigns: %{set: %{id: set_id} = set, queue_undo: %{token: token, entry: seat}}} = socket
+        %{
+          assigns: %{
+            set: %{id: set_id} = set,
+            queue_undo: %{token: token, entry: seat, order: order}
+          }
+        } = socket
       ) do
-    case Sets.restore(set, [seat]) do
+    case Sets.restore(set, [seat], order) do
       :ok ->
         {:noreply, socket |> assign(queue_undo: nil) |> announce_queue(seat.track, :added)}
+
+      {:error, %{code: :stale_order}} ->
+        {:noreply,
+         socket
+         |> refresh_queue(Sets.entries(set))
+         |> put_flash(:error, "A fila mudou. Não foi possível desfazer a remoção.")}
 
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "Não foi possível devolver a faixa à fila.")}
@@ -820,15 +836,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp set_loop(socket, loop),
     do: socket |> assign(loop_set?: loop) |> refresh_queue(socket.assigns.entries)
 
-  defp refresh_queue(socket, entries) do
-    old_entries = socket.assigns.entries
+  defp queue_predecessors(%{pointer_id: nil}, _request_id), do: nil
+
+  defp queue_predecessors(assigns, request_id) do
+    predecessors =
+      case Enum.split_while(assigns.entries, &(&1.track.id != assigns.pointer_id)) do
+        {_, []} -> assigns.predecessors
+        {before, _} -> Enum.map(Enum.reverse(before), & &1.track.id)
+      end
+
+    # A former predecessor requested as Próxima now belongs ahead of us.
+    # Keeping its old place in playback history would skip it on refresh.
+    if request_id && predecessors, do: List.delete(predecessors, request_id), else: predecessors
+  end
+
+  defp refresh_queue(socket, entries, request_id \\ nil) do
+    predecessors = queue_predecessors(socket.assigns, request_id)
+    undo = socket.assigns.queue_undo
     # A duplicate PubSub acknowledgement leaves undo intact. A new order
     # invalidates the saved position, including edits made in another tab.
     socket =
-      if socket.assigns.queue_undo &&
-           Enum.map(old_entries, & &1.track.id) != Enum.map(entries, & &1.track.id),
-         do: assign(socket, queue_undo: nil),
-         else: socket
+      if undo && undo.order != Enum.map(entries, & &1.track.id),
+        do: assign(socket, queue_undo: nil),
+        else: socket
 
     report = socket.assigns.preflight && Sets.preflight(entries)
     socket = socket |> assign(entries: entries, preflight: report) |> refresh_health()
@@ -836,12 +866,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
     outgoing = active_track(socket)
 
     if outgoing && outgoing.id == socket.assigns.pointer_id do
-      predecessors =
-        case Enum.split_while(old_entries, &(&1.track.id != outgoing.id)) do
-          {_, []} -> socket.assigns.predecessors
-          {before, _} -> Enum.map(Enum.reverse(before), & &1.track.id)
-        end
-
       hint = Sets.live_hint(entries, outgoing, predecessors, loop_opts(socket))
       socket |> assign(predecessors: predecessors) |> push_hint(hint)
     else
@@ -966,10 +990,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp queue_place(_params), do: :invalid
 
-  defp queue_add(set, track, :end, _on_air), do: Sets.append(set, track)
-  defp queue_add(set, track, :next, on_air), do: Sets.play_next(set, track, on_air)
+  defp queue_add(%{set: set}, track, :end), do: Sets.append(set, track)
 
-  defp queue_add(set, track, position, _on_air), do: Sets.queue_at(set, track, position)
+  defp queue_add(assigns, track, :next) do
+    predecessors = queue_predecessors(assigns, track.id)
+    Sets.play_next(assigns.set, track, assigns.pointer_id, predecessors)
+  end
+
+  defp queue_add(%{set: set}, track, position), do: Sets.queue_at(set, track, position)
 
   # Reloads now (the set_changed broadcast arrives after this reply) so the
   # announcement names the ordinal the DJ will see.
@@ -985,7 +1013,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
         _added_or_moved -> "#{title} na fila, nº #{position}"
       end
 
-    socket |> refresh_queue(entries) |> assign(queue_announce: text)
+    request_id = if change == :next, do: track.id
+    socket |> refresh_queue(entries, request_id) |> assign(queue_announce: text)
   end
 
   defp in_set_entry(%{assigns: %{set: nil}}, _id), do: nil

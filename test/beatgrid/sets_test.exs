@@ -95,6 +95,21 @@ defmodule Beatgrid.SetsTest do
     assert ids.() == [b.id, c.id, d.id, a.id]
   end
 
+  test "play_next resolves its anchor in the locked order when edits overtake the booth" do
+    [a, b, c, d, e, request] = insert_list(6, :track)
+    {:ok, set} = Sets.create_filled("Fila", [a, b, c, d, e])
+    outgoing = Enum.at(Sets.tracks(set), 2)
+    predecessors = [b.id, a.id]
+
+    :ok = Sets.remove_block(set, [b.id, c.id])
+    :ok = Sets.move(set, d, :top)
+
+    assert {:ok, 3} = Sets.play_next(set, request, c.id, predecessors)
+    entries = Sets.entries(set)
+    assert Enum.map(entries, & &1.track.id) == [d.id, a.id, request.id, e.id]
+    assert Sets.live_hint(entries, outgoing, predecessors).track.id == request.id
+  end
+
   test "move :top and :bottom jump a track to the ends" do
     {:ok, set} = Sets.create("Reorder")
     a = track_with("8A", 120.0)
