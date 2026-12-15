@@ -48,6 +48,10 @@ export async function checkTransport(page) {
   await page.mouse.up()
   assert.equal(await pressed(cue), "false")
   assert.equal(await pressed(play), "true")
+  // Prove the latched deck keeps moving after the pointer is released.
+  // A playing label alone can still be the first block after the cue seek.
+  const latchedAt = await page.evaluate(() => window.__djEngine.snapshot().a.posMs)
+  await page.waitForFunction(at => window.__djEngine.snapshot().a.posMs >= at + 300, latchedAt)
   await play.press("Enter")
   await until("ready")
   assert.equal(await pressed(play), "false")
