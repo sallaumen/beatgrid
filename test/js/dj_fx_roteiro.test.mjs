@@ -1006,6 +1006,30 @@ test("Alta lets a long solo answer the opening jet after a dry phrase on the tra
     .some(m => m.fromMs < sweep.tailMs && m.tailMs > sweep.fromMs))
 })
 
+test("Alta alternates equally timed replies when unplayable lines split the rotation", () => {
+  const lines = [2, 0, 2, 2, 0, 2].map((gap, i) => sung(20_000 + 5500 * i, "verso " + i, gap))
+  const effects = Object.fromEntries(ONE_CLICK_FX.filter(k => !["eco", "pingpong"].includes(k)).map(k => [k, {on: false}]))
+  const settings = tuned("alta", effects)
+  const decisions = []
+  const args = {settings, lines, bpm: 120, durationMs: 64_000, seed: 1}
+  const moves = planRoteiro({...args, decisions})
+  assert.deepEqual(moves.map(m => m.kind), ["pingpong", "eco", "pingpong", "eco"])
+  assert.deepEqual(moves.map(m => [m.id, m.fromMs, m.audibleMs, m.tailMs]), [
+    ["voz@0", 22_000, 23_000, 24_000], ["voz@2", 33_000, 34_000, 35_000],
+    ["voz@3", 38_500, 39_500, 40_500], ["voz@5", 49_500, 50_500, 51_500],
+  ])
+  assert.deepEqual(moves, planRoteiro(args))
+  for (const move of moves) {
+    const why = decisions.find(d => d.status === "planned" && d.id === move.id)
+    assert.equal(why.kind, move.kind)
+    assert.deepEqual(why.alternatives.map(a => a.kind), [move.kind === "eco" ? "pingpong" : "eco"])
+  }
+  assert.deepEqual(planRoteiro({...args, settings: tuned("media", effects)}).map(m => m.kind),
+    ["pingpong", "pingpong", "eco", "eco"])
+  const mono = planRoteiro({...args, settings: setEffect(settings, "pingpong", {on: false})})
+  assert.ok(mono.length > 1 && mono.every(m => m.kind === "eco"))
+})
+
 test("Alta varies successive instrumental breaks before repeating a filter", () => {
   const lines = [20_000, 40_000, 60_000].map((ms, i) => sung(ms, "verso " + i, 0))
   const effects = Object.fromEntries(ONE_CLICK_FX.filter(k => !["jato", "phaser"].includes(k)).map(k => [k, {on: false}]))

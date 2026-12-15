@@ -226,6 +226,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
     rules.budget = Math.min(rules.budget, rules.trackLimit - reserve)
   }
   const chosen = choose(moments, rules, beat, durationMs, decisions)
+  if (rules.soloReply) varyReplies(chosen, rules, beat, decisions)
   if (rules.fillMax && sung.length > 1) {
     // Untranscribed intros/outros are unknown. Place filler only between two sung entries.
     const first = sung[0].fromMs, last = sung.at(-1).fromMs, beforeFill = chosen.length
@@ -645,6 +646,41 @@ function choose(moments, rules, beat, durationMs, decisions) {
     decisions.push(decision(moment, "rejected", reason, alternatives))
   }
   return chosen
+}
+
+// Skipped lines can turn the nominal rotation into pairs of identical
+// answers. Swap neighbours only if that breaks a repeat without making
+// another. Keep the seed's totals, the captures and the measured returns.
+function varyReplies(chosen, rules, beat, decisions) {
+  const replies = chosen.filter(m => m.rest).sort((a, b) => a.landMs - b.landMs)
+  const canAnswer = (move, kind) => move.options.some(o => o.kind === kind &&
+    o.fromMs === move.fromMs && o.audibleMs === move.audibleMs && o.tailMs === move.tailMs &&
+    o.decayMs === move.decayMs && o.rest?.extendedTail === move.rest.extendedTail &&
+    o.rest?.softEntry === move.rest.softEntry)
+  const change = (move, kind) => {
+    const row = decisions?.find(d => d.status === "planned" && d.id === move.id)
+    if (row) {
+      row.kind = kind
+      row.alternatives = row.alternatives.filter(a => a.kind !== kind)
+      row.alternatives.push({kind: move.kind, reason: "A resposta vizinha já usa esse efeito. A troca mantém o mesmo respiro."})
+    }
+    move.kind = kind
+    move.group = FX_GROUP[kind]
+  }
+  for (let i = 1; i < replies.length; i++) {
+    const left = replies[i - 1], right = replies[i]
+    if (left.kind === right.kind || ![left.kind, right.kind].every(k => k === "eco" || k === "pingpong")) continue
+    const before = replies[i - 2]?.kind, after = replies[i + 1]?.kind
+    if (before !== left.kind && after !== right.kind) continue
+    if (before === right.kind || after === left.kind) continue
+    if (!canAnswer(left, right.kind) || !canAnswer(right, left.kind)) continue
+    const others = chosen.filter(m => m !== left && m !== right)
+    if (!fits({...left, group: right.group}, others, rules, beat) ||
+        !fits({...right, group: left.group}, others, rules, beat)) continue
+    const first = left.kind
+    change(left, right.kind)
+    change(right, first)
+  }
 }
 
 // The remix beds: wherever nothing has sounded for rules.fillBeats (up to rules.fillMax beds),
