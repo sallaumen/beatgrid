@@ -37,14 +37,31 @@ export function recordMotion(list) {
   const arrival = {delay: leave, fill: "backwards", duration: Math.max(0, timings.enter.duration - leave)}
   let leaving
   let previous
+  let interaction
+
+  function release() {
+    interaction?.abort()
+    interaction = null
+  }
 
   function play(node, kind, frames, options) {
     const animation = node.animate(frames, {
       id: "record-" + kind, ...timings[kind], ...options
     })
+    if (!interaction) {
+      // The old titles live outside the scroller. Retire them as soon as
+      // the DJ interacts with a new row. Ignore our own scroll reset.
+      interaction = new AbortController()
+      const options = {signal: interaction.signal, passive: true}
+      const top = list.scrollTop
+      list.addEventListener("scroll", () => { if (list.scrollTop !== top) stop() }, options)
+      list.addEventListener("pointerdown", stop, options)
+      list.addEventListener("keydown", stop, options)
+    }
     active.add(animation)
     animation.oncancel = animation.onfinish = () => {
       active.delete(animation)
+      if (!active.size) release()
       if (leaving === node) {
         node.remove()
         leaving = null
@@ -53,6 +70,7 @@ export function recordMotion(list) {
   }
 
   function stop() {
+    release()
     for (const animation of active) animation.cancel()
     active.clear()
     leaving?.remove()

@@ -40,6 +40,9 @@ try {
           departing.currentTime = animation.currentTime = time
           return [departing, animation].map(a => Number(getComputedStyle(a.effect.target).opacity))
         })
+        // Hold the swap open while the DJ starts browsing the new rows.
+        departing.pause()
+        animation.pause()
         departing.currentTime = animation.currentTime = 0
       }
       return animation
@@ -100,6 +103,14 @@ try {
   assert.ok(settled > .8, "the replacement should be readable within the disclosure")
   const changes = await page.evaluate(() => window.recordMotion.splice(0))
   assert.ok(changes.includes("record-enter") && changes.includes("record-exit"), "old and new titles receive distinct transitions")
+  assert.ok(await page.locator(".dj-leaving-records").count() > 0)
+  await list.evaluate(el => {
+    el.addEventListener("scroll", () => { window.browsed = true }, {once: true})
+    el.scrollTop = 45
+  })
+  await page.waitForFunction(() => window.browsed)
+  assert.equal(await page.locator(".dj-leaving-records").count(), 0, "old titles must not float over newly scrolled rows")
+  assert.equal(await rows.first().locator(".dj-source-identity a").evaluate(el => getComputedStyle(el).opacity), "1")
   const filters = page.locator("#dj-lib-filters")
   await filters.locator("summary").click()
   await filters.locator("[name=bpm_max]").fill("98")
