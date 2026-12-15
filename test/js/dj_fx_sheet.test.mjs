@@ -378,3 +378,28 @@ test("pedals follow both engine reports through lookahead, return, seek and tear
   fx.destroy()
   assert.equal(b.hidden, true)
 })
+
+test("Plateia stays discoverable as a manual pad without offering nonfunctional Auto controls", () => {
+  const {find, writes} = mount({...defaultFxSettings(), level: "alta"})
+  const pad = find("[data-pedal=plateia]")
+  assert.ok(!pad.querySelector("[role=switch]"))
+  assert.ok(!pad.querySelector("[data-amount]"))
+  assert.ok(!pad.querySelector("[data-pedal-cap]"))
+  assert.equal(pad.querySelector("[data-pedal-manual]").textContent, "Manual")
+  assert.equal(find("[data-catalog-row=plateia]").children.at(-2).textContent, "Manual")
+  const name = pad.querySelector("[data-pedal-name]")
+  name.click()
+  assert.equal(name.getAttribute("aria-expanded"), "true")
+  assert.equal(writes.length, 0)
+})
+
+test("instrumental entries at Baixa describe the passage and show the profile's effective ceiling", () => {
+  for (const [profile, kinds] of [["roots", ["calor", "foco", "acento"]], ["space", ["horizonte", "oitava", "suspensao"]]]) {
+    const {find} = mount({...defaultFxSettings(), profile, level: "baixa"})
+    for (const kind of kinds) {
+      const row = find(`[data-catalog-row=${kind}]`)
+      assert.match(row.children.at(-2).textContent, /^até [12]$/)
+      assert.doesNotMatch(row.children.at(-3).textContent, /na (Média|Alta)/)
+    }
+  }
+})

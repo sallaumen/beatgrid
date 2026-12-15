@@ -78,15 +78,22 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   // One pedal per effect: on/off, how much (three bars), the ceiling where the effect is rare.
   for (const entry of entries) {
     const el = make("div", {class: "booth-fxpedal", "data-pedal": entry.kind})
+    const name = make("button", {type: "button", class: "booth-fxpedal-name", "data-pedal-name": "", "aria-expanded": "false",
+      "aria-controls": "dj-fxsheet-detail", "aria-label": `${entry.name}: o que faz e onde entra`}, entry.name)
+    on(name, "click", () => (picked === entry.kind ? closeDetail() : openDetail(entry.kind)))
+    find(`[data-sheet-pedals=${entry.layer}]`)?.append(el)
+    const activity = pedalActivity(name, make)
+    if (entry.manual) {
+      el.append(name, make("span", {class: "booth-fxcap", "data-pedal-manual": ""}, "Manual"))
+      pedals.set(entry.kind, {el, name, activity})
+      continue
+    }
     const power = make("button", {type: "button", role: "switch", class: "booth-fxswitch", "aria-checked": "true",
       "aria-label": `O Auto usa ${entry.name}`})
     on(power, "click", () => {
       const current = tunedRules(read())
       write(setEffect(read(), entry.kind, {on: current.off.has(entry.kind)}))
     })
-    const name = make("button", {type: "button", class: "booth-fxpedal-name", "data-pedal-name": "", "aria-expanded": "false",
-      "aria-controls": "dj-fxsheet-detail", "aria-label": `${entry.name}: o que faz e onde entra`}, entry.name)
-    on(name, "click", () => (picked === entry.kind ? closeDetail() : openDetail(entry.kind)))
     const cap = FX_CAPS[entry.kind] ? make("span", {class: "booth-fxcap", "data-pedal-cap": ""}) : null
     const bars = make("div", {class: "booth-fxbars", role: "radiogroup", "aria-label": `Quanto o Auto usa ${entry.name}`})
     const barButtons = FX_AMOUNTS.map((amount, i) => {
@@ -105,8 +112,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       return bar
     })
     el.append(power, name, ...(cap ? [cap] : []), bars)
-    find(`[data-sheet-pedals=${entry.layer}]`)?.append(el)
-    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap, activity: pedalActivity(name, make)})
+    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap, activity})
   }
 
   // The catalog: what each effect does, where Auto puts it, its ceiling and where it lives in the code.
@@ -122,7 +128,8 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     row.append(heading, make("td", {}, LAYER_NAMES[entry.layer]), make("td", {}, entry.what),
       make("td", {}, entry.where), cap, make("td", {class: "booth-fxcatalog-code"}, citation(entry)))
     table?.append(row)
-    caps.set(entry.kind, cap)
+    if (entry.manual) cap.textContent = "Manual"
+    else caps.set(entry.kind, cap)
   }
 
   const detail = find("[data-sheet-detail]")
@@ -156,7 +163,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     head.append(make("strong", {}, entry.name), make("span", {}, `${LAYER_NAMES[entry.layer]} · grupo ${entry.group}`))
     detail.append(head, make("p", {class: "booth-fxdetail-what"}, entry.what),
       make("p", {class: "booth-fxdetail-where"}, `Onde: ${entry.where}`))
-    if (!levelUses(settings, entry.kind)) {
+    if (!entry.manual && !levelUses(settings, entry.kind)) {
       detail.append(make("p", {class: "booth-fxdetail-where"}, `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito.`))
     }
     const cap = FX_CAPS[entry.kind]
@@ -261,6 +268,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       input.setAttribute("aria-valuetext", output.textContent)
     }
     for (const [kind, pedal] of pedals) {
+      if (!pedal.power) continue
       const off = rules.off.has(kind), uses = levelUses(settings, kind)
       const amount = effectAmount(settings, kind), step = FX_AMOUNTS.indexOf(amount)
       pedal.el.dataset.on = String(!off)
