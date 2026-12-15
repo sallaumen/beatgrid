@@ -107,6 +107,25 @@ defmodule BeatgridWeb.RecSetLiveTest do
     refute has_element?(view, "#track-search-input[phx-mounted]")
   end
 
+  test "opening search while the wide catalog loads keeps the field open", %{conn: conn} do
+    {:ok, set} = Sets.create("Busca no salão")
+    {:ok, view, _html} = live(conn, ~p"/set/#{set.id}")
+
+    # The click leaves the collapsed rail before the wide layout reaches the browser.
+    assert has_element?(view, "#set-panel-toggle-search[aria-expanded=false]")
+    render_hook(view, "open_wide_catalog", %{"panels" => ["search", "candidates"]})
+    render_click(view, "toggle_panel", %{"panel" => "search", "open" => "true"})
+    assert has_element?(view, "#track-search-input")
+    assert has_element?(view, "#set-panel-toggle-search[phx-value-open=false]")
+
+    view |> element("#set-panel-toggle-search") |> render_click()
+    refute has_element?(view, "#track-search-input")
+    render_click(view, "toggle_panel", %{"panel" => "search", "open" => "false"})
+    refute has_element?(view, "#track-search-input")
+    assert has_element?(view, "#set-panel-toggle-search[phx-value-open=true]")
+    assert has_element?(view, "#set-panel-toggle-candidates[aria-expanded=true]")
+  end
+
   test "the passage map distinguishes sequential playback and automatic transitions as the set changes",
        %{conn: conn} do
     {:ok, set} = Sets.create("Noite de xote")
