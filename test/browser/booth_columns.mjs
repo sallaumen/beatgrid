@@ -35,6 +35,14 @@ try {
   }
   await page.evaluate(() => document.fonts.ready)
 
+  // At 1920px both crates dock, leaving less room for each deck than on the notebook.
+  await page.setViewportSize({width: 1920, height: 1080})
+  assert.ok(await page.locator("#dj-lib-query").isVisible())
+  for (const deck of ["a", "b"]) {
+    const spill = await page.locator(`#dj-deck-${deck} .booth-deck-readout`).evaluate(el => el.scrollWidth - el.clientWidth)
+    assert.ok(spill <= 1, `deck ${deck} readings stay clear of pitch with both crates docked (${spill}px overflow)`)
+  }
+
   for (const [name, width, height] of [["mbp14", 1512, 860], ["ultrawide", 3440, 1300], ["narrow", 1024, 768]]) {
     await page.setViewportSize({width, height})
     await page.waitForTimeout(300)
@@ -61,9 +69,15 @@ try {
     const mixer = await page.evaluate(() => {
       const box = s => document.querySelector(s).getBoundingClientRect()
       const [a, master, b] = ["label[for=dj-level-a]", ".dj-mix-signal > span", "label[for=dj-level-b]"].map(box)
-      return {apart: a.right <= master.left && master.right <= b.left,
+      const reading = document.querySelector("#dj-master-rms"), saved = reading.textContent
+      reading.textContent = "-21"
+      const rms = box(".dj-mix-rms")
+      const clear = box("#dj-pfl-a").right < rms.left && rms.right < box("#dj-pfl-b").left
+      reading.textContent = saved
+      return {clear, apart: a.right <= master.left && master.right <= b.left,
         knobs: box(".dj-mix-knobs").height, fader: box(".dj-mix-channel").height}
     })
+    assert.ok(mixer.clear, `a live master reading clears both headphone keys at ${name}`)
     assert.ok(mixer.apart, `the mixer captions do not overlap at ${name}`)
     // A | B ride the crossfader's own line, whole, inside the mixer (a 1024 window wraps them).
     const cross = await page.evaluate(() => {
@@ -118,6 +132,26 @@ try {
     } else {
       assert.equal(await library.isVisible(), true, "The wide screen keeps the library open beside the bank")
     }
+  }
+
+  // The clock must not move the live BPM or the key under the DJ's hand when
+  // either elapsed or remaining time crosses ten minutes.
+  for (const width of [1024, 1064, 1112]) {
+    await page.setViewportSize({width, height: 800})
+    const [before, after, ending] = await page.locator("#dj-deck-a").evaluate(deck => {
+      const rem = deck.querySelector("#dj-rem-a"), elapsed = deck.querySelector("#dj-el-a")
+      const saved = [rem.textContent, elapsed.textContent]
+      const positions = (left, played) => {
+        rem.textContent = left
+        elapsed.textContent = played
+        return ["#dj-jogbpm-a", "#dj-cue-a", "#dj-play-a", "#dj-sync-a"].map(id => deck.querySelector(id).getBoundingClientRect().top)
+      }
+      const result = [positions("−10:05", "0:00"), positions("−9:59", "0:06"), positions("−0:05", "10:00")]
+      positions(...saved)
+      return result
+    })
+    assert.deepEqual(after, before, `remaining time leaves BPM and transport stationary at ${width}px`)
+    assert.deepEqual(ending, after, `elapsed time leaves BPM and transport stationary at ${width}px`)
   }
 
   // The pads: three banks behind tabs, FX first; arrows move between them; Marcar

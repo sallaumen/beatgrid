@@ -104,6 +104,19 @@
   white-space: nowrap;
 }
 
+/* Reserve both minute digits across 9:59 ↔ 10:00. A wrapping label would
+   move the live BPM and the transport keys while the DJ is using them. */
+.booth-deck-measures > :last-child .booth-deck-readout-number {
+  min-width: 6ch;
+  text-align: right;
+}
+
+.booth-deck-readout [id^="dj-el-"] {
+  display: inline-block;
+  min-width: 5ch;
+  text-align: right;
+}
+
 .booth-deck-tempo {
   color: var(--deck-accent);
 }
@@ -557,14 +570,22 @@
   }
 }
 
-/* Give a wide console physical controls in proportion to its listening position. */
+/* With both crates docked a wide screen can still leave each deck only 13rem.
+   Keep the time and tempo clear of the pitch slider before enlarging the jog. */
+@container deck-face (max-width: 14.5rem) {
+  .booth-deck-instrument { column-gap: 4px; }
+  .booth-deck-readout { padding-inline: 3px; }
+}
+
 @media (min-height: 48rem) {
   @container booth (min-width: 104rem) {
-    .booth-deck-instrument {
-      grid-template-columns: clamp(7.5rem, 34cqw, 12rem) minmax(0, 1fr) 2.75rem;
-      column-gap: .75rem;
+    @container deck-face (min-width: 25rem) {
+      .booth-deck-instrument {
+        grid-template-columns: clamp(7.5rem, 34cqw, 12rem) minmax(0, 1fr) 2.75rem;
+        column-gap: .75rem;
+      }
+      .booth-deck-pitch { --deck-pitch-travel: clamp(5rem, 19cqw, 7rem); }
     }
-    .booth-deck-pitch { --deck-pitch-travel: clamp(5rem, 19cqw, 7rem); }
   }
 }
 

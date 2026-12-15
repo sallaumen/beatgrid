@@ -118,6 +118,11 @@
   font: 500 var(--text-caption)/1 var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
+/* A numeric reading is wider than the silent dash. Keep the unit below the
+   value between the two headphone keys on a narrow mixer, even at rest. */
+@container booth (max-width: 63.999rem) {
+  .dj-mix-rms { display: grid; justify-items: center; }
+}
 .dj-mix-leds {
   display: flex;
   align-items: end;
