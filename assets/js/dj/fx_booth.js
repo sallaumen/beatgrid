@@ -10,7 +10,7 @@ import {beatGrid} from "./beat_grid.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {scoreMeasurements, scoreSummary} from "./fx_score.js"
 import {mountFxSheet} from "./fx_sheet.js"
-import {LAYER, displayedMoves, heardMove, pautaItems, planRoteiro} from "./fx_roteiro.js"
+import {LAYER, audibleStart, displayedMoves, heardMove, moveStart, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio} from "./waveform.js"
 import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
@@ -299,8 +299,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // What plays by itself on this deck: Auto's roteiro while it is on, and the breather's finale.
   // The same array until the plan or the finale changes: the wave and the pauta ask every frame.
   function script(d) {
+    if (!settings.on) return NOTHING
     const pilot = currentPilot(d), {finale} = pilot
-    const plan = settings.on && track(d) ? roteiro(d) : NOTHING
+    const plan = track(d) ? roteiro(d) : NOTHING
     if (!finale) return plan
     if (pilot.both?.plan !== plan || pilot.both.finale !== finale) pilot.both = {plan, finale, list: [...plan, finale]}
     return pilot.both.list
@@ -498,7 +499,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const kept = effects.filter(fx => !fx.moveId || fx.state === "on")
     releasing = true
     for (const fx of effects) {
-      if (!fx.moveId || (fx.state !== "armed" && !timingChanged)) continue
+      if (!fx.moveId || (settings.on && fx.state !== "armed" && !timingChanged)) continue
       const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
       const sameSpot = before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
         next.landMs === before.landMs && next.tailMs === before.tailMs &&
@@ -602,12 +603,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return {load: deck.loadToken, atMs: positionMs, context, entries}
   }
 
+  const audioPosition = d => kind => engine.decks[d].fx?.audioPositionMs?.(kind)
+  const fxClock = {a: audioPosition("a"), b: audioPosition("b")}
+  const soundingNow = (fx, pos) => fx.state === "on" && (fxClock[fx.deck](fx.kind) ?? pos) >= audibleStart(fx)
+
   // While an effect sounds its name stands in the jog's centre, the voice over the band;
   // it leaves with the effect. The engine reports "on" a little early: the name hits on the word.
   function paintCaption(d, positionMs) {
     const caption = captions[d]
     if (!caption) return
-    const sounding = Object.values(live[d]).filter(fx => fx.state === "on" && positionMs >= fx.startMs)
+    const sounding = Object.values(live[d]).filter(fx => soundingNow(fx, positionMs))
     const names = layer => sounding.filter(fx => LAYER[fx.kind] === layer).map(fx => NAMES[fx.kind]).join(" + ")
     const voz = names("voz"), banda = names("banda")
     for (const [plate, text] of [[caption.voz, voz], [caption.banda, voz && banda ? `+ ${banda}` : banda]]) {
@@ -618,13 +623,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (caption.el.hidden !== !sounding.length) caption.el.hidden = !sounding.length
   }
 
-  // The breather's classic, part of its choreography (Auto or not): echo on the voice of
+  // With Auto on the breather can echo the voice of
   // the end, on the deck on air, when the next boundary is a breather. It is a move like
   // the roteiro's — in the pauta ahead of time, said in the feed, the DJ can take it out —
   // and a move the roteiro already has on that line is the voice of the end itself.
   function finaleOf(d, pilot, deck, loaded) {
     const spot = finaleSpot({lines: loaded.lyrics, bpm: deck.bpm, durationMs: lengthMs(deck)})
-    if (!spot || (settings.on && roteiro(d).some(move => move.line === spot.line))) return null
+    if (!spot || roteiro(d).some(move => move.line === spot.line)) return null
     const id = `fim@${spot.index}`
     return pilot.finale?.id === id && pilot.finale.line === spot.line ? pilot.finale
       : {id, layer: "voz", kind: "eco", fromMs: spot.fromMs, landMs: spot.landMs, label: spot.line.label, line: spot.line, finale: true, lush: true,
@@ -646,8 +651,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // from the new roteiro; reserve room for them only where the new move would overlap.
   function blocker(effects, move) {
     const {atOnce, layered} = rules
-    if (!isSupportFx(move.kind)) effects = effects.filter(fx => !isSupportFx(fx.kind))
-    else {
+    if (!isSupportFx(move.kind)) {
+      const hand = effects.find(fx => !fx.moveId && isSupportFx(fx.kind))
+      if (hand && move.kind !== "horizonte" && hand.startMs < move.tailMs && move.fromMs < hand.plan.tailEndMs) return hand.kind
+      effects = effects.filter(fx => !isSupportFx(fx.kind))
+    } else {
       // Neighbouring moves can be armed together without sounding together.
       effects = effects.filter(fx => !fx.moveId || fx.startMs < move.tailMs && move.fromMs < fx.plan.tailEndMs)
       const main = effects.find(fx => !isSupportFx(fx.kind) && fx.kind !== "horizonte")
@@ -680,16 +688,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       }
       // Only the deck the room hears: a pre-listen in the headphones is not the show.
       const onAir = Boolean(loaded) && air === d
-      pilot.finale = onAir && snap.breatherNext ? finaleOf(d, pilot, deck, loaded) : null
+      pilot.finale = settings.on && !rules.off.has("eco") && onAir && snap.breatherNext ? finaleOf(d, pilot, deck, loaded) : null
       // A transition owns both decks (and their filters) until it is over.
-      if ((settings.on || snap.breatherNext) && loaded) roteiro(d)
+      if (settings.on && loaded) roteiro(d)
       if (pilot.newTiming || pilot.newAudioPlan) {
         const timingChanged = pilot.newTiming
         pilot.newTiming = false
         pilot.newAudioPlan = false
         release(d, timingChanged)
       }
-      if (onAir && !snap.transitioning) play(d, pilot, deck, loaded)
+      if (settings.on && onAir && !snap.transitioning) play(d, pilot, deck, loaded)
       paintPilot(d)
     }
     inPass = false
@@ -722,8 +730,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       else {
         // A support touch may never occupy a primary move's physical slot.
         const touch = live[d].acento
-        if (!isSupportFx(move.kind) && touch && (!touch.moveId ||
-            (touch.startMs < move.tailMs && move.fromMs < touch.plan.tailEndMs)) &&
+        if (!isSupportFx(move.kind) && touch?.moveId &&
+            touch.startMs < move.tailMs && move.fromMs < touch.plan.tailEndMs &&
             (move.kind !== "horizonte" || Object.keys(live[d]).length >= rules.atOnce)) {
           engine.oneClickFx(d, "acento", {})
         }
@@ -888,11 +896,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // The engine schedules ahead. A silent capture is still waiting for its return.
   function paintPedal(fx, positionMs) {
     if (!sheet) return
-    const {plan, planned, startMs} = fx
-    const open = plan?.softEntry?.fromMs ?? planned?.rest?.fromMs ?? startMs
-    const returned = plan?.repeats?.[0]?.atMs ?? plan?.captureEndMs ?? startMs + (plan?.preDelayMs ?? 0)
-    const first = Math.max(open, returned)
-    const state = fx.state === "on" && positionMs >= first ? "on" : "armed"
+    const state = soundingNow(fx, positionMs) ? "on" : "armed"
     if (state === fx.pedalState) return
     fx.pedalState = state
     sheet.activity(fx.deck, fx.kind, state, !!fx.moveId)
@@ -1026,11 +1030,14 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const plan = loaded ? roteiro(d) : NOTHING
       const why = !loaded ? "sem-faixa" : !(deck.bpm > 0) ? "sem-bpm" : plan.length === 0 ? "vazio" : !settings.on ? "desligado" : null
       const gone = id => pilot.fired.has(id) || pilot.skipped.has(id) || pilot.dropped.has(id)
-      const coming = script(d).find(move => move.landMs > positionMs && !gone(move.id))
+      let coming
+      for (const move of script(d)) {
+        if (!gone(move.id) && moveStart(move) > positionMs && (!coming || moveStart(move) < moveStart(coming))) coming = move
+      }
       return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
-        live: live[d], positionMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.filter(m => !isSupportFx(m.kind)).length,
+        live: live[d], audioPositionMs: fxClock[d], positionMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.filter(m => !isSupportFx(m.kind)).length,
         reason: why === "vazio" ? `${emptyReason(loaded, deck)} (${profileLabel().toLowerCase()})` : null,
-        ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: coming.landMs} : null}
+        ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: moveStart(coming)} : null}
     },
 
     inspect,

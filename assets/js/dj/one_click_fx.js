@@ -1277,9 +1277,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
   const rate = () => deck.playbackRate || 1
-  const describe = ({spot, plan, context, landMs}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
+  const describe = ({spot, plan, context, landMs, rest}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
     label: spot.label, gapMs: spot.gapMs, beats: spot.beats, recommendedBeats: spot.recommendedBeats, plan,
-    landMs, moveId: context.move?.id ?? null, ...(spot.verse ? {verse: true} : {})})
+    landMs, ...(rest ? {rest} : {}), moveId: context.move?.id ?? null, ...(spot.verse ? {verse: true} : {})})
 
   // previous: the spot this effect was already armed on. A re-arm that lands on the same
   // spot (a scrub that did not pass it) only resets the timer; the booth heard it once.
@@ -1423,10 +1423,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // A touch never owns a main effect's opportunity. It can coexist with Horizonte,
     // but gives way to every other gesture even if the support was already armed.
     const supports = effect => effect === "horizonte"
-    // Auto arms early. Only the audible intervals compete for this independent
-    // bus. Manual gestures still take precedence immediately.
-    const competes = other => !context.move || !other.context.move ||
-      (spot.startMs < other.plan.tailEndMs && other.spot.startMs < plan.tailEndMs)
+    // Reserving an independent bus early does not take the current one
+    // away, regardless of who made the reservation.
+    const competes = other => spot.startMs < other.plan.tailEndMs && other.spot.startMs < plan.tailEndMs
     if (isSupportFx(kind) && Object.keys(live).some(other => !supports(other) && competes(live[other]))) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
       return {ok: false, reason: "ocupado"}
@@ -1793,6 +1792,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     clock.start()
     clock.stop(tailEndS)
     armed.clock = clock
+    armed.startS = startS
+    armed.rate = rate()
     armed.sounding = true
     report(kind, "on", {durationMs: Math.round((tailEndS - now) * 1000), ...describe(armed)})
   }
@@ -1867,6 +1868,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (TRANSITION_FX.includes(kind) && filterTaken()) return {ok: false, reason: "transicao"}
       return arm(kind, context)
     },
+    // Project the actual audio envelope onto the original source timeline.
+    // It keeps running when a short beat loop wraps the platter underneath it.
+    audioPositionMs(kind) {
+      const fx = live[kind]
+      return fx?.sounding ? Math.round(fx.spot.startMs + (ctx.currentTime - fx.startS) * 1000 * fx.rate) : null
+    },
     state(kind) {
       return live[kind] ? (live[kind].sounding ? "on" : "armed") : "off"
     },
@@ -1880,11 +1887,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     reset() {
       for (const kind of Object.keys(live)) cancel(kind, "reset")
     },
-    // A seek, cue, loop wrap or pitch change moved the record against the audio clock: a
-    // sounding effect was scheduled on the old one, so it stops; an armed one finds its
-    // spot again from the new position now, not when its stale timer fires.
-    moved() {
+    // A loop repeats the source under the running audio envelope. Keep
+    // independent effects, but never double up a dry replacement or let
+    // a future start fire against the previous pass of the record.
+    moved({loopWrap = false} = {}) {
       for (const [kind, armed] of Object.entries(live)) {
+        if (loopWrap && armed.sounding && armed.startS <= ctx.currentTime && !DRY_FX.includes(kind)) continue
         if (armed.sounding) cancel(kind, "moved")
         else rearm(kind)
       }

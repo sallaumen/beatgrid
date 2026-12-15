@@ -220,3 +220,22 @@ test("a rehearsed bass swap still starts while Auto chops the dry: the chop is t
   engine.decks.a.fx.reset()
   assert.equal(deck.fx.holds("dry"), false)
 })
+
+test("wrapping a manual beat loop preserves a running effect, a seek still stops it", t => {
+  const {a, engine, tick} = booth(t)
+  a.at(9)
+  engine.oneClickFx("a", "radio", {})
+  a.at(9.45)
+  tick(440)
+  const deck = engine.decks.a
+  assert.equal(deck.fx.state("radio"), "on")
+  engine.ctx.currentTime = 1
+  a.at(9.6)
+  engine.beatLoop("a", 1)
+  a.at(10.12)
+  tick(25)
+  assert.ok(a.currentTime < 10)
+  assert.equal(deck.fx.state("radio"), "on")
+  deck.seek(12)
+  assert.equal(deck.fx.state("radio"), "off")
+})

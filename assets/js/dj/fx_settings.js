@@ -72,7 +72,7 @@ function tuning(raw, id) {
       const value = nearest(cap.options, given.cap)
       // A hidden ceiling of zero is a density gate. Keep an explicit veto
       // until the DJ returns to a density that offers the pedal again.
-      const parked = given.cap === 0 && id === "classic" && !levelUses(level, kind) && levelUses("alta", kind)
+      const parked = given.cap === 0 && !levelUses({profile: id, level}, kind) && levelUses({profile: id, level: "alta"}, kind)
       if (value !== base[cap.rule] || parked) entry.cap = value
     }
     if (Object.keys(entry).length) effects[kind] = Object.freeze(entry)
@@ -163,7 +163,11 @@ export function setOn(settings, on) {
 // Does the level ever schedule this effect? What it does not, no tuning brings in: the sheet greys it.
 export function levelUses(settings, kind) {
   const id = profileId(settings)
-  if (id !== "classic") return Object.hasOwn(findProfile(id).amounts, kind)
+  if (id !== "classic") {
+    const profile = findProfile(id)
+    const level = knownLevel(settings.level) ? settings.level : profile.level
+    return Object.hasOwn(profile.palettes[level], kind)
+  }
   const level = typeof settings === "string" ? settings : settings?.level
   if (!knownLevel(level)) return false
   const rules = AUTO_LEVELS[level]
@@ -195,9 +199,9 @@ export function levelUses(settings, kind) {
 export function tunedRules(settings) {
   const id = profileId(settings), {level, effects, mix} = tuning(settings, id), base = profileRules(id, level)
   const off = new Set(), caps = {}
-  const {amounts} = findProfile(id)
+  const {amounts, palettes} = findProfile(id)
   const amount = Object.fromEntries(Object.entries(amounts).map(([kind, value]) => [kind, AMOUNT_WEIGHT[value]]))
-  if (id !== "classic") for (const kind of ONE_CLICK_FX) if (!Object.hasOwn(amounts, kind)) off.add(kind)
+  if (id !== "classic") for (const kind of ONE_CLICK_FX) if (!Object.hasOwn(palettes[level], kind)) off.add(kind)
   for (const [kind, entry] of Object.entries(effects)) {
     if (entry.on === false) off.add(kind)
     if (entry.amount) amount[kind] = AMOUNT_WEIGHT[entry.amount]
@@ -210,6 +214,7 @@ export function tunedRules(settings) {
   if (base.replyLimit) for (const kind of ["eco", "pingpong"]) {
     if (rules.alternate.includes(kind)) rules[kind + "Max"] = base.replyLimit * Math.round(2 * amount[kind])
   }
+  if (level === "baixa") rules.selective = true
   if (id === "classic" && level === "baixa") {
     rules.pingpongMax = 1
     rules.classicLow = true

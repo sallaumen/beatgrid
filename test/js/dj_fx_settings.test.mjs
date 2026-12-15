@@ -239,3 +239,11 @@ test("profile weights and exclusions survive a density change and explicit DJ ov
   assert.deepEqual(readFxSettings(fakeStorage({[FX_SETTINGS_KEY]: JSON.stringify(bad)})),
     {on: true, profile: "roots", level: "baixa", effects: {}, mix: {}})
 })
+
+test("a veto on a borrowed pedal survives parking it on the signature palette", () => {
+  const high = {...alta, profile: "voice"}
+  assert.ok(levelUses(high, "reverso"))
+  const low = setLevel(setEffect(high, "reverso", {cap: 0}), "baixa")
+  assert.ok(!levelUses(low, "reverso"))
+  assert.equal(tunedRules(setLevel(low, "alta")).reversoMax, 0)
+})

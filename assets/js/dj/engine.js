@@ -528,7 +528,7 @@ class Deck {
     } catch { prepared?.discard() }
   }
 
-  seek(seconds, positionAfter) {
+  seek(seconds, positionAfter, {loopWrap = false} = {}) {
     const recording = this.entry
     if (recording || seconds !== this.el.currentTime) this.seekVersion++
     if (recording) {
@@ -538,7 +538,7 @@ class Deck {
     }
     this.el.currentTime = seconds
     if (recording && this.wantsPlayback && this.el.paused && !this.el.error) this.el.play().catch(() => {})
-    this.fx?.moved()
+    this.fx?.moved({loopWrap})
   }
 
   pause() {
@@ -2926,7 +2926,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A late timer may have crossed more than one beat. Carry the overrun
     // into this pass so each repetition stays in phase with the other deck.
     const positionAfter = seconds => (startMs + (pos - endMs + seconds * 1000) % (endMs - startMs)) / 1000
-    deck.seek(positionAfter(0), positionAfter)
+    deck.seek(positionAfter(0), positionAfter, {loopWrap: true})
     return true
   }
 
