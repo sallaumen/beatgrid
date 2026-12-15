@@ -6,7 +6,7 @@ const seconds = new Intl.NumberFormat("pt-BR", {maximumFractionDigits: 1})
 const stamp = ms => clock(ms) + "," + Math.floor(ms % 1000 / 100)
 const names = kinds => kinds?.length ? kinds.map(k => FX_NAMES[k]).join(" + ") : "Seco"
 
-export function mountScore(root, {make, on, compare, visible}) {
+export function mountScore(root, {make, on, compare, visible, focusProfile}) {
   if (!root || !compare) return
   let preferred = null, other, profiles, previous, spans = [], index = 0
   const header = make("div", {class: "fx-score-head"})
@@ -78,7 +78,11 @@ export function mountScore(root, {make, on, compare, visible}) {
       })
     }
     if (!view?.measuring) cancel()
+    // A handover can remove the focused difference without a pointer event.
+    // Remember it before disabling controls sends keyboard focus to the page.
+    const focused = root.ownerDocument.activeElement
     if (!view) {
+      if (root.contains(focused)) focusProfile()
       root.hidden = true
       preferred = previous = null
       return
@@ -137,6 +141,9 @@ export function mountScore(root, {make, on, compare, visible}) {
       cursor.hidden = !spans.length
       effect.textContent = effect.title = moves.length ? "Igual" : "Seco"
     })
+    if ((focused?.disabled || focused?.hidden) && root.contains(focused)) {
+      decks[d === "a" ? 0 : 1].focus()
+    }
     if (!spans.length) {
       output.removeAttribute("aria-label")
       output.textContent = scores ? (scores[0].moves.length ? "Mesmos efeitos e tempos" : "Sem lances previstos") :

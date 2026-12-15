@@ -95,7 +95,8 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
   const controls = {make, entries, on, locate}
   const left = comparison(get("current"), controls)
   const right = comparison(get("candidate"), controls)
-  const score = mountScore(find("[data-score]"), {make, on, compare, visible})
+  const score = mountScore(find("[data-score]"), {make, on, compare, visible,
+    focusProfile: () => find("[data-sheet-tab=perfis]").focus()})
   const apply = get("apply"), cancel = get("cancel"), status = get("status")
   let current = profileId(read())
   let candidate = current === "roots" ? "voice" : "roots"

@@ -86,3 +86,55 @@ test("a fitting eight-beat window does not spend a second scan on its shorter fa
   assert.equal(pick(), 8)
   assert.deepEqual(calls, [8])
 })
+
+test("a changing simulation hands focus back only when its own control retires", () => {
+  const doc = fakeDocument()
+  const root = doc.el(), outside = doc.el(), profile = doc.el()
+  root.contains = el => {
+    for (; el; el = el.parentNode) if (el === root) return true
+    return false
+  }
+  let output
+  const make = (tag, attrs, text) => {
+    const el = Object.assign(doc.el(attrs), {textContent: text, removeAttribute() {}, replaceChildren() {}})
+    if (tag === "output") output = el
+    return el
+  }
+  const scores = [scoreSummary([move("eco", 500, 1000), move("salao", 1500, 2000)], 30000), scoreSummary([], 30000)]
+  const a = {d: "a", available: ["a", "b"], load: 1, durationMs: 30000, at: 0, scores}
+  const b = {d: "b", available: ["a", "b"], load: 1, scores: null, missingTempo: true}
+  let view = a
+  const score = mountScore(root, {make, visible: () => true, compare: () => view && {...view},
+    on: (el, type, fn) => el.addEventListener(type, fn), focusProfile: () => profile.focus()})
+  score.show({}, [{id: "roots", label: "Raiz"}, {id: "space", label: "Sanfona"}])
+  const control = label => root.querySelector(`[aria-label=${label}]`)
+  const lane = control("Localizar diferença em Raiz")
+  lane.focus()
+  lane.dispatchEvent(Object.assign(new Event("keydown"), {key: "End"}))
+  score.refresh()
+  assert.ok(doc.activeElement === lane)
+  assert.match(output.textContent, /2\/2/)
+
+  view = b
+  score.refresh()
+  assert.ok(doc.activeElement === control("Comparar no deck B"))
+  assert.equal(lane.disabled, true)
+  view = {...a, available: ["a"], load: 2}
+  score.refresh()
+  assert.ok(doc.activeElement === control("Comparar no deck A"))
+  assert.match(output.textContent, /1\/2/)
+
+  control("Próxima diferença").focus()
+  view = {...a, scores: [scores[1], scores[1]]}
+  score.refresh()
+  assert.ok(doc.activeElement === control("Comparar no deck A"))
+  view = null
+  score.refresh()
+  assert.ok(doc.activeElement === profile)
+  outside.focus()
+  for (const next of [a, b, null]) {
+    view = next
+    score.refresh()
+    assert.ok(doc.activeElement === outside)
+  }
+})
