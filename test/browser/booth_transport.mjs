@@ -56,6 +56,16 @@ export async function checkTransport(page) {
   await until("ready")
   assert.equal(await pressed(play), "false")
 
+  // The ready label promises PLAY can resume even if the media backup
+  // stalled during the seek that parked the decoded record.
+  const parkedAt = await page.evaluate(() => window.__djEngine.snapshot().a.posMs)
+  await play.press("Enter")
+  await until("playing")
+  await page.waitForFunction(at => window.__djEngine.snapshot().a.posMs >= at + 300, parkedAt)
+  await play.press("Enter")
+  await until("ready")
+  assert.equal(await pressed(play), "false")
+
   const target = page.locator("#dj-target-a")
   assert.equal(await target.innerText(), "alvo 118.0")
   const sync = page.locator("#dj-sync-a")

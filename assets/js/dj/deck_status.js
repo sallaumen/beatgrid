@@ -17,7 +17,7 @@ function mediaState(deck, scratchPosition) {
     if (deck.stoppedRecordingState) return deck.stoppedRecordingState
     if (deck.el.error) return "error"
     if (deck.ended()) return "ended"
-    if (!deck.ready()) return "loading"
+    if (!deck.ready() && !deck.canResumeRecording) return "loading"
   }
   if (!deck.audible()) return "ready"
   return deck.cueState === "preview" ? "preview" : "playing"

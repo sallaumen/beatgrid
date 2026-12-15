@@ -4432,8 +4432,11 @@ for (const id of ["a", "b"]) {
     engine.ctx.currentTime += .12
     assert.equal(engine.passage().phase, "armed")
     assert.ok(Math.abs(from.platterTime() - heard) < .001)
+    assert.equal(from.ready(), false, "native media still lacks future data")
+    assert.equal(waveformLabel(engine, id), "Pronto", "PLAY can resume from the decoded record")
     engine.playPause(id)
     assert.ok(from.audible())
+    assert.equal(waveformLabel(engine, id), "Tocando")
     assert.ok(engine.confirmPassage().ok)
     await Promise.resolve()
     engine.ctx.currentTime += .05

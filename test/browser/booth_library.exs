@@ -1,9 +1,7 @@
 alias Beatgrid.{BrowserFixture, Factory, Library, Sets}
 
 BrowserFixture.run(fn url ->
-  # Exercise short seeks with music-rate PCM. At 8 kHz Linux WebKit can
-  # advance by 1.28 s in one block and stall after a sub-second cue seek.
-  rate = 44_100
+  rate = 8_000
   seconds = 60
 
   # A quiet tone: the decks only need decodable files; the master stays at zero.
