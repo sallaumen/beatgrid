@@ -59,7 +59,7 @@ const knownLevel = level => typeof level === "string" && Object.hasOwn(AUTO_LEVE
 const number = value => typeof value === "number" && Number.isFinite(value)
 
 // The one shape every reader and setter returns: known kinds and keys only, numbers on what
-// the controls offer, and nothing that equals the level's own value.
+// the controls offer, and no deviations equal to an editable default.
 function tuning(raw, id) {
   const level = knownLevel(raw?.level) ? raw.level : findProfile(id).level
   const base = profileRules(id, level)
@@ -68,7 +68,13 @@ function tuning(raw, id) {
     const given = raw?.effects?.[kind], cap = FX_CAPS[kind], entry = {}
     if (given?.on === false) entry.on = false
     if (FX_AMOUNTS.includes(given?.amount) && given.amount !== recommendedAmount(id, kind)) entry.amount = given.amount
-    if (cap && number(given?.cap) && nearest(cap.options, given.cap) !== base[cap.rule]) entry.cap = nearest(cap.options, given.cap)
+    if (cap && number(given?.cap)) {
+      const value = nearest(cap.options, given.cap)
+      // A hidden ceiling of zero is a density gate. Keep an explicit veto
+      // until the DJ returns to a density that offers the pedal again.
+      const parked = given.cap === 0 && id === "classic" && !levelUses(level, kind) && levelUses("alta", kind)
+      if (value !== base[cap.rule] || parked) entry.cap = value
+    }
     if (Object.keys(entry).length) effects[kind] = Object.freeze(entry)
   }
   const mix = {}

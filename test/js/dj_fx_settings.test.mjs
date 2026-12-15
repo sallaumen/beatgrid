@@ -148,6 +148,23 @@ test("an effect the level never schedules stays unscheduled: its ceiling is not 
   assert.deepEqual([tunedRules(setEffect(media, "reverso", {cap: 2})).reversoMax, tunedRules(setEffect(media, "queda", {cap: 3})).quedaMax], [0, 3])
 })
 
+test("a density that hides a pedal keeps its explicit zero ceiling through a profile round trip", async () => {
+  const {setProfile} = await import("../../assets/js/dj/fx_settings.js")
+  const storage = fakeStorage()
+  for (const [kind, {rule}] of Object.entries(FX_CAPS)) {
+    if (!levelUses(alta, kind)) continue
+    const muted = setEffect(alta, kind, {cap: 0})
+    const low = setLevel(muted, "baixa")
+    assert.equal(levelUses(low, kind), false)
+    writeFxSettings(storage, setProfile(low, "space"))
+    const restored = setLevel(setProfile(readFxSettings(storage), "classic"), "alta")
+    assert.equal(tunedRules(restored)[rule], 0, kind)
+    assert.equal(tuningKey(restored), tuningKey(muted))
+    assert.equal(tuningKey(clearTuning(restored)), tuningKey(alta))
+  }
+  assert.equal(tuningCount(setLevel(setLevel(alta, "baixa"), "alta")), 0)
+})
+
 test("the cache key changes with the level and the tuning, not with Auto's switch nor the order of the taps", () => {
   const one = setMix(setEffect(alta, "eco", {amount: "muito"}), "budget", 24)
   const other = setEffect(setMix(setOn(alta, true), "budget", 24), "eco", {amount: "muito"})
