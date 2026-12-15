@@ -2548,6 +2548,25 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       refute_received {:set_changed, _}
     end
 
+    test "a malformed move cannot reorder the queue or disconnect the booth", %{conn: conn} do
+      {set, [_a, b]} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
+      view = open_console(conn, set)
+      Sets.subscribe_set(set.id)
+
+      for position <- [["1"], %{}, 1.0, "1x", 0] do
+        render_hook(view, "queue_move", %{
+          "set_id" => set.id,
+          "track_id" => b.id,
+          "to" => position
+        })
+
+        assert queue_titles(set) == ["Um", "Dois"]
+        assert has_element?(view, "#dj-queue-track-#{b.id}[data-position='2']")
+      end
+
+      refute_received {:set_changed, _}
+    end
+
     test "a record dropped at a place in the Fila takes that place", %{conn: conn} do
       {set, _tracks} = set_with_tracks([{"Um", 120.0}, {"Dois", 120.0}])
       novo = insert(:track, status: :present, tag_title: "Novo")
