@@ -138,6 +138,20 @@ function loadWhere(lyrics, durationMs, scene) {
 const ALTA = setLevel(defaultFxSettings(), "alta"), MEDIA = setLevel(defaultFxSettings(), "media")
 const section = ms => ({type: "cue", source: "auto", role: "repeated_section", ms, repeat_ms: ms + 30_000})
 
+test("pilot ticks leave a stable count untouched and repair a stale tooltip", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(400)
+  const label = w.ids["dj-copilot-count-a"]
+  const writes = t.mock.method(label, "setAttribute")
+  w.run(3000)
+  assert.equal(writes.mock.callCount(), 0)
+
+  label.attrs.title = "old count"
+  w.run(4000)
+  assert.equal(label.getAttribute("title"), "")
+  assert.equal(writes.mock.callCount(), 1)
+})
+
 test("the first pilot tick after loading a record keeps the DJ's skip", t => {
   const w = world(t, {lyrics: three()}), [first] = roteiro(three())
   w.seek(15_000)

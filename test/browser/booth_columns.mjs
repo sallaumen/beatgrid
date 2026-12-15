@@ -128,6 +128,24 @@ try {
   await page.waitForTimeout(100)
   assert.equal(await transitions.evaluate(el => el.open), true, "The open Passagem tab stays open")
 
+  // The idle console should tell the DJ how to enable the keys, without
+  // rewriting its status or every disabled attribute on each paint.
+  const idle = await transitions.evaluate(async panel => {
+    let mutations = 0
+    const observer = new MutationObserver(records => { mutations += records.length })
+    const label = document.querySelector("#dj-tdir")
+    observer.observe(label, {childList: true, attributes: true})
+    const readouts = "#dj-scratch-target, [id^=dj-el-], [id^=dj-rem-], [id^=dj-jogbpm-], [id^=dj-pitchlab-]"
+    for (const el of document.querySelectorAll(readouts)) observer.observe(el, {childList: true})
+    for (const key of panel.querySelectorAll("[data-dj-fire]")) {
+      observer.observe(key, {attributes: true, attributeFilter: ["disabled"]})
+    }
+    for (let i = 0; i < 18; i++) await new Promise(resolve => requestAnimationFrame(resolve))
+    observer.disconnect()
+    return {mutations, label: label.textContent}
+  })
+  assert.deepEqual(idle, {mutations: 0, label: "Dê play"})
+
   // The AUTO note beside "Troca de faixa" follows the switch, though the banks are client-owned.
   const note = page.locator("#dj-details-trans .dj-fire-legend-note")
   assert.ok(await note.isVisible(), "AUTO starts on and the note shows")

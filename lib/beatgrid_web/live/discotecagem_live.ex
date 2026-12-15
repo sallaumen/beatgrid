@@ -2825,6 +2825,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
           b: {filtro: "dj-filter-b", eco: "dj-echofx-b", tom: "dj-tom-b"},
         }
         const byId = (id) => document.getElementById(id)
+        const paintText = (element, value) => {
+          if (element && element.textContent !== value) element.textContent = value
+        }
         const fmt = (ms) => {
           if (ms == null || !isFinite(ms)) return "0:00"
           const t = Math.max(Math.floor(ms / 1000), 0)
@@ -4213,13 +4216,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const pos = posS * 1000
             const elapsed = byId(`dj-el-${d}`)
             const rem = byId(`dj-rem-${d}`)
-            if (elapsed) elapsed.textContent = fmt(pos)
-            if (rem) rem.textContent = `−${fmt(Math.max(dur - pos, 0))}`
+            paintText(elapsed, fmt(pos))
+            paintText(rem, `−${fmt(Math.max(dur - pos, 0))}`)
             // BPM efetivo AO VIVO (muda com pitch/sync/bend) + o alvo do outro
             // deck, para casar tempos na mão vendo os dois números.
             const bpmEl = byId(`dj-jogbpm-${d}`)
             if (bpmEl && track && track.bpm) {
-              bpmEl.textContent = (track.bpm * deck.playbackRate).toFixed(1)
+              paintText(bpmEl, (track.bpm * deck.playbackRate).toFixed(1))
             }
             const target = byId(`dj-target-${d}`)
             if (target) {
@@ -4257,7 +4260,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // O pitch na tela segue o baseRate real — SYNC (botão, MIDI ou o
             // auto-sync do xfade/grave) nunca mais deixa o fader mentindo.
             const pitchLab = byId(`dj-pitchlab-${d}`)
-            if (pitchLab) pitchLab.textContent = `${((deck.baseRate - 1) * 100).toFixed(1)}%`
+            paintText(pitchLab, `${((deck.baseRate - 1) * 100).toFixed(1)}%`)
             const pitchEl = byId(`dj-pitch-${d}`)
             const position = ((deck.baseRate - 0.8) / 0.4) * 100
             if (pitchEl && Math.abs(pitchEl.valueAsNumber - position) > 0.125) pitchEl.value = position
@@ -4270,16 +4273,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const to = from ? (from === "a" ? "b" : "a") : null
             const ready = !!(from && this.tracks[to])
             const chip = byId("dj-tdir")
-            if (chip) {
-              if (ready) {
-                chip.textContent = `${from.toUpperCase()} ▸ ${to.toUpperCase()}`
-                chip.style.color = ACCENTS[from]
-              } else {
-                chip.textContent = "—"
-                chip.style.color = ""
-              }
+            const label = ready ? `${from.toUpperCase()} ▸ ${to.toUpperCase()}`
+              : from ? `Carregue ${to.toUpperCase()}` : "Dê play"
+            if (chip && chip.textContent !== label) {
+              chip.textContent = label
+              chip.style.color = ready ? ACCENTS[from] : ""
+              chip.previousElementSibling.hidden = !ready
             }
-            for (const btn of this.fireBtns || []) btn.disabled = !ready || !!this.engine.passage()
+            const disabled = !ready || !!this.engine.passage()
+            for (const btn of this.fireBtns || []) {
+              if (btn.disabled !== disabled) btn.disabled = disabled
+            }
             markPlanned(this.fireBtns || [], this.hint?.transition?.type)
           },
 
@@ -4635,7 +4639,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const el = byId("dj-scratch-target")
             if (!el) return
             const d = this.scratchTarget()
-            el.textContent = this.engine.decks[d].trackId != null ? `Deck ${d.toUpperCase()}` : "—"
+            paintText(el, this.engine.decks[d].trackId != null ? `Deck ${d.toUpperCase()}` : "—")
           },
 
           moveCursor(delta) {

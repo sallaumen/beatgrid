@@ -333,7 +333,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (label.textContent !== text) label.textContent = text
       if (label.dataset.on !== String(on)) label.dataset.on = String(on)
       const touches = on && count(d, true)
-      label.setAttribute("title", touches?.total ? `${used} de ${total} lances principais · ${touches.used} de ${touches.total} toques de apoio` : "")
+      const title = touches?.total ? `${used} de ${total} lances principais · ${touches.used} de ${touches.total} toques de apoio` : ""
+      if (label.getAttribute("title") !== title) label.setAttribute("title", title)
     }
   }
 
