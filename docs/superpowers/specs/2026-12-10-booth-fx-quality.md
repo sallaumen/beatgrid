@@ -357,6 +357,51 @@ escuta cega e não medem preferência musical.
 Ficam para o DJ a preferência nos 12 pares cegos, a densidade ao longo de
 um baile e a tolerância à espera. Plateia continua manual e Picote ausente.
 
+### 15/12 · Medir a frase até o encerramento
+
+Bancada privada de forró roots e gravações antigas, a partir de `a942adaa`.
+Dois lotes independentes de seis gravações. Em cada um, cruzamos os seis
+perfis com as três densidades e as sementes 1, 2, 3, 8, 13, 21, 34 e 55.
+Cada coluna abaixo representa 864 execuções inteiras em WebKit offline,
+em estéreo a 44,1 kHz, com o relógio do piloto simulado, preparo tonal
+e disparo do motor. Não houve escuta humana nem uso de caixas.
+
+| Medição após os ajustes locais | Primeiro lote | Segundo lote |
+| --- | ---: | ---: |
+| Gestos planejados, pedidos, iniciados e concluídos | 4.072 | 2.808 |
+| Execuções inteiramente secas | 32 | 176 |
+| Maior pico de amostra | −0,385 dBFS | −0,362 dBFS |
+| Maior pico estimado, FIR polifásico 4× | −0,377 dBTP | −0,357 dBTP |
+| Inícios de Dub diferentes da pauta, antes → depois | 96 → 0 | 47 → 0 |
+| Maior desvio indicado, antes → depois | 87,14 → 0 ms | 10,25 → 0 ms |
+
+O sinal diferiu do seco em todas as janelas iniciadas (energia da diferença
+acima de −85 dB em relação à gravação). Em uma mistura isso não identifica
+a contribuição de cada camada. Comparar o início informado pelo motor ao
+roteiro também não mede a latência da saída física. No primeiro lote, a
+maior alteração do início real agendado no motor foi de 11,5 ms. Parte do
+desvio do Dub estava na previsão do meio tempo, antes do disparo.
+
+- Medir **quantidade e duração**. Na Média do primeiro lote, Zabumba e
+  Forrodélico fizeram 256 gestos cada, com sinal alterado em 2,43% e 8,70%
+  do tempo, respectivamente, pelo critério de blocos de 10 ms acima.
+- Conferir a elegibilidade do perfil mesmo na Baixa. Um recorte de Raiz
+  sem preparo tonal indicava um gesto na faixa inteira em vez de quatro
+  e perdia o Foco de 120,616 a 125,318 s. O teste de escuta deve verificar
+  também a escolha automática, além da sonda individual.
+- No segundo lote, **contar os inícios teria aprovado três cortes**. Na
+  mesma gravação em Minha mesa na Alta, a Subida armada com antecedência
+  fechava Oitava (sementes 8 e 13) ou Suspensão (21) cerca de 380 ms antes
+  de 49,981 s. O próximo gesto começava em 51,769 s. Verificar o fim por
+  identificador e motivo, inclusive quando há silêncio entre os efeitos.
+  Ao comparar os intervalos audíveis nos grupos independentes, os três
+  terminaram normalmente, sem alterar o roteiro das 864 execuções.
+  A prioridade do DJ e a exclusão dos controles compartilhados permanecem.
+
+Os lotes não determinam preferência de timbre, dose ideal para o baile
+nem segurança de pico de outros discos. Áudio, letras e exportações
+ficam fora do repositório. Plateia continua manual e Picote permanece fora.
+
 ### 6.1. Antes da primeira Subida
 
 Repetir o mesmo sorteio em WebKit revelou uma diferença intermitente ao
