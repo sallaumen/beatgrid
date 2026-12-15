@@ -3438,7 +3438,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             for (const btn of this.fireBtns) {
               btn.addEventListener("click", () => {
                 const res = this.engine.fireManual(btn.dataset.djFire)
-                if (!res.ok) this.log(FIRE_ERRORS[res.reason] || "transição indisponível")
+                if (!res.ok) this.notice(FIRE_ERRORS[res.reason] || "transição indisponível")
               })
             }
 
