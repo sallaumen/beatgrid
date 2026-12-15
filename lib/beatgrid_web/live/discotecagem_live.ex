@@ -2435,7 +2435,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               <div
                 id={"dj-strip-#{d}"}
                 class="dj-record-map"
-                title={"Posição na faixa inteira do deck #{String.upcase(d)}"}
+                title={"Posição na faixa inteira do deck #{String.upcase(d)}. Arraste e solte para ir ao trecho. Esc cancela."}
               >
                 <div class="dj-record-caption" aria-hidden="true">
                   <span>Faixa inteira</span><span data-map-time>—</span>
@@ -2445,6 +2445,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   <div id={"dj-fill-#{d}"} data-map-fill></div>
                   <div id={"dj-loopregion-#{d}"} class="dj-record-loop"></div>
                   <div id={"dj-marks-#{d}"} class="pointer-events-none absolute inset-0"></div>
+                  <div data-map-target hidden></div>
                 </div>
                 <input
                   type="range"
