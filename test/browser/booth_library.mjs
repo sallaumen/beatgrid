@@ -147,12 +147,18 @@ try {
   assert.equal(await key.getAttribute("data-live"), null)
   assert.equal((await page.locator('[for="dj-xfader"]').textContent()).trim(), "Crossfader")
   assert.equal((await playing(page, first, start.at)).deck, "a")
-  await page.waitForFunction(() => window.__djEngine.snapshot().b.trackId !== null)
+  // Cancel restores A locally before the server acknowledges its next track.
+  // B can still have the old id while the new hint is in flight.
+  await page.waitForFunction(id => {
+    const snap = window.__djEngine.snapshot()
+    return snap.activeDeck === "a" && snap.hintReady && snap.b.trackId === id && !snap.b.playing
+  }, last)
   await key.click()
   await page.waitForFunction(() => document.querySelector('[data-dj-fire="crossfade"]').dataset.live === "true")
   await page.waitForFunction(() => !window.__djEngine.snapshot().transitioning, null, {timeout: 15000})
   await page.locator('[data-dj-fire][data-live="true"]').waitFor({state: "detached"})
   assert.equal(await page.locator(".dj-mix-cross-slot").getAttribute("data-side"), "B")
+  assert.equal((await playing(page, last)).deck, "b")
   assert.deepEqual(errors, [])
   console.log("booth library: ok")
 } catch (error) {
