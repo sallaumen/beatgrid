@@ -950,3 +950,23 @@ test("secondary vocal replies leave space for the band's signature at every dens
     assert.ok(totals[0] < totals[1] && totals[1] < totals[2], id + " " + totals)
   }
 })
+
+test("the Dub marker and its send open half a tracked beat before the measured stop", () => {
+  // The last syllable sits a quarter beat past 32 s. The previous beat lasted
+  // 500 ms, the next one lasts 400 ms, so the pickup is 125 ms before 32 s.
+  const beats = Array.from({length: 280}, (_, i) => i < 64 ? i * 500 : 32_000 + (i - 64) * 400)
+  const lyrics = ["dia de feira", "trago sol", "um dia vou voltar", "na beira do riacho",
+    "tem café na mesa", "sombra de mangueira", "foi bom te ver aqui"].map((label, i) =>
+    ({ms: 18_000 + i * 12_000, end_ms: 20_100 + i * 12_000, voice_end_ms: 20_100 + i * 12_000, gap_ms: 2500, label}))
+  const settings = ["eco", "salao", "pingpong"].reduce((s, kind) => setEffect(s, kind, {cap: 0}),
+    setLevel(setProfile(defaultFxSettings(), "psy"), "alta"))
+  const plan = planRoteiro({lines: lyrics, bpm: 120, durationMs: 120_000, beats, settings, seed: 1})
+  const dub = plan.find(m => m.kind === "dub" && m.landMs === 32_100)
+  assert.equal(dub.fromMs, 31_875)
+  for (const bpm of [120, 150]) {
+    const spot = findSpot("dub", {positionMs: 30_500, bpm, lyrics, beatTimes: beats})
+    assert.equal(spot.startMs, dub.fromMs)
+    assert.equal(spot.endMs, dub.landMs)
+  }
+  assert.equal(findSpot("dub", {positionMs: 30_500, bpm: 120, lyrics}).startMs, 31_850)
+})
