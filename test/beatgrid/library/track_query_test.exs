@@ -637,6 +637,62 @@ defmodule Beatgrid.Library.TrackQueryTest do
       assert TrackQuery.library_page(%{filters | offset: 2}) == %{tracks: [], total: 2}
     end
 
+    test "a rating edit after the page read cannot change that page's total" do
+      first = insert(:track, rating: 8, tags: ["festa"], norm_title: "xote a")
+
+      last =
+        insert(:track,
+          rating: 8,
+          tags: ["festa"],
+          norm_title: "z",
+          soundcharts_song: build(:soundcharts_song, camelot: "8A")
+        )
+
+      Repo.insert!(%TrackLyrics{
+        track_id: last.id,
+        sha256: "a",
+        file: %{},
+        lines: [%{"ms" => 500, "label" => "Dança o xote"}]
+      })
+
+      filters = %{
+        tag: "festa",
+        rating_min: 8,
+        search: "xote",
+        lyrics: true,
+        sort: {:title, :asc},
+        offset: 1,
+        limit: 1
+      }
+
+      handler = make_ref()
+
+      # Deterministically replay a second edit just after PostgreSQL returns the
+      # matching rows. Only this test process may trigger the edit.
+      :telemetry.attach(
+        handler,
+        [:beatgrid, :repo, :query],
+        fn _, _, meta, pid ->
+          if self() == pid and meta.source == "tracks" do
+            :telemetry.detach(handler)
+            Repo.update!(Ecto.Changeset.change(first, rating: 7))
+            send(pid, :edited)
+          end
+        end,
+        self()
+      )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      page = TrackQuery.library_page(filters)
+      assert_received :edited
+      assert page.total == 2
+      assert [%{id: id, lyric_only: true, soundcharts_song: %{camelot: "8A"}}] = page.tracks
+      assert id == last.id
+      assert TrackQuery.library_page(filters) == %{total: 1, tracks: []}
+      assert TrackQuery.library_page(%{filters | limit: 0, offset: 0}) == %{total: 1, tracks: []}
+    end
+
     test "title and insertion date sort independently of artist with stable ties" do
       a =
         insert(:track,

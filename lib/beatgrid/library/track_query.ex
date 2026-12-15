@@ -309,16 +309,39 @@ defmodule Beatgrid.Library.TrackQuery do
   @spec library_page(map()) :: %{tracks: [Track.t()], total: non_neg_integer()}
   def library_page(filters) do
     {base, hits} = library_matches(filters)
-    %{tracks: library_rows(base, filters, hits), total: Repo.aggregate(base, :count, :id)}
+    count = select(base, [t], count(t.id))
+
+    # The page and its total must see the same committed edits. A scalar
+    # count keeps the full track and beat data out of a window over all rows.
+    rows =
+      base
+      |> library_page_query(filters)
+      |> select([t], {t, subquery(count)})
+      |> Repo.all()
+
+    case rows do
+      [] ->
+        # A stale offset or a zero limit can hide all rows carrying the count.
+        total =
+          if filters[:limit] == 0 or (filters[:offset] || 0) > 0, do: Repo.one(count), else: 0
+
+        %{tracks: [], total: total}
+
+      [{_, total} | _] ->
+        tracks = rows |> Enum.map(&elem(&1, 0)) |> with_lyric_hits(hits, filters)
+        %{tracks: tracks, total: total}
+    end
   end
 
   defp library_rows(base, filters, hits) do
+    base |> library_page_query(filters) |> Repo.all() |> with_lyric_hits(hits, filters)
+  end
+
+  defp library_page_query(base, filters) do
     base
     |> order_by(^library_order(filters))
     |> paginate(filters)
     |> preload([song: s], soundcharts_song: s)
-    |> Repo.all()
-    |> with_lyric_hits(hits, filters)
   end
 
   defp with_lyric_hits(tracks, hits, _filters) when map_size(hits) == 0, do: tracks
