@@ -351,16 +351,23 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     else delete theme.fxPending
   }
 
+  function profileDescription() {
+    const id = profileId(settings)
+    if (id !== "classic") return findProfile(id).description
+    if (settings.mix?.budget == null) return AUTO_LEVELS[settings.level].description
+    const support = rules.acentoMax ? ` e até ${rules.acentoMax} de apoio` : ""
+    return `Até ${rules.trackLimit} efeitos principais${support} por faixa.`
+  }
+
   function paintAuto() {
     paintTheme(settings.on)
-    const id = profileId(settings), tuned = tuningCount(settings)
-    const {description} = id === "classic" ? AUTO_LEVELS[settings.level] : findProfile(id)
+    const tuned = tuningCount(settings)
     const toggle = byId("dj-fxauto")
     if (toggle) {
       const waiting = request ? ` Aguardando uma frase segura para ${findProfile(profileId(pending())).label}.` : ""
       toggle.setAttribute("aria-pressed", String(settings.on))
       toggle.setAttribute("title", `Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. ${profileLabel()}${
-        tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${description}${waiting} Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
+        tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${profileDescription()}${waiting} Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
     }
     sheet?.paint()
   }
