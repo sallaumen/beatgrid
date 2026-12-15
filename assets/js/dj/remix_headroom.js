@@ -1,4 +1,4 @@
-// Only the three remix effects that boost peaks use this parallel return. The deck's
+// Remix effects that can boost peaks use this parallel return. The deck's
 // direct path stays connected: a zero correction leaves its samples and timing intact.
 const KNEE = 0.8, CEILING = 0.98, RANGE = 4, EDGE_S = 0.015
 const SEND_SETTLE_S = 0.05 // five time constants of the closing send
@@ -49,9 +49,11 @@ export function createRemixHeadroom(ctx, input, output) {
   }
 
   return {
-    protect(start, end, tailS = 0) {
+    protect(start, end, tailS = 0, {coverEdges = false} = {}) {
       if (!mix) connect()
-      const window = {start, end}
+      // A looping filter can peak on the wrap itself. Finish fading in
+      // before its first sample and only fade out after its last.
+      const window = coverEdges ? {start: start - EDGE_S, end: end + EDGE_S} : {start, end}
       windows.push(window)
       schedule()
       return () => {

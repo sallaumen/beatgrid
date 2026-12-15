@@ -1490,10 +1490,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const at = ms => now + (ms - position) / rate() / 1000
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
-    if (spot.verse || PEAK_FX.includes(kind)) {
+    const loopClimb = kind === "subida" && !!spot.loop
+    if (spot.verse || PEAK_FX.includes(kind) || loopClimb) {
       // A delay rings on after its send shuts: the guard stays until its last repeat.
       const tailS = ["dub", "eco", "pingpong"].includes(kind) ? tailEndS - endS : 0
-      armed.releasePeak = headroom.protect(startS, tailEndS, tailS)
+      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb})
     }
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
