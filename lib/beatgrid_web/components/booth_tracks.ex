@@ -476,6 +476,7 @@ defmodule BeatgridWeb.BoothTracks do
         inverted_bpm: BoothLibrary.inverted?(assigns.crate),
         lib_query: assigns.crate.query,
         lib_tracks: assigns.crate.tracks,
+        lib_rows: Enum.map(assigns.crate.tracks, &library_row_data(&1, assigns)),
         page: BoothLibrary.page(assigns.crate),
         pages: BoothLibrary.pages(assigns.crate)
       )
@@ -794,94 +795,7 @@ defmodule BeatgridWeb.BoothTracks do
           phx-hook=".LibraryWindow"
           class="dj-source-list min-h-0 flex-1 overflow-auto"
         >
-          <li
-            :for={t <- @lib_tracks}
-            :key={t.id}
-            id={"dj-library-track-#{t.id}"}
-            data-dj-entry
-            draggable={to_string(!is_nil(@set_id))}
-            data-track-id={t.id}
-            data-lyric-ms={t.lyric_only && Enum.at(t.lyric_hits, lyric_index(t, @lyric_pick)).ms}
-            class="dj-source-row hover:bg-white/3"
-          >
-            <div class="dj-source-cover">
-              <.cover src={cover_src(t)} artist={t.tag_artist} size={30} />
-            </div>
-            <div class="dj-source-identity min-w-0">
-              <.booth_track_link track={t} set_id={@set_id} />
-              <p
-                class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
-                data-missing={is_nil(t.tag_artist)}
-              >
-                {t.tag_artist || "—"}
-              </p>
-            </div>
-            <span class="dj-source-folder text-body-sm text-ink-muted [overflow-wrap:anywhere]">
-              {recording_folder(t.rel_path)}
-            </span>
-            <span class="dj-source-duration font-mono text-body-sm tabular-nums text-ink-secondary">
-              {if is_integer(t.duration_ms) and t.duration_ms > 0,
-                do: format_ms(t.duration_ms),
-                else: "—"}
-            </span>
-            <.load_buttons
-              track={t}
-              deck_ids={@deck_ids}
-              queue={@set_id && !@queue_positions[t.id] && if(@swap, do: :swap, else: :add)}
-              set_id={@set_id}
-              swap={@swap}
-            />
-            <.version_path
-              :if={@swap || MapSet.member?(@ambiguous_ids, t.id)}
-              track={t}
-              class="dj-source-version"
-            />
-            <.lyric_hit
-              :if={t.lyric_hits != []}
-              track={t}
-              index={lyric_index(t, @lyric_pick)}
-              phrase={@lib_query}
-            />
-            <div class="dj-source-meta">
-              <.musical_data track={t} />
-              <span
-                :if={t.rating}
-                class="dj-source-extra font-mono text-body-sm font-bold"
-                style={"color:#{rating_color(t.rating)}"}
-              ><span class="dj-source-unit">Nota </span>{t.rating}</span>
-            </div>
-            <div
-              :if={
-                @queue_positions[t.id] || loaded?(@deck_ids, t.id) ||
-                  MapSet.member?(@played, t.id) || alerts(@health, t.id) != []
-              }
-              class="dj-source-state"
-            >
-              <button
-                :if={position = @queue_positions[t.id]}
-                type="button"
-                aria-controls={"dj-queue-track-#{t.id}"}
-                aria-label={"Fila nº #{position} — Localizar #{t.tag_title || t.filename} — #{t.rel_path}"}
-                phx-click={locate_in_queue(t.id)}
-                class="booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/10 hover:underline"
-              >
-                <.icon name="hero-viewfinder-circle" class="size-3.5" /> Fila nº
-                <span class="font-mono tabular-nums">{position}</span>
-              </button>
-              <.loaded_decks track_id={t.id} deck_ids={@deck_ids} />
-              <.played_seal :if={MapSet.member?(@played, t.id)} />
-              <.health_chips
-                problems={alerts(@health, t.id)}
-                max={2}
-                severities={[:blocking, :preparation]}
-              />
-              <.defect_toggle
-                :if={loaded?(@deck_ids, t.id) || MapSet.member?(@played, t.id)}
-                track={t}
-                marked={:defective in alerts(@health, t.id)}
-              />
-            </div>
-          </li>
+          <.library_row :for={row <- @lib_rows} :key={row.track.id} row={row} />
         </ol>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".LibraryWindow">
@@ -889,6 +803,116 @@ defmodule BeatgridWeb.BoothTracks do
         export default libraryWindow
       </script>
     </section>
+    """
+  end
+
+  # Feed each keyed component only its own state. A new page or an edit to
+  # another recording can then skip this row entirely during a LiveView patch.
+  defp library_row_data(track, assigns) do
+    %{
+      track: track,
+      set_id: assigns.set_id,
+      swap: assigns.swap,
+      position: assigns.queue_positions[track.id],
+      deck_ids: Enum.filter(assigns.deck_ids, fn {_deck, id} -> id == track.id end),
+      played?: MapSet.member?(assigns.played, track.id),
+      ambiguous?: MapSet.member?(assigns.ambiguous_ids, track.id),
+      lyric_query: if(track.lyric_hits != [], do: assigns.crate.query),
+      lyric_index: lyric_index(track, assigns.lyric_pick),
+      problems: alerts(assigns.health, track.id)
+    }
+  end
+
+  attr :row, :map, required: true
+
+  defp library_row(assigns) do
+    ~H"""
+    <li
+      id={"dj-library-track-#{@row.track.id}"}
+      data-dj-entry
+      draggable={to_string(!is_nil(@row.set_id))}
+      data-track-id={@row.track.id}
+      data-lyric-ms={@row.track.lyric_only && Enum.at(@row.track.lyric_hits, @row.lyric_index).ms}
+      class="dj-source-row hover:bg-white/3"
+    >
+      <div class="dj-source-cover">
+        <.cover src={cover_src(@row.track)} artist={@row.track.tag_artist} size={30} />
+      </div>
+      <div class="dj-source-identity min-w-0">
+        <.booth_track_link track={@row.track} set_id={@row.set_id} />
+        <p
+          class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
+          data-missing={is_nil(@row.track.tag_artist)}
+        >
+          {@row.track.tag_artist || "—"}
+        </p>
+      </div>
+      <span class="dj-source-folder text-body-sm text-ink-muted [overflow-wrap:anywhere]">
+        {recording_folder(@row.track.rel_path)}
+      </span>
+      <span class="dj-source-duration font-mono text-body-sm tabular-nums text-ink-secondary">
+        {if is_integer(@row.track.duration_ms) and @row.track.duration_ms > 0,
+          do: format_ms(@row.track.duration_ms),
+          else: "—"}
+      </span>
+      <.load_buttons
+        track={@row.track}
+        deck_ids={@row.deck_ids}
+        queue={@row.set_id && !@row.position && if(@row.swap, do: :swap, else: :add)}
+        set_id={@row.set_id}
+        swap={@row.swap}
+      />
+      <.version_path
+        :if={@row.swap || @row.ambiguous?}
+        track={@row.track}
+        class="dj-source-version"
+      />
+      <.lyric_hit
+        :if={@row.track.lyric_hits != []}
+        track={@row.track}
+        index={@row.lyric_index}
+        phrase={@row.lyric_query}
+      />
+      <div class="dj-source-meta">
+        <.musical_data track={@row.track} />
+        <span
+          :if={@row.track.rating}
+          class="dj-source-extra font-mono text-body-sm font-bold"
+          style={"color:#{rating_color(@row.track.rating)}"}
+        ><span class="dj-source-unit">Nota </span>{@row.track.rating}</span>
+      </div>
+      <div
+        :if={
+          @row.position || @row.deck_ids != [] ||
+            @row.played? || @row.problems != []
+        }
+        class="dj-source-state"
+      >
+        <button
+          :if={position = @row.position}
+          type="button"
+          aria-controls={"dj-queue-track-#{@row.track.id}"}
+          aria-label={"Fila nº #{position} — Localizar #{@row.track.tag_title || @row.track.filename} — #{@row.track.rel_path}"}
+          phx-click={locate_in_queue(@row.track.id)}
+          class="booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/10 hover:underline"
+        >
+          <.icon name="hero-viewfinder-circle" class="size-3.5" /> Fila nº
+          <span class="font-mono tabular-nums">{position}</span>
+        </button>
+        <.loaded_decks track_id={@row.track.id} deck_ids={@row.deck_ids} />
+        <.played_seal :if={@row.played?} />
+        <.health_chips
+          problems={@row.problems}
+          max={2}
+          severities={[:blocking, :preparation]}
+        />
+        <.defect_toggle
+          :if={@row.deck_ids != [] || @row.played?}
+          track={@row.track}
+          marked={:defective in @row.problems}
+        />
+      </div>
+    </li>
     """
   end
 
