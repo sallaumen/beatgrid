@@ -93,6 +93,54 @@ defmodule BeatgridWeb.BoothLibraryTest do
     assert rows(view) == [c.id, b.id, a.id]
   end
 
+  test "the active filter row removes only the displayed constraint", %{conn: conn} do
+    folder = insert(:genre_folder, display_name: "Forró pé de serra")
+
+    [slow, fast, _other] =
+      for {title, bpm, rating} <- [{"Xote", 92, 9}, {"Xote novo", 104, 8}, {"Baião", 105, 8}] do
+        insert(:track,
+          tag_title: title,
+          genre_folder: folder.key,
+          bpm_manual: bpm,
+          rating: rating
+        )
+      end
+
+    {:ok, view, _} = live(conn, ~p"/discotecagem")
+
+    view
+    |> form("#dj-lib-search", %{
+      q: "Xote",
+      sort: "bpm",
+      genre_folder: folder.key,
+      rating_min: 8,
+      bpm_min: 98
+    })
+    |> render_change()
+
+    render_click(element(view, "#dj-lib-direction"))
+    assert rows(view) == [fast.id]
+    assert has_element?(view, "#dj-lib-applied button", "Forró pé de serra")
+
+    for params <- [
+          %{"field" => "q", "current" => "Xote"},
+          %{"field" => "bpm_min", "current" => "90"}
+        ] do
+      render_click(view, "remove_library_filter", params)
+      assert rows(view) == [fast.id]
+    end
+
+    render_click(element(view, "#dj-lib-applied button[phx-value-field=bpm_min]"))
+    assert rows(view) == [fast.id, slow.id]
+    assert has_element?(view, "#dj-lib-query[value=Xote]")
+    assert has_element?(view, "#dj-lib-sort option[value=bpm][selected]")
+    assert has_element?(view, "#dj-lib-applied button", "Nota 8+")
+    refute has_element?(view, "#dj-lib-applied button[phx-value-field=bpm_min]")
+
+    render_click(element(view, "#dj-lib-reset"))
+    refute has_element?(view, "#dj-lib-applied")
+  end
+
   defp scroll(view, action, revision),
     do:
       render_hook(view, "library_page", %{"action" => action, "revision" => to_string(revision)})
