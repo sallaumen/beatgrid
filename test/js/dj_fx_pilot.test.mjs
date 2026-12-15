@@ -600,6 +600,9 @@ test("a sounding block keeps its actual start when a new roteiro moves the same 
   assert.deepEqual(chips.map(({state, x0, x1}) => [state, x0, x1]), [["on", 0, (landMs - earlyMs) / 9_000]])
   const marks = w.fx.wave("a").roteiro.filter(move => move.kind === kind && move.landMs === landMs)
   assert.deepEqual(marks.map(({fromMs, lit}) => [fromMs, lit]), [[earlyMs, true]])
+  w.run(landMs + 500)
+  const played = w.fx.wave("a").roteiro.find(move => move.kind === kind && move.landMs === landMs)
+  assert.deepEqual([played.fromMs, played.lit], [earlyMs, false], "the completed block keeps its original start")
 })
 
 test("M9: switching Auto off takes its armed move back too", t => {
@@ -688,6 +691,30 @@ test("lowering the whole-track limit accounts for sounds outside the new roteiro
   assert.equal(w.fx.wave("b").roteiro.length, 4)
   w.run(140_000)
   assert.deepEqual(w.sounded().map(fx => fx.moveId), played)
+})
+
+test("a pending profile cannot relabel a played reply on the wave or the pauta after a rewind", t => {
+  const lyrics = three().map(line => ({...line, gap_ms: 1000}))
+  const w = world(t, {lyrics, level: "alta", markers: [{type: "cue", ms: 32000}]})
+  w.seek(15500)
+  w.run(20100)
+  const [heard] = w.sounded()
+  assert.equal(heard.kind, "pingpong")
+  w.choose("pulse")
+  assert.equal(profileId(w.fx.pending()), "pulse")
+  w.run(33500)
+  assert.deepEqual(w.changed, ["pulse"])
+  w.seek(15500)
+  const atWord = deck => w.fx.wave(deck).roteiro.find(move => move.landMs === heard.landMs)
+  assert.equal(atWord("b").kind, "eco", "the other deck can still play the new profile's choice")
+  const [entry] = w.fx.inspect("a", heard.landMs, heard.moveId).entries
+  const chip = w.pauta().find(move => move.id === heard.moveId)
+  assert.deepEqual([entry.status, entry.kind], ["Executado", heard.kind])
+  assert.deepEqual([chip.state, chip.kind, atWord("a").kind], ["past", heard.kind, heard.kind])
+  w.run(22500)
+  assert.equal(w.sounded().filter(fx => fx.moveId === heard.moveId).length, 1)
+  w.decks.a.loadToken++
+  assert.equal(atWord("a").kind, "eco", "a fresh load has no played reply")
 })
 
 test("changing profiles keeps the load history and counts only the new remaining moves", t => {

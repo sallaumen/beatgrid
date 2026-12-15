@@ -671,18 +671,21 @@ function shuffle(list, roll) {
   return out
 }
 
-// A sounding move belongs to the recording until it ends. Keep its actual span on
-// the displays even if another sensitivity moves its start or removes its anchor.
-export function* displayedMoves(plan, reports) {
+// Keep only the display fields of a report, never the engine's audio plan.
+export function heardMove(fx) {
+  return {id: fx.moveId, kind: fx.kind, layer: LAYER[fx.kind], label: fx.label,
+    fromMs: fx.startMs, landMs: fx.landMs, ...(fx.verse ? {verse: true, tailMs: fx.endMs} : {})}
+}
+
+// A new profile can reuse a sung line for a different effect. Keep the actual
+// gesture at a spent anchor, but only a sounding move can outlive its anchor.
+export function* displayedMoves(plan, reports, done) {
   const sounding = new Map()
   for (const fx of reports) {
-    if (fx.state === "on" && fx.moveId && fx.startMs != null && fx.landMs != null) {
-      sounding.set(fx.moveId, {id: fx.moveId, kind: fx.kind, layer: LAYER[fx.kind], label: fx.label,
-        fromMs: fx.startMs, landMs: fx.landMs, ...(fx.verse ? {verse: true, tailMs: fx.endMs} : {})})
-    }
+    if (fx.state === "on" && fx.moveId && fx.startMs != null && fx.landMs != null) sounding.set(fx.moveId, heardMove(fx))
   }
   for (const move of plan) {
-    yield sounding.get(move.id) ?? move
+    yield sounding.get(move.id) ?? done?.get?.(move.id) ?? move
     sounding.delete(move.id)
   }
   yield* sounding.values()
@@ -694,11 +697,11 @@ export function* displayedMoves(plan, reports) {
 //   later → next (the coming one, with its count) → armed → on → past; skipped by the DJ.
 // Effects a hand armed outside the roteiro show too, marked `hand`. A move and the effect
 // the engine armed for it are matched by the move's id, which rides on every report.
-//   done     ids that already sounded on this load
+//   done     move ID → what sounded on this load
 //   dropped  ids Auto let go on this pass (they read as past)
 export const PAUTA = Object.freeze({behind: 2, ahead: 16})
 
-export function pautaItems({plan = [], done = new Set(), dropped = new Set(), skipped = new Set(), live = {}, positionMs, bpm}) {
+export function pautaItems({plan = [], done = new Map(), dropped = new Set(), skipped = new Set(), live = {}, positionMs, bpm}) {
   if (!(bpm > 0)) return {items: [], playhead: 0}
   const beat = 60_000 / bpm
   const from = positionMs - PAUTA.behind * beat, to = positionMs + PAUTA.ahead * beat, span = to - from
@@ -707,7 +710,7 @@ export function pautaItems({plan = [], done = new Set(), dropped = new Set(), sk
   const gone = id => skipped.has(id) || done.has(id) || dropped.has(id)
   let next = true
   const items = []
-  for (const move of displayedMoves(plan, reports)) {
+  for (const move of displayedMoves(plan, reports, done)) {
     const startMs = move.layer === "banda" ? move.fromMs : move.landMs
     const endMs = move.verse ? move.tailMs : move.landMs
     const sounding = reports.find(fx => fx.moveId === move.id)

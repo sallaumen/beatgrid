@@ -9,7 +9,7 @@ import {findProfile} from "./fx_profiles.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {scoreMeasurements, scoreSummary} from "./fx_score.js"
 import {mountFxSheet} from "./fx_sheet.js"
-import {LAYER, displayedMoves, pautaItems, planRoteiro} from "./fx_roteiro.js"
+import {LAYER, displayedMoves, heardMove, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio} from "./waveform.js"
 import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
@@ -197,8 +197,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (!fired.size) return plan
     let slots = rules.trackLimit
     const perKind = new Map(Object.entries(trackCaps(rules)))
-    for (const kind of fired.values()) {
-      if (kind === null) continue
+    for (const move of fired.values()) {
+      if (move === null) continue
+      const {kind} = move
       if (!isSupportFx(kind)) slots--
       if (perKind.has(kind)) perKind.set(kind, perKind.get(kind) - 1)
     }
@@ -313,8 +314,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const plan = roteiro(d)
     let used = 0, left = 0
     // A new arrangement can remove a spent anchor. Only a new load resets it.
-    for (const kind of pilot.fired.values()) {
-      if (kind !== null && isSupportFx(kind) === support) used++
+    for (const move of pilot.fired.values()) {
+      if (move !== null && isSupportFx(move.kind) === support) used++
     }
     for (const move of plan) {
       if (isSupportFx(move.kind) !== support || pilot.fired.has(move.id)) continue
@@ -728,7 +729,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const reports = Object.values(live[d])
     const active = new Map(reports.map(fx => [fx.moveId, fx.kind]))
     const visible = pilot.skipped.size ? plan.filter(move => !pilot.skipped.has(move.id)) : plan
-    const list = Array.from(displayedMoves(visible, reports), move => {
+    const list = Array.from(displayedMoves(visible, reports, pilot.fired), move => {
       const kind = active.get(move.id) ?? move.kind
       return {kind, layer: move.layer, name: NAMES[kind], fromMs: move.fromMs, landMs: move.landMs, lit: active.has(move.id)}
     })
@@ -918,7 +919,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       // The count pays for what sounded: a move cancelled while armed costs nothing.
       if (state === "on" && moveId && !pilot.fired.has(moveId)) {
         const inRoteiro = pilot.plan.some(move => move.id === moveId)
-        pilot.fired.set(moveId, inRoteiro ? kind : null)
+        pilot.fired.set(moveId, inRoteiro ? heardMove(report) : null)
         if (live[deck][kind]?.planned?.verse) pilot.versePlayed = true
         if (live[deck][kind]?.decision) pilot.playedDecision.set(moveId, live[deck][kind].decision)
         const {used, total} = count(deck)
