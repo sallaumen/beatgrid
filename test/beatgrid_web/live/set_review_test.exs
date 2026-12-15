@@ -203,6 +203,102 @@ defmodule BeatgridWeb.SetReviewTest do
       assert order(set) == ids
     end
 
+    test "an earlier undo or dismissal cannot consume the next removal of the same track", %{
+      set: set,
+      view: view,
+      ids: [a, b, c, d, e, f] = ids
+    } do
+      remove = "#set-row-menu-#{b} button[phx-click=remove]"
+      view |> element(remove) |> render_click()
+
+      token =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#set-undo-remove")
+        |> LazyHTML.attribute("phx-value-token")
+        |> List.first()
+
+      stale = %{"set_id" => set.id, "token" => token}
+      view |> element("#set-undo-remove") |> render_click()
+      view |> element(remove) |> render_click()
+      render_click(view, "undo_remove", stale)
+      assert order(set) == [a, c, d, e, f]
+      assert is_binary(token)
+      render_click(view, "dismiss_removed", stale)
+      assert has_element?(view, "#set-undo-remove")
+
+      view |> element("#set-undo-remove") |> render_click()
+      assert order(set) == ids
+    end
+
+    test "undo restores only the seats this batch actually removed, including the latest transition",
+         %{
+           set: set,
+           view: view,
+           ids: [a, b, c, d, e, f]
+         } do
+      for id <- [b, d], do: view |> element("#set-select-#{id}") |> render_click()
+
+      # Another writer removed B and moved D before its broadcast reached the editor.
+      tracks = Map.new(Sets.tracks(set), &{&1.id, &1})
+      Sets.clear_quiet(set)
+      for id <- [a, c, e, f], do: {:ok, _} = Sets.append_quiet(set, tracks[id])
+      learned = %{"enabled" => true, "type" => "echo", "learned_from_ms" => 110_000}
+      {:ok, _} = Sets.append_quiet(set, tracks[d], "pico", learned)
+      expected = Sets.entries(set)
+
+      view |> element("#set-remove-selected") |> render_click()
+      assert order(set) == [a, c, e, f]
+      assert has_element?(view, "#set-removed", "Faixa removida do set.")
+      view |> element("#set-undo-remove") |> render_click()
+      assert order(set) == [a, c, e, f, d]
+      assert Sets.entries(set) == expected
+    end
+
+    test "undo refuses a newer order before its notification arrives", %{
+      set: set,
+      view: view,
+      ids: [a, b, c, d, e, f]
+    } do
+      view |> element("#set-row-menu-#{b} button[phx-click=remove]") |> render_click()
+      tracks = Map.new(Sets.tracks(set), &{&1.id, &1})
+      Sets.clear_quiet(set)
+      for id <- [c, a, d, e, f], do: {:ok, _} = Sets.append_quiet(set, tracks[id])
+      Sets.subscribe_set(set.id)
+
+      html = view |> element("#set-undo-remove") |> render_click()
+      assert order(set) == [c, a, d, e, f]
+      assert html =~ "A ordem do set mudou"
+      assert has_element?(view, "#set-track-#{c}[data-position='1']")
+      refute has_element?(view, "#set-undo-remove")
+      refute_received {:set_changed, _}
+    end
+
+    test "duplicate notifications preserve undo until another tab changes the order", %{
+      conn: conn,
+      set: set,
+      view: view,
+      ids: [a, b, c, d, e, f]
+    } do
+      {:ok, booth, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+      render_click(booth, "play_set", %{})
+      assert_push_event(booth, "dj_load", %{deck: "a"})
+
+      view |> element("#set-row-menu-#{b} button[phx-click=remove]") |> render_click()
+      send(view.pid, {:set_changed, set.id})
+      assert has_element?(view, "#set-undo-remove")
+      assert has_element?(booth, "#dj-queue-track-#{c} [data-queue-state=next]")
+
+      render_hook(booth, "queue_move", %{"set_id" => set.id, "track_id" => d, "to" => "2"})
+      assert order(set) == [a, d, c, e, f]
+      assert has_element?(view, "#set-track-#{d}[data-position='2']")
+      refute has_element?(view, "#set-undo-remove")
+      assert has_element?(booth, "#dj-queue-track-#{a}[aria-current=step]")
+      assert has_element?(booth, "#dj-queue-track-#{d} [data-queue-state=next]")
+      refute_push_event(booth, "dj_load", %{})
+    end
+
     test "the keyboard moves a row one place and the menu sends it to the ends", %{
       set: set,
       view: view,

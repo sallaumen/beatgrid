@@ -68,7 +68,7 @@ defmodule BeatgridWeb.RecSetLive do
      |> assign(
        selected: MapSet.new(),
        open_passage: nil,
-       removed: [],
+       removal: nil,
        replacing: nil,
        list_filter: nil,
        set_query: "",
@@ -144,7 +144,7 @@ defmodule BeatgridWeb.RecSetLive do
   defp load_selection(socket, set) do
     socket
     |> assign(search_query: "", search_results: [], name_input: nil, name_error: nil, toast: nil)
-    |> assign(position_track: nil, removed: [], replacing: nil, list_filter: nil)
+    |> assign(position_track: nil, removal: nil, replacing: nil, list_filter: nil)
     |> assign(open_passage: nil, selected: MapSet.new())
     |> assign(:playlist_source, set && PlaylistSets.get(set.id))
     |> subscribe_selection(set)
@@ -245,12 +245,14 @@ defmodule BeatgridWeb.RecSetLive do
       Map.new(Sets.readiness(entries), fn {id, found} -> {id, floor_problems(found)} end)
 
     ids = MapSet.new(entries, & &1.track.id)
+    removal = socket.assigns.removal
 
     socket
     |> cancel_vocal_preview()
     |> assign(
       set: set,
       entries: entries,
+      removal: if(removal && removal.order == Enum.map(entries, & &1.track.id), do: removal),
       playback_opener: Enum.find(entries, &(&1.track.status == :present)),
       readiness: readiness,
       pending: pending_counts(entries, readiness),
@@ -621,12 +623,19 @@ defmodule BeatgridWeb.RecSetLive do
 
   def handle_event(
         "undo_remove",
-        %{"set_id" => id},
-        %{assigns: %{set: %{id: id} = set, removed: [_ | _] = removed}} = socket
+        %{"set_id" => id, "token" => token},
+        %{assigns: %{set: %{id: id} = set, removal: %{token: token} = removal}} = socket
       ) do
-    case Sets.restore(set, removed) do
+    case Sets.restore(set, removal.entries, removal.order) do
       :ok ->
-        {:noreply, socket |> assign(:removed, []) |> reload()}
+        {:noreply, socket |> assign(:removal, nil) |> reload()}
+
+      {:error, %Beatgrid.Error{code: :stale_order}} ->
+        {:noreply,
+         socket
+         |> assign(:removal, nil)
+         |> reload()
+         |> put_flash(:error, "A ordem do set mudou. Não foi possível desfazer a remoção.")}
 
       {:error, %Beatgrid.Error{code: :set_not_found}} ->
         {:noreply, missing_set(socket)}
@@ -634,17 +643,22 @@ defmodule BeatgridWeb.RecSetLive do
       {:error, _reason} ->
         {:noreply,
          socket
-         |> assign(:removed, [])
+         |> assign(:removal, nil)
          |> reload()
          |> put_flash(:error, "Não foi possível desfazer: a faixa saiu da biblioteca.")}
     end
   end
 
-  def handle_event("dismiss_removed", _params, socket),
-    do: {:noreply, assign(socket, :removed, [])}
+  def handle_event(
+        "dismiss_removed",
+        %{"set_id" => id, "token" => token},
+        %{assigns: %{set: %{id: id}, removal: %{token: token}}} = socket
+      ),
+      do: {:noreply, assign(socket, :removal, nil)}
 
-  def handle_event(event, _params, socket) when event in ~w(remove_selected undo_remove),
-    do: {:noreply, socket}
+  def handle_event(event, _params, socket)
+      when event in ~w(remove_selected undo_remove dismiss_removed),
+      do: {:noreply, socket}
 
   # --- selection and block moves ---
 
@@ -1188,12 +1202,17 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   defp remove_tracks(socket, ids) do
-    removed = Enum.filter(socket.assigns.entries, &(&1.track.id in ids))
+    tracks = for entry <- socket.assigns.entries, entry.track.id in ids, do: entry.track
 
-    case removed != [] && Sets.remove_block(socket.assigns.set, ids) do
-      false -> stale_reference(socket)
-      :ok -> socket |> assign(:removed, removed) |> reload()
-      {:error, %Beatgrid.Error{code: :set_not_found}} -> missing_set(socket)
+    case Sets.remove_block_for_undo(socket.assigns.set, tracks) do
+      {:ok, removal} ->
+        socket |> assign(:removal, Map.put(removal, :token, Ecto.UUID.generate())) |> reload()
+
+      {:error, %Beatgrid.Error{code: :set_not_found}} ->
+        missing_set(socket)
+
+      {:error, %Beatgrid.Error{code: :track_not_in_set}} ->
+        stale_reference(socket)
     end
   end
 
@@ -2159,25 +2178,26 @@ defmodule BeatgridWeb.RecSetLive do
                 </li>
               </ol>
               <div
-                :if={@removed != [] or @selecting?}
+                :if={@removal || @selecting?}
                 id="set-list-actions"
                 class="sticky bottom-0 z-10 mt-2 space-y-1.5 border-t border-white/10 bg-rail px-2.5 py-2 text-body-sm"
               >
                 <div
-                  :if={@removed != []}
+                  :if={@removal}
                   id="set-removed"
                   role="status"
                   class="flex items-center gap-3"
                 >
                   <span>
-                    {if length(@removed) == 1,
+                    {if length(@removal.entries) == 1,
                       do: "Faixa removida do set.",
-                      else: "#{length(@removed)} faixas removidas do set."}
+                      else: "#{length(@removal.entries)} faixas removidas do set."}
                   </span>
                   <button
                     type="button"
                     id="set-undo-remove"
                     phx-click="undo_remove"
+                    phx-value-token={@removal.token}
                     phx-value-set_id={@set.id}
                     class="booth-feedback rounded-sm font-semibold text-primary-soft underline"
                   >
@@ -2186,6 +2206,8 @@ defmodule BeatgridWeb.RecSetLive do
                   <button
                     type="button"
                     phx-click="dismiss_removed"
+                    phx-value-token={@removal.token}
+                    phx-value-set_id={@set.id}
                     aria-label="Fechar aviso de remoção"
                     class="ml-auto grid size-7 place-items-center rounded-sm text-ink-muted hover:text-ink"
                   ><span class="hero-x-mark size-4" aria-hidden="true" /></button>

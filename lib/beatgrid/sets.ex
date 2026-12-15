@@ -1142,6 +1142,32 @@ defmodule Beatgrid.Sets do
     end
   end
 
+  @doc """
+  Removes selected recordings and returns their places and the surviving order
+  from the same locked edit. A track already removed by another editor is omitted.
+  """
+  @spec remove_block_for_undo(RecSet.t(), [Library.Track.t()]) ::
+          {:ok, %{entries: [entry()], order: [Ecto.UUID.t()]}} | {:error, Error.t()}
+  def remove_block_for_undo(%RecSet{id: id}, tracks) do
+    selected = Map.new(tracks, &{&1.id, &1})
+
+    with {:ok, {:removed, rows, rest}} <- edit_block(id, Map.keys(selected), :remove) do
+      entries =
+        for {{row, previous}, position} <- Enum.with_index(Enum.zip(rows, [nil | rows]), 1),
+            Map.has_key?(selected, row.track_id) do
+          %{
+            track: Map.fetch!(selected, row.track_id),
+            role: row.role,
+            position: position,
+            transition:
+              SetTrack.bind_legacy_learning(row.transition, previous && previous.track_id)
+          }
+        end
+
+      {:ok, %{entries: entries, order: Enum.map(rest, & &1.track_id)}}
+    end
+  end
+
   defp edit_block(set_id, track_ids, action) do
     result =
       with_locked_set(set_id, fn _set ->
@@ -1150,7 +1176,7 @@ defmodule Beatgrid.Sets do
         apply_block_edit(rows, block, rest, action)
       end)
 
-    if result == {:ok, :changed}, do: broadcast_set_changed(set_id)
+    if match?({:ok, change} when change != :unchanged, result), do: broadcast_set_changed(set_id)
     result
   end
 
@@ -1160,7 +1186,7 @@ defmodule Beatgrid.Sets do
   defp apply_block_edit(rows, block, rest, :remove) do
     Enum.each(block, &Repo.delete!/1)
     persist_order(rows, Enum.map(rest, &{&1.track_id, &1.role}))
-    {:ok, :changed}
+    {:ok, {:removed, rows, rest}}
   end
 
   defp apply_block_edit(_rows, _block, rest, {:position, position})
@@ -1186,18 +1212,29 @@ defmodule Beatgrid.Sets do
   @doc """
   Puts removed entries back where they were, each with its section and the
   transition that led into it: the undo of `remove/2` and `remove_block/2`.
-  An entry that is a member again is left alone.
+  An entry that is a member again is left alone. A booth undo supplies the expected
+  remaining track IDs so a newer queue edit can invalidate the saved position.
   """
-  @spec restore(RecSet.t(), [entry()]) :: :ok | {:error, term()}
-  def restore(%RecSet{id: id}, seats) do
-    with {:ok, change} <- with_locked_set(id, fn _ -> restore_locked(id, seats) end) do
+  @spec restore(RecSet.t(), [entry()], [Ecto.UUID.t()] | nil) :: :ok | {:error, term()}
+  def restore(%RecSet{id: id}, seats, expected_order \\ nil) do
+    result =
+      with_locked_set(id, fn _ ->
+        rows = RecSetQuery.lock_rows(id)
+
+        if is_list(expected_order) and Enum.map(rows, & &1.track_id) != expected_order do
+          {:error, Error.new(:stale_order, "The queue order has changed")}
+        else
+          restore_locked(id, seats, rows)
+        end
+      end)
+
+    with {:ok, change} <- result do
       if change == :restored, do: broadcast_set_changed(id)
       :ok
     end
   end
 
-  defp restore_locked(id, seats) do
-    rows = RecSetQuery.lock_rows(id)
+  defp restore_locked(id, seats, rows) do
     members = MapSet.new(rows, & &1.track_id)
 
     missing =
