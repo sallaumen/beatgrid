@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import {audioClock} from "./fixtures/audio_clock.mjs"
 import {filterCutoffHz} from "../../assets/js/dj/deck_mix.js"
 import {BED_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES, ONE_CLICK_FX, REVERSO_BEATS, ROOM_MIN_GAP_MS, SUBIDA_BEATS, bandLevel, clock, createOneClickFx, findSpot, lineKey, planFor, plannedSpot,
   catchBeats, horizonGain, recommendedBeats, reverseSwell, sizeSpot} from "../../assets/js/dj/one_click_fx.js"
@@ -109,6 +110,7 @@ function rig(t, record) {
     createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(), createStereoPanner: () => new Node(),
     createBuffer: (channels, length) => ({getChannelData: () => new Float32Array(length)}),
   }
+  const advance = audioClock(ctx)
   const deck = {
     id: "a", loadToken: 1, bpm: 120, durationMs: 60_000, playing: true, position: 9_000,
     playbackRate: 1, el: {playbackRate: 1}, controls: {filter: 0}, hpf: new Node(), lpf: new Node(),
@@ -119,7 +121,7 @@ function rig(t, record) {
   const events = []
   const fx = createOneClickFx(ctx, deck, (name, payload) => events.push(payload), () => ({db: 3.8, peaks: [0.2, 0.3]}), undefined, undefined, record)
   // The recording and the audio clock move together.
-  const at = ms => { deck.position += ms; ctx.currentTime += ms / 1000; t.mock.timers.tick(ms) }
+  const at = ms => { deck.position += ms; advance(ms); t.mock.timers.tick(ms) }
   return {ctx, deck, events, fx, at}
 }
 
@@ -690,6 +692,33 @@ const timeline = (param, t0) => param.events.filter(e => e[0] !== "cancel")
   .map(([op, value, time]) => [op, Math.round(value * 1e6) / 1e6, Math.round((time - t0) * 1e4) / 1e4])
 const lastOps = (param, n = 3) => param.events.slice(-n).map(e => e.slice(0, 2))
 const block = (fromMs, landMs) => ({move: {id: `m@${landMs}`, fromMs, landMs, label: null}})
+
+for (const kind of ["eco", "salao", "radio", "jato"]) {
+  test(kind + " can still be cancelled after its wall deadline during an interruption", t => {
+    const {fx, events, at} = remixRig(t)
+    assert.ok(fx.fire(kind, {lyrics}).ok)
+    at(events.at(-1).waitMs - 150)
+    at(200)
+    assert.equal(fx.state(kind), "on")
+    t.mock.timers.tick(60000) // page timers advance, audio does not
+    assert.equal(fx.state(kind), "on")
+    fx.moved()
+    at(12000)
+    assert.deepEqual(events.filter(e => e.state === "off").map(e => e.reason), ["moved"])
+  })
+}
+
+test("only the remaining audio time finishes a resumed block", t => {
+  const {fx, events, at} = remixRig(t)
+  fx.fire("jato", block(10000, 14000))
+  at(850)
+  at(1150)
+  t.mock.timers.tick(60000)
+  at(2950)
+  assert.equal(fx.state("jato"), "on")
+  at(100)
+  assert.equal(events.at(-1).reason, "done")
+})
 
 test("dub rings on its own bus: dotted-eighth delay, the whole band in the loop, ducked when the voice returns", t => {
   const {ctx, events, fx, at} = remixRig(t)

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import {audioClock} from "./fixtures/audio_clock.mjs"
 import {createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {CRITERIA, MAX_LANCES, airClock, createPlacar, criteriaText, effectLance, effectScorer, passageLance, saldoLine} from "../../assets/js/dj/placar.js"
 
@@ -36,6 +37,7 @@ function booth(t, origin = () => "hand") {
   t.mock.timers.enable({apis: ["setTimeout"]})
   const ctx = {currentTime: 100, sampleRate: 8000, createBuffer: (c, l) => ({getChannelData: () => new Float32Array(l)})}
   for (const make of ["Gain", "BiquadFilter", "Delay", "DynamicsCompressor", "WaveShaper", "Convolver", "StereoPanner"]) ctx[`create${make}`] = () => new Node()
+  const advance = audioClock(ctx)
   const deck = {id: "a", loadToken: 1, bpm: 120, durationMs: 240_000, position: 0, playbackRate: 1, controls: {filter: 0},
     hpf: new Node(), lpf: new Node(), toneTreble: new Node(), remixOutput: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
     audible: () => true, positionMs() { return this.position }}
@@ -47,7 +49,7 @@ function booth(t, origin = () => "hand") {
     const lance = score({...report, origin: origin()}, {title: "Sabiá", positionMs: report.startMs})
     if (lance) lances.push(lance)
   }, () => ({db: 0, peaks: []}))
-  const run = ms => { for (let done = 0; done < ms; done += 50) { deck.position += 50; ctx.currentTime += 0.05; t.mock.timers.tick(50) } }
+  const run = ms => { for (let done = 0; done < ms; done += 50) { deck.position += 50; advance(50); t.mock.timers.tick(50) } }
   return {fx, deck, lances, states, run}
 }
 

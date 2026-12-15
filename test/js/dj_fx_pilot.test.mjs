@@ -3,6 +3,7 @@
 // everything cannot see a move that never sounds, sounds elsewhere or sounds twice.
 import assert from "node:assert/strict"
 import test from "node:test"
+import {audioClock} from "./fixtures/audio_clock.mjs"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {FX_SETTINGS_KEY, defaultFxSettings, profileId, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
@@ -61,6 +62,7 @@ function world(t, {seed = 1, seeds = () => seed, lyrics = [], markers = [], bpm 
   const ctx = {currentTime: 100, sampleRate: 8000, createGain: () => new Node(), createBiquadFilter: () => new Node(),
     createDelay: () => new Node(), createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(),
     createStereoPanner: () => new Node(), createBuffer: (c, length) => ({getChannelData: () => new Float32Array(length)})}
+  const advance = audioClock(ctx)
   const deck = id => ({id, loadToken: 1, bpm, durationMs, playing: id === "a", position: 0, playbackRate: 1, controls: {filter: 0},
     hpf: new Node(), lpf: new Node(), toneTreble: new Node(), remixOutput: new Node(), analyser: new Node(), input: new Node(), voice: new Node(),
     dry: Object.assign(new Node(), {}),
@@ -98,7 +100,7 @@ function world(t, {seed = 1, seeds = () => seed, lyrics = [], markers = [], bpm 
   const run = (toMs, step = 50) => {
     while (decks.a.position < toMs) {
       for (const d of ["a", "b"]) if (decks[d].playing) decks[d].position += step
-      ctx.currentTime += step / 1000
+      advance(step)
       t.mock.timers.tick(step)
     }
   }
@@ -1001,6 +1003,24 @@ test("a pending profile respects an Auto tail and the DJ's armed hand on B and n
   assert.deepEqual(w.changed, ["pulse"])
   assert.deepEqual(w.sounded().map(e => e.kind), ["jato"])
   assert.deepEqual(w.sounded("b").map(e => e.kind), ["subida"])
+})
+
+test("a stopped audio clock cannot hand an unfinished effect to a pending profile", t => {
+  const w = world(t, {markers: [{type: "cue", ms: 12000}, {type: "cue", ms: 16000}],
+    compose: () => [block("jato", 8000, 13500)]})
+  w.run(9000)
+  assert.equal(w.decks.a.fx.state("jato"), "on")
+  w.choose("pulse")
+  w.snap.programDeck = null
+  t.mock.timers.tick(8000)
+  t.mock.timers.tick(400)
+  assert.deepEqual(w.changed, [])
+  w.snap.programDeck = "a"
+  w.run(14500)
+  assert.equal(w.decks.a.fx.state("jato"), "off")
+  assert.deepEqual(w.changed, [], "the first cue belonged to Jato")
+  w.run(16500)
+  assert.deepEqual(w.changed, ["pulse"])
 })
 
 test("without timing the pilot awaits the next record, even when a second deck loads during a transition", t => {
