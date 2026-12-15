@@ -1093,10 +1093,13 @@ function createHorizon(ctx, deck) {
   return {split, left, right, high, high2, send, inverted, merge}
 }
 
-function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
-  const echo = echoBus(ctx, from, to, {...ECHO, feedback: ECHO.unknownFeedback})
-  const dub = echoBus(ctx, from, to, DUB)
+const BUS_BUILDERS = {
+  echo: (ctx, deck) => echoBus(ctx, deck.toneTreble, deck.remixOutput, {...ECHO, feedback: ECHO.unknownFeedback}),
+  dub: (ctx, deck) => echoBus(ctx, deck.toneTreble, deck.remixOutput, DUB),
+  room: roomBus, pingpong: pingpongBus, jato: jatoBus, repete: repeteBus, reverso: reversoBus, phaser: phaserBus,
+}
 
+function roomBus(ctx, {toneTreble: from, remixOutput: to}) {
   const room = {send: ctx.createGain(), low: filter(ctx, "highpass", ROOM.lowHz), preDelay: ctx.createDelay(1),
     convolver: ctx.createConvolver(), ret: ctx.createGain()}
   room.send.gain.value = 0
@@ -1108,7 +1111,10 @@ function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
   room.preDelay.connect(room.convolver)
   room.convolver.connect(room.ret)
   room.ret.connect(to)
+  return room
+}
 
+function pingpongBus(ctx, {toneTreble: from, remixOutput: to}) {
   // Ping-pong: two crossed delays, one per side; each repeat hops to the other ear.
   const pingpong = {send: ctx.createGain(), low: filter(ctx, "highpass", ECHO.lowHz), high: filter(ctx, "lowpass", ECHO.highHz),
     left: ctx.createDelay(CATCH.maxDelayS), right: ctx.createDelay(CATCH.maxDelayS), toRight: ctx.createGain(), toLeft: ctx.createGain(),
@@ -1131,7 +1137,10 @@ function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
   pingpong.panLeft.connect(pingpong.ret)
   pingpong.panRight.connect(pingpong.ret)
   pingpong.ret.connect(to)
+  return pingpong
+}
 
+function jatoBus(ctx, {toneTreble: from, remixOutput: to}) {
   // Jato: a few milliseconds of delay beside the dry make the comb; moving the delay moves its
   // notches. The resonance runs in a loop of its own (`loop`), because a delay inside a cycle
   // cannot go under one render quantum (~2.9 ms) and the sweep starts below that.
@@ -1149,17 +1158,26 @@ function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
   jato.loop.connect(jato.feedback)
   jato.delay.connect(jato.ret)
   jato.ret.connect(to)
+  return jato
+}
 
+function repeteBus(ctx, {toneTreble: from, remixOutput: to}) {
   // Repete captures just its first slice. Its delay is sized to the selected block when armed.
   const repete = {send: ctx.createGain(), ret: ctx.createGain()}
   repete.send.gain.value = repete.ret.gain.value = 0
   from.connect(repete.send)
   repete.ret.connect(to)
+  return repete
+}
 
+function reversoBus(ctx, {remixOutput: to}) {
   // Reverso: its swell is a buffer made from the record when armed; the bus is where it is let go.
   const reverso = {ret: ctx.createGain()}
   reverso.ret.connect(to)
+  return reverso
+}
 
+function phaserBus(ctx, {toneTreble: from, dry}) {
   // Phaser: the stages in a row, and beside them minus the same share of the record, so that
   // with the dry the floor hears (1 - mix) of the record and mix of the stages.
   const phaser = {send: ctx.createGain(), stages: Array.from({length: PHASER.stages}, () => filter(ctx, "allpass", PHASER.lowHz)),
@@ -1175,7 +1193,7 @@ function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
   phaser.cancel.connect(phaser.ret)
   // The phaser colours the record itself, so its return follows the deck’s dry fader.
   phaser.ret.connect(dry)
-  return {echo, room, pingpong, dub, jato, repete, reverso, phaser}
+  return phaser
 }
 
 // An equal-power fall from 1 to 0, the way a hand eases a send knob down. Linear
@@ -1303,9 +1321,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       return {ok: false, reason: "sem-estereo"}
     }
     const rest = plannedRest ?? (!context.move ? manualVoiceRest(kind, spot, context.lyrics, 60_000 / bpm, durationMs, context.beats) : null)
-    // Build the buses now, a beat or more ahead: generating the room takes tens of
-    // milliseconds, which on the landing path would push the first throw off the word.
-    if (BUS[kind] && !rack?.echo) rack = {...rack, ...createRack(ctx, deck)}
+    // Build each bus once when armed. In particular, generate the room impulse
+    // ahead of its first landing, without charging an unrelated echo for it.
+    const bus = BUS[kind]
+    if (bus && !rack?.[bus]) rack = {...rack, [bus]: BUS_BUILDERS[bus](ctx, deck)}
     if (kind === "radio" && !rack?.radio) {
       const low = filter(ctx, "highpass", RADIO.lowHz, FLAT_Q_DB)
       const high = filter(ctx, "lowpass", RADIO.highHz, FLAT_Q_DB)
