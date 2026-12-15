@@ -186,11 +186,17 @@ defmodule BeatgridWeb.BoothTracks do
             type="search"
             id="dj-queue-query"
             aria-label="Localizar título ou artista na fila"
+            aria-keyshortcuts="Enter Shift+Enter ArrowDown Escape"
+            aria-describedby="dj-queue-find-help"
             placeholder="Buscar na fila…"
             autocomplete="off"
             aria-controls="dj-queue-list"
             class="min-w-0 flex-1 rounded-md border border-white/10 bg-input px-2 text-body text-ink"
           />
+          <span id="dj-queue-find-help" class="sr-only">
+            Enter avança, Shift com Enter volta. Seta para baixo leva à faixa encontrada.
+            Esc fecha a busca.
+          </span>
           <output class="font-mono text-caption text-ink-secondary" for="dj-queue-query"></output>
           <button
             type="button"
@@ -208,6 +214,14 @@ defmodule BeatgridWeb.BoothTracks do
           >
             <.icon name="hero-chevron-down" class="size-4" />
           </button>
+          <button
+            type="button"
+            id="dj-queue-jump"
+            class="booth-press text-body font-semibold text-primary-soft"
+            aria-label="Ir à faixa encontrada"
+            title="Ir à faixa · ↓"
+            hidden
+          >Ir</button>
           <button type="button" aria-label="Fechar busca da fila" title="Fechar · Esc">
             <.icon name="hero-x-mark" class="size-4" />
           </button>

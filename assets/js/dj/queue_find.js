@@ -10,6 +10,7 @@ export const queueFind = {
     const bar = panel.querySelector("#dj-queue-search")
     const input = bar.querySelector("input")
     const status = bar.querySelector("output")
+    const jump = bar.querySelector("#dj-queue-jump")
     this.motion = recordMotion(this.el)
     this.set = this.el.dataset.setId
     this.bar = bar
@@ -28,6 +29,7 @@ export const queueFind = {
       current = matches[next]
       status.value = !term ? "" : count ? `${next + 1} / ${count}` : "Sem resultado"
       for (const b of bar.querySelectorAll("[data-step]")) b.disabled = count < 2
+      jump.hidden = !current
       if (!current) return
       current.dataset.found = ""
       if (reveal) current.scrollIntoView({block: "nearest"})
@@ -39,6 +41,12 @@ export const queueFind = {
       bar.hidden = true
       opener.setAttribute("aria-expanded", "false")
       if (focus) opener.focus({preventScroll: true})
+    }
+    const focusResult = () => {
+      const link = current?.querySelector(".dj-source-identity a")
+      if (!link?.isConnected) return
+      this.closeFind(false)
+      link.focus()
     }
     opener.addEventListener("click", () => {
       bar.hidden = false
@@ -55,6 +63,10 @@ export const queueFind = {
       if (event.key === "Escape") {
         event.preventDefault()
         this.closeFind()
+      } else if (event.key === "ArrowDown" && event.target === input && current &&
+                 !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault()
+        focusResult()
       } else if (event.key === "Enter" && event.target === input) {
         event.preventDefault()
         this.find(event.shiftKey ? -1 : 1)
@@ -63,7 +75,8 @@ export const queueFind = {
     bar.addEventListener("click", event => {
       const button = event.target.closest("button")
       if (!button) return
-      if (button.dataset.step) this.find(Number(button.dataset.step))
+      if (button === jump) focusResult()
+      else if (button.dataset.step) this.find(Number(button.dataset.step))
       else this.closeFind()
     }, options)
   },
