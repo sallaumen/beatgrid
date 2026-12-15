@@ -284,3 +284,14 @@ test("a late pad press near the end of the record waits one pass and counts the 
   assert.equal(starts.length, 1)
   assert.deepEqual([starts[0].startMs, starts[0].endMs, starts[0].beats], [59_930, 61_930, 4])
 })
+
+test("a resized pad keeps its pulse for Subida without pretending to be the original pad", t => {
+  const {a, engine} = booth(t)
+  a.at(9.13)
+  engine.beatLoop("a", 4)
+  engine.loopControl("a", "half")
+  engine.loopControl("a", "half")
+  assert.equal(engine.loopState("a").beats, null)
+  const {spot} = engine.oneClickFx("a", "subida", {})
+  assert.deepEqual([spot.startMs, spot.endMs], [9_630, 11_630])
+})
