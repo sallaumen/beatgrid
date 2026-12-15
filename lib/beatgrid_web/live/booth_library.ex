@@ -12,6 +12,7 @@ defmodule BeatgridWeb.BoothLibrary do
     bpm: "BPM",
     key: "Tom",
     rating: "Nota",
+    duration: "Duração",
     added: "Inclusão"
   ]
   @fields ~w(genre_folder bpm_min bpm_max rating_min camelot)a

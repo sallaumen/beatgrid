@@ -246,12 +246,25 @@ try {
   assert.ok(await query.isHidden())
   await page.emulateMedia({reducedMotion: "reduce"})
   await page.evaluate(() => window.recordMotion.length = 0)
+  // Show the sorted value on the notebook as well as the wide table.
+  assert.equal(await page.locator('#dj-lib-sort option[value="duration"]').count(), 1)
+  await page.locator("#dj-lib-sort").selectOption("duration")
+  await page.locator('#dj-library-panel[data-sort="duration"]').waitFor()
   for (const [width, height] of [[1024, 768], [1512, 860], [3440, 1300], [390, 844]]) {
     await page.setViewportSize({width, height})
     await page.locator("#dj-lib-query").fill("Chuva")
     await page.locator('#dj-lib-list[data-query="Chuva"]').waitFor()
     const header = page.locator(".dj-source-library-header")
     assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `controls fit at ${width}`)
+    const times = rows.locator(".dj-source-duration")
+    assert.ok(await times.first().isVisible(), `duration stays visible at ${width}`)
+    const bounds = await times.first().evaluate(el => {
+      const name = el.closest("li").querySelector(".dj-source-identity a").getBoundingClientRect()
+      const time = el.getBoundingClientRect()
+      return [el.textContent.trim(), el.scrollWidth <= el.clientWidth && (name.left >= time.right || name.right <= time.left)]
+    })
+    assert.deepEqual(bounds, ["11:21", true], `duration fits alongside the title at ${width}`)
+    if (shots && width === 1024) await page.locator("#dj-library-panel").screenshot({path: `${shots}/duration.png`})
     if (shots) await header.screenshot({path: `${shots}/header-${width}.png`})
   }
   assert.deepEqual(await page.evaluate(() => window.recordMotion), [], "respect reduced motion")
