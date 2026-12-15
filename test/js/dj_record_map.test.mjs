@@ -8,14 +8,15 @@ function fixture(ownerDocument) {
   const canvas = Object.assign(new EventTarget(), {clientWidth: 2, clientHeight: 16, getContext: () => ctx})
   const range = Object.assign(new EventTarget(), {ownerDocument, value: "0", disabled: true, setAttribute(name, value) { this[name] = value }})
   const fill = {style: {}}
+  const target = {style: {}, hidden: true}
   const time = {textContent: ""}
-  const root = {querySelector: selector => ({canvas, input: range, "[data-map-fill]": fill, "[data-map-time]": time})[selector]}
+  const root = {querySelector: selector => ({canvas, input: range, "[data-map-fill]": fill, "[data-map-target]": target, "[data-map-time]": time})[selector]}
   const seeks = []
   const deck = {trackId: "one", loadToken: 1, el: {duration: 100}, ready: () => true, platterTime: () => 5}
   const map = mountRecordMap(root, deck, ms => seeks.push(ms), "#2d9cff")
   const wave = {peaks: Float32Array.of(0, 1, 0, 0, 0, 0, 0.5, 0)}
   map.resize(1)
-  return {map, range, canvas, deck, seeks, wave, paths, time}
+  return {map, range, canvas, deck, seeks, wave, paths, time, fill, target}
 }
 
 test("playing updates the clock while the cached whole-record envelope retains short transients", () => {
@@ -33,6 +34,49 @@ test("playing updates the clock while the cached whole-record envelope retains s
   assert.equal(paths.length, frames + 1)
   map.paint(null, 0)
   assert.deepEqual(paths.at(-1), [])
+  map.destroy()
+})
+
+test("dragging previews the destination while the playhead follows the record until release", () => {
+  const {map, deck, wave, range, fill, target, time, seeks} = fixture()
+  deck.el.duration = 7200
+  map.paint(wave, 35)
+  range.dispatchEvent(new Event("pointerdown"))
+  range.value = "6480"
+  map.paint(wave, 36)
+  assert.equal(fill.style.width, "0.5%")
+  assert.equal(target.hidden, false)
+  assert.equal(target.style.left, "90%")
+  assert.equal(time.textContent, "Ir para 108:00")
+  assert.equal(range["aria-valuetext"], "Ir para 108:00 de 120:00")
+  assert.deepEqual(seeks, [])
+  range.dispatchEvent(new Event("change"))
+  map.paint(wave, 6480)
+  assert.deepEqual(seeks, [6480000])
+  assert.equal(target.hidden, true)
+  assert.equal(time.textContent, "108:00 / 120:00")
+  assert.equal(range["aria-valuetext"], "108:00 de 120:00")
+  map.destroy()
+})
+
+test("Escape abandons a drag even when WebKit only focuses the range on release", () => {
+  const doc = new EventTarget()
+  const {map, range, wave, target, seeks, time} = fixture(doc)
+  map.paint(wave, 6)
+  range.dispatchEvent(new Event("pointerdown"))
+  range.value = "75"
+  map.paint(wave, 7)
+  const escape = () => doc.dispatchEvent(Object.assign(new Event("keydown", {cancelable: true}), {key: "Escape"}))
+  assert.equal(escape(), false, "the drag handles Escape")
+  map.paint(wave, 8)
+  assert.equal(target.hidden, true)
+  assert.equal(time.textContent, "0:08 / 1:40")
+  range.value = "84"
+  range.dispatchEvent(new Event("change"))
+  map.paint(wave, 8)
+  assert.deepEqual(seeks, [])
+  assert.equal(range.value, "8")
+  assert.equal(escape(), true, "outside the drag Escape still belongs to the booth")
   map.destroy()
 })
 

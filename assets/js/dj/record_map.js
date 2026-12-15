@@ -36,6 +36,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
   const canvas = root.querySelector("canvas")
   const range = root.querySelector("input")
   const fill = root.querySelector("[data-map-fill]")
+  const target = root.querySelector("[data-map-target]")
   const time = root.querySelector("[data-map-time]")
   const events = new AbortController()
   const options = {signal: events.signal}
@@ -43,6 +44,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
   let gesture = null
   let displayedLoad
   let lastPosition
+  let lastTarget = null
   let endGesture
   let lastSecond
   let lastDuration
@@ -51,13 +53,22 @@ export function mountRecordMap(root, deck, seekTo, accent) {
   const invalidate = () => { painted = undefined }
   canvas.addEventListener("contextrestored", invalidate, options)
   range.addEventListener("pointerdown", event => {
+    if (event.button > 0) return
     clearTimeout(endGesture)
     gesture = {load: displayedLoad, pointerId: event.pointerId}
+  }, options)
+  const pointerHost = range.ownerDocument || range
+  // In WebKit the range can receive focus only after the drag. Suppress its
+  // final native change even if the pointer moves again after Escape.
+  pointerHost.addEventListener("keydown", event => {
+    if (!gesture || event.key !== "Escape" || event.isComposing) return
+    event.preventDefault()
+    gesture.cancelled = true
+    lastPosition = undefined
   }, options)
   // Native range controls send change and pointerup in different orders. A tap
   // at the existing position sends no change at all. Release the guard after
   // both events have finished, also when the pointer leaves the input.
-  const pointerHost = range.ownerDocument || range
   pointerHost.addEventListener("pointerup", event => {
     if (gesture && gesture.pointerId === event.pointerId) endGesture = setTimeout(() => { gesture = null }, 0)
   }, options)
@@ -66,7 +77,7 @@ export function mountRecordMap(root, deck, seekTo, accent) {
   }, options)
   range.addEventListener("change", () => {
     const duration = durationOfLoad()
-    if ((gesture?.load ?? displayedLoad) === deck.loadToken && duration) {
+    if (!gesture?.cancelled && (gesture?.load ?? displayedLoad) === deck.loadToken && duration) {
       seekTo(Math.max(0, Math.min(duration, Number(range.value))) * 1000)
     }
     gesture = null
@@ -111,17 +122,26 @@ export function mountRecordMap(root, deck, seekTo, accent) {
       range.disabled = !duration
       range.max = String(duration || 1)
     }
-    const dragging = duration && gesture?.load === displayedLoad
-    const seconds = duration ? Math.max(0, Math.min(duration, dragging ? Number(range.value) : position)) : 0
-    if (seconds !== lastPosition || resized) {
-      if (!dragging) range.value = String(seconds)
+    // A drag is only a proposal. Keep the solid playhead on the platter
+    // and show the pending position separately until the native change.
+    const dragging = Boolean(duration && gesture && !gesture.cancelled && gesture.load === displayedLoad)
+    const seconds = duration ? Math.max(0, Math.min(duration, position)) : 0
+    const destination = dragging ? Number(range.value) : null
+    const modeChanged = dragging !== (lastTarget !== null)
+    const moved = seconds !== lastPosition || resized
+    if (moved) {
       fill.style.width = (duration ? 100 * seconds / duration : 0) + "%"
       lastPosition = seconds
     }
-    const second = Math.floor(seconds)
-    if (second !== lastSecond || resized) {
-      time.textContent = duration ? clock(seconds) + " / " + clock(duration) : "—"
-      range.setAttribute("aria-valuetext", duration ? clock(seconds) + " de " + clock(duration) : "Indisponível")
+    if (!dragging && (moved || modeChanged)) range.value = String(seconds)
+    if (modeChanged) target.hidden = !dragging
+    if (dragging && (destination !== lastTarget || resized)) target.style.left = 100 * destination / duration + "%"
+    lastTarget = destination
+    const second = Math.floor(destination ?? seconds)
+    if (second !== lastSecond || resized || modeChanged) {
+      const value = (dragging ? "Ir para " : "") + clock(second)
+      time.textContent = dragging ? value : duration ? value + " / " + clock(duration) : "—"
+      range.setAttribute("aria-valuetext", duration ? value + " de " + clock(duration) : "Indisponível")
       lastSecond = second
       lastDuration = duration
     }

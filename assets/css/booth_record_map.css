@@ -2,13 +2,14 @@
 .dj-wave-lane { grid-template-columns: 5.75rem minmax(0, 1fr) minmax(7rem, 21%); }
 .dj-record-map {
   --record-ink: var(--primary-soft);
+  --map-inset: .5rem;
   position: relative;
   container: record-map / inline-size;
   min-width: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 2px;
-  padding: 3px .5rem;
+  padding: 3px var(--map-inset);
   border-inline-start: 1px solid var(--border-strong);
   background: var(--surface);
 }
@@ -52,15 +53,28 @@
   background: color-mix(in srgb, var(--green) 28%, transparent);
   border-inline: 1px solid var(--green);
 }
-.dj-record-map input {
+.dj-record-envelope [data-map-target] {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  inset-block: 0;
+  border-left: 2px dashed var(--amber);
+  transform: translateX(-1px);
+}
+.dj-record-map:has([data-map-target]:not([hidden])) [data-map-time] { color: var(--amber); }
+
+/* Align the native range's travel with the envelope. A platform-sized
+   thumb otherwise eats seconds at each end of a narrow record map. */
+.dj-record-map input {
+  appearance: none;
+  position: absolute;
+  inset: 0 var(--map-inset);
+  width: calc(100% - 2 * var(--map-inset));
   height: 100%;
   margin: 0;
   opacity: 0;
   cursor: crosshair;
 }
+.dj-record-map input::-webkit-slider-thumb { appearance: none; width: 0; }
+.dj-record-map input::-moz-range-thumb { width: 0; border: 0; }
 .dj-record-map input:disabled { cursor: default; }
 .dj-record-map:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .dj-record-map:has(input:hover:enabled) .dj-record-caption { color: var(--text-primary); }
@@ -74,9 +88,9 @@
   }
 }
 @container booth (max-width: 50rem) {
-  .dj-record-map { padding-inline: .375rem; }
+  .dj-record-map { --map-inset: .375rem; }
 }
 
-@container record-map (max-width: 9rem) {
-  .dj-record-caption > [data-map-time] { display: none; }
+@container record-map (max-width: 10.5rem) {
+  .dj-record-caption > :first-child { display: none; }
 }
