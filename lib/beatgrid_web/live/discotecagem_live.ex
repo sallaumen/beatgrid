@@ -3971,8 +3971,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // VER o corte chegando, não só o countdown.
             const snap = this.engine.snapshot()
             this.showTimeline.paint(snap)
-            const fireMs = snap.auto ? this.engine.firePointMs() : null
-            const lyricsBand = ["a", "b"].some(d => this.tracks[d]?.lyrics?.length)
+            // Only the scrolling canvas disappears. Keep the overview and lyric
+            // navigation on the live platter even while the desk is covered.
+            const showWave = !document.hidden && !this.tripDialog.open && !this.sourceWorkspace.inSources()
+            const fireMs = showWave && snap.auto ? this.engine.firePointMs() : null
+            const lyricsBand = showWave && ["a", "b"].some(d => this.tracks[d]?.lyrics?.length)
             for (const d of ["a", "b"]) {
               const deck = this.engine.decks[d]
               const track = this.tracks[d]
@@ -3984,7 +3987,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               const scratchS = this.engine.scratchPosSec(d)
               const position = scratchS ?? deck.platterTime()
               this.recordMaps[d].paint(wave, position)
-              this.waveViews[d].draw({
+              if (showWave) this.waveViews[d].draw({
                 entry: failed ? null : wave,
                 posS: position,
                 playing: deck.audible() || scratchS != null,

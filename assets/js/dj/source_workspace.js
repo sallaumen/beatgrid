@@ -134,5 +134,5 @@ export function mountSourceWorkspace(booth) {
       }
     }
   }, options)
-  return {showDesk, destroy() { results.disconnect(); events.abort() }}
+  return {inSources, showDesk, destroy() { results.disconnect(); events.abort() }}
 }

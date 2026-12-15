@@ -89,10 +89,31 @@ try {
   const opening = await playing(page, first)
   assert.equal(opening.deck, "a")
 
+  const paints = deck => page.locator(`#dj-wave-${deck}`).evaluate(async canvas => {
+    const ctx = canvas.getContext("2d")
+    const clear = ctx.clearRect
+    let count = 0
+    ctx.clearRect = function (...args) { count++; return clear.apply(this, args) }
+    try {
+      for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame)
+      return count
+    } finally {
+      ctx.clearRect = clear
+    }
+  })
+  await page.locator("#dj-trip-toggle").click()
+  await page.locator("#dj-trip[open]").waitFor()
+  assert.equal(await paints("a"), 0, "the waveform behind Modo Viagem stays still")
+
   // Near the opener's end: the passage hands over to the last record on B.
   await page.evaluate(() => window.__djEngine.decks.a.seek(10))
   const closing = await playing(page, last)
   assert.equal(closing.deck, "b")
+  await page.waitForFunction(() => document.getElementById("trip-title").textContent === "Fecho" &&
+    document.querySelector("#dj-strip-b input").valueAsNumber > 0)
+  await page.keyboard.press("Escape")
+  await page.locator("#dj-trip").waitFor({state: "hidden"})
+  assert.ok(await paints("b") > 0, "Mesa resumes with the new deck already playing")
 
   // The opener is armed again on the free deck before the last record ends.
   await page.waitForFunction(id => window.__djEngine.snapshot().a.trackId === id &&
