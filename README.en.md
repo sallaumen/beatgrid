@@ -17,11 +17,56 @@ The **filesystem is the source of truth**: moving a track in the app moves the
 file on disk (with undo). The database is a knowledge layer over the files —
 the music never lives in this repository.
 
+## Mac
+
+**[Download Beatgrid for Mac](https://github.com/sallaumen/beatgrid/releases/latest/download/Beatgrid-Mac.zip)** · macOS 15 Sequoia or later. Check **Apple menu → About This Mac**. The same file supports Apple silicon and Intel.
+
+### First launch
+
+1. Use the link above or select just **Beatgrid-Mac.zip** under [official releases](https://github.com/sallaumen/beatgrid/releases/latest). You can skip GitHub signup. No Terminal, Docker or payment details needed.
+2. In Finder, open **Downloads**. Double-click the ZIP if needed. Drag **Beatgrid** into **Applications** and open it there.
+3. Click **Instalar**. Stay online for several minutes while Beatgrid detects your chip and downloads the audio tools and local database. Watch the waveform in the menu bar at the top of your screen.
+4. Once **Biblioteca** opens in your browser, you're ready. Next time open **Applications → Beatgrid**. To reopen a closed tab, choose **Beatgrid → Abrir Beatgrid** in the menu bar.
+
+**If macOS blocks the app**, check that the ZIP came from `github.com/sallaumen/beatgrid`. This build is not notarized by Apple. Only if you trust this source and the warning concerns an unidentified developer, follow [Apple's guidance](https://support.apple.com/en-us/102445) under **System Settings → Privacy & Security → Open Anyway**. Stop if the warning mentions damage or malware. Keep Mac security enabled.
+
+### Play a track without creating accounts
+
+1. Try a small folder of MP3s you can use. Choose **Beatgrid → Importar pasta…**, select the folder and click **Copiar caminho**.
+2. In your browser, paste with **⌘V** into **Caminho da pasta ou arquivo**. Leave **Refinar títulos com IA** and **Resolver no Soundcharts depois** unchecked. Click **Pré-visualizar caminho**.
+3. Review the titles, click **Importar** and return to **Biblioteca** to listen. Beatgrid keeps your originals and copies tracks to **Music → Beatgrid**. Use **Mostrar biblioteca** to view the copies. Organizing a track can move its copy on disk.
+
+### Update on your schedule
+
+Finish your set and let **Fila de tarefas** empty. Choose **Beatgrid → Verificar atualizações…** and review the versions. Choose **Atualizar agora** to download the new version and restart, or **Cancelar** to keep playing. After setup, opening the app skips GitHub entirely. Upgrades save a database copy before migrations. Back up your music separately.
+
+- **Offline**, you can reopen an existing installation and play local files. If setup fails, reconnect and choose **Tentar abrir novamente**.
+- **Encerrar Beatgrid** stops the service. Closing your browser leaves it running. Use **Abrir Beatgrid** or [open the local library](http://localhost:4317/).
+- **Mostrar diagnóstico** reveals the installation log. Keep the error message and menu version handy. Never share entire folders, keys or personal details. Keep `~/.beatgrid-mac` when reinstalling. It holds the database and preferences.
+
+## Optional accounts and offline use
+
+| Task | Requirements | Without this connection |
+| --- | --- | --- |
+| Import local music, organize, plan sets and play | Installed app and local files | Works offline, including local BPM, key, loudness and marker analysis. |
+| Spotify and YouTube links | Internet and available public content. Includes yt-dlp. | No new lookups or downloads. Spotify supplies public listings. You select audio from YouTube. Private or restricted links can fail. |
+| Soundcharts metadata | Internet, compatible App ID and API Key. Requests consume quota. | File tags, local analysis and saved results remain available. |
+| Identify tracks in recorded sets | Internet and AudD token. Confirming can send up to 20 seconds of audio and incur charges. | You can still work with the set and cut clips without AudD identification. |
+| AI title refinement and classification | Internet and [Claude Code](https://code.claude.com/docs/en/quickstart) installed and signed in. Costs may apply. | Edit and classify manually. |
+| Timed lyrics | Local whisper.cpp and separately downloaded model | No new transcripts without the model. Saved lyrics remain available. |
+
+**Beatgrid → Configurar contas…** accepts optional personal API credentials. Never paste your password or share keys or screenshots of them.
+
+- **Soundcharts** — check [API access](https://developers.soundcharts.com/api/getting-started). Supply the legacy **App ID** and **API Key** together. If you only have an access token, request compatible credentials or skip this step.
+- **AudD** — sign in to the [dashboard](https://dashboard.audd.io/), check pricing and copy your **API Token**. Request identification from **Sets gravados**.
+- Click **Salvar**. After your set, choose **Encerrar Beatgrid** and reopen. Saving uses no quota and does not validate credentials. Keys are stored as plain text in the private `~/.beatgrid-mac/.env` file. Clear the fields, save and restart to disconnect.
+- **Claude and transcription** are advanced extras. Follow the Claude Code guide, run `claude` in Terminal and sign in as the same Mac user. For lyrics, install `whisper-cli` and set `BEATGRID_WHISPER_MODEL` to the absolute model file path in `.env`. Restart the app.
+
+## Finding
+
 The [set performance guide](docs/performance.md) follows a set from planning and vocal review to automatic handoffs, beat-synced scratch and live FX on the Mac.
 
-In the booth, open the name next to **FX Auto** to [compare DJ profiles](docs/performance.md#comparar-perfis-na-cabine), repeat each track’s draw or remember a preferred profile for the set.
-
-## Finding a task
+In the booth, open the name next to **FX Auto** to [compare DJ profiles](docs/performance.md#comparar-perfis-na-cabine), repeat each track’s draw or remember a preferred profile for the set. a task
 
 Navigation labels are in Brazilian Portuguese.
 
@@ -62,7 +107,7 @@ Navigation labels are in Brazilian Portuguese.
 - Every disk change follows **propose → review → apply → undo**, recorded in
   an operations log.
 
-## Getting started
+## Running from source (development)
 
 ### Requirements
 
@@ -150,7 +195,7 @@ git pull --ff-only && bin/dev
 
 The command uses the asdf versions when available, fetches the dependencies in `mix.lock`, applies pending migrations and starts Phoenix with IEx on port `4003`. To select another available port, use `PORT=4002 bin/dev`. If Hex reports that your personal session expired, renew it with `mix hex.user auth`. Beatgrid's Hex packages are public.
 
-Point `LIBRARY_ROOT` in `.env` at your music folder (default: `~/Music/DJ`).
+Development uses `~/Music/DJ`. Enter optional credentials in the project’s `.env` and restart the server.
 If port 5434 is already in use, set `BEATGRID_DB_PORT` in `.env` before starting the database. Use the same port in `.env.test` for tests.
 
 ### Tests and quality

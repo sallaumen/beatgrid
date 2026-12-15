@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.sallaumen.beatgrid</string>
+  <key>CFBundleName</key><string>Beatgrid</string>
+  <key>CFBundleExecutable</key><string>Beatgrid</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>Beatgrid</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSDownloadsFolderUsageDescription</key><string>O Beatgrid usa os arquivos que você escolhe para importar músicas.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>O Beatgrid usa as pastas que você escolhe para importar músicas.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>O Beatgrid usa os arquivos que você escolhe para importar músicas.</string>
+</dict>
+</plist>
