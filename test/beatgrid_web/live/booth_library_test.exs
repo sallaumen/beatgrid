@@ -93,6 +93,26 @@ defmodule BeatgridWeb.BoothLibraryTest do
     assert rows(view) == [c.id, b.id, a.id]
   end
 
+  test "duration lists short recordings first and unknown lengths last in both directions", %{
+    conn: conn
+  } do
+    missing = insert(:track, status: :present, duration_ms: nil)
+    zero = insert(:track, status: :present, duration_ms: 0)
+    long = insert(:track, status: :present, duration_ms: 613_100)
+    tied = for _ <- 1..50, do: insert(:track, status: :present, duration_ms: 118_000).id
+    ties = Enum.sort(tied)
+    unknown = Enum.sort([missing.id, zero.id])
+    {:ok, view, _} = live(conn, ~p"/discotecagem")
+    view |> form("#dj-lib-search", %{sort: "duration"}) |> render_change()
+    assert rows(view) == ties
+    render_click(element(view, "#dj-lib-next"))
+    assert rows(view) == [long.id | unknown]
+    render_click(element(view, "#dj-lib-direction"))
+    assert rows(view) == [long.id | Enum.take(ties, 49)]
+    render_click(element(view, "#dj-lib-next"))
+    assert rows(view) == [List.last(ties) | unknown]
+  end
+
   defp scroll(view, action, revision),
     do:
       render_hook(view, "library_page", %{"action" => action, "revision" => to_string(revision)})

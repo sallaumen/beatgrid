@@ -964,6 +964,12 @@ defmodule Beatgrid.Library.TrackQuery do
   defp order_terms(:title, d),
     do: [{nulls(d), dynamic([t], fragment("nullif(?, '')", t.norm_title))}]
 
+  defp order_terms(:duration, d),
+    do: [
+      {nulls(d),
+       dynamic([t], fragment("CASE WHEN ? > 0 THEN ? END", t.duration_ms, t.duration_ms))}
+    ]
+
   defp order_terms(:added, d), do: [{nulls(d), dynamic([t], t.inserted_at)}]
   defp order_terms(:folder, d), do: [{nulls(d), dynamic([t], t.genre_folder)}]
   defp order_terms(:rating, d), do: [{nulls(d), dynamic([t], t.rating)}]

@@ -54,6 +54,7 @@ BrowserFixture.run(fn url ->
       tag_artist: artist,
       norm_artist: String.downcase(artist),
       status: :present,
+      duration_ms: 1000 * (480 + n),
       bpm_manual: 90.0 + rem(n, 51),
       rating: rem(n, 11),
       camelot_manual: "8A"

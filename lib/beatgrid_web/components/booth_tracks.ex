@@ -410,6 +410,7 @@ defmodule BeatgridWeb.BoothTracks do
     ~H"""
     <section
       id="dj-library-panel"
+      data-sort={@crate.sort}
       aria-labelledby="dj-library-title"
       class={[
         "dj-source-panel dj-source-library booth-feedback flex min-w-0 flex-col overflow-hidden rounded-xl border bg-surface desk:min-h-0",

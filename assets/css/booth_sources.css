@@ -258,7 +258,7 @@
     .dj-source-legend,
     .dj-source-row {
       display: grid;
-      grid-template-columns: 1.875rem minmax(0, 1fr) 2rem 2.25rem minmax(3.25rem, 11%) 5.75rem;
+      grid-template-columns: var(--crate-lead, 1.875rem) minmax(0, 1fr) 2rem 2.25rem minmax(3.25rem, 11%) 5.75rem;
       grid-template-areas: none;
       align-items: center;
       column-gap: .5rem;
@@ -321,7 +321,7 @@
   #dj-booth[data-source-focus="true"] {
     .dj-source-legend,
     .dj-source-row {
-      grid-template-columns: 1.875rem minmax(0, 1.5fr) minmax(0, 1fr) 2.75rem 2.5rem minmax(4rem, 10%) 5.75rem;
+      grid-template-columns: var(--crate-lead, 1.875rem) minmax(0, 1.5fr) minmax(0, 1fr) 2.75rem 2.5rem minmax(4rem, 10%) 5.75rem;
       column-gap: .75rem;
     }
     .dj-source-artist-heading { display: block; }
@@ -340,6 +340,23 @@
 .dj-queue-cue,
 .dj-source-folder,
 .dj-source-duration { display: none; }
+
+/* Keep the sorting value in view. Borrow the cover slot on compact rows.
+   The full-width table already has a dedicated duration column. */
+.dj-source-library[data-sort="duration"] {
+  --crate-lead: 3.25rem;
+  .dj-source-cover, .dj-source-legend > :first-child { display: none; }
+  .dj-source-duration {
+    display: block;
+    grid-area: cover;
+    min-width: var(--crate-lead);
+    text-align: right;
+  }
+}
+
+@container cue-sheet (min-width: 26rem) {
+  .dj-source-library[data-sort="duration"] .dj-source-duration { grid-area: 1 / 1; }
+}
 
 @media (min-width: 64rem) and (min-height: 36rem) {
   #dj-booth[data-source-focus="true"] .dj-queue-cue {
@@ -387,6 +404,7 @@
       grid-template-columns: 1.875rem minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr)
         3.5rem 2.75rem 2.5rem 2.5rem 5.75rem;
     }
+    .dj-source-cover, .dj-source-legend > :first-child { display: block; }
     .dj-source-folder { display: block; grid-area: 1 / 4; }
     .dj-source-duration { display: block; grid-area: 1 / 5; }
     .dj-source-bpm { grid-area: 1 / 6; }
