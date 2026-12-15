@@ -2,6 +2,7 @@
 // ultrawide (both crates visible) and checked whole at the 14" MacBook.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
@@ -14,6 +15,7 @@ let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 3440, height: 1300}})
+  await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
@@ -66,6 +68,16 @@ try {
   await until(["Um", "Logo", "Dois", "Três"])
   await confirmed("Logo na fila, nº 2")
   assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Logo")
+
+  // The same member dragged from the library must land on the indicated side.
+  await page.locator(`#dj-library-track-${extra}`).dragTo(row("Três"), {
+    sourcePosition: {x: 8, y: 8}, targetPosition: {x: 8, y: 4}
+  })
+  await page.waitForFunction(id => document.getElementById(`dj-queue-track-${id}`).dataset.position !== "2", extra)
+  assert.deepEqual(await order(), ["Um", "Dois", "Logo", "Três"])
+  await confirmed("Logo na fila, nº 3")
+  await row("Logo").locator(".dj-source-identity a").press("Alt+ArrowUp")
+  await until(["Um", "Logo", "Dois", "Três"])
 
   // Dragging a record onto the upper half of another puts it there.
   await row("Três").dragTo(row("Um"), {sourcePosition: {x: 8, y: 8}, targetPosition: {x: 8, y: 4}})
