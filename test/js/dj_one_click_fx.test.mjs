@@ -1341,6 +1341,27 @@ test("Horizonte widens a stereo passage and restores its parallel path on cancel
   assert.equal(fx.state("horizonte"), "off")
   assert.deepEqual(lastOps(gain, 1), [["target", 0]])
 })
+test("arming a later climb leaves the isolated passage sounding to its last beat", t => {
+  const {fx, at, events} = newRig(t, {audio: stereoRecord()})
+  assert.equal(fx.fire("horizonte", block(10_000, 14_000)).ok, true)
+  at(850)
+  at(3_750)
+  assert.equal(fx.fire("subida", block(15_800, 17_800)).ok, true)
+  assert.equal(fx.state("horizonte"), "on")
+  assert.equal(fx.state("subida"), "armed")
+  at(410)
+  assert.equal(events.find(e => e.kind === "horizonte" && e.state === "off")?.reason, "done")
+})
+
+test("a future isolated passage can arm behind another band move but cannot overlap it", t => {
+  const {fx, at} = newRig(t, {audio: stereoRecord()})
+  assert.equal(fx.fire("subida", block(10_000, 12_000)).ok, true)
+  at(850)
+  assert.deepEqual(fx.fire("horizonte", block(11_500, 15_500)), {ok: false, reason: "ocupado"})
+  assert.equal(fx.fire("horizonte", block(12_000, 16_000)).ok, true)
+  assert.equal(fx.state("subida"), "on")
+})
+
 test("Horizonte refuses a mono recording instead of reporting an inaudible gesture", t => {
   const {fx, events} = newRig(t, {audio: stereoRecord(true)})
   assert.deepEqual(fx.fire("horizonte", block(10_000, 14_000)), {ok: false, reason: "sem-estereo"})

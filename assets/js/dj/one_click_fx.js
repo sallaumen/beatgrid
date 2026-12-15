@@ -1402,7 +1402,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }
     if (!isSupportFx(kind) && !supports(kind) && live.acento && competes(live.acento)) cancel("acento", "filter")
     const isolated = effect => ["horizonte", "calor", "suspensao", "foco", "oitava"].includes(effect)
-    const conflicts = other => other !== kind && (isolated(kind) ? band(other) : isolated(other) && band(kind))
+    // A future climb may arm while the solo is still ringing. Only the same
+    // physical group (Foco and Oitava) must wait even for disjoint passages.
+    const conflicts = other => other !== kind && (isolated(kind) ? band(other) : isolated(other) && band(kind)) &&
+      (FX_GROUP[other] === FX_GROUP[kind] || competes(live[other]))
     if (isolated(kind) && Object.keys(live).some(conflicts)) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
       return {ok: false, reason: "ocupado"}
