@@ -41,6 +41,21 @@ export function paintPitchWait(label, deck) {
   else label.removeAttribute("title")
 }
 
+export function paintTempoTarget(label, deck, other) {
+  const target = other.bpm * other.baseRate
+  // SYNC sets a tempo once. Allow rate precision loss, but never mistake a
+  // rounded display, queued pitch or momentary jog bend for an exact match.
+  const tolerance = 0.0001
+  const matched = target > 0 && deck.bpm > 0 && !deck.pitchPending && !other.pitchPending &&
+    Math.abs(deck.bpm * deck.baseRate - target) < tolerance &&
+    Math.abs(deck.bpm * deck.playbackRate - target) < tolerance &&
+    Math.abs(other.bpm * other.playbackRate - target) < tolerance
+  const text = matched ? "Mesmo BPM" : target > 0 ? `alvo ${target.toFixed(1)}` : ""
+  if (label.textContent === text) return
+  label.textContent = text
+  label.dataset.matched = String(matched)
+}
+
 export function syncFeedback(deck, other, matched) {
   const tempo = (deck.bpm * deck.baseRate).toFixed(1).replace(".", ",")
   const target = (other.bpm * other.baseRate).toFixed(1).replace(".", ",")

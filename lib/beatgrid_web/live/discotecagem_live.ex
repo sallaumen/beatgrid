@@ -2765,7 +2765,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {createEngine} from "@/js/dj/engine.js"
         import {activateHeadphones, headphoneOutput, separateOutputs, unlockOutputNames, watchRoomOutput} from "@/js/dj/outputs.js"
         import {mountCrossfader} from "@/js/dj/crossfader.js"
-        import {paintDeckStatus, paintLoopRegion, paintPitchWait, syncFeedback} from "@/js/dj/deck_status.js"
+        import {paintDeckStatus, paintLoopRegion, paintPitchWait, paintTempoTarget, syncFeedback} from "@/js/dj/deck_status.js"
         import {paintFilter, paintTransitionEcho} from "@/js/dj/effect_feedback.js"
         import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "@/js/dj/trip_identity.js"
         import {HOT_CUE_PADS, hotCues} from "@/js/dj/hot_cues.js"
@@ -4152,6 +4152,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
             }
             button.addEventListener("pointerdown", (e) => {
               if (e.button !== 0) return
+              // WebKit blurs a keyboard-focused button on mouse down, releasing Cue immediately.
+              if (document.activeElement === button) e.preventDefault()
               button.setPointerCapture(e.pointerId)
               press()
             })
@@ -4222,14 +4224,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               bpmEl.textContent = (track.bpm * deck.playbackRate).toFixed(1)
             }
             const target = byId(`dj-target-${d}`)
-            if (target) {
-              const o = d === "a" ? "b" : "a"
-              const other = this.tracks[o]
-              target.textContent =
-                other && other.bpm
-                  ? `alvo ${(other.bpm * this.engine.decks[o].baseRate).toFixed(1)}`
-                  : ""
-            }
+            if (target) paintTempoTarget(target, deck, this.engine.decks[d === "a" ? "b" : "a"])
             this.fxBooth?.paint(d, pos)
             this.pautas?.[d].paint(pos)
             const ring = byId(`dj-jogring-${d}`)
@@ -4246,8 +4241,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
               const deg = ((posS / 1.8) * 360) % 360
               vinyl.style.transform = `translate(-50%,-50%) rotate(${deg}deg)`
             }
+            const cue = byId(`dj-cue-${d}`)
+            const held = String(!!deck.cueState)
+            if (cue.ariaPressed !== held) cue.ariaPressed = held
+            // Play latches a Cue preview. Pause only becomes available after that handoff.
             const play = byId(`dj-play-${d}`)
-            const playing = deck.audible()
+            const playing = deck.audible() && deck.cueState !== "preview"
             if (play.ariaPressed !== String(playing)) {
               play.ariaPressed = String(playing)
               const icon = byId(`dj-playicon-${d}`)

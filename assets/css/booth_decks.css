@@ -178,6 +178,29 @@
   cursor: pointer;
 }
 
+/* Keep hit targets and focus rings stationary. Cue follows the platter, including
+   keyboard and MIDI holds, and releases as soon as Play takes over. */
+.booth-deck-cue[aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--color-amber) 15%, var(--surface));
+  border-color: color-mix(in srgb, var(--color-amber) 50%, transparent);
+  color: var(--color-amber);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.booth-deck-key:not(.booth-deck-cue):active > span { opacity: .88; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .booth-deck-key > span {
+    transition: transform var(--motion-feedback) var(--motion-out);
+  }
+
+  .booth-deck-key:not(.booth-deck-cue):active > span,
+  .booth-deck-cue[aria-pressed="true"] > span {
+    transform: translateY(1px);
+  }
+}
+
 .booth-deck-play {
   border-color: color-mix(in srgb, var(--deck-accent) 45%, transparent);
   background: color-mix(in srgb, var(--deck-accent) 12%, var(--surface));

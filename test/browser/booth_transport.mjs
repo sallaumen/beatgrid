@@ -1,0 +1,50 @@
+import assert from "node:assert/strict"
+
+export async function checkTransport(page) {
+  const play = page.locator("#dj-play-a"), cue = page.locator("#dj-cue-a")
+  const until = state => page.locator(`#dj-media-status-a[data-state="${state}"]`).waitFor({timeout: 5000})
+  const pressed = key => key.getAttribute("aria-pressed")
+
+  await page.emulateMedia({reducedMotion: "reduce"})
+  await cue.focus()
+  await page.keyboard.down("Space")
+  await until("preview")
+  assert.equal(await pressed(play), "false", "Play will latch the preview")
+  assert.equal(await pressed(cue), "true", "Cue owns the preview")
+  assert.deepEqual(await cue.evaluate(key => ({
+    focus: key.matches(":focus-visible"), mark: getComputedStyle(key).textDecorationLine,
+    motion: getComputedStyle(key.firstElementChild).transform
+  })), {focus: true, mark: "underline", motion: "none"}, "Cue remains marked and stationary")
+  await page.keyboard.up("Space")
+  await until("ready")
+  assert.equal(await pressed(cue), "false")
+  await page.emulateMedia({reducedMotion: "no-preference"})
+
+  // A mouse press on the keyboard-focused key must survive WebKit's focus change.
+  const bounds = await cue.boundingBox()
+  await cue.hover()
+  await page.mouse.down()
+  await until("preview")
+  assert.deepEqual(await cue.boundingBox(), bounds, "the key stays under the pointer")
+  // Activate Play without transferring focus away from the held key.
+  await play.evaluate(button => button.click())
+  await until("playing")
+  await page.mouse.up()
+  assert.equal(await pressed(cue), "false")
+  assert.equal(await pressed(play), "true")
+  await play.press("Enter")
+  await until("ready")
+  assert.equal(await pressed(play), "false")
+
+  const target = page.locator("#dj-target-a")
+  assert.equal(await target.innerText(), "alvo 118.0")
+  const sync = page.locator("#dj-sync-a")
+  const syncBounds = await sync.boundingBox()
+  await sync.click()
+  await page.waitForFunction(() => document.getElementById("dj-jogbpm-a").textContent === "118.0")
+  assert.equal(await target.innerText(), "Mesmo BPM")
+  assert.deepEqual(await sync.boundingBox(), syncBounds, "the match never moves Sync")
+  await page.locator("#dj-pitch-b").press("ArrowUp")
+  await page.waitForFunction(() => document.getElementById("dj-jogbpm-b").textContent !== "118.0")
+  assert.match(await target.innerText(), /^alvo /, "a pitch change breaks the match")
+}

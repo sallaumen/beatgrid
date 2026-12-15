@@ -1,8 +1,9 @@
 // The booth at the DJ's two real screens, a 14" MacBook browser (1512×860) and the
-// 3440 ultrawide (3440×1300), plus a 1024×768 window. Both decks loaded; nothing plays.
+// 3440 ultrawide (3440×1300), plus a 1024×768 window. Both decks loaded, hardware output muted.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
 import {muteSpeakers} from "./mute_speakers.mjs"
+import {checkTransport} from "./booth_transport.mjs"
 import {checkKnobDrag} from "./booth_knobs.mjs"
 import {checkFxNavigation} from "./fx_navigation.mjs"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
@@ -116,6 +117,7 @@ try {
     assert.ok(await page.locator(id).isVisible(), `${id} on the Loop bank`)
   }
   if (shots) await page.locator("#dj-padbank-a").screenshot({path: `${shots}/booth-columns-pads-loop.png`})
+  await checkTransport(page)
   // The choice survives a reload; the other deck keeps its own.
   await page.reload()
   await page.locator("[data-phx-main].phx-connected").waitFor()
