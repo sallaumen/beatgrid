@@ -261,6 +261,27 @@ test("a profile never offers a switch, a weight or a new ceiling for an excluded
   assert.equal(find("[data-pedal=eco]").querySelector("[role=switch]").disabled, false)
 })
 
+test("a profile handover returns focus from a retired control to its pedal or open detail", () => {
+  const {doc, find} = sheetDoc()
+  const original = {...defaultFxSettings(), level: "alta"}
+  let current = original
+  const sheet = mountFxSheet({doc, read: () => current, write: () => assert.fail("focus must not change a setting")})
+  const pedal = find("[data-pedal=repete]"), name = pedal.querySelector("[data-pedal-name]")
+  const detail = find("[data-sheet-detail]")
+  sheet.open()
+  pedal.querySelector("[data-amount=normal]").focus()
+  current = {...original, profile: "voice"}
+  sheet.paint()
+  assert.ok(doc.activeElement === name)
+  current = original
+  sheet.paint()
+  name.click()
+  detail.querySelector("[aria-pressed]").focus()
+  current = {...original, profile: "voice"}
+  sheet.paint()
+  assert.ok(doc.activeElement === detail)
+})
+
 test("a locked comparison follows the recording across decks and refreshes, even without storage", async () => {
   const {mountProfileDraw} = await import("../../assets/js/dj/fx_profile_panel.js")
   const checkbox = fakeDocument().el()
