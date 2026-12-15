@@ -227,6 +227,9 @@
   color: var(--text-primary);
   background: var(--surface-deep);
 }
+#dj-lib-options input[aria-invalid="true"] { border-color: var(--color-amber); }
+#dj-library-panel:has(#dj-lib-filters[open]) #dj-lib-search-status { clip-path: inset(50%); }
+#dj-library-panel:has(#dj-lib-filters[open]) #dj-lib-relax { visibility: hidden; }
 .dj-lib-folder, .dj-lib-filter-actions { grid-column: 1 / -1; }
 .dj-lib-filter-actions { display: flex; justify-content: space-between; }
 .dj-lib-filter-actions button { min-height: 28px; padding-inline: 6px; }

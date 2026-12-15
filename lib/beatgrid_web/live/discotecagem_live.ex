@@ -434,6 +434,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event("reset_library", _, socket),
     do: show_library(socket, BoothLibrary.reset(socket.assigns.crate))
 
+  def handle_event("swap_library_bpm", _, socket),
+    do: show_library(socket, BoothLibrary.swap_bpm(socket.assigns.crate))
+
   def handle_event("reverse_library", _, socket),
     do: show_library(socket, BoothLibrary.reverse(socket.assigns.crate))
 

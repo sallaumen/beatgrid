@@ -93,6 +93,56 @@ defmodule BeatgridWeb.BoothLibraryTest do
     assert rows(view) == [c.id, b.id, a.id]
   end
 
+  test "an inverted BPM interval can be repaired without losing the other criteria", %{conn: conn} do
+    a = insert(:track, status: :present, norm_title: "xote", bpm_manual: 98.0, rating: 8)
+    b = insert(:track, status: :present, norm_title: "xote", bpm_manual: 105.0, rating: 9)
+    insert(:track, status: :present, norm_title: "xote", bpm_manual: 101.0, rating: 2)
+    insert(:track, status: :present, norm_title: "baiao", bpm_manual: 102.0, rating: 8)
+    {:ok, view, _} = live(conn, ~p"/discotecagem")
+
+    render_click(element(view, "#dj-lib-direction"))
+
+    view
+    |> form("#dj-lib-search", %{
+      q: "xote",
+      bpm_min: 105,
+      bpm_max: 98,
+      sort: "bpm",
+      rating_min: "8"
+    })
+    |> render_change()
+
+    assert rows(view) == []
+    assert has_element?(view, "#dj-lib-search-status", "O BPM mínimo é maior que o máximo.")
+    assert has_element?(view, "#dj-lib-options [name=bpm_min][aria-invalid=true]")
+    render_click(element(view, "#dj-lib-swap-bpm"))
+    assert rows(view) == [b.id, a.id]
+    refute has_element?(view, "#dj-lib-swap-bpm")
+    refute has_element?(view, "#dj-lib-options [aria-invalid=true]")
+    assert has_element?(view, "#dj-lib-options [name=bpm_min][value='98']")
+    assert has_element?(view, "#dj-lib-options [name=bpm_max][value='105']")
+    render_click(view, "swap_library_bpm", %{})
+    assert rows(view) == [b.id, a.id]
+  end
+
+  test "recover from an empty filtered page while retaining the typed request", %{conn: conn} do
+    track = insert(:track, status: :present, norm_title: "xote", rating: 4)
+    insert(:track, status: :present, norm_title: "baiao", rating: 8)
+    {:ok, view, _} = live(conn, ~p"/discotecagem")
+    view |> form("#dj-lib-search", %{q: "xote", rating_min: "8"}) |> render_change()
+    assert rows(view) == []
+
+    assert has_element?(
+             view,
+             "#dj-lib-search-status",
+             "Nenhuma faixa corresponde à busca e aos filtros."
+           )
+
+    render_click(element(view, "#dj-lib-relax"))
+    assert rows(view) == [track.id]
+    refute has_element?(view, "#dj-lib-relax")
+  end
+
   defp scroll(view, action, revision),
     do:
       render_hook(view, "library_page", %{"action" => action, "revision" => to_string(revision)})
