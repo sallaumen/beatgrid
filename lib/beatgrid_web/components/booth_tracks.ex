@@ -473,6 +473,7 @@ defmodule BeatgridWeb.BoothTracks do
   def library_panel(assigns) do
     assigns =
       assign(assigns,
+        inverted_bpm: BoothLibrary.inverted?(assigns.crate),
         lib_query: assigns.crate.query,
         lib_tracks: assigns.crate.tracks,
         page: BoothLibrary.page(assigns.crate),
@@ -622,6 +623,8 @@ defmodule BeatgridWeb.BoothTracks do
                   min="1"
                   max="999"
                   placeholder="Livre"
+                  aria-invalid={@inverted_bpm && "true"}
+                  aria-describedby={@inverted_bpm && "dj-lib-search-status"}
                   value={@crate.filters[key] || ""}
                   phx-debounce="250"
                 />
@@ -648,6 +651,13 @@ defmodule BeatgridWeb.BoothTracks do
                   </option>
                 </select>
               </label>
+              <p
+                :if={@lib_tracks == []}
+                aria-hidden="true"
+                class="col-span-full text-body-sm text-ink-secondary"
+              >
+                {empty_library_message(@crate, @inverted_bpm)}
+              </p>
               <div class="dj-lib-filter-actions">
                 <button
                   type="button"
@@ -656,6 +666,13 @@ defmodule BeatgridWeb.BoothTracks do
                   disabled={@crate.filters == %{}}
                 >Limpar filtros</button>
                 <button
+                  :if={@inverted_bpm}
+                  id="dj-lib-swap-bpm"
+                  type="button"
+                  phx-click={JS.focus(to: "#dj-lib-reset") |> JS.push("swap_library_bpm")}
+                >Inverter BPM</button>
+                <button
+                  :if={!@inverted_bpm}
                   type="button"
                   phx-click={
                     JS.remove_attribute("open", to: "#dj-lib-filters")
@@ -742,9 +759,7 @@ defmodule BeatgridWeb.BoothTracks do
         >
           {case @lib_tracks do
             [] ->
-              if String.trim(@lib_query) == "" and @crate.filters == %{},
-                do: "Nenhuma faixa disponível na biblioteca.",
-                else: "Nenhuma faixa corresponde à busca."
+              empty_library_message(@crate, @inverted_bpm)
 
             [_] ->
               "1 faixa exibida."
@@ -753,6 +768,18 @@ defmodule BeatgridWeb.BoothTracks do
               "#{length(tracks)} faixas exibidas."
           end}
         </p>
+        <button
+          :if={@lib_tracks == [] && @crate.filters != %{}}
+          id="dj-lib-relax"
+          type="button"
+          class="booth-press self-start rounded-md px-3 py-1.5 text-body font-semibold text-primary-soft hover:bg-input"
+          phx-click={
+            JS.focus(to: "#dj-lib-query")
+            |> JS.push(if(@inverted_bpm, do: "swap_library_bpm", else: "reset_library"))
+          }
+        >
+          {if @inverted_bpm, do: "Inverter BPM", else: "Limpar filtros"}
+        </button>
         <.crate_legend :if={@lib_tracks != []} />
         <%!-- One announcement for the list, written only when the DJ steps a verse:
              a live region per row would speak every row's count on each keystroke. --%>
@@ -1118,4 +1145,15 @@ defmodule BeatgridWeb.BoothTracks do
   @spec bpm_text(term()) :: String.t()
   def bpm_text(bpm) when is_number(bpm), do: bpm |> round() |> Integer.to_string()
   def bpm_text(_bpm), do: "—"
+
+  defp empty_library_message(_, true), do: "O BPM mínimo é maior que o máximo."
+
+  defp empty_library_message(%{query: query, filters: filters}, false) do
+    case {String.trim(query) != "", filters != %{}} do
+      {true, true} -> "Nenhuma faixa corresponde à busca e aos filtros."
+      {false, true} -> "Nenhuma faixa corresponde aos filtros."
+      {true, false} -> "Nenhuma faixa corresponde à busca."
+      {false, false} -> "Nenhuma faixa disponível na biblioteca."
+    end
+  end
 end

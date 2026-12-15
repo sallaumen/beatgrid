@@ -44,6 +44,16 @@ defmodule BeatgridWeb.BoothLibrary do
   def reset(state), do: replace(%{state | filters: %{}})
   def reverse(state), do: replace(%{state | dir: if(state.dir == :asc, do: :desc, else: :asc)})
 
+  def inverted?(%{filters: %{bpm_min: lo, bpm_max: hi}}), do: lo > hi
+  def inverted?(_), do: false
+
+  def swap_bpm(state) do
+    if inverted?(state) do
+      filters = state.filters
+      replace(%{state | filters: %{filters | bpm_min: filters.bpm_max, bpm_max: filters.bpm_min}})
+    end
+  end
+
   defp valid(:genre_folder, key) when is_binary(key) and byte_size(key) in 1..256, do: key
 
   defp valid(:camelot, key) when is_binary(key),
@@ -91,7 +101,9 @@ defmodule BeatgridWeb.BoothLibrary do
         offset: offset
       })
 
-    %{tracks: rows, total: total} = Tracks.library_page(filters)
+    %{tracks: rows, total: total} =
+      if inverted?(state), do: %{tracks: [], total: 0}, else: Tracks.library_page(filters)
+
     # If a recording disappeared or moved across the boundary, a fresh page
     # avoids duplicate DOM ids and a permanently unreachable last page.
     cond do
