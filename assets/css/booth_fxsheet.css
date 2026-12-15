@@ -229,7 +229,7 @@
   min-height: 2rem;
   border-bottom: 1px solid var(--border-subtle);
 }
-.booth-fxpedal:is(:focus-within, :hover, [data-picked="true"]) { background: var(--surface-2); }
+.booth-fxpedal:is(:focus-within, :hover, :has([aria-expanded="true"])) { background: var(--surface-2); }
 .booth-fxcap {
   color: var(--text-secondary);
   font: var(--text-caption) var(--font-mono);
@@ -304,28 +304,46 @@
 
 .booth-fxdetail {
   position: absolute;
+  --detail-width: min(21rem, 100% - 1.5rem);
   bottom: calc(100% + .5rem);
-  left: 1rem;
+  left: clamp(.75rem, var(--pedal-start), 100% - var(--detail-width) - .75rem);
+  max-height: calc(100dvh - 100% - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: .4375rem;
-  width: 21rem;
+  width: var(--detail-width);
   padding: .75rem .8125rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
   box-shadow: var(--shadow-elevated);
 }
+/* A tall phone sheet leaves too little space above it. Let the detail cover
+   its upper edge while keeping the return action and the first lines visible. */
+@container booth (width < 48rem) {
+  .booth-fxdetail {
+    bottom: min(calc(100% + .5rem), 50dvh);
+    max-height: calc(50dvh - 1rem);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .booth-fxdetail { animation: booth-sheet-in var(--motion-disclosure) var(--motion-out); }
+}
 .booth-fxdetail[hidden] { display: none; }
 .booth-fxdetail:focus { outline: none; }
 .booth-fxdetail:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .booth-fxdetail p { margin: 0; line-height: 1.5; }
-.booth-fxdetail-head { display: flex; align-items: baseline; gap: .5rem; }
+.booth-fxdetail-head { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.booth-fxdetail-head button { margin-left: auto; min-height: 1.5rem; max-width: none; }
 .booth-fxdetail-head strong { color: var(--text-primary); font-size: var(--text-body); }
 .booth-fxdetail-head span { color: var(--text-faint); font-size: var(--text-caption); }
 .booth-fxdetail-what { color: var(--text-secondary); font-size: var(--text-caption); }
 .booth-fxdetail-where { color: var(--text-muted); font-size: var(--text-caption); }
-.booth-fxdetail-cap { display: flex; align-items: center; gap: .5rem; color: var(--text-muted); font-size: var(--text-caption); }
+.booth-fxdetail-cap { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; color: var(--text-muted); font-size: var(--text-caption); }
+.booth-fxdetail-cap[hidden] { display: none; }
 .booth-fxdetail-code,
 .booth-fxcatalog-code { color: var(--text-faint); font-family: var(--font-mono); font-size: 9px; }
 

@@ -126,52 +126,73 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   }
 
   const detail = find("[data-sheet-detail]")
+  let updateDetail
+
   function openDetail(kind) {
+    // The sheet can resize while the detail is open. CSS keeps it inside both edges.
+    const at = pedals.get(kind).el.getBoundingClientRect()
+    detail.style.setProperty("--pedal-start", `${at.left - root.getBoundingClientRect().left}px`)
     picked = kind
-    paintDetail()
-    if (detail) detail.hidden = false
+    updateDetail = buildDetail(kind)
+    const settings = read()
+    updateDetail(settings, tunedRules(settings))
+    detail.hidden = false
+    detail.scrollTop = 0
     for (const [k, pedal] of pedals) pedal.name.setAttribute("aria-expanded", String(k === kind))
     // Into the dialog: Escape there closes it and gives the focus back to the pedal (Safari never
     // focuses a clicked button, so the key would otherwise go to the page).
-    detail?.focus?.()
-    // Above its pedal, kept inside the sheet.
-    const pedal = pedals.get(kind)?.el, sheet = root.getBoundingClientRect?.(), at = pedal?.getBoundingClientRect?.()
-    if (detail && sheet?.left != null && at?.left != null) {
-      const width = detail.offsetWidth || 340
-      detail.style.left = `${Math.max(12, Math.min(at.left - sheet.left, sheet.width - width - 12))}px`
-    }
+    detail.focus()
   }
   function closeDetail(focus = false) {
     const was = picked
     picked = null
+    updateDetail = null
     if (detail) detail.hidden = true
     for (const pedal of pedals.values()) pedal.name.setAttribute("aria-expanded", "false")
     if (focus && was) pedals.get(was)?.name.focus?.()
   }
-  function paintDetail() {
-    if (!detail || !picked) return
-    const entry = entries.find(e => e.kind === picked), settings = read(), rules = tunedRules(settings)
+
+  // Keep the ceiling buttons mounted through repaints. Replacing the focused
+  // button sends the next keystroke to the decks instead of the detail.
+  function buildDetail(kind) {
+    const entry = entries.find(e => e.kind === kind)
     detail.textContent = ""
+    detail.setAttribute("aria-label", "Detalhes de " + entry.name)
     const head = make("p", {class: "booth-fxdetail-head"})
-    head.append(make("strong", {}, entry.name), make("span", {}, `${LAYER_NAMES[entry.layer]} · grupo ${entry.group}`))
+    const back = make("button", {type: "button", class: "booth-fxsheet-link"}, "Voltar ao pedal")
+    on(back, "click", () => closeDetail(true))
+    head.append(make("strong", {}, entry.name), make("span", {}, `${LAYER_NAMES[entry.layer]} · grupo ${entry.group}`), back)
+    const note = make("p", {class: "booth-fxdetail-where"})
     detail.append(head, make("p", {class: "booth-fxdetail-what"}, entry.what),
-      make("p", {class: "booth-fxdetail-where"}, `Onde: ${entry.where}`))
-    if (!levelUses(settings, entry.kind)) {
-      detail.append(make("p", {class: "booth-fxdetail-where"}, `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito.`))
-    }
-    const cap = FX_CAPS[entry.kind]
-    if (cap && levelUses(settings, entry.kind)) {
-      const row = make("div", {class: "booth-fxdetail-cap"}, "Por faixa, no máximo")
+      make("p", {class: "booth-fxdetail-where"}, `Onde: ${entry.where}`), note)
+    const cap = FX_CAPS[kind]
+    const row = make("div", {class: "booth-fxdetail-cap"}, "Por faixa, no máximo")
+    const buttons = []
+    if (cap) {
       const seg = make("div", {class: "booth-fxseg", role: "group", "aria-label": `Teto de ${entry.name} por faixa`})
       for (const n of cap.options) {
-        const button = make("button", {type: "button", "aria-pressed": String(rules[cap.rule] === n)}, String(n))
-        on(button, "click", () => write(setEffect(read(), entry.kind, {cap: n})))
+        const button = make("button", {type: "button"}, String(n))
+        on(button, "click", () => write(setEffect(read(), kind, {cap: n})))
+        buttons.push(button)
         seg.append(button)
       }
       row.append(seg)
       detail.append(row)
     }
     detail.append(make("code", {class: "booth-fxdetail-code"}, citation(entry)))
+    return (settings, rules) => {
+      const uses = levelUses(settings, kind), off = rules.off.has(kind)
+      note.hidden = uses && !off
+      note.textContent = !uses ? `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito.` :
+        "Efeito desligado no Auto. Os ajustes valem ao religar."
+      if (!cap) return
+      if (!uses && buttons.includes(doc.activeElement)) detail.focus()
+      row.hidden = !uses
+      if (!uses) return
+      // Off means zero in the live plan, but the editor keeps the DJ's choice.
+      const saved = off ? tunedRules(setEffect(settings, kind, {on: true})) : rules
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(saved[cap.rule] === cap.options[i])))
+    }
   }
 
   on(find("[data-sheet-on]"), "click", () => write(setOn(read(), !read().on)))
@@ -243,6 +264,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
 
   function paint() {
     const settings = read(), rules = tunedRules(settings), tuned = tuningCount(settings)
+    const focused = doc.activeElement
     profiles?.paint()
     const power = find("[data-sheet-on]")
     power?.setAttribute("aria-checked", String(settings.on))
@@ -253,6 +275,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       tuning.hidden = tuned === 0
     }
     const clear = find("[data-sheet-clear]")
+    if (clear && focused === clear && !tuned) tabs.find(tab => tab.tabIndex === 0)?.focus()
     if (clear) clear.hidden = tuned === 0
     for (const [key, {input, output, control}] of mixes) {
       const value = key === "budget" ? rules.trackLimit : rules[key]
@@ -265,7 +288,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       const amount = effectAmount(settings, kind), step = FX_AMOUNTS.indexOf(amount)
       pedal.el.dataset.on = String(!off)
       pedal.el.dataset.uses = String(uses)
-      pedal.el.dataset.picked = String(picked === kind)
+      if (!uses && (focused === pedal.power || pedal.bars.includes(focused))) pedal.name.focus()
       pedal.power.disabled = !uses
       pedal.power.setAttribute("aria-checked", String(uses && !off))
       pedal.power.setAttribute("title", uses ? "" : `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
@@ -282,7 +305,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       cell.textContent = !levelUses(settings, kind) || rules.off.has(kind) ? "Fora do Auto" :
         limits[kind] != null ? `até ${limits[kind]}` : "—"
     }
-    paintDetail()
+    updateDetail?.(settings, rules)
     // The header names the starting level, starred when the DJ tuned it.
     const level = opener?.querySelector?.("[data-fxauto-level]")
     if (level) level.textContent = `${AUTO_LEVELS[settings.level].label}${tuned ? "*" : ""}`
