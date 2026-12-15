@@ -147,6 +147,30 @@
 .fx-profile-desk footer button:disabled { color: var(--text-muted); }
 .fx-profile-desk footer button:enabled:hover { background: var(--surface-2); color: var(--text-primary); }
 .fx-profile-desk [data-profile-status] { margin-left: auto; color: var(--text-secondary); }
+/* The scheduled pair stays in view while the DJ compares a third profile. */
+.fx-profile-desk footer [data-profile-handover]:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  margin-left: auto;
+  padding: .125rem .5rem;
+  background: var(--surface-deep);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  text-align: left;
+  line-height: 1.3;
+}
+[data-profile-handover] strong {
+  display: block;
+  color: var(--fx-ink);
+  font-size: var(--text-body-sm);
+}
+[data-profile-handover]:is(:hover, :focus-visible) [data-profile-to] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .fx-profile-desk [data-profile-error] { color: var(--coral-soft); }
 .fx-profile-desk footer [data-profile-apply]:enabled {
   background: var(--primary-deep);
@@ -156,6 +180,12 @@
 }
 .fx-profile-desk footer [data-profile-apply]:enabled:hover { background: var(--primary); }
 @media (prefers-reduced-motion: no-preference) {
+  @keyframes fx-handover {
+    from { transform: translateX(-.25rem); opacity: .5; }
+  }
+  [data-profile-handover] .hero-arrow-right {
+    animation: fx-handover var(--motion-disclosure) var(--motion-out);
+  }
   @keyframes fx-locate {
     from { background-color: color-mix(in srgb, var(--primary) 15%, var(--surface)); }
   }
@@ -187,6 +217,14 @@
   .fx-profile-side ul { grid-area: 3 / 1; margin-top: .5rem; }
   .fx-profile-copy h3 { font-size: var(--text-body-lg); }
   .fx-profile-desk footer { position: sticky; bottom: 0; background: var(--surface); }
+}
+
+@container booth (width < 34rem) {
+  .fx-profile-desk footer [data-profile-handover]:not([hidden]) {
+    flex-basis: 100%;
+    justify-content: space-evenly;
+  }
+  .fx-profile-desk footer [data-profile-cancel] { margin-left: auto; }
 }
 
 /* No layout shift above the decks, even on the longest pending pair. */
