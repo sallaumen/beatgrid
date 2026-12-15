@@ -1111,13 +1111,16 @@ defmodule BeatgridWeb.RecSetLive do
     {:noreply, update(socket, :open_panels, &MapSet.union(&1, requested))}
   end
 
-  def handle_event("toggle_panel", %{"panel" => key}, socket) do
-    open = socket.assigns.open_panels
+  # Apply what the DJ saw, even if the wide catalog opened while the click was in flight.
+  def handle_event("toggle_panel", %{"panel" => key, "open" => open}, socket)
+      when key in ~w(plan fill console search candidates) and open in ["true", "false"] do
+    panels = socket.assigns.open_panels
+    panels = if open == "true", do: MapSet.put(panels, key), else: MapSet.delete(panels, key)
 
-    open = if MapSet.member?(open, key), do: MapSet.delete(open, key), else: MapSet.put(open, key)
-
-    {:noreply, assign(socket, open_panels: open, focus_search?: false)}
+    {:noreply, assign(socket, open_panels: panels, focus_search?: false)}
   end
+
+  def handle_event("toggle_panel", _params, socket), do: {:noreply, socket}
 
   def handle_event("open_track_search", _params, socket) do
     {:noreply,
@@ -2996,6 +2999,7 @@ defmodule BeatgridWeb.RecSetLive do
       type="button"
       phx-click="toggle_panel"
       phx-value-panel={@id}
+      phx-value-open="true"
       aria-expanded="false"
       aria-controls={"set-panel-#{@id}"}
       title={@title}
@@ -3015,6 +3019,7 @@ defmodule BeatgridWeb.RecSetLive do
           type="button"
           phx-click="toggle_panel"
           phx-value-panel={@id}
+          phx-value-open={to_string(not @open)}
           aria-expanded={to_string(@open)}
           aria-controls={"set-panel-#{@id}"}
           class="booth-feedback booth-press flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-left hover:bg-white/5"
