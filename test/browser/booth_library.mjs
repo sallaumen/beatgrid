@@ -164,8 +164,17 @@ try {
   const find = page.locator("#dj-queue-find")
   await find.click()
   const query = page.locator("#dj-queue-query")
-  await query.fill("TRÍO")
   const match = page.locator("#dj-queue-list [data-found]")
+  for (const credit of ["TRÍO do ensaio Fecho", "Fecho Trio", "Ensaio — Fech"]) {
+    await query.fill(credit)
+    assert.equal(await match.count(), 1, credit)
+    assert.equal(await match.getAttribute("data-track-id"), last)
+  }
+  await query.fill("saio fech")
+  assert.equal(await match.count(), 0, "a partial word cannot bridge the artist and title")
+  await query.fill("saio")
+  assert.equal(await page.locator("#dj-queue-search output").textContent(), "1 / 2")
+  await query.fill("TRÍO")
   assert.equal(await match.getAttribute("data-track-id"), first)
   await query.press("Enter")
   assert.equal(await match.getAttribute("data-track-id"), last)

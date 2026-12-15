@@ -2,6 +2,17 @@ import {recordMotion} from "./source_motion.js"
 
 const normalize = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim()
 
+// Keep substring matching inside each field. Like the library, only join
+// credits at a word start, in either order.
+function matchesCredit(row, term) {
+  const title = normalize(row.querySelector(".dj-source-identity a").textContent)
+  const artist = normalize(row.querySelector(".dj-source-artist")?.textContent ?? "")
+  if (title.includes(term) || artist.includes(term)) return true
+  const phrase = term.replace(/\s+[–—-]\s+/g, " ")
+  if (!phrase.includes(" ")) return false
+  return ` ${artist} ${title}`.includes(` ${phrase}`) || ` ${title} ${artist}`.includes(` ${phrase}`)
+}
+
 // Locate within the actual running order. Keep every seat visible and draggable.
 export const queueFind = {
   mounted() {
@@ -21,8 +32,7 @@ export const queueFind = {
     this.find = (step = 0, reveal = true) => {
       current?.removeAttribute("data-found")
       const term = normalize(input.value)
-      const matches = term ? Array.from(this.el.children).filter(row =>
-        normalize(row.querySelector(".dj-source-identity").textContent).includes(term)) : []
+      const matches = term ? Array.from(this.el.children).filter(row => matchesCredit(row, term)) : []
       const count = matches.length
       const index = Math.max(0, matches.indexOf(current))
       const next = count ? (index + step + count) % count : 0
