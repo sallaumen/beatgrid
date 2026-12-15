@@ -69,8 +69,10 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
   defp matching(term, candidates) do
     ids = select(candidates, [t], t.id)
 
+    # Resolve candidate IDs once. With stale statistics after an import,
+    # IN (SELECT ...) can rerun the full BPM join for each recording.
     from(l in TrackLyrics,
-      where: l.track_id in subquery(ids),
+      where: fragment("? = ANY(ARRAY(?))", l.track_id, subquery(ids)),
       join: line in fragment("unnest(?)", l.lines),
       on: true,
       where:

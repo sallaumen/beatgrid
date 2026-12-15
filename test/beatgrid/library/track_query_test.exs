@@ -521,9 +521,9 @@ defmodule Beatgrid.Library.TrackQueryTest do
   end
 
   describe "library/1 searching sung phrases" do
-    defp sung(title, lines) do
-      track =
-        insert(:track, status: :present, tag_title: title, norm_title: String.downcase(title))
+    defp sung(title, lines, attrs \\ []) do
+      defaults = [status: :present, tag_title: title, norm_title: String.downcase(title)]
+      track = insert(:track, Keyword.merge(defaults, attrs))
 
       Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "a", file: %{}, lines: lines})
       track
@@ -531,9 +531,11 @@ defmodule Beatgrid.Library.TrackQueryTest do
 
     test "a page reads matching lines once and only for tracks inside the library filters" do
       verse = [%{"ms" => 400, "label" => "na rua azul"}]
-      first = sung("A", verse)
-      last = sung("Z", verse)
-      sung("Excluded", verse)
+      song = insert(:soundcharts_song, tempo_bpm: 125.0)
+      first = sung("A", verse, bpm_detected: 120.0)
+      last = sung("Z", verse, soundcharts_song_id: song.id)
+      outside = sung("Outside", verse, soundcharts_song_id: song.id, bpm_manual: 125.1)
+      sung("Excluded", verse, bpm_detected: 121.0)
 
       handler = make_ref()
 
@@ -543,7 +545,7 @@ defmodule Beatgrid.Library.TrackQueryTest do
         fn _, _, meta, pid ->
           if self() == pid and meta.source == "track_lyrics" do
             {:ok, result} = meta.result
-            send(pid, {:lyric_rows, result.num_rows})
+            send(pid, {:lyric_rows, result.num_rows, meta.query, meta.params})
           end
         end,
         self()
@@ -554,16 +556,23 @@ defmodule Beatgrid.Library.TrackQueryTest do
       filters = %{
         search: "rua azul",
         lyrics: true,
-        ids: [first.id, last.id],
-        sort: {:title, :asc},
+        ids: [first.id, last.id, outside.id],
+        bpm_min: 120,
+        bpm_max: 125,
+        sort: {:bpm, :asc},
         limit: 1,
         offset: 1
       }
 
       assert %{total: 2, tracks: [%{id: id}]} = TrackQuery.library_page(filters)
       assert id == last.id
-      assert_received {:lyric_rows, 2}
-      refute_received {:lyric_rows, _}
+      assert_received {:lyric_rows, 2, query, params}
+      refute_received {:lyric_rows, _, _, _}
+
+      # One SQL statement can still rescan the BPM join for every recording
+      # after a bulk import. Check for one-time evaluation, independent of timing.
+      %{rows: [[[%{"Plan" => plan}]]]} = Repo.query!("EXPLAIN (FORMAT JSON) " <> query, params)
+      assert Enum.any?(plan["Plans"], &(&1["Parent Relationship"] == "InitPlan"))
     end
 
     test "lyric matches count once and retain their position beyond the first page" do
