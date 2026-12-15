@@ -113,6 +113,7 @@ export function harmonicLayer({channels, sampleRate, mode="foco"}) {
 // cache entry revises the plan; unresolved/declined windows are never offered.
 const prepared = new WeakMap()
 const queue = []
+const blocked = new Set()
 let active = false
 function preparation(audio) {
   let state = prepared.get(audio)
@@ -138,7 +139,13 @@ export function prepareHarmonic(audio, fromMs, toMs, mode="foco") {
       audio.sampleRate < 16000 || !(toMs > fromMs) || toMs-fromMs > 12000) return null
   const key = `${mode}:${fromMs}:${toMs}`, state=preparation(audio)
   if (state.entries.has(key)) return state.entries.get(key)
-  if ([...state.entries.keys()].filter(k=>k.startsWith(mode+":")).length >= 12 || queue.length >= 4) return null
+  if ([...state.entries.keys()].filter(k=>k.startsWith(mode+":")).length >= 12) return null
+  if (queue.length >= 4) {
+    // A new record may have no work of its own to invalidate its cached plan.
+    // Wake that plan when a slot opens, without queuing stale audio or windows.
+    if (![...state.entries.values()].some(entry => entry.status === "pending")) blocked.add(state)
+    return null
+  }
   const entry={result:null, status:"pending"}
   state.entries.set(key,entry)
   queue.push({audio,fromMs,toMs,entry,state,mode})
@@ -150,6 +157,8 @@ function runNext() {
   if(active || !queue.length)return
   active=true
   const {audio,fromMs,toMs,entry,state,mode}=queue.shift()
+  for (const waiting of blocked) waiting.revision++
+  blocked.clear()
   let worker,url,timeout,done=false
   const finish=result=>{
     if(done)return
