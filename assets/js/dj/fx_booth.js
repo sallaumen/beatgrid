@@ -868,6 +868,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const cells = [...(picker.el?.querySelectorAll("[data-beats]") || [])]
     cells.forEach((cell, i) => {
       const beats = Number(cell.dataset.beats)
+      // WebKit can blur the keyboard-selected block to the workspace on
+      // mouse down. Keep focus inside the picker until release selects a block.
+      cell.addEventListener("mousedown", e => {
+        if (e.button === 0) e.preventDefault()
+      }, {signal: aborts.signal})
       // Lifting a held press over a block picks it; a click (or Enter) on an open picker does too.
       cell.addEventListener("pointerup", () => !picker.el.hidden && pick(d, beats), {signal: aborts.signal})
       cell.addEventListener("click", () => !picker.el.hidden && pick(d, beats), {signal: aborts.signal})

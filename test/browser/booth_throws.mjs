@@ -141,6 +141,15 @@ try {
   assert.equal(await state(radio), "off")
   await page.waitForFunction(() => window.__djEngine.decks.b.input.gain.value > 0.99)
 
+  // WebKit can move focus to the workspace between press and release.
+  // Switching from the keyboard to a pointer must still arm the selected block.
+  await radio.press("ArrowUp")
+  await blocks.locator('[data-beats="8"]').click()
+  assert.ok(["armed", "on"].includes(await state(radio)), "the click reached the eight-beat block")
+  assert.equal(await radio.getAttribute("data-origin"), "hand")
+  await radio.click()
+  assert.equal(await state(radio), "off")
+
   // The second row: Plateia dips the next sung line's voice band, Subida climbs the
   // high-pass to the next phrase downbeat, Ping-pong throws across the ears.
   await page.locator("body").focus()
