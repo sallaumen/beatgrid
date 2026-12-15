@@ -31,22 +31,32 @@ export function recordMotion(list) {
     move: {duration: parseFloat(token("disclosure")), easing: token("standard")},
     exit: {duration: parseFloat(token("exit")), easing: token("in")}
   }
+  // Apply easing within each phase. Easing the whole disclosure also
+  // accelerates a zero-opacity keyframe and makes both names legible at once.
+  const leave = timings.exit.duration
+  const arrival = {delay: leave, fill: "backwards", duration: Math.max(0, timings.enter.duration - leave)}
+  let leaving
   let previous
 
-  function play(node, kind, frames, cleanup) {
+  function play(node, kind, frames, options) {
     const animation = node.animate(frames, {
-      id: "record-" + kind, ...timings[kind]
+      id: "record-" + kind, ...timings[kind], ...options
     })
     active.add(animation)
     animation.oncancel = animation.onfinish = () => {
       active.delete(animation)
-      cleanup?.()
+      if (leaving === node) {
+        node.remove()
+        leaving = null
+      }
     }
   }
 
   function stop() {
     for (const animation of active) animation.cancel()
     active.clear()
+    leaving?.remove()
+    leaving = null
     previous = null
   }
 
@@ -58,7 +68,8 @@ export function recordMotion(list) {
     update(skip = false) {
       const before = previous
       previous = null
-      if (!before || skip || !motion.matches || !list.clientHeight) return
+      if (!motion.matches || !list.clientHeight) return stop()
+      if (!before || skip) return
       const after = titles(list).visible
       const order = [...before.visible.keys()]
       if (order.length === after.size && [...after.keys()].every((id, i) => id === order[i])) return
@@ -77,23 +88,25 @@ export function recordMotion(list) {
         ghost.style.left = rect.left - panelBox.left + "px"
         ghost.style.top = rect.top - before.bounds.top + "px"
         ghost.style.width = rect.width + "px"
+        ghost.style.height = rect.height + "px"
         layer.append(ghost)
       }
       if (layer.childElementCount) {
+        leaving = layer
         panel.append(layer)
-        play(layer, "exit", [{opacity: .8}, {opacity: 0, transform: "translateX(-8px)"}],
-          () => layer.remove())
+        play(layer, "exit", [{opacity: .8}, {opacity: 0, transform: "translateX(-8px)"}])
       }
+      const phase = leaving ? arrival : undefined
       for (const [id, {title, rect}] of after) {
         const old = before.visible.get(id)
         if (!old) {
           play(title, "enter", [{opacity: 0, transform: "translateX(8px)"},
-            {opacity: 0, offset: .42}, {opacity: 1, transform: "none"}])
+            {opacity: 1, transform: "none"}], phase)
         } else {
           const y = Math.max(-18, Math.min(18, old.rect.top - rect.top))
           if (Math.abs(y) > 1) play(title, "move", [
-            {opacity: .48, transform: `translateY(${y}px)`}, {opacity: 1, transform: "none"}
-          ])
+            {opacity: phase ? 0 : .48, transform: `translateY(${y}px)`}, {opacity: 1, transform: "none"}
+          ], phase)
         }
       }
     },

@@ -29,7 +29,20 @@ try {
     const animate = Element.prototype.animate
     Element.prototype.animate = function (frames, options) {
       if (options?.id?.startsWith("record-")) window.recordMotion.push(options.id)
-      return animate.call(this, frames, options)
+      const animation = animate.call(this, frames, options)
+      if (window.sampleSwap && options?.id === "record-exit") window.departing = animation
+      if (window.departing && options?.id === "record-enter") {
+        // Sample the actual easing curve, independently of machine speed.
+        const departing = window.departing
+        window.departing = null
+        window.sampleSwap = false
+        window.ink = [50, 140].map(time => {
+          departing.currentTime = animation.currentTime = time
+          return [departing, animation].map(a => Number(getComputedStyle(a.effect.target).opacity))
+        })
+        departing.currentTime = animation.currentTime = 0
+      }
+      return animation
     }
   })
   diagnose = watchPage(page)
@@ -78,9 +91,13 @@ try {
   await page.locator("#dj-lib-sort").selectOption("bpm")
   await waitRevision(9)
   assert.ok(await page.locator("#dj-lib-prev").isDisabled())
+  await page.evaluate(() => { window.sampleSwap = true })
   await page.locator("#dj-lib-direction").click()
   await waitRevision(10)
   assert.match(await rows.first().locator(".dj-source-bpm").textContent(), /140/)
+  const [[outgoing, incoming], [, settled]] = await page.evaluate(() => window.ink)
+  assert.ok(outgoing > .2 && incoming < .05, `overlapping titles at 50 ms: ${outgoing}, ${incoming}`)
+  assert.ok(settled > .8, "the replacement should be readable within the disclosure")
   const changes = await page.evaluate(() => window.recordMotion.splice(0))
   assert.ok(changes.includes("record-enter") && changes.includes("record-exit"), "old and new titles receive distinct transitions")
   const filters = page.locator("#dj-lib-filters")

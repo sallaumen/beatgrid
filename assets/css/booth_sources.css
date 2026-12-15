@@ -471,7 +471,7 @@
   font-weight: 600;
   line-height: 1.25;
 }
-.dj-leaving-records span { position: absolute; overflow-wrap: anywhere; }
+.dj-leaving-records span { position: absolute; overflow: hidden; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   #dj-queue-search:not([hidden]), #dj-lib-filters[open] #dj-lib-options {
     animation: booth-panel-in var(--motion-disclosure) var(--motion-out);
