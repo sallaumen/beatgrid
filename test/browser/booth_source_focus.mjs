@@ -82,6 +82,24 @@ try {
     assert.ok(await sources.evaluate(el => el === document.activeElement));
     assert.ok(await audio.evaluate(el => el === document.getElementById('dj-audio-a')));
 
+    if (width === 3440) {
+      // The same search stays mounted in Mesa, including on small screens
+      // without a workspace switch. Escape must supersede the pending input.
+      for (const size of [{width, height}, {width: 390, height: 844}]) {
+        await page.setViewportSize(size);
+        await query.fill('zzz-sem-gravacao');
+        await page.locator('#dj-lib-list[data-query="zzz-sem-gravacao"]').waitFor({state: 'attached'});
+        await query.fill('outra busca');
+        await query.press('Escape');
+        assert.equal(await query.inputValue(), '', 'Escape clears the focused search in Mesa');
+        await page.locator('#dj-lib-list[data-query=""]').waitFor({state: 'attached'});
+        await page.locator('#dj-lib-clear').waitFor({state: 'hidden'});
+        assert.ok(await query.evaluate(el => el === document.activeElement));
+        assert.equal(await sources.getAttribute('aria-pressed'), 'false');
+      }
+      await page.setViewportSize({width, height});
+    }
+
     if (width === 1512) {
       const scratch = page.locator('#dj-details-scratch > summary');
       await scratch.press('Enter');

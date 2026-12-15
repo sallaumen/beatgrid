@@ -117,6 +117,13 @@ export function mountSourceWorkspace(booth) {
       filters.querySelector("summary").focus()
       return
     }
+    // The library is also usable in Mesa, even without a workspace switch.
+    if (event.key === "Escape" && target === search() && target.value) {
+      event.preventDefault()
+      target.value = ""
+      target.dispatchEvent(new Event("input", {bubbles: true}))
+      return
+    }
     browseRows(event, target)
     if (!available.matches || event.defaultPrevented) return
     const editing = target.matches?.("input:not([type=range]), textarea, select") || target.isContentEditable
@@ -125,13 +132,8 @@ export function mountSourceWorkspace(booth) {
       if (!event.repeat) openSources()
     } else if (event.key === "Escape" && inSources() && (!editing || target === search())) {
       event.preventDefault()
-      if (target === search() && target.value) {
-        target.value = ""
-        target.dispatchEvent(new Event("input", {bubbles: true}))
-      } else {
-        showDesk()
-        sources.focus({preventScroll: true})
-      }
+      showDesk()
+      sources.focus({preventScroll: true})
     }
   }, options)
   return {inSources, showDesk, destroy() { results.disconnect(); events.abort() }}
