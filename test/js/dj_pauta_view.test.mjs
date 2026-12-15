@@ -362,6 +362,7 @@ test("with nothing in the window the next move is named by the clock, then the r
   paint(20_000)
   assert.equal(empty().textContent, "Nada nos próximos 16 tempos.")
   assert.deepEqual(next.children.map(part => part.textContent), ["Salão", "em 1:03", "“longe”"])
+  assert.equal(next.children[2].getAttribute("title"), "“longe”", "a narrow bank keeps the full quote available")
   paint(70_000)
   assert.equal(empty().textContent, "Roteiro completo nesta faixa.")
   assert.equal(next.hidden, true)

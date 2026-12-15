@@ -89,7 +89,8 @@ async function checkCrowdedVoice(page) {
 }
 
 try {
-  for (const viewport of [{width: 1440, height: 900}, {width: 1280, height: 800}, {width: 2560, height: 1080}]) {
+  for (const viewport of [{width: 1024, height: 768}, {width: 1280, height: 720},
+    {width: 1440, height: 900}, {width: 1280, height: 800}, {width: 2560, height: 1080}]) {
     const size = `${viewport.width}x${viewport.height}`
     const {context, page, errors} = await booth(viewport)
     const sound = () => fxBankProblems(page, "b")
