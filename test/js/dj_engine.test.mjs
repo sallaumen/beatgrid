@@ -6180,3 +6180,31 @@ test("manual PLAY at zero does not wait for or start a waveform download", t => 
   assert.equal(b.paused, false)
   assert.equal(request.mock.callCount(), 0)
 })
+
+test("cancelling a crossfade parks the decoded receiver without a stalled paused seek", async t => {
+  const id = "park-cancelled-receiver"
+  const {engine, a, b, hint} = await scratchBooth(t, id, 2)
+  const clock = engine.ctx.currentTime
+  t.after(() => { engine.ctx.currentTime = clock })
+  hint(null, id)
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  const deck = engine.decks.b
+  assert.ok(deck.entry)
+  engine.ctx.currentTime += 3.25
+  const heard = deck.platterTime()
+  let native = heard + 0.006
+  // WebKit may finish a paused seek with HAVE_CURRENT_DATA and no canplay.
+  Object.defineProperty(b, "currentTime", {
+    get() { return native },
+    set(value) { native = value; if (b.paused) b.readyState = 2 },
+  })
+  assert.ok(engine.cancelTransition().ok)
+  assert.ok(!a.paused && b.paused)
+  assert.equal(deck.platterTime(), heard)
+  hint(null, id)
+  assert.equal(engine.snapshot().hintReady, true)
+  assert.ok(engine.fireManual("crossfade").ok)
+  await Promise.resolve()
+  assert.equal(b.paused, false)
+})
