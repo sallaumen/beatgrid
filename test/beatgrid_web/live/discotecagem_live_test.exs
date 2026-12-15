@@ -2773,6 +2773,46 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       set
     end
 
+    test "blocked recordings stay searchable and replaceable without offering deck loads", %{
+      conn: conn
+    } do
+      missing = titled("Ausente", integrity_status: :missing_file)
+      corrupt = titled("Danificada", quality_issues: [:corrupt])
+      lines = [%{"ms" => 12_000, "label" => "Olha pro céu"}]
+      Repo.insert!(%TrackLyrics{track_id: missing.id, sha256: "a", file: %{}, lines: lines})
+      view = open_console(conn, health_set([missing, corrupt]))
+
+      for track <- [missing, corrupt], deck <- ["a", "b"], list <- ["queue", "library"] do
+        assert has_element?(
+                 view,
+                 "#dj-#{list}-track-#{track.id} button[phx-value-deck=#{deck}][disabled]"
+               )
+      end
+
+      assert has_element?(view, "#dj-queue-track-#{missing.id} [data-swap]")
+      render_change(form(view, "#dj-lib-search", %{"q" => "olha pro ceu"}))
+      row = "#dj-library-track-#{missing.id}"
+      assert has_element?(view, "#{row} .dj-source-lyric mark", "Olha pro céu")
+      refute has_element?(view, "#{row} .dj-source-lyric button[phx-value-deck]")
+    end
+
+    test "manual loads recheck availability even if the controller still sees a playable row", %{
+      conn: conn
+    } do
+      track = titled("Unha", tags: ["com defeito"])
+      view = open_console(conn, health_set([track]))
+      params = %{"deck" => "b", "track_id" => track.id}
+      view |> element("#dj-queue-track-#{track.id} button[phx-value-deck=b]") |> render_click()
+      assert_push_event(view, "dj_load", %{deck: "b"})
+
+      Repo.update!(Ecto.Changeset.change(track, status: :quarantined))
+      html = render_hook(view, "load_deck", params)
+      refute_push_event(view, "dj_load", %{})
+      assert html =~ "Fora da biblioteca"
+      assert html =~ "O deck B não foi alterado."
+      assert has_element?(view, "#dj-queue-track-#{track.id} button[phx-value-deck=b][disabled]")
+    end
+
     test "a problem shows as a chip on the row and counts in the Fila header", %{conn: conn} do
       [a, bad, late] = [titled("Um"), titled("Dois", tags: ["com defeito"]), titled("Três")]
       Repo.update!(Ecto.Changeset.change(late, status: :quarantined))

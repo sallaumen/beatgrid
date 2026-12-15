@@ -353,20 +353,24 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when deck in ["a", "b"] do
     # The engine checks the platter when the LOAD arrives. A silent breather
     # still owns the set pointer while its outgoing platter is free.
-    case get_track(id) do
+    with %{} = track <- get_track(id),
+         nil <- Health.blocking_problem(track) do
+      {at_ms, socket} = load_position(socket, params["at_ms"], track)
+
+      {:noreply,
+       push_event(socket, "dj_load", %{
+         deck: deck,
+         track: track_payload(track),
+         autoplay: false,
+         at_ms: at_ms
+       })}
+    else
       nil ->
         {:noreply, put_flash(socket, :error, "Faixa não encontrada — atualize a lista.")}
 
-      track ->
-        {at_ms, socket} = load_position(socket, params["at_ms"], track)
-
-        {:noreply,
-         push_event(socket, "dj_load", %{
-           deck: deck,
-           track: track_payload(track),
-           autoplay: false,
-           at_ms: at_ms
-         })}
+      problem ->
+        message = "#{health_label(problem)}. O deck #{String.upcase(deck)} não foi alterado."
+        {:noreply, socket |> refresh_health() |> put_flash(:error, message)}
     end
   end
 

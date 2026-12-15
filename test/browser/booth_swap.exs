@@ -42,7 +42,14 @@ BrowserFixture.run(fn url ->
   other = record.("_Inbox/Roendo Unha.wav", "Roendo Unha", "Luiz Gonzaga", [])
   last = record.("Fecho.wav", "Fecho", "Trio do ensaio", [])
 
-  {:ok, set} = Sets.create_filled("Troca na cabine", [first, flawed, last])
+  missing =
+    Factory.insert(:track,
+      tag_title: "Ausente",
+      norm_title: "ausente",
+      integrity_status: :missing_file
+    )
+
+  {:ok, set} = Sets.create_filled("Troca na cabine", [first, flawed, last, missing])
   {:ok, _} = Sets.connect_all(set)
 
   {_output, status} =
@@ -54,6 +61,8 @@ BrowserFixture.run(fn url ->
         {"BEATGRID_FIXTURE_SET", set.id},
         {"BEATGRID_FIRST_TRACK", first.id},
         {"BEATGRID_FLAWED_TRACK", flawed.id},
+        {"BEATGRID_LAST_TRACK", last.id},
+        {"BEATGRID_MISSING_TRACK", missing.id},
         {"BEATGRID_OTHER_TRACK", other.id}
       ]
     )

@@ -333,6 +333,7 @@ defmodule BeatgridWeb.BoothTracks do
           <.load_buttons
             track={e.track}
             deck_ids={@deck_ids}
+            blocker={load_blocker(@health, e.track.id)}
             queue={:remove}
             on_air={@pointer_id == e.track.id}
             set_id={@set.id}
@@ -840,6 +841,7 @@ defmodule BeatgridWeb.BoothTracks do
       ambiguous?: MapSet.member?(assigns.ambiguous_ids, track.id),
       lyric_query: if(track.lyric_hits != [], do: assigns.crate.query),
       lyric_index: lyric_index(track, assigns.lyric_pick),
+      blocker: load_blocker(assigns.health, track.id),
       problems: alerts(assigns.health, track.id)
     }
   end
@@ -879,6 +881,7 @@ defmodule BeatgridWeb.BoothTracks do
       <.load_buttons
         track={@row.track}
         deck_ids={@row.deck_ids}
+        blocker={@row.blocker}
         queue={@row.set_id && !@row.position && if(@row.swap, do: :swap, else: :add)}
         set_id={@row.set_id}
         swap={@row.swap}
@@ -891,6 +894,7 @@ defmodule BeatgridWeb.BoothTracks do
       <.lyric_hit
         :if={@row.track.lyric_hits != []}
         track={@row.track}
+        blocked={not is_nil(@row.blocker)}
         index={@row.lyric_index}
         phrase={@row.lyric_query}
       />
@@ -992,6 +996,9 @@ defmodule BeatgridWeb.BoothTracks do
 
   defp alerts(health, id), do: Map.get(health, id, [])
 
+  defp load_blocker(health, id),
+    do: Enum.find(alerts(health, id), &(Library.Health.severity(&1) == :blocking))
+
   defp swapping?(swap, entry), do: !!swap && swap.track.id == entry.track.id
 
   # Text actions of a row's state line: below the deck buttons, so a slip never loads a deck.
@@ -1030,6 +1037,7 @@ defmodule BeatgridWeb.BoothTracks do
   attr :set_id, :string, default: nil
   attr :on_air, :boolean, default: false
   attr :swap, :map, default: nil
+  attr :blocker, :atom, required: true
 
   defp load_buttons(assigns) do
     ~H"""
@@ -1079,8 +1087,10 @@ defmodule BeatgridWeb.BoothTracks do
         phx-value-deck="a"
         phx-value-track_id={@track.id}
         aria-label={"Carregar #{@track.tag_title || @track.filename} no deck A — #{@track.rel_path}"}
-        title="Carregar no deck A"
+        disabled={not is_nil(@blocker)}
+        title={if @blocker, do: health_label(@blocker), else: "Carregar no deck A"}
         class={[
+          "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-white/10 disabled:hover:bg-input",
           "booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border font-mono text-body-sm font-semibold text-primary-soft hover:border-primary hover:bg-primary/15",
           if({"a", @track.id} in @deck_ids,
             do: "border-primary/50 bg-primary/15",
@@ -1096,8 +1106,10 @@ defmodule BeatgridWeb.BoothTracks do
         phx-value-deck="b"
         phx-value-track_id={@track.id}
         aria-label={"Carregar #{@track.tag_title || @track.filename} no deck B — #{@track.rel_path}"}
-        title="Carregar no deck B"
+        disabled={not is_nil(@blocker)}
+        title={if @blocker, do: health_label(@blocker), else: "Carregar no deck B"}
         class={[
+          "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-white/10 disabled:hover:bg-input",
           "booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border font-mono text-body-sm font-semibold text-info hover:border-info hover:bg-info/15",
           if({"b", @track.id} in @deck_ids,
             do: "border-info/50 bg-info/15",
@@ -1117,6 +1129,7 @@ defmodule BeatgridWeb.BoothTracks do
   attr :track, :map, required: true
   attr :index, :integer, required: true
   attr :phrase, :string, required: true
+  attr :blocked, :boolean, required: true
 
   # The sung line a phrase search found, with a load that cues the deck on it.
   # A phrase sung more than once steps through its verses in place.
@@ -1166,7 +1179,12 @@ defmodule BeatgridWeb.BoothTracks do
           {@index + 1}/{@count}
         </span>
       </span>
-      <span class="dj-source-lyric-load" role="group" aria-label="Carregar neste verso">
+      <span
+        :if={!@blocked}
+        class="dj-source-lyric-load"
+        role="group"
+        aria-label="Carregar neste verso"
+      >
         <span aria-hidden="true" class="text-caption text-ink-muted">No verso</span>
         <button
           :for={

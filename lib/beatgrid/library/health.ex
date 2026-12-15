@@ -60,6 +60,20 @@ defmodule Beatgrid.Library.Health do
   @spec severity(problem()) :: severity()
   def severity(problem), do: Keyword.fetch!(@severities, problem)
 
+  @doc "The first reason a recording cannot play, from the track alone without a query."
+  @spec blocking_problem(Track.t()) :: problem() | nil
+  def blocking_problem(%Track{} = track), do: List.first(blocking_problems(track))
+
+  defp blocking_problems(facts) do
+    checks = [
+      not_in_library: facts.status != :present,
+      missing_file: facts.integrity_status == :missing_file,
+      corrupt: facts.integrity_status == :corrupt or :corrupt in facts.quality_issues
+    ]
+
+    for {problem, true} <- checks, do: problem
+  end
+
   @doc "The tag the DJ puts on a recording that plays badly; the manual defect mark."
   @spec defect_tag() :: String.t()
   def defect_tag, do: @defect_tag
@@ -106,9 +120,6 @@ defmodule Beatgrid.Library.Health do
   # exit and BPM rules; move the counts to SQL if the library outgrows a few thousand tracks.
   defp diagnose(facts) do
     checks = [
-      not_in_library: facts.status != :present,
-      missing_file: facts.integrity_status == :missing_file,
-      corrupt: facts.integrity_status == :corrupt or :corrupt in facts.quality_issues,
       truncated: :truncated in facts.quality_issues,
       defective: Enum.any?(facts.tags, &defect_tag?/1),
       gain_pending: is_nil(facts.gain_applied_at) and Loudness.needs_gain?(facts),
@@ -122,7 +133,7 @@ defmodule Beatgrid.Library.Health do
       duplicate_suspect: facts.duplicate_suspect?
     ]
 
-    for {problem, true} <- checks, do: problem
+    blocking_problems(facts) ++ for {problem, true} <- checks, do: problem
   end
 
   # The only instrumental the model knows: a version label in the title or filename.
