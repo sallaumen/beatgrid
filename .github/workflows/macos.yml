@@ -1,0 +1,35 @@
+name: macOS
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'macos/**'
+      - 'test/macos/**'
+      - 'config/runtime.exs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Build and exercise clean install, restart and upgrade
+        run: bash macos/package.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: ${{ matrix.runner }}
+          path: beatgrid-*.tar.gz
+          retention-days: 1
