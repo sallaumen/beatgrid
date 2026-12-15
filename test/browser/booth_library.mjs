@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
-import {watchPage} from "./diagnostics.mjs"
+import {boothState, watchDecks, watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -12,6 +12,7 @@ const {
 assert.ok(base && set && first, "Start through the SQL sandbox in booth_library.exs")
 const browser = await webkit.launch()
 let diagnose = () => ""
+let state = () => ""
 
 // The deck holding `trackId` plays it with its clock past `fromS`: returns the deck and time.
 const playing = (page, trackId, fromS = 0, timeout = 30_000) => page.waitForFunction(([id, from]) => {
@@ -57,6 +58,8 @@ try {
   await page.locator("[data-phx-main].phx-connected").waitFor()
   await page.waitForFunction(() => window.__djEngine)
 
+  await watchDecks(page)
+  state = () => boothState(page)
   page.setDefaultTimeout(5000)
   await page.getByRole("button", {name: "Tocar set do início"}).click()
   const start = await playing(page, first)
@@ -216,10 +219,41 @@ try {
   assert.deepEqual(await page.evaluate(() => window.recordMotion), [], "respect reduced motion")
   assert.equal((await playing(page, first, start.at)).deck, "a")
   assert.ok(await audio.evaluate(node => node === document.getElementById("dj-audio-a")))
+  await page.emulateMedia({reducedMotion: "reduce"})
+  await page.setViewportSize({width: 1920, height: 1080})
+  const key = page.locator('[data-dj-fire="crossfade"]')
+  await key.click()
+  await page.waitForFunction(() => window.__djEngine.snapshot().xfadePos > .57)
+  assert.ok(await page.evaluate(() => window.__djEngine.snapshot().transitioning))
+  assert.equal(await key.getAttribute("data-live"), "true")
+  assert.match(await page.locator('[for="dj-xfader"]').textContent(), /Xfade A → B/)
+  assert.match(await page.locator("#dj-tdir-wrap").textContent(), /Ao clicar/)
+  assert.equal(await page.locator(".dj-mix-cross-slot").getAttribute("data-side"), "B")
+  if (shots) {
+    await page.locator(".dj-mix-strip").screenshot({path: `${shots}/mixer.png`})
+    await page.locator("#dj-details-trans .dj-tool-body").screenshot({path: `${shots}/keys.png`})
+  }
+  await page.keyboard.press("x")
+  await page.waitForFunction(() => !window.__djEngine.snapshot().transitioning, null, {timeout: 15000})
+  assert.equal(await key.getAttribute("data-live"), null)
+  assert.equal((await page.locator('[for="dj-xfader"]').textContent()).trim(), "Crossfader")
+  assert.equal((await playing(page, first, start.at)).deck, "a")
+  // Cancel restores A locally before the server acknowledges its next track.
+  // B can still have the old id while the new hint is in flight.
+  await page.waitForFunction(id => {
+    const snap = window.__djEngine.snapshot()
+    return snap.activeDeck === "a" && snap.hintReady && snap.b.trackId === id && !snap.b.playing
+  }, last)
+  await key.click()
+  await page.waitForFunction(() => document.querySelector('[data-dj-fire="crossfade"]').dataset.live === "true")
+  await page.waitForFunction(() => !window.__djEngine.snapshot().transitioning, null, {timeout: 15000})
+  await page.locator('[data-dj-fire][data-live="true"]').waitFor({state: "detached"})
+  assert.equal(await page.locator(".dj-mix-cross-slot").getAttribute("data-side"), "B")
+  assert.equal((await playing(page, last)).deck, "b")
   assert.deepEqual(errors, [])
   console.log("booth library: ok")
 } catch (error) {
-  console.error(diagnose())
+  console.error(diagnose(), await state())
   throw error
 } finally {
   await browser.close()

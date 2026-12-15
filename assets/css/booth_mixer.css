@@ -225,3 +225,25 @@
 
   & .dj-mix-cross { margin: 0; }
 }
+
+/* Mirror physical travel from centre, not channel amplitude. The existing
+   range remains the only hit target, including while the engine glides. */
+.dj-mix-cross-slot::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 50%;
+  width: calc(50% - .625rem);
+  height: 3px;
+  transform-origin: left;
+  transform: scaleX(var(--distance, 0));
+  background: var(--blue);
+  pointer-events: none;
+}
+.dj-mix-cross-slot[data-side="A"]::after {
+  inset-inline-start: .625rem;
+  transform-origin: right;
+  background: var(--primary-soft);
+}
+.dj-mix-cross-slot input { z-index: 1; }
+.dj-mix-cross-slot[data-side="A"] input { --cap-line: var(--primary-soft); }
+.dj-mix-cross-slot[data-side="B"] input { --cap-line: var(--blue); }

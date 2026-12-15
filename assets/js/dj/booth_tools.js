@@ -81,3 +81,30 @@ export function markPlanned(buttons, type) {
     else button.removeAttribute("aria-keyshortcuts")
   }
 }
+
+// A second press can already point the other way while the first handoff
+// is still audible. Only the engine's confirmed destination owns this label.
+export function mountHandoff(buttons, label, caption) {
+  let live
+  function clear() {
+    if (!live) return
+    delete live.dataset.live
+    live.removeAttribute("aria-current")
+    label.textContent = "Crossfader"
+    caption.textContent = "Direção"
+    live = null
+  }
+  return {
+    get active() { return !!live },
+    start({deck, type}) {
+      clear()
+      live = buttons.find(button => button.dataset.djFire === type)
+      if (!live) return
+      live.dataset.live = "true"
+      live.setAttribute("aria-current", "true")
+      label.textContent = live.textContent.trim() + (deck === "b" ? " A → B" : " B → A")
+      caption.textContent = "Ao clicar"
+    },
+    clear
+  }
+}
