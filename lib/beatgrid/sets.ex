@@ -987,19 +987,23 @@ defmodule Beatgrid.Sets do
   The seat keeps its section role, the transition type and the DJ's pause and
   trio choices. The reason and the timings measured on the old recording are
   dropped, so the booth derives them again from the new one. Both recordings
-  stay in the library; nothing moves on disk.
+  stay in the library. The booth can require the displayed one-based position,
+  counting surviving rows even when stored positions have gaps.
   """
-  @spec replace(RecSet.t(), Library.Track.t(), Library.Track.t()) ::
+  @spec replace(RecSet.t(), Library.Track.t(), Library.Track.t(), pos_integer() | nil) ::
           {:ok, SetTrack.t()} | {:error, Error.t() | Ecto.Changeset.t()}
-  def replace(%RecSet{id: id}, old, new) do
+  def replace(%RecSet{id: id}, old, new, expected_position \\ nil) do
     result =
       with_locked_set(id, fn _set ->
         rows = RecSetQuery.lock_rows(id)
-        seats = Enum.drop_while(rows, &(&1.track_id != old.id))
+        {before, seats} = Enum.split_while(rows, &(&1.track_id != old.id))
 
         cond do
           seats == [] ->
             {:error, Error.new(:track_not_in_set, "Track is no longer in this set")}
+
+          not is_nil(expected_position) and length(before) + 1 != expected_position ->
+            {:error, Error.new(:stale_position, "The track has moved to another position")}
 
           Enum.any?(rows, &(&1.track_id == new.id)) ->
             {:error, Error.new(:already_in_set, "The replacement already has a seat in this set")}
