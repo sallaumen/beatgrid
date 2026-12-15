@@ -123,7 +123,8 @@ defmodule BeatgridWeb.BoothTracks do
           (is_nil(current) or e.position > current.position)
       end)
 
-    assigns = assign(assigns, current_entry: current, alerts_ahead: ahead)
+    assigns =
+      assign(assigns, current_entry: current, alerts_ahead: ahead, count: length(assigns.entries))
 
     ~H"""
     <section
@@ -149,7 +150,7 @@ defmodule BeatgridWeb.BoothTracks do
           >
             <span class="text-body-lg font-semibold text-ink">
               {if @current_entry,
-                do: "Fila #{@current_entry.position}/#{length(@entries)}",
+                do: "Fila #{@current_entry.position}/#{@count}",
                 else: "Fila do set"}
             </span>
             <span
@@ -289,7 +290,7 @@ defmodule BeatgridWeb.BoothTracks do
 
       <p id="dj-queue-announce" class="sr-only" aria-live="polite">{@announce}</p>
       <p id="dj-queue-help" class="sr-only">
-        Arraste para mudar a ordem. Alt com seta para cima ou para baixo move a faixa; Delete tira da fila.
+        Toque no número ou arraste para mudar a ordem. Alt com seta para cima ou para baixo move a faixa. Delete tira da fila.
       </p>
       <.crate_legend :if={@entries != []} queue />
       <ol
@@ -318,7 +319,28 @@ defmodule BeatgridWeb.BoothTracks do
               "hover:bg-white/3"
           ]}
         >
-          <span class="dj-source-position font-mono text-body-sm tabular-nums text-ink-muted">{e.position}</span>
+          <span class="dj-source-position font-mono text-body-sm tabular-nums text-ink-muted">
+            <%= if @count > 1 and @pointer_id != e.track.id do %>
+              <span class="relative block">
+                <span aria-hidden="true" class="invisible">{e.position}</span>
+                <select
+                  data-queue-position
+                  aria-label={"Mover #{e.track.tag_title || e.track.filename} na fila, nº #{e.position} de #{@count}"}
+                  title="Mover na fila"
+                  aria-keyshortcuts="ArrowUp ArrowDown"
+                  class="booth-feedback absolute inset-x-0 top-1/2 h-7 -translate-y-1/2 cursor-pointer appearance-none rounded-xs border border-white/10 bg-input text-center text-primary-soft hover:border-primary hover:bg-primary/15 pointer-coarse:-inset-x-1 pointer-coarse:h-10"
+                >
+                  <option :if={e.position > 1} value="up">Subir para nº {e.position - 1}</option>
+                  <option value="" selected>{e.position}</option>
+                  <option :if={e.position < @count} value="down">
+                    Descer para nº {e.position + 1}
+                  </option>
+                </select>
+              </span>
+            <% else %>
+              {e.position}
+            <% end %>
+          </span>
           <div class="dj-source-cover">
             <.cover src={cover_src(e.track)} artist={e.track.tag_artist} size={30} />
           </div>

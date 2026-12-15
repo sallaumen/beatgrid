@@ -111,6 +111,22 @@ try {
   assert.deepEqual(spill, [], "the row actions stay inside their rows at 1512×860")
   if (shots) await page.screenshot({path: `${shots}/booth-queue-mbp14.png`})
 
+  // Use the queue number without dragging, even on a phone.
+  await page.setViewportSize({width: 390, height: 844})
+  const position = row("Um").getByRole("combobox", {name: /Mover Um na fila/})
+  assert.equal(await position.count(), 1, "the queue ordinal doubles as a move control")
+  await position.focus()
+  await page.keyboard.press("ArrowUp")
+  await until(["Um", "Três", "Logo"])
+  assert.equal(await position.locator("option:checked").textContent(), "1")
+  assert.equal(await position.locator("option[value=up]").count(), 0)
+  assert.equal(await position.evaluate(el => document.activeElement === el), true)
+  await position.selectOption("down")
+  await until(["Três", "Um", "Logo"])
+  await page.reload()
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await until(["Três", "Um", "Logo"])
+
   assert.deepEqual(errors, [])
   console.log("booth queue: ok")
 } catch (error) {
