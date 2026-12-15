@@ -983,12 +983,7 @@ defmodule Beatgrid.Sets do
 
   @doc "Removes a track from the set and re-numbers the remaining positions."
   @spec remove(RecSet.t(), Library.Track.t()) :: :ok
-  def remove(set, track) do
-    case remove_for_undo(set, track) do
-      {:ok, _} -> :ok
-      {:error, %Error{code: code}} when code in [:set_not_found, :track_not_in_set] -> :ok
-    end
-  end
+  def remove(%RecSet{id: id}, track), do: edit_order(id, track.id, :remove)
 
   @doc "Removes a member, capturing its actual seat and the remaining order under the set lock."
   @spec remove_for_undo(RecSet.t(), Library.Track.t()) ::
@@ -1297,14 +1292,17 @@ defmodule Beatgrid.Sets do
      Error.new(:invalid_position, "Position is outside the set", %{max_position: length(rows)})}
   end
 
+  defp apply_order_edit(rows, index, :remove) do
+    remove_row(rows, index)
+    {:ok, :changed}
+  end
+
   defp apply_order_edit(rows, index, {:remove, track}) do
-    {row, rest} = List.pop_at(rows, index)
+    {row, rest} = remove_row(rows, index)
     previous_id = if index > 0, do: Enum.at(rows, index - 1).track_id
     transition = SetTrack.bind_legacy_learning(row.transition, previous_id)
     entry = %{track: track, role: row.role, position: index + 1, transition: transition}
 
-    Repo.delete!(row)
-    persist_order(rows, Enum.map(rest, &{&1.track_id, &1.role}))
     {:ok, %{entry: entry, order: Enum.map(rest, & &1.track_id)}}
   end
 
@@ -1318,6 +1316,13 @@ defmodule Beatgrid.Sets do
       persist_order(rows, Enum.map(ordered, &{&1.track_id, &1.role}))
       {:ok, :changed}
     end
+  end
+
+  defp remove_row(rows, index) do
+    {row, rest} = List.pop_at(rows, index)
+    Repo.delete!(row)
+    persist_order(rows, Enum.map(rest, &{&1.track_id, &1.role}))
+    {row, rest}
   end
 
   defp persist_order(before, track_roles, trios \\ nil) do
