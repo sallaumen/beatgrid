@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
-import {FX_SETTINGS_KEY, setEffect, setLevel} from "../../assets/js/dj/fx_settings.js"
+import {FX_SETTINGS_KEY, setEffect, setLevel, setMix} from "../../assets/js/dj/fx_settings.js"
 import {drawRoteiro} from "../../assets/js/dj/waveform.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
 
@@ -82,6 +82,21 @@ test("FX Auto's tooltip quotes the level's own description, so it follows the ta
   assert.ok(title().includes(`Sensibilidade Média com 1 ajuste seu: ${AUTO_LEVELS.media.description} `))
   fx.setSettings(setEffect(fx.settings(), "salao", {amount: "muito"}))
   assert.ok(title().includes("Sensibilidade Média com 2 ajustes seus: "))
+})
+
+test("FX Auto announces the tuned track limit and keeps support separate until the preset returns", t => {
+  const {fx, doc} = booth(t, {level: "alta"})
+  const auto = doc.ids["dj-fxauto"], title = () => auto.getAttribute("title")
+  auto.click()
+  fx.setSettings(setMix(fx.settings(), "budget", 4))
+  assert.match(title(), /Até 4 efeitos principais e até 3 de apoio por faixa\./)
+  assert.doesNotMatch(title(), /Até 20/)
+  fx.setSettings(setEffect(fx.settings(), "acento", {on: false}))
+  fx.setSettings(setMix(fx.settings(), "budget", 60))
+  assert.match(title(), /Até 60 efeitos principais por faixa\./)
+  assert.doesNotMatch(title(), /de apoio/)
+  fx.setSettings(setMix(fx.settings(), "budget", 20))
+  assert.ok(title().includes(AUTO_LEVELS.alta.description))
 })
 
 test("what Auto says twice in one pass stays on the feed, one line each; the next pass replaces it", t => {
