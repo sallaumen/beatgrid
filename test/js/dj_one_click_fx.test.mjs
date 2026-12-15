@@ -1575,3 +1575,19 @@ test("a manual loop keeps a running Auto send on the audio clock until its own t
   at(3200)
   assert.equal(fx.state("jato"), "off")
 })
+
+test("after a loop the next jet can arm at the accent's actual release", t => {
+  const {fx, deck, at, events} = newRig(t, {audio: accentRecord()})
+  assert.ok(fx.fire("acento", block(10_000, 12_000)).ok)
+  at(850)
+  at(1000)
+  deck.position -= 500
+  fx.moved({loopWrap: true})
+  assert.ok(fx.fire("jato", block(11_500, 13_500)).ok)
+  assert.equal(fx.state("acento"), "on")
+  at(1000)
+  at(300)
+  at(2200)
+  assert.deepEqual(events.filter(e => e.state === "off").map(e => [e.kind, e.reason]),
+    [["acento", "done"], ["jato", "done"]])
+})

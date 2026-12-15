@@ -505,7 +505,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         next.landMs === before.landMs && next.tailMs === before.tailMs &&
         next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
       if (fx.state === "on" && sameSpot) continue
-      const fits = sameSpot && !blocker(kept, next)
+      const fits = sameSpot && !blocker(kept.map(reservation), next)
       if (!fits || next.sliceBeats !== before.sliceBeats) {
         engine.oneClickFx(d, fx.kind, {})
         // This spot was already armed. Its regular arm window may have closed while the DJ tuned it.
@@ -647,28 +647,30 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return throwArmWindow(move.fromMs, beat)
   }
 
-  // A replan preserves sounding effects and hand moves. Their actual intervals can differ
-  // from the new roteiro; reserve room for them only where the new move would overlap.
+  function reservation({deck, kind, moveId, startMs, plan}) {
+    const offset = engine.decks[deck].fx?.loopOffsetMs?.(kind) ?? 0
+    return {kind, moveId, startMs: startMs + offset, tailMs: plan.tailEndMs + offset}
+  }
+
+  // A physical group cannot be armed twice. Independent groups may
+  // prepare ahead, even on Baixa, if their actual windows don't overlap.
   function blocker(effects, move) {
-    const {atOnce, layered} = rules
-    if (!isSupportFx(move.kind)) {
-      const hand = effects.find(fx => !fx.moveId && isSupportFx(fx.kind))
-      if (hand && move.kind !== "horizonte" && hand.startMs < move.tailMs && move.fromMs < hand.plan.tailEndMs) return hand.kind
-      effects = effects.filter(fx => !isSupportFx(fx.kind))
-    } else {
-      // Neighbouring moves can be armed together without sounding together.
-      effects = effects.filter(fx => !fx.moveId || fx.startMs < move.tailMs && move.fromMs < fx.plan.tailEndMs)
-      const main = effects.find(fx => !isSupportFx(fx.kind) && fx.kind !== "horizonte")
-      if (main) return main.kind
-      if (effects.length >= atOnce) return effects[0].kind
-    }
-    const owner = effects.find(fx => FX_GROUP[fx.kind] === FX_GROUP[move.kind] || !layered)
+    const owner = effects.find(fx => FX_GROUP[fx.kind] === FX_GROUP[move.kind])
     if (owner) return owner.kind
-    if (effects.length < atOnce) return null
-    const overlap = effects.filter(fx => fx.startMs < move.tailMs && move.fromMs < fx.plan.tailEndMs)
+    let overlap = effects.filter(fx => fx.startMs < move.tailMs && move.fromMs < fx.tailMs)
+    if (isSupportFx(move.kind)) {
+      const main = overlap.find(fx => fx.kind !== "horizonte")
+      if (main) return main.kind
+    } else {
+      const hand = overlap.find(fx => !fx.moveId && isSupportFx(fx.kind))
+      if (hand && move.kind !== "horizonte") return hand.kind
+      overlap = overlap.filter(fx => !isSupportFx(fx.kind))
+    }
+    if (!rules.layered) return overlap[0]?.kind ?? null
+    if (overlap.length < rules.atOnce) return null
     for (const fx of overlap) {
       const at = Math.max(move.fromMs, fx.startMs)
-      if (overlap.filter(other => other.startMs <= at && at < other.plan.tailEndMs).length >= atOnce) return fx.kind
+      if (overlap.filter(other => other.startMs <= at && at < other.tailMs).length >= rules.atOnce) return fx.kind
     }
     return null
   }
@@ -725,14 +727,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (armedMove(d, move.id)) continue
       // Do not start an old arrangement across the requested change.
       if (request && !move.finale && (request.air !== d || move.tailMs >= request.at || busy())) continue
-      const holder = blocker(Object.values(live[d]), move)
+      const effects = Object.values(live[d]).map(reservation)
+      const holder = blocker(effects, move)
       if (holder) pilot.blocked.set(move.id, holder)
       else {
         // A support touch may never occupy a primary move's physical slot.
-        const touch = live[d].acento
+        const touch = effects.find(fx => fx.kind === "acento")
         if (!isSupportFx(move.kind) && touch?.moveId &&
-            touch.startMs < move.tailMs && move.fromMs < touch.plan.tailEndMs &&
-            (move.kind !== "horizonte" || Object.keys(live[d]).length >= rules.atOnce)) {
+            touch.startMs < move.tailMs && move.fromMs < touch.tailMs &&
+            (move.kind !== "horizonte" || effects.length >= rules.atOnce)) {
           engine.oneClickFx(d, "acento", {})
         }
         arm(d, pilot, move, loaded)
