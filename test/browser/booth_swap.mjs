@@ -87,6 +87,19 @@ try {
   assert.equal(await mark.getAttribute("aria-pressed"), "true")
   assert.ok((await playing(page, other, later.at)).at > later.at, "marking a defect leaves the deck playing")
 
+  // Swap back with both decks idle. A second Enter should locate that
+  // recording in the queue, never activate a deck load.
+  await page.reload()
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await row(other).locator("[data-swap]").press("Enter")
+  const result = page.locator(`#dj-library-track-${flawed}`)
+  await result.locator("[phx-click=queue_replace]").press("Enter")
+  const locate = result.locator(`[aria-controls="dj-queue-track-${flawed}"]`)
+  assert.ok(await locate.evaluate(el => el === document.activeElement), "focus on replacement locator")
+  await page.keyboard.press("Enter")
+  await row(flawed).locator(".dj-source-identity a:focus").waitFor()
+  assert.equal(await page.locator("#dj-audio-a").evaluate(el => el.currentSrc), "")
+
   assert.deepEqual(errors, [])
   console.log("booth swap: the armed Próxima was swapped, deck B holds the new file and played it")
 } catch (error) {

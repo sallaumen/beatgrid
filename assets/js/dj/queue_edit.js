@@ -66,12 +66,24 @@ export function mountQueueEdit(booth, push) {
     }
   }
 
+  function afterLibraryEdit(button, setId) {
+    const row = button.closest("[data-dj-entry]")
+    const id = row.dataset.trackId
+    return afterEdit(button, setId, () => {
+      row.querySelector(`[aria-controls="dj-queue-track-${id}"]`)?.focus()
+    })
+  }
+
+  // A keyboard swap leaves the new locator ready, just like adding a track.
+  booth.addEventListener("phx:push:queue_replace", ({target, detail}) => {
+    if (detail.originalEvent?.detail !== 0) return
+    const restore = afterLibraryEdit(target, queue()?.dataset.setId)
+    if (restore) detail.loadingComplete.then(restore)
+  }, options)
+
   function addRecord(add, at) {
     const {setId: set_id, trackId: track_id} = add.dataset
-    const row = add.closest("[data-dj-entry]")
-    push("queue_add", {set_id, track_id, at}, afterEdit(add, set_id, () => {
-      row.querySelector(`[aria-controls="dj-queue-track-${track_id}"]`)?.focus()
-    }))
+    push("queue_add", {set_id, track_id, at}, afterLibraryEdit(add, set_id))
   }
 
   function refocus(id) {

@@ -897,6 +897,7 @@ defmodule BeatgridWeb.BoothTracks do
       </button>
       <button
         :if={@queue == :swap}
+        id={"dj-swap-track-#{@track.id}"}
         type="button"
         phx-click="queue_replace"
         phx-value-set_id={@set_id}
