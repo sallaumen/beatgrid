@@ -204,13 +204,16 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   on(root, "pointerdown", e => {
     if (e.button === 0 && root.contains(doc.activeElement) && e.target.closest("button:disabled")) e.preventDefault()
   })
-  // WebKit can leave a clicked button's focus on the surrounding workspace.
-  // Recover it only there, after the action has had a chance to move focus.
+  // WebKit can focus the workspace or defer blurring a newly disabled button.
+  // Preserve any other focus destination chosen by the action.
   on(root, "click", e => {
-    if (root.hidden || !e.isTrusted || !doc.activeElement?.contains(root)) return
+    if (root.hidden || !e.isTrusted) return
     const button = e.target.closest("button")
     if (!button) return
-    const target = button.disabled || button.hidden ? tabs.find(tab => tab.tabIndex === 0) : button
+    const unavailable = button.disabled || button.hidden
+    const active = doc.activeElement
+    if (!active?.contains(root) && !(unavailable && active === button)) return
+    const target = unavailable ? tabs.find(tab => tab.tabIndex === 0) : button
     target?.focus({preventScroll: true})
   })
   on(root, "keydown", e => {

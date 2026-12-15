@@ -65,8 +65,10 @@ try {
   await sheet.locator("[data-profile-apply]").click()
   assert.equal(await page.locator("#dj-fxauto").getAttribute("aria-pressed"), "false")
   assert.equal(await sheet.locator("[data-profile-current]").getAttribute("data-style"), "roots")
-  await sheet.locator("[data-profile-save]").click()
+  // Start with a focused button on every OS, even where WebKit does not focus mouse clicks.
+  await sheet.locator("[data-profile-save]").press("Enter")
   await page.waitForFunction(() => document.querySelector("#dj-console").dataset.fxSetProfile === "roots")
+  assert.ok(await sheet.evaluate(el => el.contains(document.activeElement)), "disabling Save retains sheet focus")
   const saved = await sheet.locator("[data-profile-save]").boundingBox()
   await page.mouse.click(saved.x + saved.width / 2, saved.y + saved.height / 2)
   await page.keyboard.press("Escape")
