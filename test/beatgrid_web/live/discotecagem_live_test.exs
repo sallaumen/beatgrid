@@ -2880,6 +2880,81 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       assert has_element?(view, "#dj-library-track-#{other.id} [data-queue-add]") == false
     end
 
+    defp replacement_click(view, replacement) do
+      [attrs] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#dj-library-track-#{replacement.id} button[phx-click=queue_replace]")
+        |> LazyHTML.attributes()
+
+      for {"phx-value-" <> name, value} <- attrs, into: %{}, do: {name, value}
+    end
+
+    test "a delayed replacement cannot take a different swap's seat", %{conn: conn} do
+      [a, b, other] = for _ <- 1..3, do: titled("Sina")
+      set = health_set([a, b])
+      view = open_console(conn, set)
+      view |> element("#dj-queue-track-#{a.id} [data-swap]") |> render_click()
+      delayed = replacement_click(view, other)
+      view |> element("#dj-queue-track-#{b.id} [data-swap]") |> render_click()
+
+      Sets.subscribe_set(set.id)
+      render_hook(view, "queue_replace", delayed)
+      assert Enum.map(Sets.tracks(set), & &1.id) == [a.id, b.id]
+      assert has_element?(view, "#dj-swap", "Trocando nº 2")
+      refute_received {:set_changed, _}
+
+      current = replacement_click(view, other)
+      render_hook(view, "queue_replace", current)
+      render_hook(view, "queue_replace", current)
+      assert Enum.map(Sets.tracks(set), & &1.id) == [a.id, other.id]
+      assert_received {:set_changed, _}
+      refute_received {:set_changed, _}
+    end
+
+    test "a replacement cannot follow a seat moved before the booth gets its update", %{
+      conn: conn
+    } do
+      [a, old, c] = [titled("Um"), titled("Sina"), titled("Três")]
+      other = titled("Sina", tag_artist: "Outra banda")
+      set = health_set([a, old, c])
+      view = open_console(conn, set)
+      view |> element("#dj-queue-track-#{old.id} [data-swap]") |> render_click()
+      click = replacement_click(view, other)
+
+      # A batch has committed a new order and has not yet notified the booth.
+      Sets.clear_quiet(set)
+      {:ok, _} = Sets.append_quiet(set, a)
+      {:ok, _} = Sets.append_quiet(set, c)
+      learned = %{"enabled" => true, "type" => "echo", "learned_from_ms" => 100_000}
+      {:ok, _} = Sets.append_quiet(set, old, "pico", learned)
+      expected = Sets.entries(set)
+      Sets.subscribe_set(set.id)
+
+      render_hook(view, "queue_replace", click)
+      assert Enum.map(Sets.tracks(set), & &1.id) == [a.id, c.id, old.id]
+      assert Sets.entries(set) == expected
+      assert has_element?(view, "#dj-queue-track-#{old.id}[data-position='3']")
+      refute has_element?(view, "#dj-swap")
+      refute_received {:set_changed, _}
+    end
+
+    test "a swap closed by reordering stays closed when the recording moves back", %{conn: conn} do
+      [a, b, other] = for _ <- 1..3, do: titled("Sina")
+      set = health_set([a, b])
+      view = open_console(conn, set)
+      view |> element("#dj-queue-track-#{b.id} [data-swap]") |> render_click()
+      delayed = replacement_click(view, other)
+
+      :ok = Sets.move(set, b, :top)
+      refute has_element?(view, "#dj-swap")
+      :ok = Sets.move(set, b, :bottom)
+      refute has_element?(view, "#dj-swap")
+      render_hook(view, "queue_replace", delayed)
+      assert Enum.map(Sets.tracks(set), & &1.id) == [a.id, b.id]
+    end
+
     test "a search with no other recording offers to take the record out", %{conn: conn} do
       [a, lonely] = [titled("Um"), titled("Sem Par")]
       set = health_set([a, lonely])
@@ -2895,7 +2970,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
     test "the record on air and one put on a deck by hand keep their seats", %{conn: conn} do
       [a, b, c, d] = Enum.map(["Um", "Dois", "Três", "Quatro"], &titled/1)
-      other = titled("Outra")
+      other = titled("Quatro", tag_artist: "Outro Trio")
       set = health_set([a, b, c, d])
       view = open_console(conn, set)
       render_click(view, "play_set", %{})
@@ -2909,8 +2984,9 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
 
       # A swap opened before the record went to a deck is refused at the write too.
       view |> element("#dj-queue-track-#{d.id} [data-swap]") |> render_click()
+      click = replacement_click(view, other)
       render_hook(view, "deck_loaded", %{"deck" => "b", "track_id" => d.id})
-      render_hook(view, "queue_replace", %{"set_id" => set.id, "track_id" => other.id})
+      render_hook(view, "queue_replace", click)
       assert Enum.map(Sets.entries(set), & &1.track.id) == [a.id, b.id, c.id, d.id]
       refute has_element?(view, "#dj-swap")
     end
@@ -2927,7 +3003,10 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
       render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
 
       view |> element("#dj-queue-track-#{b.id} [data-swap]") |> render_click()
-      render_hook(view, "queue_replace", %{"set_id" => set.id, "track_id" => other.id})
+
+      view
+      |> element("#dj-library-track-#{other.id} button[phx-click=queue_replace]")
+      |> render_click()
 
       other_id = other.id
       assert_push_event(view, "dj_hint", %{track: %{id: ^other_id}})

@@ -272,14 +272,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
         %{assigns: %{set: %{id: set_id}}} = socket
       ) do
     case in_set_entry(socket, id) do
-      %{track: track} ->
+      %{track: track, position: position} ->
         if swappable?(socket.assigns, id) do
           query = track.tag_title || Path.rootname(track.filename)
 
           {:noreply,
            socket
            |> assign(
-             swapping: id,
+             swapping: %{track: track, position: position, token: Ecto.UUID.generate()},
              rail_tab: "biblioteca",
              crate: BoothLibrary.search(socket.assigns.crate, %{"q" => query}),
              lyric_pick: %{},
@@ -299,14 +299,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event(
         "queue_replace",
-        %{"set_id" => set_id, "track_id" => id},
-        %{assigns: %{set: %{id: set_id} = set, swapping: old_id}} = socket
-      )
-      when is_binary(old_id) do
-    with %{track: old, position: position} <- in_set_entry(socket, old_id),
-         {:swappable, true} <- {:swappable, swappable?(socket.assigns, old_id)},
+        %{"set_id" => set_id, "track_id" => id, "token" => token},
+        %{
+          assigns: %{
+            set: %{id: set_id} = set,
+            swapping: %{track: old, position: position, token: token}
+          }
+        } = socket
+      ) do
+    with {:swappable, true} <- {:swappable, swappable?(socket.assigns, old.id)},
          %{} = new <- get_track(id),
-         {:ok, _seat} <- Sets.replace(set, old, new) do
+         {:ok, _seat} <- Sets.replace(set, old, new, position) do
       artist = if new.tag_artist, do: " (#{new.tag_artist})", else: ""
       text = "#{new.tag_title || new.filename}#{artist} entrou no nº #{position}"
 
@@ -871,7 +874,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
         else: socket
 
     report = socket.assigns.preflight && Sets.preflight(entries)
-    socket = socket |> assign(entries: entries, preflight: report) |> refresh_health()
+    swapping = refresh_swap(socket.assigns.swapping, entries)
+
+    socket =
+      socket
+      |> assign(entries: entries, preflight: report, swapping: swapping)
+      |> refresh_health()
 
     outgoing = active_track(socket)
 
@@ -906,6 +914,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
       end)
 
     assign(socket, health: health)
+  end
+
+  # A confirmation is valid only for the recording and ordinal the DJ chose.
+  defp refresh_swap(nil, _entries), do: nil
+
+  defp refresh_swap(%{track: %{id: id}, position: position} = swap, entries) do
+    case Enum.at(entries, position - 1) do
+      %{track: %{id: ^id} = track} -> %{swap | track: track}
+      _moved_or_removed -> nil
+    end
   end
 
   # The record on air keeps its seat, and so does one the DJ put on a deck by hand.
@@ -1848,7 +1866,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         ],
         hint_position: hint_position(assigns),
         empty_hint_label: empty_hint_label(assigns),
-        swap: assigns.swapping && Enum.find(assigns.entries, &(&1.track.id == assigns.swapping))
+        swap: assigns.swapping
       )
 
     ~H"""

@@ -1083,6 +1083,7 @@ defmodule BeatgridWeb.BoothTracks do
         id={"dj-swap-track-#{@track.id}"}
         type="button"
         phx-click="queue_replace"
+        phx-value-token={@swap.token}
         phx-value-set_id={@set_id}
         phx-value-track_id={@track.id}
         aria-label={"Trocar o nº #{@swap.position} da fila por #{@track.tag_title || @track.filename} — #{@track.rel_path}"}
