@@ -717,6 +717,27 @@ defmodule BeatgridWeb.BoothTracks do
       </div>
       <div class="dj-source-catalog flex min-h-0 flex-1 flex-col">
         <div
+          :if={@crate.filters != %{}}
+          id="dj-lib-applied"
+          role="group"
+          aria-label="Filtros ativos"
+          class="flex shrink-0 flex-wrap items-center gap-x-1 border-b border-white/8 px-2 py-0.5"
+        >
+          <button
+            :for={{field, value} <- BoothLibrary.active_filters(@crate)}
+            id={"dj-lib-remove-#{field}"}
+            type="button"
+            phx-click={JS.focus(to: "#dj-lib-filters summary") |> JS.push("remove_library_filter")}
+            phx-value-field={field}
+            phx-value-current={value}
+            class="booth-feedback inline-flex min-h-7 max-w-full items-center gap-0.5 rounded-sm px-0.5 text-body-sm text-ink-secondary pointer-coarse:min-h-8 pointer-coarse:px-1.5 hover:bg-white/5 hover:text-ink"
+          >
+            <span class="sr-only">Remover filtro </span>
+            <span class="truncate">{filter_label(field, value, @folders)}</span>
+            <.icon name="hero-x-mark" class="size-3 shrink-0 text-ink-muted" />
+          </button>
+        </div>
+        <div
           :if={@swap}
           id="dj-swap"
           class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-white/10 bg-surface-2 px-3 py-1.5 text-body-sm"
@@ -948,6 +969,14 @@ defmodule BeatgridWeb.BoothTracks do
     </span>
     """
   end
+
+  defp filter_label(:genre_folder, key, folders),
+    do: Enum.find_value(folders, key, &(&1.key == key && &1.display_name))
+
+  defp filter_label(:bpm_min, bpm, _), do: "BPM ≥#{bpm}"
+  defp filter_label(:bpm_max, bpm, _), do: "BPM ≤#{bpm}"
+  defp filter_label(:rating_min, rating, _), do: "Nota #{rating}+"
+  defp filter_label(:camelot, key, _), do: "Tom #{key}"
 
   defp recording_folder(path) do
     case Path.dirname(path) do

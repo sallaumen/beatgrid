@@ -40,6 +40,22 @@ defmodule BeatgridWeb.BoothLibrary do
     replace(%{state | query: query, sort: sort, filters: filters})
   end
 
+  def active_filters(state) do
+    for field <- @fields, value = state.filters[field], do: {field, value}
+  end
+
+  # A delayed click must not remove a newly selected value for the same field.
+  def remove_filter(state, %{"field" => field, "current" => current}) do
+    key =
+      Enum.find_value(active_filters(state), fn {key, value} ->
+        if to_string(key) == field and to_string(value) == current, do: key
+      end)
+
+    if key, do: replace(%{state | filters: Map.delete(state.filters, key)})
+  end
+
+  def remove_filter(_, _), do: nil
+
   def clear(state), do: replace(%{state | query: ""})
   def reset(state), do: replace(%{state | filters: %{}})
   def reverse(state), do: replace(%{state | dir: if(state.dir == :asc, do: :desc, else: :asc)})

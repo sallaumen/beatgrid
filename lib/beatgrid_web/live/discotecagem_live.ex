@@ -447,6 +447,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event("clear_library", _, socket),
     do: show_library(socket, BoothLibrary.clear(socket.assigns.crate))
 
+  def handle_event("remove_library_filter", params, socket),
+    do: show_library(socket, BoothLibrary.remove_filter(socket.assigns.crate, params))
+
   def handle_event("reset_library", _, socket),
     do: show_library(socket, BoothLibrary.reset(socket.assigns.crate))
 
