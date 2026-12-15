@@ -94,6 +94,23 @@ test("fine seeking after clicking a record overview keeps arrows away from the c
   assert.deepEqual(calls, [])
 })
 
+test("browsing the FX sheet keeps transport keys local until focus returns to the desk", () => {
+  const {doc, rehearsal, body, slider, pointerUp, key, calls} = fixture()
+  rehearsal.open = false
+  const inSheet = selector => selector === "#dj-fxsheet" ? {} : null
+  doc.activeElement = {tagName: "BUTTON", closest: inSheet}
+  for (const k of ["T", "a", "e", "n", "ArrowLeft", "ArrowRight"]) assert.equal(key(k), false)
+  assert.deepEqual(calls, [])
+
+  slider.closest = inSheet
+  pointerUp()
+  assert.equal(doc.activeElement, slider)
+  assert.equal(key("ArrowRight"), false)
+  doc.activeElement = body
+  assert.equal(key("ArrowRight"), true)
+  assert.deepEqual(calls, [.56])
+})
+
 test("only a pointer selection of the set hands the shortcuts back to the decks", () => {
   const {doc, rehearsal, body, dispatch, key, calls, release} = fixture()
   rehearsal.open = false

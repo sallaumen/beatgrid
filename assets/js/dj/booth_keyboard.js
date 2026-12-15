@@ -7,7 +7,9 @@ export function mountBoothKeyboard(booth, rehearsal) {
     pointerPicker = null
     if (rehearsal.open || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
     const t = e.target
-    if (t?.closest?.("#dj-show-history:popover-open")) return
+    // The catalog needs native horizontal scrolling. Only yield the transport
+    // while focus is inside the sheet; the decks stay usable behind it.
+    if (t?.closest?.("#dj-show-history:popover-open") || t?.closest?.("#dj-fxsheet")) return
     // Safari hands a clicked button's focus to the page's <main>: an ancestor of the
     // booth is as neutral as the body.
     if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t) && !t.contains?.(surface)) return
@@ -44,7 +46,7 @@ export function mountBoothKeyboard(booth, rehearsal) {
   const finishSlider = e => {
     const t = e.target
     if (t?.tagName !== "INPUT" || t.type !== "range" || !surface.contains(t)) return
-    if (rehearsal.open || t.closest?.(".dj-record-map")) t.focus({preventScroll: true})
+    if (rehearsal.open || t.closest?.(".dj-record-map") || t.closest?.("#dj-fxsheet")) t.focus({preventScroll: true})
     else t.blur()
   }
   const events = new AbortController()
