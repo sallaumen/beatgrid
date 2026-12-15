@@ -10,7 +10,7 @@ import {beatGrid} from "./beat_grid.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {scoreMeasurements, scoreSummary} from "./fx_score.js"
 import {mountFxSheet} from "./fx_sheet.js"
-import {LAYER, displayedMoves, heardMove, moveStart, pautaItems, planRoteiro} from "./fx_roteiro.js"
+import {LAYER, displayedMoves, heardMove, moveStart, pautaItems, planRoteiro, repeatLength} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio} from "./waveform.js"
 import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
@@ -91,6 +91,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return [d, ring && {ring, marks: [...ring.querySelectorAll("[data-mark]")], tail: ring.querySelector("[data-tail]")}]
   }))
   // The legenda no jog: one plate per layer, named while an effect of that layer sounds.
+  const sources = Object.fromEntries(DECKS.map(d => [d, [
+    byId(`dj-now-auto-${d}`), byId(`dj-now-hand-${d}`)
+  ]]))
   const captions = Object.fromEntries(DECKS.map(d => {
     const el = byId(`dj-fxcaption-${d}`)
     return [d, el && {el, voz: el.querySelector("[data-caption-voz]"), banda: el.querySelector("[data-caption-banda]")}]
@@ -327,8 +330,30 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return {used, total: used + left}
   }
 
+  // Auto's Repete catches a bar without engaging the transport loop.
+  // Name the slice and the total plays separately from the manual controls.
+  function repeatPreview(d) {
+    if (!track(d)) return ""
+    if (!settings.on) return "Auto desligado"
+    const deck = engine.decks[d], pilot = pilots[d], at = deck.positionMs()
+    const repeat = script(d).find(move => move.kind === "repete" && !pilot.fired.has(move.id) &&
+      !pilot.skipped.has(move.id) && !pilot.dropped.has(move.id) &&
+      (armedMove(d, move.id) || at <= armWindow(move, 60_000 / deck.bpm).to))
+    if (!repeat) return "Auto · Sem Repete previsto"
+    const when = deck.loop?.on && repeat.fromMs >= deck.loop.endMs ? "após o loop" : `em ${clock(moveStart(repeat))}`
+    return `Auto · Repete ${repeatLength(repeat.sliceBeats)} ${when}`
+  }
+
   // "Auto tocou 1 de 4" over the pauta, at every width.
   function paintPilot(d) {
+    const preview = byId(`dj-repeat-preview-${d}`)
+    if (preview) {
+      const text = repeatPreview(d)
+      if (preview.textContent !== text) {
+        preview.textContent = text
+        preview.title = text
+      }
+    }
     const {on} = settings, {used, total} = on ? count(d) : {}
     const text = on ? `${used} de ${total}` : ""
     const label = byId(`dj-copilot-count-${d}`)
@@ -611,8 +636,20 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // it leaves with the effect. The engine reports "on" a little early: the name hits on the word.
   function paintCaption(d, positionMs) {
     const caption = captions[d]
-    if (!caption) return
     const sounding = Object.values(live[d]).filter(fx => soundingNow(fx, positionMs))
+    const [auto, hand] = sources[d]
+    if (auto && hand) {
+      const names = automatic => sounding.filter(fx => !!fx.moveId === automatic)
+        .map(fx => fx.kind === "repete" && fx.plan?.plays ? `Repete ×${fx.plan.plays}` : NAMES[fx.kind]).join(" + ")
+      for (const [el, text] of [[auto, names(true)], [hand, names(false)]]) {
+        if (el.textContent !== text) {
+          el.textContent = text
+          el.title = text
+        }
+        if (el.hidden !== !text) el.hidden = !text
+      }
+    }
+    if (!caption) return
     const names = layer => sounding.filter(fx => LAYER[fx.kind] === layer).map(fx => NAMES[fx.kind]).join(" + ")
     const voz = names("voz"), banda = names("banda")
     for (const [plate, text] of [[caption.voz, voz], [caption.banda, voz && banda ? `+ ${banda}` : banda]]) {
@@ -1041,14 +1078,17 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const plan = loaded ? roteiro(d) : NOTHING
       const why = !loaded ? "sem-faixa" : !(deck.bpm > 0) ? "sem-bpm" : plan.length === 0 ? "vazio" : !settings.on ? "desligado" : null
       const gone = id => pilot.fired.has(id) || pilot.skipped.has(id) || pilot.dropped.has(id)
+      const loopEndMs = deck.loop?.on ? deck.loop.endMs : Infinity
       let coming
       for (const move of script(d)) {
         if (!gone(move.id) && moveStart(move) > positionMs && (!coming || moveStart(move) < moveStart(coming))) coming = move
       }
       return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
-        live: live[d], audioPositionMs: fxClock[d], positionMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.filter(m => !isSupportFx(m.kind)).length,
+        live: live[d], audioPositionMs: fxClock[d], positionMs, loopEndMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.filter(m => !isSupportFx(m.kind)).length,
         reason: why === "vazio" ? `${emptyReason(loaded, deck)} (${profileLabel().toLowerCase()})` : null,
-        ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: moveStart(coming)} : null}
+        ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: moveStart(coming),
+          ...(coming.fromMs >= loopEndMs ? {afterLoop: true} : {}),
+          ...(coming.sliceBeats ? {sliceBeats: coming.sliceBeats} : {})} : null}
     },
 
     inspect,

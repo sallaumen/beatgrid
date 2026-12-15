@@ -778,6 +778,10 @@ function shuffle(list, roll) {
   return out
 }
 
+export function repeatLength(sliceBeats) {
+  return `${sliceBeats} ${sliceBeats === 1 ? "tempo" : "tempos"} × ${BAR_BEATS / sliceBeats}`
+}
+
 export function moveStart(move) {
   if (move.kind === "repete" && move.sliceBeats) return move.fromMs + (move.landMs - move.fromMs) * move.sliceBeats / BAR_BEATS
   return move.audibleMs ?? move.softEntry?.fromMs ?? move.rest?.fromMs ??
@@ -814,7 +818,7 @@ export function* displayedMoves(plan, reports, done) {
 //   dropped  ids Auto let go on this pass (they read as past)
 export const PAUTA = Object.freeze({behind: 2, ahead: 16})
 
-export function pautaItems({plan = [], done = new Map(), dropped = new Set(), skipped = new Set(), live = {}, audioPositionMs, positionMs, bpm}) {
+export function pautaItems({plan = [], done = new Map(), dropped = new Set(), skipped = new Set(), live = {}, audioPositionMs, positionMs, bpm, loopEndMs = Infinity}) {
   if (!(bpm > 0)) return {items: [], playhead: 0}
   const beat = 60_000 / bpm
   const from = positionMs - PAUTA.behind * beat, to = positionMs + PAUTA.ahead * beat, span = to - from
@@ -836,10 +840,15 @@ export function pautaItems({plan = [], done = new Map(), dropped = new Set(), sk
     else if (next) state = "next"
     else state = "later"
     if (state === "next") next = false
+    // The record must reach the pickup. Once the send is running, its
+    // return can sound after the platter has already wrapped.
+    const afterLoop = sounding?.state !== "on" && (sounding?.startMs ?? move.fromMs) >= loopEndMs
     const kind = sounding?.kind ?? move.kind
     const left = state === "on" && !move.verse && move.layer === "voz" ? Math.max(positionMs, startMs) : startMs
     items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
       ...(isSupportFx(kind) ? {support: true} : {}),
+      ...(afterLoop ? {afterLoop: true} : {}),
+      ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {}),
       x0: x(left), x1: x(move.verse ? Math.max(left, Math.min(positionMs, endMs)) : Math.max(left, endMs)), state,
       beatsLeft: Math.max(0, Math.round((startMs - positionMs) / beat))})
   }

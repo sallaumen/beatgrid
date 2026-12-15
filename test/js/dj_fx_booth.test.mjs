@@ -43,6 +43,8 @@ function booth(t, {lyrics = [], bpm = 120, storage = new Map(), level = null} = 
     ids[`dj-throws-${d}`] = new El({}, buttons)
     ids[`dj-copilot-count-${d}`] = new El()
     ids[`dj-fxfeed-${d}`] = new El()
+    ids[`dj-now-auto-${d}`] = new El()
+    ids[`dj-now-hand-${d}`] = new El()
     const marks = [1, 2, 3, 4].map(n => Object.assign(new El({"data-mark": ""}), {dataset: {mark: String(n), on: "false"}}))
     ids[`dj-fxring-${d}`] = new El({}, [...marks, new El({"data-tail": ""})])
     const cells = [1, 2, 4, 8, 16].map(n => Object.assign(new El({"data-beats": ""}), {dataset: {beats: String(n)}}))
@@ -556,4 +558,28 @@ test("a move the DJ takes out of the roteiro is not armed, and can come back", t
   assert.match(feed("a").textContent, /^Eco voz voltou ao roteiro · “linha 0”/)
   tick(400)
   assert.deepEqual(calls.map(c => c.context.lyrics[0].label), ["linha 0"])
+})
+
+test("the pads separate the audible Auto repeat from the hand even after the record wraps", t => {
+  const {fx, ids, decks} = booth(t)
+  let clock = 12_400
+  decks.a.fx = {audioPositionMs: () => clock}
+  const report = {deck: "a", state: "on", startMs: 12_000, endMs: 14_000, plan: {beatMs: 500, tailEndMs: 14_000}}
+  fx.event({...report, kind: "subida"})
+  fx.event({...report, kind: "repete", moveId: "repeat", plan: {...report.plan, captureEndMs: 12_500, plays: 4}})
+  fx.paint("a", 12_400)
+  const auto = ids["dj-now-auto-a"], hand = ids["dj-now-hand-a"]
+  assert.equal(auto.hidden, true, "the captured first beat is still dry")
+  assert.equal(hand.textContent, "Subida")
+  clock = 12_700
+  fx.paint("a", 12_200)
+  assert.equal(auto.textContent, "Repete ×4")
+  assert.equal(auto.hidden, false)
+  fx.event({deck: "a", kind: "subida", state: "off"})
+  fx.paint("a", 12_300)
+  assert.equal(hand.hidden, true)
+  assert.equal(auto.hidden, false)
+  fx.event({deck: "a", kind: "repete", moveId: "repeat", state: "off"})
+  fx.paint("a", 12_400)
+  assert.equal(auto.hidden, true)
 })

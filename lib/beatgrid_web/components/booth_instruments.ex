@@ -570,24 +570,59 @@ defmodule BeatgridWeb.BoothInstruments do
       aria-label={"Pads do deck #{String.upcase(@d)}"}
     >
       <div id={"dj-pads-client-#{@d}"} phx-update="ignore" class="booth-pads-client">
-        <div
-          role="tablist"
-          aria-label={"Modo dos pads do deck #{String.upcase(@d)}"}
-          class="booth-pads-modes"
-        >
-          <button
-            :for={{mode, label} <- [{"cues", "Cues"}, {"loop", "Loop"}, {"fx", "FX"}]}
-            id={"dj-padmode-#{@d}-#{mode}"}
-            type="button"
-            role="tab"
-            data-pad-mode={mode}
-            aria-selected={to_string(mode == "fx")}
-            aria-controls={if mode == "loop", do: "dj-loops-#{@d}", else: "dj-padpanel-#{@d}-#{mode}"}
-            tabindex={if mode == "fx", do: "0", else: "-1"}
-            class="booth-feedback booth-pads-mode"
+        <div class="booth-pads-modes">
+          <div
+            role="tablist"
+            aria-label={"Modo dos pads do deck #{String.upcase(@d)}"}
+            class="booth-pad-tabs"
           >
-            {label}
-          </button>
+            <button
+              :for={{mode, label} <- [{"cues", "Cues"}, {"loop", "Loop"}, {"fx", "FX"}]}
+              id={"dj-padmode-#{@d}-#{mode}"}
+              type="button"
+              role="tab"
+              data-pad-mode={mode}
+              aria-selected={to_string(mode == "fx")}
+              aria-controls={
+                if mode == "loop", do: "dj-loops-#{@d}", else: "dj-padpanel-#{@d}-#{mode}"
+              }
+              tabindex={if mode == "fx", do: "0", else: "-1"}
+              class="booth-feedback booth-pads-mode"
+            >
+              {label}
+            </button>
+          </div>
+          <fieldset
+            id={"dj-loopstrip-#{@d}"}
+            disabled
+            class="booth-loop-strip"
+            aria-label={"Loop rápido do deck #{String.upcase(@d)}"}
+          >
+            <button
+              id={"dj-loophalf-#{@d}"}
+              type="button"
+              class="booth-feedback"
+              title="Metade da duração"
+              aria-label={"Reduzir o loop do deck #{String.upcase(@d)} pela metade"}
+            >÷2</button>
+            <button
+              id={"dj-quickloop-#{@d}"}
+              type="button"
+              class="booth-feedback booth-loop-toggle"
+              aria-pressed="false"
+              aria-label={"Iniciar loop de 4 tempos no deck #{String.upcase(@d)}"}
+            >
+              <span data-loop-action-label>Loop</span>
+              <span data-loop-length>4</span>
+            </button>
+            <button
+              id={"dj-loopdouble-#{@d}"}
+              type="button"
+              class="booth-feedback"
+              title="Dobro da duração"
+              aria-label={"Dobrar o loop do deck #{String.upcase(@d)}"}
+            >×2</button>
+          </fieldset>
           <button
             id={"dj-markcue-#{@d}"}
             type="button"
@@ -596,7 +631,8 @@ defmodule BeatgridWeb.BoothInstruments do
             aria-label={"Marcar cue na posição do deck #{String.upcase(@d)}"}
             class="booth-feedback booth-pads-mark"
           >
-            Marcar
+            <span class="hero-map-pin size-4" aria-hidden="true"></span>
+            <span class="booth-mark-label">Marcar</span>
           </button>
         </div>
 
@@ -739,15 +775,28 @@ defmodule BeatgridWeb.BoothInstruments do
           </div>
         </div>
         <div class="booth-fx-under">
-          <p
-            id={"dj-fxfeed-#{@d}"}
-            role="status"
-            aria-live="polite"
-            data-show="false"
-            data-tone="info"
-            class="booth-fx-feed"
-          >
-          </p>
+          <div class="booth-fx-readout">
+            <p id={"dj-repeat-preview-#{@d}"} class="booth-repeat-preview"></p>
+            <div
+              class="booth-now"
+              role="group"
+              aria-label={"Efeitos soando no deck #{String.upcase(@d)}"}
+            >
+              <span class="booth-now-auto">Auto</span>
+              <strong id={"dj-now-auto-#{@d}"} hidden></strong>
+              <span class="booth-now-hand">Manual</span>
+              <strong id={"dj-now-hand-#{@d}"} hidden></strong>
+            </div>
+            <p
+              id={"dj-fxfeed-#{@d}"}
+              role="status"
+              aria-live="polite"
+              data-show="false"
+              data-tone="info"
+              class="booth-fx-feed"
+            >
+            </p>
+          </div>
           <%!-- a pauta: o próximo efeito parado em cima, o roteiro deslizando até a agulha embaixo
                (pauta_view.js escreve tudo; os títulos do Auto e da sensibilidade vêm de fx_booth.js) --%>
           <div
