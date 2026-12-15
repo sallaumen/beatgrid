@@ -160,6 +160,72 @@ defmodule BeatgridWeb.BoothTracks do
             </span>
           </button>
         </h2>
+        <button
+          :if={@set}
+          id="dj-queue-find"
+          type="button"
+          class={[
+            @entries == [] && "hidden",
+            "size-7 shrink-0 rounded-md text-ink-secondary hover:bg-input hover:text-ink"
+          ]}
+          aria-label="Buscar na fila"
+          title="Buscar na fila"
+          aria-controls="dj-queue-search"
+          aria-expanded="false"
+          phx-mounted={JS.ignore_attributes("aria-expanded")}
+        ><.icon name="hero-magnifying-glass" class="size-4" /></button>
+        <div
+          :if={@set}
+          id="dj-queue-search"
+          phx-update="ignore"
+          role="search"
+          aria-label="Fila do set"
+          hidden
+        >
+          <input
+            type="search"
+            id="dj-queue-query"
+            aria-label="Localizar título ou artista na fila"
+            aria-keyshortcuts="Enter Shift+Enter ArrowDown Escape"
+            aria-describedby="dj-queue-find-help"
+            placeholder="Buscar na fila…"
+            autocomplete="off"
+            aria-controls="dj-queue-list"
+            class="min-w-0 flex-1 rounded-md border border-white/10 bg-input px-2 text-body text-ink"
+          />
+          <span id="dj-queue-find-help" class="sr-only">
+            Enter avança, Shift com Enter volta. Seta para baixo leva à faixa encontrada.
+            Esc fecha a busca.
+          </span>
+          <output class="font-mono text-caption text-ink-secondary" for="dj-queue-query"></output>
+          <button
+            type="button"
+            data-step="-1"
+            aria-label="Resultado anterior"
+            title="Anterior · Shift + Enter"
+          >
+            <.icon name="hero-chevron-up" class="size-4" />
+          </button>
+          <button
+            type="button"
+            data-step="1"
+            aria-label="Próximo resultado"
+            title="Próximo · Enter"
+          >
+            <.icon name="hero-chevron-down" class="size-4" />
+          </button>
+          <button
+            type="button"
+            id="dj-queue-jump"
+            class="booth-press text-body font-semibold text-primary-soft"
+            aria-label="Ir à faixa encontrada"
+            title="Ir à faixa · ↓"
+            hidden
+          >Ir</button>
+          <button type="button" aria-label="Fechar busca da fila" title="Fechar · Esc">
+            <.icon name="hero-x-mark" class="size-4" />
+          </button>
+        </div>
         <span :if={@entries == []} class="dj-queue-empty-label text-body-sm text-ink-muted">
           {if @set, do: "Set vazio", else: "Sem set"}
         </span>
@@ -228,12 +294,14 @@ defmodule BeatgridWeb.BoothTracks do
       <ol
         :if={@set}
         id="dj-queue-list"
+        phx-hook=".QueueFind"
         data-set-id={@set.id}
         aria-describedby="dj-queue-help"
         class="dj-source-list min-h-0 flex-1 overflow-auto"
       >
         <li
           :for={e <- @entries}
+          :key={e.track.id}
           id={"dj-queue-track-#{e.track.id}"}
           data-dj-entry
           draggable="true"
@@ -378,6 +446,10 @@ defmodule BeatgridWeb.BoothTracks do
           <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar
         </button>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".QueueFind">
+        import {queueFind} from "@/js/dj/queue_find.js"
+        export default queueFind
+      </script>
     </section>
     """
   end
