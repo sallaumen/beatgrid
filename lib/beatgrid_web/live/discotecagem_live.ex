@@ -2837,6 +2837,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {paintFilter, paintTransitionEcho} from "@/js/dj/effect_feedback.js"
         import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "@/js/dj/trip_identity.js"
         import {HOT_CUE_PADS, hotCues} from "@/js/dj/hot_cues.js"
+        import {loopLength, mountLoopControls} from "@/js/dj/loop_controls.js"
         import {mountPadModes} from "@/js/dj/pad_modes.js"
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
         import {libraryReady, mountSourceWorkspace} from "@/js/dj/source_workspace.js"
@@ -3065,17 +3066,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   const length = beats === 1 ? "1 tempo" : `${beats} tempos`
                   this.notice(`O loop de ${length} passa do fim da faixa no deck ${deck.toUpperCase()}.`)
                 },
-                loopState: ({deck, on, beats}) => {
-                  for (const b of [0.5, 1, 2, 4, 8]) {
-                    const chip = byId(`dj-loop-${deck}-${b}`)
-                    if (chip) chip.setAttribute("aria-pressed", String(on && beats === b))
-                  }
-                  paintLoopRegion(byId(`dj-loopregion-${deck}`), this.engine.decks[deck])
-                  if (on) {
-                    this.log(
-                      `loop ${beats ? beats + (beats === 1 ? " tempo" : " tempos") : "manual"} no deck ${deck.toUpperCase()}`
-                    )
-                  }
+                loopState: ({deck, on}) => {
+                  this.loopControls?.[deck]?.sync()
+                  const player = this.engine.decks[deck]
+                  paintLoopRegion(byId(`dj-loopregion-${deck}`), player)
+                  if (on) this.log(`loop ${loopLength(player.loop).label} no deck ${deck.toUpperCase()}`)
                 },
                 punchApplied: ({level}) => {
                   byId("dj-punch").value = Math.round(level * 100)
@@ -3368,16 +3363,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   if (ms != null && ms !== "") this.engine.cueTo(d, Number(ms))
                 })
               }
-              for (const beats of [0.5, 1, 2, 4, 8]) {
-                byId(`dj-loop-${d}-${beats}`).addEventListener("click", () =>
-                  this.engine.beatLoop(d, beats)
-                )
-              }
-              for (const action of ["half", "double", "reloop"]) {
-                byId(`dj-loopctl-${d}-${action}`).addEventListener("click", () =>
-                  this.engine.loopControl(d, action)
-                )
-              }
               // Marcar: a new cue where the needle stands, saved on the track (and on its pads).
               byId(`dj-markcue-${d}`).addEventListener("click", () => {
                 const deck = this.engine.decks[d]
@@ -3418,6 +3403,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
               accents: ACCENTS, log: msg => this.log(msg), notice: msg => this.notice(msg), seeds, profileSet})
             this.pautas = Object.fromEntries(["a", "b"].map(d =>
               [d, mountPauta({root: byId(`dj-pauta-${d}`), d, fx: this.fxBooth})]))
+            this.loopControls = Object.fromEntries(["a", "b"].map(d =>
+              [d, mountLoopControls({doc: document, engine: this.engine, d, notice: msg => this.notice(msg)})]))
             this.padModes = mountPadModes({doc: document, storage: padStorage})
             // Repetir set: ligado salvo se o DJ desligou neste navegador. O servidor
             // decide a próxima faixa, então a escolha guardada vai a ele no mount.
@@ -3744,6 +3731,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.placar?.destroy()
             for (const pauta of Object.values(this.pautas || {})) pauta.destroy()
             this.padModes?.destroy()
+            for (const strip of Object.values(this.loopControls || {})) strip.destroy()
             this.showTimeline.destroy()
             this.programScore.destroy()
             this.roomScore.destroy()
@@ -3945,7 +3933,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           clearDeckStatics(d) {
-            byId(`dj-loops-${d}`).disabled = true
+            this.loopControls[d].loaded(false)
             byId(`dj-markcue-${d}`).disabled = true
             this.setVinyl(d, null)
             const marks = byId(`dj-marks-${d}`)
@@ -4099,7 +4087,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           renderDeckStatics(d, track) {
-            byId(`dj-loops-${d}`).disabled = false
+            this.loopControls[d].loaded(true)
             byId(`dj-markcue-${d}`).disabled = false
             this.setVinyl(d, track)
             this.renderMarkers(d, track)
@@ -4296,6 +4284,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const target = byId(`dj-target-${d}`)
             if (target) paintTempoTarget(target, deck, this.engine.decks[d === "a" ? "b" : "a"])
             this.fxBooth?.paint(d, pos)
+            this.loopControls?.[d].paint(pos)
             this.pautas?.[d].paint(pos)
             const ring = byId(`dj-jogring-${d}`)
             if (ring) {

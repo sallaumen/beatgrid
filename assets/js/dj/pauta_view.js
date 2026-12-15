@@ -4,7 +4,7 @@
 // the next move with its count and the line it lands on. The booth's frame loop calls
 // paint(positionMs).
 
-import {NAMES, PAUTA} from "./fx_roteiro.js"
+import {NAMES, PAUTA, repeatLength} from "./fx_roteiro.js"
 import {clock} from "./one_click_fx.js"
 
 const GAP_PX = 4 // the least air between two chips that share a row
@@ -200,16 +200,16 @@ export function mountPauta({root, d, fx}) {
     if (!next) return
     const far = !coming && view.why == null ? view.ahead : null
     if (next.hidden !== !(coming || far)) next.hidden = !(coming || far)
-    if (coming) {
-      write(nextParts.name, coming.name)
-      write(nextParts.count, when(startsIn(coming, view.playhead)))
-      write(nextParts.line, coming.label ? `“${coming.label}”` : INTO_TURN.includes(coming.kind) ? "até a virada" : "")
-    } else if (far) {
-      write(nextParts.name, far.name)
-      write(nextParts.count, `em ${clock(far.atMs)}`)
-      write(nextParts.line, far.label ? `“${far.label}”` : "")
+    const move = coming || far
+    if (move) {
+      write(nextParts.name, move.name)
+      set(next, "held", String(Boolean(move.afterLoop)))
+      write(nextParts.count, move.afterLoop ? "após o loop" :
+        coming ? when(startsIn(coming, view.playhead)) : `em ${clock(far.atMs)}`)
+      const line = move.label ? `“${move.label}”` : INTO_TURN.includes(move.kind) && !move.sliceBeats ? "até a virada" : ""
+      write(nextParts.line, move.sliceBeats ? [repeatLength(move.sliceBeats), line].filter(Boolean).join(" · ") : line)
+      attr(nextParts.line, "title", nextParts.line.textContent)
     }
-    if (coming || far) attr(nextParts.line, "title", nextParts.line.textContent)
   }
 
   return {
@@ -235,13 +235,15 @@ export function mountPauta({root, d, fx}) {
         if (item.support) set(button, "support", "true")
         const [name, count, line] = button.children
         const counting = item.state === "next" || item.state === "armed"
-        const state = STATE_TEXT[item.state]
+        const held = item.afterLoop && (counting || item.state === "later")
+        set(button, "held", String(Boolean(held)))
+        const state = held ? "após o loop" : STATE_TEXT[item.state]
         write(name, item.name)
         const beats = startsIn(item, playhead)
-        write(count, counting ? String(beats) : "")
+        write(count, counting && !held ? String(beats) : "")
         write(line, state || (item.support ? "toque de apoio" : item.label ? `“${item.label}”` : INTO_TURN.includes(item.kind) ? "até a virada" : ""))
         const label = [`${item.name}${item.label ? ` em “${item.label}”` : ""}`, state,
-          (counting || (item.layer === "banda" && item.state === "later")) && when(beats),
+          !held && (counting || (item.layer === "banda" && item.state === "later")) && when(beats),
           item.hand && "armado à mão", item.support && "toque de apoio", "ver decisão"].filter(Boolean).join(", ")
         attr(button, "aria-label", label)
         attr(button, "title", label)
@@ -324,7 +326,7 @@ export function mountPauta({root, d, fx}) {
       if (empty.hidden !== !quiet) empty.hidden = !quiet
       if (quiet) write(empty, emptyText(view))
       paintNext(view, items.filter(item => item.state === "next" || item.state === "armed")
-        .sort(byStart)[0])
+        .sort((a, b) => Number(!!a.afterLoop) - Number(!!b.afterLoop) || byStart(a, b))[0])
     },
 
     // The skip key: the next move Auto has not armed yet leaves the roteiro; pressed again

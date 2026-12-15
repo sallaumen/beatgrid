@@ -1293,8 +1293,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     listen("canplay", () => retryReadyHint(deck))
     listen("durationchange", () => {
       emit("durationChanged", {deck: deck.id})
-      if (deck.loop.on && deck.loop.beats && !loopFits(deck, deck.loop.endMs)) {
-        const beats = deck.loop.beats
+      const beats = deck.loop.beats ?? deck.loop.resizedBeats
+      if (deck.loop.on && beats && !loopFits(deck, deck.loop.endMs)) {
         clearLoop(deck)
         emit("loopTooLong", {deck: deck.id, beats})
       }
@@ -2982,14 +2982,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     } else if (action === "toggle" && loop.endMs != null) {
       deck.loop = {...loop, on: !loop.on}
       if (deck.loop.on) armLoopChecker(deck)
-    } else if (action === "half" && loop.endMs != null) {
-      const len = Math.max((loop.endMs - loop.startMs) / 2, 30)
-      // O tamanho mudou — não é mais o loop do pad de N tempos.
-      deck.loop = {...loop, endMs: loop.startMs + len, beats: null}
-    } else if (action === "double" && loop.endMs != null) {
-      const endMs = loop.startMs + 2 * (loop.endMs - loop.startMs)
+    } else if (["half", "double"].includes(action) && loop.endMs != null) {
+      const factor = action === "half" ? 0.5 : 2
+      const length = (loop.endMs - loop.startMs) * factor
+      const endMs = loop.startMs + Math.max(length, 30)
       if (!loopFits(deck, endMs)) return
-      deck.loop = {...loop, endMs, beats: null}
+      // Resizing releases the original pad. Its pulse still matters for a hand
+      // sweep until the minimum loop length takes it off the beat grid.
+      const beats = loop.beats ?? loop.resizedBeats
+      deck.loop = {...loop, endMs, beats: null, resizedBeats: beats && length >= 30 ? beats * factor : null}
     } else if (action === "reloop" && loop.endMs != null) {
       // Reloop: the last loop back on, from its start, like a hardware reloop.
       deck.loop = {...loop, on: true}

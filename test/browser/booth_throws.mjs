@@ -206,8 +206,31 @@ try {
   await releaseOf()
   await until("dj-throw-b-subida", "off")
   assert.equal(await loop.getAttribute("aria-pressed"), "true")
+  const quick = page.locator("#dj-quickloop-b")
+  assert.equal(await quick.getAttribute("aria-pressed"), "true")
+  assert.equal(await quick.getAttribute("aria-label"), "Sair do loop de 1 tempo no deck B")
+  await quick.press("Enter")
+  assert.equal(await quick.getAttribute("aria-pressed"), "false")
+  assert.ok(await page.locator("#dj-quickloop-a").isDisabled(), "no loop on an unloaded deck")
+
+  // Stay on FX while resizing. A rejected double must keep the original loop.
+  await page.evaluate(() => window.__djEngine.decks.b.seek(27.1))
+  await page.waitForFunction(() => window.__djEngine.decks.b.positionMs() > 27_000)
+  const double = page.locator("#dj-loopdouble-b")
+  await double.click()
+  await double.click()
+  await quick.click()
+  assert.equal(await quick.getAttribute("aria-label"), "Sair do loop de 4 tempos no deck B")
+  await double.click()
+  assert.equal(await quick.getAttribute("aria-label"), "Sair do loop de 4 tempos no deck B")
+  await page.locator("#dj-loophalf-b").click()
+  assert.equal(await quick.getAttribute("aria-label"), "Sair do loop de 2 tempos no deck B")
+  assert.equal(await fxBank.getAttribute("aria-selected"), "true")
+  await quick.click()
   await loopBank.click()
-  await loop.click()
+  await page.locator("#dj-loopctl-b-reloop").click()
+  assert.equal(await quick.getAttribute("aria-label"), "Sair do loop de 2 tempos no deck B")
+  await quick.click()
   await fxBank.click()
 
   // Copiloto. Its Subida climbs into the section the roteiro planned (the voice's return at
@@ -237,6 +260,7 @@ try {
   assert.equal(await page.locator("#dj-pauta-b .booth-pauta-tally").innerText(), "Auto tocou 2 de 2")
   await page.waitForTimeout(500)
   await shot("room")
+  await page.waitForFunction(() => document.getElementById("dj-now-auto-b").innerText === "Salão", null, {timeout: 3_000})
 
   // The Placar counts only the hand echo that rang to its end in the voice's rest: the
   // cancelled radio and plateia, the climb off the lyric and Auto's room are no lances.
@@ -313,7 +337,7 @@ try {
     await page.setViewportSize({width, height: 800})
     // The browser resizes the lane before the booth's next frame places its chips.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    const clipped = await page.$$eval("#dj-throws-a button, #dj-throws-b button",
+    const clipped = await page.$$eval("#dj-throws-a button, #dj-throws-b button, .booth-loop-strip button",
       buttons => buttons.filter(b => b.scrollWidth > b.clientWidth + 1).map(b => b.id))
     assert.deepEqual(clipped, [], `no clipped FX label at ${width}px`)
     // The feed, the pauta and Auto's count hold at every width too.

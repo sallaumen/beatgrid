@@ -94,6 +94,9 @@ async function checkBoothControls(page) {
       [`dj-play-${deck}`, 44, 36],
       [`dj-cue-${deck}`, 32, 32],
       [`dj-sync-${deck}`, 32, 32],
+      [`dj-loophalf-${deck}`, 24, 24],
+      [`dj-quickloop-${deck}`, 44, 24],
+      [`dj-loopdouble-${deck}`, 24, 24],
     ];
     errors.push(...await checkButtonTargets(page, transport));
     const icon = page.locator(`#dj-playicon-${deck}`);

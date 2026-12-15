@@ -39,6 +39,7 @@ function pauta(t, {track = {id: "t1", lyrics, markers: [section]}, bpm = 100, le
   for (const d of ["a", "b"]) {
     doc.add(`dj-copilot-count-${d}`)
     doc.add(`dj-fxfeed-${d}`)
+    doc.add(`dj-repeat-preview-${d}`)
   }
   const lanes = ["voz", "banda"].map(name => Object.assign(doc.el({"data-lane": name}), {clientWidth: LANE}))
   const next = doc.el({"data-pauta-next": ""}, ["name", "count", "line"].map(part => doc.el({[`data-next-${part}`]: ""})))
@@ -380,4 +381,46 @@ test("opening a chip inspects its live decision without skipping it and a stale 
   action.click()
   assert.equal(fx.pauta("a", 20000).items.find(row => row.id === chip.dataset.id).state, "next")
   close.click()
+})
+
+test("a loop holds the Auto countdown beyond its end, then releases the same move", t => {
+  const {paint, decks, lanes, next} = pauta(t)
+  decks.a.loop = {on: true, startMs: 24_000, endMs: 24_600}
+  paint(24_050)
+  const climb = lanes[1].children.find(chip => chip.dataset.id === "subida@28800")
+  assert.deepEqual(next.children.slice(0, 2).map(el => el.textContent), ["Subida", "após o loop"])
+  assert.equal(climb.children[1].textContent, "")
+  assert.match(climb.getAttribute("aria-label"), /após o loop/)
+  decks.a.loop.on = false
+  paint(24_050)
+  assert.equal(next.children[1].textContent, "em 4 tempos")
+  assert.equal(climb.children[1].textContent, "4")
+})
+
+test("a loop leaves a reachable Auto move counting and a far one waiting for release", t => {
+  const {paint, decks, next} = pauta(t, {level: "baixa", track: {id: "t4", markers: [],
+    lyrics: [{ms: 60_000, end_ms: 63_000, voice_end_ms: 63_000, gap_ms: 3_000, label: "longe"}]}})
+  decks.a.loop = {on: true, startMs: 20_000, endMs: 21_000}
+  paint(20_000)
+  assert.equal(next.children[1].textContent, "após o loop")
+  decks.a.loop = {on: true, startMs: 55_000, endMs: 67_000}
+  paint(59_000)
+  assert.match(next.children[1].textContent, /^em \d+ tempos$/)
+})
+
+test("the loop bank previews the next Auto slice and follows a skipped repeat", t => {
+  const compose = () => [{id: "r1", kind: "repete", layer: "banda", group: "seco",
+    fromMs: 20_000, landMs: 22_000, tailMs: 22_000, sliceBeats: 1}]
+  const {fx, doc, paint, tick, decks, next} = pauta(t, {compose, bpm: 120})
+  const preview = doc.ids["dj-repeat-preview-a"]
+  paint(2_000)
+  tick(400)
+  assert.equal(preview.textContent, "Auto · Repete 1 tempo × 4 em 0:20")
+  assert.equal(next.children[2].textContent, "1 tempo × 4")
+  decks.a.loop = {on: true, startMs: 2_000, endMs: 4_000}
+  tick(400)
+  assert.match(preview.textContent, /após o loop$/)
+  assert.equal(fx.skip("a", "r1"), true)
+  tick(400)
+  assert.equal(preview.textContent, "Auto · Sem Repete previsto")
 })

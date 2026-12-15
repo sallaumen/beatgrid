@@ -660,11 +660,22 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
                "fieldset#dj-loops-#{d}[role=tabpanel][disabled][hidden] #dj-loop-#{d}-0\\.5"
              )
 
+      assert has_element?(
+               view,
+               "#dj-loopstrip-#{d}[disabled] #dj-quickloop-#{d}[aria-pressed=false]"
+             )
+
+      assert has_element?(view, "#dj-loophalf-#{d}")
+      assert has_element?(view, "#dj-loopdouble-#{d}")
+
       for action <- ~w(half double reloop) do
         assert has_element?(view, "#dj-loops-#{d} #dj-loopctl-#{d}-#{action}")
       end
 
-      assert has_element?(view, "#dj-padmode-#{d}-cues ~ #dj-markcue-#{d}[disabled]")
+      assert has_element?(
+               view,
+               "#dj-pads-client-#{d} [role=tablist] ~ #dj-markcue-#{d}[disabled]"
+             )
 
       for {kind, key} <- [
             {"eco", "E"},

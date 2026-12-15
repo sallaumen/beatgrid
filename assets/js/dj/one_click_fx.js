@@ -272,9 +272,10 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     const from = grid.shift(drop, -block)
     // A phrase outside a beat loop is unreachable. A manual sweep can
     // start on the loop's own pulse and run across successive passes.
-    if (["subida", "jato", "phaser"].includes(kind) && loop?.on && loop.beats > 0 &&
+    const padBeats = loop?.beats ?? loop?.resizedBeats
+    if (["subida", "jato", "phaser"].includes(kind) && loop?.on && padBeats >= 0.5 &&
         from >= loop.endMs && positionMs >= loop.startMs && positionMs < loop.endMs) {
-      const step = (loop.endMs - loop.startMs) / loop.beats
+      const step = (loop.endMs - loop.startMs) / padBeats
       // A late press may need the following pass. The wrap will re-arm
       // the pending timer even when the record itself ends at this loop.
       const pulse = Math.min(step, loop.endMs - loop.startMs)
