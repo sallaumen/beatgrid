@@ -24,9 +24,64 @@ try {
     await page.locator("#dj-source-focus").focus()
     await page.keyboard.press("Enter")
   }
+  // The final page has one row and no scrollbar. Up must still retrieve
+  // the previous verse, keeping keyboard and MIDI on the requested recording.
+  await page.locator("#dj-lib-query").fill("na rua azul")
+  await page.locator('#dj-lib-list[data-query="na rua azul"]').waitFor()
+  const previous = await page.locator("#dj-lib-list li").last().getAttribute("id")
+  const lastPage = async () => {
+    await page.locator("#dj-lib-next").click()
+    await page.locator('#dj-lib-list[data-action="next"][data-after="false"]').waitFor()
+  }
+  await lastPage()
+  const final = await page.locator("#dj-lib-list li").getAttribute("id")
+  const b = '.dj-source-lyric button[phx-value-deck="b"]'
+  await page.locator("#dj-lib-list " + b).press("ArrowUp")
+  await page.locator(`#${previous} ${b}:focus`).waitFor({timeout: 3000})
+  await page.keyboard.press("ArrowDown")
+  await page.locator("#dj-lib-list li:last-child " + b + ":focus").waitFor()
+
+  // A second turn can arrive before a scroll event has even fired. Once
+  // the next row is visible LOAD must cue it, not the old page's last row.
+  await page.locator("#dj-lib-query").fill("na rua azu")
+  await page.locator('#dj-lib-list[data-query="na rua azu"]').waitFor()
+  const midi = (...messages) => page.evaluate(messages => {
+    for (const detail of messages) window.dispatchEvent(new CustomEvent("dj:midi", {detail}))
+  }, messages)
+  const selected = id => page.waitForFunction(id => document.getElementById(id)?.style.outline, id, {timeout: 3000})
+  await midi({type: "browse", delta: 50}, {type: "browse", delta: 1})
+  await selected(final)
+  const position = Number(await page.locator("#" + final).getAttribute("data-lyric-ms")) / 1000
+  await midi({type: "load_b", pressed: true})
+  await page.waitForFunction(s => Math.abs(Number(document.querySelector("#dj-strip-b input[type=range]").value) - s) < 0.3, position)
+  assert.ok(await page.evaluate(() => ["a", "b"].every(d => document.getElementById("dj-audio-" + d).paused)))
+
+  await page.locator("#dj-lib-query").fill("na rua azul")
+  await page.locator('#dj-lib-list[data-query="na rua azul"]').waitFor()
+  await lastPage()
+  await midi({type: "browse", delta: 1}, {type: "browse", delta: -1})
+  await selected(previous)
+
+  // During debounce, LOAD must not act on a result from the previous search.
+  await page.locator("#dj-lib-query").fill("na rua az")
+  await midi({type: "load_a", pressed: true})
+  await page.locator('#dj-lib-list[data-query="na rua az"]').waitFor()
+  assert.equal(await page.evaluate(() => window.__djEngine.snapshot().a.trackId), null)
+
+  // Leave the verse before its page arrives. A late reply must not take focus back.
+  await lastPage()
+  await page.locator("#dj-lib-list " + b).evaluate(button => {
+    button.focus()
+    button.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", bubbles: true}))
+    document.querySelector("#dj-lib-query").focus()
+  })
+  await page.locator('#dj-lib-list[data-action="up"]').waitFor()
+  assert.ok(await page.locator("#dj-lib-query").evaluate(input => input === document.activeElement))
+
   // A matched row has two B buttons. Arrows keep the intent to load at the
   // verse and Enter must use the new row's cue, without starting either deck.
   await page.locator("#dj-lib-query").fill("vem dançar comigo")
+  await page.locator('#dj-lib-list[data-query="vem dançar comigo"]').waitFor()
   const verses = page.locator('#dj-lib-list .dj-source-lyric button[phx-value-deck="b"]')
   await verses.nth(1).waitFor()
   const cue = Number(await verses.nth(1).getAttribute("phx-value-at_ms")) / 1000

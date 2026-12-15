@@ -39,16 +39,22 @@ export function mountSourceWorkspace(booth) {
     const row = target.closest?.("[data-dj-entry]")
     if (!row || !booth.contains(row)) return
     const list = row.parentElement
-    const neighbor = down ? row.nextElementSibling : row.previousElementSibling
     event.preventDefault()
-    if (neighbor) {
+    const step = focused => {
+      // Prepending rows can blur the button during the DOM patch.
+      if (doc.activeElement !== target && !(focused === target && doc.activeElement === doc.body)) return
+      const neighbor = down ? row.nextElementSibling : row.previousElementSibling
+      if (!neighbor) return
       const deck = target.getAttribute("phx-value-deck")
       const column = deck ? `button[phx-value-deck="${deck}"]` : ".dj-source-identity a"
       // A verse hit offers a second load button for the same deck.
       const verse = target.hasAttribute("phx-value-at_ms") && neighbor.querySelector(column + "[phx-value-at_ms]")
       const next = verse || neighbor.querySelector(column)
       next?.focus()
-    } else if (!down) {
+    }
+    if (down ? row.nextElementSibling : row.previousElementSibling) return step()
+    if (list === catalog && catalog.requestLibraryPage?.(down, step)) return
+    if (!down) {
       const heading = list === catalog ? search() : booth.querySelector("#dj-queue-title button")
       heading.focus()
     }
