@@ -965,6 +965,54 @@ test("only the last profile request reaches storage, the room and both decks aft
   for (const d of ["a", "b"]) assert.match(w.ids[`dj-fxfeed-${d}`].textContent, /Raiz/)
 })
 
+test("an untracked breath starts after both the measured voice and the longer transcript", t => {
+  const lyrics = [{...line(100, 1600, 900, "vem pra cá"), end_ms: 2000}, line(2500, 4000, 100, "meu bem")]
+  const w = world(t, {lyrics})
+  w.run(400)
+  w.choose("roots")
+  w.run(1950)
+  assert.deepEqual(w.changed, [], "the recognizer still protects the line at the measured stop")
+  w.run(2050)
+  assert.deepEqual(w.changed, ["roots"], "one full beat of the original rest remains")
+  assert.equal(w.fx.pending(), null)
+})
+
+test("a manual effect on B owns the first untracked breath and the pilot waits for the next", t => {
+  const lyrics = [{...line(100, 1600, 1400, "vem pra cá"), end_ms: 2000},
+    {...line(3000, 7500, 1000, "meu bem"), end_ms: 8000}]
+  const w = world(t, {lyrics})
+  w.decks.b.playing = true
+  w.fx.key("subida", true)
+  w.choose("roots")
+  w.run(2000)
+  assert.notEqual(w.decks.b.fx.state("subida"), "off")
+  w.run(7950)
+  assert.deepEqual(w.changed, [])
+  assert.deepEqual(w.sounded("b").map(e => e.kind), ["subida"])
+  w.run(8050)
+  assert.deepEqual(w.changed, ["roots"])
+})
+
+test("an untracked breath cannot borrow the covered part of a gap or split a repeated hook", t => {
+  const lyrics = [
+    {...line(100, 1600, 899, "vem pra cá"), end_ms: 2000},
+    {...line(2600, 3700, 1400, "meu bem"), end_ms: 4000},
+    line(5100, 6000, 100, "meu bem"),
+    {ms: 6100, end_ms: 7100, label: "só legenda"},
+    {ms: 7200, voice_end_ms: 7700, end_ms: 8000, label: "sem pausa medida"},
+  ]
+  const w = world(t, {lyrics})
+  w.choose("roots")
+  w.run(9000)
+  assert.deepEqual(w.changed, [])
+  assert.equal(profileId(w.fx.pending()), "roots")
+  w.tracks.b.lyrics = []
+  w.decks.b.playing = true
+  w.snap.programDeck = "b"
+  w.run(9600)
+  assert.deepEqual(w.changed, ["roots"])
+})
+
 test("the pilot follows the band's eighth tracked beat and ignores a phrase crossed in a seek", t => {
   const w = world(t)
   w.tracks.a.beats = Array.from({length: 24}, (_, i) => i * 560)
