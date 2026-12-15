@@ -58,6 +58,13 @@ try {
   assert.equal(await page.locator("#dj-lib-query").inputValue(), "Roendo Unha")
   if (shots) await page.screenshot({path: `${shots}/booth-swap-open.png`})
 
+  // Hold the replacement file until the DJ has actually tried to mix it.
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  await page.route(new RegExp(`/audio/${other}(?:[?]|$)`), async route => {
+    await pending
+    await route.continue()
+  })
   await page.locator(`#dj-library-track-${other} button[phx-click=queue_replace]`).click()
   await page.locator(`#dj-queue-track-${other}[data-position="2"]`).waitFor()
   assert.match(await page.locator("#dj-queue-announce").textContent(),
@@ -69,6 +76,17 @@ try {
   await armed(page, other)
   assert.match(await page.locator("#dj-audio-b").evaluate(el => decodeURI(el.currentSrc || el.src)),
     new RegExp(`/audio/${other}`), "deck B holds the new recording's file")
+  try {
+    await page.locator('[data-dj-fire="crossfade"]').click({timeout: 5000})
+    const notice = page.locator('#dj-toast[data-show="true"]')
+    await notice.waitFor({timeout: 1800})
+    assert.match(await notice.textContent(), /deck ainda está carregando/i)
+    assert.equal(await page.evaluate(() => window.__djEngine.snapshot().transitioning), false)
+    if (shots) await page.screenshot({path: `${shots}/replacement-loading.png`})
+  } finally {
+    release()
+  }
+  await page.waitForFunction(() => window.__djEngine.snapshot().hintReady)
   const before = await playing(page, first)
   const after = await playing(page, first, before.at + 0.3, 10_000)
   assert.ok(after.at > before.at, `deck A kept playing through the swap (${before.at} → ${after.at} s)`)
