@@ -6,11 +6,15 @@ import { METER_PROCESSOR } from '../../assets/js/dj/passage_meter.js';
 
 const require = createRequire(import.meta.url);
 const engines = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const base = process.env.BEATGRID_FIXTURE_URL || process.env.BEATGRID_URL;
+assert.ok(base, 'Start through the SQL sandbox in passage_feedback.exs');
+const url = new URL('/discotecagem', base);
 const browser = await engines[process.env.BEATGRID_BROWSER || 'chromium'].launch();
-const url = new URL('/discotecagem', process.env.BEATGRID_URL || 'http://127.0.0.1:4003');
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-  for (const module of ['passage_score', 'passage_score_view', 'passage_comparison']) {
+  await page.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === url.origin ? route.continue() : route.abort());
+  for (const module of ['pulse', 'passage_score', 'passage_score_view', 'passage_comparison']) {
     const body = await readFile(new URL('../../assets/js/dj/' + module + '.js', import.meta.url), 'utf8');
     await page.route('**/__score-test/' + module + '.js', route => route.fulfill({ contentType: 'text/javascript', body }));
   }
