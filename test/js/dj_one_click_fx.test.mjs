@@ -1591,3 +1591,22 @@ test("after a loop the next jet can arm at the accent's actual release", t => {
   assert.deepEqual(events.filter(e => e.state === "off").map(e => [e.kind, e.reason]),
     [["acento", "done"], ["jato", "done"]])
 })
+
+test("only hand sweeps whose phrase is out of reach borrow the pad pulse", () => {
+  const context = {positionMs: 9_200, bpm: 120, lyrics, beats: 4}
+  const loop = {on: true, startMs: 9_130, endMs: 9_630, beats: 1}
+  for (const kind of ["subida", "jato", "phaser"]) {
+    const phrase = findSpot(kind, context)
+    for (const variant of [{on: false}, {beats: null}, {beats: 8, endMs: 13_130}]) {
+      assert.deepEqual(findSpot(kind, {...context, loop: {...loop, ...variant}}), phrase)
+    }
+    for (const beats of [0.5, 1, 2, 4, 8]) {
+      const pad = {...loop, beats, endMs: loop.startMs + beats * 500}
+      const spot = findSpot(kind, {...context, positionMs: pad.endMs - 180, loop: pad})
+      assert.deepEqual([spot.startMs, spot.endMs], [pad.endMs, pad.endMs + 2_000])
+    }
+  }
+  for (const kind of ["eco", "repete", "tremolo", "radio"]) {
+    assert.deepEqual(findSpot(kind, {...context, loop}), findSpot(kind, context))
+  }
+})

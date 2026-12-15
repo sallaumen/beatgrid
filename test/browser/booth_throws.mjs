@@ -193,6 +193,23 @@ try {
   await page.locator("#dj-throw-b-pingpong").click()
   assert.equal(await state(page.locator("#dj-throw-b-pingpong")), "off")
 
+  // The next phrase is outside the one-beat loop. Reach the top of the
+  // sweep and restore the dry mix without having to let the loop go.
+  await page.evaluate(() => window.__djEngine.decks.b.seek(9.1))
+  await page.waitForFunction(() => window.__djEngine.decks.b.positionMs() > 9_100)
+  const loopBank = page.locator("#dj-padmode-b-loop"), fxBank = page.locator("#dj-padmode-b-fx")
+  const loop = page.locator("#dj-loop-b-1")
+  await loopBank.click()
+  await loop.click()
+  await fxBank.click()
+  await page.locator("#dj-throw-b-subida").click()
+  await releaseOf()
+  await until("dj-throw-b-subida", "off")
+  assert.equal(await loop.getAttribute("aria-pressed"), "true")
+  await loopBank.click()
+  await loop.click()
+  await fxBank.click()
+
   // Copiloto. Its Subida climbs into the section the roteiro planned (the voice's return at
   // 20 s), which is no phrase downbeat of the ruler: armed from the plan, it releases there
   // and not at 21 s.

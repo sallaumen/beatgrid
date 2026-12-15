@@ -239,3 +239,48 @@ test("wrapping a manual beat loop preserves a running effect, a seek still stops
   deck.seek(12)
   assert.equal(deck.fx.state("radio"), "off")
 })
+
+for (const kind of ["subida", "jato", "phaser"]) {
+  test(`a manual ${kind} pressed inside a one-beat loop lands once and keeps the selected length`, t => {
+    const {a, engine, reports, tick} = booth(t)
+    const deck = engine.decks.a
+    a.at(9.13)
+    engine.beatLoop("a", 1)
+    const advance = ms => {
+      for (let i = 0; i < ms; i += 10) {
+        engine.ctx.currentTime += 0.01
+        a.at(a.currentTime + 0.01)
+        tick(10)
+      }
+    }
+    advance(80)
+    assert.ok(engine.oneClickFx("a", kind, {beats: 4}).ok)
+    advance(1550)
+    assert.ok(deck.loop.on)
+    const starts = reports.filter(e => e.kind === kind && e.state === "on")
+    assert.equal(starts.length, 1)
+    assert.deepEqual([starts[0].startMs, starts[0].endMs], [9630, 11630])
+    assert.equal(deck.fx.state(kind), "on")
+    assert.equal(engine.oneClickFx("a", kind, {}).state, "off")
+    advance(600)
+    assert.equal(deck.fx.state(kind), "off")
+    assert.equal(reports.at(-1).reason, "hand")
+  })
+}
+
+test("a late pad press near the end of the record waits one pass and counts the loop's beats", t => {
+  const {a, engine, reports, tick} = booth(t)
+  a.at(59.43)
+  engine.beatLoop("a", 1)
+  a.at(59.87)
+  const beatTimes = Array.from({length: 140}, (_, i) => i * 490)
+  assert.ok(engine.oneClickFx("a", "jato", {beats: 4, beatTimes}).ok)
+  for (let i = 0; i < 130; i++) {
+    engine.ctx.currentTime += 0.01
+    a.at(a.currentTime + 0.01)
+    tick(10)
+  }
+  const starts = reports.filter(e => e.kind === "jato" && e.state === "on")
+  assert.equal(starts.length, 1)
+  assert.deepEqual([starts[0].startMs, starts[0].endMs, starts[0].beats], [59_930, 61_930, 4])
+})
