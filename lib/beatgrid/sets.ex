@@ -282,8 +282,7 @@ defmodule Beatgrid.Sets do
   def live_hint(entries, outgoing, predecessors, opts \\ []) do
     case Enum.drop_while(entries, &(&1.track.id != outgoing.id)) do
       [] when is_list(predecessors) ->
-        positions = Map.new(entries, &{&1.track.id, &1.position})
-        prior_position = Enum.find_value(predecessors, 0, &positions[&1])
+        prior_position = predecessor_position(entries, predecessors, & &1.track.id)
 
         case Enum.at(entries, prior_position) do
           nil -> [%{track: outgoing}] |> loop_around(entries, opts) |> following_hint(nil)
@@ -293,6 +292,13 @@ defmodule Beatgrid.Sets do
       current_and_rest ->
         current_and_rest |> loop_around(entries, opts) |> following_hint(nil)
     end
+  end
+
+  # Both a refreshed hint and a Próxima edit follow the same surviving seat.
+  # Stored positions can have gaps, so count ordinals in the supplied order.
+  defp predecessor_position(rows, predecessors, track_id) do
+    positions = rows |> Enum.with_index(1) |> Map.new(fn {row, pos} -> {track_id.(row), pos} end)
+    Enum.find_value(predecessors, 0, &positions[&1])
   end
 
   @doc """
@@ -977,7 +983,22 @@ defmodule Beatgrid.Sets do
 
   @doc "Removes a track from the set and re-numbers the remaining positions."
   @spec remove(RecSet.t(), Library.Track.t()) :: :ok
-  def remove(%RecSet{id: id}, track), do: edit_order(id, track.id, :remove)
+  def remove(set, track) do
+    case remove_for_undo(set, track) do
+      {:ok, _} -> :ok
+      {:error, %Error{code: code}} when code in [:set_not_found, :track_not_in_set] -> :ok
+    end
+  end
+
+  @doc "Removes a member, capturing its actual seat and the remaining order under the set lock."
+  @spec remove_for_undo(RecSet.t(), Library.Track.t()) ::
+          {:ok, %{entry: entry(), order: [Ecto.UUID.t()]}} | {:error, Error.t()}
+  def remove_for_undo(%RecSet{id: id}, track) do
+    with {:ok, undo} <- edit_order_quiet(id, track.id, {:remove, track}) do
+      broadcast_set_changed(id)
+      {:ok, undo}
+    end
+  end
 
   # What a seat keeps when another recording takes it: the DJ's choices, not measurements.
   @seat_choices ~w(enabled type breather trio)
@@ -1053,15 +1074,16 @@ defmodule Beatgrid.Sets do
 
   @doc """
   Makes `track` the set's Próxima: right after `after_track_id` (the record on air),
-  joining the set first when it is not a member. With nothing of the set on air the
-  Próxima is the first record. One locked transaction and one broadcast; returns the
-  one-based position the track now holds.
+  joining the set first when it is not a member. If the playing record was removed,
+  follow its nearest surviving predecessor. With neither, start at the first record.
+  Returns the one-based position the track now holds.
   """
-  @spec play_next(RecSet.t(), Library.Track.t(), Ecto.UUID.t() | nil) ::
+  @spec play_next(RecSet.t(), Library.Track.t(), Ecto.UUID.t() | nil, [Ecto.UUID.t()] | nil) ::
           {:ok, pos_integer()} | {:error, Error.t()}
-  def play_next(set, track, after_track_id) do
+  def play_next(set, track, after_track_id, predecessors \\ nil) do
     queue_track(set, track, fn rows, index ->
-      next_position(index, Enum.find_index(rows, &(&1.track_id == after_track_id)))
+      anchor = predecessor_position(rows, [after_track_id | predecessors || []], & &1.track_id)
+      if index < anchor, do: anchor, else: anchor + 1
     end)
   end
 
@@ -1186,18 +1208,29 @@ defmodule Beatgrid.Sets do
   @doc """
   Puts removed entries back where they were, each with its section and the
   transition that led into it: the undo of `remove/2` and `remove_block/2`.
-  An entry that is a member again is left alone.
+  An entry that is a member again is left alone. A booth undo supplies the expected
+  remaining track IDs so a newer queue edit can invalidate the saved position.
   """
-  @spec restore(RecSet.t(), [entry()]) :: :ok | {:error, term()}
-  def restore(%RecSet{id: id}, seats) do
-    with {:ok, change} <- with_locked_set(id, fn _ -> restore_locked(id, seats) end) do
+  @spec restore(RecSet.t(), [entry()], [Ecto.UUID.t()] | nil) :: :ok | {:error, term()}
+  def restore(%RecSet{id: id}, seats, expected_order \\ nil) do
+    result =
+      with_locked_set(id, fn _ ->
+        rows = RecSetQuery.lock_rows(id)
+
+        if is_list(expected_order) and Enum.map(rows, & &1.track_id) != expected_order do
+          {:error, Error.new(:stale_order, "The queue order has changed")}
+        else
+          restore_locked(id, seats, rows)
+        end
+      end)
+
+    with {:ok, change} <- result do
       if change == :restored, do: broadcast_set_changed(id)
       :ok
     end
   end
 
-  defp restore_locked(id, seats) do
-    rows = RecSetQuery.lock_rows(id)
+  defp restore_locked(id, seats, rows) do
     members = MapSet.new(rows, & &1.track_id)
 
     missing =
@@ -1228,11 +1261,6 @@ defmodule Beatgrid.Sets do
       restore_seats(rest, id, rows, [row | added])
     end
   end
-
-  # One-based place after the on-air record once the moving track has left the list.
-  defp next_position(_index, nil), do: 1
-  defp next_position(index, on_air) when index > on_air, do: on_air + 2
-  defp next_position(_index, on_air), do: on_air + 1
 
   defp edit_order(set_id, track_id, action) do
     case edit_order_quiet(set_id, track_id, action) do
@@ -1269,18 +1297,20 @@ defmodule Beatgrid.Sets do
      Error.new(:invalid_position, "Position is outside the set", %{max_position: length(rows)})}
   end
 
+  defp apply_order_edit(rows, index, {:remove, track}) do
+    {row, rest} = List.pop_at(rows, index)
+    previous_id = if index > 0, do: Enum.at(rows, index - 1).track_id
+    transition = SetTrack.bind_legacy_learning(row.transition, previous_id)
+    entry = %{track: track, role: row.role, position: index + 1, transition: transition}
+
+    Repo.delete!(row)
+    persist_order(rows, Enum.map(rest, &{&1.track_id, &1.role}))
+    {:ok, %{entry: entry, order: Enum.map(rest, & &1.track_id)}}
+  end
+
   defp apply_order_edit(rows, index, action) do
     {row, rest} = List.pop_at(rows, index)
-
-    ordered =
-      case action do
-        :remove ->
-          Repo.delete!(row)
-          rest
-
-        dir ->
-          List.insert_at(rest, move_index(dir, index, length(rest)), row)
-      end
+    ordered = List.insert_at(rest, move_index(action, index, length(rest)), row)
 
     if ordered == rows do
       {:ok, :unchanged}
