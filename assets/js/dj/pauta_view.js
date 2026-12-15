@@ -209,6 +209,7 @@ export function mountPauta({root, d, fx}) {
       write(nextParts.count, `em ${clock(far.atMs)}`)
       write(nextParts.line, far.label ? `“${far.label}”` : "")
     }
+    if (coming || far) attr(nextParts.line, "title", nextParts.line.textContent)
   }
 
   return {

@@ -49,13 +49,23 @@ export function fxBankProblems(page, d) {
 
     // The head: the next move on the left, what Auto played on the right, never over each other.
     const next = pauta.querySelector("[data-pauta-next]"), tally = pauta.querySelector(".booth-pauta-tally")
-    if (shown(next) && shown(tally) && box(next).right > box(tally).left + 0.5) problems.push("the next move runs over Auto's count")
+    const inspect = pauta.querySelector("[data-decision-open]")
+    const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 &&
+      a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
     for (const el of pauta.querySelectorAll(".booth-pauta-head span, .booth-pauta-head strong, .booth-pauta-name")) {
       readable(el, `the pauta's “${el.textContent.trim()}”`, surface)
     }
-    const name = next.querySelector("[data-next-name]"), count = next.querySelector("[data-next-count]")
-    for (const el of [name, count]) {
-      if (shown(next) && box(el).right > box(next).right + 0.5) problems.push(`“${el.textContent}” is cut in the next-move line`)
+    for (const el of next.children) {
+      if (!shown(next) || !el.textContent.trim()) continue
+      const part = box(el)
+      const lyric = el.hasAttribute("data-next-line")
+      const cut = el.scrollWidth > el.clientWidth + 1
+      if (!within(part, box(next), 1) || (cut && (!lyric || part.width < 40 || el.title !== el.textContent))) {
+        problems.push(`“${el.textContent}” is cut in the next-move line`)
+      }
+      for (const control of [inspect, tally]) {
+        if (shown(control) && overlaps(part, box(control))) problems.push(`“${el.textContent}” runs over ${control.getAttribute("aria-label") || control.innerText}`)
+      }
     }
 
     // The chips: whole inside their lane, apart from each other, their name never cut.
