@@ -1249,7 +1249,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   let restQ = null // the low-pass's own resonance, read before the first Varredura touches it
   let firstEar = -1 // the side a Ping-pong's first repeat sounds on: the other one each throw
   const trackedBuses = {}
-  const live = {} // kind -> {token, context, spot, plan, timer, sounding}
+  const live = {} // kind -> {token, context, spot, plan, timer, clock, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
   const rate = () => deck.playbackRate || 1
@@ -1751,13 +1751,29 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         color((1 + Math.cos(Math.PI * t)) / 2, releaseS + t * (endS - releaseS))
       }
     }
-    armed.sounding = true
-    const tailS = tailEndS - now
-    report(kind, "on", {durationMs: Math.round(tailS * 1000), ...describe(armed)})
-    armed.timer = setTimeout(() => {
+    // A device interruption can freeze audio while page timers keep running.
+    // A silent marker ends on the same clock as the last scheduled repeat.
+    const clock = ctx.createConstantSource()
+    clock.offset.value = 0
+    clock.connect(deck.remixOutput)
+    clock.onended = () => {
+      if (live[kind] !== armed) return
+      clock.disconnect()
       delete live[kind]
       report(kind, "off", {reason: "done", moveId: armed.context.move?.id ?? null})
-    }, tailS * 1000)
+    }
+    clock.start()
+    clock.stop(tailEndS)
+    armed.clock = clock
+    armed.sounding = true
+    report(kind, "on", {durationMs: Math.round((tailEndS - now) * 1000), ...describe(armed)})
+  }
+
+  function clearSchedule(armed) {
+    if (!armed.clock) return clearTimeout(armed.timer)
+    armed.clock.onended = null
+    armed.clock.stop()
+    armed.clock.disconnect()
   }
 
   // Everything an effect drives, where it rests and how fast it eases back there: a cancel
@@ -1798,7 +1814,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   function cancel(kind, reason = "hand") {
     const armed = live[kind]
     if (!armed) return
-    clearTimeout(armed.timer)
+    clearSchedule(armed)
     delete live[kind]
     armed.releasePeak?.()
     if (armed.sounding && (armed.rest || armed.spot.verse)) release(rack[BUS[kind]].ret.gain, 0, ctx.currentTime, 0.005)
@@ -1856,7 +1872,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (destroyed) return
       destroyed = true
       for (const [kind, armed] of Object.entries(live)) {
-        clearTimeout(armed.timer)
+        clearSchedule(armed)
         for (const oscillator of armed.oscillators ?? []) oscillator.stop(ctx.currentTime)
         if (["foco", "oitava"].includes(kind)) armed.source?.stop(ctx.currentTime)
         delete live[kind]
