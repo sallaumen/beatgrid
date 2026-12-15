@@ -1,0 +1,92 @@
+#!/bin/bash
+# Packages own the tool versions. User data always lives outside a package.
+set -euo pipefail
+umask 077
+package=$(cd "$(dirname "$0")" && pwd -P)
+state="$HOME/.beatgrid-mac"
+mkdir -p "$state"
+cd "$state"
+key=$(shasum -a 256 "$package/runtime.lock" | cut -c1-16)
+tools="$state/tools-$key"
+export PATH="$tools/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export MAMBA_ROOT_PREFIX="$state/cache" LANG=en_US.UTF-8 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+export PGDATA="$state/database" PGPORT="${BEATGRID_MAC_DB_PORT:-55437}" PGDATABASE=postgres
+export PGUSER=beatgrid PGHOST=127.0.0.1 BEATGRID_MUSIC="$HOME/Music/Beatgrid"
+export BEATGRID_DESKTOP=1 PHX_SERVER=true PORT="${BEATGRID_MAC_PORT:-4317}" RELEASE_DISTRIBUTION=none
+
+if [[ $1 == prepare ]]; then
+  if [[ ! -f $tools/.ready ]]; then
+    "$package/micromamba" create --no-rc -y -p "$tools" -f "$package/runtime.lock"
+    for binary in ffmpeg ffprobe postgres initdb pg_ctl pg_dump python3 yt-dlp; do
+      test -x "$tools/bin/$binary"
+    done
+    "$tools/bin/ffprobe" -version
+    "$tools/bin/python3" -c 'import librosa, numpy; librosa.beat.beat_track(y=numpy.zeros(22050), sr=22050)'
+    touch "$tools/.ready"
+  fi
+  exit 0
+fi
+test -f "$tools/.ready"
+
+running() {
+  [[ -s server.pid ]] && read -r pid <server.pid && [[ $pid =~ ^[0-9]+$ ]] &&
+    /bin/ps -p "$pid" -o command= | grep -F "$package/erts-" >/dev/null
+}
+stop_server() {
+  if running; then
+    kill -TERM "$pid"
+    for _ in {1..90}; do running || return 0; sleep 1; done
+    return 1
+  fi
+}
+if [[ $1 == stop ]]; then
+  stop_server
+  if pg_ctl status >/dev/null; then pg_ctl -w stop; fi
+  exit 0
+fi
+
+if [[ ! -s database.key ]]; then openssl rand -hex 32 > database.key; fi
+if [[ ! -s session.key ]]; then openssl rand -hex 64 > session.key; fi
+if [[ ! -f .env ]]; then
+  printf 'SOUNDCHARTS_APP_ID=\nSOUNDCHARTS_API_KEY=\nAUDD_API_TOKEN=\n' > .env
+fi
+export PGPASSWORD SECRET_KEY_BASE DATABASE_URL
+PGPASSWORD=$(cat database.key)
+SECRET_KEY_BASE=$(cat session.key)
+DATABASE_URL="ecto://beatgrid:$PGPASSWORD@127.0.0.1:$PGPORT/postgres"
+if [[ ! -s $PGDATA/PG_VERSION ]]; then
+  initdb -U beatgrid --locale=C --auth=scram-sha-256 --pwfile=database.key -E UTF8
+fi
+if ! pg_ctl status >/dev/null; then
+  pg_ctl -w -l "$state/database.log" -o "-k '' -h 127.0.0.1 -p $PGPORT" start </dev/null
+fi
+
+if [[ $1 == install ]]; then
+  if [[ -f seeded ]]; then
+    pg_dump -Fc -f pending.dump
+    mv pending.dump previous.dump
+  fi
+  "$package/bin/beatgrid" eval '
+    Application.load(:beatgrid)
+    {:ok, _, _} = Ecto.Migrator.with_repo(Beatgrid.Repo, fn repo ->
+      Ecto.Migrator.run(repo, :up, all: true)
+      unless File.exists?("seeded") do
+        Code.eval_file(Application.app_dir(:beatgrid, "priv/repo/seeds.exs"))
+        File.touch!("seeded")
+      end
+      Beatgrid.Library.init_library()
+    end)'
+fi
+if ! running; then
+  nohup "$package/bin/beatgrid" start </dev/null >server.log 2>&1 &
+  echo $! >server.pid
+fi
+for _ in {1..90}; do
+  if running && curl --noproxy '*' -fsS --max-time 3 "http://127.0.0.1:$PORT/" -o /dev/null 2>/dev/null; then
+    exit 0
+  fi
+  kill -0 "$(cat server.pid)" 2>/dev/null || break
+  sleep 1
+done
+stop_server
+exit 1
