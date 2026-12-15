@@ -156,8 +156,7 @@ defmodule BeatgridWeb.MaintenanceLive do
           </.section_link>
           <.section_link id="maintenance-enrichment" title="Metadados">
             <span class="font-mono tabular-nums">{@youtube_pending}</span>
-            importações · <span class="font-mono tabular-nums">{@rare_pending}</span>
-            raras
+            importações · <span class="font-mono tabular-nums">{@rare_pending}</span> raras
           </.section_link>
           <.section_link id="maintenance-backup" title="Backup">
             {backup_label(@backup)}

@@ -1000,8 +1000,7 @@ defmodule BeatgridWeb.RescueLive do
                 }> · <span class="font-mono tabular-nums">{count(
                   @progress,
                   :unchecked
-                )}</span>
-                sem verificação</span><span :if={at = checked_at(@last_checked_at)}> · verificada em <span class="font-mono tabular-nums">{at}</span></span>
+                )}</span> sem verificação</span><span :if={at = checked_at(@last_checked_at)}> · verificada em <span class="font-mono tabular-nums">{at}</span></span>
               </span>
             </p>
             <button
