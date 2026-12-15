@@ -205,6 +205,30 @@
                 background-color var(--motion-feedback) var(--motion-standard);
   }
 }
+/* A second click on Usar must meet the disabled button, never Cancelar. */
+@container booth (width >= 48rem) {
+  .fx-profile-desk footer { flex-wrap: nowrap; }
+  .fx-profile-desk footer label { display: grid; grid-template-columns: auto 1fr; }
+  .fx-profile-desk footer > button { flex-shrink: 0; }
+  .fx-profile-desk [data-profile-set] { min-width: 8rem; column-gap: 0; }
+  .fx-profile-desk footer [data-profile-apply] {
+    min-width: 8.25rem;
+    min-height: 2.125rem;
+    font-size: var(--text-body);
+  }
+}
+/* Keep the saved set's extra actions together above the handover. */
+@container booth (48rem <= width < 68rem) {
+  .fx-profile-desk footer:has([data-profile-clear]:not([hidden])) {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    flex-wrap: wrap;
+  }
+  .fx-profile-desk [data-profile-set]:has([data-profile-clear]:not([hidden])) {
+    flex-basis: calc(100% - 14rem);
+  }
+}
 @container booth (width < 64rem) {
   .fx-profile-side { padding: .75rem; gap: .25rem .5rem; }
   .fx-profile-side ul { gap: .25rem .625rem; }
