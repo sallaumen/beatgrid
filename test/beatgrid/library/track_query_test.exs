@@ -618,6 +618,19 @@ defmodule Beatgrid.Library.TrackQueryTest do
       assert TrackLyricsQuery.split("Luz no salão", "olha") == {"Luz no salão", "", ""}
     end
 
+    test "a decomposed Portuguese lyric matches the same words as the displayed line" do
+      label = String.normalize("Vem, dançar no salão", :nfd)
+      track = sung("Baião", [%{"ms" => 500, "label" => label}])
+
+      for phrase <- ["dançar", "dancar no salao"] do
+        assert %{total: 1, tracks: [%{id: id, lyric_only: true, lyric_hits: [hit]}]} =
+                 TrackQuery.library_page(%{search: phrase, lyrics: true})
+
+        assert id == track.id
+        assert hit == %{ms: 500, label: label}
+      end
+    end
+
     test "an accented query finds an unaccented line" do
       track = sung("Baião", [%{"ms" => 500, "label" => "No salao da festa"}])
 

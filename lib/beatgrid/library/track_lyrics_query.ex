@@ -45,8 +45,15 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
   @type hit :: %{ms: non_neg_integer(), label: String.t()}
 
   # Postgres has no `unaccent` here; this table covers what Portuguese lyrics use.
-  @accented "ÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäåéèêëíìîïóòôõöúùûüçñ"
-  @plain "AAAAAAEEEEIIIIOOOOOUUUUCNaaaaaaeeeeiiiiooooouuuucn"
+  # Postgres translate walks its source alphabet for each character. List
+  # common unchanged letters first so they skip the entire accent table.
+  @common " abcdefghijklmnopqrstuvwxyz"
+  @accented @common <> "ÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäåéèêëíìîïóòôõöúùûüçñ"
+  # translate/3 removes trailing characters without a counterpart. A decomposed
+  # cedilla or accent belongs to its letter and must not become a word break.
+  @combining "\u0300\u0301\u0302\u0303\u0308\u030A\u0327"
+  @from_chars @accented <> @combining
+  @plain @common <> "AAAAAAEEEEIIIIOOOOOUUUUCNaaaaaaeeeeiiiiooooouuuucn"
 
   @doc """
   Sung lines containing `phrase`, by track, in song order. Case, accents and
@@ -69,20 +76,31 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
     from(l in TrackLyrics,
       join: line in fragment("unnest(?)", l.lines),
       on: true,
-      where:
-        fragment(
-          "strpos(regexp_replace(lower(translate(?->>'label', ?, ?)), '[^a-z0-9]+', ' ', 'g'), ?) > 0",
-          line,
-          @accented,
-          @plain,
-          ^term
-        ),
+      where: ^line_match(term),
       select: {l.track_id, fragment("?", line)}
     )
     |> Repo.all()
     |> Enum.flat_map(&hit/1)
     |> Enum.sort_by(fn {_track_id, hit} -> hit.ms end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  defp line_match(term) do
+    folded =
+      dynamic(
+        [_, line],
+        fragment("lower(translate(?->>'label', ?, ?))", line, @from_chars, @plain)
+      )
+
+    # Punctuation and whitespace only need collapsing between words.
+    text =
+      if String.contains?(term, " ") do
+        dynamic(fragment("regexp_replace(?, '[^a-z0-9]+', ' ', 'g')", ^folded))
+      else
+        folded
+      end
+
+    dynamic(fragment("strpos(?, ?) > 0", ^text, ^term))
   end
 
   defp hit({track_id, %{"ms" => ms, "label" => label}}) when is_integer(ms) and ms >= 0,
