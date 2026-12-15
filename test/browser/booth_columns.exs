@@ -7,7 +7,7 @@ BrowserFixture.run(fn url ->
   rate = 8_000
   seconds = 30
 
-  # A quiet tone: the wave only needs a decodable file, nothing is played.
+  # A quiet tone for the waveform and the muted transport check.
   pcm =
     for n <- 0..(rate * seconds - 1), into: <<>> do
       <<round(0.2 * :math.sin(2 * :math.pi() * 110 * n / rate) * 32_767)::signed-little-16>>

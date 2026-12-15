@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {paintDeckStatus, paintLoopRegion, paintPitchWait, syncFeedback} from "../../assets/js/dj/deck_status.js"
+import {paintDeckStatus, paintLoopRegion, paintPitchWait, paintTempoTarget, syncFeedback} from "../../assets/js/dj/deck_status.js"
 
 test("each waveform follows the mounted deck across loading, preview, scratch and eject", () => {
   const deck = {trackId: null, el: {}, ended() { return this.el.ended }, ready: () => false, audible: () => false}
@@ -58,6 +58,28 @@ test("the pitch note changes only on entering or leaving the wait", () => {
   assert.equal(text, "")
   assert.equal(label.title, undefined, "an empty description must not announce a pending change")
   assert.equal(writes, 3)
+})
+
+test("tempo equality follows both platters, not the requested or rounded BPM", () => {
+  const label = {dataset: {}}
+  const deck = {bpm: 120, playbackRate: 1, baseRate: 1}
+  const other = {bpm: 118, playbackRate: 1, baseRate: 1}
+  const read = () => {
+    paintTempoTarget(label, deck, other)
+    return label.textContent
+  }
+  assert.equal(read(), "alvo 118.0")
+  deck.playbackRate = 118 / 120
+  assert.equal(read(), "alvo 118.0", "a temporary bend is not a tempo setting")
+  deck.baseRate = 118 / 120
+  assert.equal(read(), "Mesmo BPM")
+  other.pitchPending = true
+  assert.equal(read(), "alvo 118.0")
+  other.pitchPending = false
+  other.playbackRate = 1.0002
+  assert.equal(read(), "alvo 118.0", "a small bend still rounds to 118.0")
+  other.bpm = null
+  assert.equal(read(), "")
 })
 
 test("SYNC describes a requested tempo while either deck still awaits its audio", () => {

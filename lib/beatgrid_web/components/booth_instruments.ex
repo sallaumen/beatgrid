@@ -455,7 +455,7 @@ defmodule BeatgridWeb.BoothInstruments do
             >
               <span
                 id={"dj-target-#{@d}"}
-                class="shrink-0"
+                class="min-w-[10ch] shrink-0 data-[matched=true]:text-green"
                 title="Andamento escolhido no outro deck para o SYNC"
               ></span>
               <span class="shrink-0">Decorrido <span id={"dj-el-#{@d}"}>0:00</span></span>
@@ -487,10 +487,11 @@ defmodule BeatgridWeb.BoothInstruments do
               id={"dj-cue-#{@d}"}
               type="button"
               aria-label={"Cue do deck #{String.upcase(@d)}"}
+              aria-pressed="false"
               title="Com a faixa pausada, marque o cue. Segure para ouvir e solte para voltar. Aperte Play enquanto segura para continuar tocando."
-              class="booth-feedback booth-deck-key border-white/15 bg-input text-ink-secondary hover:border-amber/50 hover:text-amber"
+              class="booth-feedback booth-deck-key booth-deck-cue border-white/15 bg-input text-ink-secondary hover:border-amber/50 hover:text-amber"
             >
-              Cue
+              <span class="pointer-events-none">Cue</span>
             </button>
             <button
               id={"dj-play-#{@d}"}
@@ -515,7 +516,7 @@ defmodule BeatgridWeb.BoothInstruments do
               title="Igualar o BPM ao outro deck (até ±8%). Use a borda do jog para encaixar as batidas."
               class="booth-feedback booth-deck-key border-white/15 bg-input text-ink-secondary hover:border-green/50 hover:text-green"
             >
-              Sync
+              <span class="pointer-events-none">Sync</span>
             </button>
           </div>
           <div data-mixing-only class="booth-deck-pitch">
