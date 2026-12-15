@@ -97,8 +97,10 @@ try {
   }
   await shot("count")
   await until("dj-throw-b-eco", "on")
-  // The engine reports "on" when it schedules, ~150 ms early; the ring hits on the word itself.
-  await page.waitForFunction(() => document.getElementById("dj-fxring-b").dataset.mode === "tail", null, {timeout: 1_000})
+  // The pad captures the phrase before the return. The ring and the
+  // score should report the audible answer together.
+  await page.waitForFunction(() => document.getElementById("dj-fxring-b").dataset.mode === "tail" &&
+    document.querySelector('#dj-pauta-b [data-id="mao:eco"]')?.dataset.state === "on", null, {timeout: 5_000})
   await page.waitForTimeout(700)
   await shot("echo")
   await until("dj-throw-b-eco", "off")

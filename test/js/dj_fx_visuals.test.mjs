@@ -38,15 +38,16 @@ test("the jog ring counts the last four beats, then drains with the tail", () =>
   assert.equal(spot.startMs, 20_200)
   const live = {kind: "eco", state: "armed", startMs: spot.startMs, endMs: spot.endMs, plan: planFor(spot, {bpm: 120})}
   assert.deepEqual(ringReading([live], 17_500), {mode: "idle"})
-  assert.deepEqual(ringReading([live], 18_200), {mode: "count", kind: "eco", beatsLeft: 4})
-  assert.deepEqual(ringReading([live], 19_350), {mode: "count", kind: "eco", beatsLeft: 2})
+  assert.deepEqual(ringReading([live], 19_200), {mode: "count", kind: "eco", beatsLeft: 4})
+  assert.deepEqual(ringReading([live], 20_350), {mode: "count", kind: "eco", beatsLeft: 2})
   const on = {...live, state: "on"}
-  assert.deepEqual(ringReading([on], spot.startMs), {mode: "tail", kind: "eco", left: 1})
-  const reading = ringReading([on], (spot.startMs + on.plan.tailEndMs) / 2)
+  assert.deepEqual(ringReading([on], spot.startMs), {mode: "count", kind: "eco", beatsLeft: 2})
+  assert.deepEqual(ringReading([on], 21_200), {mode: "tail", kind: "eco", left: 1})
+  const reading = ringReading([on], (21_200 + on.plan.tailEndMs) / 2)
   assert.equal(reading.mode, "tail")
   assert.ok(Math.abs(reading.left - 0.5) < 1e-9)
   // A sounding effect wins over one still waiting.
-  assert.equal(ringReading([live, on], 21_000).mode, "tail")
+  assert.equal(ringReading([live, on], 21_500).mode, "tail")
 })
 
 test("each repeat is drawn where it will sound, as tall as it is loud, and the duck is marked", () => {
@@ -84,7 +85,7 @@ test("the hit is the word, not the moment the engine schedules it", () => {
   const plan = {beatMs: 500, repeats: [], tailEndMs: 3_000}
   // Reported "on" 150 ms early: the ring stays fully charged until the playhead reaches the word.
   assert.deepEqual(ringReading([{kind: "eco", state: "on", startMs: 2_000, endMs: 2_250, plan}], 1_880),
-    {mode: "count", kind: "eco", beatsLeft: 0})
+    {mode: "count", kind: "eco", beatsLeft: 1})
   assert.equal(ringReading([{kind: "eco", state: "on", startMs: 2_000, endMs: 2_250, plan}], 2_000).mode, "tail")
 })
 
@@ -239,4 +240,13 @@ test("the new moves draw what they sound like: the lows gone for a bar, the eigh
     const shapes = throwShapes([{...spot(kind), plan: planFor(spot(kind), {bpm: 120})}], "#8b7bf0", null, entry)
     assert.deepEqual(shapes.filter(s => s.role === "open").map(s => s.atMs), [3_000], kind)
   }
+})
+
+test("the jog follows a running return across a platter loop and ignores a silent pickup beside it", () => {
+  const echo = {kind: "eco", state: "on", startMs: 9000,
+    plan: {beatMs: 500, repeats: [{atMs: 10000}], tailEndMs: 12000}}
+  const room = {kind: "salao", state: "on", startMs: 10100, rest: {fromMs: 11500},
+    plan: {beatMs: 500, preDelayMs: 50, tailEndMs: 14000}}
+  const audioPosition = kind => kind === "eco" ? 11000 : 10700
+  assert.deepEqual(ringReading([echo, room], 9500, audioPosition), {mode: "tail", kind: "eco", left: 0.5})
 })

@@ -100,21 +100,32 @@ export function finaleSpot({lines, bpm, positionMs = null, durationMs}) {
   return {index: span.index, line: span.line, fromMs: startMs, landMs: span.voiceEndMs}
 }
 
-// What the jog ring shows: the last four beats before a spot, then the tail draining.
-export function ringReading(live, positionMs) {
-  const sounding = live.filter(fx => fx.state === "on").at(-1)
-  // The engine reports "on" when it schedules, a little before the word: the hit is the word.
-  if (sounding && positionMs < sounding.startMs) return {mode: "count", kind: sounding.kind, beatsLeft: 0}
-  if (sounding) {
-    const span = sounding.plan.tailEndMs - sounding.startMs
-    const left = span > 0 ? (sounding.plan.tailEndMs - positionMs) / span : 0
-    return {mode: "tail", kind: sounding.kind, left: Math.min(1, Math.max(0, left))}
+// A scheduled send can spend several beats capturing in silence. The
+// return has to exist AND its gate has to open before the audience hears it.
+export function audibleStart({plan, planned, startMs, rest}) {
+  const open = plan?.softEntry?.fromMs ?? rest?.fromMs ?? planned?.rest?.fromMs ?? startMs
+  const returned = plan?.repeats?.[0]?.atMs ?? plan?.captureEndMs ?? startMs + (plan?.preDelayMs ?? 0)
+  return Math.max(open, returned)
+}
+
+// The jog counts down to the return. A silent pickup cannot displace a
+// sounding layer, even if the record has wrapped underneath both effects.
+export function ringReading(live, positionMs, audioPositionMs) {
+  let waiting = null
+  for (let i = live.length - 1; i >= 0; i--) {
+    const fx = live[i]
+    const start = audibleStart(fx)
+    const at = audioPositionMs?.(fx.kind) ?? positionMs
+    if (fx.state === "on" && at >= start) {
+      const span = fx.plan.tailEndMs - start
+      const left = span > 0 ? (fx.plan.tailEndMs - at) / span : 0
+      return {mode: "tail", kind: fx.kind, left: Math.min(1, Math.max(0, left))}
+    }
+    const beats = (start - at) / fx.plan.beatMs
+    if (beats <= COUNT_BEATS && (!waiting || beats < waiting.beats)) waiting = {kind: fx.kind, beats}
   }
-  const waiting = live.filter(fx => fx.state === "armed")
-    .map(fx => ({fx, beats: (fx.startMs - positionMs) / fx.plan.beatMs}))
-    .sort((a, b) => a.beats - b.beats)[0]
-  if (!waiting || waiting.beats > COUNT_BEATS) return {mode: "idle"}
-  return {mode: "count", kind: waiting.fx.kind, beatsLeft: Math.max(0, Math.ceil(waiting.beats))}
+  if (!waiting) return {mode: "idle"}
+  return {mode: "count", kind: waiting.kind, beatsLeft: Math.max(0, Math.ceil(waiting.beats))}
 }
 
 // Where the send stands at `ms`: up over the attack, held, then the engine's equal-power fall.

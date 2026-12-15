@@ -1496,3 +1496,35 @@ test("turning Auto off releases its running bus without cancelling the DJ's manu
   assert.equal(state("jato"), "off")
   assert.equal(state("radio"), "armed")
 })
+
+test("the waveform and the score place a roll at its first replay and a voice at its audible return", t => {
+  const roll = {...block("repete", 10_000, 12_000), sliceBeats: 1}
+  const dub = {id: "voz@2", kind: "dub", layer: "voz", fromMs: 12_500, landMs: 13_000, audibleMs: 13_250, tailMs: 14_000}
+  const w = world(t, {level: "alta", compose: () => [roll, dub]})
+  w.run(7000)
+  const [band, voice] = w.fx.wave("a").roteiro
+  assert.deepEqual([band.fromMs, voice.landMs], [10_500, 13_250])
+  assert.deepEqual(w.pauta().map(chip => chip.beatsLeft), [7, 13])
+})
+
+test("a manual pad can sound over Auto during a beat loop, and each tail finishes independently", t => {
+  const w = world(t, {level: "alta", compose: () => [block("jato", 10_000, 18_000)]})
+  w.run(11_000)
+  w.ids["dj-throw-a-radio"].click()
+  w.run(12_000)
+  const deck = w.decks.a
+  const wrap = () => {
+    deck.position -= 500
+    deck.fx.moved({loopWrap: true})
+    w.run(12_000)
+  }
+  const sounding = () => w.pauta().filter(chip => chip.state === "on").map(chip => chip.kind)
+  wrap()
+  assert.deepEqual(sounding(), ["jato", "radio"])
+  for (let i = 0; i < 9; i++) wrap()
+  assert.deepEqual(sounding(), ["jato"])
+  wrap()
+  wrap()
+  assert.deepEqual(sounding(), [])
+  assert.deepEqual(w.events.filter(e => e.state === "off").map(e => e.reason), ["done", "done"])
+})

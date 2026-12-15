@@ -138,3 +138,11 @@ test("a changing simulation hands focus back only when its own control retires",
     assert.ok(doc.activeElement === outside)
   }
 })
+
+test("the comparison leaves silent captures out of Dub and Repete like the live score", () => {
+  const dub = {...move("dub", 1000, 3000), rest: {fromMs: 1100}, audibleMs: 1250}
+  const roll = {...move("repete", 4000, 6000), landMs: 6000, sliceBeats: 1, layer: "banda"}
+  const score = scoreSummary([dub, roll], 7000)
+  assert.deepEqual(score.moves.map(m => m.fromMs), [1250, 4500])
+  assert.equal(score.coveredMs, 3250)
+})

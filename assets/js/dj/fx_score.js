@@ -1,8 +1,10 @@
 // The simulation spans the entire record. Two overlapping lanes cover the
 // same seconds only once, even when a return extends beyond the next entry.
+import {moveStart} from "./fx_roteiro.js"
+
 export function scoreSummary(plan, durationMs, partial = false) {
-  const moves = plan.map(({kind, layer, fromMs, tailMs, rest, softEntry}) => ({
-    kind, layer, fromMs: Math.max(0, softEntry?.fromMs ?? rest?.fromMs ?? fromMs), tailMs: Math.min(durationMs, tailMs),
+  const moves = plan.map(move => ({
+    kind: move.kind, layer: move.layer, fromMs: Math.max(0, moveStart(move)), tailMs: Math.min(durationMs, move.tailMs),
   })).filter(m => m.fromMs < m.tailMs).sort((a, b) => a.fromMs - b.fromMs)
   let coveredMs = 0, end = 0
   for (const move of moves) {

@@ -4,7 +4,7 @@
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
-import {DEFAULT_AUTO_LEVEL, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
+import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, measuredThrowStart, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
@@ -728,18 +728,10 @@ function shuffle(list, roll) {
   return out
 }
 
-// A scheduled send can spend several beats capturing in silence. The
-// return has to exist AND its gate has to open before the audience hears it.
-export function audibleStart({plan, planned, startMs, rest}) {
-  const open = plan?.softEntry?.fromMs ?? rest?.fromMs ?? planned?.rest?.fromMs ?? startMs
-  const returned = plan?.repeats?.[0]?.atMs ?? plan?.captureEndMs ?? startMs + (plan?.preDelayMs ?? 0)
-  return Math.max(open, returned)
-}
-
 export function moveStart(move) {
   if (move.kind === "repete" && move.sliceBeats) return move.fromMs + (move.landMs - move.fromMs) * move.sliceBeats / BAR_BEATS
   return move.audibleMs ?? move.softEntry?.fromMs ?? move.rest?.fromMs ??
-    (move.layer === "banda" || move.verse || move.kind === "reverso" ? move.fromMs : move.landMs)
+    (move.layer === "banda" || move.verse || move.kind === "reverso" ? move.fromMs : move.landMs ?? move.fromMs)
 }
 
 // Keep only the display fields of a report, never the engine's audio plan.

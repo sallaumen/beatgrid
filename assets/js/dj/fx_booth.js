@@ -3,14 +3,14 @@
 // and sound (one_click_fx.js); this module only asks it to arm, listens to
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
-import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwArmWindow, throwShapes} from "./fx_visuals.js"
+import {AUTO_LEVELS, audibleStart, finaleSpot, located, ringReading, suggestions, throwArmWindow, throwShapes} from "./fx_visuals.js"
 import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
 import {findProfile} from "./fx_profiles.js"
 import {beatGrid} from "./beat_grid.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
 import {scoreMeasurements, scoreSummary} from "./fx_score.js"
 import {mountFxSheet} from "./fx_sheet.js"
-import {LAYER, audibleStart, displayedMoves, heardMove, moveStart, pautaItems, planRoteiro} from "./fx_roteiro.js"
+import {LAYER, displayedMoves, heardMove, moveStart, pautaItems, planRoteiro} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio} from "./waveform.js"
 import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
@@ -770,11 +770,14 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const pilot = pilots[d], plan = script(d)
     if (pilot.wave?.plan === plan) return pilot.wave.list
     const reports = Object.values(live[d])
-    const active = new Map(reports.map(fx => [fx.moveId, fx.kind]))
+    const active = new Map(reports.map(fx => [fx.moveId, fx]))
     const visible = pilot.skipped.size ? plan.filter(move => !pilot.skipped.has(move.id)) : plan
     const list = Array.from(displayedMoves(visible, reports, pilot.fired), move => {
-      const kind = active.get(move.id) ?? move.kind
-      return {kind, layer: move.layer, name: NAMES[kind], fromMs: move.fromMs, landMs: move.landMs, lit: active.has(move.id)}
+      const fx = active.get(move.id), kind = fx?.kind ?? move.kind
+      const start = fx?.plan ? audibleStart(fx) : moveStart(move)
+      const voice = move.layer === "voz"
+      return {kind, layer: move.layer, name: NAMES[kind], fromMs: voice ? move.fromMs : start,
+        landMs: voice ? start : move.landMs, lit: !!fx}
     })
     pilot.wave = {plan, list}
     return list
@@ -993,7 +996,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       paintCaption(d, positionMs)
       const parts = rings[d]
       if (!parts) return
-      const reading = ringReading(Object.values(live[d]), positionMs)
+      const reading = ringReading(Object.values(live[d]), positionMs, fxClock[d])
       if (parts.ring.dataset.mode !== reading.mode) parts.ring.dataset.mode = reading.mode
       if (reading.mode === "count") {
         const charged = 5 - Math.max(1, reading.beatsLeft)
