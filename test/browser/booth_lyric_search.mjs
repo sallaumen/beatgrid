@@ -170,6 +170,61 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector("#dj-audio-a").paused), true)
 
   if (shots) await page.screenshot({path: `${shots}/lyric-search-loaded.png`})
+
+  // A filter may still be debouncing when the DJ presses LOAD. The previous
+  // selection must not replace B's nine-second cue with A's twenty-second one.
+  const filters = page.locator("#dj-lib-filters")
+  const min = filters.locator("[name=bpm_min]")
+  await filters.locator("summary").click()
+  await min.evaluate(input => {
+    input.value = "121"
+    input.dispatchEvent(new Event("input", {bubbles: true}))
+    window.dispatchEvent(new CustomEvent("dj:midi", {detail: {type: "load_b", pressed: true}}))
+  })
+  await line.waitFor({state: "detached"})
+  assert.equal(await page.evaluate(() => window.__djEngine.decks.b.platterTime()), 9)
+
+  // Down just after closing the filters waits for the remaining recording,
+  // even though the search text is unchanged. The first old row was 96 BPM.
+  await min.fill("")
+  await page.locator("#dj-lib-list > li:nth-child(2)").waitFor()
+  await min.evaluate(input => {
+    input.value = "120"
+    input.dispatchEvent(new Event("input", {bubbles: true}))
+    input.closest("details").querySelector(".dj-lib-filter-actions button:last-child").click()
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true, cancelable: true}))
+  })
+  await page.locator(`#dj-library-track-${track}:only-child .dj-source-identity a:focus`).waitFor({timeout: 3000})
+  await page.evaluate(() => {
+    for (const detail of [{type: "browse", delta: 1}, {type: "load_a", pressed: true}]) {
+      window.dispatchEvent(new CustomEvent("dj:midi", {detail}))
+    }
+  })
+  await page.waitForFunction(() => window.__djEngine.decks.a.platterTime() === 9, null, {timeout: 3000})
+  assert.ok(await page.evaluate(() => ["a", "b"].every(d => document.getElementById("dj-audio-" + d).paused)))
+
+  // LiveView leaves a refocused input alone. Clearing and entering the list
+  // before the reply must still agree with the cleared results.
+  await page.locator("#dj-lib-clear").evaluate(button => {
+    button.click()
+    const query = document.getElementById("dj-lib-query")
+    query.focus()
+    query.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true, cancelable: true}))
+  })
+  await page.locator('#dj-lib-list[data-query=""]').waitFor({timeout: 3000})
+  assert.equal(await page.locator("#dj-lib-query").inputValue(), "")
+  await page.locator("#dj-lib-list li:first-child .dj-source-identity a:focus").waitFor({timeout: 3000})
+
+  // Reversing the order sends immediately. A simultaneous browse turn must
+  // not select a recording from the order about to disappear.
+  const cursor = await page.locator("#dj-lib-direction").evaluate(button => {
+    button.click()
+    window.dispatchEvent(new CustomEvent("dj:midi", {detail: {type: "browse", delta: 1}}))
+    return Object.values(liveSocket.main.viewHooks).find(hook => hook.loadCursor).cursorTrackId
+  })
+  assert.equal(cursor, null)
+  await page.locator('#dj-lib-direction[aria-label="Usar ordem crescente"]').waitFor({timeout: 3000})
+
   assert.deepEqual(errors, [])
   console.log("booth lyric search: phrase hit, emphasis, verse steps and stopped cue on the line verified")
 } finally {

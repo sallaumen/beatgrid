@@ -2803,7 +2803,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {HOT_CUE_PADS, hotCues} from "@/js/dj/hot_cues.js"
         import {mountPadModes} from "@/js/dj/pad_modes.js"
         import {mountRehearsal} from "@/js/dj/rehearsal_panel.js"
-        import {mountSourceWorkspace} from "@/js/dj/source_workspace.js"
+        import {libraryReady, mountSourceWorkspace} from "@/js/dj/source_workspace.js"
         import {mountQueueEdit} from "@/js/dj/queue_edit.js"
         import {mountBoothKeyboard} from "@/js/dj/booth_keyboard.js"
         import {markPlanned, mountHandoff} from "@/js/dj/booth_tools.js"
@@ -4670,6 +4670,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           moveCursor(delta) {
+            if (this.railTab === "biblioteca" && !libraryReady()) return this.clearCursor()
             const rows = this.entryRows()
             if (!rows.length || !delta) return
             const index = rows.findIndex(row => row.dataset.trackId === this.cursorTrackId)
@@ -4733,6 +4734,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           loadCursor(deck) {
+            if (this.railTab === "biblioteca" && !libraryReady()) {
+              return this.notice("Aguarde a biblioteca atualizar e escolha a faixa antes do LOAD.")
+            }
             const row = this.entryRows().find(r => r.dataset.trackId === this.cursorTrackId)
             // A track found only by its lyrics loads parked on the verse its row shows;
             // one found by its title loads at the start, as the DJ asked for the song.

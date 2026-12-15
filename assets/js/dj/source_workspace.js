@@ -1,3 +1,18 @@
+// During debounce the form already shows the new search or BPM range while
+// the mounted rows still belong to the previous one. Then LiveView marks
+// changes and explicit page/sort actions as loading until the patch lands.
+export function libraryReady(doc = document) {
+  const query = doc.getElementById("dj-lib-query")
+  if (!query || query.value !== doc.getElementById("dj-lib-list")?.dataset.query) return false
+  if (query.form.matches(".phx-change-loading, .phx-submit-loading")) return false
+  if (query.form.querySelector(".phx-click-loading") || doc.querySelector("#dj-lib-pages .phx-click-loading")) return false
+  for (const field of query.form.querySelectorAll('input[type="number"]')) {
+    if (field.value === field.defaultValue) continue
+    if (!field.defaultValue || field.valueAsNumber !== Number(field.defaultValue)) return false
+  }
+  return true
+}
+
 // Keep both views on the same mounted decks, sources and audio elements.
 export function mountSourceWorkspace(booth) {
   const doc = booth.ownerDocument
@@ -13,19 +28,25 @@ export function mountSourceWorkspace(booth) {
   let pendingEntry = null
 
   function enterResults() {
-    if (pendingEntry === null || catalog.dataset.query !== pendingEntry) return
+    if (pendingEntry === null || !libraryReady(doc)) return
     if (doc.activeElement === search() && search().value === pendingEntry) {
       catalog.querySelector("[data-dj-entry] .dj-source-identity a")?.focus()
     }
     pendingEntry = null
   }
 
-  // Debounced searches may leave the previous rows mounted briefly.
+  // A sort or filter can change the results without changing the query.
   const results = new MutationObserver(enterResults)
-  results.observe(catalog, {attributes: true, attributeFilter: ["data-query"]})
+  results.observe(catalog, {attributes: true, attributeFilter: ["data-revision"]})
   for (const event of ["input", "blur"]) {
     search().addEventListener(event, () => { pendingEntry = null }, options)
   }
+
+  // LiveView preserves the value if the DJ returns to the input before
+  // the clear patch. Clear immediately so the next keystroke starts fresh.
+  search().form.addEventListener("click", event => {
+    if (event.target.closest?.("#dj-lib-clear")) search().value = ""
+  }, options)
 
   function browseRows(event, target) {
     if (event.shiftKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return
