@@ -10,7 +10,7 @@ import {fileURLToPath} from "node:url"
 const dir = mkdtempSync(join(tmpdir(), "beatgrid-listen-grid-"))
 try {
   const audio = join(dir, "tone.wav"), input = join(dir, "track.json"), out = join(dir, "probe")
-  execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=20", audio])
+  execFileSync("ffmpeg", ["-nostdin", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=40", audio])
   // Tracked beats at 520 ms, not the nominal 500 ms. The 16th beat is 320 ms
   // from its nominal position, but it is exactly on the record's tracked grid.
   const beats = Array.from({length: 38}, (_, i) => 400 + i * 520)
@@ -42,6 +42,21 @@ try {
     for (let i = 3 * 44100 * 2; i < 4 * 44100 * 2; i++) peak = Math.max(peak, Math.abs(wet[i] - dry[i]))
     assert.ok(peak > 0.001, `${kind} adds a prepared layer to the actual PCM`)
   }
+
+  // A low-density Raiz set still allows Foco. Leave one instrumental break and
+  // disable Eco and Calor so the worker has to supply this layer.
+  const lines = [14_000, 30_000].map((ms, i) => ({
+    ms, end_ms: ms + 2000, voice_end_ms: ms + 2000, gap_ms: 14_000, label: i ? "outra frase" : "primeira frase",
+  }))
+  const settings = {profile: "roots", effects: {eco: {on: false}, calor: {on: false}}}
+  writeFileSync(input, JSON.stringify({path: audio, bpm: 120, duration_ms: 40_000, lines, settings}))
+  execFileSync(process.execPath, [fileURLToPath(new URL("./fx_listen.mjs", import.meta.url)), input,
+    "--level=baixa", "--from-s=17", "--to-s=23", `--out=${out}`, "--tag=roots"], {encoding: "utf8"})
+  const {moves} = JSON.parse(readFileSync(`${out}-roots.json`, "utf8"))
+  assert.equal(moves.length, 1, "Raiz keeps its instrumental slot at Baixa")
+  assert.equal(moves[0].kind, "foco")
+  assert.equal(moves[0].startMs, 18_000)
+  assert.ok(moves[0].sounded && moves[0].deltaDb > -85, "the automatic layer changes the rendered samples")
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

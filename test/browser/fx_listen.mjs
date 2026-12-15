@@ -56,7 +56,9 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
   const tonal = ["foco", "oitava"]
   const pending = new Set()
   let plan = []
-  if (tonal.includes(probe?.kind) || (!probe && level !== "baixa" && LAYER.foco)) {
+  // Raiz and Sanfona can use tonal layers even at Baixa. The planner
+  // checks the effective profile caps before calling each eligibility probe.
+  if (tonal.includes(probe?.kind) || (!probe && LAYER.foco)) {
     const {prepareHarmonic} = await import("/dj/fx_harmonic.js")
     const {suspensionProfile} = await import("/dj/fx_tonal.js")
     const ready = (from, to, kind) => {
