@@ -541,8 +541,11 @@ class Deck {
     this.fx?.moved({loopWrap})
   }
 
-  pause() {
+  pause({parkReceiver = false} = {}) {
     if (this.entry) {
+      // WebKit can leave a paused backup at HAVE_CURRENT_DATA after even
+      // a tiny sync seek. Park the heard position for PLAY or a new hint.
+      if (parkReceiver) this._pendingSeekMs = this.entry.position() * 1000
       this.resumeFromRecording = true
       if (this.el.error) this.stoppedRecordingState = getDeckAudio(this.trackId) ? "ready" : null
     }
@@ -563,7 +566,7 @@ class Deck {
       this.dropCue = null
       this.mediaGain.gain.setValueAtTime(1, this.ctx.currentTime)
     }
-    this.useMedia()
+    this.useMedia(!parkReceiver)
   }
 
   audible() {
@@ -3072,7 +3075,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
     }
     if (!keepIncoming) {
-      dropped.pause()
+      dropped.pause({parkReceiver: true})
       dropped.bass.gain.setValueAtTime(0, now)
     }
     setCrossfader(position)
