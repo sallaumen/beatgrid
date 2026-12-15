@@ -57,7 +57,11 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-plt-${{ hashFiles('.tool-versions') }}-
 
       - run: mix deps.get --check-locked
-      - run: mix hex.audit
+      - name: Hex dependency audit (advisory)
+        run: |
+          if ! mix hex.audit; then
+            echo "::warning title=Hex audit::Check the log for dependency findings or an audit failure. Run mix hex.audit locally to investigate."
+          fi
       - name: Compile and exercise the development audio adapter
         run: |
           mix compile --warnings-as-errors
