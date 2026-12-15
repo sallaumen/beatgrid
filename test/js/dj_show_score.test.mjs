@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import {planShow} from "../../assets/js/dj/show_score.js"
+import {createShow, planShow} from "../../assets/js/dj/show_score.js"
 
 const cue = ms => ({ms, type: "cue", source: "auto", role: "repeated_section", repeat_ms: ms + 12_000})
 const track = {
@@ -37,4 +37,17 @@ test("a legacy hot cue or invalid repeat supplies no effect; a DJ-marked chorus 
     {...cue(85_000), role: "repeated_vocal"},
   ]
   assert.deepEqual(planShow({...track, markers: marks}, recording()).map(e => e.endMs), [48_000, 85_000])
+})
+
+test("no candidates is a decision only after audio analysis is available", t => {
+  let audio = null
+  const deck = {showTrack: {...track, markers: []}, positionMs: () => 0}
+  const show = createShow({}, () => ({deck}), () => audio)
+  t.after(() => show.setArmed(false))
+  show.setArmed(true)
+  assert.equal(show.snapshot().awaitingAudio, true)
+  audio = recording()
+  show.tick()
+  assert.equal(show.snapshot().awaitingAudio, false)
+  assert.deepEqual(show.snapshot().events, [])
 })

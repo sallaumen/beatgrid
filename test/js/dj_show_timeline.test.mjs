@@ -71,3 +71,19 @@ test("disarming does not erase heard history, and a mismatched deck cannot show 
   assert.ok(marks.every(mark => mark.hidden))
   assert.equal(root.querySelector("[data-show-clock]").hidden, true)
 })
+
+test("the pulse lane names its own gestures and distinguishes unavailable analysis from an empty plan", () => {
+  const {root, snap, view, toggle} = fixture()
+  const readout = root.querySelector("[data-show-empty]")
+  assert.match(readout.textContent, /Retorno do grave e recorte rítmico/)
+  toggle.onclick()
+  snap.score.awaitingAudio = true
+  view.paint(snap)
+  assert.match(readout.textContent, /análise/)
+  snap.score.awaitingAudio = false
+  view.paint(snap)
+  assert.match(readout.textContent, /Nenhum/)
+  snap.activeDeck = null
+  view.paint(snap)
+  assert.match(readout.textContent, /Aguardando uma faixa/)
+})

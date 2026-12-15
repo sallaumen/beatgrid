@@ -1,16 +1,18 @@
 // The fixture plays generated audio through the mounted DJ console with a real media clock.
 import assert from "node:assert/strict"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 
 const require = createRequire(import.meta.url)
-const {chromium} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const engine = require(process.env.PLAYWRIGHT_MODULE || "playwright")[process.env.BEATGRID_BROWSER || "chromium"]
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set} = process.env
 assert.ok(base && set, "Start through the SQL sandbox in booth_show.exs")
-const browser = await chromium.launch()
+const browser = await engine.launch()
 
 try {
   for (const [width, height] of [[1280, 720], [3440, 1440]]) {
     const page = await browser.newPage({viewport: {width, height}, reducedMotion: "reduce"})
+    await page.addInitScript(muteSpeakers)
     // Keep the show on this workstation even if optional remote artwork is present.
     await page.route(/^https?:/, route =>
       new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
@@ -44,10 +46,12 @@ try {
       assert.equal(await page.getByRole("button", {name: "Mesa", exact: true}).getAttribute("aria-pressed"), "true")
       assert.ok(await page.getByRole("button", {name: "Faixas", exact: true}).evaluate(el => document.activeElement === el))
     }
-    const control = page.getByRole("button", {name: "FX de faixa", exact: true})
+    const control = page.getByRole("button", {name: "FX de pulso", exact: true})
     const timeline = page.locator("#dj-show-timeline")
     const event = state => timeline.locator('[data-show-event][data-state="' + state + '"]:visible')
+    assert.match(await timeline.locator("[data-show-empty]").innerText(), /Retorno do grave e recorte rítmico/)
     assert.equal(await control.getAttribute("aria-pressed"), "false")
+    if (process.env.BEATGRID_SHOT_DIR) await timeline.screenshot({path: process.env.BEATGRID_SHOT_DIR + "/pulse-" + width + ".png"})
     await page.getByRole("button", {name: "Tocar set do início"}).click()
     await page.waitForFunction(() => document.querySelector("#dj-audio-a").currentTime > 0)
     await control.press("Space")
@@ -78,6 +82,7 @@ try {
     }, seconds)
     await seek(15)
     await event("active").waitFor({timeout: 8000})
+    if (process.env.BEATGRID_SHOT_DIR) await timeline.screenshot({path: process.env.BEATGRID_SHOT_DIR + "/active-" + width + ".png"})
     await event("played").waitFor({timeout: 5000})
     assert.match(await event("played").innerText(), /Retorno do grave/)
     await seek(48)

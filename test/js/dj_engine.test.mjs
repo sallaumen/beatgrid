@@ -143,7 +143,7 @@ async function showBooth(t, id, callbacks = {}) {
 test("Show is opt-in and reports a performed gesture once, even after the DJ rewinds", async t => {
   const settled = []
   const {engine, advance, score} = await showBooth(t, "show-performance", {showSettled: e => settled.push(e)})
-  assert.deepEqual(score(), {armed: false, trackId: "show-performance", positionMs: 0, events: []})
+  assert.deepEqual(score(), {armed: false, awaitingAudio: false, trackId: "show-performance", positionMs: 0, events: []})
   engine.setShowArmed(true)
   assert.deepEqual(score().events.map(e => e.status), ["upcoming"])
   advance(0, 28.8)

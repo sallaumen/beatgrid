@@ -24,6 +24,10 @@
   color: var(--text-primary);
   cursor: pointer;
 }
+#dj-show-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary-soft) 10%, var(--surface));
+  box-shadow: inset 2px 0 var(--primary-soft);
+}
 #dj-show-toggle:enabled:hover { background: var(--surface-input); }
 #dj-show-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 #dj-show-toggle [data-show-armed] { font-size: var(--text-caption); color: var(--text-muted); }
@@ -35,7 +39,6 @@
 #dj-show-cues [data-show-name] { font-weight: 600; }
 #dj-show-cues [data-show-state], [data-show-empty] { color: var(--text-muted); }
 #dj-show-cues [data-state="active"] { color: var(--text-primary); }
-#dj-show-cues [data-state="active"] [data-show-state] { color: var(--primary-soft); }
 #dj-show-cues [data-state="interrupted"] [data-show-state] { color: var(--amber); }
 [data-show-time], [data-show-clock] {
   font: 500 var(--text-caption)/1 var(--font-mono);
@@ -61,8 +64,19 @@
 }
 [data-show-mark][data-state="played"] { background: var(--text-muted); }
 [data-show-mark][data-state="interrupted"] { background: var(--amber); }
-[data-show-mark][data-state="active"] { background: var(--primary-soft); }
 [data-show-head] { top: -2px; height: 6px; min-width: 2px; background: var(--primary-soft); }
+/* The head follows song time. Only the audio engine can light a cue. */
+#dj-show-cues [data-state="active"] [data-show-state] {
+  color: var(--primary-soft);
+  font-weight: 700;
+  box-shadow: 0 2px var(--primary-soft);
+}
+[data-show-mark][data-state="active"] { background: var(--primary-soft); transform: scaleY(2); }
+@media (prefers-reduced-motion: no-preference) {
+  #dj-show-toggle { transition: background-color 140ms ease-out, box-shadow 140ms ease-out; }
+  [data-show-mark] { transition: transform 110ms ease-out, background-color 110ms ease-out; }
+  #dj-show-cues [data-show-state] { transition: color 110ms ease-out, box-shadow 110ms ease-out; }
+}
 @media (pointer: coarse) {
   #dj-show-toggle { min-height: 2.75rem; }
 }

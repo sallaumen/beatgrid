@@ -174,7 +174,11 @@ export function createShow(ctx, transport, audioFor, onSettled) {
         const active = scheduled && ctx.currentTime >= run.when && positionMs >= event.atMs
         events.push({...event, status: active ? "active" : "upcoming"})
       }
-      return {armed, trackId: track?.id ?? null, positionMs, events: events.sort((a, b) => a.atMs - b.atMs)}
+      return {
+        armed, trackId: track?.id ?? null, positionMs,
+        awaitingAudio: armed && !!track && !plan,
+        events: events.sort((a, b) => a.atMs - b.atMs)
+      }
     }
   }
 }

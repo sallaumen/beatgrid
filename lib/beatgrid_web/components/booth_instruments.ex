@@ -20,22 +20,22 @@ defmodule BeatgridWeb.BoothInstruments do
     <section
       id="dj-show-timeline"
       class="dj-show-timeline"
-      aria-label="Linha do tempo dos FX de faixa"
+      aria-label="Linha do tempo dos FX de pulso"
     >
       <button
         type="button"
         id="dj-show-toggle"
         class="booth-feedback booth-press"
-        aria-label="FX de faixa"
+        aria-label="FX de pulso"
         aria-pressed="false"
         aria-controls="dj-show-cues"
-        title="Armar ou desarmar os efeitos automáticos da faixa"
+        title="Armar o retorno do grave e o recorte rítmico, independentemente do FX Auto"
         disabled
       >
-        <strong>FX de faixa</strong><span data-show-armed>Desarmados</span>
+        <strong>FX de pulso</strong><span data-show-armed>Desarmados</span>
       </button>
       <div id="dj-show-cues" role="status" aria-atomic="true">
-        <span data-show-empty>Arme os FX para tocar os gestos da faixa.</span>
+        <span data-show-empty>Retorno do grave e recorte rítmico nas viradas.</span>
         <ol aria-label="Gestos em ordem de reprodução">
           <li :for={_ <- 1..3} data-show-event hidden>
             <span data-show-state></span>
