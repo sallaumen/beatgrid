@@ -119,6 +119,15 @@ if config_env() == :prod do
     ],
     secret_key_base: secret_key_base
 
+  if System.get_env("BEATGRID_DESKTOP") == "1" do
+    port = String.to_integer(System.fetch_env!("PORT"))
+    config :beatgrid, :library_root, System.fetch_env!("BEATGRID_MUSIC")
+
+    config :beatgrid, BeatgridWeb.Endpoint,
+      url: [host: "localhost", port: port, scheme: "http"],
+      http: [ip: {127, 0, 0, 1}, port: port]
+  end
+
   # ## SSL Support
   #
   # To get SSL working, you will need to add the `https` key

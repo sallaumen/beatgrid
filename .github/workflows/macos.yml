@@ -1,0 +1,68 @@
+name: macOS
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/macos.yml'
+      - 'macos/**'
+      - 'test/macos/**'
+      - 'config/runtime.exs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Build and exercise clean install, restart and upgrade
+        run: bash macos/package.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: ${{ matrix.runner }}
+          path: beatgrid-*.tar.gz
+          retention-days: 1
+
+  launcher:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and build the universal menu bar application
+        run: bash macos/launcher.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: launcher
+          path: Beatgrid-Mac.zip
+          retention-days: 1
+
+  publish:
+    needs: [package, launcher]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish one complete version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "mac-$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Beatgrid para Mac · $GITHUB_RUN_NUMBER" \
+            --notes 'Baixe apenas **Beatgrid-Mac.zip**. Requer macOS 15 ou mais recente, em Mac com chip Apple ou Intel. O app não é notarizado pela Apple. [Veja o guia de instalação](https://github.com/sallaumen/beatgrid#mac). Para atualizar, use o menu do Beatgrid no topo da tela.' \
+            Beatgrid-Mac.zip beatgrid-arm64.tar.gz beatgrid-x86_64.tar.gz
