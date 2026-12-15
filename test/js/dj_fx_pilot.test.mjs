@@ -1168,6 +1168,49 @@ test("comparing full scores shares the existing seed without touching fired, ski
   assert.equal(draws.length, before.at(-1))
 })
 
+test("a replacement record retries tonal preparation after the previous load filled the worker queue", async t => {
+  const original = globalThis.Worker, jobs = []
+  globalThis.Worker = class {
+    postMessage({mode}) { jobs.push({mode, finish: data => this.onmessage({data})}) }
+    terminate() {}
+  }
+  t.after(() => { globalThis.Worker = original })
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(1)))
+  for (const id of ["old-song", "new-song"]) {
+    const pcm = new Float32Array(64000)
+    await loadPeaks(id, "/record", {decodeAudioData: async () => ({
+      sampleRate: 16000, duration: 4, numberOfChannels: 1, getChannelData: () => pcm,
+    })})
+  }
+  const w = world(t, {level: "alta", compose: ({lines, focoEligible, octaveEligible}) => {
+    if (lines.length) {
+      for (let ms = 0; ms <= 2000; ms += 500) focoEligible?.(ms, ms + 2000)
+      return []
+    }
+    return octaveEligible?.(2000, 4000) ? [block("oitava", 2000, 4000)] : []
+  }})
+  const load = (id, lyrics) => {
+    w.decks.a.trackId = id
+    w.decks.a.loadToken++
+    w.tracks.a = {id, lyrics}
+    return w.fx.wave("a").roteiro
+  }
+  load("old-song", [line(0, 100, 500, "olha o céu")])
+  assert.deepEqual(load("new-song", []), [])
+  for (let i = 0; i < 5; i++) {
+    assert.equal(jobs.length, 1)
+    assert.equal(jobs[0].mode, "foco")
+    jobs.shift().finish(null)
+    await Promise.resolve()
+    assert.deepEqual(w.fx.wave("a").roteiro, [], "nothing plays until the new texture is ready")
+  }
+  assert.equal(jobs[0]?.mode, "oitava", "retry the new recording without another load or edit")
+  jobs.shift().finish({channels: [new Float32Array(32000)], sampleRate: 16000})
+  await Promise.resolve()
+  assert.deepEqual(w.fx.wave("a").roteiro.map(m => m.kind), ["oitava"])
+  assert.equal(jobs.length, 0)
+})
+
 test("comparison reads prepared tonal windows without spending a worker slot", async t => {
   t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(1)))
   const pcm = new Float32Array(44100)
