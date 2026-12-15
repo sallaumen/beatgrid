@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
-import {watchPage} from "./diagnostics.mjs"
+import {boothState, watchDecks, watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -12,6 +12,7 @@ const {
 assert.ok(base && set && first, "Start through the SQL sandbox in booth_library.exs")
 const browser = await webkit.launch()
 let diagnose = () => ""
+let state = () => ""
 
 // The deck holding `trackId` plays it with its clock past `fromS`: returns the deck and time.
 const playing = (page, trackId, fromS = 0, timeout = 30_000) => page.waitForFunction(([id, from]) => {
@@ -33,6 +34,8 @@ try {
   await page.locator("[data-phx-main].phx-connected").waitFor()
   await page.waitForFunction(() => window.__djEngine)
 
+  await watchDecks(page)
+  state = () => boothState(page)
   page.setDefaultTimeout(5000)
   await page.getByRole("button", {name: "Tocar set do início"}).click()
   const start = await playing(page, first)
@@ -162,7 +165,7 @@ try {
   assert.deepEqual(errors, [])
   console.log("booth library: ok")
 } catch (error) {
-  console.error(diagnose())
+  console.error(diagnose(), await state())
   throw error
 } finally {
   await browser.close()
