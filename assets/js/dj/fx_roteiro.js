@@ -230,7 +230,9 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   if (rules.fillMax && sung.length > 1) {
     // Untranscribed intros/outros are unknown. Place filler only between two sung entries.
     const first = sung[0].fromMs, last = sung.at(-1).fromMs, beforeFill = chosen.length
-    fill(chosen, rules, beat, durationMs, grid, roll, (from, to) => from >= first && to <= last && clear(from, to))
+    const betweenLines = (from, to) => from >= first && to <= last && clear(from, to)
+    const trackedGap = (from, to) => grid.tracked && from >= beats[0] && to <= beats.at(-1) && betweenLines(from, to)
+    fill(chosen, rules, beat, durationMs, grid, roll, betweenLines, trackedGap)
     if (decisions) for (const move of chosen.slice(beforeFill)) {
       decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
     }
@@ -687,7 +689,7 @@ function varyReplies(chosen, rules, beat, decisions) {
 // a bed from the next phrase downbeat: Varredura, Jato, Phaser or Tremolo for a phrase or two
 // (whole bars, so the Tremolo ends open on a "one"). Not past the record's last bars, and never
 // more lanes at once than the level stacks.
-function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
+function fill(chosen, rules, beat, durationMs, grid, roll, clear, trackedGap) {
   if (!rules.beds.length || !Number.isFinite(durationMs)) return
   const startMs = rules.introBeats * beat, endMs = durationMs - END_CLEAR_BEATS * beat
   const downbeat = ms => grid.line(ms, PHRASE_BEATS, "ceil")
@@ -715,6 +717,7 @@ function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
       if (add("varredura", from, to)) beds++
     }
   }
+  const reserve = []
   for (let at = downbeat(startMs); grid.shift(at, 4) <= endMs && beds < rules.fillMax && chosen.length < trackLimit;) {
     const others = chosen.filter(counts)
     const sounding = others.some(c => c.fromMs - ARM_BEATS * beat < grid.shift(at, 4) && c.tailMs > at)
@@ -736,15 +739,26 @@ function fill(chosen, rules, beat, durationMs, grid, roll, clear) {
       at = nextPhrase
       continue
     }
-    let placed = 0
-    for (const kind of bedOrder(rules, roll)) {
-      if (add(kind, at, grid.shift(at, beats))) {
-        placed = beats
-        break
-      }
+    const order = bedOrder(rules, roll), end = grid.shift(at, beats)
+    const open = clear(at, end)
+    if (open && order.some(kind => add(kind, at, end))) {
+      beds++
+      at = downbeat(end)
+      continue
     }
-    if (placed) beds++
-    at = placed ? downbeat(grid.shift(at, placed)) : nextPhrase
+    // Keep full phrases first. If the voice cuts one short, save a
+    // whole-bar alternative with a dry tracked beat on either side.
+    if (!open && grid.tracked && beats > BAR_BEATS) {
+      const shorter = [12, 8, 4].find(n => n < beats && trackedGap(grid.shift(at, -1), grid.shift(at, n + 1)))
+      if (shorter) reserve.push({order, start: at, end: grid.shift(at, shorter)})
+    }
+    at = nextPhrase
+  }
+  for (const {order, start, end} of reserve) {
+    if (beds >= rules.fillMax || chosen.length >= trackLimit) break
+    const space = rules.fillBeats * beat
+    if (chosen.some(m => counts(m) && m.tailMs > start - space && m.fromMs < end + space)) continue
+    if (order.some(kind => add(kind, start, end))) beds++
   }
 }
 

@@ -1528,3 +1528,51 @@ test("a manual pad can sound over Auto during a beat loop, and each tail finishe
   assert.deepEqual(sounding(), [])
   assert.deepEqual(w.events.filter(e => e.state === "off").map(e => e.reason), ["done", "done"])
 })
+
+test("Baixa can arm a separate bus behind a manual filter that ends before the pickup", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(15_000)
+  const radio = w.decks.a.fx.fire("radio", {lyrics: three(), beats: 8})
+  const first = roteiro(three())[0]
+  assert.ok(radio.spot.endMs < first.fromMs)
+  w.run(22_000)
+  assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs]), [["radio", radio.spot.startMs], [first.kind, first.fromMs]])
+  assert.deepEqual(w.events.filter(e => e.state === "off").map(e => e.reason), ["done", "done"])
+})
+
+test("an Auto accent follows a manual jet on the next bar without cancelling either", t => {
+  const rate = 8000, samples = new Float32Array(rate * 16)
+  for (const ms of [8500, 9500]) for (let i = 0; i < 800; i++)
+    samples[ms * 8 + i] = .24 * Math.sin(2 * Math.PI * 600 * i / rate) * Math.exp(-i / 300)
+  const audio = {sampleRate: rate, numberOfChannels: 1, getChannelData: () => samples}
+  const touch = {...block("acento", 8000, 10000), support: true}
+  const w = world(t, {level: "alta", compose: () => [touch], record: () => ({audio, sampleRate: rate})})
+  w.run(5000)
+  const jet = w.decks.a.fx.fire("jato", {beats: 4})
+  assert.equal(jet.spot.endMs, touch.fromMs)
+  w.run(11_000)
+  assert.deepEqual(w.sounded().map(e => e.kind), ["jato", "acento"])
+  assert.deepEqual(w.events.filter(e => e.state === "off").map(e => e.reason), ["done", "done"])
+})
+
+test("Baixa releases a manual filter's original slot as its envelope runs across loop wraps", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(15_000)
+  const deck = w.decks.a
+  const radio = deck.fx.fire("radio", {lyrics: three(), beats: 16})
+  assert.ok(radio.spot.endMs > roteiro(three())[0].fromMs)
+  w.run(16_000)
+  for (let i = 0; i < 9; i++) {
+    deck.position -= 500
+    deck.fx.moved({loopWrap: true})
+    w.run(16_000)
+  }
+  assert.equal(deck.fx.state("radio"), "on")
+  w.run(22_000)
+  assert.deepEqual(w.sounded().map(e => e.kind), ["radio", "salao"])
+  // Each wrap can re-arm the future pickup. Neither sounding bus is cancelled.
+  for (const kind of ["radio", "salao"]) {
+    const events = w.events.filter(e => e.kind === kind)
+    assert.deepEqual(events.slice(events.findIndex(e => e.state === "on")).map(e => e.reason ?? e.state), ["on", "done"])
+  }
+})

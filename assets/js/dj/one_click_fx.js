@@ -1277,6 +1277,13 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
   const rate = () => deck.playbackRate || 1
+  const audioPositionMs = kind => {
+    const fx = live[kind]
+    return fx?.sounding ? Math.round(fx.spot.startMs + (ctx.currentTime - fx.startS) * 1000 * fx.rate) : null
+  }
+  // A loop rewinds the record but not a running send. Compare the remaining
+  // envelope and the next reservation on the same pass of the record.
+  const loopOffsetMs = kind => live[kind]?.wrapped ? deck.positionMs() - audioPositionMs(kind) : 0
   const describe = ({spot, plan, context, landMs, rest}) => ({startMs: spot.startMs, endMs: spot.endMs, anchor: spot.anchor,
     label: spot.label, gapMs: spot.gapMs, beats: spot.beats, recommendedBeats: spot.recommendedBeats, plan,
     landMs, ...(rest ? {rest} : {}), moveId: context.move?.id ?? null, ...(spot.verse ? {verse: true} : {})})
@@ -1425,17 +1432,20 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const supports = effect => effect === "horizonte"
     // Reserving an independent bus early does not take the current one
     // away, regardless of who made the reservation.
-    const competes = other => spot.startMs < other.plan.tailEndMs && other.spot.startMs < plan.tailEndMs
-    if (isSupportFx(kind) && Object.keys(live).some(other => !supports(other) && competes(live[other]))) {
+    const competes = effect => {
+      const other = live[effect], offset = loopOffsetMs(effect)
+      return spot.startMs < other.plan.tailEndMs + offset && other.spot.startMs + offset < plan.tailEndMs
+    }
+    if (isSupportFx(kind) && Object.keys(live).some(other => !supports(other) && competes(other))) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
       return {ok: false, reason: "ocupado"}
     }
-    if (!isSupportFx(kind) && !supports(kind) && live.acento && competes(live.acento)) cancel("acento", "filter")
+    if (!isSupportFx(kind) && !supports(kind) && live.acento && competes("acento")) cancel("acento", "filter")
     const isolated = effect => ["horizonte", "calor", "suspensao", "foco", "oitava"].includes(effect)
     // A future climb may arm while the solo is still ringing. Only the same
     // physical group (Foco and Oitava) must wait even for disjoint passages.
     const conflicts = other => other !== kind && (isolated(kind) ? band(other) : isolated(other) && band(kind)) &&
-      (FX_GROUP[other] === FX_GROUP[kind] || competes(live[other]))
+      (FX_GROUP[other] === FX_GROUP[kind] || competes(other))
     if (isolated(kind) && Object.keys(live).some(conflicts)) {
       report(kind, "off", {reason: "ocupado", moveId: context.move?.id ?? null})
       return {ok: false, reason: "ocupado"}
@@ -1870,10 +1880,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     },
     // Project the actual audio envelope onto the original source timeline.
     // It keeps running when a short beat loop wraps the platter underneath it.
-    audioPositionMs(kind) {
-      const fx = live[kind]
-      return fx?.sounding ? Math.round(fx.spot.startMs + (ctx.currentTime - fx.startS) * 1000 * fx.rate) : null
-    },
+    audioPositionMs,
+    loopOffsetMs,
     state(kind) {
       return live[kind] ? (live[kind].sounding ? "on" : "armed") : "off"
     },
@@ -1892,7 +1900,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // a future start fire against the previous pass of the record.
     moved({loopWrap = false} = {}) {
       for (const [kind, armed] of Object.entries(live)) {
-        if (loopWrap && armed.sounding && armed.startS <= ctx.currentTime && !DRY_FX.includes(kind)) continue
+        if (loopWrap && armed.sounding && armed.startS <= ctx.currentTime && !DRY_FX.includes(kind)) {
+          armed.wrapped = true
+          continue
+        }
         if (armed.sounding) cancel(kind, "moved")
         else rearm(kind)
       }
