@@ -61,11 +61,11 @@ Termine o set e aguarde a **Fila de tarefas** esvaziar. Clique em **Beatgrid →
 - Clique em **Salvar**. Depois de terminar o set, escolha **Encerrar Beatgrid** e abra o app de novo. Salvar não testa as credenciais nem consome cota. Os códigos ficam em texto simples no arquivo privado `~/.beatgrid-mac/.env`. Para desconectar, apague os campos, salve e reabra.
 - **Claude e letras** são avançados e não vêm no pacote. Para IA, siga o guia do Claude Code, abra o Terminal, execute `claude` e faça login no mesmo usuário do Mac. Para letras, instale `whisper-cli` e indique o caminho absoluto do modelo em `BEATGRID_WHISPER_MODEL` no arquivo `.env`. Reinicie o Beatgrid após a configuração.
 
-## Onde fazer
+## Onde fazer cada tarefa
 
 O [guia do set à pista](docs/performance.md) acompanha a montagem da playlist, a revisão de palavras cantadas e a execução dos efeitos na cabine do Mac.
 
-Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ](docs/performance.md#comparar-perfis-na-cabine), repetir o sorteio por faixa ou guardar o perfil preferido do set. cada tarefa
+Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ](docs/performance.md#comparar-perfis-na-cabine), repetir o sorteio por faixa ou guardar o perfil preferido do set.
 
 | Área do menu | Página | O que você faz ali |
 | --- | --- | --- |
@@ -204,6 +204,10 @@ mix lint     # format + credo --strict + sobelow + dialyzer
 ```
 
 O CI executa `mix hex.audit` separadamente. Se houver avisos sobre dependências ou a auditoria falhar, o GitHub exibe um alerta e segue com o lint e os testes. O comando local mantém o código de saída original.
+
+### GitHub Releases
+
+Para publicar uma versão do app, um mantenedor executa **Actions → macOS → Run workflow** na branch `main`. O menu acompanha essas versões publicadas. Um merge por si só não dispara instalação. Se houver uma nova versão do próprio menu, substitua o app em Aplicativos pelo ZIP atualizado após encerrá-lo.
 
 ### Elixir Agent Kit
 

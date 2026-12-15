@@ -17,6 +17,13 @@ test -d "$HOME/Music/Beatgrid/_Inbox"
 test -s "$root/.env"
 printf 'keep' > "$HOME/Music/Beatgrid/_Inbox/probe"
 echo '# saved' >> "$root/.env"
+# Persist a real curation edit across the upgrade. Seeding again would overwrite it.
+tools=("$root"/tools-*/bin)
+query() {
+  PGPASSWORD="$(cat "$root/database.key")" "${tools[0]}/psql" -XAt -v ON_ERROR_STOP=1 \
+    -U beatgrid -h 127.0.0.1 -p "$BEATGRID_MAC_DB_PORT" -d postgres -c "$1"
+}
+query "UPDATE genre_folders SET description = 'keep me' WHERE key = 'mpb'"
 "$pkg/desktop" stop
 "$pkg/desktop" start
 "$pkg/desktop" stop
@@ -24,4 +31,7 @@ echo '# saved' >> "$root/.env"
 grep -q saved "$root/.env"
 grep -q keep "$HOME/Music/Beatgrid/_Inbox/probe"
 test -s "$root/previous.dump"
+test "$(query "SELECT description FROM genre_folders WHERE key = 'mpb'")" = 'keep me'
+"${tools[0]}/pg_restore" --list "$root/previous.dump" > "$HOME/backup.txt"
+grep -q 'TABLE DATA public genre_folders' "$HOME/backup.txt"
 "$pkg/desktop" stop

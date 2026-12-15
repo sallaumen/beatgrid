@@ -62,11 +62,11 @@ Finish your set and let **Fila de tarefas** empty. Choose **Beatgrid → Verific
 - Click **Salvar**. After your set, choose **Encerrar Beatgrid** and reopen. Saving uses no quota and does not validate credentials. Keys are stored as plain text in the private `~/.beatgrid-mac/.env` file. Clear the fields, save and restart to disconnect.
 - **Claude and transcription** are advanced extras. Follow the Claude Code guide, run `claude` in Terminal and sign in as the same Mac user. For lyrics, install `whisper-cli` and set `BEATGRID_WHISPER_MODEL` to the absolute model file path in `.env`. Restart the app.
 
-## Finding
+## Finding a task
 
 The [set performance guide](docs/performance.md) follows a set from planning and vocal review to automatic handoffs, beat-synced scratch and live FX on the Mac.
 
-In the booth, open the name next to **FX Auto** to [compare DJ profiles](docs/performance.md#comparar-perfis-na-cabine), repeat each track’s draw or remember a preferred profile for the set. a task
+In the booth, open the name next to **FX Auto** to [compare DJ profiles](docs/performance.md#comparar-perfis-na-cabine), repeat each track’s draw or remember a preferred profile for the set.
 
 Navigation labels are in Brazilian Portuguese.
 
@@ -206,6 +206,10 @@ mix lint     # format + credo --strict + sobelow + dialyzer
 ```
 
 CI runs `mix hex.audit` separately. If it reports dependency issues or the audit fails, GitHub shows a warning and continues with lint and tests. The local command keeps its original exit status.
+
+### GitHub Releases
+
+To publish an app release, a maintainer runs **Actions → macOS → Run workflow** on `main`. The menu follows published releases. Merging code does not trigger installation. For changes to the menu app itself, quit and replace it in Applications with the latest ZIP.
 
 ### Elixir Agent Kit
 
