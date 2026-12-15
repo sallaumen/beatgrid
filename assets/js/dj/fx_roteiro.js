@@ -6,7 +6,7 @@ import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, autoEligible, located} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, measuredThrowStart, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
@@ -302,7 +302,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     // The voice leaves the band alone before a break and at the end: the throw worth most,
     // and the room's when the rest holds it.
     const leaves = span.index === lastSung || intoBreak.has(span.index)
-    const fromMs = Math.max(span.fromMs, span.voiceEndMs - beat / 2), landMs = span.voiceEndMs
+    const fromMs = measuredThrowStart(span.fromMs, span.voiceEndMs, beat, grid), landMs = span.voiceEndMs
     // Consecutive lines start the rotation one further on: the throws take turns.
     const order = [...new Set(wheel.map((_, i) => wheel[(span.index + turn + i) % wheel.length]))]
     const room = leaves && span.gapMs >= ROOM_MIN_GAP_MS && !rules.off?.has("salao")

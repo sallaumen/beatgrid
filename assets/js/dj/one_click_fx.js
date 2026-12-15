@@ -209,6 +209,12 @@ function advance(grid, ms, count, fallbackBeat) {
   return grid.shift(left, fraction + count)
 }
 
+// Use the two strokes around the pickup, even if the tempo changes between
+// arming and landing. A short line must never borrow the previous words.
+export function measuredThrowStart(lineFromMs, stopMs, beat, grid) {
+  return Math.max(lineFromMs, advance(grid, stopMs, -0.5, beat))
+}
+
 export function minGapMs(kind, beat) {
   return kind === "salao" ? Math.max(ROOM.minGapMs, beat) : beat
 }
@@ -305,7 +311,7 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     if ((refined && voiceEndMs == null) || (nextMeasuredRest && gapMs == null)) continue
     // A located end is the last syllable; Whisper's own end gets a whole beat of slack. A located
     // echo throw opens earlier, on the words it catches (sizeSpot), as far as the needle allows.
-    const from = Math.max(fromMs, end - (voiceEndMs == null ? beat : beat / 2))
+    const from = voiceEndMs == null ? Math.max(fromMs, end - beat) : measuredThrowStart(fromMs, end, beat, grid)
     if (from < earliest) continue
     if (!nextMeasuredRest && end - positionMs > window) break
     if (gapMs != null && gapMs < minGapMs(kind, beat)) continue
