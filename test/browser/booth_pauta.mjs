@@ -470,10 +470,13 @@ try {
     await alta.page.waitForFunction(() => window.__djEngine.decks.b.positionMs() >= 12000)
     const header = alta.page.locator(".dj-session-header")
     const initialHeight = (await header.boundingBox()).height
+    const auto = alta.page.locator("#dj-fxauto")
+    const initialTarget = await auto.boundingBox()
     const load = await alta.page.evaluate(() => window.__djEngine.decks.b.loadToken)
     await sheet.locator("[data-profile-apply]").click()
     assert.equal(await alta.page.locator("html").getAttribute("data-fx-pending"), "pulse")
     assert.equal((await header.boundingBox()).height, initialHeight, "queuing a profile keeps the decks in place")
+    assert.deepEqual(await auto.boundingBox(), initialTarget, "the pending name leaves FX Auto under the pointer")
     assert.equal(await alta.page.locator("html").getAttribute("data-fx-profile"), "classic")
     await sheet.locator("[data-profile-cancel]").click()
     assert.equal(await alta.page.locator("html").getAttribute("data-fx-pending"), null)
@@ -485,6 +488,7 @@ try {
       return {at: deck.positionMs(), playing: deck.audible(), load: deck.loadToken}
     })
     assert.ok(after.at >= 15000 && after.at < 20400 && after.playing && after.load === load, JSON.stringify(after))
+    assert.deepEqual(await auto.boundingBox(), initialTarget, "the handover leaves FX Auto under the pointer")
     assert.equal(await sheet.locator("[data-profile-current]").getAttribute("data-style"), "pulse")
     assert.equal(await sheet.locator("[data-profile-candidate]").getAttribute("data-style"), "classic")
     if (shots) {

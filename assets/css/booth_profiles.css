@@ -191,13 +191,25 @@
 
 /* No layout shift above the decks, even on the longest pending pair. */
 .fx-profile-indicator {
+  grid-area: 1 / 1;
   display: grid;
   grid-template-columns: auto 1fr;
-  column-gap: .375rem;
-  min-width: 6.5rem;
+  column-gap: .25rem;
+  min-width: 8.375rem;
   line-height: 1.2;
   text-align: left;
   white-space: nowrap;
+}
+/* Share the title row with the chevron to fit both names without widening the group. */
+.booth-fxauto-open {
+  display: inline-grid;
+  padding-inline: .25rem;
+}
+.booth-fxauto-open .hero-chevron-up {
+  grid-area: 1 / 1;
+  justify-self: end;
+  align-self: start;
+  margin-top: .25rem;
 }
 .fx-profile-indicator strong { grid-column: 1 / -1; font-weight: 600; }
 .fx-profile-indicator :is([data-fxauto-level], [data-profile-next]) {
