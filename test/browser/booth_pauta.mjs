@@ -153,7 +153,7 @@ try {
     await page.keyboard.press("n")
     await chipState("voz@5", "skipped")
     assert.deepEqual((await parts(echo)).slice(1), ["", "fora do roteiro"])
-    assert.equal(await feed.innerText(), "Ping-pong em “Que o forró não tem hora pra acabar” saiu do roteiro")
+    assert.equal(await feed.innerText(), "Ping-pong saiu do roteiro · “Que o forró não tem hora pra acabar”")
     await page.waitForFunction(total => document.getElementById("dj-copilot-count-b").textContent === `0 de ${total - 1}`, total)
     await page.keyboard.press("n")
     await chipState("voz@5", "next")
@@ -168,7 +168,7 @@ try {
     assert.notEqual(await echo.getAttribute("data-state"), "skipped", "opening explains without touching the score")
     await panel.getByRole("button", {name: "Retirar do roteiro"}).press("Enter")
     await chipState("voz@5", "skipped")
-    assert.equal(await feed.innerText(), "Ping-pong em “Que o forró não tem hora pra acabar” saiu do roteiro")
+    assert.equal(await feed.innerText(), "Ping-pong saiu do roteiro · “Que o forró não tem hora pra acabar”")
     assert.equal(await feed.getAttribute("title"), await feed.innerText())
     assert.equal(await feed.getAttribute("data-tone"), "auto")
     assert.deepEqual(await sound(), [], `${size}: a move out of the roteiro`)
@@ -190,7 +190,7 @@ try {
     await page.keyboard.press("Enter")
     await panel.getByRole("button", {name: "Devolver ao roteiro"}).press("Enter")
     await chipState("voz@5", "next")
-    assert.match(await feed.innerText(), /voltou ao roteiro$/)
+    assert.equal(await feed.innerText(), "Ping-pong voltou ao roteiro · “Que o forró não tem hora pra acabar”")
 
     // Auto arms the echo: its chip stops being a button but keeps the focus it had, and
     // Auto's own move is never doubled as a hand's chip.

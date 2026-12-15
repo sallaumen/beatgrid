@@ -149,7 +149,7 @@ test("the first pilot tick after loading a record keeps the DJ's skip", t => {
   w.decks.a.loadToken++
   assert.notEqual(w.pauta().find(item => item.id === first.id).state, "skipped")
   assert.equal(w.fx.skip("a", first.id), true)
-  const feed = w.ids["dj-fxfeed-a"], confirmation = "Salão em “linha 0” saiu do roteiro"
+  const feed = w.ids["dj-fxfeed-a"], confirmation = "Salão saiu do roteiro · “linha 0”"
   assert.equal(feed.textContent, confirmation)
   w.run(15_850)
   assert.equal(feed.textContent, confirmation, "the delayed load notice leaves the DJ's confirmation readable")

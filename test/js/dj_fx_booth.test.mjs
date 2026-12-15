@@ -545,13 +545,13 @@ test("a move the DJ takes out of the roteiro is not armed, and can come back", t
   const [first] = fx.pauta("a", 11_000).items
   assert.deepEqual([first.name, first.state], ["Eco voz", "next"])
   assert.equal(fx.skip("a", first.id), true)
-  assert.match(feed("a").textContent, /^Eco voz em “linha 0” saiu do roteiro/)
+  assert.match(feed("a").textContent, /^Eco voz saiu do roteiro · “linha 0”/)
   assert.equal(fx.pauta("a", 11_000).items[0].state, "skipped")
   decks.a.position = 14_000
   tick(400)
   assert.deepEqual(calls, [], "Auto passes the line the DJ took out")
   fx.skip("a", first.id)
-  assert.match(feed("a").textContent, /voltou ao roteiro$/)
+  assert.match(feed("a").textContent, /^Eco voz voltou ao roteiro · “linha 0”/)
   tick(400)
   assert.deepEqual(calls.map(c => c.context.lyrics[0].label), ["linha 0"])
 })
