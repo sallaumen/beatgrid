@@ -178,6 +178,52 @@ defmodule Beatgrid.Library.TrackQueryTest do
       assert [%{id: ^id}] = TrackQuery.library(%{search: t.id})
     end
 
+    test "artist and title share one phrase in either order across library reads" do
+      track =
+        insert(:track,
+          tag_artist: "João do Vale",
+          tag_title: "Pisa na Fulô",
+          norm_artist: "joao do vale",
+          norm_title: "pisa na fulo"
+        )
+
+      insert(:track, norm_artist: "joao do vale", norm_title: "outro")
+      insert(:track, norm_artist: "outra", norm_title: "pisa na fulo")
+
+      for phrase <- ["joao do vale — pisa na fulo", "Pisa na Fulô João do Vale"] do
+        filters = %{search: phrase, lyrics: true, limit: 1}
+        assert %{total: 1, tracks: [%{id: id}]} = TrackQuery.library_page(filters)
+        assert id == track.id
+        assert TrackQuery.library_ids(filters) == [id]
+        assert TrackQuery.library_position(id, filters) == 0
+      end
+    end
+
+    test "an artist suffix joined to a title prefix cannot hide a lyric cue" do
+      track =
+        insert(:track,
+          tag_artist: "Osmar",
+          norm_artist: "osmar",
+          tag_title: "Deus",
+          norm_title: "deus"
+        )
+
+      Repo.insert!(%TrackLyrics{
+        track_id: track.id,
+        sha256: "a",
+        file: %{},
+        lines: [%{"ms" => 40_000, "label" => "Mar de rosas"}]
+      })
+
+      assert TrackQuery.library(%{search: "mar de"}) == []
+
+      assert %{tracks: [%{lyric_only: true, lyric_hits: [%{ms: 40_000}]}]} =
+               TrackQuery.library_page(%{search: "mar de", lyrics: true})
+
+      assert TrackQuery.library_ids(%{search: "osmar de"}) == [track.id]
+      assert TrackQuery.library_ids(%{search: "mar"}) == [track.id]
+    end
+
     test "a 16-byte artist name is searchable as text" do
       artist = "Forro dos Santos"
       track = insert(:track, tag_artist: artist, norm_artist: "forro dos santos")

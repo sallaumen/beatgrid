@@ -617,8 +617,27 @@ defmodule Beatgrid.Library.TrackQuery do
     if normalized == "" or Regex.match?(~r/(?!\p{Latin})\p{L}/u, term) do
       literal
     else
-      pattern = "%#{normalized}%"
-      dynamic([t], ^literal or ilike(t.norm_artist, ^pattern) or ilike(t.norm_title, ^pattern))
+      dynamic(^literal or ^normalized_match(normalized))
+    end
+  end
+
+  # Preserve substrings within each field. Across the artist/title boundary,
+  # start on a word so "Osmar" + "Deus" cannot steal a "mar de" lyric cue.
+  defp normalized_match(term) do
+    pattern = "%#{term}%"
+    single = dynamic([t], ilike(t.norm_artist, ^pattern) or ilike(t.norm_title, ^pattern))
+
+    if String.contains?(term, " ") do
+      phrase = "% #{term}%"
+
+      dynamic(
+        [t],
+        ^single or
+          ilike(fragment("' ' || ? || ' ' || ?", t.norm_artist, t.norm_title), ^phrase) or
+          ilike(fragment("' ' || ? || ' ' || ?", t.norm_title, t.norm_artist), ^phrase)
+      )
+    else
+      single
     end
   end
 
