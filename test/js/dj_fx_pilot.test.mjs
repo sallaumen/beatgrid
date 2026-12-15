@@ -1576,3 +1576,25 @@ test("Baixa releases a manual filter's original slot as its envelope runs across
     assert.deepEqual(events.slice(events.findIndex(e => e.state === "on")).map(e => e.reason ?? e.state), ["on", "done"])
   }
 })
+
+test("a completed analysis with no words gives the same instrumental phrases in preview and playback", async t => {
+  const samples = Float32Array.from({length: 8000 * 60}, (_, i) =>
+    Math.sin(2 * Math.PI * i * (Math.floor(i / 16000) % 2 ? 500 : 1200) / 8000) * 0.2)
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(1)))
+  await loadPeaks("solo", "/record", {decodeAudioData: async () => ({
+    sampleRate: 8000, duration: 60, numberOfChannels: 1, getChannelData: () => samples,
+  })})
+  const w = world(t, {durationMs: 60000, level: "alta"})
+  w.decks.a.trackId = "solo"
+  w.tracks.a.beats = Array.from({length: 120}, (_, i) => i * 500)
+  const other = setProfile(w.fx.settings(), "psy")
+  assert.equal(w.fx.wave("a").roteiro.length, 0)
+  assert.equal(w.fx.compare("a", other).scores[0].moves.length, 0)
+  w.tracks.a.transcribed = true
+  const moves = w.fx.wave("a").roteiro
+  assert.ok(moves.length >= 2)
+  const preview = w.fx.compare("a", other)
+  assert.deepEqual(preview.scores[0].moves.map(m => m.fromMs), moves.map(m => m.fromMs))
+  w.run(60000)
+  assert.deepEqual(w.sounded().map(e => e.startMs), moves.map(m => m.fromMs))
+})

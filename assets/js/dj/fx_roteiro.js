@@ -185,7 +185,7 @@ export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, versePlayed = false,
-  horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
+  transcribed = false, bandPhrase = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) {
     // An unmeasured deck cannot schedule moves, but its timed voice still
     // counts on an open fader. Do not infer any beat-sized extensions.
@@ -237,11 +237,90 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
     }
   }
+  if (transcribed && bandPhrase && grid.tracked && rules.fillMax && Number.isFinite(durationMs)) {
+    measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers, protectedSpans, bandPhrase, horizonEligible, roll, decisions})
+  }
   const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)
   if (decisions) for (const move of touches) decisions.push(decision(move, "planned",
     "Toque de apoio: realça ataques do próprio instrumental sem consumir a cota de lances principais."))
   return [...chosen, ...touches].sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
     .map(({worth: _worth, options: _options, solo: _solo, reason: _reason, refused: _refused, ...move}) => move)
+}
+
+// A completed transcription can contain zero words. Leave the existing
+// voice and solo choices intact, then look for two-bar changes in the gaps.
+// Never infer permission from an absent transcript or an extrapolated beat.
+function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers, protectedSpans, bandPhrase, horizonEligible, roll, decisions}) {
+  const palette = rules.beds.filter(kind => PASSAGE_BEDS.includes(kind))
+  if (!palette.length || chosen.length >= rules.trackLimit) return
+  const protectedTimes = [...protectedSpans]
+  let end = Math.min(durationMs - END_CLEAR_BEATS * beat, beats.at(-1))
+  for (const marker of markers) {
+    if (marker.type === "outro" && marker.ms > 0) end = Math.min(end, marker.ms)
+    if (marker.type === "vocal") protectedTimes.push([marker.ms, marker.ms + 16 * beat])
+  }
+  const start = Math.max(beats[0], rules.introBeats * beat)
+  const space = rules.fillBeats * beat / 2
+  const candidates = []
+  const occupied = chosen.slice()
+  const distance = (a, b) => occupied.reduce((gap, m) =>
+    Math.min(gap, Math.max(m.fromMs - b, a - m.tailMs)), Infinity)
+  for (let at = grid.line(start, PHRASE_BEATS, "ceil"); at < end;) {
+    const until = grid.shift(at, PHRASE_BEATS)
+    if (!(until > at && until <= end)) break
+    const from = at
+    at = until
+    if (distance(from, until) < space) continue
+    const margin = Math.max(2, rules.minGapBeats) * beat
+    if (protectedTimes.some(([a, b]) => a < until + margin && b > from - margin)) continue
+    const phrase = bandPhrase(from, until)
+    if (phrase) candidates.push({fromMs: from, tailMs: until, ...phrase, variety: roll()})
+  }
+  // Give an opening a chance, then prefer the clearest changes in the
+  // longest remaining stretches. Keep the last bars dry for the mix.
+  const selected = []
+  while (occupied.length < rules.trackLimit) {
+    const opening = !occupied.some(m => m.fromMs < start + 32 * beat)
+    let best = null, score = 0
+    for (const candidate of candidates) {
+      const {fromMs, tailMs, contrast, variety} = candidate
+      const gap = distance(fromMs, tailMs)
+      if (gap < space) continue
+      const early = opening && fromMs < start + 32 * beat
+      const value = (early ? 2 : 0) + (0.5 + contrast + 0.15 * variety) * Math.min(1, gap / (3 * space))
+      if (value > score) { best = candidate; score = value }
+    }
+    if (!best) break
+    selected.push(best)
+    occupied.push(best)
+    candidates.splice(candidates.indexOf(best), 1)
+  }
+  colourPhrases(selected, chosen, rules, beat, palette, horizonEligible, decisions)
+}
+
+function colourPhrases(selected, chosen, rules, beat, palette, horizonEligible, decisions) {
+  // Only probe the strongest opening of the stereo field. Checking peak
+  // margin requires reading every sample and should not run for every bar.
+  const wide = selected.filter(m => m.widthChange > 0.08).sort((a, b) => b.widthChange - a.widthChange)[0]
+  const widen = wide && horizonEligible && chosen.filter(m => m.kind === "horizonte").length < rules.horizonteMax &&
+    horizonEligible(wide.fromMs, wide.tailMs)
+  for (const phrase of selected.sort((a, b) => a.fromMs - b.fromMs)) {
+    const {fromMs, tailMs, bright} = phrase
+    const preferred = bright ? "jato" : "phaser"
+    const weight = k => amountOf(rules, k) * (k === preferred ? 2 : 1) /
+      (1 + chosen.filter(m => m.kind === k).length)
+    const order = palette.slice().sort((a, b) => weight(b) - weight(a))
+    const recent = chosen.filter(m => m.fromMs < fromMs).sort((a, b) => b.fromMs - a.fromMs)
+    const different = k => recent[0]?.kind !== k || recent[1]?.kind !== k
+    const kind = widen && phrase === wide ? "horizonte" : (order.find(different) ?? order[0])
+    const move = {id: kind + "@" + Math.round(tailMs), layer: "banda", group: FX_GROUP[kind], kind,
+      fromMs, landMs: tailMs, tailMs, label: null}
+    if (!fits(move, chosen, rules, beat)) continue
+    chosen.push(move)
+    if (decisions) decisions.push(decision(move, "planned", kind === "horizonte"
+      ? "A banda abre no estéreo e há margem de pico para ampliar essa passagem."
+      : "A banda muda de intensidade ou brilho entre dois compassos. A frase tem batidas medidas e fica longe da voz marcada."))
+  }
 }
 
 // A separate pass: its presence never changes the main candidates, dice or budget.

@@ -1,0 +1,79 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
+import {defaultFxSettings, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
+
+const settings = setLevel(setProfile(defaultFxSettings(), "psy"), "alta")
+const beats = Array.from({length: 361}, (_, i) => i * 500 + Math.round(15 * Math.sin(i / 8)))
+const record = {transcribed: true, beats, durationMs: 180000, bpm: 120, settings,
+  bandPhrase: () => ({contrast: 0.5, bright: true})}
+const plan = changes => planRoteiro({...record, ...changes})
+
+test("a completed empty transcript can use measured phrases across the record at the chosen density", () => {
+  const high = plan(), mid = plan({settings: setLevel(settings, "media")})
+  assert.ok(high.length >= 8 && high.length <= 20)
+  assert.ok(mid.length >= 3 && mid.length < high.length)
+  assert.ok(high[0].fromMs < 30000 && high.at(-1).landMs > 135000)
+  assert.ok(high.some(m => m.kind === "jato") && high.some(m => m.kind === "phaser"))
+  for (const [i, m] of high.entries()) {
+    assert.equal(m.layer, "banda")
+    assert.ok(m.fromMs >= 8000 && m.tailMs <= 176000)
+    assert.ok(beats.includes(m.fromMs) && beats.includes(m.tailMs))
+    if (i) assert.ok(m.fromMs - high[i - 1].tailMs >= 5500)
+  }
+})
+
+test("no inferred solo from missing analysis, silence, extrapolation or a disabled palette", () => {
+  for (const changes of [{transcribed: false}, {beats: null}, {bandPhrase: null}, {bandPhrase: () => null},
+    {beats: beats.slice(0, 19)}, {settings: setLevel(settings, "baixa")},
+    {settings: setEffect(setEffect(settings, "phaser", {on: false}), "jato", {on: false})}]) {
+    assert.deepEqual(plan(changes), [])
+  }
+})
+
+test("a sparse vocal can have a band opening and a late phrase without crossing vocal and chorus cues", () => {
+  const lines = [{ms: 76000, label: "Na roda", voice_end_ms: 77500, end_ms: 84000}]
+  const markers = [{type: "vocal", ms: 32000}, {type: "outro", ms: 138000},
+    {type: "cue", source: "auto", role: "repeated_section", ms: 45000, repeat_ms: 105000}]
+  const chosen = plan({lines, markers, settings: setMix(settings, "introBeats", 32)})
+  assert.ok(chosen.some(m => m.fromMs >= 16000 && m.fromMs < 31000))
+  assert.ok(chosen.some(m => m.fromMs > 86000))
+  for (const move of chosen.filter(m => ["phaser", "jato"].includes(m.kind))) {
+    assert.ok(move.fromMs >= 16000 && move.tailMs <= 138000)
+    assert.ok(move.tailMs <= 31000 || move.fromMs >= 40000)
+    assert.ok(move.tailMs <= 75000 || move.fromMs >= 85000)
+    assert.ok(move.tailMs <= 44000 || move.fromMs >= 54000)
+    assert.ok(move.tailMs <= 104000 || move.fromMs >= 114000)
+  }
+  assert.ok(plan({settings: setMix(settings, "budget", 4)}).length <= 4)
+})
+
+test("a long bright passage does not produce three identical sweeps in a row", () => {
+  const moves = plan()
+  for (let i = 2; i < moves.length; i++) {
+    assert.ok(new Set(moves.slice(i - 2, i + 1).map(m => m.kind)).size > 1)
+  }
+})
+
+test("a measured passage needs activity in both bars and a change, not just a pulse grid", async () => {
+  const {bandPhrase} = await import("../../assets/js/dj/fx_band.js")
+  const probe = (first, second) => {
+    const samples = Float32Array.from({length: 32000}, (_, i) =>
+      Math.sin(2 * Math.PI * i * (i < 16000 ? first : second) / 8000) * 0.2)
+    return bandPhrase({numberOfChannels: 1, sampleRate: 8000, getChannelData: () => samples}, 0, 4000)
+  }
+  assert.equal(probe(0, 500), null)
+  assert.equal(probe(500, 500), null)
+  assert.equal(probe(500, 1200).bright, true)
+  assert.equal(probe(1200, 500).bright, false)
+})
+
+test("a stereo change can trade a sweep for Horizonte within its existing cap and only with headroom", () => {
+  const stereo = {bandPhrase: () => ({contrast: 0.4, bright: true, widthChange: 0.3})}
+  const wide = plan({...stereo, horizonEligible: () => true})
+  assert.equal(wide.filter(m => m.kind === "horizonte").length, 1)
+  assert.equal(wide.length, plan(stereo).length)
+  assert.deepEqual(plan({...stereo, horizonEligible: () => false}), plan(stereo))
+  assert.deepEqual(plan({...stereo, settings: setEffect(settings, "horizonte", {on: false}),
+    horizonEligible: () => assert.fail("disabled")}), plan(stereo))
+})

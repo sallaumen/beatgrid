@@ -18,6 +18,7 @@ import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, cal
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
 import {harmonicRevision, harmonicRateSafe, preparedHarmonic, prepareHarmonic} from "./fx_harmonic.js"
+import {bandPhrase} from "./fx_band.js"
 import {suspensionProfile} from "./fx_tonal.js"
 
 const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
@@ -220,7 +221,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   function composeRecord(loaded, deck, settings, seed, audio, rateSafe, harmonic, options, probe = (_, fn) => fn) {
-    return compose({...options, lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
+    return compose({...options, transcribed: loaded.transcribed,
+      bandPhrase: audio && loaded.transcribed ? (from, to) => bandPhrase(audio, from, to) : null,
+      lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
       durationMs: lengthMs(deck), level: settings.level, settings, seed, gridPhaseMs: gridPhase(loaded),
       beats: tracked(loaded).beatTimes ?? null, horizonEligible: audio ? probe("horizon", (from, to) => horizonGain(audio, from, to) != null) : null,
       accentEligible: audio ? probe("accent", (from, to) => accentsIn(audio, from, to).length > 0) : null,
@@ -230,7 +233,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       octaveEligible: audio && rateSafe ? (from, to) => harmonic(audio, from, to, "oitava")?.status === "ready" : null})
   }
 
-  const needsAudio = r => r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
+  const checksBand = r => r.fillMax && r.beds.some(k => k === "phaser" || k === "jato")
+  const needsAudio = (r, loaded) => (loaded?.transcribed && tracked(loaded).beatTimes && checksBand(r)) ||
+    r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
 
   // Compare whole arrangements, including the opening on a record already
   // playing. Never ask currentPilot to adopt a load, nor spend/undo a live slot.
@@ -243,7 +248,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (pilot.load !== deck.loadToken || !Number.isFinite(durationMs) || durationMs <= 0) return view
     if (!(deck.bpm > 0)) return {...view, missingTempo: true}
     const audio = getDeckAudio(deck.trackId), safe = harmonicRateSafe(deck)
-    const inputs = [loaded.lyrics, loaded.markers, loaded.beats, deck.bpm, durationMs, audio, harmonicRevision(audio),
+    const inputs = [loaded.transcribed, loaded.lyrics, loaded.markers, loaded.beats, deck.bpm, durationMs, audio, harmonicRevision(audio),
       safe, settingsKey, tuningKey(other)]
     if (!pilot.comparison || inputs.some((value, i) => value !== pilot.comparison.inputs[i])) {
       pilot.comparison = {inputs, work: scoreMeasurements()}
@@ -252,7 +257,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (advance) preview.work?.advance()
     if (preview.work && !preview.work.pending()) {
       const scores = [settings, other].map(choice => {
-        const pcm = needsAudio(tunedRules(choice))
+        const pcm = needsAudio(tunedRules(choice), loaded)
         let partial = !!pcm && !audio
         const read = (...args) => {
           const entry = preparedHarmonic(...args)
@@ -274,10 +279,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
     const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
-    const audio = needsAudio(rules)
+    const audio = needsAudio(rules, loaded)
       ? getDeckAudio(deck.trackId) : null
     const revision = harmonicRevision(audio), rateSafe = harmonicRateSafe(deck)
-    const key = [deck.loadToken, settingsKey, deck.bpm, lengthMs(deck), revision, rateSafe].join("|")
+    const key = [deck.loadToken, settingsKey, deck.bpm, lengthMs(deck), revision, rateSafe, loaded?.transcribed].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
       if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
           pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
@@ -565,6 +570,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function emptyReason(loaded, deck) {
     const spans = lineSpans(loaded.lyrics || [], lengthMs(deck))
     // Only a level with a band layer looks at the record's sections.
+    if (loaded.transcribed && checksBand(rules) && spans.length < 2) {
+      if (!tracked(loaded).beatTimes) return "faltam batidas rastreadas para avaliar a banda"
+      if (!getDeckAudio(deck.trackId)) return "aguardando o áudio para avaliar a banda"
+      return "nenhuma mudança de banda coube entre os trechos protegidos"
+    }
     if (spans.length === 0) return "faixa sem letra transcrita"
     if (!spans.some(located)) return `a letra desta faixa ainda não tem o fim da voz medido em nenhuma linha`
     if (spans.filter(located).every(span => span.gapMs < Math.max(1, rules.minGapBeats) * 60_000 / deck.bpm)) {
