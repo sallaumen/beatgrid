@@ -293,12 +293,13 @@ test("Auto is remembered for both decks between sessions, and what the booth sto
   assert.deepEqual([pressed(both), both.fx.settings().level], ["false", "baixa"])
 })
 
-test("on a breather boundary the deck on air throws Eco voz on its last sung line, even with Auto off; a cancel stands", t => {
+test("on a breather boundary the deck on air throws Eco voz on its last sung line, with Auto on; a cancel stands", t => {
   const lyrics = [
     {ms: 17_000, end_ms: 20_000, voice_end_ms: 20_100, gap_ms: 2_400, label: "vem dançar"},
     {ms: 24_000, end_ms: 27_000, voice_end_ms: 27_200, label: "luz no salão"},
   ]
-  const {fx, calls, decks, engine, tick} = booth(t, {lyrics})
+  const {fx, calls, decks, engine, tick} = booth(t, {lyrics, level: "baixa"})
+  fx.setSettings({...fx.settings(), on: true, mix: {introBeats: 64}})
   decks.a.durationMs = 60_000
   decks.a.position = 23_500
   tick(400)
@@ -351,7 +352,8 @@ test("Auto and the wave marks read the deck's real length for the last line", t 
 
 test("the breather's echo is marked automatic even though the engine reports 'armed' inside the call", t => {
   const lyrics = [{ms: 24_000, end_ms: 27_000, voice_end_ms: 27_200, label: "luz no salão"}]
-  const {fx, ids, decks, engine, tick} = booth(t, {lyrics})
+  const {fx, ids, decks, engine, tick} = booth(t, {lyrics, level: "baixa"})
+  fx.setSettings({...fx.settings(), on: true, mix: {introBeats: 64}})
   decks.a.durationMs = 60_000
   decks.a.position = 23_500
   engine.snapshot = () => ({activeDeck: "a", breatherNext: true})

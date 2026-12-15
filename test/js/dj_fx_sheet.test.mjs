@@ -199,7 +199,7 @@ test("comparing profiles leaves playback untouched until confirmation and allows
   const state = () => views[1].querySelector("[data-profile-state]").textContent
   assert.equal(state(), "Comparação")
   const priorities = views[1].querySelectorAll("[data-weight]")
-  assert.deepEqual(priorities.map(el => el.textContent), ["Muito", "Normal", "Pouco"])
+  assert.deepEqual(priorities.map(el => el.textContent), ["Muito", "Normal", "Normal"])
   find("[data-profile-apply]").focus()
   find("[data-profile-apply]").click()
   assert.ok(doc.activeElement === find("[data-profile-cancel]"))
@@ -222,7 +222,7 @@ test("comparing profiles leaves playback untouched until confirmation and allows
   sheet.paint()
   assert.match(find("[data-profile-status]").textContent, /Cantador/)
   const shown = views[0].querySelectorAll("[data-priority]").filter(el => !el.parentNode.hidden)
-  assert.deepEqual(shown.map(el => el.dataset.priority), ["pingpong"])
+  assert.deepEqual(shown.map(el => el.dataset.priority), ["pingpong", "phaser", "subida"])
   assert.equal(shown[0].querySelector("[data-weight]").textContent, "Muito")
   sheet.destroy()
 })

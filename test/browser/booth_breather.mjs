@@ -1,7 +1,7 @@
 // A breather boundary in a real set: the last sung line gets Eco voz by itself, the song
 // still plays to its real end, and the next one comes in after the silence. Hardware output muted.
 import assert from "node:assert/strict"
-import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
+import {autoOn} from "./fx_auto.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {watchPage} from "./diagnostics.mjs"
@@ -16,6 +16,10 @@ let diagnose = () => ""
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}})
   await page.addInitScript(muteSpeakers)
+  // Keep the regular score empty through the last line. Otherwise a
+  // regular Salão can legitimately take the place of the breather's Eco.
+  await page.addInitScript(() => localStorage.setItem("beatgrid:fx-auto-settings",
+    JSON.stringify({on: false, level: "baixa", mix: {introBeats: 48}})))
   diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
@@ -54,17 +58,20 @@ try {
     return observed
   })
 
-  // Skip to shortly before the last sung line (voice stops at 20 s). The breather arms its
-  // echo when the needle reaches 14 s, so the "not armed yet" reads below need the needle
-  // well short of that: from 13 s a slow runner lost the race. The waits cover about 7 s
-  // of real playback; a loaded CI runner can stall the media clock, so they leave room
-  // and the thrownAt range is what proves the timing.
-  await page.evaluate(() => window.__djEngine.decks.a.seek(11))
   const state = () => echo.getAttribute("data-state")
-  // Auto is off, and still the finale is no surprise: it sits in the pauta
-  // ahead of the needle as the breather's own move, before anything is armed.
-  assert.equal(await page.locator("#dj-fxauto").getAttribute("aria-pressed"), "false")
   const chip = page.locator('#dj-pauta-a .booth-pauta-chip[data-id^="fim@"]')
+  // Cross the arming and capture windows with Auto off, then replay
+  // the same passage with Auto on. The transition is enabled both times.
+  assert.equal(await page.locator("#dj-fxauto").getAttribute("aria-pressed"), "false")
+  await page.evaluate(() => window.__djEngine.decks.a.seek(14.5))
+  await page.waitForFunction(() => window.__djEngine.decks.a.positionMs() >= 20_500)
+  assert.equal(await chip.count(), 0)
+  assert.equal(await state(), "off")
+  assert.equal(await landing.evaluate(observed => observed.positionMs), null)
+  await page.evaluate(() => window.__djEngine.decks.a.seek(9))
+  await autoOn(page)
+  // At 120 BPM the 20 s return enters the 16-beat lane at 12 s.
+  await page.waitForFunction(() => window.__djEngine.decks.a.positionMs() >= 12_000)
   await chip.waitFor({timeout: 2_000})
   assert.deepEqual([await chip.getAttribute("data-state"), await chip.getAttribute("data-hand"), await state()], ["next", "false", "off"])
   assert.match(await chip.getAttribute("aria-label"), /^Eco voz em “Até a próxima”, em \d+ tempos/)
@@ -82,6 +89,9 @@ try {
   // A long throw: the outro holds a whole bar, so the echo opens on the line's last bar of words
   // (from 18 s, the voice stops at 20 s) and reports "on" just ahead of it.
   assert.ok(thrownAt > 16_900 && thrownAt < 18_400, `thrown on the last bar of the last sung line (${thrownAt} ms)`)
+  // Capturing the last bar is silent. The score lights at the return.
+  await page.waitForFunction(() => document.querySelector('#dj-pauta-a [data-id^="fim@"]')?.dataset.state === "on")
+  assert.ok(await page.evaluate(() => window.__djEngine.decks.a.positionMs() >= 19_900))
   await page.waitForFunction(() => document.getElementById("dj-throw-a-eco").dataset.state === "off", null, {timeout: 20_000})
 
   // The song is not cut: B only starts after A reached its real end and the silence.

@@ -705,7 +705,7 @@ test("High Auto leaves room for the record, including loading before the lyrics 
   assert.deepEqual(planRoteiro({lines: [], bpm: 120, durationMs: 180000, level: "alta"}), [])
   const counts = Array.from({length: 48}, (_, seed) => roteiro("alta", packed, seed).length)
   assert.ok(Math.max(...counts) <= 20, "a three-minute record cannot become a continuous remix")
-  assert.ok(Math.min(...counts) <= Math.max(...counts) / 2 + 1, "some loads give the same recording a quieter arrangement")
+  assert.ok(Math.min(...counts) > Math.max(...counts) / 2, "a random draw cannot halve the selected density")
 })
 
 test("a verse gets a continuous room through its sung lines and hands the chorus back dry", () => {
@@ -911,7 +911,7 @@ test("Cantador limits Salão to two short replies even when it is favoured", () 
   const rooms = events.filter(e => e.kind === "salao")
   assert.equal(rooms.length, 2)
   assert.ok(rooms.every(e => !e.verse && e.tailMs - e.fromMs < 8_000))
-  assert.ok(events.every(e => ["eco", "pingpong", "salao"].includes(e.kind)))
+  assert.ok(events.every(e => ["eco", "pingpong", "salao", "subida", "phaser"].includes(e.kind)))
 })
 
 test("profile handoff and planner share the tracked phrase restart on the first sung bar", async () => {
@@ -1025,17 +1025,16 @@ test("Auto refuses a measured rest shorter than a local beat even if it fits the
   }
 })
 
-test("Alta shares the fill reserve, but only two distinct solos can lift a quiet draw", () => {
+test("Alta shares the fill reserve without secretly halving the requested budget", () => {
   const full = Array.from({length: 25}, (_, i) => sung(20_000 + i * 6000, "vem dançar", 3))
   const arrange = (lines, seed, settings = tuned("alta")) =>
     planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed}).filter(m => !m.support)
   const two = full.filter((_, i) => i !== 5 && i !== 18)
-  assert.equal(arrange(full, 13).length, 20)
-  assert.equal(arrange(full, 2).length, 8)
-  assert.equal(arrange(full.filter((_, i) => i !== 5), 2).length, 8)
-  assert.equal(arrange(two, 2).length, 14)
-  assert.equal(arrange(two, 2, tuned("alta", {}, {budget: 10})).length, 7)
-  assert.equal(arrange(two, 13, tuned("alta", {}, {budget: 10})).length, 10)
+  for (const seed of [2, 13]) {
+    assert.equal(arrange(full, seed).length, 20)
+    assert.equal(arrange(two, seed).length, 20)
+    assert.equal(arrange(two, seed, tuned("alta", {}, {budget: 10})).length, 10)
+  }
 })
 
 test("Baixa can answer a short local beat only when the whole arming window fits", () => {
@@ -1053,4 +1052,35 @@ test("Baixa can answer a short local beat only when the whole arming window fits
   // The engine would accept at both edges but reject inside this window.
   assert.deepEqual([18_550, 20_000, 21_550].map(fits), [true, false, true])
   assert.deepEqual(planRoteiro({...args, beats: slower}), [])
+})
+
+test("the pauta counts to the audible return for both a hand and Auto, not to capture", async () => {
+  const {pautaItems} = await import("../../assets/js/dj/fx_roteiro.js")
+  for (const moveId of [null, "voz@1"]) {
+    const eco = {moveId, kind: "eco", startMs: 9000, landMs: 9500, endMs: 9500, state: "on",
+      plan: {repeats: [{atMs: 10_500}], tailEndMs: 12_000}}
+    const chip = positionMs => pautaItems({live: {eco}, positionMs, bpm: 120}).items[0]
+    assert.equal(chip(9500).state, "armed")
+    assert.equal(chip(9500).beatsLeft, 2)
+    assert.equal(chip(10_500).state, "on")
+    assert.equal(chip(10_500).x0, 2 / 18)
+    assert.equal(chip(11_900).state, "on")
+  }
+})
+
+test("each profile can answer plentiful safe opportunities more often as density rises", () => {
+  const lines = Array.from({length: 25}, (_, i) => sung(20_000 + i * 6000, "vem dançar", 3))
+  for (const profile of ["roots", "voice", "pulse", "space", "psy"]) {
+    const counts = AUTO_LEVEL_ORDER.map(level => planRoteiro({lines, bpm: 120, durationMs: SONG_MS,
+      settings: {profile, level}, seed: 2}).length)
+    assert.ok(counts[0] <= 4 && counts[1] >= 5 && counts[2] > counts[1], profile + " " + counts)
+  }
+})
+
+test("Raiz on Baixa saves its one Eco for the better measured pause across seeds", () => {
+  const lines = [sung(20_000, "abriu o dia", 3), sung(26_000, "virou a noite", 3.5)]
+  for (let seed = 1; seed <= 32; seed++) {
+    const moves = planRoteiro({lines, bpm: 120, durationMs: 40_000, seed, settings: {profile: "roots", level: "baixa"}})
+    assert.deepEqual(moves.map(m => [m.kind, m.landMs]), [["eco", 29_000]])
+  }
 })

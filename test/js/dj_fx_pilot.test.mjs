@@ -375,9 +375,9 @@ test("H6: a scrub that does not pass the spot re-arms in silence; one past it sa
   assert.match(w.feed.at(-1), /Eco voz armado · “dois”$/)
 })
 
-test("M8: the breather's finale is in the pauta ahead of time, said in the feed, and its own — Auto off", t => {
+test("M8: the breather's finale is in the pauta ahead of time, said in the feed, and its own when the regular plan is empty", t => {
   const lyrics = [line(18_000, 20_000, 1_500, "meio"), line(48_000, 50_000, null, "até a próxima")]
-  const w = world(t, {lyrics, auto: "off", durationMs: 60_000})
+  const w = world(t, {lyrics, compose: () => [], durationMs: 60_000})
   w.snap.breatherNext = true
   w.run(42_000) // 16 beats before the last word
   const chip = w.pauta().find(item => item.id === "fim@1")
@@ -390,7 +390,7 @@ test("M8: the breather's finale is in the pauta ahead of time, said in the feed,
   w.run(52_000)
   // A long catch: the whole bar the last line sings, given back a bar apart into the rest.
   assert.deepEqual(w.sounded().map(e => [e.kind, e.startMs, e.moveId, e.plan.catchBeats, e.plan.delayMs]), [["eco", 48_000, "fim@1", 4, 2_000]])
-  assert.equal(w.count(), "", "Auto is off: nothing is counted")
+  assert.equal(w.count(), "0 de 0", "the finale is outside the regular plan")
 })
 
 test("M8: a move the roteiro has on the last line is the voice of the end — the finale adds nothing", t => {
@@ -407,7 +407,7 @@ test("M8: a move the roteiro has on the last line is the voice of the end — th
 
 test("M8: the DJ can take the finale out on its chip", t => {
   const lyrics = [line(48_000, 50_000, null, "até a próxima")]
-  const w = world(t, {lyrics, auto: "off", durationMs: 60_000})
+  const w = world(t, {lyrics, compose: () => [], durationMs: 60_000})
   w.snap.breatherNext = true
   w.run(42_000)
   assert.equal(w.fx.skip("a", "fim@0"), true)
@@ -716,7 +716,8 @@ test("a pending profile cannot relabel a played reply on the wave or the pauta a
   w.run(20100)
   const [heard] = w.sounded()
   assert.equal(heard.kind, "pingpong")
-  w.choose("pulse")
+  const different = setEffect(setProfile(w.fx.settings(), "pulse"), "pingpong", {on: false})
+  w.fx.setSettings(different)
   assert.equal(profileId(w.fx.pending()), "pulse")
   w.run(33500)
   assert.deepEqual(w.changed, ["pulse"])
@@ -788,12 +789,12 @@ test("M18: Auto's own moves are matched by id — the Rádio is never a hand's c
   }
 })
 
-test("M18: a hand's throw sits on its word in the pauta, not at the end of its block", t => {
+test("M18: a manual Salão lands on its first return after the room pre-delay", t => {
   const w = world(t, {lyrics: [line(18_000, 20_000, 3_000, "palavra")], auto: "off"})
   w.run(17_000)
   w.ids["dj-throw-a-salao"].click() // a four-beat block: it would end at 21 750
   const [chip] = w.pauta()
-  const expected = (20_000 - (17_000 - 1_000)) / 9_000 // the word's end, in a window 2 beats behind and 16 ahead
+  const expected = (19_750 + 125 - (17_000 - 1_000)) / 9_000
   assert.deepEqual([chip.id, chip.hand], ["mao:salao", true])
   assert.ok(Math.abs(chip.x1 - expected) < 1e-9 && chip.x0 === chip.x1, `x ${chip.x1}, expected ${expected}`)
 })
@@ -1475,4 +1476,55 @@ test("waveform rest lights follow the active profile and manual thresholds at th
   assert.deepEqual(lights(), [[20000, false], [30000, true]])
   w.fx.setSettings(setEffect(w.fx.settings(), "eco", {on: false}))
   assert.deepEqual(lights(), [[20000, false], [30000, false]])
+})
+
+test("Auto off keeps even the last line dry before a breather", t => {
+  const w = world(t, {lyrics: [line(48_000, 50_000, null, "até a próxima")], auto: "off", durationMs: 60_000})
+  w.snap.breatherNext = true
+  w.run(52_000)
+  assert.deepEqual(w.events, [])
+})
+
+test("turning Auto off releases its running bus without cancelling the DJ's manual effect", t => {
+  const w = world(t, {level: "alta", compose: () => [block("jato", 10_000, 18_000)]})
+  w.run(11_000)
+  w.ids["dj-throw-a-radio"].click()
+  const state = kind => w.decks.a.fx.state(kind)
+  assert.equal(state("jato"), "on")
+  assert.equal(state("radio"), "armed")
+  w.ids["dj-fxauto"].click()
+  assert.equal(state("jato"), "off")
+  assert.equal(state("radio"), "armed")
+})
+
+test("the waveform and the score place a roll at its first replay and a voice at its audible return", t => {
+  const roll = {...block("repete", 10_000, 12_000), sliceBeats: 1}
+  const dub = {id: "voz@2", kind: "dub", layer: "voz", fromMs: 12_500, landMs: 13_000, audibleMs: 13_250, tailMs: 14_000}
+  const w = world(t, {level: "alta", compose: () => [roll, dub]})
+  w.run(7000)
+  const [band, voice] = w.fx.wave("a").roteiro
+  assert.deepEqual([band.fromMs, voice.landMs], [10_500, 13_250])
+  assert.deepEqual(w.pauta().map(chip => chip.beatsLeft), [7, 13])
+})
+
+test("a manual pad can sound over Auto during a beat loop, and each tail finishes independently", t => {
+  const w = world(t, {level: "alta", compose: () => [block("jato", 10_000, 18_000)]})
+  w.run(11_000)
+  w.ids["dj-throw-a-radio"].click()
+  w.run(12_000)
+  const deck = w.decks.a
+  const wrap = () => {
+    deck.position -= 500
+    deck.fx.moved({loopWrap: true})
+    w.run(12_000)
+  }
+  const sounding = () => w.pauta().filter(chip => chip.state === "on").map(chip => chip.kind)
+  wrap()
+  assert.deepEqual(sounding(), ["jato", "radio"])
+  for (let i = 0; i < 9; i++) wrap()
+  assert.deepEqual(sounding(), ["jato"])
+  wrap()
+  wrap()
+  assert.deepEqual(sounding(), [])
+  assert.deepEqual(w.events.filter(e => e.state === "off").map(e => e.reason), ["done", "done"])
 })

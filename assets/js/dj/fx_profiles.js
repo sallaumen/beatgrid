@@ -1,10 +1,15 @@
-// A profile chooses a palette. Density changes the space it can occupy, not
-// the kinds of moves the DJ picked. The classic booth keeps its old levels.
+// Baixa keeps the signature palette. Larger arrangements can borrow
+// replies and solo colours even on a mono record without isolated stems.
 import {AUTO_LEVELS, DEFAULT_AUTO_LEVEL} from "./fx_visuals.js"
 
-const profile = (id, label, description, level, amounts, limits = {}) => Object.freeze({
-  id, label, description, level, amounts: Object.freeze(amounts), limits: Object.freeze(limits),
-})
+const shared = {eco: "normal", pingpong: "normal", salao: "pouco", subida: "pouco"}
+const profile = (id, label, description, level, signature, limits = {}) => {
+  const bed = id === "pulse" ? {jato: "normal"} : {phaser: "normal"}
+  const medium = id === "classic" ? signature : {...shared, ...bed, ...signature}
+  const high = id === "classic" ? signature : {reverso: "pouco", dub: "pouco", jato: "normal", ...medium}
+  return Object.freeze({id, label, description, level, amounts: high, limits: Object.freeze(limits),
+    palettes: Object.freeze({baixa: Object.freeze(signature), media: Object.freeze(medium), alta: Object.freeze(high)})})
+}
 
 export const FX_PROFILES = Object.freeze([
   profile("classic", "Minha mesa", "A densidade decide quais efeitos entram na voz e na banda.", DEFAULT_AUTO_LEVEL,
@@ -34,16 +39,19 @@ export const profileId = settings => findProfile(settings?.profile)?.id ?? "clas
 export function profileRules(id, level) {
   const base = AUTO_LEVELS[level]
   if (id === "classic") return base
-  const {amounts, limits} = findProfile(id)
+  const {palettes, limits} = findProfile(id)
+  const amounts = palettes[level]
   const allows = kind => Object.hasOwn(amounts, kind)
   const beds = AUTO_LEVELS.alta.beds.filter(allows)
   const fillMax = beds.length ? base.fillMax : 0
   const density = {baixa: 1, media: 2, alta: 3}[level]
-  const budget = 4 * density - fillMax
-  const atOnce = id === "psy" ? Math.min(2, base.atOnce) : 1
-  return {...AUTO_LEVELS.baixa, ...limits, budget, fillMax, beds, atOnce, layered: atOnce > 1,
+  const budget = (level === "media" ? 8 : base.budget + base.fillMax) - fillMax
+  const {atOnce, layered, useReserve, soloReply, introBeats, fillBeats} = base
+  const verseRoom = base.verseRoom && id !== "voice"
+  return {...AUTO_LEVELS.baixa, reversoMax: base.reversoMax, ...limits, budget, fillMax, beds,
+    atOnce, layered, verseRoom, useReserve, soloReply, introBeats, fillBeats,
     replyLimit: id === "voice" ? null : density,
-    introBeats: base.introBeats, fillBeats: base.fillBeats, band: id === "voice" ? 0 : budget,
-    minGapBeats: id === "roots" ? 2 : 1, alternate: AUTO_LEVELS.alta.alternate.filter(allows),
+    band: id === "voice" && level === "baixa" ? 0 : budget,
+    minGapBeats: id === "roots" && level === "baixa" ? 2 : 1, alternate: AUTO_LEVELS.alta.alternate.filter(allows),
     radio: allows("radio"), lush: id === "voice" || id === "psy"}
 }

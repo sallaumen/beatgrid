@@ -4,7 +4,7 @@
 // and in the pilot. A hand on a pad is independent of this arrangement.
 import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
-import {DEFAULT_AUTO_LEVEL, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
+import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, measuredThrowStart, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
@@ -194,12 +194,8 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   }
   const preset = tunedRules(settings ?? {level})
   const beat = 60_000 / bpm, roll = dice(seed)
-  // Pick the arrangement once per load. Looking at the wave or ticking the pilot never rerolls.
-  const quiet = preset.band > 0 && dice(seed ^ 0x31d89a7)() < 1 / 3
-  // On a full draw the fill slots can instead serve measured
-  // moments. The fill pass still observes the same shared track limit.
-  const budget = quiet ? Math.ceil(preset.budget / 2) : preset.useReserve ? preset.trackLimit : preset.budget
-  const rules = {...preset, budget, fillMax: quiet ? Math.floor(preset.fillMax / 2) : preset.fillMax}
+  // Vary the arrangement, never the density the DJ selected.
+  const rules = {...preset, budget: preset.useReserve ? preset.trackLimit : preset.budget}
   const {spans, turns, sung, grid} = roteiroGrid({lines, bpm, durationMs, gridPhaseMs, beats})
   const protectedSpans = vocalAndChorusWindows(spans, markers, durationMs, beat)
   if (protectedWindows) protectedWindows.push(...protectedSpans)
@@ -223,13 +219,6 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       }
       return false
     })
-  }
-  // Count distinct breaks after vocal and chorus exclusions, never count
-  // different colours offered for the same solo as separate opportunities.
-  if (quiet && rules.soloReply) {
-    const solos = new Set(moments.filter(m => m.solo && m.options.length).map(m => m.id))
-    rules.trackLimit = Math.floor(preset.trackLimit * (solos.size >= 2 ? 0.7 : 0.5))
-    rules.budget = solos.size >= 2 ? rules.trackLimit : Math.min(rules.budget, rules.trackLimit)
   }
   // A DJ favouring a fill-only effect must still get a chance to hear it.
   if (rules.soloReply && rules.beds.some(kind => !PASSAGE_BEDS.includes(kind) && amountOf(rules, kind) > 1)) {
@@ -397,7 +386,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
           sound.repeats[0].atMs + landMs - spot.startMs > rest.toMs + beat / 8)) return null
       const decayMs = sound.tailEndMs, window = voiceReturnWindow(kind, sound, responseRest, durationMs)
       const whyRoom = kind === "salao" ? `${intoBreak.has(span.index) ? "A voz dá lugar a uma passagem instrumental" : "A última linha com fim de voz medido termina aqui"}. Há ${durationText(rest.toMs - rest.fromMs)} de respiro para o Salão.` : null
-      return {...option(kind, window.tailEndMs, spot.startMs), decayMs, rest: responseRest, ...(sound.softEntry ? {softEntry: sound.softEntry} : {}),
+      return {...option(kind, window.tailEndMs, spot.startMs), decayMs, audibleMs: audibleStart({plan: sound, startMs: spot.startMs, rest: responseRest}), rest: responseRest, ...(sound.softEntry ? {softEntry: sound.softEntry} : {}),
         ...(window.bridge ? {bridge: window.bridge, reason: `A frase deixa ${durationText(rest.toMs - rest.fromMs)} de respiro medido. ${sound.softEntry ? "O retorno cresce suavemente junto à frase original. " : ""}A cauda baixa antes da próxima voz e liga as frases.`} : whyRoom ? {reason: whyRoom} : {})}
     }
     moments.push({id: `voz@${span.index}`, fromMs, landMs, label: span.line.label, line: span.line,
@@ -406,7 +395,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
         reason: "O refrão admite apenas Eco ou Ping-pong no respiro."}))} : {}),
       ...(rules.lush ? {lush: true} : {}), options: allowed.map(thrown).filter(Boolean),
       worth: jitter((intoBreak.has(span.index) ? WORTH.rest : Math.min(span.gapMs / beat, WORTH.rest)) +
-        (hook ? WORTH.hook : 0), roll)})
+        (hook ? WORTH.hook : 0), roll, rules)})
   }
   if (rules.reversoMax > 0) {
     // Eco reverso: into a line the voice comes back on after a rest that holds the whole swell
@@ -417,7 +406,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
       if (restMs < swellMs || span.fromMs - swellMs < introMs) continue
       moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,
         reason: `Há ${durationText(restMs)} entre o canto anterior ou o início da faixa e esta entrada vocal. O Eco reverso cresce até a entrada.`,
-        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(Math.min(restMs / beat, WORTH.swell), roll)})
+        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(Math.min(restMs / beat, WORTH.swell), roll, rules)})
     }
   }
   return moments
@@ -435,7 +424,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
-    ({id: `${kind}@${Math.round(landMs)}`, fromMs, landMs, label, options: [option(kind, landMs)], worth: jitter(worth, roll)})
+    ({id: `${kind}@${Math.round(landMs)}`, fromMs, landMs, label, options: [option(kind, landMs)], worth: jitter(worth, roll, rules)})
   const into = (ms, worth, label = null) => {
     const one = grid.tracked ? grid.line(ms, BAR_BEATS) : ms
     return bed("subida", grid.shift(one, -recommendedBeats({kind: "subida"}, 60_000 / beat)), one, worth, label)
@@ -547,9 +536,11 @@ function bandReason(move) {
   }
 }
 
-// Equal moments are not equal twice: the seed nudges each worth by up to a quarter.
-function jitter(worth, roll) {
-  return worth * (0.75 + roll() * 0.5)
+// On Baixa the seed breaks ties only. Larger arrangements can vary
+// the ranking of comparable moments by up to a quarter.
+function jitter(worth, roll, rules) {
+  const draw = roll()
+  return rules.selective ? worth + draw * 1e-6 : worth * (0.75 + draw * 0.5)
 }
 
 // Where each lane's moves sound: a move holds its group from a little before it is armed to
@@ -737,10 +728,16 @@ function shuffle(list, roll) {
   return out
 }
 
+export function moveStart(move) {
+  if (move.kind === "repete" && move.sliceBeats) return move.fromMs + (move.landMs - move.fromMs) * move.sliceBeats / BAR_BEATS
+  return move.audibleMs ?? move.softEntry?.fromMs ?? move.rest?.fromMs ??
+    (move.layer === "banda" || move.verse || move.kind === "reverso" ? move.fromMs : move.landMs ?? move.fromMs)
+}
+
 // Keep only the display fields of a report, never the engine's audio plan.
 export function heardMove(fx) {
   return {id: fx.moveId, kind: fx.kind, layer: LAYER[fx.kind], label: fx.label,
-    fromMs: fx.startMs, landMs: fx.landMs, ...(fx.verse ? {verse: true, tailMs: fx.endMs} : {})}
+    fromMs: fx.startMs, landMs: fx.landMs, ...(fx.plan ? {audibleMs: audibleStart(fx)} : {}), ...(fx.verse ? {verse: true, tailMs: fx.endMs} : {})}
 }
 
 // A new profile can reuse a sung line for a different effect. Keep the actual
@@ -767,7 +764,7 @@ export function* displayedMoves(plan, reports, done) {
 //   dropped  ids Auto let go on this pass (they read as past)
 export const PAUTA = Object.freeze({behind: 2, ahead: 16})
 
-export function pautaItems({plan = [], done = new Map(), dropped = new Set(), skipped = new Set(), live = {}, positionMs, bpm}) {
+export function pautaItems({plan = [], done = new Map(), dropped = new Set(), skipped = new Set(), live = {}, audioPositionMs, positionMs, bpm}) {
   if (!(bpm > 0)) return {items: [], playhead: 0}
   const beat = 60_000 / bpm
   const from = positionMs - PAUTA.behind * beat, to = positionMs + PAUTA.ahead * beat, span = to - from
@@ -777,33 +774,36 @@ export function pautaItems({plan = [], done = new Map(), dropped = new Set(), sk
   let next = true
   const items = []
   for (const move of displayedMoves(plan, reports, done)) {
-    const startMs = move.layer === "banda" ? move.fromMs : move.landMs
-    const endMs = move.verse ? move.tailMs : move.landMs
     const sounding = reports.find(fx => fx.moveId === move.id)
-    if (endMs < from || startMs > to) {
-      if (move.landMs >= positionMs && !gone(move.id)) next = false
-      continue
-    }
+    const offset = sounding ? positionMs - (audioPositionMs?.(sounding.kind) ?? positionMs) : 0
+    const startMs = sounding?.plan ? audibleStart(sounding) + offset : moveStart(move)
+    const endMs = move.verse ? move.tailMs + offset : move.layer === "banda" ? move.landMs + offset : startMs
+    if ((sounding?.plan ? sounding.plan.tailEndMs + offset : endMs) < from || startMs > to) continue
     let state
     if (skipped.has(move.id)) state = "skipped"
-    else if (sounding) state = sounding.state === "on" ? "on" : "armed"
-    else if (move.landMs < positionMs || gone(move.id)) state = "past"
+    else if (sounding) state = sounding.state === "on" && positionMs >= (sounding.plan ? startMs : sounding.startMs) ? "on" : "armed"
+    else if (endMs < positionMs || gone(move.id)) state = "past"
     else if (next) state = "next"
     else state = "later"
     if (state === "next") next = false
     const kind = sounding?.kind ?? move.kind
+    const left = state === "on" && !move.verse && move.layer === "voz" ? Math.max(positionMs, startMs) : startMs
     items.push({id: move.id, kind, name: NAMES[kind], layer: move.layer, label: move.label,
       ...(isSupportFx(kind) ? {support: true} : {}),
-      x0: x(startMs), x1: x(move.verse ? Math.max(startMs, Math.min(positionMs, endMs)) : move.landMs), state,
-      beatsLeft: Math.max(0, Math.round((move.landMs - positionMs) / beat))})
+      x0: x(left), x1: x(move.verse ? Math.max(left, Math.min(positionMs, endMs)) : Math.max(left, endMs)), state,
+      beatsLeft: Math.max(0, Math.round((startMs - positionMs) / beat))})
   }
   for (const [kind, fx] of Object.entries(live)) {
-    if (fx.moveId != null || !(fx.endMs >= from) || fx.startMs > to) continue
-    // A voice effect sits on its word (where it hits), a band effect runs start to end.
-    const voice = LAYER[kind] === "voz", hitMs = fx.landMs ?? fx.startMs
+    if (fx.moveId != null) continue
+    const offset = positionMs - (audioPositionMs?.(kind) ?? positionMs)
+    const start = audibleStart(fx) + offset
+    if ((fx.plan?.tailEndMs ?? fx.endMs) + offset < from || start > to) continue
+    const on = fx.state === "on" && positionMs >= start
+    const voice = LAYER[kind] === "voz"
+    const left = voice && on ? positionMs : start
     items.push({id: `mao:${kind}`, kind, name: NAMES[kind], layer: LAYER[kind], label: fx.label || null, hand: true,
-      x0: x(voice ? hitMs : fx.startMs), x1: x(voice ? hitMs : Math.max(fx.endMs, fx.startMs)), state: fx.state === "on" ? "on" : "armed",
-      beatsLeft: Math.max(0, Math.round(((voice ? hitMs : fx.startMs) - positionMs) / beat))})
+      x0: x(left), x1: x(voice ? left : Math.max(fx.endMs + offset, left)), state: on ? "on" : "armed",
+      beatsLeft: Math.max(0, Math.round((start - positionMs) / beat))})
   }
   return {items, playhead: PAUTA.behind / (PAUTA.behind + PAUTA.ahead)}
 }

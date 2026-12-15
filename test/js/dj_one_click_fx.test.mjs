@@ -1553,3 +1553,25 @@ for (const kind of ["subida", "queda"]) {
     }
   })
 }
+
+test("a later manual sweep leaves the earlier automatic stereo passage intact", t => {
+  const {fx} = newRig(t, {audio: stereoRecord()})
+  assert.ok(fx.fire("horizonte", block(10_000, 12_000)).ok)
+  const sweep = fx.fire("varredura", {})
+  assert.equal(sweep.spot.startMs, 12_000)
+  assert.equal(fx.state("horizonte"), "armed")
+  assert.equal(fx.state("varredura"), "armed")
+})
+
+test("a manual loop keeps a running Auto send on the audio clock until its own tail", t => {
+  const {fx, deck, at} = newRig(t)
+  assert.ok(fx.fire("jato", block(10_000, 14_000)).ok)
+  at(850)
+  at(1000)
+  deck.position = 10_350
+  fx.moved({loopWrap: true})
+  assert.equal(fx.state("jato"), "on")
+  assert.equal(Math.round(fx.audioPositionMs("jato")), 10_850)
+  at(3200)
+  assert.equal(fx.state("jato"), "off")
+})

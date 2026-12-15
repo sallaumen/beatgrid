@@ -44,10 +44,10 @@ export const AUTO_LEVELS = Object.freeze({
   baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez. Eco nos respiros, um Ping-pong para variar a resposta e Salão quando a banda vai tocar sozinha.",
     budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco", "pingpong"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
     atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0, horizonteMax: 0, acentoMax: 0, calorMax: 0, suspensaoMax: 0, focoMax: 0, oitavaMax: 0}),
-  media: Object.freeze({label: "Média", description: "Até 14 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
+  media: Object.freeze({label: "Média", description: "Até 14 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto.",
     useReserve: true, verseRoom: true, budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 8, radio: true,
     layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 1, acentoMax: 2, calorMax: 0, suspensaoMax: 1, focoMax: 1, oitavaMax: 0}),
-  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar Repete e filtros fora do canto e do refrão. Solos longos podem ter uma segunda resposta. Roteiros mais leves usam até metade do limite ou 70% com dois solos disponíveis.",
+  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar Repete e filtros fora do canto e do refrão. Solos longos podem ter uma segunda resposta.",
     soloReply: true, useReserve: true, verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
     layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, repeteMax: 2,
     quedaMax: 3, reversoMax: 2, horizonteMax: 1, acentoMax: 3, calorMax: 1, suspensaoMax: 2, focoMax: 1, oitavaMax: 1}),
@@ -100,21 +100,32 @@ export function finaleSpot({lines, bpm, positionMs = null, durationMs}) {
   return {index: span.index, line: span.line, fromMs: startMs, landMs: span.voiceEndMs}
 }
 
-// What the jog ring shows: the last four beats before a spot, then the tail draining.
-export function ringReading(live, positionMs) {
-  const sounding = live.filter(fx => fx.state === "on").at(-1)
-  // The engine reports "on" when it schedules, a little before the word: the hit is the word.
-  if (sounding && positionMs < sounding.startMs) return {mode: "count", kind: sounding.kind, beatsLeft: 0}
-  if (sounding) {
-    const span = sounding.plan.tailEndMs - sounding.startMs
-    const left = span > 0 ? (sounding.plan.tailEndMs - positionMs) / span : 0
-    return {mode: "tail", kind: sounding.kind, left: Math.min(1, Math.max(0, left))}
+// A scheduled send can spend several beats capturing in silence. The
+// return has to exist AND its gate has to open before the audience hears it.
+export function audibleStart({plan, planned, startMs, rest}) {
+  const open = plan?.softEntry?.fromMs ?? rest?.fromMs ?? planned?.rest?.fromMs ?? startMs
+  const returned = plan?.repeats?.[0]?.atMs ?? plan?.captureEndMs ?? startMs + (plan?.preDelayMs ?? 0)
+  return Math.max(open, returned)
+}
+
+// The jog counts down to the return. A silent pickup cannot displace a
+// sounding layer, even if the record has wrapped underneath both effects.
+export function ringReading(live, positionMs, audioPositionMs) {
+  let waiting = null
+  for (let i = live.length - 1; i >= 0; i--) {
+    const fx = live[i]
+    const start = audibleStart(fx)
+    const at = audioPositionMs?.(fx.kind) ?? positionMs
+    if (fx.state === "on" && at >= start) {
+      const span = fx.plan.tailEndMs - start
+      const left = span > 0 ? (fx.plan.tailEndMs - at) / span : 0
+      return {mode: "tail", kind: fx.kind, left: Math.min(1, Math.max(0, left))}
+    }
+    const beats = (start - at) / fx.plan.beatMs
+    if (beats <= COUNT_BEATS && (!waiting || beats < waiting.beats)) waiting = {kind: fx.kind, beats}
   }
-  const waiting = live.filter(fx => fx.state === "armed")
-    .map(fx => ({fx, beats: (fx.startMs - positionMs) / fx.plan.beatMs}))
-    .sort((a, b) => a.beats - b.beats)[0]
-  if (!waiting || waiting.beats > COUNT_BEATS) return {mode: "idle"}
-  return {mode: "count", kind: waiting.fx.kind, beatsLeft: Math.max(0, Math.ceil(waiting.beats))}
+  if (!waiting) return {mode: "idle"}
+  return {mode: "count", kind: waiting.kind, beatsLeft: Math.max(0, Math.ceil(waiting.beats))}
 }
 
 // Where the send stands at `ms`: up over the attack, held, then the engine's equal-power fall.
