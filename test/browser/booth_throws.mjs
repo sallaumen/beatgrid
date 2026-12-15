@@ -40,6 +40,25 @@ try {
   const until = (id, value) => page.waitForFunction(([id, value]) =>
     document.getElementById(id).dataset.state === value, [id, value], {timeout: 15_000})
 
+  // Docking both crates at full HD gives each pad bank less width than a notebook.
+  await page.setViewportSize({width: 1920, height: 1080})
+  await page.evaluate(() => document.fonts.ready)
+  for (const d of ["a", "b"]) {
+    const ping = page.locator(`#dj-throw-${d}-pingpong`)
+    await ping.press("ArrowUp")
+    const picker = page.locator(`#dj-blocks-${d}`)
+    await picker.waitFor()
+    const problems = await page.locator(`#dj-throws-${d} button`).evaluateAll(buttons => buttons.filter(button => {
+      const {x, y, width, height} = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(x + width / 2, y + height / 2)
+      return width < 24 || height < 24 || button.scrollWidth > button.clientWidth + 1 || !button.contains(hit)
+    }).map(button => button.id || button.dataset.beats))
+    assert.deepEqual(problems, [], `deck ${d} keeps the effect names and beat targets whole at 1920px`)
+    await page.keyboard.press("Escape")
+    await picker.waitFor({state: "hidden"})
+  }
+  await page.setViewportSize({width: 1440, height: 900})
+
   await eco.click()
   assert.equal(await state(eco), "refused", "A stopped deck refuses to arm")
   // The reason reads by the pads, where the DJ is looking, then fades.

@@ -324,9 +324,14 @@
     .booth-pad-fx .booth-throw { padding-inline: 2px; }
   }
   @container booth (min-width: 104rem) {
-    /* The wide screen gives the pads the height the notebook cannot. */
-    .booth-pad-fx .booth-deck-hotcues { height: 4rem; }
-    .booth-pads :is(.booth-deck-hotcues button, .booth-throw) { height: 100%; }
+    /* Both crates dock here. Let the FX column give way to the longest name
+       in each pair of pads. Only the pads fill their rows, never the beat picker. */
+    .booth-pad-fx .booth-deck-hotcues {
+      height: 4rem;
+      grid-template-columns: minmax(min-content, 2.25rem) repeat(3, minmax(max-content, 1fr));
+    }
+    .booth-pads .booth-deck-throws > .booth-throw { height: 100%; padding-inline: .25rem; }
+    .booth-blocks .booth-blocks-title { padding-inline: 2px; }
     .booth-pads :is(.booth-deck-hotcues button, .booth-throw) { font-size: var(--text-body); }
   }
 }
