@@ -1,0 +1,80 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+export PATH=/opt/audio/bin:/usr/lib/postgresql/16/bin:/usr/local/bin:/usr/bin:/bin
+export LANG=C.UTF-8 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+export PGDATA="$HOME/database" PGPORT=55437 PGDATABASE=postgres
+export BEATGRID_DESKTOP=1 PHX_SERVER=true PORT=4317 RELEASE_DISTRIBUTION=none
+# The VM and database live beyond the calling wsl.exe. Never inherit its lock.
+running() {
+  [[ -s server.pid ]] && read -r pid <server.pid && [[ "$pid" =~ ^[0-9]+$ ]] &&
+    [[ $(readlink "/proc/$pid/exe") == "$HOME"/windows-*/erts-*/bin/beam.smp ]]
+}
+stop_server() {
+  if running; then
+    kill -TERM "$pid"
+    for _ in {1..90}; do running || return 0; sleep 1; done
+    return 1
+  fi
+}
+if [[ $1 == stop ]]; then
+  stop_server
+  if pg_ctl status >/dev/null; then pg_ctl -w stop; fi
+  exit 0
+fi
+
+if [[ ! -s database.key ]]; then openssl rand -hex 32 > database.key; fi
+if [[ ! -s session.key ]]; then openssl rand -hex 64 > session.key; fi
+if [[ ! -f .env ]]; then
+  printf 'SOUNDCHARTS_APP_ID=\nSOUNDCHARTS_API_KEY=\nAUDD_API_TOKEN=\n' > .env
+fi
+export PGPASSWORD SECRET_KEY_BASE DATABASE_URL
+PGPASSWORD=$(cat database.key)
+SECRET_KEY_BASE=$(cat session.key)
+DATABASE_URL="ecto://dj:$PGPASSWORD@127.0.0.1:$PGPORT/postgres"
+if [[ ! -s $PGDATA/PG_VERSION ]]; then
+  initdb --auth-local=trust --auth-host=scram-sha-256 --pwfile=database.key -E UTF8
+fi
+if ! pg_ctl status >/dev/null; then
+  pg_ctl -w -l "$HOME/postgres.log" -o "-k $HOME -h 127.0.0.1 -p $PGPORT" start 9>&- </dev/null
+fi
+
+start_server() {
+  if ! running; then
+    nohup "$1/bin/beatgrid" start </dev/null >server.log 2>&1 9>&- &
+    echo $! >server.pid
+  fi
+  for _ in {1..90}; do
+    if running && curl -fsS --max-time 3 "http://127.0.0.1:$PORT/" -o /dev/null 2>/dev/null; then
+      return 0
+    fi
+    kill -0 "$(cat server.pid)" 2>/dev/null || break
+    sleep 1
+  done
+  stop_server
+  return 1
+}
+
+if [[ $1 == install ]]; then
+  if [[ -L current && $(readlink current) != "$2" ]]; then
+    stop_server
+    mkdir -p backups
+    pg_dump -h 127.0.0.1 -Fc -f backups/pending.dump
+    mv backups/pending.dump "backups/$(readlink current).dump"
+  fi
+  "$2/bin/beatgrid" eval '
+    Application.load(:beatgrid)
+    {:ok, _, _} = Ecto.Migrator.with_repo(Beatgrid.Repo, fn repo ->
+      Ecto.Migrator.run(repo, :up, all: true)
+      unless File.exists?("seeded") do
+        Code.eval_file(Application.app_dir(:beatgrid, "priv/repo/seeds.exs"))
+        File.touch!("seeded")
+      end
+      Beatgrid.Library.init_library()
+    end)'
+  start_server "$2"
+  ln -sfn "$2" next
+  mv -Tf next current
+else
+  start_server current
+fi

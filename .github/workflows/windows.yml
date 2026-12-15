@@ -1,0 +1,47 @@
+name: Windows
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows.yml'
+      - 'windows/**'
+      - 'test/windows/**'
+      - 'config/runtime.exs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MIX_ENV: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+      - name: Build standalone release
+        run: |
+          mix deps.get --only prod --check-locked
+          mix compile --warnings-as-errors
+          mix assets.deploy
+          mix release --path "$RUNNER_TEMP/beatgrid"
+          cp windows/desktop "$RUNNER_TEMP/beatgrid/"
+          mkdir bundle
+          tar -czf bundle/beatgrid.tar.gz -C "$RUNNER_TEMP/beatgrid" .
+      - name: Build and exercise a clean WSL filesystem
+        run: |
+          shellcheck windows/bootstrap windows/desktop test/windows/smoke.sh
+          docker build -f windows/Rootfs -t beatgrid-root .
+          docker run --rm -e USER=dj -u dj -v "$PWD/bundle:/bundle:ro" \
+            -v "$PWD/test/windows:/checks:ro" beatgrid-root bash /checks/smoke.sh
+          docker export "$(docker create beatgrid-root)" | gzip -1 > bundle/windows-base.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: linux
+          path: bundle/
+          retention-days: 1

@@ -1,0 +1,23 @@
+#!/bin/bash
+# Stable entry point in the private WSL distribution. Only extract verified bundles.
+set -euo pipefail
+umask 077
+[[ $USER == dj ]]
+exec 9>"$HOME/.beatgrid.lock"
+flock -n 9
+case "$1" in
+  install)
+    [[ $2 =~ ^windows-[0-9]+$ ]]
+    temp=$(mktemp -d "$HOME/stage.XXXXXXXX")
+    trap 'rm -rf "$temp"' EXIT
+    tar -xzf beatgrid.tar.gz --no-same-owner -C "$temp"
+    test -x "$temp/bin/beatgrid"
+    test -f "$temp/desktop"
+    if [[ ! -d $HOME/$2 ]]; then mv "$temp" "$HOME/$2"; fi
+    target=$HOME/$2
+    ;;
+  start|stop) target=$HOME/current ;;
+  *) exit 2 ;;
+esac
+cd "$HOME"
+bash "$target/desktop" "$@"

@@ -1,0 +1,12 @@
+# Built on GitHub's Linux runner. Windows imports the exported filesystem into WSL.
+FROM ubuntu:24.04
+COPY priv/scripts/requirements-audio.txt /tmp/
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl ffmpeg libncurses6 libsndfile1 openssl postgresql-16 \
+    procps python3-venv util-linux && \
+    python3 -m venv /opt/audio && \
+    /opt/audio/bin/pip install --no-cache-dir -r /tmp/requirements-audio.txt 'yt-dlp[default]' && \
+    rm -rf /var/lib/apt/lists/* && \
+    useradd -m -s /bin/bash dj && \
+    printf '[user]\ndefault=dj\n[interop]\nappendWindowsPath=false\n' >/etc/wsl.conf
+COPY --chmod=755 windows/bootstrap /usr/local/bin/beatgrid
