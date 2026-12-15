@@ -256,6 +256,8 @@ try {
   assert.equal(await page.locator("#dj-booth").getAttribute("data-source-focus"), "true")
   assert.ok(await query.isHidden())
   await page.emulateMedia({reducedMotion: "reduce"})
+  // WebKit can acknowledge emulation before the document observes the change.
+  await page.waitForFunction(() => matchMedia("(prefers-reduced-motion: reduce)").matches)
   await page.evaluate(() => window.recordMotion.length = 0)
 
   // Show the sorted value on the notebook as well as the wide table.
@@ -264,6 +266,12 @@ try {
   await page.locator('#dj-library-panel[data-sort="duration"]').waitFor()
   for (const [width, height] of [[1024, 768], [1512, 860], [3440, 1300], [390, 844]]) {
     await page.setViewportSize({width, height})
+    // The query already matches on later passes. Wait for the mobile switch
+    // itself before resizing back to the desktop where Library hides Xfade.
+    if (width === 390) {
+      await page.locator('#dj-booth[data-source-focus="false"]').waitFor()
+      assert.equal(await page.locator("#dj-mix-focus").getAttribute("aria-pressed"), "true")
+    }
     await page.locator("#dj-lib-query").fill("Chuva")
     await page.locator('#dj-lib-list[data-query="Chuva"]').waitFor()
     const header = page.locator(".dj-source-library-header")

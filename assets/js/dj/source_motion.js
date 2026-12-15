@@ -21,7 +21,8 @@ function titles(list) {
 }
 
 export function recordMotion(list) {
-  const motion = window.matchMedia("(prefers-reduced-motion: no-preference)")
+  // A preference change can land between LiveView's capture and patch.
+  const motionAllowed = () => window.matchMedia("(prefers-reduced-motion: no-preference)").matches
   const panel = list.closest(".dj-source-panel")
   const active = new Set()
   const style = getComputedStyle(panel)
@@ -80,13 +81,13 @@ export function recordMotion(list) {
 
   return {
     capture() {
-      if (!motion.matches || !list.clientHeight || !Number.isFinite(timings.enter.duration)) return
+      if (!motionAllowed() || !list.clientHeight || !Number.isFinite(timings.enter.duration)) return
       previous = titles(list)
     },
     update(skip = false) {
       const before = previous
       previous = null
-      if (!motion.matches || !list.clientHeight) return stop()
+      if (!motionAllowed() || !list.clientHeight) return stop()
       if (!before || skip) return
       const after = titles(list).visible
       const order = [...before.visible.keys()]

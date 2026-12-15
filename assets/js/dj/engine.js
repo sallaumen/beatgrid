@@ -388,6 +388,14 @@ class Deck {
     return this.el.readyState >= 3 // HAVE_FUTURE_DATA — the canplay gate
   }
 
+  // Manual PLAY can resume the decoded platter while its native backup
+  // buffers. Keep ready() strict for transitions that depend on canplay.
+  get canResumeRecording() {
+    if (!this.resumeFromRecording || this.wantsPlayback || !this.el.paused) return false
+    const audio = getDeckAudio(this.trackId)
+    return !!audio && this.platterTime() < audio.duration
+  }
+
   whenReady(fn) {
     if (this.ready()) return fn()
     const token = this.loadToken
