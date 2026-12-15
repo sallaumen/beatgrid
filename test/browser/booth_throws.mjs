@@ -249,7 +249,13 @@ try {
   if (!(await page.evaluate(() => document.querySelector("#dj-audio-b").paused))) await page.locator("#dj-play-b").click()
   await page.waitForFunction(() => document.querySelector("#dj-audio-b").paused)
   await page.evaluate(() => window.__djEngine.decks.b.seek(22))
-  await page.waitForFunction(() => document.querySelectorAll("#dj-pauta-b .booth-pauta-chip").length > 0)
+  // A sounding return remains visible through its tail. Wait for the
+  // post-seek paint before inspecting the parked chip, not the stale frame.
+  await page.waitForFunction(() => {
+    const chips = document.querySelectorAll("#dj-pauta-b .booth-pauta-chip")
+    return window.__djEngine.decks.b.positionMs() === 22_000 && chips.length > 0 &&
+      [...chips].every(el => !["on", "armed"].includes(el.dataset.state))
+  })
   if (shots) await page.locator("#dj-padbank-b").screenshot({path: `${shots}/booth-pauta.png`})
   // Taking a move out and bringing it back is checked on a full song in booth_pauta.mjs.
   assert.ok(await pauta.locator(".booth-pauta-chip").first().isVisible())
