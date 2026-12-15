@@ -4,7 +4,7 @@ import {execFileSync} from "node:child_process"
 import {mkdtempSync, writeFileSync} from "node:fs"
 import {tmpdir} from "node:os"
 import {join} from "node:path"
-import {filler, planRoteiro, sections} from "../../assets/js/dj/fx_roteiro.js"
+import {filler, planRoteiro, roteiroGrid, sections} from "../../assets/js/dj/fx_roteiro.js"
 import {defaultFxSettings, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS, AUTO_LEVEL_ORDER} from "../../assets/js/dj/fx_visuals.js"
 import {lineSpans} from "../../assets/js/dj/lyrics_lane.js"
@@ -110,7 +110,7 @@ test("a sung refrain stays in the roteiro when it shares a word with a Whisper s
 test("Baixa: four throws on the voice, one at a time, the room where it leaves the band alone", () => {
   const plan = roteiro("baixa")
   assert.equal(plan.length, AUTO_LEVELS.baixa.budget)
-  assert.ok(plan.every(m => m.layer === "voz" && ["eco", "salao"].includes(m.kind)))
+  assert.ok(plan.every(m => m.layer === "voz" && ["eco", "salao", "pingpong"].includes(m.kind)))
   const rooms = plan.filter(m => m.kind === "salao").map(m => [m.line, m.landMs])
   assert.deepEqual(rooms, [], "both exits are hooks; their words get a parallel echo")
   for (let i = 1; i < plan.length; i++) assert.ok(plan[i].fromMs - 2 * BEAT >= plan[i - 1].tailMs, "one at a time")
@@ -510,9 +510,9 @@ test("an effect the DJ turned off never sounds, in any lane, at any seed", () =>
     assert.ok(Object.keys(counts).length >= 8, `both lanes still have options without ${kind}`)
   }
   assert.deepEqual(Object.keys(kindCounts(tuned("alta"), () => true)).sort(), ONE_CLICK_FX.filter(k => k !== "plateia").sort(), "both lanes can use the full automatic palette")
-  // Baixa with its only throw off: the room is what is left.
-  assert.deepEqual(Object.keys(kindCounts(tuned("baixa", {eco: {on: false}}))), ["salao"])
-  assert.deepEqual(kindCounts(tuned("baixa", {eco: {on: false}, salao: {on: false}})), {})
+  // Baixa with both throws off: the room is what is left.
+  assert.deepEqual(Object.keys(kindCounts(tuned("baixa", {eco: {on: false}, pingpong: {on: false}}))), ["salao"])
+  assert.deepEqual(kindCounts(tuned("baixa", {eco: {on: false}, pingpong: {on: false}, salao: {on: false}})), {})
 })
 
 test("muito and pouco shift each effect's share of the library", () => {
@@ -969,4 +969,88 @@ test("the Dub marker and its send open half a tracked beat before the measured s
     assert.equal(spot.endMs, dub.landMs)
   }
   assert.equal(findSpot("dub", {positionMs: 30_500, bpm: 120, lyrics}).startMs, 31_850)
+})
+
+test("Baixa gives one measured rest a stereo answer among short echoes, never an extra slot", () => {
+  const lines = Array.from({length: 8}, (_, i) => sung(20_000 + i * 12_000, "vem dançar", 3))
+  for (const seed of [1, 13]) {
+    const plan = roteiro("baixa", lines, seed)
+    assert.equal(plan.filter(m => m.kind === "pingpong").length, 1)
+    assert.equal(plan.filter(m => m.kind === "eco").length, 3)
+    const mono = tunedPlan(tuned("baixa", {pingpong: {on: false}}), lines, seed)
+    assert.ok(mono.every(m => m.kind === "eco"))
+  }
+})
+
+test("Média spends idle fill slots on sung answers when no instrumental can take them", () => {
+  const lines = Array.from({length: 15}, (_, i) => sung(20_000 + i * 6000, "vem dançar", 3))
+  const plan = tunedPlan(tuned("media", {radio: {on: false}, subida: {on: false}, queda: {on: false}}), lines, 13)
+  assert.equal(plan.length, 14)
+  assert.ok(plan.every(m => m.rest))
+  assert.equal(tunedPlan(tuned("media", {}, {budget: 6}), lines, 13).length, 6)
+})
+
+test("Alta lets a long solo answer the opening jet after a dry phrase on the tracked grid", () => {
+  const lines = [sung(20_000, "abre o fole", 0), sung(60_000, "volta o canto", 0)]
+  const beats = Array.from({length: 200}, (_, i) => 120 + i * 500)
+  const effects = Object.fromEntries(ONE_CLICK_FX.filter(k => !["jato", "varredura"].includes(k)).map(k => [k, {on: false}]))
+  const inputs = {lines, beats, bpm: 120, durationMs: 90_000, seed: 13}
+  const plan = planRoteiro({...inputs, settings: tuned("alta", effects)})
+  const jet = plan.find(m => m.kind === "jato")
+  const sweep = plan.find(m => m.kind === "varredura")
+  assert.ok(jet && sweep)
+  assert.ok(sweep.fromMs >= jet.tailMs + 8 * BEAT && sweep.tailMs <= 60000 - 4 * BEAT)
+  assert.ok(beats.includes(sweep.fromMs) && beats.includes(sweep.tailMs))
+  assert.equal(sweep.tailMs - sweep.fromMs, 8 * BEAT)
+  assert.ok(!planRoteiro({...inputs, settings: tuned("alta", effects), markers: [section(sweep.fromMs)]})
+    .some(m => m.fromMs < sweep.tailMs && m.tailMs > sweep.fromMs))
+})
+
+test("Alta varies successive instrumental breaks before repeating a filter", () => {
+  const lines = [20_000, 40_000, 60_000].map((ms, i) => sung(ms, "verso " + i, 0))
+  const effects = Object.fromEntries(ONE_CLICK_FX.filter(k => !["jato", "phaser"].includes(k)).map(k => [k, {on: false}]))
+  for (const seed of [1, 2, 3, 13]) {
+    const plan = tunedPlan(tuned("alta", effects), lines, seed)
+    assert.deepEqual(new Set(plan.map(m => m.kind)), new Set(["jato", "phaser"]))
+  }
+})
+
+test("Auto refuses a measured rest shorter than a local beat even if it fits the track BPM", () => {
+  const lines = [sung(20_000, "abre a roda", 0.96)]
+  const beats = Array.from({length: 100}, (_, i) => i * 520)
+  for (const level of AUTO_LEVEL_ORDER) {
+    const args = {lines, level, bpm: 140, durationMs: 50_000, seed: 13}
+    assert.ok(planRoteiro(args).some(m => m.rest))
+    assert.ok(!planRoteiro({...args, beats}).some(m => m.rest))
+  }
+})
+
+test("Alta shares the fill reserve, but only two distinct solos can lift a quiet draw", () => {
+  const full = Array.from({length: 25}, (_, i) => sung(20_000 + i * 6000, "vem dançar", 3))
+  const arrange = (lines, seed, settings = tuned("alta")) =>
+    planRoteiro({lines, bpm: 120, durationMs: SONG_MS, settings, seed}).filter(m => !m.support)
+  const two = full.filter((_, i) => i !== 5 && i !== 18)
+  assert.equal(arrange(full, 13).length, 20)
+  assert.equal(arrange(full, 2).length, 8)
+  assert.equal(arrange(full.filter((_, i) => i !== 5), 2).length, 8)
+  assert.equal(arrange(two, 2).length, 14)
+  assert.equal(arrange(two, 2, tuned("alta", {}, {budget: 10})).length, 7)
+  assert.equal(arrange(two, 13, tuned("alta", {}, {budget: 10})).length, 10)
+})
+
+test("Baixa can answer a short local beat only when the whole arming window fits", () => {
+  const lines = [sung(20_000, "vem dançar", 0.94)]
+  const beats = Array.from({length: 140}, (_, i) => 450 * i)
+  const args = {lines, beats, bpm: 120, durationMs: 60_000, level: "baixa", seed: 1}
+  const [answer] = planRoteiro(args)
+  assert.equal(answer?.kind, "eco")
+  assert.ok(!planRoteiro({...args, settings: tuned("baixa", {}, {minGapBeats: 1.5})}).length)
+  for (const level of ["media", "alta"]) assert.ok(!planRoteiro({...args, level}).some(m => m.rest))
+  const slower = beats.map((at, i) => at + Math.min(4, Math.max(0, i - 42)) * 60)
+  const {grid} = roteiroGrid({...args, beats: slower})
+  const fits = positionMs => Boolean(findSpot("eco", {positionMs, bpm: 60000 / grid.beatMs(positionMs),
+    lyrics: lines, beatTimes: slower, durationMs: args.durationMs}))
+  // The engine would accept at both edges but reject inside this window.
+  assert.deepEqual([18_550, 20_000, 21_550].map(fits), [true, false, true])
+  assert.deepEqual(planRoteiro({...args, beats: slower}), [])
 })

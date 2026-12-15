@@ -41,7 +41,7 @@ const ENTRIES = {
     where: "Sobre a banda sozinha num solo, por até 16 tempos, e por 8 ou 16 tempos nos intervalos sem canto, fora do refrão."},
   varredura: {key: null, code: [engine("VARREDURA"), roteiro("fill")],
     what: "Um filtro ressonante que fecha e abre os agudos, um ciclo a cada 4 tempos.",
-    where: "Por 8 ou 16 tempos, a partir do começo de uma frase, nos intervalos sem canto, fora do refrão."},
+    where: "Em frases instrumentais fora do refrão. Na Alta, pode responder a Jato ou Phaser por 8 tempos depois de uma frase sem efeito."},
   repete: {key: null, code: [engine("REPETE"), roteiro("bandMoments")],
     what: "Prende um trecho e toca de novo, um tempo 4 vezes ou dois tempos 2 vezes, até o \"um\" da virada.",
     where: "No compasso antes de um refrão ou da volta da voz, quando a primeira sílaba cai no \"um\"; até o limite por faixa."},

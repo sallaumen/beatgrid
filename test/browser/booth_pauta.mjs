@@ -45,6 +45,16 @@ async function booth(viewport, deviceScaleFactor = 1, seed = 5) {
 // Auto at Média on deck B, the record playing from `seconds`.
 async function ride(page, seconds) {
   await autoLevel(page, "media")
+  // Exercise the full preset before pinning the sparse arrangement this
+  // focus and skip walkthrough needs. Keep the chorus as the first answer.
+  await page.locator("#dj-fxsheet-toggle").click()
+  const sheet = page.locator("#dj-fxsheet")
+  await sheet.getByRole("tab", {name: "Efeitos"}).click()
+  const limit = sheet.locator("[data-mix=budget]")
+  assert.equal(await limit.inputValue(), "14")
+  for (let i = 0; i < 3; i++) await limit.press("ArrowLeft")
+  assert.equal(await limit.inputValue(), "8")
+  await sheet.locator("[data-sheet-close]").click()
   await autoOn(page)
   await page.locator("#dj-play-b").click()
   await page.waitForFunction(() => !document.querySelector("#dj-audio-b").paused)
@@ -121,7 +131,7 @@ try {
     assert.deepEqual(await sound(), [], `${size}: the bank with Auto off`)
 
     // FX Auto's title is the level's own description.
-    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto desligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 10/)
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto desligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 14/)
 
     // 14 s in, at Média: the first move is the Ping-pong answer on “Que o forró não tem hora pra acabar” (35 s),
     // still beyond the window, so the pauta names it by the clock.
@@ -129,10 +139,10 @@ try {
     const next = pauta.locator("[data-pauta-next]")
     await page.waitForFunction(() => document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent === "Nada nos próximos 16 tempos.")
     assert.match(await next.innerText(), /^PRÓXIMO\s+Ping-pong\s+em 0:35\s+“Que o forró não tem hora pra acabar”$/i)
-    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 10/)
+    assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto ligado nos dois decks\. Sensibilidade Média com 2 ajustes seus: Até 8 efeitos principais/)
     await page.waitForFunction(() => /^0 de \d+$/.test(document.getElementById("dj-copilot-count-b").textContent))
     const total = Number((await count.innerText()).split(" de ")[1])
-    assert.ok(total > 0 && total <= 10, `Média respects the song budget (${total})`)
+    assert.equal(total, 8, "Média respects the DJ’s eight-move limit")
     assert.ok(await count.isVisible(), "Auto's count reads over the pauta at this width")
     assert.equal(await pauta.locator(".booth-pauta-tally").innerText(), `Auto tocou 0 de ${total}`)
     assert.deepEqual(await sound(), [], `${size}: nothing in the window`)

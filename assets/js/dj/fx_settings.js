@@ -210,6 +210,11 @@ export function tunedRules(settings) {
   if (base.replyLimit) for (const kind of ["eco", "pingpong"]) {
     if (rules.alternate.includes(kind)) rules[kind + "Max"] = base.replyLimit * Math.round(2 * amount[kind])
   }
+  if (id === "classic" && level === "baixa") {
+    rules.pingpongMax = 1
+    rules.classicLow = true
+  }
+
   if (mix.atOnce != null) rules.layered = mix.atOnce > 1
   for (const [kind, {rule}] of Object.entries(FX_CAPS)) if (off.has(kind)) rules[rule] = 0
   return Object.freeze(rules)

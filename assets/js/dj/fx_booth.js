@@ -3,7 +3,7 @@
 // and sound (one_click_fx.js); this module only asks it to arm, listens to
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
-import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwShapes} from "./fx_visuals.js"
+import {AUTO_LEVELS, finaleSpot, located, ringReading, suggestions, throwArmWindow, throwShapes} from "./fx_visuals.js"
 import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
 import {findProfile} from "./fx_profiles.js"
 import {beatGrid} from "./beat_grid.js"
@@ -639,7 +639,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // like a band block. Only the eight-beat intro allows a late entrance.
     if (move.verse || move.radioMotif || BAND_BLOCKS.includes(move.kind)) return {from: move.fromMs - 4 * beat, to: move.fromMs - beat}
     if (move.kind === "radio") return {from: move.fromMs - 2 * beat, to: move.landMs - 5 * beat}
-    return {from: move.fromMs - 8 * beat, to: move.fromMs - 2 * beat}
+    return throwArmWindow(move.fromMs, beat)
   }
 
   // A replan preserves sounding effects and hand moves. Their actual intervals can differ

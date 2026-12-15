@@ -523,7 +523,7 @@ test("changing level keeps both versions of the echo within the same vocal rest"
 
 // Alta and Média lay the same bed into the same downbeat, and Média's starts later: which bed,
 // where and on which load is the planner's (each load is its own remix).
-const sameDownbeat = () => [20_000, 40_000, 75_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_000, `linha ${i}`))
+const sameDownbeat = () => [20_000, 40_000, 116_000].map((endMs, i) => line(endMs - 2_000, endMs, 1_000, `linha ${i}`))
 function sharedBlock() {
   return loadWhere(sameDownbeat(), 240_000, plan => {
     const media = plan(MEDIA)

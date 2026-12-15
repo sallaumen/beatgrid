@@ -11,11 +11,17 @@ const AMBER = "#ffb020"
 const COUNT_BEATS = 4
 const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 
+export function throwArmWindow(startMs, beat) {
+  return {from: startMs - AUTO.reachBeats * beat, to: startMs - AUTO.leadBeats * beat}
+}
+
 // How eager Auto is, in one table (the copilot's weights). The roteiro spreads each
 // level's budget over the whole song (fx_roteiro.js); test/js/support/roteiro_stats.mjs
 // measures what a level does to a library (numbers in the descriptions come from it).
 //   description  what the level does, as the booth explains it to the DJ
-//   budget       moves per load from the song's moments (the beds that fill come on top)
+//   budget       moves per load from the song's moments
+//   useReserve  let measured moments use fill slots within the same ceiling
+//   soloReply   vary successive solos and allow a tracked filter response
 //   minGapBeats  the rest after a line a throw needs
 //   introBeats   nothing before this many beats
 //   alternate    the throws a run of line ends takes turns with
@@ -35,14 +41,14 @@ const AUTO = Object.freeze({leadBeats: 2, reachBeats: 8})
 //   reversoMax   how many lines a record's voice comes back on out of a reverse echo
 //   horizonteMax how many stereo passages can be widened (only with decoded stereo evidence)
 export const AUTO_LEVELS = Object.freeze({
-  baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez: eco nos maiores respiros, salão quando a banda vai tocar sozinha.",
-    budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
+  baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez. Eco nos respiros, um Ping-pong para variar a resposta e Salão quando a banda vai tocar sozinha.",
+    budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco", "pingpong"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
     atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0, horizonteMax: 0, acentoMax: 0, calorMax: 0, suspensaoMax: 0, focoMax: 0, oitavaMax: 0}),
-  media: Object.freeze({label: "Média", description: "Até 10 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
-    verseRoom: true, budget: 8, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 6, radio: true,
+  media: Object.freeze({label: "Média", description: "Até 14 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto. Alguns roteiros usam metade do limite.",
+    useReserve: true, verseRoom: true, budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 8, radio: true,
     layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 1, acentoMax: 2, calorMax: 0, suspensaoMax: 1, focoMax: 1, oitavaMax: 0}),
-  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos por faixa. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar repete e filtros fora do canto e do refrão. Alguns roteiros usam metade do limite.",
-    verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
+  alta: Object.freeze({label: "Alta", description: "Até 20 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar Repete e filtros fora do canto e do refrão. Solos longos podem ter uma segunda resposta. Roteiros mais leves usam até metade do limite ou 70% com dois solos disponíveis.",
+    soloReply: true, useReserve: true, verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
     layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, repeteMax: 2,
     quedaMax: 3, reversoMax: 2, horizonteMax: 1, acentoMax: 3, calorMax: 1, suspensaoMax: 2, focoMax: 1, oitavaMax: 1}),
 })
@@ -73,8 +79,8 @@ export function suggestions(lines, bpm, durationMs = Infinity, level = DEFAULT_A
       auto: reply(span) && autoEligible(span, beat, rules)}))
 }
 
-export function autoEligible(span, beat, rules) {
-  return located(span) && span.gapMs >= rules.minGapBeats * beat && span.voiceEndMs >= rules.introBeats * beat
+export function autoEligible(span, beat, rules, restBeat = beat) {
+  return located(span) && span.gapMs >= rules.minGapBeats * restBeat && span.voiceEndMs >= rules.introBeats * beat
 }
 
 // On a breather boundary, the classic: echo on the voice of the end. The song's last
