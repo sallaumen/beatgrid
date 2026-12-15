@@ -2860,18 +2860,6 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.scratchPattern = "baby"
             this.scratchDeck = null
 
-            // ── formas de onda (estilo Serato: playhead fixo, a onda corre) ──
-            this.waveViews = {a: mountDeckWave(byId("dj-wave-a")), b: mountDeckWave(byId("dj-wave-b"))}
-            for (const d of ["a", "b"]) {
-              byId(`dj-wave-${d}`).addEventListener("click", (e) => {
-                const deck = this.engine.decks[d]
-                if (deck.trackId == null) return
-                const rect = e.currentTarget.getBoundingClientRect()
-                const dtS = ((e.clientX - rect.left) / rect.width - 0.5) * waveWindow(deck)
-                this.engine.cueTo(d, (deck.platterTime() + dtS) * 1000)
-              })
-            }
-
             this.showHistory = mountShowHistory(byId("dj-show-history"), byId("dj-show-history-count"), fmt)
             let placarStorage = null
             try {
@@ -3246,10 +3234,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
             })
 
             this.recordMaps = {}
+            this.waveViews = {}
             for (const d of ["a", "b"]) {
-              this.recordMaps[d] = mountRecordMap(
-                byId(`dj-strip-${d}`), this.engine.decks[d], ms => this.engine.cueTo(d, ms), ACCENTS[d]
-              )
+              const deck = this.engine.decks[d]
+              const seekTo = ms => this.engine.cueTo(d, ms)
+              this.waveViews[d] = mountDeckWave(byId(`dj-wave-${d}`), deck, seekTo)
+              this.recordMaps[d] = mountRecordMap(byId(`dj-strip-${d}`), deck, seekTo, ACCENTS[d])
             }
             this.sizeWaves = () => {
               const dpr = window.devicePixelRatio || 1
