@@ -77,7 +77,32 @@ try {
       assert.ok(spill <= 1, `the Passagem does not scroll at ${name} (${spill}px)`)
     }
     assert.ok(mixer.knobs <= mixer.fader + 1, `the channel knobs do not set the mixer height at ${name}`)
-    // Every Passagem tab shows its icon, even where the names give way.
+    // A score arriving must not push a tool off the strip or move a click target.
+    const tabGeometry = async () => page.locator("#dj-tools").evaluate(strip => {
+      const bounds = strip.getBoundingClientRect()
+      return Array.from(strip.querySelectorAll(".dj-tool-trigger"), trigger => {
+        const label = trigger.querySelector(".dj-tool-label")
+        const rect = label.getBoundingClientRect(), hit = trigger.getBoundingClientRect()
+        return {
+          name: label.textContent, left: hit.left, right: hit.right,
+          legible: rect.width > 25 && rect.height > 10 && label.scrollWidth <= label.clientWidth + 1 &&
+            rect.left >= bounds.left && rect.right <= bounds.right && hit.right <= bounds.right + 1
+        }
+      })
+    })
+    const initial = await tabGeometry()
+    const report = page.locator("#dj-passage-glance")
+    await report.evaluate(el => {
+      el.hidden = false
+      el.dataset.compact = "100/100"
+      el.textContent = "Última · 100/100"
+    })
+    const scored = await tabGeometry()
+    if (shots) await page.locator("#dj-tools").screenshot({path: `${shots}/tools-${name}.png`})
+    await report.evaluate(el => { el.hidden = true; el.textContent = ""; delete el.dataset.compact })
+    assert.deepEqual(scored, initial, `a score leaves all three tabs in place at ${name}`)
+    assert.ok(scored.every(tab => tab.legible), JSON.stringify(scored))
+    // All three icons stay visible alongside their names.
     const icons = await page.$$eval("#dj-tools .dj-tool-trigger > [class*=hero-]:first-child",
       icons => icons.map(icon => icon.getBoundingClientRect().width))
     assert.ok(icons.length === 3 && icons.every(w => w >= 12), `the Passagem tabs keep their icons at ${name}`)

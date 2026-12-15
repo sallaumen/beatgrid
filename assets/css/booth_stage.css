@@ -268,7 +268,40 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .dj-booth-stage #dj-tools .dj-tool-trigger { gap: .25rem; padding-inline: .5rem; }
+  /* A room score must not move Scratch or push the headphone controls off
+     the desk. Keep three equal hit targets, including on a small mixer. */
+  .dj-booth-stage #dj-tools > details { flex: 1 1 0; min-width: 0; }
+  .dj-booth-stage #dj-tools .dj-tool-trigger {
+    display: grid;
+    grid-template-rows: 1rem 1rem;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    align-content: center;
+    gap: 0 .25rem;
+    padding-inline: 0;
+    font-size: var(--text-body-sm);
+    line-height: 1;
+  }
+  .dj-booth-stage .dj-tool-label {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+  .dj-booth-stage .dj-tool-trigger > :first-child { justify-self: center; }
+  .dj-booth-stage .dj-tool-trigger:not(:has(.dj-midi-lamp, .dj-passage-glance:not([hidden]))) > :first-child {
+    grid-column: 1 / -1;
+  }
+  .dj-booth-stage .dj-passage-glance[data-compact] { max-width: calc(100cqi / 3 - 1.75rem); font-size: 0; }
+  .dj-booth-stage .dj-passage-glance[data-compact]::before {
+    content: attr(data-compact);
+    font: 600 var(--text-caption)/1 var(--font-mono);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dj-booth-stage .dj-tool-trigger > :first-child {
+      transition: transform var(--motion-feedback) var(--motion-out);
+    }
+    .dj-booth-stage .dj-tool-trigger:active > :first-child { transform: translateY(1px); }
+  }
   /* Docked, the transitions fit the notebook's bottom row without scrolling. */
   .dj-booth-stage #dj-tools :is(.dj-fire-key, .dj-scratch-pat) { min-height: 1.75rem; }
   .dj-booth-stage #dj-tools .dj-fire-banks { gap: .625rem; margin-block: .5rem; }

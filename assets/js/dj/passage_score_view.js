@@ -134,6 +134,7 @@ export function mountPassageScore(root, glance) {
     part("readable").textContent = grade
     if (glance) {
       glance.hidden = false
+      glance.dataset.compact = result.descriptive ? (effect ?? "Efeito") : scored ? result.score + "/100" : grade
       glance.textContent = result.descriptive ? (effect ?? "Efeito") + " · " + result.summary :
         "Última · " + (scored ? result.score + "/100" : grade)
       glance.title = [reference?.pair, result.summary].filter(Boolean).join(" · ")
