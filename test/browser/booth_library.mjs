@@ -36,6 +36,18 @@ try {
   page.setDefaultTimeout(5000)
   await page.getByRole("button", {name: "Tocar set do início"}).click()
   const start = await playing(page, first)
+  // A final snapshot alone passes even if the music paused and restarted
+  // during a patch. Ignore initial load events, then follow the same element.
+  const monitor = await page.locator("#dj-audio-a").evaluateHandle(media => {
+    const interruptions = []
+    for (const type of ["pause", "ended", "emptied", "error"]) {
+      media.addEventListener(type, () => interruptions.push({type, at: media.currentTime}))
+    }
+    return () => ({
+      same: document.getElementById("dj-audio-a") === media,
+      playing: !media.paused, interruptions,
+    })
+  })
   await page.setViewportSize({width: 1280, height: 800})
   await page.locator("#dj-source-focus").click()
   const list = page.locator("#dj-lib-list")
@@ -127,6 +139,8 @@ try {
     assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `controls fit at ${width}`)
     if (shots) await header.screenshot({path: `${shots}/header-${width}.png`})
   }
+  assert.deepEqual(await monitor.evaluate(read => read()), {same: true, playing: true, interruptions: []})
+  await monitor.dispose()
   assert.equal((await playing(page, first, start.at)).deck, "a")
   assert.deepEqual(errors, [])
   console.log("booth library: ok")
