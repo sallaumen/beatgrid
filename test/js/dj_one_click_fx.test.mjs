@@ -718,6 +718,18 @@ test("dub rings on its own bus: dotted-eighth delay, the whole band in the loop,
   assert.equal(fx.state("eco"), "on", "cancelling the dub leaves the echo ringing")
 })
 
+test("destroy releases the Jato return filters along with its delay", t => {
+  const {ctx, fx} = remixRig(t)
+  const filters = t.mock.method(ctx, "createBiquadFilter")
+  fx.fire("jato", block(10_000, 14_000))
+  const cuts = filters.mock.calls.map(({result}) => result)
+    .filter(node => node.type === "highpass" && node.frequency.value === 260)
+  assert.equal(cuts.length, 2)
+  const releases = cuts.map(node => t.mock.method(node, "disconnect"))
+  fx.destroy()
+  for (const release of releases) assert.equal(release.mock.callCount(), 1)
+})
+
 test("jato combs the band with a delay that sweeps once up and back across the block", t => {
   const {ctx, events, fx, at} = remixRig(t)
   assert.equal(fx.fire("jato", block(10_000, 14_000)).ok, true)
