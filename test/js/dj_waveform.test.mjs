@@ -134,12 +134,49 @@ test("an abandoned decode cannot touch its audio buffer or evict a newly loaded 
   assert.ok(getScratchPcm("revisited-during-decode"))
 })
 
+function waveCanvas(clearRect = () => {}) {
+  const ctx = {clearRect, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() {}, fill() {}, closePath() {}, fillText() {},
+    save() {}, restore() {}, rect() {}, clip() {}}
+  return Object.assign(new EventTarget(), {clientWidth: 80, clientHeight: 16,
+    getContext: () => ctx, getBoundingClientRect: () => ({left: 20, width: 80})})
+}
+
+test("a waveform click seeks the displayed passage even as the platter and pitch move", () => {
+  const canvas = waveCanvas()
+  const deck = {loadToken: 1}
+  const seeks = []
+  const wave = mountDeckWave(canvas, deck, ms => seeks.push(ms))
+  wave.resize(2)
+  const entry = {peaks: Float32Array.of(0.3), bps: 50, durationS: 10}
+  const draw = (posS, windowS = 16) => wave.draw({entry, posS, windowS, playing: true, accent: "#ffb020"})
+  const press = clientX => canvas.dispatchEvent(Object.assign(new Event("pointerdown"), {clientX, button: 0}))
+  const click = clientX => canvas.dispatchEvent(Object.assign(new Event("click"), {clientX}))
+
+  draw(2)
+  press(80)
+  draw(2.7, 18)
+  assert.deepEqual(seeks, [], "only a completed click seeks")
+  click(80)
+  assert.deepEqual(seeks, [6000], "three quarters of the 16-second window was four seconds ahead")
+
+  press(25)
+  click(25)
+  press(96)
+  click(96)
+  press(60)
+  canvas.dispatchEvent(new Event("pointercancel"))
+  click(60)
+  press(80)
+  deck.loadToken++
+  click(80)
+  assert.deepEqual(seeks, [6000], "blank space, canceled presses and replacement tracks are safe")
+  wave.destroy()
+})
+
 test("a parked platter keeps its drawing until a visible input or the canvas changes", () => {
   let paints = 0
-  const ctx = {clearRect() { paints++ }, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() {}, fill() {}, closePath() {}, fillText() {},
-    save() {}, restore() {}, rect() {}, clip() {}}
-  const canvas = Object.assign(new EventTarget(), {clientWidth: 80, clientHeight: 16, getContext: () => ctx})
-  const wave = mountDeckWave(canvas)
+  const canvas = waveCanvas(() => paints++)
+  const wave = mountDeckWave(canvas, {loadToken: 1}, assert.fail)
   wave.resize(2)
   let state = {entry: {peaks: Float32Array.of(0.3), bps: 50, durationS: 10}, posS: 2,
     windowS: 16, bpm: 105, gridPhaseMs: 0, markers: [], loop: {on: false}, accent: "#ffb020", playing: false}

@@ -140,10 +140,38 @@ const MARKER_COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c"}
 
 // A stopped deck keeps its canvas while the other platter scrolls. Marker edits
 // replace the list; loopState returns a new object, so compare its visible bounds.
-export function mountDeckWave(canvas) {
+export function mountDeckWave(canvas, deck, seekTo) {
   let parked = null
-  const invalidate = () => { parked = null }
-  canvas.addEventListener("contextrestored", invalidate)
+  let frame, displayedLoad, pending
+  const events = new AbortController()
+  const options = {signal: events.signal}
+  const cancel = () => { pending = null }
+  function invalidate() {
+    parked = null
+    frame = null
+    cancel()
+  }
+  canvas.addEventListener("contextrestored", invalidate, options)
+
+  // The wave keeps moving between press and click. Pick the sample shown
+  // under the pointer now, but only seek after a completed click on this load.
+  canvas.addEventListener("pointerdown", event => {
+    cancel()
+    if (event.button !== 0 || event.isPrimary === false || !frame?.entry || displayedLoad !== deck.loadToken) return
+    const {left, width} = canvas.getBoundingClientRect()
+    const offset = (event.clientX - left) / width - 0.5
+    const seconds = frame.posS + offset * frame.windowS
+    // Empty margins before the intro and after the ending are not audio.
+    if (seconds >= 0 && seconds < frame.entry.durationS) {
+      pending = {load: displayedLoad, ms: seconds * 1000}
+    }
+  }, options)
+  canvas.addEventListener("pointercancel", cancel, options)
+  canvas.addEventListener("click", () => {
+    const target = pending
+    cancel()
+    if (target && target.load === deck.loadToken) seekTo(target.ms)
+  }, options)
 
   function resize(pixelRatio) {
     const width = Math.floor(canvas.clientWidth * pixelRatio)
@@ -155,6 +183,8 @@ export function mountDeckWave(canvas) {
   }
 
   function draw(state) {
+    frame = state
+    displayedLoad = deck.loadToken
     const loop = state.loop?.on ? state.loop : null
     const picture = state.playing ? null : [state.entry, state.posS, state.windowS, state.bpm,
       state.gridPhaseMs, state.markers, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label,
@@ -165,7 +195,7 @@ export function mountDeckWave(canvas) {
     parked = picture
   }
 
-  return {draw, resize, destroy() { canvas.removeEventListener("contextrestored", invalidate); invalidate() }}
+  return {draw, resize, destroy() { events.abort(); invalidate() }}
 }
 
 // Draw one deck's lane. `state`:
