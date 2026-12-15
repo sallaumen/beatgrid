@@ -99,7 +99,7 @@ async function lab() {
   }
 
   // kind = null renders the record alone (the reference). cancelAtS: fx.reset() there, mid-sound.
-  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, cancelByHand = false, rearm = null, sampleRate = SR, bpm = 120, moves = [], baseMs = BASE_MS, filter = 0}) {
+  async function render({kind = null, signal, seconds, fire = {}, cancelAtS = null, cancelByHand = false, rearm = null, sampleRate = SR, bpm = 120, moves = [], baseMs = BASE_MS, filter = 0, loop = null}) {
     const ctx = new OfflineAudioContext(1, Math.round(seconds * sampleRate), sampleRate)
     const eq = createEq(ctx)
     if (filter) applyFilter(eq, filter, 0, false)
@@ -110,7 +110,7 @@ async function lab() {
     dry.connect(remixOutput)
     remixOutput.connect(analyser)
     analyser.connect(ctx.destination)
-    const deck = {id: "a", loadToken: 1, bpm, durationMs: 600_000, playbackRate: 1, controls: {filter}, trackId: null,
+    const deck = {id: "a", loadToken: 1, bpm, loop, durationMs: 600_000, playbackRate: 1, controls: {filter}, trackId: null,
       ...eq, input, dry, remixOutput, analyser, audible: () => true, positionMs: () => baseMs + ctx.currentTime * 1000}
     const buffer = ctx.createBuffer(1, Math.round(seconds * sampleRate), sampleRate)
     buffer.getChannelData(0).set(signals[signal](buffer.length, sampleRate))
@@ -805,6 +805,18 @@ async function lab() {
       afterDb: apart(out, 3.01, dry, 3.01, 0.4), cancelledDb: apart(cancelled, 2.53, dry, 2.53, 0.9),
       heldDb: apart(held, 1, closed, 1, 2.45)}
   }
+  // A loud, repeating half-second motif can overload the climbing filter
+  // even with no other effect on the deck to protect its peaks.
+  signals.loopBand = (n, rate) => Float32Array.from({length: n}, (_, i) =>
+    0.72 * Math.tanh(15 * Math.sin(2 * Math.PI * 160 * i / rate)))
+  {
+    const loop = {on: true, startMs: BASE_MS + 500, endMs: BASE_MS + 1000, beats: 1}
+    const base = {signal: "loopBand", seconds: 3.8, loop}
+    const dry = (await render(base)).out
+    const {out, on} = await render({...base, kind: "subida", fire: {gridPhaseMs: loop.startMs}})
+    const peak = samples => samples.subarray(at(1), at(3)).reduce((high, x) => Math.max(high, Math.abs(x)), 0)
+    report.loopClimb = {startMs: on.startMs, peak: peak(out), dry: peak(dry), after: apart(out, 3.1, dry, 3.1, 0.5)}
+  }
   // What the DJ's ear would call a click: the largest step between two samples near an edge,
   // against the largest the record alone makes there.
   const stepNear = (x, s, spanS = 0.01) => {
@@ -1129,6 +1141,9 @@ try {
   near(dub.cancelledBlockMs, 8_000, 0, "dub: the hand opened a sixteen-beat block")
   assert.ok(dub.cancelledFirstRepeatDb < -60, `cancelling the send changed the captured repeat by ${dub.cancelledFirstRepeatDb} dB`)
   assert.ok(dub.afterCancelledTailDb < -70, `after the cancelled Dub rang out the dry note differed by ${dub.afterCancelledTailDb} dB`)
+  assert.equal(report.loopClimb.startMs, 1000, "the hand climb starts on the loop boundary")
+  assert.ok(report.loopClimb.dry < 1 && report.loopClimb.peak < 1, `loop climb peaks: ${JSON.stringify(report.loopClimb)}`)
+  assert.ok(report.loopClimb.after < -70, "the dry loop returns unchanged")
   near(report.subida.endMs, 3_000, 0, "Subida lands on the chosen downbeat")
   assert.ok(report.subida.thinDb < -8, `Subida thinned the band by ${report.subida.thinDb} dB`)
   assert.equal(report.subida.overs, 0, "releasing Subida must not overload the downbeat")

@@ -250,7 +250,7 @@ export function radioMotifFits(span, beat) {
 // For a refused throw, the booth can look for a measured rest through the rest of the record.
 // beatTimes: the beats the analyzer tracked on the record; the grid follows them (beat_grid.js).
 export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], durationMs = Infinity, beats = null,
-  nextMeasuredRest = false, beatTimes = null}) {
+  nextMeasuredRest = false, beatTimes = null, loop = null}) {
   if (!ONE_CLICK_FX.includes(kind) || !(bpm > 0)) return null
   const beat = 60_000 / bpm, grid = beatGrid({beats: beatTimes, bpm, phaseMs: gridPhaseMs})
   const earliest = positionMs + MIN_AHEAD_MS
@@ -270,6 +270,18 @@ export function findSpot(kind, {positionMs, bpm, gridPhaseMs = 0, lyrics = [], d
     const drop = grid.line(grid.shift(start, block), PHRASE_BEATS, "ceil")
     if (["repete", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"].includes(kind) && drop > durationMs) return null
     const from = grid.shift(drop, -block)
+    // A phrase outside a beat loop is unreachable. A manual sweep can
+    // start on the loop's own pulse and run across successive passes.
+    if (["subida", "jato", "phaser"].includes(kind) && loop?.on && loop.beats > 0 &&
+        from >= loop.endMs && positionMs >= loop.startMs && positionMs < loop.endMs) {
+      const step = (loop.endMs - loop.startMs) / loop.beats
+      // A late press may need the following pass. The wrap will re-arm
+      // the pending timer even when the record itself ends at this loop.
+      const pulse = Math.min(step, loop.endMs - loop.startMs)
+      const next = loop.startMs + Math.ceil((earliest - loop.startMs) / pulse) * pulse
+      return {kind, startMs: next, endMs: next + block * step, loop, anchor: "batida", label: null,
+        gapMs: null, voiceAtMs: null}
+    }
     return spot(from, drop, "frase")
   }
 
@@ -1299,8 +1311,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const found = context.move && (PLANNED_FX.includes(kind) || (kind === "salao" && context.move.verse))
       ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs, lyrics: context.lyrics})
       : findSpot(kind, {positionMs, bpm: lookupBpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
-        beats: context.beats, beatTimes: context.beatTimes})
-    const bpm = found && grid.tracked ? 60_000 / grid.beatMs(found.endMs) : lookupBpm
+        beats: context.beats, beatTimes: context.beatTimes, loop: context.move ? null : deck.loop})
+    const bpm = found?.loop ? deck.bpm : found && grid.tracked ? 60_000 / grid.beatMs(found.endMs) : lookupBpm
     const spot = found && sizeSpot({...found, ...(context.lush ? {lush: true} : {}),
       ...(context.move?.rest ? {plannedFromMs: context.move.fromMs} : {})},
       {bpm, grid, beats: context.beats, durationMs, earliestMs: positionMs + MIN_AHEAD_MS})
@@ -1419,7 +1431,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       swell.getChannelData(0).set(samples)
       plan.swellPeaks = binPeaks(samples, sampleRate)
     }
-    if (MEASURED_BAND[kind]) {
+    // A looped climb never plays the following bars. Leave their waveform untouched.
+    if (MEASURED_BAND[kind] && !spot.loop) {
       const band = measure(deck, spot.startMs, spot.endMs, MEASURED_BAND[kind])
       if (kind === "radio") plan.makeupDb = Math.round(band.db * 10) / 10
       plan.bandPeaks = band.peaks
@@ -1477,10 +1490,11 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const at = ms => now + (ms - position) / rate() / 1000
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
-    if (spot.verse || PEAK_FX.includes(kind)) {
+    const loopClimb = kind === "subida" && !!spot.loop
+    if (spot.verse || PEAK_FX.includes(kind) || loopClimb) {
       // A delay rings on after its send shuts: the guard stays until its last repeat.
       const tailS = ["dub", "eco", "pingpong"].includes(kind) ? tailEndS - endS : 0
-      armed.releasePeak = headroom.protect(startS, tailEndS, tailS)
+      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb})
     }
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
@@ -1900,7 +1914,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // a future start fire against the previous pass of the record.
     moved({loopWrap = false} = {}) {
       for (const [kind, armed] of Object.entries(live)) {
-        if (loopWrap && armed.sounding && armed.startS <= ctx.currentTime && !DRY_FX.includes(kind)) {
+        // The media clock may cross the boundary a render quantum before
+        // Web Audio. Keep the sweep deliberately scheduled on that wrap.
+        const landing = armed.spot.loop && armed.spot.loop === deck.loop
+        if (loopWrap && armed.sounding && (armed.startS <= ctx.currentTime || landing) && !DRY_FX.includes(kind)) {
           armed.wrapped = true
           continue
         }

@@ -794,7 +794,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const deck = engine.decks[d], loaded = track(d)
     if (!(deck.bpm > 0)) return null
     const durationMs = lengthMs(deck)
-    const spot = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs,
+    const spot = findSpot(kind, {positionMs: deck.positionMs(), bpm: deck.bpm, durationMs, loop: deck.loop,
       gridPhaseMs: gridPhase(loaded), lyrics: loaded?.lyrics || [], ...tracked(loaded)})
     return spot && sizeSpot(spot, {bpm: deck.bpm, durationMs}).recommendedBeats
   }
