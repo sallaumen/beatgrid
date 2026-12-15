@@ -574,7 +574,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert has_element?(
              view,
              "#dj-waves #dj-show-toggle[aria-pressed=false]",
-             "FX de faixa"
+             "FX de pulso"
            )
 
     assert has_element?(view, "#dj-show-timeline [role=status]")
