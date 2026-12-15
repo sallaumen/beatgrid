@@ -49,24 +49,28 @@ defmodule Beatgrid.Library.TrackLyricsQuery do
   @plain "AAAAAAEEEEIIIIOOOOOUUUUCNaaaaaaeeeeiiiiooooouuuucn"
 
   @doc """
-  Sung lines containing `phrase`, by track, in song order. Case, accents and
+  Sung lines containing `phrase` within the candidate tracks, in song order. Case, accents and
   punctuation are ignored. A phrase under three letters matches nothing: it
   would hit every recording. `split/2` cuts one line around the matched words;
   a common phrase hits hundreds of lines, so only a line on screen pays for it.
   """
   @spec matching_lines(String.t()) :: %{Ecto.UUID.t() => [hit()]}
-  def matching_lines(phrase) when is_binary(phrase) do
+  @spec matching_lines(String.t(), Ecto.Queryable.t()) :: %{Ecto.UUID.t() => [hit()]}
+  def matching_lines(phrase, candidates \\ Track) when is_binary(phrase) do
     case Normalize.normalize(phrase) do
-      term when byte_size(term) >= 3 -> matching(term)
+      term when byte_size(term) >= 3 -> matching(term, candidates)
       _short -> %{}
     end
   end
 
-  # shortcut: scans every stored line on each search, fine for a library of a few
+  # This still scans every candidate line, fine for a library of a few
   # hundred recordings; past a few thousand, store a folded text column with a
   # pg_trgm index (new migration) and match on that.
-  defp matching(term) do
+  defp matching(term, candidates) do
+    ids = select(candidates, [t], t.id)
+
     from(l in TrackLyrics,
+      where: l.track_id in subquery(ids),
       join: line in fragment("unnest(?)", l.lines),
       on: true,
       where:

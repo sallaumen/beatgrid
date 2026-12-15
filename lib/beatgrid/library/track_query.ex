@@ -301,15 +301,14 @@ defmodule Beatgrid.Library.TrackQuery do
   """
   @spec library(map()) :: [Track.t()]
   def library(filters \\ %{}) do
-    hits = lyric_hits(filters)
-    library_rows(library_base(filters, hits), filters, hits)
+    {base, hits} = library_matches(filters)
+    library_rows(base, filters, hits)
   end
 
   @doc "Count and page the same matches, resolving sung phrases only once."
   @spec library_page(map()) :: %{tracks: [Track.t()], total: non_neg_integer()}
   def library_page(filters) do
-    hits = lyric_hits(filters)
-    base = library_base(filters, hits)
+    {base, hits} = library_matches(filters)
     %{tracks: library_rows(base, filters, hits), total: Repo.aggregate(base, :count, :id)}
   end
 
@@ -341,10 +340,10 @@ defmodule Beatgrid.Library.TrackQuery do
     end)
   end
 
-  defp lyric_hits(%{lyrics: true, search: phrase}) when is_binary(phrase),
-    do: TrackLyricsQuery.matching_lines(phrase)
+  defp lyric_hits(%{lyrics: true, search: phrase}, candidates) when is_binary(phrase),
+    do: TrackLyricsQuery.matching_lines(phrase, candidates)
 
-  defp lyric_hits(_filters), do: %{}
+  defp lyric_hits(_filters, _candidates), do: %{}
 
   @doc "Zero-based position of a matching track in the complete filtered, sorted library."
   @spec library_position(Ecto.UUID.t(), map()) :: non_neg_integer() | nil
@@ -471,9 +470,15 @@ defmodule Beatgrid.Library.TrackQuery do
 
   # The shared filtered base (join + WHERE chain), without sort/pagination/preload —
   # so list, count, and ids all share one filter definition.
-  defp library_base(filters), do: library_base(filters, lyric_hits(filters))
+  defp library_base(filters), do: elem(library_matches(filters), 0)
 
-  defp library_base(filters, hits) do
+  defp library_matches(filters) do
+    candidates = library_candidates(filters)
+    hits = lyric_hits(filters, candidates)
+    {search(candidates, Map.put(filters, :lyric_ids, Map.keys(hits))), hits}
+  end
+
+  defp library_candidates(filters) do
     Track
     |> join(:left, [t], s in assoc(t, :soundcharts_song), as: :song)
     |> where([t], t.status == :present)
@@ -494,7 +499,6 @@ defmodule Beatgrid.Library.TrackQuery do
     |> filter(:unclassified, filters)
     |> filter(:gain, filters)
     |> filter(:quality_issue, filters)
-    |> search(Map.put(filters, :lyric_ids, Map.keys(hits)))
   end
 
   # A sung phrase widens the text search; every other filter still applies.

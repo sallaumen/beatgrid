@@ -529,6 +529,43 @@ defmodule Beatgrid.Library.TrackQueryTest do
       track
     end
 
+    test "a page reads matching lines once and only for tracks inside the library filters" do
+      verse = [%{"ms" => 400, "label" => "na rua azul"}]
+      first = sung("A", verse)
+      last = sung("Z", verse)
+      sung("Excluded", verse)
+
+      handler = make_ref()
+
+      :telemetry.attach(
+        handler,
+        [:beatgrid, :repo, :query],
+        fn _, _, meta, pid ->
+          if self() == pid and meta.source == "track_lyrics" do
+            {:ok, result} = meta.result
+            send(pid, {:lyric_rows, result.num_rows})
+          end
+        end,
+        self()
+      )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      filters = %{
+        search: "rua azul",
+        lyrics: true,
+        ids: [first.id, last.id],
+        sort: {:title, :asc},
+        limit: 1,
+        offset: 1
+      }
+
+      assert %{total: 2, tracks: [%{id: id}]} = TrackQuery.library_page(filters)
+      assert id == last.id
+      assert_received {:lyric_rows, 2}
+      refute_received {:lyric_rows, _}
+    end
+
     test "lyric matches count once and retain their position beyond the first page" do
       verse = [%{"ms" => 400, "label" => "na rua azul"}]
       first = sung("Rua azul", verse)
