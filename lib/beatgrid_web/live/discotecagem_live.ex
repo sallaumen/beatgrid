@@ -4644,14 +4644,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const index = rows.findIndex(row => row.dataset.trackId === this.cursorTrackId)
             const next = Math.min(Math.max(index + delta, 0), rows.length - 1)
             const row = rows[next]
+            if (index === next && this.railTab === "biblioteca") {
+              const resume = () => {
+                if (this.pendingBrowse !== resume) return
+                this.pendingBrowse = null
+                if (row.isConnected && row.dataset.trackId === this.cursorTrackId) this.moveCursor(delta)
+              }
+              if (row.parentElement.requestLibraryPage?.(delta > 0, resume)) {
+                this.pendingBrowse = resume
+                return
+              }
+            }
+            this.pendingBrowse = null
             this.cursorTrackId = row.dataset.trackId
             this.applyCursorOutline(rows)
             row.scrollIntoView({block: "nearest"})
           },
 
           entryRows() {
-            const scope = byId(this.railTab === "biblioteca" ? "dj-lib-list" : "dj-queue-list")
-            return scope ? Array.from(scope.querySelectorAll("[data-dj-entry]")) : []
+            const library = this.railTab === "biblioteca"
+            const scope = byId(library ? "dj-lib-list" : "dj-queue-list")
+            // The old rows can still be mounted while a new search is debouncing.
+            if (!scope || (library && scope.dataset.query !== byId("dj-lib-query")?.value)) return []
+            return Array.from(scope.querySelectorAll("[data-dj-entry]"))
           },
 
           applyCursorOutline(rows) {
@@ -4661,6 +4676,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           clearCursor() {
+            this.pendingBrowse = null
             this.cursorTrackId = null
             for (const row of document.querySelectorAll("[data-dj-entry]")) row.style.outline = ""
           },
@@ -4689,8 +4705,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
             const row = this.entryRows().find(r => r.dataset.trackId === this.cursorTrackId)
             // A track found only by its lyrics loads parked on the verse its row shows;
             // one found by its title loads at the start, as the DJ asked for the song.
-            if (row) this.pushEvent("load_deck", {deck, track_id: row.dataset.trackId, at_ms: row.dataset.lyricMs})
-            else this.notice("Gire o browse para escolher uma faixa antes do LOAD.")
+            if (!row || this.pendingBrowse || (this.railTab === "biblioteca" && !row.getClientRects().length)) {
+              return this.notice("Gire o browse para escolher uma faixa antes do LOAD.")
+            }
+            this.pushEvent("load_deck", {deck, track_id: row.dataset.trackId, at_ms: row.dataset.lyricMs})
           },
 
           // ── foco de seção (controladora sem trackpad) ──────────────────────

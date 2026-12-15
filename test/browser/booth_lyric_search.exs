@@ -49,7 +49,8 @@ BrowserFixture.run(fn url ->
       "end_ms" => 12_000,
       "label" => "Olha, pro céu, meu amor, vê como ele está lindo"
     },
-    %{"ms" => 20_000, "end_ms" => 24_000, "label" => "Olha pro céu"}
+    %{"ms" => 20_000, "end_ms" => 24_000, "label" => "Olha pro céu"},
+    %{"ms" => 25_000, "label" => "Na rua azul"}
   ]
 
   Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "fixture", file: %{}, lines: lines})
@@ -72,8 +73,16 @@ BrowserFixture.run(fn url ->
     track_id: other.id,
     sha256: "fixture",
     file: %{},
-    lines: [%{"ms" => 14_000, "end_ms" => 17_000, "label" => "Vem dançar comigo"}]
+    lines: [
+      %{"ms" => 14_000, "end_ms" => 17_000, "label" => "Vem dançar comigo"},
+      %{"ms" => 26_000, "label" => "Na rua azul"}
+    ]
   })
+
+  # Put two verses across the 50-track page boundary.
+  for n <- 1..49 do
+    Factory.insert(:track, tag_title: "Na rua azul #{n}", norm_artist: "banda")
+  end
 
   {_output, status} =
     System.cmd("node", [Path.join(__DIR__, "booth_lyric_search.mjs")],
