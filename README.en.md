@@ -148,7 +148,7 @@ Mix separates builds by Elixir version, OTP major version and environment. You c
 git pull --ff-only && bin/dev
 ```
 
-The command uses the asdf versions when available, fetches the dependencies in `mix.lock`, applies pending migrations and starts Phoenix with IEx on port `4003`. To select another available port, use `PORT=4002 bin/dev`. Run `mix hex.audit` to check the lockfile for security advisories. If Hex reports that your personal session expired, renew it with `mix hex.user auth`. Beatgrid's Hex packages are public.
+The command uses the asdf versions when available, fetches the dependencies in `mix.lock`, applies pending migrations and starts Phoenix with IEx on port `4003`. To select another available port, use `PORT=4002 bin/dev`. If Hex reports that your personal session expired, renew it with `mix hex.user auth`. Beatgrid's Hex packages are public.
 
 Point `LIBRARY_ROOT` in `.env` at your music folder (default: `~/Music/DJ`).
 If port 5434 is already in use, set `BEATGRID_DB_PORT` in `.env` before starting the database. Use the same port in `.env.test` for tests.
@@ -159,6 +159,8 @@ If port 5434 is already in use, set `BEATGRID_DB_PORT` in `.env` before starting
 mix test     # full suite, fast (external tools mocked)
 mix lint     # format + credo --strict + sobelow + dialyzer
 ```
+
+CI runs `mix hex.audit` separately. If it reports dependency issues or the audit fails, GitHub shows a warning and continues with lint and tests. The local command keeps its original exit status.
 
 ### Elixir Agent Kit
 

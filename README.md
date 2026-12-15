@@ -146,7 +146,7 @@ O Mix separa a compilação por versão do Elixir, versão principal do OTP e am
 git pull --ff-only && bin/dev
 ```
 
-O comando usa as versões do asdf quando disponível, busca as dependências do `mix.lock`, aplica migrações pendentes e abre o Phoenix com IEx na porta `4003`. Para escolher outra porta livre, use `PORT=4002 bin/dev`. Para conferir os avisos de segurança do lockfile, rode `mix hex.audit`. Se o Hex avisar que sua sessão pessoal expirou, renove-a com `mix hex.user auth`. Os pacotes Hex do Beatgrid são públicos.
+O comando usa as versões do asdf quando disponível, busca as dependências do `mix.lock`, aplica migrações pendentes e abre o Phoenix com IEx na porta `4003`. Para escolher outra porta livre, use `PORT=4002 bin/dev`. Se o Hex avisar que sua sessão pessoal expirou, renove-a com `mix hex.user auth`. Os pacotes Hex do Beatgrid são públicos.
 
 Aponte `LIBRARY_ROOT` no `.env` para a sua pasta de músicas (padrão:
 `~/Music/DJ`).
@@ -158,6 +158,8 @@ Se a porta 5434 já estiver ocupada, defina `BEATGRID_DB_PORT` no `.env` antes d
 mix test     # suíte completa, rápida (ferramentas externas mockadas)
 mix lint     # format + credo --strict + sobelow + dialyzer
 ```
+
+O CI executa `mix hex.audit` separadamente. Se houver avisos sobre dependências ou a auditoria falhar, o GitHub exibe um alerta e segue com o lint e os testes. O comando local mantém o código de saída original.
 
 ### Elixir Agent Kit
 

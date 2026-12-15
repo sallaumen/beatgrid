@@ -222,7 +222,17 @@ mocks — those two files are the ground truth). The current ports:
 
 ## Commands (once scaffolded)
 
-- `mix lint` — format-check + credo --strict + dialyzer + sobelow (the pre-commit gate).
+- `mix lint` — format check, unused locks, Credo (strict), Sobelow and Dialyzer (required).
+- `mix hex.audit` — advisory, separate from lint. CI reports a warning and
+  continues. Keep the raw command strict for diagnosis. A warning alone does
+  not block an unrelated merge. If the audit could not run, report it as
+  incomplete and retry when possible.
+  - Agents may independently patch an existing dependency within its current
+    constraints in a focused change. Review the lockfile diff, rerun the audit,
+    lint and relevant tests. The usual approval rules still apply to new
+    dependencies and configuration changes.
+  - Otherwise, flag the package, locked version, risk and recommended fix
+    (or lack of one) in the PR or handoff. Highlight urgent findings promptly.
 - `mix test` — full suite (Ecto sandbox; HTTP stubbed; never hits Soundcharts/Anthropic).
 - `mix test path/to/file_test.exs:LINE` — the inner-loop scope.
 - `docker compose up -d db` — start Postgres for dev/test.
