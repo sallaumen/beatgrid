@@ -14,10 +14,14 @@ export function nextProfileBoundary(track, deck, phase, protectedWindows) {
     if (protectedWindows.some(([a, b]) => a < until && b > at)) return
     next = at
   }
-  // A measured breath also works without beat tracking. Never infer a break
-  // from a subtitle's display end or a short pause inside a sung motif.
-  for (const {voiceEndMs, gapMs} of spans) {
-    if (voiceEndMs != null && gapMs >= grid.beatMs(voiceEndMs)) consider(voiceEndMs)
+  // The recognizer can protect a line beyond the measured stop. In that
+  // case only count the part of the measured breath left after both ends.
+  for (const {line, voiceEndMs, endMs, gapMs, nextMs} of spans) {
+    if (voiceEndMs == null || gapMs == null) continue
+    const at = Math.max(voiceEndMs, endMs ?? 0)
+    if (at > voiceEndMs && !Number.isFinite(line.gap_ms)) continue
+    const until = Math.min(voiceEndMs + gapMs, nextMs, durationMs)
+    if (until - at >= grid.beatMs(at)) consider(at)
   }
   for (const marker of markers ?? []) {
     if (["intro", "cue", "outro"].includes(marker.type)) consider(marker.ms)

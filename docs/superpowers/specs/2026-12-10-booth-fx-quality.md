@@ -431,3 +431,37 @@ de cortar uma palavra. Mantendo a saída da cauda, a diferença RMS sobre
 o seco nos 250 ms da entrada seguinte passou de −45,45 para −31,28 dB e
 de −37,17 para −24,04 dB. A variante ficou só na bancada. Conferir com
 ouvido humano se vale mais a resposta curta, a longa ou a voz sem efeito.
+
+### 15/12 · Quanto esperar para trocar de perfil
+
+Uma pausa medida pode começar antes de terminar a proteção da linha.
+Desconte essa diferença e exija que ainda reste um tempo local inteiro
+antes da próxima linha e do fim da gravação. Não prolongue a pausa por
+causa do atraso da legenda. Sem pausa medida, o fim da legenda sozinho
+não autoriza a troca.
+
+Comparei `nextProfileBoundary` de `a942adaa` e a revisão com as mesmas
+janelas protegidas de `planRoteiro` (semente 1). Em 856 gravações com
+letra, andamento e batidas, simulei o pedido em 1 s e a cada 10 s até
+5 s antes do fim. Repeti retirando as batidas. A espera considera
+somente pedidos com uma próxima janela na própria faixa.
+
+| Grade | Pedidos | Com janela antes → depois | Mediana (s) | P90 (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Gravada | 17.012 | 16.009 → 16.041 | 5,63 → 4,95 | 40,79 → 36,92 |
+| Removida | 17.012 | 8.007 → 9.310 | 33,26 → 25,14 | 114,23 → 94,50 |
+
+Com a grade, 35 pedidos ganharam uma janela e três perderam a última
+opção. Nos três, o reconhecimento acabava depois da voz e faltava a
+medição da pausa final. Em outros sete a espera aumentou. Em um deles,
+a linha seguinte começava em 24 ms para um tempo local de 372 ms.
+Nenhuma nova escolha interceptou uma janela protegida no primeiro tempo.
+A medição é de oportunidades. Uma cauda ou o segundo deck ainda pode
+adiar a troca no piloto.
+
+Nas seis gravações antigas da comparação de perfis, com pedidos a cada
+2 s, a mediana com grade caiu de 8,15 s para 6,20 s (491 de 525 pedidos
+com janela nas duas versões). Em *Dr. Boticário* caiu de 7,96 s para
+4,18 s. Em *Carne de Sol* permaneceu em 8,54 s e, sem a grade, nenhum
+dos 65 pedidos encontrou uma janela em qualquer versão. Não presumir um
+respiro só porque o DJ já esperou muito.
