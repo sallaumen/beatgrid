@@ -344,7 +344,29 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return id === "classic" ? `Sensibilidade ${AUTO_LEVELS[settings.level].label}` : `Perfil ${findProfile(id).label}`
   }
 
+  // Follow the needle to the next candidate, never a wall-clock countdown.
+  // A seek or a change of deck invalidates the old progress immediately.
+  function paintPhrase(air) {
+    const opener = byId("dj-fxsheet-toggle")
+    if (!opener) return
+    const {style} = opener
+    const deck = request && engine.decks[air]
+    const timed = deck && air === request.air && deck.loadToken === request.load &&
+      deck.seekVersion === request.seek && Number.isFinite(request.at) && request.at > request.from
+    const ratio = timed ? (deck.positionMs() - request.from) / (request.at - request.from) : null
+    const value = ratio == null ? "" : Math.min(1, Math.max(0, ratio)).toFixed(3)
+    const description = timed ? `Próxima verificação no deck ${air.toUpperCase()} em ${clock(request.at)} da faixa.` : null
+    if (opener.ariaDescription !== description) opener.ariaDescription = description
+    const last = style.getPropertyValue("--fx-phrase-progress")
+    if (last === value) return
+    if (Number(value) > Number(last)) {
+      if (!opener.dataset.advancing) opener.dataset.advancing = "true"
+    } else delete opener.dataset.advancing
+    style.setProperty("--fx-phrase-progress", value)
+  }
+
   function paintTheme(on) {
+    paintPhrase(request?.air)
     const theme = doc.documentElement?.dataset
     if (!theme) return
     if (on) theme.fxProfile = profileId(settings)
@@ -381,7 +403,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const plan = deck && roteiro(air)
     const loaded = deck && track(air)
     request = {settings: next, air, load: deck?.loadToken, seek: deck?.seekVersion, plan,
-      at: deck ? nextProfileBoundary(loaded, deck, gridPhase(loaded), pilots[air].protectedWindows) : Infinity}
+      from: deck?.positionMs(), at: deck ? nextProfileBoundary(loaded, deck, gridPhase(loaded), pilots[air].protectedWindows) : Infinity}
   }
 
   function applySettings(next) {
@@ -641,6 +663,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const snap = engine.snapshot()
     const air = engine.programDeck()
     advanceProfile(air, snap)
+    if (request) paintPhrase(air)
     for (const d of DECKS) {
       const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
       if (pilot.announceLoad) {

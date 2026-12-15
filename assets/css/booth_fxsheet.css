@@ -32,10 +32,27 @@
 .booth-fxauto-dot { width: .375rem; height: .375rem; border-radius: 9999px; background: var(--text-faint); }
 .booth-fxauto-toggle[aria-pressed="true"] .booth-fxauto-dot { background: var(--fx-ink, var(--primary-soft)); }
 .booth-fxauto-open {
+  position: relative;
   border-left: 1px solid var(--border-soft);
   font-weight: 500;
   color: var(--text-secondary);
 }
+/* The next phrase is a chance to switch, not a promise. A protected
+   boundary or an unknown deck has no running light. */
+:root[data-fx-pending] .booth-fxauto-open::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  pointer-events: none;
+  transform-origin: left;
+  transform: scaleX(var(--fx-phrase-progress, 0));
+  background: linear-gradient(90deg, var(--fx-ink), var(--fx-ink) 90%, var(--text-primary));
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-fx-pending] .booth-fxauto-open[data-advancing]::after { transition: transform 400ms linear; }
+}
+
 .booth-fxauto-open[aria-expanded="false"] svg,
 .booth-fxauto-open[aria-expanded="false"] .hero-chevron-up { transform: rotate(180deg); }
 

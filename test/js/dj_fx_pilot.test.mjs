@@ -1029,6 +1029,38 @@ test("an untracked breath cannot borrow the covered part of a gap or split a rep
   assert.deepEqual(w.changed, ["roots"])
 })
 
+test("the profile progress follows the record, drops stale windows and clears after a handover", t => {
+  const w = world(t)
+  const opener = w.ids["dj-fxsheet-toggle"] = new El()
+  const progress = () => opener.style.getPropertyValue("--fx-phrase-progress")
+  w.tracks.a.beats = Array.from({length: 24}, (_, i) => i * 560)
+  w.run(1000)
+  w.choose("space")
+  w.run(2800)
+  assert.ok(Math.abs(Number(progress()) - 1800 / 3480) < 0.001)
+  assert.equal(opener.dataset.advancing, "true")
+  assert.match(opener.ariaDescription, /deck A/)
+  w.decks.a.seekVersion = 1
+  w.seek(4600)
+  w.run(5000)
+  assert.equal(Number(progress()), 0, "a seek retires the first estimate")
+  assert.equal(opener.dataset.advancing, undefined)
+  w.run(6400)
+  assert.ok(Number(progress()) > 0)
+  w.fx.cancelPending()
+  assert.equal(progress(), "")
+  w.choose("pulse")
+  w.run(9300)
+  assert.deepEqual(w.changed, ["pulse"])
+  assert.equal(progress(), "")
+  w.tracks.a.beats = null
+  w.decks.a.seekVersion++
+  w.choose("voice")
+  w.run(10_000)
+  assert.equal(progress(), "", "do not count down to an unknown boundary")
+  assert.equal(opener.ariaDescription, null)
+})
+
 test("the pilot follows the band's eighth tracked beat and ignores a phrase crossed in a seek", t => {
   const w = world(t)
   w.tracks.a.beats = Array.from({length: 24}, (_, i) => i * 560)
