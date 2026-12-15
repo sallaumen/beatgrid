@@ -288,6 +288,26 @@ antes de alterar esse padrão. No controle de cauda vocal, silenciar a fonte
 após o fechamento do envio preservou amostra por amostra os retornos
 isolados de Eco e Ping-pong na passagem antecipada medida.
 
+### 5.4. Jato e a pulsação · 15/12/2026
+
+A cópia atrasada do Jato podia cancelar parte do grave ao voltar para a banda.
+Em 11 passagens distintas de cinco gravações antigas, a diferença de RMS em
+40–120 Hz ficou entre −5,10 e −2,82 dB, mediana de −3,57 dB. O teste repetiu
+apenas o Jato nas janelas escolhidas pelo Auto, em WebKit offline estéreo a
+44,1 kHz. Não atribuir ao Jato o corte intencional de uma Queda simultânea.
+
+Duas seções passa-altas de 260 Hz no retorno, cada uma com Q de −3,01 dB,
+levaram a mediana a −0,03 dB e a faixa a −0,07 até −0,01 dB. A pista seca,
+o ganho, o tempo e a realimentação continuam iguais. Uma única seção de 350 Hz
+elevou o grave em até 0,41 dB. Só baixar o retorno de 0,65 para 0,45 ainda
+deixou perdas maiores que 2 dB em passagens sem outra camada.
+
+O maior pico estimado por reamostragem polifásica 4× nesses intervalos passou
+de −0,058 a −0,393 dBTP. A mediana do RMS de banda inteira contra o seco foi
+de −0,02 a +0,67 dB e, em mono, de −0,03 a +0,58 dB. A preferência pelo timbre
+continua aberta. Em `fx_remix_sound.mjs`, verificar o pulso de 90 Hz em sete
+posições do gesto, a profundidade dos vales, o atraso, o fim e o cancelamento.
+
 ## 6. Perfis do FX Auto · 13/12/2026
 
 Na base `6c9b296e`, a densidade sozinha não distinguia a intenção do DJ.

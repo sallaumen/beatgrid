@@ -37,7 +37,7 @@ const ENTRIES = {
     what: "Eco da banda inteira, não só da voz, em colcheia pontuada, que soa por mais tempo.",
     where: "No fim de uma linha seguida de respiro, revezando com os outros ecos."},
   jato: {key: null, code: [engine("JATO"), roteiro("bandMoments"), roteiro("fill")],
-    what: "Um flanger que atravessa o trecho uma vez: o som de jato passando pela banda.",
+    what: "Um flanger que passa uma vez pela banda. O grave da zabumba fica fora da varredura.",
     where: "Sobre a banda sozinha num solo, por até 16 tempos, e por 8 ou 16 tempos nos intervalos sem canto, fora do refrão."},
   varredura: {key: null, code: [engine("VARREDURA"), roteiro("fill")],
     what: "Um filtro ressonante que fecha e abre os agudos, um ciclo a cada 4 tempos.",

@@ -64,6 +64,7 @@ async function lab() {
       for (let i = Math.round(4.25 * SR); i < Math.round(4.40 * SR); i++) pcm[i] = 0.95 * Math.sin(2 * Math.PI * 1_000 * i / SR)
       return pcm
     },
+    pulseTone: (n, sampleRate) => Float32Array.from({length: n}, (_, i) => 0.3 * Math.sin(2 * Math.PI * 90 * i / sampleRate)),
     radioTone: (n, sampleRate) => Float32Array.from({length: n}, (_, i) => 0.2 * Math.sin(2 * Math.PI * 1200 * i / sampleRate)),
     hotMid: (n, sampleRate) => Float32Array.from({length: n}, (_, i) => 0.9 * Math.sin(2 * Math.PI * 1200 * i / sampleRate)),
     impulse: n => { const x = new Float32Array(n); x[Math.round(3 * SR)] = 0.2; return x },
@@ -564,7 +565,15 @@ async function lab() {
     const wetImpulse = (await render({...impulse, kind: "jato", fire: block(8)})).out
     const apex = sweep.find(point => point.part === 0.5)
     const cancelled = await render({...base, kind: "jato", fire: block(8), cancelAtS: 2.5})
-    report.jato = {sweep, combDepthDb: round(combContrast(wetImpulse, dryImpulse, apex.gotMs)),
+    // A short delay added back in full can cancel the zabumba at the top of the sweep.
+    const pulse = {signal: "pulseTone", seconds: base.seconds}
+    const dryPulse = (await render(pulse)).out
+    const wetPulse = (await render({...pulse, kind: "jato", fire: block(8)})).out
+    const pulseDb = sweep.map(({part}) => {
+      const t = START_S + 4 * part
+      return round(db(rms(wetPulse, t - 0.1, t + 0.1) / rms(dryPulse, t - 0.1, t + 0.1)))
+    })
+    report.jato = {sweep, pulseDb, combDepthDb: round(combContrast(wetImpulse, dryImpulse, apex.gotMs)),
       loudnessDb: round(db(rms(out, 2, 4) / rms(ref, 2, 4))), peakOut: round(out.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
       peakRef: round(ref.slice(at(1), at(5)).reduce((m, v) => Math.max(m, Math.abs(v)), 0), 3),
       afterDb: round(apart(out, 5.1, ref, 5.1, 0.5)), end, cancelAfter200msDb: round(apart(cancelled.out, 2.7, ref, 2.7, 0.5))}
@@ -1097,6 +1106,7 @@ try {
     near(gotMs, wantMs, 0.15, `jato delay at ${part * 100}% of the block`)
     assert.ok(r > 0.15 && r > 3 * Math.abs(dryR), `jato combs at ${part * 100}%: r=${r} (record alone ${dryR})`)
   }
+  for (const level of jato.pulseDb) near(level, 0, 0.25, "Jato preserves the 90 Hz pulse throughout the sweep")
   assert.ok(jato.combDepthDb > 8, `jato notches at maximum delay: ${jato.combDepthDb} dB under the peaks`)
   assert.ok(jato.afterDb < -40 && jato.cancelAfter200msDb < -40, JSON.stringify(jato))
   near(jato.end.send, 0, 0.001, "jato: send at the end")

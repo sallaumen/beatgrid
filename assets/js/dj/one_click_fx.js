@@ -79,7 +79,7 @@ const DUB = Object.freeze({repeatBeats: 3 / 4, lowHz: 250, highHz: 4500, feedbac
 // comb 10 dB under its peaks (impulse response) and adds 1.2 dB alone; under Alta's loudest
 // stretch (Dub over a Jato that runs into a Repete) the band stays within 1.3 dB of
 // the record with no sample at full scale.
-const JATO = Object.freeze({baseMs: 3, depthMs: 3.5, feedback: 0.45, wet: 0.65, beats: 8})
+const JATO = Object.freeze({lowHz: 260, baseMs: 3, depthMs: 3.5, feedback: 0.45, wet: 0.65, beats: 8})
 const VARREDURA = Object.freeze({lowHz: 380, highHz: 7000, cycleBeats: 4, q: 6, beats: 8})
 const REPETE = Object.freeze({beats: 4})
 // Four more moves, none of which takes the step from the couples:
@@ -1147,7 +1147,13 @@ function createRack(ctx, {toneTreble: from, remixOutput: to, dry}) {
     jato.feedback.connect(delay)
   }
   jato.loop.connect(jato.feedback)
-  jato.delay.connect(jato.ret)
+  // Keep the moving comb above the pulse. Filtering only the return preserves
+  // the dry recording and leaves the timing and resonance of the loop intact.
+  jato.low = filter(ctx, "highpass", JATO.lowHz, FLAT_Q_DB)
+  jato.low2 = filter(ctx, "highpass", JATO.lowHz, FLAT_Q_DB)
+  jato.delay.connect(jato.low)
+  jato.low.connect(jato.low2)
+  jato.low2.connect(jato.ret)
   jato.ret.connect(to)
 
   // Repete captures just its first slice. Its delay is sized to the selected block when armed.
