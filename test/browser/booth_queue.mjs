@@ -2,6 +2,7 @@
 // ultrawide (both crates visible) and checked whole at the 14" MacBook.
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
+import {muteSpeakers} from "./mute_speakers.mjs"
 import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
@@ -14,6 +15,7 @@ let diagnose = () => ""
 
 try {
   const page = await browser.newPage({viewport: {width: 3440, height: 1300}})
+  await page.addInitScript(muteSpeakers)
   diagnose = watchPage(page)
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
@@ -89,6 +91,22 @@ try {
   }).filter(over => over > 0.5))
   assert.deepEqual(spill, [], "the row actions stay inside their rows at 1512×860")
   if (shots) await page.screenshot({path: `${shots}/booth-queue-mbp14.png`})
+
+  // Use the queue number without dragging, even on a phone.
+  await page.setViewportSize({width: 390, height: 844})
+  const position = row("Um").getByRole("combobox", {name: /Mover Um na fila/})
+  assert.equal(await position.count(), 1, "the queue ordinal doubles as a move control")
+  await position.focus()
+  await page.keyboard.press("ArrowUp")
+  await until(["Um", "Três", "Logo"])
+  assert.equal(await position.locator("option:checked").textContent(), "1")
+  assert.equal(await position.locator("option[value=up]").count(), 0)
+  assert.equal(await position.evaluate(el => document.activeElement === el), true)
+  await position.selectOption("down")
+  await until(["Três", "Um", "Logo"])
+  await page.reload()
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await until(["Três", "Um", "Logo"])
 
   assert.deepEqual(errors, [])
   console.log("booth queue: ok")

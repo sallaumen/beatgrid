@@ -126,8 +126,42 @@ export function mountQueueEdit(booth, push) {
     addRecord(add, event.shiftKey ? "next" : "end")
   }, options)
 
+  function step(target, direction) {
+    const picker = target.matches?.("[data-queue-position]")
+    const row = target.closest("[data-dj-entry]")
+    const list = queue()
+    if (!list || row?.parentElement !== list || (picker && row.matches("[aria-current=step]"))) return
+    const id = row.dataset.trackId
+    const set_id = list.dataset.setId
+    const to = Number(row.dataset.position) + direction
+    if (to < 1 || to > list.children.length) return
+    push("queue_move", {set_id, track_id: id, to: String(to)}, afterEdit(target, set_id, () => {
+      if (!picker) {
+        if (booth.ownerDocument.activeElement !== target) refocus(id)
+        return
+      }
+      const moved = booth.querySelector(`#dj-queue-track-${id} [data-queue-position]`)
+      moved?.focus()
+      moved?.scrollIntoView({block: "nearest"})
+    }))
+  }
+
+  booth.addEventListener("change", event => {
+    const picker = event.target
+    if (!picker.matches?.("[data-queue-position]")) return
+    const direction = picker.value
+    picker.value = "" // Only the server's reply changes the displayed position.
+    if (direction === "up" || direction === "down") step(picker, direction === "up" ? -1 : 1)
+  }, options)
+
   booth.addEventListener("keydown", event => {
-    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || editable(event.target)) return
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey) return
+    if (event.target.matches?.("[data-queue-position]") && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault()
+      if (!event.repeat) step(event.target, event.key === "ArrowUp" ? -1 : 1)
+      return
+    }
+    if (editable(event.target)) return
     const add = event.target.closest?.("[data-queue-add]")
     if (add && event.key === "Enter" && event.shiftKey) {
       event.preventDefault()
@@ -139,14 +173,9 @@ export function mountQueueEdit(booth, push) {
     if (!list || !row || row.parentElement !== list) return
     const id = row.dataset.trackId
     const set_id = list.dataset.setId
-    const position = Number(row.dataset.position)
     if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault()
-      const to = position + (event.key === "ArrowUp" ? -1 : 1)
-      if (to < 1 || to > list.children.length) return
-      push("queue_move", {set_id, track_id: id, to: String(to)}, afterEdit(event.target, set_id, () => {
-        if (booth.ownerDocument.activeElement !== event.target) refocus(id)
-      }))
+      step(event.target, event.key === "ArrowUp" ? -1 : 1)
     } else if (!event.altKey && (event.key === "Delete" || event.key === "Backspace")) {
       const remove = row.querySelector('[phx-click="queue_remove"]')
       if (!remove || remove.disabled) return
