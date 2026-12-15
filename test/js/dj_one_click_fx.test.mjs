@@ -297,6 +297,7 @@ test("a throw Auto sizes lets go before the voice is back; a hand's block is the
 test("the echo's voice band has no bump at its corners: no lap returns more than its feedback", t => {
   const {fx} = rig(t)
   fx.fire("eco", {lyrics})
+  fx.fire("dub", {lyrics})
   for (const corner of [fx.rack().echo.low, fx.rack().echo.high, fx.rack().dub.low, fx.rack().dub.high]) assert.equal(corner.Q.value, -3.01)
 })
 
@@ -956,9 +957,33 @@ test("an effect that runs to its end leaves nothing scheduled past it and report
   assert.deepEqual(lastOps(fx.rack().repete.ret.gain, 1), [["ramp", 0]])
 })
 
+test("a first echo builds no room, stereo delays or band effects", t => {
+  const {ctx, fx} = remixRig(t)
+  const room = t.mock.method(ctx, "createConvolver")
+  const panning = t.mock.method(ctx, "createStereoPanner")
+  assert.equal(fx.fire("eco", {lyrics}).ok, true)
+  const {echo} = fx.rack()
+  assert.deepEqual(Object.keys(fx.rack()), ["echo"])
+  assert.equal(room.mock.callCount(), 0)
+  assert.equal(panning.mock.callCount(), 0)
+  fx.reset()
+  for (let i = 0; i < 2; i++) {
+    assert.equal(fx.fire("salao", {lyrics}).ok, true)
+    assert.equal(room.mock.callCount(), 1)
+    fx.reset()
+  }
+  assert.equal(fx.fire("eco", {lyrics}).ok, true)
+  assert.equal(fx.rack().echo, echo)
+  assert.equal(panning.mock.callCount(), 0)
+})
+
 test("destroy disconnects every bus, the remix ones too", t => {
-  const {fx} = remixRig(t)
-  fx.fire("jato", {})
+  const pcm = Float32Array.from({length: 15 * 8000}, (_, i) => 0.3 * Math.sin(2 * Math.PI * 1000 * i / 8000))
+  const {fx} = newRig(t, {pcm})
+  for (const kind of ["eco", "dub", "pingpong", "salao", "jato", "phaser", "repete", "reverso"]) {
+    assert.equal(fx.fire(kind, {lyrics}).ok, true, kind)
+    fx.reset()
+  }
   const rack = fx.rack()
   assert.deepEqual(Object.keys(rack).sort(), ["dub", "echo", "jato", "phaser", "pingpong", "repete", "reverso", "room"])
   let gone = 0, nodes = 0
