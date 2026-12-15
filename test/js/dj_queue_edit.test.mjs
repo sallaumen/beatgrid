@@ -43,7 +43,11 @@ for (const key of ["Delete", "Backspace"]) {
 function dragFixture(fromQueue) {
   const booth = new EventTarget(), sent = []
   const list = {dataset: {setId: "old"}, contains: row => row.parentElement === list}
-  booth.querySelector = selector => selector === "#dj-queue-list" ? list : null
+  booth.querySelector = selector => {
+    if (selector === "#dj-queue-list") return list
+    if (selector === "#dj-queue-track-song") return list.member ?? null
+    return null
+  }
   const editor = mountQueueEdit(booth, (event, payload) => sent.push([event, payload]))
   const source = {
     dataset: {trackId: "song", position: "1"}, parentElement: fromQueue ? list : {},
@@ -78,6 +82,30 @@ test("a set change during a drag cannot add or move a record in the new set", ()
       {set_id: "new", track_id: "song", to: fromQueue ? "2" : "3"}]])
     editor.destroy()
   }
+})
+
+test("dragging from the library moves an existing member and never restores a vanished one", () => {
+  const {send, list, sent, editor} = dragFixture(false)
+  list.member = {parentElement: list, dataset: {position: "1"}}
+  send("dragstart")
+  send("drop")
+  assert.deepEqual(sent, [["queue_move", {set_id: "old", track_id: "song", to: "2"}]])
+
+  send("dragstart")
+  list.member.parentElement = null
+  list.member = null
+  send("drop")
+  assert.equal(sent.length, 1)
+  editor.destroy()
+})
+
+test("a library record added during the drag counts as a member at drop time", () => {
+  const {send, list, sent, editor} = dragFixture(false)
+  send("dragstart")
+  list.member = {parentElement: list, dataset: {position: "1"}}
+  send("drop")
+  assert.deepEqual(sent, [["queue_move", {set_id: "old", track_id: "song", to: "2"}]])
+  editor.destroy()
 })
 
 test("a drop respects a changed running order without resurrecting a removed record", () => {

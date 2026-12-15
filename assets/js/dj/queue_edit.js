@@ -14,6 +14,7 @@ export function mountQueueEdit(booth, push) {
   const events = new AbortController()
   const options = {signal: events.signal}
   const queue = () => booth.querySelector(QUEUE)
+  const member = id => booth.querySelector(`#dj-queue-track-${id}`)
   let dragged = null
   let marked = null
 
@@ -82,7 +83,10 @@ export function mountQueueEdit(booth, push) {
     const row = event.target
     const list = queue()
     if (!row.matches?.('[data-dj-entry][draggable="true"]') || !list) return
-    dragged = {id: row.dataset.trackId, setId: list.dataset.setId, source: row.parentElement === list ? row : null}
+    // A library drag can move an existing seat. Remember it so a removal
+    // during the drag cancels the gesture instead of putting it back.
+    const id = row.dataset.trackId
+    dragged = {id, setId: list.dataset.setId, source: row.parentElement === list ? row : member(id)}
     event.dataTransfer.effectAllowed = "move"
     event.dataTransfer.setData("text/plain", row.querySelector(".dj-source-identity a")?.textContent.trim() ?? "")
   }, options)
@@ -112,7 +116,8 @@ export function mountQueueEdit(booth, push) {
     const row = spot.row ?? last
     const set_id = list.dataset.setId
     if (!row) return push("queue_add", {set_id, track_id: record.id, at: "end"})
-    const fromPosition = record.source ? Number(record.source.dataset.position) : null
+    const source = record.source ?? member(record.id)
+    const fromPosition = source ? Number(source.dataset.position) : null
     const to = dropOrdinal({rowPosition: Number(row.dataset.position), after: spot.after, fromPosition})
     if (fromPosition === null) push("queue_add", {set_id, track_id: record.id, to: String(to)})
     else if (to !== fromPosition) push("queue_move", {set_id, track_id: record.id, to: String(to)})
