@@ -98,6 +98,7 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
   const score = mountScore(find("[data-score]"), {make, on, compare, visible,
     focusProfile: () => find("[data-sheet-tab=perfis]").focus()})
   const apply = get("apply"), cancel = get("cancel"), status = get("status")
+  const handover = get("handover")
   let current = profileId(read())
   let candidate = current === "roots" ? "voice" : "roots"
   const buttons = FX_PROFILES.map(({id, label}, i) => {
@@ -117,6 +118,14 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     })
     get("choices").append(button)
     return button
+  })
+  const choiceFor = id => buttons.find(button => button.dataset.profileChoice === id)
+  on(handover, "click", () => {
+    const queued = pending()
+    if (!queued) return
+    const choice = choiceFor(profileId(queued))
+    choice.focus()
+    choice.click()
   })
   on(apply, "click", () => write(setProfile(read(), candidate)))
   on(cancel, "click", () => { cancelPending(); apply.focus() })
@@ -167,6 +176,7 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     if (next === candidate) candidate = current
     current = next
     const other = setProfile(settings, candidate)
+    const focused = apply.ownerDocument.activeElement
     const waiting = queued && profileId(queued)
     for (const button of buttons) {
       const id = button.dataset.profileChoice
@@ -191,13 +201,26 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     right(other, waiting === candidate ? "Próxima frase segura" : "Comparação", name)
     score?.show(other, [profile(settings), profile(other)])
     apply.textContent = "Usar " + profile(other).label
-    const focused = apply.ownerDocument.activeElement
     apply.disabled = waiting === candidate
     cancel.hidden = !queued
     if (focused === apply && apply.disabled) cancel.focus()
     if (focused === cancel && cancel.hidden) apply.focus()
-    status.textContent = queued ? profile(queued).label + " na próxima frase segura" :
+    if (buttons.includes(focused) && focused.disabled) choiceFor(candidate).focus()
+    if (handover) {
+      handover.hidden = !queued
+      status.className = queued ? "sr-only" : ""
+      if (queued) {
+        const from = get("from"), to = get("to")
+        from.dataset.style = current
+        from.textContent = name
+        to.dataset.style = waiting
+        to.textContent = profile(queued).label
+        handover.setAttribute("aria-label", `Comparar troca de ${name} para ${to.textContent} na próxima frase segura`)
+      } else if (focused === handover) apply.focus()
+    }
+    const announcement = queued ? profile(queued).label + " na próxima frase segura" :
       name + (settings.on ? " · FX Auto nos dois decks" : " · FX Auto desligado")
+    if (status.textContent !== announcement) status.textContent = announcement
     refreshSet()
   }
   return {paint, refreshSet, refreshScore: score?.refresh, cancelScore: score?.cancel}

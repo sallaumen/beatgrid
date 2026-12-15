@@ -227,6 +227,49 @@ test("comparing profiles leaves playback untouched until confirmation and allows
   sheet.destroy()
 })
 
+test("the pending handover returns to the queued comparison without replacing or applying it", () => {
+  const {doc, root, find} = sheetDoc()
+  const keys = ["current", "candidate", "apply", "cancel", "status", "choices", "handover", "from", "to"]
+  root.append(doc.el({"data-profile-desk": ""}, keys.map(key => doc.el({["data-profile-" + key]: ""}))))
+  const handover = find("[data-profile-handover]")
+  handover.hidden = true
+  let current = {...defaultFxSettings(), on: true}, queued = null
+  const sheet = mountFxSheet({doc, read: () => current, pending: () => queued,
+    write: next => { queued = next; sheet.paint() },
+    cancelPending: () => { queued = null; sheet.paint() }})
+  sheet.open()
+  assert.equal(handover.hidden, true)
+  const choose = id => find(`[data-profile-choice=${id}]`).click()
+  const use = () => find("[data-profile-apply]").click()
+  choose("pulse")
+  use()
+  const original = queued
+  choose("voice")
+  assert.equal(handover.hidden, false)
+  assert.equal(find("[data-profile-from]").textContent, "Minha mesa")
+  assert.equal(find("[data-profile-to]").textContent, "Zabumba")
+  handover.click()
+  assert.equal(find("[data-profile-candidate]").dataset.style, "pulse")
+  assert.ok(doc.activeElement === find("[data-profile-choice=pulse]"))
+  assert.equal(queued, original)
+  assert.equal(find("[data-profile-current]").dataset.style, "classic")
+
+  choose("psy")
+  use()
+  assert.equal(find("[data-profile-to]").textContent, "Forrodélico")
+  find("[data-profile-cancel]").click()
+  assert.equal(handover.hidden, true)
+  use()
+  handover.click()
+  current = queued
+  queued = null
+  sheet.paint()
+  assert.equal(handover.hidden, true)
+  assert.equal(find("[data-profile-current]").dataset.style, "psy")
+  assert.ok(doc.activeElement === find("[data-profile-choice=classic]"))
+  sheet.destroy()
+})
+
 test("following a priority locates the current pedal without applying the comparison or touching Auto", () => {
   const {doc, root, find} = sheetDoc()
   const keys = ["current", "candidate", "apply", "cancel", "status", "choices"]
