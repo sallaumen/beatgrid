@@ -42,9 +42,28 @@ try {
   const rows = list.locator("[data-dj-entry]")
   assert.equal(await rows.count(), 50)
   if (shots) await page.locator(".dj-source-layout").screenshot({path: `${shots}/sources.png`})
+  // A keyed list can preserve every DOM id while patching all the old rows.
+  // Count actual LiveView updates, independently of the machine's frame rate.
+  const finish = await list.evaluateHandle(list => {
+    const callbacks = window.liveSocket.domCallbacks
+    const before = callbacks.onBeforeElUpdated
+    const retained = new Set(list.children)
+    let paged = false, revisited = 0
+    callbacks.onBeforeElUpdated = (el, next) => {
+      if (el === list) paged = next.dataset.action === "down"
+      if (paged && retained.has(el)) revisited++
+      return before(el, next)
+    }
+    return () => {
+      callbacks.onBeforeElUpdated = before
+      return {paged, revisited}
+    }
+  })
   await list.evaluate(el => { el.scrollTop = el.scrollHeight })
   await rows.nth(99).waitFor({state: "attached"})
   assert.equal(await rows.count(), 100)
+  assert.deepEqual(await finish.evaluate(read => read()), {paged: true, revisited: 0})
+  await finish.dispose()
   const waitRevision = revision => page.locator(`#dj-lib-list[data-revision="${revision}"]`).waitFor()
   const visible = (el, direction) => {
     if (direction) el.scrollTop = direction === "up" ? 0 : el.scrollHeight
