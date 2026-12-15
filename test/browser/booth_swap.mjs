@@ -10,9 +10,10 @@ const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {
   BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set, BEATGRID_FIRST_TRACK: first,
+  BEATGRID_LAST_TRACK: last, BEATGRID_MISSING_TRACK: missing,
   BEATGRID_FLAWED_TRACK: flawed, BEATGRID_OTHER_TRACK: other, BEATGRID_SHOT_DIR: shots,
 } = process.env
-assert.ok(base && set && first && flawed && other, "Start through the SQL sandbox in booth_swap.exs")
+assert.ok(base && set && first && flawed && other && last && missing, "Start through the SQL sandbox in booth_swap.exs")
 const browser = await webkit.launch()
 let diagnose = () => ""
 
@@ -45,6 +46,30 @@ try {
   const row = id => page.locator(`#dj-queue-track-${id}`)
   await row(flawed).locator("[data-problem=defective]").waitFor()
   assert.match(await page.locator("#dj-queue-next-alert").textContent(), /com alerta/)
+
+  // A defect mark still allows auditioning. A missing file cannot displace that cued deck.
+  await row(flawed).locator("button[phx-value-deck=b]").click()
+  await armed(page, flawed)
+  await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+  await page.evaluate(() => window.__djEngine.cueTo("b", 4000))
+  await page.locator("#dj-el-b").filter({hasText: "0:04"}).waitFor({timeout: 5000})
+  assert.ok(await row(missing).locator("button[phx-value-deck=b]").isDisabled())
+  await row(last).locator("button[phx-value-deck=b]").press("ArrowDown")
+  assert.ok(await row(missing).locator(".dj-source-identity a").evaluate(el => el === document.activeElement))
+  assert.ok(await row(missing).locator("[data-swap]").isEnabled())
+  await page.evaluate(id => {
+    const booth = Object.values(liveSocket.main.viewHooks).find(hook => hook.loadCursor)
+    booth.railTab = "fila"
+    booth.cursorTrackId = id
+    booth.loadCursor("b")
+  }, missing)
+  await page.getByText("Arquivo ausente. O deck B não foi alterado.").waitFor()
+  assert.equal(await page.evaluate(() => window.__djEngine.snapshot().b.trackId), flawed)
+  assert.ok(await page.locator("#dj-audio-b").evaluate(el => el.paused))
+  assert.equal(await page.evaluate(() => window.__djEngine.decks.b.platterTime()), 4)
+  if (shots) {
+    await page.screenshot({path: `${shots}/booth-blocked-load.png`, animations: "disabled"})
+  }
 
   await page.getByRole("button", {name: "Tocar set do início"}).click()
   assert.equal((await playing(page, first)).deck, "a")

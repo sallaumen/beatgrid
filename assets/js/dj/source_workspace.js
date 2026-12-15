@@ -47,7 +47,8 @@ export function mountSourceWorkspace(booth) {
       // A verse hit offers a second load button for the same deck.
       const verse = target.hasAttribute("phx-value-at_ms") && neighbor.querySelector(column + "[phx-value-at_ms]")
       const next = verse || neighbor.querySelector(column)
-      next?.focus()
+      if (next?.disabled) neighbor.querySelector(".dj-source-identity a")?.focus()
+      else next?.focus()
     } else if (!down) {
       const heading = list === catalog ? search() : booth.querySelector("#dj-queue-title button")
       heading.focus()
