@@ -169,6 +169,7 @@ defmodule BeatgridWeb.BoothTracks do
             id="dj-queue-undo"
             type="button"
             phx-click="queue_undo"
+            data-undo-track={@undo.entry.track.id}
             phx-value-token={@undo.token}
             phx-value-set_id={@set.id}
             title={"Devolver #{@undo.entry.track.tag_title || @undo.entry.track.filename} ao nº #{@undo.entry.position}"}
