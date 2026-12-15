@@ -79,6 +79,15 @@ export function mountQueueEdit(booth, push) {
     booth.ownerDocument.getElementById(`dj-queue-track-${id}`)?.querySelector(".dj-source-identity a")?.focus()
   }
 
+  // The Undo button disappears on success. Keyboard users can keep editing
+  // the restored recording, unless they moved focus while the reply was in flight.
+  booth.addEventListener("phx:push:queue_undo", ({target, detail}) => {
+    if (detail.originalEvent?.detail !== 0) return
+    const id = target.dataset.undoTrack
+    const restore = afterEdit(target, queue()?.dataset.setId, () => refocus(id))
+    if (restore) detail.loadingComplete.then(restore)
+  }, options)
+
   booth.addEventListener("dragstart", event => {
     const row = event.target
     const list = queue()

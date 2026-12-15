@@ -91,6 +91,15 @@ try {
   await confirmed("Dois saiu da fila")
   await page.locator("#dj-queue-panel .dj-source-legend:not([data-queue-notice])").waitFor({timeout: 5000})
 
+  // Keyboard Undo returns to the restored title, ready for the next edit.
+  await page.locator("#dj-queue-undo").press("Enter")
+  await until(["Três", "Um", "Logo", "Dois"])
+  assert.ok(await row("Dois").locator(".dj-source-identity a:focus").count(), "focus on restored title")
+  await page.keyboard.press("Alt+ArrowUp")
+  await until(["Três", "Um", "Dois", "Logo"])
+  await page.keyboard.press("Delete")
+  await until(["Três", "Um", "Logo"])
+
   // At the MacBook the crates live behind Faixas; the row actions stay whole.
   await page.setViewportSize({width: 1512, height: 860})
   await page.locator("#dj-source-focus").click()
