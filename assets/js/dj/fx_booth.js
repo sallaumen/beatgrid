@@ -1007,7 +1007,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const out = !pilot.skipped.delete(id)
       if (out) pilot.skipped.add(id)
       pilot.wave = null
-      say(d, `${NAMES[move.kind]}${move.label ? ` em “${move.label}”` : ""} ${out ? "saiu do roteiro" : "voltou ao roteiro"}`, "auto")
+      // A compact deck may ellipsize a long lyric. Keep the outcome before it.
+      const outcome = out ? "saiu do roteiro" : "voltou ao roteiro"
+      say(d, `${NAMES[move.kind]} ${outcome}${move.label ? ` · “${move.label}”` : ""}`, "auto")
       return true
     },
 
