@@ -1187,8 +1187,7 @@ defmodule BeatgridWeb.TrackLive do
                   Conferindo em sequência. <kbd class="font-mono">Enter</kbd>
                   confirma, <kbd class="font-mono">Backspace</kbd>
                   descarta, <kbd class="font-mono">←</kbd> <kbd class="font-mono">→</kbd>
-                  ajustam 0,1 s, <kbd class="font-mono">Esc</kbd>
-                  encerra.
+                  ajustam 0,1 s, <kbd class="font-mono">Esc</kbd> encerra.
                 </p>
                 <p
                   :if={@review_done?}

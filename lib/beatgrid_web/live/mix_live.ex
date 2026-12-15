@@ -1128,8 +1128,7 @@ defmodule BeatgridWeb.MixLive do
                     Use a prévia para acertar os limites. O relógio da gravação inteira pode se deslocar em MP3 longos.
                     Com foco na prévia: <b>I</b>
                     marca início, <b>O</b>
-                    marca fim e <b>espaço</b>
-                    toca/pausa quando a região está focada.
+                    marca fim e <b>espaço</b> toca/pausa quando a região está focada.
                   </p>
                 </section>
 

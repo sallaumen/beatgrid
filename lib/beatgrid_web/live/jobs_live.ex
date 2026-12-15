@@ -702,8 +702,7 @@ defmodule BeatgridWeb.JobsLive do
           {if length(@overview) == 1, do: "fila com trabalho", else: "filas com trabalho"} ·
           <span class="font-mono tabular-nums text-ink-secondary">{n(
             Enum.sum(Enum.map(@overview, & &1.waiting))
-          )}</span>
-          esperando
+          )}</span> esperando
         </p>
       </div>
       <ul :if={@overview != []} role="list" class="mt-1 divide-y divide-white/6">
