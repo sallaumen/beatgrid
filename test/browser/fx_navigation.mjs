@@ -44,6 +44,12 @@ export async function checkFxNavigation(page) {
   await page.setViewportSize({width: 390, height: 900})
   await opener.press("Enter")
   assert.ok((await sheet.boundingBox()).height <= 520, "a phone keeps part of the booth in view")
+  await page.keyboard.press("End")
+  const catalog = sheet.getByRole("tabpanel", {name: "Catálogo"})
+  const mix = () => page.evaluate(() => window.__djEngine.snapshot().xfadePos)
+  const before = await mix()
+  await catalog.press(before < 1 ? "ArrowRight" : "ArrowLeft")
+  assert.equal(await mix(), before, "horizontal navigation in the catalog leaves the crossfader alone")
   await page.keyboard.press("Escape")
   await page.setViewportSize(viewport)
 }
