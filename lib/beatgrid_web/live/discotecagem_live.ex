@@ -206,7 +206,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         %{assigns: %{set: %{id: set_id} = set}} = socket
       ) do
     with %{track: track} <- in_set_entry(socket, id),
-         {position, ""} <- Integer.parse(to_string(to)),
+         {:ok, position} <- queue_place(%{"to" => to}),
          {:ok, _ordinal} <- Sets.move_to_position(set, track.id, position) do
       {:noreply, announce_queue(socket, track, :moved)}
     else
