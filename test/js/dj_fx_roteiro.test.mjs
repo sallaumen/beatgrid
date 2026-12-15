@@ -1084,3 +1084,19 @@ test("Raiz on Baixa saves its one Eco for the better measured pause across seeds
     assert.deepEqual(moves.map(m => [m.kind, m.landMs]), [["eco", 29_000]])
   }
 })
+
+test("a tracked instrumental fill can take one whole bar and leave the next vocal a beat of space", () => {
+  const beats = Array.from({length: 160}, (_, i) => 120 + i * 500 + Math.max(0, i - 64) * 10)
+  const effects = Object.fromEntries(ONE_CLICK_FX.filter(k => k !== "phaser").map(k => [k, {on: false}]))
+  for (const level of ["media", "alta"]) {
+    const settings = tuned(level, effects)
+    const plan = (back, extra = {}) => planRoteiro({settings, beats, bpm: 120, durationMs: 60_000, seed: 1,
+      lines: [sung(28_500, "abre o salão", 0), sung(back, "chegou a festa", 0)], ...extra})
+    const start = beats[64], end = beats[68], back = beats[69]
+    assert.deepEqual(plan(back).map(m => [m.kind, m.fromMs, m.tailMs]), [["phaser", start, end]])
+    assert.deepEqual(plan(back - 1), [], "the full local beat must remain dry")
+    assert.deepEqual(plan(back, {markers: [section(start)]}), [], "a marked chorus is protected")
+    assert.deepEqual(plan(back, {beats: beats.slice(0, 68)}), [], "no extrapolation past the last measured beat")
+    assert.deepEqual(plan(back, {beats: null}), [], "no short fallback on an estimated grid")
+  }
+})
