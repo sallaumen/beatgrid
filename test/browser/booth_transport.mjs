@@ -1,8 +1,17 @@
 import assert from "node:assert/strict"
+import {boothState, watchDecks} from "./diagnostics.mjs"
 
 export async function checkTransport(page) {
   const play = page.locator("#dj-play-a"), cue = page.locator("#dj-cue-a")
-  const until = state => page.locator(`#dj-media-status-a[data-state="${state}"]`).waitFor({timeout: 5000})
+  await watchDecks(page)
+  const until = async state => {
+    try {
+      await page.locator(`#dj-media-status-a[data-state="${state}"]`).waitFor({timeout: 5000})
+    } catch (error) {
+      console.error(await boothState(page))
+      throw error
+    }
+  }
   const pressed = key => key.getAttribute("aria-pressed")
 
   await page.emulateMedia({reducedMotion: "reduce"})
@@ -15,9 +24,16 @@ export async function checkTransport(page) {
     focus: key.matches(":focus-visible"), mark: getComputedStyle(key).textDecorationLine,
     motion: getComputedStyle(key.firstElementChild).transform
   })), {focus: true, mark: "underline", motion: "none"}, "Cue remains marked and stationary")
+  // A keycap change alone is not evidence of a working preview. Let the
+  // platter advance past the first decoded block before releasing CUE.
+  await page.waitForFunction(() => window.__djEngine.snapshot().a.posMs >= 300)
   await page.keyboard.up("Space")
   await until("ready")
   assert.equal(await pressed(cue), "false")
+  assert.ok(await page.evaluate(() => {
+    const deck = window.__djEngine.decks.a
+    return !deck.audible() && Math.abs(deck.positionMs() - deck.cueMs) < 20
+  }), "releasing Cue parks the platter on the original cue")
   await page.emulateMedia({reducedMotion: "no-preference"})
 
   // A mouse press on the keyboard-focused key must survive WebKit's focus change.
