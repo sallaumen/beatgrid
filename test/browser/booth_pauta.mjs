@@ -477,7 +477,10 @@ try {
     assert.equal(await alta.page.locator("html").getAttribute("data-fx-profile"), "classic")
     await sheet.locator("[data-profile-cancel]").click()
     assert.equal(await alta.page.locator("html").getAttribute("data-fx-pending"), null)
-    await sheet.locator("[data-profile-apply]").click()
+    const apply = sheet.locator("[data-profile-apply]")
+    const target = await apply.boundingBox()
+    await apply.click()
+    assert.deepEqual(await apply.boundingBox(), target, "a second click on Usar must not land on Cancelar")
     if (shots) await alta.page.screenshot({path: `${shots}/pending-${size}.png`})
     await alta.page.waitForFunction(() => document.documentElement.dataset.fxProfile === "pulse", null, {timeout: 12000})
     const after = await alta.page.evaluate(() => {
