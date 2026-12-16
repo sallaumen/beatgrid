@@ -6221,6 +6221,61 @@ async function silentOpening(id, seconds, level = .2, pickup = 0) {
   })})
 }
 
+async function fadingEnd(t, id, reprise = false) {
+  const rig = booth(t, {}, id)
+  const rate = 8000, left = new Float32Array(60 * rate), right = left.slice()
+  left.fill(.25, 0, 50 * rate)
+  left.fill(.09, 50 * rate, 55 * rate)
+  left.fill(.024, 55 * rate, 58 * rate)
+  left.fill(.009, 58 * rate)
+  if (reprise) right.fill(.22, 59 * rate, 59.1 * rate)
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => ({
+    length: left.length, sampleRate: rate, duration: 60, numberOfChannels: 2,
+    getChannelData: ch => ch ? right : left
+  })})
+  await silentOpening(id + "-in", .4)
+  return rig
+}
+
+const gentlePair = {...naturalPair, from_ms: 60_000, blend_tail: true}
+
+test("a sustained recorded fade brings the next track in from zero over the last five seconds", async t => {
+  const {engine, hint, a, b, advances} = await fadingEnd(t, "dissolve")
+  hint(gentlePair, "dissolve-in")
+  assert.equal(engine.firePointMs(), 55_000)
+  a.at(54.99)
+  assert.equal(b.plays, 0)
+  a.at(55)
+  await Promise.resolve()
+  assert.equal(a.paused, false)
+  assert.equal(b.currentTime, 0)
+  assert.equal(b.plays, 1)
+  a.end()
+  assert.deepEqual(advances.map(e => [e.type, e.atMs]), [["crossfade", 55_000]])
+})
+
+test("a final response on the other channel protects the ending", async t => {
+  const {engine, hint} = await fadingEnd(t, "response", true)
+  hint(gentlePair, "response-in")
+  assert.equal(engine.firePointMs(), 60_000)
+})
+
+test("a quiet ending alone cannot override a protected phrase, a mark or a room pause", async t => {
+  const {engine, hint, a, b} = await fadingEnd(t, "protected-fade")
+  for (const decision of [naturalPair, {...gentlePair, from_ms: 59_000}, {...gentlePair, pair_rest: false}, {...gentlePair, to_ms: 350},
+                          {...gentlePair, breather: true}]) {
+    hint(decision, "protected-fade-in")
+    assert.equal(engine.firePointMs(), 60_000)
+  }
+  hint(gentlePair, "protected-fade-in")
+  assert.equal(engine.firePointMs(), 55_000)
+  a.at(58)
+  assert.equal(b.plays, 0)
+  hint(gentlePair, "unmeasured-in")
+  assert.equal(engine.firePointMs(), 60_000)
+})
+
 for (const [head, skip] of [[.38, .3], [.72, .64]]) {
   test(`an automatic end cut keeps 80 ms before the first sound of a ${head}s digital lead-in`, async t => {
     const {a, b, hint, tick, advances} = await paddedRecording(t, "release-" + head, {lastSound: 60, release: .2})
