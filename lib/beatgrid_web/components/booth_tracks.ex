@@ -11,7 +11,9 @@ defmodule BeatgridWeb.BoothTracks do
 
   import BeatgridWeb.UI
 
+  alias Beatgrid.GroupSessions.Session
   alias Beatgrid.Library
+  import Beatgrid.Library.Track, only: [playback_id: 1]
   alias Beatgrid.Sets
   alias BeatgridWeb.BoothLibrary
 
@@ -115,13 +117,14 @@ defmodule BeatgridWeb.BoothTracks do
   @doc "Renders the selected set queue, its pointer and browse/load affordances."
   def queue_panel(assigns) do
     current =
-      assigns.pointer_id && Enum.find(assigns.entries, &(&1.track.id == assigns.pointer_id))
+      assigns.pointer_id &&
+        Enum.find(assigns.entries, &(playback_id(&1.track) == assigns.pointer_id))
 
     # Records with an alert still to come: past the set's point and not yet played.
     ahead =
       Enum.filter(assigns.entries, fn e ->
         alerts(assigns.health, e.track.id) != [] and
-          not MapSet.member?(assigns.played, e.track.id) and
+          not MapSet.member?(assigns.played, playback_id(e.track)) and
           (is_nil(current) or e.position > current.position)
       end)
 
@@ -238,7 +241,7 @@ defmodule BeatgridWeb.BoothTracks do
             id="dj-queue-undo"
             type="button"
             phx-click="queue_undo"
-            data-undo-track={@undo.entry.track.id}
+            data-undo-track={playback_id(@undo.entry.track)}
             phx-value-token={@undo.token}
             phx-value-set_id={@set.id}
             title={"Devolver #{@undo.entry.track.tag_title || @undo.entry.track.filename} ao nº #{@undo.entry.position}"}
@@ -251,10 +254,10 @@ defmodule BeatgridWeb.BoothTracks do
             :if={next = List.first(@alerts_ahead)}
             type="button"
             id="dj-queue-next-alert"
-            aria-controls={"dj-queue-track-#{next.track.id}"}
+            aria-controls={"dj-queue-track-#{playback_id(next.track)}"}
             aria-label={"#{length(@alerts_ahead)} com alerta pela frente. Localizar a próxima: #{next.position} · #{next.track.tag_title || next.track.filename}"}
             title="Localizar a próxima faixa com alerta pela frente"
-            phx-click={locate_in_queue(next.track.id)}
+            phx-click={locate_in_queue(playback_id(next.track))}
             class="booth-feedback booth-press inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-body-sm font-semibold text-amber hover:bg-input"
           >
             <span class="font-mono tabular-nums">{length(@alerts_ahead)}</span> com alerta
@@ -271,6 +274,7 @@ defmodule BeatgridWeb.BoothTracks do
             <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar atual
           </button>
           <.link
+            :if={!match?(%Session{}, @set)}
             href={~p"/set/#{@set.id}"}
             target="_blank"
             rel="noopener"
@@ -282,6 +286,28 @@ defmodule BeatgridWeb.BoothTracks do
         </div>
       </div>
 
+      <div
+        :if={match?(%Session{}, @set)}
+        id="session-origin"
+        class="flex shrink-0 flex-wrap items-center gap-x-2 border-t border-white/8 bg-rail px-3 py-1.5 text-body-sm"
+      >
+        <strong class="min-w-0 truncate text-ink">Sessão · {@set.name}</strong>
+        <span class="text-ink-muted">Só a fila muda</span>
+        <.link
+          :if={@set.group_id}
+          href={~p"/grupos/#{@set.group_id}"}
+          target="_blank"
+          rel="noopener"
+          class="text-primary-soft hover:underline"
+        >Ver grupo ↗</.link>
+        <button
+          id="copy-session"
+          type="button"
+          phx-click="copy_session"
+          phx-value-id={@set.id}
+          class="ml-auto min-h-7 font-semibold text-primary-soft hover:underline"
+        >Salvar cópia</button>
+      </div>
       <p :if={!@set} class="dj-queue-empty px-3 py-4 text-body text-ink-muted">
         Escolha um set para abrir a fila. Use A/B para carregar faixas.
       </p>
@@ -305,24 +331,28 @@ defmodule BeatgridWeb.BoothTracks do
       >
         <li
           :for={e <- @entries}
-          :key={e.track.id}
-          id={"dj-queue-track-#{e.track.id}"}
+          :key={playback_id(e.track)}
+          id={"dj-queue-track-#{playback_id(e.track)}"}
           data-dj-entry
           draggable="true"
-          data-track-id={e.track.id}
+          data-track-id={playback_id(e.track)}
           data-position={e.position}
-          aria-current={@pointer_id == e.track.id && "step"}
+          data-block={e[:block] && e.block["number"]}
+          style={e[:block] && block_color(e.block["color"])}
+          aria-current={@pointer_id == playback_id(e.track) && "step"}
           class={[
             "dj-source-row",
-            @pointer_id == e.track.id && "bg-primary/10",
-            @hint && @hint.track.id == e.track.id && @pointer_id != e.track.id &&
+            @pointer_id == playback_id(e.track) && "bg-primary/10",
+            @hint && playback_id(@hint.track) == playback_id(e.track) &&
+              @pointer_id != playback_id(e.track) &&
               "bg-amber/6",
-            @pointer_id != e.track.id && !(@hint && @hint.track.id == e.track.id) &&
+            @pointer_id != playback_id(e.track) &&
+              !(@hint && playback_id(@hint.track) == playback_id(e.track)) &&
               "hover:bg-white/3"
           ]}
         >
           <span class="dj-source-position font-mono text-body-sm tabular-nums text-ink-muted">
-            <%= if @count > 1 and @pointer_id != e.track.id do %>
+            <%= if @count > 1 and @pointer_id != playback_id(e.track) do %>
               <span class="relative block">
                 <span aria-hidden="true" class="invisible">{e.position}</span>
                 <select
@@ -347,7 +377,17 @@ defmodule BeatgridWeb.BoothTracks do
             <.cover src={cover_src(e.track)} artist={e.track.tag_artist} size={30} />
           </div>
           <div class="dj-source-identity min-w-0">
-            <.booth_track_link track={e.track} set_id={@set.id} />
+            <span
+              :if={e[:block]}
+              class="block truncate text-caption font-semibold"
+              style="color: var(--block-color)"
+              title={e.block["name"]}
+            >
+              <span :if={e.block["number"] > 0} class="font-mono">{pad_block(e.block["number"])} · </span>{e.block[
+                "name"
+              ]}
+            </span>
+            <.booth_track_link track={e.track} set_id={if !e[:block], do: @set.id} />
             <p
               class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
               data-missing={is_nil(e.track.tag_artist)}
@@ -360,7 +400,7 @@ defmodule BeatgridWeb.BoothTracks do
             deck_ids={@deck_ids}
             blocker={load_blocker(@health, e.track.id)}
             queue={:remove}
-            on_air={@pointer_id == e.track.id}
+            on_air={@pointer_id == playback_id(e.track)}
             set_id={@set.id}
           />
           <.version_path
@@ -384,26 +424,31 @@ defmodule BeatgridWeb.BoothTracks do
           </div>
           <div
             :if={
-              @pointer_id == e.track.id || (@hint && @hint.track.id == e.track.id) ||
-                loaded?(@deck_ids, e.track.id) || MapSet.member?(@played, e.track.id) ||
+              @pointer_id == playback_id(e.track) ||
+                (@hint && playback_id(@hint.track) == playback_id(e.track)) ||
+                loaded?(@deck_ids, playback_id(e.track)) ||
+                MapSet.member?(@played, playback_id(e.track)) ||
                 alerts(@health, e.track.id) != []
             }
             class="dj-source-state"
           >
             <span
-              :if={@pointer_id == e.track.id}
+              :if={@pointer_id == playback_id(e.track)}
               data-queue-state="current"
               class="text-body-sm font-semibold text-primary-soft"
             >
               {if @playing, do: "Atual do set", else: "Ponto do set"}
             </span>
             <span
-              :if={@hint && @hint.track.id == e.track.id && @pointer_id != e.track.id}
+              :if={
+                @hint && playback_id(@hint.track) == playback_id(e.track) &&
+                  @pointer_id != playback_id(e.track)
+              }
               data-queue-state="next"
               class="text-body-sm font-semibold text-amber"
             >Próxima</span>
-            <.loaded_decks track_id={e.track.id} deck_ids={@deck_ids} />
-            <.played_seal :if={MapSet.member?(@played, e.track.id)} />
+            <.loaded_decks track_id={playback_id(e.track)} deck_ids={@deck_ids} />
+            <.played_seal :if={MapSet.member?(@played, playback_id(e.track))} />
             <.health_chips
               problems={alerts(@health, e.track.id)}
               max={2}
@@ -414,13 +459,14 @@ defmodule BeatgridWeb.BoothTracks do
             <button
               :if={
                 alerts(@health, e.track.id) != [] &&
-                  (!loaded?(@deck_ids, e.track.id) || (@hint && @hint.track.id == e.track.id))
+                  (!loaded?(@deck_ids, playback_id(e.track)) ||
+                     (@hint && playback_id(@hint.track) == playback_id(e.track)))
               }
               type="button"
               data-swap
               phx-click={if swapping?(@swap, e), do: "swap_cancel", else: "swap_start"}
               phx-value-set_id={@set.id}
-              phx-value-track_id={e.track.id}
+              phx-value-track_id={playback_id(e.track)}
               aria-pressed={to_string(swapping?(@swap, e))}
               aria-controls="dj-library-panel"
               aria-label={"Trocar a gravação do nº #{e.position}, #{e.track.tag_title || e.track.filename}, por outra da biblioteca"}
@@ -430,7 +476,10 @@ defmodule BeatgridWeb.BoothTracks do
               {if swapping?(@swap, e), do: "Cancelar troca", else: "Trocar"}
             </button>
             <.defect_toggle
-              :if={loaded?(@deck_ids, e.track.id) || MapSet.member?(@played, e.track.id)}
+              :if={
+                loaded?(@deck_ids, playback_id(e.track)) ||
+                  MapSet.member?(@played, playback_id(e.track))
+              }
               track={e.track}
               marked={:defective in alerts(@health, e.track.id)}
             />
@@ -464,9 +513,9 @@ defmodule BeatgridWeb.BoothTracks do
         <button
           :if={@hint_position}
           type="button"
-          aria-controls={"dj-queue-track-#{@hint.track.id}"}
+          aria-controls={"dj-queue-track-#{playback_id(@hint.track)}"}
           aria-label={"Localizar #{@hint.track.tag_title || @hint.track.filename} na fila"}
-          phx-click={locate_in_queue(@hint.track.id)}
+          phx-click={locate_in_queue(playback_id(@hint.track))}
           class="booth-feedback booth-press inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-body-sm font-semibold text-ink-secondary hover:bg-white/5 hover:text-ink"
         >
           <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar
@@ -861,7 +910,8 @@ defmodule BeatgridWeb.BoothTracks do
       track: track,
       set_id: assigns.set_id,
       swap: assigns.swap,
-      position: assigns.queue_positions[track.id],
+      position: queue_position(assigns.queue_positions[track.id]),
+      queue_key: queue_key(assigns.queue_positions[track.id], track.id),
       deck_ids: Enum.filter(assigns.deck_ids, fn {_deck, id} -> id == track.id end),
       played?: MapSet.member?(assigns.played, track.id),
       ambiguous?: MapSet.member?(assigns.ambiguous_ids, track.id),
@@ -942,9 +992,9 @@ defmodule BeatgridWeb.BoothTracks do
         <button
           :if={position = @row.position}
           type="button"
-          aria-controls={"dj-queue-track-#{@row.track.id}"}
+          aria-controls={"dj-queue-track-#{@row.queue_key}"}
           aria-label={"Fila nº #{position} — Localizar #{@row.track.tag_title || @row.track.filename} — #{@row.track.rel_path}"}
-          phx-click={locate_in_queue(@row.track.id)}
+          phx-click={locate_in_queue(@row.queue_key)}
           class="booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/10 hover:underline"
         >
           <.icon name="hero-viewfinder-circle" class="size-3.5" /> Fila nº
@@ -1015,6 +1065,11 @@ defmodule BeatgridWeb.BoothTracks do
     end
   end
 
+  defp queue_position({position, _}), do: position
+  defp queue_position(position), do: position
+  defp queue_key({_, key}, _), do: key
+  defp queue_key(_, id), do: id
+
   defp locate_in_queue(id),
     do: JS.dispatch("dj:locate-queue-track", to: "#dj-queue-track-#{id} .dj-source-identity a")
 
@@ -1073,7 +1128,7 @@ defmodule BeatgridWeb.BoothTracks do
         type="button"
         data-queue-add
         data-set-id={@set_id}
-        data-track-id={@track.id}
+        data-track-id={playback_id(@track)}
         aria-keyshortcuts="Shift+Enter"
         aria-label={"Pôr #{@track.tag_title || @track.filename} no fim da fila — Shift faz dela a Próxima"}
         title="Pôr no fim da fila · ⇧ faz dela a Próxima"
@@ -1083,12 +1138,12 @@ defmodule BeatgridWeb.BoothTracks do
       </button>
       <button
         :if={@queue == :swap}
-        id={"dj-swap-track-#{@track.id}"}
+        id={"dj-swap-track-#{playback_id(@track)}"}
         type="button"
         phx-click="queue_replace"
         phx-value-token={@swap.token}
         phx-value-set_id={@set_id}
-        phx-value-track_id={@track.id}
+        phx-value-track_id={playback_id(@track)}
         aria-label={"Trocar o nº #{@swap.position} da fila por #{@track.tag_title || @track.filename} — #{@track.rel_path}"}
         title={"Pôr esta gravação no nº #{@swap.position} da fila"}
         class="booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border border-white/10 bg-input text-ink-secondary hover:border-amber hover:bg-amber/15 hover:text-ink"
@@ -1100,7 +1155,7 @@ defmodule BeatgridWeb.BoothTracks do
         type="button"
         phx-click="queue_remove"
         phx-value-set_id={@set_id}
-        phx-value-track_id={@track.id}
+        phx-value-track_id={playback_id(@track)}
         disabled={@on_air}
         aria-keyshortcuts="Delete"
         aria-label={"Tirar #{@track.tag_title || @track.filename} da fila — continua na biblioteca"}
@@ -1113,14 +1168,14 @@ defmodule BeatgridWeb.BoothTracks do
         type="button"
         phx-click="load_deck"
         phx-value-deck="a"
-        phx-value-track_id={@track.id}
+        phx-value-track_id={playback_id(@track)}
         aria-label={"Carregar #{@track.tag_title || @track.filename} no deck A — #{@track.rel_path}"}
         disabled={not is_nil(@blocker)}
         title={if @blocker, do: health_label(@blocker), else: "Carregar no deck A"}
         class={[
           "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-white/10 disabled:hover:bg-input",
           "booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border font-mono text-body-sm font-semibold text-primary-soft hover:border-primary hover:bg-primary/15",
-          if({"a", @track.id} in @deck_ids,
+          if({"a", playback_id(@track)} in @deck_ids,
             do: "border-primary/50 bg-primary/15",
             else: "border-white/10 bg-input"
           )
@@ -1132,14 +1187,14 @@ defmodule BeatgridWeb.BoothTracks do
         type="button"
         phx-click="load_deck"
         phx-value-deck="b"
-        phx-value-track_id={@track.id}
+        phx-value-track_id={playback_id(@track)}
         aria-label={"Carregar #{@track.tag_title || @track.filename} no deck B — #{@track.rel_path}"}
         disabled={not is_nil(@blocker)}
         title={if @blocker, do: health_label(@blocker), else: "Carregar no deck B"}
         class={[
           "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-white/10 disabled:hover:bg-input",
           "booth-feedback booth-press flex size-7 items-center justify-center rounded-xs border font-mono text-body-sm font-semibold text-info hover:border-info hover:bg-info/15",
-          if({"b", @track.id} in @deck_ids,
+          if({"b", playback_id(@track)} in @deck_ids,
             do: "border-info/50 bg-info/15",
             else: "border-white/10 bg-input"
           )

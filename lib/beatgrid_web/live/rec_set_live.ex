@@ -79,7 +79,7 @@ defmodule BeatgridWeb.RecSetLive do
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
-    socket = load_proposal(socket, params)
+    socket = socket |> load_proposal(params) |> assign(:group_return, group_return(params))
 
     with {:ok, uuid} <- Ecto.UUID.cast(id),
          %{} = set <- Sets.get(uuid) do
@@ -99,9 +99,19 @@ defmodule BeatgridWeb.RecSetLive do
   end
 
   def handle_params(params, _uri, socket) do
-    socket = socket |> load_proposal(params) |> refresh_sets()
+    socket = socket |> load_proposal(params) |> assign(:group_return, nil) |> refresh_sets()
     {:noreply, load_selection(socket, initial_set(socket))}
   end
+
+  defp group_return(%{"grupo" => group, "bloco" => block}) do
+    with {:ok, id} <- Ecto.UUID.cast(group), {:ok, ref} <- Ecto.UUID.cast(block) do
+      ~p"/grupos/#{id}?bloco=#{ref}"
+    else
+      _ -> nil
+    end
+  end
+
+  defp group_return(_), do: nil
 
   defp initial_set(%{assigns: %{proposed_track: nil, sets: sets}}), do: List.first(sets)
   defp initial_set(_socket), do: nil
@@ -1633,9 +1643,19 @@ defmodule BeatgridWeb.RecSetLive do
 
     ~H"""
     <.app_shell flash={@flash} active={:sets} socket={@socket} viewport>
-      <h1 class="shrink-0 border-b border-white/6 bg-rail px-4 py-2 text-title font-semibold">
-        Montagem de sets
-      </h1>
+      <div class="flex shrink-0 flex-wrap items-center gap-3 border-b border-white/6 bg-rail px-4 py-2">
+        <h1 class="text-title font-semibold">Montagem de sets</h1>
+        <.link
+          navigate={@group_return || ~p"/grupos"}
+          id="set-groups"
+          class="booth-feedback inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-1.5 text-body font-semibold text-primary-soft hover:border-primary"
+        >
+          <.icon name="hero-queue-list" class="size-4" />{if @group_return,
+            do: "Voltar ao grupo",
+            else: "Grupos de sets"}
+        </.link>
+        <span :if={@group_return} class="text-body text-amber">Editando o original · as mudanças valem em todos os grupos</span>
+      </div>
       <div
         id="set-workspace"
         phx-hook=".SetWorkbench"
