@@ -370,7 +370,7 @@ defmodule Beatgrid.Dedup do
         group.members
         |> Enum.reject(&spared?(&1, keeper_track_id, keeper_isrc))
         |> Enum.sort_by(& &1.track.rel_path)
-        |> Enum.map(&quarantine_member(&1, batch_id, keeper_track_id))
+        |> Enum.map(&quarantine_member(&1, batch_id, keeper.track))
 
       failed = for {:error, failure} <- results, do: failure
       quarantined = Enum.count(results, &(&1 == :quarantined))
@@ -475,7 +475,7 @@ defmodule Beatgrid.Dedup do
 
   # Record only actual moves. The original and actual destination paths identify
   # the exact file for recovery even when multiple copies have the same name.
-  defp quarantine_member(member, batch_id, keeper_track_id) do
+  defp quarantine_member(member, batch_id, keeper) do
     case Tracks.get(member.track_id) do
       nil ->
         quarantine_failure(member, :track_not_found)
@@ -484,7 +484,7 @@ defmodule Beatgrid.Dedup do
         :already_quarantined
 
       %Track{} = track ->
-        case Library.quarantine(track) do
+        case Library.quarantine_duplicate(track, member.group_id, keeper) do
           {:ok, moved} ->
             {:ok, _} =
               Operations.record(%{
@@ -497,7 +497,7 @@ defmodule Beatgrid.Dedup do
               })
 
             # The selected copy adopts the successful move's set memberships.
-            Sets.adopt_memberships(track.id, keeper_track_id)
+            Sets.adopt_memberships(track.id, keeper.id)
             :quarantined
 
           {:error, reason} ->

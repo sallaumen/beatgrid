@@ -3,6 +3,7 @@ defmodule Beatgrid.Library.TrackQuery do
 
   import Ecto.Query
 
+  alias Beatgrid.Dedup.DuplicateMember
   alias Beatgrid.Library.{Health, Marker, Normalize, Track, TrackLyricsQuery}
   alias Beatgrid.Repo
   alias Beatgrid.Soundcharts.Camelot
@@ -226,10 +227,39 @@ defmodule Beatgrid.Library.TrackQuery do
 
     ids = MapSet.new(ids)
 
-    for {url, file} <- candidates,
+    # Prefer a present original over a replacement. An ignored group, an undo,
+    # or a different recording occupying the same library row cannot redirect a video.
+    for {url, file} <- candidates ++ replacements(patterns),
         {:video, id} <- [Link.parse(url)],
         MapSet.member?(ids, id),
+        uniq: true,
         do: {id, file}
+  end
+
+  defp replacements(patterns) do
+    from(m in DuplicateMember,
+      join: source in assoc(m, :track),
+      join: group in assoc(m, :group),
+      join: keeper in assoc(group, :keeper_track),
+      where: source.status == :quarantined and source.source_playlist == "youtube",
+      where: group.status == :resolved and m.is_keeper == false and keeper.status == :present,
+      where: keeper.integrity_status not in ^@unplayable,
+      where:
+        fragment(
+          "(?->>'youtube_url') LIKE ANY(?)",
+          source.raw_tags,
+          type(^patterns, {:array, :string})
+        ),
+      where: fragment("?->'dedup_replacement'->>'group' = ?::text", source.raw_tags, group.id),
+      where: fragment("?->'dedup_replacement'->>'id' = ?::text", source.raw_tags, keeper.id),
+      where:
+        fragment("?->'dedup_replacement'->>'sha' = ?", source.raw_tags, keeper.content_sha256),
+      order_by: keeper.rel_path,
+      select:
+        {fragment("?->>'youtube_url'", source.raw_tags),
+         map(keeper, [:id, :rel_path, :integrity_status])}
+    )
+    |> Repo.all()
   end
 
   @spec get(Ecto.UUID.t()) :: Track.t() | nil
