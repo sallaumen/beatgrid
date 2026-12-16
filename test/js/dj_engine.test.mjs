@@ -6208,3 +6208,24 @@ test("cancelling a crossfade parks the decoded receiver without a stalled paused
   await Promise.resolve()
   assert.equal(b.paused, false)
 })
+
+for (const mode of ["suggestion", "manual", "saved", "cued", "replacement"]) {
+  test(`fade handoff keeps the intended channel envelope for ${mode}`, async t => {
+    const {engine, hint, a, advances} = booth(t)
+    const {a: out, b: into} = engine.decks
+    hint({type: "fade", enabled: true, from_ms: 48000, to_ms: mode === "replacement" ? null : 0,
+      reason: mode === "saved" ? null : "Queda de energia"})
+    if (mode === "cued") engine.cueTo("b", 1500)
+    const ramp = t.mock.method(into.gain.gain, "linearRampToValueAtTime")
+    const start = engine.ctx.currentTime
+    if (mode === "manual") assert.equal(engine.fireHint().ok, true)
+    else a.at(48)
+    await Promise.resolve()
+    assert.equal(advances.length, 1)
+    // A already fades through the crossfader. A second fade here squares its attenuation.
+    assert.equal(out.gain.gain.value, mode === "suggestion" ? 1 : 0)
+    const [target, end] = ramp.mock.calls.at(-1).arguments
+    assert.equal(target, 1)
+    assert.ok(Math.abs(end - start - (mode === "suggestion" ? 2.2 : 4.4)) < 1e-6)
+  })
+}

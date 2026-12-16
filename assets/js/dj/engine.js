@@ -1523,6 +1523,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     state.pendingEntry = to.id
     if (run === cut) return receiveEntry(from, to, toMs, cue => cut(from, to, cue, event))
 
+    const suggested = mode === "auto" && !to._cued && toMs != null &&
+      transition.enabled === true && typeof transition.reason === "string"
     const audio = delayed && !wasPlaying ? getDeckAudio(to.trackId) : null
     const fallback = (cue, reason = "dropUnavailable") => {
       if (from.loop.on) clearLoop(from)
@@ -1616,7 +1618,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
       state.fireScale = fitScale(from, mode === "auto" ? state.hint : null, entryMs)
       if (state.fireScale < 0.95) emit("transitionSqueezed", {type, factor: state.fireScale})
-      const overlap = run(from, to, {token, type, wasPlaying, drop, queueDrop, pulse})
+      const overlap = run(from, to, {token, type, wasPlaying, drop, queueDrop, pulse, suggested})
       state.fireScale = 1
       if (!delayed) land(overlap)
     })
@@ -1839,12 +1841,15 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const playToken = to.playToken
   }
 
-  function fade(from, to, {token, wasPlaying}) {
+  function fade(from, to, {token, wasPlaying, suggested}) {
     const now = ctx.currentTime
     const outS = dur(RAMP.fadeOutS)
-    from.gain.gain.linearRampToValueAtTime(0, now + outS)
+    // For a fresh automatic blend the crossfader alone releases A. B
+    // opens progressively through both gains and is full when A leaves.
+    const shared = suggested && !wasPlaying
+    if (!shared) from.gain.gain.linearRampToValueAtTime(0, now + outS)
 
-    const until = outS + dur(RAMP.fadeInS)
+    const until = shared ? outS : outS + dur(RAMP.fadeInS)
     riseIncoming(to, until, wasPlaying)
     setXfadeTo(sideOf(to.id), outS)
 
