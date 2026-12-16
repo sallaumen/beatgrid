@@ -27,6 +27,29 @@ defmodule Beatgrid.SetsConnectionsTest do
       insert(:track, Keyword.merge(base, attrs)) |> with_song()
     end
 
+    test "only an unmarked automatic opening can share the natural rest" do
+      a = mixable(120.0)
+      b = mixable(121.0, cue_points: [])
+      {:ok, set} = Sets.create_filled("Sem corte", [a, b])
+      hint = Sets.entry_after(set.id, a.id)
+      assert %{"pair_rest" => true, "to_ms" => 0} = hint.transition
+
+      assert hint.transition["blend_tail"]
+      vocal = %{a | raw_tags: %{"lyrics" => "[03:16.00]Final inventado"}}
+      refute Sets.retime_hint(hint, vocal, b).transition["blend_tail"]
+      refute Sets.retime_hint(hint, %{a | sacred_ending: true}, b).transition["blend_tail"]
+
+      for ms <- [0, 750] do
+        marked = %{b | cue_points: [%{"type" => "intro", "source" => "manual", "ms" => ms}]}
+        updated = Sets.retime_hint(hint, a, marked).transition
+        assert updated["to_ms"] == ms
+        refute updated["pair_rest"]
+        refute updated["blend_tail"]
+      end
+
+      refute Sets.retime_hint(hint, %{a | sacred_ending: true}, b).transition["pair_rest"]
+    end
+
     test "an existing automatic suggestion preserves a long outro and explains the earlier mix" do
       a = mixable(120.0)
       b = mixable(121.0)
@@ -128,6 +151,8 @@ defmodule Beatgrid.SetsConnectionsTest do
       assert Sets.entry_after(set.id, opening.id).transition["type"] == "crossfade"
       assert Sets.entry_after(set.id, middle.id).transition["type"] == "crossfade"
 
+      {:ok, _} = Sets.set_breather(set, next, false)
+
       assert %{"type" => "cut", "finish_at_end" => true, "from_ms" => 200_000} =
                Sets.entry_after(set.id, closing.id).transition
 
@@ -152,6 +177,7 @@ defmodule Beatgrid.SetsConnectionsTest do
       {:ok, set} =
         Sets.create_filled("Encerramento", [mixable(120.0), mixable(120.0), closing, incoming])
 
+      {:ok, _} = Sets.set_breather(set, incoming, false)
       armed = Sets.entry_after(set.id, closing.id)
       assert armed.transition["finish_at_end"]
 
@@ -192,6 +218,7 @@ defmodule Beatgrid.SetsConnectionsTest do
 
       for t <- [a, b, c, d], do: Sets.append(set, t)
       {:ok, _} = Sets.connect_all(set)
+      {:ok, _} = Sets.set_breather(set, d, false)
 
       assert %{"type" => "cut", "to_ms" => 18_000, "reason" => reason} =
                Sets.entry_after(set.id, c.id).transition
@@ -224,6 +251,7 @@ defmodule Beatgrid.SetsConnectionsTest do
 
       for t <- [a, b, c, d], do: Sets.append(set, t)
       {:ok, _} = Sets.connect_all(set)
+      {:ok, _} = Sets.set_breather(set, d, false)
 
       assert %{"type" => "cut", "finish_at_end" => true, "from_ms" => 200_000, "to_ms" => 18_000} =
                Sets.entry_after(set.id, c.id).transition
@@ -538,7 +566,7 @@ defmodule Beatgrid.SetsConnectionsTest do
       {set, Map.new(tracks)}
     end
 
-    test "the cadence is POSITIONAL: nothing stamped, every 4th boundary computes as breather" do
+    test "the cadence is POSITIONAL: nothing stamped, every 3rd boundary computes as breather" do
       {set, _tracks} = eight_track_set()
 
       {:ok, 7} = Sets.connect_all(set)
@@ -547,22 +575,22 @@ defmodule Beatgrid.SetsConnectionsTest do
       refute Enum.any?(entries, &Map.has_key?(&1.transition || %{}, "breather"))
 
       breathers = for e <- entries, Sets.breather?(e), do: e.position
-      assert breathers == [5]
+      assert breathers == [4, 7]
     end
 
-    test "reordering moves songs, never the pause: the breather stays at position 5" do
+    test "reordering moves songs, never the pause: the breather stays at position 4" do
       {set, tracks} = eight_track_set()
       {:ok, 7} = Sets.connect_all(set)
 
       before = Enum.find(Sets.entries(set), &Sets.breather?/1)
-      assert before.position == 5
+      assert before.position == 4
 
       # the song that HELD the breather goes first; the pause must not follow it
-      Sets.move(set, tracks[5], :top)
+      Sets.move(set, tracks[4], :top)
       {:ok, _} = Sets.connect_all(set)
 
       after_move = Enum.find(Sets.entries(set), &Sets.breather?/1)
-      assert after_move.position == 5
+      assert after_move.position == 4
       refute after_move.track.id == before.track.id
     end
 
@@ -570,12 +598,12 @@ defmodule Beatgrid.SetsConnectionsTest do
       {set, tracks} = eight_track_set()
       {:ok, 7} = Sets.connect_all(set)
 
-      # boundary 4 = from track 4 into track 5; outro at 180s would normally win
-      hint = Sets.entry_after(set.id, tracks[4].id)
+      # boundary 3 = from track 3 into track 4; outro at 180s would normally win
+      hint = Sets.entry_after(set.id, tracks[3].id)
 
       assert hint.transition["breather"] == true
       assert hint.transition["from_ms"] == 196_000
-      assert hint.transition["gap_ms"] == 5_000
+      assert hint.transition["gap_ms"] == 3_000
     end
 
     test "hand overrides pin a boundary against the cadence, and nil hands it back" do
@@ -586,31 +614,31 @@ defmodule Beatgrid.SetsConnectionsTest do
       {:ok, _} = Sets.set_breather(set, tracks[2], true)
       assert Sets.breather?(Enum.at(Sets.entries(set), 1))
 
-      # cadence-on boundary (position 5) pinned OFF
-      {:ok, _} = Sets.set_breather(set, tracks[5], false)
-      refute Sets.breather?(Enum.at(Sets.entries(set), 4))
+      # cadence-on boundary (position 4) pinned OFF
+      {:ok, _} = Sets.set_breather(set, tracks[4], false)
+      refute Sets.breather?(Enum.at(Sets.entries(set), 3))
 
       # overrides survive a re-suggest, unlike learned points
       {:ok, 7} = Sets.connect_all(set)
       assert Sets.breather?(Enum.at(Sets.entries(set), 1))
-      refute Sets.breather?(Enum.at(Sets.entries(set), 4))
+      refute Sets.breather?(Enum.at(Sets.entries(set), 3))
 
       # nil returns both to the cadence
       {:ok, _} = Sets.set_breather(set, tracks[2], nil)
-      {:ok, _} = Sets.set_breather(set, tracks[5], nil)
+      {:ok, _} = Sets.set_breather(set, tracks[4], nil)
       refute Sets.breather?(Enum.at(Sets.entries(set), 1))
-      assert Sets.breather?(Enum.at(Sets.entries(set), 4))
+      assert Sets.breather?(Enum.at(Sets.entries(set), 3))
     end
 
     test "a pair played sequentially and reconnected keeps the DJ's pause override" do
       {set, tracks} = eight_track_set()
       {:ok, 7} = Sets.connect_all(set)
-      {:ok, _} = Sets.set_breather(set, tracks[5], false)
+      {:ok, _} = Sets.set_breather(set, tracks[4], false)
 
-      {:ok, _} = Sets.play_sequential_pair(set, tracks[4].id, tracks[5].id)
-      {:ok, _} = Sets.connect_suggested_pair(set, tracks[4].id, tracks[5].id)
+      {:ok, _} = Sets.play_sequential_pair(set, tracks[3].id, tracks[4].id)
+      {:ok, _} = Sets.connect_suggested_pair(set, tracks[3].id, tracks[4].id)
 
-      entry = Enum.at(Sets.entries(set), 4)
+      entry = Enum.at(Sets.entries(set), 3)
       assert entry.transition["enabled"]
       refute Sets.breather?(entry)
     end
@@ -618,24 +646,24 @@ defmodule Beatgrid.SetsConnectionsTest do
     test "editing a cue on an armed boundary preserves the DJ's explicit pause override" do
       {set, tracks} = eight_track_set()
       {:ok, _} = Sets.connect_all(set)
-      {:ok, _} = Sets.set_breather(set, tracks[5], false)
-      armed = Sets.entry_after(set.id, tracks[4].id)
+      {:ok, _} = Sets.set_breather(set, tracks[4], false)
+      armed = Sets.entry_after(set.id, tracks[3].id)
       refute armed.transition["breather"]
 
-      {:ok, incoming} = Tracks.add_marker(tracks[5], 2_500)
+      {:ok, incoming} = Tracks.add_marker(tracks[4], 2_500)
       {:ok, incoming} = Tracks.set_marker_type(incoming, 2_500, "intro")
-      refreshed = Sets.retime_hint(armed, with_song(tracks[4]), with_song(incoming))
+      refreshed = Sets.retime_hint(armed, with_song(tracks[3]), with_song(incoming))
 
       assert refreshed.transition["to_ms"] == 2_500
       refute refreshed.transition["breather"]
-      assert refreshed.transition == Sets.entry_after(set.id, tracks[4].id).transition
+      assert refreshed.transition == Sets.entry_after(set.id, tracks[3].id).transition
     end
 
     test "a breather boundary never learns a fire point" do
       {set, tracks} = eight_track_set()
       {:ok, 7} = Sets.connect_all(set)
 
-      assert :ignored = Sets.learn_fire_point(set.id, tracks[5].id, tracks[4].id, 120_000)
+      assert :ignored = Sets.learn_fire_point(set.id, tracks[4].id, tracks[3].id, 120_000)
     end
 
     test "a sacred ending fires only at the very end, beating markers (human hand still wins)" do

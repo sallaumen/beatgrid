@@ -38,7 +38,13 @@ BrowserFixture.run(fn url ->
         )
 
       # Distinct tones on either side of a seeded cue reveal a wrong start at the output.
-      evidence = %{"ms" => offset, "beat_ms" => offset + 300, "reason" => reason}
+      evidence =
+        if reason == "silence" do
+          %{"ms" => 8400, "silence_ms" => offset, "beat_ms" => 8700, "reason" => "change"}
+        else
+          %{"ms" => offset, "beat_ms" => offset + 300, "reason" => reason}
+        end
+
       cues = Markers.auto_markers(%{opening: evidence}, track)
       {:ok, stored} = Tracks.replace_auto_markers(track, cues)
       stored

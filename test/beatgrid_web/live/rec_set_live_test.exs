@@ -193,6 +193,8 @@ defmodule BeatgridWeb.RecSetLiveTest do
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "Em sequência")
 
     view |> element("#set-connect-#{d.id}") |> render_click()
+    assert has_element?(view, "[data-passage-controls='#{d.id}']", "fim com respiro")
+    {:ok, _} = Sets.set_breather(set, d, false)
     assert has_element?(view, "[data-passage-controls='#{d.id}']", "toca até o fim · entra 0:00")
     exit = "#set-track-#{d.id} button[aria-label='Tocar até o fim em sequência']"
     view |> element(exit) |> render_click()

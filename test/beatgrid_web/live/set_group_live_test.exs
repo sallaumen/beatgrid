@@ -46,7 +46,7 @@ defmodule BeatgridWeb.SetGroupLiveTest do
   test "the booth identifies each play, survives reload, and edits only the performance", %{
     conn: conn
   } do
-    a = insert(:track, tag_title: "Volta", status: :present)
+    a = insert(:track, tag_title: "Volta", source_playlist: "youtube", status: :present)
     b = insert(:track, tag_title: "B", status: :present)
     {:ok, set} = Sets.create_filled("MPB", [a, b])
     {:ok, group} = SetGroups.create("Ensaio", :planner)
@@ -90,8 +90,8 @@ defmodule BeatgridWeb.SetGroupLiveTest do
 
     assert has_element?(view, "#dj-queue-track-#{third}[aria-current=step]")
     send(view.pid, {:markers_changed, a.id})
-    assert_push_event(view, "dj_markers", %{track_id: ^first})
-    assert_push_event(view, "dj_markers", %{track_id: ^third})
+    assert_push_event(view, "dj_markers", %{track_id: ^first, opening: %{start_ms: 0}})
+    assert_push_event(view, "dj_markers", %{track_id: ^third, opening: %{start_ms: 0}})
     send(view.pid, {:lyrics_changed, a.id})
     assert_push_event(view, "dj_lyrics", %{track_id: ^third})
     render_click(view, "queue_remove", %{"set_id" => session.id, "track_id" => third})

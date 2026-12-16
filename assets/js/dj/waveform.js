@@ -94,6 +94,23 @@ function scratchSamples(audio, left, right) {
   return pcm
 }
 
+// Reuse the 20 ms stereo peaks. Require a sustained fall across two windows,
+// then veto a returning accent in either channel. Do this once per decode.
+function fadesAtEnd(peaks, bps) {
+  if (peaks.length < 16 * bps) return false
+  const rms = values => Math.sqrt(values.reduce((sum, x) => sum + x*x, 0) / values.length)
+  const body = rms(peaks.subarray(-16 * bps, -10 * bps))
+  const middle = rms(peaks.subarray(-10 * bps, -5 * bps))
+  const tail = peaks.subarray(-5 * bps)
+  if (!(body > .03 && middle < body * .6 && rms(tail) < middle * .5)) return false
+  if (tail.some(x => x > body * .8)) return false
+  for (let i = 0; i < tail.length; i += bps) {
+    const level = rms(tail.subarray(i, i + bps))
+    if (!(level > .0001 && level < body * .25)) return false
+  }
+  return true
+}
+
 async function decode(clip, src, ctx) {
   const {signal} = clip.loading
   const res = await fetch(src, {signal})
@@ -113,7 +130,7 @@ async function decode(clip, src, ctx) {
   const total = Math.ceil(audio.duration * bps)
   const peaks = new Float32Array(total)
   clip.peak = 0
-  let lastSoundS = 0
+  let firstSoundS = null, lastSoundS = 0
   for (let i = 0; i < total; i++) {
     let max = 0
     const start = Math.ceil(i * audio.sampleRate / bps)
@@ -125,13 +142,16 @@ async function decode(clip, src, ctx) {
       if (b > max) max = b
     }
     peaks[i] = max
-    if (max > 0.0001) lastSoundS = end / audio.sampleRate // −80 dBFS in either channel
+    if (max > 0.0001) { // −80 dBFS in either channel, round outwards
+      firstSoundS ??= start / audio.sampleRate
+      lastSoundS = end / audio.sampleRate
+    }
     clip.peak = Math.max(clip.peak, max)
   }
 
   if (lastSoundS && audio.numberOfChannels <= 2 && ch0.length === ch1.length &&
       Math.abs(ch0.length - audio.duration * audio.sampleRate) <= 1) {
-    clip.recordedEnding = {durationS: audio.duration, lastSoundS}
+    clip.recordedEnding = {durationS: audio.duration, firstSoundS, lastSoundS, fades: fadesAtEnd(peaks, bps)}
   }
   return {peaks, bps, durationS: audio.duration, sampleRate: audio.sampleRate}
 }

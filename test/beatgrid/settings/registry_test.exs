@@ -123,7 +123,7 @@ defmodule Beatgrid.Settings.RegistryTest do
       assert Registry.impact(:breather_every, 3) == {0, "0 respiros em 0 sets"}
 
       assert Registry.impact(:breather_gap_s, 4.0) ==
-               {nil, "Num set de 40 músicas: 9 respiros, 36,0 s de silêncio"}
+               {nil, "Num set de 40 músicas: 13 respiros, 52,0 s de silêncio"}
 
       assert Registry.impact(:target_lufs, -10.0) == nil
     end

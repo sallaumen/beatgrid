@@ -748,6 +748,17 @@ test("an already ringing deck also clears its echoes when the AUTO window was mi
   assert.equal(b.plays, 1)
 })
 
+test("a missing room pause duration falls back to three seconds and honors an explicit zero", async t => {
+  for (const [name, gap, expected] of [["default", undefined, 3000], ["zero", 0, 0]]) {
+    await t.test(name, t => {
+      const {engine, a, hint, breath} = booth(t)
+      hint({...breath, type: "cut", gap_ms: gap})
+      a.end()
+      assert.equal(engine.snapshot().breather.remainingMs, expected)
+    })
+  }
+})
+
 test("a clean dry breather keeps its original duration and delay", t => {
   const {engine, a, b, hint, breath, tick} = booth(t)
   hint({...breath, type: "cut"})
@@ -2612,6 +2623,27 @@ for (const type of ["fade", "filter", "lowpass", "echo", "bass_swap", "brake"]) 
   })
 }
 
+for (const mode of ["suggestion", "manual", "saved", "cued", "replacement"]) {
+  test(`fade handoff keeps the intended channel envelope for ${mode}`, async t => {
+    const {engine, hint, a, advances} = booth(t)
+    const {a: out, b: into} = engine.decks
+    hint({type: "fade", enabled: true, from_ms: 48000, to_ms: mode === "replacement" ? null : 0,
+      reason: mode === "saved" ? null : "Queda de energia"})
+    if (mode === "cued") engine.cueTo("b", 1500)
+    const ramp = t.mock.method(into.gain.gain, "linearRampToValueAtTime")
+    const start = engine.ctx.currentTime
+    if (mode === "manual") assert.equal(engine.fireHint().ok, true)
+    else a.at(48)
+    await Promise.resolve()
+    assert.equal(advances.length, 1)
+    // A already fades through the crossfader. A second fade here squares its attenuation.
+    assert.equal(out.gain.gain.value, mode === "suggestion" ? 1 : 0)
+    const [target, end] = ramp.mock.calls.at(-1).arguments
+    assert.equal(target, 1)
+    assert.ok(Math.abs(end - start - (mode === "suggestion" ? 2.2 : 4.4)) < 1e-6)
+  })
+}
+
 test("AUTO fits its crossfade to the section remaining after a prepared hot cue", async t => {
   const {engine, a, b, tick} = booth(t)
   engine.armHint({
@@ -2628,6 +2660,30 @@ test("AUTO fits its crossfade to the section remaining after a prepared hot cue"
   assert.equal(a.paused, true)
   assert.equal(b.paused, false)
 })
+
+for (const [side, speed, seconds] of [["a", 1.2, 4.7], ["b", 1.2, 5], ["a", .8, 7.2], ["b", .8, 7.5]]) {
+  test(`automatic crossfade fits the listening time on ${side} at ${speed}x`, async t => {
+    const {engine, a, b, tick} = booth(t)
+    const markers = side === "a" ? [] : [{type: "cue", source: "manual", role: "chorus", ms: 8000}]
+    const fire = side === "a" ? 54 : 48
+    engine.armHint({
+      track: {id: "next", src: "next", duration_ms: 60000, markers},
+      transition: {type: "crossfade", from_ms: fire * 1000, to_ms: 2000},
+    })
+    engine.setRate(side, speed)
+    const ramps = t.mock.method(Param.prototype, "linearRampToValueAtTime")
+    a.at(fire)
+    await Promise.resolve()
+    assert.equal(b.currentTime, 2)
+    const ends = ramps.mock.calls.map(call => call.arguments[1] - engine.ctx.currentTime)
+    assert.ok(ends.filter(end => Math.abs(end - seconds) < 1e-6).length >= 2, String(ends))
+    tick(seconds * 1000 + 100)
+    assert.equal(a.paused, false)
+    tick(200)
+    assert.equal(a.paused, true)
+    assert.equal(b.paused, false)
+  })
+}
 
 test("an old novelty cue or ordinary hot cue leaves the full automatic crossfade available", async t => {
   const {engine, a, tick} = booth(t)
@@ -5984,14 +6040,14 @@ test("turning AUTO off during the natural rest releases the ended record without
   assert.equal(ends.length, 1)
 })
 
-async function paddedRecording(t, id, {duration = 60, channels = 2, lastSound = 30} = {}) {
+async function paddedRecording(t, id, {duration = 60, channels = 2, lastSound = 30, release = .0002} = {}) {
   const rig = booth(t, {}, id)
   const rate = 8000
   const samples = Array.from({length: channels}, () => new Float32Array(duration * rate))
   samples[0].fill(.2, 0, 12 * rate)
   // A final syllable and its decay only on the last channel, after a long internal rest.
   samples[channels - 1].fill(.0004, (lastSound - 2) * rate, (lastSound - 1) * rate)
-  samples[channels - 1].fill(.0002, (lastSound - 1) * rate, lastSound * rate)
+  samples[channels - 1].fill(release, (lastSound - 1) * rate, lastSound * rate)
   t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
   await loadPeaks(id, id, {decodeAudioData: async () => ({
     length: samples[0].length, sampleRate: rate, duration, numberOfChannels: channels,
@@ -6209,6 +6265,181 @@ test("cancelling a crossfade parks the decoded receiver without a stalled paused
   assert.equal(b.paused, false)
 })
 
+const naturalPair = {type: "cut", to_ms: 0, finish_at_end: true, ending_gap_ms: 500, pair_rest: true}
+
+async function silentOpening(id, seconds, level = .2, pickup = 0) {
+  const samples = [new Float32Array(480000), new Float32Array(480000)]
+  samples[1].fill(level, Math.round(seconds * 8000))
+  samples[0][400] = pickup
+  await loadPeaks(id, id, {decodeAudioData: async () => ({
+    length: samples[0].length, sampleRate: 8000, duration: 60, numberOfChannels: 2,
+    getChannelData: ch => samples[ch]
+  })})
+}
+
+async function fadingEnd(t, id, reprise = false) {
+  const rig = booth(t, {}, id)
+  const rate = 8000, left = new Float32Array(60 * rate), right = left.slice()
+  left.fill(.25, 0, 50 * rate)
+  left.fill(.09, 50 * rate, 55 * rate)
+  left.fill(.024, 55 * rate, 58 * rate)
+  left.fill(.009, 58 * rate)
+  if (reprise) right.fill(.22, 59 * rate, 59.1 * rate)
+  t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
+  await loadPeaks(id, id, {decodeAudioData: async () => ({
+    length: left.length, sampleRate: rate, duration: 60, numberOfChannels: 2,
+    getChannelData: ch => ch ? right : left
+  })})
+  await silentOpening(id + "-in", .4)
+  return rig
+}
+
+const gentlePair = {...naturalPair, from_ms: 60_000, blend_tail: true}
+
+test("a sustained recorded fade brings the next track in from zero over the last five seconds", async t => {
+  const {engine, hint, a, b, advances} = await fadingEnd(t, "dissolve")
+  hint(gentlePair, "dissolve-in")
+  assert.equal(engine.firePointMs(), 55_000)
+  a.at(54.99)
+  assert.equal(b.plays, 0)
+  a.at(55)
+  await Promise.resolve()
+  assert.equal(a.paused, false)
+  assert.equal(b.currentTime, 0)
+  assert.equal(b.plays, 1)
+  a.end()
+  assert.deepEqual(advances.map(e => [e.type, e.atMs]), [["crossfade", 55_000]])
+})
+
+test("a final response on the other channel protects the ending", async t => {
+  const {engine, hint} = await fadingEnd(t, "response", true)
+  hint(gentlePair, "response-in")
+  assert.equal(engine.firePointMs(), 60_000)
+})
+
+test("a quiet ending alone cannot override a protected phrase, a mark or a room pause", async t => {
+  const {engine, hint, a, b} = await fadingEnd(t, "protected-fade")
+  for (const decision of [naturalPair, {...gentlePair, from_ms: 59_000}, {...gentlePair, pair_rest: false}, {...gentlePair, to_ms: 350},
+                          {...gentlePair, breather: true}]) {
+    hint(decision, "protected-fade-in")
+    assert.equal(engine.firePointMs(), 60_000)
+  }
+  hint(gentlePair, "protected-fade-in")
+  assert.equal(engine.firePointMs(), 55_000)
+  a.at(58)
+  assert.equal(b.plays, 0)
+  hint(gentlePair, "unmeasured-in")
+  assert.equal(engine.firePointMs(), 60_000)
+})
+
+for (const [head, skip] of [[.38, .3], [.72, .64]]) {
+  test(`an automatic end cut keeps 80 ms before the first sound of a ${head}s digital lead-in`, async t => {
+    const {a, b, hint, tick, advances} = await paddedRecording(t, "release-" + head, {lastSound: 60, release: .2})
+    await silentOpening("pickup-" + head, head)
+    hint(naturalPair, "pickup-" + head)
+    a.at(59.999)
+    assert.equal(b.plays, 0)
+    a.end()
+    tick(500)
+    await Promise.resolve()
+    assert.equal(b.currentTime, skip)
+    assert.equal(advances.length, 1)
+  })
+}
+
+test("even a sub-threshold sample on the other channel prevents an automatic opening seek", async t => {
+  const {a, b, hint, tick} = await paddedRecording(t, "tiny-release", {lastSound: 60, release: .2})
+  await silentOpening("tiny-pickup", .72, .2, .000001)
+  hint(naturalPair, "tiny-pickup")
+  a.end()
+  tick(500)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 0)
+})
+
+for (const [name, transition, head, rate, expected] of [
+  ["marked zero", {...naturalPair, pair_rest: false}, .72, 1, 0],
+  ["explicit cue", {...naturalPair, to_ms: 220}, .72, 1, .22],
+  ["unusually long intro", naturalPair, 4, 1, 0],
+  ["faster receiver", naturalPair, .72, 1.25, .62],
+]) {
+  test(`automatic digital preroll respects ${name}`, async t => {
+    const {a, b, hint, tick} = await paddedRecording(t, "release-" + name, {lastSound: 60, release: .2})
+    await silentOpening("opening-" + name, head)
+    hint(transition, "opening-" + name)
+    b.playbackRate = rate
+    a.end()
+    tick(500)
+    await Promise.resolve()
+    assert.equal(b.plays, 1)
+    assert.equal(b.currentTime, expected)
+  })
+}
+
+test("a natural pair counts both silent edges once without skipping the quiet pickup", async t => {
+  const {a, b, hint, tick, advances} = await paddedRecording(t, "dry-release", {lastSound: 60, release: .2})
+  await silentOpening("soft-pickup", .4, .0002)
+  hint(naturalPair, "soft-pickup")
+  a.end()
+  tick(99)
+  assert.equal(b.plays, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, .32) // 80 ms of digital silence still precede the quiet pickup
+  assert.equal(advances.length, 1)
+})
+
+test("changing the receiver during the rest cannot borrow the previous opening's silence", async t => {
+  const {a, b, hint, tick} = await paddedRecording(t, "replace-release", {lastSound: 60, release: .2})
+  await silentOpening("old-pickup", .4)
+  hint(naturalPair, "old-pickup")
+  a.end()
+  tick(50)
+  hint(naturalPair, "new-pickup")
+  tick(449)
+  assert.equal(b.plays, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+})
+
+test("the pair can use verified terminal padding at room speed but never a marked entry", async t => {
+  const {a, b, hint, engine} = await paddedRecording(t, "short-padding", {lastSound: 58.4})
+  await silentOpening("short-pickup", .4)
+  hint(naturalPair, "short-pickup")
+  b.playbackRate = .8
+  assert.equal(engine.firePointMs(), 58400)
+  hint({...naturalPair, pair_rest: false}, "short-pickup")
+  assert.equal(engine.firePointMs(), 60000)
+  hint({...naturalPair, to_ms: 1000}, "short-pickup")
+  assert.equal(engine.firePointMs(), 60000)
+  a.at(58.5)
+  assert.equal(b.plays, 0)
+})
+
+test("a DJ cue during a shortened rest wins and a later AUTO cancellation stays final", async t => {
+  const {a, b, hint, engine, tick} = await paddedRecording(t, "hand-release", {lastSound: 60, release: .2})
+  await silentOpening("hand-pickup", .4)
+  hint(naturalPair, "hand-pickup")
+  a.end()
+  engine.cueTo("b", 750)
+  tick(100)
+  assert.equal(b.plays, 0)
+  engine.setAuto(false)
+  tick(500)
+  assert.equal(b.plays, 0)
+})
+
+test("a short breath and sound in one channel never qualify as terminal padding", async t => {
+  const {engine, hint, a, b} = await paddedRecording(t, "one-second-release", {lastSound: 59})
+  await silentOpening("immediate-pickup", 0)
+  hint(naturalPair, "immediate-pickup")
+  assert.equal(engine.firePointMs(), 60000)
+  a.at(59.9)
+  assert.equal(b.plays, 0)
+})
 test("a reviewed opening is absolute, including a rejected lead-in and a seek back to zero", t => {
   const {engine} = booth(t)
   const track = {id: "with-head", src: "b", duration_ms: 60000, opening: {start_ms: 4200},
@@ -6281,4 +6512,53 @@ test("Auto re-arms a previously scrubbed recording when the set wraps in WebKit"
   await Promise.resolve()
   assert.equal(a.currentTime, 3.6)
   assert.equal(a.paused, false)
+})
+
+for (const type of ["echo", "fade", "cut"]) {
+  test(`the ${type} breather keeps the full pause after the last note instead of 30 seconds of padding`, async t => {
+    const {engine, a, b, hint, tick, breath, advances} = await paddedRecording(t, "trio-padding-" + type)
+    hint({...breath, type, gap_ms: 3000})
+    assert.equal(engine.firePointMs(), 30_000)
+    a.at(20) // long internal break before the soft, right-only ending
+    a.at(29.999)
+    assert.equal(a.paused, false)
+    assert.equal(engine.snapshot().breather, null)
+    a.at(30)
+    assert.equal(a.paused, true)
+    assert.equal(engine.snapshot().breather.remainingMs, 3000)
+    tick(2999)
+    assert.equal(b.plays, 0)
+    tick(1)
+    await Promise.resolve()
+    assert.equal(b.currentTime, .5)
+    assert.equal(b.plays, 1)
+    a.end()
+    assert.equal(advances.length, 1)
+  })
+}
+
+test("a postponed padded breather waits for a ready receiver and STOP cancels the pause", async t => {
+  const {engine, a, b, hint, tick, breath} = await paddedRecording(t, "trio-postpone")
+  hint(breath)
+  assert.equal(engine.postponeFire(1000), 31_000)
+  a.at(30)
+  b.readyState = 1
+  a.at(31)
+  assert.equal(a.paused, false)
+  b.ready()
+  a.at(38)
+  assert.equal(engine.snapshot().breather.remainingMs, breath.gap_ms)
+  engine.stopAll()
+  tick(5000)
+  assert.equal(b.plays, 0)
+})
+
+test("ordinary recorded rests and mismatched durations do not move a breather", async t => {
+  for (const [id, settings] of [["short", {lastSound: 58}], ["stale", {duration: 59}]]) {
+    await t.test(id, async t => {
+      const {engine, hint, breath} = await paddedRecording(t, "trio-" + id, settings)
+      hint(breath)
+      assert.equal(engine.firePointMs(), 56_000)
+    })
+  }
 })

@@ -30,7 +30,12 @@ defmodule BeatgridWeb.BoothOpeningTest do
     assert_push_event(view, "dj_load", %{deck: "a", at_ms: 3500})
     {:ok, _} = Tracks.add_marker(track, 1800, nil, "intro")
     Playback.broadcast_markers_changed(track.id)
-    assert_push_event(view, "dj_markers", %{track_id: _})
+
+    assert_push_event(view, "dj_markers", %{
+      track_id: _,
+      opening: %{confidence: :manual, start_ms: 1800}
+    })
+
     refute_push_event(view, "dj_load", %{})
   end
 end

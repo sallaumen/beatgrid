@@ -37,7 +37,8 @@ defmodule Beatgrid.Sets.EntryCue do
     end
   end
 
-  defp measured_head(%{confidence: :high, start_ms: ms}), do: {:auto, ms}
+  # start_ms is the verified prefix. A later suggested_ms never drives playback.
+  defp measured_head(%{start_ms: ms}) when ms > 0, do: {:auto, ms}
   defp measured_head(_), do: {:auto, nil}
 
   @doc "First credible opening for a direct launch, giving the DJ's marked chorus priority."
