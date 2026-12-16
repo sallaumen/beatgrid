@@ -443,7 +443,12 @@ defmodule Beatgrid.Library.Tracks do
       relocated =
         for %{"detected_ms" => ms} = cue <- manual, is_integer(ms), do: {ms, Marker.type(cue)}
 
-      edited = MapSet.new(manual, &{&1["ms"], Marker.type(&1)})
+      # A temporary choice is reversible, including after a new detection at the same time.
+      edited =
+        manual
+        |> Enum.reject(& &1["opening_override"])
+        |> MapSet.new(&{&1["ms"], Marker.type(&1)})
+
       suppressed = MapSet.union(edited, MapSet.new(relocated))
 
       detected =
