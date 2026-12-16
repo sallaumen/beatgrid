@@ -1,10 +1,12 @@
 alias Beatgrid.{BrowserFixture, Factory, Library, Sets}
 
 BrowserFixture.run(fn url ->
-  rate = 8_000
-  seconds = 60
+  # Match booth_placar's 480 kB fixture. Linux WebKit stalled the larger
+  # response at canplay with a live AudioContext and a stationary media clock.
+  rate = 6_000
+  seconds = 40
 
-  # A quiet tone: the decks only need decodable files; the master stays at zero.
+  # Measure this tone at the receiver and master before the muted hardware output.
   pcm =
     for n <- 0..(rate * seconds - 1), into: <<>> do
       <<round(0.2 * :math.sin(2 * :math.pi() * 110 * n / rate) * 32_767)::signed-little-16>>
