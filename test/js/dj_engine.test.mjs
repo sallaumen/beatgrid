@@ -6537,32 +6537,6 @@ for (const type of ["echo", "fade", "cut"]) {
   })
 }
 
-test("a postponed padded breather waits for a ready receiver and STOP cancels the pause", async t => {
-  const {engine, a, b, hint, tick, breath} = await paddedRecording(t, "trio-postpone")
-  hint(breath)
-  assert.equal(engine.postponeFire(1000), 31_000)
-  a.at(30)
-  b.readyState = 1
-  a.at(31)
-  assert.equal(a.paused, false)
-  b.ready()
-  a.at(38)
-  assert.equal(engine.snapshot().breather.remainingMs, breath.gap_ms)
-  engine.stopAll()
-  tick(5000)
-  assert.equal(b.plays, 0)
-})
-
-test("ordinary recorded rests and mismatched durations do not move a breather", async t => {
-  for (const [id, settings] of [["short", {lastSound: 58}], ["stale", {duration: 59}]]) {
-    await t.test(id, async t => {
-      const {engine, hint, breath} = await paddedRecording(t, "trio-" + id, settings)
-      hint(breath)
-      assert.equal(engine.firePointMs(), 56_000)
-    })
-  }
-})
-
 test("AUTO counts a dry recording's quiet suffix inside the trio pause only after real EOF", async t => {
   const {engine, a, b, hint, tick, breath, advances} =
     await paddedRecording(t, "short-trio-suffix", {lastSound: 58})
@@ -6616,4 +6590,30 @@ test("a late timeupdate credits only the portion actually observed before EOF", 
   tick(250)
   a.end()
   assert.equal(engine.snapshot().breather.remainingMs, 2750)
+})
+
+test("a postponed padded breather waits for a ready receiver and STOP cancels the pause", async t => {
+  const {engine, a, b, hint, tick, breath} = await paddedRecording(t, "trio-postpone")
+  hint(breath)
+  assert.equal(engine.postponeFire(1000), 31_000)
+  a.at(30)
+  b.readyState = 1
+  a.at(31)
+  assert.equal(a.paused, false)
+  b.ready()
+  a.at(38)
+  assert.equal(engine.snapshot().breather.remainingMs, breath.gap_ms)
+  engine.stopAll()
+  tick(5000)
+  assert.equal(b.plays, 0)
+})
+
+test("ordinary recorded rests and mismatched durations do not move a breather", async t => {
+  for (const [id, settings] of [["short", {lastSound: 58}], ["stale", {duration: 59}]]) {
+    await t.test(id, async t => {
+      const {engine, hint, breath} = await paddedRecording(t, "trio-" + id, settings)
+      hint(breath)
+      assert.equal(engine.firePointMs(), 56_000)
+    })
+  }
 })
