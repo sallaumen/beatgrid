@@ -6513,3 +6513,52 @@ test("Auto re-arms a previously scrubbed recording when the set wraps in WebKit"
   assert.equal(a.currentTime, 3.6)
   assert.equal(a.paused, false)
 })
+
+for (const type of ["echo", "fade", "cut"]) {
+  test(`the ${type} breather keeps the full pause after the last note instead of 30 seconds of padding`, async t => {
+    const {engine, a, b, hint, tick, breath, advances} = await paddedRecording(t, "trio-padding-" + type)
+    hint({...breath, type, gap_ms: 3000})
+    assert.equal(engine.firePointMs(), 30_000)
+    a.at(20) // long internal break before the soft, right-only ending
+    a.at(29.999)
+    assert.equal(a.paused, false)
+    assert.equal(engine.snapshot().breather, null)
+    a.at(30)
+    assert.equal(a.paused, true)
+    assert.equal(engine.snapshot().breather.remainingMs, 3000)
+    tick(2999)
+    assert.equal(b.plays, 0)
+    tick(1)
+    await Promise.resolve()
+    assert.equal(b.currentTime, .5)
+    assert.equal(b.plays, 1)
+    a.end()
+    assert.equal(advances.length, 1)
+  })
+}
+
+test("a postponed padded breather waits for a ready receiver and STOP cancels the pause", async t => {
+  const {engine, a, b, hint, tick, breath} = await paddedRecording(t, "trio-postpone")
+  hint(breath)
+  assert.equal(engine.postponeFire(1000), 31_000)
+  a.at(30)
+  b.readyState = 1
+  a.at(31)
+  assert.equal(a.paused, false)
+  b.ready()
+  a.at(38)
+  assert.equal(engine.snapshot().breather.remainingMs, breath.gap_ms)
+  engine.stopAll()
+  tick(5000)
+  assert.equal(b.plays, 0)
+})
+
+test("ordinary recorded rests and mismatched durations do not move a breather", async t => {
+  for (const [id, settings] of [["short", {lastSound: 58}], ["stale", {duration: 59}]]) {
+    await t.test(id, async t => {
+      const {engine, hint, breath} = await paddedRecording(t, "trio-" + id, settings)
+      hint(breath)
+      assert.equal(engine.firePointMs(), 56_000)
+    })
+  }
+})
