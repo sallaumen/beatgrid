@@ -149,7 +149,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ env.PLAYWRIGHT_VERSION }}-webkit-chromium-shell
+          key: ${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-playwright-${{ env.PLAYWRIGHT_VERSION }}-webkit-chromium-shell
 
       # Outside the checkout, so the project never gains a node_modules of its own.
       # Chromium's headless shell is for the import check, which walks both engines.
