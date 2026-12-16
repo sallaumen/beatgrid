@@ -1,3 +1,9 @@
+// Source positions stay on the waveform. Countdown values belong to the room.
+export function listeningMs(deck, sourceMs) {
+  const rate = deck.playbackRate ?? deck.el.playbackRate
+  return sourceMs / (Number.isFinite(rate) && rate > 0 ? rate : 1)
+}
+
 // The reserved exit is in source time. The DJ needs listening time at the current playback rate.
 export function passageClock(choice, deck, contextState) {
   switch (choice.phase) {
@@ -9,12 +15,16 @@ export function passageClock(choice, deck, contextState) {
     return {text: "Aguardando o áudio do deck " + choice.pair.from.toUpperCase()}
   }
   const armed = choice.phase === "armed"
-  const remaining = (choice.exitMs - deck.positionMs()) / deck.el.playbackRate
+  const remaining = listeningMs(deck, choice.exitMs - deck.positionMs())
   if (remaining <= 0) {
     return {text: armed ? "Ponto ensaiado · aguarda confirmação" : "No ponto ensaiado"}
   }
-  const seconds = Math.ceil(remaining / 1000)
-  const time = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+  const time = countdownTime(remaining)
   const label = armed ? "Ponto ensaiado em" : "Na pista em"
   return {label, time, text: armed ? "Ponto em " + time + " · aguarda confirmação" : label + " " + time}
+}
+
+export function countdownTime(remaining) {
+  const seconds = Math.ceil(remaining / 1000)
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
 }

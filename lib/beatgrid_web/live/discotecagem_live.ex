@@ -2865,7 +2865,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {wireJogDrag} from "@/js/dj/jog_drag.js"
         import {mountPassageScore} from "@/js/dj/passage_score_view.js"
         import {scorePassage} from "@/js/dj/passage_score.js"
-        import {passageClock} from "@/js/dj/passage_clock.js"
+        import {countdownTime, listeningMs, passageClock} from "@/js/dj/passage_clock.js"
         import {mountShowTimeline, mountShowHistory} from "@/js/dj/show_timeline.js"
         import {createPlacar, effectScorer, passageLance} from "@/js/dj/placar.js"
         import {mountPlacar} from "@/js/dj/placar_view.js"
@@ -4430,9 +4430,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // Entrada SEQ: não há blend planejado — a faixa toca até o fim e
             // corta. Dizer QUANDO, em vez de um "—" mudo.
             if (!hint.transition) {
-              const left = snap[active].durMs - snap[active].posMs
+              const left = listeningMs(this.engine.decks[active], snap[active].durMs - snap[active].posMs)
               return {
-                text: left > 0 ? `Corte no fim em ${fmt(left)}` : "Corte no fim",
+                text: left > 0 ? `Corte no fim em ${countdownTime(left)}` : "Corte no fim",
                 color: left <= 10_000 ? "#ffb020" : "",
               }
             }
@@ -4442,17 +4442,18 @@ defmodule BeatgridWeb.DiscotecagemLive do
             // A verdade do ENGINE (re-clamp + adiamentos), não o número do
             // servidor — os dois divergem em arquivos com duração VBR mentirosa.
             const fireMs = this.engine.firePointMs()
-            const remaining = (fireMs != null ? fireMs : 0) - snap[active].posMs
+            if (!Number.isFinite(fireMs)) return {text: "Aguardando o fim", color: ""}
+            const remaining = listeningMs(this.engine.decks[active], fireMs - snap[active].posMs)
             // Fronteira de respiro: a música vai até o FIM e a pista agradece —
             // o countdown avisa o caráter da chegada, não só o quando.
             if (hint.transition["breather"]) {
               return {
-                text: remaining > 0 ? `Respiro em ${fmt(remaining)}` : "Respiro",
+                text: remaining > 0 ? `Respiro em ${countdownTime(remaining)}` : "Respiro",
                 color: "#ffb020",
               }
             }
             return {
-              text: remaining > 0 ? `em ${fmt(remaining)}` : "agora",
+              text: remaining > 0 ? `em ${countdownTime(remaining)}` : "agora",
               color: remaining <= 10_000 ? "#ff5d6c" : remaining <= 30_000 ? "#ffb020" : "",
             }
           },

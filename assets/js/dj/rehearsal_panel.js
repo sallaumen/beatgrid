@@ -55,6 +55,7 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
   const copyMix = dialog.querySelector("[data-copy-mix]")
   const syncHint = dialog.querySelector("[data-sync-hint]")
   let lastChoice, lastPhase, lastEdit, lastAudition, originalAudition, mix, mixNote = ""
+  let naturalAlternative = false
   let pair, plan, lastDeckCue, failure, pending = false, request = 0
   const kind = () => dialog.querySelector('input[name="dj-rehearse-kind"]:checked').value
   let sequence = null
@@ -107,7 +108,10 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
         seconds(swap) + ". O grave do deck " + from + " recua até " + seconds(end) + ".")
       drawRehearsalBass(bass, plan, window.devicePixelRatio || 1)
     }
-    text(timing, interval)
+    const from = pair.from.toUpperCase(), to = pair.to.toUpperCase()
+    const positions = "Saída " + from + " " + seconds(plan.exit) + " · Entrada " + to + " " + seconds(plan.inStart)
+    const note = naturalAlternative ? "Alternativa ao corte no fim · " : ""
+    text(timing, note + positions + " · " + interval)
     const percent = value => Math.round(100 * value) + "%"
     const {out, into} = plan.mix
     const leaving = out.level === 0 ? "Saída sem volume." : "A saída vai de " + percent(out.level) + " a zero."
@@ -279,10 +283,14 @@ export function mountRehearsal({root, engine, tracks, waves, hint, hasPhones, wa
     if (!plan && ready && out && into) {
       const outgoing = getDeckAudio(out.id), incoming = getDeckAudio(into.id)
       if (outgoing && incoming) {
-        const armed = hint()?.deck === to && hint()?.track.id === into.id
+        const next = hint()
+        const armed = next?.deck === to && next.track.id === into.id
         const point = armed ? engine.firePointMs() : null
         const outro = out.markers?.find(m => m.type === "outro")?.ms
         const exit = point ?? outro
+        // EOF has no overlap. The four-beat fallback is a different proposal.
+        naturalAlternative = !saved && armed && next.transition?.finish_at_end &&
+          point != null && point >= outgoing.duration * 1000
         plan = saved?.plan ?? planRehearsal(outgoing, incoming, exit == null ? null : exit / 1000, b.platterTime(), a.bpm, mix)
         if (plan) {
           if (!saved) prepareDraft(true)

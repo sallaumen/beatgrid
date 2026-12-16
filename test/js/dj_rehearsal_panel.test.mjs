@@ -36,13 +36,17 @@ test("decoded headphone auditions survive a media error while arming still requi
   const engine = {ctx: {}, decks, passage: () => null, audibleDeck: () => "a", punchLevel: () => 0, deckMix: () => neutralMix,
     canMeasureBlend: () => false, rehearsal: {elapsed: () => elapsed, stopListening() { elapsed = null }, stop() { elapsed = null }}}
   const el = panelElements()
-  const panel = mountRehearsal({root: el("root"), tracks, waves, engine, hasPhones: () => true, hint: () => null})
+  engine.firePointMs = () => 12000
+  const panel = mountRehearsal({root: el("root"), tracks, waves, engine, hasPhones: () => true,
+    hint: () => ({deck: "b", track: tracks.b, transition: {finish_at_end: true}})})
   t.after(() => panel.destroy())
   decks.a.el.error = {code: 3}
   el("[aria-haspopup=dialog]").onclick()
   assert.equal(el("[data-listen]").disabled, false)
   assert.equal(el("[data-listen-both]").disabled, false)
   assert.equal(el("[data-arm]").disabled, false)
+  assert.match(el("[data-timing]").textContent, /Saída A .*10 s · Entrada B .*0 s/)
+  assert.match(el("[data-timing]").textContent, /Alternativa ao corte no fim/)
 
   elapsed = 1
   decks.b.el.error = {code: 3}
