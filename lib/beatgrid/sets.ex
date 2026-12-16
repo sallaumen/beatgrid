@@ -12,7 +12,7 @@ defmodule Beatgrid.Sets do
 
   alias Beatgrid.Error
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Health, Marker}
+  alias Beatgrid.Library.{Health, Marker, Track}
   alias Beatgrid.Lyrics
   alias Beatgrid.Mixing
   alias Beatgrid.Repo
@@ -249,10 +249,13 @@ defmodule Beatgrid.Sets do
           map() | nil
   def entry_after(set_id, current_track_id, outgoing \\ nil, opts \\ [])
       when is_binary(set_id) do
-    entries = RecSetQuery.ordered_entries(set_id)
+    hint_after(RecSetQuery.ordered_entries(set_id), current_track_id, outgoing, opts)
+  end
 
+  @doc "Resolve the successor by occurrence in an already loaded running order."
+  def hint_after(entries, current_track_id, outgoing, opts) do
     entries
-    |> Enum.drop_while(&(&1.track.id != current_track_id))
+    |> Enum.drop_while(&(Track.playback_id(&1.track) != current_track_id))
     |> loop_around(entries, opts)
     |> following_hint(outgoing)
   end
@@ -262,7 +265,7 @@ defmodule Beatgrid.Sets do
   # predecessor), so it gets the same automatic suggestion as any new pair. A
   # one-record set never arms itself.
   defp loop_around([last], [first | _], opts) do
-    if opts[:loop] && first.track.id != last.track.id,
+    if opts[:loop] && Track.playback_id(first.track) != Track.playback_id(last.track),
       do: [last, %{first | transition: suggest_transition(last.track, first.track)}],
       else: [last]
   end
@@ -280,9 +283,9 @@ defmodule Beatgrid.Sets do
   """
   @spec live_hint(list(), Library.Track.t(), [Ecto.UUID.t()] | nil, keyword()) :: map() | nil
   def live_hint(entries, outgoing, predecessors, opts \\ []) do
-    case Enum.drop_while(entries, &(&1.track.id != outgoing.id)) do
+    case Enum.drop_while(entries, &(Track.playback_id(&1.track) != Track.playback_id(outgoing))) do
       [] when is_list(predecessors) ->
-        prior_position = predecessor_position(entries, predecessors, & &1.track.id)
+        prior_position = predecessor_position(entries, predecessors, &Track.playback_id(&1.track))
 
         case Enum.at(entries, prior_position) do
           nil -> [%{track: outgoing}] |> loop_around(entries, opts) |> following_hint(nil)

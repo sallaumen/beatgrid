@@ -1,0 +1,59 @@
+defmodule Beatgrid.BoothQueue do
+  @moduledoc "Route booth edits to exactly one owner. Individual sets retain their existing editing contract."
+  alias Beatgrid.{GroupSessions, Sets}
+  alias Beatgrid.GroupSessions.Session
+  alias Beatgrid.Library.{Track, Tracks}
+  alias Beatgrid.Sets.RecSet
+
+  def get(id), do: Sets.get(id) || GroupSessions.get(id)
+
+  def track(key) when is_binary(key) do
+    with id <- Session.recording_id(key),
+         {:ok, _} <- Ecto.UUID.cast(id),
+         %Track{} = track <- Tracks.get_with_song(id) do
+      Session.tag(track, key)
+    else
+      _ -> nil
+    end
+  end
+
+  def track(_), do: nil
+
+  def entries(%Session{} = session), do: GroupSessions.entries(session)
+  def entries(%RecSet{} = set), do: Sets.entries(set)
+
+  def next(set, key, outgoing, opts), do: Sets.hint_after(entries(set), key, outgoing, opts)
+  def profile(%Session{fx_profile: value}), do: value
+  def profile(%RecSet{} = set), do: Sets.fx_profile(set)
+  def save_profile(%Session{} = s, value, :booth), do: GroupSessions.profile(s, value, :booth)
+  def save_profile(%RecSet{} = s, value, :booth), do: Sets.set_fx_profile(s, value, :booth)
+
+  def move(%Session{} = s, key, to, :booth), do: GroupSessions.move(s, key, to, :booth)
+  def move(%RecSet{} = s, key, to, :booth), do: Sets.move_to_position(s, key, to)
+  def remove(%Session{} = s, track, :booth), do: GroupSessions.remove(s, track, :booth)
+  def remove(%RecSet{} = s, track, :booth), do: Sets.remove_for_undo(s, track)
+
+  def restore(%Session{} = s, seat, order, :booth),
+    do: GroupSessions.restore(s, seat, order, :booth)
+
+  def restore(%RecSet{} = s, seat, order, :booth), do: Sets.restore(s, [seat], order)
+
+  def replace(%Session{} = s, old, new, position, :booth),
+    do: GroupSessions.replace(s, old, new, position, :booth)
+
+  def replace(%RecSet{} = s, old, new, position, :booth), do: Sets.replace(s, old, new, position)
+
+  def add(%Session{} = s, track, place, pointer, _, :booth),
+    do: GroupSessions.add(s, track, place, pointer, :booth)
+
+  def add(%RecSet{} = set, track, place, pointer, predecessors, :booth) do
+    result =
+      case place do
+        :end -> Sets.append(set, track)
+        :next -> Sets.play_next(set, track, pointer, predecessors)
+        position -> Sets.queue_at(set, track, position)
+      end
+
+    with {:ok, _} <- result, do: {:ok, track}
+  end
+end
