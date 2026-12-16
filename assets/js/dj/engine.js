@@ -1678,7 +1678,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const span = audio && ownsOutgoing(from, token) ? (landing ?? ctx.currentTime) - effectStart + tail : null
         land(span, effectStart)
       }
-      state.fireScale = fitScale(from, mode === "auto" ? state.hint : null, entryMs)
+      const autoHint = mode === "auto" ? state.hint : null
+      state.fireScale = fitScale(from, autoHint, entryMs, autoHint && run === crossfade ? to : null)
       if (state.fireScale < 0.95) emit("transitionSqueezed", {type, factor: state.fireScale})
       const overlap = run(from, to, {token, type, wasPlaying, drop, queueDrop, pulse, suggested})
       state.fireScale = 1
@@ -1739,14 +1740,18 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // - on AUTO, the incoming track's first section change: the blend should be
   //   over before its vocals/drop enter, not burying them under the old track.
   // Coarse on purpose (REF_LEN_S approximates every type's longest ramp).
-  function fitScale(from, hint, toMs) {
+  function fitScale(from, hint, toMs, blendReceiver) {
+    // An automatic crossfade runs on the AudioContext clock. Convert each
+    // record's own window before applying room-time margins and the knob.
+    const outRate = blendReceiver ? from.playbackRate : 1
+    const inRate = blendReceiver ? blendReceiver.playbackRate : 1
     const caps = []
     const durS = from.duration
     if (durS && from.trackId != null) {
-      caps.push(Math.max(durS - from.positionMs() / 1000 - 0.3, 0.4))
+      caps.push(Math.max((durS - from.positionMs() / 1000) / outRate - 0.3, 0.4))
     }
     const introS = introWindowS(hint, toMs)
-    if (introS != null) caps.push(Math.max(introS, 2))
+    if (introS != null) caps.push(Math.max(introS / inRate, 2))
     if (caps.length === 0) return 1
     return Math.min(1, Math.min(...caps) / (REF_LEN_S * state.transitionScale))
   }

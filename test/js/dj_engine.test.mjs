@@ -2650,6 +2650,30 @@ test("AUTO fits its crossfade to the section remaining after a prepared hot cue"
   assert.equal(b.paused, false)
 })
 
+for (const [side, speed, seconds] of [["a", 1.2, 4.7], ["b", 1.2, 5], ["a", .8, 7.2], ["b", .8, 7.5]]) {
+  test(`automatic crossfade fits the listening time on ${side} at ${speed}x`, async t => {
+    const {engine, a, b, tick} = booth(t)
+    const markers = side === "a" ? [] : [{type: "cue", source: "manual", role: "chorus", ms: 8000}]
+    const fire = side === "a" ? 54 : 48
+    engine.armHint({
+      track: {id: "next", src: "next", duration_ms: 60000, markers},
+      transition: {type: "crossfade", from_ms: fire * 1000, to_ms: 2000},
+    })
+    engine.setRate(side, speed)
+    const ramps = t.mock.method(Param.prototype, "linearRampToValueAtTime")
+    a.at(fire)
+    await Promise.resolve()
+    assert.equal(b.currentTime, 2)
+    const ends = ramps.mock.calls.map(call => call.arguments[1] - engine.ctx.currentTime)
+    assert.ok(ends.filter(end => Math.abs(end - seconds) < 1e-6).length >= 2, String(ends))
+    tick(seconds * 1000 + 100)
+    assert.equal(a.paused, false)
+    tick(200)
+    assert.equal(a.paused, true)
+    assert.equal(b.paused, false)
+  })
+}
+
 test("an old novelty cue or ordinary hot cue leaves the full automatic crossfade available", async t => {
   const {engine, a, tick} = booth(t)
   engine.armHint({
