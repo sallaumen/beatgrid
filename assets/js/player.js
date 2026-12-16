@@ -174,9 +174,9 @@ export default {
       selection?.set_id && this.lastAdvanceToken === this.playToken &&
       (token == null || token === this.playToken)
 
-    this.handleEvent("play_track", ({id, src, set_id, after_token}) => {
+    this.handleEvent("play_track", ({id, src, set_id, after_token, at_ms}) => {
       if (!matchesAdvance(after_token)) return
-      playSrc({id, src, set_id: set_id ?? selection.set_id}, legacyNextMarkers || [])
+      playSrc({id, src, at_ms, set_id: set_id ?? selection.set_id}, legacyNextMarkers || [])
     })
     this.handleEvent("player_set_finished", ({after_token}) => {
       if (matchesAdvance(after_token)) selection = {...selection, set_id: null}
