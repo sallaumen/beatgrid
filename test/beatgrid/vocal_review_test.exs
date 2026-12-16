@@ -184,7 +184,7 @@ defmodule Beatgrid.VocalReviewTest do
     assert {:ready, [^valid]} = VocalReview.status(track)
   end
 
-  test "an in-flight transcription yields to playback and another track waits for the recognizer",
+  test "an in-flight transcription continues during playback and another track waits for the recognizer",
        %{track: track, path: path} do
     caller = self()
 
@@ -209,9 +209,11 @@ defmodule Beatgrid.VocalReviewTest do
     :ok = QuietMode.activate()
 
     try do
-      assert {:snooze, _} = Task.await(executing, 2_000)
-      assert_receive {:DOWN, ^ref, :process, ^pid, _}
       assert {:snooze, _} = VocalReviewWorker.perform(next_job)
+      send(pid, :finish)
+      assert :ok = Task.await(executing, 2_000)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}
+      assert {:ready, []} = VocalReview.status(track)
     after
       QuietMode.deactivate()
     end

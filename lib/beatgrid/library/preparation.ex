@@ -12,8 +12,8 @@ defmodule Beatgrid.Library.Preparation do
   last.
 
   Each step is the ordinary worker on its ordinary queue, carrying `prepare` in
-  its args. Quiet mode therefore holds a preparation exactly as it holds a
-  Manutenção sweep, while the file itself is playable from the moment it lands.
+  its args. These queues stay available during playback. The file is
+  playable from the moment it lands, even while preparation is still running.
   A step that fails for good still hands over: a missing whisper model must not
   cost the track its markers. Only a file that is gone or broken ends the chain;
   Manutenção's sweeps pick up whatever a step left undone.

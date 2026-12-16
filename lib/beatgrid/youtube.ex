@@ -363,7 +363,7 @@ defmodule Beatgrid.YouTube do
            |> put_source(item, playlist)
          end) do
       {:ok, track} ->
-        # The file can play immediately; its preparation waits for an idle period.
+        # The file can play immediately; preparation continues even during a set.
         :ok = Preparation.start(track)
         Tracks.maybe_mark_gold_candidate(track)
 

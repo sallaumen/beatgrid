@@ -2768,7 +2768,7 @@ defmodule BeatgridWeb.LibraryLive do
   defp not_applied_label(1), do: " 1 falhou e continua em Revisão."
   defp not_applied_label(n), do: " #{n} falharam e continuam em Revisão."
 
-  # Quiet mode holds these queues while a set plays; say so instead of looking stuck.
+  # Quiet mode holds suggestion application while a set plays; say so instead of looking stuck.
   defp quiet_note, do: if(QuietMode.active?(), do: " Roda quando o set parar.", else: "")
 
   attr :toast, :map, required: true
@@ -2779,7 +2779,7 @@ defmodule BeatgridWeb.LibraryLive do
     text =
       case assigns.toast.queued do
         0 -> "#{work}: nada novo para enfileirar nesta seleção."
-        n -> "#{work} na fila para #{track_count(n)}." <> quiet_note()
+        n -> "#{work} na fila para #{track_count(n)}."
       end
 
     assigns = assign(assigns, text: text, gain?: assigns.toast.action == "gain")

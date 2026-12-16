@@ -3359,6 +3359,16 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     },
 
     setShowArmed: show.setArmed,
+    // Fill a missing tempo without reloading media, retiming an active echo
+    // or replacing a DJ-selected tempo when a later analysis completes.
+    supplyTempo(trackId, bpm) {
+      if (!Number.isFinite(bpm) || bpm <= 0) return
+      for (const deck of Object.values(decks)) {
+        if (deck.trackId !== trackId || !deck.showTrack || deck.bpm > 0) continue
+        deck.bpm = bpm
+        deck.showTrack.bpm = bpm
+      }
+    },
     updateShowMarkers(trackId, markers) {
       for (const deck of Object.values(decks)) {
         if (deck.trackId !== trackId || !deck.showTrack) continue

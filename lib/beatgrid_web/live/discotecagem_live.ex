@@ -32,6 +32,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   import BeatgridWeb.UI
 
+  alias Beatgrid.Analysis
   alias Beatgrid.BoothQueue
   alias Beatgrid.GroupSessions
   alias Beatgrid.GroupSessions.Session
@@ -51,6 +52,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
+      Analysis.subscribe_grids()
       Playback.subscribe_markers()
       Lyrics.subscribe()
     end
@@ -689,6 +691,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
         {:noreply, socket}
     end
+  end
+
+  # One recording may occupy several slots in a linked set. Match the underlying
+  # recording in the browser, including loads still waiting for acknowledgement.
+  def handle_info({:beat_grid_ready, id, bpm, beats}, socket) do
+    {:noreply, push_event(socket, "dj_grid", %{recording_id: id, bpm: bpm, beats: beats})}
   end
 
   # A transcription that ends while a deck holds the track: the band, ticks and list
@@ -3348,6 +3356,15 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 // A refreshed decision describes the next load, never seek the live platter.
                 Object.assign(track, {markers, opening})
                 this.renderMarkers(d, track)
+              }
+            })
+            this.handleEvent("dj_grid", ({recording_id, bpm, beats}) => {
+              const pending = [this.pendingLoad, this.pendingHint, this.hint].map(request => request?.track)
+              for (const track of [...pending, this.tracks.a, this.tracks.b]) {
+                if (!track || (track.recording_id || track.id) !== recording_id) continue
+                if (!(track.bpm > 0) && bpm > 0) track.bpm = bpm
+                if (!track.beats?.length && beats?.length) track.beats = beats
+                this.engine.supplyTempo(track.id, track.bpm)
               }
             })
             this.handleEvent("dj_lyrics", ({track_id, lyrics, transcribed}) => {

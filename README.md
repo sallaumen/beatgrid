@@ -61,6 +61,10 @@ Termine o set e aguarde a **Fila de tarefas** esvaziar. Clique em **Beatgrid →
 - Clique em **Salvar**. Depois de terminar o set, escolha **Encerrar Beatgrid** e abra o app de novo. Salvar não testa as credenciais nem consome cota. Os códigos ficam em texto simples no arquivo privado `~/.beatgrid-mac/.env`. Para desconectar, apague os campos, salve e reabra.
 - **Claude e letras** são avançados e não vêm no pacote. Para IA, siga o guia do Claude Code, abra o Terminal, execute `claude` e faça login no mesmo usuário do Mac. Para letras, instale `whisper-cli` e indique o caminho absoluto do modelo em `BEATGRID_WHISPER_MODEL` no arquivo `.env`. Reinicie o Beatgrid após a configuração.
 
+### Pedidos durante o set
+
+Em **Importações → YouTube e Spotify**, confirme a faixa do YouTube. O pedido individual tem preferência sobre downloads de playlists em espera. Você pode carregar o arquivo assim que chegar. A conferência do áudio, a medição de volume, o ganho com backup quando necessário, o BPM, o tom, a letra e os marcadores continuam em segundo plano, inclusive para lotes. A cabine recebe o andamento e a letra sem reiniciar a faixa. A transcrição local processa uma gravação por vez. Acompanhe as etapas em **Fila de tarefas** antes de contar com os efeitos automáticos.
+
 ## Onde fazer cada tarefa
 
 O [guia do set à pista](docs/performance.md) acompanha a montagem da playlist, a revisão de palavras cantadas e a execução dos efeitos na cabine do Mac.

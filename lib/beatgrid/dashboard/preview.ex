@@ -325,10 +325,10 @@ defmodule Beatgrid.Dashboard.Preview do
   defp cost(worker, count) do
     case Jobs.estimate_ms(worker, count) do
       nil ->
-        "Sem histórico para estimar. Pausa enquanto um set toca."
+        "Sem histórico para estimar."
 
       ms ->
-        "Cerca de #{duration(ms)}, pela média das últimas execuções. Pausa enquanto um set toca."
+        "Cerca de #{duration(ms)}, pela média das últimas execuções."
     end
   end
 

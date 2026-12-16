@@ -35,7 +35,7 @@ defmodule Beatgrid.Playback.QuietModeTest do
   end
 
   test "a live set pauses and releases the maintenance queues individually" do
-    queues = ~w(default scan soundcharts ai analysis loudness mixes lyrics)
+    queues = ~w(default scan soundcharts ai mixes)
     :ok = Oban.Notifier.listen(:signal)
 
     for {action, control} <- [

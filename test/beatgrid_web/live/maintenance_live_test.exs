@@ -729,14 +729,15 @@ defmodule BeatgridWeb.MaintenanceLiveTest do
       assert reloaded |> element("#run_markers-status") |> render() =~ "Última execução"
     end
 
-    test "a paused run says a set is playing", %{conn: conn} do
+    test "a marker run remains available while a set is playing", %{conn: conn} do
       insert(:track, status: :present, cue_points: [])
       marker_job(state: "available")
       :ok = QuietMode.activate()
       on_exit(fn -> QuietMode.deactivate() end)
 
       {:ok, view, _html} = live(conn, ~p"/manutencao")
-      assert has_element?(view, "#run_markers-status", "Pausada: um set está tocando.")
+      assert has_element?(view, "#run_markers-status")
+      refute has_element?(view, "#run_markers-status", "Pausada")
     end
   end
 

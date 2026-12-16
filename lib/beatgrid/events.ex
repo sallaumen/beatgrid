@@ -8,6 +8,7 @@ defmodule Beatgrid.Events do
 
   | Topic             | Owner (subscribe/broadcast)       | Messages                                            | Consumed by                    |
   | ----------------- | --------------------------------- | --------------------------------------------------- | ------------------------------ |
+  | `analysis:grid`   | `Beatgrid.Analysis`               | `beat_grid_ready()`                                 | Discotecagem                   |
   | `analysis:<id>`   | `Beatgrid.Analysis`               | `analysis_finished()`                                | Detalhe da faixa                |
   | `analysis`        | `Beatgrid.Analysis`               | `{:analysis_tick}`                                  | Manutenção, Repertório         |
   | `loudness`        | `Beatgrid.Loudness`               | `{:loudness_tick}`                                  | Manutenção                     |
@@ -36,6 +37,9 @@ defmodule Beatgrid.Events do
   @typedoc "A local analysis job reached a terminal state for this track."
   @type analysis_finished ::
           {:analysis_finished, Ecto.UUID.t(), pos_integer(), :done | :file_missing | :failed}
+
+  @typedoc "Newly detected source tempo and beat positions in milliseconds."
+  @type beat_grid_ready :: {:beat_grid_ready, Ecto.UUID.t(), number() | nil, [integer()]}
 
   @type show_started :: :show_started
 

@@ -10,7 +10,6 @@ defmodule Beatgrid.VocalReview do
   alias Beatgrid.{Error, Jobs, Library, Lyrics, Playback, Repo}
   alias Beatgrid.Library.{FileInfo, Marker, Track, TrackLyrics, Tracks}
 
-  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Workers.VocalReviewWorker
 
   @permanent ~w(file_missing missing_audio missing_executable missing_model track_too_long decode_failed invalid_transcript preview_changed)a
@@ -138,7 +137,7 @@ defmodule Beatgrid.VocalReview do
   @spec transcribe(Oban.Job.t()) ::
           :ok | {:error, atom()} | {:cancel, atom()} | {:snooze, pos_integer()}
   def transcribe(%Oban.Job{} = job) do
-    with {:ok, attrs} <- QuietMode.run_analysis(fn -> prepare_preview(job) end),
+    with {:ok, attrs} <- prepare_preview(job),
          {:ok, _lyrics} <- Lyrics.save_transcript(attrs, origin: :transcription) do
       :ok
     else
@@ -146,9 +145,6 @@ defmodule Beatgrid.VocalReview do
         # Settled as "no lyrics" for these bytes, so a batch does not decode them again.
         _ = Lyrics.save_transcript(attrs, origin: :transcription)
         fail_job(job, code)
-
-      {:error, :playback_active} ->
-        {:snooze, 10}
 
       {:error, %Error{code: code}} ->
         fail_job(job, code)
