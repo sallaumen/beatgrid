@@ -1427,7 +1427,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   // Count only decoded silence at a server-approved automatic opening. This
-  // never seeks B or advances past any sound in A. Missing evidence abstains.
+  // only sets the launch time. Missing evidence abstains.
   function openingRestMs(transition) {
     if (!transition?.pair_rest || transition.to_ms !== 0 || !hintFireable(state.hint)) return null
     const to = decks[state.hint.deck]
@@ -1435,6 +1435,26 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const audio = getRecordedEnding(to.trackId)
     if (!audio || !(Math.abs(audio.durationS - to.duration) <= 0.1)) return null
     return Math.floor(audio.firstSoundS * 1000 / to.playbackRate)
+  }
+
+  // Only at physical EOF: keep the cut's original launch time and leave
+  // 80 ms of preroll at room speed. Never seek through noise or a pickup,
+  // even when the waveform treats it as silence. Bound work at the handoff.
+  function directCutCueMs(to, transition) {
+    if (transition?.type !== "cut" || !transition.finish_at_end || transition.breather ||
+        openingRestMs(transition) == null) return 0
+    const audio = getRecordedEnding(to.trackId)
+    const pcm = getDeckAudio(to.trackId)
+    const skipMs = Math.floor(audio.firstSoundS * 1000 - 80 * to.playbackRate)
+    if (!pcm || skipMs <= 0 || skipMs > 1000) return 0
+    const frames = Math.ceil(skipMs * pcm.sampleRate / 1000)
+    for (let channel = 0; channel < pcm.numberOfChannels; channel++) {
+      const samples = pcm.getChannelData(channel)
+      for (let i = 0; i < frames; i++) {
+        if (samples[i] !== 0) return 0
+      }
+    }
+    return skipMs
   }
 
   function naturalFirePoint(transition, deck) {
@@ -2231,8 +2251,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         // canplay can repeat after a refusal. Only another load or an explicit
         // retry may release the same silence, even if the old record ended.
         gap.attemptedLoad = to.loadToken
+        const planned = hintPosition(state.hint)
+        const direct = naturalGap && gap.openingCredit > 0 && !retry && event.toTrackId === to.trackId
+        const entryMs = direct ? directCutCueMs(to, state.hint.transition) || planned : planned
         state.pendingEntry = to.id
-        receiveEntry(from, to, hintPosition(state.hint), cue => {
+        receiveEntry(from, to, entryMs, cue => {
           state.breatherGap = null
           if (naturalGap) return cut(from, to, cue, event)
           if (ownsOutgoing(from, token)) resetChain(from)
