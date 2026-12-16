@@ -8,10 +8,20 @@ defmodule BeatgridWeb.TrackLive do
 
   alias Beatgrid.Analysis
   alias Beatgrid.Library
-  alias Beatgrid.Library.{EndingVoice, GenreFolders, Health, Marker, Track, Tracks}
+
+  alias Beatgrid.Library.{
+    EndingVoice,
+    GenreFolders,
+    Health,
+    Marker,
+    MusicalOpening,
+    Track,
+    Tracks
+  }
+
   alias Beatgrid.Loudness
   alias Beatgrid.Lyrics
-  alias Beatgrid.Markers.ChorusReview
+  alias Beatgrid.Markers.{ChorusReview, OpeningReview}
   alias Beatgrid.Mixes
   alias Beatgrid.Mixing
   alias Beatgrid.Operations
@@ -32,7 +42,7 @@ defmodule BeatgridWeb.TrackLive do
   }
 
   alias Beatgrid.YouTube
-  alias BeatgridWeb.{LibraryNavigation, TrackNavigation}
+  alias BeatgridWeb.{LibraryNavigation, RecordOpening, TrackNavigation}
   import BeatgridWeb.MarkerEvents, only: [is_edit: 1]
   alias BeatgridWeb.MarkerEvents
   alias Phoenix.LiveView.JS
@@ -382,6 +392,42 @@ defmodule BeatgridWeb.TrackLive do
     end
   end
 
+  def handle_event("opening_choice", %{"action" => action, "key" => key}, socket) do
+    track = socket.assigns.track
+    info = MusicalOpening.info(track)
+
+    case action do
+      "original" ->
+        {:noreply, push_event(socket, "track:audition", %{at_ms: 0})}
+
+      "listen" ->
+        {:noreply,
+         push_event(socket, "track:audition", %{at_ms: info.suggested_ms || info.start_ms})}
+
+      "accept" ->
+        save_opening(socket, key, :accept)
+
+      "reject" ->
+        save_opening(socket, key, 0)
+
+      "reset" ->
+        save_opening(socket, key, :reset)
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("opening_adjust", %{"key" => key, "seconds" => value}, socket)
+      when is_binary(value) do
+    if Regex.match?(~r/\A[0-9]{1,7}([.,][0-9]{1,3})?\z/, value) do
+      {seconds, ""} = value |> String.replace(",", ".") |> Float.parse()
+      save_opening(socket, key, round(seconds * 1000))
+    else
+      {:noreply, assign(socket, marker_error: "Informe o início em segundos, por exemplo 12,4.")}
+    end
+  end
+
   def handle_event("detect_markers", _params, socket) do
     {:ok, _job} = MarkerAnalyzeWorker.enqueue(socket.assigns.track.id)
 
@@ -529,6 +575,13 @@ defmodule BeatgridWeb.TrackLive do
   # The same job the Manutenção batch runs, as a batch of one: backup first, undoable there.
   defp enqueue_step("gain", track), do: GainApplyWorker.enqueue(track.id, Uniq.UUID.uuid7())
   defp enqueue_step("lyrics", track), do: VocalReview.enqueue(track)
+
+  defp save_opening(socket, key, action) do
+    case OpeningReview.save(socket.assigns.track, key, action, origin: :user) do
+      {:ok, _} -> {:noreply, socket |> assign(marker_error: nil, reviewing: nil) |> reload()}
+      {:error, error} -> {:noreply, socket |> reload() |> assign(marker_error: error.message)}
+    end
+  end
 
   defp find_marker(socket, key),
     do: Enum.find(socket.assigns.track.cue_points || [], &(Marker.edit_key(&1) == key))
@@ -1131,6 +1184,10 @@ defmodule BeatgridWeb.TrackLive do
                   Detectar refaz entrada e saída automáticas. Marcadores conferidos ficam.
                 </p>
 
+                <RecordOpening.bench
+                  :if={MusicalOpening.youtube?(@track) and not needs_recovery?(@track)}
+                  track={@track}
+                />
                 <.ruler
                   :if={is_integer(@track.duration_ms) and @track.duration_ms > 0}
                   track={@track}

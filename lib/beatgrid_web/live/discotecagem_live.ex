@@ -34,11 +34,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   alias Beatgrid.Library
   alias Beatgrid.Library.Health
+  alias Beatgrid.Library.MusicalOpening
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Lyrics
   alias Beatgrid.Playback
   alias Beatgrid.Sets
   alias BeatgridWeb.BoothLibrary
+  alias BeatgridWeb.RecordOpening
   alias BeatgridWeb.SetChoices
   alias BeatgridWeb.TrackIdentity
 
@@ -166,7 +168,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
            track: track_payload(first.track),
            autoplay: true,
            set_id: set.id,
-           at_ms: 0
+           at_ms: default_start(first.track)
          })
          |> push_hint(Sets.entry_after(set.id, first.track.id, nil, loop_opts(socket)))}
     end
@@ -717,7 +719,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         track: track_payload(next.track),
         autoplay: true,
         set_id: socket.assigns.set.id,
-        at_ms: transition_to_ms(next.transition)
+        at_ms: transition_to_ms(next.transition, next.track)
       })
     else
       Playback.set_now_playing(%{track_id: id, set_id: nil})
@@ -959,7 +961,21 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
+  defp load_position(socket, nil, track), do: {default_start(track), socket}
   defp load_position(socket, _at_ms, _track), do: {0, socket}
+
+  defp default_start(track), do: MusicalOpening.info(track).start_ms
+
+  defp opening_payload(track) do
+    info = MusicalOpening.info(track)
+
+    if MusicalOpening.youtube?(track) or info.confidence == :manual do
+      Map.merge(info, %{
+        summary: RecordOpening.summary(info),
+        description: RecordOpening.reason(info.reason)
+      })
+    end
+  end
 
   # Ids vêm do cliente: um id malformado não pode derrubar a LiveView (o
   # remount destruiria o áudio), e um id sumido vira nil, não crash.
@@ -1199,8 +1215,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   defp preflight_label(issue), do: issue |> Sets.preflight_problem() |> health_label()
 
-  defp transition_to_ms(%{"to_ms" => ms}) when is_integer(ms) and ms > 0, do: ms
-  defp transition_to_ms(_transition), do: 0
+  defp transition_to_ms(%{"to_ms" => ms}, _track) when is_integer(ms) and ms >= 0, do: ms
+  defp transition_to_ms(_transition, track), do: default_start(track)
 
   # No recognized words and no analysis yet both draw an empty lyric lane.
   # Only a completed pass can inform the instrumental score.
@@ -1227,6 +1243,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
       beats: track.beat_times_ms,
       duration_ms: track.duration_ms,
       markers: track.cue_points || [],
+      opening: opening_payload(track),
       lyrics: transcript.lyrics,
       transcribed: transcript.transcribed,
       # The spinning vinyl label: album art if trusted, else initials on a stable
@@ -3899,6 +3916,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             }
             this.pendingHint = null
             this.hint = {...hint, deck}
+            hint.track.launchMs = Math.round(this.engine.decks[deck].platterTime() * 1000)
             this.tracks[deck] = hint.track
             this.renderDeckStatics(deck, hint.track)
             this.loadWave(deck, hint.track)
@@ -3926,6 +3944,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
               }
               this.pushEvent("deck_loaded", {deck, track_id: track.id, replaced_hint_id: replaced})
             }
+            track.launchMs = at_ms ?? 0
             this.tracks[deck] = track
             this.renderDeckStatics(deck, track)
             this.loadWave(deck, track)
@@ -3944,6 +3963,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           clearDeckStatics(d) {
+            byId(`dj-opening-${d}`).hidden = true
             this.loopControls[d].loaded(false)
             byId(`dj-markcue-${d}`).disabled = true
             this.setVinyl(d, null)
@@ -4012,6 +4032,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 windowS: waveWindow(deck),
                 bpm: deck.bpm,
                 gridPhaseMs: gridPhase(track),
+                launchMs: track?.opening ? track.launchMs : null,
+                reviewMs: track?.opening?.confidence === "review" ? track.opening.suggested_ms : null,
                 markers,
                 lyrics: track?.lyrics,
                 lyricsBand,
@@ -4111,18 +4133,39 @@ defmodule BeatgridWeb.DiscotecagemLive do
           },
 
           renderMarkers(d, track) {
+            const link = byId(`dj-opening-${d}`)
+            const point = track.opening
+            link.hidden = !point
+            if (point) {
+              const planned = track.launchMs !== point.start_ms
+              const seconds = (track.launchMs / 1000).toLocaleString("pt-BR")
+              link.textContent = planned ? `Entrada · ${seconds} s` : point.summary
+              link.title = (planned ? "Ponto desta carga." : point.description) + " Ajustar entrada na ficha."
+              link.href = `/track/${track.id}#track-markers`
+              link.dataset.review = String(!planned && point.confidence === "review")
+            }
             const marks = byId(`dj-marks-${d}`)
             const duration = this.engine.decks[d].el.duration
             const dur = Number.isFinite(duration) ? duration * 1000 : 0
             const COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c", vocal: "#a594f5"}
             if (marks) {
               marks.innerHTML = ""
+              if (point && dur && track.launchMs > 0 && track.launchMs < dur) {
+                const head = document.createElement("div")
+                head.className = "dj-opening-region"
+                head.style.width = (track.launchMs / dur * 100) + "%"
+                marks.appendChild(head)
+              }
               ;(track.markers || []).forEach((m) => {
                 if (!dur || m.ms < 0 || m.ms >= dur) return
                 const tick = document.createElement("div")
                 tick.style.cssText =
                   `position:absolute;top:0;bottom:0;left:${(m.ms / dur) * 100}%;` +
                   `width:2px;background:${COLORS[m.type] || COLORS.cue}`
+                if (m.type === "intro" && point?.confidence === "review" && m.ms === point.suggested_ms) {
+                  tick.style.background = "none"
+                  tick.style.borderLeft = "2px dashed var(--amber)"
+                }
                 marks.appendChild(tick)
               })
               // Where the voice is: each sung span as a faint bar under the cue ticks.

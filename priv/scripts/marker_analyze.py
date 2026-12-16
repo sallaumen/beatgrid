@@ -28,6 +28,7 @@ import subprocess
 import numpy as np
 import librosa
 
+from musical_opening import recorded_opening
 from musical_ending import recorded_mix_out
 
 SR = 11025            # mono analysis rate — plenty for energy/beat/structure
@@ -211,6 +212,7 @@ def main():
 
     features = beat_features(y, beat_frames)
     beats_ms = [round(float(t) * 1000) for t in beat_times]
+    opening = recorded_opening(path, SR, beats_ms)
     outro_ms, drop_db = recorded_mix_out(path, dur, beats_ms, intro_ms)
     repeats = [r for r in repeated_sections(features, beat_times)
                if r["ms"] >= (intro_ms or 0) + 3000 and r["repeat_ms"] < (outro_ms or dur)]
@@ -220,7 +222,7 @@ def main():
     beat_ms = None
     if beat_times.size >= 2:
         beat_ms = int(round(float(np.median(np.diff(beat_times))) * 1000))
-    emit({"markers": {"intro_ms": intro_ms, "outro_ms": outro_ms, "outro_drop_db": drop_db,
+    emit({"markers": {"opening": opening, "intro_ms": intro_ms, "outro_ms": outro_ms, "outro_drop_db": drop_db,
                       "beat_ms": beat_ms, "bpm": bpm, "sections": secs, "repeats": repeats}})
 
 

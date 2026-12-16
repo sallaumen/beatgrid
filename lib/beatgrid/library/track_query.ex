@@ -241,11 +241,15 @@ defmodule Beatgrid.Library.TrackQuery do
     Repo.one(from t in Track, where: t.id == ^id and t.rel_path == ^rel_path, lock: "FOR UPDATE")
   end
 
-  @doc "Reads and locks only the cue list for a marker edit within a transaction."
-  @spec locked_cues(Ecto.UUID.t()) :: %{cue_points: list() | nil} | nil
+  @doc "Reads and locks the cue list and recording version for a marker edit within a transaction."
+  @spec locked_cues(Ecto.UUID.t()) ::
+          %{cue_points: list() | nil, content_sha256: String.t() | nil} | nil
   def locked_cues(id) do
     Repo.one(
-      from t in Track, where: t.id == ^id, select: map(t, [:cue_points]), lock: "FOR UPDATE"
+      from t in Track,
+        where: t.id == ^id,
+        select: map(t, [:cue_points, :content_sha256]),
+        lock: "FOR UPDATE"
     )
   end
 

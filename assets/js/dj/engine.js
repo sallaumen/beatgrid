@@ -128,8 +128,14 @@ function otherId(deckId) {
   return deckId === "a" ? "b" : "a"
 }
 
+// Every choice is already on the source clock. An explicit zero is intentional.
+function hintPosition(hint) {
+  return hint.transition?.to_ms ?? hint.track.opening?.start_ms ?? 0
+}
+
 // A freely loaded record opens its CUE memory on the first saved mark or credible entrance.
 function transportCue(track) {
+  if (track.opening) return track.opening.start_ms
   const points = (track.markers || []).filter(m => m && Number.isInteger(m.ms) && m.ms >= 0 &&
     (!track.duration_ms || m.ms < track.duration_ms) && m.type !== "outro" && m.type !== "vocal" &&
     (m.source !== "auto" || m.type === "intro" || isSectionCue(m, track.duration_ms)))
@@ -1351,7 +1357,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       boundaryOnce(deck.trackId, () => {
         const planned = hint.transition?.type
         if (!breather && planned && planned !== "cut") emit("planDowngraded", {planned})
-        const transition = breather || naturalGap ? hint.transition : {type: "cut", to_ms: hint.transition?.to_ms ?? 0}
+        const transition = breather || naturalGap ? hint.transition : {type: "cut", to_ms: hintPosition(hint)}
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
     } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
@@ -1651,6 +1657,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function handoff(from, to, event, overlap, change = ctx.currentTime) {
     from.waitForTrackEnd = false
+    // A live seek belongs to the outgoing play, not a new lap on the same platter.
+    // A later hand edit on the idle deck still takes precedence over revised hints.
+    from._cued = false
     state.activeDeck = to.id
     state.hint = null
     state.firedForTrack = null
@@ -2192,7 +2201,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         // retry may release the same silence, even if the old record ended.
         gap.attemptedLoad = to.loadToken
         state.pendingEntry = to.id
-        receiveEntry(from, to, state.hint.transition?.to_ms ?? 0, cue => {
+        receiveEntry(from, to, hintPosition(state.hint), cue => {
           state.breatherGap = null
           if (naturalGap) return cut(from, to, cue, event)
           if (ownsOutgoing(from, token)) resetChain(from)
@@ -3124,7 +3133,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (roomAvailable && ctx.state === "suspended") ctx.resume()
     },
 
-    loadDeck(deckId, track, {autoplay = false, atMs = 0} = {}) {
+    loadDeck(deckId, track, {autoplay = false, atMs = track.opening?.start_ms ?? 0} = {}) {
       if (autoplay && !roomAvailable) return false
       const deck = decks[deckId]
       if (earlyReceiver) passage.arrive()
@@ -3137,7 +3146,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (state.pendingEntry === deckId) state.cancelEntry?.()
       // Only a silent breather frees a deck that still owns a live set boundary.
       if (!autoplay && sessionDeck() === deckId && !activeBreatherGap()) return false
-      if (deckBusy(deckId) || !deck.load(track, atMs)) return false
+      if (deckBusy(deckId) || !deck.load(track, atMs, track.opening ? atMs : undefined)) return false
       // Replacing a reserved record withdraws the old timed handoff, even with AUTO on.
       if (!autoplay && saved?.pair.to === deckId) decks[saved.pair.from].waitForTrackEnd = true
       // A fresh load is a fresh instrument — loop off (chips/região avisados),
@@ -3192,9 +3201,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // the incoming deck never started. Dead air, stuck crossfader, frozen
       // scratch visuals. The hint parks as pending and re-arms after the drop.
       if (deckBusy(idle)) return false
-      const atMs = hint.transition?.to_ms ?? 0
+      const atMs = hintPosition(hint)
       const cueMs = hint.transition?.to_ms ?? transportCue(hint.track)
-      if (deck.trackId !== hint.track.id || deck.el.error || deck.el.ended) {
+      // WebKit can leave a paused decoded platter's backup at HAVE_CURRENT_DATA.
+      // Refresh it once on reuse, retaining the canplay gate and any new DJ cue.
+      const stalled = deck.resumeFromRecording && !deck._cued && !deck.ready()
+      if (deck.trackId !== hint.track.id || deck.el.error || deck.el.ended || stalled) {
         resetDeck(deck)
         deck.load(hint.track, atMs, cueMs)
       } else if (!deck._cued) {
@@ -3393,7 +3405,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const from = decks[active]
       if (state.firedForTrack === from.trackId) return {ok: false, reason: "too_fast"}
       this.resume()
-      const transition = hint.transition || {type: "cut", to_ms: 0}
+      const transition = hint.transition || {type: "cut", to_ms: hintPosition(hint)}
       boundaryOnce(from.trackId, () => fireTransition(from, decks[hint.deck], transition, "manual", "hint", hint.set_id))
       return {ok: true, type: transition.type || "cut"}
     },
