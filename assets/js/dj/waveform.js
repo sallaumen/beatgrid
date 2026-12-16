@@ -187,7 +187,7 @@ export function mountDeckWave(canvas, deck, seekTo) {
     displayedLoad = deck.loadToken
     const loop = state.loop?.on ? state.loop : null
     const picture = state.playing ? null : [state.entry, state.posS, state.windowS, state.bpm,
-      state.gridPhaseMs, state.markers, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label,
+      state.gridPhaseMs, state.markers, state.launchMs, state.reviewMs, loop?.startMs, loop?.endMs, state.fireMs, state.accent, state.label,
       JSON.stringify(state.throwShapes || []), state.suggestions, JSON.stringify(state.roteiro || []),
       state.lyrics, state.lyricsBand]
     if (picture && parked && picture.every((value, i) => value === parked[i])) return
@@ -282,6 +282,18 @@ export function drawWave(canvas, state) {
     }
   }
 
+  // Source coordinates stay intact: the shaded pre-roll remains seekable.
+  if (state.launchMs > 0) {
+    const left = Math.max(0, -startS * pxPerS)
+    const right = (state.launchMs / 1000 - startS) * pxPerS
+    if (right > left && left < w) {
+      g.fillStyle = "rgba(0,0,0,.58)"
+      g.fillRect(left, 0, Math.min(w, right) - left, waveH)
+      g.fillStyle = MARKER_COLORS.intro
+      g.fillRect(right - ratio, 0, 2 * ratio, waveH)
+    }
+  }
+
   drawThrows(g, state.throwShapes, {startS, pxPerS, w, waveH})
   drawSuggestions(g, state.suggestions, {startS, pxPerS, w, waveH})
   drawRoteiro(g, state.roteiro, {startS, pxPerS, w, waveH, ratio})
@@ -290,6 +302,11 @@ export function drawWave(canvas, state) {
   for (const m of state.markers || []) {
     const x = (m.ms / 1000 - startS) * pxPerS
     if (x < 0 || x > w) continue
+    if (m.type === "intro" && m.ms === state.reviewMs && m.source === "auto") {
+      g.fillStyle = MARKER_COLORS.cue
+      for (let y = 0; y < h; y += 6 * ratio) g.fillRect(x - ratio, y, 2 * ratio, 3 * ratio)
+      continue
+    }
     g.fillStyle = MARKER_COLORS[m.type] || MARKER_COLORS.cue
     g.fillRect(x - 1, 0, 2, h)
     g.beginPath()

@@ -453,3 +453,17 @@ test("the track marker control follows the local selection across loading, playi
   assert.equal(nextButton.disabled, true)
 })
 
+
+test("the set player applies each absolute opening once, including zero", t => {
+  const {select, media, listeners, pushes} = fixture(t)
+  select("one", {set_id: "baile"})
+  media.metadata()
+  for (const [id, at_ms] of [["two", 4200], ["three", 0]]) {
+    end(media)
+    const {play_token} = advanceRequest(pushes)
+    listeners.play_track({id, src: "/audio/" + id, set_id: "baile", after_token: play_token, at_ms})
+    media.metadata()
+    assert.equal(media.currentTime, at_ms / 1000)
+    assert.equal(media.paused, false)
+  }
+})

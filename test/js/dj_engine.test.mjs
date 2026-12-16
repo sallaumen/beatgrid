@@ -2612,6 +2612,27 @@ for (const type of ["fade", "filter", "lowpass", "echo", "bass_swap", "brake"]) 
   })
 }
 
+for (const mode of ["suggestion", "manual", "saved", "cued", "replacement"]) {
+  test(`fade handoff keeps the intended channel envelope for ${mode}`, async t => {
+    const {engine, hint, a, advances} = booth(t)
+    const {a: out, b: into} = engine.decks
+    hint({type: "fade", enabled: true, from_ms: 48000, to_ms: mode === "replacement" ? null : 0,
+      reason: mode === "saved" ? null : "Queda de energia"})
+    if (mode === "cued") engine.cueTo("b", 1500)
+    const ramp = t.mock.method(into.gain.gain, "linearRampToValueAtTime")
+    const start = engine.ctx.currentTime
+    if (mode === "manual") assert.equal(engine.fireHint().ok, true)
+    else a.at(48)
+    await Promise.resolve()
+    assert.equal(advances.length, 1)
+    // A already fades through the crossfader. A second fade here squares its attenuation.
+    assert.equal(out.gain.gain.value, mode === "suggestion" ? 1 : 0)
+    const [target, end] = ramp.mock.calls.at(-1).arguments
+    assert.equal(target, 1)
+    assert.ok(Math.abs(end - start - (mode === "suggestion" ? 2.2 : 4.4)) < 1e-6)
+  })
+}
+
 test("AUTO fits its crossfade to the section remaining after a prepared hot cue", async t => {
   const {engine, a, b, tick} = booth(t)
   engine.armHint({
@@ -6209,23 +6230,76 @@ test("cancelling a crossfade parks the decoded receiver without a stalled paused
   assert.equal(b.paused, false)
 })
 
-for (const mode of ["suggestion", "manual", "saved", "cued", "replacement"]) {
-  test(`fade handoff keeps the intended channel envelope for ${mode}`, async t => {
-    const {engine, hint, a, advances} = booth(t)
-    const {a: out, b: into} = engine.decks
-    hint({type: "fade", enabled: true, from_ms: 48000, to_ms: mode === "replacement" ? null : 0,
-      reason: mode === "saved" ? null : "Queda de energia"})
-    if (mode === "cued") engine.cueTo("b", 1500)
-    const ramp = t.mock.method(into.gain.gain, "linearRampToValueAtTime")
-    const start = engine.ctx.currentTime
-    if (mode === "manual") assert.equal(engine.fireHint().ok, true)
-    else a.at(48)
-    await Promise.resolve()
-    assert.equal(advances.length, 1)
-    // A already fades through the crossfader. A second fade here squares its attenuation.
-    assert.equal(out.gain.gain.value, mode === "suggestion" ? 1 : 0)
-    const [target, end] = ramp.mock.calls.at(-1).arguments
-    assert.equal(target, 1)
-    assert.ok(Math.abs(end - start - (mode === "suggestion" ? 2.2 : 4.4)) < 1e-6)
-  })
-}
+test("a reviewed opening is absolute, including a rejected lead-in and a seek back to zero", t => {
+  const {engine} = booth(t)
+  const track = {id: "with-head", src: "b", duration_ms: 60000, opening: {start_ms: 4200},
+    markers: [{ms: 1000, type: "intro", source: "auto"}]}
+  const deck = engine.decks.b
+  engine.armHint({track, transition: null})
+  assert.equal(deck.platterTime(), 4.2)
+  assert.equal(deck.cueMs, 4200)
+  engine.armHint({track, transition: {type: "cut", to_ms: 7300}})
+  assert.equal(deck.platterTime(), 7.3)
+  engine.cueTo("b", 0)
+  engine.armHint({track, transition: {type: "cut", to_ms: 7900}})
+  assert.equal(deck.platterTime(), 0)
+  engine.loadDeck("b", {...track, id: "rejected", opening: {start_ms: 0}})
+  assert.equal(deck.cueMs, 0)
+})
+
+test("manual opening survives looping, tempo sync, CUE and analysis on another version", t => {
+  const {engine, b} = booth(t)
+  const track = {id: "prepared", src: "b", bpm: 120, duration_ms: 60000, opening: {start_ms: 4200}}
+  engine.loadDeck("b", track)
+  engine.setRate("b", 1.02)
+  engine.sync("b")
+  engine.beatLoop("b", 4)
+  assert.equal(engine.loopState("b").startMs, 4200)
+  engine.playPause("b")
+  assert.equal(b.currentTime, 4.2)
+  b.currentTime = 4.9
+  engine.updateShowMarkers(track.id, [{ms: 8000, type: "intro"}])
+  assert.equal(b.currentTime, 4.9)
+  engine.cueButton("b", true)
+  engine.cueButton("b", false)
+  assert.equal(engine.decks.b.platterTime(), 4.2)
+})
+
+test("switching records before canplay discards the previous opening", t => {
+  const {engine, b} = booth(t)
+  b.readyState = 0
+  const track = {id: "early", src: "early", duration_ms: 60000, opening: {start_ms: 5100}}
+  engine.loadDeck("b", track)
+  engine.loadDeck("b", {...track, id: "late", src: "late", opening: {start_ms: 950}})
+  engine.playPause("b")
+  b.readyState = 4
+  b.dispatchEvent(new Event("canplay"))
+  assert.equal(b.currentTime, .95)
+})
+
+test("Auto re-arms a previously scrubbed recording when the set wraps in WebKit", async t => {
+  const {engine, a, b, hint, tick} = booth(t)
+  engine.cueTo("a", 460)
+  hint({type: "cut", from_ms: 48_000, to_ms: 6200})
+  assert.ok(engine.fireHint().ok)
+  await Promise.resolve()
+  tick(1000)
+  const deck = engine.decks.a
+  assert.equal(a.paused, true)
+  // Pausing a decoded recording can strand the native backup at HAVE_CURRENT_DATA.
+  deck.resumeFromRecording = true
+  a.readyState = 2
+  const before = deck.loadToken
+  const next = {track: {id: "one", src: "one", duration_ms: 60000, opening: {start_ms: 3600}}}
+  engine.armHint(next)
+  assert.equal(deck.platterTime(), 3.6)
+  assert.equal(deck.loadToken, before + 1)
+  engine.armHint(next)
+  assert.equal(deck.loadToken, before + 1)
+  assert.equal(engine.snapshot().hintReady, false)
+  a.ready()
+  b.end()
+  await Promise.resolve()
+  assert.equal(a.currentTime, 3.6)
+  assert.equal(a.paused, false)
+})

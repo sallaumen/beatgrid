@@ -7,6 +7,7 @@ defmodule BeatgridWeb.BoothInstruments do
   these components render the DOM controls and their stable hook-facing IDs.
   """
   use BeatgridWeb, :html
+  alias BeatgridWeb.RecordOpening
 
   import BeatgridWeb.BoothTracks, only: [booth_track_link: 1, version_path: 1, bpm_text: 1]
   import BeatgridWeb.UI
@@ -238,6 +239,14 @@ defmodule BeatgridWeb.BoothInstruments do
           >
             Deck {String.upcase(@d)}
           </h2>
+          <a
+            id={"dj-opening-#{@d}"}
+            phx-update="ignore"
+            hidden
+            target="_blank"
+            rel="noopener"
+            class="booth-feedback mr-auto truncate rounded-sm px-1 py-1 font-mono text-body-sm text-ink-secondary underline underline-offset-2 hover:text-primary data-[review=true]:text-amber"
+          ></a>
           <div
             :if={@track}
             data-mixing-only
@@ -981,6 +990,7 @@ defmodule BeatgridWeb.BoothInstruments do
           <.icon name="hero-chevron-up-micro" class="dj-mix-caret size-3 shrink-0 text-ink-muted" />
         </span>
         <span class="block truncate text-body font-semibold text-ink">
+          <RecordOpening.source track={@hint.track} />
           {@hint.track.tag_title || @hint.track.filename}
         </span>
         <span class="flex items-baseline justify-between gap-1">
