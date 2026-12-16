@@ -1,6 +1,7 @@
 defmodule BeatgridWeb.SetPassages do
   @moduledoc "Passage navigation and inline transition controls for the set planner."
   use BeatgridWeb, :html
+  alias BeatgridWeb.RecordOpening
 
   import BeatgridWeb.UI, only: [format_ms: 1, health_color: 1, transition_label: 1]
 
@@ -134,6 +135,7 @@ defmodule BeatgridWeb.SetPassages do
           <span class="text-caption font-semibold text-ink-muted">{label}</span>
           <span class="flex min-w-0 items-baseline gap-1.5 text-body-sm text-ink-secondary group-hover:text-primary-soft">
             <span class="shrink-0 font-mono text-caption tabular-nums">{entry.position}</span>
+            <RecordOpening.source track={entry.track} />
             <span class="truncate font-semibold">{title(entry.track)}</span>
           </span>
         </button>
