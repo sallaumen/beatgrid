@@ -16,7 +16,7 @@ defmodule Beatgrid.Workers.DedupWorker do
         Dedup.broadcast_progress(%{
           status: :done,
           batch_id: batch_id,
-          groups: exact + fuzzy + near + title
+          groups: exact + fuzzy + near + title + result.import_meta
         })
 
       {:error, _reason} = error ->
