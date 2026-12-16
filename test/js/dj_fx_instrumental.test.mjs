@@ -200,3 +200,33 @@ test("Forrodélico Alta leaves the reply intact when the earlier stereo slot sta
   const short = [{...lines[0], gap_ms: 250}, lines[1]]
   assert.ok(plan({...input, lines: short}).some(m => m.kind === "horizonte" && m.fromMs === 28000))
 })
+
+test("Forrodélico Alta catches short changes between phrase starts without crossing the voice or the exit", () => {
+  const beats = Array.from({length: 217}, (_, i) => i * 500)
+  const bandPhrase = from => from % 4000 === 2000 ? {contrast: 0.25, bright: true} : null
+  const input = {beats, durationMs: 108000, bandPhrase,
+    lines: [{ms: 12500, voice_end_ms: 12900, end_ms: 29500, label: "No salão"}]}
+  const sweeps = moves => moves.filter(m => ["phaser", "jato"].includes(m.kind))
+  const high = sweeps(plan(input))
+  assert.ok(high.length >= 10, String(high.length))
+  assert.ok(high.every(m => m.tailMs - m.fromMs === 2000))
+  assert.ok(high.every(m => m.fromMs >= 8000 && m.tailMs <= 104000 &&
+    (m.tailMs <= 11500 || m.fromMs >= 30500)))
+  assert.ok(high.every((m, i) => !i || m.fromMs - high[i - 1].tailMs >= 1000))
+  assert.deepEqual(sweeps(plan({...input, settings: setLevel(settings, "media")})), [])
+  assert.ok(plan({...input, settings: setMix(settings, "budget", 4)}).length <= 4)
+})
+
+test("short changes keep the original stereo choice and the dry landing of a measured arrival", () => {
+  const beats = Array.from({length: 217}, (_, i) => i * 500)
+  const input = {beats, durationMs: 108000, horizonEligible: () => true}
+  const main = from => from === 16000 ? {contrast: 0.5, widthChange: 0.2}
+    : from === 48000 ? {contrast: 0.2} : from === 46000 ? {contrast: 0.4, rising: true} : null
+  const baseline = plan({...input, bandPhrase: main})
+  assert.deepEqual(baseline.map(m => m.kind), ["horizonte", "reverso"])
+  const bandPhrase = from => main(from) ?? ([30000, 50000].includes(from) ? {contrast: 0.6, widthChange: 0.3} : null)
+  const expanded = plan({...input, bandPhrase})
+  for (const move of baseline) assert.deepEqual(expanded.find(m => m.id === move.id), move)
+  assert.ok(expanded.some(m => m.fromMs === 30000))
+  assert.ok(expanded.every(m => m.tailMs <= 48000 || m.fromMs >= 52000))
+})

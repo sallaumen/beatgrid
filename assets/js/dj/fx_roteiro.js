@@ -336,6 +336,32 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
     candidates.splice(candidates.indexOf(best), 1)
   }
   colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions)
+  if (rules.psychedelicHigh && occupied.length < rules.trackLimit) {
+    const accents = []
+    // Keep the chosen phrases (including both dry bars of an arrival). Use
+    // one bar before a distinct change in the remaining space. A constant
+    // sequence of equally strong windows is not a series of new accents.
+    const margin = Math.max(ARM_BEATS, rules.minGapBeats) * beat
+    for (let at = grid.line(start, BAR_BEATS, "ceil"); occupied.length < rules.trackLimit;) {
+      const fromMs = at, tailMs = grid.shift(fromMs, BAR_BEATS)
+      const until = grid.shift(tailMs, BAR_BEATS)
+      if (!(tailMs > fromMs && until > tailMs && until <= end)) break
+      at = tailMs
+      if (distance(fromMs, tailMs) < margin ||
+          protectedTimes.some(([a, b]) => a < tailMs + margin && b > fromMs - margin)) continue
+      const phrase = bandPhrase(fromMs, until)
+      if (!phrase) continue
+      const previous = grid.shift(fromMs, -BAR_BEATS)
+      const prior = previous >= beats[0] && bandPhrase(previous, tailMs)
+      if (prior && (prior.contrast >= phrase.contrast || (prior.rising && prior.contrast >= 0.3))) continue
+      const next = grid.shift(until, BAR_BEATS)
+      if (next <= end && bandPhrase(tailMs, next)?.contrast > phrase.contrast) continue
+      const accent = {fromMs, tailMs, ...phrase}
+      accents.push(accent)
+      occupied.push(accent)
+    }
+    colourPhrases(accents, chosen, rules, beat, grid, palette, horizonEligible, decisions)
+  }
 }
 
 function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions) {
