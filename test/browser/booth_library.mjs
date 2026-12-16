@@ -321,7 +321,17 @@ try {
   await page.waitForFunction(() => !window.__djEngine.snapshot().transitioning, null, {timeout: 15000})
   await page.locator('[data-dj-fire][data-live="true"]').waitFor({state: "detached"})
   assert.equal(await page.locator(".dj-mix-cross-slot").getAttribute("data-side"), "B")
-  assert.equal((await playing(page, last)).deck, "b")
+  // The decoded receiver can own the program while WebKit's muted backup
+  // stays at zero. Require a moving program clock AND signal after the fader.
+  const at = await page.evaluate(() => window.__djEngine.decks.b.positionMs())
+  const result = await page.waitForFunction(([id, start]) => {
+    const engine = window.__djEngine
+    const deck = engine.decks.b
+    if (deck.trackId !== id || engine.programDeck() !== "b" || deck.positionMs() <= start + 250) return
+    const {b, master} = engine.levels()
+    if (b > .01 && master > .01) return {elapsedMs: deck.positionMs() - start, b, master}
+  }, [last, at], {timeout: 5000, polling: 100})
+  console.log("receiver and program RMS after re-arming", await result.jsonValue())
   assert.deepEqual(errors, [])
   console.log("booth library: ok")
 } catch (error) {
