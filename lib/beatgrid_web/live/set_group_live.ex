@@ -3,7 +3,7 @@ defmodule BeatgridWeb.SetGroupLive do
   use BeatgridWeb, :live_view
   import BeatgridWeb.UI
   alias Beatgrid.{GroupSessions, SetGroups, Sets}
-  alias BeatgridWeb.SetChoices
+  alias BeatgridWeb.{GroupPicker, SetChoices}
 
   @impl true
   def mount(_, _, socket) do
@@ -19,14 +19,24 @@ defmodule BeatgridWeb.SetGroupLive do
 
   @impl true
   def handle_params(params, _, socket) do
-    socket = assign(socket, panel: :tracks, saved: false)
+    source = if !params["id"], do: source_set(params["set"])
+    socket = assign(socket, panel: :tracks, saved: false, source: source)
     {:noreply, load(socket, params["id"], params["bloco"])}
   end
+
+  defp source_set(id) when is_binary(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> Sets.get(uuid)
+      :error -> nil
+    end
+  end
+
+  defp source_set(_), do: nil
 
   defp load(socket, id, block_id) do
     socket =
       assign(socket,
-        groups: SetGroups.list(),
+        groups: [],
         plan: nil,
         selected: nil,
         sessions: [],
@@ -35,7 +45,11 @@ defmodule BeatgridWeb.SetGroupLive do
 
     case id && SetGroups.plan(id) do
       nil when is_nil(id) ->
+        groups = SetGroups.choices()
+
         socket
+        |> assign(:groups, groups)
+        |> SetChoices.subscribe(groups |> Enum.flat_map(& &1.sources) |> Enum.uniq())
 
       nil ->
         socket
@@ -70,6 +84,11 @@ defmodule BeatgridWeb.SetGroupLive do
 
   def handle_info({:group_sessions_changed, _}, socket), do: {:noreply, socket}
 
+  def handle_info({event, id}, %{assigns: %{source: %{id: id}}} = socket)
+      when event in [:set_renamed, :set_list_changed] do
+    {:noreply, socket |> assign(:source, source_set(id)) |> refresh()}
+  end
+
   def handle_info({event, _}, socket)
       when event in [
              :group_changed,
@@ -90,10 +109,35 @@ defmodule BeatgridWeb.SetGroupLive do
   end
 
   def handle_event("new", %{"name" => name}, socket) do
-    case SetGroups.create(name, :planner) do
+    result =
+      case socket.assigns.source do
+        nil -> SetGroups.create(name, :planner)
+        source -> SetGroups.create_with_set(name, source.id, :planner)
+      end
+
+    case result do
       {:ok, group} -> {:noreply, push_patch(socket, to: ~p"/grupos/#{group.id}")}
       _ -> invalid(socket)
     end
+  end
+
+  def handle_event(
+        "add_source",
+        %{"source" => source, "group" => group},
+        %{assigns: %{source: %{id: source}, groups: groups}} = socket
+      ) do
+    with true <- Enum.any?(groups, &(&1.id == group)),
+         {:ok, linked} <- SetGroups.link(group, source, nil, :planner) do
+      {:noreply, push_patch(socket, to: block_path(group, List.last(linked.blocks)["id"]))}
+    else
+      _ -> invalid(socket)
+    end
+  end
+
+  def handle_event("open_group", %{"group" => id}, socket) do
+    if Enum.any?(socket.assigns.groups, &(&1.id == id)),
+      do: start_group(socket, id),
+      else: invalid(socket)
   end
 
   def handle_event(
@@ -112,16 +156,7 @@ defmodule BeatgridWeb.SetGroupLive do
   end
 
   def handle_event("start", %{"group" => id}, %{assigns: %{plan: %{group: %{id: id}}}} = socket) do
-    case GroupSessions.start(id, :planner) do
-      {:ok, session} ->
-        {:noreply, push_navigate(socket, to: ~p"/discotecagem?set=#{session.id}")}
-
-      _ ->
-        {:noreply,
-         socket
-         |> refresh()
-         |> put_flash(:error, "Confira os blocos vazios ou indisponíveis e tente de novo.")}
-    end
+    start_group(socket, id)
   end
 
   def handle_event(
@@ -156,6 +191,19 @@ defmodule BeatgridWeb.SetGroupLive do
   end
 
   def handle_event(_, _, socket), do: invalid(socket)
+
+  defp start_group(socket, id) do
+    case GroupSessions.start(id, :planner) do
+      {:ok, session} ->
+        {:noreply, push_navigate(socket, to: ~p"/discotecagem?set=#{session.id}")}
+
+      _ ->
+        {:noreply,
+         socket
+         |> refresh()
+         |> put_flash(:error, "Confira os blocos vazios ou indisponíveis e tente de novo.")}
+    end
+  end
 
   defp after_unlink(%{selected: selected, plan: plan}, group) do
     index = Enum.find_index(plan.blocks, &(&1.id == selected.id))
@@ -198,11 +246,6 @@ defmodule BeatgridWeb.SetGroupLive do
   defp minutes(_), do: :invalid
   defp block_path(group, block), do: ~p"/grupos/#{group}?bloco=#{block}"
 
-  defp clock(ms) do
-    secs = div(ms, 1000)
-    "#{div(secs, 3600)}:#{pad_block(rem(div(secs, 60), 60))}:#{pad_block(rem(secs, 60))}"
-  end
-
   defp delta(_, nil), do: "Sem meta"
 
   defp delta(ms, minutes) do
@@ -221,15 +264,17 @@ defmodule BeatgridWeb.SetGroupLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.app_shell flash={@flash} active={:sets} socket={@socket} viewport>
+    <.app_shell flash={@flash} active={:groups} socket={@socket} viewport>
       <div
         id="night-planner"
         phx-hook=".Planner"
         class="night mx-auto flex w-full max-w-[1600px] flex-col gap-3 p-4 text-body desk:min-h-0 desk:flex-1"
       >
         <header class="flex shrink-0 flex-wrap items-center gap-3 desk:flex-nowrap">
-          <.link navigate={~p"/set"} class="night-action">← Montagem de sets</.link>
-          <.link :if={@plan} patch={~p"/grupos"} class="text-primary-soft hover:underline">Grupos de sets</.link>
+          <GroupPicker.source_nav
+            active={:groups}
+            source={@source || (@selected && @selected.available && %{id: @selected.set_id})}
+          />
           <h1
             class="min-w-0 break-words text-title font-semibold desk:flex-1 desk:truncate"
             title={@plan && @plan.group.name}
@@ -265,9 +310,17 @@ defmodule BeatgridWeb.SetGroupLive do
           </button>
         </header>
         <section :if={!@plan} class="mx-auto w-full max-w-[900px] overflow-auto py-4">
-          <h2 class="text-heading font-semibold">Programe a noite com os sets que você já montou</h2>
+          <h2 :if={@source} class="break-words text-heading font-semibold">
+            Escolha um grupo para “{@source.name}”
+          </h2>
+          <h2 :if={!@source} class="text-heading font-semibold">
+            Programe a noite com os sets que você já montou
+          </h2>
           <p class="mt-1 text-body-lg text-ink-muted">
-            Os originais ficam vinculados. Cada sessão na cabine guarda sua própria fila.
+            {if @source,
+              do:
+                "Vincular inclui o set no fim do grupo. Abrir na cabine cria uma fila com os blocos já vinculados.",
+              else: "Os originais ficam vinculados. Cada sessão na cabine guarda sua própria fila."}
           </p>
           <form id="new-group" phx-submit="new" class="my-5 flex flex-wrap gap-2">
             <input
@@ -278,22 +331,11 @@ defmodule BeatgridWeb.SetGroupLive do
               required
               maxlength="120"
             />
-            <button class="night-primary">Criar grupo</button>
+            <button class="night-primary" phx-disable-with="Criando…">{if @source,
+              do: "Criar e vincular",
+              else: "Criar grupo"}</button>
           </form>
-          <.link
-            :for={group <- @groups}
-            patch={~p"/grupos/#{group.id}"}
-            class="flex items-center gap-4 border-t border-white/10 py-4 hover:bg-surface"
-          >
-            <span class="min-w-0 flex-1 break-words text-body-lg font-semibold">{group.name}</span>
-            <span class="font-mono text-ink-secondary">{length(group.blocks)} blocos</span>
-            <span class="font-mono text-ink-muted">{Calendar.strftime(group.updated_at, "%d/%m/%Y")} · {String.slice(
-              group.id,
-              -4,
-              4
-            )}</span>
-            <.icon name="hero-chevron-right" class="size-4 text-primary-soft" />
-          </.link>
+          <GroupPicker.rows groups={@groups} source={@source} />
         </section>
         <%= if @plan do %>
           <.summary plan={@plan} selected={@selected} panel={@panel} />
@@ -516,10 +558,10 @@ defmodule BeatgridWeb.SetGroupLive do
     ~H"""
     <section id="group-summary" class="shrink-0 border-y border-white/10 py-2">
       <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span class="font-mono text-title font-semibold">{clock(@plan.duration_ms)}</span>
+        <span class="font-mono text-title font-semibold">{GroupPicker.duration(@plan.duration_ms)}</span>
         <span class="text-ink-secondary">de áudio · {@plan.count} faixas · {length(@plan.blocks)} blocos</span>
         <span :if={@plan.target_ms > 0} class="text-ink-secondary">Metas somadas
-        <strong class="font-mono">{clock(@plan.target_ms)}</strong></span>
+        <strong class="font-mono">{GroupPicker.duration(@plan.target_ms)}</strong></span>
         <span :if={@plan.repeats > 0} class="text-amber">{@plan.repeats} repetições mantidas</span>
         <span :if={@plan.pending > 0} class="text-amber">{@plan.pending} sem duração</span>
         <span :if={@plan.missing > 0} class="text-coral-soft">{@plan.missing} indisponíveis</span>
@@ -535,8 +577,8 @@ defmodule BeatgridWeb.SetGroupLive do
           :if={block.duration_ms > 0}
           data-open-block
           patch={block_path(@plan.group.id, block.id)}
-          title={"#{block.name} · #{clock(block.duration_ms)} · #{share(block.duration_ms,@plan.duration_ms)}"}
-          aria-label={"Bloco #{n}, #{block.name}, #{clock(block.duration_ms)}"}
+          title={"#{block.name} · #{GroupPicker.duration(block.duration_ms)} · #{share(block.duration_ms,@plan.duration_ms)}"}
+          aria-label={"Bloco #{n}, #{block.name}, #{GroupPicker.duration(block.duration_ms)}"}
           aria-current={block.id == @selected.id && "true"}
           style={"#{block_color(block.color)}; flex: #{block.duration_ms} 1 0%"}
           class="night-segment booth-feedback flex min-w-0 items-center gap-1 overflow-hidden"
@@ -612,7 +654,7 @@ defmodule BeatgridWeb.SetGroupLive do
             <span class="font-mono text-body-sm text-ink-secondary">{style.count} {if style.count == 1,
               do: "faixa",
               else: "faixas"}</span>
-            <span class="font-mono">{clock(style.duration_ms)}</span>
+            <span class="font-mono">{GroupPicker.duration(style.duration_ms)}</span>
             <span class="w-10 text-right font-mono text-primary-soft">{share(
               style.duration_ms,
               @plan.duration_ms
@@ -667,7 +709,7 @@ defmodule BeatgridWeb.SetGroupLive do
             :if={@block.available && @block.count > 0}
             class="font-mono text-body-sm text-ink-secondary"
           >
-            {clock(@block.duration_ms)} · {share(@block.duration_ms, @plan.duration_ms)} · {@block.count} faixas
+            {GroupPicker.duration(@block.duration_ms)} · {share(@block.duration_ms, @plan.duration_ms)} · {@block.count} faixas
           </span>
           <span :if={@block.count == 0} class="text-amber">{if @block.available,
             do: "Set vazio",

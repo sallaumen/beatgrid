@@ -8,6 +8,24 @@ defmodule Beatgrid.SetGroups.GroupQuery do
 
   def list, do: Repo.all(from g in Group, order_by: [desc: g.updated_at, desc: g.id])
 
+  def totals(ids) do
+    Repo.all(
+      from st in SetTrack,
+        join: t in assoc(st, :track),
+        where: st.rec_set_id in ^ids,
+        group_by: st.rec_set_id,
+        select:
+          {st.rec_set_id,
+           %{
+             count: count(st.id),
+             duration: coalesce(sum(t.duration_ms), 0),
+             pending: count(st.id) - count(t.duration_ms),
+             missing: filter(count(st.id), t.status != :present)
+           }}
+    )
+    |> Map.new()
+  end
+
   def get(id) do
     case Ecto.UUID.cast(id) do
       {:ok, id} when is_binary(id) -> Repo.get(Group, id)

@@ -176,6 +176,13 @@ defmodule BeatgridWeb.Navigation do
             href: ~p"/set"
           },
           %{
+            key: :groups,
+            label: "Grupos de sets",
+            short: "Grupos",
+            icon: "hero-squares-2x2",
+            href: ~p"/grupos"
+          },
+          %{
             key: :mixes,
             label: "Sets gravados",
             short: "Gravados",

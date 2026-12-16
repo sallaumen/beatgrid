@@ -43,6 +43,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Lyrics
   alias Beatgrid.Playback
+  alias Beatgrid.SetGroups
   alias Beatgrid.Sets
   alias BeatgridWeb.BoothLibrary
   alias BeatgridWeb.RecordOpening
@@ -55,6 +56,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
       Analysis.subscribe_grids()
       Playback.subscribe_markers()
       Lyrics.subscribe()
+      SetGroups.subscribe()
+      GroupSessions.subscribe()
     end
 
     {:ok,
@@ -62,6 +65,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
      |> assign(
        page_title: "Discotecagem",
        sets: Sets.list(),
+       group_picker: nil,
        set_health: Sets.set_health(),
        set: nil,
        fx_set_profile: nil,
@@ -109,6 +113,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
   @impl true
   def handle_params(params, _uri, socket) do
     id = params["set"]
+    socket = assign(socket, :group_picker, nil)
 
     cond do
       id == (socket.assigns.set && socket.assigns.set.id) -> {:noreply, socket}
@@ -123,6 +128,30 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
   def handle_event("select_set", %{"set_id" => id}, socket),
     do: {:noreply, push_patch(socket, to: ~p"/discotecagem?set=#{id}")}
+
+  def handle_event("browse_groups", _, socket) do
+    {:noreply,
+     if(socket.assigns.group_picker,
+       do: assign(socket, :group_picker, nil),
+       else: browse_groups(socket)
+     )}
+  end
+
+  def handle_event("close_groups", _, socket), do: {:noreply, assign(socket, :group_picker, nil)}
+
+  def handle_event("open_group", %{"group" => id}, socket) do
+    with %{groups: groups} <- socket.assigns.group_picker,
+         true <- Enum.any?(groups, &(&1.id == id && &1.ready)),
+         {:ok, session} <- GroupSessions.start(id, :booth) do
+      {:noreply, push_patch(socket, to: ~p"/discotecagem?set=#{session.id}")}
+    else
+      _ ->
+        {:noreply,
+         socket
+         |> browse_groups()
+         |> put_flash(:error, "Confira os blocos do grupo. A fila atual foi mantida.")}
+    end
+  end
 
   def handle_event(
         "save_fx_profile",
@@ -163,7 +192,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
   def handle_event("play_set", _params, %{assigns: %{set: %{} = set}} = socket) do
     case BoothQueue.entries(set) do
       [] ->
-        {:noreply, put_flash(socket, :error, "Este set está vazio.")}
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           if(match?(%Session{}, set), do: "Fila vazia.", else: "Este set está vazio.")
+         )}
 
       [first | _] = entries ->
         Playback.set_now_playing(%{track_id: first.track.id, set_id: set.id})
@@ -723,6 +757,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
     {:noreply, socket}
   end
 
+  def handle_info({event, _}, %{assigns: %{group_picker: picker}} = socket)
+      when event in [:group_changed, :group_sessions_changed] and not is_nil(picker),
+      do: {:noreply, browse_groups(socket)}
+
   def handle_info(_msg, socket), do: {:noreply, socket}
 
   # Saiu da página com a mesa no ar: o áudio morre junto (elementos locais),
@@ -825,6 +863,13 @@ defmodule BeatgridWeb.DiscotecagemLive do
     end
   end
 
+  defp browse_groups(socket) do
+    assign(socket,
+      preflight: nil,
+      group_picker: %{groups: SetGroups.choices(), latest: GroupSessions.latest()}
+    )
+  end
+
   defp select_set(socket, id) do
     with {:ok, id} <- Ecto.UUID.cast(id),
          %{} = set <- BoothQueue.get(id) do
@@ -848,7 +893,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
 
       if track = active_track(socket) do
         Playback.update_now_playing_set(track.id, in_set_entry(socket, playback_id(track)) && id)
-        push_hint(socket, Sets.live_hint(entries, track, nil, loop_opts(socket)))
+        predecessors = BoothQueue.handoff(set, entries, track)
+        hint = Sets.live_hint(entries, track, predecessors, loop_opts(socket))
+        socket |> assign(predecessors: predecessors) |> push_hint(hint)
       else
         socket
       end
@@ -1938,13 +1985,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
   end
 
   defp empty_hint_label(%{set: nil}), do: "Sem próxima armada"
+  defp empty_hint_label(%{set: %Session{}, entries: []}), do: "Fila vazia"
   defp empty_hint_label(%{entries: []}), do: "Set sem faixas"
 
-  defp empty_hint_label(%{playing?: true, pointer_id: pointer, entries: entries}) do
+  defp empty_hint_label(%{playing?: true, pointer_id: pointer, entries: entries, set: set}) do
+    source = if match?(%Session{}, set), do: "grupo", else: "set"
+
     cond do
-      playback_id(List.last(entries).track) == pointer -> "Última faixa do set"
+      playback_id(List.last(entries).track) == pointer -> "Última faixa do #{source}"
       Enum.any?(entries, &(playback_id(&1.track) == pointer)) -> "Sem próxima armada"
-      true -> "Faixa fora do set — sem próxima armada"
+      true -> "Faixa fora do #{source} — sem próxima armada"
     end
   end
 
@@ -1960,6 +2010,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
     assigns =
       assign(assigns,
         active_block: active_block(assigns),
+        group_session: match?(%Session{}, assigns.set),
+        start_label:
+          if(match?(%Session{}, assigns.set),
+            do: "Tocar grupo do início",
+            else: "Tocar set do início"
+          ),
         browse_target: browse_target(assigns),
         ambiguous_ids: recording_identity(assigns),
         deck_ids: [
@@ -2010,22 +2066,29 @@ defmodule BeatgridWeb.DiscotecagemLive do
             </div>
             <div
               role="group"
-              aria-label="Preparação do set"
+              aria-label="Escolher set ou grupo"
               class="dj-session-source flex min-w-0 items-center gap-1.5"
             >
-              <form id="dj-set-picker" phx-change="select_set" class="min-w-0 flex-1">
+              <form
+                id="dj-set-picker"
+                phx-change="select_set"
+                data-active={to_string(!@group_session)}
+                class="dj-source-choice"
+              >
+                <label
+                  :if={!@group_session}
+                  for="dj-original-set"
+                  class="pl-2 text-body font-semibold"
+                >Sets</label>
                 <select
+                  id="dj-original-set"
                   name="set_id"
                   aria-label="Escolher set"
-                  title={@set && @set.name}
-                  class="h-9 w-full min-w-0 truncate rounded-lg border border-white/10 bg-input px-2 text-body text-ink"
+                  title={if @set && !@group_session, do: @set.name, else: "Escolher set"}
+                  class="h-full w-full min-w-0 truncate bg-transparent px-1.5 text-body text-ink"
                 >
-                  <option value="">Escolher set…</option>
-                  <option :if={match?(%Session{}, @set)} value={@set.id} selected>
-                    {if @active_block,
-                      do: "Sessão · #{pad_block(@active_block["number"])} · #{@active_block["name"]}",
-                      else: "Sessão · #{@set.name}"}
-                  </option>
+                  <option :if={@group_session} value="sets" disabled selected>Sets</option>
+                  <option value="">{if @group_session, do: "Sem set", else: "Escolher set…"}</option>
                   <option :for={s <- @sets} value={s.id} selected={@set && @set.id == s.id}>
                     {SetChoices.label(s, @set_details)}{if broken = @set_health[s.id],
                       do: " · #{broken} fora da biblioteca"}
@@ -2033,13 +2096,74 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 </select>
               </form>
               <button
+                id="dj-groups"
+                type="button"
+                class="dj-source-choice gap-1.5 px-2 text-body"
+                data-active={to_string(@group_session)}
+                aria-expanded={to_string(!is_nil(@group_picker))}
+                aria-controls={@group_picker && "dj-group-picker"}
+                title={if @group_session, do: "Grupo · " <> @set.name, else: "Escolher grupo"}
+                phx-click="browse_groups"
+              >
+                <strong class="font-semibold">Grupos</strong>
+                <span :if={@group_session} class="min-w-0 flex-1 truncate text-left text-ink">
+                  {@set.name}
+                </span>
+                <span
+                  :if={@active_block}
+                  class="max-w-[45%] shrink-0 truncate text-body-sm"
+                  title={@active_block["name"]}
+                >
+                  <span class="font-mono">{pad_block(@active_block["number"])}</span>
+                  · {@active_block["name"]}
+                </span>
+                <.icon name="hero-chevron-down" class="size-3 shrink-0" />
+              </button>
+              <section
+                :if={@group_picker}
+                id="dj-group-picker"
+                aria-label="Grupos de sets"
+                class="absolute inset-x-0 top-full z-10 mx-auto max-h-[60dvh] max-w-xl overflow-auto rounded-lg border border-white/15 bg-surface px-4 text-body"
+                phx-mounted={JS.focus(to: "#close-groups")}
+                phx-window-keydown={JS.push("close_groups") |> JS.focus(to: "#dj-groups")}
+                phx-key="Escape"
+                phx-click-away="close_groups"
+              >
+                <header class="sticky top-0 flex flex-wrap items-center gap-2 bg-surface py-2">
+                  <h2 class="mr-auto text-heading font-semibold">Grupos de sets</h2>
+                  <.link
+                    href={~p"/grupos"}
+                    target="_blank"
+                    rel="noopener"
+                    class="font-semibold text-primary-soft hover:underline"
+                  >Montar grupo ↗</.link>
+                  <button
+                    id="close-groups"
+                    type="button"
+                    class="group-action"
+                    phx-click={JS.push("close_groups") |> JS.focus(to: "#dj-groups")}
+                  >Fechar</button>
+                </header>
+                <p class="pb-3 text-ink-secondary">
+                  Nova fila usa a montagem atual. Retomar abre a última fila salva.
+                  <span :if={@playing?} class="block text-primary-soft">A música atual continua. A próxima vem da fila escolhida.</span>
+                </p>
+                <BeatgridWeb.GroupPicker.rows
+                  groups={@group_picker.groups}
+                  latest={@group_picker.latest}
+                  source={if !@group_session, do: @set}
+                  current={if @group_session, do: @set}
+                  booth
+                />
+              </section>
+              <button
                 :if={@set}
                 type="button"
                 id="dj-preflight-toggle"
                 phx-click={if @preflight, do: "close_preflight", else: "preflight"}
                 aria-expanded={to_string(!is_nil(@preflight))}
                 aria-controls={@preflight && "dj-preflight"}
-                title="Conferir arquivos, marcadores e BPM do set"
+                title="Conferir arquivos, marcadores e BPM da fila"
                 class="booth-feedback booth-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-secondary hover:bg-white/5 hover:text-ink aria-expanded:bg-primary/10 aria-expanded:text-primary"
               >
                 <.icon name="hero-clipboard-document-check" class="dj-preflight-icon size-4" />
@@ -2055,14 +2179,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 :if={@set}
                 type="button"
                 phx-click="play_set"
-                aria-label="Tocar set do início"
-                title="Tocar set do início"
+                aria-label={@start_label}
+                title={@start_label}
                 disabled={@entries == [] or !@room_available?}
                 aria-describedby={!@room_available? && "dj-out-recovery"}
                 class="booth-press booth-feedback inline-flex h-9 items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 text-body font-semibold text-ink hover:border-primary/50 hover:text-primary-soft disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <.icon name="hero-play-solid" class="size-3.5" />
-                <span class="dj-play-full-label">Tocar set do início</span>
+                <span class="dj-play-full-label">{@start_label}</span>
                 <span class="dj-play-short-label hidden">Do início</span>
               </button>
               <%!-- Os efeitos automáticos dos dois decks: liga/desliga, e a bandeja de ajustes
@@ -2119,14 +2243,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 type="button"
                 phx-click="toggle_loop"
                 aria-pressed={to_string(@loop_set?)}
-                title="Quando a última faixa termina, o set recomeça pela primeira."
+                title="Quando a última faixa termina, a fila recomeça pela primeira."
                 class="booth-press inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-body-sm font-medium text-ink-muted hover:bg-white/5 hover:text-ink"
               >
                 <span class={[
                   "size-1.5 rounded-full",
                   (@loop_set? && "bg-amber") || "bg-ink-faint"
                 ]}></span>
-                <.icon name="hero-arrow-path" class="size-3.5" /> Repetir set
+                <.icon name="hero-arrow-path" class="size-3.5" /> {if @group_session,
+                  do: "Repetir grupo",
+                  else: "Repetir set"}
               </button>
               <button
                 type="button"
@@ -2173,7 +2299,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
           <section
             :if={@preflight}
             id="dj-preflight"
-            aria-label="Conferência do set"
+            aria-label={if @group_session, do: "Conferência do grupo", else: "Conferência do set"}
             phx-mounted={JS.focus_first()}
             class={[
               "mt-3 rounded-xl border p-3 desk:absolute desk:inset-x-0 desk:top-full desk:z-20 desk:mt-1 desk:max-h-[40dvh] desk:overflow-y-auto desk:bg-surface desk:shadow-[var(--shadow-elevated)]",
@@ -2185,9 +2311,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
             <div class="flex items-center justify-between gap-2">
               <p class="text-body-sm font-semibold">
                 {cond do
-                  @preflight.total == 0 -> "O set está vazio."
-                  @preflight.issues == [] -> "#{@preflight.total} faixas conferidas. Tudo pronto."
-                  true -> "#{length(@preflight.issues)} de #{@preflight.total} faixas com pendência"
+                  @preflight.total == 0 ->
+                    if @group_session, do: "A fila está vazia.", else: "O set está vazio."
+
+                  @preflight.issues == [] ->
+                    "#{@preflight.total} faixas conferidas. Tudo pronto."
+
+                  true ->
+                    "#{length(@preflight.issues)} de #{@preflight.total} faixas com pendência"
                 end}
               </p>
               <button

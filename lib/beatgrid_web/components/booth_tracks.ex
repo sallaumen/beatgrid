@@ -88,7 +88,7 @@ defmodule BeatgridWeb.BoothTracks do
     ~H"""
     <span
       class="inline-flex shrink-0 items-center gap-1 rounded-xs bg-green/15 px-1.5 py-px text-caption font-semibold text-green"
-      title="Já tocada nesta sessão do set"
+      title="Já tocada nesta sessão"
     >
       <span class="hero-check-mini size-3" aria-hidden="true" /> tocada
     </span>
@@ -185,7 +185,7 @@ defmodule BeatgridWeb.BoothTracks do
           id="dj-queue-search"
           phx-update="ignore"
           role="search"
-          aria-label="Fila do set"
+          aria-label="Busca na fila"
           hidden
         >
           <input
@@ -233,7 +233,11 @@ defmodule BeatgridWeb.BoothTracks do
           </button>
         </div>
         <span :if={@entries == []} class="dj-queue-empty-label text-body-sm text-ink-muted">
-          {if @set, do: "Set vazio", else: "Sem set"}
+          {case @set do
+            %Session{} -> "Fila vazia"
+            nil -> "Sem fila"
+            _ -> "Set vazio"
+          end}
         </span>
         <div :if={@set} class="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
           <button
@@ -267,7 +271,7 @@ defmodule BeatgridWeb.BoothTracks do
             type="button"
             id="dj-queue-locate-current"
             aria-controls={"dj-queue-track-#{@pointer_id}"}
-            aria-label={"Localizar o ponto do set: #{@current_entry.position} · #{@current_entry.track.tag_title || @current_entry.track.filename}"}
+            aria-label={"Localizar o ponto da fila: #{@current_entry.position} · #{@current_entry.track.tag_title || @current_entry.track.filename}"}
             phx-click={locate_in_queue(@pointer_id)}
             class="booth-feedback booth-press inline-flex min-h-7 items-center gap-1 rounded-sm px-1 text-body-sm font-semibold text-primary-soft hover:bg-input"
           >
@@ -292,7 +296,7 @@ defmodule BeatgridWeb.BoothTracks do
         class="flex shrink-0 flex-wrap items-center gap-x-2 border-t border-white/8 bg-rail px-3 py-1.5 text-body-sm"
       >
         <div class="flex w-full min-w-0 items-baseline gap-2">
-          <strong class="min-w-0 flex-1 truncate text-ink" title={@set.name}>Sessão · {@set.name}</strong>
+          <strong class="min-w-0 flex-1 truncate text-ink" title={@set.name}>Grupo · {@set.name}</strong>
           <span class="text-ink-muted">Só a fila muda</span>
         </div>
         <select
@@ -331,7 +335,7 @@ defmodule BeatgridWeb.BoothTracks do
         >Salvar cópia</button>
       </div>
       <p :if={!@set} class="dj-queue-empty px-3 py-4 text-body text-ink-muted">
-        Escolha um set para abrir a fila. Use A/B para carregar faixas.
+        Escolha um set ou grupo para abrir a fila. Use A/B para carregar faixas.
       </p>
 
       <p :if={@set && @entries == []} class="dj-queue-empty px-3 py-4 text-body text-ink-muted">
@@ -461,7 +465,11 @@ defmodule BeatgridWeb.BoothTracks do
               data-queue-state="current"
               class="text-body-sm font-semibold text-primary-soft"
             >
-              {if @playing, do: "Atual do set", else: "Ponto do set"}
+              {if match?(%Session{}, @set) do
+                if @playing, do: "Atual do grupo", else: "Ponto do grupo"
+              else
+                if @playing, do: "Atual do set", else: "Ponto do set"
+              end}
             </span>
             <span
               :if={

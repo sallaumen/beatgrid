@@ -420,3 +420,32 @@ body[data-playing="true"] .now-playing-disc { animation-play-state: running; }
   .night .night-icon { @apply size-10; }
   .night :is(input, select, button, .night-action) { @apply min-h-10; }
 }
+
+.source-nav {
+  @apply inline-flex shrink-0 gap-0.5 rounded-lg border border-white/10 bg-rail p-0.5;
+}
+.source-nav a, .group-action {
+  @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-body font-semibold;
+}
+.source-nav a { @apply text-ink-secondary hover:text-ink; }
+.source-nav a[aria-current] { @apply bg-primary/15 text-primary-soft; }
+.group-action { @apply border border-white/10 hover:border-primary/60 disabled:cursor-not-allowed disabled:opacity-50; }
+.dj-session-source .dj-source-choice {
+  @apply flex h-9 shrink-0 items-center rounded-md border border-white/10 bg-input text-ink-secondary hover:border-primary/60;
+}
+.dj-session-source .dj-source-choice[data-active="true"] {
+  @apply min-w-0 flex-1 border-primary/50 text-primary-soft;
+}
+#dj-set-picker[data-active="false"] { width: 4rem; }
+.dj-session-source select option { @apply bg-input text-ink; }
+@container booth (min-width: 20rem) {
+  .dj-session-header .dj-session-source { flex-basis: 19rem; }
+  #dj-set-loop { min-width: 7.5rem; justify-content: center; }
+}
+@container booth (max-width: 26rem) {
+  .dj-session-header .dj-session-source { flex-basis: 100%; flex-wrap: wrap; }
+  .dj-session-source .dj-source-choice[data-active="true"] { min-width: 9rem; }
+}
+@media (pointer: coarse) {
+  .source-nav a, .group-action, .dj-session-source .dj-source-choice { @apply min-h-10; }
+}

@@ -29,8 +29,8 @@ defmodule Beatgrid.Events do
   | `track_ratings`   | `Beatgrid.Library.Tracks`         | `{:ratings_changed, rated_track_ids()}`             | Biblioteca, Detalhe da faixa   |
   | `markers`         | `Beatgrid.Playback` (`_markers`)  | `{:markers_changed, track_id}`                      | Player, Detalhe da faixa, Discotecagem |
   | `lyrics`          | `Beatgrid.Lyrics`                 | `{:lyrics_changed, track_id}`                       | Discotecagem, Manutenção       |
-  | `group_sessions` | `Beatgrid.GroupSessions` | `{:group_sessions_changed, group_id}` | Saved queues in the planner |
-  | `groups`          | `Beatgrid.SetGroups` | `{:group_changed, group_id}` | Linked set planners |
+  | `group_sessions` | `Beatgrid.GroupSessions` | `{:group_sessions_changed, group_id}` | Saved queues in the planner and booth picker |
+  | `groups`          | `Beatgrid.SetGroups` | `{:group_changed, group_id}` | Linked set planners and booth picker |
   | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
   | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits, deletion and namesake labels) |
   """

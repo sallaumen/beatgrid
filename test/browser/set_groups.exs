@@ -87,6 +87,7 @@ BrowserFixture.run(fn url ->
         {"BEATGRID_FIXTURE_URL", url},
         {"BEATGRID_DEMO", night.id},
         {"BEATGRID_GROUP", group.id},
+        {"BEATGRID_SOURCE", set.id},
         {"BEATGRID_FIRST_TRACK", first.id}
       ]
     )

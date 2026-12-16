@@ -1638,16 +1638,8 @@ defmodule BeatgridWeb.RecSetLive do
     ~H"""
     <.app_shell flash={@flash} active={:sets} socket={@socket} viewport>
       <div class="flex shrink-0 flex-wrap items-center gap-3 border-b border-white/6 bg-rail px-4 py-2">
+        <BeatgridWeb.GroupPicker.source_nav active={:sets} source={@set} return_to={@group_return} />
         <h1 class="text-title font-semibold">Montagem de sets</h1>
-        <.link
-          navigate={@group_return || ~p"/grupos"}
-          id="set-groups"
-          class="booth-feedback inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-input px-3 py-1.5 text-body font-semibold text-primary-soft hover:border-primary"
-        >
-          <.icon name="hero-queue-list" class="size-4" />{if @group_return,
-            do: "Voltar ao grupo",
-            else: "Grupos de sets"}
-        </.link>
         <span :if={@group_return} class="text-body text-amber">Editando o original · as mudanças valem em todos os grupos</span>
       </div>
       <div
@@ -1913,6 +1905,13 @@ defmodule BeatgridWeb.RecSetLive do
                   >
                     Nenhuma faixa deste set está disponível para ouvir.
                   </span>
+                  <.link
+                    id="set-choose-group"
+                    navigate={~p"/grupos?set=#{@set.id}"}
+                    class="group-action text-primary-soft"
+                  >
+                    <.icon name="hero-squares-2x2" class="size-4" />Escolher grupo
+                  </.link>
                   <.link
                     id="set-open-booth"
                     navigate={~p"/discotecagem?set=#{@set.id}"}

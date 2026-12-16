@@ -8,7 +8,7 @@ defmodule BeatgridWeb.WorkspaceNavigationTest do
     groups = [
       {"Coleção", ~w(/ /importados /painel)},
       {"Curadoria", ~w(/revisao /dedup /generos /resgate)},
-      {"Sets e palco", ~w(/set /sets-online /discotecagem)},
+      {"Sets e palco", ~w(/set /grupos /sets-online /discotecagem)},
       {"Sistema", ~w(/jobs /manutencao /ajustes)}
     ]
 

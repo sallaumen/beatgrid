@@ -8,6 +8,18 @@ defmodule Beatgrid.GroupSessions.SessionQuery do
   def get(id), do: Repo.get(Session, id)
   def lock(id), do: Repo.one(from s in Session, where: s.id == ^id, lock: "FOR UPDATE")
 
+  def latest do
+    Repo.all(
+      from s in Session,
+        where: not is_nil(s.group_id),
+        distinct: s.group_id,
+        order_by: [asc: s.group_id, desc: s.updated_at, desc: s.id],
+        select:
+          {s.group_id, %{id: s.id, name: s.name, count: fragment("cardinality(?)", s.slots)}}
+    )
+    |> Map.new()
+  end
+
   def list(group_id) do
     Repo.all(
       from s in Session,
