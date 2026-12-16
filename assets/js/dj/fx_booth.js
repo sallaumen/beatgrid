@@ -807,6 +807,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const lyrics = move.rest ? [{...move.line, gap_ms: move.rest.toMs - move.landMs}]
       : move.layer === "voz" ? [move.line] : loaded.lyrics || []
     const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...tracked(loaded), ...(move.lush ? {lush: true} : {}),
+      ...(rules.psychedelicHigh && ["reverso", "horizonte"].includes(move.kind) ? {extendedEnvelope: true} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
         ...(move.rest ? {rest: move.rest} : {}), ...(move.verse ? {verse: true, tailMs: move.tailMs} : {}),
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})

@@ -531,3 +531,18 @@ com pesos iguais, começar com Phaser e evitar Jatos seguidos. Se o segundo
 compasso ganha brilho, soltar o Jato na virada. Em solos longos entre
 vozes com grade medida, testar um Jato de dois compassos. Manter o ganho
 e as proteções da voz, do refrão e da saída.
+
+### 16/12 · Presença no Alto do Forrodélico
+
+Na terceira rodada, o DJ escolheu o Reverso antes da entrada instrumental,
+mas considerou a preparação fraca. Aprovou ambas as opções na outra
+passagem instrumental e na entrada cantada. Na saída do Ping-pong preferiu
+a pausa antes do Jato à abertura de Horizonte sobre o fim da resposta.
+
+Experimento de escuta no Auto do Forrodélico em Alta. O Reverso pode ficar
+mais presente antes dos últimos 100 ms, preservando esse final e o ataque
+original. Horizonte pode sustentar a largura no centro da janela quando
+a margem medida nos dois canais permite. Se não houver margem, conservar
+o desenho anterior. Preservar os limites por faixa e a operação manual.
+Usar a faixa seca como referência. A preferência desta rodada ainda
+depende da escuta do DJ.
