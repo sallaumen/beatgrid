@@ -84,7 +84,7 @@ defmodule Beatgrid.Sets.MusicalOpeningTest do
     assert EntryCue.resolve(%{}, song, {nil, :record_end}, nil) == %{to_ms: 4098}
     assert EntryCue.opening_ms(opening.(4098, [%{"ms" => 3800}])) == 0
 
-    for bad <- [nil, 499, -1, 9795, 11000, "4098"] do
+    for bad <- [nil, 499, -1, 9795, 11_000, "4098"] do
       assert EntryCue.opening_ms(opening.(bad, [])) == 0
     end
 

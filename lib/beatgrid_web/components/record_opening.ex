@@ -89,7 +89,7 @@ defmodule BeatgridWeb.RecordOpening do
   defp controls(info, editable) do
     [
       {"original", "original", "Ouvir original"},
-      if(info.confidence == :review and info.start_ms > 0, do: {"auto", "auto", "Ouvir Auto"}),
+      auto_preview(info),
       if(info.suggested_ms || info.start_ms > 0,
         do:
           {"listen", "listen",
@@ -101,6 +101,11 @@ defmodule BeatgridWeb.RecordOpening do
     ]
     |> Enum.reject(&is_nil/1)
   end
+
+  defp auto_preview(%{confidence: :review, start_ms: ms}) when ms > 0,
+    do: {"auto", "auto", "Ouvir Auto"}
+
+  defp auto_preview(_), do: nil
 
   def summary(%{confidence: :manual, start_ms: ms}), do: "Manual · #{seconds(ms)} s"
   def summary(%{confidence: :high, start_ms: ms}), do: "Pula #{seconds(ms)} s"

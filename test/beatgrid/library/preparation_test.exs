@@ -101,6 +101,44 @@ defmodule Beatgrid.Library.PreparationTest do
     assert File.read!(Path.join(Beatgrid.Library.library_root(), gain.to)) == "imported audio"
   end
 
+  test "YouTube preparation stores the safe head separately from a change after voice", %{
+    track: track,
+    path: path
+  } do
+    track
+    |> Ecto.Changeset.change(source_playlist: "youtube", content_sha256: "take")
+    |> Repo.update!()
+
+    expect(IntegrityCheckerMock, :check, fn ^path -> :ok end)
+
+    expect(LoudnessMock, :measure, fn ^path ->
+      {:ok, %{lufs: -14.0, true_peak: -3.0, lra: 5.0}}
+    end)
+
+    expect(AnalyzerMock, :analyze, fn ^path -> {:ok, %{bpm: 90.0, key: 0, mode: 1}} end)
+
+    expect(LyricTranscriberMock, :transcribe, fn ^path ->
+      {:ok, [%{"ms" => 4300, "label" => "Teste"}]}
+    end)
+
+    expect(MarkerDetectorMock, :detect, fn ^path ->
+      {:ok, %{opening: %{"ms" => 9795, "silence_ms" => 4098, "reason" => "change"}}}
+    end)
+
+    assert :ok = Preparation.start(track)
+
+    for queue <- [:analysis, :loudness, :analysis, :lyrics, :analysis],
+        do: assert(%{success: 1} = drain(queue))
+
+    ready = Tracks.get(track.id)
+
+    assert %{start_ms: 4098, suggested_ms: 9795, reason: :voice} =
+             Beatgrid.Sets.EntryCue.opening_info(ready)
+
+    assert Beatgrid.Sets.EntryCue.opening_ms(ready) == 4098
+    assert File.read!(path) == "imported audio"
+  end
+
   test "a corrupt file stops there", %{track: track} do
     expect(IntegrityCheckerMock, :check, fn _ -> {:error, {:corrupt, "bad frame"}} end)
 

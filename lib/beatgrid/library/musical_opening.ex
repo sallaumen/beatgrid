@@ -15,14 +15,17 @@ defmodule Beatgrid.Library.MusicalOpening do
 
   def youtube?(_), do: false
 
+  defguardp valid_position(sha, duration, ms)
+            when is_binary(sha) and sha != "" and is_integer(duration) and is_integer(ms) and
+                   ms >= 0 and ms <= @limit and ms < duration
+
   @spec marker(map(), map() | nil, list()) :: map() | nil
   def marker(
         %{content_sha256: sha, duration_ms: duration} = track,
         %{"ms" => ms, "reason" => reason} = point,
         lines
       )
-      when is_binary(sha) and sha != "" and is_integer(duration) and is_integer(ms) and
-             ms >= 0 and ms <= @limit and ms < duration and reason in ~w(original silence change) do
+      when valid_position(sha, duration, ms) and reason in ~w(original silence change) do
     silence = if reason == "change", do: safe_prefix(track, lines, point["silence_ms"], ms)
     reason = if earlier_voice?(track, lines, ms), do: "voice", else: reason
 
@@ -67,8 +70,7 @@ defmodule Beatgrid.Library.MusicalOpening do
            "opening" => %{"version" => @version, "sha" => sha, "reason" => why} = data
          }
        )
-       when is_binary(sha) and sha != "" and is_integer(duration) and is_integer(ms) and
-              ms >= 0 and ms < duration and ms <= @limit do
+       when valid_position(sha, duration, ms) do
     beat = valid_beat(data["beat_ms"], ms, duration)
     info = decide(track, ms, why, beat)
 
