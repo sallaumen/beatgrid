@@ -4,7 +4,7 @@ defmodule BeatgridWeb.ImportsLiveTest do
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
 
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{Normalize, Tracks}
   alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Sets
   alias Beatgrid.Workers.{DedupWorker, DownloadWorker}
@@ -1113,5 +1113,113 @@ defmodule BeatgridWeb.ImportsLiveTest do
       [value] = LazyHTML.attribute(input, "value")
       {name, value}
     end)
+  end
+
+  @tag :tmp_dir
+  test "Spotify reuses reordered artists and reversed video credits before searching only for the missing song",
+       %{conn: conn, tmp_dir: root} do
+    [saved, video, reversed] =
+      for {file, artist, title, source} <- [
+            {"local.mp3", "Banda Sul/João Vale/Lia", "Luar Novo", nil},
+            {"video.mp3", "Canal",
+             "DIA AZUL - João Vale, @liaoficial e @Banda.Sul.Oficial (Disco)", "youtube"},
+            {"swap.mp3", "MANHÃ / NOITE", "João Vale, @liaoficial e @Banda.Sul.Oficial (Disco)",
+             "youtube"}
+          ] do
+        File.write!(Path.join(root, file), "audio")
+
+        insert(:track,
+          rel_path: file,
+          tag_title: title,
+          tag_artist: artist,
+          norm_artist: Normalize.normalize(artist),
+          norm_title: Normalize.normalize(title),
+          source_playlist: source
+        )
+      end
+
+    credits = "João Vale, Lia, Banda Sul"
+
+    expect(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->
+      {:ok,
+       %{
+         title: "Ensaio",
+         tracks: [
+           %{artist: credits, title: "Luar Novo"},
+           %{artist: credits, title: "Dia Azul"},
+           %{artist: credits, title: "Manhã / Noite"},
+           %{artist: "Trio", title: "Nova"}
+         ]
+       }}
+    end)
+
+    expect(Beatgrid.YouTube.DownloaderMock, :list_entries, fn "ytsearch3:Trio Nova" ->
+      {:ok, [%{id: "bbbbbbbbbbb", title: "Trio - Nova"}]}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+
+    view
+    |> form("#link-preview", %{urls: "spotify:playlist:2qq0JHZ3xzT6YNlVAWIr73"})
+    |> render_submit()
+
+    render_async(view)
+    assert has_element?(view, "#spotify-filters", "Na biblioteca 3")
+    assert has_element?(view, "#spotify-filters", "Faltam 1")
+
+    for t <- [saved, video, reversed],
+        do: assert(has_element?(view, "#spotify-tracks a[href='/track/#{t.id}?from=imports']"))
+
+    view |> element("#prepare-playlist-set") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#playlist-set-versions", "3 locais")
+
+    view
+    |> form("#playlist-set-versions", %{versions: %{"3" => "bbbbbbbbbbb"}})
+    |> render_submit()
+
+    [set] = Sets.list()
+    assert Enum.map(Sets.entries(set), & &1.track.id) == [saved.id, video.id, reversed.id]
+    assert [%{args: %{"video_id" => "bbbbbbbbbbb"}}] = all_enqueued(worker: DownloadWorker)
+  end
+
+  @tag :tmp_dir
+  test "partial credits require a local choice or an explicit link", %{conn: conn, tmp_dir: root} do
+    File.write!(Path.join(root, "dueto.mp3"), "audio")
+
+    file =
+      insert(:track,
+        rel_path: "dueto.mp3",
+        tag_artist: "Banda Sul/Lia",
+        tag_title: "Dia Azul",
+        norm_artist: "banda sul lia",
+        norm_title: "dia azul"
+      )
+
+    expect(Beatgrid.Spotify.PlaylistMock, :fetch, fn _ ->
+      {:ok, %{title: "Festa", tracks: [%{artist: "Banda Sul", title: "Dia Azul"}]}}
+    end)
+
+    {:ok, view, _} = live(conn, ~p"/importados")
+
+    view
+    |> form("#link-preview", %{urls: "spotify:playlist:2qq0JHZ3xzT6YNlVAWIr73"})
+    |> render_submit()
+
+    render_async(view)
+    assert has_element?(view, "#spotify-filters", "Conferir 1")
+    assert has_element?(view, "#spotify-filters", "Faltam 0")
+    view |> element("#spotify-filters [phx-value-filter=review]") |> render_click()
+    assert has_element?(view, "#spotify-tracks", "Dia Azul")
+    view |> element("#prepare-playlist-set") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#set-version-0 option[value='']", "Escolha")
+    assert has_element?(view, "#set-alternative-0")
+    view |> form("#playlist-set-versions") |> render_submit()
+    assert Sets.list() == []
+    view |> form("#playlist-set-versions", %{versions: %{"0" => file.id}}) |> render_submit()
+    assert [set] = Sets.list()
+    assert Enum.map(Sets.entries(set), & &1.track.id) == [file.id]
+    assert [] = all_enqueued(worker: DownloadWorker)
   end
 end
