@@ -7,6 +7,13 @@ defmodule Beatgrid.BoothQueue do
 
   def get(id), do: Sets.get(id) || GroupSessions.get(id)
 
+  @doc "Carry the currently sounding opener into a private queue without restarting its audio."
+  def handoff(%Session{}, [%{track: %{id: id} = first} | _], %{id: id}),
+    do: [Track.playback_id(first)]
+
+  def handoff(%Session{}, _, _), do: []
+  def handoff(%RecSet{}, _, _), do: nil
+
   @doc "A library load takes the next matching occurrence. A load from the queue is already exact."
   def load_key(entries, pointer, id) do
     matches = Enum.filter(entries, &(&1.track.id == id))

@@ -8,6 +8,7 @@ defmodule Beatgrid.GroupSessions do
 
   defdelegate get(id), to: SessionQuery
   defdelegate list(group_id), to: SessionQuery
+  defdelegate latest(), to: SessionQuery
   defdelegate entries(session), to: SessionQuery
 
   @doc "Listen for Beatgrid.Events.group_sessions_changed/0 after a committed queue change."
@@ -26,7 +27,7 @@ defmodule Beatgrid.GroupSessions do
 
   defp notify(result, _), do: result
 
-  def start(group_id, :planner) do
+  def start(group_id, origin) when origin in [:planner, :booth] do
     Repo.transact(fn ->
       with %{} = group <- GroupQuery.lock(group_id),
            ids = Enum.map(group.blocks, & &1["set_id"]),

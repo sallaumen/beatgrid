@@ -92,6 +92,13 @@
     .dj-wave-canvas { height: clamp(2.75rem, 7dvh, 5rem); }
   }
 }
+/* Leave room for the pad score when the source and transport wrap on a short notebook. */
+@media (min-height: 36rem) and (max-height: 47rem) and (min-width: 64rem) {
+  @container booth (max-width: 103.999rem) {
+    #dj-waves { display: grid; grid-template-columns: 1fr 1fr; }
+    .dj-wave-lane + .dj-wave-lane { border-top: 0; border-left: 1px solid var(--border-soft); }
+  }
+}
 @media (min-height: 36rem) and (max-height: 40rem) and (min-width: 64rem) {
   .dj-booth { padding-block: .5rem; }
   @container booth (max-width: 103.999rem) {
@@ -99,8 +106,6 @@
     .dj-session-source { flex: 1 1 10rem; }
     .dj-play-full-label, .dj-preflight-icon { display: none; }
     .dj-play-short-label { display: inline; }
-    #dj-waves { display: grid; grid-template-columns: 1fr 1fr; }
-    .dj-wave-lane + .dj-wave-lane { border-top: 0; border-left: 1px solid var(--border-soft); }
     #dj-workspace-expand { display: inline-flex; }
     #dj-workspace-dock { display: none; }
     #dj-workspace-expand[aria-expanded="true"] .dj-workspace-open-label { display: none; }

@@ -5,6 +5,29 @@ defmodule Beatgrid.SetGroups do
 
   defdelegate list(), to: GroupQuery
 
+  @doc "Lightweight totals for the chooser. Repeated blocks count each time."
+  def choices do
+    groups = list()
+    ids = groups |> Enum.flat_map(& &1.blocks) |> Enum.map(& &1["set_id"]) |> Enum.uniq()
+    totals = GroupQuery.totals(ids)
+
+    Enum.map(groups, fn group ->
+      sources = Enum.map(group.blocks, & &1["set_id"])
+      rows = sources |> Enum.map(&totals[&1]) |> Enum.reject(&is_nil/1)
+
+      %{
+        id: group.id,
+        name: group.name,
+        sources: sources,
+        count: Enum.sum_by(rows, & &1.count),
+        duration_ms: Enum.sum_by(rows, & &1.duration),
+        pending: Enum.any?(rows, &(&1.pending > 0)),
+        ready:
+          rows != [] and length(rows) == length(sources) and Enum.all?(rows, &(&1.missing == 0))
+      }
+    end)
+  end
+
   def plan(%Group{} = group) do
     ids = Enum.map(group.blocks, & &1["set_id"])
     Plan.build(group, GroupQuery.sources(ids))
@@ -18,6 +41,18 @@ defmodule Beatgrid.SetGroups do
     %Group{} |> Group.changeset(%{name: String.trim(name)}) |> Repo.insert() |> notify()
   end
 
+  def create_with_set(name, id, :planner) do
+    with {:ok, uuid} when is_binary(uuid) <- Ecto.UUID.cast(id),
+         %{} = source <- Sets.get(uuid) do
+      %Group{}
+      |> Group.changeset(%{name: String.trim(name), blocks: [reference(source, [], nil)]})
+      |> Repo.insert()
+      |> notify()
+    else
+      _ -> invalid()
+    end
+  end
+
   def rename(id, name, :planner), do: edit(id, fn _ -> %{name: String.trim(name)} end)
 
   def link(id, source_id, minutes, :planner) do
@@ -25,22 +60,24 @@ defmodule Beatgrid.SetGroups do
          %{} = source <- Sets.get(uuid),
          true <- valid_minutes?(minutes) do
       edit(id, fn group ->
-        used = Enum.map(group.blocks, & &1["color"])
-        color = Enum.find(0..6, rem(length(used), 7), &(&1 not in used))
-
-        ref = %{
-          "id" => Uniq.UUID.uuid7(),
-          "name" => source.name,
-          "set_id" => uuid,
-          "minutes" => minutes,
-          "color" => color
-        }
-
-        %{blocks: group.blocks ++ [ref]}
+        %{blocks: group.blocks ++ [reference(source, group.blocks, minutes)]}
       end)
     else
       _ -> invalid()
     end
+  end
+
+  defp reference(source, blocks, minutes) do
+    used = Enum.map(blocks, & &1["color"])
+    color = Enum.find(0..6, rem(length(used), 7), &(&1 not in used))
+
+    %{
+      "id" => Uniq.UUID.uuid7(),
+      "name" => source.name,
+      "set_id" => source.id,
+      "minutes" => minutes,
+      "color" => color
+    }
   end
 
   def target(id, block_id, minutes, :planner) do

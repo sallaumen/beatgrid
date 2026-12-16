@@ -30,8 +30,23 @@ export default {
     this.railResize.observe(this.panel)
 
     this.onClick = event => {
-      if (!this.isMobile()) return
+      const link = event.target.closest("#app-destinations a[href]")
+      if (link && (event.defaultPrevented || event.button !== 0 ||
+          event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return
 
+      // Switching pages destroys the audio elements. Use the booth's own
+      // chooser for a normal click, keeping modified links native.
+      if (link?.dataset?.picker) {
+        const picker = document.getElementById(link.dataset.picker)
+        if (picker) {
+          event.preventDefault()
+          if (this.open) this.setOpen(false)
+          picker.click()
+          return
+        }
+      }
+
+      if (!this.isMobile()) return
       if (event.target.closest("#mobile-nav-toggle")) {
         this.setOpen(!this.open)
         if (this.open) {
@@ -47,9 +62,7 @@ export default {
         return
       }
 
-      const link = event.target.closest("#app-destinations a[href]")
-      if (!this.open || !link || event.defaultPrevented ||
-          event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      if (!this.open || !link) return
 
       // Do not leave focus on a now-hidden link during the route change.
       this.setOpen(false)
