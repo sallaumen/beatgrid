@@ -19,7 +19,7 @@ defmodule BeatgridWeb.PlayerLive do
   import BeatgridWeb.MarkerEvents, only: [is_edit: 1]
   import BeatgridWeb.UI
 
-  alias Beatgrid.Library.{Marker, Tracks}
+  alias Beatgrid.Library.{Marker, MusicalOpening, Tracks}
   alias Beatgrid.Playback
   alias Beatgrid.Sets
   alias BeatgridWeb.MarkerEvents
@@ -167,6 +167,7 @@ defmodule BeatgridWeb.PlayerLive do
          |> push_event("play_track", %{
            src: ~p"/audio/#{next.id}",
            id: next.id,
+           at_ms: MusicalOpening.info(next).start_ms,
            set_id: set_id,
            after_token: token
          })

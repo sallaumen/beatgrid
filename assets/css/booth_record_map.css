@@ -94,3 +94,9 @@
 @container record-map (max-width: 10.5rem) {
   .dj-record-caption > :first-child { display: none; }
 }
+
+.dj-opening-region {
+  height: 100%;
+  border-right: 2px solid var(--green);
+  background: repeating-linear-gradient(120deg, var(--surface-deep) 0 2px, transparent 2px 5px);
+}
