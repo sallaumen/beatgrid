@@ -362,7 +362,11 @@ defmodule BeatgridWeb.ImportsLive do
           }
         } = socket
       ) do
-    case SpotifySetPreview.select(rows, Map.get(params, "versions", %{})) do
+    case SpotifySetPreview.select(
+           rows,
+           Map.get(params, "versions", %{}),
+           Map.get(params, "alternatives", %{})
+         ) do
       {:ok, entries} -> save_playlist_set(socket, entries)
       {:error, error} -> {:noreply, assign(socket, error: error.message)}
     end
@@ -388,7 +392,7 @@ defmodule BeatgridWeb.ImportsLive do
   end
 
   def handle_event("filter_spotify", %{"filter" => filter}, socket)
-      when filter in ~w(all missing library),
+      when filter in ~w(all missing library review),
       do: {:noreply, assign(socket, spotify_filter: filter)}
 
   def handle_event("filter_spotify", _params, socket), do: {:noreply, socket}
@@ -821,11 +825,14 @@ defmodule BeatgridWeb.ImportsLive do
   defp spotify_catalog(assigns) do
     tracks = Enum.with_index(assigns.tracks)
 
+    {review, classified} = Enum.split_with(tracks, fn {track, _} -> track.library_review end)
+
     {in_library, missing} =
-      Enum.split_with(tracks, fn {track, _} -> track.library_match_count > 0 end)
+      Enum.split_with(classified, fn {track, _} -> track.library_match_count > 0 end)
 
     visible =
       case assigns.filter do
+        "review" -> review
         "missing" -> missing
         "library" -> in_library
         "all" -> tracks
@@ -834,11 +841,12 @@ defmodule BeatgridWeb.ImportsLive do
     assigns =
       assign(assigns,
         visible: visible,
-        counts: [
-          {"all", "Todas", length(tracks)},
-          {"missing", "Faltam", length(missing)},
-          {"library", "Na biblioteca", length(in_library)}
-        ]
+        counts:
+          [
+            {"all", "Todas", length(tracks)},
+            {"missing", "Faltam", length(missing)},
+            {"library", "Na biblioteca", length(in_library)}
+          ] ++ if(review == [], do: [], else: [{"review", "Conferir", length(review)}])
       )
 
     ~H"""
@@ -928,7 +936,13 @@ defmodule BeatgridWeb.ImportsLive do
       title="Mesmo artista e título; a versão pode ser diferente"
       class="inline-block py-1 text-body-sm text-primary-soft underline"
     >{@label}</.link>
-    <span :if={@track.library_match_count > 1} class="text-caption text-ink-muted">
+    <span :if={@track.library_review} class="text-body-sm text-primary-soft">
+      Confira os artistas na biblioteca antes de baixar
+    </span>
+    <span
+      :if={!@track.library_review && @track.library_match_count > 1}
+      class="text-caption text-ink-muted"
+    >
       {@track.library_match_count} faixas com este artista e título na biblioteca
     </span>
     """

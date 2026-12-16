@@ -160,6 +160,36 @@ defmodule Beatgrid.Library.TrackQuery do
     |> Repo.one()
   end
 
+  @doc "Lightweight credit candidates, including reversed and decorated video titles."
+  @spec playlist_candidates([String.t()]) :: [map()]
+  def playlist_candidates([]), do: []
+
+  def playlist_candidates(titles) do
+    patterns = Enum.map(titles, &(&1 <> " %"))
+
+    from(t in Track,
+      where: t.status == :present and t.integrity_status not in ^@unplayable,
+      where:
+        t.norm_title in ^titles or
+          fragment("? LIKE ANY(?)", t.norm_title, type(^patterns, {:array, :string})) or
+          (t.source_playlist == "youtube" and
+             (t.norm_artist in ^titles or fragment("? ~ ?", t.tag_title, " [-–—|] "))),
+      select:
+        map(t, [
+          :id,
+          :rel_path,
+          :norm_artist,
+          :norm_title,
+          :tag_artist,
+          :tag_title,
+          :source_playlist,
+          :integrity_status
+        ]),
+      select_merge: %{youtube_title: fragment("?->>'youtube_title'", t.raw_tags)}
+    )
+    |> Repo.all()
+  end
+
   @spec present_title_matches([String.t()]) :: [map()]
   def present_title_matches(titles) do
     from(t in Track,

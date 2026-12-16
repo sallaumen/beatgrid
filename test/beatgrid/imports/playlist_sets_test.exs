@@ -91,4 +91,41 @@ defmodule Beatgrid.Imports.PlaylistSetsTest do
 
   defp video(id, title),
     do: %{id: id, title: title, url: "https://www.youtube.com/watch?v=" <> id}
+
+  @tag :tmp_dir
+  test "a Spotify video choice cannot be replaced by a studio file after the video title is cleaned",
+       %{tmp_dir: root} do
+    saved = insert(:track, rel_path: "studio.mp3", norm_artist: "trio", norm_title: "local")
+    File.write!(Path.join(root, saved.rel_path), "audio")
+    row = video("aaaaaaaaaaa", "Trio - Local (Remastered)")
+
+    assert {:ok, set} =
+             PlaylistSets.import(
+               "https://open.spotify.com/playlist/2qq0JHZ3xzT6YNlVAWIr73",
+               "Festa",
+               [row]
+             )
+
+    assert [] = Sets.entries(set)
+    assert [%{args: %{"video_id" => "aaaaaaaaaaa"}}] = all_enqueued(worker: DownloadWorker)
+  end
+
+  @tag :tmp_dir
+  test "a selected video may reveal a local match missing from the Spotify metadata", %{
+    tmp_dir: root
+  } do
+    saved = insert(:track, rel_path: "local.mp3", norm_artist: "trio", norm_title: "local")
+    File.write!(Path.join(root, saved.rel_path), "audio")
+    row = video("aaaaaaaaaaa", "Trio - Local (Official Video)")
+
+    assert {:ok, set} =
+             PlaylistSets.import(
+               "https://open.spotify.com/playlist/2qq0JHZ3xzT6YNlVAWIr73",
+               "Festa",
+               [row]
+             )
+
+    assert Enum.map(Sets.entries(set), & &1.track.id) == [saved.id]
+    refute_enqueued(worker: DownloadWorker)
+  end
 end

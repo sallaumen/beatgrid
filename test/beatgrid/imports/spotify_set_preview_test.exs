@@ -2,6 +2,7 @@ defmodule Beatgrid.Imports.SpotifySetPreviewTest do
   use Beatgrid.DataCase, async: false
   import Beatgrid.Factory
   alias Beatgrid.Imports.SpotifySetPreview
+  alias Beatgrid.Library.Normalize
   alias Beatgrid.YouTube.DownloaderMock
   setup :isolate_library_root
   setup :set_mox_global
@@ -75,5 +76,151 @@ defmodule Beatgrid.Imports.SpotifySetPreviewTest do
 
     assert {:error, _} = SpotifySetPreview.select([missing], %{"0" => "ccccccccccc"})
     assert {:error, _} = SpotifySetPreview.select([absent], %{})
+  end
+
+  @tag :tmp_dir
+  test "partial artist credits are a review choice, never a silent substitution", %{tmp_dir: root} do
+    for {path, artist, title} <- [
+          {"duet.mp3", "Clara Luz / Trio Norte", "Luar"},
+          {"live.mp3", "Clara Luz", "Luar (Ao Vivo)"},
+          {"cover.mp3", "Outro Grupo", "Luar"},
+          {"missing.mp3", "Clara Luz", "Luar"}
+        ] do
+      unless path == "missing.mp3", do: File.write!(Path.join(root, path), "sound")
+
+      insert(:track,
+        rel_path: path,
+        tag_artist: artist,
+        tag_title: title,
+        norm_artist: Normalize.normalize(artist),
+        norm_title: Normalize.normalize(title)
+      )
+    end
+
+    assert [row] = SpotifySetPreview.prepare([%{artist: "Clara Luz", title: "Luar"}])
+    assert [%{rel_path: "duet.mp3", id: id}] = row.local_options
+    assert {:error, _} = SpotifySetPreview.select([row], %{})
+    link = %{"0" => "https://youtu.be/bbbbbbbbbbb"}
+    assert {:ok, [%{id: "bbbbbbbbbbb"}]} = SpotifySetPreview.select([row], %{"0" => ""}, link)
+    assert {:error, _} = SpotifySetPreview.select([row], %{"0" => id}, link)
+    assert {:error, _} = SpotifySetPreview.select([row], %{}, %{"0" => "invalid"})
+    assert {:ok, [%{library_id: ^id}]} = SpotifySetPreview.select([row], %{"0" => id})
+  end
+
+  @tag :tmp_dir
+  test "different versions, titles and unrelated artist credits do not block a missing song", %{
+    tmp_dir: root
+  } do
+    for {file, title} <- [
+          {"live.mp3", "Luar Novo - Clara Luz (Ao Vivo)"},
+          {"remix.mp3", "Luar Novo (Remix)"},
+          {"fragment.mp3", "Luar Novo de Abril"},
+          {"other.mp3", "Luar Novo - Outra Cantora"},
+          {"medley.mp3", "Luar Novo / Sol"}
+        ] do
+      File.write!(Path.join(root, file), "sound")
+
+      insert(:track,
+        rel_path: file,
+        tag_artist: "Clara Luz",
+        tag_title: title,
+        norm_artist: "clara luz",
+        norm_title: Normalize.normalize(title),
+        source_playlist: "youtube"
+      )
+    end
+
+    expect(DownloaderMock, :list_entries, fn "ytsearch3:Clara Luz Luar Novo" ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Luar Novo"}]}
+    end)
+
+    assert [%{library_id: nil, versions: [%{id: "aaaaaaaaaaa"}]}] =
+             SpotifySetPreview.prepare([%{artist: "Clara Luz", title: "Luar Novo"}])
+  end
+
+  @tag :tmp_dir
+  test "when local audio arrives during review the original Spotify credits prevent a second download",
+       %{tmp_dir: root} do
+    row = %{
+      artist: "Clara Luz, Banda Sul",
+      title: "Sertão Azul",
+      library_id: nil,
+      versions: [
+        %{
+          id: "aaaaaaaaaaa",
+          title: "Canal - Vídeo 01",
+          url: "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+        }
+      ]
+    }
+
+    local =
+      insert(:track,
+        rel_path: "local.mp3",
+        tag_artist: "Banda Sul / Clara Luz",
+        tag_title: "Sertão Azul",
+        norm_title: "sertao azul",
+        norm_artist: "banda sul clara luz"
+      )
+
+    File.write!(Path.join(root, local.rel_path), "audio")
+    assert {:ok, [selected]} = SpotifySetPreview.select([row], %{"0" => "aaaaaaaaaaa"})
+    assert selected.library_id == local.id
+    refute Map.has_key?(selected, :id)
+  end
+
+  @tag :tmp_dir
+  test "artist order, featured credits and video decorations share one search per distinct version",
+       %{tmp_dir: root} do
+    File.write!(Path.join(root, "local.mp3"), "audio")
+
+    local =
+      insert(:track,
+        rel_path: "local.mp3",
+        norm_artist: "banda sul",
+        tag_artist: "Banda Sul",
+        tag_title: "Caminho (feat. Clara Luz) [Áudio Oficial]",
+        norm_title: "caminho feat clara luz audio oficial"
+      )
+
+    expect(DownloaderMock, :list_entries, fn _ ->
+      {:ok, [%{id: "aaaaaaaaaaa", title: "Outra"}]}
+    end)
+
+    assert [known, missing] =
+             SpotifySetPreview.prepare([
+               %{artist: "Clara Luz, Banda Sul", title: "Caminho"},
+               %{artist: "Clara Luz, Banda Sul", title: "Outra"},
+               %{artist: "Banda Sul, Clara Luz", title: "Outra"}
+             ])
+
+    assert known.library_id == local.id
+    assert missing.title == "Outra"
+  end
+
+  @tag :tmp_dir
+  test "version markers survive cleaned YouTube tags and multi-part titles", %{tmp_dir: root} do
+    for {path, title, raw} <- [
+          {"remaster.mp3", "Luar", "Clara Luz - Luar (Remastered 2024)"},
+          {"cover.mp3", "Luar", "Clara Luz - Luar | Cover"},
+          {"mix.mp3", "Sol - Luar - Clara Luz", nil}
+        ] do
+      File.write!(Path.join(root, path), "audio")
+
+      insert(:track,
+        rel_path: path,
+        tag_artist: "Clara Luz",
+        norm_artist: "clara luz",
+        tag_title: title,
+        norm_title: Normalize.normalize(title),
+        raw_tags: %{"youtube_title" => raw},
+        source_playlist: "youtube"
+      )
+    end
+
+    expect(DownloaderMock, :list_entries, fn _ -> {:ok, [%{id: "aaaaaaaaaaa", title: "Luar"}]} end)
+
+    assert [%{library_id: nil}] =
+             SpotifySetPreview.prepare([%{artist: "Clara Luz", title: "Luar"}])
   end
 end

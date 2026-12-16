@@ -1,6 +1,6 @@
 defmodule Beatgrid.Spotify.Playlist do
   @moduledoc "Read-only metadata and local matches for public Spotify tracks and playlists."
-  alias Beatgrid.Imports.PlaylistMatches
+  alias Beatgrid.Imports.SpotifyMatches
 
   @type tracks :: %{title: String.t(), tracks: [%{title: String.t(), artist: String.t()}]}
   @type catalog_ref :: String.t() | {:track, String.t()}
@@ -41,20 +41,25 @@ defmodule Beatgrid.Spotify.Playlist do
   @spec preview(catalog_ref()) :: {:ok, map()} | {:error, Beatgrid.Error.t()}
   def preview(id) do
     with {:ok, catalog} <- @adapter.fetch(id) do
-      matches = PlaylistMatches.credits(catalog.tracks)
+      matches = SpotifyMatches.find(catalog.tracks)
 
       tracks =
         Enum.map(catalog.tracks, fn track ->
-          signature = PlaylistMatches.signature(track)
+          signature = SpotifyMatches.identity(track)
 
           files = Map.get(matches, signature, [])
-          Map.merge(track, %{library_id: unique_match(files), library_match_count: length(files)})
+
+          Map.merge(track, %{
+            library_id: unique_match(files),
+            library_match_count: length(files),
+            library_review: Enum.any?(files, & &1.review?)
+          })
         end)
 
       {:ok, %{catalog | tracks: tracks}}
     end
   end
 
-  defp unique_match([file]), do: file.id
+  defp unique_match([%{review?: false} = file]), do: file.id
   defp unique_match(_ids), do: nil
 end

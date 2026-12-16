@@ -1,7 +1,7 @@
 defmodule Beatgrid.Imports.PlaylistSets do
   @moduledoc "Creates a regular set from a reviewed playlist and seats missing recordings as downloads finish."
   alias Beatgrid.{Error, Jobs, Library, Repo, Sets}
-  alias Beatgrid.Imports.{PlaylistImport, PlaylistImportQuery, PlaylistMatches}
+  alias Beatgrid.Imports.{PlaylistImport, PlaylistImportQuery, PlaylistMatches, SpotifyMatches}
   alias Beatgrid.Library.Tracks
   alias Beatgrid.Sets.RecSetQuery
   alias Beatgrid.YouTube.{Link, Preview}
@@ -35,7 +35,12 @@ defmodule Beatgrid.Imports.PlaylistSets do
   defp create(url, name, entries) do
     videos = for %{id: _} = video <- entries, do: video
     Jobs.lock_download_urls(Enum.map(videos, & &1.url))
-    matches = PlaylistMatches.videos(videos)
+
+    matches =
+      case Link.parse(url) do
+        {:playlist, _} -> PlaylistMatches.videos(videos)
+        _ -> SpotifyMatches.videos(videos)
+      end
 
     rows =
       entries
