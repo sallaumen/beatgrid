@@ -103,3 +103,31 @@ test("a long decay cannot buy a sweep over the final eight tracked beats", () =>
   const extended = Array.from({length: 249}, (_, i) => i * 500)
   assert.equal(plan({beats: extended, bandPhrase})[0].tailMs, 120000)
 })
+
+test("Forrodélico Alta alternates measured sweeps and frees the second bar of a bright change", () => {
+  const moves = plan()
+  assert.equal(moves[0].kind, "phaser")
+  assert.equal(moves[1].kind, "jato")
+  for (const [i, move] of moves.entries()) {
+    if (i) assert.notEqual(move.kind, moves[i - 1].kind)
+    const bars = move.kind === "jato" ? 1 : 2
+    assert.equal(move.tailMs, beats[beats.indexOf(move.fromMs) + 4 * bars])
+    assert.equal(move.landMs, move.tailMs)
+  }
+  const jets = plan({settings: setEffect(settings, "phaser", {on: false})})
+  assert.equal(jets.length, moves.length)
+  assert.ok(jets.every(m => m.kind === "jato"))
+  const strong = plan({settings: setEffect(settings, "jato", {amount: "muito"})})
+  assert.equal(strong[0].kind, "jato")
+})
+
+test("a long tracked Forrodélico solo leaves space after the first two bars of Jato", () => {
+  const solo = {lines: [30000, 60000].map((ms, i) =>
+    ({label: "Linha " + i, ms, voice_end_ms: ms + 1800, end_ms: ms + 2000})),
+    settings: setEffect(settings, "phaser", {on: false}), bandPhrase: null}
+  const jet = plan(solo).find(m => m.kind === "jato" && m.fromMs < 40000)
+  assert.ok(jet)
+  assert.ok(beats.includes(jet.fromMs))
+  assert.equal(jet.tailMs, beats[beats.indexOf(jet.fromMs) + 8])
+  assert.equal(jet.landMs, jet.tailMs)
+})

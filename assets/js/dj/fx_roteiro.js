@@ -206,7 +206,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
     verseRooms(spans, protectedSpans, rules, beat, grid, decisions)
   const moments = [...verses,
     ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses),
-    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
+    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
   for (const moment of moments) {
     moment.options = moment.options.filter(opt => {
       if (moment.verse || (moment.radioMotif && opt.kind === "radio") || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs)) return true
@@ -309,24 +309,31 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
     occupied.push(best)
     candidates.splice(candidates.indexOf(best), 1)
   }
-  colourPhrases(selected, chosen, rules, beat, palette, horizonEligible, decisions)
+  colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions)
 }
 
-function colourPhrases(selected, chosen, rules, beat, palette, horizonEligible, decisions) {
+function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions) {
   // Only probe the strongest opening of the stereo field. Checking peak
   // margin requires reading every sample and should not run for every bar.
   const wide = selected.filter(m => m.widthChange > 0.08).sort((a, b) => b.widthChange - a.widthChange)[0]
   const widen = wide && horizonEligible && chosen.filter(m => m.kind === "horizonte").length < rules.horizonteMax &&
     horizonEligible(wide.fromMs, wide.tailMs)
   for (const phrase of selected.sort((a, b) => a.fromMs - b.fromMs)) {
-    const {fromMs, tailMs, bright} = phrase
+    const {fromMs, bright} = phrase
     const preferred = bright ? "jato" : "phaser"
     const weight = k => amountOf(rules, k) * (k === preferred ? 2 : 1) /
       (1 + chosen.filter(m => m.kind === k).length)
     const order = palette.slice().sort((a, b) => weight(b) - weight(a))
     const recent = chosen.filter(m => m.fromMs < fromMs).sort((a, b) => b.fromMs - a.fromMs)
-    const different = k => recent[0]?.kind !== k || recent[1]?.kind !== k
+    // Lead with the profile's Phaser and avoid back-to-back jets. A DJ's
+    // explicit preference still wins over this tie-break.
+    const gentle = rules.shortJets && amountOf(rules, "jato") === amountOf(rules, "phaser") &&
+      (!recent.length || recent[0].kind === "jato")
+    const different = k => gentle ? k !== "jato" : recent[0]?.kind !== k || recent[1]?.kind !== k
     const kind = widen && phrase === wide ? "horizonte" : (order.find(different) ?? order[0])
+    // Score both bars, but release the jet on the tracked change so the
+    // brighter second bar plays dry. Keep the full spacing reservation.
+    const tailMs = rules.shortJets && kind === "jato" && bright ? grid.shift(fromMs, BAR_BEATS) : phrase.tailMs
     const move = {id: kind + "@" + Math.round(tailMs), layer: "banda", group: FX_GROUP[kind], kind,
       fromMs, landMs: tailMs, tailMs, label: null}
     if (!fits(move, chosen, rules, beat)) continue
@@ -516,7 +523,7 @@ function voiceOverlaps(sung, fromMs, toMs) {
 // Into each section's first sung beat: a climb (or, on the bar, the lows dropped for that bar)
 // and, now and then, a roll. The radio from the intro into the first voice; over each passage
 // the band plays alone the jet or the phaser, and a Queda on its first phrase's last bar.
-function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, vocals, horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible) {
+function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, vocals, horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
@@ -579,7 +586,16 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
     const over = bedOrder(rules, roll).filter(kind => PASSAGE_BEDS.includes(kind))
     if (over.length || (rules.horizonteMax && !rules.off?.has("horizonte") && horizonEligible) || (rules.calorMax && !rules.off?.has("calor") && calorEligible) || (rules.suspensaoMax && !rules.off?.has("suspensao") && suspensionEligible) || (rules.focoMax && !rules.off?.has("foco") && focoEligible) || (rules.oitavaMax && !rules.off?.has("oitava") && octaveEligible)) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
-      const options = over.map(kind => ({...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}))
+      const options = over.map(kind => {
+        if (kind === "jato" && rules.shortJets && grid.tracked) {
+          const start = grid.line(fromMs, BAR_BEATS, "ceil")
+          const end = grid.shift(start, PHRASE_BEATS)
+          if (start >= beats[0] && end <= Math.min(landMs, beats.at(-1))) {
+            return {...option(kind, end, start), landMs: end, id: `${kind}@${Math.round(end)}`}
+          }
+        }
+        return {...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}
+      })
       // Optional colours compete for the existing solo slot, not an extra budget.
       const colours = []
       for (const [kind, eligible, cap] of [["horizonte", horizonEligible, rules.horizonteMax], ["calor", calorEligible, rules.calorMax], ["suspensao", suspensionEligible, rules.suspensaoMax], ["foco", focoEligible, rules.focoMax], ["oitava", octaveEligible, rules.oitavaMax]]) {

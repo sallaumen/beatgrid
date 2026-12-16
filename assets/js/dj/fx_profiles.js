@@ -50,6 +50,7 @@ export function profileRules(id, level) {
   const verseRoom = base.verseRoom && id !== "voice"
   return {...AUTO_LEVELS.baixa, reversoMax: base.reversoMax, ...limits, budget, fillMax, beds,
     atOnce, layered, verseRoom, useReserve, soloReply, introBeats, fillBeats,
+    shortJets: id === "psy" && level === "alta",
     replyLimit: id === "voice" ? null : density,
     band: id === "voice" && level === "baixa" ? 0 : budget,
     minGapBeats: id === "roots" && level === "baixa" ? 2 : 1, alternate: AUTO_LEVELS.alta.alternate.filter(allows),

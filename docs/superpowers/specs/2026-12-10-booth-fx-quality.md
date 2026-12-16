@@ -510,3 +510,24 @@ com janela nas duas versões). Em *Dr. Boticário* caiu de 7,96 s para
 4,18 s. Em *Carne de Sol* permaneceu em 8,54 s e, sem a grade, nenhum
 dos 65 pedidos encontrou uma janela em qualquer versão. Não presumir um
 respiro só porque o DJ já esperou muito.
+
+### 16/12 · Forrodélico, comparação guiada em 3bc882cf
+
+O DJ preferiu o Phaser ao seco em um instrumental e na abertura de outra
+faixa. Nessa abertura preferiu o Jato ao seco, mas relatou abafamento no
+fim. No trecho mais longo escolheu o Médio com Phaser sobre dois Jatos
+do Alto. Pediu variações curtas e espaçadas. Em outra passagem preferiu
+Rádio, Reverso e Horizonte no Médio. Na resposta vocal de uma terceira
+faixa preferiu Reverso, Ping-pong e Eco no Alto. Preservar esses contrastes.
+
+A posição importa. Perto da saída o DJ preferiu tanto o seco quanto uma
+combinação de Jato e Phaser em outras posições ao Jato isolado. Preferiu
+também uma intervenção perto do fim em outra gravação. Isso não libera os
+oito tempos finais protegidos. Dois controles eram idênticos entre A e B,
+um com Rádio nos dois lados e outro seco. Não contam como preferência.
+
+Experimento no Alto do Forrodélico, pendente de escuta. Em frases medidas
+com pesos iguais, começar com Phaser e evitar Jatos seguidos. Se o segundo
+compasso ganha brilho, soltar o Jato na virada. Em solos longos entre
+vozes com grade medida, testar um Jato de dois compassos. Manter o ganho
+e as proteções da voz, do refrão e da saída.
