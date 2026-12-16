@@ -27,6 +27,23 @@ defmodule Beatgrid.SetsConnectionsTest do
       insert(:track, Keyword.merge(base, attrs)) |> with_song()
     end
 
+    test "only an unmarked automatic opening can share the natural rest" do
+      a = mixable(120.0)
+      b = mixable(121.0, cue_points: [])
+      {:ok, set} = Sets.create_filled("Sem corte", [a, b])
+      hint = Sets.entry_after(set.id, a.id)
+      assert %{"pair_rest" => true, "to_ms" => 0} = hint.transition
+
+      for ms <- [0, 750] do
+        marked = %{b | cue_points: [%{"type" => "intro", "source" => "manual", "ms" => ms}]}
+        updated = Sets.retime_hint(hint, a, marked).transition
+        assert updated["to_ms"] == ms
+        refute updated["pair_rest"]
+      end
+
+      refute Sets.retime_hint(hint, %{a | sacred_ending: true}, b).transition["pair_rest"]
+    end
+
     test "an existing automatic suggestion preserves a long outro and explains the earlier mix" do
       a = mixable(120.0)
       b = mixable(121.0)

@@ -1420,6 +1420,17 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     boundaryOnce(deck.trackId, () => fireTransition(deck, decks[hint.deck], hint.transition, "auto", "window", hint.set_id))
   }
 
+  // Count only decoded silence at a server-approved automatic opening. This
+  // never seeks B or advances past any sound in A. Missing evidence abstains.
+  function openingRestMs(transition) {
+    if (!transition?.pair_rest || transition.to_ms !== 0 || !hintFireable(state.hint)) return null
+    const to = decks[state.hint.deck]
+    if (to._cued || to.audible() || to.loop.on || !(to.playbackRate > 0)) return null
+    const audio = getRecordedEnding(to.trackId)
+    if (!audio || !(Math.abs(audio.durationS - to.duration) <= 0.1)) return null
+    return Math.floor(audio.firstSoundS * 1000 / to.playbackRate)
+  }
+
   function naturalFirePoint(transition, deck) {
     const end = deck.duration > 0 ? deck.duration * 1000 : Infinity
     const audio = getRecordedEnding(deck.trackId)
@@ -1427,10 +1438,13 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (transition.type !== "cut" || transition.breather || !(transition.ending_gap_ms > 0)) return end
     const rate = deck.playbackRate
     // Keep short recorded breaths intact. A long suffix contributes the requested rest at room speed.
-    if ((audio.durationS - audio.lastSoundS) / rate < 2) return end
+    const opening = openingRestMs(transition)
+    const minPadding = opening == null ? 2 : 1.25
+    if ((audio.durationS - audio.lastSoundS) / rate < minPadding) return end
     if (deck.echoSend.gain.value >= 0.0001 || deck.echoTailUntil > ctx.currentTime ||
         ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on")) return end
-    return Math.min(end, audio.lastSoundS * 1000 + transition.ending_gap_ms * rate + state.postponeMs)
+    const rest = Math.max(0, transition.ending_gap_ms - (opening ?? 0))
+    return Math.min(end, audio.lastSoundS * 1000 + rest * rate + state.postponeMs)
   }
 
   function firePoint(transition, deck) {
@@ -2163,6 +2177,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       durationMs: naturalGap ? remainingEndingGap(from, transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 5000, 0),
       deadline: null,
       timer: null,
+      openingCredit: 0,
       mutedSide: null,
       attemptedLoad: null,
       beginGap() {
@@ -2180,11 +2195,27 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
           }
         }
         const wait = gap.durationMs + (release && gap.durationMs > 0 ? RAMP.echoReleaseMs : 0)
-        gap.deadline = performance.now() + wait
-        gap.timer = setTimeout(gap.start, wait)
+        if (naturalGap && !ringing) {
+          gap.openingCredit = Math.min(gap.durationMs, openingRestMs(transition) ?? 0)
+        }
+        gap.deadline = performance.now() + wait - gap.openingCredit
+        gap.timer = setTimeout(gap.start, wait - gap.openingCredit)
       },
       start(retry = false) {
         if (!roomAvailable || token !== state.transitionToken || state.breatherGap !== gap || state.cancelEntry) return
+        // A replacement, a hand cue or a rate change may withdraw the
+        // original credit. Recheck before launch, except for an explicit T.
+        if (!retry && gap.openingCredit > 0) {
+          const credit = Math.min(gap.openingCredit, openingRestMs(state.hint?.transition) ?? 0)
+          gap.deadline += gap.openingCredit - credit
+          gap.openingCredit = credit
+          const left = gap.deadline - performance.now()
+          if (left > 0) {
+            clearTimeout(gap.timer)
+            gap.timer = setTimeout(gap.start, left)
+            return
+          }
+        }
         gap.deadline = performance.now()
         clearTimeout(gap.timer)
         if (!hintFireable(state.hint) || (!retry && gap.attemptedLoad === to.loadToken)) return

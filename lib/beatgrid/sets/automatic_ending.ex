@@ -46,6 +46,21 @@ defmodule Beatgrid.Sets.AutomaticEnding do
 
   def resolve(decision, _from, _into, _lines), do: decision
 
+  @doc "Only a suggested natural cut into an unmarked opening may count silence on both records."
+  @spec pair_rest?(map(), map(), Library.Track.t(), Library.Track.t()) :: boolean()
+  def pair_rest?(
+        %{"type" => "cut", "finish_at_end" => true, "alternative_type" => kind} = decision,
+        %{source: :record_end, to_ms: 0},
+        from,
+        into
+      )
+      when is_binary(kind) do
+    from.sacred_ending != true and is_nil(decision["finish_from_track_id"]) and
+      is_nil(decision["breather"]) and is_nil(Marker.manual(into, "intro"))
+  end
+
+  def pair_rest?(_decision, _timing, _from, _into), do: false
+
   defp pinned?(decision, from, exit) do
     match?({_, :learned}, exit) or not is_nil(Marker.manual(from, "outro")) or
       decision["vocal_from_track_id"] == from.id

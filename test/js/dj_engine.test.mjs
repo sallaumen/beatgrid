@@ -5984,14 +5984,14 @@ test("turning AUTO off during the natural rest releases the ended record without
   assert.equal(ends.length, 1)
 })
 
-async function paddedRecording(t, id, {duration = 60, channels = 2, lastSound = 30} = {}) {
+async function paddedRecording(t, id, {duration = 60, channels = 2, lastSound = 30, release = .0002} = {}) {
   const rig = booth(t, {}, id)
   const rate = 8000
   const samples = Array.from({length: channels}, () => new Float32Array(duration * rate))
   samples[0].fill(.2, 0, 12 * rate)
   // A final syllable and its decay only on the last channel, after a long internal rest.
   samples[channels - 1].fill(.0004, (lastSound - 2) * rate, (lastSound - 1) * rate)
-  samples[channels - 1].fill(.0002, (lastSound - 1) * rate, lastSound * rate)
+  samples[channels - 1].fill(release, (lastSound - 1) * rate, lastSound * rate)
   t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
   await loadPeaks(id, id, {decodeAudioData: async () => ({
     length: samples[0].length, sampleRate: rate, duration, numberOfChannels: channels,
@@ -6207,4 +6207,79 @@ test("cancelling a crossfade parks the decoded receiver without a stalled paused
   assert.ok(engine.fireManual("crossfade").ok)
   await Promise.resolve()
   assert.equal(b.paused, false)
+})
+
+const naturalPair = {type: "cut", to_ms: 0, finish_at_end: true, ending_gap_ms: 500, pair_rest: true}
+
+async function silentOpening(id, seconds, level = .2) {
+  const samples = [new Float32Array(480000), new Float32Array(480000)]
+  samples[1].fill(level, Math.round(seconds * 8000))
+  await loadPeaks(id, id, {decodeAudioData: async () => ({
+    length: samples[0].length, sampleRate: 8000, duration: 60, numberOfChannels: 2,
+    getChannelData: ch => samples[ch]
+  })})
+}
+
+test("a natural pair counts both silent edges once without skipping the quiet pickup", async t => {
+  const {a, b, hint, tick, advances} = await paddedRecording(t, "dry-release", {lastSound: 60, release: .2})
+  await silentOpening("soft-pickup", .4, .0002)
+  hint(naturalPair, "soft-pickup")
+  a.end()
+  tick(99)
+  assert.equal(b.plays, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 0)
+  assert.equal(advances.length, 1)
+})
+
+test("changing the receiver during the rest cannot borrow the previous opening's silence", async t => {
+  const {a, b, hint, tick} = await paddedRecording(t, "replace-release", {lastSound: 60, release: .2})
+  await silentOpening("old-pickup", .4)
+  hint(naturalPair, "old-pickup")
+  a.end()
+  tick(50)
+  hint(naturalPair, "new-pickup")
+  tick(449)
+  assert.equal(b.plays, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+})
+
+test("the pair can use verified terminal padding at room speed but never a marked entry", async t => {
+  const {a, b, hint, engine} = await paddedRecording(t, "short-padding", {lastSound: 58.4})
+  await silentOpening("short-pickup", .4)
+  hint(naturalPair, "short-pickup")
+  b.playbackRate = .8
+  assert.equal(engine.firePointMs(), 58400)
+  hint({...naturalPair, pair_rest: false}, "short-pickup")
+  assert.equal(engine.firePointMs(), 60000)
+  hint({...naturalPair, to_ms: 1000}, "short-pickup")
+  assert.equal(engine.firePointMs(), 60000)
+  a.at(58.5)
+  assert.equal(b.plays, 0)
+})
+
+test("a DJ cue during a shortened rest wins and a later AUTO cancellation stays final", async t => {
+  const {a, b, hint, engine, tick} = await paddedRecording(t, "hand-release", {lastSound: 60, release: .2})
+  await silentOpening("hand-pickup", .4)
+  hint(naturalPair, "hand-pickup")
+  a.end()
+  engine.cueTo("b", 750)
+  tick(100)
+  assert.equal(b.plays, 0)
+  engine.setAuto(false)
+  tick(500)
+  assert.equal(b.plays, 0)
+})
+
+test("a short breath and sound in one channel never qualify as terminal padding", async t => {
+  const {engine, hint, a, b} = await paddedRecording(t, "one-second-release", {lastSound: 59})
+  await silentOpening("immediate-pickup", 0)
+  hint(naturalPair, "immediate-pickup")
+  assert.equal(engine.firePointMs(), 60000)
+  a.at(59.9)
+  assert.equal(b.plays, 0)
 })
