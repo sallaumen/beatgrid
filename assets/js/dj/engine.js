@@ -2221,10 +2221,23 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return Math.max(0, requestedMs - Math.floor(quiet * 1000 / rate))
   }
 
+  // Short padding lies inside the four-second tail already playing. Wait for
+  // actual EOF, then count only decoded silence the room could have heard.
+  function trioRestCredit(from, event, armedAt) {
+    if (event.mode !== "auto" || event.origin !== "window" || event.type !== "cut" ||
+        !from.ended() || !(from.playbackRate > 0) || from.trackId !== event.fromTrackId ||
+        ONE_CLICK_FX.some(kind => from.fx.state(kind) === "on")) return 0
+    const audio = getRecordedEnding(from.trackId)
+    if (!audio || Math.abs(audio.durationS - from.duration) > 0.1) return 0
+    const quietMs = (audio.durationS - audio.lastSoundS) * 1000 / from.playbackRate
+    return Math.max(0, Math.floor(Math.min(quietMs, performance.now() - armedAt)))
+  }
+
   // Respiro do salão: a música que sai toca até o FIM DE VERDADE — o eco
   // estica a última frase, a pista fica em silêncio para agradecer e trocar
   // de par, e só então a próxima entra. A regra do forró, não do rádio.
   function breatherOut(from, to, transition, event, token, naturalGap, paddedEnd) {
+    const armedAt = performance.now()
     const style = paddedEnd ? "cut" : transition["type"] || "echo"
     const now = ctx.currentTime
 
@@ -2271,7 +2284,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
             out.linearRampToValueAtTime(0, ctx.currentTime + RAMP.echoReleaseMs / 1000)
           }
         }
-        const wait = gap.durationMs + (release && gap.durationMs > 0 ? RAMP.echoReleaseMs : 0)
+        const credit = !naturalGap && !paddedEnd && !ringing ? trioRestCredit(from, event, armedAt) : 0
+        const wait = Math.max(0, gap.durationMs - credit) + (release && gap.durationMs > 0 ? RAMP.echoReleaseMs : 0)
         if (naturalGap && !ringing) {
           gap.openingCredit = Math.min(gap.durationMs, openingRestMs(transition) ?? 0)
         }

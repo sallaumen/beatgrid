@@ -6562,3 +6562,58 @@ test("ordinary recorded rests and mismatched durations do not move a breather", 
     })
   }
 })
+
+test("AUTO counts a dry recording's quiet suffix inside the trio pause only after real EOF", async t => {
+  const {engine, a, b, hint, tick, breath, advances} =
+    await paddedRecording(t, "short-trio-suffix", {lastSound: 58})
+  hint({...breath, type: "cut", gap_ms: 3000})
+  a.at(56)
+  assert.equal(a.paused, false)
+  assert.equal(engine.snapshot().breather, null)
+  tick(4000)
+  a.end()
+  assert.equal(engine.snapshot().breather.remainingMs, 1000)
+  tick(999)
+  assert.equal(b.plays, 0)
+  tick(1)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(advances.length, 1)
+})
+
+test("short trio padding never discounts a fade or a mismatched file", async t => {
+  for (const [type, duration] of [["fade", 60], ["cut", 59]]) {
+    await t.test(type, async t => {
+      const {engine, a, hint, tick, breath} =
+        await paddedRecording(t, "full-pause-" + type, {lastSound: 58, duration})
+      hint({...breath, type, gap_ms: 3000})
+      a.at(56)
+      tick(4000)
+      a.end()
+      assert.equal(engine.snapshot().breather.remainingMs, 3000)
+    })
+  }
+})
+
+test("a dry trio cut never waits twice when recorded silence already covers the pause", async t => {
+  const {engine, a, b, hint, tick, breath, advances} =
+    await paddedRecording(t, "covered-pause", {lastSound: 56.5})
+  hint({...breath, type: "cut", gap_ms: 3000})
+  a.at(56)
+  tick(4000)
+  assert.equal(b.plays, 0)
+  a.end()
+  tick(0)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(advances.length, 1)
+})
+
+test("a late timeupdate credits only the portion actually observed before EOF", async t => {
+  const {engine, a, hint, tick, breath} = await paddedRecording(t, "late-tail", {lastSound: 58})
+  hint({...breath, type: "cut", gap_ms: 3000})
+  a.at(56)
+  tick(250)
+  a.end()
+  assert.equal(engine.snapshot().breather.remainingMs, 2750)
+})
