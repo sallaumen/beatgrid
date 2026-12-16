@@ -10,8 +10,8 @@ defmodule BeatgridWeb.DedupLive do
   Picks (the chosen keeper per group) are ephemeral UI state: switching a radio
   never writes to the DB, so the cards never reorder mid-review. Every move to
   the quarantine takes two steps on the page: ask, then confirm (`@confirm`).
-  The batch resolves only the groups `Dedup.obvious?/1` accepts, with their
-  recommended copy, under one undo.
+  Batches use either the explicitly selected copies or the visible obvious
+  recommendations. Changes to the selection invalidate the preview.
   """
   use BeatgridWeb, :live_view
 
@@ -473,7 +473,8 @@ defmodule BeatgridWeb.DedupLive do
     personal =
       [
         row("Tags do DJ", tracks, &Enum.join(&1.tags || [], " · ")),
-        row("Nota pessoal", tracks, & &1.personal_note)
+        row("Nota pessoal", tracks, & &1.personal_note),
+        row("Final protegido", tracks, &if(&1.sacred_ending, do: "Sim"))
       ]
       |> Enum.filter(fn row -> Enum.any?(row.cells, &(&1.text not in ["", "—"])) end)
 
@@ -633,6 +634,14 @@ defmodule BeatgridWeb.DedupLive do
   end
 
   defp duration_part(_), do: nil
+
+  defp timing_message(nil), do: nil
+  defp timing_message(:unmeasured), do: "Duração incompleta. Compare as cópias individualmente."
+
+  defp timing_message({:duration, gap}) do
+    fraction = rem(gap, 1000) |> Integer.to_string() |> String.pad_leading(3, "0")
+    "Diferença de #{div(gap, 1000)},#{fraction} s. Confira o início e o fim antes de unificar."
+  end
 
   defp format_part(format) when is_atom(format) and not is_nil(format),
     do: format |> to_string() |> String.upcase()
@@ -1130,6 +1139,7 @@ defmodule BeatgridWeb.DedupLive do
         members: members,
         group_label: group_title(assigns.group, members),
         leaving_tags: if(keeper, do: leaving_tags(members, keeper), else: []),
+        timing_warning: timing_message(Dedup.timing_warning(assigns.group)),
         selectable?: Dedup.selectable?(assigns.group, keeper_id),
         spared?:
           Enum.any?(
@@ -1307,7 +1317,17 @@ defmodule BeatgridWeb.DedupLive do
         >
           Tags que ficam apenas na quarentena · {Enum.join(@leaving_tags, " · ")}
         </p>
-        <p :if={!@selectable? && @quarantine_count > 0} class="w-full text-body-sm text-ink-secondary">
+        <p
+          :if={@timing_warning && @quarantine_count > 0}
+          data-duration-warning
+          class="w-full text-body-sm text-amber"
+        >
+          {@timing_warning}
+        </p>
+        <p
+          :if={!@selectable? && !@timing_warning && @quarantine_count > 0}
+          class="w-full text-body-sm text-ink-secondary"
+        >
           Revise este grupo individualmente para preservar os dados de cada cópia.
         </p>
         <p :if={!@keeper_id} class="mr-auto text-body text-coral">

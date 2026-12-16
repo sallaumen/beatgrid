@@ -802,4 +802,26 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert has_element?(view, "[data-dedup-warning]", "rara")
     assert Tracks.get(dup.id).status == :present
   end
+
+  test "the duration gap stays visible through individual confirmation", %{conn: conn} do
+    for {ms, rate} <- [{180_000, 320}, {183_033, 140}] do
+      insert(:track,
+        norm_artist: "banda",
+        norm_title: "luar",
+        duration_ms: ms,
+        bitrate_kbps: rate
+      )
+    end
+
+    {:ok, _} = Dedup.detect()
+    [group] = Dedup.list_pending()
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    refute has_element?(view, "#dedup-select-#{group.id}")
+    assert has_element?(view, "[data-duration-warning]", "3,033 s")
+    render_click(view, "select", %{"group" => group.id})
+    refute has_element?(view, "#dedup-batch")
+    view |> element("button[phx-click=resolve]") |> render_click()
+    assert has_element?(view, "[data-duration-warning]", "início e o fim")
+    assert has_element?(view, "#dedup-confirm-#{group.id}")
+  end
 end

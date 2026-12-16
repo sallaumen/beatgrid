@@ -124,4 +124,28 @@ defmodule Beatgrid.ImportDuplicatesTest do
 
     assert Dedup.get_group(group.id).status == :pending
   end
+
+  test "a longer video ending needs individual review even when credits and tempo agree" do
+    keep = song("Banda Luz", "Luar Novo", 180_000)
+    song("Canal", "Luar Novo - Banda Luz", 183_033, source_playlist: "youtube", bitrate_kbps: 130)
+    {:ok, _} = Dedup.detect()
+    [group] = Dedup.list_pending()
+    refute Dedup.selectable?(group, keep.id)
+    assert {:ok, %{quarantined: 0, failed: [_]}} = Dedup.resolve_selected([{group, keep.id}])
+  end
+
+  test "protect a DJ's ending even on byte-identical files" do
+    keep = song("Banda Luz", "Sol", 180_000, content_sha256: "same")
+
+    song("Banda Luz", "Sol", 180_000,
+      content_sha256: "same",
+      bitrate_kbps: 100,
+      sacred_ending: true
+    )
+
+    {:ok, _} = Dedup.detect()
+    [group] = Dedup.list_pending()
+    refute Dedup.obvious?(group)
+    refute Dedup.selectable?(group, keep.id)
+  end
 end

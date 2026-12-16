@@ -100,12 +100,31 @@ defmodule Beatgrid.Dedup do
     batch_result(results, batch_id)
   end
 
+  # This is a review threshold, not the looser candidate detection window.
+  # Even a matching grid can end in a different fade or a cut-off last phrase.
+  @batch_duration_spread_ms 2_000
+  @doc "Timing differences that require an individual decision before quarantine."
+  @spec timing_warning(DuplicateGroup.t()) :: nil | :unmeasured | {:duration, pos_integer()}
+  def timing_warning(%DuplicateGroup{match_type: :exact_hash}), do: nil
+
+  def timing_warning(group) do
+    durations = Enum.map(group.members, & &1.track.duration_ms)
+
+    if durations != [] and Enum.all?(durations, &(is_integer(&1) and &1 > 0)) do
+      {shortest, longest} = Enum.min_max(durations)
+      gap = longest - shortest
+      if gap > @batch_duration_spread_ms, do: {:duration, gap}
+    else
+      :unmeasured
+    end
+  end
+
   @doc "Whether a reviewed batch can move every other copy. Show gold overrides before confirmation."
   @spec selectable?(DuplicateGroup.t(), Ecto.UUID.t() | nil) :: boolean()
   def selectable?(group, id) do
     case Enum.split_with(group.members, &(&1.track_id == id)) do
       {[%{track: %{status: :present}} = keeper], [_ | _] = others} ->
-        safe_keeper?(keeper.track) and
+        is_nil(timing_warning(group)) and safe_keeper?(keeper.track) and
           Enum.all?(others, fn member ->
             member.track.status == :present and not protected_edits?(member.track) and
               not different_recording?(member, member_isrc(keeper))
@@ -137,6 +156,7 @@ defmodule Beatgrid.Dedup do
             :gold_manual,
             :tags,
             :manual_fields,
+            :sacred_ending,
             :cue_points,
             :personal_note,
             :soundcharts_song_id,
@@ -221,7 +241,8 @@ defmodule Beatgrid.Dedup do
       {[keeper], [_ | _] = others} ->
         keeper_isrc = member_isrc(keeper)
 
-        safe_keeper?(keeper.track) and Enum.all?(members, &(&1.track.status == :present)) and
+        is_nil(timing_warning(group)) and safe_keeper?(keeper.track) and
+          Enum.all?(members, &(&1.track.status == :present)) and
           Enum.all?(others, fn other ->
             not different_recording?(other, keeper_isrc) and
               obvious_copy?(group.match_type, keeper.track, other.track)
@@ -256,7 +277,8 @@ defmodule Beatgrid.Dedup do
 
   defp defective?(track), do: Enum.any?(track.tags || [], &Health.defect_tag?/1)
 
-  defp has_edits?(t), do: (t.tags || []) != [] or (t.manual_fields || []) != []
+  defp has_edits?(t),
+    do: t.sacred_ending == true or (t.tags || []) != [] or (t.manual_fields || []) != []
 
   defp curated?(track) do
     not is_nil(track.gold_status) or not is_nil(track.gold_manual) or protected_edits?(track)
