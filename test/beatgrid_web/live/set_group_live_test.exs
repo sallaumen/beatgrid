@@ -34,6 +34,10 @@ defmodule BeatgridWeb.SetGroupLiveTest do
     assert has_element?(view, "#style-#{a.id}")
     view |> form("#style-#{a.id}", %{style: "Nova MPB"}) |> render_submit()
     assert has_element?(view, "#group-styles", "Nova MPB")
+    view |> element("#show-styles") |> render_click()
+    assert has_element?(view, "#style-breakdown", "Nova MPB")
+    assert has_element?(view, "#style-breakdown", "100%")
+    view |> element("#styles-back") |> render_click()
     {:ok, _} = Sets.append(source, insert(:track, tag_title: "Segundo"))
     assert render(view) =~ "Segundo"
     {:ok, restored, _} = live(conn, ~p"/grupos/#{group.id}?bloco=#{block.id}")
@@ -41,6 +45,47 @@ defmodule BeatgridWeb.SetGroupLiveTest do
     restored |> element("#prepare-session") |> render_click()
     [session] = GroupSessions.list(group.id)
     assert_redirect(restored, ~p"/discotecagem?set=#{session.id}")
+  end
+
+  test "removing another block keeps the selected one and a live planner sees saved versions", %{
+    conn: conn
+  } do
+    {:ok, source} = Sets.create_filled("Sala", [insert(:track)])
+    {:ok, group} = SetGroups.create("Quinta", :planner)
+    for _ <- 1..3, do: SetGroups.link(group.id, source.id, nil, :planner)
+    [head, _, tail] = SetGroups.plan(group.id).blocks
+    {:ok, planner, _} = live(conn, ~p"/grupos/#{group.id}?bloco=#{tail.id}")
+    planner |> element("#block-#{head.id} [phx-click=unlink]") |> render_click()
+    assert has_element?(planner, "#detail-#{tail.id}")
+    {:ok, session} = GroupSessions.start(group.id, :planner)
+    assert has_element?(planner, "#group-saved", "1")
+    planner |> element("#group-saved") |> render_click()
+    assert has_element?(planner, "#saved-queues a[href='/discotecagem?set=#{session.id}']")
+    {:ok, saved} = GroupSessions.copy(session, :booth)
+    assert has_element?(planner, "#saved-queues a[href='/discotecagem?set=#{saved.id}']")
+    assert has_element?(planner, "#saved-queues time[datetime]")
+    planner |> element("#group-order") |> render_click()
+    assert has_element?(planner, "#detail-#{tail.id}")
+  end
+
+  test "swap and its empty-search removal address just the chosen occurrence", %{conn: conn} do
+    song = insert(:track, tag_title: "Só no baile", bpm_manual: nil)
+    {:ok, source} = Sets.create_filled("Bis", [song])
+    {:ok, group} = SetGroups.create("Domingo", :planner)
+    for _ <- 1..2, do: SetGroups.link(group.id, source.id, nil, :planner)
+    {:ok, session} = GroupSessions.start(group.id, :planner)
+    [first, second] = GroupSessions.entries(session) |> Enum.map(&Track.playback_id(&1.track))
+    {:ok, view, _} = live(conn, ~p"/discotecagem?set=#{session.id}")
+    view |> element("#dj-queue-track-#{second} [data-swap]") |> render_click()
+    assert has_element?(view, "#dj-queue-track-#{first} [data-swap][aria-pressed=false]")
+    assert has_element?(view, "#dj-queue-track-#{second} [data-swap][aria-pressed=true]")
+    view |> element("#dj-swap button", "Tirar da fila") |> render_click()
+    assert [^first] = GroupSessions.entries(session) |> Enum.map(&Track.playback_id(&1.track))
+    view |> element("#dj-queue-track-#{first} [phx-click=queue_remove]") |> render_click()
+    assert has_element?(view, "#dj-queue-panel", "Fila vazia")
+    view |> element("#dj-queue-undo") |> render_click()
+    assert has_element?(view, "#dj-queue-track-#{first}")
+    assert SetGroups.plan(group.id).count == 2
   end
 
   test "the booth identifies each play, survives reload, and edits only the performance", %{
@@ -59,6 +104,8 @@ defmodule BeatgridWeb.SetGroupLiveTest do
     path = ~p"/discotecagem?set=#{session.id}"
     {:ok, view, _} = live(conn, path)
     assert has_element?(view, "#session-origin", "Ensaio")
+    assert has_element?(view, "#session-block-jump option[value='#{first}']", "01 · MPB")
+    assert has_element?(view, "#session-block-jump option[value='#{third}']", "02 · MPB")
     assert has_element?(view, "#dj-queue-track-#{third}[data-block='2']", "Volta")
 
     for key <- [first, third] do
@@ -101,6 +148,7 @@ defmodule BeatgridWeb.SetGroupLiveTest do
     assert has_element?(view, "#dj-queue-track-#{third}[data-position='4']")
     render_click(view, "queue_remove", %{"set_id" => session.id, "track_id" => third})
     refute has_element?(view, "#dj-queue-track-#{third}")
+    assert has_element?(view, "#session-block-jump option[value='#{fourth}']", "02 · MPB")
     assert has_element?(view, "#dj-queue-track-#{first}")
     view |> element("#dj-queue-undo") |> render_click()
     view |> element("#copy-session") |> render_click()

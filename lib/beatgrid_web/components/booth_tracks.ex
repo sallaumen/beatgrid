@@ -156,7 +156,7 @@ defmodule BeatgridWeb.BoothTracks do
             <span class="text-body-lg font-semibold text-ink">
               {if @current_entry,
                 do: "Fila #{@current_entry.position}/#{@count}",
-                else: "Fila do set"}
+                else: if(match?(%Session{}, @set), do: "Fila da sessão", else: "Fila do set")}
             </span>
             <span
               :if={@rail_tab == "fila"}
@@ -291,8 +291,29 @@ defmodule BeatgridWeb.BoothTracks do
         id="session-origin"
         class="flex shrink-0 flex-wrap items-center gap-x-2 border-t border-white/8 bg-rail px-3 py-1.5 text-body-sm"
       >
-        <strong class="min-w-0 truncate text-ink">Sessão · {@set.name}</strong>
-        <span class="text-ink-muted">Só a fila muda</span>
+        <div class="flex w-full min-w-0 items-baseline gap-2">
+          <strong class="min-w-0 flex-1 truncate text-ink" title={@set.name}>Sessão · {@set.name}</strong>
+          <span class="text-ink-muted">Só a fila muda</span>
+        </div>
+        <select
+          :if={@entries != []}
+          id="session-block-jump"
+          aria-label="Localizar bloco na fila"
+          title="Localizar a primeira faixa do bloco sem carregar um deck"
+          aria-controls="dj-queue-list"
+          phx-hook=".LocateBlock"
+          class="h-7 min-w-0 flex-1 truncate rounded-md border border-white/10 bg-input px-1 text-body-sm text-ink"
+        >
+          <option value="">Ir ao bloco…</option>
+          <option
+            :for={entry <- Enum.uniq_by(@entries, & &1.block["number"])}
+            value={playback_id(entry.track)}
+          >
+            {if entry.block["number"] > 0, do: pad_block(entry.block["number"]) <> " · "}{entry.block[
+              "name"
+            ]} · nº {entry.position}
+          </option>
+        </select>
         <.link
           :if={@set.group_id}
           href={~p"/grupos/#{@set.group_id}"}
@@ -304,6 +325,7 @@ defmodule BeatgridWeb.BoothTracks do
           id="copy-session"
           type="button"
           phx-click="copy_session"
+          phx-disable-with="Salvando…"
           phx-value-id={@set.id}
           class="ml-auto min-h-7 font-semibold text-primary-soft hover:underline"
         >Salvar cópia</button>
@@ -313,7 +335,9 @@ defmodule BeatgridWeb.BoothTracks do
       </p>
 
       <p :if={@set && @entries == []} class="dj-queue-empty px-3 py-4 text-body text-ink-muted">
-        Este set não tem faixas.
+        {if match?(%Session{}, @set),
+          do: "Fila vazia. Use + na biblioteca para adicionar uma faixa à sessão.",
+          else: "Este set não tem faixas."}
       </p>
 
       <p id="dj-queue-announce" class="sr-only" aria-live="polite">{@announce}</p>
@@ -521,6 +545,24 @@ defmodule BeatgridWeb.BoothTracks do
           <.icon name="hero-viewfinder-circle" class="size-4" /> Localizar
         </button>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".LocateBlock">
+        export default {
+          mounted() {
+            this.el.onchange = () => {
+              const key = this.el.value
+              this.el.value = ""
+              if (!key) return
+              const row = document.getElementById("dj-queue-track-" + key)
+              const list = row?.closest("#dj-queue-list")
+              if (!list) return
+              // Only the list should scroll. Centering all ancestors hides the queue controls.
+              const rect = row.getBoundingClientRect()
+              list.scrollTop += rect.top - list.getBoundingClientRect().top - Math.max(0, (list.clientHeight - rect.height) / 2)
+              row.querySelector(".dj-source-identity a")?.focus({preventScroll: true})
+            }
+          }
+        }
+      </script>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".QueueFind">
         import {queueFind} from "@/js/dj/queue_find.js"
         export default queueFind
@@ -841,7 +883,7 @@ defmodule BeatgridWeb.BoothTracks do
             type="button"
             phx-click="queue_remove"
             phx-value-set_id={@set_id}
-            phx-value-track_id={@swap.track.id}
+            phx-value-track_id={playback_id(@swap.track)}
             class={state_action_class()}
           >
             Tirar da fila
@@ -1074,7 +1116,7 @@ defmodule BeatgridWeb.BoothTracks do
   defp load_blocker(health, id),
     do: Enum.find(alerts(health, id), &(Library.Health.severity(&1) == :blocking))
 
-  defp swapping?(swap, entry), do: !!swap && swap.track.id == entry.track.id
+  defp swapping?(swap, entry), do: !!swap && playback_id(swap.track) == playback_id(entry.track)
 
   # Text actions of a row's state line: below the deck buttons, so a slip never loads a deck.
   defp state_action_class,

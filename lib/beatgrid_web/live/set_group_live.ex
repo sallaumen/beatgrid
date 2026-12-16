@@ -10,6 +10,7 @@ defmodule BeatgridWeb.SetGroupLive do
     if connected?(socket) do
       Sets.subscribe_names()
       SetGroups.subscribe()
+      GroupSessions.subscribe()
     end
 
     {:ok,
@@ -17,8 +18,10 @@ defmodule BeatgridWeb.SetGroupLive do
   end
 
   @impl true
-  def handle_params(params, _, socket),
-    do: {:noreply, load(assign(socket, :review, false), params["id"], params["bloco"])}
+  def handle_params(params, _, socket) do
+    socket = assign(socket, panel: :tracks, saved: false)
+    {:noreply, load(socket, params["id"], params["bloco"])}
+  end
 
   defp load(socket, id, block_id) do
     socket =
@@ -58,6 +61,15 @@ defmodule BeatgridWeb.SetGroupLive do
     do: load(socket, a.plan && a.plan.group.id, a.selected && a.selected.id)
 
   @impl true
+  def handle_info(
+        {:group_sessions_changed, id},
+        %{assigns: %{plan: %{group: %{id: id}}}} = socket
+      ) do
+    {:noreply, assign(socket, :sessions, GroupSessions.list(id))}
+  end
+
+  def handle_info({:group_sessions_changed, _}, socket), do: {:noreply, socket}
+
   def handle_info({event, _}, socket)
       when event in [
              :group_changed,
@@ -69,7 +81,13 @@ defmodule BeatgridWeb.SetGroupLive do
       do: {:noreply, refresh(socket)}
 
   @impl true
-  def handle_event("review", _, socket), do: {:noreply, update(socket, :review, &(!&1))}
+  def handle_event("view_queues", _, socket), do: {:noreply, update(socket, :saved, &(!&1))}
+
+  def handle_event(event, _, socket) when event in ["review", "styles"] do
+    panel = if event == "review", do: :review, else: :styles
+    panel = if socket.assigns.panel == panel, do: :tracks, else: panel
+    {:noreply, socket |> assign(panel: panel, notice: nil) |> push_event("group:detail", %{})}
+  end
 
   def handle_event("new", %{"name" => name}, socket) do
     case SetGroups.create(name, :planner) do
@@ -85,6 +103,7 @@ defmodule BeatgridWeb.SetGroupLive do
       ) do
     case SetGroups.link(id, source, minutes(minutes), :planner) do
       {:ok, group} ->
+        socket = push_event(socket, "group:linked", %{})
         {:noreply, push_patch(socket, to: block_path(id, List.last(group.blocks)["id"]))}
 
       _ ->
@@ -111,8 +130,22 @@ defmodule BeatgridWeb.SetGroupLive do
         %{assigns: %{plan: %{group: %{id: id}}}} = socket
       ) do
     case edit(event, id, params) do
-      {:ok, _} when event == "unlink" ->
-        {:noreply, push_patch(socket, to: ~p"/grupos/#{id}", replace: true)}
+      {:ok, group} when event == "unlink" ->
+        next = after_unlink(socket.assigns, group)
+        to = if next, do: block_path(id, next["id"]), else: ~p"/grupos/#{id}"
+        {:noreply, push_patch(socket, to: to, replace: true)}
+
+      {:ok, _} when event == "style" and socket.assigns.panel == :review ->
+        index = Enum.find_index(socket.assigns.plan.unclassified, &(&1.id == params["track"]))
+
+        {:noreply,
+         socket
+         |> refresh()
+         |> assign(:notice, feedback(event))
+         |> push_event("group:next-style", %{index: index})}
+
+      {:ok, _} when event == "rename" ->
+        {:noreply, socket |> refresh() |> push_event("group:renamed", %{})}
 
       {:ok, _} ->
         {:noreply, socket |> refresh() |> assign(:notice, feedback(event))}
@@ -123,6 +156,13 @@ defmodule BeatgridWeb.SetGroupLive do
   end
 
   def handle_event(_, _, socket), do: invalid(socket)
+
+  defp after_unlink(%{selected: selected, plan: plan}, group) do
+    index = Enum.find_index(plan.blocks, &(&1.id == selected.id))
+
+    Enum.find(group.blocks, &(&1["id"] == selected.id)) ||
+      Enum.at(group.blocks, index, List.last(group.blocks))
+  end
 
   defp edit("move", id, p), do: SetGroups.move(id, p["block"], minutes(p["to"]), :planner)
 
@@ -182,20 +222,28 @@ defmodule BeatgridWeb.SetGroupLive do
   def render(assigns) do
     ~H"""
     <.app_shell flash={@flash} active={:sets} socket={@socket} viewport>
-      <div class="night mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-4 text-body desk:min-h-0 desk:flex-1">
-        <header class="flex shrink-0 flex-wrap items-center gap-3">
+      <div
+        id="night-planner"
+        phx-hook=".Planner"
+        class="night mx-auto flex w-full max-w-[1600px] flex-col gap-3 p-4 text-body desk:min-h-0 desk:flex-1"
+      >
+        <header class="flex shrink-0 flex-wrap items-center gap-3 desk:flex-nowrap">
           <.link navigate={~p"/set"} class="night-action">← Montagem de sets</.link>
           <.link :if={@plan} patch={~p"/grupos"} class="text-primary-soft hover:underline">Grupos de sets</.link>
-          <h1 class="min-w-0 break-words text-title font-semibold">
+          <h1
+            class="min-w-0 break-words text-title font-semibold desk:flex-1 desk:truncate"
+            title={@plan && @plan.group.name}
+          >
             {if @plan, do: @plan.group.name, else: "Grupos de sets"}
           </h1>
-          <details :if={@plan}>
+          <details :if={@plan} id="group-rename" class="relative">
             <summary class="cursor-pointer py-2 text-ink-muted">Renomear</summary>
-            <form phx-submit="rename" class="flex flex-wrap gap-1">
+            <form phx-submit="rename" class="flex gap-2 py-2">
               <input type="hidden" name="group" value={@plan.group.id} />
               <input
                 name="name"
                 aria-label="Nome do grupo"
+                class="min-w-0 flex-1"
                 value={@plan.group.name}
                 maxlength="120"
                 required
@@ -203,7 +251,6 @@ defmodule BeatgridWeb.SetGroupLive do
               <button class="night-action">Salvar</button>
             </form>
           </details>
-          <output class="text-green">{@notice}</output>
           <button
             :if={@plan}
             type="button"
@@ -249,79 +296,155 @@ defmodule BeatgridWeb.SetGroupLive do
           </.link>
         </section>
         <%= if @plan do %>
-          <.summary plan={@plan} selected={@selected} review={@review} />
+          <.summary plan={@plan} selected={@selected} panel={@panel} />
           <div class="grid min-w-0 gap-4 desk:min-h-0 desk:flex-1 desk:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
             <section class="flex min-w-0 flex-col desk:min-h-0">
-              <h2 class="text-heading font-semibold">Ordem dos sets</h2>
-              <form
-                id="link-set"
-                class="my-2 flex shrink-0 flex-wrap items-end gap-2"
-                phx-submit="link"
-              >
-                <input type="hidden" name="group" value={@plan.group.id} />
-                <label class="flex min-w-0 flex-1 flex-col gap-1 text-ink-muted">
-                  Set original
-                  <select name="source" required class="w-full" aria-label="Set original">
-                    <option value="">Escolha um set…</option>
-                    <option :for={s <- @sets} value={s.id}>
-                      {SetChoices.label(s, @set_details)}
-                    </option>
-                  </select>
-                </label>
-                <label class="flex flex-col gap-1 text-ink-muted">
-                  Meta (min)
-                  <input
-                    type="number"
-                    name="minutes"
-                    min="1"
-                    max="1440"
-                    placeholder="Livre"
-                    class="w-20"
-                  />
-                </label>
-                <button class="night-action" disabled={@sets == []}>Vincular</button>
-              </form>
-              <p :if={@plan.blocks == []} class="my-3 text-body-lg text-ink-muted">
-                {if @sets == [],
-                  do: "Crie um set na montagem para começar.",
-                  else: "Vincule o primeiro set. Você pode usar o mesmo set mais de uma vez."}
-              </p>
-              <ol
-                id="group-blocks"
-                phx-hook=".BlockOrder"
-                data-group={@plan.group.id}
-                class="min-h-0 flex-1 desk:overflow-y-auto"
-              >
-                <.block_row
-                  :for={{block, n} <- Enum.with_index(@plan.blocks, 1)}
-                  block={block}
-                  n={n}
-                  plan={@plan}
-                  selected={@selected}
-                />
-              </ol>
-              <div
-                :if={@sessions != []}
-                class="mt-3 max-h-32 shrink-0 overflow-y-auto border-t border-white/10 pt-2"
-              >
-                <h3 class="font-semibold">Retomar fila salva</h3>
-                <.link
-                  :for={session <- @sessions}
-                  navigate={~p"/discotecagem?set=#{session.id}"}
-                  class="flex items-center gap-2 py-1.5 text-primary-soft hover:underline"
+              <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <h2 :if={@sessions == []} class="text-heading font-semibold">Ordem dos sets</h2>
+                <div
+                  :if={@sessions != []}
+                  class="inline-flex gap-1 rounded-lg border border-white/10 p-0.5"
+                  role="group"
+                  aria-label="Planejar ou retomar"
                 >
-                  <span class="min-w-0 flex-1 truncate">{session.name}</span>
-                  <span class="font-mono">{session.count} faixas · {Calendar.strftime(
-                    session.created,
-                    "%d/%m %H:%M"
-                  )} UTC · {String.slice(session.id, -4, 4)}</span>
-                </.link>
+                  <button
+                    :for={
+                      {id, label, active} <- [
+                        {"group-order", "Ordem dos sets", !@saved},
+                        {"group-saved", "Filas salvas · #{length(@sessions)}", @saved}
+                      ]
+                    }
+                    id={id}
+                    class="min-h-8 rounded-md px-2 font-semibold text-ink-secondary hover:text-ink aria-pressed:bg-input aria-pressed:text-ink"
+                    phx-click={!active && "view_queues"}
+                    type="button"
+                    aria-pressed={to_string(active)}
+                  >{label}</button>
+                </div>
+                <output class="ml-auto text-body-sm text-green" aria-live="polite">{@notice}</output>
               </div>
+              <%= if @saved do %>
+                <.saved_queues sessions={@sessions} />
+              <% else %>
+                <form
+                  id="link-set"
+                  class="my-2 flex shrink-0 flex-wrap items-end gap-2"
+                  phx-submit="link"
+                >
+                  <input type="hidden" name="group" value={@plan.group.id} />
+                  <label class="flex min-w-0 flex-1 flex-col gap-1 text-ink-muted">
+                    Set original
+                    <select name="source" required class="w-full" aria-label="Set original">
+                      <option value="">Escolha um set…</option>
+                      <option :for={s <- @sets} value={s.id}>
+                        {SetChoices.label(s, @set_details)}
+                      </option>
+                    </select>
+                  </label>
+                  <label class="flex flex-col gap-1 text-ink-muted">
+                    Meta (min)
+                    <input
+                      type="number"
+                      name="minutes"
+                      min="1"
+                      max="1440"
+                      placeholder="Livre"
+                      class="w-20"
+                    />
+                  </label>
+                  <button class="night-action" disabled={@sets == []} phx-disable-with="Vinculando…">Vincular</button>
+                </form>
+                <p :if={@plan.blocks == []} class="my-3 text-body-lg text-ink-muted">
+                  {if @sets == [],
+                    do: "Crie um set na montagem para começar.",
+                    else: "Vincule o primeiro set. Você pode usar o mesmo set mais de uma vez."}
+                </p>
+                <ol
+                  id="group-blocks"
+                  phx-hook=".BlockOrder"
+                  data-group={@plan.group.id}
+                  class="min-h-0 flex-1 desk:overflow-y-auto"
+                >
+                  <.block_row
+                    :for={{block, n} <- Enum.with_index(@plan.blocks, 1)}
+                    block={block}
+                    n={n}
+                    plan={@plan}
+                    selected={@selected}
+                  />
+                </ol>
+              <% end %>
             </section>
-            <.track_detail :if={@selected} block={@selected} plan={@plan} review={@review} />
+            <.style_breakdown :if={@panel == :styles} plan={@plan} />
+            <.track_detail
+              :if={@selected && @panel != :styles}
+              block={@selected}
+              plan={@plan}
+              review={@panel == :review}
+            />
           </div>
         <% end %>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".Planner">
+        export default {
+          mounted() {
+            const root = this.el
+            const compact = () => !matchMedia("(min-width: 64rem) and (min-height: 36rem)").matches
+            const detail = () => {
+              if (!compact()) return
+              const title = root.querySelector("#group-detail-title")
+              title?.focus({preventScroll: true})
+              title?.scrollIntoView({block: "start"})
+            }
+            this.handleEvent("group:detail", detail)
+            this.handleEvent("group:linked", () => {
+              const form = root.querySelector("#link-set")
+              form?.reset()
+              form?.querySelector("select")?.focus({preventScroll: true})
+              if (!compact()) root.querySelector(".night-block[aria-current]")?.scrollIntoView({block: "nearest"})
+            })
+            this.handleEvent("group:next-style", ({index}) => {
+              const fields = root.querySelectorAll("input[name=style]")
+              const next = fields[Math.min(index, fields.length - 1)] || root.querySelector("#review-back")
+              requestAnimationFrame(() => next?.focus())
+            })
+            const closeRename = () => {
+              const rename = root.querySelector("#group-rename")
+              if (rename?.open) {
+                rename.open = false
+                rename.querySelector("summary").focus()
+              }
+            }
+            this.handleEvent("group:renamed", closeRename)
+            root.onkeydown = event => {
+              if (event.key === "Escape" && event.target.closest("#group-rename")) closeRename()
+            }
+            root.onclick = event => {
+              if (event.target.closest("[data-open-block]") && !event.metaKey && !event.ctrlKey) {
+                this.pendingDetail = true
+              }
+              if (event.target.closest("#group-back")) {
+                const row = root.querySelector(".night-block[aria-current] a") || root.querySelector("#group-order")
+                row?.focus()
+                row?.scrollIntoView({block: "center"})
+              }
+            }
+            this.pageReady = () => {
+              if (this.pendingDetail) detail()
+              this.pendingDetail = false
+            }
+            window.addEventListener("phx:page-loading-stop", this.pageReady)
+          },
+          destroyed() { window.removeEventListener("phx:page-loading-stop", this.pageReady) }
+        }
+      </script>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".LocalTime">
+        const local = new Intl.DateTimeFormat("pt-BR", {day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"})
+        export default {
+          mounted() { this.el.textContent = local.format(new Date(this.el.dateTime)) },
+          updated() { this.mounted() }
+        }
+      </script>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".BlockOrder">
         export default {
           mounted() {
@@ -361,9 +484,37 @@ defmodule BeatgridWeb.SetGroupLive do
     """
   end
 
+  defp saved_queues(assigns) do
+    ~H"""
+    <section id="saved-queues" class="mt-3 min-h-0 flex-1 desk:overflow-y-auto">
+      <h3 class="font-semibold">Retomar fila salva</h3>
+      <p class="mb-2 text-body-sm text-ink-muted">A fila abre sem iniciar a reprodução.</p>
+      <.link
+        :for={session <- @sessions}
+        navigate={~p"/discotecagem?set=#{session.id}"}
+        class="flex items-center gap-2 border-t border-white/10 py-3 hover:bg-input"
+      >
+        <span class="min-w-0 flex-1">
+          <strong class="block break-words">{session.name}</strong>
+          <span class="font-mono text-body-sm text-ink-secondary">
+            <time
+              id={"created-#{session.id}"}
+              datetime={DateTime.to_iso8601(session.created)}
+              phx-hook=".LocalTime"
+            >{Calendar.strftime(session.created, "%d/%m/%Y %H:%M")} UTC</time>
+            · {String.slice(session.id, -4, 4)}
+          </span>
+        </span>
+        <span class="font-mono text-body-sm text-ink-secondary">{session.count} faixas</span>
+        <.icon name="hero-chevron-right" class="size-4 text-primary-soft" />
+      </.link>
+    </section>
+    """
+  end
+
   defp summary(assigns) do
     ~H"""
-    <section id="group-summary" class="shrink-0 border-y border-white/10 py-3">
+    <section id="group-summary" class="shrink-0 border-y border-white/10 py-2">
       <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span class="font-mono text-title font-semibold">{clock(@plan.duration_ms)}</span>
         <span class="text-ink-secondary">de áudio · {@plan.count} faixas · {length(@plan.blocks)} blocos</span>
@@ -376,12 +527,13 @@ defmodule BeatgridWeb.SetGroupLive do
       </div>
       <div
         :if={@plan.duration_ms > 0}
-        class="my-3 flex gap-0.5"
+        class="my-2 flex gap-0.5"
         aria-label="Participação no tempo de áudio"
       >
         <.link
           :for={{block, n} <- Enum.with_index(@plan.blocks, 1)}
           :if={block.duration_ms > 0}
+          data-open-block
           patch={block_path(@plan.group.id, block.id)}
           title={"#{block.name} · #{clock(block.duration_ms)} · #{share(block.duration_ms,@plan.duration_ms)}"}
           aria-label={"Bloco #{n}, #{block.name}, #{clock(block.duration_ms)}"}
@@ -394,28 +546,93 @@ defmodule BeatgridWeb.SetGroupLive do
         </.link>
       </div>
       <div
+        :if={@plan.styles != [] || @panel != :tracks}
         id="group-styles"
-        class="flex max-h-20 flex-wrap items-baseline gap-x-5 gap-y-1 overflow-auto"
+        class="flex flex-wrap items-center gap-x-4 gap-y-1"
       >
-        <span :if={@plan.styles != []} class="font-semibold text-ink-muted">Por estilo</span>
         <button
-          :if={@plan.unclassified != [] || @review}
+          id="show-styles"
+          type="button"
+          phx-click="styles"
+          aria-pressed={to_string(@panel == :styles)}
+          class="night-action"
+        >
+          <.icon name="hero-chart-bar" class="size-4" />
+          {if @panel == :styles, do: "Voltar ao bloco", else: "Ver por estilo"}
+        </button>
+        <button
+          :if={@plan.unclassified != [] || @panel == :review}
           id="unknown-styles"
           type="button"
           phx-click="review"
-          aria-pressed={to_string(@review)}
+          aria-pressed={to_string(@panel == :review)}
           class="text-primary-soft font-semibold hover:underline"
-        >{if @review,
+        >{if @panel == :review,
           do: "Voltar ao bloco",
           else: "Classificar #{length(@plan.unclassified)} sem estilo"}</button>
-        <span :for={style <- @plan.styles} class="min-w-0 break-words">
-          {style_name(style.name)}
-          <span class="font-mono text-ink-muted">{style.count} · {clock(style.duration_ms)} · {share(
-            style.duration_ms,
-            @plan.duration_ms
-          )}</span>
-        </span>
+        <div class="hidden min-w-0 flex-1 items-baseline gap-4 overflow-hidden desk:flex">
+          <span
+            :for={style <- Enum.take(@plan.styles, 3)}
+            class="min-w-0 truncate"
+            title={style_name(style.name)}
+          >
+            {style_name(style.name)}
+            <span class="font-mono text-ink-secondary">{share(style.duration_ms, @plan.duration_ms)}</span>
+          </span>
+        </div>
       </div>
+    </section>
+    """
+  end
+
+  defp style_breakdown(assigns) do
+    ~H"""
+    <section
+      id="style-breakdown"
+      class="flex min-w-0 flex-col rounded-lg border border-white/8 bg-surface desk:min-h-0"
+    >
+      <header class="flex shrink-0 items-center gap-2 border-b border-white/8 p-3">
+        <h2
+          id="group-detail-title"
+          tabindex="-1"
+          class="flex-1 scroll-mt-20 text-heading font-semibold"
+        >
+          Tempo por estilo
+        </h2>
+        <button id="styles-back" type="button" phx-click="styles" class="night-action">Voltar ao bloco</button>
+      </header>
+      <ol
+        class="min-h-0 flex-1 overflow-y-auto px-3"
+        tabindex="0"
+        aria-label="Estilos por tempo de áudio"
+      >
+        <li :for={style <- @plan.styles} class="border-b border-white/6 py-3">
+          <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <strong class="min-w-0 flex-1 break-words text-body-lg">{style_name(style.name)}</strong>
+            <span class="font-mono text-body-sm text-ink-secondary">{style.count} {if style.count == 1,
+              do: "faixa",
+              else: "faixas"}</span>
+            <span class="font-mono">{clock(style.duration_ms)}</span>
+            <span class="w-10 text-right font-mono text-primary-soft">{share(
+              style.duration_ms,
+              @plan.duration_ms
+            )}</span>
+          </div>
+          <div
+            :if={@plan.duration_ms > 0}
+            class="mt-2 h-1 overflow-hidden rounded-xs bg-input"
+            aria-hidden="true"
+          >
+            <div
+              class={["h-full", if(style.name, do: "bg-primary-soft", else: "bg-amber")]}
+              style={"width: #{100 * style.duration_ms / @plan.duration_ms}%"}
+            />
+          </div>
+          <p :if={style.pending > 0} class="mt-1 text-body-sm text-amber">
+            {style.pending} sem duração
+          </p>
+        </li>
+      </ol>
     </section>
     """
   end
@@ -439,6 +656,7 @@ defmodule BeatgridWeb.SetGroupLive do
         <.icon name="hero-bars-3" class="pointer-events-none size-4" />
       </span>
       <.link
+        data-open-block
         patch={block_path(@plan.group.id, @block.id)}
         class="flex min-w-32 flex-1 items-baseline gap-2 py-1"
       >
@@ -525,10 +743,16 @@ defmodule BeatgridWeb.SetGroupLive do
       style={block_color(@block.color)}
     >
       <header class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/8 p-3">
-        <h2 class="min-w-0 flex-1 break-words text-heading font-semibold">
+        <button id="group-back" type="button" class="night-action">↑ Ordem</button>
+        <h2
+          id="group-detail-title"
+          tabindex="-1"
+          title={if !@review, do: @block.name}
+          class="min-w-0 flex-1 scroll-mt-20 break-words text-heading font-semibold desk:truncate"
+        >
           {if @review, do: "Sem estilo · grupo inteiro", else: @block.name}
         </h2>
-        <button :if={@review} type="button" phx-click="review" class="night-action">Voltar ao bloco</button>
+        <button :if={@review} id="review-back" type="button" phx-click="review" class="night-action">Voltar ao bloco</button>
         <.link
           :if={@block.available && !@review}
           id="group-source"
@@ -536,7 +760,7 @@ defmodule BeatgridWeb.SetGroupLive do
           class="night-action"
         >Editar original</.link>
         <p class="w-full text-body-sm text-ink-muted">
-          O estilo vale neste grupo. Apague e salve para voltar ao estilo da biblioteca.
+          Estilo só neste grupo. Apague e salve para usar o da biblioteca.
         </p>
       </header>
       <datalist id="group-style-options">
@@ -560,6 +784,7 @@ defmodule BeatgridWeb.SetGroupLive do
           :for={
             {track, n} <- Enum.with_index(if(@review, do: @plan.unclassified, else: @block.tracks), 1)
           }
+          id={"group-track-#{track.id}"}
           class="flex flex-wrap items-center gap-2 border-b border-white/6 px-3 py-2"
         >
           <span class="font-mono text-body-sm text-ink-muted">{pad_block(n)}</span>

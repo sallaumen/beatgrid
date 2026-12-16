@@ -75,6 +75,10 @@ BrowserFixture.run(fn url ->
     {:ok, _} = SetGroups.link(night.id, source.id, minutes, :planner)
   end
 
+  for _ <- 1..5 do
+    {:ok, _} = Beatgrid.GroupSessions.start(night.id, :planner)
+  end
+
   {_output, status} =
     System.cmd("node", [Path.join(__DIR__, "set_groups.mjs")],
       into: IO.stream(),
