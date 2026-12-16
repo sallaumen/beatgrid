@@ -574,9 +574,18 @@ defmodule Beatgrid.Sets do
       |> refresh_vocal_reason(timing)
       |> Map.put_new_lazy("timing_reason", fn -> exit_reason(timing.source, outgoing) end)
 
-    if transition["breather"],
-      do: Map.put(hint, "gap_ms", round(breather_gap_s() * 1000)),
-      else: hint
+    hint = Map.delete(hint, "pair_rest")
+
+    cond do
+      transition["breather"] ->
+        Map.put(hint, "gap_ms", round(breather_gap_s() * 1000))
+
+      AutomaticEnding.pair_rest?(transition, timing, outgoing, incoming) ->
+        Map.put(hint, "pair_rest", true)
+
+      true ->
+        hint
+    end
   end
 
   defp exit_reason(:learned, _track),

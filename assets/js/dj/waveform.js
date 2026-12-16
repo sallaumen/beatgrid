@@ -113,7 +113,7 @@ async function decode(clip, src, ctx) {
   const total = Math.ceil(audio.duration * bps)
   const peaks = new Float32Array(total)
   clip.peak = 0
-  let lastSoundS = 0
+  let firstSoundS = null, lastSoundS = 0
   for (let i = 0; i < total; i++) {
     let max = 0
     const start = Math.ceil(i * audio.sampleRate / bps)
@@ -125,13 +125,16 @@ async function decode(clip, src, ctx) {
       if (b > max) max = b
     }
     peaks[i] = max
-    if (max > 0.0001) lastSoundS = end / audio.sampleRate // −80 dBFS in either channel
+    if (max > 0.0001) { // −80 dBFS in either channel, round outwards
+      firstSoundS ??= start / audio.sampleRate
+      lastSoundS = end / audio.sampleRate
+    }
     clip.peak = Math.max(clip.peak, max)
   }
 
   if (lastSoundS && audio.numberOfChannels <= 2 && ch0.length === ch1.length &&
       Math.abs(ch0.length - audio.duration * audio.sampleRate) <= 1) {
-    clip.recordedEnding = {durationS: audio.duration, lastSoundS}
+    clip.recordedEnding = {durationS: audio.duration, firstSoundS, lastSoundS}
   }
   return {peaks, bps, durationS: audio.duration, sampleRate: audio.sampleRate}
 }
