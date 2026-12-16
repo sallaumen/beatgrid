@@ -59,6 +59,12 @@ try {
     console.log("Layout",metrics)
     assert.ok(metrics[0]<=metrics[1]+1 && metrics[2]<=metrics[3])
   }
+  await page.locator("#unknown-styles").click()
+  const missing = page.locator("form[id^='style-']")
+  await page.waitForFunction(()=>document.querySelectorAll("form[id^='style-']").length === 5)
+  await missing.first().locator("input[name=style]").fill("Nova MPB")
+  await missing.first().locator("button").click()
+  await page.waitForFunction(()=>document.querySelectorAll("form[id^='style-']").length === 4)
   await page.goto(base+"/grupos/"+group)
   await connected()
   await page.locator("#prepare-session").click()
@@ -69,6 +75,9 @@ try {
   const keys = () => rows.evaluateAll(list=>list.map(row=>row.dataset.trackId))
   const [a,b,c,d] = await keys()
   assert.ok(a.startsWith(first) && c.startsWith(first) && a!==c)
+  for (const key of [a,c]) {
+    await page.locator("#dj-library-track-"+first+" [aria-controls='dj-queue-track-"+key+"']").waitFor()
+  }
   await shot("booth")
   await page.getByRole("button",{name:"Tocar set do início"}).click()
   await playing(a)

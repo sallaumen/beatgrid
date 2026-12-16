@@ -7,6 +7,19 @@ defmodule Beatgrid.BoothQueue do
 
   def get(id), do: Sets.get(id) || GroupSessions.get(id)
 
+  @doc "A library load takes the next matching occurrence. A load from the queue is already exact."
+  def load_key(entries, pointer, id) do
+    matches = Enum.filter(entries, &(&1.track.id == id))
+
+    position =
+      Enum.find_value(entries, 0, &(Track.playback_id(&1.track) == pointer && &1.position))
+
+    case Enum.find(matches, List.first(matches), &(&1.position > position)) do
+      nil -> id
+      entry -> Track.playback_id(entry.track)
+    end
+  end
+
   def track(key) when is_binary(key) do
     with id <- Session.recording_id(key),
          {:ok, _} <- Ecto.UUID.cast(id),

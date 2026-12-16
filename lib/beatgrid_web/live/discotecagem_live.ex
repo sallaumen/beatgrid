@@ -378,7 +378,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
       when deck in ["a", "b"] do
     # The engine checks the platter when the LOAD arrives. A silent breather
     # still owns the set pointer while its outgoing platter is free.
-    with %{} = track <- get_track(id),
+    key = BoothQueue.load_key(socket.assigns.entries, socket.assigns.pointer_id, id)
+
+    with %{} = track <- get_track(key),
          nil <- Health.blocking_problem(track) do
       {at_ms, socket} = load_position(socket, params["at_ms"], track)
 
@@ -2914,9 +2916,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 health={@health}
                 swap={@swap}
                 queue_positions={
-                  Map.new(
-                    Enum.reverse(@entries),
-                    &{&1.track.id, {&1.position, playback_id(&1.track)}}
+                  Enum.group_by(
+                    @entries,
+                    & &1.track.id,
+                    &{&1.position, playback_id(&1.track)}
                   )
                 }
               />

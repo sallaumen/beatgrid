@@ -910,8 +910,7 @@ defmodule BeatgridWeb.BoothTracks do
       track: track,
       set_id: assigns.set_id,
       swap: assigns.swap,
-      position: queue_position(assigns.queue_positions[track.id]),
-      queue_key: queue_key(assigns.queue_positions[track.id], track.id),
+      positions: Map.get(assigns.queue_positions, track.id, []),
       deck_ids: Enum.filter(assigns.deck_ids, fn {_deck, id} -> id == track.id end),
       played?: MapSet.member?(assigns.played, track.id),
       ambiguous?: MapSet.member?(assigns.ambiguous_ids, track.id),
@@ -958,7 +957,7 @@ defmodule BeatgridWeb.BoothTracks do
         track={@row.track}
         deck_ids={@row.deck_ids}
         blocker={@row.blocker}
-        queue={@row.set_id && !@row.position && if(@row.swap, do: :swap, else: :add)}
+        queue={@row.set_id && @row.positions == [] && if(@row.swap, do: :swap, else: :add)}
         set_id={@row.set_id}
         swap={@row.swap}
       />
@@ -984,17 +983,17 @@ defmodule BeatgridWeb.BoothTracks do
       </div>
       <div
         :if={
-          @row.position || @row.deck_ids != [] ||
+          @row.positions != [] || @row.deck_ids != [] ||
             @row.played? || @row.problems != []
         }
         class="dj-source-state"
       >
         <button
-          :if={position = @row.position}
+          :for={{position, key} <- @row.positions}
           type="button"
-          aria-controls={"dj-queue-track-#{@row.queue_key}"}
+          aria-controls={"dj-queue-track-#{key}"}
           aria-label={"Fila nº #{position} — Localizar #{@row.track.tag_title || @row.track.filename} — #{@row.track.rel_path}"}
-          phx-click={locate_in_queue(@row.queue_key)}
+          phx-click={locate_in_queue(key)}
           class="booth-feedback booth-press inline-flex min-h-6 items-center gap-1 rounded-xs px-1.5 text-body-sm font-semibold text-primary-soft hover:bg-primary/10 hover:underline"
         >
           <.icon name="hero-viewfinder-circle" class="size-3.5" /> Fila nº
@@ -1064,11 +1063,6 @@ defmodule BeatgridWeb.BoothTracks do
       folder -> folder
     end
   end
-
-  defp queue_position({position, _}), do: position
-  defp queue_position(position), do: position
-  defp queue_key({_, key}, _), do: key
-  defp queue_key(_, id), do: id
 
   defp locate_in_queue(id),
     do: JS.dispatch("dj:locate-queue-track", to: "#dj-queue-track-#{id} .dj-source-identity a")

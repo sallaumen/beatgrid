@@ -60,6 +60,14 @@ defmodule BeatgridWeb.SetGroupLiveTest do
     {:ok, view, _} = live(conn, path)
     assert has_element?(view, "#session-origin", "Ensaio")
     assert has_element?(view, "#dj-queue-track-#{third}[data-block='2']", "Volta")
+
+    for key <- [first, third] do
+      assert has_element?(
+               view,
+               "#dj-library-track-#{a.id} button[aria-controls='dj-queue-track-#{key}']"
+             )
+    end
+
     render_click(view, "set_loop", %{"on" => false})
     render_click(view, "play_set", %{})
     src = "/audio/#{a.id}"
@@ -67,6 +75,8 @@ defmodule BeatgridWeb.SetGroupLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{id: ^second}})
     render_click(view, "deck_started", %{"track_id" => second, "deck" => "b"})
     assert_push_event(view, "dj_hint", %{track: %{id: ^third, src: ^src}})
+    render_click(view, "load_deck", %{"deck" => "a", "track_id" => a.id})
+    assert_push_event(view, "dj_load", %{autoplay: false, track: %{id: ^third, src: ^src}})
     render_click(view, "transition_started", %{"to_track_id" => third, "deck" => "a"})
     assert_push_event(view, "dj_hint", %{track: %{id: ^fourth}})
     assert has_element?(view, "#dj-queue-track-#{third}[aria-current=step]")
