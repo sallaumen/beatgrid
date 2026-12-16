@@ -185,3 +185,18 @@ test("a narrowing stereo passage can trade a jet for one safe widening without o
       plan({...stereo, settings: tuned}))
   }
 })
+
+test("Forrodélico Alta leaves the reply intact when the earlier stereo slot starts inside it", () => {
+  const input = {settings: setEffect(settings, "phaser", {on: false}), seed: 1, bandPhrase: null,
+    beats: Array.from({length: 137}, (_, i) => i * 500), durationMs: 68000, horizonEligible: () => true}
+  const lines = [{ms: 24000, voice_end_ms: 27300, end_ms: 27300, gap_ms: 760, label: "Na roda da noite"},
+    {ms: 45000, end_ms: 47100, label: "Na volta do dia"}]
+  const moves = plan({...input, lines})
+  const reply = moves.find(m => m.rest)
+  assert.equal(reply.tailMs, 28060)
+  const solo = moves.find(m => m.layer === "banda" && m.fromMs >= reply.landMs)
+  assert.equal(solo.kind, "jato")
+  assert.equal(solo.fromMs, 30000)
+  const short = [{...lines[0], gap_ms: 250}, lines[1]]
+  assert.ok(plan({...input, lines: short}).some(m => m.kind === "horizonte" && m.fromMs === 28000))
+})
