@@ -38,21 +38,17 @@ defmodule Beatgrid.Sets do
   @fx_profiles ~w(classic roots voice pulse space psy)
   @transition_types ~w(cut fade crossfade echo filter bass_swap brake lowpass scratch_cut spinback chirp transform scribble)
 
-  # Respiro do salão (a regra do forró, não do rádio): a cada N músicas a
-  # fronteira NÃO emenda — a que sai toca até o fim de verdade, o tratamento
-  # (eco na voz) abre na última frase, e o console segura um silêncio para o
-  # casal agradecer e trocar antes da próxima.
-  # Floor-tuned in /ajustes (2.5s measured "ainda meio curto" at a real gig);
-  # this is the code fallback when no override is stored.
-  @breather_gap_s_default 5.0
-
   @doc "The transition-type vocabulary, in UI order — screens mirror the engine."
   @spec transition_types() :: [String.t()]
   def transition_types, do: @transition_types
 
+  # Respiro do salão (a regra do forró, não do rádio): a cada N músicas a
+  # fronteira NÃO emenda — a que sai toca até o fim de verdade, o tratamento
+  # (eco na voz) abre na última frase, e o console segura um silêncio para o
+  # casal agradecer e trocar antes da próxima.
   @doc "Seconds of true silence a breather leaves — the hug-and-switch moment (Ajustes)."
   @spec breather_gap_s() :: float()
-  def breather_gap_s, do: Settings.get(:breather_gap_s, @breather_gap_s_default)
+  def breather_gap_s, do: Settings.get(:breather_gap_s, Breather.default_gap_s())
 
   @doc "A breather lands every N boundaries by POSITION (Ajustes)."
   @spec breather_every() :: pos_integer()

@@ -65,7 +65,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(view, "#ajuste-value-auto_file_confidence[value='80']")
     assert has_element?(view, "#ajuste-value-gold_view_threshold[value='1.000.000']")
     assert has_element?(view, "#ajuste-value-target_lufs[value='-14,0']")
-    assert has_element?(view, "#ajuste-value-breather_gap_s[value='5,0']")
+    assert has_element?(view, "#ajuste-value-breather_gap_s[value='3,0']")
 
     refute html =~ "personalizado"
     refute html =~ "dumps"
@@ -114,12 +114,12 @@ defmodule BeatgridWeb.AjustesLiveTest do
 
     assert has_element?(
              view,
-             "#ajuste-default-breather_gap_s[aria-label='Restaurar o padrão de Respiro: silêncio entre as músicas: 5,0 s']",
-             "padrão 5,0"
+             "#ajuste-default-breather_gap_s[aria-label='Restaurar o padrão de Respiro: silêncio entre as músicas: 3,0 s']",
+             "padrão 3,0"
            )
 
     view |> element("#ajuste-default-breather_gap_s") |> render_click()
-    assert Beatgrid.Sets.breather_gap_s() == 5.0
+    assert Beatgrid.Sets.breather_gap_s() == 3.0
     assert Settings.get(:breather_gap_s, :default) == :default
     refute has_element?(view, "#ajuste-default-breather_gap_s")
   end
@@ -167,7 +167,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(
              view,
              "#ajuste-effect-breather_gap_s",
-             "Num set de 40 músicas: 9 respiros"
+             "Num set de 40 músicas: 13 respiros"
            )
 
     view |> form("#ajuste-instrumental_min", value: "50") |> render_change()
@@ -236,32 +236,32 @@ defmodule BeatgridWeb.AjustesLiveTest do
       {:ok, _} = Beatgrid.Sets.create_filled("Baile", for(_ <- 1..6, do: insert(:track)))
       {:ok, view, _html} = live(conn, ~p"/ajustes")
 
-      view |> form("#ajuste-breather_every", value: "3") |> render_submit()
+      view |> form("#ajuste-breather_every", value: "4") |> render_submit()
 
       confirm = "#ajuste-confirm-breather_every"
       assert has_element?(view, confirm <> " [role=alert]", "Move os respiros de 1 set salvo")
       assert has_element?(view, confirm <> " button[phx-click=confirm]", "Confirmar")
       refute has_element?(view, "#ajuste-save-breather_every")
-      assert Beatgrid.Sets.breather_every() == 4
+      assert Beatgrid.Sets.breather_every() == 3
 
       view |> element(confirm <> " button[phx-click=cancel_confirm]") |> render_click()
       refute has_element?(view, confirm)
-      assert has_element?(view, "#ajuste-value-breather_every[value='3']")
+      assert has_element?(view, "#ajuste-value-breather_every[value='4']")
       assert has_element?(view, "#ajuste-save-breather_every")
-      assert Beatgrid.Sets.breather_every() == 4
+      assert Beatgrid.Sets.breather_every() == 3
 
       view |> form("#ajuste-breather_every") |> render_submit()
       view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
-      assert Beatgrid.Sets.breather_every() == 3
+      assert Beatgrid.Sets.breather_every() == 4
       refute has_element?(view, confirm)
       assert has_element?(view, "#ajuste-feedback-breather_every[role=status]", "Valor salvo.")
 
       # Restoring the default moves the same sets: it asks too.
       view |> element("#ajuste-default-breather_every") |> render_click()
       assert has_element?(view, confirm <> " [role=alert]", "Move os respiros")
-      assert Beatgrid.Sets.breather_every() == 3
-      view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
       assert Beatgrid.Sets.breather_every() == 4
+      view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
+      assert Beatgrid.Sets.breather_every() == 3
     end
 
     test "typing again withdraws a pending confirmation", %{conn: conn} do
@@ -366,7 +366,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(view, ~s(#ajuste-value-breather_gap_s[value="7,5"]))
     assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="2,25"]))
     assert has_element?(view, "#ajuste-pending-breather_gap_s", "Não salvo")
-    assert Beatgrid.Sets.breather_gap_s() == 5.0
+    assert Beatgrid.Sets.breather_gap_s() == 3.0
 
     view |> form("#ajuste-breather_gap_s") |> render_submit()
     assert Beatgrid.Sets.breather_gap_s() == 7.5
@@ -428,7 +428,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
 
     assert render(view) =~ "Ajustes"
     refute has_element?(view, "[id^='ajuste-discard-']")
-    assert Beatgrid.Sets.breather_every() == 4
+    assert Beatgrid.Sets.breather_every() == 3
   end
 
   defp text(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.text()

@@ -110,6 +110,7 @@ defmodule Beatgrid.Sets.PassageEntryTest do
 
     {:ok, track} = incoming |> Ecto.Changeset.change(raw_tags: tags.(two_lines)) |> Repo.update()
     {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, track])
+    {:ok, _} = Sets.set_breather(set, track, false)
     hint = Sets.entry_after(set.id, outro.id).transition
 
     assert {hint["type"], hint["to_ms"], hint["repeated_entry_from_track_id"]} ==
@@ -125,6 +126,7 @@ defmodule Beatgrid.Sets.PassageEntryTest do
     chorus = Map.put(marker("cue", 19_000, "manual"), "role", "chorus")
     into = record([intro, chorus], bpm_detected: 144.0)
     {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, into])
+    {:ok, _} = Sets.set_breather(set, into, false)
     hint = Sets.entry_after(set.id, outro.id).transition
 
     assert {hint["type"], hint["from_ms"], hint["to_ms"], hint["ending_gap_ms"]} ==
@@ -138,6 +140,7 @@ defmodule Beatgrid.Sets.PassageEntryTest do
           record([marker("intro", 300, "manual"), chorus], bpm_detected: 144.0)
         ] do
       {:ok, set} = Sets.create_filled("Fixture", [record([]), record([]), outro, track])
+      {:ok, _} = Sets.set_breather(set, track, false)
       hint = Sets.entry_after(set.id, outro.id).transition
       assert hint["from_ms"] == 180_000
       refute hint["repeated_entry_from_track_id"]

@@ -4,7 +4,7 @@ defmodule Beatgrid.Settings.Registry do
   panel renders: key, pt-BR copy, numeric type, valid range and the default
   each owning module falls back to.
 
-  The owners' fallbacks are private module attributes, so `RegistryTest` pins
+  The owners supply the runtime fallbacks. `RegistryTest` pins
   every `default` here against the owner's effective value with no override
   set — the one guard against the two drifting apart.
 
@@ -53,7 +53,7 @@ defmodule Beatgrid.Settings.Registry do
         display: :decimal,
         min: 1.0,
         max: 20.0,
-        default: 5.0,
+        default: Sets.Breather.default_gap_s(),
         unit: "s",
         effective: &Sets.breather_gap_s/0
       },
@@ -66,7 +66,7 @@ defmodule Beatgrid.Settings.Registry do
         display: :count,
         min: 2,
         max: 10,
-        default: 4,
+        default: Sets.Breather.default_every(),
         unit: "músicas",
         effective: &Sets.breather_every/0
       },
