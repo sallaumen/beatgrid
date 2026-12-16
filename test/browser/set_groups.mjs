@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
 import {muteSpeakers} from "./mute_speakers.mjs"
+import {fxBankProblems} from "./fx_geometry.mjs"
 import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
@@ -54,7 +55,9 @@ try {
   await page.keyboard.press("Escape")
   await picker.waitFor({state:"hidden"})
   assert.equal(new URL(page.url()).searchParams.get("set"),source)
-  await choose.click()
+  await page.locator("#app-destinations a[href='/grupos']").click()
+  await picker.waitFor()
+  assert.equal(new URL(page.url()).pathname,"/discotecagem")
   await page.locator("#group-open-"+group).click()
   await page.locator("#dj-groups[data-active=true]").waitFor()
   const queue = new URL(page.url()).searchParams.get("set")
@@ -98,8 +101,11 @@ try {
   await page.reload()
   await connected()
   assert.match(await page.locator("[id^=detail-] h2").innerText(),/roots/)
+  const selectedBlock = page.url()
   await page.locator("#group-source").click()
-  await page.locator("#set-groups").click()
+  await page.locator("#set-title-input").waitFor()
+  await page.getByRole("link",{name:/Voltar ao grupo/}).click()
+  await page.waitForURL(selectedBlock)
   await page.locator("#group-source").waitFor()
   for(const width of [390,1280,1440]){
     await page.setViewportSize({width,height:width===390?844:800})
@@ -140,6 +146,9 @@ try {
   await page.goto(base+"/grupos/"+group)
   await connected()
   await page.locator("#prepare-session").click()
+  await page.locator("#dj-groups[data-active=true]").waitFor()
+  await page.evaluate(()=>document.fonts.ready)
+  assert.deepEqual(await fxBankProblems(page, "b"), [], "group transport leaves room for the score at 1280x720")
   await page.locator("#dj-source-focus").click()
   await page.locator("#session-origin").waitFor()
   await page.waitForFunction(()=>window.__djEngine)

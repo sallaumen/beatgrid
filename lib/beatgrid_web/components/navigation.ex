@@ -79,6 +79,7 @@ defmodule BeatgridWeb.Navigation do
             :for={item <- section.items}
             item={item}
             active={@active == item.key}
+            picker={if @active == :discotecagem && item.key == :groups, do: "dj-groups"}
             count={if item.key == :resgate, do: @blocked, else: 0}
           />
         </div>
@@ -230,12 +231,17 @@ defmodule BeatgridWeb.Navigation do
   attr :item, :map, required: true
   attr :active, :boolean, default: false
   attr :count, :integer, default: 0
+  attr :picker, :string, default: nil
 
   defp nav_item(assigns) do
     ~H"""
     <.link
-      navigate={@item.href}
-      title={@item.label}
+      navigate={if !@picker, do: @item.href}
+      href={@picker && @item.href}
+      target={@picker && "_blank"}
+      rel={@picker && "noopener"}
+      data-picker={@picker}
+      title={if @picker, do: "Escolher grupo na cabine", else: @item.label}
       aria-label={if @count > 0, do: "#{@item.label}: #{@count} não toca(m)", else: @item.label}
       aria-current={@active && "page"}
       class={[

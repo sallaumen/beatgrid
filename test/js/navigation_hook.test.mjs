@@ -79,6 +79,7 @@ function fixture(t, {mobile = true, hasCurrent = true} = {}) {
       ...Object.fromEntries(Object.entries(modifiers).map(([key, value]) => [key, {value}])),
     })
     nav.dispatchEvent(event)
+    return event
   }
   const escape = () => {
     const event = new Event("keydown", {cancelable: true})
@@ -205,3 +206,19 @@ test("resizing a desktop rail keeps the destination being browsed by keyboard in
   assert.equal(panel.scrollTop, 20)
   assert.equal(document.activeElement, first)
 })
+
+for (const mobile of [false, true]) {
+  test(`the booth keeps its decks when opening groups from the ${mobile ? "mobile" : "desktop"} menu`, t => {
+    const {document, toggle, first, click} = fixture(t, {mobile})
+    first.dataset = {picker: "dj-groups"}
+    let opened = 0
+    const picker = {click: () => opened++}
+    document.getElementById = id => id === "dj-groups" ? picker : null
+    if (mobile) click(toggle)
+    assert.equal(click(first, {metaKey: true}).defaultPrevented, false)
+    assert.equal(opened, 0)
+    assert.equal(click(first).defaultPrevented, true)
+    assert.equal(opened, 1)
+    assert.equal(toggle.expanded, "false")
+  })
+}

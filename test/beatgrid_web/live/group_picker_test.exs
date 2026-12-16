@@ -56,6 +56,7 @@ defmodule BeatgridWeb.GroupPickerTest do
        %{conn: conn, group: group, set: set} do
     {:ok, empty} = SetGroups.create("Vazio", :planner)
     {:ok, view, _} = live(conn, ~p"/discotecagem?set=#{set.id}")
+    assert has_element?(view, "#app-navigation a[href='/grupos'][data-picker=dj-groups]")
     assert has_element?(view, "#dj-set-picker[data-active=true]")
     view |> element("#dj-groups") |> render_click()
     assert has_element?(view, "#dj-group-picker", "Sexta")
