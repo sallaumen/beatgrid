@@ -11,13 +11,20 @@ try {
   const issues = []
   page.on("pageerror", error => issues.push(error.message))
   await page.addInitScript(muteSpeakers)
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function(...args) {
+      if (this.id === "player-audio") this.muted = true
+      return play.apply(this, args)
+    }
+  })
   await page.route(/^https?:/, route =>
     new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
   const visit = async path => {
     await page.goto(new URL(path, base).href)
     await page.locator("[data-phx-main].phx-connected").waitFor()
   }
-  const sizes = [[1280,800], [1440,900], [1920,1080]]
+  const sizes = [[1280, 800], [1440, 900], [1920, 1080]]
   const inspect = async (name, selector) => {
     for (const [width, height] of sizes) {
       await page.setViewportSize({width, height})
@@ -39,8 +46,35 @@ try {
   assert.ok(await page.locator("#opening-listen").evaluate(el =>
     el === document.activeElement && getComputedStyle(el).outlineStyle !== "none"))
   await inspect("ficha", "#opening-review")
+  for (const [id, seconds] of [["listen", 6.2],["original", 0],["listen", 6.2]]) {
+    await page.locator("#opening-" + id).click()
+    await page.waitForFunction(start => {
+      const media = document.querySelector("#player-audio")
+      return media.muted && !media.paused && media.currentTime > start + .03 && media.currentTime < start + .85
+    }, seconds, {timeout: 3500})
+    console.log(id, await page.locator("#player-audio").evaluate(el => el.currentTime))
+  }
+  await page.locator("#player-bar").getByRole("button", {name: "Fechar"}).click()
+  await page.locator("#player-bar").waitFor({state: "hidden"})
   await page.locator("#opening-accept").click()
   await page.locator("#opening-reset").waitFor()
+  await visit("/set/" + set)
+  const player = page.locator("#player-audio")
+  const playing = async (id, expected) => {
+    await page.waitForFunction(id => {
+      const media = document.querySelector("#player-audio")
+      return media.muted && !media.paused && media.currentSrc.includes(id) && media.currentTime > .05
+    }, id, {timeout: 5000})
+    const position = await player.evaluate(el => el.currentTime)
+    console.log("Set", expected, position)
+    assert.ok(position >= expected && position < expected + 1)
+  }
+  await page.getByRole("button", {name: "Ouvir faixas inteiras"}).click()
+  await playing(first, 3.6)
+  await player.evaluate(el => { el.currentTime = el.duration - .35 })
+  await playing(last, 6.2)
+  await page.locator("#player-bar").getByRole("button", {name: "Fechar"}).click()
+  await page.locator("#player-bar").waitFor({state: "hidden"})
   await visit("/track/" + last + "#track-markers")
   await page.locator("#opening-reset").click()
   await page.locator("#opening-accept").waitFor()

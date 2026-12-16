@@ -6,7 +6,7 @@ defmodule BeatgridWeb.RecSetLive do
   import BeatgridWeb.UI
 
   alias Beatgrid.Imports.PlaylistSets
-  alias Beatgrid.Library.{GenreFolders, Health, Tracks}
+  alias Beatgrid.Library.{GenreFolders, Health, MusicalOpening, Tracks}
   alias Beatgrid.Loudness
   alias Beatgrid.Lyrics
   alias Beatgrid.Mixing
@@ -1883,6 +1883,7 @@ defmodule BeatgridWeb.RecSetLive do
                         detail: %{
                           src: ~p"/audio/#{@playback_opener.track.id}",
                           id: @playback_opener.track.id,
+                          at_ms: MusicalOpening.info(@playback_opener.track).start_ms,
                           preview: false,
                           set_id: @set.id
                         }
@@ -2107,6 +2108,7 @@ defmodule BeatgridWeb.RecSetLive do
                     <.play_button
                       src={~p"/audio/#{e.track.id}"}
                       track_id={e.track.id}
+                      at_ms={MusicalOpening.info(e.track).start_ms}
                       preview={false}
                       size={28}
                       set_id={@set.id}
