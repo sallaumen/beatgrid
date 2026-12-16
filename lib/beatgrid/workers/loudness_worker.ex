@@ -23,7 +23,7 @@ defmodule Beatgrid.Workers.LoudnessWorker do
     result =
       case Tracks.get(id) do
         nil -> {:cancel, :track_not_found}
-        track -> track |> Loudness.measure_track(background: true) |> finish()
+        track -> track |> Loudness.measure_track() |> finish()
       end
 
     Preparation.advance(job, :loudness, result)
@@ -34,7 +34,6 @@ defmodule Beatgrid.Workers.LoudnessWorker do
     :ok
   end
 
-  defp finish({:error, :playback_active}), do: {:snooze, 10}
   defp finish({:error, :enoent}), do: {:cancel, :file_missing}
   defp finish({:error, :ffmpeg_not_found}), do: {:cancel, :ffmpeg_not_found}
   defp finish({:error, reason}), do: {:error, reason}

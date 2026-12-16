@@ -49,6 +49,36 @@ BrowserFixture.run(fn base ->
   sample = Path.join(__DIR__, "../support/fixtures/sample.mp3")
   Mox.stub(Audio.Mock, :read_metadata, fn _ -> {:ok, %Audio.Metadata{duration_ms: 1000}} end)
 
+  # Hold preparation until the DJ has already cued the incoming track.
+  cued = Path.join(root, "deck-b-ready")
+
+  Mox.stub(Audio.IntegrityCheckerMock, :check, fn ^library_file ->
+    assert Enum.any?(1..600, fn _ ->
+             Process.sleep(25)
+             File.exists?(cued)
+           end)
+
+    assert Playback.quiet_mode_active?()
+    :ok
+  end)
+
+  Mox.stub(Audio.LoudnessMock, :measure, fn ^library_file ->
+    {:ok, %{lufs: -14.0, true_peak: -2.0, lra: 5.0}}
+  end)
+
+  Mox.stub(Audio.AnalyzerMock, :analyze, fn ^library_file ->
+    {:ok, %{bpm: 120.0, key: 0, mode: 1, beats: [0, 500]}}
+  end)
+
+  Mox.stub(Audio.LyricTranscriberMock, :transcribe, fn ^library_file ->
+    {:ok, [%{"ms" => 100, "label" => "Pedido pronto"}]}
+  end)
+
+  Mox.stub(Audio.MarkerDetectorMock, :detect, fn ^library_file ->
+    assert Playback.quiet_mode_active?()
+    {:ok, %{intro_ms: 50, sections: []}}
+  end)
+
   Mox.stub(YouTube.DownloaderMock, :list_entries, fn ^request_url ->
     assert Playback.quiet_mode_active?()
     assert Playback.now_playing() == %{set_id: set.id, track_id: opening.id}
@@ -84,13 +114,17 @@ BrowserFixture.run(fn base ->
       {YouTube.Link.url({:video, id}), [video_id: id, playlist_url: "playlist", batch_id: batch]}
     end
 
-  limit = Application.fetch_env!(:beatgrid, Oban)[:queues][:youtube]
-  :ok = Oban.start_queue(queue: :youtube, limit: limit, local_only: true)
+  queues = [:youtube, :analysis, :loudness, :lyrics]
 
-  assert Enum.any?(1..100, fn _ ->
-           Process.sleep(10)
-           Oban.check_queue(queue: :youtube)
-         end)
+  for queue <- queues do
+    limit = Application.fetch_env!(:beatgrid, Oban)[:queues][queue]
+    :ok = Oban.start_queue(queue: queue, limit: limit, local_only: true)
+
+    assert Enum.any?(1..100, fn _ ->
+             Process.sleep(10)
+             Oban.check_queue(queue: queue)
+           end)
+  end
 
   {:ok, _} = DownloadWorker.enqueue_many(requests)
   assert_receive {:playlist_started, first}, 5_000
@@ -102,7 +136,7 @@ BrowserFixture.run(fn base ->
       Task.async(fn ->
         System.cmd(
           "node",
-          [Path.join(__DIR__, "live_song_request.mjs"), base, set.id, request_url],
+          [Path.join(__DIR__, "live_song_request.mjs"), base, set.id, request_url, cued],
           into: IO.stream(),
           stderr_to_stdout: true
         )
@@ -119,17 +153,23 @@ BrowserFixture.run(fn base ->
 
     {_, 0} = Task.await(browser, 45_000)
     assert File.read!(library_file) == File.read!(sample)
-    assert [%{raw_tags: %{"youtube_url" => ^request_url}}] = Tracks.youtube_imports()
+    assert [%{raw_tags: %{"youtube_url" => ^request_url}} = ready] = Tracks.youtube_imports()
+    assert ready.integrity_status == :ok
+    assert ready.loudness_lufs == -14.0
+    assert ready.bpm_detected == 120.0
+    assert ready.beat_times_ms == [0, 500]
+    assert [%{"ms" => 100}] = Beatgrid.Lyrics.lines(ready.id)
+    assert Enum.any?(ready.cue_points, &(&1["ms"] == 50))
     IO.puts("Worker started with 48 older tracks waiting; the imported MP3 matches the fixture.")
   after
     # Stop the real producer before BrowserFixture returns its SQL checkout.
-    :ok = Oban.stop_queue(queue: :youtube, local_only: true)
+    for queue <- queues, do: :ok = Oban.stop_queue(queue: queue, local_only: true)
     send(first, :release)
     send(second_worker, :release)
 
     assert Enum.any?(1..500, fn _ ->
              Process.sleep(10)
-             is_nil(Oban.check_queue(queue: :youtube))
+             Enum.all?(queues, &is_nil(Oban.check_queue(queue: &1)))
            end)
   end
 end)

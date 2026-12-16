@@ -54,6 +54,7 @@ defmodule Beatgrid.Library.PreparationTest do
     track: track,
     path: path
   } do
+    :ok = QuietMode.activate()
     line = %{"ms" => 9_000, "label" => "Luz no salão"}
 
     expect(IntegrityCheckerMock, :check, fn ^path ->
@@ -185,12 +186,13 @@ defmodule Beatgrid.Library.PreparationTest do
     assert_enqueued(worker: VocalReviewWorker, args: step(track))
   end
 
-  test "a step interrupted by playback does not advance", %{track: track} do
+  test "a new import starts and advances during playback", %{track: track} do
     :ok = QuietMode.activate()
 
     try do
-      assert {:snooze, _} = perform_job(IntegrityCheckWorker, step(track))
-      refute_enqueued(worker: LoudnessWorker)
+      expect(IntegrityCheckerMock, :check, fn _ -> :ok end)
+      assert :ok = perform_job(IntegrityCheckWorker, step(track))
+      assert_enqueued(worker: LoudnessWorker, args: step(track))
     after
       QuietMode.deactivate()
     end

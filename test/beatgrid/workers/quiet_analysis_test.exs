@@ -11,10 +11,11 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
   alias Beatgrid.VocalReview
   alias Beatgrid.Workers.{AnalyzeWorker, LoudnessWorker, MarkerAnalyzeWorker}
 
-  test "playback interrupts BPM analysis and the same job can finish after the last player releases" do
+  test "BPM analysis finishes once when a set starts mid-job" do
     caller = self()
     track = insert(:track)
     :ok = Analysis.subscribe()
+    :ok = Analysis.subscribe_grids()
     :ok = Analysis.subscribe_track(track.id)
 
     expect(AnalyzerMock, :analyze, fn _path ->
@@ -28,29 +29,17 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     run = fn -> perform_job(AnalyzeWorker, %{"track_id" => track.id}) end
     worker = Task.async(run)
     assert_receive {:analyzing, analyzer}, 5_000
-    monitor = Process.monitor(analyzer)
     :ok = QuietMode.activate()
-
-    try do
-      assert {:snooze, seconds} = Task.await(worker, 5_000)
-      assert seconds > 0
-      assert_receive {:DOWN, ^monitor, :process, ^analyzer, _}
-      assert {:snooze, ^seconds} = run.()
-      assert is_nil(Tracks.get(track.id).analyzed_at)
-      refute_received {:analysis_tick}
-      refute_received {:analysis_finished, _, _, _}
-    after
-      QuietMode.deactivate()
-    end
-
-    expect(AnalyzerMock, :analyze, fn _ -> {:ok, %{bpm: 90.0, key: 0, mode: 1}} end)
-    assert :ok = run.()
+    send(analyzer, :finish)
+    assert :ok = Task.await(worker)
     assert Tracks.get(track.id).analyzed_at
     assert_receive {:analysis_tick}
+    id = track.id
+    assert_receive {:beat_grid_ready, ^id, 90.0, []}
     assert_receive {:analysis_finished, _, _, :done}
   end
 
-  test "playback interrupts a loudness scan without marking the track measured" do
+  test "a loudness scan continues when a set starts" do
     track = insert(:track)
     caller = self()
     :ok = Loudness.subscribe()
@@ -68,25 +57,13 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     assert_receive {:measuring, measurement}, 5_000
     :ok = QuietMode.activate()
 
-    try do
-      assert {:ok, {:snooze, seconds}} = Task.yield(worker, 2_000)
-      assert seconds > 0
-      assert {:snooze, ^seconds} = run.()
-      assert is_nil(Tracks.get(track.id).loudness_attempted_at)
-      refute_received {:loudness_tick}
-    after
-      send(measurement, :finish)
-      QuietMode.deactivate()
-      Task.shutdown(worker)
-    end
-
-    expect(LoudnessMock, :measure, fn _ -> {:ok, %{lufs: -18.0, true_peak: -5.0}} end)
-    assert :ok = run.()
+    send(measurement, :finish)
+    assert :ok = Task.await(worker)
     assert Tracks.get(track.id).loudness_lufs == -18.0
     assert_receive {:loudness_tick}
   end
 
-  test "playback reaps the marker command and its foreground child" do
+  test "playback keeps marker analysis alive and worker cancellation still reaps its child" do
     caller = self()
     track = insert(:track)
     {:ok, track} = Tracks.add_marker(track, 2_000, "Entrada")
@@ -105,8 +82,8 @@ defmodule Beatgrid.Workers.QuietAnalysisTest do
     :ok = QuietMode.activate()
 
     try do
-      assert {:snooze, seconds} = Task.await(worker, 5_000)
-      assert {:snooze, ^seconds} = run.()
+      assert Task.yield(worker, 400) == nil
+      assert Task.shutdown(worker, :brutal_kill) == nil
       assert Tracks.get(track.id).cue_points == track.cue_points
       refute_received {:markers_tick}
       assert_process_stopped(child)

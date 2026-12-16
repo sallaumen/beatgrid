@@ -1,10 +1,11 @@
+import {writeFileSync} from "node:fs"
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
 import {boothState, watchDecks, watchPage} from "./diagnostics.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 
 const {webkit} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright")
-const [base, set, url] = process.argv.slice(2)
+const [base, set, url, cued] = process.argv.slice(2)
 const browser = await webkit.launch()
 const diagnostics = []
 let booth
@@ -60,6 +61,15 @@ try {
   }, id)
   assert.equal(await booth.locator("#dj-audio-b").evaluate(audio => audio.paused), true,
     "the requested recording is cued without starting it over the set")
+  const token = await booth.evaluate(() => window.__djEngine.decks.b.loadToken)
+  writeFileSync(cued, "")
+  await booth.locator("#dj-lyrics-b").getByText("Pedido pronto", {exact: true}).first().waitFor({state: "attached"})
+  await booth.waitForFunction(() => {
+    const deck = window.__djEngine.decks.b
+    return deck.bpm === 120 && deck.showTrack.markers.some(marker => marker.ms === 50)
+  })
+  assert.equal(await booth.evaluate(() => window.__djEngine.decks.b.loadToken), token)
+  assert.equal(await booth.locator("#dj-audio-b").evaluate(audio => audio.paused), true)
   const after = await deckA.evaluate(audio => ({
     time: audio.currentTime, src: audio.currentSrc, paused: audio.paused,
     interruptions: window.deckInterruptions

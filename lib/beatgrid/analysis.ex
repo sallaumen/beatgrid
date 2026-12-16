@@ -9,7 +9,6 @@ defmodule Beatgrid.Analysis do
 
   alias Beatgrid.Library
   alias Beatgrid.Library.{Track, Tracks}
-  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Soundcharts.Camelot
   alias Beatgrid.Workers.AnalyzeWorker
 
@@ -28,6 +27,14 @@ defmodule Beatgrid.Analysis do
   @doc "Broadcast a progress tick so subscribers refresh their counts."
   @spec broadcast_tick() :: :ok
   def broadcast_tick, do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, @topic, {:analysis_tick})
+
+  @doc "Receive Beatgrid.Events.beat_grid_ready/0 as soon as analysis is stored."
+  @spec subscribe_grids() :: :ok
+  def subscribe_grids, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "analysis:grid")
+
+  @spec broadcast_grid(Beatgrid.Events.beat_grid_ready()) :: :ok
+  defp broadcast_grid(event),
+    do: Phoenix.PubSub.broadcast(Beatgrid.PubSub, "analysis:grid", event)
 
   @doc "Subscribe to the terminal results of jobs for one track."
   @spec subscribe_track(Ecto.UUID.t()) :: :ok | {:error, term()}
@@ -121,7 +128,7 @@ defmodule Beatgrid.Analysis do
   @spec analyze_track(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def analyze_track(%Track{} = track) do
     with {:ok, %{bpm: bpm, key: key, mode: mode} = result} <-
-           QuietMode.run_analysis(fn -> @adapter.analyze(abs_path(track)) end),
+           @adapter.analyze(abs_path(track)),
          {:ok, updated} <-
            Tracks.update(track, %{
              bpm_detected: bpm,
@@ -130,6 +137,11 @@ defmodule Beatgrid.Analysis do
              analyzed_at: DateTime.truncate(DateTime.utc_now(), :second)
            }) do
       broadcast_tick()
+
+      broadcast_grid(
+        {:beat_grid_ready, updated.id, updated.bpm_detected, updated.beat_times_ms || []}
+      )
+
       {:ok, updated}
     end
   end

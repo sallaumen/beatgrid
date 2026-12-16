@@ -19,7 +19,6 @@ defmodule Beatgrid.Dashboard.ReadModel do
 
   alias Beatgrid.Dashboard.Preview
   alias Beatgrid.Library.{GenreFolders, Health, Tracks}
-  alias Beatgrid.Playback.QuietMode
 
   alias Beatgrid.Workers.{
     AnalyzeWorker,
@@ -144,11 +143,10 @@ defmodule Beatgrid.Dashboard.ReadModel do
     |> Map.merge(Map.new(@run_workers, fn {key, _worker} -> run_patch(key) end))
   end
 
-  @doc "The job-table run of one maintenance operation, with the pause playback imposes on it."
+  @doc "The job-table run of one maintenance operation."
   @spec run_patch(atom()) :: {atom(), map() | nil}
   def run_patch(key) do
-    run = Jobs.run(Map.fetch!(@run_workers, key))
-    {key, run && Map.put(run, :paused?, run.active > 0 and QuietMode.active?())}
+    {key, Jobs.run(Map.fetch!(@run_workers, key))}
   end
 
   @doc "The worker behind a run assign, for the commands that act on its jobs."

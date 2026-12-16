@@ -72,7 +72,7 @@ config :beatgrid, Oban,
 
 config :beatgrid, Beatgrid.Playback.QuietMode,
   controller: Beatgrid.Playback.QuietMode.ObanController,
-  scope: [:default, :scan, :soundcharts, :ai, :analysis, :loudness, :mixes, :lyrics]
+  scope: [:default, :scan, :soundcharts, :ai, :mixes]
 
 # Integration ports (ports & adapters). Tests override these with Mox mocks.
 config :beatgrid, Beatgrid.Audio, adapter: Beatgrid.Audio.Ffprobe

@@ -261,7 +261,7 @@ defmodule BeatgridWeb.MaintenanceLive do
                 label="com letra"
               />
               <p class="max-w-prose text-body-sm text-ink-muted">
-                O Whisper roda no computador, uma faixa por vez, e pausa enquanto algo toca. A letra fica pronta para a cabine.
+                O Whisper transcreve uma faixa por vez neste computador, mesmo durante o set.
               </p>
               <.run_status run={@run_lyrics} key="run_lyrics" section="maintenance-lyrics" />
               <p :if={@lyrics_note} role="status" class="text-body-sm text-ink-muted">
@@ -764,11 +764,8 @@ defmodule BeatgridWeb.MaintenanceLive do
         <span class="font-mono tabular-nums text-coral-soft">{@run.failed}</span>
         {if @run.failed == 1, do: "falhou", else: "falharam"}
       </span>
-      <span :if={@run.eta_ms && not @run.paused?} class="text-ink-muted">
+      <span :if={@run.eta_ms} class="text-ink-muted">
         restam cerca de <span class="font-mono tabular-nums">{Preview.duration(@run.eta_ms)}</span>
-      </span>
-      <span :if={@run.paused?} class="text-amber">
-        Pausada: um set está tocando. Continua quando o player parar.
       </span>
       <button
         type="button"

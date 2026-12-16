@@ -26,7 +26,6 @@ defmodule BeatgridWeb.TrackLive do
   alias Beatgrid.Mixing
   alias Beatgrid.Operations
   alias Beatgrid.Playback
-  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Repertoire
   alias Beatgrid.Sets
   alias Beatgrid.VocalReview
@@ -816,8 +815,7 @@ defmodule BeatgridWeb.TrackLive do
     assign(socket,
       lines: lines,
       verdict: EndingVoice.verdict(track, lines),
-      health: Health.for_track(track),
-      quiet?: QuietMode.active?()
+      health: Health.for_track(track)
     )
   end
 
@@ -1107,7 +1105,6 @@ defmodule BeatgridWeb.TrackLive do
           <.health_strip
             items={health_items(assigns)}
             queued={@queued}
-            quiet?={@quiet?}
           />
 
           <.link
@@ -2563,7 +2560,6 @@ defmodule BeatgridWeb.TrackLive do
 
   attr :items, :list, required: true
   attr :queued, :any, required: true
-  attr :quiet?, :boolean, required: true
 
   # Is this recording ready for the floor: one line, five answers, each with the
   # one thing to do about it. State is text; the dot only repeats it.
@@ -2596,7 +2592,7 @@ defmodule BeatgridWeb.TrackLive do
             role="status"
             class="text-body-sm text-ink-secondary"
           >
-            Na fila{if @quiet?, do: ": roda quando o set parar"}.
+            Na fila.
           </p>
           <button
             :if={item[:step] && item.step not in @queued}

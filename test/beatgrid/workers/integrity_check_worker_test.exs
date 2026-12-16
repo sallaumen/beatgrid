@@ -32,7 +32,9 @@ defmodule Beatgrid.Workers.IntegrityCheckWorkerTest do
     assert Tracks.get(track.id).integrity_status == :ok
   end
 
-  test "playback interrupts the census without changing or announcing a verdict", %{track: track} do
+  test "a corrupt file is flagged exactly once even when playback begins during the check", %{
+    track: track
+  } do
     observer = self()
     :ok = Rescue.subscribe()
 
@@ -47,28 +49,12 @@ defmodule Beatgrid.Workers.IntegrityCheckWorkerTest do
     run = fn -> perform_job(IntegrityCheckWorker, %{track_id: track.id}) end
     worker = Task.async(run)
     assert_receive {:decoding, decoder}, 5_000
-    ref = Process.monitor(decoder)
     :ok = QuietMode.activate()
-
-    try do
-      assert {:ok, {:snooze, seconds}} = Task.yield(worker, 2_000)
-      assert seconds > 0
-      assert_receive {:DOWN, ^ref, :process, ^decoder, _}
-      assert {:snooze, ^seconds} = run.()
-      stored = Tracks.get(track.id)
-      assert stored.integrity_status == track.integrity_status
-      assert stored.integrity_checked_at == track.integrity_checked_at
-      refute_received {:integrity_checked, _}
-    after
-      QuietMode.deactivate()
-      send(decoder, :finish)
-      Task.shutdown(worker, :brutal_kill)
-    end
-
-    expect(IntegrityCheckerMock, :check, fn _ -> :ok end)
-    assert :ok = run.()
-    assert Tracks.get(track.id).integrity_checked_at
+    send(decoder, :finish)
+    assert :ok = Task.await(worker)
+    assert Tracks.get(track.id).integrity_status == :corrupt
     assert_receive {:integrity_checked, _}
+    refute_received {:integrity_checked, _}
   end
 
   test "playback after a verdict has been written completes its notification once", %{

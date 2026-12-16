@@ -12,7 +12,6 @@ defmodule BeatgridWeb.RecSetLive do
   alias Beatgrid.Mixing
   alias Beatgrid.Mixing.StyleAffinity
   alias Beatgrid.Playback
-  alias Beatgrid.Playback.QuietMode
   alias Beatgrid.Sets
   alias Beatgrid.Sets.VocalPreview
   alias Beatgrid.VocalReview
@@ -1269,12 +1268,7 @@ defmodule BeatgridWeb.RecSetLive do
     do: put_flash(socket, :info, "Nada novo para a fila: essas faixas já estão sendo preparadas.")
 
   defp fix_flash(socket, problem, {:ok, n}) do
-    waiting =
-      if QuietMode.active?(),
-        do: " Com um set tocando, o trabalho começa quando a reprodução terminar.",
-        else: ""
-
-    put_flash(socket, :info, "#{n} faixa(s) na fila de #{fix_queue(problem)}.#{waiting}")
+    put_flash(socket, :info, "#{n} faixa(s) na fila de #{fix_queue(problem)}.")
   end
 
   defp fix_queue(:gain_pending), do: "ganho"

@@ -62,6 +62,10 @@ Finish your set and let **Fila de tarefas** empty. Choose **Beatgrid → Verific
 - Click **Salvar**. After your set, choose **Encerrar Beatgrid** and reopen. Saving uses no quota and does not validate credentials. Keys are stored as plain text in the private `~/.beatgrid-mac/.env` file. Clear the fields, save and restart to disconnect.
 - **Claude and transcription** are advanced extras. Follow the Claude Code guide, run `claude` in Terminal and sign in as the same Mac user. For lyrics, install `whisper-cli` and set `BEATGRID_WHISPER_MODEL` to the absolute model file path in `.env`. Restart the app.
 
+### Requests during a set
+
+Confirm a YouTube track in **Importações → YouTube e Spotify**. Individual requests take priority over waiting playlist downloads. You can load the file as soon as it arrives. Audio checks, loudness measurement, backed-up gain when needed, tempo, key, lyrics and markers keep running in the background, including for batches. The booth receives tempo and lyrics without restarting the track. Local transcription handles one recording at a time. Check **Fila de tarefas** before relying on automatic effects.
+
 ## Finding a task
 
 The [set performance guide](docs/performance.md) follows a set from planning and vocal review to automatic handoffs, beat-synced scratch and live FX on the Mac.

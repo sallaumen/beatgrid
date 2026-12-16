@@ -6562,3 +6562,21 @@ test("ordinary recorded rests and mismatched durations do not move a breather", 
     })
   }
 })
+
+test("late analysis fills only the missing tempo without restarting either deck", t => {
+  const {engine, a, b} = booth(t)
+  engine.loadDeck("b", {id: "request", src: "request"})
+  const {a: live, b: waiting} = engine.decks
+  const before = [live.loadToken, waiting.loadToken, a.currentTime, b.currentTime, a.paused, b.paused]
+  engine.supplyTempo("other", 111)
+  assert.equal(waiting.bpm, null)
+  engine.supplyTempo("request", 0)
+  assert.equal(waiting.bpm, null)
+  engine.supplyTempo("request", 96)
+  engine.supplyTempo("request", 118)
+  engine.supplyTempo("one", 98)
+  assert.equal(waiting.bpm, 96)
+  assert.equal(waiting.showTrack.bpm, 96)
+  assert.equal(live.bpm, 120)
+  assert.deepEqual([live.loadToken, waiting.loadToken, a.currentTime, b.currentTime, a.paused, b.paused], before)
+})
