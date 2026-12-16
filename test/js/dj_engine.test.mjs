@@ -748,6 +748,17 @@ test("an already ringing deck also clears its echoes when the AUTO window was mi
   assert.equal(b.plays, 1)
 })
 
+test("a missing room pause duration falls back to three seconds and honors an explicit zero", async t => {
+  for (const [name, gap, expected] of [["default", undefined, 3000], ["zero", 0, 0]]) {
+    await t.test(name, t => {
+      const {engine, a, hint, breath} = booth(t)
+      hint({...breath, type: "cut", gap_ms: gap})
+      a.end()
+      assert.equal(engine.snapshot().breather.remainingMs, expected)
+    })
+  }
+})
+
 test("a clean dry breather keeps its original duration and delay", t => {
   const {engine, a, b, hint, breath, tick} = booth(t)
   hint({...breath, type: "cut"})

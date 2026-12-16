@@ -65,7 +65,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(view, "#ajuste-value-auto_file_confidence[value='80']")
     assert has_element?(view, "#ajuste-value-gold_view_threshold[value='1.000.000']")
     assert has_element?(view, "#ajuste-value-target_lufs[value='-14,0']")
-    assert has_element?(view, "#ajuste-value-breather_gap_s[value='5,0']")
+    assert has_element?(view, "#ajuste-value-breather_gap_s[value='3,0']")
 
     refute html =~ "personalizado"
     refute html =~ "dumps"
@@ -114,12 +114,12 @@ defmodule BeatgridWeb.AjustesLiveTest do
 
     assert has_element?(
              view,
-             "#ajuste-default-breather_gap_s[aria-label='Restaurar o padrão de Respiro: silêncio entre as músicas: 5,0 s']",
-             "padrão 5,0"
+             "#ajuste-default-breather_gap_s[aria-label='Restaurar o padrão de Respiro: silêncio entre as músicas: 3,0 s']",
+             "padrão 3,0"
            )
 
     view |> element("#ajuste-default-breather_gap_s") |> render_click()
-    assert Beatgrid.Sets.breather_gap_s() == 5.0
+    assert Beatgrid.Sets.breather_gap_s() == 3.0
     assert Settings.get(:breather_gap_s, :default) == :default
     refute has_element?(view, "#ajuste-default-breather_gap_s")
   end
@@ -366,7 +366,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(view, ~s(#ajuste-value-breather_gap_s[value="7,5"]))
     assert has_element?(view, ~s(#ajuste-value-gain_tolerance_db[value="2,25"]))
     assert has_element?(view, "#ajuste-pending-breather_gap_s", "Não salvo")
-    assert Beatgrid.Sets.breather_gap_s() == 5.0
+    assert Beatgrid.Sets.breather_gap_s() == 3.0
 
     view |> form("#ajuste-breather_gap_s") |> render_submit()
     assert Beatgrid.Sets.breather_gap_s() == 7.5

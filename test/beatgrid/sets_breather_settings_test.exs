@@ -52,6 +52,12 @@ defmodule Beatgrid.SetsBreatherSettingsTest do
     end
 
     assert pauses.() == [3, 6]
+
+    for index <- [2, 5] do
+      outgoing = Enum.at(tracks, index)
+      assert Sets.entry_after(set.id, outgoing.id).transition["gap_ms"] == 3000
+    end
+
     {:ok, _} = Settings.put(:breather_every, 4)
     assert pauses.() == [4]
   end

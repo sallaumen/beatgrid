@@ -580,7 +580,7 @@ defmodule Beatgrid.SetsConnectionsTest do
 
       assert hint.transition["breather"] == true
       assert hint.transition["from_ms"] == 196_000
-      assert hint.transition["gap_ms"] == 5_000
+      assert hint.transition["gap_ms"] == 3_000
     end
 
     test "hand overrides pin a boundary against the cadence, and nil hands it back" do

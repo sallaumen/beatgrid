@@ -2169,7 +2169,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const gap = {
       naturalEnding: Boolean(naturalGap),
       fromTrackId: event.fromTrackId,
-      durationMs: naturalGap ? remainingEndingGap(from, transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 5000, 0),
+      durationMs: naturalGap ? remainingEndingGap(from, transition.ending_gap_ms) : Math.max(transition.gap_ms ?? 3000, 0),
       deadline: null,
       timer: null,
       mutedSide: null,

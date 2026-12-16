@@ -5,6 +5,9 @@ defmodule Beatgrid.Sets.Breather do
   @spec default_every() :: pos_integer()
   def default_every, do: 3
 
+  @spec default_gap_s() :: float()
+  def default_gap_s, do: 3.0
+
   @spec every() :: pos_integer()
   def every, do: Settings.get(:breather_every, default_every())
 
