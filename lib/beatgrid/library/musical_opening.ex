@@ -2,6 +2,8 @@ defmodule Beatgrid.Library.MusicalOpening do
   @moduledoc "File-bound opening evidence. An audible lead-in always requires review."
   alias Beatgrid.Library.{Marker, TimedLyrics}
 
+  alias Beatgrid.YouTube.Link
+
   @version 1
   @limit 48_000
 
@@ -9,7 +11,7 @@ defmodule Beatgrid.Library.MusicalOpening do
   def youtube?(%{source_playlist: "youtube"}), do: true
 
   def youtube?(%{raw_tags: %{"youtube_url" => url}}) when is_binary(url),
-    do: match?({:video, _}, Beatgrid.YouTube.Link.parse(url))
+    do: match?({:video, _}, Link.parse(url))
 
   def youtube?(_), do: false
 
@@ -58,13 +60,20 @@ defmodule Beatgrid.Library.MusicalOpening do
        )
        when is_binary(sha) and sha != "" and is_integer(duration) and is_integer(ms) and
               ms >= 0 and ms < duration and ms <= @limit do
-    beat = data["beat_ms"]
-    beat = if is_integer(beat) and beat >= ms and beat < duration, do: beat
+    decide(track, ms, why, valid_beat(data["beat_ms"], ms, duration))
+  end
 
+  defp automatic(_, _), do: unknown()
+
+  defp valid_beat(beat, ms, duration) when is_integer(beat) and beat >= ms and beat < duration,
+    do: beat
+
+  defp valid_beat(_, _, _), do: nil
+
+  defp decide(_, 0, "original", beat), do: result(0, nil, :low, :original, beat)
+
+  defp decide(track, ms, why, beat) do
     cond do
-      why == "original" and ms == 0 ->
-        result(0, nil, :low, :original, beat)
-
       why == "silence" and ms >= 500 and not earlier_voice?(track, [], ms) ->
         result(ms, ms, :high, :silence, beat)
 
@@ -76,7 +85,6 @@ defmodule Beatgrid.Library.MusicalOpening do
     end
   end
 
-  defp automatic(_, _), do: unknown()
   defp unknown, do: result(0, nil, :low, :unmeasured, nil)
 
   defp result(start, suggestion, confidence, reason, beat),

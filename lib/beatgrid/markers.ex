@@ -74,13 +74,14 @@ defmodule Beatgrid.Markers do
         true -> Map.put(outro, "drop_db", detection.outro_drop_db)
       end
 
-    intro =
-      if MusicalOpening.youtube?(track) and Map.has_key?(detection, :opening),
-        do: MusicalOpening.marker(track, detection.opening, lines),
-        else: marker(detection[:intro_ms], "intro")
-
-    [intro, measured | sections]
+    [intro(detection, track, lines), measured | sections]
     |> Enum.reject(&is_nil/1)
+  end
+
+  defp intro(detection, track, lines) do
+    if MusicalOpening.youtube?(track) and Map.has_key?(detection, :opening),
+      do: MusicalOpening.marker(track, detection.opening, lines),
+      else: marker(detection[:intro_ms], "intro")
   end
 
   defp marker(ms, type) when is_integer(ms) and ms >= 0,
