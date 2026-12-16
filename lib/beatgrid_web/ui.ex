@@ -156,11 +156,15 @@ defmodule BeatgridWeb.UI do
     default: false,
     doc: "true when this is the current track: shows a spinning disc; click toggles play/pause"
 
+  attr :at_ms, :integer, default: nil, doc: "absolute source start for a prepared recording"
+
   def play_button(assigns) do
     ~H"""
     <button
       type="button"
-      phx-click={toggle_track(%{src: @src, id: @track_id, preview: @preview, set_id: @set_id})}
+      phx-click={
+        toggle_track(%{src: @src, id: @track_id, preview: @preview, set_id: @set_id, at_ms: @at_ms})
+      }
       class={[
         "booth-feedback booth-press flex shrink-0 items-center justify-center rounded-full",
         !@playing? && "bg-primary/15 text-primary hover:bg-primary/25",
