@@ -10,6 +10,22 @@ defmodule Beatgrid.GroupSessions do
   defdelegate list(group_id), to: SessionQuery
   defdelegate entries(session), to: SessionQuery
 
+  @doc "Listen for Beatgrid.Events.group_sessions_changed/0 after a committed queue change."
+  def subscribe, do: Phoenix.PubSub.subscribe(Beatgrid.PubSub, "group_sessions")
+
+  defp notify({:ok, _} = result, group_id) when is_binary(group_id) do
+    Phoenix.PubSub.broadcast_from(
+      Beatgrid.PubSub,
+      self(),
+      "group_sessions",
+      {:group_sessions_changed, group_id}
+    )
+
+    result
+  end
+
+  defp notify(result, _), do: result
+
   def start(group_id, :planner) do
     Repo.transact(fn ->
       with %{} = group <- GroupQuery.lock(group_id),
@@ -22,6 +38,7 @@ defmodule Beatgrid.GroupSessions do
         _ -> failure(:incomplete_group)
       end
     end)
+    |> notify(group_id)
   end
 
   defp snapshot({block, number}) do
@@ -52,6 +69,7 @@ defmodule Beatgrid.GroupSessions do
           session.slots,
           session.fx_profile
         )
+        |> notify(session.group_id)
 
       nil ->
         failure(:missing_session)
@@ -151,7 +169,7 @@ defmodule Beatgrid.GroupSessions do
 
   defp index_for(slots, key), do: Enum.find_index(slots, &(Session.key(&1) == key))
 
-  defp edit(%Session{id: id}, change) do
+  defp edit(%Session{id: id, group_id: group_id}, change) do
     result =
       Repo.transact(fn ->
         with %Session{} = session <- SessionQuery.lock(id),
@@ -165,7 +183,7 @@ defmodule Beatgrid.GroupSessions do
       end)
 
     if match?({:ok, _}, result), do: Sets.broadcast_set_changed(id)
-    result
+    notify(result, group_id)
   end
 
   defp failure(code),

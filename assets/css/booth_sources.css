@@ -369,7 +369,8 @@
 
   /* An empty queue keeps its MIDI target beside the search field. Both
      headers size the first row; all recordings share the row below it. */
-  #dj-booth[data-source-focus="true"] .dj-source-layout[data-empty-queue="true"] {
+  /* Saved sessions keep their own column for undo, copy and navigation. */
+  #dj-booth[data-source-focus="true"] .dj-source-layout[data-empty-queue="true"]:not(:has(#session-origin)) {
     container: booth-source cue-sheet / inline-size;
     grid-template: auto minmax(0, 1fr) / max-content minmax(0, 1fr);
     gap: 0;

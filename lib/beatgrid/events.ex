@@ -28,6 +28,7 @@ defmodule Beatgrid.Events do
   | `track_ratings`   | `Beatgrid.Library.Tracks`         | `{:ratings_changed, rated_track_ids()}`             | Biblioteca, Detalhe da faixa   |
   | `markers`         | `Beatgrid.Playback` (`_markers`)  | `{:markers_changed, track_id}`                      | Player, Detalhe da faixa, Discotecagem |
   | `lyrics`          | `Beatgrid.Lyrics`                 | `{:lyrics_changed, track_id}`                       | Discotecagem, Manutenção       |
+  | `group_sessions` | `Beatgrid.GroupSessions` | `{:group_sessions_changed, group_id}` | Saved queues in the planner |
   | `groups`          | `Beatgrid.SetGroups` | `{:group_changed, group_id}` | Linked set planners |
   | `sets:names`      | `Beatgrid.Sets` (`subscribe_names`) | `{:set_renamed, set_id}`, `{:set_list_changed, set_id}` | Set editor and booth pickers |
   | `sets:<id>`       | `Beatgrid.Sets` (`subscribe_set`) | `{:set_changed, set_id}`, `{:set_style_changed, set_id}` | Set editor (order and suggestions), booth (queue edits, deletion and namesake labels) |
@@ -43,6 +44,9 @@ defmodule Beatgrid.Events do
   @type lyrics_changed :: {:lyrics_changed, Ecto.UUID.t()}
 
   @type group_changed :: {:group_changed, Ecto.UUID.t()}
+
+  @typedoc "A saved performance was added or its queue was edited."
+  @type group_sessions_changed :: {:group_sessions_changed, Ecto.UUID.t()}
 
   @typedoc "A committed set rename. Pickers read the current name from the catalog."
   @type set_renamed :: {:set_renamed, Ecto.UUID.t()}

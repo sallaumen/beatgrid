@@ -364,6 +364,10 @@ body[data-playing="true"] .now-playing-disc { animation-play-state: running; }
 .dj-source-row[data-block]:not([aria-current]):not(:has([data-queue-state="next"])) {
   background-color: color-mix(in srgb, var(--block-color) 9%, transparent);
 }
+.dj-source-row[data-block]:has(.dj-source-identity a:focus) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 .dj-source-row[data-block]:hover {
   background-color: color-mix(in srgb, var(--block-color) 15%, transparent);
 }
@@ -397,4 +401,22 @@ body[data-playing="true"] .now-playing-disc { animation-play-state: running; }
 .night-segment:is([aria-current],:hover) {
   color: var(--bg-base);
   background-color: var(--block-color);
+}
+
+.night :is([tabindex="0"], #group-detail-title):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@variant desk {
+  #group-back { display: none; }
+  #group-rename form {
+    @apply absolute right-0 z-20 mt-1 w-80 rounded-lg border border-white/10 bg-surface p-3;
+    box-shadow: var(--shadow-elevated);
+  }
+}
+
+@media (pointer: coarse) {
+  .night .night-icon { @apply size-10; }
+  .night :is(input, select, button, .night-action) { @apply min-h-10; }
 }

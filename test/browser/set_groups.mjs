@@ -5,11 +5,11 @@ import {muteSpeakers} from "./mute_speakers.mjs"
 import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
-const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {webkit, chromium} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_GROUP: group, BEATGRID_DEMO: demo,
   BEATGRID_FIRST_TRACK: first, BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && group && demo && first)
-const browser = await webkit.launch()
+const browser = await (process.env.BEATGRID_BROWSER === "chromium" ? chromium : webkit).launch()
 const page = await browser.newPage({viewport:{width:1280,height:720}})
 const diagnose = watchPage(page)
 const errors = []
@@ -59,12 +59,34 @@ try {
     console.log("Layout",metrics)
     assert.ok(metrics[0]<=metrics[1]+1 && metrics[2]<=metrics[3])
   }
+  await page.locator("#group-saved").click()
+  await page.locator("#saved-queues a").first().waitFor()
+  assert.equal(await page.locator("#saved-queues a").count(),5)
+  assert.doesNotMatch(await page.locator("#saved-queues time").first().innerText(),/UTC/)
+  await page.locator("#group-order").click()
+  await blocks.first().waitFor()
+  await page.setViewportSize({width:1024,height:576})
+  await page.locator("#player-bar").evaluate(el=>el.classList.remove("hidden"))
+  for(const selector of ["#group-blocks","[id^=detail-] ol"]) {
+    assert.ok(await page.locator(selector).evaluate(el=>el.clientHeight>=90))
+  }
+  await page.setViewportSize({width:390,height:844})
+  await blocks.nth(3).locator("a").click()
+  await page.waitForFunction(()=>document.querySelector("#group-detail-title")?.getBoundingClientRect().top < innerHeight/2)
+  await page.locator("#group-back").click()
+  await page.waitForFunction(()=>document.activeElement.closest(".night-block")?.dataset.pos==="4")
+  await page.locator("#show-styles").click()
+  await page.locator("#style-breakdown").waitFor()
+  assert.match(await page.locator("#style-breakdown").innerText(),/Forró Roots/)
   await page.locator("#unknown-styles").click()
   const missing = page.locator("form[id^='style-']")
   await page.waitForFunction(()=>document.querySelectorAll("form[id^='style-']").length === 5)
   await missing.first().locator("input[name=style]").fill("Nova MPB")
   await missing.first().locator("button").click()
   await page.waitForFunction(()=>document.querySelectorAll("form[id^='style-']").length === 4)
+  await page.waitForFunction(()=>document.activeElement===document.querySelector("input[name=style]"))
+  assert.equal(await missing.first().locator("input[name=style]").inputValue(),"")
+  await page.setViewportSize({width:1280,height:720})
   await page.goto(base+"/grupos/"+group)
   await connected()
   await page.locator("#prepare-session").click()
@@ -80,6 +102,13 @@ try {
   }
   await shot("booth")
   await page.getByRole("button",{name:"Tocar set do início"}).click()
+  await playing(a)
+  const headerY = () => page.locator("#dj-queue-title").evaluate(el=>el.getBoundingClientRect().top)
+  const top = await headerY()
+  await page.locator("#session-block-jump").selectOption(c)
+  assert.ok(Math.abs(await headerY()-top)<2)
+  assert.equal(await page.evaluate(()=>document.activeElement.closest("[data-dj-entry]")?.dataset.trackId),c)
+  assert.deepEqual(await keys(),[a,b,c,d])
   await playing(a)
   await page.evaluate(()=>window.__djEngine.decks.a.seek(10))
   await playing(b)
