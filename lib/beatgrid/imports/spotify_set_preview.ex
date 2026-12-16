@@ -1,25 +1,37 @@
 defmodule Beatgrid.Imports.SpotifySetPreview do
   @moduledoc "Reviews local recordings and YouTube alternatives for an entire Spotify playlist."
   alias Beatgrid.Error
-  alias Beatgrid.Imports.PlaylistMatches
+  alias Beatgrid.Imports.SpotifyMatches
   alias Beatgrid.YouTube.{Link, Preview}
 
   @spec prepare([map()]) :: [map()]
   def prepare(tracks) do
-    matches = PlaylistMatches.credits(tracks)
+    matches = SpotifyMatches.find(tracks)
 
     tracks
-    |> Enum.uniq_by(&{&1.artist, &1.title})
+    |> Enum.uniq_by(&SpotifyMatches.identity/1)
     |> Task.async_stream(&review(&1, matches), max_concurrency: 2, timeout: :infinity)
     |> Enum.map(fn {:ok, row} -> row end)
   end
 
-  @spec select([map()], map()) :: {:ok, [map()]} | {:error, Error.t()}
-  def select(rows, choices) when is_map(choices) do
+  @spec select([map()], map(), map()) :: {:ok, [map()]} | {:error, Error.t()}
+  def select(rows, choices, links \\ %{})
+
+  def select(rows, choices, links) when is_map(choices) and is_map(links) do
+    latest = rows |> Enum.filter(&is_nil(&1.library_id)) |> SpotifyMatches.find()
+
     rows
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {row, index}, {:ok, selected} ->
-      case select_row(row, choices[Integer.to_string(index)]) do
+      key = Integer.to_string(index)
+      entry = choose(row, choices[key], links[key])
+
+      case recheck(row, entry, latest) do
+        :changed ->
+          {:halt,
+           {:error,
+            Error.new(:library_changed, "A biblioteca mudou. Confira a playlist novamente.")}}
+
         nil ->
           {:halt, {:error, Error.new(:missing_version, "Confira a versão de “#{row.title}”.")}}
 
@@ -33,8 +45,34 @@ defmodule Beatgrid.Imports.SpotifySetPreview do
     end
   end
 
-  def select(_rows, _choices),
+  def select(_rows, _choices, _links),
     do: {:error, Error.new(:invalid_selection, "Confira as versões escolhidas.")}
+
+  defp choose(row, choice, link) when link in [nil, ""], do: select_row(row, choice)
+
+  defp choose(%{library_review: true, local_options: _} = row, choice, link)
+       when choice in [nil, ""] and is_binary(link), do: from_link(link, row.title)
+
+  defp choose(_, _, _), do: nil
+
+  # Provider titles can omit the credits. Check the original Spotify row
+  # again after validating the submitted choice.
+  defp recheck(%{library_id: nil} = row, %{id: _} = video, latest) do
+    case Map.get(latest, SpotifyMatches.identity(row), []) do
+      [] ->
+        video
+
+      [%{review?: false} = file] ->
+        if SpotifyMatches.same_version?(video.title, row.title),
+          do: %{row | library_id: file.id, versions: []},
+          else: video
+
+      _ ->
+        :changed
+    end
+  end
+
+  defp recheck(_, entry, _), do: entry
 
   defp select_row(%{local_options: options} = row, id) do
     if Enum.any?(options, &(&1.id == id)), do: %{row | library_id: id}
@@ -42,25 +80,33 @@ defmodule Beatgrid.Imports.SpotifySetPreview do
 
   defp select_row(%{library_id: id} = row, _) when is_binary(id), do: row
 
-  defp select_row(%{versions: [], title: title}, url) when is_binary(url) do
+  defp select_row(%{versions: [], title: title}, url) when is_binary(url),
+    do: from_link(url, title)
+
+  defp select_row(row, id), do: Enum.find(row.versions, &(&1.id == id))
+
+  defp from_link(url, title) do
     case Link.parse(String.trim(url)) do
       {:video, id} = video -> %{id: id, url: Link.url(video), title: title}
       _ -> nil
     end
   end
 
-  defp select_row(row, id), do: Enum.find(row.versions, &(&1.id == id))
-
   defp review(track, matches) do
-    case Map.get(matches, PlaylistMatches.signature(track), []) do
+    case Map.get(matches, SpotifyMatches.identity(track), []) do
       [] ->
         search(track)
 
-      [file] ->
-        Map.merge(track, %{library_id: file.id, versions: []})
+      [%{review?: false} = file] ->
+        Map.merge(track, %{library_id: file.id, local_path: file.rel_path, versions: []})
 
       [first | _] = options ->
-        Map.merge(track, %{library_id: first.id, versions: [], local_options: options})
+        Map.merge(track, %{
+          library_id: first.id,
+          versions: [],
+          local_options: options,
+          library_review: first.review?
+        })
     end
   end
 

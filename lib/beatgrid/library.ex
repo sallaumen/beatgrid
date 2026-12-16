@@ -511,12 +511,44 @@ defmodule Beatgrid.Library do
   @spec quarantine(Track.t()) :: {:ok, Track.t()} | {:error, term()}
   def quarantine(%Track{status: :quarantined}), do: {:error, :already_quarantined}
 
-  def quarantine(track) do
-    do_move(track, Path.join("_Quarantine", track.filename), %{
-      status: :quarantined,
-      genre_folder: nil
-    })
+  def quarantine(track), do: with_source(track, &quarantine_locked(&1, nil))
+
+  @doc "Keep a confirmed video's replacement on the quarantined row, never in either audio file."
+  @spec quarantine_duplicate(Track.t(), Ecto.UUID.t(), Track.t()) ::
+          {:ok, Track.t()} | {:error, term()}
+  def quarantine_duplicate(track, group_id, keeper) do
+    with_source(track, fn current ->
+      reference = replacement(current, group_id, keeper)
+      quarantine_locked(current, reference)
+    end)
   end
+
+  defp replacement(%{source_playlist: "youtube"}, group_id, %{content_sha256: sha, id: id})
+       when is_binary(sha) and sha != "",
+       do: %{"group" => group_id, "id" => id, "sha" => sha}
+
+  defp replacement(_, _, _), do: nil
+
+  defp quarantine_locked(track, reference) do
+    attrs = %{status: :quarantined, genre_folder: nil}
+
+    move_file(
+      track,
+      Path.join("_Quarantine", track.filename),
+      with_replacement(attrs, track, reference)
+    )
+  end
+
+  defp with_replacement(attrs, track, nil) do
+    tags = track.raw_tags || %{}
+
+    if Map.has_key?(tags, "dedup_replacement"),
+      do: Map.put(attrs, :raw_tags, Map.delete(tags, "dedup_replacement")),
+      else: attrs
+  end
+
+  defp with_replacement(attrs, track, reference),
+    do: Map.put(attrs, :raw_tags, Map.put(track.raw_tags || %{}, "dedup_replacement", reference))
 
   @doc """
   Restores a quarantined track back to `dest_rel` (its original path): moves the
@@ -525,7 +557,11 @@ defmodule Beatgrid.Library do
   """
   @spec restore_from_quarantine(Track.t(), String.t()) :: {:ok, Track.t()} | {:error, term()}
   def restore_from_quarantine(track, dest_rel) do
-    do_move(track, dest_rel, %{status: :present, genre_folder: genre_folder_for_rel(dest_rel)})
+    attrs = %{status: :present, genre_folder: genre_folder_for_rel(dest_rel)}
+
+    with_source(track, fn current ->
+      move_file(current, dest_rel, with_replacement(attrs, current, nil))
+    end)
   end
 
   @doc "Genre-folder key whose `dir_name` is the top segment of `rel`, or nil."

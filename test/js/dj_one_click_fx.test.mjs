@@ -1610,3 +1610,44 @@ test("only hand sweeps whose phrase is out of reach borrow the pad pulse", () =>
     assert.deepEqual(findSpot(kind, {...context, loop}), findSpot(kind, context))
   }
 })
+
+test("the forward swell exposes more of the lead-in without changing its last 100 ms or boosting a hot bed", () => {
+  const pcm = sungAt2s(), span = {atMs: 2000, swellMs: 1000, takeMs: 500}
+  const plain = reverseSwell(pcm, 8000, span)
+  const audio = stereoRecord()
+  const lead = reverseSwell(pcm, 8000, {...span, leadAudio: audio})
+  assert.ok(rms(lead, 3200, 4800) > 2 * rms(plain, 3200, 4800))
+  assert.deepEqual(lead.slice(7200), plain.slice(7200))
+  assert.equal(Math.abs(lead[0]), 0)
+  audio.getChannelData(1).fill(0.95, 8000, 15200)
+  assert.deepEqual(reverseSwell(pcm, 8000, {...span, leadAudio: audio}), plain)
+})
+
+test("an extended Horizonte holds its measured width on the middle beats and releases on time", t => {
+  const audio = stereoRecord(), {fx, at, events} = newRig(t, {audio})
+  const base = horizonGain(audio, 10000, 14000)
+  assert.ok(fx.fire("horizonte", {...block(10000, 14000), extendedEnvelope: true}).ok)
+  at(850)
+  const {plan} = events.at(-1)
+  assert.equal(plan.sideGain, base)
+  assert.equal(plan.wideAtMs, 10500)
+  assert.equal(plan.releaseAtMs, 13500)
+  const ramps = fx.rack().horizonte.send.gain.events.filter(e => e[1] === base)
+  assert.equal(ramps.length, 2)
+  assert.equal(fx.rack().horizonte.send.gain.events.at(-1)[1], 0)
+  fx.reset()
+  assert.equal(fx.state("horizonte"), "off")
+})
+
+test("Horizonte keeps the shorter envelope when a loud early side peak rules out a hold", t => {
+  const audio = stereoRecord()
+  const peak = 10500 * 8
+  audio.getChannelData(0)[peak] = 0.77
+  audio.getChannelData(1)[peak] = -0.1
+  const {fx, events} = newRig(t, {audio})
+  assert.ok(fx.fire("horizonte", {...block(10000, 14000), extendedEnvelope: true}).ok)
+  const {plan} = events.at(-1)
+  assert.equal(plan.sideGain, horizonGain(audio, 10000, 14000))
+  assert.equal(plan.wideAtMs, 12000)
+  assert.equal(plan.releaseAtMs, undefined)
+})

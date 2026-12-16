@@ -1,9 +1,9 @@
 defmodule Beatgrid.Dedup do
   @moduledoc """
-  Detects duplicate tracks in four passes — exact (identical file hash), fuzzy
+  Detects duplicate tracks in five passes — exact (identical file hash), fuzzy
   (same normalized artist + title), near (same artist + same BASE title with
   decorations stripped + duration within tolerance) and title + duration with the
-  artist ignored (imports that arrive without one) — and records them as
+  artist ignored, then imported titles with displaced credits — and records them as
   reviewable groups, each with a suggested keeper (highest bitrate, then
   longest, then first by path).
 
@@ -13,9 +13,9 @@ defmodule Beatgrid.Dedup do
   """
   import Ecto.Query, only: [where: 3]
 
-  alias Beatgrid.Dedup.{DedupQuery, DuplicateGroup, DuplicateMember}
+  alias Beatgrid.Dedup.{DedupQuery, DuplicateGroup, DuplicateMember, ImportMatch}
   alias Beatgrid.{Library, Operations, Repo, Sets, Settings}
-  alias Beatgrid.Library.{Marker, Track, Tracks, Version}
+  alias Beatgrid.Library.{Health, Marker, Track, Tracks, Version}
 
   @topic "dedup"
   @last_scan_key "dedup.last_scan"
@@ -24,6 +24,7 @@ defmodule Beatgrid.Dedup do
           at: DateTime.t() | nil,
           tracks: non_neg_integer() | nil,
           groups: non_neg_integer() | nil,
+          updated_rules?: boolean(),
           new_tracks: non_neg_integer(),
           present: non_neg_integer()
         }
@@ -96,6 +97,112 @@ defmodule Beatgrid.Dedup do
           {:ok, result} <- [with_group_lock(id, fn -> resolve_if_obvious(id, batch_id) end)],
           do: {id, result}
 
+    batch_result(results, batch_id)
+  end
+
+  # This is a review threshold, not the looser candidate detection window.
+  # Even a matching grid can end in a different fade or a cut-off last phrase.
+  @batch_duration_spread_ms 2_000
+  @doc "Timing differences that require an individual decision before quarantine."
+  @spec timing_warning(DuplicateGroup.t()) :: nil | :unmeasured | {:duration, pos_integer()}
+  def timing_warning(%DuplicateGroup{match_type: :exact_hash}), do: nil
+
+  def timing_warning(group) do
+    durations = Enum.map(group.members, & &1.track.duration_ms)
+
+    if durations != [] and Enum.all?(durations, &(is_integer(&1) and &1 > 0)) do
+      {shortest, longest} = Enum.min_max(durations)
+      gap = longest - shortest
+      if gap > @batch_duration_spread_ms, do: {:duration, gap}
+    else
+      :unmeasured
+    end
+  end
+
+  @doc "Whether a reviewed batch can move every other copy. Show gold overrides before confirmation."
+  @spec selectable?(DuplicateGroup.t(), Ecto.UUID.t() | nil) :: boolean()
+  def selectable?(group, id) do
+    case Enum.split_with(group.members, &(&1.track_id == id)) do
+      {[%{track: %{status: :present}} = keeper], [_ | _] = others} ->
+        is_nil(timing_warning(group)) and safe_keeper?(keeper.track) and
+          Enum.all?(others, fn member ->
+            member.track.status == :present and not protected_edits?(member.track) and
+              not different_recording?(member, member_isrc(keeper))
+          end)
+
+      _ ->
+        false
+    end
+  end
+
+  @doc "Identity and curation of the copies shown in a quarantine preview."
+  @spec preview(DuplicateGroup.t()) :: tuple()
+  def preview(group) do
+    members =
+      Map.new(group.members, fn member ->
+        fields =
+          Map.take(member.track, [
+            :rel_path,
+            :status,
+            :content_sha256,
+            :tag_artist,
+            :tag_title,
+            :rating,
+            :integrity_status,
+            :youtube_views,
+            :bpm_manual,
+            :camelot_manual,
+            :gold_status,
+            :gold_manual,
+            :tags,
+            :manual_fields,
+            :sacred_ending,
+            :cue_points,
+            :personal_note,
+            :soundcharts_song_id,
+            :bitrate_kbps,
+            :duration_ms,
+            :quality_issues
+          ])
+
+        {member.track_id, {member_isrc(member), fields}}
+      end)
+
+    {group.keeper_track_id, group.match_type, members}
+  end
+
+  @doc "Resolve individually selected groups together, checking the reviewed copies again under lock."
+  @spec resolve_selected([{DuplicateGroup.t(), Ecto.UUID.t()}]) :: {:ok, map()}
+  def resolve_selected(choices) do
+    batch_id = Uniq.UUID.uuid7()
+
+    results =
+      Enum.map(choices, fn {shown, keeper_id} ->
+        result = with_group_lock(shown.id, fn -> resolve_reviewed(shown, keeper_id, batch_id) end)
+        {shown.id, selected_result(result, shown, keeper_id)}
+      end)
+
+    batch_result(results, batch_id)
+  end
+
+  defp resolve_reviewed(shown, keeper_id, batch_id) do
+    with {:ok, group} <- fetch_pending_group(shown.id),
+         true <- preview(group) == preview(shown) and selectable?(group, keeper_id) do
+      resolve_loaded_group(group, keeper_id, batch_id)
+    else
+      _ -> {:error, :stale}
+    end
+  end
+
+  defp selected_result({:ok, result}, _, _), do: result
+
+  defp selected_result({:error, reason}, group, keeper_id) do
+    keeper = Enum.find(group.members, &(&1.track_id == keeper_id)) || hd(group.members)
+    {:error, failure} = quarantine_failure(keeper, reason)
+    %{quarantined: 0, failed: [failure]}
+  end
+
+  defp batch_result(results, batch_id) do
     {:ok,
      %{
        resolved: for({id, %{failed: []}} <- results, do: id),
@@ -126,12 +233,16 @@ defmodule Beatgrid.Dedup do
   lacks). A copy spared for its ISRC makes the group a decision, not a batch item.
   """
   @spec obvious?(DuplicateGroup.t()) :: boolean()
+  def obvious?(%DuplicateGroup{match_type: type}) when type in [:title_duration, :import_meta],
+    do: false
+
   def obvious?(%DuplicateGroup{members: members} = group) when is_list(members) do
     case Enum.split_with(members, &(&1.track_id == group.keeper_track_id)) do
       {[keeper], [_ | _] = others} ->
         keeper_isrc = member_isrc(keeper)
 
-        Enum.all?(members, &(&1.track.status == :present)) and
+        is_nil(timing_warning(group)) and safe_keeper?(keeper.track) and
+          Enum.all?(members, &(&1.track.status == :present)) and
           Enum.all?(others, fn other ->
             not different_recording?(other, keeper_isrc) and
               obvious_copy?(group.match_type, keeper.track, other.track)
@@ -162,11 +273,28 @@ defmodule Beatgrid.Dedup do
 
   defp same_audio?(_type, _keeper, _other), do: false
 
+  defp safe_keeper?(track), do: is_nil(Health.blocking_problem(track)) and not defective?(track)
+
+  defp defective?(track), do: Enum.any?(track.tags || [], &Health.defect_tag?/1)
+
+  defp has_edits?(t),
+    do: t.sacred_ending == true or (t.tags || []) != [] or (t.manual_fields || []) != []
+
   defp curated?(track) do
-    not is_nil(track.rating) or not is_nil(track.gold_status) or track.gold_manual == true or
-      present?(track.personal_note) or
-      Enum.any?(track.cue_points || [], &(not Marker.source_auto?(&1)))
+    not is_nil(track.gold_status) or not is_nil(track.gold_manual) or protected_edits?(track)
   end
+
+  # Automatic gold and a disabled badge stay on their original file. A manual
+  # selection exposes both in the preview but cannot drop positive DJ marks.
+  defp protected_edits?(track) do
+    not is_nil(track.rating) or track.gold_manual == true or
+      not is_nil(track.bpm_manual) or not is_nil(track.camelot_manual) or
+      present?(track.personal_note) or has_edits?(track) or
+      Enum.any?(track.cue_points || [], &manual_marker?/1)
+  end
+
+  defp manual_marker?(marker),
+    do: not Marker.source_auto?(marker) or not is_nil(Marker.vocal_label(marker))
 
   @doc """
   The last duplicate search: when it ran (`at`, nil when none is known), how many
@@ -178,7 +306,7 @@ defmodule Beatgrid.Dedup do
   def last_scan do
     scan =
       recorded_scan(Settings.get(@last_scan_key, nil)) ||
-        %{at: DedupQuery.latest_group_at(), tracks: nil, groups: nil}
+        %{at: DedupQuery.latest_group_at(), tracks: nil, groups: nil, updated_rules?: false}
 
     present = Tracks.count(status: :present)
 
@@ -190,8 +318,16 @@ defmodule Beatgrid.Dedup do
 
   defp recorded_scan(%{"at" => at} = scan) do
     case DateTime.from_iso8601(at) do
-      {:ok, at, _offset} -> %{at: at, tracks: scan["tracks"], groups: scan["groups"]}
-      _ -> nil
+      {:ok, at, _offset} ->
+        %{
+          at: at,
+          tracks: scan["tracks"],
+          groups: scan["groups"],
+          updated_rules?: scan["imports"] == true
+        }
+
+      _ ->
+        nil
     end
   end
 
@@ -203,6 +339,7 @@ defmodule Beatgrid.Dedup do
     {:ok, _} =
       Settings.put(@last_scan_key, %{
         "at" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601(),
+        "imports" => true,
         "tracks" => tracks,
         "groups" => length(DedupQuery.pending_ids())
       })
@@ -221,7 +358,11 @@ defmodule Beatgrid.Dedup do
 
   defp resolve_pending_group(group_id, keeper_track_id, batch_id) do
     with {:ok, group} <- fetch_pending_group(group_id),
-         {:ok, keeper} <- fetch_member(group, keeper_track_id),
+         do: resolve_loaded_group(group, keeper_track_id, batch_id)
+  end
+
+  defp resolve_loaded_group(group, keeper_track_id, batch_id) do
+    with {:ok, keeper} <- fetch_member(group, keeper_track_id),
          :ok <- check_keeper(keeper) do
       keeper_isrc = member_isrc(keeper)
 
@@ -229,7 +370,7 @@ defmodule Beatgrid.Dedup do
         group.members
         |> Enum.reject(&spared?(&1, keeper_track_id, keeper_isrc))
         |> Enum.sort_by(& &1.track.rel_path)
-        |> Enum.map(&quarantine_member(&1, batch_id, keeper_track_id))
+        |> Enum.map(&quarantine_member(&1, batch_id, keeper.track))
 
       failed = for {:error, failure} <- results, do: failure
       quarantined = Enum.count(results, &(&1 == :quarantined))
@@ -334,7 +475,7 @@ defmodule Beatgrid.Dedup do
 
   # Record only actual moves. The original and actual destination paths identify
   # the exact file for recovery even when multiple copies have the same name.
-  defp quarantine_member(member, batch_id, keeper_track_id) do
+  defp quarantine_member(member, batch_id, keeper) do
     case Tracks.get(member.track_id) do
       nil ->
         quarantine_failure(member, :track_not_found)
@@ -343,7 +484,7 @@ defmodule Beatgrid.Dedup do
         :already_quarantined
 
       %Track{} = track ->
-        case Library.quarantine(track) do
+        case Library.quarantine_duplicate(track, member.group_id, keeper) do
           {:ok, moved} ->
             {:ok, _} =
               Operations.record(%{
@@ -356,7 +497,7 @@ defmodule Beatgrid.Dedup do
               })
 
             # The selected copy adopts the successful move's set memberships.
-            Sets.adopt_memberships(track.id, keeper_track_id)
+            Sets.adopt_memberships(track.id, keeper.id)
             :quarantined
 
           {:error, reason} ->
@@ -375,6 +516,7 @@ defmodule Beatgrid.Dedup do
              fuzzy: non_neg_integer(),
              near: non_neg_integer(),
              title_duration: non_neg_integer(),
+             import_meta: non_neg_integer(),
              tracks: non_neg_integer()
            }}
   def detect do
@@ -392,6 +534,10 @@ defmodule Beatgrid.Dedup do
       taken = MapSet.union(taken, member_ids(near))
       title = tracks |> Enum.reject(&MapSet.member?(taken, &1.id)) |> group_title_duration()
 
+      taken = MapSet.union(taken, member_ids(title))
+      imported = tracks |> Enum.reject(&MapSet.member?(taken, &1.id)) |> ImportMatch.groups()
+
+      persist_new(:import_meta, imported, decided)
       persist_new(:exact_hash, exact, decided)
       persist_new(:fuzzy_meta, fuzzy, decided)
       persist_new(:near_meta, near, decided)
@@ -403,6 +549,7 @@ defmodule Beatgrid.Dedup do
          fuzzy: length(fuzzy),
          near: length(near),
          title_duration: length(title),
+         import_meta: length(imported),
          tracks: length(tracks)
        }}
     end)
@@ -455,8 +602,10 @@ defmodule Beatgrid.Dedup do
   defp group_near(tracks) do
     tracks
     |> Enum.filter(&near_key?/1)
-    |> Enum.group_by(&near_signature/1)
-    |> Enum.flat_map(fn {signature, members} -> duration_clusters(signature, members) end)
+    |> Enum.group_by(&{near_signature(&1), Version.label(&1.norm_title)})
+    |> Enum.flat_map(fn {{signature, _version}, members} ->
+      duration_clusters(signature, members)
+    end)
   end
 
   defp near_key?(track),
@@ -477,8 +626,7 @@ defmodule Beatgrid.Dedup do
     |> Enum.flat_map(fn {title, members} -> duration_clusters(title, members) end)
   end
 
-  # Parenthetical/bracketed groups are decoration for grouping purposes ("(audio
-  # oficial)", "(ao vivo)") — the duration guard is what separates real versions.
+  # Strip decorations for the base key, keeping the version label as a separate guard.
   # Version.base_title then collapses bare markers ("… ao vivo") and qualifiers.
   defp near_base_title(norm_title) do
     norm_title
@@ -534,13 +682,15 @@ defmodule Beatgrid.Dedup do
     end)
   end
 
-  # Picks the best copy to keep: most by quality (fewest issues), then placement
+  # Prefer a playable copy without a defect tag, then fewer issues, placement
   # (classified folder > present inbox > quarantined), then resolved (Soundcharts
   # match), then rating, bitrate, duration. Ties break deterministically by the
   # lower `rel_path`.
   defp pick_keeper(members) do
     members
-    |> Enum.sort_by(fn t -> {-keeper_score(t), t.rel_path} end)
+    |> Enum.sort_by(fn t ->
+      {not is_nil(Health.blocking_problem(t)), defective?(t), -keeper_score(t), t.rel_path}
+    end)
     |> List.first()
   end
 

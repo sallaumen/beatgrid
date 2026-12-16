@@ -128,6 +128,11 @@ defmodule BeatgridWeb.RecordOpening do
   def description(info), do: reason(info.reason)
 
   def reason(:manual), do: "Vale sua marca, mesmo depois de detectar de novo."
+
+  def reason(:video),
+    do:
+      "O Auto detectou uma abertura longa de vídeo antes da música. Compare com o original ou ajuste a entrada."
+
   def reason(:silence), do: "Silêncio inicial. O Auto preserva uma margem antes do primeiro som."
 
   def reason(:change),

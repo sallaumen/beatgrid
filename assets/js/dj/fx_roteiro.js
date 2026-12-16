@@ -209,6 +209,16 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
     ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
   for (const moment of moments) {
     moment.options = moment.options.filter(opt => {
+      // An early stereo opening must not mask the tail of a vocal reply.
+      // Keep the later solo choices on their own tracked starts.
+      if (rules.psychedelicHigh && moment.solo && opt.kind === "horizonte" &&
+          moments.some(m => m.options.some(o => o.rest && o.rest.fromMs < opt.tailMs && o.tailMs > opt.fromMs))) {
+        if (decisions) {
+          moment.refused ??= []
+          moment.refused.push({kind: opt.kind, reason: "A abertura em estéreo começaria durante uma resposta vocal."})
+        }
+        return false
+      }
       if (moment.verse || (moment.radioMotif && opt.kind === "radio") || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs)) return true
       if (decisions) {
         const chorus = protectedSpans.some(([a, b, hook]) => hook && a < opt.tailMs && b > (opt.fromMs ?? moment.fromMs))

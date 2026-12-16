@@ -689,38 +689,48 @@ export function accentsIn(audio, fromMs, toMs) {
 // A widening branch adds only L-R, so mono sources and already-wide/hot passages get no move.
 const horizonMeasurements = new WeakMap()
 export function horizonGain(audio, fromMs, toMs) {
+  return horizonEnvelope(audio, fromMs, toMs)?.gain ?? null
+}
+
+function horizonEnvelope(audio, fromMs, toMs) {
   if (!audio || audio.numberOfChannels !== 2 || !(audio.sampleRate > 0) || !(toMs > fromMs)) return null
   const key = `${Math.round(fromMs * audio.sampleRate / 1000)}:${Math.round(toMs * audio.sampleRate / 1000)}`
   let cache = horizonMeasurements.get(audio)
   if (!cache) { cache = new Map(); horizonMeasurements.set(audio, cache) }
   if (cache.has(key)) return cache.get(key)
-  const gain = measureHorizonGain(audio, fromMs, toMs)
+  const envelope = measureHorizonEnvelope(audio, fromMs, toMs)
   // AudioBuffer identity belongs to the loaded record; re-tuning its roteiro reuses the same measurement.
   if (cache.size >= 64) cache.delete(cache.keys().next().value)
-  cache.set(key, gain)
-  return gain
+  cache.set(key, envelope)
+  return envelope
 }
 
-function measureHorizonGain(audio, fromMs, toMs) {
+function measureHorizonEnvelope(audio, fromMs, toMs) {
   const rate = audio.sampleRate, left = audio.getChannelData(0), right = audio.getChannelData(1)
   const from = Math.round(fromMs * rate / 1000), to = Math.round(toMs * rate / 1000)
   if (from < 0 || to > Math.min(left.length, right.length)) return null
   if (to - from < rate / 2 || to - from > rate * 16) return null
   const [high, high2] = HORIZONTE.q.map(q => biquad("highpass", HORIZONTE.lowHz, rate, q))
-  let midPower = 0, sidePower = 0, limit = HORIZONTE.maxGain
+  let midPower = 0, sidePower = 0, limit = HORIZONTE.maxGain, heldLimit = limit
   for (let i = from; i < to; i++) {
     const l = left[i], r = right[i], mid = (l + r) / 2, side = high2(high((l - r) / 2))
     midPower += mid * mid
     sidePower += side * side
-    const envelope = 1 - Math.abs(2 * (i - from) / (to - from) - 1), d = side * envelope
-    if (d > 0) limit = Math.min(limit, (HORIZONTE.peak - l) / d, (HORIZONTE.peak + r) / d)
-    if (d < 0) limit = Math.min(limit, (HORIZONTE.peak + l) / -d, (HORIZONTE.peak - r) / -d)
+    // Bound each envelope against both channels. The longer hold has a
+    // different worst-case sample, even though the peak ceiling is unchanged.
+    const envelope = 1 - Math.abs(2 * (i - from) / (to - from) - 1)
+    if (side !== 0 && envelope > 0) {
+      const room = side > 0 ? HORIZONTE.peak - Math.max(l, -r) : HORIZONTE.peak - Math.max(-l, r)
+      const available = room / Math.abs(side)
+      limit = Math.min(limit, available / envelope)
+      heldLimit = Math.min(heldLimit, available / Math.min(1, 4 * envelope))
+    }
     if (Math.max(Math.abs(l), Math.abs(r)) > HORIZONTE.peak) return null
   }
   const ratio = Math.sqrt(sidePower / Math.max(midPower, 1e-12))
   if (ratio < HORIZONTE.minSideRatio) return null
   const gain = Math.min(limit, HORIZONTE.maxSideRatio / ratio - 1)
-  return gain >= HORIZONTE.minGain ? gain : null
+  return gain >= HORIZONTE.minGain ? {gain, heldGain: Math.min(gain, heldLimit)} : null
 }
 
 // The AM band over a stretch of the decoded record: how much quieter it is in dB
@@ -751,7 +761,7 @@ const rmsOf = (samples, from = 0, to = samples.length) => {
 // is only that tail, swellMs long: it rises riseDb to its end, which belongs on atMs, and its
 // last 100 ms are REVERSO.level of the take's own voice-band level. null where the record has
 // no such stretch or nothing sounds in it.
-export function reverseSwell(pcm, sampleRate, {atMs, swellMs, takeMs}) {
+export function reverseSwell(pcm, sampleRate, {atMs, swellMs, takeMs, leadAudio}) {
   const from = Math.round(atMs / 1000 * sampleRate), take = Math.round(takeMs / 1000 * sampleRate)
   const length = Math.round(swellMs / 1000 * sampleRate)
   if (!pcm?.length || !(sampleRate > 0) || from < 0 || from + take > pcm.length || length < sampleRate / 10 || take < 1) return null
@@ -798,7 +808,23 @@ export function reverseSwell(pcm, sampleRate, {atMs, swellMs, takeMs}) {
   if (!(end > 0)) return null
   const gain = REVERSO.level * level / end, fadeIn = Math.round(REVERSO.fadeInS * sampleRate), fadeOut = Math.round(EDGE_S * sampleRate)
   for (let i = 0; i < length; i++) swell[i] *= gain * Math.min(1, i / fadeIn, (length - 1 - i) / fadeOut)
+  if (leadAudio?.sampleRate === sampleRate && from >= length) extendLead(swell, leadAudio, from - length)
   return swell
+}
+
+// Bring the approach forward without changing the calibrated final 100 ms.
+// Keep the original shape if either dry channel lacks room for the lead.
+function extendLead(swell, audio, start) {
+  const until = swell.length - Math.round(audio.sampleRate / 10)
+  if (until <= 0 || !audio.numberOfChannels || audio.length < start + until) return
+  const left = audio.getChannelData(0), right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : left
+  const lead = new Float32Array(until)
+  for (let i = 0; i < until; i++) {
+    lead[i] = swell[i] * 10 ** (18 * (1 - i / until) / 20)
+    const dry = Math.max(Math.abs(left[start + i]), Math.abs(right[start + i]))
+    if (dry + Math.abs(lead[i]) > 0.85) return
+  }
+  swell.set(lead)
 }
 
 // The loudest sample of each bin, `bps` bins a second: an envelope the wave can draw.
@@ -1347,8 +1373,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       report(kind, "off", {reason: "sem-ataque", moveId: context.move?.id ?? null})
       return {ok: false, reason: "sem-ataque"}
     }
-    const sideGain = kind === "horizonte" ? horizonGain(record(deck).audio, spot.startMs, spot.endMs) : null
-    if (kind === "horizonte" && sideGain == null) {
+    const width = kind === "horizonte" ? horizonEnvelope(record(deck).audio, spot.startMs, spot.endMs) : null
+    if (kind === "horizonte" && width == null) {
       report(kind, "off", {reason: "sem-estereo", moveId: context.move?.id ?? null})
       return {ok: false, reason: "sem-estereo"}
     }
@@ -1394,7 +1420,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       rack.calor.linear.gain.value = -colour.linear
     }
     if (kind === "acento") plan.accents = accents
-    if (kind === "horizonte") plan.sideGain = sideGain
+    if (width) {
+      plan.sideGain = width.gain
+      if (context.move && context.extendedEnvelope && width.heldGain >= Math.max(HORIZONTE.minGain, 0.85 * width.gain)) {
+        const edge = (spot.endMs - spot.startMs) / 8
+        plan.sideGain = width.heldGain
+        plan.wideAtMs = spot.startMs + edge
+        plan.releaseAtMs = spot.endMs - edge
+      }
+    }
     if (rest) Object.assign(plan, voiceReturnWindow(kind, plan, rest, durationMs))
     if (CATCHES.includes(kind) && spot.catchBeats != null) {
       plan.returnLevel = wordReturnLevel(kind, spot, plan.returnLevel, record(deck), rate(), plan.panSpread)
@@ -1421,8 +1455,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     }
     let swell = null
     if (kind === "reverso") {
-      const {pcm, sampleRate} = record(deck)
-      const samples = reverseSwell(pcm, sampleRate, {atMs: spot.endMs, swellMs: plan.swellMs, takeMs: plan.takeMs})
+      const {pcm, sampleRate, audio} = record(deck)
+      const samples = reverseSwell(pcm, sampleRate, {atMs: spot.endMs, swellMs: plan.swellMs, takeMs: plan.takeMs,
+        leadAudio: context.move && context.extendedEnvelope ? audio : null})
       if (!samples) {
         // Not "sem-vao": the rest is there, the record's samples are not (or nothing sounds on the line).
         report(kind, "off", {reason: "sem-audio", moveId: context.move?.id ?? null})
@@ -1751,6 +1786,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       settle(gain, 0, now)
       gain.setValueAtTime(0, startS)
       gain.linearRampToValueAtTime(plan.sideGain, at(plan.wideAtMs))
+      if (plan.releaseAtMs != null) gain.setValueAtTime(plan.sideGain, at(plan.releaseAtMs))
       gain.linearRampToValueAtTime(0, endS)
     } else if (kind === "tremolo") {
       // Ramps, not an oscillator: a cancel can stop it. Each eighth is a raised cosine in short lines.
