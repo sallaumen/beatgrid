@@ -8,27 +8,16 @@ on:
 jobs:
   build:
     name: lint + test
-    runs-on: ubuntu-latest
-
-    services:
-      db:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - "5434:5432"
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 5
+    runs-on: ubuntu-24.04
 
     env:
       MIX_ENV: test
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Start isolated PostgreSQL 16
+        run: bash .github/scripts/test-postgres.sh
 
       - uses: erlef/setup-beam@v1
         with:
@@ -122,23 +111,7 @@ jobs:
   # a bug in the effects reached main because only local runs exercised them.
   booth:
     name: booth (JS + WebKit)
-    runs-on: ubuntu-latest
-    # `playwright install --with-deps` runs apt; a stuck mirror must not hold the runner for hours.
-    timeout-minutes: 45
-
-    services:
-      db:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - "5434:5432"
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 5
+    runs-on: ubuntu-24.04
 
     env:
       MIX_ENV: test
@@ -147,6 +120,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Start isolated PostgreSQL 16
+        run: bash .github/scripts/test-postgres.sh
 
       - uses: actions/setup-node@v4
         with:
@@ -173,7 +149,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-${{ env.PLAYWRIGHT_VERSION }}-webkit-chromium-shell
+          key: ${{ runner.os }}-${{ runner.arch }}-ubuntu-24.04-playwright-${{ env.PLAYWRIGHT_VERSION }}-webkit-chromium-shell
 
       # Outside the checkout, so the project never gains a node_modules of its own.
       # Chromium's headless shell is for the import check, which walks both engines.
