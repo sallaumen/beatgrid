@@ -227,18 +227,30 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   }
   const chosen = choose(moments, rules, beat, durationMs, decisions)
   if (rules.soloReply) varyReplies(chosen, rules, beat, decisions)
+  const beforeFill = chosen.length
   if (rules.fillMax && sung.length > 1) {
     // Untranscribed intros/outros are unknown. Place filler only between two sung entries.
-    const first = sung[0].fromMs, last = sung.at(-1).fromMs, beforeFill = chosen.length
+    const first = sung[0].fromMs, last = sung.at(-1).fromMs
     const betweenLines = (from, to) => from >= first && to <= last && clear(from, to)
     const trackedGap = (from, to) => grid.tracked && from >= beats[0] && to <= beats.at(-1) && betweenLines(from, to)
     fill(chosen, rules, beat, durationMs, grid, roll, betweenLines, trackedGap)
-    if (decisions) for (const move of chosen.slice(beforeFill)) {
-      decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
+  }
+  let fillEnd = chosen.length
+  if (transcribed && bandPhrase && grid.tracked && rules.fillMax && Number.isFinite(durationMs)) {
+    // At capacity, an inter-line fill may otherwise take the last slot
+    // before the measured intro gets a turn. Never displace a primary move.
+    const introEnd = Math.min(sung[0]?.fromMs ?? Infinity, (rules.introBeats + 32) * beat)
+    const trade = fillEnd === rules.trackLimit && fillEnd > beforeFill && !chosen.some(m => m.fromMs < introEnd)
+    const trial = trade ? chosen.slice(0, -1) : chosen
+    measuredPhrases({chosen: trial, rules, beat, grid, beats, durationMs, markers, protectedSpans,
+      bandPhrase, horizonEligible, roll, decisions, untilMs: trade ? introEnd : Infinity})
+    if (trade && trial.length === fillEnd) {
+      fillEnd -= 1
+      chosen[fillEnd] = trial.at(-1)
     }
   }
-  if (transcribed && bandPhrase && grid.tracked && rules.fillMax && Number.isFinite(durationMs)) {
-    measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers, protectedSpans, bandPhrase, horizonEligible, roll, decisions})
+  if (decisions) for (const move of chosen.slice(beforeFill, fillEnd)) {
+    decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
   }
   const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)
   if (decisions) for (const move of touches) decisions.push(decision(move, "planned",
@@ -250,11 +262,13 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
 // A completed transcription can contain zero words. Leave the existing
 // voice and solo choices intact, then look for two-bar changes in the gaps.
 // Never infer permission from an absent transcript or an extrapolated beat.
-function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers, protectedSpans, bandPhrase, horizonEligible, roll, decisions}) {
+function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers, protectedSpans,
+  bandPhrase, horizonEligible, roll, decisions, untilMs}) {
   const palette = rules.beds.filter(kind => PASSAGE_BEDS.includes(kind))
   if (!palette.length || chosen.length >= rules.trackLimit) return
   const protectedTimes = [...protectedSpans]
-  let end = Math.min(durationMs - END_CLEAR_BEATS * beat, beats.at(-1))
+  // A ringing tail after the last tracked beat is not another phrase.
+  let end = Math.min(durationMs - END_CLEAR_BEATS * beat, beats.at(-1 - END_CLEAR_BEATS) ?? 0, untilMs)
   for (const marker of markers) {
     if (marker.type === "outro" && marker.ms > 0) end = Math.min(end, marker.ms)
     if (marker.type === "vocal") protectedTimes.push([marker.ms, marker.ms + 16 * beat])

@@ -77,3 +77,29 @@ test("a stereo change can trade a sweep for Horizonte within its existing cap an
   assert.deepEqual(plan({...stereo, settings: setEffect(settings, "horizonte", {on: false}),
     horizonEligible: () => assert.fail("disabled")}), plan(stereo))
 })
+
+test("Média can trade the last generic fill for a measured intro without dropping a vocal choice", () => {
+  const input = {settings: setLevel(settings, "media"), seed: 1, bpm: 120, durationMs: 240000,
+    beats: Array.from({length: 481}, (_, i) => i * 500),
+    lines: [60000, 150000].map((ms, i) =>
+      ({label: "Linha " + i, ms, voice_end_ms: ms + 1800, end_ms: ms + 2000}))}
+  const full = plan({...input, bandPhrase: null})
+  assert.equal(full.length, 8)
+  const decisions = []
+  const opened = plan({...input, decisions, bandPhrase: from => from === 16000 ? {contrast: 0.6, bright: false} : null})
+  assert.equal(opened.length, full.length)
+  assert.equal(opened[0].fromMs, 16000)
+  const voices = moves => moves.filter(m => m.layer === "voz")
+  assert.deepEqual(voices(opened), voices(full))
+  assert.deepEqual(decisions.filter(d => d.status === "planned").map(d => d.id).sort(), opened.map(m => m.id).sort())
+  assert.deepEqual(plan({...input, bandPhrase: () => null}), full)
+  assert.deepEqual(plan({...input, bandPhrase: from => from >= 100000 ? {contrast: 0.9, bright: true} : null}), full)
+})
+
+test("a long decay cannot buy a sweep over the final eight tracked beats", () => {
+  const beats = Array.from({length: 242}, (_, i) => i * 500)
+  const bandPhrase = from => from === 116000 ? {contrast: 0.6, bright: false} : null
+  assert.deepEqual(plan({beats, bandPhrase}), [])
+  const extended = Array.from({length: 249}, (_, i) => i * 500)
+  assert.equal(plan({beats: extended, bandPhrase})[0].tailMs, 120000)
+})
