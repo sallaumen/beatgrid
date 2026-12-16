@@ -6211,13 +6211,59 @@ test("cancelling a crossfade parks the decoded receiver without a stalled paused
 
 const naturalPair = {type: "cut", to_ms: 0, finish_at_end: true, ending_gap_ms: 500, pair_rest: true}
 
-async function silentOpening(id, seconds, level = .2) {
+async function silentOpening(id, seconds, level = .2, pickup = 0) {
   const samples = [new Float32Array(480000), new Float32Array(480000)]
   samples[1].fill(level, Math.round(seconds * 8000))
+  samples[0][400] = pickup
   await loadPeaks(id, id, {decodeAudioData: async () => ({
     length: samples[0].length, sampleRate: 8000, duration: 60, numberOfChannels: 2,
     getChannelData: ch => samples[ch]
   })})
+}
+
+for (const [head, skip] of [[.38, .3], [.72, .64]]) {
+  test(`an automatic end cut keeps 80 ms before the first sound of a ${head}s digital lead-in`, async t => {
+    const {a, b, hint, tick, advances} = await paddedRecording(t, "release-" + head, {lastSound: 60, release: .2})
+    await silentOpening("pickup-" + head, head)
+    hint(naturalPair, "pickup-" + head)
+    a.at(59.999)
+    assert.equal(b.plays, 0)
+    a.end()
+    tick(500)
+    await Promise.resolve()
+    assert.equal(b.currentTime, skip)
+    assert.equal(advances.length, 1)
+  })
+}
+
+test("even a sub-threshold sample on the other channel prevents an automatic opening seek", async t => {
+  const {a, b, hint, tick} = await paddedRecording(t, "tiny-release", {lastSound: 60, release: .2})
+  await silentOpening("tiny-pickup", .72, .2, .000001)
+  hint(naturalPair, "tiny-pickup")
+  a.end()
+  tick(500)
+  await Promise.resolve()
+  assert.equal(b.plays, 1)
+  assert.equal(b.currentTime, 0)
+})
+
+for (const [name, transition, head, rate, expected] of [
+  ["marked zero", {...naturalPair, pair_rest: false}, .72, 1, 0],
+  ["explicit cue", {...naturalPair, to_ms: 220}, .72, 1, .22],
+  ["unusually long intro", naturalPair, 4, 1, 0],
+  ["faster receiver", naturalPair, .72, 1.25, .62],
+]) {
+  test(`automatic digital preroll respects ${name}`, async t => {
+    const {a, b, hint, tick} = await paddedRecording(t, "release-" + name, {lastSound: 60, release: .2})
+    await silentOpening("opening-" + name, head)
+    hint(transition, "opening-" + name)
+    b.playbackRate = rate
+    a.end()
+    tick(500)
+    await Promise.resolve()
+    assert.equal(b.plays, 1)
+    assert.equal(b.currentTime, expected)
+  })
 }
 
 test("a natural pair counts both silent edges once without skipping the quiet pickup", async t => {
@@ -6230,7 +6276,7 @@ test("a natural pair counts both silent edges once without skipping the quiet pi
   tick(1)
   await Promise.resolve()
   assert.equal(b.plays, 1)
-  assert.equal(b.currentTime, 0)
+  assert.equal(b.currentTime, .32) // 80 ms of digital silence still precede the quiet pickup
   assert.equal(advances.length, 1)
 })
 
