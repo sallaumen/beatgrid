@@ -261,6 +261,20 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     refute has_element?(view, "#{row}[data-lyric-ms]")
   end
 
+  test "the booth distinguishes a completed silent transcript from a missing one", %{conn: conn} do
+    track = insert(:track, status: :present, duration_ms: 180_000)
+    {:ok, view, _html} = live(conn, ~p"/discotecagem")
+    load = %{"deck" => "a", "track_id" => track.id}
+    render_click(view, "load_deck", load)
+    assert_push_event(view, "dj_load", %{track: %{transcribed: false, lyrics: []}})
+
+    Repo.insert!(%TrackLyrics{track_id: track.id, sha256: "a", file: %{}, lines: []})
+    send(view.pid, {:lyrics_changed, track.id})
+    assert_push_event(view, "dj_lyrics", %{transcribed: true, lyrics: []})
+    render_click(view, "load_deck", %{load | "deck" => "b"})
+    assert_push_event(view, "dj_load", %{track: %{transcribed: true, lyrics: []}})
+  end
+
   test "lyrics finished while a deck is loaded reach that deck without a reload",
        %{conn: conn} do
     track = insert(:track, status: :present, tag_title: "Cantada", duration_ms: 180_000)

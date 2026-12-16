@@ -185,7 +185,7 @@ export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, versePlayed = false,
-  horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
+  transcribed = false, bandPhrase = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) {
     // An unmeasured deck cannot schedule moves, but its timed voice still
     // counts on an open fader. Do not infer any beat-sized extensions.
@@ -206,7 +206,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
     verseRooms(spans, protectedSpans, rules, beat, grid, decisions)
   const moments = [...verses,
     ...voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans, roll, decisions, verses),
-    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
+    ...bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, spans.filter(vocalEvidence), horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible)]
   for (const moment of moments) {
     moment.options = moment.options.filter(opt => {
       if (moment.verse || (moment.radioMotif && opt.kind === "radio") || opt.rest || clear(opt.fromMs ?? moment.fromMs, opt.tailMs)) return true
@@ -227,21 +227,154 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   }
   const chosen = choose(moments, rules, beat, durationMs, decisions)
   if (rules.soloReply) varyReplies(chosen, rules, beat, decisions)
+  const beforeFill = chosen.length
   if (rules.fillMax && sung.length > 1) {
     // Untranscribed intros/outros are unknown. Place filler only between two sung entries.
-    const first = sung[0].fromMs, last = sung.at(-1).fromMs, beforeFill = chosen.length
+    const first = sung[0].fromMs, last = sung.at(-1).fromMs
     const betweenLines = (from, to) => from >= first && to <= last && clear(from, to)
     const trackedGap = (from, to) => grid.tracked && from >= beats[0] && to <= beats.at(-1) && betweenLines(from, to)
     fill(chosen, rules, beat, durationMs, grid, roll, betweenLines, trackedGap)
-    if (decisions) for (const move of chosen.slice(beforeFill)) {
-      decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
+  }
+  let fillEnd = chosen.length
+  if (transcribed && bandPhrase && grid.tracked && rules.fillMax && Number.isFinite(durationMs)) {
+    // At capacity, an inter-line fill may otherwise take the last slot
+    // before the measured intro gets a turn. Never displace a primary move.
+    const introEnd = Math.min(sung[0]?.fromMs ?? Infinity, (rules.introBeats + 32) * beat)
+    const trade = fillEnd === rules.trackLimit && fillEnd > beforeFill && !chosen.some(m => m.fromMs < introEnd)
+    const trial = trade ? chosen.slice(0, -1) : chosen
+    measuredPhrases({chosen: trial, rules, beat, grid, beats, durationMs, markers, protectedSpans,
+      bandPhrase, horizonEligible, roll, decisions, untilMs: trade ? introEnd : Infinity})
+    if (trade && trial.length === fillEnd) {
+      fillEnd -= 1
+      chosen[fillEnd] = trial.at(-1)
     }
+  }
+  if (decisions) for (const move of chosen.slice(beforeFill, fillEnd)) {
+    decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
   }
   const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)
   if (decisions) for (const move of touches) decisions.push(decision(move, "planned",
     "Toque de apoio: realça ataques do próprio instrumental sem consumir a cota de lances principais."))
   return [...chosen, ...touches].sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
     .map(({worth: _worth, options: _options, solo: _solo, reason: _reason, refused: _refused, ...move}) => move)
+}
+
+// A completed transcription can contain zero words. Leave the existing
+// voice and solo choices intact, then look for two-bar changes in the gaps.
+// Never infer permission from an absent transcript or an extrapolated beat.
+function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers, protectedSpans,
+  bandPhrase, horizonEligible, roll, decisions, untilMs}) {
+  const palette = rules.beds.filter(kind => PASSAGE_BEDS.includes(kind))
+  if (!palette.length || chosen.length >= rules.trackLimit) return
+  const protectedTimes = [...protectedSpans]
+  // A ringing tail after the last tracked beat is not another phrase.
+  let end = Math.min(durationMs - END_CLEAR_BEATS * beat, beats.at(-1 - END_CLEAR_BEATS) ?? 0, untilMs)
+  for (const marker of markers) {
+    if (marker.type === "outro" && marker.ms > 0) end = Math.min(end, marker.ms)
+    if (marker.type === "vocal") protectedTimes.push([marker.ms, marker.ms + 16 * beat])
+  }
+  const start = Math.max(beats[0], rules.introBeats * beat)
+  const space = rules.fillBeats * beat / 2
+  const candidates = []
+  const occupied = chosen.slice()
+  const distance = (a, b) => occupied.reduce((gap, m) =>
+    Math.min(gap, Math.max(m.fromMs - b, a - m.tailMs)), Infinity)
+  for (let at = grid.line(start, PHRASE_BEATS, "ceil"); at < end;) {
+    const until = grid.shift(at, PHRASE_BEATS)
+    if (!(until > at && until <= end)) break
+    const from = at
+    at = until
+    if (distance(from, until) < space) continue
+    const margin = Math.max(2, rules.minGapBeats) * beat
+    if (protectedTimes.some(([a, b]) => a < until + margin && b > from - margin)) continue
+    const phrase = bandPhrase(from, until)
+    if (!phrase) continue
+    const candidate = {fromMs: from, tailMs: until, ...phrase, variety: roll()}
+    // A marked step up across the downbeat is an arrival, not a bed.
+    // Leave the landing dry even if the pickup is disabled or unsafe.
+    if (rules.psychedelicHigh) {
+      const previous = grid.shift(from, -BAR_BEATS)
+      const change = previous >= beats[0] && bandPhrase(previous, grid.shift(from, BAR_BEATS))
+      if (change?.rising && change.contrast >= 0.3) {
+        const pickup = grid.shift(from, -REVERSO_BEATS)
+        if (pickup < start || distance(pickup, until) < space ||
+          protectedTimes.some(([a, b]) => a < from && b > pickup - margin)) continue
+        candidate.contrast = Math.max(phrase.contrast, change.contrast)
+        candidate.arrival = from
+        candidate.fromMs = pickup
+      }
+    }
+    candidates.push(candidate)
+  }
+  // Give an opening a chance, then prefer the clearest changes in the
+  // longest remaining stretches. Keep the last bars dry for the mix.
+  const selected = []
+  while (occupied.length < rules.trackLimit) {
+    const opening = !occupied.some(m => m.fromMs < start + 32 * beat)
+    let best = null, score = 0
+    for (const candidate of candidates) {
+      const {fromMs, tailMs, contrast, variety} = candidate
+      const gap = distance(fromMs, tailMs)
+      if (gap < space) continue
+      const early = opening && fromMs < start + 32 * beat
+      const value = (early ? 2 : 0) + (0.5 + contrast + 0.15 * variety) * Math.min(1, gap / (3 * space))
+      if (value > score) { best = candidate; score = value }
+    }
+    if (!best) break
+    selected.push(best)
+    occupied.push(best)
+    candidates.splice(candidates.indexOf(best), 1)
+  }
+  colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions)
+}
+
+function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions) {
+  // Probe one stereo change, preferring the strongest opening. Checking peak
+  // margin requires reading every sample and should not run for every bar.
+  const wide = selected.filter(m => !m.arrival && m.widthChange > 0.08).sort((a, b) => b.widthChange - a.widthChange)[0]
+  const canWiden = horizonEligible && chosen.filter(m => m.kind === "horizonte").length < rules.horizonteMax
+  let triedWidth = false
+  for (const phrase of selected.sort((a, b) => a.fromMs - b.fromMs)) {
+    const {fromMs, bright} = phrase
+    if (phrase.arrival) {
+      if (chosen.filter(m => m.kind === "reverso").length >= rules.reversoMax) continue
+      const move = {id: "reverso@" + Math.round(phrase.arrival), layer: "banda", group: FX_GROUP.reverso,
+        kind: "reverso", fromMs, landMs: phrase.arrival, tailMs: phrase.arrival, label: null}
+      if (!fits(move, chosen, rules, beat)) continue
+      chosen.push(move)
+      if (decisions) decisions.push(decision(move, "planned",
+        "A banda ganha força. O Reverso prepara a entrada e termina no primeiro tempo, deixando a frase livre."))
+      continue
+    }
+    const preferred = bright ? "jato" : "phaser"
+    const weight = k => amountOf(rules, k) * (k === preferred ? 2 : 1) /
+      (1 + chosen.filter(m => m.kind === k).length)
+    const order = palette.slice().sort((a, b) => weight(b) - weight(a))
+    const recent = chosen.filter(m => m.fromMs < fromMs).sort((a, b) => b.fromMs - a.fromMs)
+    // Lead with the profile's Phaser and avoid back-to-back jets. A DJ's
+    // explicit preference still wins over this tie-break.
+    const gentle = rules.psychedelicHigh && amountOf(rules, "jato") === amountOf(rules, "phaser") &&
+      (!recent.length || ["jato", "horizonte"].includes(recent[0].kind))
+    const different = k => gentle ? k !== "jato" : recent[0]?.kind !== k || recent[1]?.kind !== k
+    let kind = order.find(different) ?? order[0]
+    // Without a large opening, try one contracting stereo passage in place
+    // of a jet. A mono record or insufficient headroom keeps the original.
+    const narrowing = !wide && rules.psychedelicHigh && kind === "jato" && phrase.widthChange < -0.05 &&
+      phrase.contrast >= 0.2 && amountOf(rules, "horizonte") >= amountOf(rules, "jato")
+    if (canWiden && !triedWidth && (phrase === wide || narrowing)) {
+      triedWidth = true
+      if (horizonEligible(fromMs, phrase.tailMs)) kind = "horizonte"
+    }
+    // Free the brighter second bar unless the band is already easing off.
+    const tailMs = rules.psychedelicHigh && kind === "jato" && bright && !phrase.easing ? grid.shift(fromMs, BAR_BEATS) : phrase.tailMs
+    const move = {id: kind + "@" + Math.round(tailMs), layer: "banda", group: FX_GROUP[kind], kind,
+      fromMs, landMs: tailMs, tailMs, label: null}
+    if (!fits(move, chosen, rules, beat)) continue
+    chosen.push(move)
+    if (decisions) decisions.push(decision(move, "planned", kind === "horizonte"
+      ? "A largura do estéreo muda e há margem de pico para ampliar essa passagem."
+      : "A banda muda de intensidade ou brilho entre dois compassos. A frase tem batidas medidas e fica longe da voz marcada."))
+  }
 }
 
 // A separate pass: its presence never changes the main candidates, dice or budget.
@@ -407,9 +540,11 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     for (const [i, span] of sung.entries()) {
       const restMs = i === 0 ? span.fromMs : sung[i - 1].stopMs == null ? 0 : span.fromMs - sung[i - 1].stopMs
       if (restMs < swellMs || span.fromMs - swellMs < introMs) continue
+      // Let a long instrumental opening compete with later vocal returns.
+      const opening = rules.psychedelicHigh && i === 0 && restMs >= introMs + PHRASE_BEATS * beat
       moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,
         reason: `Há ${durationText(restMs)} entre o canto anterior ou o início da faixa e esta entrada vocal. O Eco reverso cresce até a entrada.`,
-        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(Math.min(restMs / beat, WORTH.swell), roll, rules)})
+        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(opening ? 2 * WORTH.swell : Math.min(restMs / beat, WORTH.swell), roll, rules)})
     }
   }
   return moments
@@ -423,7 +558,7 @@ function voiceOverlaps(sung, fromMs, toMs) {
 // Into each section's first sung beat: a climb (or, on the bar, the lows dropped for that bar)
 // and, now and then, a roll. The radio from the intro into the first voice; over each passage
 // the band plays alone the jet or the phaser, and a Queda on its first phrase's last bar.
-function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, vocals, horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible) {
+function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats, roll, vocals, horizonEligible, calorEligible, suspensionEligible, focoEligible, octaveEligible) {
   if (rules.band === 0) return []
   const introMs = rules.introBeats * beat, bar = BAR_BEATS * beat
   const bed = (kind, fromMs, landMs, worth, label = null) =>
@@ -486,7 +621,16 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, roll, 
     const over = bedOrder(rules, roll).filter(kind => PASSAGE_BEDS.includes(kind))
     if (over.length || (rules.horizonteMax && !rules.off?.has("horizonte") && horizonEligible) || (rules.calorMax && !rules.off?.has("calor") && calorEligible) || (rules.suspensaoMax && !rules.off?.has("suspensao") && suspensionEligible) || (rules.focoMax && !rules.off?.has("foco") && focoEligible) || (rules.oitavaMax && !rules.off?.has("oitava") && octaveEligible)) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
-      const options = over.map(kind => ({...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}))
+      const options = over.map(kind => {
+        if (kind === "jato" && rules.psychedelicHigh && grid.tracked) {
+          const start = grid.line(fromMs, BAR_BEATS, "ceil")
+          const end = grid.shift(start, PHRASE_BEATS)
+          if (start >= beats[0] && end <= Math.min(landMs, beats.at(-1))) {
+            return {...option(kind, end, start), landMs: end, id: `${kind}@${Math.round(end)}`}
+          }
+        }
+        return {...option(kind, landMs), id: `${kind}@${Math.round(landMs)}`}
+      })
       // Optional colours compete for the existing solo slot, not an extra budget.
       const colours = []
       for (const [kind, eligible, cap] of [["horizonte", horizonEligible, rules.horizonteMax], ["calor", calorEligible, rules.calorMax], ["suspensao", suspensionEligible, rules.suspensaoMax], ["foco", focoEligible, rules.focoMax], ["oitava", octaveEligible, rules.oitavaMax]]) {
@@ -600,6 +744,11 @@ function choose(moments, rules, beat, durationMs, decisions) {
         const next = options.find(o => amountOf(rules, o.kind) === amountOf(rules, first) && fresh(o))
         if (next) options = [next, ...options.filter(o => o !== next)]
       }
+    }
+    if (rules.psychedelicHigh && moment.solo && options[0]?.kind === "jato" &&
+        amountOf(rules, "horizonte") >= amountOf(rules, "jato")) {
+      const wide = options.find(o => o.kind === "horizonte")
+      if (wide) options = [wide, ...options.filter(o => o !== wide)]
     }
     for (const opt of options) {
       const move = {...moment, ...opt}

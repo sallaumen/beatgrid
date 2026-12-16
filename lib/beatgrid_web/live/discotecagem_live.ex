@@ -661,12 +661,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
   # A transcription that ends while a deck holds the track: the band, ticks and list
   # appear without a reload. Sent by track ID so pending loads and hints pick it up too.
   def handle_info({:lyrics_changed, id}, socket) do
-    lines = Lyrics.lines(id)
+    transcript = transcript_payload(id)
 
     socket =
       Enum.reduce([deck_a: :lyrics_a, deck_b: :lyrics_b], socket, fn {deck, key}, acc ->
         case acc.assigns[deck] do
-          %{id: ^id} -> assign(acc, key, lines)
+          %{id: ^id} -> assign(acc, key, transcript.lyrics)
           _ -> acc
         end
       end)
@@ -674,7 +674,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     socket =
       if socket.assigns.hint, do: update(socket, :hint, &read_pair_evidence/1), else: socket
 
-    {:noreply, push_event(socket, "dj_lyrics", %{track_id: id, lyrics: lines})}
+    {:noreply, push_event(socket, "dj_lyrics", Map.put(transcript, :track_id, id))}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
@@ -1218,7 +1218,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp transition_to_ms(%{"to_ms" => ms}, _track) when is_integer(ms) and ms >= 0, do: ms
   defp transition_to_ms(_transition, track), do: default_start(track)
 
+  # No recognized words and no analysis yet both draw an empty lyric lane.
+  # Only a completed pass can inform the instrumental score.
+  defp transcript_payload(id) do
+    case Lyrics.for_track(id) do
+      nil -> %{transcribed: false, lyrics: []}
+      %{lines: lines} -> %{transcribed: true, lyrics: lines}
+    end
+  end
+
   defp track_payload(track) do
+    transcript = transcript_payload(track.id)
     {art_a, art_b} = cover_gradient(track.tag_artist)
 
     %{
@@ -1234,7 +1244,8 @@ defmodule BeatgridWeb.DiscotecagemLive do
       duration_ms: track.duration_ms,
       markers: track.cue_points || [],
       opening: opening_payload(track),
-      lyrics: Lyrics.lines(track),
+      lyrics: transcript.lyrics,
+      transcribed: transcript.transcribed,
       # The spinning vinyl label: album art if trusted, else initials on a stable
       # gradient — matching the covers used everywhere else in the app.
       cover: cover_src(track),
@@ -3261,14 +3272,14 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.renderMarkers(d, track)
               }
             })
-            this.handleEvent("dj_lyrics", ({track_id, lyrics}) => {
+            this.handleEvent("dj_lyrics", ({track_id, lyrics, transcribed}) => {
               for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
-                if (request?.track.id === track_id) request.track.lyrics = lyrics
+                if (request?.track.id === track_id) Object.assign(request.track, {lyrics, transcribed})
               }
               for (const d of ["a", "b"]) {
                 const track = this.tracks[d]
                 if (track?.id !== track_id) continue
-                track.lyrics = lyrics
+                Object.assign(track, {lyrics, transcribed})
                 this.renderMarkers(d, track)
                 markLyricsToggle(byId(`dj-lyrics-${d}`))
               }

@@ -25,7 +25,7 @@ export const FX_PROFILES = Object.freeze([
   profile("space", "Sanfona", "Abre os solos em estéreo e destaca a melodia sem trocar o pulso.", "media",
     {horizonte: "muito", foco: "muito", suspensao: "normal", oitava: "pouco", pingpong: "pouco"},
     {horizonteMax: 2, focoMax: 2, suspensaoMax: 1, oitavaMax: 1}),
-  profile("psy", "Forrodélico", "Dá cor de Rádio à introdução ou à voz e alterna Dub e Reverso.", "alta",
+  profile("psy", "Forrodélico", "Alterna Dub e Reverso na voz. Na banda, usa Phaser e pode abrir o estéreo com Horizonte.", "alta",
     {radio: "muito", dub: "muito", reverso: "muito", pingpong: "pouco", phaser: "normal",
       varredura: "pouco", suspensao: "normal", horizonte: "normal"},
     {reversoMax: 2, suspensaoMax: 1, horizonteMax: 1}),
@@ -48,8 +48,10 @@ export function profileRules(id, level) {
   const budget = (level === "media" ? 8 : base.budget + base.fillMax) - fillMax
   const {atOnce, layered, useReserve, soloReply, introBeats, fillBeats} = base
   const verseRoom = base.verseRoom && id !== "voice"
+  const psychedelicHigh = id === "psy" && level === "alta"
   return {...AUTO_LEVELS.baixa, reversoMax: base.reversoMax, ...limits, budget, fillMax, beds,
     atOnce, layered, verseRoom, useReserve, soloReply, introBeats, fillBeats,
+    psychedelicHigh, ...(psychedelicHigh ? {horizonteMax: 2} : {}),
     replyLimit: id === "voice" ? null : density,
     band: id === "voice" && level === "baixa" ? 0 : budget,
     minGapBeats: id === "roots" && level === "baixa" ? 2 : 1, alternate: AUTO_LEVELS.alta.alternate.filter(allows),
