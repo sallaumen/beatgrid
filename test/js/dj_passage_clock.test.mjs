@@ -36,3 +36,9 @@ test("the clock never announces an entry before the handoff has actually succeed
     assert.doesNotMatch(state.text, /Na pista|Entrou/)
   }
 })
+
+test("the decoded deck owns the room countdown while the muted media clock drifts", () => {
+  const deck = {positionMs: () => 10000, playbackRate: 1.25, el: {playbackRate: 1}, entry: {}, audible: () => true}
+  const choice = {phase: "confirmed", exitMs: 20000, pair: {from: "a"}}
+  assert.equal(passageClock(choice, deck, "running").time, "0:08")
+})
