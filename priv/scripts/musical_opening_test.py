@@ -53,3 +53,62 @@ class OpeningTest(unittest.TestCase):
         y[400] = .3
         for audio in (y, np.column_stack((tone(15), -tone(15)))):
             self.assertNotEqual(estimate(audio, RATE, BEATS)["reason"], "silence")
+
+
+class SceneReviewTest(unittest.TestCase):
+    def scene(self, radio, gap, stereo=True):
+        rng = np.random.default_rng(54)
+        # The first false opening has a genuine pulse, but belongs to the programme.
+        intro = rng.normal(0, .03 if radio else .004, 5 * RATE)
+        pulse = np.tile(np.r_[tone(1)[:1800], np.zeros(3712)], 22)
+        bed = np.r_[intro, np.zeros(RATE), pulse, tone(2), np.zeros(round(gap * RATE))]
+        before = np.column_stack((bed, bed))
+        if not radio:
+            before[:, 1] *= .5
+        t = np.arange(RATE * 8) / RATE
+        voice = .16 * np.sin(2 * np.pi * 650 * t)
+        other = .12 * np.sin(2 * np.pi * 880 * t) if stereo else voice
+        after = np.column_stack((voice, other))
+        return np.vstack((before, after)), len(bed) * 1000 / RATE
+
+    def test_mono_programme_then_wide_music_keeps_pickup_in_short_gap(self):
+        audio, onset = self.scene(True, .12)
+        beats = BEATS + list(range(round(onset + 90), 24000, 500))
+        for gain in (1, .25):
+            point = estimate(audio * gain, RATE, beats)
+            self.assertEqual(point["reason"], "change")
+            self.assertAlmostEqual(point["ms"], onset - 60, delta=12)
+            self.assertEqual(point["beat_ms"], beats[len(BEATS)])
+            self.assertNotIn("silence_ms", point)
+
+    def test_quiet_scene_with_an_earlier_jingle_and_a_long_break(self):
+        audio, onset = self.scene(False, .8)
+        for delay in (70, 320):
+            beats = BEATS + list(range(round(onset + delay), 24500, 500))
+            point = estimate(audio, RATE, beats)
+            self.assertEqual(point["reason"], "change")
+            self.assertAlmostEqual(point["ms"], onset - 140, delta=12)
+            self.assertEqual(point["beat_ms"], beats[len(BEATS)])
+
+    def test_no_promotion_on_width_alone_or_without_tracked_pulse(self):
+        for gap, wide, grid in [(0, True, True), (.12, False, True), (.12, True, False)]:
+            audio, onset = self.scene(True, gap, wide)
+            beats = BEATS + (list(range(round(onset + 90), 24000, 500)) if grid else [])
+            point = estimate(audio, RATE, beats)
+            self.assertLess(point["ms"], 6000)
+
+    def test_refining_a_scene_never_extends_the_automatic_silent_prefix(self):
+        audio, onset = self.scene(False, .8)
+        audio[:RATE] = 0
+        beats = BEATS + list(range(round(onset + 100), 24500, 500))
+        point = estimate(audio, RATE, beats)
+        self.assertEqual(point["reason"], "change")
+        self.assertAlmostEqual(point["ms"], onset - 140, delta=12)
+        self.assertLess(point["silence_ms"], 1000)
+
+    def test_a_short_stereo_pan_in_a_mono_performance_keeps_the_first_candidate(self):
+        audio, onset = self.scene(True, .12)
+        tail = round(onset * RATE / 1000) + RATE
+        audio[tail:, 1] = audio[tail:, 0]
+        beats = BEATS + list(range(round(onset + 90), 24000, 500))
+        self.assertLess(estimate(audio, RATE, beats)["ms"], 6000)
