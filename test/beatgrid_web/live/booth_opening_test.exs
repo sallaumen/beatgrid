@@ -2,8 +2,10 @@ defmodule BeatgridWeb.BoothOpeningTest do
   use BeatgridWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
   import Beatgrid.Factory
-  alias Beatgrid.{Markers, Playback, Sets}
   alias Beatgrid.Library.Tracks
+  alias Beatgrid.Markers
+  alias Beatgrid.Playback
+  alias Beatgrid.Sets
 
   test "first track and free loads share the file cue, explicit verse zero wins and late analysis never reloads",
        %{conn: conn} do

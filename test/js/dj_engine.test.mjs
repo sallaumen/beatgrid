@@ -6255,3 +6255,30 @@ test("switching records before canplay discards the previous opening", t => {
   b.dispatchEvent(new Event("canplay"))
   assert.equal(b.currentTime, .95)
 })
+
+test("Auto re-arms a previously scrubbed recording when the set wraps in WebKit", async t => {
+  const {engine, a, b, hint, tick} = booth(t)
+  engine.cueTo("a", 460)
+  hint({type: "cut", from_ms: 48_000, to_ms: 6200})
+  assert.ok(engine.fireHint().ok)
+  await Promise.resolve()
+  tick(1000)
+  const deck = engine.decks.a
+  assert.equal(a.paused, true)
+  // Pausing a decoded recording can strand the native backup at HAVE_CURRENT_DATA.
+  deck.resumeFromRecording = true
+  a.readyState = 2
+  const before = deck.loadToken
+  const next = {track: {id: "one", src: "one", duration_ms: 60000, opening: {start_ms: 3600}}}
+  engine.armHint(next)
+  assert.equal(deck.platterTime(), 3.6)
+  assert.equal(deck.loadToken, before + 1)
+  engine.armHint(next)
+  assert.equal(deck.loadToken, before + 1)
+  assert.equal(engine.snapshot().hintReady, false)
+  a.ready()
+  b.end()
+  await Promise.resolve()
+  assert.equal(a.currentTime, 3.6)
+  assert.equal(a.paused, false)
+})

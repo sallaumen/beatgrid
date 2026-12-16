@@ -1657,6 +1657,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
   function handoff(from, to, event, overlap, change = ctx.currentTime) {
     from.waitForTrackEnd = false
+    // A live seek belongs to the outgoing play, not a new lap on the same platter.
+    // A later hand edit on the idle deck still takes precedence over revised hints.
+    from._cued = false
     state.activeDeck = to.id
     state.hint = null
     state.firedForTrack = null
@@ -3200,7 +3203,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (deckBusy(idle)) return false
       const atMs = hintPosition(hint)
       const cueMs = hint.transition?.to_ms ?? transportCue(hint.track)
-      if (deck.trackId !== hint.track.id || deck.el.error || deck.el.ended) {
+      // WebKit can leave a paused decoded platter's backup at HAVE_CURRENT_DATA.
+      // Refresh it once on reuse, retaining the canplay gate and any new DJ cue.
+      const stalled = deck.resumeFromRecording && !deck._cued && !deck.ready()
+      if (deck.trackId !== hint.track.id || deck.el.error || deck.el.ended || stalled) {
         resetDeck(deck)
         deck.load(hint.track, atMs, cueMs)
       } else if (!deck._cued) {

@@ -96,6 +96,17 @@ try {
   assert.match(await page.locator("#dj-opening-b").innerText(), /Manual/)
   assert.equal(await page.evaluate(() => window.__djEngine.fireHint().ok), true)
   await signal("b", 880, 6.2, 8)
+  // A fresh lookahead must re-arm the previously scrubbed recording for Auto.
+  await page.waitForFunction(id => {
+    const engine = window.__djEngine
+    const state = engine.snapshot()
+    const a = engine.decks.a
+    return state.auto && state.hintReady && state.b.posMs > 7000 &&
+      a.trackId === id && !a.audible() && Math.abs(a.platterTime() - 3.6) < .002
+  }, first, {timeout: 8000})
+  await page.evaluate(() => window.__djEngine.cueTo("b", 21000))
+  await signal("a", 880, 3.6, 5.5)
+  assert.equal(await page.evaluate(() => window.__djEngine.snapshot().activeDeck), "a")
   assert.ok(await page.evaluate(() => window.__toSpeakers > 0))
   assert.deepEqual(issues, [])
 } finally {
