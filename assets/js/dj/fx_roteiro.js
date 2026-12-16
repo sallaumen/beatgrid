@@ -288,7 +288,23 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
     const margin = Math.max(2, rules.minGapBeats) * beat
     if (protectedTimes.some(([a, b]) => a < until + margin && b > from - margin)) continue
     const phrase = bandPhrase(from, until)
-    if (phrase) candidates.push({fromMs: from, tailMs: until, ...phrase, variety: roll()})
+    if (!phrase) continue
+    const candidate = {fromMs: from, tailMs: until, ...phrase, variety: roll()}
+    // A marked step up across the downbeat is an arrival, not a bed.
+    // Leave the landing dry even if the pickup is disabled or unsafe.
+    if (rules.psychedelicHigh) {
+      const previous = grid.shift(from, -BAR_BEATS)
+      const change = previous >= beats[0] && bandPhrase(previous, grid.shift(from, BAR_BEATS))
+      if (change?.rising && change.contrast >= 0.3) {
+        const pickup = grid.shift(from, -REVERSO_BEATS)
+        if (pickup < start || distance(pickup, until) < space ||
+          protectedTimes.some(([a, b]) => a < from && b > pickup - margin)) continue
+        candidate.contrast = Math.max(phrase.contrast, change.contrast)
+        candidate.arrival = from
+        candidate.fromMs = pickup
+      }
+    }
+    candidates.push(candidate)
   }
   // Give an opening a chance, then prefer the clearest changes in the
   // longest remaining stretches. Keep the last bars dry for the mix.
@@ -313,13 +329,23 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
 }
 
 function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions) {
-  // Only probe the strongest opening of the stereo field. Checking peak
+  // Probe one stereo change, preferring the strongest opening. Checking peak
   // margin requires reading every sample and should not run for every bar.
-  const wide = selected.filter(m => m.widthChange > 0.08).sort((a, b) => b.widthChange - a.widthChange)[0]
-  const widen = wide && horizonEligible && chosen.filter(m => m.kind === "horizonte").length < rules.horizonteMax &&
-    horizonEligible(wide.fromMs, wide.tailMs)
+  const wide = selected.filter(m => !m.arrival && m.widthChange > 0.08).sort((a, b) => b.widthChange - a.widthChange)[0]
+  const canWiden = horizonEligible && chosen.filter(m => m.kind === "horizonte").length < rules.horizonteMax
+  let triedWidth = false
   for (const phrase of selected.sort((a, b) => a.fromMs - b.fromMs)) {
     const {fromMs, bright} = phrase
+    if (phrase.arrival) {
+      if (chosen.filter(m => m.kind === "reverso").length >= rules.reversoMax) continue
+      const move = {id: "reverso@" + Math.round(phrase.arrival), layer: "banda", group: FX_GROUP.reverso,
+        kind: "reverso", fromMs, landMs: phrase.arrival, tailMs: phrase.arrival, label: null}
+      if (!fits(move, chosen, rules, beat)) continue
+      chosen.push(move)
+      if (decisions) decisions.push(decision(move, "planned",
+        "A banda ganha força. O Reverso prepara a entrada e termina no primeiro tempo, deixando a frase livre."))
+      continue
+    }
     const preferred = bright ? "jato" : "phaser"
     const weight = k => amountOf(rules, k) * (k === preferred ? 2 : 1) /
       (1 + chosen.filter(m => m.kind === k).length)
@@ -327,19 +353,26 @@ function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonElig
     const recent = chosen.filter(m => m.fromMs < fromMs).sort((a, b) => b.fromMs - a.fromMs)
     // Lead with the profile's Phaser and avoid back-to-back jets. A DJ's
     // explicit preference still wins over this tie-break.
-    const gentle = rules.shortJets && amountOf(rules, "jato") === amountOf(rules, "phaser") &&
-      (!recent.length || recent[0].kind === "jato")
+    const gentle = rules.psychedelicHigh && amountOf(rules, "jato") === amountOf(rules, "phaser") &&
+      (!recent.length || ["jato", "horizonte"].includes(recent[0].kind))
     const different = k => gentle ? k !== "jato" : recent[0]?.kind !== k || recent[1]?.kind !== k
-    const kind = widen && phrase === wide ? "horizonte" : (order.find(different) ?? order[0])
-    // Score both bars, but release the jet on the tracked change so the
-    // brighter second bar plays dry. Keep the full spacing reservation.
-    const tailMs = rules.shortJets && kind === "jato" && bright ? grid.shift(fromMs, BAR_BEATS) : phrase.tailMs
+    let kind = order.find(different) ?? order[0]
+    // Without a large opening, try one contracting stereo passage in place
+    // of a jet. A mono record or insufficient headroom keeps the original.
+    const narrowing = !wide && rules.psychedelicHigh && kind === "jato" && phrase.widthChange < -0.05 &&
+      phrase.contrast >= 0.2 && amountOf(rules, "horizonte") >= amountOf(rules, "jato")
+    if (canWiden && !triedWidth && (phrase === wide || narrowing)) {
+      triedWidth = true
+      if (horizonEligible(fromMs, phrase.tailMs)) kind = "horizonte"
+    }
+    // Free the brighter second bar unless the band is already easing off.
+    const tailMs = rules.psychedelicHigh && kind === "jato" && bright && !phrase.easing ? grid.shift(fromMs, BAR_BEATS) : phrase.tailMs
     const move = {id: kind + "@" + Math.round(tailMs), layer: "banda", group: FX_GROUP[kind], kind,
       fromMs, landMs: tailMs, tailMs, label: null}
     if (!fits(move, chosen, rules, beat)) continue
     chosen.push(move)
     if (decisions) decisions.push(decision(move, "planned", kind === "horizonte"
-      ? "A banda abre no estéreo e há margem de pico para ampliar essa passagem."
+      ? "A largura do estéreo muda e há margem de pico para ampliar essa passagem."
       : "A banda muda de intensidade ou brilho entre dois compassos. A frase tem batidas medidas e fica longe da voz marcada."))
   }
 }
@@ -507,9 +540,11 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
     for (const [i, span] of sung.entries()) {
       const restMs = i === 0 ? span.fromMs : sung[i - 1].stopMs == null ? 0 : span.fromMs - sung[i - 1].stopMs
       if (restMs < swellMs || span.fromMs - swellMs < introMs) continue
+      // Let a long instrumental opening compete with later vocal returns.
+      const opening = rules.psychedelicHigh && i === 0 && restMs >= introMs + PHRASE_BEATS * beat
       moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,
         reason: `Há ${durationText(restMs)} entre o canto anterior ou o início da faixa e esta entrada vocal. O Eco reverso cresce até a entrada.`,
-        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(Math.min(restMs / beat, WORTH.swell), roll, rules)})
+        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(opening ? 2 * WORTH.swell : Math.min(restMs / beat, WORTH.swell), roll, rules)})
     }
   }
   return moments
@@ -587,7 +622,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats,
     if (over.length || (rules.horizonteMax && !rules.off?.has("horizonte") && horizonEligible) || (rules.calorMax && !rules.off?.has("calor") && calorEligible) || (rules.suspensaoMax && !rules.off?.has("suspensao") && suspensionEligible) || (rules.focoMax && !rules.off?.has("foco") && focoEligible) || (rules.oitavaMax && !rules.off?.has("oitava") && octaveEligible)) {
       const fromMs = left + 2 * beat, landMs = Math.min(back - beat, fromMs + 16 * beat)
       const options = over.map(kind => {
-        if (kind === "jato" && rules.shortJets && grid.tracked) {
+        if (kind === "jato" && rules.psychedelicHigh && grid.tracked) {
           const start = grid.line(fromMs, BAR_BEATS, "ceil")
           const end = grid.shift(start, PHRASE_BEATS)
           if (start >= beats[0] && end <= Math.min(landMs, beats.at(-1))) {
@@ -709,6 +744,11 @@ function choose(moments, rules, beat, durationMs, decisions) {
         const next = options.find(o => amountOf(rules, o.kind) === amountOf(rules, first) && fresh(o))
         if (next) options = [next, ...options.filter(o => o !== next)]
       }
+    }
+    if (rules.psychedelicHigh && moment.solo && options[0]?.kind === "jato" &&
+        amountOf(rules, "horizonte") >= amountOf(rules, "jato")) {
+      const wide = options.find(o => o.kind === "horizonte")
+      if (wide) options = [wide, ...options.filter(o => o !== wide)]
     }
     for (const opt of options) {
       const move = {...moment, ...opt}

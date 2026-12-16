@@ -44,5 +44,6 @@ function measure(audio, from, to) {
   const change = (x, y) => Math.abs(x - y) / Math.max(x, y, 1e-6)
   const contrast = Math.max(change(a.level, b.level), change(a.brightness, b.brightness))
   if (contrast < 0.09 || Math.max(a.brightness, b.brightness) < 0.035) return null
-  return {contrast, bright: b.brightness > a.brightness, widthChange: b.width - a.width}
+  return {contrast, bright: b.brightness > a.brightness, widthChange: b.width - a.width,
+    rising: b.level >= 1.2 * a.level, easing: b.level < a.level}
 }

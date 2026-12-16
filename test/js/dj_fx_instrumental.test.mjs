@@ -57,11 +57,13 @@ test("a long bright passage does not produce three identical sweeps in a row", (
 
 test("a measured passage needs activity in both bars and a change, not just a pulse grid", async () => {
   const {bandPhrase} = await import("../../assets/js/dj/fx_band.js")
-  const probe = (first, second) => {
+  const probe = (first, second, gain = 1) => {
     const samples = Float32Array.from({length: 32000}, (_, i) =>
-      Math.sin(2 * Math.PI * i * (i < 16000 ? first : second) / 8000) * 0.2)
+      Math.sin(2 * Math.PI * i * (i < 16000 ? first : second) / 8000) * 0.2 * (i < 16000 ? 1 : gain))
     return bandPhrase({numberOfChannels: 1, sampleRate: 8000, getChannelData: () => samples}, 0, 4000)
   }
+  assert.equal(probe(500, 500, 1.6).rising, true)
+  assert.equal(probe(500, 500, 0.6).easing, true)
   assert.equal(probe(0, 500), null)
   assert.equal(probe(500, 500), null)
   assert.equal(probe(500, 1200).bright, true)
@@ -130,4 +132,56 @@ test("a long tracked Forrodélico solo leaves space after the first two bars of 
   assert.ok(beats.includes(jet.fromMs))
   assert.equal(jet.tailMs, beats[beats.indexOf(jet.fromMs) + 8])
   assert.equal(jet.landMs, jet.tailMs)
+})
+
+test("a strong instrumental arrival gets a lead-in and keeps both bars dry, even when the swell is unavailable", () => {
+  const beats = Array.from({length: 361}, (_, i) => i * 500)
+  const entry = {beats, bandPhrase: from => from === 32000 ? {contrast: 0.2, bright: true}
+    : from === 30000 ? {contrast: 0.4, rising: true} : null}
+  const moves = plan(entry)
+  assert.deepEqual(moves.map(m => [m.kind, m.layer, m.fromMs, m.tailMs]), [["reverso", "banda", 31000, 32000]])
+  for (const change of [{on: false}, {cap: 0}]) {
+    assert.deepEqual(plan({...entry, settings: setEffect(settings, "reverso", change)}), [])
+  }
+  const protectedEntry = plan({...entry, markers: [{type: "vocal", ms: 22700}]})
+  assert.ok(!protectedEntry.some(m => m.kind === "reverso"))
+  assert.ok(!plan({...entry, settings: setLevel(settings, "media")}).some(m => m.kind === "reverso"))
+  const many = plan({beats, bandPhrase: from => from % 4000 === 0 ? {contrast: 0.2, bright: true}
+    : {contrast: 0.4, rising: true}})
+  assert.equal(many.filter(m => m.kind === "reverso").length, 2)
+})
+
+test("an easing bright phrase keeps two bars of Jato", () => {
+  const moves = plan({bandPhrase: () => ({contrast: 0.15, bright: true, easing: true})})
+  assert.ok(moves.some(m => m.kind === "jato"))
+  for (const m of moves) assert.equal(m.tailMs, beats[beats.indexOf(m.fromMs) + 8])
+})
+
+test("Forrodélico Alta can open two safe solos and reserve a swell for the first long rest", () => {
+  const input = {lines: [76000, 133100, 146740].map((ms, i) =>
+    ({label: "Linha " + i, ms, voice_end_ms: ms + 1800, end_ms: ms + 2000})),
+    settings: setEffect(settings, "phaser", {on: false}), bandPhrase: null, horizonEligible: () => true}
+  for (const seed of [1, 13, 77]) {
+    const moves = plan({...input, seed})
+    assert.equal(moves.filter(m => m.kind === "horizonte").length, 2)
+    assert.ok(moves.some(m => m.kind === "reverso" && m.landMs === 76000))
+    assert.ok(!plan({...input, seed, horizonEligible: () => false}).some(m => m.kind === "horizonte"))
+    const limited = plan({...input, seed, settings: setEffect(input.settings, "horizonte", {cap: 1})})
+    assert.equal(limited.filter(m => m.kind === "horizonte").length, 1)
+  }
+})
+
+test("a narrowing stereo passage can trade a jet for one safe widening without overriding a DJ preference", () => {
+  const stereo = {bandPhrase: () => ({contrast: 0.3, bright: true, widthChange: -0.07})}
+  let calls = 0
+  const wide = plan({...stereo, horizonEligible: () => { calls++; return true }})
+  assert.equal(calls, 1)
+  assert.equal(wide[1].kind, "horizonte")
+  assert.ok(wide.filter(m => m.kind === "jato").length < plan(stereo).filter(m => m.kind === "jato").length)
+  assert.deepEqual(plan({...stereo, horizonEligible: () => false}), plan(stereo))
+  for (const tuned of [setEffect(settings, "jato", {amount: "muito"}), setEffect(settings, "horizonte", {cap: 0}),
+    setLevel(settings, "media")]) {
+    assert.deepEqual(plan({...stereo, settings: tuned, horizonEligible: () => assert.fail("ineligible")}),
+      plan({...stereo, settings: tuned}))
+  }
 })

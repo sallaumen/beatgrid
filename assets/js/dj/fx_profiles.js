@@ -48,9 +48,10 @@ export function profileRules(id, level) {
   const budget = (level === "media" ? 8 : base.budget + base.fillMax) - fillMax
   const {atOnce, layered, useReserve, soloReply, introBeats, fillBeats} = base
   const verseRoom = base.verseRoom && id !== "voice"
+  const psychedelicHigh = id === "psy" && level === "alta"
   return {...AUTO_LEVELS.baixa, reversoMax: base.reversoMax, ...limits, budget, fillMax, beds,
     atOnce, layered, verseRoom, useReserve, soloReply, introBeats, fillBeats,
-    shortJets: id === "psy" && level === "alta",
+    psychedelicHigh, ...(psychedelicHigh ? {horizonteMax: 2} : {}),
     replyLimit: id === "voice" ? null : density,
     band: id === "voice" && level === "baixa" ? 0 : budget,
     minGapBeats: id === "roots" && level === "baixa" ? 2 : 1, alternate: AUTO_LEVELS.alta.alternate.filter(allows),
