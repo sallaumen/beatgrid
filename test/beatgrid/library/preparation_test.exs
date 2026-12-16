@@ -13,6 +13,7 @@ defmodule Beatgrid.Library.PreparationTest do
   alias Beatgrid.Library.{Preparation, Tracks}
   alias Beatgrid.{Lyrics, Operations}
   alias Beatgrid.Playback.QuietMode
+  alias Beatgrid.Sets.EntryCue
 
   alias Beatgrid.Workers.{
     AnalyzeWorker,
@@ -133,9 +134,9 @@ defmodule Beatgrid.Library.PreparationTest do
     ready = Tracks.get(track.id)
 
     assert %{start_ms: 4098, suggested_ms: 9795, reason: :voice} =
-             Beatgrid.Sets.EntryCue.opening_info(ready)
+             EntryCue.opening_info(ready)
 
-    assert Beatgrid.Sets.EntryCue.opening_ms(ready) == 4098
+    assert EntryCue.opening_ms(ready) == 4098
     assert File.read!(path) == "imported audio"
   end
 

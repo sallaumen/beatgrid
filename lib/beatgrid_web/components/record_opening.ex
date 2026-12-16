@@ -87,6 +87,8 @@ defmodule BeatgridWeb.RecordOpening do
   end
 
   defp controls(info, editable) do
+    can_choose = info.suggested_ms && editable
+
     [
       {"original", "original", "Ouvir original"},
       auto_preview(info),
@@ -95,8 +97,8 @@ defmodule BeatgridWeb.RecordOpening do
           {"listen", "listen",
            if(info.confidence == :review, do: "Ouvir sugestão", else: "Ouvir entrada")}
       ),
-      if(info.suggested_ms && editable, do: {"accept", "accept", "Usar sugestão"}),
-      if(info.suggested_ms && editable, do: {"reject", "reject", "Manter original"}),
+      if(can_choose, do: {"accept", "accept", "Usar sugestão"}),
+      if(can_choose, do: {"reject", "reject", "Manter original"}),
       if(info.confidence == :manual and editable, do: {"reset", "reset", "Voltar à análise"})
     ]
     |> Enum.reject(&is_nil/1)
