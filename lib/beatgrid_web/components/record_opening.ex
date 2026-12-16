@@ -39,10 +39,11 @@ defmodule BeatgridWeb.RecordOpening do
         <strong>Entrada musical</strong>
         <span class="font-mono text-ink-secondary">{summary(@info)}</span>
         <span :if={@info.beat_ms} class="text-body-sm text-ink-muted">
-          Primeira batida após o ponto <span class="font-mono">{seconds(@info.beat_ms)} s</span>
+          Batida após {if @info.confidence == :review, do: "a sugestão", else: "a entrada"}
+          <span class="font-mono">{seconds(@info.beat_ms)} s</span>
         </span>
       </div>
-      <p class="text-ink-secondary">{reason(@info.reason)}</p>
+      <p class="text-ink-secondary">{description(@info)}</p>
       <div class="flex flex-wrap items-center gap-2">
         <button
           :for={{id, action, label} <- controls(@info, @editable)}
@@ -88,7 +89,12 @@ defmodule BeatgridWeb.RecordOpening do
   defp controls(info, editable) do
     [
       {"original", "original", "Ouvir original"},
-      if(info.suggested_ms || info.start_ms > 0, do: {"listen", "listen", "Ouvir entrada"}),
+      if(info.confidence == :review and info.start_ms > 0, do: {"auto", "auto", "Ouvir Auto"}),
+      if(info.suggested_ms || info.start_ms > 0,
+        do:
+          {"listen", "listen",
+           if(info.confidence == :review, do: "Ouvir sugestão", else: "Ouvir entrada")}
+      ),
       if(info.suggested_ms && editable, do: {"accept", "accept", "Usar sugestão"}),
       if(info.suggested_ms && editable, do: {"reject", "reject", "Manter original"}),
       if(info.confidence == :manual and editable, do: {"reset", "reset", "Voltar à análise"})
@@ -98,8 +104,21 @@ defmodule BeatgridWeb.RecordOpening do
 
   def summary(%{confidence: :manual, start_ms: ms}), do: "Manual · #{seconds(ms)} s"
   def summary(%{confidence: :high, start_ms: ms}), do: "Pula #{seconds(ms)} s"
+
+  def summary(%{confidence: :review, start_ms: start, suggested_ms: ms}) when start > 0,
+    do: "Pula #{seconds(start)} s · Conferir #{seconds(ms)} s"
+
   def summary(%{confidence: :review, suggested_ms: ms}), do: "Conferir · #{seconds(ms)} s"
   def summary(_), do: "Original"
+
+  def description(%{confidence: :review, start_ms: ms, reason: why}) when ms > 0 do
+    warning =
+      if why == :voice, do: "Há voz antes da sugestão.", else: "O ritmo muda depois de uma pausa."
+
+    "O Auto pula só o silêncio hachurado. #{warning} A linha tracejada é uma sugestão."
+  end
+
+  def description(info), do: reason(info.reason)
 
   def reason(:manual), do: "Vale sua marca, mesmo depois de detectar de novo."
   def reason(:silence), do: "Silêncio inicial. O Auto preserva uma margem antes do primeiro som."

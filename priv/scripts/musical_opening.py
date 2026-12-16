@@ -30,10 +30,14 @@ def estimate(pcm, rate, beats_ms):
     first = int(audible[0])
     start = max(0, first * size * 1000 // rate - LEAD_MS)
     # Even a single transient limits the skip. Require sustained sound after it.
+    silence = start >= 500 and np.count_nonzero(levels[first:first+40] > .0001) >= 12
     change = change_point(audio, levels, rate, size, beats_ms)
     if change:
+        # A later change is only a candidate. It cannot erase a safe earlier start.
+        if silence and start < change["ms"]:
+            change["silence_ms"] = start
         return change
-    if start >= 500 and np.count_nonzero(levels[first:first+40] > .0001) >= 12:
+    if silence:
         return evidence(start, beats_ms, "silence")
     return evidence(0, beats_ms, "original")
 

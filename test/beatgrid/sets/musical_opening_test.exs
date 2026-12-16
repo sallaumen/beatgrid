@@ -64,6 +64,33 @@ defmodule Beatgrid.Sets.MusicalOpeningTest do
     assert %{start_ms: 0, confidence: :manual} = EntryCue.opening_info(updated)
   end
 
+  test "a later review never consumes the first verse or suppresses independent silence" do
+    track =
+      insert(:track, source_playlist: "youtube", content_sha256: "take", duration_ms: 80_000)
+
+    point = %{"ms" => 9795, "reason" => "change", "silence_ms" => 4098, "beat_ms" => 10_263}
+
+    opening = fn ms, lines ->
+      marks = Markers.auto_markers(%{opening: %{point | "silence_ms" => ms}}, track, lines)
+      %{track | cue_points: marks}
+    end
+
+    song = opening.(4098, [%{"ms" => 4300}])
+
+    assert %{start_ms: 4098, suggested_ms: 9795, confidence: :review, reason: :voice} =
+             EntryCue.opening_info(song)
+
+    assert EntryCue.opening_ms(song) == 4098
+    assert EntryCue.resolve(%{}, song, {nil, :record_end}, nil) == %{to_ms: 4098}
+    assert EntryCue.opening_ms(opening.(4098, [%{"ms" => 3800}])) == 0
+
+    for bad <- [nil, 499, -1, 9795, 11000, "4098"] do
+      assert EntryCue.opening_ms(opening.(bad, [])) == 0
+    end
+
+    assert EntryCue.opening_ms(%{song | content_sha256: "new"}) == 0
+  end
+
   test "an old analysis cannot replace the markers of a newer recording" do
     old = insert(:track, content_sha256: "old")
     fresh = old |> Ecto.Changeset.change(content_sha256: "new") |> Repo.update!()

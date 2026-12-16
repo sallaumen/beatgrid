@@ -36,6 +36,18 @@ class OpeningTest(unittest.TestCase):
         self.assertTrue(5500 <= point["ms"] < 6000)
         self.assertEqual(estimate(y, RATE, [])["ms"], 0)
 
+    def test_later_change_does_not_hide_a_verified_silent_prefix(self):
+        rng = np.random.default_rng(27)
+        pickup = rng.normal(0, .03, 3 * RATE)
+        launch = np.tile(np.r_[tone(1)[:1800], np.zeros(3712)], 18)
+        y = np.r_[np.zeros(2 * RATE), pickup, np.zeros(RATE), launch]
+        point = estimate(y, RATE, BEATS)
+        self.assertEqual(point["reason"], "change")
+        self.assertTrue(5500 <= point["ms"] < 6000)
+        self.assertEqual(point.get("silence_ms"), 1799)
+        y[100] = .02
+        self.assertNotIn("silence_ms", estimate(y, RATE, BEATS))
+
     def test_a_single_click_or_opposite_polarity_pickup_prevents_auto_skip(self):
         y = np.r_[np.zeros(5 * RATE), tone(10)]
         y[400] = .3

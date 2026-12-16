@@ -400,6 +400,9 @@ defmodule BeatgridWeb.TrackLive do
       "original" ->
         {:noreply, push_event(socket, "track:audition", %{at_ms: 0})}
 
+      "auto" ->
+        {:noreply, push_event(socket, "track:audition", %{at_ms: info.start_ms})}
+
       "listen" ->
         {:noreply,
          push_event(socket, "track:audition", %{at_ms: info.suggested_ms || info.start_ms})}
@@ -2359,6 +2362,10 @@ defmodule BeatgridWeb.TrackLive do
   # The whole recording at a glance: markers in their type color and the stretches
   # with transcribed voice as bars. Positions only; the words stay in the Letra tab.
   defp ruler(assigns) do
+    track = assigns.track
+    opening = if MusicalOpening.youtube?(track), do: MusicalOpening.info(track)
+    assigns = assign(assigns, :opening, opening)
+
     ~H"""
     <div class="mt-3">
       <div
@@ -2369,6 +2376,20 @@ defmodule BeatgridWeb.TrackLive do
         class="relative h-9 cursor-pointer overflow-hidden rounded-sm border border-white/8 bg-input"
       >
         <span
+          :if={@opening && @opening.start_ms > 0}
+          id="track-opening-region"
+          data-start-ms={@opening.start_ms}
+          class="dj-opening-region absolute inset-y-0 left-0"
+          style={"width:#{percent(@opening.start_ms, @track)}%"}
+        />
+        <span
+          :if={@opening && @opening.confidence == :review}
+          id="track-opening-review"
+          data-ms={@opening.suggested_ms}
+          class="absolute inset-y-0 border-l-2 border-dashed border-amber"
+          style={"left:#{percent(@opening.suggested_ms, @track)}%"}
+        />
+        <span
           :for={%{"ms" => ms} = line <- @lines}
           :if={ms < @track.duration_ms}
           class="absolute bottom-1.5 h-1 rounded-full bg-primary/50"
@@ -2376,7 +2397,10 @@ defmodule BeatgridWeb.TrackLive do
         />
         <span
           :for={m <- @track.cue_points || []}
-          :if={is_integer(m["ms"]) and m["ms"] < @track.duration_ms}
+          :if={
+            is_integer(m["ms"]) and m["ms"] < @track.duration_ms and
+              not (@opening != nil and Marker.type(m) == "intro" and Marker.auto?(m))
+          }
           class="absolute inset-y-0 w-0.5"
           style={"left:#{percent(m["ms"], @track)}%;background:#{Marker.color(m)}"}
         />
