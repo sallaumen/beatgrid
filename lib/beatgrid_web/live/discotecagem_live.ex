@@ -972,7 +972,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
     if MusicalOpening.youtube?(track) or info.confidence == :manual do
       Map.merge(info, %{
         summary: RecordOpening.summary(info),
-        description: RecordOpening.reason(info.reason)
+        description: RecordOpening.description(info)
       })
     end
   end
@@ -1188,7 +1188,12 @@ defmodule BeatgridWeb.DiscotecagemLive do
   defp push_markers(socket, nil), do: socket
 
   defp push_markers(socket, track),
-    do: push_event(socket, "dj_markers", %{track_id: track.id, markers: track.cue_points || []})
+    do:
+      push_event(socket, "dj_markers", %{
+        track_id: track.id,
+        markers: track.cue_points || [],
+        opening: opening_payload(track)
+      })
 
   defp assign_deck_by_id(socket, deck, id) do
     current = if deck == "a", do: socket.assigns.deck_a, else: socket.assigns.deck_b
@@ -3260,15 +3265,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 this.pendingLoad = null
               }
             })
-            this.handleEvent("dj_markers", ({track_id, markers}) => {
+            this.handleEvent("dj_markers", ({track_id, markers, opening}) => {
               this.engine.updateShowMarkers(track_id, markers)
               for (const request of [this.pendingLoad, this.pendingHint, this.hint]) {
-                if (request?.track.id === track_id) request.track.markers = markers
+                if (request?.track.id === track_id) Object.assign(request.track, {markers, opening})
               }
               for (const d of ["a", "b"]) {
                 const track = this.tracks[d]
                 if (track?.id !== track_id) continue
-                track.markers = markers
+                // A refreshed decision describes the next load, never seek the live platter.
+                Object.assign(track, {markers, opening})
                 this.renderMarkers(d, track)
               }
             })
@@ -4016,7 +4022,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             for (const d of ["a", "b"]) {
               const deck = this.engine.decks[d]
               const track = this.tracks[d]
-              const markers = track?.markers
+              const markers = track?.visibleMarkers ?? track?.markers
               const wave = this.waves[d]
               const failed = wave && wave.failed
               // Follow the scratch read-head so the wave scrolls WITH the scratch
@@ -4135,6 +4141,11 @@ defmodule BeatgridWeb.DiscotecagemLive do
           renderMarkers(d, track) {
             const link = byId(`dj-opening-${d}`)
             const point = track.opening
+            // Hide superseded analysis on both waveforms, keeping the actual cues intact.
+            track.visibleMarkers = point
+              ? (track.markers || []).filter(m => m.type !== "intro" || m.source !== "auto" ||
+                  (point.confidence === "review" && m.ms === point.suggested_ms))
+              : (track.markers || [])
             link.hidden = !point
             if (point) {
               const planned = track.launchMs !== point.start_ms
@@ -4156,7 +4167,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 head.style.width = (track.launchMs / dur * 100) + "%"
                 marks.appendChild(head)
               }
-              ;(track.markers || []).forEach((m) => {
+              track.visibleMarkers.forEach((m) => {
                 if (!dur || m.ms < 0 || m.ms >= dur) return
                 const tick = document.createElement("div")
                 tick.style.cssText =

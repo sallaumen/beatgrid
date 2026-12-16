@@ -15,14 +15,18 @@ defmodule Beatgrid.Library.MusicalOpening do
 
   def youtube?(_), do: false
 
+  defguardp valid_position(sha, duration, ms)
+            when is_binary(sha) and sha != "" and is_integer(duration) and is_integer(ms) and
+                   ms >= 0 and ms <= @limit and ms < duration
+
   @spec marker(map(), map() | nil, list()) :: map() | nil
   def marker(
         %{content_sha256: sha, duration_ms: duration} = track,
         %{"ms" => ms, "reason" => reason} = point,
         lines
       )
-      when is_binary(sha) and sha != "" and is_integer(duration) and is_integer(ms) and
-             ms >= 0 and ms <= @limit and ms < duration and reason in ~w(original silence change) do
+      when valid_position(sha, duration, ms) and reason in ~w(original silence change) do
+    silence = if reason == "change", do: safe_prefix(track, lines, point["silence_ms"], ms)
     reason = if earlier_voice?(track, lines, ms), do: "voice", else: reason
 
     evidence = %{
@@ -32,10 +36,18 @@ defmodule Beatgrid.Library.MusicalOpening do
       "beat_ms" => point["beat_ms"]
     }
 
+    evidence = if silence, do: Map.put(evidence, "silence_ms", silence), else: evidence
     %{"source" => "auto", "type" => "intro", "ms" => ms, "label" => nil, "opening" => evidence}
   end
 
   def marker(_, _, _), do: nil
+
+  defp safe_prefix(track, lines, start, ms)
+       when is_integer(start) and start >= 500 and start < ms do
+    unless earlier_voice?(track, lines, start), do: start
+  end
+
+  defp safe_prefix(_, _, _, _), do: nil
 
   defp earlier_voice?(track, lines, ms) do
     Enum.any?(lines, &(&1["ms"] < ms)) or
@@ -58,9 +70,15 @@ defmodule Beatgrid.Library.MusicalOpening do
            "opening" => %{"version" => @version, "sha" => sha, "reason" => why} = data
          }
        )
-       when is_binary(sha) and sha != "" and is_integer(duration) and is_integer(ms) and
-              ms >= 0 and ms < duration and ms <= @limit do
-    decide(track, ms, why, valid_beat(data["beat_ms"], ms, duration))
+       when valid_position(sha, duration, ms) do
+    beat = valid_beat(data["beat_ms"], ms, duration)
+    info = decide(track, ms, why, beat)
+
+    if info.confidence == :review and why in ~w(change voice) do
+      %{info | start_ms: safe_prefix(track, [], data["silence_ms"], ms) || 0}
+    else
+      info
+    end
   end
 
   defp automatic(_, _), do: unknown()

@@ -40,6 +40,21 @@ try {
       if (shots) await page.screenshot({path: shots + "/" + name + "-" + width + ".png"})
     }
   }
+  await visit("/track/" + first + "#track-markers")
+  const region = page.locator("#track-opening-region")
+  await region.waitFor()
+  assert.equal(await region.evaluate(el => el.style.width), "15%")
+  assert.equal(await region.evaluate(el => getComputedStyle(el).backgroundImage.includes("gradient")), true)
+  assert.deepEqual(await page.locator("#track-opening-review").evaluate(el =>
+    [el.style.left, getComputedStyle(el).borderLeftStyle]), ["35%", "dashed"])
+  await page.locator("#opening-auto").click()
+  await page.waitForFunction(() => {
+    const a = document.querySelector("#player-audio")
+    return a.muted && !a.paused && a.currentTime > 3.6 && a.currentTime < 4.6
+  }, null, {timeout: 4000})
+  await page.locator("#player-bar").getByRole("button", {name: "Fechar"}).click()
+  await page.locator("#player-bar").waitFor({state: "hidden"})
+  await inspect("entrada", "#opening-review")
   await visit("/track/" + last + "#track-markers")
   await page.locator("#opening-original").focus()
   await page.keyboard.press("Tab")
@@ -107,7 +122,9 @@ try {
   await signal("a", 880, 3.6, 5.5)
   await page.locator("#dj-opening-b").waitFor()
   assert.match(await page.locator("#dj-opening-a").innerText(), /Pula 3,6 s/)
+  assert.match(await page.locator("#dj-opening-a").innerText(), /Conferir 8,4 s/)
   assert.match(await page.locator("#dj-opening-b").innerText(), /Conferir/)
+  assert.equal(await page.locator("#dj-marks-a [style*='dashed']").count(), 1)
   assert.equal(await page.locator("#dj-marks-b .dj-opening-region").count(), 0)
   await page.locator("#dj-marks-a .dj-opening-region").waitFor()
   assert.equal(await page.locator("#dj-marks-a .dj-opening-region").evaluate(el => el.style.width), "15%")
@@ -128,6 +145,8 @@ try {
   await page.waitForFunction(() => Math.abs(window.__djEngine.decks.b.platterTime() - 6.2) < .002,
     null, {timeout: 5000})
   assert.match(await page.locator("#dj-opening-b").innerText(), /Manual/)
+  // The manual cue supersedes the suggestion even when both occupy the same pixel.
+  assert.equal(await page.locator("#dj-marks-b > div:not(.dj-opening-region)").count(), 1)
   assert.equal(await page.evaluate(() => window.__djEngine.fireHint().ok), true)
   await signal("b", 880, 6.2, 8)
   // A fresh lookahead must re-arm the previously scrubbed recording for Auto.

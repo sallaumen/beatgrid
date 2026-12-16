@@ -39,6 +39,30 @@ defmodule BeatgridWeb.OpeningReviewTest do
     assert has_element?(view, "#track-marker-error")
   end
 
+  test "track ruler distinguishes actual silence, review, manual and restored start", %{
+    conn: conn
+  } do
+    track =
+      insert(:track, source_playlist: "youtube", duration_ms: 40_000, content_sha256: "take")
+
+    point = %{"ms" => 8000, "reason" => "change", "silence_ms" => 2000}
+    {:ok, _} = Tracks.replace_auto_markers(track, [MusicalOpening.marker(track, point, [])])
+    {:ok, view, _} = live(conn, ~p"/track/#{track.id}")
+    assert has_element?(view, "#opening-review", "Pula 2,0 s")
+    assert has_element?(view, "#track-opening-region[data-start-ms='2000']")
+    assert has_element?(view, "#track-opening-review[data-ms='8000']")
+    view |> element("#opening-auto") |> render_click()
+    assert_push_event(view, "track:audition", %{at_ms: 2000})
+    view |> element("#opening-listen") |> render_click()
+    assert_push_event(view, "track:audition", %{at_ms: 8000})
+    view |> element("#opening-reject") |> render_click()
+    refute has_element?(view, "#track-opening-region")
+    refute has_element?(view, "#track-opening-review")
+    view |> element("#opening-reset") |> render_click()
+    assert has_element?(view, "#track-opening-region[data-start-ms='2000']")
+    assert has_element?(view, "#track-opening-review[data-ms='8000']")
+  end
+
   test "a stale choice cannot replace another DJ edit and resetting retains fresh evidence" do
     track =
       insert(:track, source_playlist: "youtube", duration_ms: 40_000, content_sha256: "take")
