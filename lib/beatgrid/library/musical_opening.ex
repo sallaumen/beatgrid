@@ -90,18 +90,23 @@ defmodule Beatgrid.Library.MusicalOpening do
 
   defp decide(_, 0, "original", beat), do: result(0, nil, :low, :original, beat)
 
+  defp decide(track, ms, "video", beat)
+       when ms >= 59_800 and track.duration_ms - ms >= 24_000 and is_integer(beat) and
+              beat - ms <= 1_000 do
+    cond do
+      not youtube?(track) -> unknown()
+      earlier_voice?(track, [], ms) -> result(0, ms, :review, :voice, beat)
+      true -> result(ms, ms, :high, :video, beat)
+    end
+  end
+
   defp decide(track, ms, why, beat) do
     cond do
-      why == "video" and youtube?(track) and ms >= 59_800 and
-        track.duration_ms - ms >= 24_000 and is_integer(beat) and beat - ms <= 1_000 and
-          not earlier_voice?(track, [], ms) ->
-        result(ms, ms, :high, :video, beat)
-
       why == "silence" and ms >= 500 and not earlier_voice?(track, [], ms) ->
         result(ms, ms, :high, :silence, beat)
 
-      why in ~w(voice change silence video) and ms > 0 ->
-        result(0, ms, :review, if(why in ~w(change video), do: :change, else: :voice), beat)
+      why in ~w(voice change silence) and ms > 0 ->
+        result(0, ms, :review, if(why == "change", do: :change, else: :voice), beat)
 
       true ->
         unknown()
