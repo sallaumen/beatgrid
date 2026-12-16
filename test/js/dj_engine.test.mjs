@@ -6208,3 +6208,50 @@ test("cancelling a crossfade parks the decoded receiver without a stalled paused
   await Promise.resolve()
   assert.equal(b.paused, false)
 })
+
+test("a reviewed opening is absolute, including a rejected lead-in and a seek back to zero", t => {
+  const {engine} = booth(t)
+  const track = {id: "with-head", src: "b", duration_ms: 60000, opening: {start_ms: 4200},
+    markers: [{ms: 1000, type: "intro", source: "auto"}]}
+  const deck = engine.decks.b
+  engine.armHint({track, transition: null})
+  assert.equal(deck.platterTime(), 4.2)
+  assert.equal(deck.cueMs, 4200)
+  engine.armHint({track, transition: {type: "cut", to_ms: 7300}})
+  assert.equal(deck.platterTime(), 7.3)
+  engine.cueTo("b", 0)
+  engine.armHint({track, transition: {type: "cut", to_ms: 7900}})
+  assert.equal(deck.platterTime(), 0)
+  engine.loadDeck("b", {...track, id: "rejected", opening: {start_ms: 0}})
+  assert.equal(deck.cueMs, 0)
+})
+
+test("manual opening survives looping, tempo sync, CUE and analysis on another version", t => {
+  const {engine, b} = booth(t)
+  const track = {id: "prepared", src: "b", bpm: 120, duration_ms: 60000, opening: {start_ms: 4200}}
+  engine.loadDeck("b", track)
+  engine.setRate("b", 1.02)
+  engine.sync("b")
+  engine.beatLoop("b", 4)
+  assert.equal(engine.loopState("b").startMs, 4200)
+  engine.playPause("b")
+  assert.equal(b.currentTime, 4.2)
+  b.currentTime = 4.9
+  engine.updateShowMarkers(track.id, [{ms: 8000, type: "intro"}])
+  assert.equal(b.currentTime, 4.9)
+  engine.cueButton("b", true)
+  engine.cueButton("b", false)
+  assert.equal(engine.decks.b.platterTime(), 4.2)
+})
+
+test("switching records before canplay discards the previous opening", t => {
+  const {engine, b} = booth(t)
+  b.readyState = 0
+  const track = {id: "early", src: "early", duration_ms: 60000, opening: {start_ms: 5100}}
+  engine.loadDeck("b", track)
+  engine.loadDeck("b", {...track, id: "late", src: "late", opening: {start_ms: 950}})
+  engine.playPause("b")
+  b.readyState = 4
+  b.dispatchEvent(new Event("canplay"))
+  assert.equal(b.currentTime, .95)
+})

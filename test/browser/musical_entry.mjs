@@ -6,7 +6,8 @@ const [, , base, set, first, last] = process.argv
 const shots = process.env.BEATGRID_SHOT_DIR
 const browser = await webkit.launch()
 try {
-  const page = await browser.newPage()
+  const context = await browser.newContext()
+  const page = await context.newPage()
   const issues = []
   page.on("pageerror", error => issues.push(error.message))
   await page.addInitScript(muteSpeakers)
@@ -43,6 +44,59 @@ try {
   await visit("/track/" + last + "#track-markers")
   await page.locator("#opening-reset").click()
   await page.locator("#opening-accept").waitFor()
+  await visit("/discotecagem?set=" + set)
+  await page.waitForFunction(() => window.__djEngine)
+  await page.getByRole("button", {name: "Tocar set do início"}).click()
+  const signal = async (side, expected, min, max) => {
+    const result = await page.waitForFunction(([side, expected, min, max]) => {
+      const deck = window.__djEngine.decks[side]
+      if (!deck.audible()) return
+      if (!window.entryProbes) window.entryProbes = {}
+      if (!window.entryProbes[side]) {
+        const probe = deck.ctx.createAnalyser()
+        probe.fftSize = 4096
+        probe.smoothingTimeConstant = 0
+        deck.remixOutput.connect(probe)
+        window.entryProbes[side] = probe
+      }
+      const analyser = window.entryProbes[side]
+      const bins = new Float32Array(analyser.frequencyBinCount)
+      analyser.getFloatFrequencyData(bins)
+      const peak = Math.max(...bins)
+      const hz = bins.indexOf(peak) * deck.ctx.sampleRate / analyser.fftSize
+      const seconds = deck.platterTime()
+      if (peak > -55 && Math.abs(hz - expected) < 20 && seconds >= min && seconds < max)
+        return {side, hz, seconds, peak}
+    }, [side, expected, min, max], {timeout: 6000, polling: 50})
+    console.log(await result.jsonValue())
+  }
+  await signal("a", 880, 3.6, 5.5)
+  await page.locator("#dj-opening-b").waitFor()
+  assert.match(await page.locator("#dj-opening-a").innerText(), /Pula 3,6 s/)
+  assert.match(await page.locator("#dj-opening-b").innerText(), /Conferir/)
+  assert.equal(await page.locator("#dj-marks-b .dj-opening-region").count(), 0)
+  await page.locator("#dj-marks-a .dj-opening-region").waitFor()
+  assert.equal(await page.locator("#dj-marks-a .dj-opening-region").evaluate(el => el.style.width), "15%")
+  await inspect("cabine", "#dj-deck-a")
+  assert.equal(await page.evaluate(() => window.__djEngine.decks.b.platterTime()), 0)
+  await page.locator("#dj-strip-a input").press("Home")
+  await signal("a", 220, 0, 2)
+  // A review made in another tab must not seek the DJ's active platter.
+  const review = await page.context().newPage()
+  await review.addInitScript(muteSpeakers)
+  await review.route(/^https?:/, route =>
+    new URL(route.request().url()).origin === new URL(base).origin ? route.continue() : route.abort())
+  await review.goto(new URL("/track/" + last + "#track-markers", base).href)
+  await review.locator("[data-phx-main].phx-connected").waitFor()
+  await review.locator("#opening-accept").click()
+  await review.locator("#opening-reset").waitFor()
+  await review.close()
+  await page.waitForFunction(() => Math.abs(window.__djEngine.decks.b.platterTime() - 6.2) < .002,
+    null, {timeout: 5000})
+  assert.match(await page.locator("#dj-opening-b").innerText(), /Manual/)
+  assert.equal(await page.evaluate(() => window.__djEngine.fireHint().ok), true)
+  await signal("b", 880, 6.2, 8)
+  assert.ok(await page.evaluate(() => window.__toSpeakers > 0))
   assert.deepEqual(issues, [])
 } finally {
   await browser.close()
