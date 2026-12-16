@@ -1,8 +1,9 @@
 defmodule Beatgrid.Imports.PlaylistSetsTest do
   use Beatgrid.DataCase, async: false, oban: true
   import Beatgrid.Factory
-  alias Beatgrid.{Audio, Sets, YouTube}
-  alias Beatgrid.Imports.PlaylistSets
+  alias Beatgrid.{Audio, Dedup, Operations, Sets, YouTube}
+  alias Beatgrid.Imports.{PlaylistMatches, PlaylistSets}
+  alias Beatgrid.Library.Tracks
   alias Beatgrid.Workers.DownloadWorker
 
   setup :isolate_library_root
@@ -87,6 +88,58 @@ defmodule Beatgrid.Imports.PlaylistSetsTest do
 
     assert [] = Sets.list()
     refute_enqueued(worker: DownloadWorker)
+  end
+
+  @tag :tmp_dir
+  test "a reviewed YouTube replacement survives a new playlist and undo restores the original lookup",
+       %{tmp_dir: root} do
+    row = video("aaaaaaaaaaa", "Luar Novo - Ana Vale, @trio e Banda do Sul (Disco)")
+
+    keep =
+      insert(:track,
+        content_sha256: "local-hash",
+        tag_artist: "Ana Vale/Trio",
+        tag_title: "Luar Novo",
+        bitrate_kbps: 320,
+        duration_ms: 180_000
+      )
+
+    copy =
+      insert(:track,
+        content_sha256: "video-hash",
+        source_playlist: "youtube",
+        tag_artist: "Canal",
+        tag_title: row.title,
+        raw_tags: %{"youtube_url" => row.url},
+        duration_ms: 180_400
+      )
+
+    for t <- [keep, copy] do
+      path = Path.join(root, t.rel_path)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, t.content_sha256)
+    end
+
+    {:ok, _} = Dedup.detect()
+    [group] = Dedup.list_pending()
+    assert PlaylistMatches.by_video([row.id]) == %{row.id => copy.id}
+    assert {:ok, %{quarantined: 1, batch_id: batch}} = Dedup.resolve_group(group.id, keep.id)
+    {:ok, _} = Dedup.detect()
+    assert {:ok, set} = PlaylistSets.import(@source, "Festa", [row])
+    refute_enqueued(worker: DownloadWorker)
+    assert Enum.map(Sets.entries(set), & &1.track.id) == [keep.id]
+    assert Tracks.present_youtube_track_ids([row.id]) == %{row.id => [keep.id]}
+    assert PlaylistMatches.by_video([row.id]) == %{row.id => keep.id}
+    assert Tracks.get(keep.id).raw_tags == keep.raw_tags
+    File.rename!(Path.join(root, keep.rel_path), Path.join(root, "away.mp3"))
+    assert PlaylistMatches.by_video([row.id]) == %{}
+    File.rename!(Path.join(root, "away.mp3"), Path.join(root, keep.rel_path))
+
+    {:ok, _} = Tracks.update(keep, %{content_sha256: "changed"})
+    assert PlaylistMatches.by_video([row.id]) == %{}
+    assert {:ok, %{undone: 1}} = Operations.undo_batch(batch)
+    assert Tracks.get(copy.id).raw_tags == copy.raw_tags
+    assert PlaylistMatches.by_video([row.id]) == %{row.id => copy.id}
   end
 
   defp video(id, title),

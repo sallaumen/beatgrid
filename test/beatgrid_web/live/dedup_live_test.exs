@@ -7,7 +7,7 @@ defmodule BeatgridWeb.DedupLiveTest do
   import Beatgrid.Factory
 
   alias Beatgrid.Dedup
-  alias Beatgrid.Library.Tracks
+  alias Beatgrid.Library.{Normalize, Tracks}
   alias Beatgrid.Workers.DedupWorker
 
   setup :isolate_library_root
@@ -711,5 +711,117 @@ defmodule BeatgridWeb.DedupLiveTest do
     assert has_element?(view, "#dedup-group-#{group.id} button[data-dedup-primary]")
     assert has_element?(view, "#dedup-group-#{group.id} button[data-dedup-keep-all]")
     assert has_element?(view, "#dedup-keys kbd", "Enter")
+  end
+
+  @tag :tmp_dir
+  test "search combines tags and credits and never moves a hidden group", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    %{dup: dup} = exact_pair(root)
+    {:ok, _} = Tracks.update(dup, %{tags: ["com defeito"]})
+    insert(:track, content_sha256: "other", tag_title: "Noite")
+    insert(:track, content_sha256: "other", tag_title: "Noite")
+    {:ok, _} = Dedup.detect()
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    view |> form("#dedup-search", q: "DJAVAN defeito") |> render_change()
+    assert has_element?(view, "tr", "com defeito")
+    assert has_element?(view, "[data-dedup-warning]", "com defeito")
+    refute has_element?(view, "#dedup-batch")
+    refute has_element?(view, "article h2", "Noite")
+    render_click(view, "resolve_batch", %{})
+    refute has_element?(view, "#dedup-batch-confirm")
+    view |> form("#dedup-search", q: "zzz") |> render_change()
+    assert has_element?(view, "#dedup-no-results")
+    view |> element("#dedup-clear") |> render_click()
+    assert has_element?(view, "article h2", "Noite")
+  end
+
+  @tag :tmp_dir
+  test "only hand-picked imports move after reviewing the exact keepers, with one file undo", %{
+    conn: conn,
+    tmp_dir: root
+  } do
+    for n <- 1..3 do
+      for {prefix, artist, title, kbps} <- [
+            {"a", "João Vale", "Luar #{n}", 320},
+            {"b", "Canal", "Luar #{n} - João Vale (vídeo)", 128}
+          ] do
+        path = "_Inbox/#{prefix}#{n}.mp3"
+        File.write!(Path.join(root, path), path)
+
+        insert(:track,
+          rel_path: path,
+          filename: Path.basename(path),
+          tag_artist: artist,
+          tag_title: title,
+          norm_title: Normalize.normalize(title),
+          norm_artist: Normalize.normalize(artist),
+          source_playlist: if(prefix == "b", do: "youtube"),
+          gold_manual: if(prefix == "b", do: false),
+          gold_status: if(prefix == "b", do: :confirmed),
+          duration_ms: 180_000,
+          bitrate_kbps: kbps
+        )
+      end
+    end
+
+    assert {:ok, %{import_meta: 3}} = Dedup.detect()
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    refute has_element?(view, "#dedup-batch")
+    view |> form("#dedup-search", q: "joao youtube") |> render_change()
+    assert has_element?(view, "article", "Nomes diferentes")
+    [one, two, _] = Enum.sort_by(Dedup.list_pending(), & &1.keeper_track.rel_path)
+    for g <- [one, two], do: view |> element("#dedup-select-#{g.id}") |> render_click()
+    view |> element("#dedup-batch button[phx-click=review_selected]") |> render_click()
+    assert has_element?(view, "#dedup-batch-confirm", "b2.mp3")
+    assert has_element?(view, "#dedup-batch-confirm", "Ouro desativado")
+    assert has_element?(view, "tr", "desativado por você")
+    refute has_element?(view, "#dedup-batch-confirm", "b3.mp3")
+    assert File.exists?(Path.join(root, "_Inbox/b1.mp3"))
+    other = Enum.find(one.members, &(!&1.is_keeper))
+    view |> element("#copy-#{other.track_id} input") |> render_click()
+    refute has_element?(view, "#dedup-batch-confirm")
+    view |> element("#dedup-batch button[phx-click=review_selected]") |> render_click()
+    view |> element("#dedup-batch-confirm button[phx-click=apply_selected]") |> render_click()
+    for path <- ~w(a1 b2), do: refute(File.exists?(Path.join(root, "_Inbox/#{path}.mp3")))
+    for path <- ~w(b1 a2 a3 b3), do: assert(File.exists?(Path.join(root, "_Inbox/#{path}.mp3")))
+    view |> element("[data-dedup-undo]") |> render_click()
+    assert length(Dedup.list_pending()) == 3
+    for path <- ~w(a1 b2), do: assert(File.exists?(Path.join(root, "_Inbox/#{path}.mp3")))
+  end
+
+  @tag :tmp_dir
+  test "new DJ tags invalidate an open batch", %{conn: conn, tmp_dir: root} do
+    %{dup: dup, group: group} = exact_pair(root)
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    view |> element("#dedup-select-#{group.id}") |> render_click()
+    view |> element("[phx-click=review_selected]") |> render_click()
+    {:ok, _} = Tracks.update(dup, %{tags: ["rara"]})
+    view |> element("[phx-click=apply_selected]") |> render_click()
+    assert has_element?(view, "[data-dedup-warning]", "rara")
+    assert Tracks.get(dup.id).status == :present
+  end
+
+  test "the duration gap stays visible through individual confirmation", %{conn: conn} do
+    for {ms, rate} <- [{180_000, 320}, {183_033, 140}] do
+      insert(:track,
+        norm_artist: "banda",
+        norm_title: "luar",
+        duration_ms: ms,
+        bitrate_kbps: rate
+      )
+    end
+
+    {:ok, _} = Dedup.detect()
+    [group] = Dedup.list_pending()
+    {:ok, view, _} = live(conn, ~p"/dedup")
+    refute has_element?(view, "#dedup-select-#{group.id}")
+    assert has_element?(view, "[data-duration-warning]", "3,033 s")
+    render_click(view, "select", %{"group" => group.id})
+    refute has_element?(view, "#dedup-batch")
+    view |> element("button[phx-click=resolve]") |> render_click()
+    assert has_element?(view, "[data-duration-warning]", "início e o fim")
+    assert has_element?(view, "#dedup-confirm-#{group.id}")
   end
 end

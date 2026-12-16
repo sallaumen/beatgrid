@@ -10,14 +10,15 @@ defmodule BeatgridWeb.DedupLive do
   Picks (the chosen keeper per group) are ephemeral UI state: switching a radio
   never writes to the DB, so the cards never reorder mid-review. Every move to
   the quarantine takes two steps on the page: ask, then confirm (`@confirm`).
-  The batch resolves only the groups `Dedup.obvious?/1` accepts, with their
-  recommended copy, under one undo.
+  Batches use either the explicitly selected copies or the visible obvious
+  recommendations. Changes to the selection invalidate the preview.
   """
   use BeatgridWeb, :live_view
 
   import BeatgridWeb.UI
 
   alias Beatgrid.{Dedup, Library, Operations, Sets}
+  alias Beatgrid.Library.{MusicalOpening, Normalize}
   alias Beatgrid.Workers.DedupWorker
   alias BeatgridWeb.TrackNavigation
 
@@ -27,7 +28,14 @@ defmodule BeatgridWeb.DedupLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Duplicatas", scanning?: false, undo: nil, filter: nil, confirm: nil)
+     |> assign(
+       page_title: "Duplicatas",
+       scanning?: false,
+       undo: nil,
+       query: "",
+       filter: nil,
+       confirm: nil
+     )
      |> load()}
   end
 
@@ -47,6 +55,8 @@ defmodule BeatgridWeb.DedupLive do
 
     assign(socket,
       groups: groups,
+      selected: MapSet.new(),
+      confirm: nil,
       picks: picks,
       obvious: obvious,
       # A filter that emptied (its last group was resolved) would hide the rest.
@@ -62,6 +72,8 @@ defmodule BeatgridWeb.DedupLive do
     "fuzzy_meta" => :fuzzy_meta,
     "near_meta" => :near_meta,
     "title_duration" => :title_duration,
+    "import_meta" => :import_meta,
+    "tagged" => :tagged,
     "obvious" => :obvious
   }
 
@@ -70,11 +82,86 @@ defmodule BeatgridWeb.DedupLive do
   defp visible_groups(groups, :obvious, obvious),
     do: Enum.filter(groups, &MapSet.member?(obvious, &1.id))
 
+  defp visible_groups(groups, :tagged, _obvious), do: Enum.filter(groups, &tagged?/1)
+
   defp visible_groups(groups, type, _obvious), do: Enum.filter(groups, &(&1.match_type == type))
 
+  defp tagged?(group), do: Enum.any?(group.members, &((&1.track.tags || []) != []))
+
+  defp source(track), do: if(MusicalOpening.youtube?(track), do: "YouTube", else: "Arquivo local")
+
+  defp visible(assigns) do
+    terms = assigns.query |> Normalize.normalize() |> String.split()
+    filtered = visible_groups(assigns.groups, assigns.filter, assigns.obvious)
+    if terms == [], do: filtered, else: Enum.filter(filtered, &matches?(&1, terms))
+  end
+
+  defp matches?(group, terms) do
+    text =
+      Enum.map_join(group.members, " ", fn %{track: t} ->
+        Enum.join(
+          [
+            t.tag_artist,
+            t.tag_title,
+            t.norm_artist,
+            t.norm_title,
+            t.tag_album,
+            t.rel_path,
+            source(t),
+            present_str((t.raw_tags || %{})["youtube_title"]) | t.tags || []
+          ],
+          " "
+        )
+      end)
+      |> Normalize.normalize()
+
+    Enum.all?(terms, &String.contains?(text, &1))
+  end
+
+  defp batch_groups(assigns, visible) do
+    if MapSet.size(assigns.selected) > 0 do
+      Enum.filter(visible, &MapSet.member?(assigns.selected, &1.id))
+    else
+      Enum.filter(
+        visible,
+        &(MapSet.member?(assigns.obvious, &1.id) and assigns.picks[&1.id] == &1.keeper_track_id)
+      )
+    end
+  end
+
   @impl true
+  def handle_event("search", %{"q" => q}, socket) do
+    {:noreply, assign(socket, query: q, selected: MapSet.new(), confirm: nil)}
+  end
+
+  def handle_event("select", %{"group" => gid}, socket) do
+    a = socket.assigns
+    group = Enum.find(visible(a), &(&1.id == gid))
+
+    selected =
+      cond do
+        MapSet.member?(a.selected, gid) -> MapSet.delete(a.selected, gid)
+        group && Dedup.selectable?(group, a.picks[gid]) -> MapSet.put(a.selected, gid)
+        true -> a.selected
+      end
+
+    {:noreply, assign(socket, selected: selected, confirm: nil)}
+  end
+
+  def handle_event("review_selected", _, socket) do
+    if MapSet.size(socket.assigns.selected) > 0,
+      do: {:noreply, assign(socket, confirm: :selected)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event("apply_selected", _, %{assigns: %{confirm: :selected}} = socket),
+    do: apply_batch(socket, :selected)
+
+  def handle_event("apply_selected", _, socket), do: {:noreply, socket}
+
   def handle_event("filter", %{"type" => type}, socket) do
-    {:noreply, assign(socket, filter: Map.get(@filters, type), confirm: nil)}
+    {:noreply,
+     assign(socket, filter: Map.get(@filters, type), selected: MapSet.new(), confirm: nil)}
   end
 
   def handle_event("cancel_confirm", _params, socket),
@@ -90,16 +177,19 @@ defmodule BeatgridWeb.DedupLive do
   # --- per-group keeper choice (ephemeral; no DB write) ---
 
   def handle_event("pick_keeper", %{"group" => gid, "track" => tid}, socket) do
-    case Enum.find(socket.assigns.groups, &(&1.id == gid)) do
-      nil ->
-        {:noreply, socket}
+    with %{} = group <- Enum.find(socket.assigns.groups, &(&1.id == gid)),
+         true <- eligible_keeper?(group, tid) do
+      selected = socket.assigns.selected
 
-      group ->
-        # A confirmation describes one keeper: another choice asks again.
-        if eligible_keeper?(group, tid),
-          do:
-            {:noreply, socket |> update(:picks, &Map.put(&1, gid, tid)) |> assign(confirm: nil)},
-          else: {:noreply, socket}
+      remaining =
+        if Dedup.selectable?(group, tid), do: selected, else: MapSet.delete(selected, gid)
+
+      {:noreply,
+       socket
+       |> update(:picks, &Map.put(&1, gid, tid))
+       |> assign(selected: remaining, confirm: nil)}
+    else
+      _ -> {:noreply, socket}
     end
   end
 
@@ -122,29 +212,13 @@ defmodule BeatgridWeb.DedupLive do
     end
   end
 
-  def handle_event("resolve_batch", _params, %{assigns: %{confirm: :batch}} = socket) do
-    ids = for group <- socket.assigns.groups, obvious?(socket, group), do: group.id
+  def handle_event("resolve_batch", _, %{assigns: %{confirm: :batch}} = socket),
+    do: apply_batch(socket, :batch)
 
-    fresh? =
-      Enum.all?(ids, fn id ->
-        match?(%{status: :pending}, group = Dedup.get_group(id)) and
-          current_preview?(socket, group)
-      end)
+  def handle_event("resolve_batch", _, socket) do
+    a = socket.assigns
 
-    socket = assign(socket, confirm: nil)
-
-    if fresh? do
-      {:ok, %{resolved: resolved, quarantined: n, failed: failures, batch_id: batch_id}} =
-        Dedup.resolve_obvious(ids)
-
-      {:noreply, socket |> assign(undo: {:resolution, resolved, batch_id, n, failures}) |> load()}
-    else
-      {:noreply, socket |> load() |> assign(undo: {:stale, nil})}
-    end
-  end
-
-  def handle_event("resolve_batch", _params, socket) do
-    if MapSet.size(socket.assigns.obvious) > 0,
+    if MapSet.size(a.selected) == 0 and batch_groups(a, visible(a)) != [],
       do: {:noreply, assign(socket, confirm: :batch)},
       else: {:noreply, socket}
   end
@@ -231,7 +305,29 @@ defmodule BeatgridWeb.DedupLive do
 
   # --- helpers ---
 
-  defp obvious?(socket, group), do: MapSet.member?(socket.assigns.obvious, group.id)
+  defp apply_batch(socket, mode) do
+    a = socket.assigns
+    groups = batch_groups(a, visible(a))
+
+    fresh? =
+      Enum.all?(groups, fn shown ->
+        match?(%{status: :pending}, group = Dedup.get_group(shown.id)) and
+          Dedup.preview(shown) == Dedup.preview(group)
+      end)
+
+    if groups != [] and fresh? do
+      {:ok, result} =
+        case mode do
+          :selected -> Dedup.resolve_selected(Enum.map(groups, &{&1, a.picks[&1.id]}))
+          :batch -> Dedup.resolve_obvious(Enum.map(groups, & &1.id))
+        end
+
+      undo = {:resolution, result.resolved, result.batch_id, result.quarantined, result.failed}
+      {:noreply, socket |> assign(undo: undo) |> load()}
+    else
+      {:noreply, socket |> load() |> assign(undo: {:stale, nil})}
+    end
+  end
 
   defp eligible_keeper?(%{members: members}, tid),
     do: Enum.any?(members, &(&1.track_id == tid and &1.track.status == :present))
@@ -241,14 +337,8 @@ defmodule BeatgridWeb.DedupLive do
   defp current_preview?(socket, group) do
     case Enum.find(socket.assigns.groups, &(&1.id == group.id)) do
       nil -> false
-      displayed -> preview_snapshot(displayed) == preview_snapshot(group)
+      displayed -> Dedup.preview(displayed) == Dedup.preview(group)
     end
-  end
-
-  defp preview_snapshot(group) do
-    Map.new(group.members, fn member ->
-      {member.track_id, {member.track.rel_path, member.track.status, Dedup.member_isrc(member)}}
-    end)
   end
 
   defp keeper_of(%{keeper_track_id: id} = group) when not is_nil(id) do
@@ -279,6 +369,7 @@ defmodule BeatgridWeb.DedupLive do
   defp match_label(:fuzzy_meta), do: "parecida"
   defp match_label(:near_meta), do: "quase igual"
   defp match_label(:title_duration), do: "mesmo título e duração"
+  defp match_label(:import_meta), do: "Nomes diferentes"
   defp match_label(_other), do: "duplicada"
 
   defp match_description(:exact_hash), do: "Mesmo hash de arquivo."
@@ -287,6 +378,9 @@ defmodule BeatgridWeb.DedupLive do
 
   defp match_description(:title_duration),
     do: "Título e duração iguais, artista ignorado. Pode ser outra gravação: ouça antes."
+
+  defp match_description(:import_meta),
+    do: "Título e duração próximos. Confira os créditos e ouça as duas cópias antes de unificar."
 
   defp match_description(_), do: "Compare as gravações antes de decidir."
 
@@ -307,6 +401,25 @@ defmodule BeatgridWeb.DedupLive do
 
   # Names the group for its heading and for the buttons that act on it. Copies
   # matched by title alone can disagree on the artist, so only the title is safe.
+  defp group_title(%{match_type: :import_meta}, members) do
+    best = Enum.min_by(members, &{MusicalOpening.youtube?(&1.track), not &1.is_keeper})
+    {artist, title} = artist_title(best.track)
+    "#{title} · #{artist}"
+  end
+
+  defp group_title(_, members), do: group_label(members)
+
+  defp leaving_tags(members, keeper) do
+    members
+    |> Enum.reject(
+      &(&1.track_id == keeper.track_id or &1.track.status != :present or
+          Dedup.different_recording?(&1, Dedup.member_isrc(keeper)))
+    )
+    |> Enum.flat_map(&(&1.track.tags || []))
+    |> Enum.uniq()
+    |> Kernel.--(keeper.track.tags || [])
+  end
+
   defp group_label([]), do: "grupo sem faixas"
 
   defp group_label([first | _] = members) do
@@ -357,8 +470,18 @@ defmodule BeatgridWeb.DedupLive do
         do: [row("ISRC", members, &Dedup.member_isrc/1)],
         else: []
 
-    identity ++
+    personal =
       [
+        row("Tags do DJ", tracks, &Enum.join(&1.tags || [], " · ")),
+        row("Nota pessoal", tracks, & &1.personal_note),
+        row("Final protegido", tracks, &if(&1.sacred_ending, do: "Sim"))
+      ]
+      |> Enum.filter(fn row -> Enum.any?(row.cells, &(&1.text not in ["", "—"])) end)
+
+    personal ++
+      identity ++
+      [
+        row("Origem", tracks, &source/1),
         row("Bitrate", tracks, &bitrate_part(&1.bitrate_kbps), &(&1.bitrate_kbps || 0)),
         row("Tamanho", tracks, &size_part(&1.file_size_bytes)),
         row("Duração", tracks, &duration_part(&1.duration_ms)),
@@ -371,6 +494,7 @@ defmodule BeatgridWeb.DedupLive do
         row("Sua avaliação", tracks, & &1.rating, &(&1.rating || -1)),
         row("Selo Ouro", tracks, &gold_part/1, &gold_rank/1),
         row("Soundcharts", tracks, &resolved_part/1, &if(&1.soundcharts_song_id, do: 1, else: 0)),
+        row("Alertas", tracks, &quality_summary/1),
         row("Integridade", tracks, &integrity_part(&1.integrity_status), &integrity_rank/1),
         row("Entrou em", tracks, &Calendar.strftime(&1.inserted_at, "%d/%m/%Y"))
       ] ++ isrc
@@ -393,6 +517,7 @@ defmodule BeatgridWeb.DedupLive do
     }
   end
 
+  defp to_cell(""), do: "—"
   defp to_cell(nil), do: "—"
   defp to_cell(value), do: to_string(value)
 
@@ -456,6 +581,8 @@ defmodule BeatgridWeb.DedupLive do
   defp sets_part([]), do: "0"
   defp sets_part(names), do: "#{length(names)} · #{Enum.join(names, ", ")}"
 
+  defp gold_part(%{gold_manual: false}), do: "desativado por você"
+
   defp gold_part(track) do
     case Library.gold(track) do
       {true, :manual} -> "marcado por você"
@@ -467,6 +594,19 @@ defmodule BeatgridWeb.DedupLive do
   end
 
   defp gold_rank(track), do: if(elem(Library.gold(track), 0), do: 1, else: 0)
+
+  @issues %{
+    truncated: "Mais curta que no catálogo",
+    low_bitrate: "Bitrate baixo",
+    missing_tags: "Tags incompletas",
+    not_audio: "Sem áudio",
+    corrupt: "Arquivo corrompido",
+    too_short: "Muito curta",
+    silent: "Silêncio"
+  }
+
+  defp quality_summary(track),
+    do: Enum.map_join(track.quality_issues || [], " · ", &Map.fetch!(@issues, &1))
 
   defp integrity_part(:ok), do: "ok"
 
@@ -495,6 +635,14 @@ defmodule BeatgridWeb.DedupLive do
 
   defp duration_part(_), do: nil
 
+  defp timing_message(nil), do: nil
+  defp timing_message(:unmeasured), do: "Duração incompleta. Compare as cópias individualmente."
+
+  defp timing_message({:duration, gap}) do
+    fraction = rem(gap, 1000) |> Integer.to_string() |> String.pad_leading(3, "0")
+    "Diferença de #{div(gap, 1000)},#{fraction} s. Confira o início e o fim antes de unificar."
+  end
+
   defp format_part(format) when is_atom(format) and not is_nil(format),
     do: format |> to_string() |> String.upcase()
 
@@ -509,10 +657,13 @@ defmodule BeatgridWeb.DedupLive do
 
   @impl true
   def render(assigns) do
+    visible = visible(assigns)
+
     assigns =
       assign(assigns,
-        visible: visible_groups(assigns.groups, assigns.filter, assigns.obvious),
-        obvious_groups: Enum.filter(assigns.groups, &MapSet.member?(assigns.obvious, &1.id))
+        visible: visible,
+        batch: batch_groups(assigns, visible),
+        manual?: MapSet.size(assigns.selected) > 0
       )
 
     ~H"""
@@ -542,6 +693,35 @@ defmodule BeatgridWeb.DedupLive do
             :if={@groups != []}
             class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-body desk:mb-0 desk:shrink-0"
           >
+            <form
+              id="dedup-search"
+              role="search"
+              phx-change="search"
+              phx-submit="search"
+              class="flex min-w-0 flex-wrap items-center gap-2"
+            >
+              <input
+                type="search"
+                name="q"
+                value={@query}
+                phx-debounce="150"
+                maxlength="180"
+                aria-label="Buscar artista, título, arquivo ou tag"
+                placeholder="Artista, título, arquivo ou tag"
+                class="min-w-0 rounded-md border border-white/10 bg-input px-3 py-2 text-body text-ink placeholder:text-ink-muted focus-visible:outline-primary"
+              />
+              <button
+                :if={@query != ""}
+                type="button"
+                id="dedup-clear"
+                phx-click="search"
+                phx-value-q=""
+                class="text-body-sm font-medium text-primary"
+              >Limpar</button>
+              <span :if={@query != ""} role="status" class="font-mono text-body-sm text-ink-secondary">{length(
+                @visible
+              )} de {length(@groups)}</span>
+            </form>
             <div
               role="group"
               aria-label="Filtrar por tipo"
@@ -563,10 +743,12 @@ defmodule BeatgridWeb.DedupLive do
           </div>
 
           <.batch_bar
-            :if={@obvious_groups != []}
-            groups={@obvious_groups}
-            total={length(@groups)}
-            confirming?={@confirm == :batch}
+            :if={@batch != []}
+            groups={@batch}
+            picks={@picks}
+            manual?={@manual?}
+            total={length(@visible)}
+            confirming?={@confirm in [:batch, :selected]}
           />
 
           <section
@@ -578,10 +760,19 @@ defmodule BeatgridWeb.DedupLive do
             class="desk:min-h-0 desk:flex-1 desk:overflow-y-auto desk:px-1"
           >
             <div :if={@groups != []} class="space-y-3">
+              <p
+                :if={@visible == []}
+                id="dedup-no-results"
+                role="status"
+                class="py-4 text-body text-ink-secondary"
+              >
+                Nenhum grupo com esses filtros. Limpe a busca ou procure duplicatas novamente.
+              </p>
               <.group_card
                 :for={group <- @visible}
                 group={group}
                 pick={@picks[group.id]}
+                selected?={MapSet.member?(@selected, group.id)}
                 sets={@sets}
                 confirming?={@confirm == {:group, group.id}}
               />
@@ -716,9 +907,13 @@ defmodule BeatgridWeb.DedupLive do
     counts = Enum.frequencies_by(groups, & &1.match_type)
 
     [{"all", nil, "todas", length(groups)}] ++
-      for type <- [:exact_hash, :fuzzy_meta, :near_meta, :title_duration] do
+      for type <- [:exact_hash, :fuzzy_meta, :near_meta, :title_duration, :import_meta] do
         {Atom.to_string(type), type, match_label(type), Map.get(counts, type, 0)}
-      end ++ [{"obvious", :obvious, "óbvias", MapSet.size(obvious)}]
+      end ++
+      [
+        {"tagged", :tagged, "Com tags", Enum.count(groups, &tagged?/1)},
+        {"obvious", :obvious, "óbvias", MapSet.size(obvious)}
+      ]
   end
 
   attr :scan, :map, required: true
@@ -753,6 +948,7 @@ defmodule BeatgridWeb.DedupLive do
             {track_label(@scan.tracks)} {if @scan.tracks == 1, do: "comparada", else: "comparadas"}
           </span>
       <% end %>
+      <span :if={@scan.at && !@scanning? && !@scan.updated_rules?} class="text-amber">Refaça a busca para comparar créditos do YouTube.</span>
     </p>
     """
   end
@@ -804,12 +1000,15 @@ defmodule BeatgridWeb.DedupLive do
   attr :total, :integer, required: true
   attr :confirming?, :boolean, required: true
 
-  # The batch moves only what `Dedup.obvious?/1` accepts, always the recommended
-  # copy, and lists every file before the one confirmation.
+  attr :manual?, :boolean, required: true
+  attr :picks, :map, required: true
+
   defp batch_bar(assigns) do
     moves =
       for group <- assigns.groups do
-        {keeper, others} = Enum.split_with(group.members, &(&1.track_id == group.keeper_track_id))
+        {keeper, others} =
+          Enum.split_with(group.members, &(&1.track_id == assigns.picks[group.id]))
+
         {List.first(keeper), others}
       end
 
@@ -823,11 +1022,15 @@ defmodule BeatgridWeb.DedupLive do
     ~H"""
     <section
       id="dedup-batch"
-      aria-label="Grupos óbvios"
+      aria-label={if @manual?, do: "Grupos selecionados", else: "Grupos óbvios"}
       class="mb-4 rounded-xl border border-white/8 bg-surface px-4 py-3 desk:mb-0 desk:shrink-0"
     >
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p class="min-w-0 flex-1 text-body text-ink-secondary">
+        <p :if={@manual?} class="min-w-0 flex-1 text-body text-ink">
+          <strong>{@count} {if @count == 1, do: "grupo selecionado", else: "grupos selecionados"}</strong>
+          · {@copies} {copy_label(@copies)} para a quarentena
+        </p>
+        <p :if={!@manual?} class="min-w-0 flex-1 text-body text-ink-secondary">
           <b class="font-semibold text-ink">
             <span class="font-mono">{@count}</span>
             de <span class="font-mono">{@total}</span>
@@ -835,10 +1038,11 @@ defmodule BeatgridWeb.DedupLive do
               do: "é óbvio.",
               else: "são óbvios."}
           </b>
-          Arquivo idêntico, ou duração igual (±1 s) e mesmo BPM medido; a recomendada ganha ou empata em bitrate e pasta; a cópia que sai não tem avaliação, Selo Ouro, marcador seu, nota nem vínculo Soundcharts que a mantida não tenha.
+          Arquivos idênticos ou com duração e BPM próximos. Confira a recomendação de cada grupo.
         </p>
         <div :if={!@confirming?} class="flex flex-wrap items-center gap-2">
           <button
+            :if={!@manual?}
             type="button"
             phx-click="filter"
             phx-value-type="obvious"
@@ -848,10 +1052,12 @@ defmodule BeatgridWeb.DedupLive do
           </button>
           <button
             type="button"
-            phx-click="resolve_batch"
+            phx-click={if @manual?, do: "review_selected", else: "resolve_batch"}
             class="booth-feedback booth-press rounded-md bg-green px-3 py-2 text-body font-semibold text-[#0b0c10] hover:bg-green/90"
           >
-            Resolver {@count} · mover {@copies} {copy_label(@copies)} para a quarentena
+            {if @manual?,
+              do: "Revisar seleção",
+              else: "Resolver #{@count} · mover #{@copies} #{copy_label(@copies)} para a quarentena"}
           </button>
         </div>
       </div>
@@ -860,7 +1066,7 @@ defmodule BeatgridWeb.DedupLive do
           Mover {@copies} {copy_label(@copies)} para <span class="font-mono">_Quarantine/</span>?
         </p>
         <p class="mt-1 text-body-sm text-ink-muted">
-          Fica a cópia recomendada de cada grupo, que assume os lugares nos sets. Nada é apagado e um único Desfazer devolve todos os arquivos.
+          A cópia escolhida assume os lugares nos sets. Desfazer restaura os arquivos e mantém a troca nos sets.
         </p>
         <ul class="mt-2 max-h-48 space-y-1 overflow-y-auto font-mono text-body-sm">
           <li :for={{keeper, others} <- @moves} class="[overflow-wrap:anywhere]">
@@ -868,6 +1074,9 @@ defmodule BeatgridWeb.DedupLive do
             <span class="text-ink">{keeper.track.rel_path}</span>
             <span :for={other <- others} class="block pl-4 text-ink-secondary">
               <span class="text-amber">sai</span> {other.track.rel_path}
+              <span :if={gold_part(other.track)} class="block text-amber">
+                Ouro {gold_part(other.track)} · fica só nesta cópia
+              </span>
             </span>
           </li>
         </ul>
@@ -881,7 +1090,7 @@ defmodule BeatgridWeb.DedupLive do
           </button>
           <button
             type="button"
-            phx-click="resolve_batch"
+            phx-click={if @manual?, do: "apply_selected", else: "resolve_batch"}
             class="booth-feedback booth-press rounded-md bg-green px-3 py-2 text-body font-semibold text-[#0b0c10] hover:bg-green/90"
           >
             Confirmar e mover {@copies}
@@ -905,6 +1114,7 @@ defmodule BeatgridWeb.DedupLive do
 
   attr :group, :map, required: true
   attr :pick, :string, default: nil
+  attr :selected?, :boolean, required: true
   attr :sets, :map, required: true
   attr :confirming?, :boolean, default: false
 
@@ -927,7 +1137,16 @@ defmodule BeatgridWeb.DedupLive do
         different_count: Enum.count(rows, & &1.different?),
         divergence: artist_divergence(members),
         members: members,
-        group_label: group_label(members),
+        group_label: group_title(assigns.group, members),
+        leaving_tags: if(keeper, do: leaving_tags(members, keeper), else: []),
+        timing_warning: timing_message(Dedup.timing_warning(assigns.group)),
+        selectable?: Dedup.selectable?(assigns.group, keeper_id),
+        spared?:
+          Enum.any?(
+            members,
+            &(&1.track_id != keeper_id and
+                Dedup.different_recording?(&1, Dedup.member_isrc(keeper)))
+          ),
         previously_quarantined: Enum.count(members, &(&1.track.status == :quarantined)),
         kept_count: Enum.count(members, &(&1.track.status != :quarantined)) - quarantine_count,
         quarantine_count: quarantine_count
@@ -946,7 +1165,8 @@ defmodule BeatgridWeb.DedupLive do
         <div class="flex flex-wrap items-center gap-2">
           <h2
             id={"group-#{@group.id}"}
-            class="min-w-0 break-words text-body-lg font-semibold text-ink"
+            title={@group_label}
+            class="min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-body-lg font-semibold text-ink"
           >
             {@group_label}
           </h2>
@@ -959,11 +1179,31 @@ defmodule BeatgridWeb.DedupLive do
           <span class="ml-auto shrink-0 font-mono text-body-sm text-ink-muted">
             {length(@members)} {copy_label(length(@members))}
           </span>
+          <button
+            :if={@selectable?}
+            id={"dedup-select-#{@group.id}"}
+            type="button"
+            phx-click="select"
+            phx-value-group={@group.id}
+            aria-pressed={to_string(@selected?)}
+            class="booth-feedback booth-press rounded-md border border-white/10 bg-input px-3 py-2 text-body-sm font-medium text-ink-secondary aria-pressed:border-primary aria-pressed:text-primary"
+          >
+            {if @selected?, do: "No lote · retirar", else: "Incluir no lote"}
+          </button>
         </div>
         <div class="mt-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <div class="min-w-0 text-body-sm text-ink-muted">
             <p title={@group.signature}>{match_description(@group.match_type)}</p>
-            <p :if={@divergence} class="font-medium text-amber">{@divergence}</p>
+            <p
+              :if={@divergence}
+              title={@divergence}
+              class="font-medium text-amber [overflow-wrap:anywhere]"
+            >
+              {if String.length(@divergence) > 75,
+                do: "Créditos diferentes nas cópias",
+                else: @divergence}
+            </p>
+            <p :if={@spared?} class="text-amber">A cópia com outro ISRC também fica na biblioteca.</p>
             <p :if={@recommendation} class="text-ink-secondary">Recomendada: {@recommendation}.</p>
           </div>
           <label
@@ -1053,7 +1293,16 @@ defmodule BeatgridWeb.DedupLive do
                 <span :if={cell.best?} class="mr-1.5 text-caption font-semibold text-green">
                   ▲ melhor
                 </span>
-                {cell.text}
+                <%= if String.length(cell.text) > 60 do %>
+                  <details>
+                    <summary class="cursor-pointer text-ink-secondary">
+                      {String.slice(cell.text, 0, 46)}…
+                    </summary>
+                    {cell.text}
+                  </details>
+                <% else %>
+                  {cell.text}
+                <% end %>
               </td>
             </tr>
           </tbody>
@@ -1061,6 +1310,26 @@ defmodule BeatgridWeb.DedupLive do
       </div>
 
       <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-white/6 px-4 py-3">
+        <p
+          :if={@leaving_tags != []}
+          data-dedup-warning
+          class="w-full text-body-sm text-amber [overflow-wrap:anywhere]"
+        >
+          Tags que ficam apenas na quarentena · {Enum.join(@leaving_tags, " · ")}
+        </p>
+        <p
+          :if={@timing_warning && @quarantine_count > 0}
+          data-duration-warning
+          class="w-full text-body-sm text-amber"
+        >
+          {@timing_warning}
+        </p>
+        <p
+          :if={!@selectable? && !@timing_warning && @quarantine_count > 0}
+          class="w-full text-body-sm text-ink-secondary"
+        >
+          Revise este grupo individualmente para preservar os dados de cada cópia.
+        </p>
         <p :if={!@keeper_id} class="mr-auto text-body text-coral">
           Nenhuma cópia disponível para manter. Confira os arquivos antes de procurar duplicatas novamente.
         </p>
@@ -1084,7 +1353,7 @@ defmodule BeatgridWeb.DedupLive do
           {copy_label(@quarantine_count)} para <span class="font-mono">_Quarantine/</span>
           e manter <b class="font-mono font-medium [overflow-wrap:anywhere]">{@keeper_path}</b>?
           <span class="block text-body-sm text-ink-muted">
-            A cópia mantida assume os lugares nos sets. Nada é apagado: Desfazer devolve o arquivo.
+            Tags, Selo Ouro, notas e marcadores ficam no arquivo de origem. Desfazer restaura os arquivos e mantém a troca nos sets.
           </span>
         </p>
         <button
@@ -1157,10 +1426,17 @@ defmodule BeatgridWeb.DedupLive do
         <.link
           navigate={TrackNavigation.from_dedup(@track.id)}
           aria-label={"Abrir #{@title}: #{@track.rel_path}"}
-          class="block font-mono text-body font-medium text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"
+          title={@track.rel_path}
+          class="line-clamp-2 font-mono text-body font-medium text-ink [overflow-wrap:anywhere] hover:text-primary hover:underline"
         >
           <span class="text-ink-secondary">{@dir}</span>{Path.basename(@track.rel_path)}
         </.link>
+        <p
+          :if={(@track.tags || []) != []}
+          class="mt-1 text-body-sm text-amber [overflow-wrap:anywhere]"
+        >
+          {Enum.join(@track.tags, " · ")}
+        </p>
         <p :if={@recommended?} class="mt-0.5 text-body-sm font-medium text-primary">Recomendada</p>
       </div>
     </div>
@@ -1303,6 +1579,7 @@ defmodule BeatgridWeb.DedupLive do
 
   defp failure_label(reason) when reason in [:eacces, :eperm], do: "sem permissão para mover"
   defp failure_label(:enospc), do: "sem espaço em disco"
+  defp failure_label(:stale), do: "cópias alteradas, confira o grupo"
   defp failure_label(_), do: "não foi possível mover o arquivo"
 
   defp group_count(groups) do
