@@ -75,6 +75,7 @@ Na Discotecagem, abra o nome ao lado de **FX Auto** para [comparar perfis de DJ]
 | Curadoria | Revisão de sugestões | Aprovar, corrigir ou rejeitar propostas de nome e classificação. Consultar e desfazer lotes aplicados. |
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Comparar cópias em Duplicatas, administrar as pastas de gênero em Gêneros e recuperar áudio danificado ou em quarentena em Recuperação de arquivos. |
 | Sets e palco | Montagem de sets | Em **Editar set**, ajustar a ordem, duplicar o set ou mesclar dois em uma nova sequência de trios. A página também permite planejar por duração, ouvir e exportar M3U. **Abrir na discotecagem** leva o set selecionado para os decks. |
+| Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Na montagem, vincule os sets originais, arraste blocos e confira minutos e estilos. **Abrir nova sessão na cabine** cria uma fila independente que aceita repetições. |
 | Sets e palco | Sets gravados | Estudar uma gravação longa, identificar trechos e abrir a faixa criada por um recorte. O reconhecimento pago com AudD pede confirmação. |
 | Sets e palco | Discotecagem | Mixar nos dois decks com vinil, scratch, efeitos, transições, fones e MIDI. Na vista **Faixas**, escolha a próxima gravação com o transporte à mão. A tecla `/` abre a busca. |
 | Sistema | Fila de tarefas | Filtrar downloads, importações e análises por tipo e estado, inspecionar erros e repetir uma tentativa. |

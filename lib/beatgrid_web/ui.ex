@@ -1321,4 +1321,13 @@ defmodule BeatgridWeb.UI do
     do: "border border-white/10 bg-input text-ink-secondary hover:text-ink"
 
   defp reject_btn_class(_), do: "text-ink-muted hover:bg-coral/10 hover:text-coral"
+  @doc "Use the same numbered colors in the night plan and performance."
+  def block_color(index) do
+    token =
+      Enum.at(~w(primary-soft amber coral-soft green violet-pink blue color-ink-secondary), index)
+
+    "--block-color:var(--#{token})"
+  end
+
+  def pad_block(number), do: String.pad_leading(to_string(number), 2, "0")
 end

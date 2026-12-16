@@ -78,6 +78,7 @@ Navigation labels are in Brazilian Portuguese.
 | Curadoria | Revisão de sugestões | Approve, edit or reject proposed names and classifications. Inspect and undo applied batches. |
 | Curadoria | Duplicatas · Gêneros · Recuperação de arquivos | Compare duplicate files, manage genre folders and recover damaged or quarantined audio in their respective pages. |
 | Sets e palco | Montagem de sets | Use **Editar set** to adjust the running order, duplicate a set or merge two into a new sequence of three-track groups. You can also plan by duration, audition the result and export M3U. **Abrir na discotecagem** opens the selected set in the booth. |
+| Sets e palco | [Grupos de sets](docs/performance.md#grupos-de-sets) | Link existing sets, drag entire blocks and check durations and styles. **Abrir nova sessão na cabine** starts an independent running order that supports repeated recordings. |
 | Sets e palco | Sets gravados | Study long recordings, identify segments and open extracted tracks. Paid AudD recognition requires confirmation. |
 | Sets e palco | Discotecagem | Mix live with two decks, vinyl, scratch, effects, transitions, headphones and MIDI. Use **Faixas** to browse with the transport in reach. Press `/` to focus search. |
 | Sistema | Fila de tarefas | Filter downloads, imports and analyses by type and state. Inspect errors and retry jobs. |

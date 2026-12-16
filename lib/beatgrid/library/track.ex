@@ -21,6 +21,7 @@ defmodule Beatgrid.Library.Track do
   @timestamps_opts [type: :utc_datetime]
 
   schema "tracks" do
+    field :playback_id, :string, virtual: true
     field :rel_path, :string
     field :filename, :string
     field :content_sha256, :string
@@ -200,4 +201,8 @@ defmodule Beatgrid.Library.Track do
 
   @doc "Allowed `loudness_measurement_origin` enum values."
   def loudness_measurement_origins, do: @loudness_measurement_origins
+  @doc "Unique in the running order, even for two appearances of one recording."
+  def playback_id(%{playback_id: key}) when is_binary(key), do: key
+  def playback_id(%{id: id}), do: id
+  def playback_id(nil), do: nil
 end

@@ -23,7 +23,7 @@ const viewports = [
 const destinations = [
   '/', '/importados', '/importados?origem=local', '/painel',
   '/revisao?aba=renames', '/revisao?aba=classifications', '/revisao?aba=auditoria',
-  '/dedup', '/generos', '/resgate', '/set', '/discotecagem', '/sets-online',
+  '/dedup', '/generos', '/resgate', '/set', '/grupos', '/discotecagem', '/sets-online',
   '/jobs', '/manutencao', '/ajustes',
 ];
 
@@ -53,6 +53,7 @@ async function samplePaths(browser) {
     for (const { route, prefix, label } of [
       { route: '/', prefix: '/track/', label: 'track detail' },
       { route: '/set', prefix: '/set/', label: 'set detail' },
+      { route: '/grupos', prefix: '/grupos/', label: 'set group detail' },
       { route: '/sets-online', prefix: '/sets-online/', label: 'recording detail' },
     ]) {
       await visit(page, route);
