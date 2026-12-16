@@ -1,5 +1,5 @@
-alias Beatgrid.Library.Tracks
 alias Beatgrid.{BrowserFixture, Factory, Library, Markers, Sets}
+alias Beatgrid.Library.Tracks
 
 BrowserFixture.run(fn url ->
   rate = 16_000
