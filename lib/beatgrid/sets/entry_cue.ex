@@ -1,7 +1,7 @@
 defmodule Beatgrid.Sets.EntryCue do
   @moduledoc "Selects the incoming record position for a prepared pair, in source milliseconds."
   alias Beatgrid.Library
-  alias Beatgrid.Library.{Marker, RepeatedCue}
+  alias Beatgrid.Library.{Marker, MusicalOpening, RepeatedCue}
 
   @max_intro_skip_ms 10_000
   @max_section_ms 32_000
@@ -25,12 +25,20 @@ defmodule Beatgrid.Sets.EntryCue do
     end
   end
 
+  @doc "Source times for the booth. A suggestion is not permission to seek."
+  @spec opening_info(map()) :: map()
+  def opening_info(incoming), do: MusicalOpening.info(incoming)
+
   defp opening(incoming) do
-    case Marker.manual(incoming, "intro") do
-      %{"ms" => ms} -> {:manual, ms}
-      nil -> {:auto, intro_head(incoming)}
+    cond do
+      manual = Marker.manual(incoming, "intro") -> {:manual, manual["ms"]}
+      MusicalOpening.youtube?(incoming) -> measured_head(opening_info(incoming))
+      true -> {:auto, intro_head(incoming)}
     end
   end
+
+  defp measured_head(%{confidence: :high, start_ms: ms}), do: {:auto, ms}
+  defp measured_head(_), do: {:auto, nil}
 
   @doc "First credible opening for a direct launch, giving the DJ's marked chorus priority."
   @spec repeated_opening(Library.Track.t()) :: non_neg_integer() | nil

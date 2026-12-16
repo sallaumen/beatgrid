@@ -501,6 +501,12 @@ defmodule Beatgrid.Library.Tracks do
           {:error,
            track |> Ecto.Changeset.change() |> Ecto.Changeset.add_error(:id, "is missing")}
 
+        %{content_sha256: sha} when sha != track.content_sha256 ->
+          {:error,
+           track
+           |> Ecto.Changeset.change()
+           |> Ecto.Changeset.add_error(:content_sha256, "has changed")}
+
         %{cue_points: cues} ->
           # Keep associations the caller loaded; compare against the locked cue list.
           %{track | cue_points: cues}

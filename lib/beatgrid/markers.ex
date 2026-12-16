@@ -9,7 +9,7 @@ defmodule Beatgrid.Markers do
 
   alias Beatgrid.Audio.MarkerDetector
   alias Beatgrid.Library
-  alias Beatgrid.Library.{EndingVoice, RepeatedCue, Track, Tracks}
+  alias Beatgrid.Library.{EndingVoice, MusicalOpening, RepeatedCue, Track, Tracks}
   alias Beatgrid.Lyrics
   alias Beatgrid.Playback
   alias Beatgrid.Playback.QuietMode
@@ -74,8 +74,14 @@ defmodule Beatgrid.Markers do
         true -> Map.put(outro, "drop_db", detection.outro_drop_db)
       end
 
-    [marker(detection[:intro_ms], "intro"), measured | sections]
+    [intro(detection, track, lines), measured | sections]
     |> Enum.reject(&is_nil/1)
+  end
+
+  defp intro(detection, track, lines) do
+    if MusicalOpening.youtube?(track) and Map.has_key?(detection, :opening),
+      do: MusicalOpening.marker(track, detection.opening, lines),
+      else: marker(detection[:intro_ms], "intro")
   end
 
   defp marker(ms, type) when is_integer(ms) and ms >= 0,
