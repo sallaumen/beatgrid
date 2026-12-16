@@ -38,7 +38,22 @@ defmodule Beatgrid.SetsBreatherSettingsTest do
 
     assert Sets.breather_census() == %{sets: 2, breathers: live}
     assert Sets.breather_census(2).breathers > Sets.breather_census(4).breathers
-    assert Sets.breather_every() == 4
+    assert Sets.breather_every() == 3
+  end
+
+  test "default pauses follow complete trios and a saved cadence takes precedence" do
+    {set, tracks} = breather_set(8)
+    {:ok, _} = Sets.connect_all(set)
+
+    pauses = fn ->
+      for {track, index} <- Enum.with_index(Enum.take(tracks, 7), 1),
+          Sets.entry_after(set.id, track.id).transition["breather"],
+          do: index
+    end
+
+    assert pauses.() == [3, 6]
+    {:ok, _} = Settings.put(:breather_every, 4)
+    assert pauses.() == [4]
   end
 
   test "an appended track beyond the cadence gap gets no timed vocal handoff bonus" do

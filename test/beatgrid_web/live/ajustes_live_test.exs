@@ -167,7 +167,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
     assert has_element?(
              view,
              "#ajuste-effect-breather_gap_s",
-             "Num set de 40 músicas: 9 respiros"
+             "Num set de 40 músicas: 13 respiros"
            )
 
     view |> form("#ajuste-instrumental_min", value: "50") |> render_change()
@@ -236,32 +236,32 @@ defmodule BeatgridWeb.AjustesLiveTest do
       {:ok, _} = Beatgrid.Sets.create_filled("Baile", for(_ <- 1..6, do: insert(:track)))
       {:ok, view, _html} = live(conn, ~p"/ajustes")
 
-      view |> form("#ajuste-breather_every", value: "3") |> render_submit()
+      view |> form("#ajuste-breather_every", value: "4") |> render_submit()
 
       confirm = "#ajuste-confirm-breather_every"
       assert has_element?(view, confirm <> " [role=alert]", "Move os respiros de 1 set salvo")
       assert has_element?(view, confirm <> " button[phx-click=confirm]", "Confirmar")
       refute has_element?(view, "#ajuste-save-breather_every")
-      assert Beatgrid.Sets.breather_every() == 4
+      assert Beatgrid.Sets.breather_every() == 3
 
       view |> element(confirm <> " button[phx-click=cancel_confirm]") |> render_click()
       refute has_element?(view, confirm)
-      assert has_element?(view, "#ajuste-value-breather_every[value='3']")
+      assert has_element?(view, "#ajuste-value-breather_every[value='4']")
       assert has_element?(view, "#ajuste-save-breather_every")
-      assert Beatgrid.Sets.breather_every() == 4
+      assert Beatgrid.Sets.breather_every() == 3
 
       view |> form("#ajuste-breather_every") |> render_submit()
       view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
-      assert Beatgrid.Sets.breather_every() == 3
+      assert Beatgrid.Sets.breather_every() == 4
       refute has_element?(view, confirm)
       assert has_element?(view, "#ajuste-feedback-breather_every[role=status]", "Valor salvo.")
 
       # Restoring the default moves the same sets: it asks too.
       view |> element("#ajuste-default-breather_every") |> render_click()
       assert has_element?(view, confirm <> " [role=alert]", "Move os respiros")
-      assert Beatgrid.Sets.breather_every() == 3
-      view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
       assert Beatgrid.Sets.breather_every() == 4
+      view |> element(confirm <> " button[phx-click=confirm]") |> render_click()
+      assert Beatgrid.Sets.breather_every() == 3
     end
 
     test "typing again withdraws a pending confirmation", %{conn: conn} do
@@ -428,7 +428,7 @@ defmodule BeatgridWeb.AjustesLiveTest do
 
     assert render(view) =~ "Ajustes"
     refute has_element?(view, "[id^='ajuste-discard-']")
-    assert Beatgrid.Sets.breather_every() == 4
+    assert Beatgrid.Sets.breather_every() == 3
   end
 
   defp text(html), do: html |> LazyHTML.from_fragment() |> LazyHTML.text()

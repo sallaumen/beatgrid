@@ -66,7 +66,7 @@ defmodule Beatgrid.Settings.Registry do
         display: :count,
         min: 2,
         max: 10,
-        default: 4,
+        default: Sets.Breather.default_every(),
         unit: "músicas",
         effective: &Sets.breather_every/0
       },
