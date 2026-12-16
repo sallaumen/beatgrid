@@ -7,6 +7,7 @@ defmodule BeatgridWeb.BoothTracks do
   every event, the selected tracks and the playback state.
   """
   use BeatgridWeb, :html
+  alias BeatgridWeb.RecordOpening
 
   import BeatgridWeb.UI
 
@@ -50,6 +51,7 @@ defmodule BeatgridWeb.BoothTracks do
         if(@emphasis, do: "text-body-lg font-semibold", else: "text-body-lg font-medium")
       ]}
     >
+      <RecordOpening.source track={@track} />
       {@track.tag_title || @track.filename}
       <.icon name="hero-arrow-top-right-on-square" class="inline-block size-3 text-ink-muted" />
     </.link>

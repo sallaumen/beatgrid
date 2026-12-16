@@ -1,6 +1,7 @@
 defmodule BeatgridWeb.LibraryLive do
   @moduledoc "Biblioteca — the filterable track table."
   use BeatgridWeb, :live_view
+  alias BeatgridWeb.RecordOpening
 
   import BeatgridWeb.UI
 
@@ -2062,6 +2063,7 @@ defmodule BeatgridWeb.LibraryLive do
             >
               {title}
             </.link>
+            <RecordOpening.source track={track} />
             <.gold_control track={track} title={title} />
             <span
               :if={track.source_playlist == "recorte"}
