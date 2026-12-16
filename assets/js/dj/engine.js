@@ -1399,7 +1399,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (!hint.transition || deck.waitForTrackEnd) return
     if (!hintFireable(hint)) return // waits; the ended fallback still covers it
 
-    const fromMs = firePoint(hint.transition, deck)
+    const paddedEnd = paddedBreatherEnd(hint.transition, deck)
+    const fromMs = firePoint(hint.transition, deck, paddedEnd)
     // A natural cut needs a verified long suffix; ordinary endings still belong to EOF.
     if (hint.transition.finish_at_end && fromMs >= deck.duration * 1000) return
     const pos = deck.positionMs()
@@ -1409,7 +1410,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     // Inside the window only: toggling AUTO on far past the mark must not slam
     // an instant transition — the ended fallback covers the overshoot.
-    if (deck.loop.on || (!hint.transition.finish_at_end && pos > fromMs + RAMP.autoFireSlackMs)) return
+    if (deck.loop.on || (paddedEnd == null && !hint.transition.finish_at_end && pos > fromMs + RAMP.autoFireSlackMs)) return
     if (pos < fromMs) {
       // Media progress events are coarse. Wake at the marked beat, then check
       // the playing head again because buffering can stop the record mid-phrase.
@@ -1423,7 +1424,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       return
     }
 
-    boundaryOnce(deck.trackId, () => fireTransition(deck, decks[hint.deck], hint.transition, "auto", "window", hint.set_id))
+    boundaryOnce(deck.trackId, () => fireTransition(
+      deck, decks[hint.deck], hint.transition, "auto", "window", hint.set_id, paddedEnd != null
+    ))
   }
 
   function naturalFirePoint(transition, deck) {
@@ -1439,7 +1442,20 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     return Math.min(end, audio.lastSoundS * 1000 + transition.ending_gap_ms * rate + state.postponeMs)
   }
 
-  function firePoint(transition, deck) {
+  // A long, measured suffix is already quiet. Wait for the last sounding
+  // stereo bucket, then count the full dance-floor pause exactly once.
+  function paddedBreatherEnd(transition, deck) {
+    if (!transition.breather || transition.finish_at_end || programDeck() !== deck.id) return null
+    const audio = getRecordedEnding(deck.trackId)
+    if (!audio || !(Math.abs(audio.durationS - deck.duration) <= 0.1)) return null
+    if (!(deck.playbackRate > 0) || (audio.durationS - audio.lastSoundS) / deck.playbackRate < RAMP.breatherMaxTailS) return null
+    if (deck.echoSend.gain.value >= 0.0001 || deck.echoTailUntil > ctx.currentTime ||
+        ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on")) return null
+    return audio.lastSoundS * 1000
+  }
+
+  function firePoint(transition, deck, paddedEnd = paddedBreatherEnd(transition, deck)) {
+    if (paddedEnd != null) return paddedEnd + state.postponeMs
     const duration = deck.duration
     if (transition.finish_at_end) return naturalFirePoint(transition, deck)
     const mark = transition.breather && Number.isFinite(duration) && duration > 0
@@ -1475,7 +1491,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     scribble: scratchDrop,
   })
 
-  function fireTransition(from, to, transition, mode, origin, setId) {
+  function fireTransition(from, to, transition, mode, origin, setId, paddedEnd = false) {
     const token = interruptTransition()
     const type = transition["type"] || "cut"
     const breather = transition["breather"] === true
@@ -1521,7 +1537,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
     const naturalGap = origin === "ended" && transition.finish_at_end && transition.ending_gap_ms > 0
     if (breather || naturalGap) {
-      breatherOut(from, to, transition, event, token, naturalGap)
+      breatherOut(from, to, transition, event, token, naturalGap, paddedEnd)
       return
     }
     const wasPlaying = to.audible()
@@ -2142,8 +2158,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // Respiro do salão: a música que sai toca até o FIM DE VERDADE — o eco
   // estica a última frase, a pista fica em silêncio para agradecer e trocar
   // de par, e só então a próxima entra. A regra do forró, não do rádio.
-  function breatherOut(from, to, transition, event, token, naturalGap) {
-    const style = transition["type"] || "echo"
+  function breatherOut(from, to, transition, event, token, naturalGap, paddedEnd) {
+    const style = paddedEnd ? "cut" : transition["type"] || "echo"
     const now = ctx.currentTime
 
     const echoPhrase = style === "echo" && !from.ended()
@@ -2215,7 +2231,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     state.breatherGap = gap
 
-    if (from.ended()) {
+    if (paddedEnd) from.pause()
+    if (paddedEnd || from.ended()) {
       gap.beginGap()
     } else if (event.mode === "manual" && from.duration - from.positionMs() / 1000 > RAMP.breatherMaxTailS + 1) {
       // An explicit early fire shortens the current phrase. AUTO always waits
