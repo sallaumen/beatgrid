@@ -3,7 +3,7 @@
 # MIX_ENV=test mix run --no-start test/browser/notebook_viewports.exs
 # Playwright and its Chromium and WebKit binaries must be available to Node.
 # BEATGRID_BROWSER=webkit checks one engine (CI installs WebKit only).
-alias Beatgrid.{BrowserFixture, Factory, Sets}
+alias Beatgrid.{BrowserFixture, Factory, SetGroups, Sets}
 alias BeatgridWeb.Router
 
 BrowserFixture.run(fn url ->
@@ -32,6 +32,10 @@ BrowserFixture.run(fn url ->
       matched_track_id: track.id
     )
   end
+
+  {:ok, group} = SetGroups.create("Ensaio por blocos", :planner)
+  {:ok, _} = SetGroups.link(group.id, set.id, 40, :planner)
+  {:ok, _} = SetGroups.link(group.id, set.id, 40, :planner)
 
   routes =
     for %{plug: Phoenix.LiveView.Plug, path: path} <- Phoenix.Router.routes(Router),
