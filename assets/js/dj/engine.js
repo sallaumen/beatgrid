@@ -898,7 +898,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const deck = decks[state.activeDeck]
     if (!deck?.trackId) return {deck: null}
     const until = state.autoOn && state.hint?.transition && !deck.waitForTrackEnd
-      ? firePoint(state.hint.transition, deck) - 4000 : Infinity
+      ? firePoint(autoHint(deck).transition, deck) - 4000 : Infinity
     if (!checkAudio) return {deck, until}
     const ready = roomAvailable && masterLevel > .001 && ctx.state !== "suspended" && ctx.state !== "interrupted" &&
       deck.audible() && (deck.entry || deck.ready()) && !deck.seeking() && !deckHeld(deck.id) &&
@@ -1389,7 +1389,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function maybeFire(deck) {
     if (deck.id === state.activeDeck) clearTimeout(autoCueTimer)
     if (passage.current()?.pair.from === deck.id) return passage.check()
-    const hint = state.hint
+    const hint = autoHint(deck)
     if (!roomAvailable || !state.autoOn || !hint || deck.id !== state.activeDeck) return
     if (deck.seeking()) return
     // pause() and scrubbing both fire 'timeupdate' — a jog-held (or otherwise
@@ -1455,6 +1455,28 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       }
     }
     return skipMs
+  }
+
+  // The server checks the marked voice and manual cues. Only substitute a
+  // blend for a natural cut when the live decks still match that evidence.
+  function autoHint(deck) {
+    const hint = state.hint
+    if (!hint?.transition?.blend_tail || deck.id !== state.activeDeck || !blendTail(hint.transition, deck)) return hint
+    const transition = {...hint.transition, type: "crossfade", finish_at_end: false, from_ms: deck.duration * 1000 - 5000}
+    return {...hint, transition}
+  }
+
+  function blendTail(transition, deck) {
+    if (!transition.finish_at_end || transition.type !== "cut" ||
+        transition.breather || !(transition.ending_gap_ms > 0) || state.postponeMs) return false
+    if (!(Math.abs(transition.from_ms - deck.duration * 1000) <= 100)) return false
+    const opening = openingRestMs(transition)
+    if (opening == null || opening > 800 || deck.playbackRate !== 1 || deck.loop.on) return false
+    const audio = getRecordedEnding(deck.trackId), to = decks[state.hint.deck]
+    return audio?.fades && Math.abs(audio.durationS - deck.duration) <= .1 &&
+      audio.durationS - audio.lastSoundS < .5 && deck.positionMs() <= deck.duration * 1000 - 4500 &&
+      programDeck() === deck.id && to.playbackRate === 1 && to.duration >= 10 &&
+      dryForBlend(deck) && dryForBlend(to) && !ONE_CLICK_FX.some(kind => deck.fx.state(kind) === "on")
   }
 
   function naturalFirePoint(transition, deck) {
@@ -3353,7 +3375,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       if (ended) handleEnded(ended.deck, ended.trackId, ended.saved)
       else if (state.waitingForNext && from?.ended()) handleEnded(from)
       else if (gap && gap.deadline <= performance.now()) gap.start()
-      else if (from && state.hint?.transition && from.positionMs() >= firePoint(state.hint.transition, from)) {
+      else if (from && state.hint?.transition && from.positionMs() >= firePoint(autoHint(from).transition, from)) {
         // The ordinary AUTO window passed unheard. Keep this record until its next boundary.
         from._seekGuard = true
       }
@@ -3408,7 +3430,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const hint = state.hint
       const active = state.activeDeck
       if (!hint || !hint.transition || !active || decks[active].waitForTrackEnd) return null
-      return firePoint(hint.transition, decks[active])
+      return firePoint(autoHint(decks[active]).transition, decks[active])
     },
 
     // "Ainda não!" — push the AUTO fire point forward for this boundary only.

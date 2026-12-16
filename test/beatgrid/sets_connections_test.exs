@@ -34,11 +34,17 @@ defmodule Beatgrid.SetsConnectionsTest do
       hint = Sets.entry_after(set.id, a.id)
       assert %{"pair_rest" => true, "to_ms" => 0} = hint.transition
 
+      assert hint.transition["blend_tail"]
+      vocal = %{a | raw_tags: %{"lyrics" => "[03:16.00]Final inventado"}}
+      refute Sets.retime_hint(hint, vocal, b).transition["blend_tail"]
+      refute Sets.retime_hint(hint, %{a | sacred_ending: true}, b).transition["blend_tail"]
+
       for ms <- [0, 750] do
         marked = %{b | cue_points: [%{"type" => "intro", "source" => "manual", "ms" => ms}]}
         updated = Sets.retime_hint(hint, a, marked).transition
         assert updated["to_ms"] == ms
         refute updated["pair_rest"]
+        refute updated["blend_tail"]
       end
 
       refute Sets.retime_hint(hint, %{a | sacred_ending: true}, b).transition["pair_rest"]

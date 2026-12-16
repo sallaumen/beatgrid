@@ -61,6 +61,24 @@ defmodule Beatgrid.Sets.AutomaticEnding do
 
   def pair_rest?(_decision, _timing, _from, _into), do: false
 
+  @doc "Permit an armed pair to blend only if the last five seconds have no marked voice."
+  @spec allow_tail_blend(map() | nil, Library.Track.t()) :: map() | nil
+  def allow_tail_blend(%{"pair_rest" => true} = hint, %{duration_ms: ms} = from)
+      when is_integer(ms) and ms >= 16_000 do
+    if Marker.manual(from, "outro") ||
+         EndingVoice.protected?(from, Lyrics.lines(from.id), ms - 5_000) do
+      hint
+    else
+      Map.merge(hint, %{
+        "blend_tail" => true,
+        "timing_reason" =>
+          "Se o volume cair e continuar baixo, o Auto pode misturar os últimos 5 s. Caso contrário, espera o fim."
+      })
+    end
+  end
+
+  def allow_tail_blend(hint, _from), do: hint
+
   defp pinned?(decision, from, exit) do
     match?({_, :learned}, exit) or not is_nil(Marker.manual(from, "outro")) or
       decision["vocal_from_track_id"] == from.id

@@ -449,7 +449,11 @@ defmodule Beatgrid.Sets do
       position: entry.position,
       role: entry.role,
       decision: entry.transition,
-      transition: entry |> effective_transition(outgoing) |> hint_transition(outgoing, track),
+      transition:
+        entry
+        |> effective_transition(outgoing)
+        |> hint_transition(outgoing, track)
+        |> AutomaticEnding.allow_tail_blend(outgoing),
       bpm: Library.effective(track).bpm,
       outgoing_bpm: Library.effective(outgoing).bpm,
       duration_ms: track.duration_ms,
@@ -574,7 +578,7 @@ defmodule Beatgrid.Sets do
       |> refresh_vocal_reason(timing)
       |> Map.put_new_lazy("timing_reason", fn -> exit_reason(timing.source, outgoing) end)
 
-    hint = Map.delete(hint, "pair_rest")
+    hint = Map.drop(hint, ["pair_rest", "blend_tail"])
 
     cond do
       transition["breather"] ->
