@@ -112,3 +112,50 @@ class SceneReviewTest(unittest.TestCase):
         audio[tail:, 1] = audio[tail:, 0]
         beats = BEATS + list(range(round(onset + 90), 24000, 500))
         self.assertLess(estimate(audio, RATE, beats)["ms"], 6000)
+
+
+class LongVideoTest(unittest.TestCase):
+    def scene(self, length=87, mono_music=False, wide_seconds=10, bass=True):
+        rng = np.random.default_rng(17)
+        # Narrow, dynamic programme sound. A short wide lead precedes the bass.
+        prefix = rng.normal(0, .04, (length, RATE))
+        prefix[::3] *= .04
+        if mono_music:
+            prefix += .1 * np.sin(np.arange(RATE) * 2 * np.pi * 90 / RATE)
+        mono = np.repeat(prefix.reshape(-1, 1), 2, axis=1)
+        pickup = rng.normal(0, .07, (RATE * wide_seconds, 2))
+        song = rng.normal(0, .04, (RATE * 24, 2))
+        if bass:
+            song += .12 * np.sin(np.arange(len(song)) * 2 * np.pi * 100 / RATE)[:, None]
+        return np.vstack((mono, pickup, song)).astype('f'), list(range(length*1000+150, (length+30)*1000, 460))
+
+    def test_video_uses_the_wide_pickup_not_the_later_bass(self):
+        for seconds in (72, 119):
+            pcm, beats = self.scene(seconds)
+            self.assertEqual(estimate(pcm, RATE, beats),
+                             {"ms": seconds*1000-200, "beat_ms": beats[0], "reason": "video"})
+
+    def test_a_pan_a_mono_song_or_missing_pulse_is_not_a_long_intro(self):
+        for options in ({"mono_music": True}, {"wide_seconds": 2}, {"bass": False}, {}):
+            pcm, beats = self.scene(**options)
+            self.assertNotEqual(estimate(pcm, RATE, beats if options else [])["reason"], "video")
+
+    def test_long_silence_and_an_isolated_pickup_are_distinct(self):
+        pcm, beats = self.scene()
+        pcm[:87*RATE] = 0
+        self.assertEqual(estimate(pcm, RATE, beats)["reason"], "silence")
+        pcm[500, 1] = .05
+        self.assertEqual(estimate(pcm, RATE, beats)["ms"], 0)
+
+    def test_second_read_is_bounded_and_ordinary_stereo_stays_on_the_short_path(self):
+        from unittest.mock import patch
+        from musical_opening import recorded_opening
+
+        pcm, beats = self.scene()
+        with patch("musical_opening.read_stereo", side_effect=[pcm[:48*RATE], pcm]) as read:
+            self.assertEqual(recorded_opening("fixture", RATE, beats)["ms"], 86800)
+            self.assertEqual([args[2] for args, _ in read.call_args_list], [48, 174])
+        stereo = np.random.default_rng(8).normal(0, .04, (48*RATE, 2))
+        with patch("musical_opening.read_stereo", return_value=stereo) as read:
+            self.assertEqual(recorded_opening("fixture", RATE, beats)["ms"], 0)
+            read.assert_called_once_with("fixture", RATE, 48)

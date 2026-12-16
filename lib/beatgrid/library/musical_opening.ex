@@ -1,11 +1,11 @@
 defmodule Beatgrid.Library.MusicalOpening do
-  @moduledoc "File-bound opening evidence. An audible lead-in always requires review."
+  @moduledoc "File-bound opening evidence. Only verified silence or a high-confidence video opening may advance playback."
   alias Beatgrid.Library.{Marker, TimedLyrics}
 
   alias Beatgrid.YouTube.Link
 
   @version 1
-  @limit 48_000
+  @limit 150_000
 
   @spec youtube?(map()) :: boolean()
   def youtube?(%{source_playlist: "youtube"}), do: true
@@ -25,7 +25,7 @@ defmodule Beatgrid.Library.MusicalOpening do
         %{"ms" => ms, "reason" => reason} = point,
         lines
       )
-      when valid_position(sha, duration, ms) and reason in ~w(original silence change) do
+      when valid_position(sha, duration, ms) and reason in ~w(original silence change video) do
     silence = if reason == "change", do: safe_prefix(track, lines, point["silence_ms"], ms)
     reason = if earlier_voice?(track, lines, ms), do: "voice", else: reason
 
@@ -92,11 +92,16 @@ defmodule Beatgrid.Library.MusicalOpening do
 
   defp decide(track, ms, why, beat) do
     cond do
+      why == "video" and youtube?(track) and ms >= 59_800 and
+        track.duration_ms - ms >= 24_000 and is_integer(beat) and beat - ms <= 1_000 and
+          not earlier_voice?(track, [], ms) ->
+        result(ms, ms, :high, :video, beat)
+
       why == "silence" and ms >= 500 and not earlier_voice?(track, [], ms) ->
         result(ms, ms, :high, :silence, beat)
 
-      why in ~w(voice change silence) and ms > 0 ->
-        result(0, ms, :review, if(why == "change", do: :change, else: :voice), beat)
+      why in ~w(voice change silence video) and ms > 0 ->
+        result(0, ms, :review, if(why in ~w(change video), do: :change, else: :voice), beat)
 
       true ->
         unknown()

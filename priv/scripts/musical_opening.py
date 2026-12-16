@@ -3,6 +3,8 @@ import subprocess
 import numpy as np
 
 WINDOW_S = 48
+MAX_INTRO_S = 150
+CONFIRM_S = 24
 FRAME_MS = 50
 LEAD_MS = 200
 EARLY_CHANGE_MS = 10_000
@@ -12,15 +14,78 @@ CONTEXT_FRAMES = 600  # six seconds at splice resolution
 
 
 def recorded_opening(path, rate, beats_ms):
+    pcm = read_stereo(path, rate, WINDOW_S)
+    # Leave ordinary songs on the original budget. Only inspect more audio
+    # after silence or an unusually narrow, dynamic programme introduction.
+    if len(pcm) >= rate * WINDOW_S and extend_search(pcm, rate):
+        pcm = read_stereo(path, rate, MAX_INTRO_S + CONFIRM_S)
+    return estimate(pcm, rate, beats_ms)
+
+
+def read_stereo(path, rate, seconds):
     # Keep channels apart. Centre cancellation must never look like silence.
     cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", path, "-map", "0:a:0",
-           "-t", str(WINDOW_S), "-ac", "2", "-ar", str(rate), "-f", "f32le", "-"]
+           "-t", str(seconds), "-ac", "2", "-ar", str(rate), "-f", "f32le", "-"]
     data = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return estimate(np.frombuffer(data, dtype="<f4").reshape(-1, 2), rate, beats_ms)
+    return np.frombuffer(data, dtype="<f4").reshape(-1, 2)
+
+
+def stereo_profile(pcm, rate):
+    seconds = pcm[:len(pcm)//rate * rate].reshape(-1, rate, 2)
+    power = np.mean(seconds ** 2, axis=(1, 2))
+    side = np.mean((seconds[:, :, 0] - seconds[:, :, 1]) ** 2, axis=1) * .25
+    return power, side / np.maximum(power, 1e-12)
+
+
+def extend_search(pcm, rate):
+    if np.max(np.abs(pcm)) <= .00003:
+        return True
+    power, width = stereo_profile(pcm, rate)
+    low, high = np.percentile(power, [10, 90])
+    return (np.percentile(width, 90) < .001 and np.median(power) > 1e-6 and
+            high > 25 * low)
+
+
+def bass_fraction(pcm, rate):
+    # One-second windows give one Hz per bin. Keep the analysis gain independent.
+    mono = pcm.reshape(-1, rate, 2).mean(axis=2)
+    spectrum = np.abs(np.fft.rfft(mono * np.hanning(rate), axis=1)) ** 2
+    return spectrum[:, 40:141].sum(axis=1) / np.maximum(spectrum.sum(axis=1), 1e-12)
+
+
+def video_opening(pcm, rate, beats):
+    """Require a narrow programme, a sustained wide pickup and a new bass bed."""
+    if (pcm.ndim != 2 or pcm.shape[1] != 2 or len(pcm) < (60 + CONFIRM_S) * rate
+            or not extend_search(pcm[:rate*WINDOW_S], rate)):
+        return None
+    power, width = stereo_profile(pcm, rate)
+    for at in range(60, min(MAX_INTRO_S, len(power) - CONFIRM_S) + 1):
+        if not np.all(width[at:at+8] > .15) or np.min(power[at:at+8]) < 1e-5:
+            continue
+        # Allow a short stereo swell before the launch, but never a previous song.
+        if np.max(width[:at-6]) >= .005 or np.median(power[:at-6]) < 1e-6:
+            return None
+        pulse = [beat for beat in beats if beat >= at * 1000][:16]
+        if len(pulse) < 16 or pulse[0] - at*1000 > 750 or not stable(np.asarray(pulse)):
+            return None
+        bass = bass_fraction(pcm[:(at+CONFIRM_S)*rate], rate)
+        if (np.percentile(bass[:at-6], 90) >= .2 or np.max(bass[at:at+8]) >= .1 or
+                np.count_nonzero(bass[at+8:] > .3) < 8):
+            return None
+        return evidence(at * 1000 - LEAD_MS, beats, "video")
+    return None
 
 
 def estimate(pcm, rate, beats_ms):
-    """Preserve the first audible event, even when it precedes the tracked pulse."""
+    """Keep the original short-window evidence unless a long opening is proven."""
+    if len(pcm) > WINDOW_S * rate:
+        if not np.isfinite(pcm).all():
+            return None
+        video = video_opening(pcm, rate, beats_ms)
+        if video:
+            return video
+        if np.max(np.abs(pcm[:WINDOW_S*rate])) > .00003:
+            pcm = pcm[:WINDOW_S*rate]
     size = rate * FRAME_MS // 1000
     frames = len(pcm) // size
     if frames < 60 or not np.isfinite(pcm).all():
@@ -43,7 +108,7 @@ def estimate(pcm, rate, beats_ms):
         if silence and start < change["ms"]:
             change["silence_ms"] = start
         return change
-    if silence:
+    if silence and start <= MAX_INTRO_S * 1000:
         return evidence(start, beats_ms, "silence")
     return evidence(0, beats_ms, "original")
 
