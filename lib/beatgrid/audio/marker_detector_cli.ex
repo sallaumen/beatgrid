@@ -66,6 +66,9 @@ defmodule Beatgrid.Audio.MarkerDetectorCli do
         do: Map.put(detection, :outro_drop_db, m["outro_drop_db"]),
         else: detection
 
+    detection =
+      if is_map(m["opening"]), do: Map.put(detection, :opening, m["opening"]), else: detection
+
     case m do
       %{"repeats" => matches} when is_list(matches) -> Map.put(detection, :repeats, matches)
       _ -> detection
