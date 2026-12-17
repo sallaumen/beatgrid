@@ -275,7 +275,9 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
 function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers, protectedSpans,
   bandPhrase, horizonEligible, roll, decisions, untilMs}) {
   const palette = rules.beds.filter(kind => PASSAGE_BEDS.includes(kind))
-  if (!palette.length || chosen.length >= rules.trackLimit) return
+  // The measured stereo and pickup paths are independent of filter pedals.
+  const independent = rules.psychedelicHigh && (rules.reversoMax || (rules.horizonteMax && horizonEligible))
+  if ((!palette.length && !independent) || chosen.length >= rules.trackLimit) return
   const protectedTimes = [...protectedSpans]
   // A ringing tail after the last tracked beat is not another phrase.
   let end = Math.min(durationMs - END_CLEAR_BEATS * beat, beats.at(-1 - END_CLEAR_BEATS) ?? 0, untilMs)
@@ -380,11 +382,12 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
 }
 
 function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions) {
-  // Probe one stereo change, preferring the strongest opening. Checking peak
+  // Probe the strongest opening and at most one extra change on Muito. Checking peak
   // margin requires reading every sample and should not run for every bar.
   const wide = selected.filter(m => !m.arrival && m.widthChange > 0.08).sort((a, b) => b.widthChange - a.widthChange)[0]
-  const canWiden = horizonEligible && chosen.filter(m => m.kind === "horizonte").length < rules.horizonteMax
-  let triedWidth = false
+  const favourWidth = rules.psychedelicHigh && amountOf(rules, "horizonte") > 1
+  let probes = favourWidth ? 2 : 1
+  let free = horizonEligible ? rules.horizonteMax - chosen.filter(m => m.kind === "horizonte").length : 0
   for (const phrase of selected.sort((a, b) => a.fromMs - b.fromMs)) {
     const {fromMs, bright} = phrase
     if (phrase.arrival) {
@@ -412,16 +415,20 @@ function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonElig
     // of a jet. A mono record or insufficient headroom keeps the original.
     const narrowing = !wide && rules.psychedelicHigh && kind === "jato" && phrase.widthChange < -0.05 &&
       phrase.contrast >= 0.2 && amountOf(rules, "horizonte") >= amountOf(rules, "jato")
-    if (canWiden && !triedWidth && (phrase === wide || narrowing)) {
-      triedWidth = true
+    const second = favourWidth && kind === "jato" && phrase.widthChange > 0.08 &&
+      wide && fromMs > wide.fromMs && recent[0]?.kind !== "horizonte"
+    if (free > 0 && probes > 0 && (phrase === wide || narrowing || second)) {
+      probes--
       if (horizonEligible(fromMs, phrase.tailMs)) kind = "horizonte"
     }
+    if (!kind) continue
     // Free the brighter second bar unless the band is already easing off.
     const tailMs = rules.psychedelicHigh && kind === "jato" && bright && !phrase.easing ? grid.shift(fromMs, BAR_BEATS) : phrase.tailMs
     const move = {id: kind + "@" + Math.round(tailMs), layer: "banda", group: FX_GROUP[kind], kind,
       fromMs, landMs: tailMs, tailMs, label: null}
     if (!fits(move, chosen, rules, beat)) continue
     chosen.push(move)
+    if (kind === "horizonte") free--
     if (decisions) decisions.push(decision(move, "planned", kind === "horizonte"
       ? "A largura do estéreo muda e há margem de pico para ampliar essa passagem."
       : "A banda muda de intensidade ou brilho entre dois compassos. A frase tem batidas medidas e fica longe da voz marcada."))

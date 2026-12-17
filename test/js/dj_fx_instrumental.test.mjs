@@ -255,3 +255,23 @@ test("Alta recovers a tracked opening missed by the average BPM without moving l
   assert.deepEqual(plan({...input, bandPhrase: arrival}), baseline)
   assert.ok(!plan({...input, horizonEligible: () => false}).some(m => m.kind === "horizonte"))
 })
+
+test("a measured stereo opening and a dry arrival do not require Jato or Phaser to be enabled", () => {
+  const only = setEffect(setEffect(settings, "jato", {on: false}), "phaser", {on: false})
+  const input = {settings: only, beats: Array.from({length: 361}, (_, i) => i * 500),
+    bandPhrase: from => from === 8000 ? {contrast: 0.5, widthChange: 0.3}
+      : from === 30000 ? {contrast: 0.4, rising: true} : from === 32000 ? {contrast: 0.5} : null}
+  const moves = plan({...input, horizonEligible: () => true})
+  assert.deepEqual(moves.map(m => [m.kind, m.fromMs, m.tailMs]), [["horizonte", 8000, 12000], ["reverso", 31000, 32000]])
+  assert.deepEqual(plan({...input, horizonEligible: () => false}).map(m => m.kind), ["reverso"])
+})
+
+test("maximum Horizonte can replace a second sweep without exceeding its ceiling", () => {
+  const input = {settings: setEffect(settings, "horizonte", {amount: "muito"}),
+    bandPhrase: () => ({contrast: 0.4, bright: true, widthChange: 0.3}), horizonEligible: () => true}
+  const before = plan({...input, settings})
+  const after = plan(input)
+  assert.equal(after.filter(m => m.kind === "horizonte").length, 2)
+  assert.ok(after.filter(m => m.kind === "jato").length < before.filter(m => m.kind === "jato").length)
+  assert.equal(plan({...input, settings: setEffect(input.settings, "horizonte", {cap: 1})}).filter(m => m.kind === "horizonte").length, 1)
+})

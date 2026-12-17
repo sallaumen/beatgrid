@@ -1651,3 +1651,31 @@ test("Horizonte keeps the shorter envelope when a loud early side peak rules out
   assert.equal(plan.wideAtMs, 12000)
   assert.equal(plan.releaseAtMs, undefined)
 })
+
+test("high Auto presence raises the approach but preserves the last 100 ms and respects the channel ceiling", () => {
+  const pcm = sungAt2s(), audio = stereoRecord()
+  const span = {atMs: 2000, swellMs: 1000, takeMs: 500, leadAudio: audio}
+  const base = reverseSwell(pcm, 8000, span)
+  const high = reverseSwell(pcm, 8000, {...span, presence: "muito"})
+  assert.ok(rms(high, 3200, 4800) > 1.45 * rms(base, 3200, 4800))
+  assert.deepEqual(high.slice(7200), base.slice(7200))
+  audio.getChannelData(0).fill(0.97, 8000, 15200)
+  assert.deepEqual(reverseSwell(pcm, 8000, {...span, presence: "muito"}), reverseSwell(pcm, 8000, {...span, leadAudio: null}))
+})
+
+test("the three Forrodélico Alta bar settings produce distinct bounded side returns", t => {
+  const audio = stereoRecord()
+  const l = audio.getChannelData(0), r = audio.getChannelData(1)
+  for (let i = 0; i < audio.length; i++) {
+    const mid = (l[i] + r[i]) / 2
+    l[i] = (mid + l[i]) / 2
+    r[i] = (mid + r[i]) / 2
+  }
+  const {fx, events} = newRig(t, {audio})
+  const levels = ["pouco", "normal", "muito"].map(presence => {
+    fx.reset()
+    assert.ok(fx.fire("horizonte", {...block(10000, 14000), extendedEnvelope: true, presence}).ok)
+    return events.at(-1).plan.sideGain
+  })
+  assert.ok(levels[0] < levels[1] && levels[1] < levels[2] && levels[2] <= 2, levels.join(", "))
+})
