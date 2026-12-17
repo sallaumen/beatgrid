@@ -459,7 +459,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   function applySettings(next) {
-    if (request && next === settings) return cancelPending()
+    // Reselecting the current profile can cancel a request, never save a live draft.
+    if (next === settings) return cancelPending()
     if (settings.on && next.on && profileId(next) !== profileId(settings)) {
       const air = engine.programDeck()
       if (air || engine.snapshot().transitioning || busy()) {
