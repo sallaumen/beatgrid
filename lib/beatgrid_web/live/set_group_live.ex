@@ -488,38 +488,28 @@ defmodule BeatgridWeb.SetGroupLive do
         }
       </script>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".BlockOrder">
+        import {mountOrderDrag} from "@/js/order_drag.js"
         export default {
           mounted() {
+            this.events = new AbortController()
             const list = this.el
-            let origin, target
-            const clear = () => {
-              if (target) delete target.dataset.drop
-              target = null
-            }
-            list.ondragstart = e => {
-              if (!e.target.closest("[data-grip]")) return e.preventDefault()
-              origin = e.target.closest("[data-ref]")
-              e.dataTransfer.setData("text/plain",origin.dataset.ref)
-              e.dataTransfer.effectAllowed = "move"
-            }
-            list.ondragover = e => {
-              const row = e.target.closest("[data-ref]")
-              clear()
-              if (!origin || !row || row === origin) return
-              e.preventDefault()
-              target = row
-              target.dataset.drop = Number(origin.dataset.pos) < Number(row.dataset.pos) ? "after" : "before"
-            }
-            list.ondrop = e => {
-              e.preventDefault()
-              if (origin?.isConnected && target?.isConnected) {
-                this.pushEvent("move",{group:list.dataset.group,block:origin.dataset.ref,to:target.dataset.pos})
-              }
-              clear()
-              origin = null
-            }
-            list.ondragend = () => { clear(); origin = null }
-          }
+            mountOrderDrag(list, {
+              signal: this.events.signal,
+              begin: grip => {
+                if (!grip.matches("[data-grip]")) return
+                const row = grip.closest("[data-ref]")
+                return {row, block: true, position: row.dataset.pos, ref: row.dataset.ref, group: list.dataset.group}
+              },
+              locate: (event, drag) => {
+                const row = event.target.closest("[data-ref]")
+                if (!row || row === drag.row || drag.group !== list.dataset.group ||
+                    drag.ref !== drag.row.dataset.ref || drag.row.parentElement !== list) return
+                return {row, after: Number(drag.row.dataset.pos) < Number(row.dataset.pos)}
+              },
+              commit: ({row}, {group, ref}) => this.pushEvent("move", {group, block: ref, to: row.dataset.pos})
+            })
+          },
+          destroyed() { this.events.abort() }
         }
       </script>
     </.app_shell>
@@ -699,14 +689,16 @@ defmodule BeatgridWeb.SetGroupLive do
       </span>
       <.link
         data-open-block
+        draggable="false"
         patch={block_path(@plan.group.id, @block.id)}
         class="flex min-w-32 flex-1 items-baseline gap-2 py-1"
       >
         <span class="font-mono font-semibold" style="color:var(--block-color)">{pad_block(@n)}</span>
         <span class="min-w-0 flex-1">
-          <strong class="block break-words text-body-lg">{@block.name}</strong>
+          <strong data-drag-title class="block break-words text-body-lg">{@block.name}</strong>
           <span
             :if={@block.available && @block.count > 0}
+            data-drag-detail
             class="font-mono text-body-sm text-ink-secondary"
           >
             {GroupPicker.duration(@block.duration_ms)} · {share(@block.duration_ms, @plan.duration_ms)} · {@block.count} faixas

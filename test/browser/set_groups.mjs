@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import {createRequire} from "node:module"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {fxBankProblems} from "./fx_geometry.mjs"
+import {observeDrag, checkDrag} from "./order_drag.mjs"
 import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
@@ -89,7 +90,9 @@ try {
   await page.locator("#prepare-session").focus()
   assert.notEqual(await page.locator("#prepare-session").evaluate(el=>getComputedStyle(el).outlineStyle),"none")
   await shot("plan")
+  await observeDrag(page)
   await blocks.nth(0).locator("[data-grip]").dragTo(blocks.nth(2))
+  await checkDrag(page, "Chegada · MPB", "Bloco 01", "10 faixas")
   await page.waitForFunction(id => document.querySelector("#group-blocks li:nth-child(3)").id === id,original[0])
   await blocks.nth(2).getByRole("button",{name:/Subir/}).press("Enter")
   await page.waitForFunction(id => document.querySelector("#group-blocks li:nth-child(2)").id === id,original[0])
@@ -184,6 +187,15 @@ try {
   await page.reload()
   await connected()
   assert.deepEqual(await keys(),[a,b,d,c])
+  if (!(await rows.nth(3).isVisible())) await page.locator("#dj-source-focus").click()
+  // The second Abertura is a separate occurrence. Only it leaves its seat.
+  await observeDrag(page)
+  await rows.nth(3).locator(".dj-source-identity a").dragTo(rows.nth(2), {targetPosition:{x:10,y:3}})
+  await checkDrag(page, "Abertura", "Faixa 04", "Trio do ensaio")
+  await page.waitForFunction(key=>document.querySelector("#dj-queue-list li:last-child").dataset.trackId === key,d)
+  await page.reload()
+  await connected()
+  assert.deepEqual(await keys(),[a,b,c,d])
   assert.deepEqual(errors,[])
   console.log("Group plan, drag, keyboard, return, muted media A → B → A, queue reload passed")
 } catch(error) {

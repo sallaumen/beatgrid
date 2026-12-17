@@ -3,14 +3,15 @@
 import assert from "node:assert/strict"
 import {createRequire} from "node:module"
 import {muteSpeakers} from "./mute_speakers.mjs"
+import {observeDrag, checkDrag} from "./order_drag.mjs"
 import {watchPage} from "./diagnostics.mjs"
 
 const require = createRequire(import.meta.url)
-const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
+const {webkit, chromium} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 const {BEATGRID_FIXTURE_URL: base, BEATGRID_FIXTURE_SET: set, BEATGRID_FIXTURE_EXTRA: extra,
   BEATGRID_SHOT_DIR: shots} = process.env
 assert.ok(base && set && extra, "Start through the SQL sandbox in booth_queue.exs")
-const browser = await webkit.launch()
+const browser = await (process.env.BEATGRID_BROWSER === "chromium" ? chromium : webkit).launch()
 let diagnose = () => ""
 
 try {
@@ -69,10 +70,19 @@ try {
   await confirmed("Logo na fila, nº 2")
   assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), "Logo")
 
-  // The same member dragged from the library must land on the indicated side.
-  await page.locator(`#dj-library-track-${extra}`).dragTo(row("Três"), {
+  // A title is still a link on click, but must drag a record instead of a URL.
+  await observeDrag(page)
+  const link = row("Logo").locator(".dj-source-identity a")
+  await link.dragTo(page.locator("#dj-queue-title"))
+  await checkDrag(page, "Logo", "Faixa 02")
+  assert.deepEqual(await order(), ["Um", "Logo", "Dois", "Três"])
+  const [sheet] = await Promise.all([page.waitForEvent("popup"), link.click()])
+  await sheet.waitForURL(url => url.pathname === "/track/" + extra)
+  await sheet.close()
+  await page.locator(`#dj-library-track-${extra} .dj-source-identity a`).dragTo(row("Três"), {
     sourcePosition: {x: 8, y: 8}, targetPosition: {x: 8, y: 4}
   })
+  await checkDrag(page, "Logo", "Faixa")
   await page.waitForFunction(id => document.getElementById(`dj-queue-track-${id}`).dataset.position !== "2", extra)
   assert.deepEqual(await order(), ["Um", "Dois", "Logo", "Três"])
   await confirmed("Logo na fila, nº 3")
@@ -80,7 +90,8 @@ try {
   await until(["Um", "Logo", "Dois", "Três"])
 
   // Dragging a record onto the upper half of another puts it there.
-  await row("Três").dragTo(row("Um"), {sourcePosition: {x: 8, y: 8}, targetPosition: {x: 8, y: 4}})
+  await row("Três").locator(".dj-source-identity a").dragTo(row("Um"), {sourcePosition: {x: 8, y: 8}, targetPosition: {x: 8, y: 4}})
+  await checkDrag(page, "Três", "Faixa 04")
   await until(["Três", "Um", "Logo", "Dois"])
 
   // Delete takes the focused record out of the Fila (it stays in the library).
