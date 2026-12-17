@@ -230,3 +230,28 @@ test("short changes keep the original stereo choice and the dry landing of a mea
   assert.ok(expanded.some(m => m.fromMs === 30000))
   assert.ok(expanded.every(m => m.tailMs <= 48000 || m.fromMs >= 52000))
 })
+
+test("Alta recovers a tracked opening missed by the average BPM without moving later gestures", () => {
+  const beats = Array.from({length: 241}, (_, i) => 100 + i * 450)
+  const opening = beats[16], end = beats[24]
+  const later = from => from === beats[80] ? {contrast: 0.55, bright: true, widthChange: 0.25} : null
+  const phrase = {contrast: 0.6, bright: false, widthChange: 0.15}
+  const input = {beats, gridPhaseMs: beats[0], bpm: 100, durationMs: 108100, horizonEligible: () => true,
+    lines: [{ms: 12500, voice_end_ms: 12800, end_ms: 30000, label: "Ô"}],
+    bandPhrase: from => from === opening ? phrase : later(from)}
+  const baseline = plan({...input, bandPhrase: later})
+  const decisions = []
+  const moves = plan({...input, decisions})
+  assert.equal(baseline[0].kind, "horizonte")
+  assert.deepEqual(moves.slice(1), baseline)
+  assert.deepEqual([moves[0].kind, moves[0].fromMs, moves[0].tailMs], ["horizonte", opening, end])
+  assert.equal(decisions.filter(d => d.status === "planned" && d.id === moves[0].id).length, 1)
+  for (const change of [{transcribed: false}, {settings: setMix(settings, "introBeats", 32)},
+    {settings: setLevel(settings, "media")}, {markers: [{type: "vocal", ms: end + 200}]},
+    {markers: [{type: "outro", ms: end - 1}]}, {beats: beats.slice(0, 28)}]) {
+    assert.ok(!plan({...input, ...change}).some(m => m.fromMs === opening))
+  }
+  const arrival = from => from === beats[12] ? {rising: true, contrast: 0.45} : input.bandPhrase(from)
+  assert.deepEqual(plan({...input, bandPhrase: arrival}), baseline)
+  assert.ok(!plan({...input, horizonEligible: () => false}).some(m => m.kind === "horizonte"))
+})

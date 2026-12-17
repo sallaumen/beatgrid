@@ -289,23 +289,28 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
   const occupied = chosen.slice()
   const distance = (a, b) => occupied.reduce((gap, m) =>
     Math.min(gap, Math.max(m.fromMs - b, a - m.tailMs)), Infinity)
+  const margin = Math.max(ARM_BEATS, rules.minGapBeats) * beat
+  const available = (from, to, gap) => distance(from, to) >= gap &&
+    !protectedTimes.some(([a, b]) => a < to + margin && b > from - margin)
+  const arrivalAt = from => {
+    const previous = grid.shift(from, -BAR_BEATS)
+    const change = previous >= beats[0] && bandPhrase(previous, grid.shift(from, BAR_BEATS))
+    return change?.rising && change.contrast >= 0.3 ? change : null
+  }
   for (let at = grid.line(start, PHRASE_BEATS, "ceil"); at < end;) {
     const until = grid.shift(at, PHRASE_BEATS)
     if (!(until > at && until <= end)) break
     const from = at
     at = until
-    if (distance(from, until) < space) continue
-    const margin = Math.max(2, rules.minGapBeats) * beat
-    if (protectedTimes.some(([a, b]) => a < until + margin && b > from - margin)) continue
+    if (!available(from, until, space)) continue
     const phrase = bandPhrase(from, until)
     if (!phrase) continue
     const candidate = {fromMs: from, tailMs: until, ...phrase, variety: roll()}
     // A marked step up across the downbeat is an arrival, not a bed.
     // Leave the landing dry even if the pickup is disabled or unsafe.
     if (rules.psychedelicHigh) {
-      const previous = grid.shift(from, -BAR_BEATS)
-      const change = previous >= beats[0] && bandPhrase(previous, grid.shift(from, BAR_BEATS))
-      if (change?.rising && change.contrast >= 0.3) {
+      const change = arrivalAt(from)
+      if (change) {
         const pickup = grid.shift(from, -REVERSO_BEATS)
         if (pickup < start || distance(pickup, until) < space ||
           protectedTimes.some(([a, b]) => a < from && b > pickup - margin)) continue
@@ -341,14 +346,12 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
     // Keep the chosen phrases (including both dry bars of an arrival). Use
     // one bar before a distinct change in the remaining space. A constant
     // sequence of equally strong windows is not a series of new accents.
-    const margin = Math.max(ARM_BEATS, rules.minGapBeats) * beat
     for (let at = grid.line(start, BAR_BEATS, "ceil"); occupied.length < rules.trackLimit;) {
       const fromMs = at, tailMs = grid.shift(fromMs, BAR_BEATS)
       const until = grid.shift(tailMs, BAR_BEATS)
       if (!(tailMs > fromMs && until > tailMs && until <= end)) break
       at = tailMs
-      if (distance(fromMs, tailMs) < margin ||
-          protectedTimes.some(([a, b]) => a < tailMs + margin && b > fromMs - margin)) continue
+      if (!available(fromMs, tailMs, margin)) continue
       const phrase = bandPhrase(fromMs, until)
       if (!phrase) continue
       const previous = grid.shift(fromMs, -BAR_BEATS)
@@ -361,6 +364,18 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
       occupied.push(accent)
     }
     colourPhrases(accents, chosen, rules, beat, grid, palette, horizonEligible, decisions)
+
+    // A faster opening can finish the requested number of tracked beats
+    // before the mean BPM permits a phrase. Recover it last so it never
+    // changes the draw or displaces a later gesture, including a dry arrival.
+    const ready = beats[rules.introBeats]
+    if (ready == null || ready >= start || occupied.length >= rules.trackLimit) return
+    const fromMs = grid.line(ready, PHRASE_BEATS, "ceil")
+    const tailMs = grid.shift(fromMs, PHRASE_BEATS)
+    if (fromMs >= start || tailMs <= fromMs || tailMs > end || !available(fromMs, tailMs, space)) return
+    const phrase = bandPhrase(fromMs, tailMs)
+    if (!phrase || arrivalAt(fromMs)) return
+    colourPhrases([{fromMs, tailMs, ...phrase}], chosen, rules, beat, grid, palette, horizonEligible, decisions)
   }
 }
 
