@@ -696,6 +696,49 @@ test("retuning leaves the next move a remaining slot without charging it twice",
   assert.deepEqual(w.sounded().filter(fx => fx.kind === "repete").map(fx => fx.startMs), [first, next])
 })
 
+function retuneRepetes(t, before, after, at) {
+  const compose = ({settings}) => (settings.effects.repete?.amount ? after : before).map(ms => block("repete", ms, ms + 4000))
+  const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {cap: 2}))
+  w.run(at)
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {amount: "pouco"}))
+  return w
+}
+
+test("a block too late to arm cannot take the last slot from a future block on retuning", t => {
+  const w = retuneRepetes(t, [10000, 106000], [20000, 46000], 21000)
+  w.run(54000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 46000])
+})
+
+test("a matching block already armed keeps its last slot even after its arm window closes", t => {
+  const w = retuneRepetes(t, [10000, 46000], [46000, 90000], 45800)
+  assert.equal(w.decks.a.fx.state("repete"), "armed")
+  w.run(96000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 46000])
+})
+
+test("a missed block with a spare slot stays available after a rewind and reactivation", t => {
+  const w = retuneRepetes(t, [10000, 106000], [20000], 21000)
+  w.ids["dj-fxauto"].click()
+  w.seek(16000)
+  w.ids["dj-fxauto"].click()
+  w.run(28000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 20000])
+})
+
+test("a moved pickup at an armed anchor cannot hold the last slot past its new deadline", t => {
+  const compose = ({settings}) => settings.effects.repete?.amount
+    ? [block("repete", 42000, 50000), block("repete", 90000, 94000)]
+    : [block("repete", 10000, 14000), block("repete", 46000, 50000)]
+  const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
+  w.run(45800)
+  assert.equal(w.decks.a.fx.state("repete"), "armed")
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {amount: "pouco"}))
+  w.run(96000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 90000])
+})
+
 test("lowering the whole-track limit accounts for sounds outside the new roteiro", t => {
   const lyrics = Array.from({length: 10}, (_, i) => line(16_000 + i * 12_000, 18_000 + i * 12_000, 2_000, `verso ${i}`))
   const w = world(t, {level: "alta", lyrics})
