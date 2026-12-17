@@ -75,19 +75,9 @@
 }
 .booth-fxsheet[hidden] { display: none; }
 
-/* Leave both deck transports above the drawer on short desktop screens.
-   The wider console layouts also give the deck controls more height. */
+/* Deck labels, fonts and queue layout all affect the transport position. */
 @media (min-width: 79rem) {
-  .booth-fxsheet {
-    --fx-transport-space: 29rem;
-    height: clamp(13rem, 100dvh - var(--fx-transport-space), 22rem);
-  }
-}
-@media (min-width: 98rem) {
-  .booth-fxsheet { --fx-transport-space: 31rem; }
-}
-@media (min-width: 112rem) {
-  .booth-fxsheet { --fx-transport-space: 35.25rem; }
+  .booth-fxsheet { max-height: max(10rem, var(--fx-room, 22rem)); }
 }
 
 .booth-fxsheet-head {

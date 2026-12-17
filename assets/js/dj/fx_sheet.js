@@ -281,13 +281,27 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
   }
 
   const isOpen = () => !root.hidden
+  // Measure only on open or layout changes, never on the playback clock.
+  const transports = [byId("dj-play-a"), byId("dj-play-b")].filter(Boolean)
+  function fitAboveTransport() {
+    if (root.hidden || !transports.length) return
+    const edge = Math.max(...transports.map(el => el.getBoundingClientRect().bottom))
+    const room = Math.floor(root.getBoundingClientRect().bottom - edge - 8)
+    root.style.setProperty("--fx-room", room + "px")
+  }
+  const observer = doc.defaultView?.ResizeObserver ? new doc.defaultView.ResizeObserver(fitAboveTransport) : null
   function open() {
     root.hidden = false
+    fitAboveTransport()
+    for (const el of [byId("dj-console"), byId("dj-deck-a"), byId("dj-deck-b")]) {
+      if (el) observer?.observe(el)
+    }
     opener?.setAttribute("aria-expanded", "true")
     paint()
     tabs.find(tab => tab.tabIndex === 0)?.focus()
   }
   function close(focus = false) {
+    observer?.disconnect()
     closeDetail()
     profiles?.cancelScore?.()
     root.hidden = true
@@ -390,6 +404,7 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
       pedals.get(kind)?.activity(deck, state, automatic)
     },
     destroy() {
+      observer?.disconnect()
       for (const pedal of pedals.values()) {
         pedal.activity("a", "off")
         pedal.activity("b", "off")
