@@ -119,7 +119,7 @@ const CALOR = Object.freeze({beats: 8, lowHz: 300, highHz: 3300, residualLowHz: 
 const ACENTO = Object.freeze({beats: 4, lowHz: 180, highHz: 3700, gain: 0.85, attackMs: 14, releaseMs: 90, minRise: 0.018})
 // Leave 1.2 dB for intersample peaks and the booth EQ. This is a sample
 // budget for the parallel side, not a true-peak limiter on the record.
-const HORIZONTE = Object.freeze({beats: 8, lowHz: 150, q: [0.5412, 1.3066], maxGain: 1.2, minGain: 0.25, minSideRatio: 0.065, maxSideRatio: 1, peak: 0.87})
+const HORIZONTE = Object.freeze({beats: 8, lowHz: 150, q: [0.5412, 1.3066], maxGain: 1.2, highGain: 1.9, minGain: 0.25, minSideRatio: 0.065, maxSideRatio: 1, peak: 0.87})
 const TREMOLO = Object.freeze({depth: 0.35, stepBeats: 1 / 2, segments: 8, beats: 8})
 const BAR_BEATS = 4
 // A long throw (Alta asks for it): the repeats keep at least this feedback, so they ring past a short rest.
@@ -711,7 +711,7 @@ function measureHorizonEnvelope(audio, fromMs, toMs) {
   if (from < 0 || to > Math.min(left.length, right.length)) return null
   if (to - from < rate / 2 || to - from > rate * 16) return null
   const [high, high2] = HORIZONTE.q.map(q => biquad("highpass", HORIZONTE.lowHz, rate, q))
-  let midPower = 0, sidePower = 0, limit = HORIZONTE.maxGain, heldLimit = limit
+  let midPower = 0, sidePower = 0, limit = HORIZONTE.highGain, heldLimit = limit
   for (let i = from; i < to; i++) {
     const l = left[i], r = right[i], mid = (l + r) / 2, side = high2(high((l - r) / 2))
     midPower += mid * mid
@@ -729,8 +729,9 @@ function measureHorizonEnvelope(audio, fromMs, toMs) {
   }
   const ratio = Math.sqrt(sidePower / Math.max(midPower, 1e-12))
   if (ratio < HORIZONTE.minSideRatio) return null
-  const gain = Math.min(limit, HORIZONTE.maxSideRatio / ratio - 1)
-  return gain >= HORIZONTE.minGain ? {gain, heldGain: Math.min(gain, heldLimit)} : null
+  // Cache both measured ceilings. Manual and other profiles retain their original gain.
+  const room = Math.min(limit, HORIZONTE.maxSideRatio / ratio - 1)
+  return room >= HORIZONTE.minGain ? {gain: Math.min(room, HORIZONTE.maxGain), room, heldGain: Math.min(room, heldLimit)} : null
 }
 
 // The AM band over a stretch of the decoded record: how much quieter it is in dB
@@ -761,7 +762,7 @@ const rmsOf = (samples, from = 0, to = samples.length) => {
 // is only that tail, swellMs long: it rises riseDb to its end, which belongs on atMs, and its
 // last 100 ms are REVERSO.level of the take's own voice-band level. null where the record has
 // no such stretch or nothing sounds in it.
-export function reverseSwell(pcm, sampleRate, {atMs, swellMs, takeMs, leadAudio}) {
+export function reverseSwell(pcm, sampleRate, {atMs, swellMs, takeMs, leadAudio, presence}) {
   const from = Math.round(atMs / 1000 * sampleRate), take = Math.round(takeMs / 1000 * sampleRate)
   const length = Math.round(swellMs / 1000 * sampleRate)
   if (!pcm?.length || !(sampleRate > 0) || from < 0 || from + take > pcm.length || length < sampleRate / 10 || take < 1) return null
@@ -808,19 +809,20 @@ export function reverseSwell(pcm, sampleRate, {atMs, swellMs, takeMs, leadAudio}
   if (!(end > 0)) return null
   const gain = REVERSO.level * level / end, fadeIn = Math.round(REVERSO.fadeInS * sampleRate), fadeOut = Math.round(EDGE_S * sampleRate)
   for (let i = 0; i < length; i++) swell[i] *= gain * Math.min(1, i / fadeIn, (length - 1 - i) / fadeOut)
-  if (leadAudio?.sampleRate === sampleRate && from >= length) extendLead(swell, leadAudio, from - length)
+  if (leadAudio?.sampleRate === sampleRate && from >= length) extendLead(swell, leadAudio, from - length, presence)
   return swell
 }
 
 // Bring the approach forward without changing the calibrated final 100 ms.
 // Keep the original shape if either dry channel lacks room for the lead.
-function extendLead(swell, audio, start) {
+function extendLead(swell, audio, start, presence) {
+  const rise = {pouco: 9, normal: 21, muito: 30}[presence] ?? 18
   const until = swell.length - Math.round(audio.sampleRate / 10)
   if (until <= 0 || !audio.numberOfChannels || audio.length < start + until) return
   const left = audio.getChannelData(0), right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : left
   const lead = new Float32Array(until)
   for (let i = 0; i < until; i++) {
-    lead[i] = swell[i] * 10 ** (18 * (1 - i / until) / 20)
+    lead[i] = swell[i] * 10 ** (rise * (1 - i / until) / 20)
     const dry = Math.max(Math.abs(left[start + i]), Math.abs(right[start + i]))
     if (dry + Math.abs(lead[i]) > 0.85) return
   }
@@ -1422,9 +1424,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "acento") plan.accents = accents
     if (width) {
       plan.sideGain = width.gain
-      if (context.move && context.extendedEnvelope && width.heldGain >= Math.max(HORIZONTE.minGain, 0.85 * width.gain)) {
+      const extended = context.move && context.extendedEnvelope
+      if (extended && context.presence) {
+        const target = {pouco: 0.85, normal: 1.5, muito: HORIZONTE.highGain}[context.presence]
+        plan.sideGain = Math.min(width.room, target ?? width.gain)
+      }
+      if (extended && context.presence !== "pouco" && width.heldGain >= Math.max(HORIZONTE.minGain, 0.85 * width.gain)) {
         const edge = (spot.endMs - spot.startMs) / 8
-        plan.sideGain = width.heldGain
+        plan.sideGain = Math.min(plan.sideGain, width.heldGain)
         plan.wideAtMs = spot.startMs + edge
         plan.releaseAtMs = spot.endMs - edge
       }
@@ -1457,7 +1464,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (kind === "reverso") {
       const {pcm, sampleRate, audio} = record(deck)
       const samples = reverseSwell(pcm, sampleRate, {atMs: spot.endMs, swellMs: plan.swellMs, takeMs: plan.takeMs,
-        leadAudio: context.move && context.extendedEnvelope ? audio : null})
+        presence: context.presence, leadAudio: context.move && context.extendedEnvelope ? audio : null})
       if (!samples) {
         // Not "sem-vao": the rest is there, the record's samples are not (or nothing sounds on the line).
         report(kind, "off", {reason: "sem-audio", moveId: context.move?.id ?? null})

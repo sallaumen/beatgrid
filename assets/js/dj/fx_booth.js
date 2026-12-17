@@ -233,7 +233,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       octaveEligible: audio && rateSafe ? (from, to) => harmonic(audio, from, to, "oitava")?.status === "ready" : null})
   }
 
-  const checksBand = r => r.fillMax && r.beds.some(k => k === "phaser" || k === "jato")
+  const checksBand = r => r.fillMax && (r.beds.some(k => k === "phaser" || k === "jato") ||
+    (r.psychedelicHigh && (r.reversoMax || r.horizonteMax)))
   const needsAudio = (r, loaded) => (loaded?.transcribed && tracked(loaded).beatTimes && checksBand(r)) ||
     r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
 
@@ -536,7 +537,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
       if (fx.state === "on" && sameSpot) continue
       const fits = sameSpot && !blocker(kept.map(reservation), next)
-      if (!fits || next.sliceBeats !== before.sliceBeats) {
+      if (!fits || next.sliceBeats !== before.sliceBeats || fx.presence !== presence(fx.kind)) {
         engine.oneClickFx(d, fx.kind, {})
         // This spot was already armed. Its regular arm window may have closed while the DJ tuned it.
         if (fits) arm(d, currentPilot(d), next, track(d))
@@ -802,12 +803,19 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // The engine gets the move itself: its id comes back on every report, and a band move
   // sounds where the roteiro planned it.
+  function presence(kind) {
+    if (!rules.psychedelicHigh || (kind !== "reverso" && kind !== "horizonte")) return null
+    const weight = rules.amount[kind] ?? 1
+    return weight > 1 ? "muito" : weight < 1 ? "pouco" : "normal"
+  }
+
   function arm(d, pilot, move, loaded) {
     pilot.blocked.delete(move.id)
     const lyrics = move.rest ? [{...move.line, gap_ms: move.rest.toMs - move.landMs}]
       : move.layer === "voz" ? [move.line] : loaded.lyrics || []
+    const strength = presence(move.kind)
     const result = engine.oneClickFx(d, move.kind, {lyrics, gridPhaseMs: gridPhase(loaded), ...tracked(loaded), ...(move.lush ? {lush: true} : {}),
-      ...(rules.psychedelicHigh && ["reverso", "horizonte"].includes(move.kind) ? {extendedEnvelope: true} : {}),
+      ...(strength ? {extendedEnvelope: true, presence: strength} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
         ...(move.rest ? {rest: move.rest} : {}), ...(move.verse ? {verse: true, tailMs: move.tailMs} : {}),
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
@@ -1009,7 +1017,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         // Where the record was when it armed: the wait bar measures from there.
         const decision = state === "armed" ? pilot.decisions.find(row => row.id === moveId && row.status === "planned") :
           live[deck][kind]?.decision
-        live[deck][kind] = {...report, planned, decision, fromMs: state === "armed"
+        live[deck][kind] = {...report, planned, decision, presence: presence(kind), fromMs: state === "armed"
           ? report.startMs - (waitMs || 0) * (engine.decks[deck].playbackRate || 1)
           : live[deck][kind]?.fromMs}
         if (sheet) paintPedal(live[deck][kind], engine.decks[deck].positionMs())

@@ -230,3 +230,73 @@ test("short changes keep the original stereo choice and the dry landing of a mea
   assert.ok(expanded.some(m => m.fromMs === 30000))
   assert.ok(expanded.every(m => m.tailMs <= 48000 || m.fromMs >= 52000))
 })
+
+test("Alta recovers a tracked opening missed by the average BPM without moving later gestures", () => {
+  const beats = Array.from({length: 241}, (_, i) => 100 + i * 450)
+  const opening = beats[16], end = beats[24]
+  const later = from => from === beats[80] ? {contrast: 0.55, bright: true, widthChange: 0.25} : null
+  const phrase = {contrast: 0.6, bright: false, widthChange: 0.15}
+  const input = {beats, gridPhaseMs: beats[0], bpm: 100, durationMs: 108100, horizonEligible: () => true,
+    lines: [{ms: 12500, voice_end_ms: 12800, end_ms: 30000, label: "Ô"}],
+    bandPhrase: from => from === opening ? phrase : later(from)}
+  const baseline = plan({...input, bandPhrase: later})
+  const decisions = []
+  const moves = plan({...input, decisions})
+  assert.equal(baseline[0].kind, "horizonte")
+  assert.deepEqual(moves.slice(1), baseline)
+  assert.deepEqual([moves[0].kind, moves[0].fromMs, moves[0].tailMs], ["horizonte", opening, end])
+  assert.equal(decisions.filter(d => d.status === "planned" && d.id === moves[0].id).length, 1)
+  for (const change of [{transcribed: false}, {settings: setMix(settings, "introBeats", 32)},
+    {settings: setLevel(settings, "media")}, {markers: [{type: "vocal", ms: end + 200}]},
+    {markers: [{type: "outro", ms: end - 1}]}, {beats: beats.slice(0, 28)}]) {
+    assert.ok(!plan({...input, ...change}).some(m => m.fromMs === opening))
+  }
+  const arrival = from => from === beats[12] ? {rising: true, contrast: 0.45} : input.bandPhrase(from)
+  assert.deepEqual(plan({...input, bandPhrase: arrival}), baseline)
+  assert.ok(!plan({...input, horizonEligible: () => false}).some(m => m.kind === "horizonte"))
+})
+
+test("a measured stereo opening and a dry arrival do not require Jato or Phaser to be enabled", () => {
+  const only = setEffect(setEffect(settings, "jato", {on: false}), "phaser", {on: false})
+  const input = {settings: only, beats: Array.from({length: 361}, (_, i) => i * 500),
+    bandPhrase: from => from === 8000 ? {contrast: 0.5, widthChange: 0.3}
+      : from === 30000 ? {contrast: 0.4, rising: true} : from === 32000 ? {contrast: 0.5} : null}
+  const moves = plan({...input, horizonEligible: () => true})
+  assert.deepEqual(moves.map(m => [m.kind, m.fromMs, m.tailMs]), [["horizonte", 8000, 12000], ["reverso", 31000, 32000]])
+  assert.deepEqual(plan({...input, horizonEligible: () => false}).map(m => m.kind), ["reverso"])
+})
+
+test("maximum Horizonte can replace a second sweep without exceeding its ceiling", () => {
+  const input = {settings: setEffect(settings, "horizonte", {amount: "muito", cap: 2}),
+    bandPhrase: () => ({contrast: 0.4, bright: true, widthChange: 0.3}), horizonEligible: () => true}
+  const before = plan({...input, settings})
+  const after = plan(input)
+  assert.equal(after.filter(m => m.kind === "horizonte").length, 2)
+  assert.ok(after.filter(m => m.kind === "jato").length < before.filter(m => m.kind === "jato").length)
+  assert.equal(plan({...input, settings: setEffect(input.settings, "horizonte", {cap: 1})}).filter(m => m.kind === "horizonte").length, 1)
+})
+
+test("a third safe stereo passage can break up a run of jets on Muito", () => {
+  const high = setEffect(settings, "horizonte", {amount: "muito"})
+  const input = {settings: high, bandPhrase: () => ({contrast: 0.45, bright: true, widthChange: -0.2}),
+    horizonEligible: () => true}
+  const limited = plan({...input, settings: setEffect(high, "horizonte", {cap: 2})})
+  const moves = plan(input)
+  const count = (list, kind) => list.filter(m => m.kind === kind).length
+  assert.equal(count(moves, "horizonte"), 3)
+  assert.equal(count(limited, "horizonte"), 2)
+  assert.ok(count(moves, "jato") < count(limited, "jato"))
+  assert.equal(count(plan({...input, horizonEligible: () => false}), "horizonte"), 0)
+})
+
+test("on Muito a smaller stereo change can take a repeated jet but flat or unsafe stereo cannot", () => {
+  const high = setEffect(settings, "horizonte", {amount: "muito"})
+  const input = {settings: high, bandPhrase: () => ({contrast: 0.25, bright: true, widthChange: 0.045}),
+    horizonEligible: () => true}
+  const baseline = plan({...input, horizonEligible: () => false})
+  const widened = plan(input)
+  assert.equal(widened.find(m => m.kind !== "phaser").kind, "jato")
+  assert.ok(widened.some(m => m.kind === "horizonte"))
+  assert.equal(widened.length, baseline.length)
+  assert.deepEqual(plan({...input, bandPhrase: () => ({contrast: 0.25, bright: true, widthChange: 0})}), baseline)
+})
