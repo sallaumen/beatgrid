@@ -1,9 +1,10 @@
 // The bandeja: the bottom sheet where the DJ tunes Auto for both decks while playing.
 // Everything it lists comes from the registry (fx_catalog.js) and every control writes
-// a new settings object (fx_settings.js); fx_booth.js stores it and rebuilds the roteiros,
+// a new settings object (fx_settings.js); fx_booth.js replans both decks immediately,
 // so the pauta of both decks redraws as the DJ moves a control. Nothing here plays sound.
 //   read()       the current settings
-//   write(next)  apply new settings (the booth stores, releases, repaints and calls paint())
+//   write(next)  pick a profile or switch Auto
+//   edit(next)   update the live tuning until an explicit local save
 
 import {mountProfilePanel} from "./fx_profile_panel.js"
 import {AUTO_LEVELS} from "./fx_visuals.js"
@@ -39,7 +40,7 @@ function pedalActivity(name, make) {
   }
 }
 
-export function mountFxSheet({doc, read, write, pending = () => null, cancelPending = () => {}, profileSet, compare}) {
+export function mountFxSheet({doc, read, write, edit = write, state = () => "clean", save, totals, pending = () => null, cancelPending = () => {}, profileSet, compare}) {
   const byId = id => doc.getElementById(id)
   const root = byId("dj-fxsheet"), opener = byId("dj-fxsheet-toggle")
   if (!root) return null
@@ -62,6 +63,12 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
 
   // The thresholds for the whole night, each a range with its value said beside it.
   const mixRoot = find("[data-sheet-mix]")
+  const descriptions = {
+    atOnce: "Limita os efeitos simultâneos. Conflitos entre efeitos ainda bloqueiam a sobreposição.",
+    budget: "Teto por faixa. Os apoios de Acento têm limite próprio.",
+    minGapBeats: "Pausa mínima entre frases para uma resposta do Auto.",
+    introBeats: "Tempos livres antes do primeiro efeito automático."
+  }
   for (const control of MIX_CONTROLS) {
     const label = make("label", {class: "booth-fxmix-control"})
     const head = make("span", {class: "booth-fxmix-head"}, control.label)
@@ -69,7 +76,9 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     head.append(output)
     const input = make("input", {type: "range", min: control.min, max: control.max, step: control.step,
       "data-mix": control.key, "aria-label": control.label})
-    on(input, "input", () => write(setMix(read(), control.key, Number(input.value))))
+    input.title = descriptions[control.key]
+    input.setAttribute("aria-description", input.title)
+    on(input, "input", () => edit(setMix(read(), control.key, Number(input.value))))
     label.append(head, input)
     mixRoot?.append(label)
     mixes.set(control.key, {input, output, control})
@@ -92,20 +101,20 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       "aria-label": `O Auto usa ${entry.name}`})
     on(power, "click", () => {
       const current = tunedRules(read())
-      write(setEffect(read(), entry.kind, {on: current.off.has(entry.kind)}))
+      edit(setEffect(read(), entry.kind, {on: current.off.has(entry.kind)}))
     })
     const cap = FX_CAPS[entry.kind] ? make("span", {class: "booth-fxcap", "data-pedal-cap": ""}) : null
     const bars = make("div", {class: "booth-fxbars", role: "radiogroup", "aria-label": `Quanto o Auto usa ${entry.name}`})
     const barButtons = FX_AMOUNTS.map((amount, i) => {
       const bar = make("button", {type: "button", role: "radio", "aria-checked": "false", "aria-label": AMOUNT_NAMES[amount],
         title: AMOUNT_NAMES[amount], "data-amount": amount, "data-step": i + 1})
-      on(bar, "click", () => write(setEffect(read(), entry.kind, {amount})))
+      on(bar, "click", () => edit(setEffect(read(), entry.kind, {amount})))
       on(bar, "keydown", e => {
         const step = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[e.key]
         if (!step) return
         e.preventDefault()
         const next = FX_AMOUNTS[Math.min(FX_AMOUNTS.length - 1, Math.max(0, i + step))]
-        write(setEffect(read(), entry.kind, {amount: next}))
+        edit(setEffect(read(), entry.kind, {amount: next}))
         barButtons[FX_AMOUNTS.indexOf(next)]?.focus?.()
       })
       bars.append(bar)
@@ -179,7 +188,7 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       const seg = make("div", {class: "booth-fxseg", role: "group", "aria-label": `Teto de ${entry.name} por faixa`})
       for (const n of cap.options) {
         const button = make("button", {type: "button"}, String(n))
-        on(button, "click", () => write(setEffect(read(), kind, {cap: n})))
+        on(button, "click", () => edit(setEffect(read(), kind, {cap: n})))
         buttons.push(button)
         seg.append(button)
       }
@@ -204,9 +213,9 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
 
   on(find("[data-sheet-on]"), "click", () => write(setOn(read(), !read().on)))
   for (const button of root.querySelectorAll("[data-level]")) {
-    on(button, "click", () => write(setLevel(read(), button.dataset.level)))
+    on(button, "click", () => edit(setLevel(read(), button.dataset.level)))
   }
-  on(find("[data-sheet-clear]"), "click", () => write(clearTuning(read())))
+  on(find("[data-sheet-clear]"), "click", () => edit(clearTuning(read())))
   const tabs = [...root.querySelectorAll("[data-sheet-tab]")]
   tabs.forEach((tab, index) => {
     tab.tabIndex = tab.getAttribute("aria-selected") === "true" ? 0 : -1
@@ -267,17 +276,32 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     }
     for (const panel of root.querySelectorAll("[data-sheet-panel]")) panel.hidden = panel.dataset.sheetPanel !== name
     profiles?.refreshScore?.()
+    refreshTotals()
     closeDetail()
   }
 
   const isOpen = () => !root.hidden
+  // Measure only on open or layout changes, never on the playback clock.
+  const transports = [byId("dj-play-a"), byId("dj-play-b")].filter(Boolean)
+  function fitAboveTransport() {
+    if (root.hidden || !transports.length) return
+    const edge = Math.max(...transports.map(el => el.getBoundingClientRect().bottom))
+    const room = Math.floor(root.getBoundingClientRect().bottom - edge - 8)
+    root.style.setProperty("--fx-room", room + "px")
+  }
+  const observer = doc.defaultView?.ResizeObserver ? new doc.defaultView.ResizeObserver(fitAboveTransport) : null
   function open() {
     root.hidden = false
+    fitAboveTransport()
+    for (const el of [byId("dj-console"), byId("dj-deck-a"), byId("dj-deck-b")]) {
+      if (el) observer?.observe(el)
+    }
     opener?.setAttribute("aria-expanded", "true")
     paint()
     tabs.find(tab => tab.tabIndex === 0)?.focus()
   }
   function close(focus = false) {
+    observer?.disconnect()
     closeDetail()
     profiles?.cancelScore?.()
     root.hidden = true
@@ -285,10 +309,43 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
     if (focus) opener?.focus?.()
   }
 
+  const confirm = find("[data-sheet-save]"), status = find("[data-sheet-status]")
+  const tally = find("[data-sheet-totals]")
+  const hint = find("[data-sheet-hint]")
+  const messages = {clean: "Neste navegador", dirty: "Alterações não salvas", saved: "OK · Salvo neste navegador",
+    error: "Falha ao salvar. Tente de novo."}
+  function paintSave() {
+    if (!confirm) return
+    const mode = state()
+    const disabled = mode === "saved" || mode === "clean"
+    if (disabled && doc.activeElement === confirm) tabs.find(tab => tab.tabIndex === 0)?.focus()
+    confirm.disabled = disabled
+    root.dataset.save = mode
+    if (opener) opener.dataset.unsaved = String(!disabled)
+    if (status.textContent !== messages[mode]) status.textContent = messages[mode]
+  }
+  on(confirm, "click", () => {
+    if (confirm.disabled) return
+    save()
+    paintSave()
+  })
+
+  function refreshTotals() {
+    if (!tally || !totals || root.hidden || find("[data-sheet-panel=efeitos]").hidden) return
+    const a = totals("a"), b = totals("b")
+    const msg = !read().on ? "Auto desligado" : a == null && b == null ? "Sem faixa carregada" :
+      "Previstos · A " + (a ?? "—") + "  /  B " + (b ?? "—")
+    if (tally.textContent !== msg) tally.textContent = msg
+  }
   function paint() {
     const settings = read(), rules = tunedRules(settings), tuned = tuningCount(settings)
     const focused = doc.activeElement
+    if (hint) hint.textContent = settings.on
+      ? "Barras de prioridade · ≤ limite por faixa. Ajustes valem nos próximos disparos dos dois decks."
+      : "Ligue o Auto para ouvir. As barras definem a prioridade e ≤ indica o limite por faixa."
     profiles?.paint()
+    paintSave()
+    refreshTotals()
     const power = find("[data-sheet-on]")
     power?.setAttribute("aria-checked", String(settings.on))
     for (const button of root.querySelectorAll("[data-level]")) button.setAttribute("aria-pressed", String(button.dataset.level === settings.level))
@@ -310,15 +367,21 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
       if (!pedal.power) continue
       const off = rules.off.has(kind), uses = levelUses(settings, kind)
       const amount = effectAmount(settings, kind), step = FX_AMOUNTS.indexOf(amount)
+      const capped = pedal.cap && rules[FX_CAPS[kind].rule] === 0
+      const available = uses && !off && !capped
       pedal.el.dataset.on = String(!off)
+      pedal.el.dataset.blocked = String(!available)
+      const label = !uses ? "Fora do perfil" : off ? "Desligado" : capped ? "Teto zero" : AMOUNT_NAMES[amount]
+      pedal.bars[0].parentNode.dataset.amountLabel = label
       pedal.el.dataset.uses = String(uses)
-      if (!uses && (focused === pedal.power || pedal.bars.includes(focused))) pedal.name.focus()
+      if ((!uses && focused === pedal.power) || (!available && pedal.bars.includes(focused))) pedal.name.focus()
       pedal.power.disabled = !uses
       pedal.power.setAttribute("aria-checked", String(uses && !off))
       pedal.power.setAttribute("title", uses ? "" : `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
       pedal.bars.forEach((bar, i) => {
-        bar.disabled = !uses
-        bar.tabIndex = uses && i === step ? 0 : -1
+        bar.disabled = !available
+        bar.title = available ? pedal.name.textContent + " · " + AMOUNT_NAMES[FX_AMOUNTS[i]] : label
+        bar.tabIndex = available && i === step ? 0 : -1
         bar.setAttribute("aria-checked", String(i === step))
         bar.dataset.lit = String(i <= step)
       })
@@ -336,11 +399,12 @@ export function mountFxSheet({doc, read, write, pending = () => null, cancelPend
   }
 
   paint()
-  return {paint, open, close, isOpen, refreshSet: profiles?.refreshSet, refreshScore: profiles?.refreshScore,
+  return {paint, open, close, isOpen, refreshTotals, refreshSet: profiles?.refreshSet, refreshScore: profiles?.refreshScore,
     activity(deck, kind, state, automatic) {
       pedals.get(kind)?.activity(deck, state, automatic)
     },
     destroy() {
+      observer?.disconnect()
       for (const pedal of pedals.values()) {
         pedal.activity("a", "off")
         pedal.activity("b", "off")

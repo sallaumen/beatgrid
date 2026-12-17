@@ -2424,10 +2424,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 <button type="button" data-level="media" aria-pressed="true">Média</button>
                 <button type="button" data-level="alta" aria-pressed="false">Alta</button>
               </div>
-              <span class="booth-fxsheet-tuning" data-sheet-tuning hidden></span>
-              <button type="button" class="booth-fxsheet-link" data-sheet-clear hidden>
-                Desfazer ajustes
-              </button>
+              <div class="booth-fxsave">
+                <span data-sheet-status role="status" aria-atomic="true"></span>
+                <button
+                  type="button"
+                  data-sheet-save
+                  disabled
+                  title="Guardar os ajustes dos perfis neste navegador"
+                >
+                  <.icon name="hero-check" class="size-4" /> Salvar
+                </button>
+              </div>
               <button
                 type="button"
                 data-sheet-close
@@ -2467,7 +2474,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   <input type="checkbox" id="dj-fx-repeat" /> Fixar sorteio nas próximas cargas
                 </label>
                 <div data-profile-set hidden>
-                  <button type="button" data-profile-save>Salvar atual no set</button>
+                  <button type="button" data-profile-save>Fixar perfil no set</button>
                   <button type="button" data-profile-recall hidden></button>
                   <button type="button" data-profile-clear hidden>Remover do set</button>
                   <span role="alert" data-profile-error></span>
@@ -2495,7 +2502,16 @@ defmodule BeatgridWeb.DiscotecagemLive do
               data-sheet-panel="efeitos"
               class="booth-fxsheet-body"
             >
-              <div class="booth-fxmix" data-sheet-mix></div>
+              <div class="booth-fxmix">
+                <div class="booth-fxmix-heading">
+                  <strong>Limites do Auto</strong>
+                  <span class="booth-fxsheet-tuning" data-sheet-tuning hidden></span>
+                </div>
+                <div data-sheet-mix></div>
+                <button type="button" class="booth-fxsheet-link" data-sheet-clear hidden>
+                  Restaurar padrão do perfil
+                </button>
+              </div>
               <div class="booth-fxpedals">
                 <div class="booth-fxpedal-row">
                   <span class="booth-fxsheet-label">Voz</span>
@@ -2505,9 +2521,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   <span class="booth-fxsheet-label">Banda</span>
                   <div class="booth-fxpedal-grid" data-sheet-pedals="banda"></div>
                 </div>
-                <p class="booth-fxsheet-rule">
-                  Travar ou repetir: sempre 2× ou 4×, fechando no um. As barras dizem quanto o Auto procura lugar para o efeito; o teto ≤ conta por faixa.
-                </p>
+                <div class="booth-fxsheet-rule">
+                  <span data-sheet-hint></span>
+                  <strong data-sheet-totals></strong>
+                </div>
               </div>
             </div>
             <div

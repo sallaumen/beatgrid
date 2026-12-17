@@ -127,12 +127,19 @@ export function readFxSettings(storage) {
   }
 }
 
-// Returns what it stored (or would have: a private window may refuse storage).
+// A refused or silently ignored write must never acknowledge the tuning.
+export function saveFxSettings(storage, settings) {
+  if (!storage) return false
+  const payload = JSON.stringify(normalize(settings))
+  try {
+    storage.setItem(FX_SETTINGS_KEY, payload)
+    return storage.getItem(FX_SETTINGS_KEY) === payload
+  } catch { return false }
+}
+
 export function writeFxSettings(storage, settings) {
   const clean = normalize(settings)
-  try {
-    storage?.setItem(FX_SETTINGS_KEY, JSON.stringify(clean))
-  } catch { /* refused storage: the tuning lasts the session */ }
+  saveFxSettings(storage, clean)
   return clean
 }
 

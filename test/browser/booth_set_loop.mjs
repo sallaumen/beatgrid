@@ -41,6 +41,37 @@ try {
   const sheet = page.locator("#dj-fxsheet")
   const opener = page.locator("#dj-fxsheet-toggle")
   await opener.click()
+  // A local edit can be live without being durable. Ignore the first write
+  // as a storage failure and check that retry persists the actual value.
+  const saveTuning = sheet.locator("[data-sheet-save]")
+  const budget = sheet.locator("[data-mix=budget]")
+  await sheet.locator("[data-sheet-tab=efeitos]").click()
+  await budget.press("ArrowLeft")
+  assert.equal(await budget.inputValue(), "12")
+  assert.equal(await sheet.getAttribute("data-save"), "dirty")
+  await sheet.locator("[data-sheet-close]").click()
+  await opener.click()
+  assert.equal(await budget.inputValue(), "12")
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key !== "beatgrid:fx-auto-settings") return write.call(this, key, value)
+      Storage.prototype.setItem = write
+    }
+  })
+  await saveTuning.click()
+  assert.equal(await sheet.getAttribute("data-save"), "error")
+  assert.equal(await budget.inputValue(), "12")
+  await saveTuning.click()
+  assert.equal(await sheet.getAttribute("data-save"), "saved")
+  await page.reload()
+  await page.locator("[data-phx-main].phx-connected").waitFor()
+  await page.waitForFunction(() => window.__djEngine)
+  await opener.click()
+  await sheet.locator("[data-sheet-tab=efeitos]").click()
+  assert.equal(await budget.inputValue(), "12")
+  assert.ok(await saveTuning.isDisabled())
+  await sheet.locator("[data-sheet-tab=perfis]").click()
   const choices = sheet.locator("[data-profile-choice]")
   assert.equal(await choices.count(), 6)
   const draw = sheet.locator("#dj-fx-repeat")

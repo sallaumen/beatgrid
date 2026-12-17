@@ -140,7 +140,8 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     const pinned = FX_PROFILES.find(p => p.id === saved)
     get("set").hidden = !id
     save.disabled = saving || saved === current
-    save.textContent = saved === current ? "Salvo no set" : "Salvar atual no set"
+    save.textContent = saving ? "Aguardando…" : saved === current ? "Perfil fixado no set" : "Fixar perfil no set"
+    save.title = "O set guarda apenas o perfil. Salve os ajustes no navegador pelo botão Salvar."
     recall.hidden = !pinned || saved === current
     recall.textContent = pinned ? "Usar " + pinned.label + " do set" : ""
     clear.hidden = !pinned
