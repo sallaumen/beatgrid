@@ -233,7 +233,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       octaveEligible: audio && rateSafe ? (from, to) => harmonic(audio, from, to, "oitava")?.status === "ready" : null})
   }
 
-  const checksBand = r => r.fillMax && r.beds.some(k => k === "phaser" || k === "jato")
+  const checksBand = r => r.fillMax && (r.beds.some(k => k === "phaser" || k === "jato") ||
+    (r.psychedelicHigh && (r.reversoMax || r.horizonteMax)))
   const needsAudio = (r, loaded) => (loaded?.transcribed && tracked(loaded).beatTimes && checksBand(r)) ||
     r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
 

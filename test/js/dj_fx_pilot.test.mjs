@@ -1598,3 +1598,29 @@ test("a completed analysis with no words gives the same instrumental phrases in 
   w.run(60000)
   assert.deepEqual(w.sounded().map(e => e.startMs), moves.map(m => m.fromMs))
 })
+
+test("a lone Reverso still reads the measured instrumental pickup after every other band pedal is off", async t => {
+  const samples = Float32Array.from({length: 8000 * 60}, (_, i) => {
+    const gain = i < 16 * 8000 ? 0.05 : i < 18 * 8000 ? 0.25 : 0.12
+    return Math.sin(2 * Math.PI * i * 850 / 8000) * gain
+  })
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(1)))
+  await loadPeaks("pickup", "/record", {decodeAudioData: async () => ({
+    sampleRate: 8000, duration: 60, numberOfChannels: 1, getChannelData: () => samples,
+  })})
+  const w = world(t, {durationMs: 60000, level: "alta"})
+  w.decks.a.trackId = "pickup"
+  w.tracks.a.beats = Array.from({length: 120}, (_, i) => i * 500)
+  w.tracks.a.transcribed = true
+  let settings = setProfile(w.fx.settings(), "psy")
+  for (const kind of ["jato", "phaser", "horizonte", "suspensao", "varredura", "subida"]) {
+    settings = setEffect(settings, kind, {on: false})
+  }
+  w.snap.programDeck = null
+  w.fx.setSettings(settings)
+  assert.equal(profileId(w.fx.settings()), "psy")
+  const pickup = w.fx.wave("a").roteiro.find(m => m.kind === "reverso")
+  assert.equal(pickup?.landMs, 16000)
+  w.fx.setSettings(setEffect(settings, "reverso", {on: false}))
+  assert.equal(w.fx.wave("a").roteiro.length, 0)
+})
