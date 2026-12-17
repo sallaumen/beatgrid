@@ -75,6 +75,21 @@
 }
 .booth-fxsheet[hidden] { display: none; }
 
+/* Leave both deck transports above the drawer on short desktop screens.
+   The wider console layouts also give the deck controls more height. */
+@media (min-width: 79rem) {
+  .booth-fxsheet {
+    --fx-transport-space: 29rem;
+    height: clamp(13rem, 100dvh - var(--fx-transport-space), 22rem);
+  }
+}
+@media (min-width: 98rem) {
+  .booth-fxsheet { --fx-transport-space: 31rem; }
+}
+@media (min-width: 112rem) {
+  .booth-fxsheet { --fx-transport-space: 35.25rem; }
+}
+
 .booth-fxsheet-head {
   display: flex;
   flex-wrap: wrap;
@@ -387,6 +402,12 @@
 .booth-fxmix [data-sheet-mix] { display: grid; gap: .75rem; }
 .booth-fxmix .booth-fxsheet-link { max-width: none; min-height: 1.75rem; text-align: left; }
 .booth-fxsheet-rule { color: var(--text-muted); margin: auto 0 0; padding-top: .375rem; }
+@media (min-width: 79rem) and (max-height: 52rem) {
+  .booth-fxsheet-body[data-sheet-panel="efeitos"] { padding-block: .375rem; }
+  .booth-fxpedals { gap: .25rem; }
+  .booth-fxpedal { min-height: 2rem; }
+  .booth-fxsheet-rule { padding-top: 0; }
+}
 .booth-fxsheet-rule strong { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .booth-fxbars { align-items: center; }
 .booth-fxbars::before {
