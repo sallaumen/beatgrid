@@ -560,3 +560,21 @@ test("edits take effect now and only verified saves restore the tuning after a r
   edit(8)
   assert.equal(save.disabled, true)
 })
+
+test("a manually raised priority wins a tie in the profile summary until the DJ restores the preset", () => {
+  const {doc, root, find} = sheetDoc()
+  const keys = ["current", "candidate", "apply", "cancel", "status", "choices"]
+  root.append(doc.el({"data-profile-desk": ""}, keys.map(key => doc.el({["data-profile-" + key]: ""}))))
+  let current = {...defaultFxSettings(), profile: "psy", level: "alta", on: true}
+  const sheet = mountFxSheet({doc, read: () => current, write: next => { current = next; sheet.paint() }})
+  sheet.open()
+  const top = () => find("[data-profile-current]").querySelectorAll("[data-priority]").map(el => el.dataset.priority)
+  const original = top()
+  assert.deepEqual(original, ["reverso", "dub", "radio"])
+  const pedal = find("[data-pedal=horizonte]")
+  pedal.querySelector("[data-amount=muito]").click()
+  assert.deepEqual(top(), ["horizonte", "reverso", "dub"])
+  pedal.querySelector("[data-amount=normal]").click()
+  assert.deepEqual(top(), original)
+  sheet.destroy()
+})

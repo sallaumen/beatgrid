@@ -79,7 +79,10 @@ function comparison(el, {make, entries, on, locate}) {
     const limits = trackCaps(rules)
     const active = kinds.filter(kind => levelUses(settings, kind) && !rules.off.has(kind) && limits[kind] !== 0)
     const weight = kind => weights[effectAmount(settings, kind)]
-    active.sort((a, b) => weight(b) - weight(a))
+    // On a tie show the DJ's explicit amount before preset priorities.
+    // This changes the summary only, never the order of scheduled moves.
+    const adjusted = kind => settings.effects?.[kind]?.amount ? 1 : 0
+    active.sort((a, b) => weight(b) - weight(a) || adjusted(b) - adjusted(a))
     palette.empty.hidden = active.length > 0
     palette.rows.forEach((update, i) => {
       const kind = active[i]
