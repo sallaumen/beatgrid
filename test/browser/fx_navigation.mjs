@@ -18,6 +18,11 @@ export async function checkFxNavigation(page) {
     const start = await tabs.first().boundingBox()
     const lastControl = await sheet.locator("[data-profile-desk] footer").boundingBox()
     const panel = await sheet.boundingBox()
+    if (width >= 1440) {
+      const workspace = await page.locator("#dj-console").boundingBox()
+      assert.ok(panel.width <= 1217)
+      assert.ok(Math.abs(panel.x + panel.width / 2 - workspace.x - workspace.width / 2) < 2)
+    }
     assert.ok(panel.y + panel.height - lastControl.y - lastControl.height <= 3,
       width + ": profile controls use the bottom edge of the available sheet")
     assert.ok(start.x - title.x - title.width <= 16, width + ": views beside Auto")

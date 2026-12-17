@@ -4,7 +4,7 @@
 // what it reports, and paints from the same plan. Nothing here schedules audio.
 
 import {AUTO_LEVELS, audibleStart, finaleSpot, located, ringReading, suggestions, throwArmWindow, throwShapes} from "./fx_visuals.js"
-import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, writeFxSettings} from "./fx_settings.js"
+import {profileId, readFxSettings, setOn, setProfile, trackCaps, tunedRules, tuningCount, tuningKey, saveFxSettings} from "./fx_settings.js"
 import {findProfile} from "./fx_profiles.js"
 import {beatGrid} from "./beat_grid.js"
 import {nextProfileBoundary} from "./fx_profile_switch.js"
@@ -104,6 +104,18 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   let releasing = false // Auto is taking its own armed moves back: not the DJ's hand
   // Auto for the night, both decks: on/off, the starting level and the DJ's tuning (fx_settings.js).
   let settings = readFxSettings(storage), request = null
+  // Live edits belong to the engine. Selecting a profile or switching Auto
+  // remembers only those choices, never an unconfirmed edit parked in the bank.
+  let saved = settings, saveState = "clean"
+  const dirty = () => JSON.stringify(settings) !== JSON.stringify(saved)
+  function remember(snapshot, explicit) {
+    if (!saveFxSettings(storage, snapshot)) {
+      saveState = "error"
+      return
+    }
+    saved = snapshot
+    saveState = dirty() ? "dirty" : explicit ? "saved" : "clean"
+  }
   const pending = () => request?.settings ?? null
   // The wave reads both every frame. Settings are immutable between writes.
   let rules = tunedRules(settings), settingsKey = tuningKey(settings)
@@ -491,7 +503,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     commitSettings(pending())
   }
 
-  function commitSettings(next) {
+  function commitSettings(next, editing = false) {
     const before = settings
     const changed = profileId(before) !== profileId(next)
     // A tuning edit belongs to the current profile, even while another waits.
@@ -500,7 +512,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     settings = next
     rules = tunedRules(settings)
     settingsKey = tuningKey(settings)
-    writeFxSettings(storage, settings)
+    if (editing) saveState = dirty() ? "dirty" : "clean"
+    else if (changed || before.on !== settings.on) {
+      remember(setOn(setProfile(saved, profileId(next)), next.on), false)
+    } else remember(settings, false)
     if (waiting) queueProfile(setProfile(settings, waiting), engine.programDeck())
     if (changed) onProfileChange(settings)
     for (const d of DECKS) {
@@ -751,6 +766,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     }
     inPass = false
     sheet?.refreshScore?.()
+    sheet?.refreshTotals()
   }
 
   function play(d, pilot, deck, loaded) {
@@ -950,7 +966,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     paintPilot(d)
   }
   byId("dj-fxauto")?.addEventListener("click", () => applySettings(setOn(settings, !settings.on)), {signal: aborts.signal})
-  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, cancelPending, profileSet, compare})
+  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, cancelPending, profileSet, compare,
+    edit: next => commitSettings(next, true), state: () => saveState, save: () => remember(settings, true),
+    totals: d => track(d) && settings.on ? count(d).total + count(d, true).total : null})
 
   // The engine schedules ahead. A silent capture is still waiting for its return.
   function paintPedal(fx, positionMs) {

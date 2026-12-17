@@ -467,3 +467,50 @@ test("instrumental entries at Baixa describe the passage and show the profile's 
     }
   }
 })
+
+test("edits take effect now and only verified saves restore the tuning after a reload", t => {
+  const saved = new Map()
+  let fail = "ignore"
+  const storage = {getItem: k => saved.get(k) ?? null, setItem(k, v) {
+    if (fail === "throw") throw new Error("quota")
+    if (!fail) saved.set(k, v)
+  }}
+  function load() {
+    const {doc, root, find} = sheetDoc()
+    root.append(doc.el({"data-sheet-save": ""}), doc.el({"data-sheet-status": ""}))
+    const decks = Object.fromEntries(["a", "b"].map(d => [d, {positionMs: () => 0, audible: () => false}]))
+    const fx = mountFxBooth({doc, engine: {decks, programDeck: () => null, snapshot: () => ({})},
+      track: () => null, storage, log: () => {}})
+    t.after(() => fx.destroy())
+    const toggle = () => doc.ids["dj-fxsheet-toggle"].click()
+    toggle()
+    return {fx, find, toggle, save: find("[data-sheet-save]"), status: find("[data-sheet-status]")}
+  }
+  const {fx, find, toggle, save, status} = load()
+  const budget = find("[data-mix=budget]")
+  const edit = n => { budget.value = String(n); budget.dispatchEvent(new Event("input")) }
+  edit(8)
+  assert.equal(tunedRules(fx.settings()).trackLimit, 8)
+  assert.match(status.textContent, /não salvas/)
+  toggle()
+  toggle()
+  assert.equal(String(budget.value), "8")
+  for (fail of ["ignore", "throw"]) {
+    save.click()
+    assert.match(status.textContent, /Tente de novo/)
+    assert.equal(save.disabled, false)
+    assert.equal(tunedRules(fx.settings()).trackLimit, 8)
+  }
+  fail = null
+  find("[data-sheet-on]").click()
+  assert.equal(load().fx.settings().mix.budget, undefined)
+  save.click()
+  assert.match(status.textContent, /OK/)
+  assert.equal(save.disabled, true)
+  assert.equal(load().fx.settings().mix.budget, 8)
+  edit(10)
+  assert.doesNotMatch(status.textContent, /OK/)
+  assert.equal(load().fx.settings().mix.budget, 8)
+  edit(8)
+  assert.equal(save.disabled, true)
+})
