@@ -28,7 +28,7 @@ export const FX_CAPS = Object.freeze({
   suspensao: Object.freeze({rule: "suspensaoMax", options: Object.freeze([0, 1, 2])}),
   calor: Object.freeze({rule: "calorMax", options: Object.freeze([0, 1, 2])}),
   acento: Object.freeze({rule: "acentoMax", options: Object.freeze([0, 1, 2, 3])}),
-  horizonte: Object.freeze({rule: "horizonteMax", options: Object.freeze([0, 1, 2])}),
+  horizonte: Object.freeze({rule: "horizonteMax", options: Object.freeze([0, 1, 2, 3])}),
   repete: Object.freeze({rule: "repeteMax", options: Object.freeze([0, 1, 2])}),
   plateia: Object.freeze({rule: "plateia", options: Object.freeze([0, 1, 2, 3])}),
   queda: Object.freeze({rule: "quedaMax", options: Object.freeze([0, 1, 2, 3])}),

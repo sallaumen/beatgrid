@@ -267,11 +267,36 @@ test("a measured stereo opening and a dry arrival do not require Jato or Phaser 
 })
 
 test("maximum Horizonte can replace a second sweep without exceeding its ceiling", () => {
-  const input = {settings: setEffect(settings, "horizonte", {amount: "muito"}),
+  const input = {settings: setEffect(settings, "horizonte", {amount: "muito", cap: 2}),
     bandPhrase: () => ({contrast: 0.4, bright: true, widthChange: 0.3}), horizonEligible: () => true}
   const before = plan({...input, settings})
   const after = plan(input)
   assert.equal(after.filter(m => m.kind === "horizonte").length, 2)
   assert.ok(after.filter(m => m.kind === "jato").length < before.filter(m => m.kind === "jato").length)
   assert.equal(plan({...input, settings: setEffect(input.settings, "horizonte", {cap: 1})}).filter(m => m.kind === "horizonte").length, 1)
+})
+
+test("a third safe stereo passage can break up a run of jets on Muito", () => {
+  const high = setEffect(settings, "horizonte", {amount: "muito"})
+  const input = {settings: high, bandPhrase: () => ({contrast: 0.45, bright: true, widthChange: -0.2}),
+    horizonEligible: () => true}
+  const limited = plan({...input, settings: setEffect(high, "horizonte", {cap: 2})})
+  const moves = plan(input)
+  const count = (list, kind) => list.filter(m => m.kind === kind).length
+  assert.equal(count(moves, "horizonte"), 3)
+  assert.equal(count(limited, "horizonte"), 2)
+  assert.ok(count(moves, "jato") < count(limited, "jato"))
+  assert.equal(count(plan({...input, horizonEligible: () => false}), "horizonte"), 0)
+})
+
+test("on Muito a smaller stereo change can take a repeated jet but flat or unsafe stereo cannot", () => {
+  const high = setEffect(settings, "horizonte", {amount: "muito"})
+  const input = {settings: high, bandPhrase: () => ({contrast: 0.25, bright: true, widthChange: 0.045}),
+    horizonEligible: () => true}
+  const baseline = plan({...input, horizonEligible: () => false})
+  const widened = plan(input)
+  assert.equal(widened.find(m => m.kind !== "phaser").kind, "jato")
+  assert.ok(widened.some(m => m.kind === "horizonte"))
+  assert.equal(widened.length, baseline.length)
+  assert.deepEqual(plan({...input, bandPhrase: () => ({contrast: 0.25, bright: true, widthChange: 0})}), baseline)
 })

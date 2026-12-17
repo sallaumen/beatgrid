@@ -382,11 +382,11 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
 }
 
 function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions) {
-  // Probe the strongest opening and at most one extra change on Muito. Checking peak
+  // Probe the strongest opening and at most two extra changes on Muito. Checking peak
   // margin requires reading every sample and should not run for every bar.
   const wide = selected.filter(m => !m.arrival && m.widthChange > 0.08).sort((a, b) => b.widthChange - a.widthChange)[0]
   const favourWidth = rules.psychedelicHigh && amountOf(rules, "horizonte") > 1
-  let probes = favourWidth ? 2 : 1
+  let probes = favourWidth ? 3 : 1
   let free = horizonEligible ? rules.horizonteMax - chosen.filter(m => m.kind === "horizonte").length : 0
   for (const phrase of selected.sort((a, b) => a.fromMs - b.fromMs)) {
     const {fromMs, bright} = phrase
@@ -415,9 +415,13 @@ function colourPhrases(selected, chosen, rules, beat, grid, palette, horizonElig
     // of a jet. A mono record or insufficient headroom keeps the original.
     const narrowing = !wide && rules.psychedelicHigh && kind === "jato" && phrase.widthChange < -0.05 &&
       phrase.contrast >= 0.2 && amountOf(rules, "horizonte") >= amountOf(rules, "jato")
-    const second = favourWidth && kind === "jato" && phrase.widthChange > 0.08 &&
-      wide && fromMs > wide.fromMs && recent[0]?.kind !== "horizonte"
-    if (free > 0 && probes > 0 && (phrase === wide || narrowing || second)) {
+    // On Muito prefer a measured change over repeating a jet. Reserve a
+    // slot and a probe for the strongest opening if it is still ahead.
+    const reserve = wide && fromMs < wide.fromMs ? 1 : 0
+    const repeat = favourWidth && kind === "jato" && free > reserve && probes > reserve &&
+      recent[0]?.kind !== "horizonte" && recent.filter(m => m.kind === "jato").length >= 2 &&
+      (phrase.widthChange > 0.08 || (Math.abs(phrase.widthChange) >= 0.04 && phrase.contrast >= 0.2))
+    if (free > 0 && probes > 0 && (phrase === wide || narrowing || repeat)) {
       probes--
       if (horizonEligible(fromMs, phrase.tailMs)) kind = "horizonte"
     }

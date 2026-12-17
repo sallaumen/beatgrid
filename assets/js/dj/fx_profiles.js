@@ -51,7 +51,7 @@ export function profileRules(id, level) {
   const psychedelicHigh = id === "psy" && level === "alta"
   return {...AUTO_LEVELS.baixa, reversoMax: base.reversoMax, ...limits, budget, fillMax, beds,
     atOnce, layered, verseRoom, useReserve, soloReply, introBeats, fillBeats,
-    psychedelicHigh, ...(psychedelicHigh ? {horizonteMax: 2} : {}),
+    psychedelicHigh, ...(psychedelicHigh ? {horizonteMax: 3} : {}),
     replyLimit: id === "voice" ? null : density,
     band: id === "voice" && level === "baixa" ? 0 : budget,
     minGapBeats: id === "roots" && level === "baixa" ? 2 : 1, alternate: AUTO_LEVELS.alta.alternate.filter(allows),
