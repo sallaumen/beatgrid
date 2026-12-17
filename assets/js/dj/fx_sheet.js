@@ -13,6 +13,7 @@ import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses,
   tuningCount} from "./fx_settings.js"
 
 const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
+const PRESENCE_LABELS = Object.freeze({horizonte: "abertura estéreo", reverso: "força da preparação"})
 const LAYER_NAMES = Object.freeze({voz: "voz", banda: "banda"})
 
 // A pedal can be in use on both decks, even when excluded from Auto.
@@ -104,24 +105,26 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
       edit(setEffect(read(), entry.kind, {on: current.off.has(entry.kind)}))
     })
     const cap = FX_CAPS[entry.kind] ? make("span", {class: "booth-fxcap", "data-pedal-cap": ""}) : null
-    const bars = make("div", {class: "booth-fxbars", role: "radiogroup", "aria-label": `Quanto o Auto usa ${entry.name}`})
+    const bars = make("div", {class: "booth-fxbars", role: "radiogroup"})
     const barButtons = FX_AMOUNTS.map((amount, i) => {
       const bar = make("button", {type: "button", role: "radio", "aria-checked": "false", "aria-label": AMOUNT_NAMES[amount],
         title: AMOUNT_NAMES[amount], "data-amount": amount, "data-step": i + 1})
       on(bar, "click", () => edit(setEffect(read(), entry.kind, {amount})))
       on(bar, "keydown", e => {
-        const step = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[e.key]
-        if (!step) return
+        if (bar.disabled || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+        const last = FX_AMOUNTS.length - 1
+        const next = {ArrowLeft: i - 1, ArrowDown: i - 1, ArrowRight: i + 1, ArrowUp: i + 1, Home: 0, End: last}[e.key]
+        if (!Number.isInteger(next)) return
         e.preventDefault()
-        const next = FX_AMOUNTS[Math.min(FX_AMOUNTS.length - 1, Math.max(0, i + step))]
-        edit(setEffect(read(), entry.kind, {amount: next}))
-        barButtons[FX_AMOUNTS.indexOf(next)]?.focus?.()
+        if (next === i || next < 0 || next > last) return
+        edit(setEffect(read(), entry.kind, {amount: FX_AMOUNTS[next]}))
+        barButtons[next].focus()
       })
       bars.append(bar)
       return bar
     })
     el.append(power, name, ...(cap ? [cap] : []), bars)
-    pedals.set(entry.kind, {el, power, name, bars: barButtons, cap, activity})
+    pedals.set(entry.kind, {el, power, name, label: entry.name, group: bars, bars: barButtons, cap, activity})
   }
 
   // The catalog: what each effect does, where Auto puts it, its ceiling and where it lives in the code.
@@ -340,9 +343,13 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
   function paint() {
     const settings = read(), rules = tunedRules(settings), tuned = tuningCount(settings)
     const focused = doc.activeElement
-    if (hint) hint.textContent = settings.on
-      ? "Barras de prioridade · ≤ limite por faixa. Ajustes valem nos próximos disparos dos dois decks."
-      : "Ligue o Auto para ouvir. As barras definem a prioridade e ≤ indica o limite por faixa."
+    if (hint) {
+      const bars = rules.psychedelicHigh
+        ? "Barras de prioridade · Horizonte e Reverso também ajustam a intensidade"
+        : "Barras de prioridade"
+      const when = settings.on ? "Vale nos próximos FX de A e B." : "Ligue o Auto para ouvir."
+      hint.textContent = `${bars} · ≤ limite por faixa · ${when}`
+    }
     profiles?.paint()
     paintSave()
     refreshTotals()
@@ -372,7 +379,10 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
       pedal.el.dataset.on = String(!off)
       pedal.el.dataset.blocked = String(!available)
       const label = !uses ? "Fora do perfil" : off ? "Desligado" : capped ? "Teto zero" : AMOUNT_NAMES[amount]
-      pedal.bars[0].parentNode.dataset.amountLabel = label
+      const extra = rules.psychedelicHigh && PRESENCE_LABELS[kind]
+      const purpose = `${pedal.label} · prioridade${extra ? " e " + extra : ""}`
+      pedal.group.dataset.amountLabel = label
+      pedal.group.setAttribute("aria-label", purpose)
       pedal.el.dataset.uses = String(uses)
       if ((!uses && focused === pedal.power) || (!available && pedal.bars.includes(focused))) pedal.name.focus()
       pedal.power.disabled = !uses
@@ -380,7 +390,7 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
       pedal.power.setAttribute("title", uses ? "" : `Este perfil na densidade ${AUTO_LEVELS[settings.level].label} não usa este efeito`)
       pedal.bars.forEach((bar, i) => {
         bar.disabled = !available
-        bar.title = available ? pedal.name.textContent + " · " + AMOUNT_NAMES[FX_AMOUNTS[i]] : label
+        bar.title = available ? purpose + " · " + AMOUNT_NAMES[FX_AMOUNTS[i]] : label
         bar.tabIndex = available && i === step ? 0 : -1
         bar.setAttribute("aria-checked", String(i === step))
         bar.dataset.lit = String(i <= step)
