@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {audioClock} from "./fixtures/audio_clock.mjs"
 import {gridPhase, mountFxBooth} from "../../assets/js/dj/fx_booth.js"
-import {FX_SETTINGS_KEY, defaultFxSettings, profileId, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
+import {FX_SETTINGS_KEY, defaultFxSettings, profileId, readFxSettings, setEffect, setLevel, setMix, setProfile} from "../../assets/js/dj/fx_settings.js"
 import {AUTO_LEVELS} from "../../assets/js/dj/fx_visuals.js"
 import {FX_GROUP, FX_NAMES, createOneClickFx} from "../../assets/js/dj/one_click_fx.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
@@ -57,7 +57,7 @@ const NAMES = {eco: "Eco voz", salao: "Salão", radio: "Rádio", plateia: "Plate
 // and the audio clock move together in run(); seek() is the engine's Deck.seek.
 // The voice-only Baixa by default: most of these tests are about Auto keeping its roteiro,
 // and the remix levels' beds would crowd every timeline (they have their own tests below).
-function world(t, {seed = 1, seeds = () => seed, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on", compose = planRoteiro, record = undefined} = {}) {
+function world(t, {seed = 1, seeds = () => seed, lyrics = [], markers = [], bpm = 120, level = "baixa", durationMs = 240_000, auto = "on", compose = planRoteiro, record = undefined, sheet = null} = {}) {
   t.mock.timers.enable({apis: ["setTimeout", "setInterval"]})
   const ctx = {currentTime: 100, sampleRate: 8000, createGain: () => new Node(), createBiquadFilter: () => new Node(),
     createDelay: () => new Node(), createDynamicsCompressor: () => new Node(), createWaveShaper: () => new Node(), createConvolver: () => new Node(),
@@ -94,7 +94,7 @@ function world(t, {seed = 1, seeds = () => seed, lyrics = [], markers = [], bpm 
   const storage = new Map([[FX_SETTINGS_KEY, JSON.stringify({on: auto === "on", level})]])
   const changed = [], documentElement = new El()
   fx = mountFxBooth({compose, seeds, onProfileChange: next => changed.push(profileId(next)), engine: {decks, programDeck: () => snap.programDeck, snapshot: () => snap, oneClickFx: (d, kind, context) => decks[d].fx.fire(kind, context)},
-    doc: {documentElement, getElementById: id => ids[id] || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
+    doc: {...sheet, documentElement, getElementById: id => ids[id] || sheet?.getElementById(id) || null}, track: d => tracks[d], accents: {a: "#1", b: "#2"},
     log: text => feed.push(text), storage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)}})
   t.after(() => fx.destroy())
   const run = (toMs, step = 50) => {
@@ -696,6 +696,49 @@ test("retuning leaves the next move a remaining slot without charging it twice",
   assert.deepEqual(w.sounded().filter(fx => fx.kind === "repete").map(fx => fx.startMs), [first, next])
 })
 
+function retuneRepetes(t, before, after, at) {
+  const compose = ({settings}) => (settings.effects.repete?.amount ? after : before).map(ms => block("repete", ms, ms + 4000))
+  const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {cap: 2}))
+  w.run(at)
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {amount: "pouco"}))
+  return w
+}
+
+test("a block too late to arm cannot take the last slot from a future block on retuning", t => {
+  const w = retuneRepetes(t, [10000, 106000], [20000, 46000], 21000)
+  w.run(54000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 46000])
+})
+
+test("a matching block already armed keeps its last slot even after its arm window closes", t => {
+  const w = retuneRepetes(t, [10000, 46000], [46000, 90000], 45800)
+  assert.equal(w.decks.a.fx.state("repete"), "armed")
+  w.run(96000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 46000])
+})
+
+test("a missed block with a spare slot stays available after a rewind and reactivation", t => {
+  const w = retuneRepetes(t, [10000, 106000], [20000], 21000)
+  w.ids["dj-fxauto"].click()
+  w.seek(16000)
+  w.ids["dj-fxauto"].click()
+  w.run(28000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 20000])
+})
+
+test("a moved pickup at an armed anchor cannot hold the last slot past its new deadline", t => {
+  const compose = ({settings}) => settings.effects.repete?.amount
+    ? [block("repete", 42000, 50000), block("repete", 90000, 94000)]
+    : [block("repete", 10000, 14000), block("repete", 46000, 50000)]
+  const w = world(t, {compose, lyrics: voiceReturns(), level: "alta"})
+  w.run(45800)
+  assert.equal(w.decks.a.fx.state("repete"), "armed")
+  w.fx.setSettings(setEffect(w.fx.settings(), "repete", {amount: "pouco"}))
+  w.run(96000)
+  assert.deepEqual(w.sounded().map(fx => fx.startMs), [10000, 90000])
+})
+
 test("lowering the whole-track limit accounts for sounds outside the new roteiro", t => {
   const lyrics = Array.from({length: 10}, (_, i) => line(16_000 + i * 12_000, 18_000 + i * 12_000, 2_000, `verso ${i}`))
   const w = world(t, {level: "alta", lyrics})
@@ -986,6 +1029,34 @@ test("Raiz at low density checks the decoded audio while Cantador at medium need
   w.fx.setSettings(setProfile(w.fx.settings(), "voice"))
   assert.deepEqual(probes.get("roots"), [true, true, true])
   assert.deepEqual(probes.get("voice"), [false, false, false])
+})
+
+test("reselecting the current profile never saves a draft, including after a failed save", t => {
+  const sheet = fakeDocument()
+  const save = sheet.el({"data-sheet-save": ""})
+  const root = sheet.add("dj-fxsheet", {}, [sheet.el({"data-sheet-mix": ""}), sheet.el({"data-sheet-status": ""}), save])
+  const w = world(t, {sheet, level: "alta", markers: [{type: "cue", ms: 4000}]})
+  const budget = root.querySelector("[data-mix=budget]")
+  budget.value = "8"
+  budget.dispatchEvent(new Event("input"))
+  const stored = () => readFxSettings({getItem: key => w.storage.get(key)})
+  w.choose("classic")
+  assert.equal(stored().mix.budget, undefined)
+  assert.equal(root.dataset.save, "dirty")
+  const denied = t.mock.method(w.storage, "set", () => { throw new Error("quota") })
+  save.click()
+  denied.mock.restore()
+  w.choose("classic")
+  assert.equal(root.dataset.save, "error")
+  w.choose("psy")
+  w.run(4200)
+  assert.equal(stored().profile, "psy")
+  assert.equal(stored().profiles.classic.mix.budget, undefined)
+  assert.equal(w.fx.settings().profiles.classic.mix.budget, 8)
+  assert.equal(root.dataset.save, "dirty")
+  save.click()
+  assert.equal(root.dataset.save, "saved")
+  assert.equal(setProfile(stored(), "classic").mix.budget, 8)
 })
 
 test("only the last profile request reaches storage, the room and both decks after a measured breath", t => {

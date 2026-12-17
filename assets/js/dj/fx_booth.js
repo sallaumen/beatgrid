@@ -210,7 +210,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   // Adjustments can move an effect to another anchor. Spend only the slots still left
   // on this load, giving upcoming moves the first choice and leaving any spare for a rewind.
-  function remainingPlan(plan, fired, at) {
+  function remainingPlan(plan, fired, d) {
     if (!fired.size) return plan
     let slots = rules.trackLimit
     const perKind = new Map(Object.entries(trackCaps(rules)))
@@ -221,9 +221,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (perKind.has(kind)) perKind.set(kind, perKind.get(kind) - 1)
     }
     const keep = new Set(fired.keys())
-    const next = plan.findIndex(move => move.landMs >= at)
-    const order = next > 0 ? [...plan.slice(next), ...plan.slice(0, next)] : plan
-    for (const move of order) {
+    const deck = engine.decks[d], at = deck.positionMs(), beat = 60_000 / deck.bpm
+    const upcoming = [], rewind = []
+    for (const move of plan) {
+      // Blocks can land after the needle but already be too late to arm.
+      const fx = live[d][move.kind]
+      if (at <= armWindow(move, beat).to || (fx && fx.moveId === move.id && sameSpot(fx, move))) upcoming.push(move)
+      else rewind.push(move)
+    }
+    for (const move of [...upcoming, ...rewind]) {
       if ((!isSupportFx(move.kind) && slots <= 0) || keep.has(move.id) || perKind.get(move.kind) <= 0) continue
       keep.add(move.id)
       if (!isSupportFx(move.kind)) slots--
@@ -303,7 +309,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const decisions = [], protectedWindows = []
       const plan = loaded ? composeRecord(loaded, deck, settings, pilot.seed, audio, rateSafe, prepareHarmonic,
         {decisions, protectedWindows, versePlayed: pilot.versePlayed}) : []
-      pilot.plan = remainingPlan(plan, pilot.fired, deck.positionMs())
+      pilot.plan = remainingPlan(plan, pilot.fired, d)
       pilot.decisions = decisions
       pilot.protectedWindows = protectedWindows
       pilot.planKey = key
@@ -459,7 +465,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   function applySettings(next) {
-    if (request && next === settings) return cancelPending()
+    // Reselecting the current profile can cancel a request, never save a live draft.
+    if (next === settings) return cancelPending()
     if (settings.on && next.on && profileId(next) !== profileId(settings)) {
       const air = engine.programDeck()
       if (air || engine.snapshot().transitioning || busy()) {
@@ -538,6 +545,13 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     }
   }
 
+  function sameSpot(fx, next) {
+    const before = fx.planned
+    return before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
+      next.landMs === before.landMs && next.tailMs === before.tailMs &&
+      next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
+  }
+
   // One moment can call for a different throw or block at another level. Only an
   // unchanged move stays armed; what already sounds rings out.
   function release(d, timingChanged = false) {
@@ -547,11 +561,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     for (const fx of effects) {
       if (!fx.moveId || (settings.on && fx.state !== "armed" && !timingChanged)) continue
       const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
-      const sameSpot = before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
-        next.landMs === before.landMs && next.tailMs === before.tailMs &&
-        next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
-      if (fx.state === "on" && sameSpot) continue
-      const fits = sameSpot && !blocker(kept.map(reservation), next)
+      const unchanged = sameSpot(fx, next)
+      if (fx.state === "on" && unchanged) continue
+      const fits = unchanged && !blocker(kept.map(reservation), next)
       if (!fits || next.sliceBeats !== before.sliceBeats || fx.presence !== presence(fx.kind)) {
         engine.oneClickFx(d, fx.kind, {})
         // This spot was already armed. Its regular arm window may have closed while the DJ tuned it.

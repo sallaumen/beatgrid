@@ -13,7 +13,7 @@ function sheetDoc() {
   const levels = ["baixa", "media", "alta"].map(level => el({"data-level": level, "aria-pressed": "false"}))
   const tabs = ["efeitos", "catalogo"].map(tab => el({"data-sheet-tab": tab, "aria-selected": String(tab === "efeitos")}))
   const panels = {efeitos: el({"data-sheet-panel": "efeitos"}, [el({"data-sheet-mix": ""}), el({"data-sheet-pedals": "voz"}),
-    el({"data-sheet-pedals": "banda"})]), catalogo: el({"data-sheet-panel": "catalogo"}, [el({"data-sheet-catalog": ""})])}
+    el({"data-sheet-pedals": "banda"}), el({"data-sheet-hint": ""})]), catalogo: el({"data-sheet-panel": "catalogo"}, [el({"data-sheet-catalog": ""})])}
   panels.catalogo.hidden = true
   const root = doc.add("dj-fxsheet", {}, [el({"data-sheet-on": "", "aria-checked": "false"}), ...levels,
     el({"data-sheet-tuning": ""}), el({"data-sheet-clear": ""}), ...tabs, el({"data-sheet-close": ""}),
@@ -79,6 +79,52 @@ test("the three bars say how much: one checked, the ones below it lit, and the h
   assert.equal(doc.ids["dj-fxsheet-toggle"].querySelector("[data-fxauto-level]").textContent, "Alta*")
   bars[0].click()
   assert.deepEqual(bars.map(b => b.dataset.lit), ["true", "false", "false"])
+})
+
+test("the panel names the bars that also change the next sound only in Forrodélico Alta", () => {
+  const {find} = mount({...defaultFxSettings(), profile: "psy", level: "alta", on: true})
+  const group = kind => find(`[data-pedal=${kind}]`).querySelector("[role=radiogroup]")
+  const hint = find("[data-sheet-hint]")
+  assert.match(hint.textContent, /Horizonte e Reverso.*intensidade/)
+  assert.match(hint.textContent, /próximos FX de A e B/)
+  assert.equal(group("horizonte").getAttribute("aria-label"), "Horizonte · prioridade e abertura estéreo")
+  assert.equal(group("reverso").getAttribute("aria-label"), "Reverso · prioridade e força da preparação")
+  assert.equal(group("jato").getAttribute("aria-label"), "Jato · prioridade")
+  const maximum = group("horizonte").querySelector("[data-amount=muito]")
+  assert.match(maximum.title, /abertura estéreo · Muito/)
+  find("[data-sheet-on]").click()
+  assert.match(hint.textContent, /Ligue o Auto/)
+  find("[data-level=media]").click()
+  assert.doesNotMatch(hint.textContent, /intensidade/)
+  assert.equal(group("horizonte").getAttribute("aria-label"), "Horizonte · prioridade")
+  assert.equal(maximum.title, "Horizonte · prioridade · Muito")
+  const other = mount({...defaultFxSettings(), profile: "space", level: "alta", on: true})
+  assert.doesNotMatch(other.find("[data-sheet-hint]").textContent, /intensidade/)
+})
+
+test("bar keyboard endpoints move focus with the value without rewriting at the limits", () => {
+  const {find, doc, now, writes} = mount({...defaultFxSettings(), profile: "psy", level: "alta", on: true})
+  const bars = find("[data-pedal=horizonte]").querySelectorAll("[data-amount]")
+  const press = (key, modifiers = {}) => {
+    const event = Object.assign(new Event("keydown", {cancelable: true}), {key, ...modifiers})
+    doc.activeElement.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  bars[1].click()
+  bars[1].focus()
+  assert.equal(press("End"), true)
+  assert.equal(doc.activeElement, bars[2])
+  assert.equal(now().effects.horizonte.amount, "muito")
+  const count = writes.length
+  assert.equal(press("ArrowRight"), true)
+  assert.equal(press("Home", {ctrlKey: true}), false)
+  assert.equal(writes.length, count)
+  assert.equal(press("Home"), true)
+  assert.equal(doc.activeElement, bars[0])
+  assert.equal(now().effects.horizonte.amount, "pouco")
+  assert.equal(press("ArrowUp"), true)
+  assert.equal(doc.activeElement, bars[1])
+  assert.equal(bars[1].getAttribute("aria-checked"), "true")
 })
 
 test("a ceiling shows on the rare effects only and follows the detail's choice", () => {
@@ -513,4 +559,22 @@ test("edits take effect now and only verified saves restore the tuning after a r
   assert.equal(load().fx.settings().mix.budget, 8)
   edit(8)
   assert.equal(save.disabled, true)
+})
+
+test("a manually raised priority wins a tie in the profile summary until the DJ restores the preset", () => {
+  const {doc, root, find} = sheetDoc()
+  const keys = ["current", "candidate", "apply", "cancel", "status", "choices"]
+  root.append(doc.el({"data-profile-desk": ""}, keys.map(key => doc.el({["data-profile-" + key]: ""}))))
+  let current = {...defaultFxSettings(), profile: "psy", level: "alta", on: true}
+  const sheet = mountFxSheet({doc, read: () => current, write: next => { current = next; sheet.paint() }})
+  sheet.open()
+  const top = () => find("[data-profile-current]").querySelectorAll("[data-priority]").map(el => el.dataset.priority)
+  const original = top()
+  assert.deepEqual(original, ["reverso", "dub", "radio"])
+  const pedal = find("[data-pedal=horizonte]")
+  pedal.querySelector("[data-amount=muito]").click()
+  assert.deepEqual(top(), ["horizonte", "reverso", "dub"])
+  pedal.querySelector("[data-amount=normal]").click()
+  assert.deepEqual(top(), original)
+  sheet.destroy()
 })
