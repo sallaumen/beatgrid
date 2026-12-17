@@ -40,6 +40,7 @@
 /* ── Beatgrid design tokens (from the Claude Design handoff) ───────────────── */
 @import "./tokens.css";
 @import "./set_running_order.css";
+@import "./order_drag.css";
 @import "./library_workspace.css";
 @import "./set_workspace.css";
 @import "./passage_score.css";
@@ -392,8 +393,6 @@ body[data-playing="true"] .now-playing-disc { animation-play-state: running; }
   background-color: color-mix(in srgb,var(--block-color) 12%,transparent);
 }
 .night-block:hover { background-color: color-mix(in srgb,var(--block-color) 9%,transparent); }
-.night-block[data-drop="before"] {box-shadow: inset 0 2px var(--primary-soft);}
-.night-block[data-drop="after"] {box-shadow: inset 0 -2px var(--primary-soft);}
 .night-segment {
   @apply h-9 text-body-sm font-semibold;
   box-shadow: inset 0 3px var(--block-color);

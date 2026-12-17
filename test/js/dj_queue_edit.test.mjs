@@ -66,6 +66,34 @@ function dragFixture(fromQueue) {
   return {send, list, source, target, sent, editor}
 }
 
+test("cancelling or unmounting a drag clears both marks without moving the source", () => {
+  for (const cancel of ["dragend", "destroy"]) {
+    const {send, source, target, sent, editor} = dragFixture(true)
+    send("dragstart")
+    send("dragover")
+    assert.equal(source.dataset.dragSource, "")
+    assert.equal(target.dataset.drop, "before")
+    if (cancel === "destroy") editor.destroy()
+    else send("dragend")
+    assert.equal(source.dataset.dragSource, undefined)
+    assert.equal(target.dataset.drop, undefined)
+    send("drop")
+    assert.deepEqual(sent, [])
+    editor.destroy()
+  }
+})
+
+test("a patch that reuses the row for another occurrence cancels its pending drop", () => {
+  const {send, source, target, sent, editor} = dragFixture(true)
+  send("dragstart")
+  send("dragover")
+  source.dataset.trackId = "later-appearance"
+  send("drop")
+  assert.deepEqual(sent, [])
+  assert.equal(target.dataset.drop, undefined)
+  editor.destroy()
+})
+
 test("a set change during a drag cannot add or move a record in the new set", () => {
   for (const fromQueue of [false, true]) {
     const {send, list, target, sent, editor} = dragFixture(fromQueue)

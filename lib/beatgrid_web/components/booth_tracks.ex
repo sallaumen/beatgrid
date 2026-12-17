@@ -39,11 +39,13 @@ defmodule BeatgridWeb.BoothTracks do
 
   attr :set_id, :string, default: nil
   attr :emphasis, :boolean, default: false
+  attr :in_row, :boolean, default: false
 
   @doc "Opens the recording identity in a separate tab without leaving the booth."
   def booth_track_link(assigns) do
     ~H"""
     <.link
+      draggable={if @in_row, do: "false"}
       href={booth_track_path(@track.id, @set_id)}
       target="_blank"
       rel="noopener"
@@ -54,7 +56,7 @@ defmodule BeatgridWeb.BoothTracks do
       ]}
     >
       <RecordOpening.source track={@track} />
-      {@track.tag_title || @track.filename}
+      <span data-drag-title>{@track.tag_title || @track.filename}</span>
       <.icon name="hero-arrow-top-right-on-square" class="inline-block size-3 text-ink-muted" />
     </.link>
     """
@@ -415,8 +417,9 @@ defmodule BeatgridWeb.BoothTracks do
                 "name"
               ]}
             </span>
-            <.booth_track_link track={e.track} set_id={if !e[:block], do: @set.id} />
+            <.booth_track_link in_row track={e.track} set_id={if !e[:block], do: @set.id} />
             <p
+              data-drag-detail
               class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
               data-missing={is_nil(e.track.tag_artist)}
             >
@@ -987,8 +990,9 @@ defmodule BeatgridWeb.BoothTracks do
         <.cover src={cover_src(@row.track)} artist={@row.track.tag_artist} size={30} />
       </div>
       <div class="dj-source-identity min-w-0">
-        <.booth_track_link track={@row.track} set_id={@row.set_id} />
+        <.booth_track_link in_row track={@row.track} set_id={@row.set_id} />
         <p
+          data-drag-detail
           class="dj-source-artist break-words text-body-sm leading-tight text-ink-muted [overflow-wrap:anywhere]"
           data-missing={is_nil(@row.track.tag_artist)}
         >

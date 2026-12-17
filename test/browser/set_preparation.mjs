@@ -1,6 +1,7 @@
 // Started by set_preparation.exs with a disposable set in an SQL sandbox.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { observeDrag, checkDrag } from './order_drag.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -48,6 +49,36 @@ async function moveAndCheck(page, value) {
     const rect = button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
   }), 'The moved track should remain visible and reachable');
+}
+
+async function dragTitles(page) {
+  await page.goto(base + '/set/' + set);
+  await connected(page);
+  await observeDrag(page);
+  const title = n => page.getByRole('link', { name: 'Passagem ' + n, exact: true });
+  const row = n => page.locator('[data-set-row]').filter({ has: title(n) });
+  const first = page.locator('li[data-position="1"] [data-set-row]');
+  const dropBefore = (from, to) => row(from).locator('a[data-drag-title]').dragTo(row(to), {
+    targetPosition: { x: 10, y: 3 }
+  });
+  // An unselected record moves alone, even with a multi-selection present.
+  for (const n of [1, 2]) {
+    await row(n).hover();
+    await row(n).locator('input[data-select]').check();
+  }
+  await page.getByText('2 selecionadas', {exact: true}).waitFor();
+  await dropBefore(3, 1);
+  await checkDrag(page, 'Passagem 3', 'Faixa 03', 'Artista do ensaio');
+  await first.filter({ has: title(3) }).waitFor();
+  await dropBefore(2, 3);
+  await checkDrag(page, 'Passagem 2', '2 faixas');
+  await first.filter({ has: title(1) }).waitFor();
+  await page.reload();
+  await connected(page);
+  assert.deepEqual((await page.locator('[data-set-row] a[data-drag-title]').allTextContents()).slice(0, 3).map(t => t.trim()),
+    ['Passagem 1', 'Passagem 2', 'Passagem 3']);
+  await first.locator('a[data-drag-title]').click();
+  await page.waitForURL(url => url.pathname === '/track/' + track);
 }
 
 async function reorderFromRow(page) {
@@ -403,6 +434,7 @@ for (const [name, engine] of engines) {
       page.setDefaultTimeout(8000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
+      if (width === 1440) await dragTitles(page);
       if (width === 1440 || width === 3440) await reorderFromRow(page);
       if (width === 3440) await compareAtWideDesk(page);
       if (width === 1280 || width === 3440) await mergeSets(page);

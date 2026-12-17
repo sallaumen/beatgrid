@@ -1,3 +1,5 @@
+import {belowMiddle, mountOrderDrag} from "../order_drag.js"
+
 // The Fila is the selected set's running order. Drag a record (from the queue
 // or the library) to a place in the queue, Alt+↑/↓ or Delete on a queue row,
 // or + in the library (⇧ makes it the Próxima). Nothing here arms a deck.
@@ -15,8 +17,6 @@ export function mountQueueEdit(booth, push) {
   const options = {signal: events.signal}
   const queue = () => booth.querySelector(QUEUE)
   const member = id => booth.querySelector(`#dj-queue-track-${id}`)
-  let dragged = null
-  let marked = null
 
   // Mirror only committed edits, never playback updates or optimistic drops.
   const announcement = booth.querySelector("#dj-queue-announce")
@@ -37,23 +37,18 @@ export function mountQueueEdit(booth, push) {
     })
   }
 
-  const unmark = () => {
-    if (marked) delete marked.dataset.drop
-    marked = null
-  }
-
   const editable = target =>
     target.matches?.("input:not([type=range]), textarea, select") || target.isContentEditable
 
-  function place(event) {
+  function place(event, dragged) {
     const list = queue()
     // LiveView can replace a set or move the source while a drag is in flight.
     if (!list || list.dataset.setId !== dragged.setId || !list.contains(event.target)) return null
+    if (dragged.row.dataset.trackId !== dragged.id) return null
     if (dragged.source && dragged.source.parentElement !== list) return null
     const row = event.target.closest("[data-dj-entry]")
-    if (!row) return {row: null, after: true}
-    const box = row.getBoundingClientRect()
-    return {row, after: event.clientY > box.top + box.height / 2}
+    if (!row) return {row: list.lastElementChild, after: true}
+    return {row, after: belowMiddle(event, row)}
   }
 
   // A LiveView patch can remove the focused button. A later search or set
@@ -100,51 +95,28 @@ export function mountQueueEdit(booth, push) {
     if (restore) detail.loadingComplete.then(restore)
   }, options)
 
-  booth.addEventListener("dragstart", event => {
-    const row = event.target
-    const list = queue()
-    if (!row.matches?.('[data-dj-entry][draggable="true"]') || !list) return
-    // A library drag can move an existing seat. Remember it so a removal
-    // during the drag cancels the gesture instead of putting it back.
-    const id = row.dataset.trackId
-    dragged = {id, setId: list.dataset.setId, source: row.parentElement === list ? row : member(id)}
-    event.dataTransfer.effectAllowed = "move"
-    event.dataTransfer.setData("text/plain", row.querySelector(".dj-source-identity a")?.textContent.trim() ?? "")
-  }, options)
-
-  booth.addEventListener("dragover", event => {
-    const spot = dragged && place(event)
-    if (!spot) return unmark()
-    event.preventDefault()
-    event.dataTransfer.dropEffect = "move"
-    const target = spot.row ?? queue().lastElementChild
-    if (!target) return unmark()
-    const side = spot.row && !spot.after ? "before" : "after"
-    if (marked !== target) unmark()
-    marked = target
-    target.dataset.drop = side
-  }, options)
-
-  booth.addEventListener("drop", event => {
-    const spot = dragged && place(event)
-    const record = dragged
-    unmark()
-    dragged = null
-    if (!spot) return
-    event.preventDefault()
-    const list = queue()
-    const last = list.lastElementChild
-    const row = spot.row ?? last
-    const set_id = list.dataset.setId
-    if (!row) return push("queue_add", {set_id, track_id: record.id, at: "end"})
-    const source = record.source ?? member(record.id)
-    const fromPosition = source ? Number(source.dataset.position) : null
-    const to = dropOrdinal({rowPosition: Number(row.dataset.position), after: spot.after, fromPosition})
-    if (fromPosition === null) push("queue_add", {set_id, track_id: record.id, to: String(to)})
-    else if (to !== fromPosition) push("queue_move", {set_id, track_id: record.id, to: String(to)})
-  }, options)
-
-  booth.addEventListener("dragend", () => { unmark(); dragged = null }, options)
+  mountOrderDrag(booth, {
+    signal: events.signal,
+    begin(row) {
+      const list = queue()
+      if (!row.matches?.('[data-dj-entry][draggable="true"]') || !list) return
+      // A library drag can move an existing seat. Remember it so a removal
+      // during the drag cancels the gesture instead of putting it back.
+      const id = row.dataset.trackId
+      const source = row.parentElement === list ? row : member(id)
+      return {row, id, source, setId: list.dataset.setId, position: row.dataset.position}
+    },
+    locate: place,
+    commit({row, after}, record) {
+      const set_id = record.setId
+      if (!row) return push("queue_add", {set_id, track_id: record.id, at: "end"})
+      const source = record.source ?? member(record.id)
+      const fromPosition = source ? Number(source.dataset.position) : null
+      const to = dropOrdinal({rowPosition: Number(row.dataset.position), after, fromPosition})
+      if (fromPosition === null) push("queue_add", {set_id, track_id: record.id, to: String(to)})
+      else if (to !== fromPosition) push("queue_move", {set_id, track_id: record.id, to: String(to)})
+    }
+  })
 
   booth.addEventListener("click", event => {
     const add = event.target.closest?.("[data-queue-add]")
