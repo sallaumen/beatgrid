@@ -9,6 +9,8 @@
 5. Cada ocorrência ganha um lugar próprio na fila. Clique em **Do início** para tocar. Em **Faixas**, confira a cor e o número de origem de cada música. Use **Ir ao bloco** para localizar a primeira faixa daquele bloco sem carregar um deck. Pode mover músicas entre blocos, atender pedidos, trocar a gravação ou remover uma ocorrência. A sessão conserva sua ordem mesmo se o original mudar.
 6. No grupo, entre em **Filas salvas** e escolha a sessão pela data e hora locais. **Salvar cópia** guarda outra versão com as repetições. Reabrir recupera a fila, sem retomar automaticamente o áudio. Abrir um set individual diretamente na cabine continua editando o próprio set. Marcações de cue e defeito pertencem à gravação na biblioteca.
 
+**Arrastar pelo título.** Um clique abre a ficha. Arraste o título ou a capa até a linha que indica onde a faixa vai entrar. Na montagem, arrastar uma das músicas marcadas move a seleção e a prévia informa quantas faixas vão juntas. Na fila do grupo, a prévia mostra a posição da faixa e só aquela ocorrência se move. Para mudar um bloco inteiro, use a alça em **Grupos de sets**.
+
 ## Preparar o baile
 
 1. No Estúdio de sets, escolha a duração ou a quantidade de faixas e o desenho do arco. Para dar uma referência de abertura, marque uma faixa da biblioteca com a tag `Abertura` ou `Aquecimento`. Uma marcação de `Pico da Pista` ou `Encerramento` reduz a preferência por ela no primeiro lugar.

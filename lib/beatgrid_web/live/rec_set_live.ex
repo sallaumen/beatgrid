@@ -2070,10 +2070,12 @@ defmodule BeatgridWeb.RecSetLive do
                   />
                   <div
                     data-set-row
+                    data-drag-count={
+                      if MapSet.member?(@selected, e.track.id), do: MapSet.size(@selected)
+                    }
                     draggable="true"
                     class={[
                       "flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md px-2.5 py-2 group-focus-within/entry:bg-surface-2 @min-[40rem]:flex-nowrap",
-                      "data-[drop=before]:shadow-[inset_0_2px_0_0_var(--color-primary)] data-[drop=after]:shadow-[inset_0_-2px_0_0_var(--color-primary)]",
                       (e.track.id == @playing_track_id && "bg-primary/15 ring-1 ring-primary/40") ||
                         (MapSet.member?(@selected, e.track.id) &&
                            "bg-surface-2 ring-1 ring-primary/40") ||
@@ -2131,6 +2133,8 @@ defmodule BeatgridWeb.RecSetLive do
                     <div class="min-w-0 flex-[1_1_8rem]">
                       <div class="flex min-w-0 items-center gap-1.5">
                         <.link
+                          data-drag-title
+                          draggable="false"
                           navigate={track_detail_path(e.track.id, @set.id)}
                           class="min-w-0 break-words text-body font-medium text-ink hover:text-primary hover:underline [overflow-wrap:anywhere]"
                         >
@@ -2138,7 +2142,7 @@ defmodule BeatgridWeb.RecSetLive do
                         </.link>
                         <.ouro_badge track={e.track} />
                       </div>
-                      <p class="break-words text-caption text-ink-muted">
+                      <p data-drag-detail class="break-words text-caption text-ink-muted">
                         {e.track.tag_artist || "—"}
                       </p>
                       <.recording_path track={e.track} ambiguous_ids={@ambiguous_ids} />
@@ -2277,6 +2281,7 @@ defmodule BeatgridWeb.RecSetLive do
                 </form>
               </div>
               <script :type={Phoenix.LiveView.ColocatedHook} name=".SetSequenceFocus">
+                import {belowMiddle, mountOrderDrag} from "@/js/order_drag.js"
                 export default {
                   mounted() {
                     this.handleEvent("set-sequence-focus", ({id}) => {
@@ -2300,16 +2305,6 @@ defmodule BeatgridWeb.RecSetLive do
                     const options = {signal: this.orderEvents.signal};
                     const setId = () => this.el.closest("#set-workspace").dataset.selectedSet;
                     const entry = target => target.closest?.("li[data-track]");
-                    const unmark = () => {
-                      this.marked?.removeAttribute("data-drop");
-                      this.marked = null;
-                    };
-                    const spot = event => {
-                      const row = this.dragged && entry(event.target)?.querySelector("[data-set-row]");
-                      if (!row) return null;
-                      const box = row.getBoundingClientRect();
-                      return {row, track: entry(row).dataset.track, after: event.clientY > box.top + box.height / 2};
-                    };
                     this.el.addEventListener("click", event => {
                       const box = event.target.closest?.("input[data-select]");
                       if (!box) return;
@@ -2337,34 +2332,25 @@ defmodule BeatgridWeb.RecSetLive do
                         this.pushEvent("remove", params);
                       }
                     }, options);
-                    this.el.addEventListener("dragstart", event => {
-                      const row = event.target.closest?.("[data-set-row]");
-                      if (!row) return;
-                      this.dragged = entry(row).dataset.track;
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("text/plain", row.querySelector("a")?.textContent.trim() ?? "");
-                    }, options);
-                    this.el.addEventListener("dragover", event => {
-                      const place = spot(event);
-                      if (!place) return unmark();
-                      event.preventDefault();
-                      event.dataTransfer.dropEffect = "move";
-                      if (this.marked !== place.row) unmark();
-                      this.marked = place.row;
-                      place.row.dataset.drop = place.after ? "after" : "before";
-                    }, options);
-                    this.el.addEventListener("drop", event => {
-                      const place = spot(event);
-                      const track = this.dragged;
-                      unmark();
-                      this.dragged = null;
-                      if (!place) return;
-                      event.preventDefault();
-                      if (place.track !== track) {
-                        this.pushEvent("drop", {set_id: setId(), track, anchor: place.track, after: place.after});
+                    mountOrderDrag(this.el, {
+                      signal: options.signal,
+                      begin: row => {
+                        if (!row.matches("[data-set-row]")) return;
+                        const {track, position} = entry(row).dataset;
+                        return {row, track, position, set: setId(), count: row.dataset.dragCount};
+                      },
+                      locate: (event, drag) => {
+                        if (drag.set !== setId() || drag.track !== entry(drag.row)?.dataset.track ||
+                            drag.count !== drag.row.dataset.dragCount) return;
+                        const target = entry(event.target);
+                        const row = target?.querySelector("[data-set-row]");
+                        if (!row || row === drag.row) return;
+                        return {row, anchor: target.dataset.track, after: belowMiddle(event, row)};
+                      },
+                      commit: ({anchor, after}, {set, track}) => {
+                        this.pushEvent("drop", {set_id: set, track, anchor, after});
                       }
-                    }, options);
-                    this.el.addEventListener("dragend", () => { unmark(); this.dragged = null; }, options);
+                    });
                   },
                   beforeUpdate() {
                     const control = document.activeElement;
