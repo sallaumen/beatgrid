@@ -351,3 +351,26 @@
   width: 1px;
   background: var(--border-strong);
 }
+
+/* Keep the comparison timeline and the actions accessible when the live
+   transports leave less room than a full-height drawer. Only the profile
+   lists can scroll if a long description still needs the extra space. */
+@media (min-width: 79rem) {
+  .fx-profile-desk:has(.fx-score:not([hidden])) {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
+  .fx-profile-desk:has(.fx-score:not([hidden])) :is(.fx-profile-choices, .fx-profile-side) {
+    min-height: 0;
+    overflow: auto;
+    align-content: safe center;
+  }
+}
+@media (min-width: 79rem) and (max-height: 52rem) {
+  .fx-profile-choices { padding-block: .25rem; }
+  .fx-profile-choices button { height: 1.75rem; }
+  .fx-profile-desk:has(.fx-score:not([hidden])) .fx-profile-side { padding-block: .25rem; }
+  .fx-profile-side ul { gap: .25rem; }
+  .fx-profile-copy p { margin-block: .125rem; }
+  .fx-score { padding-block: .25rem; gap: .125rem; }
+  .fx-profile-desk footer { padding-block: .25rem; }
+}
