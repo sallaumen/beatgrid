@@ -11,6 +11,15 @@ const change = from => from === 28000 ? phrase : from === 30000 ? arrival : null
 const plan = changes => planRoteiro({settings, transcribed: true, durationMs: 120000, bpm: 120, beats, bandPhrase: change, repeatEligible: () => true, ...changes})
 const repeats = changes => plan(changes).filter(m => m.kind === "repete")
 
+test("a reverse pickup needs one complete recorded beat after the word, including at the file boundary", () => {
+  const swells = (ms, changes) => plan({lines: [{ms, label: "Canto até o fim", end_ms: 120000}],
+    bpm: 160, seed: 1, ...changes}).filter(m => m.kind === "reverso")
+  assert.equal(swells(119500).length, 1)
+  assert.equal(swells(119501).length, 0)
+  assert.equal(swells(119625, {beats: null}).length, 1)
+  assert.equal(swells(119626, {beats: null}).length, 0)
+})
+
 test("the remix trades a sweep for a doubled two-beat figure with the last bar and arrival intact", () => {
   const decisions = [], moves = plan({decisions})
   const loop = moves.find(m => m.kind === "repete")
