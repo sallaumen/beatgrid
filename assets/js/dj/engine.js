@@ -2731,8 +2731,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     if (!manual || !keepQueuedTempo(deck, next)) {
       deck.stopBrake?.()
       cancelBend(deck.id)
+      const retimed = deck.baseRate !== next
       deck.baseRate = next
       applyRate(deck, "pitch")
+      // SYNC moved the record against the audio clock, like the pitch fader.
+      if (retimed) deck.fx.moved()
     }
     return Math.abs(next - targetBpm / deck.bpm) < 1e-9
   }
