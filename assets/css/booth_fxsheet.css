@@ -1,6 +1,6 @@
 /* The effects' bandeja (fx_sheet.js) and its opener in the header. One setting for both
- * decks; the sheet sits over the bottom of the console so the waves and the decks stay
- * in view while the DJ tunes it. Violet is Auto's lamp (the set's Auto is amber). */
+ * decks; the sheet sits over the bottom of the console, under the pads, so the waves, the
+ * decks and the pads stay in hand while the DJ tunes it. Violet is Auto's lamp (the set's Auto is amber). */
 
 .booth-fxauto {
   display: inline-flex;
@@ -75,10 +75,12 @@
 }
 .booth-fxsheet[hidden] { display: none; }
 
-/* Deck labels, fonts and queue layout all affect the transport position. */
+/* Deck labels, fonts and queue layout all affect where the transport and the pads end:
+   fx_sheet.js measures the room under them, or docks the sheet over the crates. */
 @media (min-width: 79rem) {
   .booth-fxsheet { max-height: max(10rem, var(--fx-room, 22rem)); }
 }
+.booth-fxsheet[data-docked="true"] { margin-inline: auto 0; }
 
 .booth-fxsheet-head {
   display: flex;
