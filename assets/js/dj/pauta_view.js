@@ -83,6 +83,7 @@ export function emptyText({why, reason, total, ahead}) {
     case "sem-faixa": return "Carregue uma faixa para ver o roteiro."
     case "sem-bpm": return "Faixa sem BPM: sem os tempos, o Auto não monta roteiro."
     case "vazio": return `Sem roteiro: ${reason}.`
+    case "medindo": return "Lendo a gravação para montar o roteiro."
     case "desligado": return `Auto desligado: o roteiro desta faixa tem ${total} ${total === 1 ? "efeito" : "efeitos"}.`
     default: return ahead ? "Nada nos próximos 16 tempos." : "Roteiro completo nesta faixa."
   }
