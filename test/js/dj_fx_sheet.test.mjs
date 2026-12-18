@@ -359,6 +359,18 @@ test("a profile never offers a switch, a weight or a new ceiling for an excluded
   assert.equal(find("[data-pedal=eco]").querySelector("[role=switch]").disabled, false)
 })
 
+test("Forrodélico at Baixa has no fills, so the sheet greys Varredura instead of offering a switch that plays nothing", () => {
+  const sweep = level => mount({...defaultFxSettings(), profile: "psy", level}).find("[data-pedal=varredura]")
+  for (const [level, greyed] of [["baixa", true], ["media", false], ["alta", false]]) {
+    const pedal = sweep(level)
+    assert.equal(pedal.dataset.uses, String(!greyed), level)
+    assert.equal(pedal.querySelector("[role=switch]").disabled, greyed, level)
+    assert.ok(pedal.querySelectorAll("[data-amount]").every(button => button.disabled === greyed), level)
+  }
+  assert.equal(sweep("baixa").querySelector("[role=radiogroup]").dataset.amountLabel, "Fora do perfil")
+  assert.equal(mount({...defaultFxSettings(), profile: "psy", level: "baixa"}).find("[data-pedal=phaser]").dataset.uses, "true")
+})
+
 test("a profile handover returns focus from a retired control to its pedal or open detail", () => {
   const {doc, find} = sheetDoc()
   const original = {...defaultFxSettings(), level: "alta"}

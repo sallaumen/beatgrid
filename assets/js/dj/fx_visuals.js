@@ -26,7 +26,6 @@ export function throwArmWindow(startMs, beat) {
 //   introBeats   nothing before this many beats
 //   alternate    the throws a run of line ends takes turns with
 //   lush         long throws: the send stays open a bar and the repeats ring past the rest
-//   plateia      how many refrões the floor is handed
 //   band         band-lane moves from the song's moments: Subida/Queda/Repete into a section,
 //                Rádio into the first voice, Jato, Phaser or Horizonte over the band alone
 //   radio        Rádio from the intro into the first voice
@@ -42,13 +41,13 @@ export function throwArmWindow(startMs, beat) {
 //   horizonteMax how many stereo passages can be widened (only with decoded stereo evidence)
 export const AUTO_LEVELS = Object.freeze({
   baixa: Object.freeze({label: "Baixa", description: "Até 4 por faixa, só na voz e um de cada vez. Eco nos respiros, um Ping-pong para variar a resposta e Salão quando a banda vai tocar sozinha.",
-    budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco", "pingpong"], lush: false, plateia: 0, band: 0, radio: false, layered: false,
+    budget: 4, minGapBeats: 1, introBeats: 32, alternate: ["eco", "pingpong"], lush: false, band: 0, radio: false, layered: false,
     atOnce: 1, beds: [], fillBeats: 0, fillMax: 0, repeteMax: 0, quedaMax: 0, reversoMax: 0, horizonteMax: 0, acentoMax: 0, calorMax: 0, suspensaoMax: 0, focoMax: 0, oitavaMax: 0}),
   media: Object.freeze({label: "Média", description: "Até 14 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Eco e ping-pong respondem nos respiros. A banda pode ganhar um efeito nos trechos sem canto.",
-    useReserve: true, verseRoom: true, budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, plateia: 0, band: 8, radio: true,
+    useReserve: true, verseRoom: true, budget: 12, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong"], lush: true, band: 8, radio: true,
     layered: true, atOnce: 2, beds: ["jato", "varredura", "phaser"], fillBeats: 48, fillMax: 2, repeteMax: 0, quedaMax: 1, reversoMax: 0, horizonteMax: 1, acentoMax: 2, calorMax: 0, suspensaoMax: 1, focoMax: 1, oitavaMax: 0}),
   alta: Object.freeze({label: "Alta", description: "Até 20 efeitos principais por faixa, além dos apoios de Acento. O Salão pode acompanhar um verso inteiro. Os ecos respondem à voz nos respiros. A banda pode ganhar Repete e filtros fora do canto e do refrão. Solos longos podem ter uma segunda resposta.",
-    soloReply: true, useReserve: true, verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, plateia: 0, band: 12, radio: true,
+    soloReply: true, useReserve: true, verseRoom: true, budget: 16, minGapBeats: 1, introBeats: 16, alternate: ["eco", "pingpong", "dub"], lush: true, band: 12, radio: true,
     layered: true, atOnce: 3, beds: ["varredura", "jato", "phaser", "tremolo"], fillBeats: 24, fillMax: 4, repeteMax: 2,
     quedaMax: 3, reversoMax: 2, horizonteMax: 1, acentoMax: 3, calorMax: 1, suspensaoMax: 2, focoMax: 1, oitavaMax: 1}),
 })

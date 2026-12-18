@@ -542,14 +542,14 @@ test("muito and pouco shift each effect's share of the library", () => {
   }
 })
 
-test("the DJ's ceilings hold: never more Repete or Plateia in a record than asked", () => {
-  for (const [kind, cap] of [["repete", 1], ["plateia", 1], ["plateia", 2], ["repete", 0], ["plateia", 0],
+test("the DJ's ceilings hold: never more Repete, Queda or Reverso in a record than asked", () => {
+  for (const [kind, cap] of [["repete", 1], ["repete", 0],
     ["queda", 1], ["queda", 2], ["queda", 0], ["reverso", 1], ["reverso", 0]]) {
     let most = 0
     for (const lines of library) for (const seed of SEEDS) {
       most = Math.max(most, tunedPlan(tuned("alta", {[kind]: {cap}}), lines, seed).filter(m => m.kind === kind).length)
     }
-    assert.ok(most <= cap && (cap === 0 || cap === 6 || kind === "plateia" || most === cap), `${kind} capped at ${cap}: ${most}`)
+    assert.ok(most <= cap && (cap === 0 || cap === 6 || most === cap), `${kind} capped at ${cap}: ${most}`)
   }
   // A ceiling raised on a level that never plays the effect raises nothing.
 })

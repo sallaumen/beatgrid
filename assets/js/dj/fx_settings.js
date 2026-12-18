@@ -30,7 +30,6 @@ export const FX_CAPS = Object.freeze({
   acento: Object.freeze({rule: "acentoMax", options: Object.freeze([0, 1, 2, 3])}),
   horizonte: Object.freeze({rule: "horizonteMax", options: Object.freeze([0, 1, 2, 3])}),
   repete: Object.freeze({rule: "repeteMax", options: Object.freeze([0, 1, 2])}),
-  plateia: Object.freeze({rule: "plateia", options: Object.freeze([0, 1, 2, 3])}),
   queda: Object.freeze({rule: "quedaMax", options: Object.freeze([0, 1, 2, 3])}),
   reverso: Object.freeze({rule: "reversoMax", options: Object.freeze([0, 1, 2])}),
 })
@@ -57,6 +56,11 @@ const nearest = (options, value) => options.reduce((best, o) => Math.abs(o - val
 const presetTrackLimit = rules => rules.budget + rules.fillMax
 const knownLevel = level => typeof level === "string" && Object.hasOwn(AUTO_LEVELS, level)
 const number = value => typeof value === "number" && Number.isFinite(value)
+// The beds only fill() places (fx_roteiro.js): a density without fills never plays them.
+const FILL_ONLY = Object.freeze(["varredura", "tremolo"])
+// A pad no profile schedules at any density is the DJ's hand alone: Auto keeps no tuning for it.
+const AUTO_FX = Object.freeze(ONE_CLICK_FX.filter(kind =>
+  FX_PROFILES.some(({id}) => Object.keys(AUTO_LEVELS).some(level => levelUses({profile: id, level}, kind)))))
 
 // The one shape every reader and setter returns: known kinds and keys only, numbers on what
 // the controls offer, and no deviations equal to an editable default.
@@ -65,7 +69,7 @@ function tuning(raw, id) {
   const previousMedium = id === "psy" && raw?.previousMedium === true
   const base = profileRules(id, level, previousMedium)
   const effects = {}
-  for (const kind of ONE_CLICK_FX) {
+  for (const kind of AUTO_FX) {
     const given = raw?.effects?.[kind], cap = FX_CAPS[kind], entry = {}
     if (given?.on === false) entry.on = false
     if (FX_AMOUNTS.includes(given?.amount) && given.amount !== recommendedAmount(id, kind)) entry.amount = given.amount
@@ -179,6 +183,7 @@ export function levelUses(settings, kind) {
   if (id !== "classic") {
     const profile = findProfile(id)
     const level = knownLevel(settings.level) ? settings.level : profile.level
+    if (FILL_ONLY.includes(kind) && !profileRules(id, level, settings?.previousMedium).fillMax) return false
     return Object.hasOwn(paletteFor(profile, level, settings?.previousMedium), kind)
   }
   const level = typeof settings === "string" ? settings : settings?.level
@@ -187,7 +192,6 @@ export function levelUses(settings, kind) {
   switch (kind) {
     case "eco": case "pingpong": case "dub": return rules.alternate.includes(kind)
     case "salao": return true
-    case "plateia": return rules.plateia > 0
     case "subida": return rules.band > 0
     case "radio": return rules.band > 0 && rules.radio
     case "jato": case "varredura": case "phaser": case "tremolo": return rules.beds.includes(kind)
