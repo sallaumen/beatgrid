@@ -1910,12 +1910,15 @@ test("an effect the DJ switches off lets go of its armed move at once", async t 
 
 test("a timing change is still owed when a tuning edit replaces its measuring", async t => {
   await coldRecord(t, "owed-record")
-  const w = world(t, {level: "alta", compose: ({calorEligible, markers, settings}) =>
-    calorEligible && measured(calorEligible, markers.length * 3 + edited(settings)) && !markers.length ? [block("jato", 20_000, 28_000)] : []})
+  const w = world(t, {level: "alta", compose: ({calorEligible, markers, settings, protectedWindows}) => {
+    // As in the planner, a marked section is a protected chorus: no bed lies under it.
+    for (const {ms} of markers) protectedWindows?.push([ms, ms + 8_000, true])
+    return calorEligible && measured(calorEligible, markers.length * 3 + edited(settings)) && !markers.length ? [block("jato", 20_000, 28_000)] : []
+  }})
   w.decks.a.trackId = "owed-record"
   w.run(21_000)
   assert.equal(w.decks.a.fx.state("jato"), "on")
-  w.tracks.a.markers = [{type: "cue", ms: 21_500}] // the new timing has no bed here
+  w.tracks.a.markers = [{type: "cue", ms: 21_500}] // the new timing has no bed here: a chorus comes in
   w.fx.pauta("a", 21_000) // a frame sees the marker and the measuring starts
   w.fx.setSettings(setEffect(w.fx.settings(), "eco", {amount: "muito"})) // and an edit replaces it
   w.run(22_000)
@@ -1999,3 +2002,69 @@ test("the skip key leaves a throw whose capture already runs and takes the move 
   w.run(25_000)
   assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"])
 })
+
+// New timing for a record already playing: a transcription that ends, a beat grid, a first
+// cue. A move that sounds answers only to what that timing says of the voice under the
+// rest of it; anything else rings out as it was armed.
+test("lyric lines re-timed a little leave a ringing return to finish its rest", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(20_600) // voz@0 rings in its rest, 20 000–21 500
+  const {kind} = w.sounded().find(e => e.moveId === "voz@0")
+  assert.equal(w.decks.a.fx.state(kind), "on")
+  w.tracks.a.lyrics = three().map(l => ({...l, ms: l.ms + 80, end_ms: l.end_ms + 80, voice_end_ms: l.voice_end_ms + 80}))
+  w.run(22_000)
+  assert.deepEqual(w.events.filter(e => e.kind === kind && e.state === "off").map(e => e.reason), ["done"])
+  assert.deepEqual(w.said(/antes do fim/), [])
+  assert.equal(w.count(), "1 de 3", "it played: the re-timed line is not owed a second return")
+})
+
+test("a first cue marked off the bar leaves a sounding band block to reach its downbeat", t => {
+  // The band's grid follows the record's first mark: the same block, 130 ms on, is another move.
+  const w = world(t, {lyrics: three(), compose: args => {
+    const shift = args.gridPhaseMs % 2_000
+    return [...planRoteiro(args), block("queda", 30_000 + shift, 32_000 + shift)]
+  }})
+  w.run(30_100)
+  assert.equal(w.decks.a.fx.state("queda"), "on")
+  w.tracks.a.markers = [{type: "cue", ms: 30_130}]
+  w.run(33_000)
+  assert.deepEqual(w.events.filter(e => e.kind === "queda").map(e => [e.state, e.moveId, e.reason ?? null]),
+    [["armed", "queda@32000", null], ["on", "queda@32000", null], ["off", "queda@32000", "done"]])
+  assert.deepEqual(w.said(/antes do fim/), [])
+})
+
+test("a sung line arriving under a sounding band block takes it back, and the feed says why once", t => {
+  const bed = block("queda", 24_000, 28_000)
+  // As the planner does: a block is in the roteiro only while no protected window lies under it.
+  const w = world(t, {lyrics: three(), compose: args => {
+    const plan = planRoteiro(args)
+    return args.protectedWindows?.some(([from, to]) => from < bed.tailMs && to > bed.fromMs) ? plan : [...plan, bed]
+  }})
+  w.run(25_000)
+  assert.equal(w.decks.a.fx.state("queda"), "on")
+  const [first, ...later] = three()
+  w.tracks.a.lyrics = [first, line(26_000, 27_500, 500, "entrada nova"), ...later]
+  w.run(25_500)
+  assert.equal(w.decks.a.fx.state("queda"), "off")
+  w.run(29_000)
+  assert.deepEqual(w.said(/antes do fim/), [`deck A · Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
+  assert.equal(w.sounded().filter(e => e.kind === "queda").length, 1)
+})
+
+// What a return may ring into is its rest: the measured pause, up to the next voice.
+for (const [learned, lyrics] of [
+  ["a pickup transcribed inside the rest", first => [first, line(21_500, 23_500, 0, "a new pickup")]],
+  ["a shorter measured rest", first => [{...first, gap_ms: 1_200}]],
+  ["a rest too short for any return", first => [{...first, gap_ms: 300}]]]) {
+  test(`${learned} takes a ringing return back before the voice`, t => {
+    const first = line(18_000, 20_000, 4_200, "first sung phrase")
+    const w = world(t, {lyrics: [first]})
+    w.run(20_600)
+    const {kind} = w.sounded().find(e => e.moveId === "voz@0")
+    assert.equal(w.decks.a.fx.state(kind), "on")
+    w.tracks.a.lyrics = lyrics(first)
+    w.run(21_100)
+    assert.equal(w.decks.a.fx.state(kind), "off")
+    assert.equal(w.said(/antes do fim: a voz entra neste trecho/).length, 1)
+  })
+}
