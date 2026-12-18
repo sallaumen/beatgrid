@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import {cueChorus} from "../../assets/js/dj/chorus_entry.js"
 import {paintDeckStatus} from "../../assets/js/dj/deck_status.js"
 import {createEngine} from "../../assets/js/dj/engine.js"
 import {getDeckAudio, loadPeaks, pendingAudioDecode} from "../../assets/js/dj/waveform.js"
@@ -6696,4 +6697,61 @@ test("late analysis fills only the missing tempo without restarting either deck"
   assert.equal(waiting.showTrack.bpm, 96)
   assert.equal(live.bpm, 120)
   assert.deepEqual([live.loadToken, waiting.loadToken, a.currentTime, b.currentTime, a.paused, b.paused], before)
+})
+
+function reviewedEntry(t) {
+  const boothState = booth(t)
+  const {engine} = boothState
+  engine.setAuto(false)
+  const track = {id: "next", recording_id: "rec", src: "next", duration_ms: 60_000, bpm: 120,
+    beats: [39000, 39500, 40010, 40500], markers: [{type: "cue", role: "chorus", source: "manual", ms: 40010}]}
+  const hint = {track, transition: {type: "cut", to_ms: 1600}, deck: "b"}
+  engine.armHint(hint)
+  const choose = (ms = 40010, id = "rec") => cueChorus(engine, hint, id, ms)
+  return {...boothState, track, choose}
+}
+
+test("a manual chorus pickup on the idle deck survives Corte and never fires it on selection", t => {
+  const {engine, a, b, choose, advances} = reviewedEntry(t)
+  a.at(19)
+  assert.equal(choose().ms, 39500)
+  assert.equal(engine.decks.b.positionMs(), 39500)
+  assert.equal(advances.length, 0)
+  assert.equal(a.currentTime, 19)
+  assert.equal(b.paused, true)
+  assert.equal(choose(null).ms, 1600)
+  assert.equal(engine.decks.b.positionMs(), 1600)
+  assert.equal(choose().ms, 39500)
+  assert.equal(engine.fireManual("cut").ok, true)
+  assert.equal(b.currentTime, 39.5)
+})
+
+test("a chorus selection cannot hijack the DJ's loop, a different recording or an automatic marker", t => {
+  const {engine, track, choose} = reviewedEntry(t)
+  assert.ok(choose(40010, "old").error)
+  assert.ok(choose(40011).error)
+  track.markers[0].source = "auto"
+  assert.ok(choose().error)
+  track.markers[0].source = "manual"
+  engine.setAuto(true)
+  assert.ok(choose().error)
+  engine.setAuto(false)
+  engine.beatLoop("b", 2)
+  const before = engine.decks.b.platterTime()
+  assert.ok(choose().error)
+  assert.equal(engine.loopState("b").on, true)
+  assert.equal(engine.decks.b.platterTime(), before)
+})
+
+test("chorus pickup preserves the singer's anticipation and refuses a missing beat or a breather", t => {
+  const {engine, track, choose, breath} = reviewedEntry(t)
+  track.markers[0].ms = 39900
+  assert.equal(choose(39900).ms, 39390)
+  const beats = track.beats
+  track.beats = null
+  assert.ok(choose(39900).error)
+  track.beats = beats
+  const hint = {track, transition: breath, deck: "b"}
+  engine.armHint(hint)
+  assert.ok(cueChorus(engine, hint, "rec", 39900).error)
 })

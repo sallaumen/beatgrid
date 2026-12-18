@@ -3100,6 +3100,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
         import {paintDeckStatus, paintLoopRegion, paintPitchWait, paintTempoTarget, syncFeedback} from "@/js/dj/deck_status.js"
         import {paintFilter, paintTransitionEcho} from "@/js/dj/effect_feedback.js"
         import {tripVersionPath, tripTransportLabel, tripTransitionLabel} from "@/js/dj/trip_identity.js"
+        import {cueChorus} from "@/js/dj/chorus_entry.js"
         import {HOT_CUE_PADS, hotCues} from "@/js/dj/hot_cues.js"
         import {loopLength, mountLoopControls} from "@/js/dj/loop_controls.js"
         import {mountPadModes} from "@/js/dj/pad_modes.js"
@@ -3911,6 +3912,17 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.queueEdit = mountQueueEdit(this.el.closest("#dj-booth"), (event, payload, reply) =>
               this.pushEvent(event, payload, reply)
             )
+            this.onChorusCue = e => {
+              const button = e.target.closest("[data-chorus-cue]")
+              if (!button) return
+              const id = button.closest("[data-chorus-recording]").dataset.chorusRecording
+              const value = button.dataset.chorusCue
+              const hint = this.pendingHint || this.pendingLoad ? null : this.hint
+              const result = cueChorus(this.engine, hint, id, value === "reset" ? null : Number(value))
+              if (result.error) return this.notice(result.error)
+              this.toast(`Deck ${result.deck.toUpperCase()} posicionado em ${fmt(result.ms)}`)
+            }
+            this.el.closest("#dj-booth").addEventListener("click", this.onChorusCue)
             this.releaseKeyboard = mountBoothKeyboard(this, byId("dj-rehearse-dialog"))
 
             // Modo Viagem: mesmo engine, tela limpa — os botões gigantes chamam
@@ -4024,6 +4036,7 @@ defmodule BeatgridWeb.DiscotecagemLive do
             this.releaseKeyboard()
             this.sourceWorkspace.destroy()
             this.queueEdit.destroy()
+            this.el.closest("#dj-booth")?.removeEventListener("click", this.onChorusCue)
             document.removeEventListener("click", this.onTripClick)
             this.tripDialog.removeEventListener("close", this.onTripClose)
             clearTimeout(this._toastTimer)
