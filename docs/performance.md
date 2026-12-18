@@ -88,6 +88,12 @@ tem mais frase segura, a cabine diz **Próxima faixa** no lugar de
 frase da troca: o feed avisa, e a pauta e a contagem deixam de prometê-lo.
 Use **Cancelar troca** para desistir. Desligar FX Auto também limpa o pedido.
 
+Desligar FX Auto cancela nos dois decks o que o Auto tinha armado ou soando,
+e o feed de cada deck diz quais efeitos saíram. Para parar um só, toque no
+efeito na pauta e use **Parar agora**: ele encerra como num segundo toque no
+pad, com a cauda que o efeito já tem, e o que já soou continua contado como
+tocado. Um efeito ainda armado oferece **Retirar do roteiro** no mesmo lugar.
+
 Para comparar duas voltas, marque **Fixar sorteio nas próximas cargas**
 antes de carregar a primeira faixa e repita o set com outro perfil.
 A mesma faixa recebe a mesma semente. Cada perfil ainda decide quais gestos

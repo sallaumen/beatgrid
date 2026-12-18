@@ -2079,7 +2079,7 @@ function decisionPanel(t, w) {
   }}
 }
 
-test("the decision panel takes out a move Auto holds armed, until its capture runs", t => {
+test("the decision panel takes out a move Auto holds armed, and offers to stop it once its capture runs", t => {
   const bed = block("jato", 24_000, 28_000)
   const w = world(t, {lyrics: three(), compose: args => [...planRoteiro(args), bed]}), panel = decisionPanel(t, w)
   w.run(18_000)
@@ -2088,7 +2088,7 @@ test("the decision panel takes out a move Auto holds armed, until its capture ru
   assert.deepEqual([panel.action.hidden, panel.action.textContent], [false, "Retirar do roteiro"])
   w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
   panel.open("voz@0")
-  assert.equal(panel.action.hidden, true, "a capture already running is not the panel's to take")
+  assert.deepEqual([panel.action.hidden, panel.action.textContent], [false, "Parar agora"], "a capture already running is stopped, no longer taken out")
 
   w.run(23_400)
   assert.equal(w.decks.a.fx.state("jato"), "armed")
@@ -2099,6 +2099,76 @@ test("the decision panel takes out a move Auto holds armed, until its capture ru
   assert.equal(w.ids["dj-fxfeed-a"].textContent, "Jato saiu do roteiro")
   w.run(29_000)
   assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"], "the move the DJ took out never sounds")
+})
+
+// Most kinds have no pad: the panel's "Parar agora" is the second press they never had.
+test("“Parar agora” stops the one sounding effect as its pad would, and the move stays played", t => {
+  const bed = block("queda", 24_000, 28_000)
+  const w = world(t, {lyrics: three(), compose: args => [...planRoteiro(args), bed]}), panel = decisionPanel(t, w)
+  w.run(25_000)
+  assert.equal(w.decks.a.fx.state("queda"), "on")
+  const played = w.count()
+  panel.open(bed.id)
+  assert.deepEqual([panel.action.hidden, panel.action.textContent], [false, "Parar agora"])
+  panel.action.click()
+  assert.deepEqual(w.events.filter(e => e.kind === "queda").map(e => [e.state, e.reason ?? null]),
+    [["armed", null], ["on", null], ["off", "hand"]], "the engine's own cancel, as a hand on a pad")
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, `${FX_NAMES.queda} cancelado`)
+  assert.equal(w.count(), played, "what sounded stays counted")
+  assert.equal(w.pauta().find(item => item.id === bed.id)?.state ?? "past", "past", "and is not offered again")
+  assert.equal(w.decks.a.playing, true, "the record keeps playing")
+  w.run(41_000)
+  assert.equal(w.sounded().filter(e => e.kind === "queda").length, 1, "Auto does not play the stopped move again")
+  assert.ok(w.sounded().some(e => e.moveId === "voz@1"), "and goes on with the roteiro")
+})
+
+test("“Parar agora” on a capture that has not sounded yet takes the move out, as a press on its pad does", t => {
+  const w = world(t, {lyrics: three()}), panel = decisionPanel(t, w)
+  w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
+  const {kind} = w.sounded().find(e => e.moveId === "voz@0")
+  panel.open("voz@0")
+  panel.action.click()
+  assert.equal(w.decks.a.fx.state(kind), "off")
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, `${FX_NAMES[kind]} cancelado`)
+  assert.equal(w.pauta().find(item => item.id === "voz@0").state, "skipped", "nothing reached the room: the count is not charged")
+  assert.equal(w.count(), "0 de 2")
+})
+
+test("a pad's own effect, sounding, gets the same “Parar agora” as its second press", t => {
+  const w = world(t, {lyrics: three(), auto: "off"}), panel = decisionPanel(t, w)
+  w.run(18_000)
+  w.ids["dj-throw-a-salao"].click()
+  w.run(20_300)
+  assert.equal(w.decks.a.fx.state("salao"), "on")
+  panel.open("mao:salao")
+  assert.deepEqual([panel.action.hidden, panel.action.textContent], [false, "Parar agora"])
+  panel.action.click()
+  assert.equal(w.decks.a.fx.state("salao"), "off")
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, "Salão cancelado")
+})
+
+test("switching Auto off names the effects it takes back on each deck, and says nothing when it held none", t => {
+  const bed = block("queda", 24_000, 28_000), next = block("jato", 28_000, 32_000)
+  const w = world(t, {compose: () => [bed, next]})
+  const feed = w.ids["dj-fxfeed-a"], toggle = w.ids["dj-fxauto"]
+  w.run(10_000)
+  toggle.click()
+  assert.doesNotMatch(feed.textContent, /cancelad/, "with nothing armed or sounding the toggle has nothing to report")
+  toggle.click()
+  w.run(26_500)
+  assert.deepEqual([w.decks.a.fx.state("queda"), w.decks.a.fx.state("jato")], ["on", "armed"])
+  toggle.click()
+  assert.deepEqual([w.decks.a.fx.state("queda"), w.decks.a.fx.state("jato")], ["off", "off"])
+  assert.equal(feed.textContent, `Auto desligado: ${FX_NAMES.queda} e ${FX_NAMES.jato} cancelados`)
+  assert.equal(feed.dataset.tone, "auto")
+  assert.doesNotMatch(w.ids["dj-fxfeed-b"].textContent, /desligado/, "the other deck had nothing to lose")
+
+  // Back on inside the next move's window, Auto arms it again; one effect reads in the singular, as a pad's cancel.
+  toggle.click()
+  w.run(26_900)
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  toggle.click()
+  assert.equal(feed.textContent, `Auto desligado: ${FX_NAMES.jato} cancelado`)
 })
 
 // New timing for a record already playing: a transcription that ends, a beat grid, a first

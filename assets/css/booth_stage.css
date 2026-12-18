@@ -645,7 +645,17 @@
   line-height: 1.2;
   white-space: nowrap;
 }
-.booth-pauta-inspect { grid-area: 1 / 4; justify-self: end; display: inline-flex; align-items: center; gap: .25rem; }
+.booth-pauta-inspect { position: relative; grid-area: 1 / 4; justify-self: end; display: inline-flex; align-items: center; gap: .25rem; }
+/* The 16 px icon answers a 24 px press without growing in the head's row: the extra reach
+   opens to the left and over the row's own air, inside the pauta. */
+.booth-pauta-inspect::after {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto auto;
+  width: max(100%, 1.5rem);
+  height: 1.5rem;
+  transform: translateY(-50%);
+}
 .booth-pauta-inspect-label { display: none; }
 @container pads (min-width: 34rem) {
   .booth-pauta-inspect-label { display: inline; }

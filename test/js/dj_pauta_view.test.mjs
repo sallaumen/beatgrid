@@ -3,7 +3,7 @@ import test from "node:test"
 import {LAYER, planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
 import {FX_GROUP} from "../../assets/js/dj/one_click_fx.js"
 import {mountFxBooth} from "../../assets/js/dj/fx_booth.js"
-import {chipLeft, chipWidth, emptyText, mountPauta, pickRow, placeChip, startsIn} from "../../assets/js/dj/pauta_view.js"
+import {chipLeft, chipWidth, emptyText, mountPauta, pickRow, placeChip, placeDecision, startsIn} from "../../assets/js/dj/pauta_view.js"
 import {FX_SETTINGS_KEY} from "../../assets/js/dj/fx_settings.js"
 import {fakeDocument} from "./fixtures/fake_dom.mjs"
 
@@ -269,8 +269,8 @@ test("a band move counts down to where its run starts, not to where it lands", t
   assert.deepEqual(next.children.map(part => part.textContent).slice(0, 2), ["Subida", "em 4 tempos"], "the climb starts before the voice move lands")
 })
 
-test("an armed chip explains its state and can still be taken out; a sounding one cannot", t => {
-  const {fx, paint, chips, calls, action, tick} = pauta(t)
+test("an armed chip explains its state and can still be taken out; a sounding one is stopped, never both", t => {
+  const {fx, paint, chips, calls, action, panel, doc, tick} = pauta(t)
   paint(14_000)
   tick(400) // Auto arms linha 1's throw
   assert.ok(calls[0].moveId, "Auto arms the move by its id, and the engine's reports carry it back")
@@ -293,8 +293,27 @@ test("an armed chip explains its state and can still be taken out; a sounding on
   paint(18_400)
   assert.equal(armed.dataset.state, "on")
   assert.equal(armed.children[2].textContent, "soando")
+  // The panel was opened while the move waited: its "Retirar" never stops what started meanwhile.
+  const before = calls.length
+  action.click()
+  assert.equal(calls.length, before, "a stale “Retirar do roteiro” does nothing to a move that now sounds")
+  assert.equal(panel.open, false)
   armed.click()
-  assert.equal(action.hidden, true, "a move that sounds is not the panel's to take")
+  assert.deepEqual([action.hidden, action.textContent], [false, "Parar agora"], "most kinds have no pad: the panel stops the one effect")
+  action.click()
+  assert.deepEqual(calls.at(-1), {kind: report.kind, moveId: undefined}, "as a second press on its pad: the engine's own cancel, no move attached")
+  assert.equal(doc.ids["dj-fxfeed-a"].textContent, `${armed.children[0].textContent} cancelado`, "the feed says it as a pad's cancel does")
+  assert.equal(panel.open, false)
+})
+
+test("the decision panel opens under its control, else over it, else along the bank's bottom, and never leaves the bank", () => {
+  const bank = {left: 232, top: 483, right: 692, bottom: 848} // deck A's pad bank at 1512×860
+  const chip = {left: 331, top: 758, bottom: 777, width: 139}, opener = {left: 663, top: 658, bottom: 674, width: 16}
+  assert.deepEqual(placeDecision({left: 351, top: 520, bottom: 543, width: 150}, bank, {width: 400, height: 112}), {left: 232, top: 547},
+    "room below: 4 px under the control, centred on it as far as the bank's left side allows")
+  assert.deepEqual(placeDecision(chip, bank, {width: 400, height: 112}), {left: 232, top: 642}, "no room below: over the chip, which stays in sight")
+  assert.deepEqual(placeDecision(opener, bank, {width: 400, height: 293}), {left: 292, top: 555}, "room on neither side: along the bank's bottom, inside its right edge")
+  assert.deepEqual(placeDecision(opener, bank, {width: 460, height: 365}), {left: 232, top: 483}, "a panel as large as the bank fills it and no more")
 })
 
 test("the explicit action removes a move and N restores the next one", t => {

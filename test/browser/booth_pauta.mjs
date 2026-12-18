@@ -6,7 +6,7 @@ import {autoLevel, autoOn, levelShown} from "./fx_auto.mjs"
 import {muteSpeakers} from "./mute_speakers.mjs"
 import {createRequire} from "node:module"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
-import {fxBankProblems} from "./fx_geometry.mjs"
+import {decisionOpenerProblems, decisionPanelProblems, fxBankProblems} from "./fx_geometry.mjs"
 
 const require = createRequire(import.meta.url)
 const engineName = process.env.BEATGRID_BROWSER || "webkit"
@@ -98,6 +98,35 @@ async function checkCrowdedVoice(page) {
   assert.equal(await skipped.count(), 0)
 }
 
+// The Phaser has no pad: the panel its chip opens is the only place that stops it alone. It
+// opens at the chip, inside its own deck's bank; the echo over it and the record play on.
+async function stopPhaser(page, size) {
+  const sounding = () => [...document.querySelectorAll('#dj-pauta-b [data-lane=banda] [data-state="on"]')]
+    .find(chip => chip.children[0].textContent === "Phaser")?.dataset.id
+  const id = (await page.waitForFunction(sounding, null, {timeout: 20_000})).jsonValue()
+  const chip = `#dj-pauta-b [data-id="${await id}"]`, panel = page.locator("#dj-pauta-decision-b")
+  await page.waitForFunction(() => window.__djEngine.decks.b.fx.state("eco") === "on")
+  await page.locator(chip).focus()
+  await page.keyboard.press("Enter")
+  await panel.waitFor({state: "visible"})
+  assert.deepEqual(await decisionPanelProblems(page, "b", chip), [], `${size}: the panel of a sounding move`)
+  assert.match(await panel.innerText(), /Phaser · Soando/)
+  const played = await page.locator("#dj-copilot-count-b").innerText()
+  const at = await page.evaluate(() => window.__djEngine.decks.b.positionMs())
+  await panel.getByRole("button", {name: "Parar agora"}).press("Enter")
+  await page.waitForFunction(() => window.__djEngine.decks.b.fx.state("phaser") === "off")
+  await page.waitForFunction(chip => document.querySelector(chip)?.dataset.state !== "on", chip)
+  await page.waitForFunction(() => document.querySelector("#dj-fxcaption-b [data-caption-banda]").hidden)
+  assert.ok(await panel.isHidden())
+  // Its text, not what is painted: a short bank gives the feed's line to the echo still sounding.
+  assert.equal(await page.locator("#dj-fxfeed-b").textContent(), "Phaser cancelado")
+  assert.equal(await page.locator("#dj-copilot-count-b").innerText(), played, "what sounded stays counted")
+  assert.equal(await page.evaluate(() => window.__djEngine.decks.b.fx.state("eco")), "on", "only the Phaser stopped")
+  await page.waitForFunction(at => !document.getElementById("dj-audio-b").paused && window.__djEngine.decks.b.positionMs() > at + 300, at)
+  assert.ok(await page.evaluate(() => document.getElementById("dj-pauta-b").contains(document.activeElement)),
+    "the focus came back to the pauta")
+}
+
 try {
   for (const viewport of [{width: 1024, height: 768}, {width: 1280, height: 720},
     {width: 1440, height: 900}, {width: 1280, height: 800}, {width: 2560, height: 1080}]) {
@@ -129,6 +158,7 @@ try {
     await page.waitForFunction(() => /^Auto desligado/.test(document.querySelector("#dj-pauta-b [data-pauta-empty]").textContent))
     assert.match(await empty.innerText(), /^Auto desligado: o roteiro desta faixa tem \d+ efeitos\.$/)
     assert.deepEqual(await sound(), [], `${size}: the bank with Auto off`)
+    assert.deepEqual(await decisionOpenerProblems(page, "b"), [], `${size}: the opener's press area`)
 
     // FX Auto's title is the level's own description.
     assert.match(await page.locator("#dj-fxauto").getAttribute("title"), /^Auto desligado nos dois decks\. Sensibilidade Média com 1 ajuste seu: Até 14/)
@@ -213,6 +243,7 @@ try {
     assert.deepEqual((await parts(echo)).slice(2), ["armado"])
     await page.keyboard.press("Enter")
     // Most kinds have no pad: the panel offers to take out the move Auto holds armed.
+    assert.deepEqual(await decisionPanelProblems(page, "b", '#dj-pauta-b [data-id="voz@5"]'), [], `${size}: the panel of an armed move`)
     assert.ok(await panel.locator("[data-decision-action]").isVisible())
     assert.equal(await panel.locator("[data-decision-action]").innerText(), "Retirar do roteiro")
     await panel.getByRole("button", {name: "Fechar"}).click()
@@ -254,12 +285,33 @@ try {
     await page.waitForFunction(total => document.getElementById("dj-copilot-count-b").textContent === `3 de ${total}`, total)
     assert.deepEqual(await sound(), [], `${size}: two layers in the break`)
     await shot("layers")
+    await stopPhaser(page, size)
 
     // The feed leaves at once, never half-faded: opaque while shown, then not painted.
     await page.waitForFunction(() => document.getElementById("dj-fxfeed-b").dataset.show === "false", null, {timeout: 12_000})
     assert.deepEqual(await feed.evaluate(el => [getComputedStyle(el).opacity, getComputedStyle(el).visibility]), ["1", "hidden"])
     assert.deepEqual(await sound(), [], `${size}: after the feed left`)
 
+    assert.deepEqual(errors, [])
+    await context.close()
+  }
+
+  // The two screens the booth is played on, the notebook and the ultrawide: the panel opens at
+  // the control that asked for it, never across the window, and its opener is easy to press.
+  for (const viewport of [{width: 1512, height: 860}, {width: 3440, height: 1300}]) {
+    const size = `${viewport.width}x${viewport.height}`
+    const {context, page, errors} = await booth(viewport)
+    await loadFromLibrary(page, track, "b")
+    await page.waitForFunction(() => document.querySelector("#dj-media-status-b").dataset.state === "ready")
+    assert.deepEqual(await decisionOpenerProblems(page, "b"), [], `${size}: the opener's press area`)
+    await ride(page, 37)
+    await stopPhaser(page, size)
+    const opener = "#dj-pauta-b [data-decision-open]"
+    await page.locator(opener).click()
+    await page.locator("#dj-pauta-decision-b").waitFor({state: "visible"})
+    assert.deepEqual(await decisionPanelProblems(page, "b", opener), [], `${size}: the panel from “Por que aqui?”`)
+    if (shots) await page.screenshot({path: `${shots}/decision-${size}.png`})
+    await page.keyboard.press("Escape")
     assert.deepEqual(errors, [])
     await context.close()
   }
@@ -531,7 +583,7 @@ try {
     await alta.context.close()
   }
 
-  console.log("booth pauta: empty reasons, tooltips from the levels, next move by clock and by beats, count read, N and Enter skip and restore, focus kept through arming and leaving, no hand duplicate of Auto's moves, two layers and one effect named on the jog, chorus answer in the feed, opaque then gone, 2× wave, Alta's remix whole on the pauta at 1280 and 1440")
+  console.log("booth pauta: empty reasons, tooltips from the levels, next move by clock and by beats, count read, N and Enter skip and restore, focus kept through arming and leaving, no hand duplicate of Auto's moves, two layers and one effect named on the jog, one sounding effect stopped from its panel, the panel at its control on the notebook and the ultrawide, chorus answer in the feed, opaque then gone, 2× wave, Alta's remix whole on the pauta at 1280 and 1440")
 } catch (error) {
   console.error(diagnose())
   throw error
