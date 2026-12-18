@@ -1695,3 +1695,97 @@ test("a lone Reverso still reads the measured instrumental pickup after every ot
   w.fx.setSettings(setEffect(settings, "reverso", {on: false}))
   assert.equal(w.fx.wave("a").roteiro.length, 0)
 })
+
+// The page's timers stop for `ms` while the record and the audio clock carry on, then run late.
+function stall(t, w, ms) {
+  w.decks.a.position += ms
+  w.ctx.currentTime += ms / 1000
+  t.mock.timers.tick(ms)
+}
+
+test("a move armed and lost to a stalled page is said in the feed and leaves the pauta's count", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(19_500) // armed for 19 750; the landing timer is due at 19 600
+  stall(t, w, 300) // the record is past the spot when the timer finally runs
+  assert.equal(w.decks.a.fx.state("salao"), "off")
+  assert.notEqual(w.pauta().find(item => item.id === "voz@0")?.state, "next", "the pauta counts down to a move that cannot sound")
+  w.run(22_000)
+  assert.equal(w.sounded().length, 0)
+  assert.deepEqual(w.said(/pulou/), ["deck A · Auto pulou Salão: armou, mas não chegou a soar · “linha 0”"])
+  assert.equal(w.count(), "0 de 2")
+})
+
+test("a move the engine takes back inside its arm window is armed again without a word", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(17_000) // armed for 19 750, two beats and more ahead
+  assert.equal(w.decks.a.fx.state("salao"), "armed")
+  w.decks.a.fx.moved() // the pitch fader: the move goes back to Auto, which arms it again
+  w.run(22_000)
+  assert.deepEqual(w.sounded().map(e => [e.moveId, e.startMs]), [["voz@0", 19_750]])
+  assert.deepEqual(w.said(/pulou/), [])
+})
+
+test("a lost move is not held against its own arm window after a cue back", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(19_000)
+  w.seek(19_600) // past the landing: the engine takes the armed Salão back
+  w.run(19_800)
+  assert.equal(w.said(/não chegou a soar/).length, 1)
+  w.seek(17_500) // its arm window is open again
+  w.run(22_000)
+  assert.deepEqual(w.sounded().map(e => [e.moveId, e.startMs]), [["voz@0", 19_750]])
+  assert.equal(w.said(/não chegou a soar/).length, 1, "said once")
+})
+
+test("with no frame painted, a throw taken back while it sounds stays paid", t => {
+  const w = world(t, {lyrics: [line(18_200, 20_200, 1_500, "linha")]})
+  w.run(20_350) // the return opened at 20 200, between two ticks; a hidden tab paints nothing
+  w.decks.a.fx.moved()
+  assert.equal(w.count(), "1 de 1")
+  w.run(22_000)
+  assert.deepEqual(w.said(/pulou/), [])
+  w.seek(12_000)
+  w.run(22_000)
+  assert.equal(w.sounded().length, 1, "heard once on this load")
+})
+
+test("a cue forward through a throw's silent capture leaves it unpaid", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
+  w.seek(21_000) // past the return it never played
+  assert.equal(w.count(), "0 de 2")
+  w.seek(12_000)
+  w.run(22_000)
+  assert.equal(w.sounded().filter(e => e.moveId === "voz@0").length, 2, "the second pass plays it")
+})
+
+test("a throw heard for a moment and cued back is not played twice on the load", t => {
+  const w = world(t, {lyrics: [line(18_200, 20_200, 1_500, "linha")]})
+  w.run(20_350) // the return opened at 20 200, between two of the pilot's ticks
+  w.fx.paint("a", w.decks.a.position) // a frame saw it sounding
+  w.seek(12_000)
+  w.run(22_000)
+  assert.equal(w.sounded().filter(e => e.moveId === "voz@0").length, 1)
+})
+
+test("a throw taken back during its silent capture is not counted and plays after a rewind", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
+  assert.equal(w.sounded().length, 1)
+  w.decks.a.fx.moved() // what the pitch fader does to a sounding effect
+  assert.equal(w.count(), "0 de 2", "nobody heard it, and from here it can no longer be armed")
+  w.seek(12_000)
+  w.run(22_000)
+  assert.equal(w.sounded().filter(e => e.moveId === "voz@0").length, 2)
+  assert.equal(w.count(), "1 de 3")
+})
+
+test("a cue past a move's arm window stops the pauta counting down to it", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(10_000)
+  w.seek(19_000) // the send would open at 19 750; Auto arms throws until two beats before
+  w.run(19_400)
+  assert.equal(w.pauta().find(item => item.id === "voz@0").state, "past")
+  w.run(22_000)
+  assert.equal(w.sounded().length, 0)
+})

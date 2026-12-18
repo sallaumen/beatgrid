@@ -99,20 +99,23 @@ test("a new voice chip takes the first row where it clears its neighbours, else 
 
 test("each chip names the move, its count and the line it lands on; the next one is also read standing still", t => {
   const {fx, paint, lanes, text, next} = pauta(t)
-  paint(14_000) // linha 0 ends at 15 s, linha 1 at 18.6 s
+  paint(13_200) // linha 0 ends at 15 s, linha 1 at 18.6 s; two beats before the throw Auto can still arm it
   // Which throw each line got is the seed's choice; the chip says whichever it is.
-  const [one, two] = fx.pauta("a", 14_000).items.filter(item => item.layer === "voz").map(item => item.name)
+  const [one, two] = fx.pauta("a", 13_200).items.filter(item => item.layer === "voz").map(item => item.name)
   const [first, second] = lanes[0].children
-  assert.deepEqual(text(first), [one, "2", "“linha 0”"])
+  assert.deepEqual(text(first), [one, "3", "“linha 0”"])
   assert.equal(first.dataset.state, "next")
-  assert.equal(first.getAttribute("aria-label"), `${one} em “linha 0”, em 2 tempos, ver decisão`)
+  assert.equal(first.getAttribute("aria-label"), `${one} em “linha 0”, em 3 tempos, ver decisão`)
   assert.equal(first.getAttribute("title"), first.getAttribute("aria-label"))
   assert.equal(second.dataset.state, "later")
   assert.deepEqual(text(second), [two, "", "“linha 1”"], "only the next move counts down")
   assert.equal(next.hidden, false)
-  // Which bed lies under them is the seed's choice too; it is sounding, so the header says "agora".
-  const bed = fx.pauta("a", 14_000).items.find(item => item.layer === "banda" && item.state !== "past")
-  assert.deepEqual(next.children.map(part => part.textContent), [bed.name, "agora", ""])
+  assert.deepEqual(next.children.map(part => part.textContent), [one, "em 3 tempos", "“linha 0”"])
+  // The bed under them was never armed and its start is behind the needle: it is not promised.
+  // Armed by the engine and due, the header says "agora".
+  fx.event({deck: "a", kind: "tremolo", state: "armed", moveId: "tremolo@19200", startMs: 13_200, endMs: 19_200})
+  paint(13_200)
+  assert.deepEqual(next.children.map(part => part.textContent), ["Tremolo", "agora", ""])
   assert.equal(lanes[0].style.getPropertyValue("--chip-w"), "87px", "the chips take their width from the lane")
 })
 
