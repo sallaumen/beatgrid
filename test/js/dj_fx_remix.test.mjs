@@ -94,3 +94,26 @@ test("a roll must not replace a stronger bass response or rely on missing measur
   assert.ok(!balancedRepeat(record(0.6), 1000, 3000))
   assert.ok(!balancedRepeat(record(1), 2000, 4000))
 })
+
+test("a measured stereo answer follows the first dry bar of an arrival without changing its pickup", () => {
+  const bandPhrase = (from, to) => {
+    if (from === 30000) return arrival
+    if (from === 32000 && to === 36000) return {...phrase, widthChange: 0.14, easing: true}
+    return null
+  }
+  const input = {bandPhrase, horizonEligible: (from, to) => from === 34000 && to === 36000}
+  const moves = changes => plan({...input, ...changes}).map(m => [m.kind, m.fromMs, m.tailMs])
+  assert.deepEqual(moves(), [["reverso", 31000, 32000], ["horizonte", 34000, 36000]])
+  for (const change of [{settings: setLevel(settings, "media")}, {horizonEligible: () => false},
+    {settings: setEffect(settings, "horizonte", {cap: 0})}, {settings: setEffect(settings, "horizonte", {on: false})},
+    {markers: [{type: "vocal", ms: 34800}]}, {markers: [{type: "outro", ms: 35000}]}]) {
+    assert.ok(!moves(change).some(([kind]) => kind === "horizonte"))
+  }
+})
+
+test("the high remix can prepare a bright return at steady level, never a fade or a minor change", () => {
+  const turn = patch => repeats({bandPhrase: from => from === 30000
+    ? {bright: true, rising: false, easing: false, contrast: 0.44, ...patch} : change(from)})
+  assert.deepEqual(turn({}).map(m => [m.fromMs, m.tailMs, m.protectUntilMs]), [[28000, 30000, 32000]])
+  for (const patch of [{bright: false}, {easing: true}, {contrast: 0.28}]) assert.deepEqual(turn(patch), [])
+})

@@ -2,7 +2,7 @@
 // gestures stay outside sung spans unless one measured repeated motif is deliberately coloured.
 // The same recording, settings and seed produce the same score on both displays
 // and in the pilot. A hand on a pad is independent of this arrangement.
-import {remixPickup} from "./fx_remix.js"
+import {remixPickup, stereoAnswers} from "./fx_remix.js"
 import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
@@ -263,9 +263,9 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   if (decisions) for (const move of chosen.slice(beforeFill, fillEnd)) {
     decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
   }
-  if (rules.psyRemix && transcribed && bandPhrase && repeatEligible && grid.tracked && Number.isFinite(durationMs)) {
+  if (rules.psyRemix && transcribed && bandPhrase && grid.tracked && Number.isFinite(durationMs)) {
     const limits = measuredLimits({rules, beat, beats, durationMs, markers, protectedSpans})
-    const pickup = remixPickup({chosen, rules, beat, grid, beats, markers, durationMs, bandPhrase, repeatEligible, ...limits})
+    const pickup = repeatEligible && remixPickup({chosen, rules, beat, grid, beats, markers, durationMs, bandPhrase, repeatEligible, ...limits})
     if (pickup) {
       const {move, prior, marked} = pickup
       if (prior) {
@@ -276,7 +276,13 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       chosen.push(move)
       if (decisions) decisions.push(decision(move, "planned", marked
         ? "Dois tempos tocam duas vezes. O último compasso volta inteiro antes do refrão marcado."
-        : "A banda ganha força. O Repete dobra dois tempos e libera o compasso anterior à entrada."))
+        : "A banda ganha força ou brilho. O Repete dobra dois tempos e libera o compasso anterior à entrada."))
+    }
+    for (const answer of stereoAnswers({chosen, rules, grid, beat, bandPhrase, horizonEligible, ...limits})) {
+      if (!fits(answer, chosen, rules, beat)) continue
+      chosen.push(answer)
+      if (decisions) decisions.push(decision(answer, "planned",
+        "Depois de um compasso livre, o Horizonte acompanha a abertura do estéreo por quatro tempos."))
     }
   }
   const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)
