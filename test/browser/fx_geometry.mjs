@@ -1,8 +1,14 @@
+import {LAYER, NAMES} from "../../assets/js/dj/fx_roteiro.js"
+
+// The longest names a lane can put on the jog, as the booth joins them (fx_booth.js paintCaption).
+const longest = (layer, count) => Object.keys(NAMES).filter(kind => LAYER[kind] === layer).map(kind => NAMES[kind])
+  .sort((a, b) => b.length - a.length).slice(0, count).join(" + ")
+
 // What must hold for a deck's effects bank at any width: nothing cut, nothing on top of
 // something else, every text big enough and bright enough to read in a dark booth.
 // Returns the list of problems found (empty when the bank is sound).
 export function fxBankProblems(page, d) {
-  return page.evaluate(d => {
+  return page.evaluate(([d, voiceNames, bandNames]) => {
     const problems = []
     const $ = selector => document.querySelector(selector)
     const box = el => el.getBoundingClientRect()
@@ -102,12 +108,63 @@ export function fxBankProblems(page, d) {
       if (empty.scrollHeight > empty.clientHeight + 1) problems.push("the empty pauta's reason is cut")
     }
 
+    // A pad's label reads while it waits and through the whole time it sounds, whoever lit it.
+    // The pad's own clock is stepped, never waited for: the 110 ms press feedback is not the claim.
+    const ink = document.createElement("canvas").getContext("2d", {willReadFrequently: true})
+    const solid = (colour, under) => { // any CSS colour (an animated one is oklab) over an opaque one, as rgb()
+      ink.clearRect(0, 0, 1, 1)
+      ink.fillStyle = colour
+      ink.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = ink.getImageData(0, 0, 1, 1).data, below = under.match(/[\d.]+/g).map(Number)
+      return `rgb(${[r, g, b].map((v, i) => Math.round(v * a / 255 + below[i] * (1 - a / 255))).join(", ")})`
+    }
+    for (const pad of bank.querySelectorAll(".booth-throw")) {
+      if (!shown(pad)) continue
+      const was = {state: pad.dataset.state, origin: pad.dataset.origin, ring: pad.style.getPropertyValue("--throw-ring")}
+      for (const [state, origin] of [["armed", "hand"], ["armed", "auto"], ["on", "hand"], ["on", "auto"]]) {
+        pad.dataset.state = state
+        pad.dataset.origin = origin
+        pad.style.setProperty("--throw-ring", "2000ms")
+        const moving = pad.getAnimations({subtree: true})
+        for (const motion of moving) motion instanceof CSSTransition ? motion.finish() : motion.pause()
+        let worst = Infinity
+        for (let ms = 0; ms <= 2000; ms += 100) {
+          for (const motion of moving) if (motion instanceof CSSAnimation) motion.currentTime = ms
+          const style = getComputedStyle(pad), face = solid(style.backgroundColor, surface)
+          worst = Math.min(worst, contrast(solid(style.color, face), face))
+        }
+        if (worst < 4.5) problems.push(`${pad.dataset.name} ${state} by ${origin} reads at ${worst.toFixed(2)}:1 at its worst`)
+      }
+      pad.dataset.state = was.state
+      if (was.origin == null) delete pad.dataset.origin
+      else pad.dataset.origin = was.origin
+      if (was.ring) pad.style.setProperty("--throw-ring", was.ring)
+      else pad.style.removeProperty("--throw-ring")
+    }
+
     // The legenda no jog stays on the platter.
-    const caption = $(`#dj-fxcaption-${d}`)
-    for (const plate of caption.hidden ? [] : caption.children) {
-      if (!plate.hidden && !within(box(plate), box($(`#dj-jog-${d}`)))) problems.push(`“${plate.textContent}” leaves the jog`)
-      if (!plate.hidden && parseFloat(getComputedStyle(plate).fontSize) < 10) problems.push(`“${plate.textContent}” on the jog is too small`)
+    const caption = $(`#dj-fxcaption-${d}`), jog = box($(`#dj-jog-${d}`))
+    const onJog = plate => {
+      if (!within(box(plate), jog)) problems.push(`“${plate.textContent}” leaves the jog (${Math.round(box(plate).width)}×${Math.round(box(plate).height)} px on a ${Math.round(jog.width)} px jog)`)
+      if (parseFloat(getComputedStyle(plate).fontSize) < 10) problems.push(`“${plate.textContent}” on the jog is too small`)
+    }
+    for (const plate of caption.hidden ? [] : caption.children) if (!plate.hidden) onJog(plate)
+    // So do the longest names it may have to hold: two band effects, alone and under a voice effect.
+    if (jog.width > 0) {
+      const [voice, band] = caption.children, kept = [caption.hidden, voice.hidden, voice.textContent, band.hidden, band.textContent]
+      for (const [above, below] of [["", bandNames], [voiceNames, `+ ${bandNames}`]]) {
+        caption.hidden = band.hidden = false
+        voice.hidden = !above
+        voice.textContent = above
+        band.textContent = below
+        for (const plate of caption.children) {
+          if (plate.hidden) continue
+          onJog(plate)
+          if (plate.scrollWidth > plate.clientWidth + 1) problems.push(`“${plate.textContent}” is cut on the jog`)
+        }
+      }
+      ;[caption.hidden, voice.hidden, voice.textContent, band.hidden, band.textContent] = kept
     }
     return problems
-  }, d)
+  }, [d, longest("voz", 1), longest("banda", 2)])
 }
