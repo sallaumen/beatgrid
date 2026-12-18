@@ -153,3 +153,21 @@ test("a balanced pulse cannot license restarting a fading phrase or erasing a st
   assert.ok(!balancedRepeat(record(0.8), 1000, 3000))
   assert.ok(!balancedRepeat(record(1.25), 1000, 3000))
 })
+
+test("Alta can answer a fading half-bar without replacing a move or spending the next bar", () => {
+  const input = {
+    bandPhrase: (a, b) => a === 28000 && b === 30000 ? {...phrase, easing: true, contrast: 0.27} : null,
+    answerEligible: (a, b) => a === 28000 && b === 30000
+  }
+  const [reply] = repeats(input)
+  assert.ok(reply?.answer)
+  assert.deepEqual([reply.fromMs, moveStart(reply), reply.landMs, reply.protectUntilMs], [28000, 29000, 30000, 32000])
+  for (const patch of [{settings: setLevel(settings, "media")}, {settings: setEffect(settings, "repete", {on: false})},
+    {settings: setEffect(settings, "repete", {cap: 0})}, {settings: setEffect(settings, "repete", {amount: "pouco"})},
+    {beats: null}, {transcribed: false}, {answerEligible: () => false}, {markers: [{type: "outro", ms: 31000}]},
+    {lines: [{ms: 31300, end_ms: 32000, label: "Vem"}]}, {beats: beats.map((v, i) => i === 58 ? v + 25 : v)}]) {
+    assert.deepEqual(repeats({...input, ...patch}), [])
+  }
+  const combined = {...input, bandPhrase: (a, b) => input.bandPhrase(a, b) ?? change(a - 40000)}
+  assert.deepEqual(repeats(combined).map(m => m.fromMs), [68000])
+})

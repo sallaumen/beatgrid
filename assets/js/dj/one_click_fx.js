@@ -347,7 +347,7 @@ export function plannedSpot(kind, move, {positionMs, bpm, durationMs = Infinity}
   if (!(endMs - startMs >= 60_000 / bpm)) return null
   return {kind, startMs, endMs, anchor: ["radio", "reverso"].includes(kind) ? "voz" : "frase", label: move.label ?? null, gapMs: null, voiceAtMs: null,
     ...(verse ? {verse: true} : {}),
-    ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}
+    ...(move.answer ? {answer: true} : {}), ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}
 }
 
 // The block that suits a spot: a short rest takes a short throw, and the radio
@@ -534,7 +534,7 @@ export function planFor(spot, {bpm, rate = 1, grid, rest}) {
     const sliceBeats = spot.sliceBeats ?? (blockBeats <= 1 ? blockBeats / 2 : blockBeats / 4)
     const plays = blockBeats > 0 && Number.isInteger(blockBeats) ? blockBeats / sliceBeats : 0
     const sliceMs = plays ? length / plays : beat * sliceBeats
-    return {beatMs: beat, sliceMs, plays, captureEndMs: spot.startMs + sliceMs, repeats: Math.max(0, plays - 1), tailEndMs: spot.endMs}
+    return {...(spot.answer ? {answerGain: ANSWER.gain} : {}), beatMs: beat, sliceMs, plays, captureEndMs: spot.startMs + sliceMs, repeats: Math.max(0, plays - 1), tailEndMs: spot.endMs}
   }
   if (spot.kind === "subida") return {beatMs: beat, topHz: SUBIDA.topHz, tailEndMs: spot.endMs}
   if (spot.kind === "queda") return {beatMs: beat, hz: QUEDA.hz, tailEndMs: spot.endMs}
@@ -733,6 +733,45 @@ function measureHorizonEnvelope(audio, fromMs, toMs) {
   // Cache both measured ceilings. Manual and other profiles retain their original gain.
   const room = Math.min(limit, HORIZONTE.maxSideRatio / ratio - 1)
   return room >= HORIZONTE.minGain ? {gain: Math.min(room, HORIZONTE.maxGain), room, heldGain: Math.min(room, heldLimit)} : null
+}
+
+// Compare the filtered two beats with the music that will keep playing
+// underneath them. Reject a missing phrase, a wash or a crowded peak.
+const ANSWER = Object.freeze({lowHz: 420, highHz: 3600, gain: 0.6, edgeS: 0.025, closeHz: 900})
+const answerChecks = new WeakMap()
+export function canAnswer(audio, fromMs, landMs) {
+  if (!audio) return false
+  let cache = answerChecks.get(audio)
+  if (!cache) { cache = new Map(); answerChecks.set(audio, cache) }
+  const key = fromMs + ":" + landMs
+  if (!cache.has(key)) {
+    if (cache.size >= 128) cache.clear()
+    cache.set(key, measureAnswer(audio, fromMs, landMs))
+  }
+  return cache.get(key)
+}
+
+function measureAnswer(audio, fromMs, landMs) {
+  const rate = audio?.sampleRate
+  const start = Math.round(fromMs * rate / 1000), size = Math.round((landMs - fromMs) * rate / 2000)
+  if (!(rate > 0 && start >= 0 && size > 0 && start + 2 * size <= audio.length)) return false
+  let first = 0, second = 0, dry = 0
+  for (let c = 0; c < Math.min(2, audio.numberOfChannels); c++) {
+    const pcm = audio.getChannelData(c)
+    const high = biquad("highpass", ANSWER.lowHz, rate), low = biquad("lowpass", ANSWER.highHz, rate)
+    for (let i = start; i < start + 2 * size; i++) {
+      const y = low(high(pcm[i]))
+      if (i < start + size) {
+        first += y * y
+        if (Math.abs(pcm[i + size]) + ANSWER.gain * Math.abs(y) > 0.96) return false
+      } else {
+        second += y * y
+        dry += pcm[i] * pcm[i]
+      }
+    }
+  }
+  return second > 0 && first > second * 1.4 && first < second * 4 &&
+    first * ANSWER.gain ** 2 < dry * 0.48
 }
 
 // A two-beat copy replaces the second half of this bar. Compare the pulse
@@ -1498,9 +1537,18 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       const bus = rack.repete
       bus.send.disconnect()
       bus.delay?.disconnect()
+      bus.answerFilter?.disconnect()
+      delete bus.answerFilter
       bus.delay = ctx.createDelay(historyS)
       bus.send.connect(bus.delay)
-      bus.delay.connect(bus.ret)
+      if (plan.answerGain) {
+        const high = filter(ctx, "highpass", ANSWER.lowHz, FLAT_Q_DB)
+        const low = filter(ctx, "lowpass", ANSWER.highHz, FLAT_Q_DB)
+        bus.delay.connect(high)
+        high.connect(low)
+        low.connect(bus.ret)
+        bus.answerFilter = low
+      } else bus.delay.connect(bus.ret)
     }
     let swell = null
     if (kind === "reverso") {
@@ -1753,8 +1801,15 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         turn.setValueAtTime(offset, lap === 1 ? now : startS + offset)
       }
       gate(bus.send.gain, startS, 0, [[startS, 1], [caughtS - EDGE_S, 0]])
-      gate(bus.ret.gain, startS, 0, [[caughtS - EDGE_S, 1], [endS - EDGE_S, 0]])
-      gate(deck.dry.gain, startS, 1, [[caughtS, 0], [endS - EDGE_S, 1]])
+      if (plan.answerGain) {
+        const tone = bus.answerFilter.frequency
+        tone.setValueAtTime(ANSWER.highHz, caughtS)
+        tone.exponentialRampToValueAtTime(ANSWER.closeHz, endS)
+        gate(bus.ret.gain, startS, 0, [[caughtS, plan.answerGain], [endS - ANSWER.edgeS, 0]], ANSWER.edgeS)
+      } else {
+        gate(bus.ret.gain, startS, 0, [[caughtS - EDGE_S, 1], [endS - EDGE_S, 0]])
+        gate(deck.dry.gain, startS, 1, [[caughtS, 0], [endS - EDGE_S, 1]])
+      }
     } else if (kind === "queda") {
       // The lows are gone from the bar's downbeat and whole again ON the next one.
       const drop = rack.queda
@@ -1920,10 +1975,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
 
   // Everything an effect drives, where it rests and how fast it eases back there: a cancel
   // mid-sound leaves no dry shut, no filter closed, no loop feeding itself.
-  function resting(kind) {
+  function resting(kind, spot) {
     const open = openFilterHz(deck), bus = rack?.[BUS[kind]]
     if (kind === "repete") {
-      return [[bus.send.gain, 0, 0.005], [bus.ret.gain, 0, 0.005], [deck.dry.gain, 1, 0.005]]
+      const gains = [[bus.send.gain, 0, 0.005], [bus.ret.gain, 0, 0.005]]
+      if (!spot.answer) gains.push([deck.dry.gain, 1, 0.005])
+      return gains
     }
     if (kind === "reverso") return [[bus.ret.gain, 0, 0.005]]
     if (bus) return [[bus.send.gain, 0, 0.01]]
@@ -1961,7 +2018,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     armed.releasePeak?.()
     if (armed.sounding && (armed.rest || armed.spot.verse)) release(rack[BUS[kind]].ret.gain, 0, ctx.currentTime, 0.005)
     if (armed.sounding && armed.trackedEcho) release(trackedBuses[kind].capture.gain, 0, ctx.currentTime, 0.01)
-    if (armed.sounding) for (const [param, value, tau] of resting(kind)) release(param, value, ctx.currentTime, tau)
+    if (armed.sounding) for (const [param, value, tau] of resting(kind, armed.spot)) release(param, value, ctx.currentTime, tau)
     for (const oscillator of armed.oscillators ?? []) oscillator.stop(ctx.currentTime + 0.05)
     armed.source?.stop(ctx.currentTime + 0.05) // after the bus has let it go
     report(kind, "off", {reason, moveId: armed.context.move?.id ?? null})

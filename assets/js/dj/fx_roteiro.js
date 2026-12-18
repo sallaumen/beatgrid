@@ -2,7 +2,7 @@
 // gestures stay outside sung spans unless one measured repeated motif is deliberately coloured.
 // The same recording, settings and seed produce the same score on both displays
 // and in the pilot. A hand on a pad is independent of this arrangement.
-import {remixPickup, stereoAnswers} from "./fx_remix.js"
+import {remixPickup, repeatAnswer, stereoAnswers} from "./fx_remix.js"
 import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
@@ -186,7 +186,7 @@ export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, versePlayed = false,
-  transcribed = false, bandPhrase = null, repeatEligible = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
+  transcribed = false, bandPhrase = null, repeatEligible = null, answerEligible = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) {
     // An unmeasured deck cannot schedule moves, but its timed voice still
     // counts on an open fader. Do not infer any beat-sized extensions.
@@ -283,6 +283,12 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       chosen.push(answer)
       if (decisions) decisions.push(decision(answer, "planned",
         "Depois de um compasso livre, o Horizonte acompanha a abertura do estéreo por quatro tempos."))
+    }
+    const reply = repeatAnswer({chosen, rules, beat, grid, bandPhrase, answerEligible, ...limits})
+    if (reply && fits(reply, chosen, rules, beat)) {
+      chosen.push(reply)
+      if (decisions) decisions.push(decision(reply, "planned",
+        "A frase perde força. O Repete responde com dois tempos filtrados sobre a banda e deixa o compasso seguinte livre."))
     }
   }
   const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)

@@ -1699,3 +1699,37 @@ test("a slower landing refuses a planned echo even if the current beat fits", t 
   const move = {id: "voz@0", fromMs: 13480, landMs: 14000, rest: {fromMs: 14000, toMs: 14500}}
   assert.equal(fx.fire("eco", {lyrics: [line], beatTimes, move}).ok, false)
 })
+
+test("a filtered Repete answer leaves the original gain untouched even on cancellation", t => {
+  const {ctx, deck, events, fx, at} = remixRig(t)
+  const move = {id: "answer", fromMs: 10_000, landMs: 12_000, sliceBeats: 2, answer: true}
+  assert.ok(fx.fire("repete", {move}).ok)
+  at(850)
+  assert.deepEqual(deck.dry.gain.events, [])
+  const bus = fx.rack().repete
+  assert.equal(events.at(-1).plan.answerGain, 0.6)
+  assert.deepEqual(timeline(bus.answerFilter.frequency, ctx.currentTime + 0.15).slice(-2),
+    [["set", 3600, 1], ["exp", 900, 2]])
+  assert.deepEqual(timeline(bus.ret.gain, ctx.currentTime + 0.15).filter(([op]) => op === "ramp"),
+    [["ramp", 0.6, 1.025], ["ramp", 0, 2]])
+  at(1300)
+  fx.fire("repete")
+  assert.equal(fx.state("repete"), "off")
+  assert.deepEqual(deck.dry.gain.events, [])
+  assert.deepEqual(lastOps(bus.ret.gain, 1), [["target", 0]])
+})
+
+test("the reply requires room in both channels and a quieter second half", async () => {
+  const {canAnswer} = await import("../../assets/js/dj/one_click_fx.js")
+  const input = (level, spike = false) => {
+    const left = Float32Array.from({length: 16000}, (_, i) =>
+      (i < 8000 ? 0.2 : level) * Math.sin(i * Math.PI * 800 / 4000) + 0.2 * Math.sin(i * Math.PI * 70 / 4000))
+    const right = left.slice()
+    if (spike) right[12000] = 0.99
+    return {sampleRate: 8000, numberOfChannels: 2, length: left.length, getChannelData: c => c ? right : left}
+  }
+  assert.ok(canAnswer(input(0.14), 0, 2000))
+  for (const audio of [null, input(0.14, true), input(0.2), input(0.3), input(0.01)]) {
+    assert.ok(!canAnswer(audio, 0, 2000))
+  }
+})

@@ -171,10 +171,14 @@ export function effectedTrace(fx, entry) {
     if (!swell?.length) return null
     for (let i = from; i <= to; i++) values.push(Math.min(1, Math.hypot(dry(i), swell[i - from] ?? 0)))
   } else if (fx.kind === "repete") {
-    // After the catch, the caught slice again and again instead of the record.
+    // A filtered answer keeps the source underneath the delayed slice.
     const sliceBins = Math.max(1, Math.round(fx.plan.sliceMs / 1000 * bps)), caught = bin(fx.startMs)
     const repeatsFrom = bin(fx.plan.captureEndMs)
-    for (let i = from; i <= to; i++) values.push(i < repeatsFrom ? dry(i) : dry(caught + (i - repeatsFrom) % sliceBins))
+    for (let i = from; i <= to; i++) {
+      if (i < repeatsFrom || (fx.plan.answerGain && i >= bin(fx.endMs))) { values.push(dry(i)); continue }
+      const copy = dry(caught + (i - repeatsFrom) % sliceBins)
+      values.push(fx.plan.answerGain ? Math.min(1, Math.hypot(dry(i), copy * fx.plan.answerGain)) : copy)
+    }
   } else if (fx.kind === "radio") {
     const band = fx.plan.bandPeaks
     if (!band?.length) return null

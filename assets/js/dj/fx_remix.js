@@ -94,3 +94,29 @@ export function stereoAnswers({chosen, rules, grid, beat, start, end, protectedT
   }
   return answers
 }
+
+// A quiet second half can take an answer in parallel. Leave the following
+// bar to the record, and never displace an existing throw, pickup or sweep.
+export function repeatAnswer({chosen, rules, beat, grid, start, end, protectedTimes, bandPhrase, answerEligible}) {
+  if (!answerEligible || !rules.repeteMax || rules.off.has("repete") || chosen.length >= rules.trackLimit ||
+    chosen.some(m => m.kind === "repete")) return null
+  const margin = Math.max(2, rules.minGapBeats) * beat
+  const minimum = rules.amount.repete > 1 ? 0.15 : rules.amount.repete < 1 ? 0.32 : 0.22
+  const candidates = []
+  for (let at = grid.line(start, BAR, "ceil"); at < end;) {
+    const fromMs = at, landMs = grid.shift(at, BAR), after = grid.shift(landMs, BAR)
+    if (!(fromMs < landMs && landMs < after && after <= end)) break
+    at = landMs
+    if (protectedTimes.some(([a, b]) => a < after && b > fromMs - margin)) continue
+    if (chosen.some(m => m.fromMs < after && (m.protectUntilMs ?? m.tailMs) > fromMs - margin)) continue
+    const phrase = bandPhrase(fromMs, landMs)
+    if (!phrase?.easing || phrase.contrast < minimum || !steadyCopy(grid, fromMs, landMs)) continue
+    candidates.push({fromMs, landMs, after, score: phrase.contrast})
+  }
+  for (const {fromMs, landMs, after} of candidates.sort((a, b) => b.score - a.score).slice(0, 3)) {
+    if (answerEligible(fromMs, landMs)) return {id: "repete@" + Math.round(landMs), kind: "repete",
+      layer: "banda", group: FX_GROUP.repete, fromMs, landMs, tailMs: landMs, protectUntilMs: after,
+      sliceBeats: 2, answer: true, label: null}
+  }
+  return null
+}
