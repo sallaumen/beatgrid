@@ -10,6 +10,7 @@ const profile = (id, label, description, level, signature, limits = {}) => {
   // Forrodélico keeps its former Alta arrangement on Média. Only Alta owns the loop.
   const remix = id === "psy" ? {...high, repete: "normal"} : high
   return Object.freeze({id, label, description, level, amounts: remix, limits: Object.freeze(limits),
+    ...(id === "psy" ? {previousMedium: Object.freeze(medium)} : {}),
     palettes: Object.freeze({baixa: Object.freeze(signature), media: Object.freeze(id === "psy" ? high : medium), alta: Object.freeze(remix)})})
 }
 
@@ -38,13 +39,18 @@ export const profileId = settings => findProfile(settings?.profile)?.id ?? "clas
 
 // Only the stock levels inherit the legacy effect gates. Profile budgets
 // include fills and leave Acento on its own, independent support pass.
-export function profileRules(id, level) {
+export function paletteFor(profile, level, previousMedium) {
+  return previousMedium && level === "media" && profile.previousMedium || profile.palettes[level]
+}
+
+export function profileRules(id, level, previousMedium = false) {
   const psyRemix = id === "psy" && level === "alta"
-  const arrangement = id === "psy" && level === "media" ? "alta" : level
+  const arrangement = id === "psy" && level === "media" && !previousMedium ? "alta" : level
   const base = AUTO_LEVELS[arrangement]
   if (id === "classic") return base
-  const {palettes, limits} = findProfile(id)
-  const amounts = palettes[level]
+  const profile = findProfile(id)
+  const {limits} = profile
+  const amounts = paletteFor(profile, level, previousMedium)
   const allows = kind => Object.hasOwn(amounts, kind)
   const beds = AUTO_LEVELS.alta.beds.filter(allows)
   const fillMax = beds.length ? base.fillMax : 0

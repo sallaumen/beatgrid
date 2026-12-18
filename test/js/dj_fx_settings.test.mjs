@@ -264,3 +264,17 @@ test("Forrodélico Média inherits the complete former Alta and reserves remix m
   assert.equal(tunedRules(setEffect(high, "repete", {cap: 2})).repeteMax, 1)
   assert.equal(tunedRules(setLevel(high, "baixa")).trackLimit, 4)
 })
+
+test("the previous Forrodélico medium is recoverable without downgrading Alta or losing a saved veto", async () => {
+  const {setPreviousMedium, setProfile} = await import("../../assets/js/dj/fx_settings.js")
+  const medium = setEffect(setLevel(setProfile(defaultFxSettings(), "psy"), "media"), "repete", {cap: 0})
+  const previous = setPreviousMedium(medium, true)
+  assert.deepEqual([tunedRules(previous).trackLimit, levelUses(previous, "jato"), tunedRules(previous).psychedelicHigh], [8, false, false])
+  const storage = fakeStorage()
+  writeFxSettings(storage, setProfile(previous, "roots"))
+  const restored = setProfile(readFxSettings(storage), "psy")
+  assert.equal(tuningKey(restored), tuningKey(previous))
+  assert.notEqual(tuningKey(restored), tuningKey(medium))
+  assert.equal(tunedRules(setLevel(restored, "alta")).repeteMax, 0)
+  assert.equal(tunedRules(setPreviousMedium(restored, false)).trackLimit, 20)
+})

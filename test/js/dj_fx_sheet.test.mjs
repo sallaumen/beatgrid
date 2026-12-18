@@ -16,7 +16,7 @@ function sheetDoc() {
     el({"data-sheet-pedals": "banda"}), el({"data-sheet-hint": ""})]), catalogo: el({"data-sheet-panel": "catalogo"}, [el({"data-sheet-catalog": ""})])}
   panels.catalogo.hidden = true
   const root = doc.add("dj-fxsheet", {}, [el({"data-sheet-on": "", "aria-checked": "false"}), ...levels,
-    el({"data-sheet-tuning": ""}), el({"data-sheet-clear": ""}), ...tabs, el({"data-sheet-close": ""}),
+    el({"data-sheet-tuning": ""}), el({"data-sheet-clear": ""}), el({"data-previous-medium": ""}), ...tabs, el({"data-sheet-close": ""}),
     panels.efeitos, panels.catalogo, el({"data-sheet-detail": ""})])
   root.hidden = true
   doc.add("dj-fxsheet-toggle", {"aria-expanded": "false"}, [el({"data-fxauto-level": ""})])
@@ -97,6 +97,12 @@ test("the panel names the bars that also change the next sound in Forrodélico M
   find("[data-level=media]").click()
   assert.match(hint.textContent, /intensidade/)
   assert.match(maximum.title, /abertura estéreo/)
+  const previous = find("[data-previous-medium]")
+  assert.equal(previous.hidden, false)
+  previous.click()
+  assert.doesNotMatch(hint.textContent, /intensidade/)
+  previous.click()
+  assert.match(hint.textContent, /intensidade/)
   find("[data-level=baixa]").click()
   assert.doesNotMatch(hint.textContent, /intensidade/)
   assert.equal(group("horizonte").getAttribute("aria-label"), "Horizonte · prioridade")

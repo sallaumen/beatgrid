@@ -3,7 +3,7 @@
 // Settings without a profile retain the classic palette and density gates.
 
 import {AUTO_LEVELS} from "./fx_visuals.js"
-import {FX_PROFILES, findProfile, profileId, profileRules} from "./fx_profiles.js"
+import {FX_PROFILES, findProfile, paletteFor, profileId, profileRules} from "./fx_profiles.js"
 import {ONE_CLICK_FX} from "./one_click_fx.js"
 
 export {FX_PROFILES, profileId}
@@ -62,7 +62,8 @@ const number = value => typeof value === "number" && Number.isFinite(value)
 // the controls offer, and no deviations equal to an editable default.
 function tuning(raw, id) {
   const level = knownLevel(raw?.level) ? raw.level : findProfile(id).level
-  const base = profileRules(id, level)
+  const previousMedium = id === "psy" && raw?.previousMedium === true
+  const base = profileRules(id, level, previousMedium)
   const effects = {}
   for (const kind of ONE_CLICK_FX) {
     const given = raw?.effects?.[kind], cap = FX_CAPS[kind], entry = {}
@@ -89,7 +90,7 @@ function tuning(raw, id) {
     const preset = key === "budget" ? presetTrackLimit(base) : base[key]
     if (snapped !== preset) mix[key] = snapped
   }
-  return Object.freeze({level, effects: Object.freeze(effects), mix: Object.freeze(mix)})
+  return Object.freeze({level, ...(previousMedium ? {previousMedium} : {}), effects: Object.freeze(effects), mix: Object.freeze(mix)})
 }
 
 // Active tuning stays at the top level for old callers and old storage.
@@ -159,6 +160,10 @@ export function setLevel(settings, level) {
   return normalize(knownLevel(level) ? {...settings, level} : settings)
 }
 
+export function setPreviousMedium(settings, previousMedium) {
+  return normalize({...settings, previousMedium})
+}
+
 export function clearTuning(settings) {
   return normalize({on: settings?.on, level: profileId(settings) === "classic" ? settings?.level : undefined,
     profile: settings?.profile, profiles: settings?.profiles})
@@ -174,7 +179,7 @@ export function levelUses(settings, kind) {
   if (id !== "classic") {
     const profile = findProfile(id)
     const level = knownLevel(settings.level) ? settings.level : profile.level
-    return Object.hasOwn(profile.palettes[level], kind)
+    return Object.hasOwn(paletteFor(profile, level, settings?.previousMedium), kind)
   }
   const level = typeof settings === "string" ? settings : settings?.level
   if (!knownLevel(level)) return false
@@ -205,11 +210,12 @@ export function levelUses(settings, kind) {
 //   amount  {kind: weight} for recommended amounts and explicit DJ overrides; absent = 1
 // "Efeitos juntos" decides the stacking too: 1 is one at a time, more lets the lanes sound together.
 export function tunedRules(settings) {
-  const id = profileId(settings), {level, effects, mix} = tuning(settings, id), base = profileRules(id, level)
+  const id = profileId(settings), {level, effects, mix} = tuning(settings, id), base = profileRules(id, level, settings?.previousMedium)
   const off = new Set(), caps = {}
-  const {amounts, palettes} = findProfile(id)
+  const profile = findProfile(id), {amounts} = profile
+  const palette = paletteFor(profile, level, settings?.previousMedium)
   const amount = Object.fromEntries(Object.entries(amounts).map(([kind, value]) => [kind, AMOUNT_WEIGHT[value]]))
-  if (id !== "classic") for (const kind of ONE_CLICK_FX) if (!Object.hasOwn(palettes[level], kind)) off.add(kind)
+  if (id !== "classic") for (const kind of ONE_CLICK_FX) if (!Object.hasOwn(palette, kind)) off.add(kind)
   for (const [kind, entry] of Object.entries(effects)) {
     if (entry.on === false) off.add(kind)
     if (entry.amount) amount[kind] = AMOUNT_WEIGHT[entry.amount]
@@ -237,11 +243,11 @@ export function tunedRules(settings) {
 export function tuningCount(settings) {
   const id = profileId(settings), {level, effects, mix} = tuning(settings, id)
   const changedLevel = id !== "classic" && level !== findProfile(id).level
-  return Object.values(effects).reduce((n, entry) => n + Object.keys(entry).length, 0) + Object.keys(mix).length + Number(changedLevel)
+  return Object.values(effects).reduce((n, entry) => n + Object.keys(entry).length, 0) + Object.keys(mix).length + Number(changedLevel) + Number(settings?.previousMedium === true)
 }
 
 // One string per plan the tuning yields: the level and the deviations, not Auto's switch.
 export function tuningKey(settings) {
   const id = profileId(settings), {level, effects, mix} = tuning(settings, id)
-  return JSON.stringify([id, level, effects, mix])
+  return JSON.stringify([id, level, effects, mix, settings?.previousMedium === true])
 }
