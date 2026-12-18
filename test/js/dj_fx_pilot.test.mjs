@@ -1939,3 +1939,63 @@ test("a record loaded while the last one is measured stops that measuring", asyn
   assert.deepEqual(w.fx.wave("a").roteiro.map(move => move.fromMs), [100_002])
   assert.ok(first.reads - before <= 4, `${first.reads - before} more looks at the ejected record`)
 })
+
+// The skip key on the real pauta over the real engine. Jato and Phaser have no pad here,
+// as on the booth: the key is the only hand that can reach them.
+function skipKey(t, w) {
+  const doc = fakeDocument()
+  const root = doc.add("pauta", {}, [doc.el({"data-lane": "banda"}), doc.el({"data-pauta-empty": ""})])
+  const pauta = mountPauta({root, fx: w.fx, d: "a"})
+  t.after(() => pauta.destroy())
+  return () => {
+    pauta.paint(w.decks.a.position)
+    return pauta.skipNext()
+  }
+}
+
+test("the skip key lets go of the move Auto holds armed, and the one after it still plays", t => {
+  const held = block("jato", 20_000, 24_000), after = block("phaser", 26_000, 30_000)
+  const w = world(t, {compose: () => [held, after]}), skip = skipKey(t, w)
+  w.run(19_600)
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  assert.equal(w.count(), "0 de 2")
+
+  assert.equal(skip(), true)
+  assert.equal(w.decks.a.fx.state("jato"), "off", "the engine lets the armed move go")
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, "Jato saiu do roteiro")
+  assert.equal(w.pauta().find(item => item.id === held.id).state, "skipped")
+  assert.equal(w.count(), "0 de 1")
+  assert.equal(w.fx.pauta("a", 19_600).ahead.atMs, after.fromMs, "the readout moves on to the move that will play")
+
+  w.run(27_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), [after.id], "the skipped move never sounds; the next one does")
+  assert.equal(skip(), false, "a move already sounding is not the key's to take")
+  assert.equal(w.decks.a.fx.state("phaser"), "on")
+  assert.equal(w.count(), "1 de 1")
+})
+
+test("with nothing armed, the skip key still takes out the next move", t => {
+  const next = block("jato", 20_000, 24_000), after = block("phaser", 26_000, 30_000)
+  const w = world(t, {compose: () => [next, after]}), skip = skipKey(t, w)
+  w.run(17_000)
+  assert.equal(w.decks.a.fx.state("jato"), "off")
+
+  assert.equal(skip(), true)
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, "Jato saiu do roteiro")
+  w.run(27_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), [after.id])
+  assert.equal(w.count(), "1 de 1")
+})
+
+test("the skip key leaves a throw whose capture already runs and takes the move after it", t => {
+  const after = block("jato", 24_000, 28_000)
+  const w = world(t, {lyrics: three(), compose: args => [...planRoteiro(args), after]}), skip = skipKey(t, w)
+  w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
+  assert.equal(w.pauta().find(item => item.id === "voz@0").state, "armed", "the pauta still counts down to it")
+
+  assert.equal(skip(), true)
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, "Jato saiu do roteiro")
+  assert.equal(w.decks.a.fx.state("salao"), "on")
+  w.run(25_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"])
+})
