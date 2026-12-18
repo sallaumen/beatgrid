@@ -2070,6 +2070,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     moved({loopWrap = false} = {}) {
       recovery = null
       for (const [kind, armed] of Object.entries(live)) {
+        // Re-arming an earlier effect can take this one's place.
+        if (live[kind] !== armed) continue
         // The media clock may cross the boundary a render quantum before
         // Web Audio. Keep the sweep deliberately scheduled on that wrap.
         const landing = armed.spot.loop && armed.spot.loop === deck.loop
