@@ -5,7 +5,8 @@
 // receives them: ms, label, end_ms, voice_end_ms, gap_ms). It holds the DJ's lyrics:
 // keep it out of the repository. Only counts are printed, never a line.
 // ROTEIRO_SETTINGS='{"effects":{"eco":{"amount":"muito"}},"mix":{"budget":24}}' measures that
-// tuning (fx_settings.js) over each level instead of the bare level.
+// tuning (fx_settings.js) over each level instead of the bare level; '{"profile":"psy"}' a profile.
+// After the levels it compares them with each other: a higher level is meant to be heard.
 import {readFileSync} from "node:fs"
 import {beatGrid} from "../../../assets/js/dj/beat_grid.js"
 import {gridPhase} from "../../../assets/js/dj/fx_booth.js"
@@ -52,7 +53,12 @@ console.log(`${tracks.length} tracks with ${allTracks ? "tempo and length" : "ly
 console.log("Planned audible intervals (not a PCM render); chorus occurrences inferred from repeated lyrics and section cues.")
 const sungTracks = roteiro.filler && new Set(tracks.filter(t => (t.lines ?? []).filter(line => !roteiro.filler(line.label)).length >= 4))
 if (sungTracks) console.log(`${sungTracks.size} of them have 4 sung lines or more`)
+// What each level planned per record, to compare the levels with each other afterwards.
+const ladder = Object.fromEntries(AUTO_LEVEL_ORDER.map(level => [level, []]))
+const signature = m => `${m.kind}@${Math.round(m.fromMs)}-${Math.round(m.landMs)}`
+const within = (spans, windows) => windows.reduce((sum, [from, to]) => sum + duration(mergedSpans(spans, from, to)), 0)
 for (const level of AUTO_LEVEL_ORDER) {
+  const bandAlone = [], sungTime = [], intro = []
   const counts = [], first = [], last = [], between = [], kinds = {}, thirds = [0, 0, 0]
   const coverage = [], longestQuiet = [], peak = [], sameAcrossSeeds = []
   let totalSound = 0, totalDuration = 0, voiceClashes = 0, choruses = 0, echoedChoruses = 0
@@ -75,6 +81,15 @@ for (const level of AUTO_LEVEL_ORDER) {
       !(["eco", "pingpong"].includes(m.kind) && m.bridge?.voiceAtMs === v[0] && m.tailMs <= v[0] + (m.rest?.extendedTail ? 1.5 : 0.5) * grid.beatMs(m.landMs) + 0.001) &&
       !(["eco", "pingpong"].includes(m.kind) && m.softEntry && m.line?.ms === v[0] && m.softEntry.voiceEndMs >= v[1])))
     voiceClashes += conflicts.length
+    // Where the effects sound: over the band alone (between sung spans, intro and ending included)
+    // or over the singing. A level that only adds moves on one of them has not changed the other.
+    const voice = mergedSpans(vocals, 0, t.duration_ms), alone = []
+    let reach = 0
+    for (const [a, b] of voice) { if (a > reach) alone.push([reach, a]); reach = b }
+    if (t.duration_ms > reach) alone.push([reach, t.duration_ms])
+    const share = (windows) => { const all = duration(windows); return all ? within(sound, windows) / all : NaN }
+    if (voice.length) { bandAlone.push(share(alone)); sungTime.push(share(voice)); if (voice[0][0] > 0) intro.push(share([[0, voice[0][0]]])) }
+    ladder[level].push({moves: new Set(plan.map(signature)), soundMs: duration(mergedSpans(sound, 0, t.duration_ms)), durationMs: t.duration_ms})
     // Count chorus occurrences, not repeated lines. Contiguous protected hook
     // windows (including marked choruses) describe one occurrence.
     const hooks = mergedSpans(protectedWindows.filter(([, , hook]) => hook), 0, t.duration_ms)
@@ -130,10 +145,31 @@ for (const level of AUTO_LEVEL_ORDER) {
   console.log(` tracks layering voice over band: ${layered}; with two moves of one group overlapping (must be 0): ${groupClash}`)
   console.log(` whole-track effect coverage: ${pct(totalSound / totalDuration)}`)
   console.log(` unintended vocal overlaps: ${voiceClashes}`)
+  const mean = values => values.filter(Number.isFinite).reduce((a, b) => a + b, 0) / (values.filter(Number.isFinite).length || 1)
+  console.log(` share of the time with an effect: band alone ${pct(mean(bandAlone))}, singing ${pct(mean(sungTime))}, intro before the first sung line ${pct(mean(intro))}`)
   console.log(` chorus occurrences answered with Eco or Ping-pong: ${echoedChoruses} of ${choruses}`)
   console.log(` time with an effect sounding (16 beats in to the last 8): median ${pct(quantile(coverage, 0.5))}, p25 ${pct(quantile(coverage, 0.25))}, p75 ${pct(quantile(coverage, 0.75))}`)
   console.log(` longest stretch with no effect: median ${fixed(quantile(longestQuiet, 0.5))} beats, p90 ${fixed(quantile(longestQuiet, 0.9))}`)
   console.log(` most effects at once: median ${quantile(peak, 0.5)}, max ${peak.length ? Math.max(...peak) : "-"}`)
   console.log(` moves a second seed plans the same: median ${pct(quantile(sameAcrossSeeds, 0.5))}`)
   console.log(` beats between consecutive moves: p10 ${fixed(quantile(between, 0.1))}, median ${fixed(quantile(between, 0.5))}, p90 ${fixed(quantile(between, 0.9))}`)
+}
+
+// The levels against each other, same record and same seed: a higher level that plans the
+// same script, or that re-deals the lower level's moves instead of adding to them, is not
+// "the same and more".
+console.log("\n== levels compared (same record, same seed)")
+for (let i = 1; i < AUTO_LEVEL_ORDER.length; i++) {
+  const [low, high] = [AUTO_LEVEL_ORDER[i - 1], AUTO_LEVEL_ORDER[i]]
+  let same = 0, kept = 0, lowMoves = 0, addedMs = 0, totalMs = 0, withMoves = 0
+  ladder[low].forEach((a, n) => {
+    const b = ladder[high][n]
+    if (a.moves.size || b.moves.size) withMoves++
+    if ((a.moves.size || b.moves.size) && a.moves.size === b.moves.size && [...a.moves].every(m => b.moves.has(m))) same++
+    kept += [...a.moves].filter(m => b.moves.has(m)).length
+    lowMoves += a.moves.size
+    addedMs += b.soundMs - a.soundMs
+    totalMs += a.durationMs
+  })
+  console.log(` ${low} -> ${high}: identical script on ${pct(same / (withMoves || 1))} of the records with a move; ${pct(kept / (lowMoves || 1))} of the ${low} moves kept as they were; ${fixed(100 * addedMs / (totalMs || 1))} points more of the record with an effect`)
 }

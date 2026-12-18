@@ -25,6 +25,11 @@ test("library audit counts silent recordings, unintended vocal overlaps, and ans
     assert.match(low, /unintended vocal overlaps: 0/)
     assert.match(high, /unintended vocal overlaps: 0/)
     assert.match(high, /chorus occurrences answered with Eco or Ping-pong: 2 of 2/)
+    // Where the sound falls, and what a higher level adds over the one below it.
+    assert.match(low, /share of the time with an effect: band alone 26%, singing 0%, intro before the first sung line 0%/)
+    const compared = result.split("== levels compared")[1]
+    assert.match(compared, /baixa -> media: identical script on 0% of the records with a move; 33% of the baixa moves kept as they were; 14\.3 points more/)
+    assert.match(compared, /media -> alta: identical script on 0% of the records with a move; 63% of the media moves kept as they were; 2\.5 points more/)
     assert.doesNotMatch(result, /synthetic hook|other verse/)
   } finally {
     rmSync(dir, {recursive: true, force: true})
