@@ -8,7 +8,7 @@ const beats = Array.from({length: 241}, (_, i) => i * 500)
 const phrase = {contrast: 0.2, bright: false, widthChange: 0}
 const arrival = {...phrase, contrast: 0.42, rising: true}
 const change = from => from === 28000 ? phrase : from === 30000 ? arrival : null
-const plan = changes => planRoteiro({settings, transcribed: true, durationMs: 120000, bpm: 120, beats, bandPhrase: change, ...changes})
+const plan = changes => planRoteiro({settings, transcribed: true, durationMs: 120000, bpm: 120, beats, bandPhrase: change, repeatEligible: () => true, ...changes})
 const repeats = changes => plan(changes).filter(m => m.kind === "repete")
 
 test("the remix trades a sweep for a doubled two-beat figure with the last bar and arrival intact", () => {
@@ -78,4 +78,19 @@ test("a long instrumental remains inside the DJ's budget, with at most one repea
     assert.ok(moves.length <= 4)
     assert.ok(moves.filter(m => m.kind === "repete").length <= 1)
   }
+})
+
+test("a roll must not replace a stronger bass response or rely on missing measurements", async () => {
+  assert.equal(repeats({repeatEligible: () => false}).length, 0)
+  assert.equal(repeats({repeatEligible: null}).length, 0)
+  const {balancedRepeat} = await import("../../assets/js/dj/one_click_fx.js")
+  const record = factor => {
+    const data = Float32Array.from({length: 24000}, (_, i) =>
+      (i < 16000 ? 0.2 : 0.2 * factor) * Math.sin(i * Math.PI * 80 / 4000))
+    return {sampleRate: 8000, length: data.length, numberOfChannels: 1, getChannelData: () => data}
+  }
+  assert.ok(balancedRepeat(record(1), 1000, 3000))
+  assert.ok(!balancedRepeat(record(1.4), 1000, 3000))
+  assert.ok(!balancedRepeat(record(0.6), 1000, 3000))
+  assert.ok(!balancedRepeat(record(1), 2000, 4000))
 })

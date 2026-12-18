@@ -22,7 +22,7 @@ function steadyCopy(grid, from, to) {
 // Run after the regular draw so declining a loop never rerolls the song.
 // Compare only measured, active bars. A marked chorus can be quiet on entry;
 // an unmarked arrival needs a distinct rise across the downbeat.
-export function remixPickup({chosen, rules, beat, grid, beats, start, end, markers, durationMs, protectedTimes, bandPhrase}) {
+export function remixPickup({chosen, rules, beat, grid, beats, start, end, markers, durationMs, protectedTimes, bandPhrase, repeatEligible}) {
   if (!rules.repeteMax || rules.off.has("repete") || beats.length <= rules.introBeats) return null
   const choruses = markers.filter(m => m.source === "manual" && isSectionCue(m, durationMs))
   const margin = Math.max(2, rules.minGapBeats) * beat
@@ -51,7 +51,7 @@ export function remixPickup({chosen, rules, beat, grid, beats, start, end, marke
     const minimum = amount > 1 ? 0.3 : amount < 1 ? 0.5 : 0.36
     if (!marked && !(change?.rising && change.contrast >= minimum)) continue
     const score = marked ? 2 + figure.contrast : change.contrast
-    if (!best || score > best.score) {
+    if ((!best || score > best.score) && repeatEligible(fromMs, landMs)) {
       const move = {id: "repete@" + Math.round(landMs), kind: "repete", layer: "banda", group: FX_GROUP.repete,
         fromMs, landMs, tailMs: landMs, protectUntilMs: arrival, sliceBeats: 2, label: null}
       best = {move, prior, marked, score}

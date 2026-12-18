@@ -186,7 +186,7 @@ export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, versePlayed = false,
-  transcribed = false, bandPhrase = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
+  transcribed = false, bandPhrase = null, repeatEligible = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) {
     // An unmeasured deck cannot schedule moves, but its timed voice still
     // counts on an open fader. Do not infer any beat-sized extensions.
@@ -263,9 +263,9 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   if (decisions) for (const move of chosen.slice(beforeFill, fillEnd)) {
     decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
   }
-  if (rules.psyRemix && transcribed && bandPhrase && grid.tracked && Number.isFinite(durationMs)) {
+  if (rules.psyRemix && transcribed && bandPhrase && repeatEligible && grid.tracked && Number.isFinite(durationMs)) {
     const limits = measuredLimits({rules, beat, beats, durationMs, markers, protectedSpans})
-    const pickup = remixPickup({chosen, rules, beat, grid, beats, markers, durationMs, bandPhrase, ...limits})
+    const pickup = remixPickup({chosen, rules, beat, grid, beats, markers, durationMs, bandPhrase, repeatEligible, ...limits})
     if (pickup) {
       const {move, prior, marked} = pickup
       if (prior) {
