@@ -9,7 +9,7 @@
 import {mountProfilePanel} from "./fx_profile_panel.js"
 import {AUTO_LEVELS} from "./fx_visuals.js"
 import {catalogList} from "./fx_catalog.js"
-import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses, setEffect, setLevel, setMix, setOn, trackCaps, tunedRules,
+import {FX_AMOUNTS, FX_CAPS, MIX_CONTROLS, clearTuning, effectAmount, levelUses, setEffect, setLevel, setMix, setOn, setPreviousMedium, trackCaps, tunedRules,
   tuningCount} from "./fx_settings.js"
 
 const AMOUNT_NAMES = Object.freeze({pouco: "Pouco", normal: "Normal", muito: "Muito"})
@@ -210,7 +210,10 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
       if (!uses) return
       // Off means zero in the live plan, but the editor keeps the DJ's choice.
       const saved = off ? tunedRules(setEffect(settings, kind, {on: true})) : rules
-      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(saved[cap.rule] === cap.options[i])))
+      buttons.forEach((button, i) => {
+        button.hidden = Boolean(rules.psyRemix && kind === "repete" && cap.options[i] > 1)
+        button.setAttribute("aria-pressed", String(saved[cap.rule] === cap.options[i]))
+      })
     }
   }
 
@@ -218,6 +221,8 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
   for (const button of root.querySelectorAll("[data-level]")) {
     on(button, "click", () => edit(setLevel(read(), button.dataset.level)))
   }
+  const previous = find("[data-previous-medium]")
+  if (previous) on(previous, "click", () => edit(setPreviousMedium(read(), !read().previousMedium)))
   on(find("[data-sheet-clear]"), "click", () => edit(clearTuning(read())))
   const tabs = [...root.querySelectorAll("[data-sheet-tab]")]
   tabs.forEach((tab, index) => {
@@ -356,6 +361,10 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
     const power = find("[data-sheet-on]")
     power?.setAttribute("aria-checked", String(settings.on))
     for (const button of root.querySelectorAll("[data-level]")) button.setAttribute("aria-pressed", String(button.dataset.level === settings.level))
+    if (previous) {
+      previous.hidden = settings.profile !== "psy" || settings.level !== "media"
+      previous.textContent = settings.previousMedium ? "Usar a nova Média" : "Voltar à Média anterior"
+    }
     const tuning = find("[data-sheet-tuning]")
     if (tuning) {
       tuning.textContent = tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`

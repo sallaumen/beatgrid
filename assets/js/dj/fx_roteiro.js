@@ -2,6 +2,7 @@
 // gestures stay outside sung spans unless one measured repeated motif is deliberately coloured.
 // The same recording, settings and seed produce the same score on both displays
 // and in the pilot. A hand on a pad is independent of this arrangement.
+import {remixPickup} from "./fx_remix.js"
 import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
@@ -185,7 +186,7 @@ export function roteiroGrid({lines = [], bpm, durationMs = Infinity, gridPhaseMs
 //   settings     the DJ's tuning (fx_settings.js): its level and deviations plan, `level` is ignored
 export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinity, level = DEFAULT_AUTO_LEVEL, seed = 0,
   gridPhaseMs = 0, beats = null, settings = null, decisions = null, protectedWindows = null, versePlayed = false,
-  transcribed = false, bandPhrase = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
+  transcribed = false, bandPhrase = null, repeatEligible = null, horizonEligible = null, accentEligible = null, calorEligible = null, suspensionEligible = null, focoEligible = null, octaveEligible = null}) {
   if (!(bpm > 0)) {
     // An unmeasured deck cannot schedule moves, but its timed voice still
     // counts on an open fader. Do not infer any beat-sized extensions.
@@ -262,11 +263,39 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   if (decisions) for (const move of chosen.slice(beforeFill, fillEnd)) {
     decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
   }
+  if (rules.psyRemix && transcribed && bandPhrase && repeatEligible && grid.tracked && Number.isFinite(durationMs)) {
+    const limits = measuredLimits({rules, beat, beats, durationMs, markers, protectedSpans})
+    const pickup = remixPickup({chosen, rules, beat, grid, beats, markers, durationMs, bandPhrase, repeatEligible, ...limits})
+    if (pickup) {
+      const {move, prior, marked} = pickup
+      if (prior) {
+        chosen.splice(chosen.indexOf(prior), 1)
+        const row = decisions?.find(d => d.status === "planned" && d.id === prior.id)
+        if (row) Object.assign(row, {status: "rejected", reason: "O Repete prepara a entrada neste compasso."})
+      }
+      chosen.push(move)
+      if (decisions) decisions.push(decision(move, "planned", marked
+        ? "Dois tempos tocam duas vezes. O último compasso volta inteiro antes do refrão marcado."
+        : "A banda ganha força. O Repete dobra dois tempos e libera o compasso anterior à entrada."))
+    }
+  }
   const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)
   if (decisions) for (const move of touches) decisions.push(decision(move, "planned",
     "Toque de apoio: realça ataques do próprio instrumental sem consumir a cota de lances principais."))
   return [...chosen, ...touches].sort((a, b) => a.landMs - b.landMs || a.fromMs - b.fromMs)
     .map(({worth: _worth, options: _options, solo: _solo, reason: _reason, refused: _refused, ...move}) => move)
+}
+
+function measuredLimits({rules, beat, beats, durationMs, markers, protectedSpans, untilMs = Infinity}) {
+  const protectedTimes = [...protectedSpans]
+  // A ringing tail after the last tracked beat is not another phrase.
+  let end = Math.min(durationMs - END_CLEAR_BEATS * beat, beats.at(-1 - END_CLEAR_BEATS) ?? 0, untilMs)
+  for (const marker of markers) {
+    if (marker.type === "outro" && marker.ms > 0) end = Math.min(end, marker.ms)
+    if (marker.type === "vocal") protectedTimes.push([marker.ms, marker.ms + 16 * beat])
+  }
+  const start = Math.max(beats[0], rules.introBeats * beat)
+  return {protectedTimes, start, end}
 }
 
 // A completed transcription can contain zero words. Leave the existing
@@ -278,14 +307,7 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
   // The measured stereo and pickup paths are independent of filter pedals.
   const independent = rules.psychedelicHigh && (rules.reversoMax || (rules.horizonteMax && horizonEligible))
   if ((!palette.length && !independent) || chosen.length >= rules.trackLimit) return
-  const protectedTimes = [...protectedSpans]
-  // A ringing tail after the last tracked beat is not another phrase.
-  let end = Math.min(durationMs - END_CLEAR_BEATS * beat, beats.at(-1 - END_CLEAR_BEATS) ?? 0, untilMs)
-  for (const marker of markers) {
-    if (marker.type === "outro" && marker.ms > 0) end = Math.min(end, marker.ms)
-    if (marker.type === "vocal") protectedTimes.push([marker.ms, marker.ms + 16 * beat])
-  }
-  const start = Math.max(beats[0], rules.introBeats * beat)
+  const {protectedTimes, start, end} = measuredLimits({rules, beat, beats, durationMs, markers, protectedSpans, untilMs})
   const space = rules.fillBeats * beat / 2
   const candidates = []
   const occupied = chosen.slice()
@@ -344,7 +366,7 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
   }
   colourPhrases(selected, chosen, rules, beat, grid, palette, horizonEligible, decisions)
   if (rules.psychedelicHigh && occupied.length < rules.trackLimit) {
-    const accents = []
+    const accents = [], replies = []
     // Keep the chosen phrases (including both dry bars of an arrival). Use
     // one bar before a distinct change in the remaining space. A constant
     // sequence of equally strong windows is not a series of new accents.
@@ -358,7 +380,19 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
       if (!phrase) continue
       const previous = grid.shift(fromMs, -BAR_BEATS)
       const prior = previous >= beats[0] && bandPhrase(previous, tailMs)
-      if (prior && (prior.contrast >= phrase.contrast || (prior.rising && prior.contrast >= 0.3))) continue
+      if (prior?.rising && prior.contrast >= 0.3) continue
+      if (prior && prior.contrast >= phrase.contrast) {
+        // A smaller change usually belongs to the same phrase. On Alta a
+        // reversal of brightness can answer it in the next free bar.
+        if (rules.psyRemix && !phrase.rising && phrase.contrast >= 0.2 && prior.bright !== phrase.bright) {
+          const kind = phrase.bright ? "jato" : "phaser"
+          if (palette.includes(kind) && amountOf(rules, kind) >= 1) {
+            replies.push({id: kind + "@" + Math.round(tailMs), layer: "banda", group: FX_GROUP[kind],
+              kind, fromMs, landMs: tailMs, tailMs, label: null})
+          }
+        }
+        continue
+      }
       const next = grid.shift(until, BAR_BEATS)
       if (next <= end && bandPhrase(tailMs, next)?.contrast > phrase.contrast) continue
       const accent = {fromMs, tailMs, ...phrase}
@@ -366,6 +400,24 @@ function measuredPhrases({chosen, rules, beat, grid, beats, durationMs, markers,
       occupied.push(accent)
     }
     colourPhrases(accents, chosen, rules, beat, grid, palette, horizonEligible, decisions)
+
+    // Prefer underrepresented thirds. Keep both the primary choices and
+    // their dry landings, and never put the same colour on adjacent turns.
+    const third = m => Math.floor(3 * m.fromMs / durationMs)
+    for (let n = 0; n < 4 && replies.length && occupied.length < rules.trackLimit; n++) {
+      const around = chosen.slice().sort((a, b) => a.fromMs - b.fromMs)
+      const counts = [0, 0, 0]
+      for (const m of chosen) counts[third(m)]++
+      replies.sort((a, b) => counts[third(a)] - counts[third(b)])
+      const move = replies.find(m => available(m.fromMs, m.tailMs, margin) &&
+        around.findLast(c => c.fromMs < m.fromMs)?.kind !== m.kind &&
+        around.find(c => c.fromMs > m.fromMs)?.kind !== m.kind && fits(m, chosen, rules, beat))
+      if (!move) break
+      occupied.push(move)
+      chosen.push(move)
+      if (decisions) decisions.push(decision(move, "planned",
+        "O brilho muda de direção. A banda responde por um compasso antes de voltar à gravação."))
+    }
 
     // A faster opening can finish the requested number of tracked beats
     // before the mean BPM permits a phrase. Recover it last so it never
@@ -638,7 +690,7 @@ function bandMoments(sung, turns, markers, beat, rules, durationMs, grid, beats,
   // Repete: the bar that ends on the turn's "one" (the dry is shut until the bar turns).
   const rolled = ({span}) => {
     const one = oneOf(span)
-    if (!rules.repeteMax || one == null || roll() < 1 - amountOf(rules, "repete") / 2) return []
+    if (rules.psyRemix || !rules.repeteMax || one == null || roll() < 1 - amountOf(rules, "repete") / 2) return []
     return [{...bed("repete", grid.shift(one, -BAR_BEATS), one, WORTH.roll, span.line.label), sliceBeats: roll() < 0.5 ? 1 : 2}]
   }
   // A turn takes one way in: the climb or, where its "one" is on the bar, the Queda over that

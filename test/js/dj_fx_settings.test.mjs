@@ -247,3 +247,34 @@ test("a veto on a borrowed pedal survives parking it on the signature palette", 
   assert.ok(!levelUses(low, "reverso"))
   assert.equal(tunedRules(setLevel(low, "alta")).reversoMax, 0)
 })
+
+test("Forrodélico Média inherits the complete former Alta and reserves remix moves for Alta", () => {
+  const high = {...alta, profile: "psy"}
+  const medium = setLevel(high, "media")
+  const m = tunedRules(medium), h = tunedRules(high)
+  assert.deepEqual([m.trackLimit, m.atOnce, m.horizonteMax, m.replyLimit, m.psychedelicHigh, m.soloReply],
+    [20, 3, 3, 3, true, true])
+  assert.ok(levelUses(medium, "jato"))
+  assert.ok(!levelUses(medium, "repete"))
+  assert.deepEqual([h.trackLimit, h.repeteMax, h.psyRemix], [24, 1, true])
+  assert.ok(levelUses(high, "repete"))
+  const custom = setMix(setEffect(high, "repete", {cap: 0}), "budget", 12)
+  const restored = tunedRules(setLevel(setLevel(custom, "media"), "alta"))
+  assert.deepEqual([restored.trackLimit, restored.repeteMax], [12, 0])
+  assert.equal(tunedRules(setEffect(high, "repete", {cap: 2})).repeteMax, 1)
+  assert.equal(tunedRules(setLevel(high, "baixa")).trackLimit, 4)
+})
+
+test("the previous Forrodélico medium is recoverable without downgrading Alta or losing a saved veto", async () => {
+  const {setPreviousMedium, setProfile} = await import("../../assets/js/dj/fx_settings.js")
+  const medium = setEffect(setLevel(setProfile(defaultFxSettings(), "psy"), "media"), "repete", {cap: 0})
+  const previous = setPreviousMedium(medium, true)
+  assert.deepEqual([tunedRules(previous).trackLimit, levelUses(previous, "jato"), tunedRules(previous).psychedelicHigh], [8, false, false])
+  const storage = fakeStorage()
+  writeFxSettings(storage, setProfile(previous, "roots"))
+  const restored = setProfile(readFxSettings(storage), "psy")
+  assert.equal(tuningKey(restored), tuningKey(previous))
+  assert.notEqual(tuningKey(restored), tuningKey(medium))
+  assert.equal(tunedRules(setLevel(restored, "alta")).repeteMax, 0)
+  assert.equal(tunedRules(setPreviousMedium(restored, false)).trackLimit, 20)
+})

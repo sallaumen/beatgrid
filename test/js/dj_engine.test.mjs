@@ -4,6 +4,7 @@ import {paintDeckStatus} from "../../assets/js/dj/deck_status.js"
 import {createEngine} from "../../assets/js/dj/engine.js"
 import {getDeckAudio, loadPeaks, pendingAudioDecode} from "../../assets/js/dj/waveform.js"
 import {watchRoomOutput} from "../../assets/js/dj/outputs.js"
+import {audioClock} from "./fixtures/audio_clock.mjs"
 
 // Media events and the clock are controlled independently: decoding can stall
 // while wall time advances, and canplay can arrive after a stop or a new hint.
@@ -140,6 +141,67 @@ async function showBooth(t, id, callbacks = {}) {
   }
   return {...rig, advance, score: () => engine.snapshot().score}
 }
+
+function automaticRepeat(fromMs, protectUntilMs) {
+  return {move: {id: "repete@" + fromMs, fromMs, landMs: fromMs + 2000, sliceBeats: 2, protectUntilMs}}
+}
+
+test("Show already on the audio clock keeps its section when Auto requests Repete", async t => {
+  const {engine, advance, score} = await showBooth(t, "show-first")
+  getDeckAudio("show-first").getChannelData(0).fill(.05, 30_000)
+  engine.setShowArmed(true)
+  advance(0, 28.8)
+  assert.equal(score().events[0].kind, "beat_tuck")
+  assert.deepEqual(engine.oneClickFx("a", "repete", automaticRepeat(29_500)), {ok: false, reason: "ocupado"})
+  assert.equal(engine.decks.a.fx.state("repete"), "off")
+  advance(1100, 29.9)
+  assert.equal(score().events[0].status, "active")
+  advance(1250, 30.05)
+  assert.equal(score().events[0].status, "played")
+})
+
+for (const fromMs of [26_000, 28_000]) {
+  test(`Show yields to Repete at ${fromMs} through the original bar before the chorus`, async t => {
+    const {engine, advance, score, tick} = await showBooth(t, "repeat-first-" + fromMs)
+    const {ctx} = engine, {a} = engine.decks
+    const original = ctx.createConstantSource
+    const audio = audioClock(ctx)
+    t.after(() => { ctx.createConstantSource = original })
+    advance(0, fromMs / 1000 - 1)
+    assert.equal(engine.oneClickFx("a", "repete", automaticRepeat(fromMs, 30_000)).ok, true)
+    engine.setShowArmed(true)
+    assert.deepEqual(score().events, [], "the protected passage cannot advertise a competing Show")
+    advance(850, fromMs / 1000 - .15)
+    tick(850)
+    assert.equal(a.fx.state("repete"), "on")
+    audio(28_800 - fromMs + 150)
+    advance(29_800 - fromMs, 28.8)
+    assert.equal(a.fx.state("repete"), fromMs === 26_000 ? "off" : "on")
+    advance(30_200 - fromMs, 29.2)
+    assert.deepEqual(score().events, [], "the last bar stays original even after Repete has completed")
+    engine.cueTo("a", 24_000)
+    advance(35_000 - fromMs, 28.8)
+    tick(80) // the cached voice follows the audio clock after the seek
+    advance(35_400 - fromMs, 29.2)
+    tick(80)
+    assert.equal(score().events[0]?.status, "active", "a fresh pass has no stale reservation")
+  })
+}
+
+test("cancelling an armed Repete returns its slot to Show without disturbing a later block", async t => {
+  const {engine, advance, score} = await showBooth(t, "show-released")
+  advance(0, 25)
+  const repeat = automaticRepeat(26_000, 30_000)
+  assert.equal(engine.oneClickFx("a", "repete", repeat).state, "armed")
+  engine.setShowArmed(true)
+  assert.deepEqual(engine.oneClickFx("a", "repete", repeat), {ok: false, reason: "ocupado"})
+  assert.deepEqual(score().events, [], "a duplicate request never cancels the original")
+  assert.equal(engine.oneClickFx("a", "repete", {}).state, "off")
+  advance(3800, 28.8)
+  assert.equal(engine.oneClickFx("a", "repete", automaticRepeat(30_000)).state, "armed")
+  advance(4200, 29.2)
+  assert.equal(score().events[0]?.status, "active")
+})
 
 test("Show is opt-in and reports a performed gesture once, even after the DJ rewinds", async t => {
   const settled = []

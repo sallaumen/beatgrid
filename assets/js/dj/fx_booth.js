@@ -13,7 +13,7 @@ import {mountFxSheet} from "./fx_sheet.js"
 import {LAYER, displayedMoves, heardMove, moveStart, pautaItems, planRoteiro, repeatLength} from "./fx_roteiro.js"
 import {lineSpans} from "./lyrics_lane.js"
 import {getDeckAudio} from "./waveform.js"
-import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
+import {FIT_WINDOW_BEATS, FX_BLOCKS, FX_GROUP, FX_NAMES as NAMES, accentsIn, balancedRepeat, calorProfile, clock, findSpot, horizonGain, isSupportFx, minGapMs, sizeSpot} from "./one_click_fx.js"
 
 const DECKS = ["a", "b"]
 // Band blocks of the roteiro: armed as they start, said as running "até a virada".
@@ -240,6 +240,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
   function composeRecord(loaded, deck, settings, seed, audio, rateSafe, harmonic, options, probe = (_, fn) => fn) {
     return compose({...options, transcribed: loaded.transcribed,
+      repeatEligible: audio ? probe("repete", (from, to) => balancedRepeat(audio, from, to)) : null,
       bandPhrase: audio && loaded.transcribed ? (from, to) => bandPhrase(audio, from, to) : null,
       lines: loaded.lyrics || [], markers: loaded.markers || [], bpm: deck.bpm,
       durationMs: lengthMs(deck), level: settings.level, settings, seed, gridPhaseMs: gridPhase(loaded),
@@ -251,7 +252,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       octaveEligible: audio && rateSafe ? (from, to) => harmonic(audio, from, to, "oitava")?.status === "ready" : null})
   }
 
-  const checksBand = r => r.fillMax && (r.beds.some(k => k === "phaser" || k === "jato") ||
+  const checksBand = r => (r.psyRemix && r.repeteMax) || r.fillMax && (r.beds.some(k => k === "phaser" || k === "jato") ||
     (r.psychedelicHigh && (r.reversoMax || r.horizonteMax)))
   const needsAudio = (r, loaded) => (loaded?.transcribed && tracked(loaded).beatTimes && checksBand(r)) ||
     r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
@@ -548,7 +549,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function sameSpot(fx, next) {
     const before = fx.planned
     return before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
-      next.landMs === before.landMs && next.tailMs === before.tailMs &&
+      next.landMs === before.landMs && next.tailMs === before.tailMs && next.protectUntilMs === before.protectUntilMs &&
       next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
   }
 
@@ -846,6 +847,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       ...(strength ? {extendedEnvelope: true, presence: strength} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
         ...(move.rest ? {rest: move.rest} : {}), ...(move.verse ? {verse: true, tailMs: move.tailMs} : {}),
+        ...(move.protectUntilMs ? {protectUntilMs: move.protectUntilMs} : {}),
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
     say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")

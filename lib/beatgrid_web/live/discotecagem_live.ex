@@ -2508,6 +2508,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                   <span class="booth-fxsheet-tuning" data-sheet-tuning hidden></span>
                 </div>
                 <div data-sheet-mix></div>
+                <button type="button" class="booth-fxsheet-link" data-previous-medium hidden>
+                  Voltar à Média anterior
+                </button>
                 <button type="button" class="booth-fxsheet-link" data-sheet-clear hidden>
                   Restaurar padrão do perfil
                 </button>

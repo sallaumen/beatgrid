@@ -3042,6 +3042,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   }
 
   function armLoopChecker(deck) {
+    deck.fx.loopStarted()
     if (loopTimers[deck.id]) return
     loopTimers[deck.id] = setInterval(() => {
       if (deck.audible() && !deck.seeking()) wrapLoop(deck)
@@ -3694,7 +3695,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // Efeito de um clique (eco na voz, salão, rádio): arma no próximo ponto da
     // letra ou da grade; um segundo toque cancela. context = {lyrics, gridPhaseMs}.
     oneClickFx(deckId, kind, context) {
-      return decks[deckId].fx.fire(kind, context)
+      const deck = decks[deckId]
+      if (kind === "repete" && context?.move && show.overlaps(deck, context.move)) {
+        return {ok: false, reason: "ocupado"}
+      }
+      return deck.fx.fire(kind, context)
     },
 
     // Modo VINIL: o pitch passa a mudar a afinação junto com o tempo.

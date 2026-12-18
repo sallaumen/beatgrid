@@ -12,7 +12,7 @@ const plan = changes => planRoteiro({...record, ...changes})
 test("a completed empty transcript can use measured phrases across the record at the chosen density", () => {
   const high = plan(), mid = plan({settings: setLevel(settings, "media")})
   assert.ok(high.length >= 8 && high.length <= 20)
-  assert.ok(mid.length >= 3 && mid.length < high.length)
+  assert.deepEqual(mid, high, "constant changes alone do not justify a remix")
   assert.ok(high[0].fromMs < 30000 && high.at(-1).landMs > 135000)
   assert.ok(high.some(m => m.kind === "jato") && high.some(m => m.kind === "phaser"))
   for (const [i, m] of high.entries()) {
@@ -81,7 +81,7 @@ test("a stereo change can trade a sweep for Horizonte within its existing cap an
 })
 
 test("Média can trade the last generic fill for a measured intro without dropping a vocal choice", () => {
-  const input = {settings: setLevel(settings, "media"), seed: 1, bpm: 120, durationMs: 240000,
+  const input = {settings: setMix(setLevel(settings, "media"), "budget", 8), seed: 1, bpm: 120, durationMs: 240000,
     beats: Array.from({length: 481}, (_, i) => i * 500),
     lines: [60000, 150000].map((ms, i) =>
       ({label: "Linha " + i, ms, voice_end_ms: ms + 1800, end_ms: ms + 2000}))}
@@ -145,7 +145,7 @@ test("a strong instrumental arrival gets a lead-in and keeps both bars dry, even
   }
   const protectedEntry = plan({...entry, markers: [{type: "vocal", ms: 22700}]})
   assert.ok(!protectedEntry.some(m => m.kind === "reverso"))
-  assert.ok(!plan({...entry, settings: setLevel(settings, "media")}).some(m => m.kind === "reverso"))
+  assert.deepEqual(plan({...entry, settings: setLevel(settings, "media")}), moves)
   const many = plan({beats, bandPhrase: from => from % 4000 === 0 ? {contrast: 0.2, bright: true}
     : {contrast: 0.4, rising: true}})
   assert.equal(many.filter(m => m.kind === "reverso").length, 2)
@@ -180,7 +180,7 @@ test("a narrowing stereo passage can trade a jet for one safe widening without o
   assert.ok(wide.filter(m => m.kind === "jato").length < plan(stereo).filter(m => m.kind === "jato").length)
   assert.deepEqual(plan({...stereo, horizonEligible: () => false}), plan(stereo))
   for (const tuned of [setEffect(settings, "jato", {amount: "muito"}), setEffect(settings, "horizonte", {cap: 0}),
-    setLevel(settings, "media")]) {
+    setLevel(settings, "baixa")]) {
     assert.deepEqual(plan({...stereo, settings: tuned, horizonEligible: () => assert.fail("ineligible")}),
       plan({...stereo, settings: tuned}))
   }
@@ -213,7 +213,7 @@ test("Forrodélico Alta catches short changes between phrase starts without cros
   assert.ok(high.every(m => m.fromMs >= 8000 && m.tailMs <= 104000 &&
     (m.tailMs <= 11500 || m.fromMs >= 30500)))
   assert.ok(high.every((m, i) => !i || m.fromMs - high[i - 1].tailMs >= 1000))
-  assert.deepEqual(sweeps(plan({...input, settings: setLevel(settings, "media")})), [])
+  assert.deepEqual(sweeps(plan({...input, settings: setLevel(settings, "media")})), high.slice(0, 20))
   assert.ok(plan({...input, settings: setMix(settings, "budget", 4)}).length <= 4)
 })
 
@@ -247,7 +247,7 @@ test("Alta recovers a tracked opening missed by the average BPM without moving l
   assert.deepEqual([moves[0].kind, moves[0].fromMs, moves[0].tailMs], ["horizonte", opening, end])
   assert.equal(decisions.filter(d => d.status === "planned" && d.id === moves[0].id).length, 1)
   for (const change of [{transcribed: false}, {settings: setMix(settings, "introBeats", 32)},
-    {settings: setLevel(settings, "media")}, {markers: [{type: "vocal", ms: end + 200}]},
+    {settings: setLevel(settings, "baixa")}, {markers: [{type: "vocal", ms: end + 200}]},
     {markers: [{type: "outro", ms: end - 1}]}, {beats: beats.slice(0, 28)}]) {
     assert.ok(!plan({...input, ...change}).some(m => m.fromMs === opening))
   }
