@@ -30,10 +30,20 @@ export async function checkTransport(page) {
   await page.keyboard.up("Space")
   await until("ready")
   assert.equal(await pressed(cue), "false")
-  assert.ok(await page.evaluate(() => {
-    const deck = window.__djEngine.decks.a
-    return !deck.audible() && Math.abs(deck.positionMs() - deck.cueMs) < 20
-  }), "releasing Cue parks the platter on the original cue")
+  // The status turns "ready" as the deck pauses; the media seek back to the cue lands a
+  // moment later in WebKit. Wait for the parked platter instead of reading it at once.
+  try {
+    await page.waitForFunction(() => {
+      const deck = window.__djEngine.decks.a
+      return !deck.audible() && Math.abs(deck.positionMs() - deck.cueMs) < 20
+    }, null, {timeout: 5000})
+  } catch {
+    const {audible, positionMs, cueMs} = await page.evaluate(() => {
+      const deck = window.__djEngine.decks.a
+      return {audible: deck.audible(), positionMs: deck.positionMs(), cueMs: deck.cueMs}
+    })
+    assert.fail(`releasing Cue parks the platter on the original cue (audible ${audible}, at ${positionMs} ms, cue ${cueMs} ms)`)
+  }
   await page.emulateMedia({reducedMotion: "no-preference"})
 
   // A mouse press on the keyboard-focused key must survive WebKit's focus change.
