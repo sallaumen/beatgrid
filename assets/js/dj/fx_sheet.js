@@ -290,18 +290,26 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
 
   const isOpen = () => !root.hidden
   // Measure only on open or layout changes, never on the playback clock.
-  const transports = [byId("dj-play-a"), byId("dj-play-b")].filter(Boolean)
-  function fitAboveTransport() {
-    if (root.hidden || !transports.length) return
-    const edge = Math.max(...transports.map(el => el.getBoundingClientRect().bottom))
-    const room = Math.floor(root.getBoundingClientRect().bottom - edge - 8)
-    root.style.setProperty("--fx-room", room + "px")
+  // The sheet never takes the hands' controls: it stops under the transport and the pads it
+  // stands over. Where the crates stand beside the decks it moves to their side, off the decks.
+  const hands = () => [byId("dj-play-a"), byId("dj-play-b"),
+    ...(doc.querySelectorAll?.(":is(#dj-padbank-a, #dj-padbank-b) :is(.booth-pad-grid, .booth-pad-fx)") ?? [])].filter(Boolean)
+  function fit() {
+    if (root.hidden) return
+    const crates = byId("dj-queue-panel")?.getBoundingClientRect(), deck = byId("dj-deck-b")?.getBoundingClientRect()
+    root.dataset.docked = String(!!(crates?.width && deck && crates.left >= deck.right))
+    const kept = hands()
+    if (!kept.length) return
+    const box = root.getBoundingClientRect()
+    const under = kept.map(el => el.getBoundingClientRect()).filter(r => r.width && r.left < box.right && r.right > box.left)
+    if (!under.length) return root.style.removeProperty("--fx-room")
+    root.style.setProperty("--fx-room", Math.floor(box.bottom - Math.max(...under.map(r => r.bottom)) - 8) + "px")
   }
-  const observer = doc.defaultView?.ResizeObserver ? new doc.defaultView.ResizeObserver(fitAboveTransport) : null
+  const observer = doc.defaultView?.ResizeObserver ? new doc.defaultView.ResizeObserver(fit) : null
   function open() {
     root.hidden = false
-    fitAboveTransport()
-    for (const el of [byId("dj-console"), byId("dj-deck-a"), byId("dj-deck-b")]) {
+    fit()
+    for (const el of [byId("dj-console"), byId("dj-deck-a"), byId("dj-deck-b"), byId("dj-padbank-a"), byId("dj-padbank-b")]) {
       if (el) observer?.observe(el)
     }
     opener?.setAttribute("aria-expanded", "true")

@@ -42,12 +42,19 @@ export async function checkFxNavigation(page) {
       for (const deck of ["a", "b"]) {
         const play = await page.locator("#dj-play-" + deck).boundingBox()
         assert.ok(play.y + play.height <= panel.y, width + ": transport remains available on deck " + deck)
+        // A 1280×800 booth has under 10rem below the pads: there the sheet keeps its least usable height.
+        if (width < 1512) continue
+        const pads = await page.locator(`#dj-padbank-${deck} :is(.booth-pad-grid, .booth-pad-fx)`).locator("visible=true").first().boundingBox()
+        const beside = pads.x + pads.width <= panel.x
+        assert.ok(beside || pads.y + pads.height <= panel.y, width + ": the pads remain in hand on deck " + deck)
+        assert.equal(beside, width === 3440, width + ": the sheet moves beside the decks only where the crates stand there")
       }
     }
     if (width >= 1440) {
       const workspace = await page.locator("#dj-console").boundingBox()
       assert.ok(panel.width <= 1217)
-      assert.ok(Math.abs(panel.x + panel.width / 2 - workspace.x - workspace.width / 2) < 2)
+      if (width === 3440) assert.ok(Math.abs(panel.x + panel.width - workspace.x - workspace.width) < 2)
+      else assert.ok(Math.abs(panel.x + panel.width / 2 - workspace.x - workspace.width / 2) < 2)
     }
     assert.ok(panel.y + panel.height - lastControl.y - lastControl.height <= 3,
       width + ": profile controls use the bottom edge of the available sheet")
