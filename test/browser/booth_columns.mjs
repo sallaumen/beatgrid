@@ -7,6 +7,7 @@ import {checkTransport} from "./booth_transport.mjs"
 import {checkKnobDrag} from "./booth_knobs.mjs"
 import {checkFxNavigation} from "./fx_navigation.mjs"
 import {loadFromLibrary, watchPage} from "./diagnostics.mjs"
+import {fxBankProblems} from "./fx_geometry.mjs"
 
 const require = createRequire(import.meta.url)
 const {webkit} = require(process.env.PLAYWRIGHT_MODULE || "playwright")
@@ -61,6 +62,8 @@ try {
       assert.ok(Math.abs(upper.x - lower.x) < 24 && lower.y > upper.y + upper.height - 1,
         `${bottom} stands under ${top} at ${name}`)
     }
+    // The effects bank holds at both of the DJ's screens: pads readable while they sound, the jog's caption on its platter.
+    for (const d of ["a", "b"]) assert.deepEqual(await fxBankProblems(page, d), [], `deck ${d.toUpperCase()}'s effects bank at ${name}`)
     // The FX labels are whole in the pads.
     const clipped = await page.$$eval(".booth-pads button", buttons =>
       buttons.filter(b => b.offsetParent && b.scrollWidth > b.clientWidth + 1).map(b => b.id))

@@ -275,7 +275,8 @@
 
 /* One-click throws. Rest is a quiet key cap; armed is attention (amber) with a
  * bar that fills until the spot it waits for; on is the commitment fill in the
- * deck colour, fading back to the cap while the repeats or the room ring out. */
+ * deck colour, held while the repeats or the room ring out: the bar drains the
+ * time left, and the name stays near-black on the fill from first beat to last. */
 .booth-deck-throws {
   position: relative;
   grid-template-columns: 32px repeat(4, minmax(0, 1fr));
@@ -390,6 +391,10 @@
   color: var(--bg-base);
 }
 
+.booth-throw[data-state="on"]::after {
+  background: var(--bg-base);
+}
+
 .booth-throw[data-origin="auto"][data-state="armed"] {
   border-style: dashed;
 }
@@ -437,7 +442,9 @@
   inset: 0;
   z-index: 1;
   display: grid;
-  place-content: center;
+  /* One column the width of the platter: a plate that is wider wraps inside it. */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
   justify-items: center;
   gap: 2px;
   pointer-events: none;
@@ -456,7 +463,9 @@
   font-size: var(--text-caption);
   font-weight: 700;
   line-height: 1.3;
-  white-space: nowrap;
+  /* Two effects at once name both: a name that fits the line stays whole, the rest goes under it. */
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .booth-fx-caption > [data-caption-banda] {
@@ -475,9 +484,10 @@
   color: var(--coral-soft);
 }
 
+/* The time the effect has left (--throw-ring, set by fx_booth.js). Without motion the fill alone says it sounds. */
 @media (prefers-reduced-motion: no-preference) {
-  .booth-throw[data-state="on"] {
-    animation: booth-throw-ring var(--throw-ring, 0ms) var(--motion-in) both;
+  .booth-throw[data-state="on"]::after {
+    animation: booth-throw-ring var(--throw-ring, 0ms) linear both;
   }
 }
 
@@ -498,16 +508,8 @@
 }
 
 @keyframes booth-throw-ring {
-  0%, 25% {
-    border-color: var(--deck-accent);
-    background: var(--deck-accent);
-    color: var(--bg-base);
-  }
-  to {
-    border-color: color-mix(in srgb, var(--deck-accent) 30%, transparent);
-    background: color-mix(in srgb, var(--deck-accent) 10%, #101218);
-    color: var(--deck-accent);
-  }
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 
 /* Vinil rides with the pitch it changes. */
