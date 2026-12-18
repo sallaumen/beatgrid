@@ -375,3 +375,18 @@ test("destroy leaves no effect node feeding anything, tracked throws included, a
   assert.ok(created(ctx, "panner").every(node => node.inputs.size === 0), "the tracked taps are taken apart")
   assert.deepEqual([ids(deck.hpf.outputs), ids(deck.lpf.outputs)], [[deck.lpf.id], [deck.voice.id]])
 })
+
+test("destroy takes every effect send off the deck's EQ", async t => {
+  const {fx, ctx, deck} = await fxRig(t)
+  const sends = {eco: "echo", dub: "dub", salao: "room", pingpong: "pingpong", jato: "jato", phaser: "phaser", repete: "repete"}
+  for (const kind of Object.keys(sends)) assert.equal(fx.fire(kind, {}).ok, true, kind)
+  assert.equal(fx.fire("radio", {}).ok, true)
+  const fed = Object.values(sends).map(bus => fx.rack()[bus].send.id)
+  assert.deepEqual(fed.filter(id => !ids(deck.toneTreble.outputs).includes(id)), [], "each bus is fed from the EQ while the deck lives")
+  fx.destroy()
+  assert.deepEqual(ids(deck.toneTreble.outputs), [deck.dry.id], "only the record's own path leaves the EQ")
+  const own = new Set([deck.hpf, deck.lpf, deck.voice, deck.toneTreble, deck.dry, deck.input, deck.remixOutput, deck.analyser])
+  const reached = [...own].flatMap(node => [...node.outputs, ...node.inputs]).filter(node => !own.has(node))
+  assert.deepEqual(reached.map(node => node.type), [], "no effect node is reachable from the deck's chain")
+  assert.ok(ctx.nodes.size > own.size, "the rack was built")
+})

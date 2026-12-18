@@ -2112,6 +2112,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       }
       headroom.destroy()
       if (rack?.radio) deck.toneTreble.disconnect(rack.radio.low)
+      // Each bus hangs its send on the deck's EQ: let go on that side too (reverso has no send).
+      for (const bus of Object.values(BUS)) if (rack?.[bus]?.send) deck.toneTreble.disconnect(rack[bus].send)
       if (rack?.horizonte) deck.dry.disconnect(rack.horizonte.split)
       if (rack?.acento) deck.dry.disconnect(rack.acento.high)
       if (rack?.calor) deck.dry.disconnect(rack.calor.high)
