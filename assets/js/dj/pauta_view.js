@@ -330,13 +330,13 @@ export function mountPauta({root, d, fx}) {
         .sort((a, b) => Number(!!a.afterLoop) - Number(!!b.afterLoop) || byStart(a, b))[0])
     },
 
-    // The skip key: the next move Auto has not armed yet leaves the roteiro; pressed again
-    // before the needle gets there, it comes back.
+    // The skip key: the nearest move that has not sounded yet leaves the roteiro, one Auto
+    // holds armed included; pressed again before the needle gets there, it comes back.
+    // The booth refuses a move whose capture already runs: the key passes to the one after.
     skipNext() {
-      const target = last.items.filter(item => !item.hand && item.x1 > last.playhead &&
-        (item.state === "next" || item.state === "later" || item.state === "skipped"))
-        .sort(byStart)[0]
-      return target ? fx.skip(d, target.id) : false
+      return last.items.filter(item => !item.hand && item.x1 > last.playhead &&
+        ["armed", "next", "later", "skipped"].includes(item.state))
+        .sort(byStart).some(item => fx.skip(d, item.id))
     },
 
     destroy() {

@@ -1257,11 +1257,14 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
 
     inspect,
 
-    // The DJ takes a move out of the roteiro (or puts it back) before Auto reaches it.
+    // The DJ takes a move out of the roteiro (or puts it back) before it sounds.
     skip(d, id) {
       const pilot = pilots[d], move = script(d).find(m => m.id === id)
-      if (!move || pilot.fired.has(id) || armedMove(d, id)) return false
-      const out = !pilot.skipped.delete(id)
+      const held = Object.values(live[d]).find(fx => fx.moveId === id)
+      if (!move || pilot.fired.has(id) || (held && held.state !== "armed")) return false
+      // An armed move is let go as a press on its pad would: most kinds have no pad.
+      if (held) engine.oneClickFx(d, held.kind, {})
+      const out = !!held || !pilot.skipped.delete(id)
       if (out) pilot.skipped.add(id)
       pilot.wave = null
       // A compact deck may ellipsize a long lyric. Keep the outcome before it.
