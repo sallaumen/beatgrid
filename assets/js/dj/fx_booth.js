@@ -251,7 +251,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       octaveEligible: audio && rateSafe ? (from, to) => harmonic(audio, from, to, "oitava")?.status === "ready" : null})
   }
 
-  const checksBand = r => r.fillMax && (r.beds.some(k => k === "phaser" || k === "jato") ||
+  const checksBand = r => (r.psyRemix && r.repeteMax) || r.fillMax && (r.beds.some(k => k === "phaser" || k === "jato") ||
     (r.psychedelicHigh && (r.reversoMax || r.horizonteMax)))
   const needsAudio = (r, loaded) => (loaded?.transcribed && tracked(loaded).beatTimes && checksBand(r)) ||
     r.horizonteMax || r.acentoMax || r.calorMax || r.suspensaoMax || r.focoMax || r.oitavaMax
@@ -548,7 +548,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function sameSpot(fx, next) {
     const before = fx.planned
     return before && next && next.kind === fx.kind && next.fromMs === before.fromMs &&
-      next.landMs === before.landMs && next.tailMs === before.tailMs &&
+      next.landMs === before.landMs && next.tailMs === before.tailMs && next.protectUntilMs === before.protectUntilMs &&
       next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
   }
 
@@ -846,6 +846,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       ...(strength ? {extendedEnvelope: true, presence: strength} : {}),
       move: {id: move.id, fromMs: move.fromMs, landMs: move.landMs, label: move.label,
         ...(move.rest ? {rest: move.rest} : {}), ...(move.verse ? {verse: true, tailMs: move.tailMs} : {}),
+        ...(move.protectUntilMs ? {protectUntilMs: move.protectUntilMs} : {}),
         ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
     say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")

@@ -69,7 +69,8 @@ function tuning(raw, id) {
     if (given?.on === false) entry.on = false
     if (FX_AMOUNTS.includes(given?.amount) && given.amount !== recommendedAmount(id, kind)) entry.amount = given.amount
     if (cap && number(given?.cap)) {
-      const value = nearest(cap.options, given.cap)
+      const snapped = nearest(cap.options, given.cap)
+      const value = base.psyRemix && kind === "repete" ? Math.min(1, snapped) : snapped
       // A hidden ceiling of zero is a density gate. Keep an explicit veto
       // until the DJ returns to a density that offers the pedal again.
       const parked = given.cap === 0 && !levelUses({profile: id, level}, kind) && levelUses({profile: id, level: "alta"}, kind)
@@ -217,7 +218,7 @@ export function tunedRules(settings) {
   const rules = {...base, ...mix, ...caps, trackLimit: mix.budget ?? presetTrackLimit(base), off, amount, alternate: base.alternate.filter(kind => !off.has(kind)),
     beds: base.beds.filter(kind => !off.has(kind)), radio: base.radio && !off.has("radio")}
   // With just one vocal reply in the rotation, even "pouco" would fill every
-  // unused instrumental slot. Reserve 1/2/3 replies per density step instead.
+  // unused instrumental slot. Respect each arrangement’s reply ceiling instead.
   if (base.replyLimit) for (const kind of ["eco", "pingpong"]) {
     if (rules.alternate.includes(kind)) rules[kind + "Max"] = base.replyLimit * Math.round(2 * amount[kind])
   }

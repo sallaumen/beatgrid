@@ -210,7 +210,10 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
       if (!uses) return
       // Off means zero in the live plan, but the editor keeps the DJ's choice.
       const saved = off ? tunedRules(setEffect(settings, kind, {on: true})) : rules
-      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(saved[cap.rule] === cap.options[i])))
+      buttons.forEach((button, i) => {
+        button.hidden = Boolean(rules.psyRemix && kind === "repete" && cap.options[i] > 1)
+        button.setAttribute("aria-pressed", String(saved[cap.rule] === cap.options[i]))
+      })
     }
   }
 

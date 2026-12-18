@@ -81,7 +81,7 @@ test("the three bars say how much: one checked, the ones below it lit, and the h
   assert.deepEqual(bars.map(b => b.dataset.lit), ["true", "false", "false"])
 })
 
-test("the panel names the bars that also change the next sound only in Forrodélico Alta", () => {
+test("the panel names the bars that also change the next sound in Forrodélico Média and Alta", () => {
   const {find} = mount({...defaultFxSettings(), profile: "psy", level: "alta", on: true})
   const group = kind => find(`[data-pedal=${kind}]`).querySelector("[role=radiogroup]")
   const hint = find("[data-sheet-hint]")
@@ -95,6 +95,9 @@ test("the panel names the bars that also change the next sound only in Forrodél
   find("[data-sheet-on]").click()
   assert.match(hint.textContent, /Ligue o Auto/)
   find("[data-level=media]").click()
+  assert.match(hint.textContent, /intensidade/)
+  assert.match(maximum.title, /abertura estéreo/)
+  find("[data-level=baixa]").click()
   assert.doesNotMatch(hint.textContent, /intensidade/)
   assert.equal(group("horizonte").getAttribute("aria-label"), "Horizonte · prioridade")
   assert.equal(maximum.title, "Horizonte · prioridade · Muito")

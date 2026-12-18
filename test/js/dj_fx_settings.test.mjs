@@ -247,3 +247,20 @@ test("a veto on a borrowed pedal survives parking it on the signature palette", 
   assert.ok(!levelUses(low, "reverso"))
   assert.equal(tunedRules(setLevel(low, "alta")).reversoMax, 0)
 })
+
+test("Forrodélico Média inherits the complete former Alta and reserves remix moves for Alta", () => {
+  const high = {...alta, profile: "psy"}
+  const medium = setLevel(high, "media")
+  const m = tunedRules(medium), h = tunedRules(high)
+  assert.deepEqual([m.trackLimit, m.atOnce, m.horizonteMax, m.replyLimit, m.psychedelicHigh, m.soloReply],
+    [20, 3, 3, 3, true, true])
+  assert.ok(levelUses(medium, "jato"))
+  assert.ok(!levelUses(medium, "repete"))
+  assert.deepEqual([h.trackLimit, h.repeteMax, h.psyRemix], [24, 1, true])
+  assert.ok(levelUses(high, "repete"))
+  const custom = setMix(setEffect(high, "repete", {cap: 0}), "budget", 12)
+  const restored = tunedRules(setLevel(setLevel(custom, "media"), "alta"))
+  assert.deepEqual([restored.trackLimit, restored.repeteMax], [12, 0])
+  assert.equal(tunedRules(setEffect(high, "repete", {cap: 2})).repeteMax, 1)
+  assert.equal(tunedRules(setLevel(high, "baixa")).trackLimit, 4)
+})
