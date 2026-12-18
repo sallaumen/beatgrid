@@ -2,7 +2,7 @@
 // gestures stay outside sung spans unless one measured repeated motif is deliberately coloured.
 // The same recording, settings and seed produce the same score on both displays
 // and in the pilot. A hand on a pad is independent of this arrangement.
-import {remixPickup} from "./fx_remix.js"
+import {remixPickup, stereoAnswers} from "./fx_remix.js"
 import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
@@ -263,9 +263,9 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
   if (decisions) for (const move of chosen.slice(beforeFill, fillEnd)) {
     decisions.push(decision(move, "planned", "A banda tem uma frase livre entre duas entradas cantadas. O efeito entra na grade depois do intervalo previsto pelo Auto."))
   }
-  if (rules.psyRemix && transcribed && bandPhrase && repeatEligible && grid.tracked && Number.isFinite(durationMs)) {
+  if (rules.psyRemix && transcribed && bandPhrase && grid.tracked && Number.isFinite(durationMs)) {
     const limits = measuredLimits({rules, beat, beats, durationMs, markers, protectedSpans})
-    const pickup = remixPickup({chosen, rules, beat, grid, beats, markers, durationMs, bandPhrase, repeatEligible, ...limits})
+    const pickup = repeatEligible && remixPickup({chosen, rules, beat, grid, beats, markers, durationMs, bandPhrase, repeatEligible, ...limits})
     if (pickup) {
       const {move, prior, marked} = pickup
       if (prior) {
@@ -277,6 +277,12 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       if (decisions) decisions.push(decision(move, "planned", marked
         ? "Dois tempos tocam duas vezes. O último compasso volta inteiro antes do refrão marcado."
         : "A banda ganha força. O Repete dobra dois tempos e libera o compasso anterior à entrada."))
+    }
+    for (const answer of stereoAnswers({chosen, rules, grid, beat, bandPhrase, horizonEligible, ...limits})) {
+      if (!fits(answer, chosen, rules, beat)) continue
+      chosen.push(answer)
+      if (decisions) decisions.push(decision(answer, "planned",
+        "Depois de um compasso livre, o Horizonte acompanha a abertura do estéreo por quatro tempos."))
     }
   }
   const touches = supportPass(sung, chosen, rules, grid, durationMs, clear, accentEligible, seed)
@@ -650,10 +656,20 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
   if (rules.reversoMax > 0) {
     // Eco reverso: into a line the voice comes back on after a rest that holds the whole swell
     // (the hole in the lyrics). The longer the voice was away, the more the swell is worth.
-    const sung = spans.filter(span => !filler(span.line.label)), swellMs = REVERSO_BEATS * beat
+    const sung = spans.filter(span => !filler(span.line.label)), nominal = REVERSO_BEATS * beat
     for (const [i, span] of sung.entries()) {
       const restMs = i === 0 ? span.fromMs : sung[i - 1].stopMs == null ? 0 : span.fromMs - sung[i - 1].stopMs
-      if (restMs < swellMs || span.fromMs - swellMs < introMs) continue
+      if (restMs < nominal || span.fromMs - nominal < introMs) continue
+      // A double-time tag can make both nominal beats shorter than one
+      // measured pulse at arming. Keep the word at its fractional position.
+      let swellMs = nominal
+      if (rules.psyRemix && grid.tracked && !fitsArmWindow(grid, span.fromMs - nominal, beat, nominal)) {
+        swellMs = REVERSO_BEATS * grid.beatMs(span.fromMs)
+        const start = span.fromMs - swellMs
+        if (swellMs <= nominal || restMs < swellMs || start < introMs || !fitsArmWindow(grid, start, beat, swellMs)) continue
+        if (spans.some(other => other !== span && vocalEvidence(other) && other.fromMs < span.fromMs &&
+          Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > start)) continue
+      }
       // Let a long instrumental opening compete with later vocal returns.
       const opening = rules.psychedelicHigh && i === 0 && restMs >= introMs + PHRASE_BEATS * beat
       moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,

@@ -94,3 +94,36 @@ test("a roll must not replace a stronger bass response or rely on missing measur
   assert.ok(!balancedRepeat(record(0.6), 1000, 3000))
   assert.ok(!balancedRepeat(record(1), 2000, 4000))
 })
+
+test("a measured stereo answer follows the first dry bar of an arrival without changing its pickup", () => {
+  const bandPhrase = (from, to) => {
+    if (from === 30000) return arrival
+    if (from === 32000 && to === 36000) return {...phrase, widthChange: 0.14, easing: true}
+    return null
+  }
+  const input = {bandPhrase, horizonEligible: (from, to) => from === 34000 && to === 36000}
+  const moves = changes => plan({...input, ...changes}).map(m => [m.kind, m.fromMs, m.tailMs])
+  assert.deepEqual(moves(), [["reverso", 31000, 32000], ["horizonte", 34000, 36000]])
+  for (const change of [{settings: setLevel(settings, "media")}, {horizonEligible: () => false},
+    {settings: setEffect(settings, "horizonte", {cap: 0})}, {settings: setEffect(settings, "horizonte", {on: false})},
+    {markers: [{type: "vocal", ms: 34800}]}, {markers: [{type: "outro", ms: 35000}]}]) {
+    assert.ok(!moves(change).some(([kind]) => kind === "horizonte"))
+  }
+})
+
+test("a brightness change alone must not replace the next half-bar with a repeat", () => {
+  const turn = patch => repeats({bandPhrase: from => from === 30000
+    ? {bright: true, rising: false, easing: false, contrast: 0.44, ...patch} : change(from)})
+  assert.deepEqual(turn({}), [])
+  for (const patch of [{bright: false}, {easing: true}, {contrast: 0.28}]) assert.deepEqual(turn(patch), [])
+})
+
+test("a vocal swell uses two tracked beats when the double-time tag would leave less than one", () => {
+  const grid = Array.from({length: 180}, (_, i) => 630 * i)
+  const lead = {ms: 31037, label: "Chega na roda", end_ms: 32600}
+  const swells = (lines, overrides = {}) => plan({bpm: 192, beats: grid, lines, bandPhrase: null, ...overrides})
+    .filter(m => m.kind === "reverso" && m.landMs === lead.ms).map(m => [m.fromMs, m.landMs])
+  assert.deepEqual(swells([lead]), [[29777, 31037]])
+  assert.deepEqual(swells([{ms: 29900, end_ms: 30100, label: "Ô"}, lead]), [])
+  assert.deepEqual(swells([lead], {beats: null}), [[30412, 31037]])
+})

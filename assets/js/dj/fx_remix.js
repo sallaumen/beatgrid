@@ -59,3 +59,38 @@ export function remixPickup({chosen, rules, beat, grid, beats, start, end, marke
   }
   return best
 }
+
+// The first bar belongs to the arrival itself. Compare it with the next
+// four beats before opening the sides. Never turn an answer into a new call.
+export function stereoAnswers({chosen, rules, grid, beat, start, end, protectedTimes, bandPhrase, horizonEligible}) {
+  const remaining = rules.horizonteMax - chosen.filter(m => m.kind === "horizonte").length
+  const limit = Math.min(2, remaining, rules.trackLimit - chosen.length)
+  if (!horizonEligible || limit <= 0 || rules.off.has("horizonte")) return []
+  const gap = Math.max(2, rules.minGapBeats) * beat
+  const candidates = []
+  for (const call of chosen) {
+    if (!["reverso", "repete", "phaser", "jato", "dub", "eco", "pingpong"].includes(call.kind)) continue
+    const landing = grid.line(call.protectUntilMs ?? call.tailMs, BAR, "ceil")
+    const fromMs = grid.shift(landing, BAR), landMs = grid.shift(fromMs, BAR)
+    if (landing < start || landMs + gap > end || !(landing < fromMs && fromMs < landMs)) continue
+    if (protectedTimes.some(([a, b]) => a < landMs + gap && b > call.tailMs)) continue
+    if (chosen.some(m => m !== call && m.fromMs < landMs + gap && m.tailMs > call.tailMs)) continue
+    if (fromMs - call.tailMs < gap) continue
+    const phrase = bandPhrase(landing, landMs)
+    if (!phrase || phrase.rising || !(phrase.widthChange >= 0.04 / rules.amount.horizonte)) continue
+    // An ongoing spread is not a second opening.
+    const previous = bandPhrase(grid.shift(landing, -BAR), fromMs)
+    if (previous?.widthChange >= phrase.widthChange) continue
+    candidates.push({fromMs, landMs, width: phrase.widthChange})
+  }
+  const answers = []
+  let probes = 0
+  for (const {fromMs, landMs} of candidates.sort((a, b) => b.width - a.width)) {
+    if (answers.length >= limit || probes >= 3) break
+    if (answers.some(m => Math.abs(fromMs - m.fromMs) < 32 * beat)) continue
+    probes++
+    if (horizonEligible(fromMs, landMs)) answers.push({id: "horizonte@" + Math.round(landMs), layer: "banda",
+      kind: "horizonte", group: FX_GROUP.horizonte, fromMs, landMs, tailMs: landMs, label: null})
+  }
+  return answers
+}
