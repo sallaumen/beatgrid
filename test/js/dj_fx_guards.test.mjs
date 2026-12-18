@@ -8,7 +8,7 @@ import test from "node:test"
 import {SimContext, SimNode} from "./support/sim_audio.mjs"
 import {engineRig, fxRig} from "./support/sim_rig.mjs"
 import {bandPhrase} from "../../assets/js/dj/fx_band.js"
-import {harmonicLayer, harmonicRateSafe} from "../../assets/js/dj/fx_harmonic.js"
+import {harmonicLayer, harmonicRateSafe, prepareHarmonic} from "../../assets/js/dj/fx_harmonic.js"
 import {nextProfileBoundary} from "../../assets/js/dj/fx_profile_switch.js"
 import {planRoteiro} from "../../assets/js/dj/fx_roteiro.js"
 import {suspensionProfile} from "../../assets/js/dj/fx_tonal.js"
@@ -271,10 +271,10 @@ test("Suspensão raises its halo, holds it, and its oscillators start and stop w
 
 // The browser renders the tonal layer in a Worker. Here the same DSP answers on the next
 // microtask, so Foco and Oitava can arm and land.
-function inlineHarmonicWorker(t) {
+function inlineHarmonicWorker(t, answer = harmonicLayer) {
   const original = globalThis.Worker
   globalThis.Worker = class {
-    postMessage(data) { queueMicrotask(() => this.onmessage?.({data: harmonicLayer(data)})) }
+    postMessage(data) { queueMicrotask(() => this.onmessage?.({data: answer(data)})) }
     terminate() {}
   }
   t.after(() => { globalThis.Worker = original })
@@ -312,6 +312,39 @@ test("Foco is refused over a sung line and on a deck playing off its own pitch",
   assert.deepEqual(fx.fire("foco", block(10_000, 12_000)), {ok: false, reason: "sem-textura"})
   deck.vinylMode = true // the record's pitch moves with it: the layer's does too
   assert.equal(fx.fire("foco", block(10_000, 12_000)).ok, true)
+})
+
+test("a tonal window the DSP declined keeps none of the record's twelve layers: a thirteenth window still gets its own", async t => {
+  let declines = true
+  inlineHarmonicWorker(t, data => declines ? null : harmonicLayer(data))
+  const rig = await fxRig(t, {audio: tone(16_000, 40, 0.3), sampleRate: 16_000}), {fx, events} = rig
+  for (let i = 1; i <= 12; i++) {
+    const later = block(10_000 + i * 2_000, 12_000 + i * 2_000)
+    assert.equal(fx.fire("foco", later).ok, true, "armed while its layer is being prepared")
+    await rendered()
+    fx.reset()
+    assert.deepEqual(fx.fire("foco", later), {ok: false, reason: "sem-textura"}, "a declined window is not asked again")
+  }
+  declines = false
+  assert.equal(fx.fire("foco", block(10_000, 12_000)).ok, true, "the thirteenth window of this record")
+  await rendered()
+  playTo(rig, 10_000)
+  assert.deepEqual([events.at(-1).kind, events.at(-1).state], ["foco", "on"])
+})
+
+test("a record keeps twelve prepared tonal layers for each effect, and another record has its own twelve", async t => {
+  inlineHarmonicWorker(t, () => ({channels: [new Float32Array(8)], sampleRate: 16_000}))
+  const one = tone(16_000, 40, 0.3), other = tone(16_000, 40, 0.3)
+  for (let i = 0; i < 12; i++) {
+    assert.equal(prepareHarmonic(one, i * 2_000, (i + 1) * 2_000, "foco").status, "pending")
+    await rendered()
+  }
+  assert.equal(prepareHarmonic(one, 24_000, 26_000, "foco"), null, "a thirteenth layer would be held as long as the record is")
+  assert.equal(prepareHarmonic(one, 0, 2_000, "foco").status, "ready", "the twelve it has stay ready")
+  assert.equal(prepareHarmonic(one, 24_000, 26_000, "oitava").status, "pending", "Oitava's layers are counted apart")
+  await rendered()
+  assert.equal(prepareHarmonic(other, 24_000, 26_000, "foco").status, "pending", "the next record starts from none")
+  await rendered()
 })
 
 // Two decaying 600 Hz strokes at 10.5 s and 11.5 s, 0.24 at their loudest.
@@ -374,4 +407,19 @@ test("destroy leaves no effect node feeding anything, tracked throws included, a
   assert.deepEqual(feeding.map(node => node.type), [], "no effect node still has an output")
   assert.ok(created(ctx, "panner").every(node => node.inputs.size === 0), "the tracked taps are taken apart")
   assert.deepEqual([ids(deck.hpf.outputs), ids(deck.lpf.outputs)], [[deck.lpf.id], [deck.voice.id]])
+})
+
+test("destroy takes every effect send off the deck's EQ", async t => {
+  const {fx, ctx, deck} = await fxRig(t)
+  const sends = {eco: "echo", dub: "dub", salao: "room", pingpong: "pingpong", jato: "jato", phaser: "phaser", repete: "repete"}
+  for (const kind of Object.keys(sends)) assert.equal(fx.fire(kind, {}).ok, true, kind)
+  assert.equal(fx.fire("radio", {}).ok, true)
+  const fed = Object.values(sends).map(bus => fx.rack()[bus].send.id)
+  assert.deepEqual(fed.filter(id => !ids(deck.toneTreble.outputs).includes(id)), [], "each bus is fed from the EQ while the deck lives")
+  fx.destroy()
+  assert.deepEqual(ids(deck.toneTreble.outputs), [deck.dry.id], "only the record's own path leaves the EQ")
+  const own = new Set([deck.hpf, deck.lpf, deck.voice, deck.toneTreble, deck.dry, deck.input, deck.remixOutput, deck.analyser])
+  const reached = [...own].flatMap(node => [...node.outputs, ...node.inputs]).filter(node => !own.has(node))
+  assert.deepEqual(reached.map(node => node.type), [], "no effect node is reachable from the deck's chain")
+  assert.ok(ctx.nodes.size > own.size, "the rack was built")
 })

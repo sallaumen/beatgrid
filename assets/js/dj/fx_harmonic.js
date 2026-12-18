@@ -139,7 +139,9 @@ export function prepareHarmonic(audio, fromMs, toMs, mode="foco") {
       audio.sampleRate < 16000 || !(toMs > fromMs) || toMs-fromMs > 12000) return null
   const key = `${mode}:${fromMs}:${toMs}`, state=preparation(audio)
   if (state.entries.has(key)) return state.entries.get(key)
-  if ([...state.entries.keys()].filter(k=>k.startsWith(mode+":")).length >= 12) return null
+  // The cap bounds the rendered layers a record holds (or has on their way). A declined
+  // window holds only its answer, which stops a second worker run: it takes no slot.
+  if ([...state.entries].filter(([k,held])=>k.startsWith(mode+":") && held.status!=="declined").length >= 12) return null
   if (queue.length >= 4) {
     // A new record may have no work of its own to invalidate its cached plan.
     // Wake that plan when a slot opens, without queuing stale audio or windows.
