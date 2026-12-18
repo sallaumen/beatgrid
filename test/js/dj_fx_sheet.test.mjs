@@ -325,6 +325,29 @@ test("the pending handover returns to the queued comparison without replacing or
   sheet.destroy()
 })
 
+test("a switch with no safe phrase left on the record reads as waiting for the next record", () => {
+  const {doc, root, find} = sheetDoc()
+  const keys = ["current", "candidate", "apply", "cancel", "status", "choices", "handover", "from", "to", "when"]
+  root.append(doc.el({"data-profile-desk": ""}, keys.map(key => doc.el({["data-profile-" + key]: ""}))))
+  const current = {...defaultFxSettings(), on: true}
+  let queued = null, onLoad = true
+  const sheet = mountFxSheet({doc, read: () => current, pending: () => queued, pendingOnLoad: () => onLoad,
+    write: next => { queued = next; sheet.paint() }, cancelPending: () => { queued = null; sheet.paint() }})
+  sheet.open()
+  find("[data-profile-choice=pulse]").click()
+  find("[data-profile-apply]").click()
+  const texts = () => [find("[data-profile-candidate]").querySelector("[data-profile-state]").textContent, find("[data-profile-when]").textContent,
+    find("[data-profile-status]").textContent, find("[data-profile-choice=pulse]").getAttribute("aria-label"),
+    find("[data-profile-handover]").getAttribute("aria-label")]
+  assert.deepEqual(texts(), ["Próxima faixa", "Próxima faixa", "Zabumba na próxima faixa", "Zabumba · próxima faixa",
+    "Comparar troca de Minha mesa para Zabumba na próxima faixa"])
+  onLoad = false
+  sheet.paint()
+  assert.deepEqual(texts(), ["Próxima frase segura", "Próxima frase segura", "Zabumba na próxima frase segura", "Zabumba · próxima frase segura",
+    "Comparar troca de Minha mesa para Zabumba na próxima frase segura"])
+  sheet.destroy()
+})
+
 test("following a priority locates the current pedal without applying the comparison or touching Auto", () => {
   const {doc, root, find} = sheetDoc()
   const keys = ["current", "candidate", "apply", "cancel", "status", "choices"]

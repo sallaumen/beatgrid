@@ -1237,6 +1237,32 @@ test("without timing the pilot awaits the next record, even when a second deck l
   assert.deepEqual(w.changed, ["voice", "roots"])
 })
 
+test("a profile asked after the record's last safe phrase says it waits for the next record", t => {
+  // No tracked beats and no markers: the measured line ends are the only boundaries.
+  const w = world(t, {lyrics: three()})
+  const title = () => w.ids["dj-fxauto"].getAttribute("title")
+  w.run(62_000)
+  w.choose("voice")
+  assert.match(title(), /Aguardando a próxima faixa para Cantador\./)
+  w.run(70_000)
+  assert.deepEqual(w.changed, [])
+  assert.equal(profileId(w.fx.pending()), "voice")
+  // A cue back before a sung line finds a phrase again, and the line follows the needle.
+  w.decks.a.seekVersion = 1
+  w.seek(50_000)
+  w.run(50_400)
+  assert.match(title(), /Aguardando uma frase segura para Cantador\./)
+  w.decks.a.seekVersion = 2
+  w.seek(62_000)
+  w.run(62_400)
+  assert.match(title(), /Aguardando a próxima faixa para Cantador\./)
+  w.decks.a.loadToken++
+  w.decks.a.position = 0
+  w.run(400)
+  assert.deepEqual(w.changed, ["voice"])
+  assert.doesNotMatch(title(), /Aguardando/)
+})
+
 test("cancel, reselect, Auto off and destroy leave no queued change, and a stopped booth switches immediately", t => {
   const w = world(t)
   w.choose("psy")

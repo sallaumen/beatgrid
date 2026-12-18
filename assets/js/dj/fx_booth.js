@@ -118,6 +118,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     saveState = dirty() ? "dirty" : explicit ? "saved" : "clean"
   }
   const pending = () => request?.settings ?? null
+  // With no safe phrase left on the record on air, the change of record is the boundary.
+  const pendingOnLoad = () => !!request?.air && !Number.isFinite(request.at)
   // The wave reads both every frame. Settings are immutable between writes.
   let rules = tunedRules(settings), settingsKey = tuningKey(settings)
 
@@ -516,7 +518,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const tuned = tuningCount(settings)
     const toggle = byId("dj-fxauto")
     if (toggle) {
-      const waiting = request ? ` Aguardando uma frase segura para ${findProfile(profileId(pending())).label}.` : ""
+      const waiting = request ? ` Aguardando ${pendingOnLoad() ? "a próxima faixa" : "uma frase segura"} para ${findProfile(profileId(pending())).label}.` : ""
       toggle.setAttribute("aria-pressed", String(settings.on))
       toggle.setAttribute("title", `Auto ${settings.on ? "ligado" : "desligado"} nos dois decks. ${profileLabel()}${
         tuned ? ` com ${tuned === 1 ? "1 ajuste seu" : `${tuned} ajustes seus`}` : ""}: ${profileDescription()}${waiting} Toque num efeito da pauta para ver a decisão. A tecla N retira ou devolve o próximo efeito.`)
@@ -859,8 +861,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     inPass = true // say() stacks what this pass says on one deck
     const snap = engine.snapshot()
     const air = engine.programDeck()
+    const onLoad = pendingOnLoad()
     advanceProfile(air, snap)
     if (request) paintPhrase(air)
+    // A seek or a missed phrase can change what the request waits for: its line follows.
+    if (request && pendingOnLoad() !== onLoad) paintAuto()
     for (const d of DECKS) {
       const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
       if (pilot.announceLoad) {
@@ -1105,7 +1110,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     paintPilot(d)
   }
   byId("dj-fxauto")?.addEventListener("click", () => applySettings(setOn(settings, !settings.on)), {signal: aborts.signal})
-  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, cancelPending, profileSet, compare,
+  const sheet = mountFxSheet({doc, read: () => settings, write: applySettings, pending, pendingOnLoad, cancelPending, profileSet, compare,
     edit: next => commitSettings(next, true), state: () => saveState, save: () => remember(settings, true),
     totals: d => track(d) && settings.on ? count(d).total + count(d, true).total : null})
 

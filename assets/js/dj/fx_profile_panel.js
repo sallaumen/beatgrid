@@ -92,7 +92,7 @@ function comparison(el, {make, entries, on, locate}) {
   }
 }
 
-export function mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare, visible, locate}) {
+export function mountProfilePanel({read, write, pending, pendingOnLoad, cancelPending, profileSet, entries, find, on, make, opener, compare, visible, locate}) {
   if (!find("[data-profile-desk]")) return null
   const get = key => find("[data-profile-" + key + "]")
   const controls = {make, entries, on, locate}
@@ -182,11 +182,13 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     const other = setProfile(settings, candidate)
     const focused = apply.ownerDocument.activeElement
     const waiting = queued && profileId(queued)
+    // The record on air may have no safe phrase left: the change then lands with the next one.
+    const when = pendingOnLoad() ? "Próxima faixa" : "Próxima frase segura", inWhen = when.toLowerCase()
     for (const button of buttons) {
       const id = button.dataset.profileChoice
       button.disabled = id === current
       button.dataset.pending = String(id === waiting)
-      const suffix = id === waiting ? " · próxima frase segura" : button.disabled ? " · atual" : ""
+      const suffix = id === waiting ? " · " + inWhen : button.disabled ? " · atual" : ""
       button.setAttribute("aria-label", button.textContent + suffix)
       button.setAttribute("aria-pressed", String(id === candidate))
     }
@@ -199,10 +201,10 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
     if (arrow) {
       arrow.hidden = !queued
       arrow.textContent = queued ? "→ " + profile(queued).label : ""
-      opener.title = queued ? "Próxima frase segura · " + profile(queued).label : "Perfis e ajustes dos efeitos automáticos"
+      opener.title = queued ? when + " · " + profile(queued).label : "Perfis e ajustes dos efeitos automáticos"
     }
     left(settings, "Atual", name)
-    right(other, waiting === candidate ? "Próxima frase segura" : "Comparação", name)
+    right(other, waiting === candidate ? when : "Comparação", name)
     score?.show(other, [profile(settings), profile(other)])
     apply.textContent = "Usar " + profile(other).label
     apply.disabled = waiting === candidate
@@ -219,10 +221,12 @@ export function mountProfilePanel({read, write, pending, cancelPending, profileS
         from.textContent = name
         to.dataset.style = waiting
         to.textContent = profile(queued).label
-        handover.setAttribute("aria-label", `Comparar troca de ${name} para ${to.textContent} na próxima frase segura`)
+        const label = get("when")
+        if (label) label.textContent = when
+        handover.setAttribute("aria-label", `Comparar troca de ${name} para ${to.textContent} na ${inWhen}`)
       } else if (focused === handover) apply.focus()
     }
-    const announcement = queued ? profile(queued).label + " na próxima frase segura" :
+    const announcement = queued ? profile(queued).label + " na " + inWhen :
       name + (settings.on ? " · FX Auto nos dois decks" : " · FX Auto desligado")
     if (status.textContent !== announcement) status.textContent = announcement
     refreshSet()

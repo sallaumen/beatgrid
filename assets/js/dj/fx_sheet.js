@@ -41,7 +41,7 @@ function pedalActivity(name, make) {
   }
 }
 
-export function mountFxSheet({doc, read, write, edit = write, state = () => "clean", save, totals, pending = () => null, cancelPending = () => {}, profileSet, compare}) {
+export function mountFxSheet({doc, read, write, edit = write, state = () => "clean", save, totals, pending = () => null, pendingOnLoad = () => false, cancelPending = () => {}, profileSet, compare}) {
   const byId = id => doc.getElementById(id)
   const root = byId("dj-fxsheet"), opener = byId("dj-fxsheet-toggle")
   if (!root) return null
@@ -55,7 +55,7 @@ export function mountFxSheet({doc, read, write, edit = write, state = () => "cle
     return el
   }
   const entries = catalogList()
-  const profiles = mountProfilePanel({read, write, pending, cancelPending, profileSet, entries, find, on, make, opener, compare, locate,
+  const profiles = mountProfilePanel({read, write, pending, pendingOnLoad, cancelPending, profileSet, entries, find, on, make, opener, compare, locate,
     visible: () => !root.hidden && !find("[data-profile-desk]").hidden})
   const pedals = new Map() // kind → {el, power, name, bars, cap}
   const mixes = new Map() // key → {input, output}
