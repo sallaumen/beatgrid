@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Refrão convidado · BeatGrid DJ</title>
+<script id="renderer">
+function rms(audio, start, end) {
+  let energy = 0
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const data = audio.getChannelData(c)
+    for (let i = start; i < end; i++) energy += data[i] ** 2
+  }
+  const value = Math.sqrt(energy / ((end - start) * audio.numberOfChannels))
+  if (!(value > .001) || !Number.isFinite(value)) throw new Error("Trecho vazio ou inválido. Confira as marcas.")
+  return value
+}
+
+function render(base, guest, target, source) {
+  const rate = base.sampleRate
+  const [start, end] = target.map(t => Math.round(t * rate))
+  const [first, last] = source.map(t => Math.round(t * rate))
+  const frames = end - start
+  if (rate !== guest.sampleRate || [base, guest].some(a => ![1, 2].includes(a.numberOfChannels)))
+    throw new Error("Use áudio mono ou estéreo com a mesma taxa de amostragem.")
+  if (![start, end, first, last].every(Number.isSafeInteger) || first < 0 || last > guest.length ||
+      start < 2 * rate || end > base.length - 2 * rate || frames < rate || frames > 16 * rate)
+    throw new Error("Use uma frase de 1 a 16 s e deixe 2 s de cada lado na base. Confira as marcas.")
+  const speed = (last - first) / frames
+  if (Math.abs(speed - 1) > .00801)
+    throw new Error("Duração incompatível. Confira a mesma contagem de tempos e ajuste as marcas até 0,8% de diferença.")
+  const trim = rms(base, start, end) / rms(guest, first, last)
+  if (trim < .5 || trim > 2)
+    throw new Error("Diferença de nível acima de 6 dB. Escolha trechos com volumes mais próximos.")
+  const original = [], remix = []
+  const edge = Math.round(rate * 0.04)
+  for (let channel = 0; channel < 2; channel++) {
+    const dry = base.getChannelData(channel % base.numberOfChannels).slice(start - 2 * rate, end + 2 * rate)
+    const take = guest.getChannelData(channel % guest.numberOfChannels)
+    const mix = dry.slice()
+    for (let i = 0; i < frames; i++) {
+      const pos = first + i * (last - first) / frames
+      const left = Math.floor(pos)
+      const sample = take[left] + (pos - left) * (take[Math.min(left + 1, last - 1)] - take[left])
+      const weight = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, i / edge, (frames - i - 1) / edge))
+      const j = i + 2 * rate
+      mix[j] = dry[j] * (1 - weight) + sample * weight * trim
+    }
+    original.push(dry)
+    remix.push(mix)
+  }
+  // One common sample-peak margin for both sides. This is not a true-peak measurement.
+  let peak = 0
+  for (const channel of [...original, ...remix]) {
+    for (const sample of channel) peak = Math.max(peak, Math.abs(sample))
+  }
+  if (!Number.isFinite(peak)) throw new Error("Há amostras inválidas na gravação.")
+  const gain = Math.min(1, .8 / peak)
+  if (gain < 1) for (const channel of [...original, ...remix]) {
+    for (let i = 0; i < channel.length; i++) channel[i] *= gain
+  }
+  return {original, remix, speed, trim, gain}
+
+}
+function wav(tracks, rate) {
+  const size = tracks[0].length * 4
+  const view = new DataView(new ArrayBuffer(size + 44))
+  const text = (at, str) => [...str].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)))
+  const u32 = (at, n) => view.setUint32(at, n, true)
+  const u16 = (at, n) => view.setUint16(at, n, true)
+  text(0, "RIFF")
+  u32(4, size + 36)
+  text(8, "WAVEfmt ")
+  u32(16, 16)
+  u16(20, 1)
+  u16(22, 2)
+  u32(24, rate)
+  u32(28, 4 * rate)
+  u16(32, 4)
+  u16(34, 16)
+  text(36, "data")
+  u32(40, size)
+  tracks.forEach((track, c) => track.forEach((s, i) => view.setInt16(44 + i * 4 + c * 2, Math.round(s * 32768), true)))
+  return view.buffer
+}
+</script>
+<style>
+* {box-sizing:border-box}
+:root {color-scheme:dark; font:13px/1.5 "Space Grotesk",system-ui,sans-serif; color:#eef0f5; background:#0b0c10}
+body {max-width:900px; margin:5vh auto; padding:0 18px}
+h1 {font-size:28px; margin:0 0 6px; line-height:1.25}
+h2 {font-size:18px; margin:0}
+p {margin:6px 0 14px; color:#c4c7d0}
+small {display:block; color:#a594f5; font-weight:600; text-transform:uppercase; letter-spacing:.14em; margin-bottom:6px}
+main, section {border:1px solid #ffffff19; background:#11131a; border-radius:11px; padding:18px; margin-top:16px}
+.two {display:grid; grid-template-columns:1fr 1fr; gap:24px}
+article {min-width:0}
+article + article h2 {color:#5ad1a0}
+input, button {font:inherit}
+button, ::file-selector-button {cursor:pointer; min-height:34px; color:#eef0f5; background:#1b1d26; border:1px solid #ffffff19; border-radius:7px; padding:6px 12px; font-weight:600}
+button:hover, ::file-selector-button:hover {background:#353342}
+:focus-visible {outline:2px solid #a594f5; outline-offset:2px}
+input[type=file],audio {display:block; width:100%; margin:12px 0; min-width:0}
+audio {height:40px}
+label {display:block; color:#c4c7d0}
+.range {display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.range label {min-width:0}
+.range input {font:15px "IBM Plex Mono",monospace; color:#eef0f5; background:#0d0e14; border:1px solid #ffffff19; border-radius:5px; display:block; width:100%; padding:9px; margin:4px 0}
+.range button {width:100%; font-size:12px}
+input[type=checkbox] {width:16px; height:16px; accent-color:#8b7bf0; vertical-align:middle}
+.confirm {border-top:1px solid #ffffff19; padding-top:14px; margin:16px 0}
+#prepare {background:#6c5ce7; color:white; padding:10px 18px}
+#prepare:disabled {opacity:.55}
+#notice {color:#ffb020; margin-top:8px; display:block}
+#notice:empty {margin:0}
+a {color:#a594f5}
+canvas {width:100%; display:block; height:70px; margin-top:10px; background:#0d0e14}
+#levels {font:12px/1.6 "IBM Plex Mono",monospace; margin:12px 0 0}
+@media(max-width:670px){.two{grid-template-columns:1fr} body{margin:16px auto} main,section{padding:12px}}
+</style>
+</head>
+<body>
+<small>BeatGrid DJ · Ensaio offline</small>
+<h1>Refrão convidado</h1>
+<p>Substitua uma frase pela mesma passagem de outra versão e volte à base no tempo original. Os arquivos ficam neste navegador, sem conexão com a cabine.</p>
+<main>
+<div class="two" id="sources"></div>
+<template id="track">
+  <article>
+    <h2></h2>
+    <input type="file" accept="audio/*">
+    <audio controls preload="metadata"></audio>
+    <div class="range"></div>
+  </article>
+</template>
+<p>Marque do primeiro ataque ao início da próxima frase, com a mesma contagem nas duas versões. Use 1 a 16 segundos e deixe 2 segundos livres de cada lado na base.</p>
+<label class="confirm"><input id="agree" type="checkbox"> Conferi a música, o tom e a pulsação. A troca preserva as palavras e a volta da base.</label>
+<button id="prepare">Preparar comparação</button>
+<output id="notice" role="status"></output>
+</main>
+<section hidden id="result" aria-label="Comparação">
+<h2>Ouça a volta da base</h2>
+<p id="window"></p>
+<div class="two">
+  <article><h2>Original</h2><canvas width="800" height="120"></canvas>
+    <audio aria-label="Original" controls></audio><a download="Original.wav">Salvar original em WAV</a></article>
+  <article><h2>Com refrão convidado</h2><canvas width="800" height="120"></canvas>
+    <audio aria-label="Remix" controls></audio><a download="Remix.wav">Salvar remix em WAV</a></article>
+</div>
+<p id="levels"></p>
+</section>
+<script>
+const byId = id => document.getElementById(id)
+const notice = byId("notice"), prepare = byId("prepare"), result = byId("result")
+const agree = byId("agree")
+const outputs = [...result.querySelectorAll("article")]
+let revision = 0
+
+function invalidate() {
+  revision++
+  agree.checked = false
+  notice.textContent = ""
+  if (!result.hidden) {
+    result.hidden = true
+    for (const row of outputs) {
+      const audio = row.querySelector("audio")
+      audio.pause()
+      URL.revokeObjectURL(audio.src)
+      audio.removeAttribute("src")
+      audio.load()
+      row.querySelector("a").removeAttribute("href")
+    }
+  }
+}
+
+function source(title) {
+  const row = byId("track").content.firstElementChild.cloneNode(true)
+  const audio = row.querySelector("audio"), picker = row.querySelector("input")
+  row.querySelector("h2").textContent = title
+  picker.setAttribute("aria-label", title)
+  audio.setAttribute("aria-label", title)
+  const cues = ["Início", "Fim"].map(name => {
+    const cell = document.createElement("div")
+    const label = document.createElement("label")
+    label.textContent = name + " (s)"
+    const field = document.createElement("input")
+    field.type = "number"
+    field.min = "0"
+    field.step = "0.001"
+    field.placeholder = "0,000"
+    field.setAttribute("aria-label", title + " · " + name + " em segundos")
+    field.oninput = invalidate
+    label.append(field)
+    const mark = document.createElement("button")
+    mark.textContent = "Marcar " + name.toLowerCase()
+    mark.onclick = () => {
+      if (!audio.readyState) return notice.textContent = "Selecione o áudio antes de marcar."
+      invalidate()
+      field.value = audio.currentTime.toFixed(3)
+    }
+    cell.append(label, mark)
+    row.querySelector(".range").append(cell)
+    return field
+  })
+  picker.onchange = () => {
+    invalidate()
+    cues.forEach(field => { field.value = "" })
+    audio.pause()
+    if (audio.src) URL.revokeObjectURL(audio.src)
+    audio.removeAttribute("src")
+    if (picker.files[0]) audio.src = URL.createObjectURL(picker.files[0])
+    audio.load()
+  }
+  byId("sources").append(row)
+  return () => ({file: picker.files[0], range: cues.map(c => c.valueAsNumber)})
+}
+const inputs = [source("01 · Faixa base"), source("02 · Outra versão")]
+const players = [...document.querySelectorAll("audio")]
+for (const audio of players) audio.onplay = () => players.forEach(other => {
+  if (other !== audio) other.pause()
+})
+agree.onchange = () => { if (!agree.checked) invalidate() }
+
+function display(row, channels, rate, mixed) {
+  const blob = new Blob([wav(channels, rate)], {type: "audio/wav"})
+  const url = URL.createObjectURL(blob)
+  row.querySelector("a").href = url
+  row.querySelector("audio").src = url
+  const canvas = row.querySelector("canvas"), pen = canvas.getContext("2d")
+  const frames = channels[0].length, step = frames / canvas.width
+  pen.clearRect(0, 0, canvas.width, canvas.height)
+  for (let x = 0; x < canvas.width; x++) {
+    let peak = 0
+    const from = Math.floor(x * step)
+    for (let i = from; i < Math.floor((x + 1) * step); i++) {
+      peak = Math.max(peak, Math.abs(channels[0][i]), Math.abs(channels[1][i]))
+    }
+    pen.fillStyle = mixed && from >= 2 * rate && from < frames - 2 * rate ? "#5ad1a0" : "#a594f5"
+    pen.fillRect(x, 60 - 60 * peak, 1, 120 * peak)
+  }
+}
+
+const number = n => n.toFixed(2).replace(".", ",")
+const db = n => number(20 * Math.log10(n)) + " dB"
+prepare.onclick = async () => {
+  const [base, guest] = inputs.map(read => read())
+  if (!base.file || !guest.file || !agree.checked || ![...base.range, ...guest.range].every(Number.isFinite))
+    return notice.textContent = "Escolha os dois arquivos, marque os quatro pontos e confirme a combinação."
+  if (base.file.name === guest.file.name && base.file.size === guest.file.size && base.file.lastModified === guest.file.lastModified)
+    return notice.textContent = "Selecione outra gravação para o refrão."
+  if (!result.hidden) return result.scrollIntoView({block: "nearest"})
+  const token = revision
+  players.forEach(audio => audio.pause())
+  prepare.disabled = true
+  notice.textContent = "Preparando os dois trechos…"
+  try {
+    const ctx = new OfflineAudioContext(2, 1, 44100)
+    const a = await ctx.decodeAudioData(await base.file.arrayBuffer())
+    if (token !== revision) return
+    const b = await ctx.decodeAudioData(await guest.file.arrayBuffer())
+    if (token !== revision) return
+    const {original, remix, speed, trim, gain} = render(a, b, base.range, guest.range)
+    result.hidden = false
+    display(outputs[0], original, a.sampleRate, false)
+    display(outputs[1], remix, a.sampleRate, true)
+    const back = number(2 + base.range[1] - base.range[0])
+    byId("window").textContent = "O refrão entra aos 2 s e devolve a base aos " + back + " s do trecho. Confira os dois encaixes de fone."
+    byId("levels").textContent = "Refrão · velocidade e afinação " + number((speed - 1) * 100) +
+      "% · ajuste RMS " + db(trim) + " · ganho comum aos dois trechos " + db(gain)
+    notice.textContent = ""
+    result.scrollIntoView({block: "nearest"})
+  } catch (error) {
+    if (token !== revision) return
+    invalidate()
+    notice.textContent = error instanceof DOMException ? "Falha ao abrir o áudio. Tente um WAV ou MP3 válido." : error.message
+  } finally {
+    prepare.disabled = false
+  }
+}
+</script>
+</body>
+</html>
