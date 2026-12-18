@@ -630,8 +630,22 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       next.rest?.fromMs === before.rest?.fromMs && next.rest?.toMs === before.rest?.toMs
   }
 
+  // Whether new timing puts the voice under what is left of a sounding move, by the
+  // roteiro's own test: a return answers to the rest it was armed with, which the new plan
+  // must still give it whole; any other move stays clear of the protected windows.
+  function overVoice(d, fx, next) {
+    const {rest} = fx.planned, at = engine.decks[d].positionMs(), {startMs, tailMs} = reservation(fx)
+    if (rest && !(next?.rest?.toMs >= rest.toMs)) return true
+    const [from, to] = rest ? [Math.max(at, rest.fromMs), rest.toMs] : [Math.max(at, startMs), tailMs]
+    // A vocal cue the DJ confirmed protects its sixteen beats, as in the planner's measured phrases.
+    const beat = 60_000 / engine.decks[d].bpm
+    const cues = (track(d)?.markers ?? []).filter(m => m.type === "vocal").map(m => [m.ms, m.ms + 16 * beat])
+    return [...pilots[d].protectedWindows, ...cues].some(([start, end]) => from < end && to > start)
+  }
+
   // One moment can call for a different throw or block at another level. Only an
-  // unchanged move stays armed; what already sounds rings out.
+  // unchanged move stays armed; what already sounds rings out, unless new timing
+  // (lyrics, beats, a first cue) brings the voice in under it.
   function release(d, timingChanged = false) {
     const plan = script(d), effects = Object.values(live[d])
     const kept = effects.filter(fx => !fx.moveId || fx.state === "on")
@@ -646,6 +660,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
       const unchanged = sameSpot(fx, next)
       if (fx.state === "on" && unchanged) continue
+      // A move with no record of how it was armed cannot be vouched for: it goes, as an armed one does.
+      if (fx.state === "on" && settings.on && before) {
+        if (!overVoice(d, fx, next)) continue
+        say(d, `${who(before)} encerrou ${NAMES[fx.kind]} antes do fim: a voz entra neste trecho`, "auto")
+      }
       const fits = unchanged && !blocker(kept.map(reservation), next)
       if (!fits || next.sliceBeats !== before.sliceBeats || fx.presence !== presence(fx.kind)) {
         engine.oneClickFx(d, fx.kind, {})
