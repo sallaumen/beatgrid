@@ -1314,6 +1314,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   let restQ = null // the low-pass's own resonance, read before the first Varredura touches it
   let firstEar = -1 // the side a Ping-pong's first repeat sounds on: the other one each throw
   const trackedBuses = {}
+  let recovery = null // Keep Show out of the dry bar after an automatic repeat.
   const live = {} // kind -> {token, context, spot, plan, timer, clock, sounding}
 
   const report = (kind, state, extra = {}) => emit("oneClickFx", {deck: deck.id, kind, state, ...extra})
@@ -1855,6 +1856,9 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
       if (live[kind] !== armed) return
       clock.disconnect()
       delete live[kind]
+      if (kind === "repete" && armed.context.move?.protectUntilMs > armed.spot.endMs) {
+        recovery = armed.context.move
+      }
       report(kind, "off", {reason: "done", moveId: armed.context.move?.id ?? null})
     }
     clock.start()
@@ -1933,6 +1937,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
         return {ok: true, state: "off"}
       }
       if (!deck.audible()) return {ok: false, reason: "parado"}
+      if (kind === "repete" && context.move && deck.loop?.on) return {ok: false, reason: "ocupado"}
       if (TRANSITION_FX.includes(kind) && filterTaken()) return {ok: false, reason: "transicao"}
       return arm(kind, context)
     },
@@ -1943,6 +1948,13 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     state(kind) {
       return live[kind] ? (live[kind].sounding ? "on" : "armed") : "off"
     },
+    // A hand loop takes the record immediately. Leave other layers alone.
+    loopStarted() {
+      if (live.repete?.context.move) cancel("repete")
+    },
+    repeatReservation() {
+      return live.repete?.context.move ?? recovery
+    },
     // Whether an effect holds the deck's dry ("dry") or its filters ("filters") right now: what
     // they read is the effect's, not the DJ's, and reset() gives it back.
     holds(part) {
@@ -1951,12 +1963,14 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     },
     // A load, an eject or a transition takes the deck: every effect stops (tails still ring).
     reset() {
+      recovery = null
       for (const kind of Object.keys(live)) cancel(kind, "reset")
     },
     // A loop repeats the source under the running audio envelope. Keep
     // independent effects, but never double up a dry replacement or let
     // a future start fire against the previous pass of the record.
     moved({loopWrap = false} = {}) {
+      recovery = null
       for (const [kind, armed] of Object.entries(live)) {
         // The media clock may cross the boundary a render quantum before
         // Web Audio. Keep the sweep deliberately scheduled on that wrap.

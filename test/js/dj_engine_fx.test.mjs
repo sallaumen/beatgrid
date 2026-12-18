@@ -221,6 +221,44 @@ test("a rehearsed bass swap still starts while Auto chops the dry: the chop is t
   assert.equal(deck.fx.holds("dry"), false)
 })
 
+test("a beat loop takes over an armed Auto repeat and keeps the DJ's independent filter", t => {
+  const {engine, a, tick, reports} = booth(t)
+  const {fx} = engine.decks.a
+  a.at(9)
+  engine.oneClickFx("a", "radio", {})
+  a.at(9.45)
+  tick(400)
+  assert.equal(fx.state("radio"), "on")
+  const repeat = {move: {id: "repeat", fromMs: 10_000, landMs: 12_000, sliceBeats: 2}}
+  assert.equal(engine.oneClickFx("a", "repete", repeat).state, "armed")
+  engine.beatLoop("a", 1)
+  assert.equal(fx.state("repete"), "off")
+  assert.equal(fx.state("radio"), "on")
+  assert.equal(reports.at(-1).moveId, repeat.move.id)
+  assert.equal(reports.at(-1).reason, "hand")
+  assert.deepEqual(engine.oneClickFx("a", "repete", repeat), {ok: false, reason: "ocupado"})
+  engine.beatLoop("a", 1)
+  assert.equal(engine.oneClickFx("a", "repete", repeat).state, "armed")
+})
+
+test("closing a hand loop restores direct sound immediately if Auto is repeating", t => {
+  const {engine, a, tick} = booth(t)
+  const deck = engine.decks.a
+  a.at(9)
+  engine.loopControl("a", "in")
+  assert.equal(engine.oneClickFx("a", "repete", {move: {id: "repeat", fromMs: 10_000, landMs: 12_000, sliceBeats: 2}}).state, "armed")
+  a.at(9.85)
+  tick(850)
+  assert.equal(deck.fx.state("repete"), "on")
+  a.at(11.2)
+  deck.dry.gain.value = 0
+  engine.loopControl("a", "out")
+  assert.equal(deck.fx.state("repete"), "off")
+  assert.equal(deck.dry.gain.value, 1)
+  assert.equal(deck.fx.rack().repete.ret.gain.value, 0)
+  assert.equal(engine.loopState("a").on, true)
+})
+
 test("wrapping a manual beat loop preserves a running effect, a seek still stops it", t => {
   const {a, engine, tick} = booth(t)
   a.at(9)

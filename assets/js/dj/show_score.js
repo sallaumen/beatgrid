@@ -72,6 +72,10 @@ export function scheduleShowGesture(deck, event, when, rate = 1) {
   }
 }
 
+function overlapsRepeat(event, move) {
+  return move && event.atMs < (move.protectUntilMs ?? move.landMs) && move.fromMs < event.endMs
+}
+
 export function createShow(ctx, transport, audioFor, onSettled) {
   let armed = false, timer, track = null, plan = null, run = null
   const history = new Map(), skipped = new Set()
@@ -133,7 +137,7 @@ export function createShow(ctx, transport, audioFor, onSettled) {
     if (run || !ready || !neutral || !(rate > 0) || history.size === 3) return
     const event = plan.find(e => !history.has(e.id) && !skipped.has(e.id) &&
       e.endMs <= until && e.atMs >= pos && (e.atMs - pos) / rate <= 400)
-    if (!event) return
+    if (!event || overlapsRepeat(event, deck.fx?.repeatReservation())) return
     const when = deck.cueClock(event.atMs / 1000) ?? now + (event.atMs - pos) / (1000 * rate)
     if (when < now) return
     const end = when + (event.endMs - event.atMs) / (1000 * rate)
@@ -144,6 +148,9 @@ export function createShow(ctx, transport, audioFor, onSettled) {
   return {
     tick,
     cancel,
+    overlaps(deck, move) {
+      return run?.deck === deck && overlapsRepeat(run.event, move)
+    },
     markersChanged(deck) {
       if (deck?.showTrack !== track) return
       const audio = armed && audioFor(track.id)
@@ -170,7 +177,7 @@ export function createShow(ctx, transport, audioFor, onSettled) {
         if (events.length === 3) break
         if (history.has(event.id) || skipped.has(event.id) || event.endMs > until) continue
         const scheduled = run?.event.id === event.id
-        if (!scheduled && event.atMs < positionMs) continue
+        if (!scheduled && (event.atMs < positionMs || overlapsRepeat(event, deck.fx?.repeatReservation()))) continue
         const active = scheduled && ctx.currentTime >= run.when && positionMs >= event.atMs
         events.push({...event, status: active ? "active" : "upcoming"})
       }
