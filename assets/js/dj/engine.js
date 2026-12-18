@@ -1561,8 +1561,6 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // in progress WITHOUT restoring the fader (the transition steers it).
     resetScratch(from.id, false)
     resetScratch(to.id, false)
-    from.fx.reset()
-    to.fx.reset()
     // null → the incoming deck starts wherever it is cued (manual fire); armed
     // hints resolved their to_ms into the pending seek at load time.
     const toMs = transition["to_ms"] ?? null
@@ -1586,6 +1584,11 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // the deck going back on air is the dead-air bug from the party).
     settleTransitionParams(from)
     settleTransitionParams(to)
+    // After the settle: an effect's release back to rest is a scheduled ramp too, and
+    // the settle would pin the outgoing dry or filter where the effect held it.
+    const releasedDry = from.fx.holds("dry")
+    from.fx.reset()
+    to.fx.reset()
     neutralizeIncoming(to, type)
     // The incoming chain was just washed neutral — tell the UI so the FX
     // sliders don't lie over transparent audio.
@@ -1697,7 +1700,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       const autoHint = mode === "auto" ? state.hint : null
       state.fireScale = fitScale(from, autoHint, entryMs, autoHint && run === crossfade ? to : null)
       if (state.fireScale < 0.95) emit("transitionSqueezed", {type, factor: state.fireScale})
-      const overlap = run(from, to, {token, type, wasPlaying, drop, queueDrop, pulse, suggested})
+      const overlap = run(from, to, {token, type, wasPlaying, drop, queueDrop, pulse, suggested, releasedDry})
       state.fireScale = 1
       if (!delayed) land(overlap)
     })
@@ -1961,7 +1964,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   //      rise) — the space between old-gone and new-arriving is what makes it
   //      feel fluid instead of a quick crossfade;
   //   5. the tail rings out as the feedback eases back down.
-  function echo(from, to, {token, wasPlaying}) {
+  function echo(from, to, {token, wasPlaying, releasedDry}) {
     const now = ctx.currentTime
     const bpm = from.bpm ? from.bpm * from.playbackRate : null
     const beatS = bpm ? 60 / bpm : 0.5
@@ -1986,7 +1989,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     from.feedback.gain.linearRampToValueAtTime(0.35, now + total)
 
     // Dry holds a beat (last phrase gets thrown), then dissolves.
-    from.dry.gain.setValueAtTime(from.dry.gain.value, now + dryStart)
+    // A dry an effect gave back at the fire is still easing to unity: hold that, not its start.
+    from.dry.gain.setValueAtTime(releasedDry ? 1 : from.dry.gain.value, now + dryStart)
     from.dry.gain.linearRampToValueAtTime(0, now + dryStart + dryDown)
 
     // Incoming: silent until inStart, then rises out of the tail.
@@ -3189,6 +3193,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     settleTransitionParams(dropped)
     const now = ctx.currentTime
     restoreDeckMix(rescued, now)
+    // An echo-out blooms the feedback: back on air, the DJ's own echo starts from rest.
+    rescued.feedback.gain.linearRampToValueAtTime(ECHO_FEEDBACK, now + 0.3)
     rescued.dry.gain.linearRampToValueAtTime(1, now + (recording ? 0.02 : 0.25))
     rescued.bass.gain.linearRampToValueAtTime(0, now + 0.25)
     // A brake mid-flight left the rate collapsed — restore the deck's own.
@@ -3842,12 +3848,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       programMeter?.stop()
       rehearsal.stop()
       interruptTransition({resumeOutgoing: false})
-      decks.a.pause()
-      decks.b.pause()
       for (const d of ["a", "b"]) {
         decks[d].cueState = null
         resetScratch(d, true)
         settleTransitionParams(decks[d])
+        // Last: pausing releases the deck's effects, and that release must outlive the settle.
+        decks[d].pause()
       }
     },
 
