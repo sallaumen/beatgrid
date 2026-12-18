@@ -188,7 +188,9 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   // A pilot per deck: the record's roteiro and what became of each move, by id.
-  //   fired    move ID → effect heard on this load (null for the breather's separate finale)
+  //   fired    move ID → effect the engine has sounding or heard on this load (null for the breather's separate finale)
+  //   heard    ids whose sound reached the room: "on" precedes it by the landing lead and a silent capture
+  //   lost     armed, then taken back by the engine before sounding; said in the feed if its window passes
   //   skipped  the DJ took it out (the pauta chip, or a press on the armed button)
   //   dropped  Auto let it go on this pass (said in the feed); a rewind gives it back
   //   blocked  due now but its layer is taken, by which effect: dropped if the window closes
@@ -197,7 +199,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   // a pre-listen or a seek spends nothing.
   //   seed     this load's remix: the same roteiro all through the load, another on the next
   function fresh(extra = {}, trackId) {
-    return {load: null, announceLoad: true, plan: [], planKey: null, versePlayed: false, fired: new Map(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
+    return {load: null, announceLoad: true, plan: [], planKey: null, versePlayed: false, fired: new Map(), heard: new Set(), lost: new Set(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
       blocked: new Map(), comparison: null, finale: null, seed: seeds(trackId), ...extra}
   }
 
@@ -337,6 +339,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   const armedMove = (d, id) => Object.values(live[d]).some(fx => fx.moveId === id)
+  // Whether Auto can still play a move from where the needle is: the count, the pauta
+  // and "Próximo" must promise the same moves the pilot will arm.
+  const playable = (d, pilot, move, at, beat) => !pilot.fired.has(move.id) && !pilot.skipped.has(move.id) &&
+    !pilot.dropped.has(move.id) && (armedMove(d, move.id) || at <= armWindow(move, beat).to)
 
   // Auto's count, read fresh: what sounded, over that plus what can still sound from here
   // (ahead of the needle, not taken out, not let go). It can always reach "n de n".
@@ -349,9 +355,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (move !== null && isSupportFx(move.kind) === support) used++
     }
     for (const move of plan) {
-      if (isSupportFx(move.kind) !== support || pilot.fired.has(move.id)) continue
-      if (!pilot.skipped.has(move.id) && !pilot.dropped.has(move.id) &&
-        (armedMove(d, move.id) || at <= armWindow(move, beat).to)) left++
+      if (isSupportFx(move.kind) === support && playable(d, pilot, move, at, beat)) left++
     }
     return {used, total: used + left}
   }
@@ -362,9 +366,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (!track(d)) return ""
     if (!settings.on) return "Auto desligado"
     const deck = engine.decks[d], pilot = pilots[d], at = deck.positionMs()
-    const repeat = script(d).find(move => move.kind === "repete" && !pilot.fired.has(move.id) &&
-      !pilot.skipped.has(move.id) && !pilot.dropped.has(move.id) &&
-      (armedMove(d, move.id) || at <= armWindow(move, 60_000 / deck.bpm).to))
+    const repeat = script(d).find(move => move.kind === "repete" && playable(d, pilot, move, at, 60_000 / deck.bpm))
     if (!repeat) return "Auto · Sem Repete previsto"
     const when = deck.loop?.on && repeat.fromMs >= deck.loop.endMs ? "após o loop" : `em ${clock(moveStart(repeat))}`
     if (repeat.answer) return `Auto · Repete em camada ${when}`
@@ -678,6 +680,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   function paintCaption(d, positionMs) {
     const caption = captions[d]
     const sounding = Object.values(live[d]).filter(fx => soundingNow(fx, positionMs))
+    for (const fx of sounding) if (fx.moveId) pilots[d].heard.add(fx.moveId)
     const [auto, hand] = sources[d]
     if (auto && hand) {
       const names = automatic => sounding.filter(fx => !!fx.moveId === automatic)
@@ -777,6 +780,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         pilot.newAudioPlan = false
         release(d, timingChanged)
       }
+      // "on" precedes the sound (a landing lead, a silent capture): note what was heard.
+      for (const fx of Object.values(live[d])) if (fx.moveId && soundingNow(fx, deck.positionMs())) pilot.heard.add(fx.moveId)
       if (settings.on && onAir && !snap.transitioning) play(d, pilot, deck, loaded)
       paintPilot(d)
     }
@@ -793,6 +798,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         // Not due yet. After a rewind, what Auto let go on the last pass is back.
         pilot.dropped.delete(move.id)
         pilot.blocked.delete(move.id)
+        pilot.lost.delete(move.id)
         continue
       }
       if (pilot.fired.has(move.id) || pilot.skipped.has(move.id) || pilot.dropped.has(move.id)) continue
@@ -801,6 +807,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         // waiting on a taken layer the whole time, and that is a drop the DJ must hear of.
         const holder = pilot.blocked.get(move.id)
         if (holder) drop(d, pilot, move, `ocupado, ${NAMES[holder]} ainda soava`)
+        // Armed and then taken back by the engine (the record moved, a late landing).
+        else if (pilot.lost.delete(move.id) && !armedMove(d, move.id)) drop(d, pilot, move, "armou, mas não chegou a soar")
         continue
       }
       if (armedMove(d, move.id)) continue
@@ -852,6 +860,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         ...(move.protectUntilMs ? {protectUntilMs: move.protectUntilMs} : {}),
         ...(move.answer ? {answer: true} : {}), ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
     if (!result.ok) return drop(d, pilot, move, refusal(d, move.kind, result.reason))
+    pilot.lost.delete(move.id)
     say(d, `${who(move)} armou ${NAMES[move.kind]}${where(move)}${move.finale ? " · a voz do fim" : ""}`, "auto")
   }
 
@@ -1038,6 +1047,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const nextMoveId = state === "off" ? null : moveId
       if ((live[deck][kind]?.moveId ?? null) !== nextMoveId) pilot.wave = null
       if (state === "off") {
+        const was = live[deck][kind]
+        // The count pays for what sounded: an effect taken back before its sound reached
+        // the room costs nothing, and the same pass or a rewind may still play it. Where
+        // the needle went says nothing: only what was seen sounding, or ran to its end.
+        if (moveId && was && pilot.fired.has(moveId) && !pilot.heard.has(moveId) && reason !== "done") {
+          pilot.fired.delete(moveId)
+          pilot.playedDecision.delete(moveId)
+          if (was.planned?.verse) pilot.versePlayed = false
+        }
+        if (moveId && !releasing && !pilot.fired.has(moveId) && !["hand", "filter", "done"].includes(reason)) pilot.lost.add(moveId)
         delete live[deck][kind]
         sheet?.activity(deck, kind, "off")
         // The DJ's hand on a move still armed takes it out of the roteiro (its chip puts
@@ -1130,13 +1149,17 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       const plan = loaded ? roteiro(d) : NOTHING
       const why = !loaded ? "sem-faixa" : !(deck.bpm > 0) ? "sem-bpm" : plan.length === 0 ? "vazio" : !settings.on ? "desligado" : null
-      const gone = id => pilot.fired.has(id) || pilot.skipped.has(id) || pilot.dropped.has(id)
       const loopEndMs = deck.loop?.on ? deck.loop.endMs : Infinity
+      const beat = 60_000 / deck.bpm
+      // A move whose arm window the needle passed reads as past, like one Auto let go.
+      const missed = new Set(pilot.dropped.keys())
       let coming
       for (const move of script(d)) {
-        if (!gone(move.id) && moveStart(move) > positionMs && (!coming || moveStart(move) < moveStart(coming))) coming = move
+        if (!playable(d, pilot, move, positionMs, beat)) {
+          if (!pilot.fired.has(move.id) && !pilot.skipped.has(move.id)) missed.add(move.id)
+        } else if (moveStart(move) > positionMs && (!coming || moveStart(move) < moveStart(coming))) coming = move
       }
-      return {...pautaItems({plan: script(d), done: pilot.fired, dropped: pilot.dropped, skipped: pilot.skipped,
+      return {...pautaItems({plan: script(d), done: pilot.fired, dropped: missed, skipped: pilot.skipped,
         live: live[d], audioPositionMs: fxClock[d], positionMs, loopEndMs, bpm: deck.bpm}), on: settings.on, load: deck.loadToken, why, total: plan.filter(m => !isSupportFx(m.kind)).length,
         reason: why === "vazio" ? `${emptyReason(loaded, deck)} (${profileLabel().toLowerCase()})` : null,
         ahead: coming ? {name: NAMES[coming.kind], label: coming.label, atMs: moveStart(coming),
