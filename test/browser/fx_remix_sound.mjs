@@ -833,6 +833,22 @@ async function lab() {
     return cross / power
   }
 
+  // A climbing high-pass cuts level, but it turns the edges of a hot, flat-topped wave into
+  // spikes over the record's own peak, from the first sample the filter is switched in. The
+  // remix headroom holds them; a quiet record's climb is not touched (it stays exactly linear:
+  // half the record gives half the output), and the landing gets the dry record back.
+  {
+    const square = level => (n, rate) => Float32Array.from({length: n}, (_, i) => level * Math.tanh(15 * Math.sin(2 * Math.PI * 160 * i / rate)))
+    Object.assign(signals, {hotSquare: square(0.9), quietSquare: square(0.2), quieterSquare: square(0.1)})
+    const climb = signal => render({signal, seconds: 3.8, kind: "subida", fire: {gridPhaseMs: BASE_MS + 3000}})
+    const dry = (await render({signal: "hotSquare", seconds: 3.8})).out
+    const hot = await climb("hotSquare"), quiet = (await climb("quietSquare")).out, quieter = (await climb("quieterSquare")).out
+    let apartMost = 0
+    for (let i = at(0.9); i < at(3.1); i++) apartMost = Math.max(apartMost, Math.abs(quiet[i] - 2 * quieter[i]))
+    report.hotClimb = {startMs: hot.on.startMs, endMs: hot.on.endMs, dryPeak: peakOf(dry, 0.9, 3.1), peak: peakOf(hot.out, 1, 3), first15msPeak: peakOf(hot.out, 1, 1.015),
+      afterDb: apart(hot.out, 3.005, dry, 3.005, 0.25), quietPeak: peakOf(quiet, 1, 3), quietLinearDb: db(apartMost / peakOf(quiet, 1, 3))}
+  }
+
   // QUEDA DO GRAVE: one bar (four beats, 1 s to 3 s). Steady noise shows what leaves and what
   // stays, band by band; the mastered band shows the "one" (a kick at 3 s) and the headroom.
   {
@@ -1153,6 +1169,12 @@ try {
   near(report.subida.attackDb, 0, 1.5, "Subida downbeat against the dry attack, dB")
   assert.ok(report.subida.heldDb < -70, `Subida changed the DJ’s closed filter by ${report.subida.heldDb} dB`)
   assert.ok(report.subida.afterDb < -60, `Subida's released deck differs from dry by ${report.subida.afterDb} dB`)
+  const hotClimb = report.hotClimb
+  assert.deepEqual([hotClimb.startMs, hotClimb.endMs], [1000, 3000], "the hot climb is the hand's four beats")
+  assert.ok(hotClimb.dryPeak < 0.98, `the hot record alone peaks at ${hotClimb.dryPeak}`)
+  assert.ok(hotClimb.peak <= 0.98 && hotClimb.first15msPeak <= 0.98, `Subida lifted a hot record's peak over the headroom ceiling: ${JSON.stringify(hotClimb)}`)
+  assert.ok(hotClimb.afterDb < -70, `the hot record after its climb landed differs from dry by ${hotClimb.afterDb} dB`)
+  assert.ok(hotClimb.quietPeak < 0.8 && hotClimb.quietLinearDb < -100, `the headroom touched a quiet climb: ${JSON.stringify(hotClimb)}`)
   for (const [chop, levels] of Object.entries(report.headroom)) {
     near(db(levels.dryPeak), -2, 1, `${chop}: dry band peak after EQ, dBFS`)
     assert.equal(levels.overs, 0, `Jato + Dub + ${chop}: ${levels.overs} full-scale samples, peak ${db(levels.wetPeak)} dBFS`)

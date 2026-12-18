@@ -49,11 +49,13 @@ export function createRemixHeadroom(ctx, input, output) {
   }
 
   return {
-    protect(start, end, tailS = 0, {coverEdges = false} = {}) {
+    protect(start, end, tailS = 0, {coverEdges = false, coverStart = coverEdges} = {}) {
       if (!mix) connect()
       // A looping filter can peak on the wrap itself. Finish fading in
       // before its first sample and only fade out after its last.
-      const window = coverEdges ? {start: start - EDGE_S, end: end + EDGE_S} : {start, end}
+      // A filter switched in at `start` peaks from its first sample: coverStart finishes the
+      // fade in before it and still ends on `end`, where the record returns uncorrected.
+      const window = {start: coverStart ? start - EDGE_S : start, end: coverEdges ? end + EDGE_S : end}
       windows.push(window)
       schedule()
       return () => {
