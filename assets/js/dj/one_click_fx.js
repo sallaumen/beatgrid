@@ -157,7 +157,8 @@ const TRANSITION_FX = Object.freeze([...FILTER_FX, ...DRY_FX, "horizonte", "acen
 const BUS = Object.freeze({eco: "echo", salao: "room", pingpong: "pingpong", dub: "dub", jato: "jato", repete: "repete",
   reverso: "reverso", phaser: "phaser"})
 // Effects that can lift a peak over the record's own: the remix headroom watches while they sound.
-const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
+// A climbing high-pass cuts level, yet it turns a hot record's flat tops into spikes over its own peak.
+const PEAK_FX = Object.freeze(["dub", "jato", "varredura", "eco", "pingpong", "radio", "subida", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 // The slope of a gate's default edge: short enough to keep the stroke, long enough not to click.
 const EDGE_S = 0.003
 const BEDS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
@@ -1624,10 +1625,12 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     const {spot, plan} = armed
     const startS = at(spot.startMs), endS = at(spot.endMs), tailEndS = at(plan.tailEndMs)
     const loopClimb = kind === "subida" && !!spot.loop
-    if (spot.verse || PEAK_FX.includes(kind) || loopClimb) {
+    if (spot.verse || PEAK_FX.includes(kind)) {
       // A delay rings on after its send shuts: the guard stays until its last repeat.
       const tailS = ["dub", "eco", "pingpong"].includes(kind) ? tailEndS - endS : 0
-      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb})
+      // The climb's filter is switched in within a millisecond and can peak at once. Its
+      // landing gives the record back: only a loop's wrap keeps the guard past the end.
+      armed.releasePeak = headroom.protect(startS, tailEndS, tailS, {coverEdges: loopClimb, coverStart: kind === "subida"})
     }
     const beatS = plan.beatMs / rate() / 1000
     const send = param => openSend(param, startS, plan.attackMs / rate() / 1000, at(plan.fadeFromMs), endS)
