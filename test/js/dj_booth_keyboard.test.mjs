@@ -94,21 +94,52 @@ test("fine seeking after clicking a record overview keeps arrows away from the c
   assert.deepEqual(calls, [])
 })
 
-test("browsing the FX sheet keeps transport keys local until focus returns to the desk", () => {
+test("the open FX sheet keeps only the keys its focused control uses; the booth answers the rest once", () => {
   const {doc, rehearsal, body, slider, pointerUp, key, calls} = fixture()
   rehearsal.open = false
   const inSheet = selector => selector === "#dj-fxsheet" ? {} : null
-  doc.activeElement = {tagName: "BUTTON", closest: inSheet}
-  for (const k of ["T", "a", "e", "n", "ArrowLeft", "ArrowRight"]) assert.equal(key(k), false)
-  assert.deepEqual(calls, [])
+  const own = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown", " ", "Enter", "Tab", "Escape"]
+  const checkbox = {tagName: "INPUT", type: "checkbox", closest: inSheet}
+  // A tab, a switch, a priority bar and the scrolling catalog are not fields: only named keys and Space are theirs.
+  for (const target of [{tagName: "BUTTON", closest: inSheet}, {tagName: "DIV", closest: inSheet}, checkbox]) {
+    doc.activeElement = target
+    calls.length = 0
+    for (const k of own) assert.equal(key(k), false, `${k} stays with the sheet's ${target.tagName}`)
+    assert.deepEqual(calls, [])
+    for (const k of ["T", "w", "x", "a", "e", "R", "n", ",", "."]) assert.equal(key(k), true, `${k} reaches the booth`)
+    assert.deepEqual(calls, ["fire", 1000, "cancel", "auto", "eco", "radio", "skip", "lyric-1", "lyric1"])
+  }
 
+  // A sheet slider keeps focus after the pointer so its arrows go on adjusting it, not the crossfader.
   slider.closest = inSheet
+  calls.length = 0
   pointerUp()
   assert.equal(doc.activeElement, slider)
-  assert.equal(key("ArrowRight"), false)
+  for (const k of own) assert.equal(key(k), false)
+  assert.equal(key("n"), true)
+  assert.equal(key("n", true), true, "a held key is swallowed, not repeated")
+  assert.deepEqual(calls, ["skip"])
+
+  // A field that takes typing keeps every key, in the sheet as on the desk.
+  calls.length = 0
+  for (const field of [{tagName: "INPUT", type: "text", closest: inSheet}, {tagName: "TEXTAREA", closest: inSheet},
+    {tagName: "SELECT", closest: inSheet}, {tagName: "DIV", isContentEditable: true, closest: inSheet}]) {
+    doc.activeElement = field
+    for (const k of ["e", "n", "T", "ArrowRight", " "]) assert.equal(key(k), false)
+  }
+  assert.deepEqual(calls, [])
+
   doc.activeElement = body
   assert.equal(key("ArrowRight"), true)
   assert.deepEqual(calls, [.56])
+})
+
+test("outside the sheet a focused fader keeps every key, as before", () => {
+  const {doc, rehearsal, slider, key, calls} = fixture()
+  rehearsal.open = false
+  doc.activeElement = slider
+  for (const k of ["e", "n", "ArrowRight"]) assert.equal(key(k), false)
+  assert.deepEqual(calls, [])
 })
 
 test("only a pointer selection of the set hands the shortcuts back to the decks", () => {
