@@ -4,7 +4,8 @@
 // a connection registry. The other fakes in this suite jump to the last value written, so a
 // release that a later cancelScheduledValues removes looks finished to them.
 // It renders no audio. It answers "what value does this param have at time t?" and
-// "which nodes are still connected?". A browser still has the last word on sound.
+// "which nodes are still connected?". Its `.value` is exact and reflects a write made in the
+// same task, which a browser's does not. A browser still has the last word on sound.
 
 export class SimParam {
   constructor(ctx, value, name) {

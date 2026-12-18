@@ -68,7 +68,7 @@ test("a crossfade fired during a Varredura reopens the outgoing low-pass", async
   assert.ok(deck.lpf.frequency.value > 19_000, `outgoing low-pass is at ${Math.round(deck.lpf.frequency.value)} Hz a second into the crossfade`)
 })
 
-test("pauseAll during a Repete leaves the deck audible on its next CUE preview", async t => {
+test("pauseAll during a Repete gives the deck its dry path back", async t => {
   const rig = await onAir(t)
   const {engine, run} = rig, deck = engine.decks.a
   intoRepete(rig)
@@ -88,6 +88,52 @@ test("rescuing an echo-out puts the delay feedback back at rest", async t => {
   run(1_000)
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value.toFixed(3)} a second after the rescue`)
 })
+
+test("rescuing an echo-out with the echo knob open keeps the deck at its level", async t => {
+  const {engine, run} = await onAir(t, 20)
+  const deck = engine.decks.a
+  engine.setEchoSend("a", 0.5)
+  run(3_000)
+  // What the deck sums to once its repeats have built up: the knob's compensation keeps it at unity.
+  const level = () => (1 + deck.echoSend.gain.value / (1 - deck.feedback.gain.value)) * deck.channel.gain.value
+  const before = level()
+  assert.equal(engine.fireManual("echo").ok, true)
+  await Promise.resolve()
+  run(2_900)
+  assert.equal(engine.cancelTransition().ok, true)
+  run(5_000)
+  assert.ok(Math.abs(level() - before) < 0.01, `the rescued deck sums to ${level().toFixed(3)}, ${before.toFixed(3)} before the echo-out`)
+})
+
+test("a breather fired during a Repete opens the outgoing dry at once", async t => {
+  const rig = await onAir(t)
+  const {engine, run, track} = rig, deck = engine.decks.a
+  engine.armHint({track: track("two"), transition: {type: "echo", breather: true, from_ms: 56_000, to_ms: 500, gap_ms: 2_500}})
+  intoRepete(rig)
+  engine.fireHint()
+  await Promise.resolve()
+  assert.equal(deck.fx.state("repete"), "off")
+  run(50)
+  assert.ok(deck.dry.gain.value > 0.8, `outgoing dry is ${deck.dry.gain.value.toFixed(2)} 50 ms into the breather`)
+})
+
+const midway = armed => (armed.startMs + armed.endMs) / 2
+for (const [kind, param, rest, held] of [["tremolo", deck => deck.dry.gain, 1, armed => armed.plan.fromMs + armed.plan.stepMs * 2.5],
+  ["radio", deck => deck.lpf.frequency, 20_000, midway]]) {
+  test(`a fade fired during a ${kind} leaves the outgoing chain at rest`, async t => {
+    const {engine, reports, run, a} = await onAir(t)
+    const deck = engine.decks.a
+    assert.equal(engine.oneClickFx("a", kind, {}).ok, true)
+    const armed = reports.at(-1)
+    run(Math.round(held(armed) - a.currentTime * 1000))
+    assert.equal(deck.fx.state(kind), "on")
+    assert.ok(Math.abs(param(deck).value - rest) > rest * 0.1, `the ${kind} holds the chain off rest`)
+    assert.equal(engine.fireManual("fade").ok, true)
+    await Promise.resolve()
+    run(1_000)
+    assert.ok(Math.abs(param(deck).value - rest) < rest * 0.02, `${kind}: ${param(deck).value} a second into the fade`)
+  })
+}
 
 const block = (fromMs, landMs) => ({move: {id: `m@${landMs}`, fromMs, landMs, label: null}})
 

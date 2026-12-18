@@ -1596,7 +1596,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
     const naturalGap = origin === "ended" && transition.finish_at_end && transition.ending_gap_ms > 0
     if (breather || naturalGap) {
-      breatherOut(from, to, transition, event, token, naturalGap, paddedEnd)
+      breatherOut(from, to, transition, event, token, naturalGap, paddedEnd, releasedDry)
       return
     }
     const wasPlaying = to.audible()
@@ -2240,7 +2240,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   // Respiro do salão: a música que sai toca até o FIM DE VERDADE — o eco
   // estica a última frase, a pista fica em silêncio para agradecer e trocar
   // de par, e só então a próxima entra. A regra do forró, não do rádio.
-  function breatherOut(from, to, transition, event, token, naturalGap, paddedEnd) {
+  function breatherOut(from, to, transition, event, token, naturalGap, paddedEnd, releasedDry) {
     const armedAt = performance.now()
     const style = paddedEnd ? "cut" : transition["type"] || "echo"
     const now = ctx.currentTime
@@ -2254,6 +2254,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       from.settleGain(from.feedback)
       from.feedback.gain.setValueAtTime(feedback, now)
       from.settleGain(from.dry)
+      // The settle dropped the release of an effect that held the dry shut: open it first.
+      if (releasedDry) from.dry.gain.linearRampToValueAtTime(1, now + 0.01)
       from.dry.gain.linearRampToValueAtTime(1 - mix, now + 0.5)
       from.settleGain(from.echoSend)
       from.echoSend.gain.linearRampToValueAtTime(mix * (1 - feedback), now + 0.5)
@@ -3192,9 +3194,10 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     settleTransitionParams(rescued)
     settleTransitionParams(dropped)
     const now = ctx.currentTime
-    restoreDeckMix(rescued, now)
     // An echo-out blooms the feedback: back on air, the DJ's own echo starts from rest.
-    rescued.feedback.gain.linearRampToValueAtTime(ECHO_FEEDBACK, now + 0.3)
+    // Before the mix is restored: an open echo knob sizes its channel from this value.
+    rescued.feedback.gain.value = ECHO_FEEDBACK
+    restoreDeckMix(rescued, now)
     rescued.dry.gain.linearRampToValueAtTime(1, now + (recording ? 0.02 : 0.25))
     rescued.bass.gain.linearRampToValueAtTime(0, now + 0.25)
     // A brake mid-flight left the rate collapsed — restore the deck's own.
@@ -3843,7 +3846,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
 
     // Pause without losing state — used when another audio source (o player
     // global) takes over; loads and the armed hint survive. Params settle at
-    // their CURRENT values; resuming via playPause re-sanitizes the chain.
+    // their CURRENT values, except what an effect held: pausing gives that back.
+    // Resuming via playPause re-sanitizes the chain.
     pauseAll() {
       programMeter?.stop()
       rehearsal.stop()
