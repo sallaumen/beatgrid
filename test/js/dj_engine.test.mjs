@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {audioClock} from "./fixtures/audio_clock.mjs"
 import {paintDeckStatus} from "../../assets/js/dj/deck_status.js"
 import {createEngine} from "../../assets/js/dj/engine.js"
 import {getDeckAudio, loadPeaks, pendingAudioDecode} from "../../assets/js/dj/waveform.js"
 import {watchRoomOutput} from "../../assets/js/dj/outputs.js"
+import {audioClock} from "./fixtures/audio_clock.mjs"
 
 // Media events and the clock are controlled independently: decoding can stall
 // while wall time advances, and canplay can arrive after a stop or a new hint.
