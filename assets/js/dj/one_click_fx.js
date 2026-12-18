@@ -746,10 +746,21 @@ export function balancedRepeat(audio, fromMs, landMs) {
   const key = start + ":" + end
   if (cache.has(key)) return cache.get(key)
   const mid = Math.round((start + end) / 2)
+  // Steady bass can hide a decaying note or a stronger answer. Only
+  // measure the midrange for candidates that already preserve the pulse.
+  const safe = balancedHalves(audio, start, mid, end, 40, 120, 1) &&
+    balancedHalves(audio, start, mid, end, 250, 3500, 1.5)
+  if (cache.size >= 128) cache.clear()
+  cache.set(key, safe)
+  return safe
+}
+
+function balancedHalves(audio, start, mid, end, lowHz, highHz, maxDb) {
+  const rate = audio.sampleRate
   let first = 0, second = 0
   for (let c = 0; c < Math.min(2, audio.numberOfChannels); c++) {
     const pcm = audio.getChannelData(c)
-    const high = biquad("highpass", 40, rate), low = biquad("lowpass", 120, rate)
+    const high = biquad("highpass", lowHz, rate), low = biquad("lowpass", highHz, rate)
     for (let i = Math.max(0, start - Math.ceil(rate / 10)); i < end; i++) {
       const y = low(high(pcm[i]))
       if (i < start) continue
@@ -757,10 +768,7 @@ export function balancedRepeat(audio, fromMs, landMs) {
       else second += y * y
     }
   }
-  const safe = first > 0 && second > 0 && Math.abs(10 * Math.log10(first / second)) <= 1
-  if (cache.size >= 128) cache.clear()
-  cache.set(key, safe)
-  return safe
+  return first > 0 && second > 0 && Math.abs(10 * Math.log10(first / second)) <= maxDb
 }
 
 // The AM band over a stretch of the decoded record: how much quieter it is in dB

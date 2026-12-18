@@ -127,3 +127,17 @@ test("a vocal swell uses two tracked beats when the double-time tag would leave 
   assert.deepEqual(swells([{ms: 29900, end_ms: 30100, label: "Ô"}, lead]), [])
   assert.deepEqual(swells([lead], {beats: null}), [[30412, 31037]])
 })
+
+test("a balanced pulse cannot license restarting a fading phrase or erasing a stronger answer", async () => {
+  const {balancedRepeat} = await import("../../assets/js/dj/one_click_fx.js")
+  const record = factor => {
+    const data = Float32Array.from({length: 24000}, (_, i) =>
+      0.2 * Math.sin(i * Math.PI * 80 / 4000) +
+      (i < 16000 ? 0.1 : 0.1 * factor) * Math.sin(i * Math.PI * 780 / 4000))
+    return {sampleRate: 8000, length: data.length, numberOfChannels: 2,
+      getChannelData: c => c ? data : new Float32Array(data.length)}
+  }
+  assert.ok(balancedRepeat(record(1.1), 1000, 3000))
+  assert.ok(!balancedRepeat(record(0.8), 1000, 3000))
+  assert.ok(!balancedRepeat(record(1.25), 1000, 3000))
+})
