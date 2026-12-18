@@ -135,6 +135,24 @@ for (const [kind, param, rest, held] of [["tremolo", deck => deck.dry.gain, 1, a
   })
 }
 
+test("SYNC re-times a sounding effect like the pitch fader does", async t => {
+  const {engine, track, reports, run, a} = await engineRig(t)
+  engine.loadDeck("a", track("one"), {autoplay: true})
+  await Promise.resolve()
+  engine.loadDeck("b", {...track("two"), bpm: 129.6}) // SYNC takes deck A to +8 %
+  a.currentTime = 9
+  run(1)
+  const deck = engine.decks.a
+  assert.equal(engine.oneClickFx("a", "subida", {}).ok, true)
+  run(Math.round(reports.at(-1).startMs + 100 - a.currentTime * 1000))
+  assert.equal(deck.fx.state("subida"), "on")
+  engine.sync("a")
+  assert.ok(Math.abs(deck.playbackRate - 1.08) < 1e-6)
+  // Its gates were timed for the old speed: the climb would hand the record back off the beat.
+  assert.equal(deck.fx.state("subida"), "off")
+  assert.equal(reports.at(-1).reason, "moved")
+})
+
 const block = (fromMs, landMs) => ({move: {id: `m@${landMs}`, fromMs, landMs, label: null}})
 
 test("a jump re-times every armed effect even when one of them takes another's place", async t => {
