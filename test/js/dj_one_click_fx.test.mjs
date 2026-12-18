@@ -1679,3 +1679,23 @@ test("the three Forrodélico Alta bar settings produce distinct bounded side ret
   })
   assert.ok(levels[0] < levels[1] && levels[1] < levels[2] && levels[2] <= 2, levels.join(", "))
 })
+
+test("a planned vocal rest uses the beat at the word, independent of when Auto arms", t => {
+  const {fx, deck, events, at} = rig(t)
+  const beatTimes = Array.from({length: 80}, (_, i) => i <= 22 ? i * 520 : 11440 + (i - 22) * 490)
+  const line = {ms: 12000, end_ms: 14000, voice_end_ms: 14000, gap_ms: 500, label: "Passo ligeiro"}
+  const move = {id: "voz@0", fromMs: 13510, landMs: 14000, rest: {fromMs: 14000, toMs: 14500}}
+  const fire = () => fx.fire("eco", {lyrics: [line], beatTimes, move})
+  deck.position = 9900
+  assert.equal(fire().state, "armed")
+  at(3600)
+  assert.ok(events.some(e => e.state === "on" && e.moveId === move.id && e.plan.beatMs === 490))
+})
+
+test("a slower landing refuses a planned echo even if the current beat fits", t => {
+  const {fx} = rig(t)
+  const beatTimes = Array.from({length: 80}, (_, i) => i <= 22 ? i * 480 : 10560 + (i - 22) * 520)
+  const line = {ms: 12000, end_ms: 14000, voice_end_ms: 14000, gap_ms: 500, label: "Passo lento"}
+  const move = {id: "voz@0", fromMs: 13480, landMs: 14000, rest: {fromMs: 14000, toMs: 14500}}
+  assert.equal(fx.fire("eco", {lyrics: [line], beatTimes, move}).ok, false)
+})
