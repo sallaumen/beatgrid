@@ -24,6 +24,7 @@ import {suspensionProfile} from "./fx_tonal.js"
 const BAND_BLOCKS = Object.freeze(["subida", "jato", "varredura", "repete", "queda", "phaser", "tremolo", "horizonte", "acento", "calor", "suspensao", "foco", "oitava"])
 const REFUSED_MS = 600
 const COPILOT_MS = 400 // a timer, not rAF: Auto keeps its rules with the tab in the background
+const MEASURE_MS = 6 // the signal measuring a plan may do in one go on the page's thread
 const HOLD_MS = 280 // a press this long opens the block picker instead of arming
 
 const FEED_MS = 6_000 // the feed by the pads leaves after this
@@ -200,7 +201,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   //   seed     this load's remix: the same roteiro all through the load, another on the next
   function fresh(extra = {}, trackId) {
     return {load: null, announceLoad: true, plan: [], planKey: null, versePlayed: false, fired: new Map(), heard: new Set(), lost: new Set(), skipped: new Set(), dropped: new Map(), decisions: [], protectedWindows: [], playedDecision: new Map(),
-      blocked: new Map(), comparison: null, finale: null, seed: seeds(trackId), ...extra}
+      blocked: new Map(), comparison: null, finale: null, work: null, whenPlanned: null, seed: seeds(trackId), ...extra}
   }
 
   // A DJ can read the pauta or skip a move between the load and Auto's next timer tick.
@@ -298,6 +299,31 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     return {...view, scores: preview.scores ?? null, measuring: !!preview.work}
   }
 
+  // What a record's signal answered once stays answered: a tuned slider asks the same windows.
+  const answers = new WeakMap()
+  function remembered(work, audio) {
+    if (!answers.has(audio)) answers.set(audio, new Map())
+    const known = answers.get(audio)
+    return (kind, measure) => {
+      const pending = work.probe(kind, (from, to) => {
+        const value = measure(from, to)
+        known.set(kind + ":" + from + ":" + to, value)
+        return value
+      })
+      return (from, to) => {
+        const key = kind + ":" + from + ":" + to
+        return known.has(key) ? known.get(key) : pending(from, to)
+      }
+    }
+  }
+
+  // A plan still being measured is announced when it lands, not as the one it replaces.
+  function whenPlanned(d, tell) {
+    if (settings.on && track(d)) roteiro(d)
+    if (pilots[d].work) pilots[d].whenPlanned = tell
+    else tell()
+  }
+
   // The roteiro of the deck's record at the current level, rebuilt when any input changes
   // (a marker added mid-song is a new array, like a new transcription).
   function roteiro(d) {
@@ -307,16 +333,62 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const revision = harmonicRevision(audio), rateSafe = harmonicRateSafe(deck)
     const key = [deck.loadToken, settingsKey, deck.bpm, lengthMs(deck), revision, rateSafe, loaded?.transcribed].join("|")
     if (pilot.planKey !== key || pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats || pilot.planAudio !== audio) {
-      if (pilot.planKey != null && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers ||
-          pilot.planBeats !== loaded?.beats)) pilot.newTiming = true
-      if (pilot.planKey != null && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)) pilot.newAudioPlan = true
-      const decisions = [], protectedWindows = []
-      const plan = loaded ? composeRecord(loaded, deck, settings, pilot.seed, audio, rateSafe, prepareHarmonic,
-        {decisions, protectedWindows, versePlayed: pilot.versePlayed}) : []
-      pilot.plan = remainingPlan(plan, pilot.fired, d)
-      pilot.decisions = decisions
-      pilot.protectedWindows = protectedWindows
+      const replan = pilot.planKey != null
+      const timing = replan && (pilot.planLyrics !== loaded?.lyrics || pilot.planMarkers !== loaded?.markers || pilot.planBeats !== loaded?.beats)
+      const heard = replan && (pilot.planAudio !== audio || pilot.planRevision !== revision || pilot.planRateSafe !== rateSafe)
+      // A newer change can replace a measuring one before it lands: what is owed adds up.
+      pilot.timingDue ||= timing
+      pilot.audioDue ||= heard
+      pilot.retuning ||= replan && pilot.planTuned !== settingsKey
+      timers.clearTimeout(pilot.measuring)
+      const work = pilot.work = loaded && audio ? scoreMeasurements() : null
+      const tuned = settingsKey
+      const draft = () => {
+        const options = {decisions: [], protectedWindows: [], versePlayed: pilot.versePlayed}
+        return {options, plan: loaded ? composeRecord(loaded, deck, settings, pilot.seed, audio, rateSafe, prepareHarmonic, options,
+          work ? remembered(work, audio) : undefined) : []}
+      }
+      // late: the plan lands between two pilot passes, which then let go of what it dropped.
+      const adopt = ({plan, options}, late) => {
+        pilot.plan = remainingPlan(plan, pilot.fired, d)
+        pilot.decisions = options.decisions
+        pilot.protectedWindows = options.protectedWindows
+        pilot.work = null
+        if (pilot.timingDue) pilot.newTiming = true
+        if (pilot.audioDue || (late && replan)) pilot.newAudioPlan = true
+        pilot.timingDue = pilot.audioDue = pilot.retuning = false
+        const tell = pilot.whenPlanned
+        pilot.whenPlanned = null
+        if (settings.on) tell?.()
+      }
+      // Cold signal measurements can take a second on a long record. They never run on a
+      // pilot tick or a frame: a little now, the rest in slices between tasks. Until the
+      // measured plan lands Auto keeps the one it had, and nothing is said or let go.
+      let next = draft()
+      if (work?.pending()) {
+        work.advance(MEASURE_MS)
+        if (!work.pending()) next = draft()
+      }
+      if (!work?.pending()) adopt(next, false)
+      else {
+        const measure = () => {
+          if (pilot.work !== work || tuned !== settingsKey || deck.loadToken !== pilot.load) return
+          try {
+            work.advance(MEASURE_MS)
+            const ready = work.pending() ? null : draft()
+            if (!ready || work.pending()) return void (pilot.measuring = timers.setTimeout(measure, 0))
+            adopt(ready, true)
+          } catch (error) {
+            // A measurement that fails must not leave the record without a roteiro for good.
+            pilot.work = null
+            pilot.planKey = null
+            throw error
+          }
+        }
+        pilot.measuring = timers.setTimeout(measure, 0)
+      }
       pilot.planKey = key
+      pilot.planTuned = settingsKey
       pilot.planLyrics = loaded?.lyrics
       pilot.planMarkers = loaded?.markers
       pilot.planBeats = loaded?.beats
@@ -538,14 +610,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     paintAuto()
     if (before.on !== settings.on) {
       log(`copiloto de efeitos ${settings.on ? "ligado" : "desligado"} nos dois decks`)
-      if (settings.on) for (const d of DECKS) explainPilot(d)
+      if (settings.on) for (const d of DECKS) whenPlanned(d, () => explainPilot(d))
     } else if ((changed || before.level !== settings.level) && settings.on) {
-      const {trackLimit, minGapBeats} = rules
-      const most = Number.isFinite(trackLimit) ? `até ${trackLimit} por faixa` : "remix contínuo"
       for (const d of DECKS) {
         if (!track(d)) continue
-        const plan = roteiro(d)
-        say(d, `${profileLabel()} · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"} · ${most}, respiro de ${beatsText(minGapBeats)}`, "auto")
+        whenPlanned(d, () => {
+          const {trackLimit, minGapBeats} = rules, plan = roteiro(d)
+          const most = Number.isFinite(trackLimit) ? `até ${trackLimit} por faixa` : "remix contínuo"
+          say(d, `${profileLabel()} · roteiro desta faixa: ${plan.length ? describe(plan) : "vazio"} · ${most}, respiro de ${beatsText(minGapBeats)}`, "auto")
+        })
       }
     }
   }
@@ -565,6 +638,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     releasing = true
     for (const fx of effects) {
       if (!fx.moveId || (settings.on && fx.state !== "armed" && !timingChanged)) continue
+      // An effect the DJ switched off lets go at once, whatever plan is still being measured.
+      if (fx.state === "armed" && rules.off.has(fx.kind)) {
+        engine.oneClickFx(d, fx.kind, {})
+        continue
+      }
       const before = fx.planned, next = plan.find(move => move.id === fx.moveId)
       const unchanged = sameSpot(fx, next)
       if (fx.state === "on" && unchanged) continue
@@ -766,8 +844,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     for (const d of DECKS) {
       const pilot = currentPilot(d), deck = engine.decks[d], loaded = track(d)
       if (pilot.announceLoad) {
-        pilot.announceLoad = false
-        if (settings.on) explainPilot(d, true)
+        if (settings.on && loaded) roteiro(d)
+        if (!pilot.work) {
+          pilot.announceLoad = false
+          if (settings.on) explainPilot(d, true)
+        }
       }
       // Only the deck the room hears: a pre-listen in the headphones is not the show.
       const onAir = Boolean(loaded) && air === d
@@ -817,6 +898,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       if (armedMove(d, move.id)) continue
       // Do not start an old arrangement across the requested change.
       if (request && !move.finale && (request.air !== d || move.tailMs >= request.at || busy())) continue
+      // Nor from the plan a tuning change is about to replace, while the new one is measured.
+      if (pilot.retuning && !move.finale) continue
       const effects = Object.values(live[d]).map(reservation)
       const holder = blocker(effects, move)
       if (holder) pilot.blocked.set(move.id, holder)
@@ -1153,7 +1236,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     pauta(d, positionMs) {
       const pilot = pilots[d], deck = engine.decks[d], loaded = track(d)
       const plan = loaded ? roteiro(d) : NOTHING
-      const why = !loaded ? "sem-faixa" : !(deck.bpm > 0) ? "sem-bpm" : plan.length === 0 ? "vazio" : !settings.on ? "desligado" : null
+      const why = !loaded ? "sem-faixa" : !(deck.bpm > 0) ? "sem-bpm" : plan.length === 0 ? (pilot.work ? "medindo" : "vazio") : !settings.on ? "desligado" : null
       const loopEndMs = deck.loop?.on ? deck.loop.endMs : Infinity
       const beat = 60_000 / deck.bpm
       // A move whose arm window the needle passed reads as past, like one Auto let go.
@@ -1192,6 +1275,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       paintTheme(false)
       sheet?.destroy()
       timers.clearInterval(pilotTimer)
+      for (const d of DECKS) {
+        timers.clearTimeout(pilots[d].measuring)
+        pilots[d].work = null
+      }
       for (const picker of Object.values(pickers)) timers.clearTimeout(picker.hold)
       for (const el of fading) timers.clearTimeout(el._timer)
       fading.clear()

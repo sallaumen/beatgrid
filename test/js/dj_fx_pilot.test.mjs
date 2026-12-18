@@ -1789,3 +1789,153 @@ test("a cue past a move's arm window stops the pauta counting down to it", t => 
   w.run(22_000)
   assert.equal(w.sounded().length, 0)
 })
+
+// A record whose every look at the PCM costs 3 ms: a long record is slow to measure.
+async function coldRecord(t, id, costMs = 3) {
+  t.mock.method(globalThis, "fetch", async () => new Response(new Uint8Array(1)))
+  const pcm = new Float32Array(44_100 * 60), state = {reads: 0}
+  await loadPeaks(id, "/record", {decodeAudioData: async () => ({sampleRate: 44_100, duration: 60, numberOfChannels: 1,
+    getChannelData: () => {
+      state.reads++
+      for (const until = performance.now() + costMs; performance.now() < until;);
+      return pcm
+    }})})
+  return state
+}
+// Twelve windows a plan must measure before it keeps its audio-only move. The record is
+// silent, so none has warmth to add; `shift` asks other windows, as an edit or a marker does.
+const WINDOWS = 12
+const measured = (calorEligible, shift = 0, windows = WINDOWS) => Array.from({length: windows}, (_, i) => calorEligible(i * 700 + shift, i * 700 + 1_500 + shift))
+  .every(warm => !warm)
+const edited = settings => settings.effects.eco?.amount ? 7 : 0
+
+test("cold signal measurements wait their turn instead of holding the pilot's tick", async t => {
+  const record = await coldRecord(t, "cold-record")
+  const w = world(t, {level: "alta", compose: ({calorEligible}) => calorEligible && measured(calorEligible) ? [block("jato", 100_000, 104_000)] : []})
+  w.decks.a.trackId = "cold-record"
+  record.reads = 0
+  const roteiro = () => w.fx.wave("a").roteiro.map(move => move.kind) // what a frame or the pilot's tick asks for
+  assert.deepEqual(roteiro(), [], "Auto keeps the arrangement it had while the record is measured")
+  const held = record.reads
+  assert.ok(held > 0 && held < WINDOWS, `${held} of ${WINDOWS} cold windows were measured in one go`)
+  w.run(400)
+  assert.ok(record.reads >= WINDOWS, "the page measured the rest in slices")
+  assert.deepEqual(roteiro(), ["jato"], "the plan was made again from what was measured")
+  record.reads = 0
+  w.fx.setSettings(setMix(w.fx.settings(), "minGapBeats", 2))
+  assert.deepEqual([roteiro(), record.reads], [["jato"], 0], "what the record answered once is not measured again")
+})
+
+test("a tuning edit that needs new measurements keeps a move that is already armed", async t => {
+  await coldRecord(t, "armed-record")
+  const w = world(t, {level: "alta", compose: ({calorEligible, settings}) =>
+    calorEligible && measured(calorEligible, edited(settings)) ? [block("jato", 20_000, 24_000)] : []})
+  w.decks.a.trackId = "armed-record"
+  w.run(19_600) // armed since 18 s; its arm window closed at 19.5 s
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  w.fx.setSettings(setEffect(w.fx.settings(), "eco", {amount: "muito"}))
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  w.run(21_000)
+  assert.deepEqual(w.events.filter(e => e.kind === "jato").map(e => e.state), ["armed", "on"])
+  assert.equal(w.said(/armou Jato/).length, 1)
+})
+
+test("a marker added mid-song does not cut a measured move that is sounding", async t => {
+  await coldRecord(t, "sounding-record")
+  const w = world(t, {level: "alta", compose: ({calorEligible, markers}) =>
+    calorEligible && measured(calorEligible, markers.length) ? [block("jato", 20_000, 28_000)] : []})
+  w.decks.a.trackId = "sounding-record"
+  w.run(21_000)
+  assert.equal(w.decks.a.fx.state("jato"), "on")
+  w.tracks.a.markers = [{type: "cue", ms: 90_000}] // far from the effect: the new plan keeps the move
+  w.run(22_000) // no frame in between: the pilot's own tick notices the marker
+  assert.equal(w.decks.a.fx.state("jato"), "on")
+})
+
+test("a move that starts sounding while the plan is measured again still pays its slot", async t => {
+  await coldRecord(t, "paying-record")
+  const w = world(t, {level: "alta", compose: ({calorEligible, markers}) =>
+    calorEligible && measured(calorEligible, markers.length) ? [block("jato", 20_000, 24_000), block("phaser", 60_000, 64_000)] : []})
+  w.decks.a.trackId = "paying-record"
+  w.run(19_800)
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  w.tracks.a.markers = [{type: "cue", ms: 90_000}]
+  w.fx.pauta("a", 19_800) // a frame sees the marker and the measuring starts
+  w.run(26_000)
+  assert.deepEqual([w.sounded().map(e => e.kind), w.count()], [["jato"], "1 de 2"])
+})
+
+test("the load notice and a level change announce the measured roteiro, once", async t => {
+  await coldRecord(t, "notice-record")
+  // Without the signal two beds look possible; measured, one is.
+  const w = world(t, {level: "alta", compose: ({calorEligible, settings}) =>
+    !calorEligible ? [block("phaser", 100_000, 104_000), block("jato", 120_000, 124_000)]
+      : measured(calorEligible, settings.level === "media" ? 7 : 0) ? [block("jato", 120_000, 124_000)] : []})
+  const said = w.said(/deck A: roteiro com/).length // what Auto said of the record before its audio
+  w.decks.a.trackId = "notice-record" // decoded earlier tonight: the audio is there at the load
+  w.run(2_000)
+  assert.deepEqual(w.said(/deck A: roteiro com/).slice(said).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
+  w.sense("media")
+  w.run(3_000)
+  assert.deepEqual(w.said(/deck A .*roteiro desta faixa/).map(text => /\d+ na banda/.exec(text)?.[0]), ["1 na banda"])
+})
+
+test("a level change that needs new measurements arms nothing from the plan it replaces", async t => {
+  await coldRecord(t, "level-record")
+  // Média has no bed here, and says so only after a long measuring.
+  const w = world(t, {level: "alta", compose: ({calorEligible, settings}) => {
+    if (!calorEligible) return []
+    return settings.level === "alta" ? (measured(calorEligible) ? [block("jato", 20_000, 24_000)] : []) : (measured(calorEligible, 7, 80), [])
+  }})
+  w.decks.a.trackId = "level-record"
+  w.run(17_950) // the Jato's arm window opens at 18 s, on the pilot's next tick
+  w.sense("media") // the measuring spans that tick
+  w.run(22_000)
+  assert.deepEqual(w.events.filter(e => e.kind === "jato"), [])
+  assert.deepEqual(w.said(/armou Jato/), [])
+})
+
+test("an effect the DJ switches off lets go of its armed move at once", async t => {
+  await coldRecord(t, "off-record")
+  const w = world(t, {level: "alta", compose: ({calorEligible, settings}) =>
+    calorEligible && measured(calorEligible, settings.effects.jato ? 7 : 0) && settings.effects.jato?.on !== false ? [block("jato", 20_000, 24_000)] : []})
+  w.decks.a.trackId = "off-record"
+  w.run(19_600)
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  w.fx.setSettings(setEffect(w.fx.settings(), "jato", {on: false}))
+  assert.equal(w.decks.a.fx.state("jato"), "off")
+  w.run(22_000)
+  assert.deepEqual(w.sounded(), [])
+})
+
+test("a timing change is still owed when a tuning edit replaces its measuring", async t => {
+  await coldRecord(t, "owed-record")
+  const w = world(t, {level: "alta", compose: ({calorEligible, markers, settings}) =>
+    calorEligible && measured(calorEligible, markers.length * 3 + edited(settings)) && !markers.length ? [block("jato", 20_000, 28_000)] : []})
+  w.decks.a.trackId = "owed-record"
+  w.run(21_000)
+  assert.equal(w.decks.a.fx.state("jato"), "on")
+  w.tracks.a.markers = [{type: "cue", ms: 21_500}] // the new timing has no bed here
+  w.fx.pauta("a", 21_000) // a frame sees the marker and the measuring starts
+  w.fx.setSettings(setEffect(w.fx.settings(), "eco", {amount: "muito"})) // and an edit replaces it
+  w.run(22_000)
+  assert.equal(w.decks.a.fx.state("jato"), "off", "the bed that left the roteiro is released")
+})
+
+test("a record loaded while the last one is measured stops that measuring", async t => {
+  const first = await coldRecord(t, "ejected-record")
+  await coldRecord(t, "next-record", 0)
+  let seed = 1
+  const w = world(t, {level: "alta", seeds: () => seed, compose: ({calorEligible, seed}) =>
+    calorEligible && measured(calorEligible) ? [block("jato", 100_000 + seed, 104_000)] : []})
+  w.decks.a.trackId = "ejected-record"
+  w.fx.wave("a")
+  seed = 2
+  w.decks.a.trackId = "next-record"
+  w.decks.a.loadToken++
+  const before = first.reads
+  t.mock.timers.tick(1) // the old slice runs before any frame saw the new load
+  w.run(400)
+  assert.deepEqual(w.fx.wave("a").roteiro.map(move => move.fromMs), [100_002])
+  assert.ok(first.reads - before <= 4, `${first.reads - before} more looks at the ejected record`)
+})
