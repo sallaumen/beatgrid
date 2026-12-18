@@ -112,20 +112,29 @@ test("a change of level keeps the tuning, and clearing it keeps the level and Au
 test("tunedRules: the level's rules with the DJ's mix, what is off, how much of each, and the ceilings", () => {
   assert.deepEqual({...tunedRules(alta), off: null, amount: null}, {...AUTO_LEVELS.alta, trackLimit: 20, off: null, amount: null})
   const tuned = [["eco", {on: false}], ["dub", {amount: "muito"}], ["pingpong", {amount: "pouco"}], ["repete", {cap: 1}],
-    ["plateia", {cap: 2}], ["varredura", {on: false}], ["radio", {on: false}]]
+    ["varredura", {on: false}], ["radio", {on: false}]]
     .reduce((settings, [kind, patch]) => setEffect(settings, kind, patch), setMix(setMix(alta, "budget", 24), "introBeats", 0))
   const rules = tunedRules(tuned)
   assert.deepEqual([...rules.off].sort(), ["eco", "radio", "varredura"])
   assert.deepEqual(rules.amount, {suspensao: 1.6, dub: 1.6, pingpong: 0.5})
-  assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax, rules.plateia], [24, 0, 1, 0])
+  assert.deepEqual([rules.budget, rules.introBeats, rules.repeteMax], [24, 0, 1])
   // What is off is already out of what the planner reads.
   assert.deepEqual([rules.alternate, rules.beds, rules.radio], [["pingpong", "dub"], ["jato", "phaser", "tremolo"], false])
   assert.deepEqual([AUTO_LEVELS.alta.alternate.length, AUTO_LEVELS.alta.beds.length], [3, 4], "the level's table is untouched")
-  const none = tunedRules(["repete", "plateia", "queda", "reverso"].reduce((settings, kind) => setEffect(settings, kind, {on: false}), alta))
-  assert.deepEqual([none.repeteMax, none.plateia, none.quedaMax, none.reversoMax], [0, 0, 0, 0])
+  const none = tunedRules(["repete", "queda", "reverso"].reduce((settings, kind) => setEffect(settings, kind, {on: false}), alta))
+  assert.deepEqual([none.repeteMax, none.quedaMax, none.reversoMax], [0, 0, 0])
   // The new ceilings are the DJ's too, and a bed turned off leaves the beds.
   const fewer = tunedRules(setEffect(setEffect(setEffect(alta, "queda", {cap: 1}), "reverso", {cap: 1}), "tremolo", {on: false}))
   assert.deepEqual([fewer.quedaMax, fewer.reversoMax, fewer.beds], [1, 1, ["varredura", "jato", "phaser"]])
+})
+
+test("a bed that only fills quiet stretches is greyed where the density has no fills, and the rules stay as they were", () => {
+  const psy = level => ({profile: "psy", level})
+  assert.deepEqual(["baixa", "media", "alta"].map(level => levelUses(psy(level), "varredura")), [false, true, true])
+  assert.equal(levelUses(psy("baixa"), "phaser"), true, "the Phaser still takes the solos")
+  // Greying is the sheet's business: the planner reads the same beds, so the script does not move.
+  const rules = tunedRules(psy("baixa"))
+  assert.deepEqual([rules.beds, rules.fillMax, rules.off.has("varredura")], [["varredura", "phaser"], 0, false])
 })
 
 test("how many at once is the DJ's call: one means one at a time, more lets the lanes stack", () => {
@@ -143,7 +152,6 @@ test("an effect the level never schedules stays unscheduled: its ceiling is not 
   assert.equal(levelUses("nope", "eco"), false)
   const media = setEffect(defaultFxSettings(), "repete", {cap: 1})
   assert.deepEqual(tunedRules(media).repeteMax, 0)
-  assert.equal(tunedRules(setEffect(setLevel(media, "baixa"), "plateia", {cap: 2})).plateia, 0)
   // The reverse echo is Alta's: a ceiling at Média raises nothing; the Queda's ceiling is Média's to change.
   assert.deepEqual([tunedRules(setEffect(media, "reverso", {cap: 2})).reversoMax, tunedRules(setEffect(media, "queda", {cap: 3})).quedaMax], [0, 3])
 })
