@@ -1402,6 +1402,9 @@ test("Horizonte widens a stereo passage and restores its parallel path on cancel
   const {plan} = events.at(-1), gain = fx.rack().horizonte.send.gain
   assert.ok(plan.sideGain > 0 && plan.sideGain <= 1.2)
   assert.equal(timeline(gain, ctx.currentTime + .15).at(-1)[1], 0)
+  // Closed until the block, widest on its middle beat, closed again on its last.
+  assert.equal(plan.sideGain, 1.2, "a quiet side takes the whole widening")
+  assert.deepEqual(timeline(gain, ctx.currentTime + .15).slice(-3), [["set", 0, 0], ["ramp", 1.2, 2], ["ramp", 0, 4]])
   gain.value = plan.sideGain
   fx.reset()
   assert.equal(fx.state("horizonte"), "off")
@@ -1464,6 +1467,9 @@ test("Acento only lifts the record's own located attacks and releases the suppor
   assert.equal(plan.accents.length, 2)
   assert.ok(plan.accents.every((a,i) => Math.abs(a.attackMs-[10500,11500][i]) < 35))
   assert.equal(fx.rack().acento.send.gain.events.at(-1)[1], 0)
+  // Each stroke opens the send by the whole lift (the strokes are quiet) and shuts it again.
+  assert.deepEqual(plan.accents.map(a => a.gain), [0.85, 0.85])
+  assert.deepEqual(fx.rack().acento.send.gain.events.filter(e => e[0] === "ramp").map(e => e[1]), [0.85, 0, 0.85, 0])
   fx.reset()
   assert.equal(fx.state("acento"), "off")
 })
@@ -1509,6 +1515,10 @@ test("Calor adds a measured non-linear colour and closes its parallel bus", t =>
   const {plan} = events.at(-1), send = fx.rack().calor.send.gain
   assert.ok(plan.drive > 0 && plan.returnGain > 0)
   assert.equal(timeline(send, ctx.currentTime + .15).at(-1)[1], 0)
+  // The colour this record takes: its residual sits 0.48 of the band's level. In by the middle beat, out on the last.
+  assert.ok(Math.abs(plan.returnGain - 2.7213) < 0.01, `returnGain ${plan.returnGain}`)
+  assert.deepEqual(timeline(send, ctx.currentTime + .15).slice(-3),
+    [["set", 0, 0], ["ramp", Math.round(plan.returnGain * 1e6) / 1e6, 2], ["ramp", 0, 4]])
   fx.reset()
   assert.deepEqual(lastOps(send, 1), [["target", 0]])
 })
