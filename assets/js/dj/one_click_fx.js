@@ -2013,6 +2013,8 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
   function cancel(kind, reason = "hand") {
     const armed = live[kind]
     if (!armed) return
+    // Where the effect's own clock stood: whether its sound had reached the room is the booth's to tell.
+    const atMs = audioPositionMs(kind)
     clearSchedule(armed)
     delete live[kind]
     armed.releasePeak?.()
@@ -2021,7 +2023,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     if (armed.sounding) for (const [param, value, tau] of resting(kind, armed.spot)) release(param, value, ctx.currentTime, tau)
     for (const oscillator of armed.oscillators ?? []) oscillator.stop(ctx.currentTime + 0.05)
     armed.source?.stop(ctx.currentTime + 0.05) // after the bus has let it go
-    report(kind, "off", {reason, moveId: armed.context.move?.id ?? null})
+    report(kind, "off", {reason, moveId: armed.context.move?.id ?? null, ...(atMs == null ? {} : {atMs})})
   }
 
   return {

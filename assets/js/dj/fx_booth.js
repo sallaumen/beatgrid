@@ -807,8 +807,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         // waiting on a taken layer the whole time, and that is a drop the DJ must hear of.
         const holder = pilot.blocked.get(move.id)
         if (holder) drop(d, pilot, move, `ocupado, ${NAMES[holder]} ainda soava`)
-        // Armed and then taken back by the engine (the record moved, a late landing).
-        else if (pilot.lost.delete(move.id) && !armedMove(d, move.id)) drop(d, pilot, move, "armou, mas não chegou a soar")
+        // Or it had armed and the engine took it back (the record moved, a late landing).
+        // Said once and not held against it: a cue back into its window arms it again.
+        else if (pilot.lost.delete(move.id) && !armedMove(d, move.id)) {
+          say(d, `${who(move)} pulou ${NAMES[move.kind]}: armou, mas não chegou a soar${where(move)}`, "refused")
+        }
         continue
       }
       if (armedMove(d, move.id)) continue
@@ -1041,7 +1044,7 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     // The engine's "oneClickFx" report: armed, on or off, with the spot, its plan and —
     // for a move Auto (or the breather) armed — the move's id.
     event(report) {
-      const {deck, kind, state, waitMs, durationMs, label, moveId = null, reason} = report
+      const {deck, kind, state, waitMs, durationMs, label, moveId = null, reason, atMs} = report
       const button = byId(`dj-throw-${deck}-${kind}`)
       const pilot = pilots[deck]
       const nextMoveId = state === "off" ? null : moveId
@@ -1050,8 +1053,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         const was = live[deck][kind]
         // The count pays for what sounded: an effect taken back before its sound reached
         // the room costs nothing, and the same pass or a rewind may still play it. Where
-        // the needle went says nothing: only what was seen sounding, or ran to its end.
-        if (moveId && was && pilot.fired.has(moveId) && !pilot.heard.has(moveId) && reason !== "done") {
+        // the needle went says nothing: only what a frame or a tick saw sounding, what ran
+        // to its end, or how far the effect's own clock had come (a hidden tab has no frames).
+        if (moveId && was && pilot.fired.has(moveId) && !pilot.heard.has(moveId) && reason !== "done" &&
+            !(atMs >= audibleStart(was))) {
           pilot.fired.delete(moveId)
           pilot.playedDecision.delete(moveId)
           if (was.planned?.verse) pilot.versePlayed = false

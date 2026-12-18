@@ -1725,6 +1725,30 @@ test("a move the engine takes back inside its arm window is armed again without 
   assert.deepEqual(w.said(/pulou/), [])
 })
 
+test("a lost move is not held against its own arm window after a cue back", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(19_000)
+  w.seek(19_600) // past the landing: the engine takes the armed Salão back
+  w.run(19_800)
+  assert.equal(w.said(/não chegou a soar/).length, 1)
+  w.seek(17_500) // its arm window is open again
+  w.run(22_000)
+  assert.deepEqual(w.sounded().map(e => [e.moveId, e.startMs]), [["voz@0", 19_750]])
+  assert.equal(w.said(/não chegou a soar/).length, 1, "said once")
+})
+
+test("with no frame painted, a throw taken back while it sounds stays paid", t => {
+  const w = world(t, {lyrics: [line(18_200, 20_200, 1_500, "linha")]})
+  w.run(20_350) // the return opened at 20 200, between two ticks; a hidden tab paints nothing
+  w.decks.a.fx.moved()
+  assert.equal(w.count(), "1 de 1")
+  w.run(22_000)
+  assert.deepEqual(w.said(/pulou/), [])
+  w.seek(12_000)
+  w.run(22_000)
+  assert.equal(w.sounded().length, 1, "heard once on this load")
+})
+
 test("a cue forward through a throw's silent capture leaves it unpaid", t => {
   const w = world(t, {lyrics: three()})
   w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
