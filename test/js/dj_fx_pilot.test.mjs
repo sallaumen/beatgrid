@@ -1237,6 +1237,65 @@ test("without timing the pilot awaits the next record, even when a second deck l
   assert.deepEqual(w.changed, ["voice", "roots"])
 })
 
+// The change lands on a quiet booth, so the boundary belongs to it: a reply that would ring
+// across it is armed from neither roteiro. The DJ is told, and nothing counts down to it.
+test("a queued profile change says which reply its boundary takes, and nothing counts down to it", t => {
+  const w = world(t, {lyrics: three()})
+  const chip = () => w.pauta().find(item => item.id === "voz@0")
+  w.run(14_000)
+  assert.deepEqual([chip().state, w.count()], ["next", "0 de 3"])
+  w.choose("voice") // waits for the end of "linha 0" (20 000), where its reply would ring
+  w.run(14_400)
+  assert.deepEqual([chip().state, w.count()], ["past", "0 de 2"])
+  assert.equal(w.fx.pauta("a", 14_400).ahead.label, "linha 1", "the next line's reply is still promised")
+  const [row] = w.fx.inspect("a", 14_400, "voz@0").entries
+  assert.deepEqual([row.status, row.canSkip], ["Não executado · a troca de perfil entra nesta frase", false])
+  assert.deepEqual(w.said(/pulou/), [], "said when the reply would have armed, not before")
+  w.run(23_000)
+  assert.deepEqual(w.said(/pulou/), ["deck A · Auto pulou Salão: a troca de perfil entra nesta frase · “linha 0”"])
+  assert.deepEqual(w.changed, ["voice"])
+  assert.deepEqual(w.sounded().filter(e => e.moveId === "voz@0"), [])
+})
+
+test("cancelling a queued profile change before the reply is due gives the reply back", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(14_000)
+  w.choose("voice")
+  w.run(15_000)
+  assert.equal(w.count(), "0 de 2")
+  w.fx.cancelPending()
+  w.run(21_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"])
+  assert.equal(w.count(), "1 de 3")
+  assert.deepEqual(w.said(/pulou/), [])
+})
+
+test("a profile asked after the record's last safe phrase says it waits for the next record", t => {
+  // No tracked beats and no markers: the measured line ends are the only boundaries.
+  const w = world(t, {lyrics: three()})
+  const title = () => w.ids["dj-fxauto"].getAttribute("title")
+  w.run(62_000)
+  w.choose("voice")
+  assert.match(title(), /Aguardando a próxima faixa para Cantador\./)
+  w.run(70_000)
+  assert.deepEqual(w.changed, [])
+  assert.equal(profileId(w.fx.pending()), "voice")
+  // A cue back before a sung line finds a phrase again, and the line follows the needle.
+  w.decks.a.seekVersion = 1
+  w.seek(50_000)
+  w.run(50_400)
+  assert.match(title(), /Aguardando uma frase segura para Cantador\./)
+  w.decks.a.seekVersion = 2
+  w.seek(62_000)
+  w.run(62_400)
+  assert.match(title(), /Aguardando a próxima faixa para Cantador\./)
+  w.decks.a.loadToken++
+  w.decks.a.position = 0
+  w.run(400)
+  assert.deepEqual(w.changed, ["voice"])
+  assert.doesNotMatch(title(), /Aguardando/)
+})
+
 test("cancel, reselect, Auto off and destroy leave no queued change, and a stopped booth switches immediately", t => {
   const w = world(t)
   w.choose("psy")
@@ -2001,6 +2060,45 @@ test("the skip key leaves a throw whose capture already runs and takes the move 
   assert.equal(w.decks.a.fx.state("salao"), "on")
   w.run(25_000)
   assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"])
+})
+
+// The decision panel of the real pauta over the real engine: a chip opens it.
+function decisionPanel(t, w) {
+  const doc = fakeDocument()
+  const action = doc.el({"data-decision-action": ""}), body = doc.el({"data-decision-body": ""})
+  const panel = doc.el({"data-decision-panel": ""}, [doc.el({"data-decision-title": ""}), body, action, doc.el({"data-decision-close": ""})])
+  panel.showPopover = panel.hidePopover = () => {}
+  body.replaceChildren = () => {}
+  const lanes = ["voz", "banda"].map(name => doc.el({"data-lane": name}))
+  const root = doc.add("pauta", {}, [...lanes, panel, doc.el({"data-pauta-empty": ""})])
+  const pauta = mountPauta({root, fx: w.fx, d: "a"})
+  t.after(() => pauta.destroy())
+  return {action, open(id) {
+    pauta.paint(w.decks.a.position)
+    lanes.flatMap(lane => lane.children).find(chip => chip.dataset.id === id).click()
+  }}
+}
+
+test("the decision panel takes out a move Auto holds armed, until its capture runs", t => {
+  const bed = block("jato", 24_000, 28_000)
+  const w = world(t, {lyrics: three(), compose: args => [...planRoteiro(args), bed]}), panel = decisionPanel(t, w)
+  w.run(18_000)
+  assert.equal(w.decks.a.fx.state("salao"), "armed")
+  panel.open("voz@0")
+  assert.deepEqual([panel.action.hidden, panel.action.textContent], [false, "Retirar do roteiro"])
+  w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
+  panel.open("voz@0")
+  assert.equal(panel.action.hidden, true, "a capture already running is not the panel's to take")
+
+  w.run(23_400)
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  panel.open(bed.id)
+  assert.equal(panel.action.hidden, false)
+  panel.action.click()
+  assert.equal(w.decks.a.fx.state("jato"), "off", "the engine lets the armed move go")
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, "Jato saiu do roteiro")
+  w.run(29_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"], "the move the DJ took out never sounds")
 })
 
 // New timing for a record already playing: a transcription that ends, a beat grid, a first

@@ -82,8 +82,11 @@ cabine e deixa a fila de processamento livre para a pista.
 
 Durante a reprodução com FX Auto ligado, o nome seguinte aparece abaixo do
 atual. A troca espera uma frase segura e o fim das caudas. Sem referência
-confiável, pode esperar outra faixa ou a parada. Use **Cancelar troca** para
-desistir. Desligar FX Auto também limpa o pedido.
+confiável, pode esperar outra faixa ou a parada. Quando a faixa no ar não
+tem mais frase segura, a cabine diz **Próxima faixa** no lugar de
+**Próxima frase segura**. O Auto não arma um efeito que soaria sobre a
+frase da troca: o feed avisa, e a pauta e a contagem deixam de prometê-lo.
+Use **Cancelar troca** para desistir. Desligar FX Auto também limpa o pedido.
 
 Para comparar duas voltas, marque **Fixar sorteio nas próximas cargas**
 antes de carregar a primeira faixa e repita o set com outro perfil.

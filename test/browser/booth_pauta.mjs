@@ -212,9 +212,11 @@ try {
     assert.ok(await echo.evaluate(el => document.activeElement === el), "the armed chip kept the focus")
     assert.deepEqual((await parts(echo)).slice(2), ["armado"])
     await page.keyboard.press("Enter")
-    assert.ok(await panel.locator("[data-decision-action]").isHidden())
+    // Most kinds have no pad: the panel offers to take out the move Auto holds armed.
+    assert.ok(await panel.locator("[data-decision-action]").isVisible())
+    assert.equal(await panel.locator("[data-decision-action]").innerText(), "Retirar do roteiro")
     await panel.getByRole("button", {name: "Fechar"}).click()
-    assert.equal(await echo.getAttribute("data-state"), "armed", "an armed move is cancelled on its pad")
+    assert.equal(await echo.getAttribute("data-state"), "armed", "reading the decision takes nothing out")
     assert.equal(await feed.innerText(), "Auto armou Ping-pong · “Que o forró não tem hora pra acabar”")
     assert.equal(await pauta.locator('.booth-pauta-chip[data-hand="true"]').count(), 0)
     await shot("armed")

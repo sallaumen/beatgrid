@@ -2488,7 +2488,9 @@ defmodule BeatgridWeb.DiscotecagemLive do
                 >
                   <span>Atual<strong data-profile-from></strong></span>
                   <.icon name="hero-arrow-right" class="size-4" />
-                  <span>Próxima frase segura<strong data-profile-to></strong></span>
+                  <span>
+                    <span data-profile-when>Próxima frase segura</span><strong data-profile-to></strong>
+                  </span>
                 </button>
                 <button type="button" data-profile-cancel hidden>Cancelar troca</button>
                 <button type="button" data-profile-apply></button>
