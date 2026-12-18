@@ -250,3 +250,10 @@ test("the jog follows a running return across a platter loop and ignores a silen
   const audioPosition = kind => kind === "eco" ? 11000 : 10700
   assert.deepEqual(ringReading([echo, room], 9500, audioPosition), {mode: "tail", kind: "eco", left: 0.5})
 })
+
+test("Repete keeps the original under a filtered answer and releases the last bin", () => {
+  const plan = {captureEndMs: 1000, sliceMs: 1000, tailEndMs: 2000, answerGain: 0.6}
+  const fx = {kind: "repete", startMs: 0, endMs: 2000, plan}
+  const entry = {peaks: [0.5, 0.5, 0.4, 0.4, 0.7], bps: 2}
+  assert.deepEqual(effectedTrace(fx, entry).values, [0.5, 0.5, 0.5, 0.5, 0.7])
+})

@@ -583,3 +583,17 @@ test("the pads separate the audible Auto repeat from the hand even after the rec
   fx.paint("a", 12_400)
   assert.equal(auto.hidden, true)
 })
+
+test("the Auto badge identifies a layered repeat only once the answer arrives", t => {
+  const {fx, ids, decks} = booth(t)
+  let clock = 12400
+  decks.a.fx = {audioPositionMs: () => clock}
+  fx.event({deck: "a", state: "on", kind: "repete", moveId: "reply", startMs: 12000, endMs: 14000,
+    plan: {plays: 2, answerGain: 0.6, captureEndMs: 13000, tailEndMs: 14000, beatMs: 500}})
+  fx.paint("a", clock)
+  const badge = ids["dj-now-auto-a"]
+  assert.equal(badge.hidden, true)
+  clock = 13100
+  fx.paint("a", clock)
+  assert.equal(badge.textContent, "Repete em camada ×2")
+})

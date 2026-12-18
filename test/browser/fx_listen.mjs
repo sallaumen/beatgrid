@@ -30,7 +30,7 @@ const sources = resolve(process.env.BEATGRID_DJ_SOURCES || repo + "assets/js/dj"
 // are float WAVs (over-range samples survive metering). Throws also export the stereo return.
 // Runs in the page.
 async function lab({track, fromS, toS, kinds, level, seed, probe}) {
-  const {createOneClickFx, balancedRepeat, accentsIn, calorProfile, horizonGain} = await import("/dj/one_click_fx.js")
+  const {createOneClickFx, balancedRepeat, canAnswer, accentsIn, calorProfile, horizonGain} = await import("/dj/one_click_fx.js")
   const {createEq} = await import("/dj/deck_mix.js")
   const {planRoteiro, LAYER} = await import("/dj/fx_roteiro.js")
   const {bandPhrase} = await import("/dj/fx_band.js")
@@ -49,7 +49,7 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
 
   // The roteiro exactly as fx_booth.js asks for it (roteiro()), then the stretch's share of it.
   // track.beats: the beats the analyzer tracked (priv/scripts/analyze.py), as the booth's payload has them.
-  const loaded = {transcribed: track.transcribed, repeatEligible: (a,b) => balancedRepeat(audio, a, b), bandPhrase: track.transcribed ? (a, b) => bandPhrase(audio, a, b) : null, lyrics: track.lines, markers: track.markers || [], beats: track.beats || null}
+  const loaded = {transcribed: track.transcribed, answerEligible: (a,b) => canAnswer(audio, a, b), repeatEligible: (a,b) => balancedRepeat(audio, a, b), bandPhrase: track.transcribed ? (a, b) => bandPhrase(audio, a, b) : null, lyrics: track.lines, markers: track.markers || [], beats: track.beats || null}
   const gridPhaseMs = track.grid_phase_ms ?? gridPhase(loaded)
   const tracked = loaded.beats?.length >= 2 ? {beatTimes: loaded.beats} : {}
   // A worker may finish after the first pass. Replan with the same seed until
@@ -141,7 +141,7 @@ async function lab({track, fromS, toS, kinds, level, seed, probe}) {
           const answer = fx.fire(move.kind, {lyrics: move.layer === "voz" ? [move.rest ? {...move.line, gap_ms: move.rest.toMs - move.landMs} : move.line] : loaded.lyrics, gridPhaseMs, ...tracked,
             ...(move.lush ? {lush: true} : {}),
             move: {id: move.id, ...(move.rest ? {rest: move.rest} : {}), ...(move.verse ? {verse: true, tailMs: move.tailMs} : {}), fromMs: move.fromMs, landMs: move.landMs, label: move.label,
-              ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
+              ...(move.answer ? {answer: true} : {}), ...(move.sliceBeats ? {sliceBeats: move.sliceBeats} : {})}})
           if (answer.ok) {
             asked.push(move)
             if (returnBus) stereoPair(fx.rack()[returnBus].ret, 2)

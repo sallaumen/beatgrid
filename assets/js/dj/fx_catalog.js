@@ -44,7 +44,7 @@ const ENTRIES = {
     where: "Em frases instrumentais fora do refrão. Na Alta, pode responder a Jato ou Phaser por 8 tempos depois de uma frase sem efeito."},
   repete: {key: null, code: [engine("REPETE"), roteiro("bandMoments")],
     what: "Prende um trecho e toca de novo, um tempo 4 vezes ou dois tempos 2 vezes, até o \"um\" da virada.",
-    where: "No Forrodélico em Alta, dobra dois tempos com grave estável e deixa o último compasso livre antes da entrada. Nos demais perfis, pode chegar até a virada da voz."},
+    where: "No Forrodélico em Alta, dobra dois tempos antes da entrada ou responde a uma frase que perde força com uma cópia que perde agudos sobre a banda original. Deixa o compasso seguinte livre. Nos demais perfis, pode chegar até a virada da voz."},
   queda: {key: null, code: [engine("QUEDA"), engine("createDrop"), roteiro("bandMoments")],
     what: "Tira o grave, abaixo de uns 150 Hz, por um compasso inteiro e devolve tudo de uma vez no \"um\" seguinte.",
     where: "No compasso antes de um refrão ou da volta da voz que cai no \"um\", no lugar da subida, ou no fim da primeira frase de um solo; até o limite por faixa."},
