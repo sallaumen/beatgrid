@@ -25,9 +25,15 @@ test("the planner records actual rest vetoes, choices and fallback order without
 })
 test("a continuing harmony records its own refusal even when the previous line advertises a large gap", () => {
   const decisions = []
-  const voices = [line(15_000, 2000, "primeira"), {...line(14_500, 1800, "harmonia"), end_ms: 18_000, voice_end_ms: 18_000}]
-  planRoteiro({lines: voices, bpm: 120, durationMs: 40_000, level: "alta", decisions})
+  // The harmony starts first and sings on to 18 s. Listed second it would also be the "next
+  // voice", and the short rest alone would refuse the line with the same words.
+  const voices = [{...line(14_500, 1800, "harmonia"), end_ms: 18_000, voice_end_ms: 18_000}, line(15_000, 2000, "primeira")]
+  const plan = planRoteiro({lines: voices, bpm: 120, durationMs: 40_000, level: "alta", decisions})
   assert.ok(decisions.some(d => d.status === "rejected" && /outra voz/.test(d.reason)))
+  const refusal = decisions.find(d => d.id === "voz@1")
+  assert.equal(refusal?.status, "rejected", "the line with two seconds of rest is the one refused")
+  assert.match(refusal.reason, /outra voz/)
+  assert.deepEqual(plan.filter(move => move.label === "primeira"), [], "nothing answers under the harmony")
 })
 
 test("a room at a musical boundary says whether the band takes over or the measured vocal map ends", () => {

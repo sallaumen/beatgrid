@@ -340,6 +340,8 @@ test("at every level two moves of one group never meet, no two voice hits land t
           if (FX_GROUP[early.kind] !== FX_GROUP[late.kind] && rules.layered) continue
           const [first, second] = early.fromMs <= late.fromMs ? [early, late] : [late, early]
           assert.ok(second.fromMs - 2 * BEAT >= first.tailMs, `${first.id} is over before ${second.id} is armed (${level})`)
+          // The engine has one bus per group: an echo still decays there after its return has shut.
+          assert.ok(second.fromMs - 2 * BEAT >= (first.decayMs ?? first.tailMs), `${first.id} has rung out before ${second.id} is armed (${level})`)
         }
       }
     }
@@ -347,7 +349,9 @@ test("at every level two moves of one group never meet, no two voice hits land t
 })
 
 test("every voice move is one the engine takes, with the tail the engine will play", () => {
-  for (const move of roteiro("alta").filter(m => m.rest)) {
+  const answers = roteiro("alta").filter(m => m.rest)
+  assert.ok(answers.length >= 3, `${answers.length} vocal answers with a measured rest to check`)
+  for (const move of answers) {
     // Armed as the booth arms it: two beats or more ahead of the move, with only its own line.
     const positionMs = move.fromMs - 4 * BEAT
     const spot = findSpot(move.kind, {positionMs, bpm: 120, lyrics: [move.line], durationMs: SONG_MS})
@@ -595,6 +599,8 @@ test("a tuned roteiro still keeps the engine's laws, and the same seed plans it 
     for (const [i, a] of plan.entries()) for (const b of plan.slice(i + 1)) {
       const touch = a.fromMs - 2 * BEAT < b.tailMs && b.fromMs - 2 * BEAT < a.tailMs
       assert.ok(!(FX_GROUP[a.kind] === FX_GROUP[b.kind] && touch), `${a.id} and ${b.id} share a group`)
+      const ringing = a.fromMs - 2 * BEAT < (b.decayMs ?? b.tailMs) && b.fromMs - 2 * BEAT < (a.decayMs ?? a.tailMs)
+      assert.ok(!(FX_GROUP[a.kind] === FX_GROUP[b.kind] && ringing), `${a.id} and ${b.id} share a group's bus while one still decays`)
     }
     for (const m of plan) assert.ok(plan.filter(o => o.fromMs <= m.fromMs && m.fromMs < o.tailMs).length <= 2, `${m.id}: two at once at most`)
   }
