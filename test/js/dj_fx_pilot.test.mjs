@@ -2003,6 +2003,45 @@ test("the skip key leaves a throw whose capture already runs and takes the move 
   assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"])
 })
 
+// The decision panel of the real pauta over the real engine: a chip opens it.
+function decisionPanel(t, w) {
+  const doc = fakeDocument()
+  const action = doc.el({"data-decision-action": ""}), body = doc.el({"data-decision-body": ""})
+  const panel = doc.el({"data-decision-panel": ""}, [doc.el({"data-decision-title": ""}), body, action, doc.el({"data-decision-close": ""})])
+  panel.showPopover = panel.hidePopover = () => {}
+  body.replaceChildren = () => {}
+  const lanes = ["voz", "banda"].map(name => doc.el({"data-lane": name}))
+  const root = doc.add("pauta", {}, [...lanes, panel, doc.el({"data-pauta-empty": ""})])
+  const pauta = mountPauta({root, fx: w.fx, d: "a"})
+  t.after(() => pauta.destroy())
+  return {action, open(id) {
+    pauta.paint(w.decks.a.position)
+    lanes.flatMap(lane => lane.children).find(chip => chip.dataset.id === id).click()
+  }}
+}
+
+test("the decision panel takes out a move Auto holds armed, until its capture runs", t => {
+  const bed = block("jato", 24_000, 28_000)
+  const w = world(t, {lyrics: three(), compose: args => [...planRoteiro(args), bed]}), panel = decisionPanel(t, w)
+  w.run(18_000)
+  assert.equal(w.decks.a.fx.state("salao"), "armed")
+  panel.open("voz@0")
+  assert.deepEqual([panel.action.hidden, panel.action.textContent], [false, "Retirar do roteiro"])
+  w.run(19_700) // "on" since the landing; the Salão's return only opens at 20 000
+  panel.open("voz@0")
+  assert.equal(panel.action.hidden, true, "a capture already running is not the panel's to take")
+
+  w.run(23_400)
+  assert.equal(w.decks.a.fx.state("jato"), "armed")
+  panel.open(bed.id)
+  assert.equal(panel.action.hidden, false)
+  panel.action.click()
+  assert.equal(w.decks.a.fx.state("jato"), "off", "the engine lets the armed move go")
+  assert.equal(w.ids["dj-fxfeed-a"].textContent, "Jato saiu do roteiro")
+  w.run(29_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"], "the move the DJ took out never sounds")
+})
+
 // New timing for a record already playing: a transcription that ends, a beat grid, a first
 // cue. A move that sounds answers only to what that timing says of the voice under the
 // rest of it; anything else rings out as it was armed.

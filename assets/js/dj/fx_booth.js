@@ -762,7 +762,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       else if (!move && settings.on) status = "Fora do roteiro atual"
       else if (pastWindow) status = "Janela passou sem confirmação de execução"
       else status = "Previsto"
-      return {...row, status, kind: fx?.kind ?? row.kind, canSkip: Boolean(move && !move.finale && !fx && !pastWindow &&
+      // As skip() does: a move Auto holds armed can still be taken out, a capture that runs cannot.
+      return {...row, status, kind: fx?.kind ?? row.kind, canSkip: Boolean(move && !move.finale && (fx ? fx.state === "armed" : !pastWindow) &&
         !pilot.fired.has(row.id) && !pilot.dropped.has(row.id) && row.status !== "rejected"), skipped: pilot.skipped.has(row.id)}
     })
     return {load: deck.loadToken, atMs: positionMs, context, entries}

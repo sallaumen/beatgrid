@@ -269,7 +269,7 @@ test("a band move counts down to where its run starts, not to where it lands", t
   assert.deepEqual(next.children.map(part => part.textContent).slice(0, 2), ["Subida", "em 4 tempos"], "the climb starts before the voice move lands")
 })
 
-test("an armed or sounding chip explains its state and cannot be removed", t => {
+test("an armed chip explains its state and can still be taken out; a sounding one cannot", t => {
   const {fx, paint, chips, calls, action, tick} = pauta(t)
   paint(14_000)
   tick(400) // Auto arms linha 1's throw
@@ -284,14 +284,17 @@ test("an armed or sounding chip explains its state and cannot be removed", t => 
   assert.equal(armed.children[2].textContent, "armado")
   assert.match(armed.getAttribute("aria-label"), /, armado, em \d+ tempos, ver decisão$/)
   armed.click()
-  assert.equal(action.hidden, true)
+  assert.equal(action.hidden, false, "most kinds have no pad: the panel reaches the move Auto holds armed")
+  assert.equal(action.textContent, "Retirar do roteiro")
   paint(14_400)
-  assert.equal(armed.dataset.state, "armed", "an armed move is cancelled on its pad, not on the pauta")
+  assert.equal(armed.dataset.state, "armed", "opening the decision takes nothing out")
   assert.equal(chips().filter(chip => chip.dataset.hand === "true").length, 0, "Auto's own move is never a second, “à mão” chip")
   fx.event({...report, state: "on"})
   paint(18_400)
   assert.equal(armed.dataset.state, "on")
   assert.equal(armed.children[2].textContent, "soando")
+  armed.click()
+  assert.equal(action.hidden, true, "a move that sounds is not the panel's to take")
 })
 
 test("the explicit action removes a move and N restores the next one", t => {
