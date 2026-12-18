@@ -1,5 +1,24 @@
 import assert from "node:assert/strict"
 
+// The sheet stays open over a playing record: a shortcut pressed from one of its controls
+// still reaches the booth, and the booth is left as it was found.
+async function checkBoothKeys(page, sheet) {
+  assert.ok(await sheet.getByRole("tab", {selected: true}).evaluate(el => el === document.activeElement))
+  const auto = await page.locator("#dj-console").getAttribute("data-auto")
+  for (const value of [String(auto !== "true"), auto]) {
+    await page.keyboard.press("a")
+    await page.waitForFunction(v => document.querySelector("#dj-console").dataset.auto === v, value)
+  }
+  const pad = () => document.querySelector("[data-throw=eco]:not([data-state=off])")?.dataset.state
+  await page.keyboard.press("e")
+  const state = await (await page.waitForFunction(pad)).jsonValue()
+  // A stopped deck refuses and clears by itself; an armed or sounding pad is taken back.
+  if (state !== "refused") await page.keyboard.press("e")
+  await page.waitForFunction(() => !document.querySelector("[data-throw=eco]:not([data-state=off])"))
+  assert.ok(await sheet.getByRole("tab", {selected: true}).evaluate(el => el === document.activeElement),
+    "the shortcuts leave focus in the sheet")
+}
+
 // Keep the hit targets under the DJ's fingers as panels of different lengths swap.
 export async function checkFxNavigation(page) {
   const viewport = page.viewportSize()
@@ -12,6 +31,7 @@ export async function checkFxNavigation(page) {
     assert.match(await opener.innerText(), /Perfis e efeitos/)
     await page.emulateMedia({reducedMotion: width === 1024 ? "reduce" : "no-preference"})
     await opener.press("Enter")
+    if (width === 1512) await checkBoothKeys(page, sheet)
     const title = await sheet.getByRole("heading", {name: "Efeitos automáticos"}).boundingBox()
     assert.equal(await sheet.locator("[data-profile-active]").innerText(),
       await opener.locator("[data-profile-label]").innerText())

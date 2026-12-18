@@ -1,4 +1,18 @@
 // Booth shortcuts and the pointer-to-keyboard handoff for its faders.
+
+// Whether the focused control uses this key itself. A field that takes typing keeps every
+// key. The FX sheet stays open over a playing record, so its tabs, switches, sliders and
+// scrolling catalog keep only Space and the named keys (arrows, Home, End, Page, Enter, Tab,
+// Escape): every shortcut character still reaches the booth from there.
+export function controlKeepsKey(target, key) {
+  if (!target?.tagName) return false
+  const {tagName, type} = target
+  const inSheet = Boolean(target.closest?.("#dj-fxsheet"))
+  const input = tagName === "INPUT" && !(inSheet && (type === "range" || type === "checkbox"))
+  if (input || tagName === "TEXTAREA" || tagName === "SELECT" || target.isContentEditable) return true
+  return inSheet && (key.length > 1 || key === " ")
+}
+
 export function mountBoothKeyboard(booth, rehearsal) {
   const doc = rehearsal.ownerDocument
   const surface = rehearsal.closest("#dj-booth")
@@ -7,13 +21,11 @@ export function mountBoothKeyboard(booth, rehearsal) {
     pointerPicker = null
     if (rehearsal.open || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
     const t = e.target
-    // The catalog needs native horizontal scrolling. Only yield the transport
-    // while focus is inside the sheet; the decks stay usable behind it.
-    if (t?.closest?.("#dj-show-history:popover-open") || t?.closest?.("#dj-fxsheet")) return
+    if (t?.closest?.("#dj-show-history:popover-open")) return
     // Safari hands a clicked button's focus to the page's <main>: an ancestor of the
     // booth is as neutral as the body.
     if (t?.tagName && t !== doc.body && t !== doc.documentElement && !surface.contains(t) && !t.contains?.(surface)) return
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return
+    if (controlKeepsKey(t, e.key)) return
     const k = e.key.toLowerCase()
     if (e.repeat && ["t", "x", "a", "e", "s", "r", "p", "u", "g", "n"].includes(k)) return e.preventDefault()
     const throwKind = {e: "eco", s: "salao", r: "radio", p: "plateia", u: "subida", g: "pingpong"}[k]
