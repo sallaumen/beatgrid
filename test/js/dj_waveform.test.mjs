@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import {audioDecodeFailed, drawWave, loadPeaks, getScratchPcm, mountDeckWave, retainScratch} from "../../assets/js/dj/waveform.js"
+import {audioDecodeFailed, drawWave, getDeckAudio, loadPeaks, getScratchPcm, mountDeckWave, retainScratch} from "../../assets/js/dj/waveform.js"
 
 function audioFixture(t, left, right, sampleRate) {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(new ArrayBuffer(0)))
@@ -247,4 +247,47 @@ test("a sounding echo draws each repeat where it will sound and the radio its cl
   drawWave(canvas, {...base, throwShapes: [{role: "shutter", fromMs: 9_500, closedMs: 10_000, toMs: 12_000, colour: "#2d9cff", armed: false}]})
   const top = paths.find(p => p.length === 4)
   assert.deepEqual(top, [[450, 0], [500, 30], [700, 30], [700, 0]], "closes over its first beat and holds to the open")
+})
+
+test("a long record's post-decode work hands the page back and publishes the record whole", async t => {
+  const sampleRate = 8000, length = (1 << 21) + 500
+  const left = new Float32Array(length), right = new Float32Array(length)
+  for (let i = 0; i < length; i += 997) { left[i] = (i % 7) / 10; right[i] = -(i % 5) / 10 }
+  const {ctx} = audioFixture(t, left, right, sampleRate)
+  const whole = await loadPeaks("long-whole", "/long", ctx)
+  const reference = getScratchPcm("long-whole")
+
+  // Every reading of the clock says the slice is spent, so each block ends in a turn of the page.
+  let clock = 0
+  t.mock.method(performance, "now", () => clock += 10)
+  let turns = 0, early = 0, watching = true
+  const watch = () => {
+    if (!watching) return
+    turns++
+    if (getDeckAudio("long-sliced") || getScratchPcm("long-sliced")) early++
+    setImmediate(watch)
+  }
+  setImmediate(watch)
+  const sliced = await loadPeaks("long-sliced", "/long", ctx)
+  watching = false
+
+  assert.ok(turns >= 2, `the page got ${turns} turns`)
+  assert.equal(early, 0)
+  assert.ok(getDeckAudio("long-sliced"))
+  assert.deepEqual(sliced.peaks, whole.peaks)
+  assert.deepEqual(getScratchPcm("long-sliced"), reference)
+})
+
+test("a record unloaded between slices is dropped without a scratch copy", async t => {
+  const sampleRate = 8000, length = (1 << 21) + 500
+  const samples = new Float32Array(length).fill(0.25)
+  const {ctx} = audioFixture(t, samples, samples.slice(), sampleRate)
+  let clock = 0
+  t.mock.method(performance, "now", () => clock += 10)
+  retainScratch("slice-platter", "slice-gone")
+  const ready = loadPeaks("slice-gone", "/gone", ctx)
+  setImmediate(() => retainScratch("slice-platter", null))
+  await assert.rejects(ready)
+  assert.equal(getScratchPcm("slice-gone"), null)
+  assert.equal(getDeckAudio("slice-gone"), null)
 })

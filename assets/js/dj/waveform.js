@@ -75,10 +75,38 @@ export function getTrackPeak(trackId) {
   return clips.get(trackId)?.peak ?? 0
 }
 
+// The decoder runs off the page's thread; what follows it does not. Hand the page back
+// every few ms: one long task here lands an effect armed on the other deck late.
+const SLICE_MS = 5, BLOCK = 1 << 20
+// Not a timer: nested timeouts are clamped to 4 ms.
+const turn = () => new Promise(resolve => {
+  const {port1, port2} = new MessageChannel()
+  port1.onmessage = () => { port1.close(); resolve() }
+  port2.postMessage(null)
+})
+
+function pacer(signal) {
+  let since = performance.now()
+  return async () => {
+    if (performance.now() - since < SLICE_MS) return
+    await turn()
+    signal.throwIfAborted()
+    since = performance.now()
+  }
+}
+
+function foldBlock(pcm, left, right, from, to, share, step) {
+  for (let i = from; i < to; i++, share += step) {
+    pcm[i] = left[i] * (1 - Math.abs(share)) + right[i] * share
+  }
+  return share
+}
+
 // The scratch head reads mono. Use the same phase-safe balance heard in one ear.
-function scratchSamples(audio, left, right) {
+async function scratchSamples(audio, left, right, rest) {
   if (audio.numberOfChannels === 1) return left.slice()
   const points = prepareHeadphoneFold(audio, left, right)
+  if (left.length > BLOCK) await rest()
   const pcm = new Float32Array(left.length)
   let start = 0
   for (let p = 0; p < points.length; p++) {
@@ -86,8 +114,9 @@ function scratchSamples(audio, left, right) {
     const end = next ? Math.round(next.time * audio.sampleRate) : pcm.length
     let share = points[p].share
     const step = next && end > start ? (next.share - share) / (end - start) : 0
-    for (let i = start; i < end; i++, share += step) {
-      pcm[i] = left[i] * (1 - Math.abs(share)) + right[i] * share
+    for (let from = start; from < end; from += BLOCK) {
+      share = foldBlock(pcm, left, right, from, Math.min(end, from + BLOCK), share, step)
+      if (from + BLOCK < end) await rest()
     }
     start = end
   }
@@ -120,40 +149,49 @@ async function decode(clip, src, ctx) {
   const audio = await ctx.decodeAudioData(buf)
   // A running decoder cannot be aborted, but an abandoned buffer needs no scratch copy.
   signal.throwIfAborted()
-  clip.audio = audio
   const ch0 = audio.getChannelData(0)
   const ch1 = audio.numberOfChannels > 1 ? audio.getChannelData(1) : ch0
+  const rest = pacer(signal)
 
-  clip.pcm = scratchSamples(audio, ch0, ch1)
+  const pcm = await scratchSamples(audio, ch0, ch1, rest)
 
-  const bps = 50
+  const bps = 50, every = Math.ceil(BLOCK * bps / audio.sampleRate)
   const total = Math.ceil(audio.duration * bps)
   const peaks = new Float32Array(total)
-  clip.peak = 0
-  let firstSoundS = null, lastSoundS = 0
+  let peak = 0, firstSoundS = null, lastSoundS = 0
   for (let i = 0; i < total; i++) {
-    let max = 0
     const start = Math.ceil(i * audio.sampleRate / bps)
     const end = Math.min(Math.ceil((i + 1) * audio.sampleRate / bps), ch0.length)
-    for (let j = start; j < end; j++) {
-      const a = Math.abs(ch0[j])
-      if (a > max) max = a
-      const b = Math.abs(ch1[j])
-      if (b > max) max = b
-    }
+    const max = bucketPeak(ch0, ch1, start, end)
     peaks[i] = max
     if (max > 0.0001) { // −80 dBFS in either channel, round outwards
       firstSoundS ??= start / audio.sampleRate
       lastSoundS = end / audio.sampleRate
     }
-    clip.peak = Math.max(clip.peak, max)
+    peak = Math.max(peak, max)
+    if (i % every === every - 1) await rest()
   }
 
+  // Publish the record whole: a reader never sees the buffer without its scratch copy.
+  clip.audio = audio
+  clip.pcm = pcm
+  clip.peak = peak
   if (lastSoundS && audio.numberOfChannels <= 2 && ch0.length === ch1.length &&
       Math.abs(ch0.length - audio.duration * audio.sampleRate) <= 1) {
     clip.recordedEnding = {durationS: audio.duration, firstSoundS, lastSoundS, fades: fadesAtEnd(peaks, bps)}
   }
   return {peaks, bps, durationS: audio.duration, sampleRate: audio.sampleRate}
+}
+
+function bucketPeak(ch0, ch1, start, end) {
+  let max = 0
+  for (let j = start; j < end; j++) {
+    const a = Math.abs(ch0[j])
+    if (a > max) max = a
+    const b = Math.abs(ch1[j])
+    if (b > max) max = b
+  }
+  return max
 }
 
 const MARKER_COLORS = {cue: "#ffb020", intro: "#5ad1a0", outro: "#ff5d6c"}

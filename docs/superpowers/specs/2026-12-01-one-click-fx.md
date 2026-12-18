@@ -108,8 +108,8 @@ in recording milliseconds, or `null`. Replace it, keep the shape.
 
 Rest is a quiet key cap. Armed is amber (attention) with a 2 px bar that fills
 for exactly the wait, and the spot is shaded amber on the moving wave. On is
-the commitment fill in the deck colour, fading back to the cap over the length
-of the tail. A refused press flashes coral for 600 ms and writes the reason to
+the commitment fill in the deck colour: it stays filled while the effect sounds
+and a 2 px bar drains over the length of the tail (#956). A refused press flashes coral for 600 ms and writes the reason to
 Eventos. Reduced motion: no bar travel or fade, states stay legible.
 
 ## Next candidates (not built)
