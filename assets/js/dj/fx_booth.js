@@ -413,10 +413,15 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
   }
 
   const armedMove = (d, id) => Object.values(live[d]).some(fx => fx.moveId === id)
+  // A queued profile lands on a quiet booth. A move that would ring across its boundary,
+  // and whose arm window closes before it, is armed from neither roteiro.
+  const HANDOVER = "a troca de perfil entra nesta frase"
+  const handedOver = (d, move, beat) => request?.air === d && !move.finale && move.tailMs >= request.at &&
+    armWindow(move, beat).to < request.at
   // Whether Auto can still play a move from where the needle is: the count, the pauta
   // and "Próximo" must promise the same moves the pilot will arm.
   const playable = (d, pilot, move, at, beat) => !pilot.fired.has(move.id) && !pilot.skipped.has(move.id) &&
-    !pilot.dropped.has(move.id) && (armedMove(d, move.id) || at <= armWindow(move, beat).to)
+    !pilot.dropped.has(move.id) && (armedMove(d, move.id) || (at <= armWindow(move, beat).to && !handedOver(d, move, beat)))
 
   // Auto's count, read fresh: what sounded, over that plus what can still sound from here
   // (ahead of the needle, not taken out, not let go). It can always reach "n de n".
@@ -754,18 +759,20 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const entries = rows.map(row => {
       const move = moves.find(m => m.id === row.id) ?? scripted.find(m => m.id === row.id)
       const fx = heard.find(fx => (fx.moveId ?? `mao:${fx.kind}`) === row.id)
-      const pastWindow = move && positionMs > armWindow(move, 60_000 / deck.bpm).to
+      const beat = 60_000 / deck.bpm, pastWindow = move && positionMs > armWindow(move, beat).to
+      const taken = move && !fx && handedOver(d, move, beat)
       let status
       if (fx) status = fx.state === "on" ? "Soando" : "Armado"
       else if (pilot.fired.has(row.id)) status = "Executado"
       else if (pilot.skipped.has(row.id)) status = "Retirado pelo DJ"
       else if (pilot.dropped.has(row.id)) status = `Não executado · ${pilot.dropped.get(row.id)}`
+      else if (taken) status = `Não executado · ${HANDOVER}`
       else if (row.status === "rejected") status = "Ficou de fora"
       else if (!move && settings.on) status = "Fora do roteiro atual"
       else if (pastWindow) status = "Janela passou sem confirmação de execução"
       else status = "Previsto"
       // As skip() does: a move Auto holds armed can still be taken out, a capture that runs cannot.
-      return {...row, status, kind: fx?.kind ?? row.kind, canSkip: Boolean(move && !move.finale && (fx ? fx.state === "armed" : !pastWindow) &&
+      return {...row, status, kind: fx?.kind ?? row.kind, canSkip: Boolean(move && !move.finale && (fx ? fx.state === "armed" : !pastWindow && !taken) &&
         !pilot.fired.has(row.id) && !pilot.dropped.has(row.id) && row.status !== "rejected"), skipped: pilot.skipped.has(row.id)}
     })
     return {load: deck.loadToken, atMs: positionMs, context, entries}
@@ -921,8 +928,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
         continue
       }
       if (armedMove(d, move.id)) continue
-      // Do not start an old arrangement across the requested change.
-      if (request && !move.finale && (request.air !== d || move.tailMs >= request.at || busy())) continue
+      // Do not start an old arrangement across the requested change, and say what it costs.
+      if (request && !move.finale && (request.air !== d || move.tailMs >= request.at || busy())) {
+        if (handedOver(d, move, beat)) drop(d, pilot, move, HANDOVER)
+        continue
+      }
       // Nor from the plan a tuning change is about to replace, while the new one is measured.
       if (pilot.retuning && !move.finale) continue
       const effects = Object.values(live[d]).map(reservation)

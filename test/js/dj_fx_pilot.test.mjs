@@ -1237,6 +1237,39 @@ test("without timing the pilot awaits the next record, even when a second deck l
   assert.deepEqual(w.changed, ["voice", "roots"])
 })
 
+// The change lands on a quiet booth, so the boundary belongs to it: a reply that would ring
+// across it is armed from neither roteiro. The DJ is told, and nothing counts down to it.
+test("a queued profile change says which reply its boundary takes, and nothing counts down to it", t => {
+  const w = world(t, {lyrics: three()})
+  const chip = () => w.pauta().find(item => item.id === "voz@0")
+  w.run(14_000)
+  assert.deepEqual([chip().state, w.count()], ["next", "0 de 3"])
+  w.choose("voice") // waits for the end of "linha 0" (20 000), where its reply would ring
+  w.run(14_400)
+  assert.deepEqual([chip().state, w.count()], ["past", "0 de 2"])
+  assert.equal(w.fx.pauta("a", 14_400).ahead.label, "linha 1", "the next line's reply is still promised")
+  const [row] = w.fx.inspect("a", 14_400, "voz@0").entries
+  assert.deepEqual([row.status, row.canSkip], ["Não executado · a troca de perfil entra nesta frase", false])
+  assert.deepEqual(w.said(/pulou/), [], "said when the reply would have armed, not before")
+  w.run(23_000)
+  assert.deepEqual(w.said(/pulou/), ["deck A · Auto pulou Salão: a troca de perfil entra nesta frase · “linha 0”"])
+  assert.deepEqual(w.changed, ["voice"])
+  assert.deepEqual(w.sounded().filter(e => e.moveId === "voz@0"), [])
+})
+
+test("cancelling a queued profile change before the reply is due gives the reply back", t => {
+  const w = world(t, {lyrics: three()})
+  w.run(14_000)
+  w.choose("voice")
+  w.run(15_000)
+  assert.equal(w.count(), "0 de 2")
+  w.fx.cancelPending()
+  w.run(21_000)
+  assert.deepEqual(w.sounded().map(e => e.moveId), ["voz@0"])
+  assert.equal(w.count(), "1 de 3")
+  assert.deepEqual(w.said(/pulou/), [])
+})
+
 test("a profile asked after the record's last safe phrase says it waits for the next record", t => {
   // No tracked beats and no markers: the measured line ends are the only boundaries.
   const w = world(t, {lyrics: three()})
