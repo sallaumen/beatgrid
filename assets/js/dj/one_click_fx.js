@@ -1366,7 +1366,10 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
     // The band's own tempo where the needle is (its tracked beats), not the record's mean: a live
     // forró drifts, and every repeat, chop and loop counts in that beat.
     const grid = beatGrid({beats: context.beatTimes, bpm: deck.bpm, phaseMs: context.gridPhaseMs ?? 0})
-    const lookupBpm = grid.tracked && deck.bpm > 0 ? 60_000 / grid.beatMs(positionMs) : deck.bpm
+    // For a measured vocal return the planner already knows the word's
+    // end. Check its pause against the same pulse even when arming early.
+    const lookupMs = context.move?.rest && Number.isFinite(context.move.landMs) ? context.move.landMs : positionMs
+    const lookupBpm = grid.tracked && deck.bpm > 0 ? 60_000 / grid.beatMs(lookupMs) : deck.bpm
     const found = context.move && (PLANNED_FX.includes(kind) || (kind === "salao" && context.move.verse))
       ? plannedSpot(kind, context.move, {positionMs, bpm: lookupBpm, durationMs, lyrics: context.lyrics})
       : findSpot(kind, {positionMs, bpm: lookupBpm, durationMs, gridPhaseMs: context.gridPhaseMs ?? 0, lyrics: context.lyrics,
