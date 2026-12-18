@@ -2051,6 +2051,19 @@ test("a sung line arriving under a sounding band block takes it back, and the fe
   assert.equal(w.sounded().filter(e => e.kind === "queda").length, 1)
 })
 
+test("a vocal cue confirmed under a sounding band block takes it back", t => {
+  const bed = block("queda", 24_000, 28_000)
+  // As the planner's measured phrases do: the block leaves the roteiro once a vocal cue is marked.
+  const w = world(t, {lyrics: three(), compose: args =>
+    args.markers?.some(m => m.type === "vocal") ? planRoteiro(args) : [...planRoteiro(args), bed]})
+  w.run(25_000)
+  assert.equal(w.decks.a.fx.state("queda"), "on")
+  w.tracks.a.markers = [...(w.tracks.a.markers ?? []), {type: "vocal", ms: 26_000}]
+  w.run(25_500)
+  assert.equal(w.decks.a.fx.state("queda"), "off")
+  assert.deepEqual(w.said(/antes do fim/), [`deck A · Auto encerrou ${FX_NAMES.queda} antes do fim: a voz entra neste trecho`])
+})
+
 // What a return may ring into is its rest: the measured pause, up to the next voice.
 for (const [learned, lyrics] of [
   ["a pickup transcribed inside the rest", first => [first, line(21_500, 23_500, 0, "a new pickup")]],

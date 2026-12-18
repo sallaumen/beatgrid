@@ -637,7 +637,10 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     const {rest} = fx.planned, at = engine.decks[d].positionMs(), {startMs, tailMs} = reservation(fx)
     if (rest && !(next?.rest?.toMs >= rest.toMs)) return true
     const [from, to] = rest ? [Math.max(at, rest.fromMs), rest.toMs] : [Math.max(at, startMs), tailMs]
-    return pilots[d].protectedWindows.some(([start, end]) => from < end && to > start)
+    // A vocal cue the DJ confirmed protects its sixteen beats, as in the planner's measured phrases.
+    const beat = 60_000 / engine.decks[d].bpm
+    const cues = (track(d)?.markers ?? []).filter(m => m.type === "vocal").map(m => [m.ms, m.ms + 16 * beat])
+    return [...pilots[d].protectedWindows, ...cues].some(([start, end]) => from < end && to > start)
   }
 
   // One moment can call for a different throw or block at another level. Only an
