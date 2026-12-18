@@ -132,7 +132,10 @@ test("a vocal swell uses two tracked beats when the double-time tag would leave 
   const lead = {ms: 31037, label: "Chega na roda", end_ms: 32600}
   const swells = (lines, overrides = {}) => plan({bpm: 192, beats: grid, lines, bandPhrase: null, ...overrides})
     .filter(m => m.kind === "reverso" && m.landMs === lead.ms).map(m => [m.fromMs, m.landMs])
-  assert.deepEqual(swells([lead]), [[29777, 31037]])
-  assert.deepEqual(swells([{ms: 29900, end_ms: 30100, label: "Ô"}, lead]), [])
+  for (const level of ["baixa", "media", "alta"]) {
+    const tuning = {settings: setLevel(settings, level)}
+    assert.deepEqual(swells([lead], tuning), [[29777, 31037]], level)
+    assert.deepEqual(swells([{ms: 29900, end_ms: 30100, label: "Ô"}, lead], tuning), [], level)
+  }
   assert.deepEqual(swells([lead], {beats: null}), [[30412, 31037]])
 })

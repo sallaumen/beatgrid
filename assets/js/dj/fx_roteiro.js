@@ -663,7 +663,7 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
       // A double-time tag can make both nominal beats shorter than one
       // measured pulse at arming. Keep the word at its fractional position.
       let swellMs = nominal
-      if (rules.psyRemix && grid.tracked && !fitsArmWindow(grid, span.fromMs - nominal, beat, nominal)) {
+      if (grid.tracked && !fitsArmWindow(grid, span.fromMs - nominal, beat, nominal)) {
         swellMs = REVERSO_BEATS * grid.beatMs(span.fromMs)
         const start = span.fromMs - swellMs
         if (swellMs <= nominal || restMs < swellMs || start < introMs || !fitsArmWindow(grid, start, beat, swellMs)) continue
