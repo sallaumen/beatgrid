@@ -111,9 +111,19 @@ test("a measured stereo answer follows the first dry bar of an arrival without c
   }
 })
 
-test("the high remix can prepare a bright return at steady level, never a fade or a minor change", () => {
+test("a brightness change alone must not replace the next half-bar with a repeat", () => {
   const turn = patch => repeats({bandPhrase: from => from === 30000
     ? {bright: true, rising: false, easing: false, contrast: 0.44, ...patch} : change(from)})
-  assert.deepEqual(turn({}).map(m => [m.fromMs, m.tailMs, m.protectUntilMs]), [[28000, 30000, 32000]])
+  assert.deepEqual(turn({}), [])
   for (const patch of [{bright: false}, {easing: true}, {contrast: 0.28}]) assert.deepEqual(turn(patch), [])
+})
+
+test("a vocal swell uses two tracked beats when the double-time tag would leave less than one", () => {
+  const grid = Array.from({length: 180}, (_, i) => 630 * i)
+  const lead = {ms: 31037, label: "Chega na roda", end_ms: 32600}
+  const swells = (lines, overrides = {}) => plan({bpm: 192, beats: grid, lines, bandPhrase: null, ...overrides})
+    .filter(m => m.kind === "reverso" && m.landMs === lead.ms).map(m => [m.fromMs, m.landMs])
+  assert.deepEqual(swells([lead]), [[29777, 31037]])
+  assert.deepEqual(swells([{ms: 29900, end_ms: 30100, label: "Ô"}, lead]), [])
+  assert.deepEqual(swells([lead], {beats: null}), [[30412, 31037]])
 })

@@ -276,7 +276,7 @@ export function planRoteiro({lines = [], markers = [], bpm, durationMs = Infinit
       chosen.push(move)
       if (decisions) decisions.push(decision(move, "planned", marked
         ? "Dois tempos tocam duas vezes. O último compasso volta inteiro antes do refrão marcado."
-        : "A banda ganha força ou brilho. O Repete dobra dois tempos e libera o compasso anterior à entrada."))
+        : "A banda ganha força. O Repete dobra dois tempos e libera o compasso anterior à entrada."))
     }
     for (const answer of stereoAnswers({chosen, rules, grid, beat, bandPhrase, horizonEligible, ...limits})) {
       if (!fits(answer, chosen, rules, beat)) continue
@@ -656,10 +656,20 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
   if (rules.reversoMax > 0) {
     // Eco reverso: into a line the voice comes back on after a rest that holds the whole swell
     // (the hole in the lyrics). The longer the voice was away, the more the swell is worth.
-    const sung = spans.filter(span => !filler(span.line.label)), swellMs = REVERSO_BEATS * beat
+    const sung = spans.filter(span => !filler(span.line.label)), nominal = REVERSO_BEATS * beat
     for (const [i, span] of sung.entries()) {
       const restMs = i === 0 ? span.fromMs : sung[i - 1].stopMs == null ? 0 : span.fromMs - sung[i - 1].stopMs
-      if (restMs < swellMs || span.fromMs - swellMs < introMs) continue
+      if (restMs < nominal || span.fromMs - nominal < introMs) continue
+      // A double-time tag can make both nominal beats shorter than one
+      // measured pulse at arming. Keep the word at its fractional position.
+      let swellMs = nominal
+      if (rules.psyRemix && grid.tracked && !fitsArmWindow(grid, span.fromMs - nominal, beat, nominal)) {
+        swellMs = REVERSO_BEATS * grid.beatMs(span.fromMs)
+        const start = span.fromMs - swellMs
+        if (swellMs <= nominal || restMs < swellMs || start < introMs || !fitsArmWindow(grid, start, beat, swellMs)) continue
+        if (spans.some(other => other !== span && vocalEvidence(other) && other.fromMs < span.fromMs &&
+          Math.max(other.stopMs ?? other.toMs, other.endMs ?? 0) > start)) continue
+      }
       // Let a long instrumental opening compete with later vocal returns.
       const opening = rules.psychedelicHigh && i === 0 && restMs >= introMs + PHRASE_BEATS * beat
       moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,
