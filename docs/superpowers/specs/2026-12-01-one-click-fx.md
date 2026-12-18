@@ -97,9 +97,6 @@ in recording milliseconds, or `null`. Replace it, keep the shape.
   only then schedules sample-accurate automation. A reload (load token), a
   stop, or a transition (`fireTransition`/`resetChain` call `fx.reset()`)
   cancels; a seek or loop that moved the record re-finds the next spot.
-  A spot that starts at or after a beat loop's end cannot land while the loop
-  holds: on the wrap the effect goes `off` (`moved`). A sweep on the loop's own
-  pulse (Subida, Jato, Phaser) still runs across the wrap.
 - A second press cancels in any state. Cancelling a throw closes the send; the
   repeats already in the delay or room still ring out. Cancelling Rádio opens
   the filter to whatever the Filtro knob holds. A hand on the Filtro knob

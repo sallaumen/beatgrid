@@ -153,40 +153,6 @@ test("SYNC re-times a sounding effect like the pitch fader does", async t => {
   assert.equal(reports.at(-1).reason, "moved")
 })
 
-// A beat loop on deck A from where the needle is, then a hand's effect pressed inside it.
-async function pressedInLoop(t, kind, beats) {
-  const rig = await onAir(t)
-  const {engine, reports, run} = rig
-  engine.beatLoop("a", beats)
-  run(130)
-  assert.equal(engine.oneClickFx("a", kind, {}).ok, true)
-  const armed = reports.at(-1)
-  assert.ok(armed.startMs >= engine.decks.a.loop.endMs, "its phrase starts after the loop's end")
-  return {...rig, armed}
-}
-
-for (const [kind, beats] of [["tremolo", 4], ["varredura", 2]]) {
-  test(`a hand's ${kind} waiting for a phrase beyond a beat loop goes off when the loop wraps`, async t => {
-    const {engine, reports, run} = await pressedInLoop(t, kind, beats)
-    const deck = engine.decks.a
-    run(beats * 500 + 100) // one pass of the loop: the needle is back at its start
-    assert.equal(deck.loop.on, true)
-    assert.equal(deck.fx.state(kind), "off", "the loop never plays that phrase: nothing is still coming")
-    assert.deepEqual([reports.at(-1).kind, reports.at(-1).state, reports.at(-1).reason], [kind, "off", "moved"])
-    run(8_000)
-    assert.equal(reports.filter(report => report.state === "on").length, 0, "and it never sounds on a later pass")
-    assert.deepEqual([deck.dry.gain.value, deck.lpf.frequency.value], [1, 20_000])
-  })
-}
-
-test("a hand's Tremolo pressed inside a beat loop still lands when the loop is let go before it wraps", async t => {
-  const {engine, run, a, armed} = await pressedInLoop(t, "tremolo", 4)
-  run(500)
-  engine.beatLoop("a", 4) // the same pad again releases the loop
-  run(Math.round(armed.startMs + 250 - a.currentTime * 1000))
-  assert.equal(engine.decks.a.fx.state("tremolo"), "on")
-})
-
 const block = (fromMs, landMs) => ({move: {id: `m@${landMs}`, fromMs, landMs, label: null}})
 
 test("a jump re-times every armed effect even when one of them takes another's place", async t => {

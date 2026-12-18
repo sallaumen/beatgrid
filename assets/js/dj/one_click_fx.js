@@ -2085,13 +2085,7 @@ export function createOneClickFx(ctx, deck, emit, measure = measureDeck, filterT
           continue
         }
         if (armed.sounding) cancel(kind, "moved")
-        else {
-          rearm(kind)
-          // A loop never plays what starts at or after its end. Only a sweep on the loop's own
-          // pulse (spot.loop) lands across the wrap: anything else would stay armed for good.
-          const next = live[kind]
-          if (loopWrap && next && !next.sounding && !next.spot.loop && next.spot.startMs >= deck.loop?.endMs) cancel(kind, "moved")
-        }
+        else rearm(kind)
       }
     },
     // The DJ took the filter knob: the band is theirs again, makeup gain included.
