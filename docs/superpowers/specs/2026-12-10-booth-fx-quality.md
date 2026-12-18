@@ -87,6 +87,7 @@ para toda faixa. Pico real aqui é aproximado por oversampling 4×.
 |---|---|
 | Amostra inicial: 10 faixas × 5 efeitos vocais (50 sondas) | Mediana do primeiro retorno/captura: Eco e Ping-pong −6,1 dB na calibração base; Salão não tem repetição discreta. |
 | Rádio: headroom (#776) | 5/10 true peaks ≥ 0 dBTP → 0/10, pior pico +2,4 → −0,26 dBTP. |
+| Subida: headroom (#958) | Renders offline em WebKit: 4 de 75 Subidas planejadas e 4 de 20 disparos manuais passavam de 0 dBFS em amostra (pior +1,19 e +1,87 dBFS) → 0 de 95. Abaixo do joelho, 55 de 55 renders idênticos amostra a amostra; banda 40–120 Hz entre −0,08 e 0,00 dB. Sem escuta humana. |
 | Ecos: batidas rastreadas versus grade fixa (#777) | Em 22 retornos comuns, erro absoluto médio medido 10,4 → 7,2 ms; erro de posição calculado da grade fixa chegou a 44,6 ms. Depende da precisão do rastreador. |
 | Eco suave/estéreo (#784–785) | Na mesma passagem: retorno cerca de 1 s antes, captura de quatro tempos; −19,3 dB (Eco) / −20,5 dB (Ping-pong) relativamente ao seco antes do respiro; true peak −1,58 dBTP nos dois. Relação side/mid do retorno do Ping-pong −1,9 → +0,1 dB. |
 | Eco longo (#787–788) | Em três sondas, extensão 406–500 ms, primeira repetição inalterada (−18,2 a −19,9 dB em relação ao seco na janela); retorno na nova voz −41,3 a −36,9 dB; true peaks inalterados. Só alongar o fade, sem desacelerar as repetições, deixava a extensão até −68 dB, pouco perceptível. |
