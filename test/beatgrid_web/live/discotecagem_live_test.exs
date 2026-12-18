@@ -1183,6 +1183,21 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
            )
   end
 
+  test "only the armed recording offers its reviewed chorus for a manual pickup", %{conn: conn} do
+    {set, [a, b]} = set_with_tracks([{"Um", 110.0}, {"Dois", 112.0}])
+    chorus = %{"type" => "cue", "role" => "chorus", "source" => "manual", "ms" => 76_000}
+    auto = %{chorus | "source" => "auto", "ms" => 65_000}
+    {:ok, _} = Tracks.update(b, %{cue_points: [auto, chorus]})
+    view = open_console(conn, set)
+    render_click(view, "play_set", %{})
+    render_hook(view, "deck_started", %{"deck" => "a", "track_id" => a.id})
+    refute has_element?(view, "[data-chorus-cue]")
+    render_hook(view, "hint_armed", %{"deck" => "b", "track_id" => b.id})
+    assert has_element?(view, "#dj-next-card [data-chorus-cue='76000']", "Preparar refrão")
+    assert has_element?(view, "#dj-next-card [data-chorus-cue=reset]")
+    refute has_element?(view, "[data-chorus-cue='65000']")
+  end
+
   test "the current queue locator follows the track through reorder and disappears off-set", %{
     conn: conn
   } do

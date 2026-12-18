@@ -970,6 +970,8 @@ defmodule BeatgridWeb.BoothInstruments do
   Opens to the recording's details, its transition and whether the voices cross.
   """
   def next_card(assigns) do
+    assigns = assign(assigns, :choruses, reviewed_choruses(assigns.hint, assigns.hint_deck))
+
     ~H"""
     <details
       :if={@hint}
@@ -1023,6 +1025,28 @@ defmodule BeatgridWeb.BoothInstruments do
           <span :if={@hint.transition && @hint.transition["breather"]}>Respiro ·</span>
           {transition_label(@hint.transition && @hint.transition["type"])}
         </p>
+        <div :if={@choruses != []} data-chorus-recording={@hint.track.id} class="space-y-1">
+          <p class="text-body-sm text-ink-secondary">
+            Com o Auto de transições desligado, prepare um tempo antes do refrão e use Corte na hora da troca.
+          </p>
+          <div class="flex flex-wrap gap-1">
+            <button
+              :for={ms <- @choruses}
+              type="button"
+              data-chorus-cue={ms}
+              class="booth-feedback rounded-sm border border-white/10 bg-input px-2 py-1.5 text-body-sm font-semibold text-ink-secondary hover:text-ink"
+            >
+              Preparar refrão <span class="font-mono">{format_ms(ms)}</span>
+            </button>
+            <button
+              type="button"
+              data-chorus-cue="reset"
+              class="booth-feedback rounded-sm px-2 py-1.5 text-body-sm text-ink-secondary hover:text-ink"
+            >
+              Restaurar entrada
+            </button>
+          </div>
+        </div>
         <p :if={!@hint.transition} class="text-body-sm text-ink-muted">
           Em sequência. A próxima faixa entra no fim da gravação, sem mistura antecipada.
         </p>
@@ -1088,6 +1112,18 @@ defmodule BeatgridWeb.BoothInstruments do
     </div>
     """
   end
+
+  defp reviewed_choruses(%{transition: %{"breather" => true}}, _deck), do: []
+
+  defp reviewed_choruses(%{track: %{cue_points: cues, duration_ms: duration}}, deck)
+       when deck in ["a", "b"] and is_integer(duration) do
+    for %{"type" => "cue", "role" => "chorus", "source" => "manual", "ms" => ms} <- cues || [],
+        is_integer(ms) and ms > 0 and ms < duration,
+        uniq: true,
+        do: ms
+  end
+
+  defp reviewed_choruses(_hint, _deck), do: []
 
   defp technique_caption(hint) do
     if hint.transition && !hint.transition["finish_at_end"] &&
