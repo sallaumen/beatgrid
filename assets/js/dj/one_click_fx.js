@@ -172,6 +172,7 @@ export const BED_BEATS = Object.freeze({subida: SUBIDA.beats, jato: JATO.beats, 
   repete: REPETE.beats, queda: QUEDA.beats, phaser: PHASER.beats, tremolo: TREMOLO.beats, horizonte: HORIZONTE.beats, acento: ACENTO.beats, calor: CALOR.beats, suspensao: SUSPENSION.beats, foco: FOCO.beats, oitava: OCTAVE.beats})
 // The rest a reverse echo needs before its line, in beats: the swell is that long.
 export const REVERSO_BEATS = REVERSO.beats
+export const REVERSO_TAKE_BEATS = REVERSO.takeBeats
 // How long an effect lasts, in beats: what the DJ can pick by holding its button.
 export const FX_BLOCKS = Object.freeze([1, 2, 4, 8, 16])
 // A knob turned by hand: the send catches the word fast, then lets go over up to two beats.

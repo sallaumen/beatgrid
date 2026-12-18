@@ -7,7 +7,7 @@ import {beatGrid} from "./beat_grid.js"
 import {trackCaps, tunedRules} from "./fx_settings.js"
 import {DEFAULT_AUTO_LEVEL, audibleStart, autoEligible, located, throwArmWindow} from "./fx_visuals.js"
 import {lineSpans} from "./lyrics_lane.js"
-import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, isSupportFx, measuredThrowStart, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
+import {BED_BEATS, FX_GROUP, FX_NAMES, REVERSO_BEATS, REVERSO_TAKE_BEATS, isSupportFx, measuredThrowStart, planFor, recommendedBeats, repeatedMotif, radioMotifFits, sizeSpot, voiceReturnWindow} from "./one_click_fx.js"
 import {isSectionCue} from "./section_cue.js"
 
 export const LAYER = Object.freeze({eco: "voz", salao: "voz", pingpong: "voz", dub: "voz", plateia: "voz",
@@ -672,9 +672,13 @@ function voiceMoments(spans, turns, bpm, rules, durationMs, grid, protectedSpans
       }
       // Let a long instrumental opening compete with later vocal returns.
       const opening = rules.psychedelicHigh && i === 0 && restMs >= introMs + PHRASE_BEATS * beat
+      // Preserve the draw for other gestures. The engine reads the source
+      // forward from the word even though the swell plays before it.
+      const worth = jitter(opening ? 2 * WORTH.swell : Math.min(restMs / beat, WORTH.swell), roll, rules)
+      if (span.fromMs + grid.beatMs(span.fromMs) * REVERSO_TAKE_BEATS > durationMs) continue
       moments.push({id: `reverso@${span.index}`, fromMs: span.fromMs - swellMs, landMs: span.fromMs, label: span.line.label,
         reason: `Há ${durationText(restMs)} entre o canto anterior ou o início da faixa e esta entrada vocal. O Eco reverso cresce até a entrada.`,
-        line: span.line, options: [option("reverso", span.fromMs)], worth: jitter(opening ? 2 * WORTH.swell : Math.min(restMs / beat, WORTH.swell), roll, rules)})
+        line: span.line, options: [option("reverso", span.fromMs)], worth})
     }
   }
   return moments
