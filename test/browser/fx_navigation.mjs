@@ -42,7 +42,7 @@ export async function checkFxNavigation(page) {
       for (const deck of ["a", "b"]) {
         const play = await page.locator("#dj-play-" + deck).boundingBox()
         assert.ok(play.y + play.height <= panel.y, width + ": transport remains available on deck " + deck)
-        // A 1280×800 booth has under 10rem below the pads: there the sheet keeps its least usable height.
+        // A 1280×800 booth has no usable sheet under its pads: there it keeps to the transport alone.
         if (width < 1512) continue
         const pads = await page.locator(`#dj-padbank-${deck} :is(.booth-pad-grid, .booth-pad-fx)`).locator("visible=true").first().boundingBox()
         const beside = pads.x + pads.width <= panel.x
