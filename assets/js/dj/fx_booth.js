@@ -30,6 +30,7 @@ const HOLD_MS = 280 // a press this long opens the block picker instead of armin
 const FEED_MS = 6_000 // the feed by the pads leaves after this
 const FEED_LONG_MS = 9_000 // two lines of it stay longer
 const NOTHING = Object.freeze([]) // no roteiro: Auto off, or no record
+const NAME_LIST = new Intl.ListFormat("pt-BR", {type: "conjunction"}) // "Queda do grave, Jato e Phaser"
 
 const REASONS = {
   parado: "toque o deck para armar",
@@ -611,7 +612,11 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
     if (waiting) queueProfile(setProfile(settings, waiting), engine.programDeck())
     if (changed) onProfileChange(settings)
     for (const d of DECKS) {
+      // Switching Auto off takes back what it held armed or sounding: the feed names it, as a pad's cancel does.
+      const held = before.on && !settings.on ? Object.values(live[d]).filter(fx => fx.moveId) : []
       release(d)
+      const cut = held.filter(fx => !live[d][fx.kind]).map(fx => NAMES[fx.kind])
+      if (cut.length) say(d, `Auto desligado: ${NAME_LIST.format(cut)} ${cut.length === 1 ? "cancelado" : "cancelados"}`, "auto")
       paintPilot(d)
     }
     paintAuto()
@@ -772,7 +777,8 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       else if (pastWindow) status = "Janela passou sem confirmação de execução"
       else status = "Previsto"
       // As skip() does: a move Auto holds armed can still be taken out, a capture that runs cannot.
-      return {...row, status, kind: fx?.kind ?? row.kind, canSkip: Boolean(move && !move.finale && (fx ? fx.state === "armed" : !pastWindow && !taken) &&
+      // That one is stopped as stop() does, so the two never apply to the same move.
+      return {...row, status, kind: fx?.kind ?? row.kind, canStop: fx?.state === "on", canSkip: Boolean(move && !move.finale && (fx ? fx.state === "armed" : !pastWindow && !taken) &&
         !pilot.fired.has(row.id) && !pilot.dropped.has(row.id) && row.status !== "rejected"), skipped: pilot.skipped.has(row.id)}
     })
     return {load: deck.loadToken, atMs: positionMs, context, entries}
@@ -1305,6 +1311,16 @@ export function mountFxBooth({engine, doc, track, accents, log, timers = globalT
       // A compact deck may ellipsize a long lyric. Keep the outcome before it.
       const outcome = out ? "saiu do roteiro" : "voltou ao roteiro"
       say(d, `${NAMES[move.kind]} ${outcome}${move.label ? ` · “${move.label}”` : ""}`, "auto")
+      return true
+    },
+
+    // The DJ stops one effect the engine already runs (sounding, or capturing for its return)
+    // as a second press on its pad would: most kinds have no pad. Its tail rings out as the
+    // effect defines, and the count keeps what reached the room.
+    stop(d, id) {
+      const fx = Object.values(live[d]).find(fx => (fx.moveId ?? `mao:${fx.kind}`) === id)
+      if (fx?.state !== "on" || !engine.oneClickFx(d, fx.kind, {}).ok) return false
+      say(d, `${NAMES[fx.kind]} cancelado`)
       return true
     },
 

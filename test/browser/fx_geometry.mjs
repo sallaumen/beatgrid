@@ -4,6 +4,44 @@ import {LAYER, NAMES} from "../../assets/js/dj/fx_roteiro.js"
 const longest = (layer, count) => Object.keys(NAMES).filter(kind => LAYER[kind] === layer).map(kind => NAMES[kind])
   .sort((a, b) => b.length - a.length).slice(0, count).join(" + ")
 
+// What must hold for an open decision panel: whole in the window and inside its own deck's pad
+// bank, so never over a deck (transport, clocks) nor the overviews, and within reach of the
+// control that opened it (a selector). Returns the list of problems found.
+export function decisionPanelProblems(page, d, opener) {
+  return page.evaluate(([d, opener]) => {
+    const problems = []
+    const box = selector => document.querySelector(selector).getBoundingClientRect()
+    const panel = box(`#dj-pauta-decision-${d}`), bank = box(`#dj-padbank-${d}`), from = box(opener)
+    const at = `${Math.round(panel.left)},${Math.round(panel.top)} ${Math.round(panel.width)}×${Math.round(panel.height)}`
+    if (!(panel.width > 0 && panel.height > 0)) problems.push("the decision panel is not open")
+    if (panel.left < 0 || panel.top < 0 || panel.right > innerWidth || panel.bottom > innerHeight) problems.push(`the decision panel leaves the window (${at})`)
+    if (panel.left < bank.left - 0.5 || panel.top < bank.top - 0.5 || panel.right > bank.right + 0.5 || panel.bottom > bank.bottom + 0.5) {
+      problems.push(`the decision panel leaves its deck's pad bank (${at})`)
+    }
+    for (const part of ["#dj-deck-a", "#dj-deck-b", "#dj-waves"]) {
+      const other = box(part)
+      if (panel.left < other.right && other.left < panel.right && panel.top < other.bottom && other.top < panel.bottom) {
+        problems.push(`the decision panel covers ${part} (${at})`)
+      }
+    }
+    const far = Math.hypot(from.left + from.width / 2 - panel.left - panel.width / 2, from.top + from.height / 2 - panel.top - panel.height / 2)
+    if (far > 300) problems.push(`the decision panel opens ${Math.round(far)} px from its control`)
+    return problems
+  }, [d, opener])
+}
+
+// "Por que aqui?" answers a press over 24×24 px at least, however small its icon is drawn:
+// the square is probed at its corners, from the button's right edge.
+export function decisionOpenerProblems(page, d) {
+  return page.evaluate(d => {
+    const opener = document.querySelector(`#dj-pauta-${d} [data-decision-open]`), box = opener.getBoundingClientRect()
+    const middle = box.top + box.height / 2
+    const missed = [[box.right - 23.5, middle - 11.5], [box.right - 0.5, middle - 11.5], [box.right - 23.5, middle + 11.5], [box.right - 0.5, middle + 11.5]]
+      .filter(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-decision-open]") !== opener)
+    return missed.map(([x, y]) => `a press at ${x},${y} misses “Por que aqui?” (drawn ${Math.round(box.width)}×${Math.round(box.height)} px)`)
+  }, d)
+}
+
 // What must hold for a deck's effects bank at any width: nothing cut, nothing on top of
 // something else, every text big enough and bright enough to read in a dark booth.
 // Returns the list of problems found (empty when the bank is sound).

@@ -23,6 +23,16 @@ export function startsIn(item, playhead) {
 
 const when = beats => beats === 0 ? "agora" : `em ${tempos(beats)}`
 
+// Where the decision panel opens inside its room (its deck's pad bank, in window px): under
+// the control that opened it, else over it, else along the room's bottom; centred on that
+// control as far as the room's sides allow. size is the panel's, already held to the room.
+export function placeDecision(trigger, room, size, gap = 4) {
+  const left = Math.max(room.left, Math.min(trigger.left + trigger.width / 2 - size.width / 2, room.right - size.width))
+  const below = trigger.bottom + gap, above = trigger.top - gap - size.height
+  const top = below + size.height <= room.bottom ? below : above >= room.top ? above : room.bottom - size.height
+  return {left: Math.round(left), top: Math.round(top)}
+}
+
 // x0 is the word for a voice effect and the beginning of the run for a band effect.
 const byStart = (a, b) => a.x0 - b.x0 || a.x1 - b.x1
 
@@ -136,11 +146,28 @@ export function mountPauta({root, d, fx}) {
       for (const other of row.alternatives) entry.append(part("p", `${NAMES[other.kind]} · ${other.reason}`))
       body.append(entry)
     }
-    const move = id && view.entries.find(row => row.id === id && row.canSkip)
+    // One action at a time: stop what the engine already runs, else take out (or return) what it has not started.
+    const move = id && view.entries.find(row => row.id === id && (row.canStop || row.canSkip))
+    selection.act = move ? (move.canStop ? "stop" : "skip") : null
     action.hidden = !move
-    if (move) write(action, move.skipped ? "Devolver ao roteiro" : "Retirar do roteiro")
+    if (move) write(action, move.canStop ? "Parar agora" : move.skipped ? "Devolver ao roteiro" : "Retirar do roteiro")
     panel.showPopover()
+    place(trigger)
     closeButton.focus({preventScroll: true})
+  }
+  // The panel stays inside its own deck's pad bank, at the control that opened it: never up over
+  // the decks' transports and clocks. shortcut: placed once per opening; a window resized
+  // while it is open leaves it there until it is opened again.
+  function place(trigger) {
+    const win = doc.defaultView
+    if (!win) return
+    const bank = (doc.getElementById(`dj-padbank-${d}`) ?? root).getBoundingClientRect()
+    const room = {left: Math.max(bank.left, 0), top: Math.max(bank.top, 0),
+      right: Math.min(bank.right, win.innerWidth), bottom: Math.min(bank.bottom, win.innerHeight)}
+    panel.style.maxWidth = `${room.right - room.left}px`
+    panel.style.maxHeight = `${room.bottom - room.top}px`
+    const {left, top} = placeDecision(trigger.getBoundingClientRect(), room, {width: panel.offsetWidth, height: panel.offsetHeight})
+    panel.style.inset = `${top}px auto auto ${left}px`
   }
   function closeDecision() {
     if (!selection) return
@@ -158,7 +185,10 @@ export function mountPauta({root, d, fx}) {
   onClick(action, () => {
     if (!selection?.id) return
     const view = fx.inspect(d, last.positionMs, selection.id)
-    if (view.load === selection.load && view.entries.some(row => row.id === selection.id && row.canSkip)) fx.skip(d, selection.id)
+    const row = view.load === selection.load && view.entries.find(row => row.id === selection.id)
+    // The button does what it said when the panel opened, or nothing: "Retirar" never stops a move that started meanwhile.
+    if (selection.act === "stop") { if (row?.canStop) fx.stop(d, selection.id) }
+    else if (row?.canSkip) fx.skip(d, selection.id)
     closeDecision()
   })
 
