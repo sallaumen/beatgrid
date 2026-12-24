@@ -90,9 +90,9 @@ BrowserFixture.run(fn base ->
       assert Playback.quiet_mode_active?()
       waiting = Enum.count(Jobs.downloads_in_batch(batch), &(&1.state == "available"))
       send(owner, {:request_started, waiting})
-      File.mkdir_p!(dest)
-      File.cp!(sample, Path.join(dest, "pedido.mp3"))
-      {:ok, [%{path: library_file, title: "Trio - Pedido da pista", url: request_url}]}
+      downloaded = Path.join(dest, "pedido.mp3")
+      File.cp!(sample, downloaded)
+      {:ok, [%{path: downloaded, title: "Trio - Pedido da pista", url: request_url}]}
 
     url, _dest ->
       if String.ends_with?(url, ["00000000001", "00000000002"]) do

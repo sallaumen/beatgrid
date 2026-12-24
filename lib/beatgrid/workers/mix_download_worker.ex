@@ -9,7 +9,7 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
     max_attempts: 10,
     unique: [period: :infinity, keys: [:mix_id], states: :incomplete]
 
-  alias Beatgrid.Mixes
+  alias Beatgrid.{Mixes, Workspace}
 
   @spec enqueue(Beatgrid.Mixes.Mix.t(), keyword()) :: {:ok, Oban.Job.t()} | {:error, term()}
   def enqueue(%Beatgrid.Mixes.Mix{id: id}, opts \\ []) do
@@ -28,7 +28,7 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
   defp download(mix, job, restore?) do
     dest = Mixes.audio_cache_dir(job.id)
 
-    with {:ok, meta} <- Mixes.fetch_source(mix.source_url, dest),
+    with {:ok, meta} <- fetch(mix.source_url, dest),
          {:ok, saved} <- on_fetched(mix, meta, restore?) do
       Mixes.broadcast(%{mix_id: saved.id, status: saved.status})
       :ok
@@ -37,6 +37,17 @@ defmodule Beatgrid.Workers.MixDownloadWorker do
         if is_integer(job.id), do: File.rmdir(dest)
         handle_error(mix, reason, job)
     end
+  end
+
+  # An interrupted conversion leaves a truncated mp3 that the next run of yt-dlp
+  # accepts as finished, so each attempt starts empty and only a whole file moves out.
+  defp fetch(url, dest) do
+    Workspace.within(Workspace.path(dest), fn dir ->
+      with {:ok, %{audio_path: path} = meta} when is_binary(path) <- Mixes.fetch_source(url, dir),
+           finished = Path.join(dest, Path.basename(path)),
+           :ok <- File.rename(path, finished),
+           do: {:ok, %{meta | audio_path: finished}}
+    end)
   end
 
   defp on_fetched(mix, meta, true),
