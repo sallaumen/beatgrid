@@ -154,6 +154,14 @@ defmodule BeatgridWeb.NightPortraitLive do
               Início <input id="night-start" class="mono" type="time" value="22:00" />
             </label>
             <button id="night-play" class="quiet" type="button"></button>
+            <button
+              id="night-hall-open"
+              class="quiet"
+              type="button"
+              title="A música no ar, em letras para o salão. Abra o retrato noutra janela, leve ao projetor e toque na cabine: ele acompanha."
+            >
+              Telão
+            </button>
             <button id="night-full" class="quiet" type="button">Tela cheia</button>
             <button
               id="night-copy"
@@ -210,6 +218,7 @@ defmodule BeatgridWeb.NightPortraitLive do
           </ul>
         </footer>
         <div id="night-tip" aria-hidden="true"></div>
+        <section id="night-hall" aria-label="Telão" hidden></section>
         <div id="night-toast" role="status"></div>
       </div>
       <div :if={@empty?} class="mx-auto max-w-[36rem] px-6 py-16">

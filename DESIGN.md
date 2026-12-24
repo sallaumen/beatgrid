@@ -530,6 +530,13 @@ a file that cannot be read leaves the lane plain.
 - The bars cover about 0.3s each on a four-minute record. They place a section,
   never a beat; beat work stays with the booth's scrolling wave.
 
+### The Telão
+The one screen made for the floor and not for the DJ (`assets/js/night_hall.js`): the
+record on air in letters read from ten meters, its wave lit to the needle, the night
+underneath. It leaves the 8 to 13px band on purpose, keeps the palette and the wave's
+rules, and never shows what comes next. A change of record leaves to the left and
+arrives from the right, in 260ms and 420ms, because it is watched from afar.
+
 ### Keys on the controls
 `?` in the booth draws each key on the control it moves, in `ink` with `base`
 lettering, the only inverted caps in the app, plus one bar with the whole list.

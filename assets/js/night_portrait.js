@@ -1,3 +1,6 @@
+import {followOnAir} from "./dj/on_air.js"
+import {mountHall} from "./night_hall.js"
+
 // The whole night of one set as a single landscape: every record's real waveform on one
 // time scale, folded into lines that end on a respiro. The same drawing makes the poster.
 const INK = '#eef0f5', INK2 = '#c4c7d0', MUTED = '#9498a6', FAINT = '#7d818c', BASE = '#0b0c10', GREEN = '#5ad1a0', CORAL = '#ff5d6c', GOLD = '#f5c518'
@@ -257,33 +260,80 @@ const indexAt = s => { let i = night.tracks.length - 1; while (i > 0 && night.tr
 const xAt = s => { const r = L.recs[indexAt(s)]; return r.x + Math.min(s - r.t.at, r.t.dur) * L.k }
 function playFrom(i, offset = 0) {
   const t = night.tracks[i]
+  if (booth()) return follows()
   if (t.gone) return toast(`“${t.title}” não tem arquivo que toque. Conserte em Recuperação de arquivos.`, CORAL)
   audio()?.dispatchEvent(new CustomEvent('beatgrid:play', {detail: {src: '/audio/' + t.id, id: t.id, set_id: t.set, at_ms: Math.round(clamp(offset, 0, Math.max(0, t.dur - 1)) * 1000)}}))
 }
 function toggle() {
+  if (booth()) return follows()
   if (current != null) return audio()?.dispatchEvent(new CustomEvent('beatgrid:toggle'))
   const first = night.tracks.find(t => !t.gone)
   first ? playFrom(first.i) : toast('Nenhuma gravação daqui toca. Conserte em Recuperação de arquivos.', CORAL)
 }
+// The booth, playing in another window of this browser, tells its needle four times a second.
+let far = null
+const booth = () => far && performance.now() - far.told < 2_000 ? far : null
+const follows = () => toast('A cabine está tocando. Esta tela só acompanha.', MUTED)
+// Where the record on is, in seconds, and whether it moves.
+function needle() {
+  const air = booth(), a = audio()
+  if (air) return {at: air.rest == null ? air.at + (performance.now() - air.told) / 1000 : Infinity, on: true}
+  return {at: a?.currentTime || 0, on: !!a && !a.paused}
+}
+const stopFollowing = followOnAir(message => {
+  const had = booth()
+  far = message && {...message, told: performance.now()}
+  if (message) {
+    // The same recording can sit in more than one set of a group: stay near where the night is.
+    const seats = night.tracks.filter(t => t.id === message.track)
+    current = seats.length ? seats.reduce((a, b) => Math.abs(b.i - (current ?? 0)) < Math.abs(a.i - (current ?? 0)) ? b : a).i : null
+  }
+  if (Boolean(had) !== Boolean(far)) {
+    $('play').hidden = Boolean(far)
+    $('reading').textContent = far ? 'Acompanhando a cabine' : ''
+  }
+  sync()
+})
+// A record asked for on the spot belongs to no night: the Telão still says its name.
+const guests = new Map()
+function guest({track, title, artist, ms}) {
+  if (!title) return guests.get(track) || null
+  if (!guests.has(track)) {
+    const record = {id: track, title, artist, dur: Math.max(ms || 0, 1000) / 1000, color: INK2, rms: null}
+    guests.set(track, record)
+    fetch(`/audio/${track}/waveform`, {signal: life.signal})
+      .then(async answer => { if (answer.ok) record.rms = Array.from(new Uint8Array(await answer.arrayBuffer()), v => v / 255) }, () => {})
+  }
+  return guests.get(track)
+}
+function paintHall() {
+  const air = booth(), record = current != null ? night.tracks[current] : air ? guest(air) : null
+  hall.paint({record, now, into: Math.min(needle().at, record?.dur ?? 0), rest: air?.rest ?? null})
+}
+
 // The server says which record is on; the media element says where and whether it moves.
 function nowPlaying({track_id, set_id}) {
+  if (booth()) return
   const i = night.tracks.findIndex(t => t.id === track_id && t.set === set_id)
   current = i < 0 ? null : i
   sync()
 }
 function sync() {
-  const a = audio(), on = current != null && !!a && !a.paused
+  const {at, on: moves} = needle(), on = moves && (current != null || Boolean(booth()))
   if (on !== playing) setPlaying(on)
-  now = current == null || !a ? null : night.tracks[current].at + Math.min(a.currentTime || 0, night.tracks[current].dur)
+  now = current == null ? null : night.tracks[current].at + Math.min(at, night.tracks[current].dur)
   if (L) drawLive(true)
+  paintHall()
   cancelAnimationFrame(frame)
   if (playing) frame = requestAnimationFrame(tick)
 }
 function tick() {
-  const a = audio()
-  if (!playing || !a) return
-  now = night.tracks[current].at + Math.min(a.currentTime || 0, night.tracks[current].dur)
+  if (!playing) return
+  // The booth closed without a word.
+  if (far && !booth()) { far = null; $('play').hidden = false; $('reading').textContent = ''; current = null; return sync() }
+  now = current == null ? null : night.tracks[current].at + Math.min(needle().at, night.tracks[current].dur)
   if (L) drawLive()
+  paintHall()
   frame = requestAnimationFrame(tick)
 }
 function setPlaying(on) {
@@ -449,6 +499,9 @@ $('copy').onclick = () => navigator.clipboard.writeText(trackList(night, clock))
   () => toast('Lista copiada.'), () => toast('O navegador não deixou copiar a lista.', CORAL))
 $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen()
 if (!el.requestFullscreen) $('full').hidden = true
+const hall = mountHall($('hall'), night, {signal: life.signal,
+  opening: () => `${clock(0)} · ${night.tracks.length} ${night.tracks.length === 1 ? 'música' : 'músicas'}`})
+$('hall-open').onclick = () => { paintHall(); hall.show(true) }
 
 // ---------- the waves, two at a time so a playing set keeps the disk ----------
 let waiting = night.tracks.filter(t => !t.gone), read = 0, redraw
@@ -475,7 +528,7 @@ async function pull() {
     read++
     progress()
     // The landscape rises as it is read; the last wave draws at once.
-    redraw ||= setTimeout(() => { redraw = null; render() }, read === total ? 0 : 250)
+    redraw ||= setTimeout(() => { redraw = null; render(); hall.redraw() }, read === total ? 0 : 250)
   }
 }
 
@@ -485,7 +538,7 @@ build(); setPlaying(false); progress(); nowPlaying(night.playing)
 let wait
 const watch = new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(render, 80) })
 document.fonts.ready.then(() => { if (life.signal.aborted) return; render(); watch.observe(stage); pull(); pull() })
-return {nowPlaying, destroy() { life.abort(); watch.disconnect(); cancelAnimationFrame(frame); clearTimeout(wait); clearTimeout(redraw); clearTimeout(toastTimer) }}
+return {nowPlaying, destroy() { hall.close(); stopFollowing(); life.abort(); watch.disconnect(); cancelAnimationFrame(frame); clearTimeout(wait); clearTimeout(redraw); clearTimeout(toastTimer) }}
 }
 
 export default {
