@@ -2634,7 +2634,10 @@ defmodule BeatgridWeb.DiscotecagemLive do
             class="booth-sheet booth-trip"
           >
             <header class="booth-trip-header">
-              <h2 class="text-heading font-semibold text-ink-secondary">Modo viagem</h2>
+              <h2 class="text-heading font-semibold text-ink-secondary">
+                Modo viagem
+                <span class="booth-trip-offline text-coral-soft">· Sem conexão, a música continua</span>
+              </h2>
               <div class="booth-trip-feedback">
                 <div
                   id="trip-toast"

@@ -27,5 +27,9 @@ defmodule BeatgridWeb.LayoutsTest do
       assert [["hide", %{"blocking" => false, "time" => 100}], ["set_attr", _]] =
                Jason.decode!(connected)
     end
+
+    # The booth shows this line only there: the engine needs no server to keep playing.
+    assert document |> LazyHTML.query("#client-error .booth-offline-note") |> LazyHTML.text() =~
+             "A música não para"
   end
 end
