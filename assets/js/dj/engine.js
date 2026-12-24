@@ -1253,6 +1253,19 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     fn()
   }
 
+  // Callers differ on purpose about the armed hint and the postponement, so each one says it.
+  function takeFloor(id) {
+    state.activeDeck = id
+    state.firedForTrack = null
+  }
+
+  function startOnFloor(deck) {
+    takeFloor(deck.id)
+    if (state.hint?.deck === deck.id) state.hint = null
+    state.postponeMs = 0
+    emit("deckStarted", {deck: deck.id, trackId: deck.trackId})
+  }
+
   let autoCueTimer
   const mediaEvents = new AbortController()
 
@@ -1369,8 +1382,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         const keepFader = state.faderVersion !== faderVersion
         restoreOutgoing(other, deck, keepFader ? xfade.pos : sideOf(other.id), false)
       }
-      state.activeDeck = other.id
-      state.firedForTrack = null
+      takeFloor(other.id)
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
     } else {
       boundaryOnce(trackId, () => emit("trackEnded", {trackId}))
@@ -1681,9 +1693,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     // A live seek belongs to the outgoing play, not a new lap on the same platter.
     // A later hand edit on the idle deck still takes precedence over revised hints.
     from._cued = false
-    state.activeDeck = to.id
+    takeFloor(to.id)
     state.hint = null
-    state.firedForTrack = null
     state.postponeMs = 0
     from._seekGuard = false
     to._seekGuard = false
@@ -3153,8 +3164,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     }
     setCrossfader(position)
     rescued._seekGuard = true
-    state.activeDeck = rescued.id
-    state.firedForTrack = null
+    takeFloor(rescued.id)
     state.postponeMs = 0
     state.lastFireAt = null
     emit("mixApplied", {deck: rescued.id, mix: deckMix(rescued.id)})
@@ -3178,9 +3188,8 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
       // Restore the mix to the outgoing deck, respecting a manual fader takeover.
       const keepFader = state.faderVersion !== faderVersion
       if (state.rescue?.deck === other.id && cancelTransition({keepFader}).ok) return
-      state.activeDeck = other.id
+      takeFloor(other.id)
       state.hint = null
-      state.firedForTrack = null
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
     } else if (state.activeDeck === deck.id && state.breatherGap) {
       interruptTransition()
@@ -3242,11 +3251,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         this.resume()
         setCrossfader(sideOf(deckId))
         startPlatter(deck, atMs, {autoplay})
-        state.activeDeck = deckId
-        if (state.hint?.deck === deckId) state.hint = null
-        state.firedForTrack = null
-        state.postponeMs = 0
-        emit("deckStarted", {deck: deckId, trackId: track.id})
+        startOnFloor(deck)
       } else {
         retryReadyHint(deck)
       }
@@ -3523,11 +3528,7 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         if (!latchPreview || (!deck.audible() && !deck.playPending)) {
           startPlatter(deck)
         }
-        state.activeDeck = deckId
-        if (state.hint?.deck === deckId) state.hint = null
-        state.firedForTrack = null
-        state.postponeMs = 0
-        emit("deckStarted", {deck: deckId, trackId: deck.trackId})
+        startOnFloor(deck)
       }
     },
 
