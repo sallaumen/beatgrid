@@ -1536,7 +1536,7 @@ defmodule BeatgridWeb.DiscotecagemLiveTest do
     assert_push_event(view, "dj_hint", %{track: %{title: "Dois"}})
 
     outro = %{"type" => "outro", "ms" => 170_000, "source" => "manual"}
-    {:ok, _} = Beatgrid.Library.Tracks.update(a, %{cue_points: [outro]})
+    {:ok, _} = Tracks.update(a, %{cue_points: [outro]})
     render_hook(view, "set_loop", %{"on" => true})
 
     assert_push_event(view, "dj_hint", %{transition: %{"from_ms" => 170_000}})
