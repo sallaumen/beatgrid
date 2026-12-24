@@ -48,6 +48,17 @@ try {
   await page.waitForURL(url => url.searchParams.get('bpm_max') === '140');
   await selected.waitFor();
 
+  // S takes the row under the cursor to a set without the mouse, and the keys go on from there.
+  await page.goto(base + '/');
+  await connected();
+  for (const key of ['j', 'j', 's']) await page.keyboard.press(key);
+  await page.waitForFunction(() => document.activeElement?.closest('#batch-set'));
+  await page.locator('#batch-set select').selectOption({ label: 'Sexta' });
+  await page.locator('#batch-set button').press('Enter');
+  await page.locator('#library-set-toast', { hasText: '1 faixa em “Sexta”.' }).waitFor();
+  await page.keyboard.press('j');
+  assert.equal((await cursor()).index, 2);
+
   // A dropped connection comes back in the same order.
   await page.locator('#library-sort-field').selectOption('bpm');
   await page.waitForURL(url => url.searchParams.get('sort') === 'bpm');

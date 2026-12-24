@@ -1363,6 +1363,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
         fireTransition(deck, decks[hint.deck], transition, "auto", "ended")
       })
     } else if ((other.audible() || platterWillResume(other)) && !other.cueState) {
+      // The record that was coming in ran out first: the one going out keeps the floor,
+      // so its scheduled fade and pause must not run.
+      if (ownsOutgoing(other, state.transitionToken) && !state.rescue.done) {
+        const keepFader = state.faderVersion !== faderVersion
+        restoreOutgoing(other, deck, keepFader ? xfade.pos : sideOf(other.id), false)
+      }
       state.activeDeck = other.id
       state.firedForTrack = null
       emit("deckStarted", {deck: other.id, trackId: other.trackId})
@@ -2427,7 +2433,12 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
     const next = mode === "sharp" ? "sharp" : "smooth"
     if (xfade.curve !== next) passage.mixChanged()
     xfade.curve = next
-    setCrossfader(xfade.pos)
+    // The hand has not moved the fader: a transition keeps steering it, and one that has not
+    // glided yet still may. Both curves meet at the ends, where every glide lands.
+    if (xfade.pos !== xfade.goal || state.cancelEntry || passage.current()?.phase === "starting") return
+    const gains = xfadeGains(xfade.pos)
+    for (const side of ["a", "b"]) takeOver(xfade[side].gain, gains[side], RAMP.manualFaderTau)
+    balanceJogMix(gains)
   }
 
   function setLiveDeckControl(deckId, key, value, apply) {
@@ -3059,6 +3070,9 @@ export function createEngine({deckElA, deckElB, callbacks = {}}) {
   function releaseDeck(deck) {
     if (!deckBusy(deck.id)) emit("deckFreed", {deck: deck.id})
     retryReadyHint(deck)
+    // The pause ran out under this hand: the next record was waiting for it to let go.
+    const gap = activeBreatherGap()
+    if (deck.id === state.activeDeck && gap && gap.deadline <= performance.now()) gap.start(true)
   }
 
   function deckBusy(id) {

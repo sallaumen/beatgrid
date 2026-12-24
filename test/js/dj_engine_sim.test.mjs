@@ -209,6 +209,23 @@ test("a jump re-times every armed effect even when one of them takes another's p
   assert.deepEqual([fx.state("subida"), fx.state("horizonte")], ["armed", "off"])
 })
 
+test("a hand on the finished record while the pause runs out does not hold the next one back for good", async t => {
+  const {engine, run, a, track} = await onAir(t)
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(2_000)
+  engine.jogTouch("a", true)
+  for (let i = 0; i < 20; i++) { run(100); await null }
+  assert.equal(engine.snapshot().activeDeck, "a", "nothing starts under the hand")
+  engine.jogTouch("a", false)
+  for (let i = 0; i < 5; i++) { run(100); await null }
+  assert.equal(engine.snapshot().activeDeck, "b")
+  assert.equal(engine.decks.b.audible(), true)
+})
+
 test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async t => {
   const {engine, run} = await onAir(t, 20)
   const deck = engine.decks.a, rest = deck.feedback.gain.value
@@ -222,6 +239,25 @@ test("PLAY after an interrupted echo-out starts the DJ's echo from rest", async 
   assert.ok(Math.abs(deck.feedback.gain.value - rest) < 0.005, `feedback is ${deck.feedback.gain.value}`)
 })
 
+for (const type of ["crossfade", "lowpass", "echo"]) {
+  test(`the record that comes in ending before the ${type} is over leaves the other one on air`, async t => {
+    const {engine, run, b} = await onAir(t)
+    const deck = engine.decks.a
+    assert.equal(engine.fireManual(type).ok, true)
+    await Promise.resolve()
+    run(600)
+    b.currentTime = b.duration
+    b.ended = b.paused = true
+    b.dispatchEvent(new Event("ended"))
+    assert.equal(engine.snapshot().activeDeck, "a")
+    run(20_000)
+    assert.equal(deck.audible(), true, "the other record is still playing")
+    assert.ok(Math.abs(deck.gain.gain.value - 1) < 0.01, `its level is ${deck.gain.gain.value.toFixed(2)}`)
+    assert.ok(Math.abs(deck.dry.gain.value - 1) < 0.01, `its dry is ${deck.dry.gain.value.toFixed(2)}`)
+    assert.ok(deck.lpf.frequency.value > 19_900, `its low-pass is at ${deck.lpf.frequency.value.toFixed(0)} Hz`)
+    assert.equal(engine.snapshot().xfadePos, 0)
+  })
+}
 // A record that comes back quieter at its chorus: Show answers it with the beat_tuck, on the dry.
 async function showOnAir(t, id, chorusMs) {
   const pcm = Float32Array.from({length: 60_000}, (_, i) => i < chorusMs ? .3 : .1)
@@ -265,4 +301,33 @@ test("a Show gesture a knob interrupts does not reopen the dry a Repete has take
   assert.deepEqual(settled, ["interrupted"])
   const peak = loudest(endMs - 10)
   assert.ok(peak < .01, `the record came back at ${peak.toFixed(2)} over its own loop`)
+})
+
+test("changing the crossfader curve during a blend lets the blend finish", async t => {
+  const cancelled = []
+  const {engine, run, a, b} = await onAir(t, 9, {transitionCancelled: e => cancelled.push(e)})
+  assert.equal(engine.fireManual("crossfade").ok, true)
+  await Promise.resolve()
+  run(1_000)
+  engine.setCrossfaderCurve("sharp")
+  t.after(() => engine.setCrossfaderCurve("smooth"))
+  run(15_000)
+  assert.deepEqual(cancelled, [])
+  assert.equal(engine.snapshot().xfadePos, 1)
+  assert.deepEqual([a.paused, b.paused], [true, false])
+})
+
+test("changing the crossfader curve in a breather's pause leaves the fader to the next record", async t => {
+  const {engine, run, a, track} = await onAir(t)
+  engine.setAuto(true)
+  engine.armHint({track: track("two"), transition: {type: "cut", enabled: true, breather: true, from_ms: 50_000, to_ms: 0, gap_ms: 3_000}})
+  a.currentTime = a.duration
+  a.ended = a.paused = true
+  a.dispatchEvent(new Event("ended"))
+  run(1_000)
+  engine.setCrossfaderCurve("sharp")
+  t.after(() => engine.setCrossfaderCurve("smooth"))
+  for (let i = 0; i < 40; i++) { run(100); await null }
+  assert.equal(engine.decks.b.audible(), true)
+  assert.equal(engine.snapshot().xfadePos, 1)
 })
